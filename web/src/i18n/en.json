@@ -2520,11 +2520,11 @@
   },
   "merge": {
     "menu": "Merge with…",
-    "title": "Merge records",
-    "intro": "“{{label}}” and another record become one. The other leads to this one.",
+    "title": "Which record stays?",
     "find": "Find a record of the same kind",
+    "to_first": "becomes a link to the first",
+    "to_second": "becomes a link to the second",
     "none": "No records of the same kind found.",
-    "keep": "Keep",
     "name": "Name",
     "aliases": "Other names, one per line",
     "text": "Description",
@@ -2545,8 +2545,7 @@
     "choose": "The records hold different values: choose which stays",
     "from_kept": "from the one that stays",
     "from_other": "from the other",
-    "changes": "Changes on the record that stays",
-    "left": "Stays only in the other record's history"
+    "left": "Not carried over"
   },
   "dup": {
     "title": "Duplicate",

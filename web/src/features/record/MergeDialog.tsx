@@ -1,8 +1,9 @@
 // «Объединить с…» (спецификация дубликатов): вторая запись того же вида, какая остаётся (по умолчанию старшая) и
 // объединённый текст — предложенный службой, его можно править. Из очереди проверки вторая запись уже известна.
+// Старшая всегда стоит первой, откуда бы ни открыли окно, и строки не меняются местами при выборе.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
@@ -25,6 +26,10 @@ import "./merge.css";
 
 type Rec = { ref: string; label: string };
 type Lang = Record<string, string>;
+/** The texts of the result that a person can change. */
+type Part = "label" | "aliases" | "summary" | "long" | "decided";
+/** Which value stays where the records differ, by field. */
+type Choices = Record<string, "survivor" | "retired">;
 const LIVE = ["draft", "needs_review", "auto_verified", "verified"];
 
 /** Слот языка, в котором человек правит текст: язык интерфейса, если он есть в названии, иначе первый. */
@@ -41,11 +46,20 @@ function edited(value: Lang | undefined, slot: string, text: string): Lang | nul
   return Object.keys(out).length ? out : null;
 }
 
-/** «Название · 15 декабря 2026 г., 00:19» — две записи с одним названием различаются временем создания. */
-function When({ ref_ }: { ref_: string }) {
+/** The other record is to stay: a chosen value remains the chosen one, on the other side. */
+function turned(choices: Choices): Choices {
+  const out: Choices = {};
+  for (const [field, side] of Object.entries(choices))
+    out[field] = side === "survivor" ? "retired" : "survivor";
+  return out;
+}
+
+/** «15 декабря 2026 г., 00:19» — две записи с одним названием различаются временем создания. */
+function When({ ref_, fate }: { ref_: string; fate?: string | null }) {
   const { i18n } = useTranslation();
   const at = createdAt(ref_);
-  return at ? <span className="muted merge__when">{formatDate(at, i18n.language, true)}</span> : null;
+  const words = [at && formatDate(at, i18n.language, true), fate].filter(Boolean);
+  return words.length ? <span className="muted merge__when">{words.join(" · ")}</span> : null;
 }
 
 function Picker({
@@ -118,15 +132,16 @@ export function MergeDialog({
   onMerged?: (r: MergeResult) => void;
   /** «Другая редакция» (literature 5.9): only the values that differ are chosen, the older card stays, and the
    * choices go with the edition request instead of a merge, with the card shown as staying (read-9 live-screens-2). */
-  edition?: (choices: Record<string, "survivor" | "retired">, survivor: string) => Promise<void>;
+  edition?: (choices: Choices, survivor: string) => Promise<void>;
 }) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const ids = useId();
   const [other, setOther] = useState<Rec | undefined>(given);
   const [keep, setKeep] = useState<string | null>(null);
-  const survivor = other ? (keep ?? older(current.ref, other.ref)) : "";
-  const retired = other ? (survivor === current.ref ? other.ref : current.ref) : "";
+  const pair = other ? [current, other].sort((a, b) => (older(a.ref, b.ref) === a.ref ? -1 : 1)) : [];
+  const survivor = keep ?? pair[0]?.ref ?? "";
+  const retired = pair.find((r) => r.ref !== survivor)?.ref ?? "";
   const preview = useQuery(dup.preview(survivor, retired));
   const body = preview.data?.body as
     | { label?: Lang; aliases?: string[]; summary_plain?: Lang; body?: Lang; description?: Lang }
@@ -135,32 +150,30 @@ export function MergeDialog({
   const longSlot = slotOf(body?.body, slot);
   // a deviation has a second text with a name of its own; in any other record its words stand in the text
   const decidedSlot = slotOf(body?.description, slot);
-  const [label, setLabel] = useState("");
-  const [aliases, setAliases] = useState("");
-  const [summary, setSummary] = useState("");
-  const [long, setLong] = useState("");
-  const [decided, setDecided] = useState("");
+  // the proposal comes anew when another record is to stay; what a person has typed stands over it
+  const [typed, setTyped] = useState<Partial<Record<Part, string>>>({});
+  const proposed: Record<Part, string> = {
+    label: body?.label?.[slot] ?? "",
+    aliases: (body?.aliases ?? []).join("\n"),
+    summary: body?.summary_plain?.[slot] ?? "",
+    long: body?.body?.[longSlot] ?? "",
+    decided: body?.description?.[decidedSlot] ?? "",
+  };
+  const text = { ...proposed, ...typed };
+  const has = (part: Part) => typed[part] !== undefined || !!proposed[part];
+  const input = (part: Part) => ({
+    className: "fld",
+    value: text[part],
+    onChange: (e: { target: { value: string } }) => setTyped((x) => ({ ...x, [part]: e.target.value })),
+  });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [choices, setChoices] = useState<Record<string, "survivor" | "retired">>({});
+  const [choices, setChoices] = useState<Choices>({});
   const conflicts = preview.data?.conflicts ?? [];
   const field = (f: string) => t(`dup.f.${f}`, { defaultValue: f.replaceAll("_", " ") });
   const shown = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
-  // предложенный текст приходит заново, когда меняется, какая запись остаётся
-  useEffect(() => {
-    if (!body) return;
-    setLabel(body.label?.[slot] ?? "");
-    setAliases((body.aliases ?? []).join("\n"));
-    setSummary(body.summary_plain?.[slot] ?? "");
-    setLong(body.body?.[longSlot] ?? "");
-    setDecided(body.description?.[decidedSlot] ?? "");
-  }, [body, slot, longSlot, decidedSlot]);
-  const names = useMemo(
-    () => ({ [current.ref]: current.label, ...(other ? { [other.ref]: other.label } : {}) }),
-    [current, other],
-  );
   const submit = async () => {
-    if (!other || !body) return;
+    if (!body) return;
     if (edition) {
       setBusy(true);
       setError(null);
@@ -174,15 +187,15 @@ export function MergeDialog({
       }
       return;
     }
-    const text: MergeText = {
-      label: { ...(body.label ?? {}), [slot]: label.trim() },
-      aliases: aliases
+    const merged: MergeText = {
+      label: { ...(body.label ?? {}), [slot]: text.label.trim() },
+      aliases: text.aliases
         .split("\n")
         .map((a) => a.trim())
         .filter(Boolean),
-      summary_plain: edited(body.summary_plain, slot, summary.trim()),
-      ...(body.body || long.trim() ? { body: edited(body.body, longSlot, long) } : {}),
-      ...(body.description ? { description: edited(body.description, decidedSlot, decided) } : {}),
+      summary_plain: edited(body.summary_plain, slot, text.summary.trim()),
+      ...(body.body || text.long.trim() ? { body: edited(body.body, longSlot, text.long) } : {}),
+      ...(body.description ? { description: edited(body.description, decidedSlot, text.decided) } : {}),
     };
     setBusy(true);
     setError(null);
@@ -190,7 +203,7 @@ export function MergeDialog({
       const done = await mergeRecords({
         survivor,
         retired,
-        text,
+        text: merged,
         ...(conflicts.length ? { choices } : {}),
         ...(reviewItem ? { review_item: reviewItem } : {}),
       });
@@ -203,83 +216,82 @@ export function MergeDialog({
       setBusy(false);
     }
   };
+  const failed = preview.isError && (
+    <p className="fielderr">{errorText(preview.error, t("region.offline"))}</p>
+  );
+  if (!other)
+    return (
+      <Window title={t("merge.menu")} onOpenChange={(open) => !open && onClose()}>
+        <Picker kind={kind} current={current.ref} crystal={crystal} onPick={setOther} />
+      </Window>
+    );
   return (
     <Window
       title={edition ? t("docs.pair.do.edition") : t("merge.title")}
-      describedBy="merge-text"
       onOpenChange={(open) => !open && onClose()}
     >
-      <p id="merge-text">{t("merge.intro", { label: current.label })}</p>
-      {edition && other ? (
-        preview.isError && <p className="fielderr">{errorText(preview.error, t("region.offline"))}</p>
-      ) : !other ? (
-        <Picker kind={kind} current={current.ref} crystal={crystal} onPick={setOther} />
+      {edition ? (
+        failed
       ) : (
         <>
-          <div className="merge__field">
-            <span id={`${ids}-keep`} className="merge__lbl">
-              {t("merge.keep")}
-            </span>
-            <Radios
-              labelledBy={`${ids}-keep`}
-              value={survivor}
-              onChange={setKeep}
-              options={[current.ref, other.ref].map((ref) => ({
-                value: ref,
-                label: (
-                  <>
-                    {names[ref]} <When ref_={ref} />
-                  </>
-                ),
-                detail: <FirstLine recordRef={ref} />,
-              }))}
-            />
-          </div>
-          {preview.isError && <p className="fielderr">{errorText(preview.error, t("region.offline"))}</p>}
+          <Radios
+            label={t("merge.title")}
+            value={survivor}
+            onChange={(ref) => {
+              setKeep(ref);
+              setChoices(turned);
+            }}
+            options={pair.map((r) => ({
+              value: r.ref,
+              label: r.label,
+              detail: (
+                <>
+                  <FirstLine recordRef={r.ref} />
+                  <When
+                    ref_={r.ref}
+                    fate={r.ref === retired ? t(r === pair[0] ? "merge.to_second" : "merge.to_first") : null}
+                  />
+                </>
+              ),
+            }))}
+          />
+          {failed}
           <label className="merge__field">
             <span className="merge__lbl">{t("merge.name")}</span>
-            <input className="fld" value={label} onChange={(e) => setLabel(e.target.value)} />
+            <input {...input("label")} />
           </label>
-          <label className="merge__field">
-            <span className="merge__lbl">{t("merge.aliases")}</span>
-            <textarea className="fld" rows={2} value={aliases} onChange={(e) => setAliases(e.target.value)} />
-          </label>
+          {has("aliases") && (
+            <label className="merge__field">
+              <span className="merge__lbl">{t("merge.aliases")}</span>
+              <textarea rows={2} {...input("aliases")} />
+            </label>
+          )}
           <label className="merge__field">
             <span className="merge__lbl">{t("merge.text")}</span>
-            <textarea className="fld" rows={4} value={summary} onChange={(e) => setSummary(e.target.value)} />
+            <textarea rows={4} {...input("summary")} />
           </label>
-          {!!preview.data?.changes?.length && (
-            <p className="muted">
-              {t("merge.changes")}: {preview.data.changes.map(field).join(", ")}
-            </p>
+          {has("long") && (
+            <label className="merge__field">
+              <span className="merge__lbl">
+                {t(kind === "deviation" ? "teamwork.deviation.failed" : "merge.body")}
+              </span>
+              <textarea rows={6} {...input("long")} />
+            </label>
+          )}
+          {(body?.description || has("decided")) && (
+            <label className="merge__field">
+              <span className="merge__lbl">{t("teamwork.deviation.decided")}</span>
+              <textarea rows={4} {...input("decided")} />
+            </label>
           )}
           {!!preview.data?.left?.length && (
             <p className="muted">
               {t("merge.left")}: {preview.data.left.map(field).join(", ")}
             </p>
           )}
-          {(body?.body || long) && (
-            <label className="merge__field">
-              <span className="merge__lbl">
-                {t(kind === "deviation" ? "teamwork.deviation.failed" : "merge.body")}
-              </span>
-              <textarea className="fld" rows={6} value={long} onChange={(e) => setLong(e.target.value)} />
-            </label>
-          )}
-          {body?.description && (
-            <label className="merge__field">
-              <span className="merge__lbl">{t("teamwork.deviation.decided")}</span>
-              <textarea
-                className="fld"
-                rows={4}
-                value={decided}
-                onChange={(e) => setDecided(e.target.value)}
-              />
-            </label>
-          )}
         </>
       )}
-      {other && conflicts.length > 0 && (
+      {conflicts.length > 0 && (
         <fieldset className="merge__conflicts">
           <legend className="merge__lbl">{t("merge.choose")}</legend>
           {conflicts.map((c, i) => (
@@ -313,7 +325,7 @@ export function MergeDialog({
         <Button
           size="sm"
           isDisabled={
-            !other || !body || (!edition && !label.trim()) || busy || conflicts.some((c) => !choices[c.field])
+            !body || (!edition && !text.label.trim()) || busy || conflicts.some((c) => !choices[c.field])
           }
           onPress={submit}
         >
