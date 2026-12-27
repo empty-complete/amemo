@@ -88,6 +88,34 @@ test("two reviewed style copies stay distinct, cancellation leaves the preset in
   expect(requests.map((r) => r.action)).toEqual(["style", "style", "style", "select"]);
 });
 
+test("the page opened by itself says in words why a change is refused", async () => {
+  const team: Team = {
+    generation: 3,
+    head: null,
+    style: "scholar",
+    language: "system",
+    roles: [],
+    styles: [
+      { id: "scholar", builtin: true, focus: "sources", tone: "precise", initiative: "low", detail: "brief" },
+    ],
+    choices: [],
+    history: [],
+  };
+  server.use(
+    http.get("/api/v1/catalyst/team", () => HttpResponse.json(team)),
+    http.post("/api/v1/catalyst/team/preview", () =>
+      HttpResponse.json(
+        { type: "about:blank", title: "team changed", status: 409, code: "team_changed" },
+        { status: 409, headers: { "Content-Type": "application/problem+json" } },
+      ),
+    ),
+  );
+  await renderWithApp(<TeamBuilder scope={["refused"]} />);
+  await userEvent.click(await screen.findByRole("button", { name: "Проверить выбор" }));
+  const refusal = await screen.findByRole("alert");
+  expect(refusal).toHaveTextContent("Команда изменилась. Проверьте роли и повторите.");
+});
+
 test("a GitHub mode says in one line what gh needs, and two saved versions can be compared", async () => {
   const user = userEvent.setup();
   const team: Team = {

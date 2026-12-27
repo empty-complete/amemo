@@ -86,6 +86,13 @@ test.each([
   expect(answers(`${ru} нет`, words)).toBe(false);
 });
 
+test("«Команда» of Catalyst is a page of the owner: nobody else opens or finds it", () => {
+  const other = metNeeds({ ...person, owner: false, local: true }, true);
+  const finds = (met: typeof own) => SETTINGS.some((x) => x.id === "specialists" && found(met, x));
+  expect([own, other].map((met) => opens(met, resolve(CATALYST_TEAM)))).toEqual([true, false]);
+  expect([own, other].map(finds)).toEqual([true, false]);
+});
+
 test("what a team server refuses is not found either", () => {
   const met = metNeeds({ ...person, owner: false, role: "reader", off: ["documents", "updates"] }, false);
   const ids = SETTINGS.filter((x) => found(met, x)).map((x) => x.id);

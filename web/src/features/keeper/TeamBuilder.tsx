@@ -10,6 +10,8 @@ import { SpecialistEditor } from "./SpecialistEditor";
 import { StylePicker } from "./StylePicker";
 import { TeamHistory } from "./TeamHistory";
 import type { Change } from "./teamTypes";
+// the names of the connections and the refusals: the page also opens before the talk or «Каталист»
+import "../chat/dialogue-i18n/CatalystTexts";
 import "./team-i18n/load";
 import "./catalyst-ui.css";
 
