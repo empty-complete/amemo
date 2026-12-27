@@ -58,7 +58,7 @@
       "pending_proposals_hint": "Links and fields from Catalyst, not yet checked.",
       "open_review": "Open the review",
       "run_review": "Start a pass",
-      "run_review_hint": "Catalyst checks drafts against sources. You decide."
+      "run_review_hint": "Catalyst compares records with sources."
     },
     "runPass": "Find and check links",
     "greeting": "Hello. I am Catalyst, and I answer from your records.",

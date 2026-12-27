@@ -1,9 +1,10 @@
 """Большая очередь проверки для снимков ui-review (план 2026-12-15-amemo-catalyst-review, задача 15).
 
-Поверх образца seed_sample.py: сотни черновиков модели со смысловыми пунктами и пункты человека (замечания, высокий
-риск, изменился источник, правки) — как в базе владельца 15 декабря, в уменьшенном виде. Половина пунктов человека
-получает совет Каталиста (часть — «уверен»), одна заметка Каталиста нарушает правила (в ней «\\n\\n» и имя
-инструмента), в служебной памяти — один урок. Пишется прямо в базу: автопроверка здесь не нужна.
+Поверх образца seed_sample.py: сотни черновиков модели со смысловыми пунктами, вопросы человеку (опровергнутое,
+правки) и остальное (замечания, высокий риск, изменился источник) — как в базе владельца 15 декабря, в уменьшенном
+виде. Половина пунктов, кроме смысловых, получает совет Каталиста (часть — «уверен»), одна заметка Каталиста
+нарушает правила (в ней «\\n\\n» и имя инструмента), в служебной памяти — один урок. Пишется прямо в базу:
+автопроверка здесь не нужна.
 
 Запуск: python tools/seed_review_queue.py (настройки — как у службы: AMEMO_DSN, AMEMO_AGENT).
 """
@@ -18,7 +19,9 @@ from amemo.maintenance import runs
 from amemo.records import Item
 
 MODEL = "model:claude-code"
-COUNTS = {"semantic": 600, "warning": 120, "high_risk": 40, "source_changed": 20, "edit": 12}
+COUNTS = {"semantic": 600, "warning": 120, "semantic_doubt": 40, "high_risk": 40, "source_changed": 20, "edit": 12}
+# вопрос человеку — опровергнутое (review.lane_sql); замечания и прочее видны, когда их причину назвали
+DETAILS = {"semantic_doubt": {"outcome": "refuted"}}
 TOPICS = ["Ветровая нагрузка", "Снеговой район", "Крепление кронштейна", "Температура стекла", "Анкер в бетоне",
           "Шаг стоек", "Прогиб ригеля", "Тепловой зазор"]
 
@@ -46,7 +49,7 @@ def main() -> int:
             records._ensure_agent(conn, person)
             for (record_id, revision_id, changeset), reason in zip(made, reasons):
                 item = review.insert_item(conn, "atom", record_id, revision_id, reason, changeset_id=changeset,
-                                          details={}, agent=person, at=datetime.now(timezone.utc))
+                                          details=DETAILS.get(reason, {}), agent=person, at=datetime.now(timezone.utc))
                 if item:
                     items.append((item["id"], revision_id, reason))
         run = runs.start(conn, role="verifier", client="claude-code", requested="claude-opus-5-5",
