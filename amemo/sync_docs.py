@@ -286,6 +286,12 @@ def build(conn: psycopg.Connection, crystal: uuid.UUID, refs: dict[str, set], fe
             if r["id"] in given:
                 r["witnesses"] = given[r["id"]]
         witness_people = witness.people(conn, kept_revisions)
+    if "card_home" not in features:
+        # a signature covers the wire form of a card: an older copy checks it over the whole stored text and would
+        # mark a right one «Автор не подтверждён»
+        for r in rev_rows:
+            if "signatures" in r and cards.home(r["payload"]):
+                del r["signatures"]
     reviews = [r for r in reviews if r["revision"] in kept_revisions]
     links = [link for link in links if link["src"] in inside and link["dst"] in inside]
     records = _record_rows(conn, _ids(inside))

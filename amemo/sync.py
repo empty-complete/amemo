@@ -54,7 +54,8 @@ STATES = ("in_sync", "partial", "offline", "revoked", "other_server", "history_c
 STOPPED = ("revoked", "other_server", "history_changed", "format_newer", "detached")   # обмен ждёт человека
 # what this amemo can read beyond amem.sync/1 (literature 10.5): named to the server in GET /sync/state, GET
 # /sync/changes and every push; a crystal that needs more answers with its stop sign (format_newer here)
-CLIENT_FEATURES = ("cards", "files_optional")
+# card_home: a signature of a card is read over its sent form, so the fields the server keeps beside it are no fault
+CLIENT_FEATURES = ("cards", "files_optional", "card_home")
 FEATURES_KEY = "sync_features"          # meta: the list this amemo named the last time it started
 ORDER = ("person", "changeset", "object", "folder", "record", "revision", "link", "review")
 STATUSES = ("draft", "needs_review", "auto_verified", "verified", "rejected", "deprecated", "superseded")

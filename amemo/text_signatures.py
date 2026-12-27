@@ -68,9 +68,14 @@ def _local_object(conn, ids, wire: str) -> str:
 def text_key(conn, crystal, wire_body: Mapping[str, Any], ids=None) -> str:
     """Ключ версии `vk1` тела на проводе: content.version_key с ids={} (в теле уже id сервера) и files с ключами
     (obj:<id файла на сервере>, версия) → digest своей строки object_version. Сервер и копия зовут её же над своими
-    строками (ids=None). Второго способа посчитать `text` нет."""
+    строками (ids=None). Второго способа посчитать `text` нет.
+
+    У карточки ключ считается после cards.wire (литература, 10.4, пункт 2): сервер хранит в тексте и поля, которых
+    копия не шлёт (cards.filled), подпись их не покрывает и остаётся верной; откуда они — home_stands."""
+    from . import cards
     from .versions import content
 
+    wire_body = cards.wire(dict(wire_body))
     files: dict[tuple[str, int], str] = {}
     for ref, n in sorted(_needed_files(wire_body)):
         wire = ref.split(":", 1)[-1]
@@ -389,7 +394,7 @@ def take_bundled(conn, revision, items: Any, *, record: str, author: str | None,
             continue
         if text is None:
             text = text_key(conn, None, row[0], None)
-        if claim.get("text") != text:
+        if claim.get("text") != text or home_stands(conn, revision, claim.get("base")) is not True:
             continue
         try:
             person = uuid.UUID(str(claim["uid"]))
@@ -427,6 +432,28 @@ def of_revisions(conn, revisions: Iterable) -> dict[uuid.UUID, list[dict]]:
 NEW_ID_DAYS = 30                                        # id принят взамен прежнего меньше 30 дней назад
 
 
+def home_stands(conn, revision, base) -> bool | None:
+    """Поля карточки, которых копия не шлёт, подпись не покрывает: сервер берёт их из текста основы (cards.filled).
+    Другое значение приписало бы автору то, чего он не писал, и такой текст не подтверждён (False). base — id основы
+    из утверждения; None — основы здесь ещё нет. Ключ цитаты ставит служба, он не сверяется."""
+    from . import cards
+    from .sync_ids import Ids
+    atom_id, payload, content_hash, origin_hash, crystal, remote = conn.execute(
+        "SELECT r.atom_id, r.payload, r.content_hash, r.origin_hash, a.crystal, m.id FROM atom_revision r "
+        "JOIN atom a ON a.id = r.atom_id LEFT JOIN remote m ON m.crystal = a.crystal WHERE r.id = %s",
+        (revision,)).fetchone()
+    names = [name for name in cards.home(payload) if name != "citation-key"]
+    if not names:
+        return True
+    if origin_hash is not None and not Ids(conn, remote, crystal).same_body(payload, content_hash, None, origin_hash):
+        return True                                     # текст ушёл отсюда: эти поля написаны здесь, на сервере их нет
+    if base is None:
+        return False
+    row = conn.execute("SELECT payload FROM atom_revision WHERE atom_id = %s AND coalesce(origin, id)::text = %s",
+                       (atom_id, str(base))).fetchone()
+    return None if row is None else cards.home_same(row[0], payload, names)
+
+
 def _public(conn, key: str) -> bytes | None:
     row = conn.execute("SELECT public FROM key_public WHERE id = %s", (key,)).fetchone()
     return bytes(row[0]) if row else None
@@ -462,6 +489,11 @@ def verify(conn, revision, *, record_wire: str | None = None) -> int:
         fits = verdict == keys.FITS and claim.get("record") == record \
             and claim.get("text") == text_key(conn, None, payload, None) \
             and (person is None or claim.get("uid") in _uids(conn, person))
+        if fits:
+            stands = home_stands(conn, revision, claim.get("base"))
+            if stands is None:
+                continue                                # основы ещё нет: без пометки
+            fits = stands
         conn.execute("UPDATE revision_signature SET fits = %s, why = %s WHERE revision = %s AND person = %s "
                      "AND role = %s", (fits, None if fits else "bad", revision, person_id, role_))
         n += 1
