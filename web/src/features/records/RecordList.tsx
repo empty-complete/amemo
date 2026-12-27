@@ -505,7 +505,12 @@ export function RecordList({
             <Button
               isDisabled={!tags.length}
               isPending={busy}
-              onPress={() => void run(() => addTags(targets, tags, action))}
+              onPress={() =>
+                void run(async () => {
+                  await addTags(targets, tags, action);
+                  open((current) => (current === dialog ? null : current));
+                })
+              }
             >
               {t("recordList.add")}
             </Button>

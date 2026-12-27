@@ -539,6 +539,68 @@ test("Tag submits one packet per crystal, counts a refusal and undoes both succe
   expect(undone).toEqual([own, cloud]);
 });
 
+test("Tag limits each packet to 50 records and 900 kB including non-ASCII text", async () => {
+  const user = userEvent.setup();
+  const first = db.records[0];
+  if (!first) throw new Error("нет образцов");
+  const rows = Array.from({ length: 53 }, (_, i) => ({ ...first, ref: newId("atm"), label: `Шаг ${i}` }));
+  db.records.splice(0, db.records.length, ...rows);
+  const sizes: number[] = [];
+  const packets: string[][] = [];
+  server.use(
+    http.get("/api/v1/records/:ref", ({ params }) => {
+      const i = rows.findIndex((r) => r.ref === params.ref);
+      const body = "я".repeat(i === 52 ? 450_000 : i >= 50 ? 230_000 : 1);
+      return tagView(String(params.ref), { kind: "note", body });
+    }),
+    http.post("/api/v1/submit", async ({ request }) => {
+      const json = await request.text();
+      sizes.push(new TextEncoder().encode(json).length);
+      const { proposals } = JSON.parse(json) as { proposals: { record_id: string }[] };
+      const refs = proposals.map((p) => `atm:${p.record_id}`);
+      packets.push(refs);
+      return submitted(newId("obj"), refs);
+    }),
+  );
+  await renderWithApp(<FilterHarness />);
+  await screen.findByText("53 записи");
+  await user.click(screen.getByRole("button", { name: "Выбрать записи" }));
+  await user.click(screen.getByRole("button", { name: "Все 53" }));
+  await user.click(screen.getByRole("button", { name: "Тег" }));
+  await user.type(await tagField(), "папка{Enter}");
+  const dialog = screen.getByRole("dialog");
+  await within(dialog).findByText("#папка");
+  await user.click(within(dialog).getByRole("button", { name: "Добавить" }));
+  await screen.findByText("Тег добавлен: 52 · Пропущено: 1", {}, { timeout: 5000 });
+  expect(packets.map((p) => p.length)).toEqual([50, 1, 1]);
+  expect(packets.flat()).toEqual(rows.slice(0, 52).map((r) => r.ref));
+  expect(Math.max(...sizes)).toBeLessThanOrEqual(900_000);
+  expect(screen.getByRole("alert")).toHaveTextContent("Слишком большой файл или запрос.");
+});
+
+test("Tag shows a refusal once and retains the selection when no records were written", async () => {
+  const user = userEvent.setup();
+  const [a, b] = db.records;
+  if (!a || !b) throw new Error("нет образцов");
+  server.use(
+    http.get("/api/v1/records/:ref", ({ params }) =>
+      params.ref === a.ref ? problem(409, "version_conflict") : tagView(b.ref, { kind: "note" }),
+    ),
+    http.post("/api/v1/submit", () => problem(409, "version_conflict")),
+  );
+  await renderWithApp(<FilterHarness />);
+  for (const r of [a, b])
+    await user.click(await screen.findByRole("checkbox", { name: `Выбрать «${r.label}»` }));
+  await user.click(screen.getByRole("button", { name: "Тег" }));
+  await user.type(await tagField(), "папка{Enter}");
+  const dialog = screen.getByRole("dialog");
+  await within(dialog).findByText("#папка");
+  await user.click(within(dialog).getByRole("button", { name: "Добавить" }));
+  expect(await screen.findByText("Пропущено: 2")).toBeVisible();
+  expect(await screen.findByRole("alert")).toHaveTextContent("Изменилось. Откройте снова.");
+  expect(screen.getByText("Выбрано 2")).toBeVisible();
+});
+
 test("put away reports the skipped part, rolls back only done and restores the ticks", async () => {
   const user = userEvent.setup();
   const [a, b] = db.records;
