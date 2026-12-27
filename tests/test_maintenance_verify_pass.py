@@ -1,4 +1,4 @@
-"""Стадия проверки в обходе (план 2026-12-15, Р1, задача 9): после связей Каталист разбирает очередь порциями до
+"""Стадия проверки в обходе (план 2026-12-15, Р1, задача 9): после связей Каталист сравнивает записи порциями до
 бюджета, самые старые первыми; повторный обход продолжает; выключенная настройка — ни одного запуска."""
 import json
 from datetime import datetime, timezone
@@ -67,13 +67,9 @@ class Agent:
             if self.fail:
                 return SimpleNamespace(state="failed", reason="timeout", stdout="", detail=None)
             for item in verify.queue(self.kb, principal=p)["items"]:
-                if item["reason"] == "semantic":
-                    verify.record(self.kb, principal=p, item=item["item"], outcome="confirmed", confidence=0.95,
-                                  reason="Источник даёт то же значение.",
-                                  place={"source": 0, "quote": "w0 = 0,30 кПа"})
-                else:
-                    verify.recommend(self.kb, principal=p, item=item["item"], recommendation="accept", sure=True,
-                                     reason="Замечание не меняет смысла.")
+                verify.record(self.kb, principal=p, item=item["item"], outcome="confirmed", confidence=0.95,
+                              reason="Источник даёт то же значение.",
+                              place={"source": 0, "quote": "w0 = 0,30 кПа"})
         out = json.dumps({"modelUsage": {"claude-opus-5-5": {}}})
         return SimpleNamespace(state="done", reason=None, stdout=out, detail=None)
 
@@ -96,20 +92,19 @@ def test_the_pass_works_through_the_queue_within_the_budget_and_continues(kb, st
     roles = [s["role"] for s in agent.seen]
     assert roles == ["linker", "reviewer", "verifier", "verifier"]
     first = next(s["prompt"] for s in agent.seen if s["role"] == "verifier")
-    assert "This batch: up to 6 semantic items and up to 4 other items." in first
+    assert "This batch: up to 10 items." in first
     assert out["verifier"]["handled"] == 15 and out["verifier"]["state"] == "done"
-    assert counts(kb).get("auto_verified") == 9
-    published = kb.execute("SELECT count(*) FROM catalyst_verdict WHERE state = 'published'").fetchone()[0]
-    assert published == 6
+    # самые старые первыми: у восьми первых записей пунктов по два — смысл и замечание
+    assert counts(kb).get("auto_verified") == 8
     # статус обхода показывает ход стадии
     view = status.status(kb, {"PATH": "/usr/bin"}, executors=FakeExecutors(), windows=False)
-    assert view["verification"]["last_handled"] == 15 and view["verification"]["open_semantic"] == 3
+    assert view["verification"]["last_handled"] == 15 and view["verification"]["open_semantic"] == 5
     assert {r["role"] for r in view["runs"]} >= {"verifier"}
     # следующий обход продолжает с оставшихся
     agent2 = Agent(kb)
     go(kb, agent2)
     assert counts(kb).get("auto_verified") == 12
-    assert kb.execute("SELECT count(*) FROM catalyst_verdict WHERE state = 'published'").fetchone()[0] == 8
+    assert kb.execute("SELECT count(*) FROM review_item WHERE state IN ('queued', 'claimed')").fetchone()[0] == 0
 
 
 def test_turned_off_means_no_verifier_run(kb, store, docs):
@@ -161,4 +156,4 @@ def test_off_by_default_a_pass_changes_no_status(pg, store, docs, monkeypatch):
     assert out["verifier"]["reason"] == "verification_off" and counts(pg) == before
     assert pg.execute("SELECT count(*) FROM catalyst_verdict").fetchone()[0] == 0
     view = status.status(pg, {"PATH": "/usr/bin"}, executors=FakeExecutors(), windows=False)
-    assert view["catalyst_verifies"] is False and view["verification"]["open_semantic"] == 3
+    assert view["catalyst_verifies"] is False and view["verification"]["open_semantic"] == 5

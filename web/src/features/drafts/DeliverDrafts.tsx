@@ -2,16 +2,18 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { api } from "../../api/client";
 import { q } from "../../api/queries";
-import { stillHere } from "../write/quickDrafts";
+import { useOutbox } from "../write/outbox";
+import { captureScope, stillHere } from "../write/quickDrafts";
 
 let asked = false;
 
 /** Once for a page, when it loads: the thoughts saved on the device since the service started (its start screen, a lost
- * answer) go to the base. What this browser still holds stays with its field: the person sees it there and sends it.
+ * answer) go to the base. This browser handles its own copies: only explicitly queued drafts leave the outbox.
  * Only the person of their own app keeps drafts on the device. A failure waits for the next page. */
 export function DeliverDrafts() {
   const session = useQuery(q.session());
   const qc = useQueryClient();
+  useOutbox(qc, session.data?.can_write ? captureScope(session.data) : undefined);
   const own = !!(session.data?.local && session.data.agent.startsWith("person:") && !session.data.role);
   useEffect(() => {
     if (!own || asked) return;

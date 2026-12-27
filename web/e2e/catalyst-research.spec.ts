@@ -111,7 +111,7 @@ test("a literature review goes from its card to one confirmed atom", async ({ pa
   await card.getByLabel("Слова, которые уйдут в Europe PMC").fill("MLP perception");
   expect(await calls()).toEqual([]);
   // the arrow of the field does what the button of the card does
-  await panel.getByRole("button", { name: "Отправить сообщение" }).click();
+  await panel.getByRole("button", { name: "Отправить" }).click();
   // the result: the source the browser read and one finding to save
   await expect(
     panel.getByRole("paragraph").filter({ hasText: "MLP — аналогия для предсказательного восприятия." }),

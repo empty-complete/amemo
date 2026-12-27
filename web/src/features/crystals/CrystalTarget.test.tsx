@@ -6,6 +6,7 @@ import { HttpResponse, http } from "msw";
 import type { ReactNode } from "react";
 import { Library } from "../../app/shell/Library";
 import { db } from "../../mocks/db";
+import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { connectTeam } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
@@ -14,6 +15,7 @@ import { ThoughtSuggestions } from "../home/ThoughtSuggestions";
 import { RecordList } from "../records/RecordList";
 import { SearchResults } from "../search/SearchResults";
 import { QuickWrite } from "../write/QuickWrite";
+import { captureScope } from "../write/quickDrafts";
 import { rememberCrystal, rememberTarget } from "./choice";
 
 vi.mock("../map/MapCanvas", () => ({ default: () => null }));
@@ -30,13 +32,8 @@ const own = (id: string, name: string) => ({
   created_at: "2026-12-01T10:00:00Z",
 });
 
-const field = (
-  <QuickWrite
-    about={null}
-    focusSearch={() => {}}
-    home={{ scope: "one", onSaved: () => {}, dictation: () => null }}
-  />
-);
+const scope = captureScope(session);
+const field = <QuickWrite about={null} focusSearch={() => {}} home={{ scope, onSaved: () => {} }} />;
 const pill = () => screen.findByRole("button", { name: /Куда пойдёт/ });
 
 /** The crystals named by the batches sent from here on. */
@@ -95,7 +92,7 @@ test.each<[string, string, ReactNode, (user: UserEvent) => Promise<void>]>([
   ["the list", "/records", <RecordList key="list" folder={null} title="Все записи" />, switched],
   ["search", "/search", <SearchResults key="search" params={search} />, switched],
   ["the map", "/", <HomeMap key="map" />, switched],
-  ["the list under the field", "/", <ThoughtSuggestions key="near" text="" scope="one" />, switched],
+  ["the list under the field", "/", <ThoughtSuggestions key="near" text="" scope={scope} />, switched],
   [
     "the tree",
     "/",

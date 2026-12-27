@@ -161,15 +161,16 @@ def test_a_card_is_no_page_of_a_catalyst_revision(kb):
     assert note in pages and got not in pages
 
 
-def test_an_old_review_item_of_a_card_never_reaches_the_keeper(kb):
-    got = records.commit(kb, [Item("atom", card("Метеостанции", cards_support.SAMPLES["book"]))], agent=BOT)
-    note = records.commit(kb, [Item("atom", {"kind": "fact", "label": {"ru": "Кронштейн"},
-                                             "summary_plain": {"ru": "Кронштейн."}})], agent=BOT)
-    at = datetime.now(timezone.utc)
-    for done in (got, note):
-        rev = done.revisions[0]
-        with kb.transaction():
-            review.insert_item(kb, "atom", rev.record_id, rev.revision_id, "semantic", changeset_id=None, details={},
-                               agent=BOT, at=at)
-    claimed = review.claim(kb, agent=verify.KEEPER, reasons=["semantic"], limit=10, public_only=True)
-    assert [c["record_id"] for c in claimed] == [note.revisions[0].record_id]
+def test_an_old_review_item_of_a_card_never_reaches_the_keeper(kb, store, docs):
+    note = written(kb, store, docs, fact(), agent=BOT)
+    body = card("Метеостанции", cards_support.SAMPLES["book"])
+    body["sources"] = kb.execute("SELECT payload->'sources' FROM atom_current WHERE id = %s",
+                                 (note["revision_id"],)).fetchone()[0]
+    got = records.commit(kb, [Item("atom", body)], agent=BOT).revisions[0]
+    kb.execute("UPDATE source SET verdict = 'ok', checked_at = now() WHERE atom_revision_id = %s",
+               (got.revision_id,))
+    with kb.transaction():
+        review.insert_item(kb, "atom", got.record_id, got.revision_id, "semantic", changeset_id=None, details={},
+                           agent=BOT, at=datetime.now(timezone.utc))
+    claimed = review.claim(kb, agent=verify.KEEPER, limit=10, run_id=run_id(kb, "verifier"))
+    assert [c["record_id"] for c in claimed] == [note["record_id"]]

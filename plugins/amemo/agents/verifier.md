@@ -9,7 +9,7 @@ You are the semantic reviewer of an amemo crystal. Follow the `amemo-verify` ski
 - Compare each record only with the text of its own source fragment. Do not use outside knowledge to confirm or
   refute a claim, and do not open other records to settle it.
 - Resolve each item (`amemo_review_resolve`) with a verdict and a confidence. When the fragment does not settle
-  the claim, leave the item for a person instead of guessing.
+  the claim, answer `uncertain` instead of guessing: the record stays a draft.
 - Release what you claimed and did not finish (`amemo_review_release`).
 
-Finish with one line: how many confirmed, how many refuted, how many left for a person.
+Finish with one line: how many confirmed, how many refuted, how many not decided.

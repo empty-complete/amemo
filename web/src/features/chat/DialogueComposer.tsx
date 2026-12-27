@@ -61,6 +61,7 @@ export function DialogueComposer({
   onThread,
   onLegacy,
   legacyReady,
+  legacySending = false,
   composerRef,
   threadsKey,
   contextOnly = false,
@@ -70,6 +71,7 @@ export function DialogueComposer({
   onThread: (id: string) => void;
   onLegacy?: (text: string) => void;
   legacyReady: boolean;
+  legacySending?: boolean;
   contextOnly?: boolean;
   composerRef?: Ref<ComposerHandle>;
   threadsKey: unknown[];
@@ -88,7 +90,11 @@ export function DialogueComposer({
   const entries = state.entries ?? live;
   const qc = useQueryClient();
   const [caret, setCaret] = useState(0);
-  const token = mentionAt(state.text.slice(0, caret));
+  const atCaret = mentionAt(state.text.slice(0, caret));
+  const picked =
+    atCaret &&
+    entries.some((e) => e.kind === "mention" && e.type === atCaret.kind && atCaret.q === `${e.label} `);
+  const token = picked ? null : atCaret;
   const filterId = (type: string) =>
     entries.flatMap((e) => (e.kind === "mention" && e.type === type ? [e.id] : [])).at(-1);
   const crystalFilter = filterId("crystal"),
@@ -102,6 +108,17 @@ export function DialogueComposer({
     getNextPageParam: (last) => last.next ?? undefined,
     retry: false,
   });
+  const choices = suggestions.data?.pages
+    .flatMap((p) => p.items)
+    .map((item) => {
+      // a built-in role without a name of the person's own: its name in the language of the screen
+      const label =
+        token?.kind === "role" && item.label === item.id
+          ? t(`search.writerRole.${item.id}`, { defaultValue: item.label })
+          : item.label;
+      return { ...item, label };
+    });
+  const first = token ? choices?.[0] : undefined;
   const pick = useMutation({
     mutationFn: async (item: { id: string; label: string }) => {
       if (!token) return;
@@ -181,7 +198,8 @@ export function DialogueComposer({
       }
       // /ontology in plain words: one ontologist run for the crystal; a built-in name or JSON is previewed here
       let ontologyWords: { crystal: string; message: string } | null = null;
-      if (/^\/ontology(?:\s|$)/.test(text)) {
+      const command = /^\/([a-z][a-z0-9_]*)(?:\s|$)/.exec(text)?.[1];
+      if (command === "ontology") {
         const crystals = entries.filter((e) => e.kind === "mention" && e.type === "crystal");
         const crystal = crystals[0];
         if (
@@ -220,7 +238,6 @@ export function DialogueComposer({
             ...contextPayload(text, await renewed(entries, langOf(i18n.language))),
             ui_language: langOf(i18n.language),
           };
-      const command = /^\/([a-z][a-z0-9_]*)(?:\s|$)/.exec(text)?.[1];
       const role = entries.find(
         (e) =>
           e.kind === "mention" &&
@@ -294,25 +311,11 @@ export function DialogueComposer({
         />
         {token && (
           <div className="chat-chips">
-            {suggestions.data?.pages
-              .flatMap((p) => p.items)
-              .map((item) => {
-                // a built-in role without a name of the person's own: its name in the language of the screen
-                const label =
-                  token.kind === "role" && item.label === item.id
-                    ? t(`search.writerRole.${item.id}`, { defaultValue: item.label })
-                    : item.label;
-                return (
-                  <button
-                    type="button"
-                    className="chat-chip"
-                    key={item.id}
-                    onClick={() => pick.mutate({ ...item, label })}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
+            {choices?.map((item) => (
+              <button type="button" className="chat-chip" key={item.id} onClick={() => pick.mutate(item)}>
+                {item.label}
+              </button>
+            ))}
             {suggestions.hasNextPage && (
               <button type="button" onClick={() => void suggestions.fetchNextPage()}>
                 {t("dialogue.more")}
@@ -380,16 +383,16 @@ export function DialogueComposer({
       <Composer
         ref={field}
         value={state.text}
+        resumeKey={key}
+        sending={send.isPending || legacySending}
+        onPick={first ? () => !pick.isPending && pick.mutate(first) : undefined}
         onChange={(value) => writeDraft(owner, key, value)}
         onCaret={setCaret}
         onSend={() => {
           if (team) openTeam();
           else if (research) researchCard.current?.find();
           else if (scoped) send.mutate();
-          else if (onLegacy) {
-            onLegacy(state.text);
-            updateDraft(key, { text: "", entries: null });
-          }
+          else onLegacy?.(state.text);
         }}
         canSend={
           team ||

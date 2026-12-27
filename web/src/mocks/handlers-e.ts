@@ -101,8 +101,11 @@ export const handlersE = [
       ) as components["schemas"]["ReviewItem"][];
     const doc = p.get("object") || undefined;
     const about = p.get("about") || undefined;
+    // названная причина показывает человеку все её пункты (amemo/review_queue.py)
+    const forPerson = (it: components["schemas"]["ReviewItem"]) =>
+      it.reason !== "semantic" || Boolean(p.get("reason"));
     const visible = (it: components["schemas"]["ReviewItem"]) =>
-      who === "all" || (who === "model") === (it.reason === "semantic");
+      who === "all" || (who === "model" ? it.reason === "semantic" : forPerson(it));
     const scope = filterItems(rows, { object: doc, about });
     const filtered = scope.filter(visible);
     const offset = Number(p.get("cursor"));
@@ -113,7 +116,7 @@ export const handlersE = [
       next_cursor: offset + limit < filtered.length ? String(offset + limit) : null,
       counts: {
         total: filtered.length,
-        person: scope.filter((it) => it.reason !== "semantic").length,
+        person: scope.filter(forPerson).length,
         model: scope.filter((it) => it.reason === "semantic").length,
       },
       facets: {
@@ -326,7 +329,8 @@ export const handlersE = [
           ? [{ name: "mine", version: "1", digest: "sha256-c1:mine" }]
           : []),
       ],
-      review_open: open().length,
+      review_open: open().filter((i) => i.reason !== "semantic").length,
+      to_compare: open().filter((i) => i.reason === "semantic").length,
     }),
   ),
   http.get("/api/v1/backups", () => HttpResponse.json(backups)),

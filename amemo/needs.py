@@ -228,24 +228,6 @@ def _by(call: Call, agent: str | None, person) -> dict | None:
 
 # --- questions about records ---
 
-def lane_sql(ri: str = "ri") -> str:  # merged with review.lane_sql
-    """The lane of an open item: person or quiet. The atom a and the revision rv of the item stand beside it. A person
-    is asked about an edit, another version, an import that waits, a refuted record, two values, a departure from what
-    a person decided, and a kind whose own pack says «always ask»."""
-    return (
-        f"CASE WHEN {ri}.reason IN ('edit', 'divergence') OR ({ri}.reason = 'imported' "
-        "AND rv.review_state = 'pending') THEN 'person' "
-        f"WHEN {ri}.reason = 'semantic_doubt' AND {ri}.details->>'outcome' = 'refuted' THEN 'person' "
-        f"WHEN {ri}.reason = 'high_risk' AND ({ri}.details->'risk' ? 'conflict' "
-        "OR (a.kind = 'deviation' AND EXISTS (SELECT 1 FROM link l JOIN atom d ON d.id = l.dst_atom "
-        "WHERE l.src_atom = a.id AND l.rel = 'supersedes' AND l.retired_at IS NULL AND d.crystal = a.crystal "
-        "AND d.status NOT IN ('rejected', 'deprecated', 'superseded') AND (d.status = 'verified' "
-        f"OR starts_with(coalesce({authorship.origin_sql('atom', 'd.id')}, ''), 'person:')))) "
-        "OR EXISTS (SELECT 1 FROM concept k WHERE k.scheme = 'kind' AND k.code = a.kind "
-        f"AND k.origin NOT IN ('schema', 'core', 'team') AND {ri}.details->'risk' ? "
-        "('template:' || k.code || ':always'))) THEN 'person' ELSE 'quiet' END")
-
-
 @dataclass
 class Text:
     """The current text of a record."""
@@ -284,12 +266,18 @@ def _texts(conn, ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, Text]:
         "JOIN atom a ON a.id = c.atom_id WHERE c.atom_id = ANY(%s::uuid[])", (list(set(ids)),)).fetchall()}
 
 
+# the reasons a person is asked for; which of their items are a person's, says review.lane_sql
+PERSONS = ("edit", "divergence", "imported", "semantic_doubt", "high_risk", *review.MANUAL_REASONS)
+
+
 def _case_of(i: Asked) -> str | None:
     waits = {"divergence": "versions", "edit": "edit", "imported": "import"}
     if i.reason in waits:
         return waits[i.reason] if i.pending else None
     if i.pending:
         return None                         # the edit itself is the question
+    if i.reason in review.MANUAL_REASONS:
+        return "rule"                       # the person put the record here themself
     if i.reason == "semantic_doubt":
         return "refuted"
     if "conflict" in (i.details.get("risk") or []):
@@ -300,17 +288,16 @@ def _case_of(i: Asked) -> str | None:
 def _asked(call: Call, kind: str) -> list[tuple[Asked, Text]]:
     """The open items of one case with the text that stands now, newest first."""
     def read():
-        lane = getattr(review, "lane_sql", lane_sql)("ri")
         found = [Asked(*r) for r in call.conn.execute(
             "SELECT ri.id, ri.reason, ri.record_id, ri.atom_revision_id, ri.changeset_id, ri.details, ri.created_at, "
             "a.kind, a.crystal, rv.n, rv.review_state = 'pending', rv.payload, rv.recorded_at, cs.agent, cs.person, "
             "act.label FROM review_item ri JOIN atom a ON a.id = ri.record_id JOIN atom_revision rv "
             "ON rv.id = ri.atom_revision_id LEFT JOIN changeset cs ON cs.id = coalesce(ri.changeset_id, "
             "rv.changeset_id) LEFT JOIN activity act ON act.id = cs.activity WHERE ri.state = ANY(%(open)s) "
-            "AND ri.reason IN ('edit', 'divergence', 'imported', 'semantic_doubt', 'high_risk') "
+            "AND ri.reason = ANY(%(reasons)s) "
             "AND a.crystal = ANY(%(here)s) AND a.status <> ALL(%(closed)s) "
-            f"AND {review.visible_item()} AND {lane} = 'person' ORDER BY ri.created_at DESC, ri.id DESC",
-            {"open": list(review.OPEN), "here": list(_here(call)),
+            f"AND {review.visible_item()} AND {review.lane_sql()} = 'person' ORDER BY ri.created_at DESC, ri.id DESC",
+            {"open": list(review.OPEN), "here": list(_here(call)), "reasons": list(PERSONS),
              "closed": list(review.CLOSING_STATUSES)}).fetchall()]
         texts = _texts(call.conn, (i.record for i in found))
         out: dict[str, list[tuple[Asked, Text]]] = {}
@@ -555,9 +542,16 @@ def _versions(call: Call) -> list[Row]:
 
 
 def _rule(call: Call) -> list[Row]:
-    return [Row("rule", str(i.id), i.at, _by(call, i.agent, i.person), _crystal(call, i.crystal),
-                [_ref(i.record, i.payload)], {"kind": _named(call, "kind", i.kind, i.crystal)},
-                held={"items": [i.id], "records": [i.record]}) for i, _ in _asked(call, "rule")]
+    """A kind that always asks, or a record the person put into the queue themself: nobody else asks then (who and kind
+    are null)."""
+    out = []
+    for i, _ in _asked(call, "rule"):
+        own = i.reason in review.MANUAL_REASONS
+        out.append(Row("rule", str(i.id), i.at, None if own else _by(call, i.agent, i.person),
+                       _crystal(call, i.crystal), [_ref(i.record, i.payload)],
+                       {"kind": None if own else _named(call, "kind", i.kind, i.crystal)},
+                       held={"items": [i.id], "records": [i.record]}))
+    return out
 
 
 def _answered(call: Call) -> list[Row]:

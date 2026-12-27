@@ -225,7 +225,7 @@ const keyboard = await installed(
     const first = `Клавиатура ${runId}`;
     const last = "Second line cafe\u0301";
     await page.keyboard.insertText(first);
-    await page.keyboard.press("Enter");
+    await page.keyboard.press("Shift+Enter");
     await page.keyboard.insertText(last);
     await expect(field).toHaveValue(`${first}\n${last}`);
     await page.screenshot({ path: join(report, "keyboard.png") });

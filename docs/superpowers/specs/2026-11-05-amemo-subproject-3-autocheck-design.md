@@ -45,7 +45,7 @@
 | Тело совпало с текущей ревизией | Статус и очередь не меняются, обновляются только итоги сверки |
 | Правка записи, проверенной человеком | Ревизия ждёт решения (`review_state = pending`), текущей не становится; пункт `edit` |
 | Правка выведенной из оборота записи | Ошибка `retired_record`: сначала вернуть статус |
-| Высокий риск | Правила `high_risk` в шаблонах пакетов (`always`, `numeric`); противоречие уровня 3 и сомнение уровня 5 — всегда. Ядро помечает так вид `decision` |
+| Вопрос человеку | С 0.1.0a20 — только противоречие уровня 3, отклонение от записи человека, `always` его собственного шаблона и опровержение уровня 5. Замечание и остальной риск (`numeric`, `low_confidence`) оставляют черновик: его сравнивает с источником Каталист |
 | Единицы | Грамматика UCUM и перевод через `ucumvert` (MIT) на pint 0.25. Минимальный Python — 3.11 |
 | xlsx | `openpyxl`: лист — страница, числа — как их показывает формат ячейки |
 | docx | Стандартная библиотека; страницы — по разрывам страниц, в том числе сохранённым Word |
@@ -237,7 +237,7 @@ check.submit(conn, store, docs, proposals, links=(), *, agent, activity=None, re
 - `always` — каждая запись этого вида;
 - `numeric` — атом, в котором есть числа из разд. 4.5.
 
-Ядро получает шаблон `decision` с `high_risk: [always]`; версия пакета ядра — 1.1.0.
+Ядро получает шаблон `decision` с `high_risk: [always]`; версия пакета ядра — 1.1.0. С ядра 2.2.2 (0.1.0a20) этого правила у `decision` нет: решение программы — черновик, как всякая запись. Снимок схемы кристалла хранит прежний шаблон, поэтому `submit` это правило пропускает и там.
 
 ### 3.3. Жёсткие правила
 
@@ -470,13 +470,13 @@ PDF — объект с `media_type = application/pdf` или с именем н
 
 | Запись | Ревизия | Статус |
 |---|---|---|
-| Новая | Текущая | Атом: `needs_review` при предупреждении или риске, иначе `draft`. Сущность: `needs_review` при предупреждении или риске, иначе `auto_verified` |
+| Новая | Текущая | `needs_review`, если есть вопрос человеку (противоречие, отклонение от его записи, `always` его шаблона). Иначе атом — `draft`; объект без источника и основания — `auto_verified`, а при предупреждении или риске — `draft` |
 | `draft`, `needs_review`, `auto_verified`, `rejected` | Текущая | Как у новой |
 | `verified` | Ждёт решения (`pending`); текущая не меняется | Не меняется |
 | `deprecated`, `superseded` | — | Ошибка `retired_record` |
 | Любая, тело совпало с текущей (`created = false`) | Новой нет | Не меняется, пункты не ставятся |
 
-Предупреждение — замечание `warning`; `info` на статус не влияет. Риск — список строк: `template:<code>:always`, `template:<code>:numeric`, `conflict`; `<code>` — вид атома или класс сущности (правила риска сведены по всей цепочке шаблонов, применённые шаблоны перечислены в `templates` отчёта).
+Предупреждение — замечание `warning`; вопросом человеку оно не бывает; `info` на статус не влияет. Риск — список строк: `template:<code>:always`, `template:<code>:numeric`, `conflict`; `<code>` — вид атома или класс сущности (правила риска сведены по всей цепочке шаблонов, применённые шаблоны перечислены в `templates` отчёта).
 
 `records.commit` меняет статус существующей записи раньше, чем узнаёт, что тело не изменилось. Поэтому `submit` не передаёт `Item.status` существующим записям. Статус ставится после `commit` и только у ревизий с `created = true` — через `records.set_status_locked` в той же транзакции, запись уже заблокирована. Новым записям начальный статус передаётся через `Item.status`, как раньше.
 
@@ -484,12 +484,12 @@ PDF — объект с `media_type = application/pdf` или с именем н
 
 | Итог | Пункт |
 |---|---|
-| Атом `draft` | `semantic` — ждёт уровня 5 |
-| Атом или сущность `needs_review` с риском | `high_risk` |
-| Атом или сущность `needs_review` без риска | `warning` |
+| Есть риск | `high_risk` |
+| Есть предупреждение, риска нет | `warning` |
+| Атом `draft` без риска и предупреждений | `semantic` — ждёт уровня 5 |
 | Правка проверенной записи | `edit` |
-| Сущность `auto_verified`, попавшая в выборку | `audit` |
-| Источник ссылается не на последнюю версию объекта | `source_changed` (разд. 7.5, шаг 6) |
+| Объект `auto_verified`, попавший в выборку, когда включена вторая модель | `audit` |
+| Источник ссылается не на последнюю версию объекта, и не все цитаты стоят в её тексте | `source_changed` (разд. 7.5, шаг 6) |
 
 `details` пункта — коды замечаний записи, риск, кандидаты уровней 3 и 4; у `source_changed` — своя форма (разд. 8.8).
 
@@ -508,7 +508,7 @@ PDF — объект с `media_type = application/pdf` или с именем н
 
 ### 7.4. Аудит
 
-Аудит выбирает записи, перешедшие в `auto_verified`: сущность при записи, атом — после подтверждения уровня 5 (часть 3b).
+Аудит выбирает записи, перешедшие в `auto_verified`: сущность при записи, атом — после подтверждения уровня 5 (часть 3b). Он — работа второй модели: пока «Проверять другой моделью» выключено, выборки нет.
 
 Выборка детерминирована. Берутся первые 8 байт `sha256("amemo-audit" ‖ revision_id)`, читаются как число и делятся на 2⁶⁴. Если результат меньше `AUDIT_RATE = 0.02`, запись идёт в аудит.
 
@@ -568,13 +568,18 @@ PDF — объект с `media_type = application/pdf` или с именем н
 | Причина | Откуда | Кто решает | Исходы |
 |---|---|---|---|
 | `semantic` | Атом `draft` | Модель (кроме автора пакета) — все четыре исхода; человек — `confirmed`, `refuted` | см. 8.5 |
-| `warning` | Предупреждения уровней 1–4 | `person:` | `confirmed`, `refuted` |
-| `high_risk` | Риск записи | `person:` | `confirmed`, `refuted` |
-| `semantic_doubt` | Уровень 5 не подтвердил | `person:` | `confirmed`, `refuted` |
+| `warning` | Предупреждения уровней 1–4 | `person:`, Каталист в обходе | `confirmed`, `refuted` |
+| `high_risk` | Риск записи | `person:`, Каталист в обходе | `confirmed`, `refuted` |
+| `semantic_doubt` | Уровень 5 опроверг | `person:` | `confirmed`, `refuted` |
 | `edit` | Правка записи, проверенной человеком | `person:` | `confirmed`, `refuted` |
-| `source_changed` | Ссылка на старую версию объекта | `person:` | `confirmed`, `refuted` |
+| `source_changed` | Ссылка на старую версию объекта | `person:`, Каталист в обходе | `confirmed`, `refuted` |
 | `audit` | Выборка аудита | `person:` | `confirmed`, `refuted` |
 | `calibration` | Поставлен вручную | `person:` | `confirmed`, `refuted` |
+
+**Чей пункт** решает дорожка (`review.lane_sql`, 0.1.0a20). Она вычисляется, а не хранится: пришёл файл — пункт перешёл сам.
+- `person` — вопрос человеку: чужая правка, расхождение, ждущая загрузка, опровергнутое, противоречие, отклонение от записи человека, `always` его шаблона, запись, которую он сам поставил в очередь (`enqueue`). Эти пункты считает `review_open` в `GET /base`.
+- `catalyst` — у записи есть цитата, найденная в файле, и она не Каталиста: он сравнит её в своём обходе. Их считает `to_compare`.
+- `quiet` — сравнить не с чем или некому, как и пара дублей, выборка аудита и пункт, который программа поставила за человека (`details.made`: `copy` — личная копия, `own` — своя версия, `back` — «Вернуть»): пункт ждёт молча. О копии облачного кристалла спрашивает его сервер.
 
 Исключение автора действует только для `semantic`. Его смысл — модель не подтверждает свой же текст. Человек вправе подтвердить свою правку: в личной базе других проверяющих нет.
 
@@ -627,8 +632,9 @@ review.resolve(conn, item_id, outcome, *, agent, confidence=None, note=None, now
 
 | Причина | Исход | Ожидаемый статус | Последствие |
 |---|---|---|---|
-| `semantic` (модель) | `confirmed` и `confidence ≥ SEMANTIC_MIN_CONFIDENCE` (0,8) | `draft` | `auto_verified`, выборка аудита |
-| `semantic` (модель) | иначе | `draft` | `needs_review`, пункт `semantic_doubt` |
+| `semantic` (модель), у Каталиста в обходе — вся дорожка `catalyst` | `confirmed` и `confidence ≥ SEMANTIC_MIN_CONFIDENCE` (0,8) | любой, кроме поставленного человеком и ждущего его ответа | `auto_verified`, выборка аудита |
+| `semantic` (модель) | `refuted` и `confidence ≥ 0,8` | любой, кроме `verified` | `needs_review`, пункт `semantic_doubt`; у `verified` — только пункт |
+| `semantic` (модель) | иначе | любой, кроме поставленного человеком | Вердикт `uncertain`, `draft`; никого не спрашивают |
 | `semantic` (человек) | `confirmed` / `refuted` | любой, кроме выведенных из оборота | `verified` / `rejected` |
 | `edit` | `confirmed` / `refuted` | любой, ревизия `pending` | `records.decide(accept=True / False)`; его `transaction()` — точка сохранения; статус записи не меняется (спецификация 3c, разд. 5) |
 | Кроме `edit`, у ждущей ревизии (`review_state = pending`) | `confirmed` | любой | Только вердикт: статус не меняется, другие пункты не закрываются — о правке решает её пункт `edit` |
@@ -639,10 +645,10 @@ review.resolve(conn, item_id, outcome, *, agent, confidence=None, note=None, now
 
 ### 8.6. Ручная постановка
 
-`review.enqueue(conn, ref, reason, *, agent, note=None)` ставит пункт на текущую ревизию записи:
+`review.enqueue(conn, ref, reason, *, agent, note=None, made=None)` ставит пункт на текущую ревизию записи:
 - причины — `calibration` или `audit`;
 - ставит только `person:`;
-- открытый пункт с той же причиной не дублируется — возвращается его id.
+- открытый пункт с той же причиной не дублируется — возвращается его id; пункт, который ждёт молча, вопрос человека заменяет.
 
 ### 8.7. Метрики
 
@@ -663,7 +669,7 @@ review.resolve(conn, item_id, outcome, *, agent, confidence=None, note=None, now
 
 `objects.ingest` создаёт версию `n > 1` существующего объекта и в той же транзакции (под исключительной блокировкой объектов) вызывает `review.on_new_version(conn, object_id, n, *, agent, at)`.
 
-Пункты `source_changed` получают текущие и ждущие решения ревизии атомов и сущностей, которые ссылаются на объект с версией меньше `n`: ждущая правка, принятая позже, иначе осталась бы со ссылкой на старую версию без пересмотра. Записи со статусом `rejected`, `deprecated` и `superseded` пропускаются.
+Пункты `source_changed` получают текущие и ждущие решения ревизии атомов и сущностей, которые ссылаются на объект с версией меньше `n`: ждущая правка, принятая позже, иначе осталась бы со ссылкой на старую версию без пересмотра. Записи со статусом `rejected`, `deprecated` и `superseded` пропускаются. Пропускается и запись, все цитаты которой стоят в тексте новой версии; если текст прочитали позже, её пункт закрывается сам (`moved.arrived`).
 
 `details` у `source_changed` — одна форма и у пакета (разд. 7.5, шаг 6), и у новой версии: `{"objects": [{"object": "obj:…", "from": [старые версии по возрастанию], "to": n}]}` — по одному элементу на объект, `to` — последняя версия на момент постановки. Тело пункта неизменяемо: версия, появившаяся при открытом пункте, его не меняет и второго не ставит. Замечаний, риска и кандидатов пакета в этих `details` нет.
 
@@ -766,11 +772,11 @@ review.resolve(conn, item_id, outcome, *, agent, confidence=None, note=None, now
 | Таблица на настоящей странице | Тестовый PDF: числа таблицы на её странице находятся; при ссылке на соседнюю страницу — `number_not_found`; при диапазоне «2–3» — находятся | `test_check_level2.py::test_number_found_on_page`, `::test_number_not_found_violation`, `::test_number_on_page_of_range` |
 | Числа | `0,17` / `0.17`, «1 200», `−5` и `–5` находятся; «5–10» и «5 – 10» находят 10; число условия не найдено — предупреждение; `role: derived` — предупреждение вместо ошибки | `test_check_numbers.py::test_decimal_separators`, `::test_digit_groups`, `::test_negative_flush_after_non_digit`, `::test_range_dash_gives_both`, `::test_spaced_dash_gives_both`; `test_check_level2.py::test_number_only_in_qualifiers_warning`, `::test_number_not_found_derived_warning` |
 | Нечёткая цитата | Атом отклонён, `details` — точный текст документа; у сущности — предупреждение | `test_check_level2.py::test_quote_fuzzy`, `::test_entity_fuzzy_warning_and_kept` |
-| Предупреждение → `needs_review` | Источник-переписка: атом `needs_review`, пункт `warning` | `test_check_submit.py::test_message_source_goes_to_person` |
-| Высокий риск всегда к человеку | `decision` без замечаний — `needs_review` и пункт `high_risk`; правило `numeric` пакета-примера; сущность с риском — `needs_review` | `test_check_submit.py::test_decision_is_high_risk`, `::test_rule_with_number_is_numeric_risk`, `::test_entity_with_risk_goes_to_person` |
+| Предупреждение — не вопрос | Источник-переписка: атом `draft`, пункт `warning` | `test_check_submit.py::test_a_remark_is_no_question_to_the_person` |
+| Риск и вопрос | `decision` без замечаний — `draft` и пункт `semantic`; правило `numeric` пакета-примера — `draft` и пункт `high_risk`; `always` своего шаблона — `needs_review`; дорожка каждой причины | `test_check_submit.py::test_a_programs_decision_is_a_draft_like_any_record`, `::test_rule_with_number_is_numeric_risk`, `::test_an_own_always_rule_asks_the_person`; `test_review_lanes.py::test_the_lane_of_every_reason` |
 | Диапазон и противоречие | Значение вне диапазона — `out_of_range`; другое значение той же величины у той же сущности при тех же условиях — `conflict` и риск; при других условиях — нет | `test_check_level3.py::test_range_and_units`, `::test_conflict_with_stored_atom`, `::test_other_qualifiers_no_conflict`; `test_check_submit.py::test_conflict_is_risk_and_goes_to_person` |
 | Дубли | Похожий атом — `duplicate` с кандидатом; без провайдера — только текст и `degraded`; дубль внутри пачки находится | `test_check_level4.py::test_text_duplicate_with_candidate`, `::test_backend_disabled`, `::test_duplicate_inside_batch` |
-| Сущности | Без замечаний — `auto_verified`; похожая — `needs_review` с предложением `same_as` | `test_check_submit.py::test_clean_entity_is_auto_verified_and_complete`, `::test_similar_entity_goes_to_person_with_same_as` |
+| Сущности | Без замечаний — `auto_verified`; похожая — черновик, а пара ждёт решения в пункте `duplicate` | `test_check_submit.py::test_clean_entity_is_auto_verified_and_complete`, `::test_similar_object_is_a_pair_to_decide` |
 | Тело без изменений | Отклонённый атом прислан тем же телом — статус остаётся `rejected`, пунктов нет, итоги сверки обновлены | `test_check_submit.py::test_same_body_keeps_status_and_refreshes_verdicts` |
 | Правка проверенного | Ревизия `pending`, текущая прежняя, пункт `edit`; решение `confirmed` делает её текущей; две ждущие правки — после принятия новой пункт старой устаревает | `test_check_submit.py::test_edit_of_verified_waits_for_person`; `test_review.py::test_edit_confirmed_becomes_current`, `::test_accepting_newer_edit_through_queue_closes_older`, `::test_two_pending_edits_newer_accepted_closes_older_on_claim` |
 | Итоги сверки в `source` | `verdict`, `page`, `anchor`, `checked_at` записаны; все значения входят в `SourceVerdict` | `test_check_submit.py::test_moved_quote_fixes_page_in_source`; `test_check_level2.py::test_verdicts_are_from_schema`, `::test_all_returned_verdicts_in_schema` |
@@ -779,11 +785,11 @@ review.resolve(conn, item_id, outcome, *, agent, confidence=None, note=None, now
 | Порядок блокировок | Параллельные `submit` двух новых агентов по одной записи не встают в тупик; `resolve` и `submit` по одной записи — тоже; `ingest` новой версии во время `submit` даёт пункт `source_changed` ровно один раз | `test_check_submit.py::test_new_agents_editing_one_record_do_not_deadlock`; `test_review.py::test_resolve_and_submit_on_one_record_do_not_deadlock`; `test_review_sources.py::test_ingest_during_write_waits_and_does_not_duplicate`, `::test_ingest_between_resolve_and_write_gives_one_item` |
 | Захват и аренда (3b) | Два параллельных захвата не берут один пункт; истёкшую аренду забирает другой; `release` чужого — ошибка | `test_review.py::test_parallel_claims_get_different_items`, `::test_expired_lease_goes_to_another`, `::test_release` |
 | Права (3b) | Автор не решает `semantic` своего пакета; модель не решает `warning`; человек решает всё, в том числе свою правку | `test_review.py::test_model_gets_only_semantic_and_not_its_own`, `::test_author_model_cannot_resolve_its_semantic`, `::test_warning_rights_and_refute`, `::test_person_author_gets_own_semantic`, `::test_person_edit_of_verified_needs_no_confirmation`, `::test_person_gets_everything` |
-| Решение (3b) | `semantic confirmed` 0,9 → `auto_verified`; 0,5 → `needs_review` и `semantic_doubt`; `refuted` человека → `rejected`; решение человека закрывает остальные пункты ревизии; модель по `semantic` после решения человека статус не меняет | `test_review.py::test_model_confirms_semantic_with_high_confidence`, `::test_semantic_threshold_is_inclusive`, `::test_model_doubt_goes_to_person`, `::test_person_on_semantic`, `::test_person_decision_closes_other_items_of_revision`, `::test_model_verdict_without_status_change_when_status_moved`, `::test_edit_decided_even_when_status_moved`; `test_review_sources.py::test_confirmed_source_changed_on_pending_edit_is_only_a_verdict`, `::test_refuted_source_changed_on_pending_edit_declines_the_edit` |
+| Решение (3b) | `semantic confirmed` 0,9 → `auto_verified`; 0,5 → `draft`, никого не спрашивают; `refuted` 0,95 → `needs_review` и `semantic_doubt`; `refuted` человека → `rejected`; решение человека закрывает остальные пункты ревизии; модель по `semantic` после решения человека статус не меняет | `test_review.py::test_model_confirms_semantic_with_high_confidence`, `::test_semantic_threshold_is_inclusive`, `::test_a_models_doubt_asks_nobody`, `::test_a_models_refutation_asks_the_person`, `::test_person_on_semantic`, `::test_person_decision_closes_other_items_of_revision`, `::test_a_models_verdict_never_changes_the_status_a_person_gave`, `::test_edit_decided_even_when_status_moved`; `test_review_sources.py::test_confirmed_source_changed_on_pending_edit_is_only_a_verdict`, `::test_refuted_source_changed_on_pending_edit_declines_the_edit` |
 | Устаревание (3b) | Новая ревизия закрывает пункты старой; решение по устаревшему пункту — `ReviewError` | `test_check_submit.py::test_edit_of_draft_replaces_semantic_item`; `test_review.py::test_stale_item_is_closed_on_claim`, `::test_stale_item_is_closed_on_resolve` |
-| Аудит | При `AUDIT_RATE = 1.0` пункт `audit` появляется у сущности (3a) и у атома после уровня 5 (3b); при `0.0` — нет | `test_check_submit.py::test_entity_audit_sample`, `::test_clean_entity_is_auto_verified_and_complete`; `test_review.py::test_auto_verified_atom_may_go_to_audit`, `::test_model_confirms_semantic_with_high_confidence` |
+| Аудит | При `AUDIT_RATE = 1.0` пункт `audit` появляется у сущности (3a) и у атома после уровня 5 (3b); при `0.0` — нет | `test_check_submit.py::test_the_audit_sample_is_drawn_only_for_a_second_model`, `::test_clean_entity_is_auto_verified_and_complete`; `test_review.py::test_auto_verified_atom_may_go_to_audit`, `::test_model_confirms_semantic_with_high_confidence` |
 | Метрики (3b) | `stats` на подготовленных данных считает очередь, возраст, решённое, отклонённые коды, источники и аудит; пустая база — нули | `test_review_stats.py::test_stats_all_sections`, `::test_empty_base_gives_zeros_and_none` |
-| Новая версия объекта (3b) | Изменённый файл → пункты `source_changed` у текущих ревизий со ссылкой на старую версию; повторный приём не дублирует их | `test_review_sources.py::test_new_version_queues_current_atom_and_entity`, `::test_pending_edit_on_old_version_is_queued_too`, `::test_closed_record_is_skipped`, `::test_repeated_ingest_and_third_version_do_not_duplicate` |
+| Новая версия объекта (3b) | Изменённый файл → пункты `source_changed` у текущих ревизий со ссылкой на старую версию, чьих цитат в новой нет; повторный приём не дублирует их | `test_review_sources.py::test_new_version_queues_current_atom_and_object`, `::test_only_the_record_whose_quote_left_the_text_is_asked_about`, `::test_pending_edit_on_old_version_is_queued_too`, `::test_closed_record_is_skipped`, `::test_repeated_ingest_and_third_version_do_not_duplicate` |
 | Неизменяемость | `verification` нельзя изменить или удалить; у `review_item` запрещённый переход отвергает триггер | `test_check_sql.py::test_verification_constraints`, `::test_item_body_cannot_change`, `::test_closed_item_stays_closed`, `::test_allowed_transitions`, `::test_delete_and_truncate_are_forbidden` |
 | PostgreSQL 18 и 16 | Все тесты базы — на обеих версиях | фикстура `pg` в conftest.py — параметры по `AMEMO_TEST_DSNS`; CI — оба сервера |
 

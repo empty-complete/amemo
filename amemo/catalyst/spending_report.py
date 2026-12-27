@@ -31,8 +31,8 @@ RESULTS = {
     "tidying": "SELECT count(*) FILTER (WHERE state = 'applied'), "
                "count(*) FILTER (WHERE state IN ('rejected', 'withdrawn')), count(*) FILTER (WHERE state = 'pending') "
                f"FROM enrich_proposal WHERE proposer_run_id = ANY(%(passes)s::uuid[]) AND {_COUNTED}",
-    # what the pass confirmed itself, and its advice to the person: followed, not followed, not looked at; a decision
-    # that was undone stands again as an open item with the same advice
+    # what the pass confirmed itself, and what it refuted (its advice to the person is «reject»): followed, not
+    # followed, not answered; a decision that was undone stands again as an open item with the same advice
     "records_check": """
         WITH advice AS (
             SELECT DISTINCT ON (v.review_item_id) v.review_item_id, v.recommend FROM catalyst_verdict v

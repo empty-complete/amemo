@@ -82,7 +82,7 @@ test("Retry reacquires the session after the service rejects an expired cookie",
   await expect(sheet.getByRole("alert").filter({ hasText: /Only a person|только человек/i })).toBeVisible();
   await expect(sheet.getByRole("textbox")).toHaveValue(text);
   const retry = submitResponse();
-  await sheet.getByRole("button", { name: /^(Retry|Повторить)$/ }).click();
+  await sheet.getByRole("button", { name: /^(Remember|Запомнить)$/ }).click();
   const accepted = await retry;
   expect(accepted.status()).toBe(200);
   const [{ ref }] = (await accepted.json()).records;

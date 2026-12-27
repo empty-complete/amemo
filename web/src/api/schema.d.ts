@@ -11348,7 +11348,8 @@ export interface components {
                 file: string | null;
             };
             rule?: {
-                kind: components["schemas"]["NeedNamed"];
+                /** @description The kind that always asks; null — the person put the record into the queue */
+                kind: null | components["schemas"]["NeedNamed"];
             };
             refused?: {
                 /** @description The words of the server */
@@ -12640,7 +12641,10 @@ export interface components {
                 digest?: string;
             }[];
             counts?: Record<string, never>;
+            /** @description Questions about records that wait for the person (the tab «Вам» of the review); GET /needs has the other questions too and counts a group as one */
             review_open?: number;
+            /** @description Records Catalyst can still compare with their sources, the number of verification.open_semantic in GET /maintenance; absent from a service before 0.1.0a20 */
+            to_compare?: number;
         };
         FormField: {
             key: string;
@@ -12917,7 +12921,7 @@ export interface components {
             /** @description What came of the work of these runs; a kind of work without a result is left out */
             results: {
                 /**
-                 * @description links and tidying — proposals of the links pass; records_check — records it confirmed and its advice to the person; texts — texts offered in the chat
+                 * @description links and tidying — proposals of the links pass; records_check — records it confirmed, and those it refuted as the person answered them; texts — texts offered in the chat
                  * @enum {string}
                  */
                 work: "links" | "tidying" | "records_check" | "texts";
@@ -12987,12 +12991,12 @@ export interface components {
             /** Format: uuid */
             id: string;
             /**
-             * @description defaults — the message about the new defaults; the others are offers: links are rarely kept, nobody reads the advice, the checks find no fault, an expensive model fills the cards, the weekly limit ran out three weeks in a row, there is plenty of it
+             * @description defaults — the message about the new defaults; the others are offers: links are rarely kept, the checks find no fault, an expensive model fills the cards, the weekly limit ran out three weeks in a row, there is plenty of it
              * @enum {string}
              */
-            kind: "defaults" | "links" | "advice" | "clean" | "cards" | "limit" | "plenty";
+            kind: "defaults" | "links" | "clean" | "cards" | "limit" | "plenty";
             seen: boolean;
-            /** @description The numbers of the sentence. links: percent of the tokens, kept, of; advice: count; clean: clean, of; empty for the others */
+            /** @description The numbers of the sentence. links: percent of the tokens, kept, of; clean: clean, of; empty for the others */
             data: {
                 [key: string]: number;
             };
@@ -13009,8 +13013,6 @@ export interface components {
             week_share?: number | null;
             /** @description Links are looked for once a week */
             links_weekly?: boolean;
-            /** @description No new advice until fewer than ten wait */
-            advice_paused?: boolean;
             /** @description Records per pass */
             verify_budget?: number;
             /** @description client:model that fills the document cards; null — the one of Catalyst */
@@ -13144,11 +13146,11 @@ export interface components {
                  * @description Only in exchanges saved before entities became atoms (0029); always 0
                  */
                 entities?: number;
-                /** @description Open review items by reason */
+                /** @description Questions that wait for the person, by reason */
                 review_reasons?: {
                     [key: string]: number;
                 };
-                /** @description Age of the oldest open review item in days */
+                /** @description Age of the oldest of these questions in days */
                 review_oldest_days?: number | null;
                 objects: number;
                 links: number;
@@ -13337,7 +13339,7 @@ export interface components {
             };
             runs: components["schemas"]["MaintenanceRun"][];
             /**
-             * @description «Каталист проверяет записи»: the pass checks semantic review items against their sources and recommends on the rest; off by default until the owner turns it on
+             * @description «Каталист проверяет записи»: the pass compares records of programs with their sources and asks the person only about a refuted one; off by default until the owner turns it on
              * @default false
              */
             catalyst_verifies: boolean;
@@ -13346,9 +13348,12 @@ export interface components {
                 enabled: boolean;
                 /** @description Items per pass, 1-500; 100 by default */
                 budget: number;
-                /** @description Open semantic items Catalyst may check (not its own records) */
+                /** @description Records Catalyst can still compare with their sources (not its own) */
                 open_semantic: number;
-                /** @description Open items for a person without Catalyst's recommendation yet */
+                /**
+                 * @deprecated
+                 * @description Always 0: Catalyst no longer advises on the person's items
+                 */
                 open_other: number;
                 last_handled: number;
                 last_runs: number;
@@ -22308,6 +22313,7 @@ export interface operations {
         parameters: {
             query?: {
                 state?: "open" | "done";
+                /** @description person: open questions, or every item of the named reason; model: records Catalyst compares with their sources */
                 who?: "person" | "model" | "all";
                 reason?: components["schemas"]["ReviewReason"];
                 object?: string;

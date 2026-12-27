@@ -15,9 +15,10 @@ DEFAULT_PERSONAL из списка не убирается.
 
 Отклонение (вид deviation, пакет team) выводит из оборота исходную запись — supersede — только когда отклонение
 стало проверенным (verified), и от имени того, кто его таким сделал: человек записал его сам (check._write) или
-подтвердил пункт проверки (review._apply). Модель отклонение не принимает: шаблон high_risk: [always] ставит его в
-needs_review, пункт решает только человек. Копия командного кристалла не выводит ничего — это делает сервер, копия
-получает статус обменом.
+подтвердил пункт проверки (review._apply). Модель отклонение не принимает: пункт решает только человек. Вопросом
+(needs_review) отклонение модели становится, когда исходную запись написал или подтвердил человек (departs_sql);
+отклонение программы от решения программы никого не спрашивает: обе записи остаются. Копия командного кристалла не
+выводит ничего — это делает сервер, копия получает статус обменом.
 """
 from __future__ import annotations
 
@@ -26,6 +27,8 @@ from dataclasses import dataclass
 from datetime import datetime
 
 import psycopg
+
+from . import authorship
 
 DEFAULT_ALLOWED = ("decision", "deviation", "question", "note")
 DEFAULT_PERSONAL = ("person",)
@@ -328,6 +331,52 @@ def supersede_refusals(conn: psycopg.Connection, batch, *, crystal: uuid.UUID | 
 
 
 # --- отклонение ---
+
+def _persons_sql(alias: str) -> str:
+    """SQL: запись alias (строка atom) написал или подтвердил человек, и отклонение её выведет (supersede): она ещё в
+    обороте и не вид-объект. Иначе решать нечего."""
+    writer = f"coalesce({authorship.text_agent_sql('pc.atom_id', 'pc.n')}, pcs.agent)"
+    return (f"({alias}.status NOT IN {RETIRED!r} AND NOT EXISTS (SELECT 1 FROM concept pk WHERE pk.scheme = 'kind' "
+            f"AND pk.code = {alias}.kind AND pk.data->>'family' = 'object') "
+            f"AND ({alias}.status = 'verified' OR EXISTS (SELECT 1 FROM atom_current pc JOIN changeset pcs "
+            f"ON pcs.id = pc.changeset_id WHERE pc.atom_id = {alias}.id AND starts_with({writer}, 'person:'))))")
+
+
+def departs_sql(atom: str) -> str:
+    """SQL: отклонение atom выводит (действующая связь supersedes) запись своего кристалла, которую написал или
+    подтвердил человек."""
+    return ("EXISTS (SELECT 1 FROM link dl JOIN atom ds ON ds.id = dl.src_atom JOIN atom da ON da.id = dl.dst_atom "
+            f"AND da.crystal = ds.crystal WHERE dl.src_atom = {atom} AND dl.rel = 'supersedes' "
+            f"AND dl.retired_at IS NULL AND {_persons_sql('da')})")
+
+
+def departures(conn: psycopg.Connection, batch) -> set[str]:
+    """Метки отклонений пачки программы, чьё «было» написал или подтвердил человек: departs_sql до записи связей.
+    Новая запись той же пачки — текст самой программы."""
+    from . import records
+
+    def atom(ref) -> uuid.UUID | None:
+        for item in batch.items:
+            if item.label == ref and item.target == "atom":
+                return item.record_id
+        try:
+            return records.resolve(conn, ref)[1] if isinstance(ref, str) else None
+        except records.RecordError:
+            return None
+
+    out = set()
+    for item in batch.items:
+        if item.target != "atom" or item.code != DEVIATION:
+            continue
+        here = (item.label, f"atm:{item.record_id}")
+        was = [one for link in batch.links if isinstance(link, dict) and link.get("rel") == "supersedes"
+               and link.get("src") in here and (one := atom(link.get("dst"))) is not None]
+        if conn.execute(f"SELECT {departs_sql('%(id)s::uuid')} OR EXISTS (SELECT 1 FROM atom a "
+                        f"WHERE a.id = ANY(%(was)s::uuid[]) AND {_persons_sql('a')})",
+                        {"id": item.record_id, "was": was}).fetchone()[0]:
+            out.add(item.label)
+    return out
+
 
 def supersede(conn: psycopg.Connection, deviation: uuid.UUID, *, agent: str, at: datetime) -> list[uuid.UUID]:
     """Принятое отклонение выводит из оборота записи, на которые указывает его «было» (действующие связи supersedes

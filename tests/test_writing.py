@@ -402,15 +402,18 @@ def test_an_old_paragraph_keeps_the_letters_it_was_typed_with(kb, store, docs):
 
 
 def test_a_thought_of_the_talk_does_not_go_to_the_person(kb, store, docs):
-    """Мысль из беседы без правила (basis assumed): с внешнего входа — черновик на сверку, а не пункт человеку."""
+    """Мысль из беседы без правила (basis assumed): с внешнего входа — черновик без замечания. Замечание, где правило
+    спрашивают, — тоже черновик, а не вопрос человеку."""
     outside = submit(kb, store, docs, note("Настил кладём в два слоя"), outside=True)
     assert outside["records"][0]["status"] == "draft"
     assert [q["reason"] for q in outside["queued"]] == ["semantic"]
     inside = submit(kb, store, docs, note("Перила красим весной"))
-    assert inside["records"][0]["status"] == "needs_review"
     # у утверждения из документа правило по-прежнему спрашивают
     fact = submit(kb, store, docs, note("Ширина настила", kind="fact", about=[]), outside=True)
-    assert fact["records"][0]["status"] == "needs_review"
+    for noted in (inside, fact):
+        assert noted["records"][0]["status"] == "draft"
+        assert [q["reason"] for q in noted["queued"]] == ["warning"]
+    assert api.base(kb)["review_open"] == 0
 
 
 def test_an_old_record_is_corrected_by_a_program_in_one_place(kb, store, docs):

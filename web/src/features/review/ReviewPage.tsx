@@ -15,7 +15,7 @@ import { type FilterChoice, QueueFilters } from "./QueueFilters";
 import { QueueList } from "./QueueList";
 import { RecPanel } from "./Recommendation";
 import { ReviewItemPane } from "./ReviewItem";
-import { aboutEdit, batchable, forPerson, REASON_ICON, REASONS } from "./reasons";
+import { aboutEdit, batchable, REASON_ICON, REASONS } from "./reasons";
 import { type Outcome, useDecision, usePendingDecisions } from "./useDecision";
 import { VerifyOffer } from "./VerifyOffer";
 import "../record/record.css";
@@ -57,7 +57,7 @@ export function ReviewPage({
   about?: string;
   crystal?: string;
   folder?: string;
-  /** Вкладка: без значения — «Ждут вас» (решает человек), model — «Разбирает модель» (смысловая проверка). */
+  /** Вкладка: без значения — «Вам» (вопросы человеку), model — «Модели» (сравнит Каталист). */
   who?: "model";
 }) {
   const { t, i18n } = useTranslation();
@@ -109,9 +109,8 @@ export function ReviewPage({
     (linked?.id === itemId &&
     linked &&
     !pending.has(linked.id) &&
-    (state === "done"
-      ? linked.state === "done"
-      : ["claimed", "queued"].includes(linked.state) && forPerson(linked.reason) === (who !== "model"))
+    // чей это пункт, решает служба (дорожка), а не причина: открытый по ссылке показан в любой вкладке
+    (state === "done" ? linked.state === "done" : ["claimed", "queued"].includes(linked.state))
       ? linked
       : null);
   const go = useCallback(

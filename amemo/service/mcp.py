@@ -388,7 +388,7 @@ _RUN_TOOLS = frozenset({
     "amemo_link_changes", "amemo_link_propose", "amemo_link_review_claim", "amemo_link_review_release",
     "amemo_link_review_resolve", "amemo_enrich_propose", "amemo_enrich_queue", "amemo_enrich_review",
     "amemo_duplicate_propose", "amemo_keeper_note", "amemo_keeper_lesson",
-    "amemo_verify_queue", "amemo_verify_record", "amemo_review_recommend",
+    "amemo_verify_queue", "amemo_verify_record",
 })
 
 
@@ -1171,16 +1171,16 @@ def build(runtime: Runtime) -> MCPServer:
     # runner after the run finishes; amemo_review_resolve stays closed to run credentials (can_write is false) ---
 
     @server.tool(annotations=WRITE, description=(
-        "Your batch of the review queue (verifier runs only): the oldest semantic items, claimed for this run, and "
-        "the oldest items for the owner, each with the record and its source fragments. Call it once; a repeat call "
-        "returns the items not answered yet."))
+        "Your batch of the review queue (verifier runs only): the oldest records to compare with their sources, "
+        "claimed for this run, each with its source fragments. Call it once; a repeat call returns the items not "
+        "answered yet."))
     async def amemo_verify_queue(ctx: Context) -> CallToolResult:
         return await call(ctx, lambda conn, caller: api.verify_queue(conn, principal=caller.run_principal))
 
     @server.tool(annotations=WRITE, description=(
-        "Record your verdict on a semantic item of your batch: confirmed, refuted, doubt (a one-sentence question "
-        "for the owner) or no_source. For confirmed and refuted give place {source: position, quote: a short exact "
-        "quote of that fragment}. It takes effect after the run; nothing is decided now."))
+        "Record your verdict on an item of your batch: confirmed, refuted, doubt or no_source. For confirmed and "
+        "refuted give place {source: position, quote: a short exact quote of the text you compared with}. It takes "
+        "effect after the run; nothing is decided now."))
     async def amemo_verify_record(
             item: Annotated[str, Field(description="item id from amemo_verify_queue")],
             outcome: Annotated[Literal["confirmed", "refuted", "doubt", "no_source"], Field(description="verdict")],
@@ -1194,18 +1194,6 @@ def build(runtime: Runtime) -> MCPServer:
             conn, principal=caller.run_principal, item=item, outcome=outcome, confidence=confidence, reason=reason,
             place=place))
 
-    @server.tool(annotations=WRITE, description=(
-        "Recommend a decision on a non-semantic item of your batch: accept or reject, sure true or false, one plain "
-        "sentence of reason. It changes nothing; the owner decides."))
-    async def amemo_review_recommend(
-            item: Annotated[str, Field(description="item id from amemo_verify_queue")],
-            recommendation: Annotated[Literal["accept", "reject"], Field(description="what the owner should do")],
-            sure: Annotated[bool, Field(description="true only when the record and its source leave no doubt")],
-            reason: Annotated[str, Field(description="one plain sentence in the owner's language")],
-            ctx: Context) -> CallToolResult:
-        return await call(ctx, lambda conn, caller: api.review_recommend(
-            conn, principal=caller.run_principal, item=item, recommendation=recommendation, sure=sure, reason=reason))
-
     return server
 
 
@@ -1216,8 +1204,8 @@ TOOLS = ("amemo_search", "amemo_similar", "amemo_timeline", "amemo_get", "amemo_
          "amemo_link_review_resolve", "amemo_link_review_release", "amemo_link_changes", "amemo_enrich_propose",
          "amemo_duplicate_propose", "amemo_enrich_queue", "amemo_enrich_review", "amemo_graph_roles",
          "amemo_graph_bridge", "amemo_browse", "amemo_explore", "amemo_explorer_view", "amemo_keeper_note", "amemo_hook",
-         "amemo_news", "amemo_keeper_lesson", "amemo_verify_queue", "amemo_verify_record", "amemo_review_recommend",
-         "amemo_references", "amemo_document")
+         "amemo_news", "amemo_keeper_lesson", "amemo_verify_queue", "amemo_verify_record", "amemo_references",
+         "amemo_document")
 
 
 # --- /mcp службы ---

@@ -106,7 +106,7 @@ other records.
       <b>Checked on every write</b><br>Schema, units, the quote, common sense and duplicates are checked before a record enters the crystal. A rejected batch writes nothing.
     </td>
     <td width="50%" valign="top">
-      <b>The human has the last word</b><br>A model may check a draft against its source. Doubtful and risky claims and edits wait for your decision. You can write a thought of your own at once: no queue, no folder and no source needed.
+      <b>The human has the last word</b><br>A model may compare a draft with its source. Contradictions and edits of your records wait for your decision. You can write a thought of your own at once: no queue, no folder and no source needed.
     </td>
   </tr>
 </table>
@@ -121,7 +121,7 @@ other records.
     </td>
     <td width="50%" valign="top">
       <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/review-dark.png"><img alt="Review: the queue on the left; the claim, the quote, the records around it and the decision buttons on the right" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/review-light.png"></picture>
-      <h3>Review in one keystroke</h3> Anything doubtful, risky or changed goes to a queue. The "You" tab holds your decisions, "Model" holds drafts to check against sources. <kbd>Y</kbd> confirms, <kbd>N</kbd> rejects, <kbd>A</kbd> takes the advice of Catalyst, <kbd>S</kbd> skips.
+      <h3>Review in one keystroke</h3> Contradictions, edits of your records and claims their source refutes go to a queue. The "You" tab holds your decisions, "Model" holds records to compare with sources. <kbd>Y</kbd> confirms, <kbd>N</kbd> rejects, <kbd>A</kbd> takes the advice of Catalyst, <kbd>S</kbd> skips.
     </td>
   </tr>
   <tr>
@@ -138,9 +138,10 @@ other records.
 
 **What else is in the app**
 
-- **Capture.** Type or dictate a thought on the Capture screen. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> saves it. The **+**
-  button adds files: a PDF or another document becomes a source and is not copied, any other file is attached. If the
-  connection to the service was lost, the thought stays in Library → **Drafts**.
+- **Capture.** Type or dictate a thought. Press <kbd>Enter</kbd> to send and <kbd>Shift</kbd>+<kbd>Enter</kbd>
+  for a new line. On a phone, use the arrow to send. **+** adds files. A PDF or another document becomes a source
+  without being copied. Other files are attached. Sent thoughts wait for the connection to return. If the service
+  rejects one, open Library → **Drafts** to edit it.
 - **Several crystals.** You can keep a separate crystal for a topic, a project or notes moved from another app.
   Create, rename, merge: Settings → Crystals. The switcher on the Capture screen, in the record list, in search and on
   the map picks what is shown: one crystal or **All crystals**. New records go to **Inbox** or to the crystal chosen
@@ -151,8 +152,8 @@ other records.
   of an Obsidian folder stay where they lie.
 - **Tags and links in the text.** Type `#tag` right in the text; tags filter the record list and the map, and Settings
   → Atoms → Tags renames and merges them. `[[Title]]` links the thought to another record, `@Name` marks a person.
-- **Duplicates.** **Find duplicates** in Review puts similar pairs into the queue: **Merge**, **Different** or
-  **Later**. On a record page **More → Merge with…** does the same. A merge can be undone.
+- **Duplicates.** **Find duplicates** in Review says how many similar pairs it found and opens them: **Merge**,
+  **Different** or **Later**. On a record page **More → Merge with…** does the same. A merge can be undone.
 - **Search.** Settings → General: search by meaning; Settings → Documents: scans. <kbd>Ctrl</kbd>+<kbd>K</kbd> opens commands.
 - **History.** The **Changes** page shows what people and agents wrote; **Revert the batch** undoes everything an
   agent wrote in one go. Bundles of records are exported and imported in Settings → Crystals → **Import and export**.
@@ -205,7 +206,7 @@ with files: Settings → Crystals → **About this crystal** → **Technical det
 
 The recordings below show the real service on a sample crystal: weather stations with sensors, PDF manuals, notes.
 
-**Start with one thought.** The field is on the first screen. Type a thought and press <kbd>Ctrl</kbd>+<kbd>Enter</kbd>.
+**Start with one thought.** The field is on the first screen. Type a thought and press <kbd>Enter</kbd>.
 
 <img alt="Capture: a thought is typed on the Capture screen, Ctrl+Enter saves it, and Thought saved with the link Open note appears under the field" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/demo-write.gif" width="100%">
 

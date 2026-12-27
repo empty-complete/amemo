@@ -1795,8 +1795,11 @@ def template_delete(conn: psycopg.Connection, code, *, agent: str) -> None:
     mine.delete(conn, _str(code, "code"), agent=agent)
 
 
-def base(conn: psycopg.Connection, *, crystal=None) -> dict:
-    """Base: id и имя базы, загруженные пакеты (последняя версия каждого), счётчики и открытые пункты очереди.
+def base(conn: psycopg.Connection, *, crystal=None, owner: str | None = None) -> dict:
+    """Base: id и имя базы, загруженные пакеты (последняя версия каждого), счётчики и очередь: review_open — вопросы
+    человеку о записях, to_compare — сколько записей Каталисту осталось сравнить с источником (review.lane_sql). Это то
+    же число, что «Осталось сравнить» обхода (verify.open_count): без взятых запуском и, если назван человек базы
+    (owner), без кристаллов, в которые он не дал Каталисту писать.
     crystal — счётчики и пункты очереди одного кристалла, и имя — его имя (страница «О кристалле»); без него —
     все кристаллы под именем базы. Документ входит в кристалл, когда на него ссылается или прикрепляет его запись
     кристалла; связь — когда оба её конца в кристалле."""
@@ -1810,6 +1813,7 @@ def base(conn: psycopg.Connection, *, crystal=None) -> dict:
              "JOIN atom x ON x.id = r.atom_id WHERE s.object_id = o.id AND x.crystal = %(c)s::uuid) "
              "OR EXISTS (SELECT 1 FROM atom_current r JOIN atom x ON x.id = r.atom_id WHERE x.crystal = %(c)s::uuid "
              "AND r.payload->'attachments' @> jsonb_build_array(jsonb_build_object('object', 'obj:' || o.id::text))))")
+    writes = None if owner is None else [str(c) for c in rights.of(conn, owner).writable]
     with conn.cursor(row_factory=dict_row) as cur:
         packs = cur.execute("SELECT DISTINCT ON (name) name, version, digest FROM pack "
                             "ORDER BY name, loaded_at DESC, version DESC").fetchall()
@@ -1819,16 +1823,20 @@ def base(conn: psycopg.Connection, *, crystal=None) -> dict:
             f"(SELECT count(*) FROM object o WHERE {visibility.object_sql('o.id')} AND {cited}) AS objects, "
             f"(SELECT count(*) FROM link l WHERE retired_at IS NULL AND {link_review.shown_sql()} "
             f"AND {visibility.edge_sql('l.src_atom', 'l.dst_atom')} "
-            f"AND {of.format('l.src_atom')} AND {of.format('l.dst_atom')}) AS links, "
-            f"(SELECT count(*) FROM review_item ri WHERE {visibility.record_sql('ri.record_id')} "
-            f"AND {of.format('ri.record_id')} AND state = ANY(%(open)s)) AS review_open",
-            {"c": crystal, "open": list(REVIEW_OPEN)}).fetchone()
-    review_open = counts.pop("review_open")
+            f"AND {of.format('l.src_atom')} AND {of.format('l.dst_atom')}) AS links", {"c": crystal}).fetchone()
+        queue = cur.execute(
+            "SELECT count(*) FILTER (WHERE lane = 'person') AS review_open, "
+            "count(*) FILTER (WHERE lane = 'catalyst' AND free AND (%(writes)s::uuid[] IS NULL "
+            "OR crystal = ANY(%(writes)s::uuid[]))) AS to_compare "
+            f"FROM (SELECT {review.lane_sql()} AS lane, i.crystal, ri.state = 'queued' OR ri.claimed_until < now() "
+            "AS free FROM review_item ri JOIN atom i ON i.id = ri.record_id WHERE ri.state = ANY(%(open)s) "
+            f"AND {visibility.record_sql('ri.record_id')} AND {mine.format('i')}) q",
+            {"c": crystal, "open": list(REVIEW_OPEN), "writes": writes}).fetchone()
     name = _base_name(conn)
     if crystal is not None:
         name = conn.execute("SELECT name FROM crystal WHERE id = %s", (crystal,)).fetchone()[0]
     return {"base_id": row[0] if row else None, "name": name, "amem_version": __version__,
-            "packs": packs, "counts": counts, "review_open": review_open}
+            "packs": packs, "counts": counts, **queue}
 
 
 def base_rename(conn: psycopg.Connection, name, *, agent: str) -> dict:
@@ -2038,11 +2046,12 @@ def records_away(conn: psycopg.Connection, refs, *, agent: str) -> dict:
     return away.put_away(conn, [_str(r, "refs") or "" for r in _chosen(refs)], agent=agent)
 
 
-def records_back(conn: psycopg.Connection, refs, *, agent: str) -> dict:
-    """«Вернуть» убранные записи: RecordsAway; объединённая отделяется, как у merge_undo_record."""
+def records_back(conn: psycopg.Connection, refs, *, agent: str, store: ObjectStore | None = None) -> dict:
+    """«Вернуть» убранные записи: RecordsAway; объединённая отделяется, как у merge_undo_record. store — файлы: чей
+    файл тем временем изменился, та запись сверяется с его новым текстом."""
     from . import away
     _merge_person(agent, "brings records back")
-    return away.bring_back(conn, [_str(r, "refs") or "" for r in _chosen(refs)], agent=agent)
+    return away.bring_back(conn, [_str(r, "refs") or "" for r in _chosen(refs)], agent=agent, store=store)
 
 
 # --- кристаллы ---
@@ -2836,7 +2845,7 @@ def personal_copy(conn: psycopg.Connection, store: ObjectStore, docs: Path | Non
         else:
             made = done["records"][0]["ref"]
             if not verified:
-                review.enqueue(conn, made, "audit", agent=agent,
+                review.enqueue(conn, made, "audit", agent=agent, made="copy",
                                note=f"A personal copy of {source}: the original is {home[2]}, not verified")
     if rejected is not None:
         raise rejected
@@ -3746,19 +3755,11 @@ def verify_queue(conn: psycopg.Connection, *, principal) -> dict:
 
 
 def verify_record(conn: psycopg.Connection, *, principal, item, outcome, confidence, reason, place=None) -> dict:
-    """amemo_verify_record: вердикт Каталиста по смысловому пункту; применяется после конца запуска."""
+    """amemo_verify_record: вердикт Каталиста по пункту порции; применяется после конца запуска."""
     from .maintenance import verify
 
     return verify.record(conn, principal=principal, item=item, outcome=outcome, confidence=confidence,
                          reason=reason, place=place)
-
-
-def review_recommend(conn: psycopg.Connection, *, principal, item, recommendation, sure, reason) -> dict:
-    """amemo_review_recommend: рекомендация Каталиста по пункту человека; ничего не меняет."""
-    from .maintenance import verify
-
-    return verify.recommend(conn, principal=principal, item=item, recommendation=recommendation, sure=sure,
-                            reason=reason)
 
 
 # --- autonomous enrichment (amemo/enrichment.py): classification, verified splits and named groups ---
