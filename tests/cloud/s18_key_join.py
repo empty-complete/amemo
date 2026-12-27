@@ -4,10 +4,11 @@ new address by key, and a removed member is refused.
 Anna is a member; her key is made at her first exchange and saved as a key file with a password. Boris is removed by
 the administrator: «Подключить» by key is refused (403 key_refused) and the server gives him no token. A new computer
 of Anna enters the key file: the crystal of the file has its row, «Подключить» logs in by key at the address of the
-file, and her records come. Then the server moves: its database goes to the second server of the stand (the same
-base at another address) and the owner signs the new address on the old one. The statement comes to the new computer
-with an ordinary exchange, and «Перейти» logs in by key at the second server, again without a code. The second server
-is taken down at the end: the scenarios after this one start their own.
+file, and her records come. The administrator, the owner so far, hands the crystal over to Anna with a signature: both
+computers of Anna follow from the owner they remembered to her (a20). Then the server moves: its database goes to the
+second server of the stand (the same base at another address) and Anna, the new owner, signs the new address on the old
+one. The statement comes to the new computer with an ordinary exchange, and «Перейти» logs in by key at the second
+server, again without a code. The second server is taken down at the end: the scenarios after this one start their own.
 """
 import json
 
@@ -108,12 +109,35 @@ def _road(world, server, second):
         check(_joined_by_key(server, anna.uid) == 1, "the server has no join by key of Anna")
         world.report.append("- login by key: a new computer joined with the key file, no invitation")
 
-    with step("the server moves to the second address; the owner signs it"):
-        page = alex.request("PUT", f"/api/v1/crystals/{crystal}/about/owner", {"uid": alex.uid})
-        check((page.get("owner") or {}).get("id"), "the owner has no id on the page", page)
+    about = f"/api/v1/crystals/{crystal}/about"
+
+    def followed(m) -> str | None:
+        """The owner this amemo remembers: the one whose new address it accepts."""
+        m.exchange()
+        return m.get(about).get("owner_id")
+
+    with step("the owner hands the crystal over to Anna with a signature; her computers follow"):
+        page = alex.request("PUT", f"{about}/owner", {"uid": alex.uid})
+        first = (page.get("owner") or {}).get("id")
+        check(first, "the owner has no id on the page", page)
+        for m in (anna, new):
+            wait(f"{m.key} remembers the first owner", lambda m=m: followed(m) == first, timeout=60)
+        alex.request("PATCH", f"/api/v1/crystals/{crystal}/team/members/{anna.uid}", {"role": "admin"})
+        alex.exchange()
+        to = alex.get(f"{about}/owner", uid=anna.uid)["to"]
+        check(to == document["id"], "the hand-over is not for the id of Anna's key", to)
+        page = alex.request("POST", f"{about}/owner", {"uid": anna.uid, "to": to, "window": _window(alex, "owner")},
+                            extra=_door(alex))
+        check(page["owner"]["uid"] == anna.uid and page["owner_id"] == to and "handover" not in page,
+              "the page after the signed hand-over", page)
+        for m in (anna, new):
+            wait(f"{m.key} follows to the new owner", lambda m=m: followed(m) == to, timeout=60)
+        world.report.append("- a signed hand-over: the members' amemo follow from the former owner to the new one")
+
+    with step("the server moves to the second address; the new owner signs it"):
         _move(server, second)
-        signed = alex.request("POST", f"/api/v1/crystals/{crystal}/about/moved",
-                              {"url": second.url, "window": _window(alex, "moved")}, extra=_door(alex))
+        signed = anna.request("POST", f"{about}/moved", {"url": second.url, "window": _window(anna, "moved"),
+                                                         "opener": {"password": PASSWORD}}, extra=_door(anna))
         check(signed.get("put") is True, "the statement of the new address did not go to the old server", signed)
 
     with step("«Перейти»: the new computer goes to the second server by key, without a code"):
