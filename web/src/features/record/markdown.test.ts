@@ -1,8 +1,8 @@
 import { renderMarkdown } from "./markdown";
 
-const html = async (src: string, resolve?: (l: string) => string) => {
+const html = async (src: string, resolve?: (l: string) => string, breaks?: boolean) => {
   const host = document.createElement("div");
-  host.replaceChildren(await renderMarkdown(src, resolve));
+  host.replaceChildren(await renderMarkdown(src, resolve, breaks));
   return host.innerHTML;
 };
 
@@ -32,6 +32,36 @@ test("деньги и диапазоны с $ не становятся форм
   expect(await html("цена 5$ и 10$")).not.toContain("katex");
 });
 
-test("цитата блоком получает класс источника", async () => {
-  expect(await html("> цитата")).toContain('<blockquote class="quote">');
+test("цитата — обычный текст, а не карточка источника", async () => {
+  expect(await html("> цитата")).toContain("<blockquote>\n<p>цитата</p>\n</blockquote>");
+});
+
+test("перевод строки в тексте записи — новая строка, в файле — пробел", async () => {
+  expect(await html("первая\nвторая")).toContain("<p>первая<br>\nвторая</p>");
+  // a quote of the file is found in one piece of text (source/mark.ts)
+  expect(await html("первая\nвторая", undefined, false)).toContain("<p>первая\nвторая</p>");
+});
+
+test("заголовки текста стоят под названием записи: # и ## — h2, глубже — h3", async () => {
+  const out = await html("# а\n## б\n### в\n###### г\n\nд\n===");
+  expect([...out.matchAll(/<(h\d)>(.)<\/\1>/g)].map((m) => `${m[1]} ${m[2]}`)).toEqual([
+    "h2 а",
+    "h2 б",
+    "h3 в",
+    "h3 г",
+    "h2 д",
+  ]);
+});
+
+test("ссылка на чужой адрес открывается вне приложения, своя — внутри", async () => {
+  const out = await html("[сайт](https://example.com/a) [тут](/ui/map) [[Запись]]");
+  expect(out).toContain('<a href="https://example.com/a" target="_blank" rel="noopener noreferrer">сайт</a>');
+  expect(out).toContain('<a href="/ui/map">тут</a>');
+  expect(out).toMatch(/<a class="wiki" href="[^"]*">Запись<\/a>/);
+});
+
+test("таблица листается в своей рамке", async () => {
+  expect(await html("| а | б |\n|---|---|\n| 1 | 2 |")).toMatch(
+    /^<div class="prose__table"><table>[\s\S]*<\/table><\/div>\s*$/,
+  );
 });
