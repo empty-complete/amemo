@@ -799,6 +799,33 @@
     "failed": "{{why}}",
     "not_filed": "The record is left without a folder. {{why}}"
   },
+  "session": {
+    "saving": "Saving…",
+    "held": "Only you can see this",
+    "refused": "Not saved: {{why}}",
+    "failed": "Not saved",
+    "changed": "The record has changed",
+    "closed": "You can no longer write here",
+    "typed": "Not saved",
+    "old": "There is text you typed",
+    "go_on": "Continue",
+    "compare": "Compare",
+    "drop": "Discard my text",
+    "saved": "Saved",
+    "saved_title": "Saved: “{{title}}”",
+    "saved_seen": "Saved, “{{crystal}}” will see it",
+    "undone": "Undone",
+    "removed": "Discarded",
+    "back": "Bring back",
+    "failed_title": "Not saved: “{{title}}”. {{why}}",
+    "why": {
+      "title": "no title",
+      "text": "no text",
+      "source": "source not found",
+      "kind": "this crystal does not take this kind",
+      "unread": "the source cannot be read"
+    }
+  },
   "edit": {
     "remove": "Remove {{what}}",
     "add_object": "+ Object",

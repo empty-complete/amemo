@@ -1,0 +1,57 @@
+// «Исходник» of the editor: a draft as one document and back. Without React: a text typed there is read when the editor
+// goes, and by the page that shows it.
+import { langString } from "../../ui/lang";
+import { documentToRecord, KNOWN, recordToDocument } from "../record/doc";
+import type { Draft } from "./proposal";
+
+/** The own properties the source view can show: one text each, under a name that is no key of the source itself. */
+const inSource = (extra: Draft["extra"]) => {
+  const alone = (name: string) => extra.filter((x) => x.property === name).length === 1;
+  return extra.filter((x) => x.value.trim() && !KNOWN.has(x.property) && alone(x.property));
+};
+
+/** labels: the names of the records in «О чём». */
+export function sourceOf(d: Draft, labels: Record<string, string>, lang: string): string {
+  return recordToDocument(
+    {
+      kind: d.kind,
+      label: langString(d.label, lang),
+      tags: (d.values.tags as string[]) ?? [],
+      basis: d.basis,
+      qualifiers: inSource(d.extra).map((x) => ({
+        property: x.property,
+        label: langString(x.label, lang),
+        value_text: x.value,
+      })),
+    },
+    ((d.values.about as string[]) ?? []).map((r) => ({ ref: r, label: labels[r] ?? r })),
+    d.sources as never,
+    lang,
+    d,
+  );
+}
+
+/** The draft with what is written in its source; throws when the head cannot be read. */
+export function withSource(d: Draft, text: string): Draft {
+  const r = documentToRecord(text, !!d.summary.trim());
+  // a property the source does not show stays as it is: its absence there says nothing
+  const shown = inSource(d.extra);
+  const gone = shown.filter((x) => !(x.property in r.qualifiers));
+  const extra = d.extra
+    .filter((x) => !gone.includes(x))
+    .map((x) => (shown.includes(x) ? { ...x, value: r.qualifiers[x.property] ?? "" } : x));
+  for (const [property, value] of Object.entries(r.qualifiers))
+    if (!shown.some((x) => x.property === property)) extra.push({ property, label: property, value });
+  return {
+    ...d,
+    kind: r.kind,
+    label: r.label,
+    summary: r.summary_plain,
+    body: r.body,
+    extra,
+    removed: [...(d.removed ?? []), ...gone.map((x) => x.property)],
+    values: { ...d.values, tags: r.tags },
+    sources:
+      r.quote && d.sources[0] ? [{ ...d.sources[0], quote: r.quote }, ...d.sources.slice(1)] : d.sources,
+  };
+}

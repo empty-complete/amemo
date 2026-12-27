@@ -1,0 +1,126 @@
+import views from "../../mocks/fixtures/records-b.json";
+import templates from "../../mocks/fixtures/templates.json";
+import { draftKey, draftMark, editKeyOf, leftDrafts, loadDraft, saveDraft } from "./drafts";
+import { type CheckIssue, type Draft, fromPayload, type Template } from "./proposal";
+import {
+  type Around,
+  authorOf,
+  differs,
+  type Session,
+  type SessionState,
+  setAside,
+  settle,
+  standing,
+  touch,
+  whyNot,
+} from "./session";
+import { sourceOf } from "./source";
+
+const N1 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000001e";
+const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
+const KEY = draftKey("edit", N1);
+const stored = views[N1].payload as Record<string, unknown>;
+const formOf = (kind: string) => (templates as Template[]).find((x) => x.code === kind);
+const of = { by: "", crystal: null, base: { id: "r1", n: 1 } };
+const opened = (): Draft => ({ ...fromPayload(stored, formOf("note"), "atom"), revision: 1 });
+const typed = (state: SessionState, more: Partial<Session> = {}): Draft => ({
+  ...opened(),
+  label: "Мачта после бури",
+  session: { ...touch(undefined, of, state), ...more },
+});
+
+const kept = () => Object.keys(window.localStorage).filter((k) => /^amemo\.(draft|aside):/.test(k));
+
+afterEach(() => window.localStorage.clear());
+
+const quiet: Around = { way: null, slow: false, news: true, closed: false };
+const old = { ...typed("typing"), session: undefined };
+test.each<[string, Draft, number, Partial<Around>, ReturnType<typeof standing>]>([
+  ["on its way: no word", typed("ended"), 1, { way: "waits" }, { shown: true, waits: null }],
+  ["on its way for long", typed("ended"), 1, { way: "going", slow: true }, { shown: true, waits: "saving" }],
+  ["the record is not read again yet", typed("written", { over: 1 }), 1, {}, { shown: true, waits: null }],
+  ["the record has it", typed("written", { over: 1 }), 2, {}, { shown: false, waits: null }],
+  ["left where others see it", typed("held"), 1, {}, { shown: true, waits: "held" }],
+  ["refused", typed("refused"), 1, {}, { shown: true, waits: "refused" }],
+  ["the window was closed over it", typed("typing"), 1, {}, { shown: true, waits: "typed" }],
+  ["another wrote meanwhile", typed("typing"), 2, {}, { shown: true, waits: "changed" }],
+  ["the access is over", typed("held"), 1, { closed: true }, { shown: true, waits: "closed" }],
+  ["it is not certain that it says more", typed("typing"), 2, { news: false }, { shown: true, waits: null }],
+  ["a draft of 0.1.0a19", old, 1, {}, { shown: true, waits: "typed" }],
+  ["one over an older record hides nothing", old, 2, {}, { shown: false, waits: "old" }],
+  ["the shared text has a line of its own", typed("shared"), 1, {}, { shown: false, waits: null }],
+])("a typed text on the page of its record: %s", (_name, draft, revision, around, says) => {
+  expect(standing(draft, { revision }, { ...quiet, ...around })).toEqual(says);
+});
+
+test("only a change is news: not a space at the end, a line end or a letter typed and taken back", () => {
+  const news = (d: Draft) => differs(d, stored, formOf, () => false);
+  const d = opened();
+  expect(news(d)).toBe(false);
+  expect(news({ ...d, body: `${d.body.replace(/\n/g, "\r\n")} \n` })).toBe(false);
+  expect(news({ ...d, body: `${d.body}.` })).toBe(true);
+  expect(news({ ...d, values: { ...d.values, tags: ["буря"] } })).toBe(true);
+  // another record picked for the same [[name]] is news until the record has the link
+  const named = { ...stored, body: { ru: "См. [[Отвес]]" } };
+  const picked = { ...fromPayload(named, formOf("note"), "atom"), wiki: { отвес: A3 } };
+  expect(differs(picked, named, formOf, () => false)).toBe(true);
+  expect(differs(picked, named, formOf, (ref) => ref === A3)).toBe(false);
+  // «Исходник»: what is typed there counts, and one that cannot be read is not thrown away
+  const inSource = (text: string): Draft => ({ ...d, session: { ...touch(undefined, of), source: text } });
+  const source = sourceOf(d, {}, "ru");
+  expect(news(inSource(source))).toBe(false);
+  expect(news(inSource(source.replace("Отвес", "Наклон")))).toBe(true);
+  expect(news(inSource("---\nkind: [\n---\n"))).toBe(true);
+});
+
+test("a text put aside is not lost, and never comes back over a newer one", () => {
+  saveDraft(KEY, typed("ended"));
+  const back = setAside(KEY, draftMark(KEY), "undone");
+  expect(loadDraft(KEY)).toBeNull();
+  expect(kept()).toEqual([expect.stringMatching(/^amemo\.aside:atm:/)]);
+  saveDraft(KEY, { ...typed("typing"), label: "Новое" });
+  expect(back?.()).toBe(false);
+  expect(loadDraft(KEY)?.label).toBe("Новое");
+  window.localStorage.removeItem(KEY);
+  expect(back?.()).toBe(true);
+  expect(loadDraft(KEY)?.label).toBe("Мачта после бури");
+  // typed on since: what was looked at is not what lies there
+  expect(setAside(KEY, "another text", "removed")).toBeNull();
+});
+
+test("a written text goes once the record that has it is here, and not before", () => {
+  saveDraft(KEY, typed("written", { over: 1, written: "r2" }));
+  expect(leftDrafts()).toEqual([]); // the sign-in screen offers nothing the record has
+  settle(KEY, { revision: 1, revision_id: "r1" });
+  expect(loadDraft(KEY)).not.toBeNull();
+  settle(KEY, { revision: 2, revision_id: "r2" });
+  expect(kept()).toEqual([]);
+  // the service took the private words out: the typed text keeps them, aside
+  saveDraft(KEY, typed("written", { over: 1, hid: true }));
+  settle(KEY, { revision: 2 });
+  expect(loadDraft(KEY)).toBeNull();
+  expect(kept()).toHaveLength(1);
+});
+
+test("two people of one browser: neither sees or replaces the text of the other", () => {
+  const anna = authorOf({ base: "srv", agent: "person:anna", role: "member" });
+  const boris = authorOf({ base: "srv", agent: "person:boris", role: "member" });
+  expect(authorOf({ base: "srv", agent: "person:anna" })).toBe(""); // the own amemo has one person
+  saveDraft(editKeyOf(N1, anna), { ...typed("held"), session: touch(undefined, { ...of, by: anna }) });
+  expect(editKeyOf(N1, anna)).toBe(KEY);
+  expect(editKeyOf(N1, boris)).not.toBe(KEY);
+  saveDraft(editKeyOf(N1, boris), { ...typed("held"), session: touch(undefined, { ...of, by: boris }) });
+  expect(loadDraft(KEY)?.session?.by).toBe(anna);
+});
+
+const issue = (code: string, message: string, path = ""): CheckIssue =>
+  ({ code, severity: "violation", message, path, ref: "@a" }) as CheckIssue;
+test.each<[string, CheckIssue[], string, Partial<Draft>, string | undefined]>([
+  ["no answer", [], "Нет связи со службой amemo. Проверьте, запущена ли она.", {}, undefined],
+  ["no title", [issue("required", "Нужен заголовок", "label.ru")], "", { label: "" }, "нет названия"],
+  ["a source", [issue("source_unresolved", "source not found: x")], "", {}, "источник не найден"],
+  ["one sentence", [issue("template", "Укажите единицу. Например, мм")], "", {}, "укажите единицу"],
+  ["a word in capitals stays", [], "PDF не читается.", {}, "PDF не читается"],
+])("why a text was not saved, in a few words: %s", (_name, issues, message, sent, why) => {
+  expect(whyNot(issues, message, { ...opened(), ...sent })).toBe(why);
+});

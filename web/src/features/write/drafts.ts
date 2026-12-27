@@ -1,5 +1,6 @@
 // Черновики записи в localStorage: только удобство одного браузера; хранилище может быть недоступно или полно, тогда
 // текст живёт в этом окне до его закрытия.
+import { useMemo, useSyncExternalStore } from "react";
 import type { Draft } from "./proposal";
 
 const PREFIX = "amemo.draft:";
@@ -13,6 +14,15 @@ export const ownDraftKey = (id: string) => `${OWN}${id}`;
 export const newDraftId = () =>
   Array.from(crypto.getRandomValues(new Uint32Array(2)), (n) => n.toString(16).padStart(8, "0")).join("");
 
+/** The key of this person's text over a stored record. Two people of one browser do not write over each other: where the
+ * place holds the text of another, the own one has a key of its own (by: Session.by). */
+export function editKeyOf(ref: string, by: string | null): string {
+  const key = draftKey("edit", ref);
+  if (!by) return key;
+  const left = loadDraft(key)?.session;
+  return draftMark(`${key}:${by}`) !== null || (left && left.by !== by) ? `${key}:${by}` : key;
+}
+
 /** Editors open with unsaved text (spec «Сейчас»: the server page does not go to the sign-in while one is open). */
 const unsaved = new Set<() => boolean>();
 /** An open editor says, when asked, whether its text is unsaved; the returned call forgets it. */
@@ -25,13 +35,42 @@ export const editorUnsaved = () => [...unsaved].some((dirty) => dirty());
 /** Drafts the browser did not take, by key: newer than what may still lie in the storage under the same key. */
 const held = new Map<string, string>();
 
-export function loadDraft(key: string): Draft | null {
+/** Pages that show a draft: told when one changes here, or in another window of this browser. */
+const subs = new Set<() => void>();
+const emit = () => {
+  for (const s of subs) s();
+};
+const subscribe = (fn: () => void) => {
+  const elsewhere = (e: StorageEvent) => {
+    if (e.key === null || e.key.startsWith(PREFIX)) fn();
+  };
+  subs.add(fn);
+  window.addEventListener("storage", elsewhere);
+  return () => {
+    subs.delete(fn);
+    window.removeEventListener("storage", elsewhere);
+  };
+};
+
+const parse = (v: string | null): Draft | null => {
   try {
-    const v = draftMark(key);
     return v ? (JSON.parse(v) as Draft) : null;
   } catch {
     return null;
   }
+};
+
+export const loadDraft = (key: string): Draft | null => parse(draftMark(key));
+
+/** The draft under a key as it is now, with its mark (draftMark); null: nothing is asked for. */
+export function useDraft(key: string | null): { draft: Draft | null; mark: string | null } {
+  const mark = useSyncExternalStore(
+    subscribe,
+    () => (key ? draftMark(key) : null),
+    () => null,
+  );
+  const draft = useMemo(() => parse(mark), [mark]);
+  return { draft, mark };
 }
 
 export function saveDraft(key: string, d: Draft) {
@@ -42,6 +81,7 @@ export function saveDraft(key: string, d: Draft) {
   } catch {
     held.set(key, text);
   }
+  emit();
 }
 
 /** Another text lies under the key of its place: this one gets a draft of its own that remembers the place. */
@@ -86,6 +126,7 @@ export function dropDraft(key: string, mark?: string | null) {
   } catch {
     // хранилище недоступно
   }
+  emit();
 }
 
 /** A draft left in this browser, as the sign-in screen lists it: the key, a name and the text to copy or download. */
@@ -128,6 +169,9 @@ export function draftText(raw: string): { name: string; text: string } {
   }
   if (!d) return { name: "", text: raw.trim() };
   const name = str(d.label);
+  // left in «Исходник»: what was typed there is the newer text, and may be one that cannot be read
+  const source = str((d.session as { source?: unknown } | undefined)?.source);
+  if (source) return { name, text: source };
   const values = Object.entries((d.values ?? {}) as Record<string, unknown>).map(([k, v]) => {
     const t = valueText(v);
     return t && `${k}: ${t}`;
@@ -145,6 +189,12 @@ export function draftText(raw: string): { name: string; text: string } {
   const text = [name && `# ${name}`, str(d.summary), str(d.body), fields].filter(Boolean).join("\n\n");
   return { name, text };
 }
+
+/** A draft the record has already, or one the person took back («Отменить», ✕): nobody looks for it. */
+const settled = (raw: string) => {
+  const d = parse(raw);
+  return !!d && (d.session?.state === "written" || !!d.kept);
+};
 
 /** Quick capture drafts (features/write/quickDrafts.ts) lie under their own prefix. */
 const CAPTURE = "amemo.capture:";
@@ -178,7 +228,10 @@ export function leftDrafts(): LeftDraft[] {
   const record = (key: string, { name, text }: { name: string; text: string }) => {
     if (text) records.push({ key, name, text });
   };
-  for (const [key, raw] of held) record(key, draftText(raw));
+  const own = (key: string, raw: string) => {
+    if (!settled(raw)) record(key, draftText(raw));
+  };
+  for (const [key, raw] of held) own(key, raw);
   try {
     const store = window.localStorage;
     for (let i = 0; i < store.length; i++) {
@@ -194,7 +247,7 @@ export function leftDrafts(): LeftDraft[] {
         if (!text || c.delivery === "published") continue;
         captures.push({ key, name: text.split("\n")[0]?.trim() ?? "", text, updated: str(c.updated) });
       } else if (key?.startsWith(PREFIX)) {
-        if (!held.has(key)) record(key, draftText(store.getItem(key) ?? ""));
+        if (!held.has(key)) own(key, store.getItem(key) ?? "");
       } else if (key?.startsWith(SHARED)) record(key, sharedText(store.getItem(key) ?? ""));
     }
   } catch {
