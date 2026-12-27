@@ -1027,6 +1027,22 @@ describe("a field and its one person (spec-28 live-2, live-4)", () => {
     expect(sets().at(-1)).toEqual([...mine, q("height", "12 м")]);
   });
 
+  it("one value of the content both changed: the rest goes in, «Ваше» keeps what came since", async () => {
+    const v = (property: string, amount: number) => ({ property, amount });
+    const was = { values: [v("strength", 5), v("thickness", 4)] };
+    const { e, sets } = withBoris({ fields: { ...start, content: was } });
+    const theirs = (version: number, ...values: unknown[]) =>
+      e.receive("room.set", { room: "R", key: "content", value: { values }, version, from: 2 });
+    theirs(2, v("strength", 7), v("thickness", 4));
+    const mine = { values: [v("strength", 6), v("thickness", 3)] };
+    expect(await e.putFields({ ...start, content: mine })).toBe("moved");
+    expect(sets()).toEqual([{ values: [v("strength", 7), v("thickness", 3)] }]);
+    expect(e.aside).toEqual({ content: mine });
+    theirs(3, v("strength", 7), v("thickness", 2));
+    expect(await e.choose("content", e.aside.content)).toBe(true);
+    expect(sets().at(-1)).toEqual({ values: [v("strength", 6), v("thickness", 2)] });
+  });
+
   it("a field another is in stops no other one, and is asked for again when they leave it", async () => {
     const { e, holds, sets } = withBoris({ held: { label: 2 } });
     e.into("label");

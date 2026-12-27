@@ -972,9 +972,10 @@ export class SharedText {
     this.stamp += 1;
   }
 
-  /** The own properties that gave way, over what the others have changed in the rest of them since. */
+  /** The own value that gave way, over what the others have changed since in the other places of the field: another
+   * property, another value of the content, another language. */
   private mineNow(key: string, value: unknown): unknown {
-    if (key !== "qualifiers" || !same(value, this.aside[key])) return value;
+    if (!same(value, this.aside[key])) return value;
     const { set, mine } = fieldPlan({ [key]: value }, { [key]: this.gave[key] }, this.fields);
     return mine[key] ?? set[key] ?? value;
   }

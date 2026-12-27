@@ -312,6 +312,23 @@ describe("useSharedFields (spec-28 live-4)", () => {
     expect(sets().slice(1)).toEqual([["content", { values: [load(6), load(4)] }]]);
   });
 
+  it("one changed the strength, another the thickness: both stand, nothing waits", async () => {
+    const v = (property: string, amount: number, unit: string) => ({ property, amount, unit });
+    const record = (strength: number, thickness: number) => ({
+      kind: "parameter",
+      label: { ru: "Стекло" },
+      content: { values: [v("strength", strength, "MPa"), v("thickness", thickness, "mm")] },
+    });
+    const by = T("parameter");
+    const { values } = fromPayload(record(5, 4), by, "atom");
+    const typed = { values: { ...values, value: v("strength", 6, "MPa") } };
+    const { text, latest, wait, sets } = form(typed, record(5, 4), by, record(5, 3));
+    await wait(1000);
+    expect(sets()).toEqual([["content", record(6, 3).content]]);
+    expect(text.aside).toEqual({});
+    expect(latest.current.values.value).toMatchObject({ amount: 6 });
+  });
+
   it("the own value that waits has what the others changed beside it, also a new property (read-25)", async () => {
     const field = (key: string) => ({ key, path: `qualifiers[property=${key}]`, type: "text" });
     const by = { ...T("note"), form: ["status", "due", "owner"].map(field) } as unknown as Template;
