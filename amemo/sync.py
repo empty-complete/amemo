@@ -300,8 +300,11 @@ def within(transport: Transport, seconds: float) -> Transport:
 def local_writes(conn: psycopg.Connection, remote: "Remote | None" = None) -> Iterator[None]:
     """Своя запись в подключённый кристалл (новая без сети, исправление неотправленной, публикация): сторож пускает
     только записи, которых сервер ещё не знает. Вся работа внутри — одна транзакция. С remote источники записей
-    становятся объектами копии командного кристалла (objects.TEAM_OBJECTS), а не личными объектами."""
-    from . import objects
+    становятся объектами копии командного кристалла (objects.TEAM_OBJECTS), а не личными объектами. Агент — только
+    в кристалл, который ему открыт на запись (rights.require)."""
+    from . import objects, rights
+    if remote is not None:
+        rights.require(conn, [remote.crystal])
     token = objects.TEAM_OBJECTS.set(remote.id) if remote is not None else None
     try:
         with conn.transaction():
@@ -2732,10 +2735,13 @@ def _depends_on(conn, recs, revs, links, crystal) -> set:
 
 
 def exchange(conn: psycopg.Connection, name: str, transport: Transport | None = None, *, store=None) -> dict:
-    """Обмен с отметкой «идёт» (BUSY) на время обмена: список кристаллов показывает его как обмен, а не как связь."""
+    """Обмен с отметкой «идёт» (BUSY) на время обмена: список кристаллов показывает его как обмен, а не как связь.
+    Права агентов его не ограничивают, кто бы его ни начал (rights.exchanging)."""
+    from . import rights
     BUSY.add(name)
     try:
-        return _exchange(conn, name, transport, store=store)
+        with rights.exchanging(conn):
+            return _exchange(conn, name, transport, store=store)
     finally:
         BUSY.discard(name)
 
@@ -2898,9 +2904,12 @@ def forward(conn: psycopg.Connection, remote: Remote, method: str, path: str, bo
     """Действие над записью, которую знает сервер, — на адрес API сервера от имени владельца токена (модель — по
     X-Amemo-Agent). Тело уходит через outgoing.forwarded (без частей <private>, без полей импорта в тексте правки;
     личная запись — отказ private_record); вырезанное — предупреждения private_removed в ответе. Ответ сервера
-    возвращается как есть; ошибка — SyncError с кодом и статусом сервера."""
-    from . import outgoing
+    возвращается как есть; ошибка — SyncError с кодом и статусом сервера. Агент меняет здесь только кристалл, который
+    ему открыт на запись (rights.require); читает (GET) — без этого."""
+    from . import outgoing, rights
     from .sync_ids import Ids
+    if method != "GET":
+        rights.require(conn, [remote.crystal])
     # what leaves is filtered here for every forwarded action (review outgoing-5, -6): no <private> part of any
     # string (an edit, a review note and choices, a merge text, a reason), no import or origin field of a proposed
     # text; a private record does not leave

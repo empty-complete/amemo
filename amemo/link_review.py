@@ -331,8 +331,8 @@ def _check_pair(conn, run: _Run, rel: str, concept: dict, src: _End, dst: _End) 
         raise Conflict("vetoed", "the owner withdrew this relation between these atoms")
     if link_start(src.atom, dst.atom, access.writable(conn, (src.atom, dst.atom)),
                   bool(concept.get("symmetric"))) is None:
-        raise Conflict("cloud_record", "a link starts in a record of the person's own crystal; a record of a cloud "
-                                       "crystal may only be its other end")
+        raise Conflict("cloud_record", "a link starts in a record Catalyst may change; a record he only reads may "
+                                       "only be its other end")
 
 
 @bound("linker")

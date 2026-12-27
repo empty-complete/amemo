@@ -312,8 +312,8 @@ def exposure(conn, own_crystal: uuid.UUID, cloud_crystal: uuid.UUID, *, agent: s
     try:
         from ..catalyst import scope
         policy, _ = scope.policy_for(conn, agent or "")
-        catalyst = policy.get(own_crystal, "service") != "deny" and policy.get(cloud_crystal, "service") == "deny"
-    except Exception:                         # noqa: BLE001 — without a policy the Catalyst reads by default
+        catalyst = policy.get(own_crystal, "deny") != "deny" and policy.get(cloud_crystal, "deny") == "deny"
+    except Exception:                         # noqa: BLE001 — a note beside the choice, never a reason to refuse it
         catalyst = False
     return {"chats": chats, "catalyst": catalyst}
 

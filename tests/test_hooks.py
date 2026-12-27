@@ -20,9 +20,9 @@ from threading import Thread
 
 import pytest
 
-from amemo import cli, crystals, db, embed, objects, records
+from amemo import cli, crystals, db, embed, objects, records, rights
 from amemo.agents import hooks, install, platforms
-from amemo.catalyst import policy, scope
+from amemo.catalyst import policy
 from amemo.records import Item
 from conftest import FakeProvider
 
@@ -102,8 +102,8 @@ HIDDEN = {"private": ("ВН-71", "скидка поставщику"), "derived"
 
 
 def allow(kb, crystal, mode):
-    scope.update(kb, OWNER, {"version": scope.settings(kb, OWNER)["version"], "crystal": str(crystal), "mode": mode,
-                             "priority": "auto"})
+    for who in ("*", "catalyst"):
+        rights.choose(kb, OWNER, who, seen=rights.version(kb, OWNER), crystal=uuid.UUID(str(crystal)), mode=mode)
 
 
 def on_subject(why, alpha, *, tail="", **scoped):

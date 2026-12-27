@@ -223,7 +223,7 @@ def _candidates_sql(part: str | None = None) -> str:
         f"AND {visibility.sql('a1')} AND {visibility.sql('a2')} "
         f"AND {access.revision_sql('(SELECT v.id FROM atom_current v WHERE v.atom_id=a1.id)')} "
         f"AND {access.revision_sql('(SELECT v.id FROM atom_current v WHERE v.atom_id=a2.id)')} "
-        "AND NOT EXISTS (SELECT 1 FROM remote r WHERE r.crystal = a1.crystal) "
+        f"AND {access.writable_sql('a1')} "
         "AND NOT EXISTS (SELECT 1 FROM distinct_pair d WHERE d.a = k1.record_id AND d.b = k2.record_id "
         "  AND d.withdrawn_at IS NULL AND d.agent LIKE 'person:%%') "
         "AND NOT EXISTS (SELECT 1 FROM review_item i WHERE i.reason = 'duplicate' AND i.state <> 'obsolete' "

@@ -43,7 +43,7 @@ from psycopg.types.json import Jsonb
 
 from .catalyst import credits
 from . import __version__, authorship, backup, bundle, check, db, folders, forms, lang, lookup, mine, objects, \
-    private, profile, recipes, records, review, tasks, usefulness, vocab
+    private, profile, recipes, records, review, rights, tasks, usefulness, vocab
 from . import attachments, crystals, duplicates, identity, link_review, merges, migrate, news, notes_md, team, \
     tags, verbatim, visibility
 from . import card_pairs, cards, cloud_file
@@ -1901,6 +1901,7 @@ def _move_folder(conn: psycopg.Connection, refs: list[str], folder, *, agent: st
     (done: server | here)."""
     from . import sync
     resolved = [(ref, records.resolve(conn, ref)[1]) for ref in refs]
+    rights.require_records(conn, [rid for _, rid in resolved])
     cloud = _cloud_records(conn, [rid for _, rid in resolved])
     plain = [ref for ref, rid in resolved if rid not in cloud]
     if plain and folder is not None and not (isinstance(agent, str) and agent.startswith("person:") and may_create) \
@@ -1986,8 +1987,13 @@ def crystal_list(conn: psycopg.Connection) -> dict:
     remote: имя подключения, адрес, роль, синхронизация, состояние связи, неотправленные, отклонённые,
     расхождения (sync.summary); у остальных — null. unread — непрочитанное «Новое» человека этого вызова
     (identity.current: человек службы или участник сервера команды); у подключённого — из кэша последнего обмена
-    (remote.news), без сети; неизвестно — null."""
+    (remote.news), без сети; неизвестно — null. Агенту — только кристаллы, которые он видит, и у каждого access:
+    read | read_write (amemo.rights); человеку этого поля нет."""
     listed = crystals.listing(conn)
+    if visibility.current() is not None:                  # an agent: the crystals it sees, and only their open records
+        seen = dict(conn.execute(f"SELECT a.crystal::text, count(*) FROM atom a WHERE {visibility.sql('a')} "
+                                 "GROUP BY a.crystal").fetchall())
+        listed = [{**c, "atoms": seen.get(c["id"], 0)} for c in listed if uuid.UUID(c["id"]) in visibility.current()]
     from .catalyst import destinations
     owner = identity.current()
     roles = ({str(crystal): purpose for purpose, crystal in destinations.assignments(conn, owner).items()}
@@ -1998,6 +2004,7 @@ def crystal_list(conn: psycopg.Connection) -> dict:
         if c["id"] in roles:
             c["purpose"] = roles[c["id"]]
         c["unread"] = None
+        c.update(rights.access(c["id"]))                  # only for an agent: what it may do there
         if synced:
             from . import sync
             c["remote"] = sync.summary(conn, c["id"])
@@ -3397,9 +3404,11 @@ def review_resolve(conn: psycopg.Connection, item_id, *, agent: str, outcome, no
         warnings = _private_removed("choices", removed) + _secret_like("choices", found)
     if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is not None:
         from . import sync, sync_docs
-        row = conn.execute("SELECT a.crystal, i.reason FROM review_item i JOIN atom a ON a.id = i.record_id "
-                           "WHERE i.id = %s", (iid,)).fetchone()
+        row = conn.execute("SELECT a.crystal, i.reason, a.id FROM review_item i JOIN atom a ON a.id = i.record_id "
+                           f"WHERE i.id = %s AND {visibility.sql('a')}", (iid,)).fetchone()
         remote = sync.by_crystal(conn, row[0]) if row else None
+        if row:
+            rights.require_records(conn, [row[2]])        # an item of a record that is not seen: below, «no such item»
         if remote is not None:
             if row[1] == "divergence" and outcome == "confirmed":
                 try:
@@ -4025,6 +4034,8 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
         why = binding.refusal(conn, crystal)
         if why is not None:
             raise why
+    if not routed:
+        _may_write(conn, crystal, proposals, links)
     route = None if routed else _sync_route(conn, crystal, proposals, links)
     if route is not None:
         from . import sync
@@ -4124,6 +4135,29 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
     if rejected is not None:
         raise rejected
     return result
+
+
+def _may_write(conn, crystal: uuid.UUID | None, proposals, links) -> None:
+    """The rights of an agent over a whole batch before anything of it is written (rights.require): the records it
+    edits, the crystal of its new records, the records its links start at, and the far end of a link that changes it
+    («supersedes»). One closed crystal refuses the batch. The person has no such limit."""
+    if rights.writable() is None:
+        return
+    asked = [p for p in proposals if isinstance(p, dict)] if isinstance(proposals, list) else []
+    changed = [str(p["record_id"]) for p in asked if p.get("record_id") is not None]
+    for link in links if isinstance(links, list) else ():
+        if isinstance(link, dict):
+            changed += [str(link.get("src")), *([str(link.get("dst"))] if link.get("rel") == "supersedes" else [])]
+    found = []
+    for ref in changed:
+        try:
+            found.append(records.resolve(conn, ref if ref.startswith(("atm:", "ent:")) else f"atm:{ref}", crystal,
+                                         follow_merge=True)[1])
+        except records.RecordError:
+            continue                      # a record of this batch or a wrong reference: the check answers in its words
+    rights.require_records(conn, found)
+    if any(p.get("record_id") is None for p in asked):
+        rights.require(conn, [crystal or crystals.main_id(conn)])
 
 
 def _quoted_files(conn, store, proposals: list, since: datetime, *, agent: str) -> None:

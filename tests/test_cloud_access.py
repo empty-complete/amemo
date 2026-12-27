@@ -1599,9 +1599,8 @@ def test_a_cloud_edit_keeps_references_the_chat_cannot_see(svc, kb):
     assert _rows(kb, mention) == before
 
 
-def test_owner_policy_narrows_an_existing_cloud_grant_before_ranking(svc, kb):
-    from amemo import crystals
-    from amemo.catalyst import scope
+def test_a_crystal_closed_to_programs_narrows_an_existing_cloud_grant_before_ranking(svc, kb):
+    from amemo import crystals, rights
 
     svc.open_()
     main = str(_main(kb))
@@ -1609,12 +1608,13 @@ def test_owner_policy_narrows_an_existing_cloud_grant_before_ranking(svc, kb):
     visible = _note(kb, "raven")
     hidden = _note(kb, "raven raven raven", crystal=other)
     # Give the cloud client every active crystal, including the three system destinations.
-    # Only the narrower owner policy should remove the hidden note from this graph.
+    # Only the choice for all programs that names the crystal should remove the hidden note from this graph.
     granted = [str(c[0]) for c in kb.execute("SELECT id FROM crystal WHERE retired_at IS NULL")]
     assert {main, other} <= set(granted)
     token = _sign_in(svc, write=True, crystals=granted)["access_token"]
     sid = _open_mcp(svc, token)
-    scope.update(kb, svc.app.state.settings.agent, {"version": 0, "crystal": other, "mode": "deny", "priority": "auto"})
+    owner = svc.app.state.settings.agent
+    rights.choose(kb, owner, "*", seen=rights.version(kb, owner), crystal=uuid.UUID(other), mode="deny")
     got = _tool(svc, token, sid, "amemo_search", {"query": "raven", "limit": 1})
     assert [item["ref"] for item in got["structuredContent"]["items"]] == [visible]
     assert _refused(_tool(svc, token, sid, "amemo_get", {"refs": [hidden]})) == "not_found"

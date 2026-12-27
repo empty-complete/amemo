@@ -3,7 +3,7 @@ import pymupdf
 import pytest
 
 import contract
-from amemo import api, cards_fill, check, crystals, document_list, objects, page_text, places, visibility
+from amemo import api, cards_fill, check, crystals, document_list, objects, page_text, places, rights, visibility
 from amemo.catalyst import destinations, scope
 from amemo.check import Proposal
 from test_service_write import MD, MODEL, PERSON, V1, batch, fact, post_submit
@@ -89,8 +89,7 @@ def test_a_file_an_agent_quotes_has_a_card_at_once_and_an_old_one_still_waits(st
 def test_an_agent_that_may_not_write_to_the_main_crystal_leaves_no_card_there(kb, store, docs):
     """The record went into the inbox of agents, and the card of its file into the crystal closed for them."""
     destinations.ensure(kb, PERSON)
-    scope.update(kb, PERSON, {"version": scope.settings(kb, PERSON)["version"], "crystal": str(crystals.main_id(kb)),
-                              "mode": "read", "priority": "auto"})
+    rights.choose(kb, PERSON, "catalyst", seen=rights.version(kb, PERSON), crystal=crystals.main_id(kb), mode="read")
     asked = batch(fact())["proposals"]
     with scope.operation(kb, PERSON, service=True):
         inbox = destinations.for_submit(kb, asked, None, external=True, owner=PERSON)

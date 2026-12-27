@@ -775,7 +775,7 @@ def test_unbound_legacy_run_cannot_publish_or_clear_staged_work_on_takeover(kb, 
 
 @pytest.mark.parametrize("mode", ["read", "deny"])
 def test_claim_skips_inaccessible_first_candidate_before_limit(kb, pair, mode):
-    from amemo import crystals
+    from amemo import crystals, rights
     from amemo.catalyst import scope
     from amemo.maintenance import runs
 
@@ -783,11 +783,12 @@ def test_claim_skips_inaccessible_first_candidate_before_limit(kb, pair, mode):
     restricted = note(kb, "restricted", ANSWER)
     kb.execute("UPDATE atom SET crystal=%s WHERE id=%s", (other, restricted[4:]))
     owner = runs.owner()
-    scope.update(kb, owner, {"version": scope.settings(kb, owner)["version"], "crystal": str(other),
-                             "mode": mode, "priority": "high"})
+    rights.choose(kb, owner, "catalyst", seen=rights.version(kb, owner), crystal=uuid.UUID(other), mode=mode)
     lnk = running(kb, "linker")
-    with pytest.raises(link_review.NotFound):
+    # a closed record is not there for him; one he only reads may be the other end of a link, never its start
+    with pytest.raises(link_review.NotFound if mode == "deny" else link_review.Conflict) as refused:
         propose(kb, (pair[0], restricted), lnk)
+    assert mode == "deny" or refused.value.code == "cloud_record"
     with scope.operation(kb, "person:second", service=True):
         foreign = propose(kb, (pair[0], restricted), running(kb, "linker"))["proposal_id"]
     visible = propose(kb, pair, lnk)["proposal_id"]

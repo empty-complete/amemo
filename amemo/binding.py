@@ -8,8 +8,8 @@ name (до NAME_MAX знаков, только для показа); не бол
 (bound), если кристалл есть в этой базе, не влит и человек в нём пишет: личный — да, подключённый командный — роль
 member или admin и связь не отозвана — и человек подтвердил привязку этого репозитория к этому кристаллу на этом
 устройстве (project_trust: amemo project trust или bind; модель подтвердить не может), иначе untrusted. Подключён с
-ролью reader (или связь отозвана) — read_only; кристалла нет или он закрыт агенту — missing. Во всех трёх случаях
-записи идут в личный кристалл; агент получает одну строку.
+ролью reader (или связь отозвана) или человек оставил агенту только чтение (amemo.rights) — read_only; кристалла нет
+или он закрыт агенту — missing. Во всех трёх случаях записи идут в личный кристалл; агент получает одну строку.
 
 Текст агенту — rules_text (одна функция для хука и инструмента плагина; тест сверяет дословно). remembered — путь
 плагина: служба запомнила привязку сессии MCP и amemo_submit без crystal пишет в кристалл проекта; иначе (прямая
@@ -29,7 +29,7 @@ from pathlib import Path
 
 import psycopg
 
-from . import private, visibility
+from . import private, rights, visibility
 
 FILE = ".amemo.toml"
 MAX_BYTES = 4096
@@ -174,7 +174,10 @@ def resolve(conn: psycopg.Connection, root: Path | None, *, log=None) -> Binding
         return Binding(found.crystal, found.name, "missing", personal)
     state = "read_only" if refusal(conn, found.crystal) else "bound"
     if state == "bound" and not trusted(conn, root, found.crystal):
-        state = "untrusted"
+        state = "untrusted"                       # подтверждение открывает папке и запись (amemo_right_chosen, 0096)
+    allowed = rights.writable()
+    if state == "bound" and allowed is not None and found.crystal not in allowed:
+        state = "read_only"                       # человек выбрал «Читать» для этого кристалла
     return Binding(found.crystal, _clean(row[0], NAME_MAX), state, personal)
 
 
