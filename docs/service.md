@@ -50,8 +50,9 @@ It creates a cluster in `~/amemo-data/pg` (role `amemo` with a random password, 
 from 5436). It writes `amemo.toml` with the connection string, the file store, the state and the backups under
 `~/amemo-data`, starts the cluster and prepares the database like `amemo init`.
 
-- `--agents` takes `claude-code`, `codex`, `opencode` and `cowork`, separated by commas. `--docs` sets the documents
-  folder.
+- `--agents` takes `claude-code`, `claude-desktop`, `codex`, `cursor`, `vscode`, `opencode`, `gemini` and `kimi`,
+  separated by commas. A program that refuses does not stop the setup: the report names it, and you connect it later in
+  Settings → Apps. `--docs` sets the documents folder.
 - `--embed` turns on semantic search: it needs the package `amemo[web,embed]` and downloads the model (about 250 MB)
   without asking. `--ocr rus,eng` turns on scan recognition. Only a person can run `--embed` and `--ocr`, not an agent.
 - A second run continues where the first stopped and keeps the password. If `amemo.toml` was not made by this command

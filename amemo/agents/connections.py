@@ -410,9 +410,9 @@ ACCOUNT_COPY = ("the amemo plugin of your Claude account is already on this comp
 
 
 def own_button_only(current: Row, env: Mapping[str, str]) -> bool:
-    """Приложение Claude не подключено, но годный плагин amemo в аккаунте уже есть, только ещё не обращался (загрузить
-    его предлагает мастер установки для Windows). Запись в настройках рядом с ним — два сервера amemo в чате, поэтому
-    её делает только кнопка самой строки, а не «Подключить всё»."""
+    """Приложение Claude не подключено, но годный плагин amemo в аккаунте уже есть, только ещё не обращался (до
+    0.1.0a20 загрузить его предлагал мастер установки для Windows). Запись в настройках рядом с ним — два сервера amemo
+    в чате, поэтому её делает только кнопка самой строки, а не «Подключить всё» и не `amemo setup`."""
     return current.id == "claude-desktop" and "connect" in current.actions and \
         any(not _old(p) for p in account_plugins(env))
 
