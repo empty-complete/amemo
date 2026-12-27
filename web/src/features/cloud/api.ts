@@ -21,6 +21,9 @@ const CHATS: Record<string, string> = {
   "chatgpt.com": "ChatGPT",
 };
 export const chatName = (host: string): string => CHATS[host] ?? host;
+/** Имя в строке доступа; у ключа адреса возврата нет, его назвал сам человек. */
+export const appName = (who: Pick<CloudGrant, "redirect_host" | "client_name">): string =>
+  who.redirect_host === null ? who.client_name : chatName(who.redirect_host);
 
 /** Страница Claude, где имя и адрес нового коннектора уже заполнены; добавляет его сам человек. */
 const CLAUDE_PAGE = "https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=amemo";

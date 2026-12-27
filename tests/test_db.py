@@ -33,7 +33,7 @@ MIGRATIONS = ["0001_core.sql", "0002_objects.sql", "0003_packs.sql", "0004_hub.s
               "0070_files_in_place.sql", "0071_cards.sql", "0072_cloud_files.sql", "0073_zotero.sql",
               "0074_exchange.sql", "0075_styles.sql",
               "0080_catalyst_finding_item.sql", "0081_revision_attachments.sql",
-              "0082_report_format.sql"]
+              "0082_report_format.sql", "0088_access_keys.sql"]
 
 
 def test_migration_files_are_listed():

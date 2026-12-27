@@ -260,8 +260,9 @@ def with_cloud(programs: list[dict], on: bool, grants: list[dict], *, enabled: b
         if not on:
             p.update(reason="address_wait")
             continue
-        mine = [g for g in grants if any(g["redirect_host"] == h or g["redirect_host"].endswith(f".{h}")
-                                         for h in hosts)]
+        # у ключа доступа адреса возврата нет: он не вход чата, даже если назван его именем
+        mine = [g for g in grants if g["redirect_host"] and any(f".{g['redirect_host']}".endswith(f".{h}")
+                                                                for h in hosts)]
         used = [g["last_used_at"] for g in mine if g.get("last_used_at")]
         p.update(state="connected" if mine else "not_connected", reason=None, way="address",
                  last_seen=max(used) if used else None, write=any(g["write"] for g in mine) if mine else None)

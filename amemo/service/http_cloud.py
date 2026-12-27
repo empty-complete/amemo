@@ -7,14 +7,17 @@ request.state.cloud_request; иначе 404): описание ресурса и
 
 Сторона приложения (/api/v1/cloud-access…, только с этой машины): состояние по договорённому с мастером
 «Подключения» виду (status_body), включение и выключение, адрес и его проверка, ожидающие запросы входа и их
-решение, выданный доступ, смена его прав и его отзыв. Всё, что меняет доступ, — только человек (session.person_only).
+решение, выданный доступ, смена его прав и его отзыв, ключи доступа для приложений без входа (create_key). Всё, что
+меняет доступ, — только человек (session.person_only).
 
-Секреты не попадают ни в журнал, ни в текст ошибки: токены и код ходят только в теле POST и в заголовке Location.
+Секреты не попадают ни в журнал, ни в текст ошибки: токены и код ходят только в теле POST и в заголовке Location,
+ключ доступа — один раз в ответе create_key и потом в заголовке Authorization приложения.
 """
 from __future__ import annotations
 
 import html
 import logging
+import re
 import urllib.parse
 import uuid
 
@@ -23,7 +26,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 
-from .. import lang, oauth
+from .. import lang, mcp_bridge, oauth
 from . import access, gate, problems, session
 
 log = logging.getLogger("amemo.service")
@@ -176,7 +179,8 @@ async def wait(request: Request) -> Response:
                      refresh=f"{WAIT}?request={urllib.parse.quote(handle)}")
     if found["state"] == "code":
         return _page(language, "code", client=found["client_name"], handle=handle)
-    return _page(language, found["state"], status=200 if found["state"] == "done" else 410)
+    return _page(language, found["state"], client=found.get("client_name"),
+                 status=200 if found["state"] == "done" else 410)
 
 
 async def wait_code(request: Request) -> Response:
@@ -264,31 +268,29 @@ def challenge(cloud: oauth.Cloud | None, *, invalid: bool) -> str:
 # --- страницы входа ---
 
 TEXT = {
-    "ru": {"title": "Вход в amemo", "client": "Программа",
-           "steps": ("Откройте amemo на компьютере: «Настройки → Подключения».",
+    "ru": {"title": "Вход в amemo", "client": "Приложение", "app": "приложение",
+           "steps": ("Откройте amemo на компьютере: «Настройки → Приложения».",
                      "Выберите «Читать и писать» или «Только читать».",
                      "Введите здесь код, который покажет amemo."),
            "keep": "Не закрывайте эту страницу. Она обновится сама.",
            "code_prompt": "Введите код, который показывает amemo на вашем компьютере.",
            "code": "Код из amemo", "enter": "Войти", "code_wrong": "Код не подошёл. Осталось попыток: {left}.",
-           "refused": "Вход не начат. Откройте amemo на компьютере: «Настройки → Подключения». Нажмите "
-                      "«Подключить чат» и начните вход снова.",
+           "refused": "Вход не начат. Начните его в amemo на компьютере: «Настройки → Приложения».",
            "done": "Вход завершён. Эту страницу можно закрыть.",
-           "expired": "Время вышло. Начните вход в чате снова.",
-           "unknown": "Запрос входа не найден. Начните вход в чате снова.", "error": "Вход невозможен.",
+           "expired": "Время вышло. Вернитесь в {client} и начните вход снова.",
+           "unknown": "Запрос входа не найден. Начните вход снова.", "error": "Вход невозможен.",
            "repeated": "Параметр запроса повторяется."},
-    "en": {"title": "Sign in to amemo", "client": "Program",
-           "steps": ("Open amemo on your computer: “Settings → Connections”.",
+    "en": {"title": "Sign in to amemo", "client": "App", "app": "the app",
+           "steps": ("Open amemo on your computer: “Settings → Apps”.",
                      "Choose “Read and write” or “Read only”.",
                      "Type here the code that amemo shows."),
            "keep": "Keep this page open. It updates itself.",
            "code_prompt": "Type the code that amemo shows on your computer.",
            "code": "Code from amemo", "enter": "Sign in", "code_wrong": "The code is wrong. Tries left: {left}.",
-           "refused": "The sign-in did not start. Open amemo on your computer: “Settings → Connections”. Press "
-                      "“Connect a chat” and start the sign-in again.",
+           "refused": "The sign-in did not start. Start it in amemo on your computer: “Settings → Apps”.",
            "done": "Sign-in is complete. You can close this page.",
-           "expired": "Time is up. Start the sign-in in the chat again.",
-           "unknown": "The sign-in request is not found. Start the sign-in in the chat again.",
+           "expired": "Time is up. Go back to {client} and start the sign-in again.",
+           "unknown": "The sign-in request is not found. Start the sign-in again.",
            "error": "Sign-in is not possible.", "repeated": "A request parameter is repeated."},
 }
 
@@ -316,7 +318,7 @@ def _page(language: str, kind: str, *, client: str | None = None, handle: str | 
                     f'<label for=code>{e(t["code"])}</label><input id=code name=code class=code autocomplete=off '
                     f'inputmode=text maxlength=9 required autofocus><button type=submit>{e(t["enter"])}</button></form>')
     else:
-        body.append(f"<p>{e(t.get(kind, t['error']))}</p>")
+        body.append(f"<p>{e(t.get(kind, t['error']).format(client=client or t['app']))}</p>")
         if detail:
             body.append(f"<p class=muted>{e(detail)}</p>")
     meta = f'<meta http-equiv="refresh" content="3;url={e(refresh)}">' if refresh else ""
@@ -427,7 +429,7 @@ async def _status(request: Request, work=None) -> JSONResponse:
     def run():
         with request.app.state.pool.connection() as conn:
             cloud = work(conn) if work is not None else oauth.state(conn)
-            return cloud, len(oauth.grants(conn))
+            return cloud, sum(g["kind"] == "sign_in" for g in oauth.grants(conn))
     cloud, grants = await anyio.to_thread.run_sync(run)
     request.app.state.cloud = cloud
     return JSONResponse(status_body(request, cloud, grants), headers=NO_STORE)
@@ -475,7 +477,7 @@ async def start(request: Request) -> JSONResponse | object:
     """«Открыть доступ облачным чатам». Свой адрес человека — включить и проверить его. Иначе — запустить помощник
     публичного адреса; не вышло — доступ остаётся выключенным, причина в detail (не включено без адреса, G4)."""
     cloud = available(request)
-    session.person_only(request, "opening amemo to cloud chats")
+    session.person_only(request, "opening amemo to apps on the internet")
     app = request.app
     app.state.cloud_failure = None
     settings = app.state.settings
@@ -524,7 +526,7 @@ async def _refuse(request: Request, reason: str) -> JSONResponse:
 @_serialised
 async def stop(request: Request) -> JSONResponse:
     available(request)
-    session.person_only(request, "closing amemo to cloud chats")
+    session.person_only(request, "closing amemo to apps on the internet")
     request.app.state.cloud_failure = None
     request.app.state.gate_wanted = False
     request.app.state.gate_problem = None
@@ -570,7 +572,7 @@ async def set_address(request: Request) -> JSONResponse | object:
 CHECK_WINDOW = 600.0    # с: новое имя *.ts.net появляется в DNS за минуты; не ответило за это время — заметка
 CHECK_EVERY = 10.0      # с между проверками адреса снаружи, пока он не ответил
 CHECKING = "checking the address from the internet"
-NOT_FROM_HERE = "the address could not be checked from this computer: cloud chats can still reach it"
+NOT_FROM_HERE = "the address could not be checked from this computer: apps can still reach it"
 WATCH_EVERY = 2.0       # с между шагами наблюдения за помощником
 PORT_RETRY = 30.0       # с между попытками снова занять облачный порт, пока его держит другая программа
 PENDING_LIMIT = 1800.0  # с: вход и разрешение в Tailscale после нажатия; не закончены за это время — откат (ревью R15)
@@ -855,7 +857,7 @@ async def watch(app) -> None:
 async def open_window(request: Request) -> JSONResponse:
     """«Подключить чат»: WINDOW минут входы чатов попадают в список ожидания; первое одобрение окно закрывает."""
     available(request)
-    session.person_only(request, "letting a chat start a sign-in")
+    session.person_only(request, "letting an app start a sign-in")
     return await _status(request, oauth.open_window)
 
 
@@ -874,7 +876,7 @@ async def list_requests(request: Request) -> JSONResponse:
 
 async def decide(request: Request) -> JSONResponse:
     available(request)
-    session.person_only(request, "letting a cloud chat in")
+    session.person_only(request, "letting an app in")
     from .http_v1 import _body
     body = await _body(request)
     decision = body.get("decision")
@@ -898,22 +900,58 @@ async def decide(request: Request) -> JSONResponse:
 
 
 async def list_grants(request: Request) -> JSONResponse:
+    """Действующие доступы и ключи; restored — выключенные восстановлением копии, ждут человека."""
     available(request)
-    return JSONResponse({"grants": await _db(request, oauth.grants)}, headers=NO_STORE)
+    def both(conn):
+        return {"grants": oauth.grants(conn), "restored": oauth.switched_off(conn)}
+    return JSONResponse(await _db(request, both), headers=NO_STORE)
 
 
-def _grant_id(request: Request) -> uuid.UUID:
+KEY_FIELDS = {"name": str, "write": bool, "crystals": list, "outside": bool, "replaces": str}
+
+
+async def create_key(request: Request) -> JSONResponse:
+    """Сделать ключ доступа для любого приложения. Ключ — только в этом ответе: в базе его sha256, в списке доступов
+    последние 4 знака. Открыт ли адрес в интернете, неважно; address — куда приложению обращаться (у ключа для
+    интернета — null, пока адреса нет)."""
+    cloud = available(request)
+    session.person_only(request, "making an access key")
+    from .http_v1 import _body
+    body = await _body(request)
+    if body.keys() - KEY_FIELDS.keys() or any(not isinstance(body[k], KEY_FIELDS[k]) for k in body):
+        raise problems.Problem(400, "bad_request", "name: text; write and outside: true or false; crystals: a list of "
+                               "crystal ids; replaces: the id of a key switched off by a restore")
+    fields = {**body, **({"replaces": _uuid(body["replaces"])} if "replaces" in body else {})}
     try:
-        return uuid.UUID(request.path_params["id"])
+        grant, key = await _db(request, lambda conn: oauth.create_key(conn, **fields))
+    except oauth.TooManyKeys as e:
+        raise problems.Problem(409, "too_many_keys", str(e)) from None
+    except oauth.BadKeyName as e:
+        raise problems.Problem(400, "bad_name", str(e)) from None
+    except ValueError as e:
+        raise problems.Problem(400, "bad_crystals", str(e)) from None
+    except LookupError as e:
+        raise problems.Problem(404, "not_found", str(e)) from None
+    address = cloud.resource if grant["outside"] else f"{mcp_bridge.service_url(request.app.state.settings)}/mcp"
+    return JSONResponse({"grant": grant, "key": key, "address": address}, status_code=201, headers=NO_STORE)
+
+
+def _uuid(text: str) -> uuid.UUID:
+    try:
+        return uuid.UUID(text)
     except ValueError:
         raise problems.Problem(404, "not_found", "no such access") from None
 
 
+def _grant_id(request: Request) -> uuid.UUID:
+    return _uuid(request.path_params["id"])
+
+
 async def change_grant(request: Request) -> JSONResponse:
-    """Права подключённого чата на месте: чтение или чтение и запись, его кристаллы; действует со следующего
-    вызова чата (oauth.change_grant)."""
+    """Права приложения на месте — и вошедшего, и с ключом: чтение или чтение и запись, его кристаллы; действует со
+    следующего вызова (oauth.change_grant)."""
     available(request)
-    session.person_only(request, "changing the access of a cloud chat")
+    session.person_only(request, "changing the access of an app")
     from .http_v1 import _body
     grant = _grant_id(request)
     body = await _body(request)
@@ -932,22 +970,29 @@ async def change_grant(request: Request) -> JSONResponse:
 
 
 async def revoke_grant(request: Request) -> Response:
+    """Удалить доступ или ключ: приложение не войдёт со следующего вызова. Выключенный восстановлением копии — убрать
+    из списка."""
     available(request)
-    session.person_only(request, "revoking the access of a cloud chat")
+    session.person_only(request, "revoking the access of an app")
     grant = _grant_id(request)
-    if not await _db(request, lambda conn: oauth.revoke_grant(conn, grant, "person")):
+    if not await _db(request, lambda conn: oauth.revoke_grant(conn, grant, "person") or oauth.dismiss(conn, grant)):
         raise problems.Problem(404, "not_found", "no such access")
     return Response(status_code=204)
 
 
+_KEY = re.compile(re.escape(oauth.KEY_PREFIX) + r"[A-Za-z0-9_-]+")
+
+
 class RedactOAuthQuery(logging.Filter):
     """Журнал обращений uvicorn пишет путь с запросом: у адресов OAuth запрос (ручка страницы ожидания, state)
-    в журнал не попадает — только путь."""
+    в журнал не попадает — только путь; у /mcp тоже: туда по ошибке вставляют ключ доступа (?key=amk_…). В любом
+    другом адресе ключ закрыт."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         args = record.args
-        if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str) and args[2].startswith("/oauth/"):
-            record.args = (*args[:2], args[2].partition("?")[0], *args[3:])
+        if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str):
+            path = args[2].partition("?")[0] if args[2].startswith(("/oauth/", f"{session.MCP}?")) else args[2]
+            record.args = (*args[:2], _KEY.sub(f"{oauth.KEY_PREFIX}…", path), *args[3:])
         return True
 
 
@@ -1017,4 +1062,5 @@ ROUTES = [
     Route(f"{API}/grants", list_grants, methods=["GET"]),
     Route(f"{API}/grants/{{id}}", change_grant, methods=["PATCH"]),
     Route(f"{API}/grants/{{id}}", revoke_grant, methods=["DELETE"]),
+    Route(f"{API}/keys", create_key, methods=["POST"]),
 ]

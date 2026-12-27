@@ -1,4 +1,5 @@
 import { delay, HttpResponse, http } from "msw";
+import { accessHandlers } from "./access";
 import { byCrystal, crystalIdOf, crystalOf, unknownCrystal } from "./crystals";
 import { db, folderTree, MAIN_CRYSTAL } from "./db";
 import base from "./fixtures/base.json";
@@ -135,7 +136,7 @@ export const handlers = [
       own_address: false,
     }),
   ),
-  http.get("/api/v1/cloud-access/grants", () => HttpResponse.json({ grants: [] })),
+  ...accessHandlers,
   http.get("/api/v1/cloud-access/requests", () => HttpResponse.json({ requests: [], crystals: [] })),
   http.get("/api/v1/base", () => HttpResponse.json(base)),
   http.get("/api/v1/folders", ({ request }) => {

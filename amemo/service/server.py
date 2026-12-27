@@ -172,7 +172,8 @@ class CloudListener:
         except OSError as e:
             sock.close()
             self.listening = False
-            log.warning("the cloud port 127.0.0.1:%d is not available (%s): cloud chats cannot connect", self.port, e)
+            log.warning("the cloud port 127.0.0.1:%d is not available (%s): apps on the internet cannot connect",
+                        self.port, e)
             return
         sock.set_inheritable(False)
         config = uvicorn.Config(self.app, host="127.0.0.1", port=self.port, lifespan="off", proxy_headers=False,

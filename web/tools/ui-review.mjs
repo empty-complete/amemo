@@ -2105,6 +2105,7 @@ const scenes = {
           grants: [
             {
               id: "01900000-0000-7000-8000-0000000000dd",
+              kind: "sign_in",
               client_name: "ChatGPT",
               redirect_host: "chatgpt.com",
               known: true,
@@ -2112,10 +2113,14 @@ const scenes = {
               agent: "model:cloud-chatgpt.com-00dd",
               write: false,
               crystals: [main],
+              key_tail: null,
+              outside: true,
+              outdated: false,
               created_at: now,
               last_used_at: now,
             },
           ],
+          restored: [],
         }),
     );
     await page.route(

@@ -8,10 +8,10 @@ import { Fold } from "../../ui/Fold";
 import { IconButton } from "../../ui/IconButton";
 import { Switch } from "../settings/Row";
 import {
+  appName,
   type CloudCrystal,
   type CloudGrant,
   changeGrant,
-  chatName,
   cloudGrants,
   type GrantRights,
   revokeGrant,
@@ -95,7 +95,7 @@ function GrantRow({
           {!g.write && <small className="muted">{t("cloud.only_reads")}</small>}
         </span>
         <Switch
-          label={`${t("cloud.scope_write")}: ${chatName(g.redirect_host)}`}
+          label={`${t("cloud.scope_write")}: ${appName(g)}`}
           checked={g.write}
           disabled={!person}
           onChange={(write) => send({ write })}

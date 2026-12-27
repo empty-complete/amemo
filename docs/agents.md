@@ -102,6 +102,19 @@ url = "http://127.0.0.1:8767/mcp"
 http_headers = { "X-Amemo-Agent" = "model:codex" }
 ```
 
+**With an access key.** For any other app that takes the address of an MCP server and a key, make a key: Settings → Apps
+→ Another app. The app sends it with every request:
+
+```json
+{ "mcpServers": { "amemo": { "url": "http://127.0.0.1:8767/mcp", "headers": { "Authorization": "Bearer amk_…" } } } }
+```
+
+amemo shows the key once. A **Read only** key gets search and reading; writing tools answer `insufficient_scope`. With a
+key the app has the same tools as a cloud chat: no tasks, no review queue, no documents. Its records are signed
+`model:cloud-key-<name>-…`: leave out `X-Amemo-Agent`, another name there is refused. A wrong key answers `401`. A key
+works on this computer only, unless it was made for the internet: then the address is the public one. Restoring a backup
+switches off every key and every sign-in; make a key again from the same row.
+
 ## Programs and how amemo connects them
 
 | Program | How amemo connects it |
@@ -114,6 +127,7 @@ http_headers = { "X-Amemo-Agent" = "model:codex" }
 | Gemini CLI, Cursor, Kimi Code | the address of the amemo service on this computer |
 | Orca IDE | its own plugin `amemo-orca-plugin.zip` from the releases page: memory search and the review queue in the right sidebar; on Windows the setup wizard offers it |
 | ChatGPT, claude.ai chat, Alice AI | a public address: Settings → Connections → Cloud chats |
+| Any other app | an access key: Settings → Apps → Another app |
 | Kimi, GigaChat | cannot connect: the chat does not add your own MCP servers |
 
 **Connect all** connects the programs found. Claude Desktop and the Claude app are one program, so for it the button

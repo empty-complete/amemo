@@ -25,6 +25,7 @@ const ASK: CloudSignIn = {
 };
 const GRANT: CloudGrant = {
   id: "01900000-0000-7000-8000-0000000000dd",
+  kind: "sign_in",
   client_name: "Claude",
   redirect_host: "claude.ai",
   known: true,
@@ -32,6 +33,9 @@ const GRANT: CloudGrant = {
   agent: "model:cloud-claude.ai-00dd",
   write: true,
   crystals: [MAIN.id],
+  key_tail: null,
+  outside: true,
+  outdated: false,
   created_at: "2026-12-27T10:01:00+00:00",
   last_used_at: null,
 };
@@ -62,7 +66,7 @@ function serve() {
     http.get("/api/v1/cloud-access/requests", () =>
       HttpResponse.json({ requests: now.requests, crystals: now.crystals }),
     ),
-    http.get("/api/v1/cloud-access/grants", () => HttpResponse.json({ grants: now.grants })),
+    http.get("/api/v1/cloud-access/grants", () => HttpResponse.json({ grants: now.grants, restored: [] })),
     http.post("/api/v1/cloud-access/requests/:id", async ({ request }) => {
       now.sent = await request.json();
       now.requests = [{ ...ASK, approved: true }];

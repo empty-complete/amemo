@@ -47,6 +47,14 @@ Cookie выдаёт обработчик вызовом grant(request) — GET /
 /mcp с токеном доступа; остальное — 404, как и всё, пока доступ выключен. Частота — по маршруту (за туннелем все
 приходят с 127.0.0.1).
 
+Ключ доступа (amk_, oauth.create_key) — вход приложения без OAuth, на обоих портах и только к /mcp. На основном порту
+личной службы запрос к /mcp без Authorization — свой, с полным правом; но кто показал заголовок, тот просит войти с
+ключом: неверный, удалённый или истёкший ключ, чужой токен, пустой заголовок, ключ не в том заголовке или в адресе —
+401, и никогда молча «свой». С верным ключом право и кристаллы — те, что дал человек (state.cloud, как у входа OAuth).
+С публичного адреса годится только ключ, сделанный для интернета. База не ответила — 503, а не 401: ключ или токен,
+может быть, верный, и просить у человека новый нельзя. Ключ ограничивает приложение, которое им пользуется, но не
+запирает amemo от других программ этого компьютера: им ключ не нужен.
+
 Известный предел: Sec-Fetch-Site и Origin задаёт любой клиент, поэтому процесс от имени пользователя получает
 cookie человека одним запросом; подтверждение проекта (amemo.binding) от такой программы не защищено.
 """
@@ -54,7 +62,7 @@ from __future__ import annotations
 
 import hmac
 import re
-from urllib.parse import urlsplit
+from urllib.parse import unquote_to_bytes, urlsplit
 
 import anyio
 
@@ -62,6 +70,7 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.requests import HTTPConnection, Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from .. import oauth
 from .. import settings as settings_
 from .. import team as team_
 from . import access, problems
@@ -101,6 +110,9 @@ def run_route(method: str, path: str) -> bool:
 
 RUN_SECRET = "amemo.run_secret"          # scope key between _refusal and __call__; never in request.state
 TEAM_SECRET = "amemo.team_secret"        # то же для токена участника: между _refusal и _team_principal
+KEY_SECRET = "amemo.key_secret"          # то же для ключа доступа: между _refusal и _key_principal
+# ключ доступа в чужом заголовке или в адресе (длина отсекает случайное совпадение в чужих секретах)
+_KEY = re.compile(re.escape(oauth.KEY_PREFIX).encode() + rb"[A-Za-z0-9_-]{16,}")
 AGENT_HEADER = "x-amemo-agent"
 TEAM_PROBE = 1.0                         # с между сверками «не включили ли режим команды» у службы без него
 # заголовки посредника: при включённом доступе из облака запрос с ними на основной порт — облачный (только строже)
@@ -196,6 +208,8 @@ class Guard:
             refusal = self._refusal(scope, team=team, tokens=getattr(app_state, "tokens", None))
         if refusal is None and RUN_SECRET in scope:
             refusal = await self._run_principal(scope)
+        if refusal is None and KEY_SECRET in scope:
+            refusal = await self._key_principal(scope)
         if refusal is None and team:
             refusal = await self._team_principal(scope)
         if refusal is not None:
@@ -288,6 +302,19 @@ class Guard:
                 return problems.response(403, "read_only", f"the token of {entry.agent} is read-only")
             state.update(agent=entry.agent, can_write=entry.write, grant_agent=None, token=entry.hash, owner=None)
             return None
+        shown = headers.getlist("authorization")
+        if path != MCP:
+            if _key_shown(scope):
+                return problems.response(403, "forbidden", "an access key reaches only /mcp")
+        elif shown or _key_shown(scope):
+            key = access_key(shown)
+            if key is None:
+                return problems.response(401, "auth_required", "this is not an access key of this amemo. The key goes "
+                                         "in the header Authorization: Bearer <key>: check the settings of the app",
+                                         headers={"WWW-Authenticate": "Bearer"})
+            state.update(agent=self.settings.model_agent, can_write=False, grant_agent=None, token=None, owner=None)
+            scope[KEY_SECRET] = key
+            return None
         cookie = HTTPConnection(scope).cookies.get(COOKIE)
         person = cookie is not None and hmac.compare_digest(cookie.encode(), self.secret.encode())
         own_page = site == "same-origin" or _origin(origin) in self.origins
@@ -309,9 +336,8 @@ class Guard:
 
     async def _cloud(self, scope: Scope, app_state):
         """Облачный запрос: доступ включён, Host — публичный адрес, маршрут из http_cloud.CLOUD_ROUTES,
-        частота по маршруту; у /mcp — токен доступа OAuth (oauth.authenticate при каждом запросе). Ответ-отказ или
-        None (агент запроса — модель выданного доступа)."""
-        from .. import oauth
+        частота по маршруту; у /mcp — токен доступа OAuth или ключ доступа (проверка при каждом запросе). Ответ-отказ
+        или None (агент запроса — модель выданного доступа)."""
         from . import http_cloud
 
         headers = Headers(scope=scope)
@@ -326,9 +352,9 @@ class Guard:
         if not on_cloud_port and (cloud is None or not cloud.serving):
             via = forwarded(scope, cloud)
             return problems.response(403, "forwarded_request", f"this request came through a proxy or tunnel ({via}): "
-                                     "amemo answers it only as a cloud chat, and cloud access is off. If a browser "
-                                     "extension or a proxy adds this header to requests to this computer, turn it "
-                                     "off for 127.0.0.1")
+                                     "amemo answers it only as an app on the internet, and that access is off. If a "
+                                     "browser extension or a proxy adds this header to requests to this computer, "
+                                     "turn it off for 127.0.0.1")
         if cloud is None or not cloud.serving:
             return problems.response(404, "not_found", "no such address")
         host = headers.get("host")
@@ -357,8 +383,15 @@ class Guard:
         scheme, _, bearer = headers.get("authorization", "").partition(" ")
         bearer = bearer.strip() if scheme.lower() == "bearer" else ""
         principal = None
-        if bearer.startswith(oauth.ACCESS_PREFIX) and len(bearer) <= 128:
-            principal = await anyio.to_thread.run_sync(_cloud_principal, scope["app"], bearer, cloud)
+        key = access_key(headers.getlist("authorization"))
+        try:
+            if key is not None:              # и без слова Bearer: так ключ вставляют в настройки приложения
+                bearer = key
+                principal = await anyio.to_thread.run_sync(_key_principal, scope["app"], key, True)
+            elif bearer.startswith(oauth.ACCESS_PREFIX) and len(bearer) <= 128:
+                principal = await anyio.to_thread.run_sync(_cloud_principal, scope["app"], bearer, cloud)
+        except Exception as e:               # noqa: BLE001 — не сверено: входа нет, но и неверным не назван
+            return await problems.handle(Request(scope), e)
         if principal is None and bearer.startswith(oauth.ACCESS_PREFIX) and len(bearer) <= 128 \
                 and await anyio.to_thread.run_sync(_cloud_known, scope["app"], bearer):
             # токен этой службы, но истёк: 401 без счёта отказов — клиент обновит его, порог ему не мешает
@@ -370,10 +403,30 @@ class Guard:
                 if wait is not None:
                     return _too_many(wait, "too many wrong tokens")
                 limits["bearer_fail"].hit("all")
-            return problems.response(401, "auth_required", "sign-in is required: connect amemo in the chat again",
+            return problems.response(401, "auth_required", "sign-in is required: connect amemo in the app again"
+                                     if key is None else "the access key is not valid at this address",
                                      headers={"WWW-Authenticate": http_cloud.challenge(cloud, invalid=bool(bearer))})
-        state.update(agent=principal.agent, can_write=principal.write, token=f"oauth:{principal.grant_id}",
+        self._enter(state, principal, "oauth" if key is None else "key")
+        return None
+
+    def _enter(self, state: dict, principal: oauth.Principal, how: str) -> None:
+        """Вход приложения: агент, право и кристаллы — выданного доступа, владелец — человек этой службы."""
+        state.update(agent=principal.agent, can_write=principal.write, token=f"{how}:{principal.grant_id}",
                      owner=self.settings.agent, cloud=principal)
+
+    async def _key_principal(self, scope: Scope):
+        """Ключ доступа на основном порту: сверяется с базой при каждом запросе — удалённый ключ и смена его права
+        действуют со следующего вызова."""
+        secret = scope.pop(KEY_SECRET)
+        try:
+            principal = await anyio.to_thread.run_sync(_key_principal, scope["app"], secret, False)
+        except Exception as e:               # noqa: BLE001 — не сверено: входа нет, но и неверным не назван
+            return await problems.handle(Request(scope), e)
+        if principal is None:
+            return problems.response(401, "auth_required", "the access key is not valid: it was deleted or copied "
+                                     "wrong. The person makes a new one in amemo",
+                                     headers={"WWW-Authenticate": "Bearer"})
+        self._enter(scope["state"], principal, "key")
         return None
 
     async def _team_principal(self, scope: Scope):
@@ -512,19 +565,36 @@ def forwarded(scope: Scope, cloud) -> str | None:
     return None
 
 
-def _cloud_principal(app, secret: str, cloud):
-    from .. import oauth
-
-    try:
-        with app.state.pool.connection() as conn:
-            return oauth.authenticate(conn, secret, cloud)
-    except Exception:                       # база недоступна: нет доказательства — нет входа
+def access_key(shown: list[str]) -> str | None:
+    """Ключ доступа из заголовков Authorization запроса: ровно один, «Bearer amk_…» или сам ключ; иначе None."""
+    if len(shown) != 1:
         return None
+    scheme, _, rest = shown[0].strip().partition(" ")
+    secret = rest.strip() if scheme.lower() == "bearer" else shown[0].strip()
+    return secret if secret.startswith(oauth.KEY_PREFIX) and len(secret) <= 128 else None
+
+
+def _key_shown(scope: Scope) -> bool:
+    """Показан ли в запросе ключ доступа, пусть неверный или не на своём месте: в Authorization, в другом заголовке
+    (X-API-Key) или в адресе. Referer не в счёт: это адрес страницы, а не вход."""
+    for name, value in scope["headers"]:
+        name = name.lower()
+        if name == b"authorization" and oauth.KEY_PREFIX.encode() in value or name != b"referer" and _KEY.search(value):
+            return True
+    return scope["path"] == MCP and _KEY.search(unquote_to_bytes(scope.get("query_string", b""))) is not None
+
+
+def _key_principal(app, secret: str, outside: bool):
+    with app.state.pool.connection() as conn:
+        return oauth.authenticate_key(conn, secret, outside=outside)
+
+
+def _cloud_principal(app, secret: str, cloud):
+    with app.state.pool.connection() as conn:
+        return oauth.authenticate(conn, secret, cloud)
 
 
 def _cloud_known(app, secret: str) -> bool:
-    from .. import oauth
-
     try:
         with app.state.pool.connection() as conn:
             return oauth.known_token(conn, secret)
