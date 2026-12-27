@@ -202,7 +202,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Сохранить» of «Экспорт» (literature 8.1): the cards of source as one file — bibtex (.bib for BibTeX and biblatex), ris or csl (CSL-JSON). paths — «С путями»: only the person of this amemo; without it no path is in the file. Off on a team server */
+        /** «Сохранить файл» of «Экспорт» (literature 8.1): the cards of source as one file — bibtex (.bib for BibTeX and biblatex), ris or csl (CSL-JSON). paths — «Указать, где лежат файлы»: only the person of this amemo; without it no path is in the file. Off on a team server */
         post: operations["exportReferences"];
         delete?: never;
         options?: never;

@@ -302,7 +302,7 @@ paths:
         default: { $ref: "#/components/responses/Problem" }
   /references/export:
     post:
-      summary: "«Сохранить» of «Экспорт» (literature 8.1): the cards of source as one file — bibtex (.bib for BibTeX and biblatex), ris or csl (CSL-JSON). paths — «С путями»: only the person of this amemo; without it no path is in the file. Off on a team server"
+      summary: "«Сохранить файл» of «Экспорт» (literature 8.1): the cards of source as one file — bibtex (.bib for BibTeX and biblatex), ris or csl (CSL-JSON). paths — «Указать, где лежат файлы»: only the person of this amemo; without it no path is in the file. Off on a team server"
       operationId: exportReferences
       tags: [references]
       requestBody:

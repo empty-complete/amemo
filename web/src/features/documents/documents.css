@@ -440,7 +440,17 @@ fieldset.docs-filters__set {
   border-inline-start: 3px solid var(--border, currentColor);
 }
 
-/* «Экспорт» (literature 8.1): the programs, the buttons, the remembered files with «Обновить». */
+/* «Экспорт» (literature 8.1): the switch, the remembered files with «Обновить», the quiet button of one more. */
+.docs-export__paths {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-md);
+  font-size: var(--t-label);
+}
+.docs-export__keep {
+  align-self: flex-start;
+}
 .docs-export__acts {
   display: flex;
   flex-wrap: wrap;
@@ -449,7 +459,7 @@ fieldset.docs-filters__set {
 }
 .docs-export__files {
   list-style: none;
-  margin: 12px 0 0;
+  margin: 0;
   padding: 0;
 }
 .docs-export__file {

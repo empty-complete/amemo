@@ -322,18 +322,20 @@
       "zotero": "Zotero · .json",
       "ris": "EndNote, Mendeley · .ris",
       "pandoc": "Pandoc, Obsidian · .json",
-      "paths": "С путями",
+      "paths": "Указать, где лежат файлы",
       "changed": "Файл изменён не amemo.",
       "left": "Не вошли: {{names}}",
       "no_path": "Без пути: {{count}}",
       "do": {
         "export": "Экспорт",
-        "save": "Сохранить",
+        "save": "Сохранить файл",
+        "keep": "Обновлять файл в папке…",
         "folder": "В папку",
         "refresh": "Обновить",
         "replace": "Заменить",
         "beside": "Сохранить рядом"
-      }
+      },
+      "format": "Формат"
     },
     "import": {
       "do": {

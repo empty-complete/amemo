@@ -1,10 +1,11 @@
-// «Экспорт» (literature 8.1, lit-26): П8.20 — the last program chosen stands at the next opening; «С путями» only for
-// .bib and .ris; a remembered file changed elsewhere asks «Заменить» or «Сохранить рядом».
+// «Экспорт» (literature 8.1, lit-26): П8.20 — the last program chosen stands at the next opening; the paths only for
+// .bib and .ris; «Обновлять файл в папке…» opens the path; a remembered file changed elsewhere asks «Заменить» or «Сохранить рядом».
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { choose, selectTrigger } from "../../test/select";
 import Export from "./Export";
 import ExportAll from "./more/export";
 
@@ -38,15 +39,17 @@ test("П8.20: the window opens on «LaTeX · .bib», then on the last program; p
   URL.revokeObjectURL = () => {};
   const user = userEvent.setup();
   const first = await renderWithApp(<Export source={{ refs: ["atm:1"] }} onClose={() => {}} />);
-  expect(await screen.findByRole("radio", { name: "LaTeX · .bib" })).toBeChecked();
-  expect(screen.getByRole("checkbox", { name: "С путями" })).toBeInTheDocument();
-  await user.click(screen.getByRole("radio", { name: "Zotero · .json" }));
-  expect(screen.queryByRole("checkbox", { name: "С путями" })).not.toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Сохранить" }));
+  await screen.findByRole("dialog");
+  expect(selectTrigger("Формат")).toHaveTextContent("LaTeX · .bib");
+  expect(screen.getByRole("switch", { name: "Указать, где лежат файлы" })).not.toBeChecked();
+  await choose(user, "Формат", "Zotero · .json");
+  expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Сохранить файл" }));
   await waitFor(() => expect(asked).toEqual([{ source: { refs: ["atm:1"] }, format: "csl", paths: false }]));
   first.unmount();
   await renderWithApp(<Export source={{ refs: ["atm:1"] }} onClose={() => {}} />);
-  expect(await screen.findByRole("radio", { name: "Zotero · .json" })).toBeChecked();
+  await screen.findByRole("dialog");
+  expect(selectTrigger("Формат")).toHaveTextContent("Zotero · .json");
 });
 
 test("«Экспорт» в «Ещё» берёт все карточки; запомненные файлы видны без выбора строк", async () => {
@@ -66,11 +69,11 @@ test("«Экспорт» в «Ещё» берёт все карточки; за�
   await user.click(await screen.findByRole("button", { name: "Экспорт" }));
   expect(await screen.findByText("references.bib")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Обновить" })).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Сохранить" }));
+  await user.click(screen.getByRole("button", { name: "Сохранить файл" }));
   await waitFor(() => expect(asked).toEqual([{ source: { all: true }, format: "bibtex", paths: false }]));
 });
 
-test("«Сохранить», «В папку» and «Обновить» name what is not in the file; else no line", async () => {
+test("«Сохранить файл», «В папку» and «Обновить» name what is not in the file; else no line", async () => {
   localStorage.clear();
   let apart: object = {};
   server.use(
@@ -92,7 +95,7 @@ test("«Сохранить», «В папку» and «Обновить» name wh
   URL.revokeObjectURL = () => {};
   const user = userEvent.setup();
   await renderWithApp(<Export source={{ all: true }} onClose={() => {}} />);
-  const save = await screen.findByRole("button", { name: "Сохранить" });
+  const save = await screen.findByRole("button", { name: "Сохранить файл" });
   await user.click(save);
   await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
   await waitFor(() => expect(save).toBeEnabled());
@@ -102,10 +105,15 @@ test("«Сохранить», «В папку» and «Обновить» name wh
   expect(await screen.findByText("Не вошли: proc.pdf")).toBeInTheDocument();
   expect(screen.getByText("Без пути: 3")).toBeInTheDocument();
   apart = { missing: ["smith2020"], no_path: 2 };
+  // the folder is another deed: its field stands only after its button, and goes when the file is remembered
+  expect(screen.queryByLabelText("Путь")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Обновлять файл в папке…" }));
+  expect(screen.getByLabelText("Путь")).toHaveFocus();
   await user.type(screen.getByLabelText("Путь"), "/home/u/article");
   await user.click(screen.getByRole("button", { name: "В папку" }));
   expect(await screen.findByText("Не вошли: @smith2020")).toBeInTheDocument();
   expect(screen.getByText("Без пути: 2")).toBeInTheDocument();
+  expect(screen.queryByLabelText("Путь")).toBeNull();
   apart = { no_path: 1 };
   await user.click(screen.getByRole("button", { name: "Обновить" }));
   expect(await screen.findByText("Без пути: 1")).toBeInTheDocument();
