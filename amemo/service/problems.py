@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Mapping
 from datetime import datetime
 
@@ -27,8 +28,8 @@ from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from .. import api, binding, bundle, db, embed, graph_roles, link_review, mine, names, objects, records, review, \
-    sync, sync_docs, tasks, team, updates, vocab
+from .. import api, binding, bundle, cloud_scope, db, embed, graph_roles, link_review, mine, names, objects, records, \
+    review, rights, sync, sync_docs, tasks, team, updates, vocab
 from .. import remote as remote_mod
 from ..canon import CanonError
 from ..check import CheckError
@@ -56,6 +57,7 @@ CODE_TITLES = {"read_only": "Read only", "snapshot_stale": "The graph changed", 
                "folder_exists": "The folder already exists", "folder_not_empty": "The folder is not empty",
                "crystal_exists": "The crystal already exists", "crystal_retired": "The crystal was merged",
                "crystal_main": "The main crystal cannot be merged",
+               "crystal_read_only": "This crystal is only read",
                "tag_exists": "The tag already exists", "tag_not_found": "No such tag",
                "tag_invalid": "The tag name is not allowed",
                "migration_invalid": "The notes cannot be migrated",
@@ -112,6 +114,7 @@ TASK = {"not_found": (404, "not_found"), "closed": (409, "task_closed"), "claime
 MIGRATION = {"not_found": (404, "not_found"), "too_large": (413, "too_large"), "invalid": (422, "migration_invalid"),
              "empty": (422, "migration_empty"), "path": (422, "path_invalid"), "no_folder": (404, "folder_not_found")}
 HTTP = {404: "not_found", 405: "method_not_allowed"}
+RIGHT = re.compile(r"amemo_right: ([0-9a-f-]{36})")
 # предел остановил поиск переехавшего файла (api.CopyMissing.cut) — то же, что расширение cut: у ответа HEAD нет тела
 CUT = {"X-Amemo-Cut": "1"}
 
@@ -154,6 +157,8 @@ def to_problem(exc: BaseException) -> Problem:
         return Problem(409, "client_key_reused", message)
     if isinstance(exc, api.Forbidden):
         return Problem(403, "forbidden", message, **({"reason": exc.reason} if exc.reason else {}))
+    if isinstance(exc, rights.CrystalReadOnly):
+        return Problem(403, "crystal_read_only", message, **exc.extra)
     if isinstance(exc, api.RunCredentialRequired):
         return Problem(401, "run_credential_required", message)
     if isinstance(exc, api.Conflict):
@@ -171,6 +176,8 @@ def to_problem(exc: BaseException) -> Problem:
         return Problem(409, "snapshot_stale", f"{message}: read /graph/roles again")
     if isinstance(exc, (records.RecordNotFound, api.Missing)):
         return Problem(404, "not_found", message)
+    if isinstance(exc, cloud_scope.OutsideGrant):       # the answer is about what this agent does not see
+        return Problem(404, "not_found", "no such record")
     if isinstance(exc, review.ReviewError):
         status, code = REVIEW.get(exc.code, (400, "review_bad"))
         if exc.code == "closed":
@@ -222,6 +229,9 @@ def to_problem(exc: BaseException) -> Problem:
     if isinstance(exc, psycopg.errors.RaiseException) and message.startswith("amemo_sync:"):
         # сторож копии командного кристалла (0036): запись, которую знает сервер, меняют через сервер
         return Problem(409, "team_remote", message.removeprefix("amemo_sync:").strip().split("\n")[0])
+    if isinstance(exc, psycopg.errors.RaiseException) and (closed := RIGHT.match(message)):
+        # the guard of the rights (0096): a write that forgot to ask rights.require gets the same words
+        return Problem(403, "crystal_read_only", rights.sentence(closed[1]), crystal={"id": closed[1], "name": None})
     if isinstance(exc, team.TeamError):        # и remote.RemoteError — его наследник; extra — identity_taken reason
         return Problem(exc.status, exc.code, message, **exc.extra)
     if isinstance(exc, updates.UpdateError):
@@ -265,6 +275,31 @@ def to_problem(exc: BaseException) -> Problem:
     return Problem(500, "internal", "internal service error; the details are in the service log")
 
 
+REFUSED = "the request was refused"             # in place of words that name what the agent does not see
+
+
+def cleaned(conn, scope, problem: Problem) -> Problem:
+    """The refusal without what the agent does not see: detail and the extensions go through cloud_scope.clean strictly
+    (a string that names it is dropped whole); what still names it leaves a common sentence. Nothing to drop — the same
+    problem."""
+    try:
+        detail = cloud_scope.clean(conn, scope, {"detail": problem.detail}, strict=True).get("detail")
+        extra = cloud_scope.clean(conn, scope, dict(problem.extra or {}), strict=True)
+    except cloud_scope.OutsideGrant:
+        detail, extra = None, {}
+    if detail == problem.detail and extra == dict(problem.extra or {}):
+        return problem
+    if detail is None and problem.detail is not None:
+        detail = REFUSED
+    for name in ("issues", "warnings"):     # the contract wants a message in each
+        for issue in extra[name] if isinstance(extra.get(name), list) else ():
+            if isinstance(issue, dict) and "code" in issue:
+                issue.setdefault("message", REFUSED)
+    out = Problem(problem.status, problem.code, detail, headers=problem.headers)
+    out.extra = extra                       # the keys of the details are any, as in to_problem
+    return out
+
+
 async def handle(request: Request, exc: Exception) -> JSONResponse:
     problem = to_problem(exc)
     if problem.code == "db_unavailable":
@@ -281,10 +316,12 @@ async def handle(request: Request, exc: Exception) -> JSONResponse:
 # классы, которые ловит ExceptionMiddleware (поиск по MRO исключения); Exception — последний рубеж
 # (ServerErrorMiddleware): он отвечает 500 и передаёт исключение серверу дальше
 HANDLED = (Problem, api.CheckRejected, api.Ambiguous, api.Forbidden, api.ReadOnly, api.Missing, api.BadRequest,
-           api.RunCredentialRequired, api.Conflict, binding.Conflict, link_review.LinkReviewError,
-           records.RecordError, review.ReviewError, FolderError, TagError, MigrationError, mine.MineError, tasks.TaskError, bundle.BundleError,
+           rights.CrystalReadOnly, api.RunCredentialRequired, api.Conflict, binding.Conflict,
+           link_review.LinkReviewError, records.RecordError, review.ReviewError, FolderError, TagError,
+           MigrationError, mine.MineError, tasks.TaskError, bundle.BundleError,
            updates.UpdateError, team.TeamError, sync.SyncError, sync_docs.SyncError,
            objects.ObjectError, CheckError, VersionError,
            db.BaseNameError, vocab.VocabError, CanonError, PackError, embed.EmbeddingError, api.StoreUnavailable,
-           api.QuotaExceeded, psycopg.OperationalError, psycopg.DataError, HTTPException, ValueError, Exception)
+           cloud_scope.OutsideGrant, api.QuotaExceeded, psycopg.OperationalError, psycopg.DataError, HTTPException,
+           ValueError, Exception)
 HANDLERS = {cls: handle for cls in HANDLED}

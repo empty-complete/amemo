@@ -574,7 +574,7 @@ def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, 
             store.reconcile(conn)
             out["flagged_notes"] = lessons.flag_existing(conn)
             out["withdrawn"] = link_review.withdraw_placeholders(conn)
-        # after the sweep: an own record whose link it closed is read in this pass already (scan.REOPENED)
+        # after the sweep: an own record whose link it closed is read in this pass already (scan.reopened_sql)
         end = scan.window_end(conn, lag=_lag(env))
         # A previous process may have recorded the client's final evidence and revoked its credential,
         # then stopped before sealing it. Replay that step using only the durable run record.

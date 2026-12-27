@@ -68,7 +68,7 @@ from starlette.datastructures import Headers
 from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from .. import api, binding, bundle, drafts, journal, objects, private
+from .. import api, binding, bundle, drafts, journal, objects, private, rights
 from ..catalyst import destinations
 from . import access, problems, session, timing
 from .app import API, connection, provider
@@ -638,6 +638,15 @@ async def _call(request: Request, operation):
     return await run_in_threadpool(run)
 
 
+async def _change(request: Request, operation):
+    """_call для операции, которая меняет записи: у программы права читаются заново и держатся до её конца
+    (rights.held)."""
+    def run(conn):
+        with rights.held(conn, request.app.state.settings.agent):
+            return operation(conn)
+    return await _call(request, run)
+
+
 # --- semantic link review: run-credential operations, scoped history, owner withdrawal ---
 
 def _run_principal(request: Request):
@@ -778,7 +787,7 @@ async def resolve_review_item(request: Request) -> JSONResponse:
                                   outcome=body.get("outcome"), note=body.get("note"),
                                   confidence=body.get("confidence"), store=request.app.state.store,
                                   choices=body.get("choices"), whole=body.get("whole"), shown=body.get("shown"))
-    return JSONResponse(await _call(request, run))
+    return JSONResponse(await _change(request, run))
 
 
 async def withdraw_review_item(request: Request) -> JSONResponse:
@@ -1038,7 +1047,7 @@ async def _write(request: Request, body: dict, room, shared: bool) -> dict:
     state, team = request.app.state, getattr(request.state, "team", None)
     together = {0: room[2]} if room is not None and room[2] else None
     fresh = not (state.team and _resent(body))                         # a new text: the entrance for programs
-    result = await _call(request, lambda conn: api.submit(
+    result = await _change(request, lambda conn: api.submit(
         conn, state.store, state.settings.docs, agent=request.state.agent, proposals=body.get("proposals"),
         links=body.get("links"), reason=body.get("reason"), provider=provider(request), together=together,
         room_base=shared, client_key=body.get("client_key"), inferred_destination=body.get("crystal") is None,
@@ -1282,7 +1291,7 @@ async def move_record(request: Request) -> JSONResponse:
         raise problems.Problem(400, "bad_request",
                                "body: the field folder is required — a folder path or null (no folder)")
     may_create = access.may_create_folders(getattr(request.state, "team", None))
-    return JSONResponse(await _call(request, lambda conn: api.record_folder(
+    return JSONResponse(await _change(request, lambda conn: api.record_folder(
         conn, request.path_params["ref"], body["folder"], agent=request.state.agent, may_create=may_create,
         store=request.app.state.store)))
 
@@ -1293,7 +1302,7 @@ async def move_records(request: Request) -> JSONResponse:
         raise problems.Problem(400, "bad_request",
                                "body: refs (a list of references) and folder (a folder path or null) are required")
     may_create = access.may_create_folders(getattr(request.state, "team", None))
-    return JSONResponse(await _call(request, lambda conn: api.records_folder(
+    return JSONResponse(await _change(request, lambda conn: api.records_folder(
         conn, body["refs"], body["folder"], agent=request.state.agent, may_create=may_create,
         store=request.app.state.store, create=body.get("create") is not False)))
 

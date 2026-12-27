@@ -76,6 +76,7 @@ test.each([
   ["crystals", "Влить в другой кристалл", "Merge into another crystal"],
   ["connections", "Подключить всё", "Connect all"],
   ["keeper", "Проверять другой моделью", "Check with another model"],
+  ["keeper-crystals", "Доступ к кристаллам", "Crystal access"],
   ["semantic", "Модель поиска", "Search model"],
   ["dictation", "Модели распознавания речи", "Transcription models"],
   ["dictation", "Язык речи", "Spoken language"],

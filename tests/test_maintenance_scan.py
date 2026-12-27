@@ -171,7 +171,7 @@ def test_window_end_keeps_a_safety_margin(kb):
 
 
 def test_service_selection_runs_before_the_scan_page_limit(kb):
-    from amemo import crystals
+    from amemo import crystals, rights
     from amemo.catalyst import scope
 
     hidden = write(kb, "first and outside the service grant")
@@ -179,7 +179,7 @@ def test_service_selection_runs_before_the_scan_page_limit(kb):
     visible = write(kb, "second and available")
     crystals.move(kb, chosen, [visible], agent=OWNER)
     main = crystals.main_id(kb)
-    scope.update(kb, OWNER, {"version": 0, "crystal": str(main), "mode": "read", "priority": "auto"})
+    rights.choose(kb, OWNER, "catalyst", seen=rights.version(kb, OWNER), crystal=main, mode="read")
     with scope.operation(kb, OWNER, service=True):
         _, principal = linker(kb)
         result = scan.changed(kb, principal, limit=1)

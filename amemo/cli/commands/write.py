@@ -81,13 +81,13 @@ def _read_json(name: str) -> dict:
 
 
 def run_submit(ctx, args) -> int:
-    from ... import api
+    from ... import api, rights
     from ...check import level1
 
     body = _read_json(args.file)
     conn = ctx.connect()
     capture = nullcontext({}) if ctx.json else level1.console_rule_messages()
-    with capture as messages:
+    with capture as messages, rights.held(conn, ctx.settings.agent):
         try:
             result = api.submit(conn, ctx.store(), ctx.settings.docs, agent=ctx.agent, proposals=body.get("proposals"),
                                 links=body.get("links"), reason=body.get("reason"), provider=ctx.provider(),
@@ -155,10 +155,12 @@ def run_review_release(ctx, args) -> int:
 
 
 def run_review_resolve(ctx, args) -> int:
-    from ... import api
+    from ... import api, rights
 
-    done = api.review_resolve(ctx.connect(), args.item, agent=ctx.agent, outcome=args.outcome, note=args.note,
-                              confidence=args.confidence)
+    conn = ctx.connect()
+    with rights.held(conn, ctx.settings.agent):
+        done = api.review_resolve(conn, args.item, agent=ctx.agent, outcome=args.outcome, note=args.note,
+                                  confidence=args.confidence)
     text = f"Resolved. Record status: {done['status']}"
     if done["queued"]:
         text += f". New review items: {', '.join(done['queued'])}"
@@ -230,10 +232,11 @@ def run_folders_rename(ctx, args) -> int:
 
 
 def run_folders_move(ctx, args) -> int:
-    from ... import api
+    from ... import api, rights
 
     conn = ctx.connect()
     folder = None if args.folder == NO_FOLDER else args.folder
-    moved = api.record_folder(conn, api.pick(conn, args.ref), folder, agent=ctx.agent)
+    with rights.held(conn, ctx.settings.agent):
+        moved = api.record_folder(conn, api.pick(conn, args.ref), folder, agent=ctx.agent)
     ctx.emit(moved, f"{moved['label']} ({moved['ref']}) → {moved.get('folder') or 'Unfiled'}")
     return 0

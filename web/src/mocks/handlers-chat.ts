@@ -310,9 +310,8 @@ export function chatHandlers(sample?: Talk) {
       if (change.version !== crystalPolicy.version) return problem(409, "policy_changed");
       const row = crystalPolicy.crystals.find((c) => c.crystal === change.crystal);
       if (!row) return problem(404, "not_found");
-      if (row.mode !== change.mode || row.priority !== change.priority) {
-        if (row.mode !== change.mode) crystalPolicy.epoch++;
-        Object.assign(row, { mode: change.mode, effective: change.mode, priority: change.priority });
+      if (row.priority !== change.priority) {
+        row.priority = change.priority;
         crystalPolicy.version++;
       }
       return HttpResponse.json(crystalPolicy);

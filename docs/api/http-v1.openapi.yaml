@@ -13,6 +13,11 @@ info:
     ответов (label в RecordSummary, RefLabel, SearchHit и др.) и фрагмент находки (snippet) служба выбирает по
     заголовку Accept-Language (ru или en, веса q): слот этого языка, а если он пуст — другой. Без заголовка
     или без поддерживаемого языка — ru, затем en.
+
+    Программа на своём компьютере (запрос без cookie человека и не со страницы amemo или с X-Amemo-Agent) читает и
+    пишет в каждом кристалле то, что позволил человек («Настройки → Приложения»). Закрытого кристалла и скрытых
+    записей для неё нет; запись туда, где можно только читать, — 403 crystal_read_only; пока ей закрыт хоть один
+    кристалл, пути, которые кристаллов не различают, отвечают 403 forbidden.
 servers:
   - url: /api/v1
 
@@ -1374,14 +1379,14 @@ paths:
     get:
       operationId: getCatalystPolicy
       tags: [maintenance]
-      summary: Read the local owner's crystal permissions for Catalyst
+      summary: What Catalyst may do in every crystal and how soon he looks at it
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CatalystPolicy" } } } }
         default: { $ref: "#/components/responses/Problem" }
     put:
       operationId: setCatalystPolicy
       tags: [maintenance]
-      summary: Change one crystal permission at the expected settings version
+      summary: How soon Catalyst looks at one crystal, at the expected settings version; what he may do there is set by PUT /rights
       requestBody:
         required: true
         content:
@@ -1389,6 +1394,48 @@ paths:
             schema: { $ref: "#/components/schemas/CatalystPolicyChange" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CatalystPolicy" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+  /rights:
+    get:
+      operationId: getRights
+      tags: [maintenance]
+      summary: "What one agent may do in every crystal of this computer: see nothing (deny), read (read), read and write (service). The person has no such limit. Only the person of the app; off on a team server"
+      parameters:
+        - { name: who, in: query, required: true, schema: { type: string }, description: "catalyst, a program of this computer (Connection.id with kind agent), or * — every program without a choice of its own" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Rights" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      operationId: setRight
+      tags: [maintenance]
+      summary: "Choose for one crystal, or for all own or all cloud ones; mode null takes the choice away. An older version — 409 policy_changed; service for Catalyst in a cloud crystal — 422 catalyst_reads_cloud. A write an agent may not do is answered with 403 crystal_read_only"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RightsChange" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Rights" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+  /rights/notice:
+    get:
+      operationId: getRightsNotice
+      tags: [maintenance]
+      summary: "Told once after the update to 0.1.0a20: programs now only read cloud crystals"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RightsNotice" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: answerRightsNotice
+      tags: [maintenance]
+      summary: "ok — seen; undo — programs read and write cloud crystals again, as before the update"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [answer], properties: { answer: { type: string, enum: [ok, undo] } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RightsNotice" } } } }
         default: { $ref: "#/components/responses/Problem" }
   /speech:
     get:
@@ -9273,12 +9320,11 @@ components:
     CatalystPriority: { type: string, enum: [auto, low, normal, high] }
     CatalystPolicyChange:
       type: object
-      required: [version, crystal, mode, priority]
+      required: [version, crystal, priority]
       additionalProperties: false
       properties:
         version: { type: integer, minimum: 0 }
         crystal: { type: string, format: uuid }
-        mode: { $ref: "#/components/schemas/CatalystPolicyMode" }
         priority: { $ref: "#/components/schemas/CatalystPriority" }
     CatalystPolicy:
       type: object
@@ -9298,6 +9344,55 @@ components:
               priority: { $ref: "#/components/schemas/CatalystPriority" }
               server: { $ref: "#/components/schemas/CatalystPolicyMode" }
               effective: { $ref: "#/components/schemas/CatalystPolicyMode" }
+    Rights:
+      type: object
+      required: [version, who, own, cloud, crystals]
+      properties:
+        version: { type: integer, minimum: 0, description: Settings version for optimistic updates }
+        who: { type: string, description: "catalyst, a program of this computer (Connection.id with kind agent), or * — every program without a choice of its own" }
+        own:
+          type: object
+          required: [mode]
+          properties:
+            mode: { $ref: "#/components/schemas/CatalystPolicyMode" }
+        cloud:
+          type: object
+          required: [mode]
+          properties:
+            mode: { $ref: "#/components/schemas/CatalystPolicyMode" }
+        crystals:
+          type: array
+          items:
+            type: object
+            required: [id, name, sort, mode, named, folder, server, effective, memory]
+            properties:
+              id: { type: string, format: uuid }
+              name: { type: string }
+              sort: { type: string, enum: [own, cloud] }
+              mode: { $ref: "#/components/schemas/CatalystPolicyMode" }
+              named: { type: boolean, description: "Chosen for this crystal by name" }
+              folder: { type: [string, "null"], description: "The name of the trusted project folder that opens the crystal to programs" }
+              server: { $ref: "#/components/schemas/CatalystPolicyMode" }
+              effective: { $ref: "#/components/schemas/CatalystPolicyMode" }
+              memory: { type: boolean, description: "Catalyst keeps his own notes here" }
+    RightsChange:
+      type: object
+      required: [version, who, mode]
+      additionalProperties: false
+      properties:
+        version: { type: integer, minimum: 0 }
+        who: { type: string }
+        sort: { type: string, enum: [own, cloud], description: "All own or all cloud crystals; without it — crystal" }
+        crystal: { type: string, format: uuid, description: "This crystal; without it — sort" }
+        mode:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CatalystPolicyMode"
+    RightsNotice:
+      type: object
+      required: [due]
+      properties:
+        due: { type: boolean, description: "There is a cloud crystal, a program has called amemo, and the person has not answered" }
     CloudAccess:
       type: object
       required: [enabled, state, address, connector_url, action_url, detail, grants, window_until, one_button, own_address]
@@ -10758,6 +10853,7 @@ components:
         name: { type: string }
         main: { type: boolean }
         purpose: { type: string, enum: [inbox, agent_inbox, catalyst], description: Stable personal destination for this owner }
+        access: { type: string, enum: [read, read_write], description: "What the calling program may do here; the person does not get this field" }
         atoms: { type: integer, description: "Records in the crystal" }
         created_at: { type: string, format: date-time }
         unread: { type: [integer, "null"], description: "News of this crystal the person has not read (GET /crystals/{id}/news, default events). A connected team crystal — from the last exchange, without the network; null — unknown" }

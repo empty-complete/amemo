@@ -1138,6 +1138,8 @@ def decide(conn: psycopg.Connection, target: Target, revision_id: uuid.UUID, acc
             conn.execute(f"UPDATE {target}_revision SET review_state = %s, reviewed_by = %s, reviewed_at = %s "
                          "WHERE id = %s", ("accepted" if accept else "declined", agent, at, revision_id))
         except psycopg.errors.RaiseException as e:
+            if str(e).startswith("amemo_right:"):
+                raise                                 # an agent that only reads this crystal (0096)
             raise RecordError(f"the revision {revision_id} is not waiting for review — it is already decided") from e
         try:
             _refresh(conn, target, record_id)

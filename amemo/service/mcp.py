@@ -61,7 +61,7 @@ from starlette.datastructures import Headers
 from starlette.types import Receive, Scope, Send
 
 from ..catalyst import destinations
-from .. import __version__, api, identity, journal, private, tasks, updates, usefulness
+from .. import __version__, api, identity, journal, private, rights, tasks, updates, usefulness
 from .. import lang as lang_
 from .. import settings as settings_
 from ..agents import hook_tool, hostpath, seen
@@ -98,6 +98,8 @@ HINTS = {
     "not_found": "find the record with amemo_search(query) and pass its atm: reference (ent: still resolves)",
     "check_rejected": "fix what the issues name and send the batch again",
     "read_only": "the token is read-only: writing needs a token with write = true",
+    "crystal_read_only": "nothing was written: save a record of your own in another crystal and link it to this one, "
+                         "or ask the person",
     "forbidden": "your login may not do this: folders are created and renamed by a person, and helpful is only "
                  "for your own result",
     "review_forbidden": "items free for you: amemo_review_claim",
@@ -409,14 +411,17 @@ def _authorized_tool(conn, runtime, ctx, caller, work, *, write):
             raise api.Forbidden("this tool is unavailable to a maintenance run")
         boundary = scope.run_operation(conn, owner, principal.run_id)
     else:
-        boundary = scope.operation(conn, owner, granted=caller.scope.crystals if cloud else None, service=write)
+        # a site or a key — by its grant; a program of this computer — by its own right in each crystal (amemo/rights)
+        grant = caller.scope.crystals if cloud else None
+        boundary = scope.operation(conn, owner, who=rights.program_of(caller.agent, _client_name(ctx)), granted=grant,
+                                   grant=grant, service=write)
     with boundary:
         visible = cloud_scope.Scope(visibility.current())
         if not cloud and principal is None and name in access.CLOUD_NEVER and name not in _RUN_TOOLS \
                 and name not in access.CLOUD_NEVER_VISIBLE:
-            modes, _ = scope.policy_for(conn, owner)
-            if any(mode != "service" for mode in modes.values()) or visibility.current_atoms() is not None:
-                raise api.Forbidden("this tool requires device-wide access")
+            every = {row[0] for row in conn.execute("SELECT id FROM crystal WHERE retired_at IS NULL")}
+            if not every <= visibility.current() or visibility.current_atoms() is not None:
+                raise api.Forbidden(rights.not_whole(rights.acting()))
         limited = replace(caller, scope=visible) if cloud or name in {"amemo_news", "amemo_vocab"} else caller
         refused = None
         with conn.transaction() if write else contextlib.nullcontext():
@@ -436,21 +441,11 @@ def _authorized_tool(conn, runtime, ctx, caller, work, *, write):
 
 
 def _cleaned_problem(conn, scope, exc: BaseException):
-    """Ошибка облачного вызова без чужого: detail, issues и warnings проходят cloud_scope.clean строго (строка,
-    где упомянуто чужое, убирается целиком); что осталось назвать чужое — общее сообщение без подробностей."""
-    from .. import cloud_scope
-
+    """Ошибка вызова без того, чего агент не видит (problems.cleaned); внутренняя — как есть."""
     problem = exc.problem if isinstance(exc, _Refused) else problems.to_problem(exc)
     if problem.code == "internal":
         return exc                                  # подробностей наружу и так нет; в журнал — как прежде
-    try:
-        detail = cloud_scope.clean(conn, scope, {"detail": problem.detail}, strict=True).get("detail")
-        extra = cloud_scope.clean(conn, scope, dict(problem.extra or {}), strict=True)
-    except cloud_scope.OutsideGrant:
-        detail, extra = None, {}
-    if detail is None and problem.detail is not None:
-        detail = "the request was refused"
-    return problems.Problem(problem.status, problem.code, detail, headers=problem.headers, **extra)
+    return problems.cleaned(conn, scope, problem)
 
 
 GRAPH_TOOLS = frozenset({"amemo_graph_roles", "amemo_graph_bridge"})
@@ -904,9 +899,9 @@ def build(runtime: Runtime) -> MCPServer:
                 targets = [str(c) for c in sorted(caller.scope.crystals, key=str)]
             else:
                 targets = [c["id"] for c in api.crystal_list(conn)["crystals"]]
-            return {"crystals": [api.crystal_news(conn, target, owner=owner, agent=caller.agent,
-                                                  everything=everything, topic=topic, limit=limit)
-                                 for target in targets]}
+            return {"crystals": [{**api.crystal_news(conn, target, owner=owner, agent=caller.agent,
+                                                     everything=everything, topic=topic, limit=limit),
+                                  **rights.access(target)} for target in targets]}
         return await call(ctx, work, lang=lang)
 
     @server.tool(annotations=SETTLE, description=(
@@ -1548,7 +1543,8 @@ def open_stdio(settings: settings_.Settings, *, agent: str, provider=None, ready
     if not settings_.MODEL.fullmatch(agent):
         raise ValueError(f"MCP agent {agent!r}: model:<name> is required")
     pool = ConnectionPool(settings.dsn, kwargs={"autocommit": True}, min_size=STDIO_POOL[0], max_size=STDIO_POOL[1],
-                          open=False, timeout=POOL_TIMEOUT, check=ConnectionPool.check_connection, name="amemo-mcp", configure=db.configure)
+                          open=False, timeout=POOL_TIMEOUT, check=ConnectionPool.check_connection, name="amemo-mcp",
+                          configure=db.configure, reset=rights.forget)
     pool.open(wait=True, timeout=OPEN_TIMEOUT)
     try:
         with pool.connection() as conn:

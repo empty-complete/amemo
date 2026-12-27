@@ -52,6 +52,7 @@ for (const feature of [
   "versions",
   "live",
   "cloud",
+  "rights",
 ]) {
   merge(
     dict,
@@ -6628,6 +6629,58 @@ const scenes = {
     await page.getByText(t("about.handover_ask", { name: former.name })).waitFor();
     await shot(page, "118-owner-signs-elsewhere");
   },
+  // 119–121. Права агентов (a20): «Каталист › Кристаллы» с исключениями, открытое меню выбранного кристалла, «Вернуть»
+  // в строке ушедшего к своей группе, строка памяти, которой некуда писать; сорок кристаллов с поиском; сообщение
+  // обновления в «Новом»
+  async "119-rights-crystals"(page) {
+    await fakeRights(page, [
+      ["Метеоплощадка", "own"],
+      ["Работа", "own"],
+      ["Дневник", "own", { mode: "deny" }],
+      ["Заметки Каталиста", "own", { mode: "read", memory: true }],
+      ["Стройка", "cloud"],
+      ["Наука", "cloud", { server: "deny" }],
+    ]);
+    await openPlace(page, "keeper/crystals");
+    const body = page.locator(".setwin .setview__body");
+    await body.getByText(t("rights.server_deny")).waitFor();
+    await shot(page, "119-rights-crystals", { page: await box(body) });
+    await body.getByRole("button", { name: new RegExp(`${t("rights.another")}$`) }).click();
+    await page.getByRole("option", { name: "Работа", exact: true }).click();
+    await page.getByRole("option", { name: t("rights.deny"), exact: true }).waitFor();
+    await shot(page, "119-rights-pick", { list: await box(page.locator(".uisel__menu").last()) });
+    await page.keyboard.press("Escape");
+    await body.getByRole("button", { name: /Дневник$/ }).click();
+    await page.getByRole("option", { name: t("rights.service"), exact: true }).click();
+    const back = body.getByRole("button", { name: `${t("rights.undo")}: Дневник` });
+    await back.waitFor();
+    await shot(page, "119-rights-back", { back: await box(back) });
+    await openKeeper(page);
+    const memory = page.getByText(t("rights.nowhere"));
+    await memory.scrollIntoViewIfNeeded();
+    await shot(page, "119-rights-memory", { line: await box(memory) });
+  },
+  async "120-rights-many"(page) {
+    await fakeRights(
+      page,
+      Array.from({ length: 40 }, (_, i) => [`Проект ${i + 1}`, "own", i < 10 ? { mode: "deny" } : {}]),
+    );
+    await openPlace(page, "keeper/crystals");
+    await page.getByRole("searchbox", { name: t("rights.find") }).waitFor();
+    await shot(page, "120-rights-many");
+  },
+  async "121-rights-notice"(page) {
+    await newsMocks(page, { events: NEWS_EVENTS.slice(0, 2) });
+    await page.route(
+      (u) => u.pathname === "/api/v1/rights/notice",
+      (route) => json(route, { due: true }),
+    );
+    await open(page, "/ui/news");
+    const notice = page.locator(".rights-notice");
+    await notice.waitFor();
+    await page.locator(".tw-news__row").first().waitFor();
+    await shot(page, "121-rights-notice", { notice: await box(notice) });
+  },
   // 84. Своя Pass Card в «Профиле» (a20): лицо, оборот и окно «Изменить» с новым словом: печать бледная, рисунок тот же.
   // Окно закрыто «Отменой»: слово ждёт в черновике, подпись прежняя
   async "84-pass-card"(page) {
@@ -7297,6 +7350,41 @@ const NEWS_EVENTS = [
     },
   },
 ];
+
+/** «Кристаллы» агента (GET и PUT /api/v1/rights): ответ и сохранение подменены, в базе ничего не меняется. Строка:
+ * имя, свой или облачный, отличия (mode — выбран по имени). */
+async function fakeRights(page, rows) {
+  const rights = { version: 0, who: "catalyst", own: { mode: "service" }, cloud: { mode: "read" } };
+  rights.crystals = rows.map(([name, sort, more = {}], i) => {
+    const mode = more.mode ?? rights[sort].mode;
+    return {
+      id: `0193b7c2-0000-7000-8000-00000000d${String(i).padStart(3, "0")}`,
+      name,
+      sort,
+      mode,
+      named: !!more.mode,
+      folder: null,
+      server: "service",
+      effective: more.server === "deny" ? "deny" : mode,
+      memory: false,
+      ...more,
+    };
+  });
+  await page.route(
+    (u) => u.pathname === "/api/v1/rights",
+    (route) => {
+      if (route.request().method() === "PUT") {
+        const { crystal, sort, mode } = route.request().postDataJSON();
+        rights.version++;
+        if (sort) rights[sort] = { mode };
+        for (const c of rights.crystals)
+          if (c.id === crystal || (c.sort === sort && !c.named))
+            Object.assign(c, { mode, effective: mode, named: c.id === crystal });
+      }
+      return json(route, rights);
+    },
+  );
+}
 
 /** «Новое» без сервера команды: ответы news и read подставлены, счётчик колонки — из них. */
 async function newsMocks(page, { events, offline = false, mark = null }) {
