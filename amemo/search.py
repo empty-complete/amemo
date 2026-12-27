@@ -197,20 +197,22 @@ def main_text(payload: dict, language: str | None = None) -> str:
     text = whole_text(payload, language)
     title = lang_.pick(payload.get("label"), language) or ""
     first, *rest = _BREAK.split(text.lstrip(), maxsplit=1)
-    return "".join(rest) if title.strip() and same_text(first, title) else text
+    if not title.strip() or not same_text(first, title):
+        return text
+    return rest[0] if rest and rest[0].strip() else ""
 
 
 def one_text(payload: dict) -> dict:
     """Тело записи, у которой слова из description перешли в body: в каждом слоте — то, что на этом языке видел
     читатель (whole_text). Так пишет правка человека; description больше нет. Вид со своим description — как есть."""
-    if own_description(payload) or "description" not in payload:
+    words = lang_.texts(payload.get("description"))
+    if own_description(payload) or not words:
         return payload
     body: dict[str, str] = {}
-    for slot, _ in (*lang_.texts(payload.get("body")), *lang_.texts(payload["description"])):
+    for slot, _ in (*lang_.texts(payload.get("body")), *words):
         if slot not in body and (text := whole_text(payload, slot)) not in body.values():
             body[slot] = text
-    out = {k: v for k, v in payload.items() if k != "description"}
-    return {**out, "body": body} if body else out
+    return {**{k: v for k, v in payload.items() if k != "description"}, "body": body}
 
 
 def _name_keys(conn: psycopg.Connection, payload: dict, crystal=None, known: dict | None = None) -> set[str]:
