@@ -67,13 +67,13 @@ def matches(text: str, keys: set[str]) -> dict[str, str]:
     return found
 
 
-def reader(conn, *, program: bool, owner=None):
+def reader(conn, *, program: bool):
     """На сервере — только его кристалл. Вызов MCP уже ограничен выдачей (включая выбор отдельных записей)."""
     if team.initialised(conn):
         return visibility.using([crystals.main_id(conn)])
     if not program or visibility.current() is not None:
         return nullcontext()
-    owner = owner or identity.current()
+    owner = identity.current()
     # У входа по токену общей службы своего человека нет. Отказ любого владельца остаётся в силе.
     allowed = policy.readable(conn, owner) if owner else [c for c, in conn.execute(
         "SELECT c.id FROM crystal c LEFT JOIN remote r ON r.crystal = c.id "
@@ -82,8 +82,8 @@ def reader(conn, *, program: bool, owner=None):
     return visibility.using(allowed)
 
 
-def read(conn, ref: str, *, program: bool, owner=None) -> dict[str, str]:
-    with reader(conn, program=program, owner=owner):
+def read(conn, ref: str, *, program: bool) -> dict[str, str]:
+    with reader(conn, program=program):
         _, record = records.resolve(conn, ref)
         crystal, = conn.execute("SELECT crystal FROM atom WHERE id = %s", (record,)).fetchone()
         # Участник у себя читает копию облачного кристалла в тех же пределах, что и на сервере.

@@ -2,7 +2,7 @@
 import pytest
 
 import contract
-from amemo import api, crystals, outgoing, records, search, sync_ids, text_names, visibility
+from amemo import api, crystals, identity, outgoing, records, search, sync_ids, text_names, visibility
 from amemo.catalyst import scope
 from amemo.check import Proposal, level1
 from amemo.check.report import Report
@@ -98,10 +98,11 @@ def test_person_sees_only_the_version_in_this_crystal_even_with_both_roots(kb, s
     part = thing(kb, "North wheel", root, codes=["XR-7"])
     other_root, other_part = twin(kb, root, lab), twin(kb, part, lab)
     link(kb, "part_of", other_part, other_root)
+    private = thing(kb, "My spare", root, codes=["XR-9"], scope=PRIVATE)
     thing(kb, "Foreign", other_root, crystal=lab, codes=["XR-8", "XR-7"])
-    rid = write(kb, {**note(root, "XR-7 XR-8"), "about": [ref(root), ref(other_root)]})
+    rid = write(kb, {**note(root, "XR-7 XR-8 XR-9"), "about": [ref(root), ref(other_root)]})
     response = start(person=True).get(V1 + PATH.format(ref=ref(rid)))
-    assert contract.check(response, PATH) == {"XR-7": ref(part)}
+    assert contract.check(response, PATH) == {"XR-7": ref(part), "XR-9": ref(private)}
     assert response.headers["cache-control"] == "no-store"
 
 
@@ -149,9 +150,11 @@ def test_a_program_sees_neither_a_private_record_nor_one_outside_its_selection(k
         assert api.record_names(kb, ref(rid)) == {"XR-7": ref(part)}
         with pytest.raises(records.RecordNotFound):
             api.record_names(kb, ref(other))
-    scope.update(kb, PERSON, {"version": 0, "crystal": crystals.main_id(kb), "mode": "deny", "priority": "auto"})
-    with pytest.raises(records.RecordNotFound):
-        api.record_names(kb, ref(rid), program=True, owner=PERSON)
+    version = scope.settings(kb, PERSON)["version"]
+    scope.update(kb, PERSON, {"version": version, "crystal": crystals.main_id(kb), "mode": "deny", "priority": "auto"})
+    for who in (PERSON, None):
+        with identity.using(who), pytest.raises(records.RecordNotFound):
+            api.record_names(kb, ref(rid), program=True)
     assert api.record_names(kb, ref(rid)) == {}
 
 
