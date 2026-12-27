@@ -18,6 +18,8 @@ import { groupByDay } from "../changes/group";
 import { CrystalSelect } from "../crystals/CrystalSelect";
 import { useCrystal } from "../crystals/choice";
 import { kindLabel, recordPath } from "../records/RecordList";
+import { RightsNotice } from "../rights/RightsNotice";
+import { useRightsNotice } from "../rights/rights";
 import {
   eventKind,
   explicitly,
@@ -132,6 +134,7 @@ export function NewsPage({ all = false }: { all?: boolean }) {
   const pending = shown.length === 0 || answers.some((a) => a.isPending);
   const failed = answers.find((a) => a.isError);
   const [note, setNote] = useState("");
+  const told = useRightsNotice();
 
   // отметка «прочитано»: по каждому ответу до его cursor; без связи не двигается
   const marked = useRef(new Set<string>());
@@ -210,6 +213,7 @@ export function NewsPage({ all = false }: { all?: boolean }) {
           </Button>
         </div>
       )}
+      <RightsNotice />
       <div className="tw-news__filters">
         <ToggleButtonGroup
           size="sm"
@@ -276,9 +280,12 @@ export function NewsPage({ all = false }: { all?: boolean }) {
           retry={() => void failed.refetch()}
         />
       ) : !rows.length ? (
-        <div className="region-msg tw-news__empty">
-          <p>{t("teamwork.news.empty")}</p>
-        </div>
+        // the notice above is news too
+        !told && (
+          <div className="region-msg tw-news__empty">
+            <p>{t("teamwork.news.empty")}</p>
+          </div>
+        )
       ) : (
         <>
           {groups.map((g) => (

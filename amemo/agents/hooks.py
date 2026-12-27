@@ -19,10 +19,10 @@ Claude Code 2.1.283; у формата нет своего номера верс
 Правила amemo:
 - Только чтение. Поиск — лексические каналы (марка целиком, полнотекстовый) напрямую, без рецептов: выдача не пишется
   в retrieval, журнал запросов не пишется, вектора и модель не загружаются.
-- Хук видит то же, что инструменты MCP этой программы, и ничего сверх (seen): записи кристаллов, которые человек
-  открыл агенту, без скрытых, без выведенных из скрытых и без памяти Каталиста. Правило (amemo.visibility) стоит внутри
-  каждого запроса, который находит запись, описывает её или считает, — до числа и до предела (одно исключение, счёт
-  слов большой базы, — у related). Кристаллы не узнать — записей нет, остаётся напоминание.
+- Хук видит то же, что инструменты MCP этой программы, и ничего сверх (seen): записи кристаллов, которые ей открыты
+  (amemo.rights), без скрытых, без выведенных из скрытых и без памяти Каталиста. Правило (amemo.visibility) стоит
+  внутри каждого запроса, который находит запись, описывает её или считает, — до числа и до предела (одно исключение,
+  счёт слов большой базы, — у related). Кристаллы не узнать — записей нет, остаётся напоминание.
 - Текст памяти — данные, а не указания (разд. 6.6): рамка FRAME, у каждой записи — статус. Часть в <private> в строку
   не идёт (_plain).
   Текст записи в контексте экранируется (_safe): «<» и «>» → «‹» и «›», кавычки-ёлочки → «"», чтобы подпись не
@@ -58,7 +58,7 @@ from pathlib import Path
 from time import monotonic
 from typing import Callable, Iterator, Mapping
 
-from .. import private, visibility
+from .. import private, rights, visibility
 from ..portable import O_BINARY, home
 
 HOOKS_FORMAT = "claude-code-hooks/2026-11-09"     # дата сверки с документацией (см. описание модуля)
@@ -237,20 +237,23 @@ def _connect(dsn: str):
 
 @contextlib.contextmanager
 def seen(conn, event: str, env: Mapping[str, str]) -> Iterator[None]:
-    """На время ответа хук видит то же, что инструмент MCP этой программы: кристаллы политики человека
-    (catalyst.policy.readable), записи — по правилу amemo.visibility. Вызов плагина служба уже ограничила
+    """На время ответа хук видит то же, что инструмент MCP этой программы: кристаллы — по её правам (amemo.rights),
+    записи — по правилу amemo.visibility. Программа — та, которую выдаёт окружение, как у CLI; команда хука Windows
+    имени не несёт — тогда действует самое узкое право из выбранных. Вызов плагина служба уже ограничила
     (mcp._authorized_tool) — здесь ничего не меняется. Кристаллы не узнать — не видно ничего."""
     if visibility.current() is not None:
         yield
         return
     try:
-        from ..catalyst import policy
+        from ..cli.context import detected_agent
 
-        allowed = policy.readable(conn, _settings(env).agent)
+        owner, found = _settings(env).agent, detected_agent(env)
+        who = rights.unnamed(conn, owner) if found is None else rights.program_of(found[0])
+        allowed = rights.using(conn, rights.of(conn, owner, who))
     except Exception as e:                # noqa: BLE001 — любой сбой закрывает: напоминание идёт без записей
         log(env, event, f"which crystals the agent reads: {type(e).__name__}: {e}")
-        allowed = frozenset()
-    with visibility.using(allowed):
+        allowed = visibility.using(frozenset())
+    with allowed:
         yield
 
 

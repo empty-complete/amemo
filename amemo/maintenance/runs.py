@@ -24,7 +24,7 @@ from psycopg import sql
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from .. import settings, visibility
+from .. import rights, settings, visibility
 from ..ids import uuid7
 from . import access
 
@@ -160,7 +160,8 @@ def state(conn) -> dict:
 
 
 def checkpoint(conn, saved):
-    """Reuse a scan position only for an identical owner, policy and crystal selection."""
+    """Reuse a scan position only for the same owner and policy, and when that run covered every crystal he may write
+    now: one opened since has to be read from the start, one closed since has not."""
     from ..catalyst import scope
     if saved is None or scope.current_step() is None:
         return saved
@@ -169,8 +170,8 @@ def checkpoint(conn, saved):
     valid = conn.execute(
         "SELECT 1 FROM maintenance_run r JOIN catalyst_run_scope s ON r.id=s.run_id "
         "WHERE r.role='linker' AND r.state='done' AND r.interval_end=%s AND s.owner=%s AND s.epoch=%s "
-        "AND s.atoms IS NULL AND s.crystals=%s::uuid[]", (saved, owner(), scope.current_step().epoch,
-                                                         sorted(visibility.current()))).fetchone()
+        "AND s.atoms IS NULL AND coalesce(s.writable, s.crystals) @> %s::uuid[]",
+        (saved, owner(), scope.current_step().epoch, sorted(rights.writable() or ()))).fetchone()
     return saved if valid else None
 
 

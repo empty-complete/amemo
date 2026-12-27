@@ -37,9 +37,10 @@ def problem(response, status: int, code: str, path: str, method: str = "get") ->
 
 @pytest.fixture
 def serve(serve, docs):
-    """Служба с папкой документов фикстуры docs: личная база файл не копирует, служба читает его там (lit-1)."""
-    def start(env=None, **kw):
-        return serve({"AMEMO_DOCS": str(docs), **(env or {})}, **kw)
+    """Служба с папкой документов фикстуры docs: личная база файл не копирует, служба читает его там (lit-1). Клиент —
+    своя страница: программе не видны документы, которых никто не цитирует, и пути (tests/test_rights_roads.py)."""
+    def start(env=None, *, page=True, **kw):
+        return serve({"AMEMO_DOCS": str(docs), **(env or {})}, page=page, **kw)
     return start
 
 
@@ -133,7 +134,7 @@ def test_contract_check_is_strict_but_problem_is_open():
 # --- сессия ---
 
 def test_session(serve, pg):
-    client = serve()
+    client = serve(page=False)
     body = contract.check(client.get(f"{V1}/session"), "/session")
     assert (body["agent"], body["base_name"], body["semantic"]) == ("model:local", None, "unavailable")
     db.set_base_name(pg, "Метеоплощадка")

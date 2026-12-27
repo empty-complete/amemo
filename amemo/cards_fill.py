@@ -15,7 +15,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from . import cards, check, crystals, document_list, objects, records, visibility
+from . import cards, check, crystals, document_list, objects, records, rights, visibility
 from .catalyst.dispatch import Refused
 from .check import Proposal
 from .ids import uuid7
@@ -203,8 +203,8 @@ def quoted(conn, store, paths: list[str], since: datetime, *, agent: str) -> lis
     сбой пишется в журнал: запись уже принята, «Создать» сделает карточку потом."""
     if not paths or objects.TEAM_OBJECTS.get() is not None or objects._team_server(conn):
         return []
-    allowed = visibility.current()
-    if allowed is not None and (visibility.current_atoms() is not None or crystals.main_id(conn) not in allowed):
+    if visibility.current_atoms() is not None or any(limit is not None and crystals.main_id(conn) not in limit
+                                                     for limit in (visibility.current(), rights.writable())):
         return []
     made: list[uuid.UUID] = []
     try:

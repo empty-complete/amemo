@@ -1,4 +1,4 @@
-"""Owner policy and the authority delegated to one Catalyst operation."""
+"""Owner policy and the authority delegated to one operation of an agent: Catalyst's own, or a call of a program."""
 from __future__ import annotations
 
 import uuid
@@ -6,8 +6,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 
-from .. import api, private, visibility
-from .policy import MODES, PRIORITIES, effective, policy_for, settings
+from .. import api, private, rights, visibility
+from .policy import PRIORITIES, effective, policy_for, settings
 
 
 @dataclass(frozen=True)
@@ -17,6 +17,9 @@ class Step:
     granted: frozenset[uuid.UUID]
     service: bool
     revocation: visibility.Revocation
+    writable: frozenset[uuid.UUID] = frozenset()
+    who: tuple[str, ...] = (rights.CATALYST,)
+    grant: frozenset[uuid.UUID] | None = None       # a site or a key: the crystals the person gave it
 
 
 _step: ContextVar[Step | None] = ContextVar("catalyst_step", default=None)
@@ -26,13 +29,23 @@ def current_step():
     return _step.get()
 
 
+def _modes(conn, owner, who, grant):
+    """The rights in force for this agent and the epoch of the owner."""
+    if who == (rights.CATALYST,) and grant is None:
+        return policy_for(conn, owner)
+    epoch = conn.execute("SELECT epoch FROM catalyst_policy_epoch WHERE owner=%s", (owner,)).fetchone()
+    return rights.modes(conn, owner, who, grant=grant), epoch[0] if epoch else 0
+
+
 def recheck(conn):
+    """The step still has at least what it started with; more than that stops nothing."""
     step = current_step()
     if step is not None:
         if step.revocation.closed:
             raise api.Conflict("the delegated policy has changed", code="policy_changed")
-        policy, epoch = policy_for(conn, step.owner)
-        if epoch != step.epoch or effective(policy, policy.keys(), step.granted, service=step.service) != step.granted:
+        modes, epoch = _modes(conn, step.owner, step.who, step.grant)
+        if (epoch != step.epoch or not step.granted <= effective(modes, modes, None)
+                or not step.writable <= effective(modes, modes, None, service=True)):
             raise api.Conflict("the delegated policy has changed", code="policy_changed")
 
 
@@ -56,31 +69,27 @@ def revoke(conn, owner) -> int:
 
 
 def update(conn, owner, body):
-    if (set(body) != {"version", "crystal", "mode", "priority"} or type(body["version"]) is not int
-            or body["version"] < 0 or body["mode"] not in MODES or body["priority"] not in PRIORITIES):
-        raise api.BadRequest("expected version, crystal, mode and priority")
+    """How soon Catalyst looks at a crystal. What he may do there is a right (rights.choose)."""
+    if (set(body) != {"version", "crystal", "priority"} or type(body["version"]) is not int
+            or body["version"] < 0 or body["priority"] not in PRIORITIES):
+        raise api.BadRequest("expected version, crystal and priority")
     try:
         crystal = uuid.UUID(str(body["crystal"]))
     except ValueError:
         raise api.BadRequest("expected a crystal UUID") from None
     with conn.transaction():
-        conn.execute("INSERT INTO catalyst_policy_epoch(owner) VALUES (%s) ON CONFLICT DO NOTHING", (owner,))
-        version, = conn.execute("SELECT epoch + priority_edits FROM catalyst_policy_epoch WHERE owner=%s FOR UPDATE",
-                                (owner,)).fetchone()
-        if body["version"] != version:
+        if body["version"] != rights.version(conn, owner, lock=True):
             raise api.Conflict("refresh the policy before saving", code="policy_changed")
-        if not conn.execute("SELECT 1 FROM crystal WHERE id=%s AND retired_at IS NULL FOR SHARE", (crystal,)).fetchone():
+        if not conn.execute("SELECT 1 FROM crystal WHERE id=%s AND retired_at IS NULL FOR SHARE",
+                            (crystal,)).fetchone():
             raise api.Missing("no such crystal")
-        old = conn.execute("SELECT mode, priority FROM catalyst_policy WHERE owner=%s AND crystal=%s",
-                           (owner, crystal)).fetchone() or ("service", "auto")
-        if old != (body["mode"], body["priority"]):
-            conn.execute("INSERT INTO catalyst_policy(owner, crystal, mode, priority) VALUES (%s,%s,%s,%s) "
-                         "ON CONFLICT (owner, crystal) DO UPDATE SET mode=excluded.mode, priority=excluded.priority",
-                         (owner, crystal, body["mode"], body["priority"]))
-            if old[0] != body["mode"]:
-                revoke(conn, owner)
-            else:
-                conn.execute("UPDATE catalyst_policy_epoch SET priority_edits=priority_edits+1 WHERE owner=%s", (owner,))
+        old = conn.execute("SELECT priority FROM catalyst_policy WHERE owner=%s AND crystal=%s",
+                           (owner, crystal)).fetchone() or ("auto",)
+        if old[0] != body["priority"]:
+            conn.execute("INSERT INTO catalyst_policy(owner, crystal, priority) VALUES (%s,%s,%s) "
+                         "ON CONFLICT (owner, crystal) DO UPDATE SET priority=excluded.priority",
+                         (owner, crystal, body["priority"]))
+            conn.execute("UPDATE catalyst_policy_epoch SET priority_edits=priority_edits+1 WHERE owner=%s", (owner,))
         return settings(conn, owner)
 
 
@@ -89,11 +98,16 @@ class Selection:
     """Immutable ceiling supplied by the trusted caller. UUIDs are validated on entry."""
     crystals: frozenset[uuid.UUID] | None = None
     atoms: frozenset[uuid.UUID] | None = None
+    writable: frozenset[uuid.UUID] | None = None
 
 
 @contextmanager
-def operation(conn, owner, *, granted=None, selection=Selection(), service=False, epoch=None):
-    """Re-enter at each step. A stale delegation cannot read even if access was subsequently restored."""
+def operation(conn, owner, *, who=None, granted=None, grant=None, selection=Selection(), service=False, epoch=None):
+    """Re-enter at each step. A stale delegation cannot read even if access was subsequently restored.
+
+    The step sees every crystal this agent reads or writes and changes only those it writes (rights.writable). who —
+    a program (rights.program_of); without it the agent of the step around, else Catalyst. grant — the crystals of a
+    site or a key. service — the step is going to write: only such a step delegates a maintenance run."""
     if not isinstance(owner, str) or not owner.startswith("person:"):
         raise api.Forbidden("a trusted owner is required")
     parent = current_step()
@@ -104,17 +118,23 @@ def operation(conn, owner, *, granted=None, selection=Selection(), service=False
             raise api.Forbidden("read access cannot delegate a maintenance run")
         recheck(conn)
         service = service or parent.service
+        who = who or parent.who
+        grant = parent.grant if grant is None else grant
+    who = who or (rights.CATALYST,)
     # Register first use so revocation by the team server advances this owner's epoch as well.
     conn.execute("INSERT INTO catalyst_policy_epoch(owner) SELECT %s WHERE NOT EXISTS "
                  "(SELECT 1 FROM catalyst_policy_epoch WHERE owner=%s) ON CONFLICT DO NOTHING", (owner, owner))
-    policy, current = policy_for(conn, owner)
+    modes, current = _modes(conn, owner, who, grant)
     if epoch is not None and current != epoch:
         raise api.Conflict("the delegated policy has changed", code="policy_changed")
-    allowed = effective(policy, policy.keys() if granted is None else policy.keys() & set(granted),
-                        selection.crystals, service=service)
+    given = modes.keys() if granted is None else modes.keys() & set(granted)
+    writable = effective(modes, given, selection.crystals, service=True)
+    if selection.writable is not None:
+        writable &= selection.writable
+    sets = rights.Rights(who, effective(modes, given, selection.crystals), writable)
     barrier = parent.revocation if parent else visibility.Revocation()
-    with visibility.using(allowed, atoms=selection.atoms, revocation=barrier) as ceiling:
-        token = _step.set(Step(owner, current, ceiling, service, barrier))
+    with rights.using(conn, sets, atoms=selection.atoms, revocation=barrier) as ceiling:
+        token = _step.set(Step(owner, current, ceiling, service, barrier, rights.writable() or frozenset(), who, grant))
         try:
             yield current
             if not barrier.closed:
@@ -133,22 +153,23 @@ def bind_run(conn, run_id):
         conn.execute("SELECT epoch FROM catalyst_policy_epoch WHERE owner=%s FOR SHARE", (step.owner,))
         recheck(conn)
         atoms = visibility.current_atoms()
-        conn.execute("INSERT INTO catalyst_run_scope(run_id, owner, epoch, crystals, atoms) VALUES (%s,%s,%s,%s,%s)",
+        conn.execute("INSERT INTO catalyst_run_scope(run_id, owner, epoch, crystals, atoms, writable) "
+                     "VALUES (%s,%s,%s,%s,%s,%s)",
                      (run_id, step.owner, step.epoch, sorted(visibility.current()),
-                      None if atoms is None else sorted(atoms)))
+                      None if atoms is None else sorted(atoms), sorted(step.writable)))
 
 
 @contextmanager
 def run_operation(conn, owner, run_id):
     """Authorize one bounded read or publication. Hold the revocation barrier through its transaction."""
     with conn.transaction():
-        row = conn.execute("SELECT s.epoch, s.crystals, s.atoms FROM catalyst_run_scope s "
-                           "JOIN catalyst_policy_epoch p USING (owner) WHERE s.owner=%s AND s.run_id=%s "
-                           "FOR SHARE OF p", (owner, run_id)).fetchone()
+        row = conn.execute("SELECT s.epoch, s.crystals, s.atoms, coalesce(s.writable, s.crystals) "
+                           "FROM catalyst_run_scope s JOIN catalyst_policy_epoch p USING (owner) "
+                           "WHERE s.owner=%s AND s.run_id=%s FOR SHARE OF p", (owner, run_id)).fetchone()
         if row is None:
             raise api.Forbidden("no trusted delegation for this run")
-        epoch, crystals, atoms = row
-        selection = Selection(frozenset(crystals), None if atoms is None else frozenset(atoms))
+        epoch, crystals, atoms, writable = row
+        selection = Selection(frozenset(crystals), None if atoms is None else frozenset(atoms), frozenset(writable))
         with operation(conn, owner, selection=selection, epoch=epoch, service=True) as current:
             yield current
 

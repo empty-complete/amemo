@@ -419,14 +419,15 @@ def test_chat_rechecks_policy_before_history_replay_and_statistics(client, pg):
     policy_path = V1 + "/catalyst/policy"
     version = client.get(policy_path).json()["version"]
     main = str(crystals.main_id(pg))
-    priority = {"version": version, "crystal": main, "mode": "service", "priority": "high"}
+    priority = {"version": version, "crystal": main, "priority": "high"}
     edit = client.put(policy_path, json=priority)
     assert edit.status_code == 200 and edit.json()["version"] == version + 1
     assert client.put(policy_path, json=priority).status_code == 409
     params = {"profile": PROFILE, "thread": first.json()["thread"]}
     assert client.get(SLOT, params=params).json()["turns"] == [first.json()]
     assert client.post(SLOT, json=msg).json() == first.json()
-    saved = client.put(policy_path, json={"version": edit.json()["version"], "crystal": main, "mode": "deny", "priority": "auto"})
+    saved = client.put(V1 + "/rights", json={"version": edit.json()["version"], "who": "catalyst", "crystal": main,
+                                             "mode": "deny"})
     assert saved.status_code == 200
     history = client.get(SLOT, params={"profile": PROFILE, "thread": first.json()["thread"]})
     assert history.json()["turns"] == []

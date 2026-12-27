@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import uuid
 
-from .. import derived, private, visibility
+from .. import derived, private, rights, visibility
 
 
 def source_edges(conn, sources):
@@ -43,9 +43,11 @@ def visible_pins(conn, refs):
 def create(conn, group, owner):
     pins = {m["ref"]: m["revision"] for m in group["members"]}
     # Record writers lock these rows before changing status or revisions. Re-read the heads after acquiring them.
-    conn.execute("SELECT id FROM atom WHERE id = ANY(%s::uuid[]) ORDER BY id FOR SHARE",
-                 ([uuid.UUID(ref[4:]) for ref in pins],))
+    crystals = {crystal for crystal, in conn.execute(
+        "SELECT crystal FROM atom WHERE id = ANY(%s::uuid[]) ORDER BY id FOR SHARE",
+        ([uuid.UUID(ref[4:]) for ref in pins],))}
     if pins != visible_pins(conn, pins):
         raise derived.Conflict("stale_grouping", "a proposed member has changed or is no longer available")
-    return derived.molecule_create(conn, agent=owner, name=group["name"], rationale=group["rationale"],
-                                   members=list(pins), client_key="keeper:" + group["id"])
+    with rights.pressed(conn, crystals):                  # the owner pressed it: made as theirs, whatever Catalyst may
+        return derived.molecule_create(conn, agent=owner, name=group["name"], rationale=group["rationale"],
+                                       members=list(pins), client_key="keeper:" + group["id"])

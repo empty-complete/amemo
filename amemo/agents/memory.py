@@ -1,11 +1,12 @@
 """Catalyst's personal memory. Membership and access are independent of revision authorship."""
 from __future__ import annotations
 
+import contextlib
 import re
 import uuid
 
-from .. import api, authorship, lang, private
-from ..catalyst import credits, destinations, memory_policy, scope
+from .. import api, authorship, lang, private, rights
+from ..catalyst import credits, destinations, memory_policy
 from . import note_rules
 
 SEARCHED = 4             # notes found by the question or batch
@@ -109,13 +110,16 @@ def write(conn, store, docs, text, *, title=None, run_id=None, owner=None, parti
             raise api.Forbidden("memory basis unavailable")
         target = destinations.assignments(conn, owner).get("catalyst")
         if (target is None or target not in memory_policy.scope(owner)
-                or (not owner_statement and scope.policy_for(conn, owner)[0].get(target) != "service")):
+                or (not owner_statement and target not in (rights.writable() or ()))):
             raise api.Forbidden("memory unavailable")
         _, visible = memory_policy.eligible(conn, owner, partition, needed=sources or ())
         if sources is not None and not set(sources).issubset(visible):
             raise api.Forbidden("memory basis unavailable")
-        result = api.submit(conn, store, docs, agent=owner if owner_statement else authorship.KEEPER_AGENT, crystal=target,
-                            proposals=[{"target": "atom", "payload": payload}], reason="Catalyst note")
+        # the words of the owner are kept as theirs, whatever Catalyst himself may do in this crystal
+        with rights.pressed(conn, [target]) if owner_statement else contextlib.nullcontext():
+            result = api.submit(conn, store, docs, agent=owner if owner_statement else authorship.KEEPER_AGENT,
+                                crystal=target, proposals=[{"target": "atom", "payload": payload}],
+                                reason="Catalyst note")
         record = result["records"][0]
         if run_id is not None and not owner_statement:
             credits.from_run(conn, record["revision_id"], run_id)

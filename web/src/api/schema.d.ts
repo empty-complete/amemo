@@ -1691,11 +1691,47 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read the local owner's crystal permissions for Catalyst */
+        /** What Catalyst may do in every crystal and how soon he looks at it */
         get: operations["getCatalystPolicy"];
-        /** Change one crystal permission at the expected settings version */
+        /** How soon Catalyst looks at one crystal, at the expected settings version; what he may do there is set by PUT /rights */
         put: operations["setCatalystPolicy"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What one agent may do in every crystal of this computer: see nothing (deny), read (read), read and write (service). The person has no such limit. Only the person of the app; off on a team server */
+        get: operations["getRights"];
+        /** Choose for one crystal, or for all own or all cloud ones; mode null takes the choice away. An older version — 409 policy_changed; service for Catalyst in a cloud crystal — 422 catalyst_reads_cloud. A write an agent may not do is answered with 403 crystal_read_only */
+        put: operations["setRight"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rights/notice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Told once after the update to 0.1.0a20: programs now only read cloud crystals */
+        get: operations["getRightsNotice"];
+        put?: never;
+        /** ok — seen; undo — programs read and write cloud crystals again, as before the update */
+        post: operations["answerRightsNotice"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9022,7 +9058,6 @@ export interface components {
             version: number;
             /** Format: uuid */
             crystal: string;
-            mode: components["schemas"]["CatalystPolicyMode"];
             priority: components["schemas"]["CatalystPriority"];
         };
         CatalystPolicy: {
@@ -9039,6 +9074,53 @@ export interface components {
                 server: components["schemas"]["CatalystPolicyMode"];
                 effective: components["schemas"]["CatalystPolicyMode"];
             }[];
+        };
+        Rights: {
+            /** @description Settings version for optimistic updates */
+            version: number;
+            /** @description catalyst, a program of this computer (Connection.id with kind agent), or * — every program without a choice of its own */
+            who: string;
+            own: {
+                mode: components["schemas"]["CatalystPolicyMode"];
+            };
+            cloud: {
+                mode: components["schemas"]["CatalystPolicyMode"];
+            };
+            crystals: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                /** @enum {string} */
+                sort: "own" | "cloud";
+                mode: components["schemas"]["CatalystPolicyMode"];
+                /** @description Chosen for this crystal by name */
+                named: boolean;
+                /** @description The name of the trusted project folder that opens the crystal to programs */
+                folder: string | null;
+                server: components["schemas"]["CatalystPolicyMode"];
+                effective: components["schemas"]["CatalystPolicyMode"];
+                /** @description Catalyst keeps his own notes here */
+                memory: boolean;
+            }[];
+        };
+        RightsChange: {
+            version: number;
+            who: string;
+            /**
+             * @description All own or all cloud crystals; without it — crystal
+             * @enum {string}
+             */
+            sort?: "own" | "cloud";
+            /**
+             * Format: uuid
+             * @description This crystal; without it — sort
+             */
+            crystal?: string;
+            mode: null | components["schemas"]["CatalystPolicyMode"];
+        };
+        RightsNotice: {
+            /** @description There is a cloud crystal, a program has called amemo, and the person has not answered */
+            due: boolean;
         };
         CloudAccess: {
             enabled: boolean;
@@ -10688,6 +10770,11 @@ export interface components {
              * @enum {string}
              */
             purpose?: "inbox" | "agent_inbox" | "catalyst";
+            /**
+             * @description What the calling program may do here; the person does not get this field
+             * @enum {string}
+             */
+            access?: "read" | "read_write";
             /** @description Records in the crystal */
             atoms: number;
             /** Format: date-time */
@@ -17499,6 +17586,104 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CatalystPolicy"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getRights: {
+        parameters: {
+            query: {
+                /** @description catalyst, a program of this computer (Connection.id with kind agent), or * — every program without a choice of its own */
+                who: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Rights"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    setRight: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RightsChange"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Rights"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getRightsNotice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RightsNotice"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    answerRightsNotice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    answer: "ok" | "undo";
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RightsNotice"];
                 };
             };
             default: components["responses"]["Problem"];

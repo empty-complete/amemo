@@ -4,7 +4,7 @@ import hashlib
 import tempfile
 from pathlib import Path
 
-from . import crystals, objects, review, visibility
+from . import crystals, objects, review, rights, visibility
 from .catalyst import jobs, scope
 from .catalyst.citations import candidate, reference
 from .catalyst.dispatch import Refused
@@ -59,8 +59,7 @@ def catalog(conn, owner, *, offset=0, only=None, limit=30, store=None):
         # the person: every crystal in view is theirs to manage (a cloud crystal is excluded by _manage)
         service = list(visibility.current())
     else:
-        modes, _ = scope.policy_for(conn, owner)
-        service = [c for c in visibility.current() if modes.get(c) == "service"]
+        service = list(visibility.current() & (rights.writable() or frozenset()))
     local_orphan = _orphans("o.id") if main in visibility.current() and visibility.current_atoms() is None else "FALSE"
     archived = (
         "(coalesce(p.archived,false) AND "

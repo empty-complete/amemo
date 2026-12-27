@@ -27,7 +27,7 @@ def problem(response, status: int, code: str, path: str, method: str = "get") ->
 def test_templates(serve, pg, monkeypatch):
     monkeypatch.setenv("AMEMO_PACKS", os.pathsep.join([str(PACKS / "forms"), str(PACKS / "quantities")]))
     db.prepare(pg)
-    client = serve()
+    client = serve(page=True)                  # библиотека заготовок — настройки человека, программе она не видна
     every = contract.check(client.get(f"{V1}/templates"), "/templates")
     assert {v["target"] for v in every} == {"atom"}                   # объект — тоже атом
     atoms = contract.check(client.get(f"{V1}/templates", params={"target": "atom", "view": "library"}), "/templates")
@@ -146,7 +146,8 @@ def test_core_parameter_and_decision_forms(serve, pg):
     """Формы ядра — как их ждёт веб: у параметра значение величины и период, у решения «действует с»;
     правила без required — строгость проверки не меняется."""
     db.prepare(pg)
-    atoms = contract.check(serve().get(f"{V1}/templates", params={"target": "atom", "view": "library"}), "/templates")
+    atoms = contract.check(serve(page=True).get(f"{V1}/templates", params={"target": "atom", "view": "library"}),
+                           "/templates")
     by = {v["code"]: v for v in atoms}
     parameter = {f["key"]: f for f in by["parameter"]["form"]}
     assert list(parameter) == ["about", "value", "valid", "tags", "codes"]

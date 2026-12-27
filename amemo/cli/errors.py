@@ -41,6 +41,8 @@ HINTS = {
     "ambiguous": "narrow the text or pass an atm:/ent: reference from the list",
     "check_rejected": "fix what the report names and send the batch again",
     "forbidden": "this action is for a person: run it in your own terminal, without an agent",
+    "crystal_read_only": "nothing was written: ask the person, or save a record of your own in another crystal and "
+                         "link it to this one",
     "review_forbidden": "items free for your agent: amemo review claim",
     "review_closed": "open items: amemo review list --state queued",
     "folder_exists": "the folder tree: amemo folders tree",

@@ -38,7 +38,7 @@ def test_router_uses_grant_and_never_redirects_an_explicit_or_bound_target(pg):
         assert destinations.for_submit(pg, new, None, external=True, owner=OWNER) == roles["agent_inbox"]
         assert destinations.for_submit(pg, new, None, bound=project, external=True, owner=OWNER) == project
         assert destinations.for_submit(pg, new, str(project), bound=roles["inbox"], external=True, owner=OWNER) == project
-        with pytest.raises(api.Forbidden):
+        with pytest.raises(api.Missing):                # closed to it: the same words as for a crystal that is not here
             destinations.for_submit(pg, new, str(roles["inbox"]), bound=project, external=True, owner=OWNER)
         with pytest.raises(api.Forbidden):
             destinations.for_submit(pg, new, None, bound=roles["inbox"], external=True, owner=OWNER)

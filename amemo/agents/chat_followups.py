@@ -65,15 +65,18 @@ def ask(conn, registry, *, login, owner, jobs_owner, slot, thread, env=None, com
 
 
 def _turn(conn, owner, slot, thread, key):
-    """(stored questions, question, answer) of the last exchange. An answer that is hidden from the reader or leans on a
-    record that changed since is not sent to a model again, as in the next question of the chat."""
+    """(stored questions, question, answer) of the last exchange. An answer that is hidden from the reader is refused.
+    One made under other rights, or one that leans on a record that changed since, stands on the page and is not sent to
+    a model again, as in the next question of the chat: "" in its place."""
     with scope.operation(conn, owner):
         rows = chat._thread_turns(conn, thread, 1, owner, slot)
         turn = chat._turn_now(conn, rows[0], owner) if rows and rows[0][0] == key else None
         if turn is None or turn.get("withheld"):
             raise chat.ChatError(409, "policy_changed", "this answer is no longer available")
+        told = chat._thread_turns(conn, thread, 1, owner, slot, for_prompt=True)
         pins = grouping.visible_pins(conn, {s["ref"] for s in turn["sources"]})
-        same = all(pins.get(s["ref"]) == s["revision"] for s in turn["sources"])
+        same = (bool(told) and told[0][0] == key
+                and all(pins.get(s["ref"]) == s["revision"] for s in turn["sources"]))
         return rows[0][10], turn["question"], turn["answer"] if same else ""
 
 

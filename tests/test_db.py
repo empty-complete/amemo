@@ -34,7 +34,8 @@ MIGRATIONS = ["0001_core.sql", "0002_objects.sql", "0003_packs.sql", "0004_hub.s
               "0074_exchange.sql", "0075_styles.sql",
               "0080_catalyst_finding_item.sql", "0081_revision_attachments.sql",
               "0082_report_format.sql", "0087_owner_step.sql", "0088_access_keys.sql",
-              "0089_chat_talk.sql", "0091_model_runs.sql", "0092_background.sql", "0094_needs.sql"]
+              "0089_chat_talk.sql", "0091_model_runs.sql", "0092_background.sql", "0094_needs.sql",
+              "0096_crystal_rights.sql"]
 
 
 def test_migration_files_are_listed():
@@ -78,7 +79,8 @@ def test_trigger_functions_are_renamed(pg):
                      "amemo_record_ontology_change", "amemo_link_rel_definition", "amemo_init_ontology",
                      "amemo_atom_kind_definition", "amemo_definition_key", "amemo_version_answer_append_only",
                      "amemo_mirror_object", "amemo_text_guard", "amemo_file_request_open", "amemo_card_raw_append_only",
-                     "amemo_key_note", "amemo_sync_note_files"}
+                     "amemo_key_note", "amemo_sync_note_files", "amemo_crystal_sort", "amemo_right_chosen",
+                     "amemo_right_server", "amemo_right", "amemo_right_guard"}
 
 
 def test_migrate_needs_utf8_database():

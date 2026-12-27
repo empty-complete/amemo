@@ -244,8 +244,9 @@ found. From a terminal: `amemo connect`, `amemo connect all`.
 | ChatGPT, claude.ai chat | a public address: Cloud chats |
 | Any other app that takes an MCP address and a key | an access key: Settings → Apps → Another app |
 
-An agent writes as a model, never as you, and its records go through the checks. Hooks remind it to search amemo
-first and to record its findings at the end.
+An agent writes as a model, never as you, and its records go through the checks. By default it writes in your own
+crystals and only reads cloud ones; a project folder that you trusted with a cloud crystal opens it for writing.
+Hooks remind the agent to search amemo first and to record its findings at the end.
 
 **Cloud chats.** Claude and ChatGPT in the browser and on the phone cannot see programs on your computer; they need an
 address on the internet. **Allow access** in Settings → Apps → Cloud chats gets one through your
@@ -283,8 +284,9 @@ Code, Codex, OpenCode or an API key: Settings → Catalyst. Larger jobs start wi
   price of a step. Without a subscription, or when the key comes first in the order, the key is used without a question,
   within these limits. A check of a crystal and a search on the web start only from your button: the spending limit
   stands in the button, and the words that will leave are in sight before you press it.
-- **What it may do.** **Crystal access** gives each crystal **Denied**, **Read only** or **Read and maintain**.
-  **Personal profile**, that is conclusions about you, is off until you allow it. By default your records
+- **What it may do.** Settings → Catalyst → **Crystals** gives every crystal **Read and write**, **Read** or **No
+  access**. By default Catalyst writes in your own crystals and only reads cloud ones. Only you can delete or
+  publish. **Personal profile**, that is conclusions about you, is off until you allow it. By default your records
   change only after your decision.
 - **Background work** starts with the first agent you connect and runs once a day; **Work in the background** in
   Settings → Catalyst turns it off. Catalyst looks for links between new records and for duplicates. It checks every

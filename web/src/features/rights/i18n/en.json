@@ -1,0 +1,32 @@
+{
+  "rights": {
+    "own": "Yours",
+    "cloud": "Cloud",
+    "service": "Read and write",
+    "read": "Read",
+    "deny": "No access",
+    "own_info": "Writing: links, tags, edits. Only a person can delete or publish.",
+    "cloud_info": "The other members see the changes at once.",
+    "crystals_one": "{{count}} crystal",
+    "crystals_other": "{{count}} crystals",
+    "apart": "Separately",
+    "one_own": "Yours",
+    "one_cloud": "Cloud",
+    "folder": "Folder {{name}}",
+    "server_read": "The server allows reading only",
+    "server_deny": "No access on the server",
+    "memory": "His memory is here",
+    "find": "Find a crystal",
+    "another": "Another crystal",
+    "choose": "Choose",
+    "back_own": "As all yours",
+    "back_cloud": "As all cloud ones",
+    "all": "All {{total}}",
+    "some": "{{seen}} of {{total}}",
+    "nowhere": "Nowhere to write",
+    "notice": "Agents now only read cloud crystals.",
+    "undo": "Undo",
+    "ok": "OK",
+    "undone": "As before"
+  }
+}

@@ -9,6 +9,7 @@ import pytest
 import contract
 from amemo import db, link_review, records
 from amemo.records import Item
+from test_service_core import tokens_file
 
 V1 = "/api/v1"
 OWNER = "person:ann"                         # the person of the test service (USER=ann)
@@ -96,7 +97,6 @@ def test_split_on_a_stale_revision_is_409(serve, kb, pg):
 
 
 def test_writes_need_the_signed_in_owner(serve, kb, pg, tmp_path):
-    from test_service_core import tokens_file
     parts = spans(pg, kb["parent"], "Проверить крепление.", "После испытания сравнить два покрытия.")
     model = serve()                                 # no session cookie: the model agent of the local service
     for path, body in ((f"{V1}/records/{kb['parent']}/split", {"parts": parts, "revision": 1}),
@@ -155,18 +155,24 @@ def test_molecule_journey_and_versions(serve, kb, pg):
     assert pg.execute("SELECT count(*) FROM link").fetchone()[0] == links_before          # no edges invented
 
 
-def test_private_records_are_hidden_from_others(serve, kb, pg):
+def test_private_records_are_hidden_from_others(serve, kb, pg, tmp_path):
     owner = person(serve())
     group = owner.post(f"{V1}/molecules", json={"name": "С личным", "rationale": "r",
                                                  "members": [kb["a"], kb["secret"]]}).json()
-    model = serve()
-    problem(model.get(f"{V1}/records/{kb['secret']}/derived"), 404, "not_found")
-    seen = contract.check(model.get(f"{V1}/molecules/{group['id']}"), "/molecules/{id}")
+    other = serve({"AMEMO_TOKENS": tokens_file(tmp_path, ("t-bob", "person:bob", True))})
+    other.headers["Authorization"] = "Bearer t-bob"
+    problem(other.get(f"{V1}/records/{kb['secret']}/derived"), 404, "not_found")
+    seen = contract.check(other.get(f"{V1}/molecules/{group['id']}"), "/molecules/{id}")
     hidden = next(m for m in seen["members"] if m["ref"] == kb["secret"])
     assert hidden == {"ref": kb["secret"], "hidden": True} and seen["can_edit"] is False
     assert seen["links"] == [] and seen["history"][0]["detail"] == {}
-    card = contract.check(model.get(f"{V1}/records/{kb['a']}/derived"), "/records/{ref}/derived")
+    card = contract.check(other.get(f"{V1}/records/{kb['a']}/derived"), "/records/{ref}/derived")
     assert card["labels"][kb["secret"]] == {"ref": kb["secret"], "hidden": True} and card["can_edit"] is False
+    model = serve()                                     # a program is not told that the record is there at all
+    problem(model.get(f"{V1}/records/{kb['secret']}/derived"), 404, "not_found")
+    for path in (f"molecules/{group['id']}", f"records/{kb['a']}/derived"):
+        answer = model.get(f"{V1}/{path}")
+        assert answer.status_code == 200 and kb["secret"] not in answer.text, answer.text
     mine = contract.check(owner.get(f"{V1}/molecules/{group['id']}"), "/molecules/{id}")
     assert {m.get("label") for m in mine["members"]} == {"a", "secret"}
 

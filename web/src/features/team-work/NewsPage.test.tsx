@@ -7,6 +7,7 @@ import { vi } from "vitest";
 import { db, MAIN_CRYSTAL } from "../../mocks/db";
 import { problem } from "../../mocks/handlers-b";
 import { server } from "../../mocks/node";
+import { rightsMock } from "../../mocks/rights";
 import { teamWorkMock } from "../../mocks/teamWork";
 import { renderWithApp } from "../../test/render";
 import { NewsPage } from "./NewsPage";
@@ -80,6 +81,26 @@ test("пусто: одно «Нового нет.», без даты после�
   await renderWithApp(<NewsPage />, "/");
   expect(await screen.findByText("Нового нет.")).toBeInTheDocument();
   expect(screen.queryByText(/Последняя отметка:/)).toBeNull();
+});
+
+test("агенты теперь только читают облачные кристаллы: сказано один раз, «Вернуть» возвращает", async () => {
+  const user = userEvent.setup();
+  const told = "Агенты теперь только читают облачные кристаллы.";
+  rightsMock.state.due = true;
+  const first = await renderWithApp(<NewsPage />, "/");
+  expect(await screen.findByText(told)).toBeInTheDocument();
+  expect(screen.queryByText("Нового нет.")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Вернуть" }));
+  expect(await screen.findByText("Как было")).toBeInTheDocument();
+  expect(screen.queryByText(told)).toBeNull();
+  first.unmount();
+
+  rightsMock.state.due = true;
+  await renderWithApp(<NewsPage />, "/");
+  await user.click(await screen.findByRole("button", { name: "Хорошо" }));
+  expect(await screen.findByText("Нового нет.")).toBeInTheDocument();
+  expect(screen.queryByText(told)).toBeNull();
+  expect(rightsMock.state.answers).toEqual(["undo", "ok"]);
 });
 
 test("«Всё» добавляет заметки", async () => {

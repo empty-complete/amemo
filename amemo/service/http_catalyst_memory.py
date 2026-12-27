@@ -3,7 +3,7 @@
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from .. import api, authorship, lang, private, search, visibility
+from .. import api, authorship, lang, private, rights, search, visibility
 from ..agents import memory
 from ..catalyst import destinations
 from ..catalyst import memory_policy as policy
@@ -99,8 +99,11 @@ async def change(request):
                         raise api.Missing("note unavailable")
                     _, head, _, payload = old[0]
                     text = search.whole_text(payload) or lang.pick(payload.get("summary_plain"))
-                    memory.write(conn, state.store, state.settings.docs, text, title=lang.pick(payload.get("label")),
-                                 owner=owner, purpose="agreement", sources=[head])
+                    home = destinations.assignments(conn, owner).get("catalyst")
+                    with rights.pressed(conn, [home] if home else []):         # the owner puts it into his memory
+                        memory.write(conn, state.store, state.settings.docs, text,
+                                     title=lang.pick(payload.get("label")), owner=owner, purpose="agreement",
+                                     sources=[head])
                     return {"updated": True}
                 item = conn.execute("SELECT partition FROM catalyst_memory_item WHERE owner=%s AND atom=%s",
                                     (owner, atom)).fetchone()

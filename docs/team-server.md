@@ -585,6 +585,8 @@ not confirmed it and where you confirm it, and records go to your personal cryst
 you signed in to the app: no command or MCP tool grants it, because a model with a shell can run any command a person
 can. `amemo project bind` writes the file and records the request; `amemo project trust` only says where to confirm
 (`--open` opens the page); `amemo project untrust` withdraws the trust of the repository's crystal on this device.
+Agents on a member's computer only read a cloud crystal by default; a trusted folder opens its crystal to them for
+writing, unless the member chose another right for that crystal. Catalyst keeps to reading whatever folders are trusted.
 Trust is kept for the repository root exactly as the agent's hook reported it and for the crystal: a renamed folder,
 another path through a symbolic link, or another crystal in the file asks again (with the service on Windows and the
 agent in WSL, the path is the one the service sees, as listed in the app). Only an agent with its own MCP session gets

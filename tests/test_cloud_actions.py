@@ -495,7 +495,7 @@ CLOUD = {
     "link_propose": {"refused"}, "link_review_claim": {"refused"}, "link_review_resolve": {"refused"},
     "link_review_release": {"refused"}, "enrich_propose": {"refused"}, "enrich_review": {"refused"},
     "enrich_queue": {"refused"}, "duplicate_propose": {"refused"}, "duplicates_scan": {"refused"},
-    "tags_rename": {"personal"}, "personal_copy": {"personal"}, "keeper_note": {"personal"},
+    "record_tidy": {"refused"}, "tags_rename": {"personal"}, "personal_copy": {"personal"}, "keeper_note": {"personal"},
     "folder_create": {"personal"}, "folder_delete": {"personal"}, "crystal_create": {"personal"},
     "crystal_rename": {"personal"}, "base_rename": {"personal"}, "template_put": {"personal"},
     "template_delete": {"personal"}, "object_mark": {"personal"}, "object_upload": {"personal"},
@@ -509,7 +509,7 @@ WRITES = re.compile(
     r"review\.(enqueue|resolve|withdraw|claim|release)|link_review\.(propose|withdraw|restore|resolve|claim|release)|"
     r"merges\.(merge|undo)|duplicates\.(mark_distinct|merge_clear|withdraw_distinct|propose|scan)|"
     r"crystals\.(move|merge|create|rename)|check\.submit|_submit|submit|sync\.(forward|publish|exchange|disable)|"
-    r"tags\.rename|bundle\.import_|objects\.(ingest|mark|upload|accept)|enrichment\.(propose|review|queue)|"
+    r"tags\.(rename|tidy)|bundle\.import_|objects\.(ingest|mark|upload|accept)|enrichment\.(propose|review|queue)|"
     r"memory\.write|lessons\.add|tasks\.create|migrate\w*\.(start|run)|mine\.(?!format)\w+|versions_actions\.\w+)\(")
 
 

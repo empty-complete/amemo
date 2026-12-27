@@ -43,7 +43,7 @@ from psycopg.types.json import Jsonb
 
 from .catalyst import credits
 from . import __version__, authorship, backup, bundle, check, db, folders, forms, lang, lookup, mine, objects, \
-    private, profile, recipes, records, review, tasks, usefulness, vocab
+    private, profile, recipes, records, review, rights, tasks, usefulness, vocab
 from . import attachments, crystals, duplicates, identity, link_review, merges, migrate, news, notes_md, team, \
     tags, verbatim, visibility
 from . import card_pairs, cards, cloud_file
@@ -348,16 +348,23 @@ def session(conn: psycopg.Connection, *, agent: str, can_write: bool, provider=N
     """Session: кто вошёл, какая база, есть ли смысловой поиск; person — человек базы owner (amemo.identity), None —
     он здесь ещё не писал."""
     base = conn.execute("SELECT value FROM meta WHERE key = 'base_id'").fetchone()
-    return {"agent": agent, "base": base[0] if base else None, "base_name": db.base_name(conn),
+    return {"agent": agent, "base": base[0] if base else None, "base_name": _base_name(conn),
             "amem_version": __version__, "semantic": recipes.availability(conn, provider)["semantic"],
             "can_write": can_write, "person": identity.find(conn, owner)}
+
+
+def _base_name(conn: psycopg.Connection) -> str | None:
+    """Имя базы — это имя её основного кристалла: агенту, которому он закрыт, оно не называется."""
+    seen = visibility.current()
+    return None if seen is not None and crystals.main_id(conn) not in seen else db.base_name(conn)
 
 
 # --- поиск ---
 
 def _crystal(conn: psycopg.Connection, value) -> uuid.UUID | None:
     """Crystal filter or place of new records (amemo.crystals): None and an empty string — none (every crystal,
-    or the main one for writing); not a UUID — BadRequest; no such crystal — CrystalError not_found (404)."""
+    or the main one for writing); not a UUID — BadRequest; no such crystal — CrystalError not_found (404), and the same
+    for a crystal closed to this agent (amemo.visibility)."""
     if value is None or value == "":
         return None
     if isinstance(value, uuid.UUID):
@@ -367,7 +374,9 @@ def _crystal(conn: psycopg.Connection, value) -> uuid.UUID | None:
             crystal_id = uuid.UUID((_str(value, "crystal") or "").strip())
         except ValueError:
             raise BadRequest(f"crystal {value!r}: the UUID of a crystal is required (GET /crystals)") from None
-    if conn.execute("SELECT 1 FROM crystal WHERE id = %s", (crystal_id,)).fetchone() is None:
+    seen = visibility.current()
+    if (seen is not None and crystal_id not in seen) or \
+            conn.execute("SELECT 1 FROM crystal WHERE id = %s", (crystal_id,)).fetchone() is None:
         raise crystals.CrystalError(f"no crystal {crystal_id}", code="not_found")
     return crystal_id
 
@@ -675,7 +684,7 @@ def _version_list(conn: psycopg.Connection, row, *, crystal=None, limit=None, cu
         raise BadRequest(f"versions: one of {', '.join(rows)}")
     if crystal is None:
         raise BadRequest("versions: give the cloud crystal (crystal=…)")
-    cid, _ = versions_store.require_cloud(conn, crystal)
+    cid, _ = versions_store.require_cloud(conn, _crystal(conn, crystal))
     take = _int(limit, "limit", low=1, high=lookup.LIST_LIMIT, default=50)
     keys = versions_view.row_keys(conn, cid, row)
     filters = {k: v for k, v in (filters or {}).items() if v not in (None, [], "")}
@@ -1565,7 +1574,8 @@ def object_upload(conn: psycopg.Connection, store: ObjectStore, docs: Path | Non
         Path(part).unlink(missing_ok=True)
         raise
     version, created = objects.upload(conn, store, docs, part, key, agent=agent)
-    return {**object_view(conn, version.object_id), "uploaded_version": version.n}, created
+    with visibility.own_files([version.object_id]):
+        return {**object_view(conn, version.object_id), "uploaded_version": version.n}, created
 
 
 def object_mark(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, path, status, *, agent: str,
@@ -1605,11 +1615,12 @@ def object_mark(conn: psycopg.Connection, store: ObjectStore, docs: Path | None,
 # --- словарь, база, бэкапы ---
 
 def _schema_crystal(conn, value):
-    from . import visibility
+    """Чей словарь: названный кристалл; агенту без имени — единственный, что он видит, иначе основной, если он его
+    видит."""
     allowed = visibility.current()
     if allowed is not None:
-        if not value and len(allowed) == 1:
-            return next(iter(allowed))
+        if not value:
+            value = next(iter(allowed)) if len(allowed) == 1 else crystals.main_id(conn)
         if str(value) not in {str(uid) for uid in allowed}:
             raise Forbidden("select an authorized crystal")
     return _crystal(conn, value)
@@ -1705,7 +1716,7 @@ def suggest(conn: psycopg.Connection, *, q=None, target=None, kind=None, limit=N
            "SELECT r.id, 'atom' AS target, r.kind AS kind_or_class, "
            "coalesce(c.payload->'label'->>%(lang)s, c.payload->'label'->>'ru', c.payload->'label'->>'en') AS label, "
            "c.recorded_at AS at FROM atom r JOIN atom_current c ON c.atom_id = r.id "
-           "WHERE r.status NOT IN ('rejected', 'deprecated', 'superseded') {only}"
+           f"WHERE r.status NOT IN ('rejected', 'deprecated', 'superseded') AND {visibility.sql('r')} {{only}}"
            "AND (%(kinds)s::text[] IS NULL OR r.kind = ANY(%(kinds)s::text[])) "
            "AND (%(crystal)s::uuid IS NULL OR r.crystal = %(crystal)s::uuid)) x "
            f"WHERE {lang.unicode_lower('label')} LIKE {lang.unicode_lower('%(any)s')} "
@@ -1797,7 +1808,7 @@ def base(conn: psycopg.Connection, *, crystal=None) -> dict:
             f"AND {of.format('ri.record_id')} AND state = ANY(%(open)s)) AS review_open",
             {"c": crystal, "open": list(REVIEW_OPEN)}).fetchone()
     review_open = counts.pop("review_open")
-    name = db.base_name(conn)
+    name = _base_name(conn)
     if crystal is not None:
         name = conn.execute("SELECT name FROM crystal WHERE id = %s", (crystal,)).fetchone()[0]
     return {"base_id": row[0] if row else None, "name": name, "amem_version": __version__,
@@ -1931,6 +1942,7 @@ def _move_folder(conn: psycopg.Connection, refs: list[str], folder, *, agent: st
     (done: server | here)."""
     from . import sync
     resolved = [(ref, records.resolve(conn, ref)[1]) for ref in refs]
+    rights.require_records(conn, [rid for _, rid in resolved])
     cloud = _cloud_records(conn, [rid for _, rid in resolved])
     plain = [ref for ref, rid in resolved if rid not in cloud]
     if plain and folder is not None and not (isinstance(agent, str) and agent.startswith("person:") and may_create) \
@@ -2016,8 +2028,13 @@ def crystal_list(conn: psycopg.Connection) -> dict:
     remote: имя подключения, адрес, роль, синхронизация, состояние связи, неотправленные, отклонённые,
     расхождения (sync.summary); у остальных — null. unread — непрочитанное «Новое» человека этого вызова
     (identity.current: человек службы или участник сервера команды); у подключённого — из кэша последнего обмена
-    (remote.news), без сети; неизвестно — null."""
+    (remote.news), без сети; неизвестно — null. Агенту — только кристаллы, которые он видит, и у каждого access:
+    read | read_write (amemo.rights); человеку этого поля нет."""
     listed = crystals.listing(conn)
+    if visibility.current() is not None:                  # an agent: the crystals it sees, and only their open records
+        seen = dict(conn.execute(f"SELECT a.crystal::text, count(*) FROM atom a WHERE {visibility.sql('a')} "
+                                 "GROUP BY a.crystal").fetchall())
+        listed = [{**c, "atoms": seen.get(c["id"], 0)} for c in listed if uuid.UUID(c["id"]) in visibility.current()]
     from .catalyst import destinations
     owner = identity.current()
     roles = ({str(crystal): purpose for purpose, crystal in destinations.assignments(conn, owner).items()}
@@ -2028,6 +2045,7 @@ def crystal_list(conn: psycopg.Connection) -> dict:
         if c["id"] in roles:
             c["purpose"] = roles[c["id"]]
         c["unread"] = None
+        c.update(rights.access(c["id"]))                  # only for an agent: what it may do there
         if synced:
             from . import sync
             c["remote"] = sync.summary(conn, c["id"])
@@ -3428,9 +3446,11 @@ def review_resolve(conn: psycopg.Connection, item_id, *, agent: str, outcome, no
         warnings = _private_removed("choices", removed) + _secret_like("choices", found)
     if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is not None:
         from . import sync, sync_docs
-        row = conn.execute("SELECT a.crystal, i.reason FROM review_item i JOIN atom a ON a.id = i.record_id "
-                           "WHERE i.id = %s", (iid,)).fetchone()
+        row = conn.execute("SELECT a.crystal, i.reason, a.id FROM review_item i JOIN atom a ON a.id = i.record_id "
+                           f"WHERE i.id = %s AND {visibility.sql('a')}", (iid,)).fetchone()
         remote = sync.by_crystal(conn, row[0]) if row else None
+        if row:
+            rights.require_records(conn, [row[2]])        # an item of a record that is not seen: below, «no such item»
         if remote is not None:
             if row[1] == "divergence" and outcome == "confirmed":
                 try:
@@ -4046,8 +4066,10 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
                 continue
             rid = proposal.get("record_id")
             if rid is None:
-                if (crystal or crystals.main_id(conn)) not in allowed or visibility.current_atoms() is not None:
+                if visibility.current_atoms() is not None:
                     raise Forbidden("the destination is outside the delegated scope")
+                if (crystal or crystals.main_id(conn)) not in allowed:
+                    raise rights.shut_place()
             else:
                 records.resolve(conn, f"atm:{rid}")
         # облачный вызов: правка видимой записи не теряет ссылок на скрытые записи, которых чат не видел (NEW-8)
@@ -4061,6 +4083,8 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
         why = binding.refusal(conn, crystal)
         if why is not None:
             raise why
+    if not routed:
+        _may_write(conn, crystal, proposals, links)
     route = None if routed else _sync_route(conn, crystal, proposals, links)
     if route is not None:
         from . import sync
@@ -4177,6 +4201,29 @@ def _tidy_texts(conn, proposals: list) -> list:
                 p = {**p, "payload": textform.tidied(payload, verbatim.overlay(conn, "atom", *row))[0]}
         out.append(p)
     return out
+
+
+def _may_write(conn, crystal: uuid.UUID | None, proposals, links) -> None:
+    """The rights of an agent over a whole batch before anything of it is written (rights.require): the records it
+    edits, the crystal of its new records, the records its links start at, and the far end of a link that changes it
+    («supersedes»). One closed crystal refuses the batch. The person has no such limit."""
+    if rights.writable() is None:
+        return
+    asked = [p for p in proposals if isinstance(p, dict)] if isinstance(proposals, list) else []
+    changed = [str(p["record_id"]) for p in asked if p.get("record_id") is not None]
+    for link in links if isinstance(links, list) else ():
+        if isinstance(link, dict):
+            changed += [str(link.get("src")), *([str(link.get("dst"))] if link.get("rel") == "supersedes" else [])]
+    found = []
+    for ref in changed:
+        try:
+            found.append(records.resolve(conn, ref if ref.startswith(("atm:", "ent:")) else f"atm:{ref}", crystal,
+                                         follow_merge=True)[1])
+        except records.RecordError:
+            continue                      # a record of this batch or a wrong reference: the check answers in its words
+    rights.require_records(conn, found)
+    if any(p.get("record_id") is None for p in asked):
+        rights.require(conn, [crystal or crystals.main_id(conn)])
 
 
 def _quoted_files(conn, store, proposals: list, since: datetime, *, agent: str) -> None:
