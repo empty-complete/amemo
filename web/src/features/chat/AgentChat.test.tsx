@@ -461,9 +461,10 @@ test("Enter after a picked name sends just that mention even if a longer name st
       });
     }),
   );
-  await renderWithApp(
-    <DialogueComposer owner="picked-name" thread={null} onThread={vi.fn()} threadsKey={[]} legacyReady />,
+  const panel = (
+    <DialogueComposer owner="picked-name" thread={null} onThread={vi.fn()} threadsKey={[]} legacyReady />
   );
+  const first = await renderWithApp(panel);
   const field = await screen.findByRole("textbox", { name: "Ask about your records" });
   await user.type(field, "@Анна");
   await screen.findByRole("button", { name: "Анна" });
@@ -471,6 +472,15 @@ test("Enter after a picked name sends just that mention even if a longer name st
   await waitFor(() => expect(field).toHaveValue("@Анна "));
   const end = "@Анна ".length;
   fireEvent.select(field, { target: { selectionStart: end, selectionEnd: end } });
+  expect(document.querySelector("div.chat-chips")).toBeNull();
+  await user.keyboard("а{Backspace}");
+  expect(field).toHaveValue("@Анна ");
+  expect(document.querySelector("div.chat-chips")).toBeNull();
+  first.unmount();
+  await renderWithApp(panel);
+  const reopened = await screen.findByRole("textbox", { name: "Ask about your records" });
+  await user.click(reopened);
+  fireEvent.select(reopened, { target: { selectionStart: end, selectionEnd: end } });
   expect(document.querySelector("div.chat-chips")).toBeNull();
   const send = screen.getByRole("button", { name: "Send" });
   await waitFor(() => expect(send).not.toHaveAttribute("aria-disabled"));
