@@ -1746,6 +1746,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/speech/warm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Load the chosen model into memory in the background while the person speaks (owner); a loaded or a busy model stays as it is. 409 speech_model_missing: no model is chosen */
+        post: operations["warmSpeech"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/speech/transcribe": {
         parameters: {
             query?: never;
@@ -1755,7 +1772,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Transcribe up to three minutes of mono 16 kHz 16-bit PCM WAV on the service device (owner) */
+        /** Transcribe up to three minutes of mono 16 kHz 16-bit PCM WAV on the service device (owner). The last recognition waits for its turn, up to 120 seconds; 409 speech_busy after them */
         post: operations["transcribeSpeech"];
         delete?: never;
         options?: never;
@@ -16210,9 +16227,35 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    transcribeSpeech: {
+    warmSpeech: {
         parameters: {
             query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        model: string;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    transcribeSpeech: {
+        parameters: {
+            query?: {
+                /** @description The words while the person speaks: 409 speech_busy while the model works, and the part ends when the last recognition comes */
+                part?: "1";
+            };
             header?: never;
             path?: never;
             cookie?: never;

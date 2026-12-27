@@ -1509,11 +1509,21 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SpeechSettings" } } } }
         default: { $ref: "#/components/responses/Problem" }
+  /speech/warm:
+    post:
+      tags: [speech]
+      operationId: warmSpeech
+      summary: "Load the chosen model into memory in the background while the person speaks (owner); a loaded or a busy model stays as it is. 409 speech_model_missing: no model is chosen"
+      responses:
+        "202": { description: Accepted, content: { application/json: { schema: { type: object, required: [model], properties: { model: { type: string } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
   /speech/transcribe:
     post:
       tags: [speech]
       operationId: transcribeSpeech
-      summary: Transcribe up to three minutes of mono 16 kHz 16-bit PCM WAV on the service device (owner)
+      summary: "Transcribe up to three minutes of mono 16 kHz 16-bit PCM WAV on the service device (owner). The last recognition waits for its turn, up to 120 seconds; 409 speech_busy after them"
+      parameters:
+        - { name: part, in: query, required: false, schema: { type: string, enum: ["1"] }, description: "The words while the person speaks: 409 speech_busy while the model works, and the part ends when the last recognition comes" }
       requestBody:
         required: true
         content: { audio/wav: { schema: { type: string, format: binary } } }

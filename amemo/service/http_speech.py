@@ -58,7 +58,12 @@ async def transcribe(request: Request):
         if len(body) + len(chunk) > speech.MAX_BYTES:
             raise problems.Problem(413, 'speech_audio_too_long', 'The recording exceeds three minutes.')
         body.extend(chunk)
-    return await _call(service.transcribe, bytes(body))
+    # part=1: the words while the person speaks; it gives way to the last recognition
+    return await _call(service.transcribe, bytes(body), request.query_params.get('part') == '1')
+
+
+async def warm(request: Request):
+    return await _call(_owner(request).warm, status=202)
 
 
 ROUTES = [Route('/api/v1/speech', settings, methods=['GET', 'PUT']),
@@ -66,4 +71,5 @@ ROUTES = [Route('/api/v1/speech', settings, methods=['GET', 'PUT']),
           Route('/api/v1/speech/models/check', check, methods=['POST']),
           Route('/api/v1/speech/models/cancel', cancel, methods=['POST']),
           Route('/api/v1/speech/models/remove', remove, methods=['POST']),
+          Route('/api/v1/speech/warm', warm, methods=['POST']),
           Route('/api/v1/speech/transcribe', transcribe, methods=['POST'])]

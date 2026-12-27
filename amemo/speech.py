@@ -16,6 +16,7 @@ import sys
 import tempfile
 import threading
 import wave
+from collections.abc import Callable
 from importlib.util import find_spec
 from pathlib import Path
 
@@ -27,6 +28,7 @@ from .speech_models import Cancelled, Facts, Job, SpeechError
 RATE = 16000
 MAX_SECONDS = 180
 MAX_BYTES = MAX_SECONDS * RATE * 2 + 4096
+WAIT = 120              # seconds the last recognition waits for its turn
 # what amemo offers: the model, its name on the screen, the size of its files in megabytes
 CATALOG = (
     ('Systran/faster-whisper-base', 'fast', 148),
@@ -109,7 +111,18 @@ def _pcm(data: bytes) -> bytes:
         raise SpeechError(422, 'speech_audio_invalid') from None
 
 
-def _transcript(engine, samples, language: str) -> dict:
+def _taken(segments, stop: Callable[[], bool]) -> list:
+    """The model works while its segments are taken, so a recognition gives way between two of them."""
+    taken, rest = [], iter(segments)
+    while not stop():
+        segment = next(rest, None)
+        if segment is None:
+            return taken
+        taken.append(segment)
+    raise SpeechError(409, 'speech_busy')
+
+
+def _transcript(engine, samples, language: str, stop: Callable[[], bool] = lambda: False) -> dict:
     options = {'task': 'transcribe', 'beam_size': 3, 'vad_filter': True}
     segments, info = engine.transcribe(samples, language=None if language == 'auto' else language, **options)
     if language == 'auto' and info.language not in ('ru', 'en'):
@@ -118,7 +131,7 @@ def _transcript(engine, samples, language: str) -> dict:
         best_score = float('-inf')
         for candidate in ('ru', 'en'):
             decoded, detected = engine.transcribe(samples, language=candidate, **options)
-            parts = list(decoded)
+            parts = _taken(decoded, stop)
             duration = sum(s.end - s.start for s in parts)
             if not duration:
                 continue
@@ -127,7 +140,8 @@ def _transcript(engine, samples, language: str) -> dict:
                 segments, info, best_score = parts, detected, score
         if best_score == float('-inf'):
             return {'text': '', 'language': 'und'}
-    return {'text': ' '.join(s.text.strip() for s in segments if s.text.strip()), 'language': info.language}
+    words = ' '.join(s.text.strip() for s in _taken(segments, stop) if s.text.strip())
+    return {'text': words, 'language': info.language}
 
 
 def _mark(folder: Path) -> dict:
@@ -144,6 +158,7 @@ class Speech:
         self.root = state / 'speech'
         self.lock = threading.RLock()
         self.inference = threading.Lock()
+        self.last = 0                               # last recognitions that wait or run: a part gives way to them
         self.job: Job | None = None
         self.checked: dict[str, Facts] = {}         # what the person was shown is what is downloaded
         self.failure: dict | None = None
@@ -357,27 +372,68 @@ class Speech:
                 pass                                # another model of this author is there
             return self.status()
 
-    def transcribe(self, audio: bytes) -> dict:
-        pcm = _pcm(audio)
+    def _chosen(self) -> dict:
         with self.lock:
             prefs = self._prefs()
-        model = prefs['model']
-        if not self._ready(model):
+        if not self._ready(prefs['model']):
             raise SpeechError(409, 'speech_model_missing')
+        return prefs
+
+    def _model(self, model: str):
+        """The model in memory; the caller holds inference."""
+        if self.engine_id != model:
+            self.engine = self.engine_id = None
+            self.engine = _load(self._folder(model))
+            self.engine_id = model
+        return self.engine
+
+    def warm(self) -> dict:
+        """The microphone was pressed: the model goes into memory while the person speaks."""
+        model = self._chosen()['model']
+        if self.engine_id != model:
+            threading.Thread(target=self._warm, name='amemo-speech-warm', daemon=True).start()
+        return {'model': model}
+
+    def _warm(self) -> None:
         if not self.inference.acquire(blocking=False):
-            raise SpeechError(409, 'speech_busy')
+            return                                  # the model already loads or works
+        try:
+            self._model(self._chosen()['model'])
+        except Exception as exc:                    # the recognition will say it to the person
+            log.warning('the dictation model was not loaded ahead', exc_info=exc)
+        finally:
+            self.inference.release()
+
+    def transcribe(self, audio: bytes, part: bool = False) -> dict:
+        """The words of a recording. A part (the words shown while the person speaks) may be refused: the next one
+        brings them. The last recognition is never refused for a part: the part ends at its next segment, and the last
+        one waits for its turn."""
+        pcm = _pcm(audio)
+        self._chosen()
+        with self.lock:
+            if part and self.last:
+                raise SpeechError(409, 'speech_busy')
+            self.last += not part
+        try:                                        # never wait here with self.lock: whoever works may need it
+            if not self.inference.acquire(timeout=0 if part else WAIT):
+                raise SpeechError(409, 'speech_busy')
+            try:
+                return self._words(pcm, stop=lambda: part and self.last > 0)
+            finally:
+                self.inference.release()
+        finally:
+            with self.lock:
+                self.last -= not part
+
+    def _words(self, pcm: bytes, stop: Callable[[], bool]) -> dict:
+        prefs = self._chosen()                      # again: the model may have been changed during the wait
         try:
             import numpy as np
 
-            if self.engine_id != model:
-                self.engine = self.engine_id = None
-                self.engine = _load(self._folder(model))
-                self.engine_id = model
+            engine = self._model(prefs['model'])
             samples = np.frombuffer(pcm, dtype='<i2').astype('float32') / 32768.0
-            return _transcript(self.engine, samples, prefs['language'])
+            return _transcript(engine, samples, prefs['language'], stop)
         except ImportError:
             raise SpeechError(503, 'speech_runtime_missing') from None
         except (RuntimeError, ValueError, OSError):
             raise SpeechError(503, 'speech_transcription_failed') from None
-        finally:
-            self.inference.release()
