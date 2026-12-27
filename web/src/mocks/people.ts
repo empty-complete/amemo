@@ -60,7 +60,8 @@ type Own = {
   id: string | null;
   draft: { about?: string; where?: string[]; was?: string[] };
   card: { name: string | null; about: string | null; at: string | null; gone: boolean } | null;
-  crystals: { remote: string; crystal: string; want: boolean; result: string | null }[];
+  /** former — only the card of a former id lies there: «старая визитка» */
+  crystals: { remote: string; crystal: string; want: boolean; result: string | null; former?: boolean }[];
   name_changed: boolean;
   /** the removal is signed already: «Убрать» needs no password */
   revocable?: boolean;
@@ -205,10 +206,17 @@ export const peopleHandlers = [
     o.signed = !!body.opener;
     // a removal that waited for connection goes again with the same press and arrives
     for (const c of o.crystals) if (c.result === "remove" || c.result === "unshow") c.result = null;
+    for (const c of o.crystals) c.former = undefined;
     // a server kept the card: the revocation signed with the password goes to it again
     for (const c of o.crystals) if (c.result === "held" && body.opener?.password) c.result = "remove";
     if (o.card) o.card = { ...o.card, gone: true };
     for (const c of o.crystals) c.want = false;
+    return HttpResponse.json(ownView());
+  }),
+  // the card of a former id leaves one crystal; the exchange carries the removal there
+  http.delete("/api/v1/people/me/former", async ({ request }) => {
+    const { remote } = (await request.json()) as { remote: string };
+    for (const c of peopleMock.own.crystals) if (c.remote === remote && c.former) c.result = "unshow";
     return HttpResponse.json(ownView());
   }),
   // like the service: q reads the name, «Имя у меня» and «О себе» of everybody, limit cuts the rows, not the counts

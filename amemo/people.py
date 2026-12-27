@@ -22,6 +22,7 @@ import hashlib
 import re
 import uuid
 from datetime import date, datetime, timedelta, timezone
+from typing import Any
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -984,19 +985,53 @@ def _own_id(conn) -> str | None:
     return row[0] if row else None
 
 
+# «старая визитка»: показана с прежним своим id и ещё лежит там. Ответы wait, other и removed — её там нет; указатель,
+# который сервер уже принял, стоит на её месте
+_OLD_CARD = ("f.id <> %(own)s AND f.want AND coalesce(f.result, '') NOT IN ('wait', 'other', 'removed') AND NOT EXISTS "
+             "(SELECT 1 FROM people_card c WHERE c.id = f.id AND c.now_id IS NOT NULL AND f.n >= c.n)")
+_OLD_LEAVES = "f.id <> %(own)s AND NOT f.want AND f.result IN ('remove', 'unshow')"
+
+
 def _clouds(conn) -> list[dict]:
-    """Облачные кристаллы этой базы и где стоит своя визитка: [{remote, crystal, want, result}]. У отключённого
-    (токена нет) «Убрать» уже не ждёт: повторить его нечем."""
+    """Облачные кристаллы этой базы и где стоит своя визитка: [{remote, crystal, want, result}]; former — новой там
+    нет, а лежит визитка прежнего id (result unshow — её уход ждёт связи). У отключённого (токена нет) «Убрать» уже не
+    ждёт: повторить его нечем."""
+    from . import people_net
+
     kid = _own_id(conn)
     rows = conn.execute(
         "SELECT r.id, coalesce(r.crystal_name, r.name), coalesce(t.want, false), CASE WHEN t.want OR r.token <> '' "
-        "THEN t.result END, r.crystal FROM remote r "
-        "LEFT JOIN people_there t ON t.remote = r.id AND t.id = %s ORDER BY 2", (kid or "",)).fetchall()
-    from . import people_net
+        "THEN t.result END, r.crystal, (SELECT bool_or(NOT f.want) FROM people_there f WHERE f.remote = r.id "
+        f"AND r.token <> '' AND NOT coalesce(t.want, false) AND ({_OLD_CARD} OR {_OLD_LEAVES})) FROM remote r "
+        "LEFT JOIN people_there t ON t.remote = r.id AND t.id = %(own)s ORDER BY 2", {"own": kid or ""}).fetchall()
     has = people_net.servers_with_cards(conn)
-    return [{"remote": str(rid), "crystal": name, "want": want, "result": result,
-             "older": has.get(str(rid)) is False, "crystal_id": str(cid) if cid else None}
-            for rid, name, want, result, cid in rows]
+    out = []
+    for rid, name, want, result, cid, leaves in rows:
+        older = has.get(str(rid)) is False
+        row = {"remote": str(rid), "crystal": name, "want": want, "result": result, "older": older,
+               "crystal_id": str(cid) if cid else None}
+        if kid and leaves is not None and not older:
+            row |= {"former": True, "result": result or ("unshow" if leaves else None)}
+        out.append(row)
+    return out
+
+
+def _former_leave(conn, kid: str | None, remote: str | None = None) -> None:
+    """«Убрать» для визиток прежних id: обмен уберёт их токеном. remote — на одном сервере, и только там, где новая не
+    показана: токен убирает визитки всех id участника; None — на всех."""
+    if kid:
+        conn.execute(
+            f"UPDATE people_there f SET want = false, result = 'unshow' WHERE {_OLD_CARD} AND (%(r)s::uuid IS NULL OR "
+            "f.remote = %(r)s::uuid AND NOT EXISTS (SELECT 1 FROM people_there t WHERE t.remote = f.remote "
+            "AND t.id = %(own)s AND t.want))", {"own": kid, "r": remote})
+
+
+def remove_former(conn: psycopg.Connection, uid: str, name: str | None, remote: Any) -> dict:
+    """«Убрать» у «старая визитка» одного кристалла. Нынешняя визитка и другие кристаллы остаются как были."""
+    if not isinstance(remote, str) or not UID.match(remote):
+        raise PeopleError("remote: the id of a connected crystal")
+    _former_leave(conn, _own_id(conn), remote)
+    return mine(conn, uid, name)
 
 
 def mine(conn: psycopg.Connection, uid: str, name: str | None) -> dict:
@@ -1240,7 +1275,9 @@ def found(conn: psycopg.Connection, uid, former, own, *, today: date | None = No
         with conn.transaction():
             if before is None or before[4] != kid:
                 lay(former, now=kid)
-                conn.execute("UPDATE people_there SET result = NULL, n = NULL WHERE id = %s", (old,))
+                # «Убрать» у старой визитки, которое ждёт связи, остаётся в силе
+                conn.execute("UPDATE people_there SET result = NULL, n = NULL WHERE id = %s "
+                             "AND (want OR coalesce(result, '') NOT IN ('remove', 'unshow'))", (old,))
             if card is not None and set(ids := was(card[2])) != set(card[2] or []):
                 _gone_ready(conn, own, kid, lay(own, name=card[0], about=card[1] or "", was=ids, denies=card[3]))
                 conn.execute("UPDATE people_there SET result = NULL, n = NULL WHERE id = %s AND want", (kid,))
@@ -1253,7 +1290,8 @@ def remove_own(conn: psycopg.Connection, state, uid: str, name: str | None, *, t
     """«Убрать» свою визитку, без пароля: имя и «О себе» — в черновик; отзыв ключом человека: подписанный сейчас, если
     секрет открыт или введён (opener), иначе подписанный вместе с визиткой (_gone_ready). Нет и его — здесь остаётся
     порог, а сервер убирает её токеном: DELETE /people/cards/me; галочки сняты. Повтор, пока сервер не ответил, шлёт
-    тот же отзыв. repairs-net-4: a server that kept the card (`held`) gets the removal again, now with a revocation."""
+    тот же отзыв. Старые визитки прежних id уходят этим же нажатием. repairs-net-4: a server that kept the card
+    (`held`) gets the removal again, now with a revocation."""
     from . import keyfile, keys
 
     today = today or _utc_today()
@@ -1262,8 +1300,10 @@ def remove_own(conn: psycopg.Connection, state, uid: str, name: str | None, *, t
                        "WHERE t.id = c.id AND t.result = 'held') FROM people_card c WHERE id = %s",
                        (kid,)).fetchone() if kid else None
     if row is None:
+        _former_leave(conn, kid)
         return mine(conn, uid, name)
     with conn.transaction():
+        _former_leave(conn, kid)
         draft = (conn.execute("SELECT draft FROM people_note WHERE who = %s", (uid,)).fetchone() or (None,))[0] or {}
         conn.execute("INSERT INTO people_note (who) VALUES (%s) ON CONFLICT (who) DO NOTHING", (uid,))
         conn.execute("UPDATE people_note SET draft = %s WHERE who = %s", (Jsonb(

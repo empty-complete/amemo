@@ -93,6 +93,33 @@ test("a removal that met no connection stays on the row, and «Убрать» se
   expect(screen.queryByText(`${w.remove}: Кухня · ${w.waits}`)).toBeNull();
 });
 
+test("the card of a former id is seen where it lies, and its «Убрать» goes to that one only", async () => {
+  const user = userEvent.setup();
+  Object.assign(db.key, { state: "locked", id: SAMPLE_IDS.made, saved: "2026-12-24T05:02:11Z" });
+  Object.assign(peopleMock.own.crystals[1] ?? {}, { former: true });
+  const old = `Кухня · ${w.old}`;
+  const { client } = await renderWithApp(<Card name="Анна" />);
+  expect(await screen.findByText(old)).toBeInTheDocument();
+  expect(screen.getByText(w.not_shown)).toBeInTheDocument();
+  // the server kept it (another member presented the id first): the row stays and says so
+  server.use(
+    http.delete("*/api/v1/people/me/former", () => HttpResponse.json(peopleMock.own), { once: true }),
+  );
+  const drop = () => screen.getByRole("button", { name: `${w.remove}: Кухня` });
+  await user.click(drop());
+  expect(await screen.findByRole("alert")).toHaveTextContent(ru.people.failed);
+  // no connection yet: the removal waits, and «Убрать» repeats it without a password — no key signs it
+  await user.click(drop());
+  expect(await screen.findByText(`${w.remove}: Кухня · ${w.waits}`)).toBeInTheDocument();
+  expect(screen.queryByText(old)).toBeNull();
+  await user.click(screen.getByRole("button", { name: w.remove }));
+  const ask = await screen.findByRole("dialog", { name: w.remove_title });
+  await waitFor(() => expect(client.getQueryData(["identity"])).toMatchObject({ key: { state: "locked" } }));
+  expect(within(ask).queryByLabelText(w.password_others)).toBeNull();
+  await user.click(within(ask).getByRole("button", { name: w.remove }));
+  await waitFor(() => expect(screen.queryByText(`${w.remove}: Кухня · ${w.waits}`)).toBeNull());
+});
+
 test("«Назвались вами» · «Это я» opens «Ввести ключ»", async () => {
   const user = userEvent.setup();
   Object.assign(peopleMock.own, { claims: 2 });

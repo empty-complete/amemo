@@ -211,7 +211,7 @@ def test_show_signs_the_draft_with_the_person_s_key_and_remove_keeps_the_text(st
     assert not any(c["want"] for c in gone["crystals"])
     model = start()
     for method, path in (("GET", "/people/me"), ("PUT", "/people/me"), ("POST", "/people/me/show"),
-                         ("POST", "/people/me/remove")):
+                         ("POST", "/people/me/remove"), ("DELETE", "/people/me/former")):
         assert model.request(method, f"{V1}{path}", json={}).status_code == 403, path
 
 
@@ -639,6 +639,89 @@ class _FarServer:
 
     def cards(self):
         return [m for m, path in self.calls if path.startswith("/api/v1/people/cards")]
+
+
+def _moved(kb, *, sync: bool = True) -> tuple[str, list]:
+    """Новый ключ: его визитка лежит в A, прежняя осталась в A и в B, в C она ещё не дошла. Кристалл B — «кратко»,
+    если sync снят."""
+    from amemo import ids
+    from versions_support import cloud_crystal
+    me, today = str(uuid.uuid4()), date.today()
+    remotes = [type("R", (), {"id": ids.uuid7(), "name": name})() for name in ("a", "b", "c")]
+    kb.execute("INSERT INTO person_key (person, crystal, id, state, by, next_id) VALUES (%s, NULL, %s, 'own', 'here', "
+               "NULL), (%s, NULL, %s, 'replaced', 'here', %s)", (me, ID, me, OTHER.id(), ID))
+    for pair, name in ((OTHER, "Анна Прежняя"), (PAIR, "Анна")):
+        env = people.sign_own(pair, pair.id(), name=name, n=people.next_n(today, None), today=today)
+        people.keep_card(kb, env, pair.public(), people.judge_card(env, pair.public(), today=today)[1])
+    for r in remotes:
+        crystal = cloud_crystal(kb) if r.name == "b" else None
+        kb.execute("INSERT INTO remote (id, name, url, token, crystal, sync) VALUES (%s, %s, %s, 'amt_x', %s, %s)",
+                   (r.id, r.name, f"https://{r.name}.example.org", crystal, sync or r.name != "b"))
+        kb.execute("INSERT INTO people_there (remote, id, want, result) VALUES (%s, %s, true, %s)",
+                   (r.id, OTHER.id(), "wait" if r.name == "c" else "seen"))
+    kb.execute("INSERT INTO people_there (remote, id, want, result) VALUES (%s, %s, true, 'seen')", (remotes[0].id, ID))
+    return me, remotes
+
+
+def _states(crystals) -> dict:
+    return {c["crystal"]: (c["want"], c["result"], c.get("former", False)) for c in crystals}
+
+
+def test_the_card_of_a_former_id_is_seen_where_it_lies_and_leaves_only_by_a_press(kb):
+    """Новый id: прежняя визитка в B видна как former, без нажатия туда ничего не идёт; «Убрать» убирает её там и не
+    трогает новую в A. Снятая галочка в A уносит и прежнюю: старой визитки там не остаётся."""
+    from amemo import people_net
+    me, (a, b, c) = _moved(kb)
+    assert _states(people._clouds(kb)) == {"a": (True, "seen", False), "b": (False, None, True),
+                                           "c": (False, None, False)}
+    server = _Refusing("kept")
+    assert [people_net._send_own(kb, r, server) for r in (a, b, c)] == [0, 0, 0] and server.calls == []
+    with pytest.raises(people.PeopleError):
+        people.remove_former(kb, me, "Анна", None)
+    assert _states(people.remove_former(kb, me, "Анна", str(a.id))["crystals"])["a"] == (True, "seen", False)
+    assert _states(people.remove_former(kb, me, "Анна", str(b.id))["crystals"])["b"] == (False, "unshow", True)
+    assert [people_net._send_own(kb, r, server) for r in (a, b, c)] == [0, 1, 0]
+    assert server.calls == [("DELETE", "/api/v1/people/cards/me")]
+    assert _states(people._clouds(kb)) == {"a": (True, "seen", False), "b": (False, None, False),
+                                           "c": (False, None, False)}
+    kb.execute("UPDATE people_there SET want = false, result = 'unshow' WHERE id = %s", (ID,))
+    assert people_net._send_own(kb, a, server) == 1 and _states(people._clouds(kb))["a"] == (False, None, False)
+
+
+def test_remove_takes_the_former_cards_too_and_the_token_goes_before_the_revocation(kb, monkeypatch):
+    """«Убрать» уносит обе визитки. DELETE снимает на сервере всё под id участника и стёр бы лежащий отзыв, поэтому
+    отзыв идёт после него. Своей визитки ещё нет — прежние уходят и так."""
+    from amemo import keyfile, people_net
+    me, (a, b, c) = _moved(kb)
+    monkeypatch.setattr(keyfile, "read", lambda state: {"person": {"state": "open"}})
+    monkeypatch.setattr(keyfile, "opened", lambda state, opener: bytes(range(16)))
+    people.remove_own(kb, None, me, "Анна")
+    server = _Refusing("kept")
+    assert people_net._send_own(kb, a, server) == 2 and [m for m, _ in server.calls] == ["DELETE", "PUT"]
+    assert people_net._send_own(kb, b, server) == 1 and [m for m, _ in server.calls] == ["DELETE", "PUT", "DELETE"]
+    assert people_net._send_own(kb, c, server) == 0
+    kb.execute("DELETE FROM people_card WHERE id = %s", (ID,))
+    kb.execute("INSERT INTO people_there (remote, id, want, result) VALUES (%s, %s, true, 'seen')", (b.id, OTHER.id()))
+    assert _states(people.remove_own(kb, None, me, "Анна")["crystals"])["b"] == (False, "unshow", True)
+
+
+def test_a_former_card_leaves_a_crystal_in_brief_with_the_press_and_waits_without_connection(start, kb, monkeypatch):
+    """Кристалл «кратко» обмена не ведёт: DELETE уходит этим нажатием. Нет связи — строка ждёт и говорит об этом."""
+    from amemo import person_keys, sync
+    from test_service_write import V1
+    server = _FarServer()
+    person = start(person=True)
+    monkeypatch.setattr(person_keys, "send", lambda *a: None)
+    monkeypatch.setattr(sync, "transport_for", lambda conn, name: server)
+    _, (_, b, _) = _moved(kb, sync=False)
+
+    def press():
+        answer = person.request("DELETE", f"{V1}/people/me/former", json={"remote": str(b.id)})
+        assert answer.status_code == 200, answer.text
+        return _states(answer.json()["crystals"])["b"]
+    assert press() == (False, "unshow", True) and server.cards() == []
+    server.there = True
+    assert press() == (False, None, False) and server.cards() == ["DELETE"]
 
 
 def test_a_card_and_its_removal_go_to_a_crystal_in_brief_with_the_press_and_wait_without_connection(kb, monkeypatch):

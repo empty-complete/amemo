@@ -2131,10 +2131,24 @@ paths:
     post:
       tags: [session]
       operationId: removeOwnCard
-      summary: "«Remove» the own card without a password: the name and «About» go back to the draft, a revocation is signed when the secret is open or opened by the body, else the one signed at «Show» is taken (OwnCard: revocable); without it a threshold stays here and the servers drop the card by the token. A server that kept the card (result held) gets the removal again; one of a crystal kept in brief that did not answer — with the same request again. Only the person of the app; off on a team server"
+      summary: "«Remove» the own card without a password: the name and «About» go back to the draft, a revocation is signed when the secret is open or opened by the body, else the one signed at «Show» is taken (OwnCard: revocable); without it a threshold stays here and the servers drop the card by the token. The old cards of former ids go with it. A server that kept the card (result held) gets the removal again; one of a crystal kept in brief that did not answer — with the same request again. Only the person of the app; off on a team server"
       requestBody:
         required: false
         content: { application/json: { schema: { type: object, properties: { opener: { $ref: "#/components/schemas/KeyOpener" } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/OwnCard" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /people/me/former:
+    delete:
+      tags: [session]
+      operationId: removeFormerCard
+      summary: "«Remove» at «old card» (OwnCard: former) of one crystal: the card shown with a former own id leaves its server by the token, which drops the cards of every id of this member, so nothing happens where the new card is shown. A crystal kept in brief is asked with this request, the others with the exchange. no-store. Only the person of the app; off on a team server"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [remote], properties: { remote: { type: string, format: uuid } } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/OwnCard" } } } }
         "400": { $ref: "#/components/responses/Problem" }
@@ -9676,6 +9690,7 @@ components:
               result: { type: [string, "null"], description: "The last word of the server: kept, same, seen, old, wait, other, removed, later, bad; null — waiting for connection. After «Remove»: remove, unshow — the removal waits for connection, held — the server needs the revocation" }
               older: { type: boolean, description: "The server has no business cards (no feature people): «older server»" }
               crystal_id: { type: [string, "null"], format: uuid, description: "The crystal of this connection" }
+              former: { type: boolean, description: "A card shown with a former own id lies there and the new one does not: «old card» with «Remove» (DELETE /people/me/former); with result unshow its removal waits for connection" }
         name_changed: { type: boolean }
         before:
           type: array

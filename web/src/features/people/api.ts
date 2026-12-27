@@ -85,6 +85,10 @@ export async function showCard(opener?: KeyOpener) {
 export async function removeCard(opener?: KeyOpener) {
   return data(await api.POST("/people/me/remove", opener ? { body: { opener } } : {}));
 }
+/** «Убрать» at «старая визитка»: the card of a former id leaves this one crystal. */
+export async function removeFormer(remote: string) {
+  return data(await api.DELETE("/people/me/former", { body: { remote } }));
+}
 
 /** «Убрать с сервера» takes the card away and closes its id there; «Вернуть на сервер» opens the id again. */
 export async function closeOnServer(crystal: string, card: string, close: boolean) {

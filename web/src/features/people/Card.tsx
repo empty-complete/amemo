@@ -8,7 +8,17 @@ import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError } from "../../api/errors";
-import { denyClaims, keepDraft, notBefore, type OwnCard, ownCard, PEOPLE, removeCard, shortId } from "./api";
+import {
+  denyClaims,
+  keepDraft,
+  notBefore,
+  type OwnCard,
+  ownCard,
+  PEOPLE,
+  removeCard,
+  removeFormer,
+  shortId,
+} from "./api";
 import { CardWindow } from "./CardWindow";
 import "./i18n/load";
 import "./people.css";
@@ -68,6 +78,10 @@ function where(own: OwnCard, t: (k: string) => string): string {
 const leaving = (own: OwnCard) =>
   own.crystals.filter((c) => !c.want && (c.result === "remove" || c.result === "unshow"));
 
+/** The crystals where only the card of a former id lies: «старая визитка». Its removal that waits is in leaving. */
+const former = (own: OwnCard) =>
+  own.crystals.filter((c) => c.former && c.result !== "remove" && c.result !== "unshow");
+
 const WAIT_EVERY = 10_000; // ms: something waits for connection, the exchange may have carried it meanwhile
 const waits = (own?: OwnCard) =>
   !!own && (leaving(own).length > 0 || own.crystals.some((c) => c.want && c.result === null));
@@ -90,15 +104,19 @@ export default function Card({ name }: { name: string }) {
   const [denyPass, setDenyPass] = useState<string | null>(null);
   const [denyError, setDenyError] = useState("");
   const [removePass, setRemovePass] = useState("");
+  const [dropping, setDropping] = useState("");
+  const [kept, setKept] = useState(""); // the connection whose old card did not go
   if (!own.data) return null;
   const shown = !!own.data.card && !own.data.card.gone && own.data.crystals.some((c) => c.want);
   // repairs-net-4: a server kept the card (another member of it presented the id first): only a revocation signed
   // with the password removes it
   const held = own.data.crystals.some((c) => c.result === "held");
   // a key saved with a password signs nothing by itself. The removal is signed when the card is shown; a card shown
-  // by an older amemo or on another computer has none here: the password is offered, and may stay empty
-  const unsigned = me.data?.key?.state === "locked" && !own.data.revocable;
+  // by an older amemo or on another computer has none here: the password is offered, and may stay empty. A card of a
+  // former id goes without any key
   const left = leaving(own.data);
+  const mine = !!own.data.card || left.some((c) => !c.former);
+  const unsigned = mine && me.data?.key?.state === "locked" && !own.data.revocable;
   const remove = async () => {
     setBusy(true);
     setFailed("");
@@ -122,6 +140,18 @@ export default function Card({ name }: { name: string }) {
     }
   };
   const refresh = () => qc.invalidateQueries({ queryKey: PEOPLE });
+  const drop = async (remote: string) => {
+    setDropping(remote);
+    setKept("");
+    try {
+      const after = await removeFormer(remote);
+      if (former(after).some((c) => c.remote === remote)) setKept(remote);
+    } catch {
+      setKept(remote);
+    }
+    await refresh();
+    setDropping("");
+  };
   const deny = async () => {
     setDenyError("");
     try {
@@ -192,6 +222,27 @@ export default function Card({ name }: { name: string }) {
           </Button>
         </span>
       )}
+      {former(own.data).map((c) => (
+        <span key={c.remote} className="people__claim">
+          <span className="people__muted">
+            {c.crystal} · {t("people.card.old")}
+          </span>
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label={`${t("people.card.remove")}: ${c.crystal}`}
+            isPending={dropping === c.remote}
+            onPress={() => void drop(c.remote)}
+          >
+            {t("people.card.remove")}
+          </Button>
+          {kept === c.remote && (
+            <span className="fielderr" role="alert">
+              {t("people.failed")}
+            </span>
+          )}
+        </span>
+      ))}
       {left.length > 0 && (
         <span className="people__muted">
           {t("people.card.remove")}: {left.map((c) => c.crystal).join(", ")} · {t("people.card.waits")}
