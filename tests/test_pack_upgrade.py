@@ -3,7 +3,9 @@
 До 0.1.0a17 дайджест пакета считался и по skills/*.md: правка текста навыка без новой версии ядра (0.1.0a15, 0.1.0a16)
 давала «pack core 2.0.0: already loaded with other content», и обновление с 0.1.0a14 откатывалось. Ядро из
 tests/fixtures/core-v0.1.0a14 — пакет ровно таким, каким его поставил выпуск 0.1.0a14 (git archive v0.1.0a14)."""
+import importlib.util
 import json
+import re
 import shutil
 from pathlib import Path
 
@@ -12,6 +14,7 @@ import yaml
 
 from amemo import bundle, db, packs
 
+TOOL = Path(__file__).resolve().parents[1] / "tools" / "check_pack_versions.py"
 CORE_A14 = Path(__file__).with_name("fixtures") / "core-v0.1.0a14"
 EXAMPLE = Path(__file__).with_name("packs") / "example"
 A14, A15 = ("99e76cb96c50c0fcb6ee7c292cc8b0bb82dfcc715ec052dea99bb5eb07fdb72d",
@@ -160,3 +163,26 @@ def test_bundle_of_an_earlier_release_passes_the_pack_check(pg, monkeypatch, tmp
     db.prepare(pg)                                              # нынешнее ядро — более новая версия
     manifest["packs"][0]["digest"] = A15
     assert bundle._check_packs(pg, manifest, root, root) == []
+
+
+def test_the_named_release_is_compared_with_its_tag(tmp_path, monkeypatch):
+    """tools/check_pack_versions.py: ядро с новыми словами называет выпуск (packs.SAME_CODES) — версия и дайджест из
+    метки; следующее такое ядро называет тот же выпуск, а не промежуточное."""
+    spec = importlib.util.spec_from_file_location("check_pack_versions", TOOL)
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+
+    def core(patch: int) -> Path:
+        shutil.copytree(packs.CORE_PACK, tmp_path / str(patch) / "core")
+        manifest = tmp_path / str(patch) / "core" / "pack.yaml"
+        manifest.write_text(re.sub(r"(?m)^version: .*$", f"version: 9.0.{patch}", manifest.read_text(encoding="utf-8")),
+                            encoding="utf-8")
+        return tmp_path / str(patch)
+
+    released, now, later = core(0), core(1), core(2)
+    row = ("9.0.0", packs.load_pack(released / "core").digest)
+    monkeypatch.setattr(packs, "SAME_CODES", {("core", "9.0.1"): row, ("core", "9.0.2"): row})
+    assert tool.problems(now, released, "v9") == [] == tool.problems(later, now, "v10")
+    monkeypatch.setattr(packs, "SAME_CODES", {("core", "9.0.1"): ("9.0.0", "0" * 64)})
+    [line] = tool.problems(now, released, "v9")
+    assert "packs.SAME_CODES" in line and row[1] in line
