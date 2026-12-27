@@ -2170,6 +2170,14 @@ def _in_reference_order(conn, units: list[dict], crystal) -> list[dict]:
     return [units[i] for i in order]
 
 
+def batches_there(conn: psycopg.Connection, remote: Remote, changeset) -> list[uuid.UUID]:
+    """The batches of the server that hold what the batch changeset wrote here: one for each accepted unit, under the id
+    of the unit (usually the id of the batch); a batch that came from the server has the same id there."""
+    return [r[0] for r in conn.execute(
+        "SELECT id FROM sync_outbox WHERE remote = %s AND changeset = %s AND state = 'accepted' ORDER BY created_at",
+        (remote.id, changeset)).fetchall()] or [changeset]
+
+
 def resend(conn: psycopg.Connection, name: str, atom_id) -> uuid.UUID:
     """«Отправить снова» отклонённую запись: новая единица с её текущей ревизией и новым id (сервер проверит заново)."""
     remote = get(conn, name)

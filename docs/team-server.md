@@ -21,7 +21,10 @@ People have one of three roles:
 
 Catalyst (the keeper chat, its accounts, maintenance passes), dictation, drafts on a device, splits, groups and other
 owner-only features of a personal crystal are **off** on a team server for everyone. Members use Catalyst in their own
-amemo. Each refused route answers `403 off_in_team` with the reason.
+amemo. There he only reads a cloud crystal until the member lets him write in it (Settings → Catalyst → Crystals); then
+he comes to the server as `model:keeper.<member's name>`, with the role of that member and the checks of any model. He
+may revert only his own batches of links. On a server of 0.1.0a19 he makes links and leaves the texts alone. Each
+refused route answers `403 off_in_team` with the reason.
 
 ## Requirements
 

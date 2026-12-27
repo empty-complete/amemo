@@ -38,7 +38,7 @@ from dataclasses import dataclass, field
 
 from pydantic import ValidationError
 
-from .. import canon, cards, lang, legacy_entities, model_v1, packs, textform, verbatim
+from .. import authorship, canon, cards, lang, legacy_entities, model_v1, packs, textform, verbatim
 from ..records import PREFIX, TARGET, RecordError, as_uuid, merged_into
 from . import templates, units, writing
 from .report import Report
@@ -266,12 +266,22 @@ class _Level1:
             item.base_revision = getattr(proposal, "base_revision", None)
             item.propose = getattr(proposal, "propose", None)
             item.together = getattr(proposal, "together", None)
-            item.basis_kept = getattr(proposal, "basis_kept", False)
+            item.basis_kept = getattr(proposal, "basis_kept", False) or self.catalyst_keeps(item, payload)
         self.select(item.crystal)
         self.distinct(item, getattr(proposal, "distinct_from", None))
         item.ok = self.parse(MODELS[target], payload, label)
         if item.ok:
             item.rules = self.rules(target, item.code)
+
+    def catalyst_keeps(self, item: Prepared, payload) -> bool:
+        """Каталист участника меняет на сервере слово или вид записи, а её основание остаётся прежним: он его не
+        ставил. В своём кристалле его правка этой проверки не проходит (enrichment)."""
+        basis = payload.get("basis") if isinstance(payload, dict) else None
+        if not (self.agent or "").startswith(authorship.KEEPER_THERE) or not isinstance(basis, str) \
+                or item.record_id is None or type(item.base_revision) is not int:
+            return False
+        return self.conn.execute("SELECT 1 FROM atom_revision WHERE atom_id = %s AND n = %s AND payload->>'basis' = %s",
+                                 (item.record_id, item.base_revision, basis)).fetchone() is not None
 
     def distinct(self, item: Prepared, declared) -> None:
         """Форма distinct_from: список {ref, reason}; reason — от DISTINCT_REASON_MIN до DISTINCT_REASON_MAX знаков.

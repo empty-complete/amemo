@@ -39,7 +39,10 @@ FORMAT = "amem.sync/1"
 # people — визитки: GET и PUT /people/cards, DELETE /people/cards/me, номер people в состоянии (net-12)
 FEATURES = ("propose", "withdraw", "branches", "merge", "name", "agent_token", "pass_on", "keys",
             "same", "about", "neighbours", "cards", "signatures", "live", "together", "people", "ask",
-            "files_optional", "join_key", "together_alone", "reopen")
+            "files_optional", "join_key", "together_alone", "reopen", "catalyst")
+# catalyst — Catalyst of a member (model:keeper.anna) changes a word or the kind of a record and leaves its basis
+# «author» as it was, a new kind keeps the author of the text, and he takes back the links he made. A client leaves the
+# texts and the old links to a person where a server does not name it (0.1.0a19)
 # reopen — a decision «do not accept» about a proposed version is taken back: answer reopen of
 # POST /records/{ref}/versions/proposals/{id}, the version waits again
 # together_alone — a shared text saved alone names the room version it was taken from (room, room_version): the server

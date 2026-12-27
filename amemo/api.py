@@ -3364,8 +3364,9 @@ def _note(note) -> str | None:
 
 
 def revert_changeset(conn: psycopg.Connection, changeset_id, *, agent: str, reason=None, store=None) -> dict:
-    """Отменить пакет изменений целиком (records.revert); вправе только человек. Ответ — RevertResult контракта."""
-    if not isinstance(agent, str) or not agent.startswith("person:"):
+    """Отменить пакет изменений целиком (records.revert); вправе только человек. На сервере Каталист участника снимает
+    и сам — но только связи, которые он там поставил (_own_links). Ответ — RevertResult контракта."""
+    if not isinstance(agent, str) or not agent.startswith(("person:", authorship.KEEPER_THERE)):
         raise Forbidden(f"only a person (person:) reverts a batch, not {agent}")
     if isinstance(changeset_id, uuid.UUID):
         cs = changeset_id
@@ -3374,6 +3375,8 @@ def revert_changeset(conn: psycopg.Connection, changeset_id, *, agent: str, reas
             cs = uuid.UUID(_str(changeset_id, "id") or "")
         except ValueError:
             raise BadRequest(f"id {changeset_id!r}: the UUID of a changeset is required") from None
+    if not agent.startswith("person:") and not _own_links(conn, cs, agent):
+        raise Forbidden(f"only a person (person:) reverts a batch; {agent} takes back its own links alone")
     merge = merges.of_batches(conn, [cs]).get(cs)
     if merge is not None:
         return _revert_merge(conn, cs, merge, agent=agent, store=store)
@@ -3382,13 +3385,8 @@ def revert_changeset(conn: psycopg.Connection, changeset_id, *, agent: str, reas
         from . import sync
         remote, known = remote
         if known:
-            # a batch the server has: there it is the batch of each accepted unit (its id is the unit's, usually the
-            # id of the batch here) or, for a batch that came from the server, the same id. The server reverts it,
-            # the copy catches up
-            units = [r[0] for r in conn.execute(
-                "SELECT id FROM sync_outbox WHERE remote = %s AND changeset = %s AND state = 'accepted' "
-                "ORDER BY created_at", (remote.id, cs)).fetchall()] or [cs]
-            for unit in units:
+            # a batch the server has: the server reverts it, the copy catches up
+            for unit in sync.batches_there(conn, remote, cs):
                 result = sync.forward(conn, remote, "POST", f"/api/v1/changesets/{unit}/revert",
                                       {**({"reason": reason} if reason is not None else {})}, agent=agent)
             _catch_up(conn, remote, store)
@@ -3401,6 +3399,13 @@ def revert_changeset(conn: psycopg.Connection, changeset_id, *, agent: str, reas
         from .versions import actions as versions_actions
         return versions_actions.revert_changeset(conn, cs, agent=agent, reason=_note(reason))
     return records.revert(conn, cs, agent=agent, reason=_note(reason))
+
+
+def _own_links(conn: psycopg.Connection, cs: uuid.UUID, agent: str) -> bool:
+    """Пакет этого же агента, в котором одни связи: ни одной записи его отмена не меняет."""
+    return conn.execute("SELECT EXISTS (SELECT 1 FROM changeset c WHERE c.id = %(cs)s AND c.agent = %(agent)s) "
+                        "AND NOT EXISTS (SELECT 1 FROM atom_revision r WHERE r.changeset_id = %(cs)s)",
+                        {"cs": cs, "agent": agent}).fetchone()[0]
 
 
 def _revert_merge(conn: psycopg.Connection, cs: uuid.UUID, merge: dict, *, agent: str, store=None) -> dict:

@@ -73,7 +73,7 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.requests import HTTPConnection, Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from .. import oauth
+from .. import authorship, oauth
 from .. import settings as settings_
 from .. import team as team_
 from ..agents import seen
@@ -495,7 +495,10 @@ class Guard:
                 model = await anyio.to_thread.run_sync(_model_name, app, principal, model)
                 if isinstance(model, access.Refusal):
                     return problems.response(model.status, model.code, model.detail)
-        refusal = access.decide(rule, principal, model=model is not None, what=what)
+        # Catalyst of a member takes back the links he made here: which batch it is, api.revert_changeset looks
+        own = model is not None and rule is not None and rule.scope == "own_changeset" and \
+            model.startswith(authorship.KEEPER_THERE)
+        refusal = access.decide(rule, principal, model=model is not None and not own, what=what)
         if refusal is None and rule.scope == "own_changeset":
             refusal = await anyio.to_thread.run_sync(_own_changeset, app, principal, params.get("id"))
         if refusal is None and rule.scope == "own_proposal":
