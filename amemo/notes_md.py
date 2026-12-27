@@ -113,9 +113,10 @@ def _table(table: dict, lang: str, head: tuple) -> list[str]:
 
 
 def export(conn: psycopg.Connection, *, store, out: Path, selection: bundle.Selection, agent: str,
-           with_files: bool = True, lang: str = "ru") -> dict:
+           with_files: bool = True, lang: str = "ru", owner: str | None = None) -> dict:
     """Записать заметки отбора в zip out и вернуть манифест (format, counts). Отбор и его замыкание — как у
-    подборки (bundle.gather): заметка о чём-то тянет за собой и объект. with_files — файлы источников из store."""
+    подборки (bundle.gather): заметка о чём-то тянет за собой и объект. with_files — файлы источников из store;
+    owner — чьи записи «mine» в selection.authors."""
     out = Path(out)
     if out.exists():
         raise bundle.BundleError(f"{out.name}: already exists — notes are written to a new place")
@@ -124,7 +125,7 @@ def export(conn: psycopg.Connection, *, store, out: Path, selection: bundle.Sele
     lang = lang if lang in DIRS else "ru"
     sources_dir = DIRS[lang]
     head = HEAD[lang]
-    atoms = bundle.gather(conn, selection)
+    atoms = bundle.gather(conn, selection, owner=owner)
     folder_of = _folders(conn, list(atoms))
     names = _Names()
     path_of: dict[uuid.UUID, str] = {}

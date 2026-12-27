@@ -1267,7 +1267,8 @@ async def export_bundle(request: Request) -> JSONResponse:
         conn, state.store, state.settings.state, agent=request.state.agent, owner=session.owner(request),
         selection=body.get("selection"), with_files=body.get("with_files"), with_packs=body.get("with_packs"),
         anthology=body.get("anthology"), title=body.get("title"), notes_format=body.get("format"),
-        notes_lang=body.get("lang"), quota=state.settings.state_quota, crystal=body.get('crystal')))
+        notes_lang=body.get("lang"), quota=state.settings.state_quota, crystal=body.get('crystal'),
+        person=_owner(request)))
     return JSONResponse(_bundle_links(made))
 
 

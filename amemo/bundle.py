@@ -10,9 +10,11 @@ concepts; объект (бывшая сущность) — атом вида с�
 Импорт (import_) вливает подборку с теми же id и ничего не затирает: расхождение с локальной записью — ревизия,
 ждущая решения человека (пункт imported); устройство — в докстринге import_.
 
-Отбор: запись попадает, если подходит под все заданные условия (пустое условие не ограничивает): tags, kinds
-(entity_classes — устаревшее имя, сливается с kinds), refs — явные ссылки (atm: / ent:), project — запись проекта,
-то, что входит в него по part_of, и атомы о них или в их scope. Selection() без условий — вся база. Статус (по умолчанию — все, кроме
+Отбор: запись попадает, если подходит под все заданные условия (пустое условие не ограничивает): crystals —
+кристаллы, tags (tags_mode: any — любой из тегов, all — все сразу), kinds (entity_classes — устаревшее имя, сливается
+с kinds), refs — явные ссылки (atm: / ent:), projects (project — один) — записи проектов, то, что входит в них по
+part_of, и атомы о них или в их scope (lookup.project_sql, как в списке записей), authors — чьи записи
+(authorship.check_scope, как в списке). Selection() без условий — вся база. Статус (по умолчанию — все, кроме
 rejected), since и приватность ограничивают всегда; visibility: private исключается, пока не задано
 include_private. Замыкание — всегда, до неподвижной точки: все поля-ссылки тел (canon.ref_fields: about,
 scope.project, sources[].edition, edition_of, derived_from, content.formula.symbols[].term) у записей подборки и
@@ -61,7 +63,7 @@ from pydantic import ValidationError
 
 from .catalyst import credits
 from . import (__version__, authorship, canon, crystals, identity, keys, legacy_entities, lookup, mine, model_v1, objects,
-               packs, records, review, verbatim, vocab)
+               packs, records, review, verbatim, visibility, vocab)
 from .ids import uuid7
 from .ocfl_store import StoreError
 from .records import PREFIX, RecordError, Target
@@ -123,8 +125,9 @@ def _reason(e: BaseException) -> str:
 
 @dataclass(frozen=True)
 class Selection:
-    """Условия отбора (разд. 4.1). Ссылки — atm:/ent: с UUID или ключом; project — тоже. entity_classes —
-    устаревшее имя kinds (до 0.3.0): коды сливаются."""
+    """Условия отбора (разд. 4.1). Ссылки — atm:/ent: с UUID или ключом; projects — тоже, подходит любой; project —
+    один проект, прежнее поле. entity_classes — устаревшее имя kinds (до 0.3.0): коды сливаются. crystals — UUID
+    кристаллов. authors — слова и id авторов, как у списка записей."""
     tags: tuple[str, ...] = ()
     project: str | None = None
     kinds: tuple[str, ...] = ()
@@ -133,16 +136,26 @@ class Selection:
     statuses: tuple[str, ...] = DEFAULT_STATUSES
     since: datetime | None = None
     include_private: bool = False
+    crystals: tuple[str, ...] = ()
+    projects: tuple[str, ...] = ()
+    authors: tuple[str, ...] = ()
+    tags_mode: str = "any"
 
     def __post_init__(self):
         # строка вместо кортежа дала бы отбор по буквам: tags="shared" — теги «s», «h», …
-        for name in ("tags", "kinds", "entity_classes", "refs", "statuses"):
+        for name in ("tags", "kinds", "entity_classes", "refs", "statuses", "crystals", "projects", "authors"):
             value = getattr(self, name)
             if isinstance(value, (str, bytes)) or not isinstance(value, (tuple, list)) or \
                     not all(isinstance(v, str) for v in value):
                 raise BundleError(f"Selection.{name}: a tuple of strings is required, got {value!r}")
         if self.project is not None and not isinstance(self.project, str):
             raise BundleError(f"Selection.project: a string atm:… is required, got {self.project!r}")
+        if self.tags_mode not in ("any", "all"):
+            raise BundleError(f"Selection.tags_mode: any or all is required, got {self.tags_mode!r}")
+        try:
+            authorship.check_scope(self.authors, "Selection.authors")
+        except ValueError as e:
+            raise BundleError(str(e)) from None
 
     def as_json(self) -> dict:
         out = {}
@@ -176,15 +189,6 @@ def _resolve(conn, ref: str, allowed: tuple[str, ...]) -> tuple[Target, uuid.UUI
         raise BundleError(f"{ref}: no such record") from e
 
 
-def _part_tree(conn, root: uuid.UUID) -> set[uuid.UUID]:
-    """Запись и всё, что входит в неё по действующим part_of (src part_of dst — вниз от dst)."""
-    rows = conn.execute(
-        "WITH RECURSIVE down(id) AS (SELECT %s::uuid UNION SELECT l.src_atom FROM link l JOIN down d "
-        "ON l.dst_atom = d.id WHERE l.rel = 'part_of' AND l.retired_at IS NULL) "
-        "SELECT id FROM down", (root,)).fetchall()
-    return {r[0] for r in rows}
-
-
 def _containers(conn, start: set[uuid.UUID], statuses: list[str]) -> set[uuid.UUID]:
     """Записи, в которые start входит по действующим part_of (вверх), со статусом из отбора; UNION рвёт циклы."""
     if not start:
@@ -197,34 +201,53 @@ def _containers(conn, start: set[uuid.UUID], statuses: list[str]) -> set[uuid.UU
     return {r[0] for r in rows}
 
 
-def _select(conn, s: Selection) -> tuple[set[uuid.UUID], set[uuid.UUID]]:
-    """Записи по условиям отбора, до замыкания. Второе множество всегда пусто: отдельных сущностей нет с 0029
-    (пара оставлена для вызывающих — anthology)."""
+_PRIVATE = "coalesce(r.payload->'scope'->>'visibility', '') = 'private'"
+
+
+def _conditions(conn, s: Selection, owner: str | None) -> tuple[str, list[str], dict]:
+    """FROM, условия и параметры отбора, кроме статуса и приватности. rec — запись, r —
+    её текущая ревизия, та же, что в atom_current: соединение с самим видом сортировало бы все ревизии базы с телами.
+    owner — чьи записи «mine» в authors."""
     unknown = set(s.statuses) - set(STATUSES)
     if unknown:
         raise BundleError(f"statuses: unknown statuses {sorted(unknown)}")
     if s.since is not None and (not isinstance(s.since, datetime) or s.since.tzinfo is None):
         raise BundleError(f"since {s.since!r}: a time with a time zone is required")
+    try:
+        homes = [uuid.UUID(crystal) for crystal in s.crystals]
+    except ValueError:
+        raise BundleError(f"crystals {list(s.crystals)}: the UUIDs of crystals are required") from None
     refs = [_resolve(conn, ref, ("atm", "ent"))[1] for ref in s.refs]
-    project = _resolve(conn, s.project, ("atm", "ent"))[1] if s.project else None
-    tree = _part_tree(conn, project) if project else set()
+    projects = [_resolve(conn, ref, ("atm", "ent"))[1] for ref in _projects(s)]
     kinds = list(dict.fromkeys([*s.kinds, *s.entity_classes]))
-    params = {"statuses": list(s.statuses), "since": s.since, "tags": list(s.tags), "kinds": kinds,
-              "atoms": refs, "projects": [f"atm:{project}", f"ent:{project}"], "tree": list(tree)}
-    where = ["rec.status = ANY(%(statuses)s)",
-             *(["r.payload->'tags' ?| %(tags)s::text[]"] if s.tags else []),
-             *(["rec.kind = ANY(%(kinds)s)"] if kinds else []),
-             *(["rec.id = ANY(%(atoms)s)"] if refs else []),
-             *(["(rec.id = ANY(%(tree)s) OR r.payload->'scope'->>'project' = ANY(%(projects)s) OR EXISTS ("
-                "SELECT 1 FROM atom_about ab WHERE ab.revision_id = r.id AND ab.about_id = ANY(%(tree)s)))"]
-               if project else [])]
-    if s.since is not None:
-        where.append("r.recorded_at >= %(since)s")
-    if not s.include_private:
-        where.append("coalesce(r.payload->'scope'->>'visibility', '') <> 'private'")
-    rows = conn.execute(f"SELECT rec.id FROM atom_current r JOIN atom rec ON rec.id = r.atom_id "
-                        f"WHERE {' AND '.join(where)}", params).fetchall()
-    return {r[0] for r in rows}, set()
+    tags = sorted({unicodedata.normalize("NFC", tag) for tag in s.tags})        # в теле ревизии теги — в NFC (canon)
+    # наборы тегов, любого из которых довольно: оператор @> идёт по индексу тегов, ?| — нет
+    sets = [tags] if s.tags_mode == "all" else [[tag] for tag in tags]
+    params = {"since": s.since, "tags": [json.dumps(one, ensure_ascii=False) for one in sets], "kinds": kinds,
+              "atoms": refs, "homes": homes,
+              **(lookup.project_params(conn, projects) if projects else {})}
+    where = [visibility.sql("rec"),
+             *(["r.payload->'tags' @> ANY(%(tags)s::jsonb[])"] if tags else []),
+             *(["rec.kind = ANY(%(kinds)s::text[])"] if kinds else []),
+             *(["rec.id = ANY(%(atoms)s::uuid[])"] if refs else []),
+             *(["rec.crystal = ANY(%(homes)s::uuid[])"] if homes else []),
+             *(["r.recorded_at >= %(since)s"] if s.since is not None else []),
+             *([lookup.project_sql("r")] if projects else [])]
+    authorship.scope_condition(conn, "atom", "rec.id", list(s.authors), owner, where, params)
+    return ("atom rec JOIN atom_revision r ON r.atom_id = rec.id AND r.review_state <> 'declined' "
+            f"AND {lookup._shown('atom')}"), where, params
+
+
+def _projects(s: Selection) -> list[str]:
+    return list(dict.fromkeys([*([s.project] if s.project else []), *s.projects]))
+
+
+def _select(conn, s: Selection, owner: str | None = None, columns: str = "rec.id") -> list[tuple]:
+    """Записи по условиям отбора, до замыкания: столбцы columns записи rec и её текущей ревизии r."""
+    source, where, params = _conditions(conn, s, owner)
+    where = ["rec.status = ANY(%(statuses)s::text[])", *([] if s.include_private else [f"NOT ({_PRIVATE})"]), *where]
+    return conn.execute(f"SELECT {columns} FROM {source} WHERE {' AND '.join(where)}",
+                        {**params, "statuses": list(s.statuses)}).fetchall()
 
 
 def _current(conn, target: Target, ids: set[uuid.UUID]) -> dict[uuid.UUID, dict]:
@@ -620,12 +643,12 @@ def _rows_to_wire(atom_rows: list[dict], wire: dict[str, str]) -> list[dict]:
     return out
 
 
-def gather(conn: psycopg.Connection, selection: Selection) -> dict[uuid.UUID, dict]:
+def gather(conn: psycopg.Connection, selection: Selection, *, owner: str | None = None) -> dict[uuid.UUID, dict]:
     """Отбор и его замыкание по ссылкам тел: текущие ревизии записей (общее у подборки и заметок Markdown,
     notes_md). С проектом — и то, во что по part_of входят её объекты (атомы видов семьи object: датчик → стойка)."""
-    atom_ids, _ = _select(conn, selection)
+    atom_ids = {row[0] for row in _select(conn, selection, owner)}
     atoms = _closure(conn, selection, _current(conn, "atom", atom_ids))
-    if selection.project:
+    if _projects(selection):
         named = set(vocab.object_kinds(conn))            # объекты (бывшие сущности), как до 0029
         more = _containers(conn, {a for a, r in atoms.items() if r["code"] in named},
                            list(selection.statuses)) - set(atoms)
@@ -635,9 +658,10 @@ def gather(conn: psycopg.Connection, selection: Selection) -> dict[uuid.UUID, di
 
 
 def export(conn: psycopg.Connection, *, store, folder: Path, selection: Selection, agent: str,
-           with_files: bool = False, with_history: bool = False, with_packs: bool = False, crystal=None) -> dict:
+           with_files: bool = False, with_history: bool = False, with_packs: bool = False, crystal=None,
+           owner: str | None = None) -> dict:
     options = dict(store=store, folder=folder, selection=selection, agent=agent, with_files=with_files,
-                   with_history=with_history, with_packs=with_packs, crystal=crystal)
+                   with_history=with_history, with_packs=with_packs, crystal=crystal, owner=owner)
     if crystal is None:
         return _export(conn, **options)
     with conn.transaction():
@@ -647,12 +671,13 @@ def export(conn: psycopg.Connection, *, store, folder: Path, selection: Selectio
 
 
 def _export(conn: psycopg.Connection, *, store, folder: Path, selection: Selection, agent: str,
-           with_files: bool = False, with_history: bool = False, with_packs: bool = False, crystal=None) -> dict:
+            with_files: bool = False, with_history: bool = False, with_packs: bool = False, crystal=None,
+            owner: str | None = None) -> dict:
     """Записать подборку в папку folder (или zip, если имя кончается на .zip) и вернуть манифест.
 
     Подборка собирается во временной папке рядом и появляется под своим именем только целиком: при ошибке
     ничего не остаётся. with_files — файлы версий из store (обязателен); with_history — все ревизии записей;
-    with_packs — копии пакетов, digest которых совпал с базой."""
+    with_packs — копии пакетов, digest которых совпал с базой. owner — чьи записи «mine» в selection.authors."""
     folder = Path(folder)
     if folder.exists():
         raise BundleError(f"{folder.name}: already exists — a bundle is written to a new place")
@@ -665,9 +690,8 @@ def _export(conn: psycopg.Connection, *, store, folder: Path, selection: Selecti
     try:
         from .ontology import portable
         if crystal is None:
-            atoms = gather(conn, selection)            # карточка — в виде для отправки (cards.wire, ниже)
+            atoms = gather(conn, selection, owner=owner)   # карточка — в виде для отправки (cards.wire, ниже)
         else:
-            from . import visibility
             crystal = crystals.as_id(crystal)
             crystals.require_active(conn, crystal)
             if visibility.current() is not None or not agent.startswith("person:"):

@@ -150,6 +150,10 @@ def test_export_errors(start, kb, pg):
     # проект — любая запись (atm:/ent:, objects-as-atoms); записи нет — отказ библиотеки подборок
     problem(client.post(f"{V1}{path}", json={"selection": {"project": "atm:x"}}), 422, "bundle_invalid", path, "post")
     problem(client.post(f"{V1}{path}", json={"selection": {"since": "вчера"}}), 400, "bad_request", path, "post")
+    for wrong in ({"tags_mode": "some"}, {"authors": ["all", "mine"]}, {"crystals": ["нет"]}, {"projects": ["obj:x"]}):
+        problem(client.post(f"{V1}{path}", json={"selection": wrong}), 400, "bad_request", path, "post")
+    problem(client.post(f"{V1}{path}", json={"selection": {"crystals": [str(uuid.uuid4())]}}), 404,
+            "crystal_not_found", path, "post")
     problem(client.post(f"{V1}{path}", json={"selection": {}, "with_files": "да"}), 400, "bad_request", path, "post")
     problem(client.post(f"{V1}{path}", json={"selection": {}, "anthology": True, "with_packs": True}), 400,
             "bad_request", path, "post")

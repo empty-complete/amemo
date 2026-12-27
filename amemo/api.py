@@ -4267,7 +4267,8 @@ BUNDLE_FILE, REPORT_FILE, META_FILE = "bundle.zip", "report.html", "meta.json"
 UPLOAD_DIR = "bundle"               # распакованная загрузка: inspect и import_ читают её без второй распаковки
 TITLE_MAX = 200                     # знаков в заголовке антологии
 FILENAME_MAX = 100                  # знаков в имени файла для скачивания (без .zip)
-SELECTION_FIELDS = ("tags", "project", "kinds", "entity_classes", "refs", "statuses", "since", "include_private")
+SELECTION_FIELDS = ("crystals", "tags", "tags_mode", "project", "projects", "kinds", "entity_classes", "refs",
+                    "authors", "statuses", "since", "include_private")
 _PART = re.compile(r"\.[0-9a-f-]{36}\.part")       # недокачанная загрузка: .<id>.part
 
 
@@ -4422,7 +4423,7 @@ def bundle_sweep(state: Path) -> int:
     return removed
 
 
-def _selection(value) -> bundle.Selection:
+def _selection(conn: psycopg.Connection, value) -> bundle.Selection:
     """bundle.Selection из тела запроса (схема Selection): {} — вся база; неизвестное поле — BadRequest (опечатка
     в условии иначе тихо выгрузила бы всё)."""
     if value is None:
@@ -4437,14 +4438,18 @@ def _selection(value) -> bundle.Selection:
     if project is not None:
         project = _atm(_ref(project, "selection.project"))
     lists = {name: tuple(_codes(value.get(name), f"selection.{name}") or ())
-             for name in ("tags", "kinds", "entity_classes", "refs")}
+             for name in ("crystals", "tags", "projects", "kinds", "entity_classes", "refs", "authors")}
     for ref in lists["refs"]:
         _ref(ref, "selection.refs")
+    lists["crystals"] = tuple(str(_crystal(conn, crystal)) for crystal in lists["crystals"])
+    lists["projects"] = tuple(_atm(_ref(ref, "selection.projects")) for ref in lists["projects"])
+    _author(lists["authors"], "selection.authors")
     statuses = _codes(value.get("statuses"), "selection.statuses")
     unknown = sorted(set(statuses or ()) - set(STATUSES))
     if unknown:
         raise BadRequest(f"selection.statuses: unknown statuses {', '.join(unknown)}")
     return bundle.Selection(**lists, project=project, statuses=tuple(statuses or bundle.DEFAULT_STATUSES),
+                            tags_mode=_enum(value.get("tags_mode"), "selection.tags_mode", ("any", "all")) or "any",
                             since=_moment(value.get("since"), "selection.since"),
                             include_private=_bool(value.get("include_private"), "selection.include_private",
                                                   default=False))
@@ -4460,13 +4465,15 @@ def _filename(title: str | None, bid: str) -> str:
 
 def bundle_export(conn: psycopg.Connection, store: ObjectStore, state: Path, *, agent: str, owner: str,
                   selection, with_files=None, with_packs=None, anthology=None, title=None, notes_format=None,
-                  notes_lang=None, quota: int | None = None, crystal=None) -> dict:
+                  notes_lang=None, quota: int | None = None, crystal=None,
+                  person: str | None = None) -> dict:
     """Подборка в <state>/bundles/<id>: bundle.export по selection или, с anthology, антология (anthology.export,
     title — заголовок отчёта). Ответ — id, summary (counts, packs по именам, with_files, with_packs, selection,
     created_at) и has_report; ссылки на скачивание и отчёт добавляет служба. Отказ библиотеки — BundleError.
+    owner — чья папка состояния, person — чьи записи «mine» в selection.authors.
     quota — предел места владельца (байт): подборка сверх него удаляется, QuotaExceeded. notes_format «markdown» —
     заметки .md по папкам и файлы источников под исходными именами (notes_md), notes_lang — их язык."""
-    sel = _selection(selection)
+    sel = _selection(conn, selection)
     fmt = _str(notes_format, "format") or "bundle"
     if crystal is not None:
         crystal = _crystal(conn, crystal)
@@ -4496,16 +4503,17 @@ def bundle_export(conn: psycopg.Connection, store: ObjectStore, state: Path, *, 
     try:
         if fmt == "markdown":
             manifest = notes_md.export(conn, store=store, out=folder / BUNDLE_FILE, selection=sel, agent=agent,
-                                       with_files=files, lang=md_lang) | {"packs": [], "with_packs": False}
+                                       with_files=files, lang=md_lang, owner=person) | {"packs": [], "with_packs": False}
         elif is_anthology:
             title = title or default_anthology_title()
             made = anthology_export(conn, store=store, folder=folder / BUNDLE_FILE, agent=agent, selection=sel,
-                                    with_files=files, title=title)
+                                    with_files=files, title=title, owner=person)
             manifest = made["manifest"]
             (folder / REPORT_FILE).write_text(made["report"], encoding="utf-8")
         else:
             manifest = bundle.export(conn, store=store, folder=folder / BUNDLE_FILE, selection=sel, agent=agent,
-                                     with_files=files, with_packs=packs_, crystal=crystal)
+                                     with_files=files, with_packs=packs_, crystal=crystal,
+                                     owner=person)
         summary = _jsonable({"format": manifest["format"], "created_at": manifest["created_at"],
                              "counts": manifest["counts"], "packs": [p["name"] for p in manifest["packs"]],
                              "with_files": manifest["with_files"], "with_packs": manifest["with_packs"],

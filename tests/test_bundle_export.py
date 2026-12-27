@@ -10,7 +10,7 @@ import pytest
 
 from ontology_support import activate_library
 
-from amemo import bundle, check, db, lookup, model_v1, records
+from amemo import api, bundle, check, crystals, db, lookup, model_v1, records
 from amemo.check import Proposal
 from amemo.records import Item
 from check_support import atom, entity, source_md, value
@@ -117,6 +117,34 @@ def test_export_by_project_takes_parts_of_project_and_their_atoms(world, tmp_pat
     out = tmp_path / "b"
     bundle.export(pg, store=None, folder=out, selection=bundle.Selection(project=refs["@p"]), agent=PERSON)
     assert {_id(refs["@m"]), _id(u), _id(unit)} <= _ids(out / "atoms.jsonl")   # атом о части проекта — тоже его
+
+
+def test_crystals_projects_authors_and_tags_mean_the_same_in_the_export_and_the_list(world, tmp_path):
+    """taken — подходят под отбор: их показывает список; brought — приходят следом по ссылкам."""
+    pg, refs = world
+    work = str(crystals.create(pg, "Работа", agent=PERSON)["id"])
+    done = records.commit(pg, [Item("atom", entity("@q", cls="project")),
+                               Item("atom", _note("@qn", about=["@q"], tags=["dx"]))], agent=PERSON, crystal=work)
+    q, qn = (f"atm:{r.record_id}" for r in done.revisions)
+    [made] = records.commit(pg, [Item("atom", _note("@ai", tags=["shared", "dx"]))], agent="model:claude").revisions
+    ai, p, m, n, s, rack = f"atm:{made.record_id}", *(refs[r] for r in ("@p", "@m", "@n", "@s", "@rack"))
+    both = {"project": [p, q]}
+    for i, (selection, taken, brought, listed) in enumerate((
+            ({"crystals": (work,)}, {q, qn}, set(), {"crystal": work}),
+            ({"projects": (p, q)}, {p, m, q, qn}, {s, rack}, both),
+            ({"project": p, "projects": (q,)}, {p, m, q, qn}, {s, rack}, both),
+            ({"authors": ("agents",)}, {ai}, set(), {"author": "agents"}),
+            ({"authors": ("mine",), "tags": ("dx",)}, {qn}, {q}, {"author": "mine", "tag": "dx"}),
+            ({"authors": ("agents", PERSON), "tags": ("dx",)}, {ai, qn}, {q},
+             {"author": ["agents", PERSON], "tag": "dx"}),
+            ({"tags": ("shared", "dx")}, {m, n, ai, qn}, {s, p, q}, None),          # any of the tags
+            ({"tags": ("shared", "dx"), "tags_mode": "all"}, {ai}, set(), {"tag": ["shared", "dx"]}))):
+        chosen = bundle.Selection(**selection)
+        bundle.export(pg, store=None, folder=tmp_path / str(i), selection=chosen, agent=PERSON, owner=PERSON)
+        assert _ids(tmp_path / str(i) / "atoms.jsonl") == {_id(ref) for ref in taken | brought}, selection
+        if listed:
+            page = api.record_list(pg, owner=PERSON, **listed)
+            assert {item["ref"] for item in page["items"]} == taken and page["total"] == len(taken), selection
 
 
 def test_export_private_explicit(world, tmp_path):
@@ -307,6 +335,10 @@ def test_selection_rejects_string_instead_of_tuple():
         bundle.Selection(tags="shared")
     with pytest.raises(bundle.BundleError, match="Selection.refs"):
         bundle.Selection(refs=[1])
+    with pytest.raises(bundle.BundleError, match="Selection.authors"):
+        bundle.Selection(authors=("all", "mine"))
+    with pytest.raises(bundle.BundleError, match="Selection.tags_mode"):
+        bundle.Selection(tags_mode="none")
 
 
 def _counts(pg) -> dict:

@@ -11666,11 +11666,23 @@ export interface components {
             count: number;
         };
         Selection: {
+            /** @description Кристаллы (GET /crystals): записи любого из них */
+            crystals?: string[];
             tags?: string[];
+            /**
+             * @description any — любой из тегов (так и без поля), all — все сразу
+             * @enum {string}
+             */
+            tags_mode?: "any" | "all";
+            /** @description Один проект; прежнее поле, несколько — projects */
             project?: string | null;
+            /** @description Проекты (atm:…), любой из них: сам проект и то, что в него входит (part_of), записи о них и записи с проектом в scope */
+            projects?: string[];
             kinds?: string[];
             entity_classes?: string[];
             refs?: string[];
+            /** @description Чьи записи: значения author (AuthorScope), одно или несколько */
+            authors?: string[];
             statuses?: components["schemas"]["Status"][];
             /** Format: date-time */
             since?: string | null;

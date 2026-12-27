@@ -17,11 +17,15 @@ from . import add
 def register(sub, shared) -> None:
     p = add(sub, shared, "export", "Export a bundle to a zip file.", run_export)
     p.add_argument("out", metavar="FILE.zip", help="new file for the bundle (must not already exist)")
-    p.add_argument("--tag", action="append", help="filter by tag (repeatable)")
-    p.add_argument("--project", help="filter by project (atm:…)")
+    p.add_argument("--crystal", action="append", metavar="ID", help="only this crystal (repeatable)")
+    p.add_argument("--tag", action="append", help="filter by tag (repeatable: any of them)")
+    p.add_argument("--all-tags", action="store_true", help="only records with every --tag")
+    p.add_argument("--project", action="append", help="filter by project (atm:…, repeatable: any of them)")
     p.add_argument("--kind", action="append", help="filter by atom kind")
     p.add_argument("--class", dest="entity_class", action="append", help="deprecated: the same as --kind")
     p.add_argument("--ref", action="append", help="include a record by its atm: reference (ent: still resolves)")
+    p.add_argument("--author", action="append", metavar="WHO",
+                   help="only these authors: the values of amemo search --author (repeatable)")
     p.add_argument("--status", action="append", help="filter by status (default: all except rejected)")
     p.add_argument("--since", help="include records changed since this ISO 8601 timestamp (with time zone)")
     p.add_argument("--include-private", action="store_true", help="include records marked private")
@@ -42,11 +46,12 @@ def register(sub, shared) -> None:
 def _selection(args) -> dict:
     selection = {}
     kinds = [*(args.kind or []), *(args.entity_class or [])] or None          # --class — устаревшее имя --kind
-    for name, value in (("tags", args.tag), ("kinds", kinds), ("refs", args.ref), ("statuses", args.status)):
+    for name, value in (("crystals", args.crystal), ("tags", args.tag), ("projects", args.project), ("kinds", kinds),
+                        ("refs", args.ref), ("authors", args.author), ("statuses", args.status)):
         if value:
             selection[name] = value
-    if args.project:
-        selection["project"] = args.project
+    if args.all_tags:
+        selection["tags_mode"] = "all"
     if args.since:
         selection["since"] = args.since
     if args.include_private:
@@ -67,7 +72,8 @@ def run_export(ctx, args) -> int:
     state = ctx.settings.state
     made = api.bundle_export(ctx.connect(), ctx.store(), state, agent=ctx.agent, owner=ctx.agent,
                              selection=_selection(args), with_files=args.with_files, with_packs=args.with_packs,
-                             anthology=args.anthology, title=args.title, quota=ctx.settings.state_quota)
+                             anthology=args.anthology, title=args.title, quota=ctx.settings.state_quota,
+                             person=ctx.settings.agent)
     folder = Path(state) / api.BUNDLES / made["id"]
     try:
         out.parent.mkdir(parents=True, exist_ok=True)

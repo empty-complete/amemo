@@ -11883,11 +11883,15 @@ components:
     Selection:
       type: object
       properties:
+        crystals: { type: array, items: { type: string, format: uuid }, description: "Кристаллы (GET /crystals): записи любого из них" }
         tags: { type: array, items: { type: string } }
-        project: { type: [string, "null"] }
+        tags_mode: { type: string, enum: [any, all], description: "any — любой из тегов (так и без поля), all — все сразу" }
+        project: { type: [string, "null"], description: "Один проект; прежнее поле, несколько — projects" }
+        projects: { type: array, items: { type: string }, description: "Проекты (atm:…), любой из них: сам проект и то, что в него входит (part_of), записи о них и записи с проектом в scope" }
         kinds: { type: array, items: { type: string } }
         entity_classes: { type: array, items: { type: string } }
         refs: { type: array, items: { type: string } }
+        authors: { type: array, items: { type: string }, description: "Чьи записи: значения author (AuthorScope), одно или несколько" }
         statuses: { type: array, items: { $ref: "#/components/schemas/Status" } }
         since: { type: [string, "null"], format: date-time }
         include_private: { type: boolean }
