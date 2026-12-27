@@ -503,8 +503,9 @@ CLOUD_NEVER = frozenset({
     "amemo_tasks", "amemo_verify_queue", "amemo_verify_record",
 })
 # closed to cloud chats, but limited by the visible crystals themselves (visibility.sql): a local session keeps them
-# when another crystal is only read, removed or closed to AI (programs-6)
-CLOUD_NEVER_VISIBLE = frozenset({"amemo_document"})
+# when another crystal is only read, removed or closed to AI (programs-6); the hook likewise, else one closed crystal
+# would silence the plugin in every session
+CLOUD_NEVER_VISIBLE = frozenset({"amemo_document", "amemo_hook"})
 CLOUD_RESOURCES = frozenset({"ui://amemo/atom-explorer-v2.html", "ui://amemo/atom-explorer-v1.html"})
 # навыки (skill://ИМЯ/SKILL.md) и команды (подсказки MCP) — тексты из пакета amemo, без данных кристалла: облачному
 # чату они отдаются как есть. tests/test_cloud_access.py сверяет, что каждый объявленный — именно такой текст
