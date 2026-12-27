@@ -8,7 +8,7 @@ import { Fold } from "../../ui/Fold";
 import { dayText, formatDate, usd } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { Select } from "../../ui/Select";
-import { ResourceDecision } from "../chat/ResourceDecision";
+import { asks, ResourceDecision } from "../chat/ResourceDecision";
 import { Row, Switch } from "../settings/Row";
 
 type Update = components["schemas"]["CatalystSettingsUpdate"];
@@ -55,6 +55,7 @@ export function ResourceSettings({ scope }: { scope: unknown[] }) {
     queryFn: async () => data(await api.GET("/catalyst/jobs")),
     refetchInterval: 10000,
   });
+  const jobs = (pending.data?.jobs ?? []).filter(asks);
   const current = query.data;
   const trial = "__TAURI__" in window && current?.usage ? localTrial(current.usage, navigator) : null;
   // a number field; money is in dollars on the screen and in cents in the settings
@@ -258,12 +259,12 @@ export function ResourceSettings({ scope }: { scope: unknown[] }) {
           </>
         )}
       </section>
-      {!!pending.data?.jobs.length && (
+      {jobs.length > 0 && (
         <section className="kcard kcard--jobs" aria-labelledby="job-decisions">
           <h3 id="job-decisions" className="settings__sub">
             {t("keeper.resource_jobs")}
           </h3>
-          {pending.data.jobs.map((job) => (
+          {jobs.map((job) => (
             <ResourceDecision
               key={job.id}
               job={job}

@@ -68,7 +68,7 @@ test("пока открыт вопрос о ключе, строка отказ�
   };
   // biome-ignore lint/suspicious/noExplicitAny: the history job is assembled by hand for this test
   await renderWithApp(<Result job={job as any} thread="t" refresh={() => {}} />);
-  expect(await screen.findByText(/Продолжить на ключе API или подождать/)).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: /^Продолжить за деньги/ })).toBeInTheDocument();
   expect(screen.queryByText(/добавьте ключ API/)).toBeNull();
 });
 
