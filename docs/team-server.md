@@ -313,21 +313,23 @@ tokens and the server page never see these names or numbers. Text written by AI 
 person's name; its tooltip is only the model and its effort, for example «Opus 5.6 XHigh».
 
 A member may write a business card (Profile → «Визитка»): the name of the Profile and a few words «О себе», signed by
-the member's own key. It reaches a server only after «Показать» for that crystal; the server keeps it only for an id it
-knows for that member (`GET`/`PUT /api/v1/people/cards`, feature `people`), and every member's amemo checks the
-signature and keeps the card, so it stays when the server is gone; a changed or foreign card is not kept. «Убрать»
-lays a revocation, which reaches the others too. It is signed together with the card, at «Показать», and until then lies
-only in the member's own base, so no password is asked. A card shown by 0.1.0a19 or changed on another computer has none
-there: when the key is saved with a password, the window offers a field for it; without it the servers drop the card by
-the token and copies others hold may stay. After «Новый ключ» the card shown with the former id stays where the new one
-is not shown: the Profile names it («Кухня · старая визитка»), and «Убрать» beside it takes it off that server only.
-Without a connection the line is «Убрать: Кухня · ждёт связи», and the same «Убрать» sends it again. An
-administrator removes a card from the server and closes its id («Убрать с сервера» on the person's page,
-`DELETE /api/v1/team/people/{id}`) and opens it again («Вернуть на сервер» in the same place, `PUT`; access log
-`people_close`, `people_open`); the card itself returns when the member shows it again. The closed ids stand in
-`GET /api/v1/team/people` (`closed`). Two members with one id show the administrator «Тот же id: Анна (2)» on the
-person's page; a press opens «Команда». Readers lay their own card only; AI tokens get 403 on every card address, and
-cards are not in search, MCP or the Catalyst.
+the member's own key, and also a site and a link, up to 80 characters each. An older server or member keeps such a card
+and passes it on, but does not show these two. A card may be signed before it is shown to anybody: it then stays in the
+member's own base, also when that base becomes a server. It reaches a server only after «Показать» for that crystal;
+the server keeps it only for an id it knows for that member (`GET`/`PUT /api/v1/people/cards`, feature `people`), and
+every member's amemo checks the signature and keeps the card, so it stays when the server is gone; a changed or foreign
+card is not kept. «Убрать» lays a revocation, which reaches the others too. It is signed together with the card, and
+until then lies only in the member's own base, so no password is asked. A card shown by an older amemo or changed on
+another computer has none there: when the key is saved with a password, the window offers a field for it; without it
+the servers drop the card by the token and copies others hold may stay. After «Новый ключ» the card shown with the
+former id stays where the new one is not shown: the Profile names it («Кухня · старая визитка»), and «Убрать» beside it
+takes it off that server only. Without a connection the line is «Убрать: Кухня · ждёт связи», and the same «Убрать»
+sends it again. An administrator removes a card from the server and closes its id («Убрать с сервера» on the person's
+page, `DELETE /api/v1/team/people/{id}`) and opens it again («Вернуть на сервер» in the same place, `PUT`; access log
+`people_close`, `people_open`); the card itself returns when the member shows it again. The closed ids stand in `GET
+/api/v1/team/people` (`closed`). Two members with one id show the administrator «Тот же id: Анна (2)» on the person's
+page; a press opens «Команда». Readers lay their own card only; AI tokens get 403 on every card address, and cards are
+not in search, MCP or the Catalyst.
 
 Cards may also travel between crystals, but only after a member presses «Включить» under «Люди»: once a day that
 member's amemo brings up to 50 cards it has held for a week to each of its servers. On the server they lie on that
