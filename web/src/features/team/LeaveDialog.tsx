@@ -8,17 +8,15 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
-import { refreshTeam, remoteApi, type SyncPlan, teamQ } from "../../api/queries/team";
+import { refreshTeam, remoteApi, teamQ } from "../../api/queries/team";
 import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
 import { Window, WindowFoot } from "../../ui/Window";
 import { Group, Row } from "../settings/Row";
+import { firstNames } from "./names";
 import type { Crystal } from "./state";
 import "./i18n/load";
 import "./team-dialogs.css";
-
-/** How many records not sent are named; the number says the rest. */
-const NAMED = 3;
 
 export function LeaveDialog({
   crystal,
@@ -91,6 +89,7 @@ export function LeaveDialog({
       if (left) setFailure(t("team.off_not_sent", { count: left }));
     });
 
+  const unsent = p?.unsent.map((u) => u.label || u.ref) ?? [];
   const title = homeward
     ? t("team.home_title")
     : removes
@@ -141,7 +140,10 @@ export function LeaveDialog({
             ))}
             {!removes && !!p.home && <Row label={t("team.disconnect_own")}>{p.home}</Row>}
             {!!p.unsent_count && (
-              <Row label={t(removes ? "team.off_unsent" : "team.disconnect_unsent")} hint={names(t, p)}>
+              <Row
+                label={t(removes ? "team.off_unsent" : "team.disconnect_unsent")}
+                hint={firstNames(t, unsent, p.unsent_count)}
+              >
                 {p.unsent_count}
                 {!p.blocked && (
                   <Button size="sm" variant="secondary" isPending={busy} onPress={() => void send()}>
@@ -193,11 +195,4 @@ export function LeaveDialog({
       )}
     </Window>
   );
-}
-
-/** The records not sent, by name: the first few and the number of the rest. */
-function names(t: (key: string, o?: Record<string, unknown>) => string, p: SyncPlan): string {
-  const first = p.unsent.slice(0, NAMED).map((u) => u.label || u.ref);
-  const rest = p.unsent_count - first.length;
-  return [first.join(", "), rest > 0 && t("team.off_more", { count: rest })].filter(Boolean).join(" ");
 }

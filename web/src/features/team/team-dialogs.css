@@ -54,7 +54,7 @@
   line-height: 20px;
 }
 /* rows of a window: its own gap stands over them */
-.modal__in > .setgroup {
+.modal__in .setgroup {
   margin-top: 0;
 }
 .teamdlg__page {
@@ -69,7 +69,27 @@
 }
 .teamdlg__confirm {
   display: grid;
+  gap: var(--s-sm);
+}
+/* the one line that must be read before the last press */
+.teamdlg__lead {
+  display: flex;
+  align-items: flex-start;
   gap: var(--s-xs);
+  color: var(--foreground) !important;
+  font-size: 0.9375rem !important;
+  font-weight: 600;
+  line-height: 20px;
+}
+.teamdlg__lead svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--warning);
+}
+/* why the button beside it does not work */
+.teamdlg__why {
+  flex: 1 1 12rem;
+  min-width: 0;
 }
 
 /* publish: the chain with a check per record when chosen by hand */
@@ -104,11 +124,6 @@
 .teampub__pick[data-disabled] {
   cursor: default;
   opacity: 0.6;
-}
-.teampub__person {
-  flex-shrink: 0;
-  color: var(--muted);
-  font-size: var(--t-meta);
 }
 /* divergence: two texts side by side; one column on a phone */
 .diverge {
@@ -396,10 +411,8 @@
 .teamout {
   display: grid;
   gap: var(--s-sm);
-  max-height: 40vh;
   margin: 0;
   padding: 0;
-  overflow: auto;
   list-style: none;
 }
 .teamout__item {
@@ -410,6 +423,7 @@
   background: var(--surface-secondary);
 }
 .teamout__name {
+  font-size: var(--t-label);
   font-weight: 600;
   overflow-wrap: anywhere;
 }

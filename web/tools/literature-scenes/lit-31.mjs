@@ -1,5 +1,5 @@
 // lit-31. Files in a cloud crystal: the confirmation of the publish window lists the cited files under «Файлы»,
-// each with its tick «Отправить файл», off for a document; the source panel of a received record says «Сверено у
+// each with its tick «Отправить», off for a document; the source panel of a received record says «Сверено у
 // автора · Анна, 21 декабря».
 export default ({ open, shot, team, find, t }) => ({
   async "lit31-publish-files"(page) {
