@@ -11928,7 +11928,7 @@ export interface components {
             origin: "linker" | "counter";
             parent_id?: string | null;
             /**
-             * @description published — its link is active now. stale — no longer published: pending_reason says why (stale_revision — an end changed; replaced — a newer reviewed link; reverted — the publication changeset was reverted; retired — the link was retired by another operation). withdrawn — an owner veto (pending_reason owner_withdrawn), listed in /link-vetoes until restored, or a link that was not made: cloud_record — it would start in a record of a connected cloud crystal, not_written — the database did not take it, placeholder_reason — its reason said nothing.
+             * @description published — its link is active now. stale — no longer published: pending_reason says why (stale_revision — an end changed; replaced — a newer reviewed link; reverted — the publication changeset was reverted; retired — the link was retired by another operation). withdrawn — an owner veto (pending_reason owner_withdrawn), listed in /link-vetoes until restored, or a link that was not made: cloud_record — it would start in a record of a cloud crystal where Catalyst may not write it, not_written — the database did not take it, placeholder_reason — its reason said nothing.
              * @enum {string}
              */
             state: "pending" | "published" | "rejected" | "stale" | "withdrawn" | "countered";
@@ -11998,7 +11998,7 @@ export interface components {
              * @enum {string}
              */
             review_class?: "manual" | "accepted" | "reviewed" | "unknown";
-            /** @description The cloud server has the link: it is not withdrawn here (409 cloud_link) */
+            /** @description The cloud server has the link, and it is not of this person's Catalyst: it is not withdrawn here (409 cloud_link) */
             cloud?: boolean;
         };
         ChangeEvent: {

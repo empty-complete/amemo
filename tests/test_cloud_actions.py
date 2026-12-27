@@ -487,7 +487,7 @@ CLOUD = {
     "merge_undo_record": {"forwarded"}, "mark_distinct": {"forwarded"}, "crystal_kinds_set": {"forwarded"},
     "crystal_about_forward": {"forwarded"}, "crystal_about_fresh": {"forwarded"},
     "remote_team": {"forwarded"}, "crystal_read": {"forwarded"}, "crystal_news": {"forwarded"},
-    "link_withdraw": {"here", "refused"}, "crystal_move": {"here", "refused"},
+    "link_withdraw": {"forwarded", "here", "refused"}, "crystal_move": {"here", "refused"},
     "crystal_publish": {"here"}, "crystal_sync": {"here"},
     "folder_rename": {"refused"}, "crystal_merge": {"refused"}, "merge_undo": {"refused"},
     "duplicates_merge_clear": {"refused"}, "withdraw_distinct": {"refused"}, "link_restore": {"refused"},

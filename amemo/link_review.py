@@ -19,6 +19,7 @@ the caller has authenticated as the human owner.
 """
 from __future__ import annotations
 
+import contextlib
 import difflib
 import logging
 import re
@@ -32,6 +33,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from . import lang, private, records, textform, verbatim, visibility
+from .authorship import KEEPER_THERE
 from .maintenance import access, attest, runs
 from .ids import uuid7
 
@@ -250,20 +252,22 @@ def _order(concept: dict, src: _End, dst: _End) -> tuple[_End, _End]:
     return src, dst
 
 
-def link_start(src: uuid.UUID, dst: uuid.UUID, own, symmetric: bool) -> tuple[uuid.UUID, uuid.UUID] | None:
+def link_start(src: uuid.UUID, dst: uuid.UUID, starts, symmetric: bool) -> tuple[uuid.UUID, uuid.UUID] | None:
     """(start, end) of the link to write, or None when it cannot be written. A link belongs to the crystal it starts
-    in, so it starts in one of the records Catalyst may change (own, access.writable) and may end in a cloud one. A
-    symmetric relation is turned round for that; a directed one would say something else."""
-    if src in own:
+    in, so it starts in the end Catalyst may write it at (starts, access.starts): the own record of the two, or a cloud
+    one when both are in that crystal. A symmetric relation is turned round for that; a directed one would say
+    something else."""
+    if src in starts:
         return src, dst
-    return (dst, src) if symmetric and dst in own else None
+    return (dst, src) if symmetric and dst in starts else None
 
 
 def startable_sql(alias: str = "p") -> str:
     """link_start in SQL: a proposal whose link can be written."""
-    src, dst = (access.writable_record_sql(f"{alias}.{side}_atom") for side in ("src", "dst"))
     codes = ", ".join(f"'{rel}'" for rel in SYMMETRIC)
-    return f"({src} OR ({alias}.rel IN ({codes}) AND {dst}))"
+    return (f"EXISTS (SELECT 1 FROM atom s_end, atom d_end WHERE s_end.id = {alias}.src_atom "
+            f"AND d_end.id = {alias}.dst_atom AND ({access.start_sql('s_end', 'd_end')} "
+            f"OR ({alias}.rel IN ({codes}) AND {access.start_sql('d_end', 's_end')})))")
 
 
 def _strip_text(value, label: str, warnings: list) -> str:
@@ -303,6 +307,19 @@ def _vetoed(conn, rel: str, a: uuid.UUID, b: uuid.UUID, symmetric: bool) -> bool
 
 def _manual(agent: str) -> bool:
     return agent.startswith("person:")
+
+
+def _others(conn, link_id, agent: str) -> bool:
+    """A link this program did not make and that says the same already: a person's, or any link of a cloud crystal made
+    by another member or their agent. It stays, and no second one is made."""
+    return _manual(agent) or agent != PUBLISHER and _cloud(conn, link_id) is not None
+
+
+def _cloud(conn, link_id):
+    """The connection of the cloud crystal a link lies in; None — it lies in an own one."""
+    from . import sync
+    return sync.by_crystal(conn, conn.execute("SELECT a.crystal FROM link l JOIN atom a ON a.id = l.src_atom "
+                                              "WHERE l.id = %s", (link_id,)).fetchone()[0])
 
 
 # --- propose -------------------------------------------------------------------------------------------------
@@ -345,17 +362,18 @@ def _check_pair(conn, run: _Run, rel: str, concept: dict, src: _End, dst: _End) 
             raise Conflict("atom_inactive", f"{label}: the atom is {cur[1]}")
     if _vetoed(conn, rel, src.atom, dst.atom, bool(concept.get("symmetric"))):
         raise Conflict("vetoed", "the owner withdrew this relation between these atoms")
-    if link_start(src.atom, dst.atom, access.writable(conn, (src.atom, dst.atom)),
+    if link_start(src.atom, dst.atom, access.starts(conn, src.atom, dst.atom),
                   bool(concept.get("symmetric"))) is None:
-        raise Conflict("cloud_record", "a link starts in a record Catalyst may change; a record he only reads may "
-                                       "only be its other end")
+        raise Conflict("cloud_record", "a link starts in a crystal Catalyst may write; from a cloud crystal it goes "
+                                       "only to a record of the same one")
 
 
 @bound("linker")
 def propose(conn, *, principal, rel: str, src: dict, dst: dict, reason: str, rules_version: str,
             dry_run: bool = False) -> dict:
     """A linker's typed proposal pinned to two exact current revisions. Idempotent: the same decision again returns
-    the stored proposal with state duplicate. An identical active manual link makes it unneeded (state exists).
+    the stored proposal with state duplicate. An identical active link of a person, or of another member in a cloud
+    crystal, makes it unneeded (state exists).
 
     Конец — {ref, revision, quote} и необязательные start, end: без смещений служба сама находит единственное место
     цитаты (_find_quote). Причина-заглушка (note_rules.placeholder: probe, test, меньше трёх слов) — отказ
@@ -380,7 +398,7 @@ def propose(conn, *, principal, rel: str, src: dict, dst: dict, reason: str, rul
         a, b = _end(conn, src, "src"), _end(conn, dst, "dst")
         _check_pair(conn, run, rel, concept, a, b)
         existing = _active_link(conn, rel, a.atom, b.atom, bool(concept.get("symmetric")))
-        if existing is not None and _manual(existing[1]):
+        if existing is not None and _others(conn, *existing):
             return {"proposal_id": None, "state": "exists", "link_id": str(existing[0]), "warnings": warnings}
         pid, created = _insert_proposal(conn, rel=rel, concept=concept, src=a, dst=b, reason=reason,
                                         rules_version=rules_version.strip(), origin="linker", parent=None, run=run)
@@ -396,7 +414,7 @@ def _dry_run(conn, run: _Run, rel: str, concept: dict, src: dict, dst: dict, war
     existing = _active_link(conn, rel, a.atom, b.atom, bool(concept.get("symmetric")))
     side = lambda e: {"ref": f"atm:{e.atom}", "revision": e.revision, "quote": e.quote,  # noqa: E731
                       "start": e.start, "end": e.end}
-    if existing is not None and _manual(existing[1]):
+    if existing is not None and _others(conn, *existing):
         state = "exists"
     else:
         x, y = _order(concept, a, b)
@@ -425,7 +443,7 @@ def withdraw_placeholders(conn) -> int:
 
 
 def withdraw_unwritable(conn) -> int:
-    """Close the waiting proposals whose link cannot start in an own record (startable_sql): state withdrawn, reason
+    """Close the waiting proposals whose link Catalyst may not write (startable_sql): state withdrawn, reason
     cloud_record. No run is started for them. The runner calls it after the replay of unfinished runs, so that a
     verdict that is already there is used. Returns how many were closed."""
     with conn.transaction():
@@ -695,36 +713,52 @@ def _retire(conn, link_id, *, agent: str, reason: str) -> None:
 
 def _publish(conn, p: dict) -> tuple[uuid.UUID, bool] | str:
     """Make exactly one active link for the proposal: keep a manual one, retire any machine one, insert ours. Returns
-    (link id, whether we made it), or the reason why there is none: cloud_record — it would start in a cloud record,
+    (link id, whether we made it), or the reason why there is none: cloud_record — it may not start in either record,
     external_link — another program's link stands there. The ends of a proposal of a symmetric relation are stored in
-    order; its link starts in the own record (link_start)."""
+    order; its link starts where Catalyst may write it (link_start).
+
+    A link that starts in a record of a cloud crystal is made here and leaves with the next exchange, as Catalyst of
+    this member (sync.queue_units, identity.on_server); the server checks it like any other. What stands there already
+    is not made a second time: another member's link is kept, our own one goes on for the new texts."""
     symmetric = p["rel"] in SYMMETRIC
     existing = _active_link(conn, p["rel"], p["src_atom"], p["dst_atom"], symmetric)
     if existing is not None and _manual(existing[1]):
         return existing[0], False
-    ends = link_start(p["src_atom"], p["dst_atom"], access.writable(conn, (p["src_atom"], p["dst_atom"])), symmetric)
+    ends = link_start(p["src_atom"], p["dst_atom"], access.starts(conn, p["src_atom"], p["dst_atom"]), symmetric)
     if ends is None:
         return "cloud_record"
     if existing is not None:
+        if _cloud(conn, existing[0]) is not None:
+            return existing[0], existing[1] == PUBLISHER
         owned = conn.execute(f"SELECT 1 FROM link_proposal p WHERE link_id=%s AND link_created "
                              f"AND state='published' AND {visible_proposal()} FOR UPDATE", (existing[0],)).fetchone()
         if existing[1] != PUBLISHER or not owned:
             return "external_link"
-        _retire(conn, existing[0], agent=PUBLISHER, reason=f"replaced by reviewed proposal {p['id']}")
-    at = _now()
-    cs = records.new_changeset(conn, agent=PUBLISHER, reason=f"reviewed proposal {p['id']}", at=at)
     link_id = uuid7()
-    try:
-        with conn.transaction():
-            conn.execute("INSERT INTO link (id, rel, src_atom, dst_atom, changeset_id, agent, created_at) "
-                         "VALUES (%s, %s, %s, %s, %s, %s, %s)",
-                         (link_id, p["rel"], *ends, cs, PUBLISHER, at))
-    except psycopg.errors.UniqueViolation:
-        existing = _active_link(conn, p["rel"], p["src_atom"], p["dst_atom"], symmetric)
-        if existing is None or not _manual(existing[1]):
-            raise
-        return existing[0], False                         # a person wrote the same link a moment ago
+    with _writing(conn, ends[0]):
+        if existing is not None:
+            _retire(conn, existing[0], agent=PUBLISHER, reason=f"replaced by reviewed proposal {p['id']}")
+        at = _now()
+        cs = records.new_changeset(conn, agent=PUBLISHER, reason=f"reviewed proposal {p['id']}", at=at)
+        try:
+            with conn.transaction():
+                conn.execute("INSERT INTO link (id, rel, src_atom, dst_atom, changeset_id, agent, created_at) "
+                             "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                             (link_id, p["rel"], *ends, cs, PUBLISHER, at))
+        except psycopg.errors.UniqueViolation:
+            existing = _active_link(conn, p["rel"], p["src_atom"], p["dst_atom"], symmetric)
+            if existing is None or not _manual(existing[1]):
+                raise
+            return existing[0], False                     # a person wrote the same link a moment ago
     return link_id, True
+
+
+def _writing(conn, start: uuid.UUID):
+    """The way into the crystal of the record a link starts at: a connected one is written as an own write that waits
+    for the exchange (sync.local_writes, which asks the right once more)."""
+    from . import sync
+    remote = sync.by_crystal(conn, conn.execute("SELECT crystal FROM atom WHERE id = %s", (start,)).fetchone()[0])
+    return contextlib.nullcontext() if remote is None else sync.local_writes(conn, remote)
 
 
 def _counter(conn, review_id, body: dict, p: dict, principal: _Run, void, never) -> str:
@@ -818,7 +852,8 @@ def reconcile(conn, *, atoms: Iterable | None = None) -> dict:
             if state == "published" and created and conn.execute(
                     "SELECT 1 FROM link l JOIN link_proposal p ON p.link_id=l.id AND p.rel=l.rel "
                     "AND (l.src_atom, l.dst_atom) IN ((p.src_atom, p.dst_atom), (p.dst_atom, p.src_atom)) "
-                    "WHERE p.id=%s AND l.id=%s AND l.agent=%s AND l.retired_at IS NULL "
+                    "JOIN atom a ON a.id = l.src_atom "
+                    f"WHERE p.id=%s AND l.id=%s AND l.agent=%s AND l.retired_at IS NULL AND {access.own_sql('a')} "
                     "FOR UPDATE OF l", (pid, link_id, PUBLISHER)).fetchone():
                 _retire(conn, link_id, agent=PUBLISHER, reason=f"pinned revision changed: proposal {pid}")
                 hidden += 1
@@ -827,6 +862,71 @@ def reconcile(conn, *, atoms: Iterable | None = None) -> dict:
                          "decided_at = now() WHERE id = %s", (pid,))
         _void_staged(conn, [r[0] for r in rows], "stale_revision")
     return {"stale": len(rows), "hidden": hidden}
+
+
+def catalysts_sql(link: str = "l", batch: str = "c", remote: str = "r") -> str:
+    """A link of a cloud crystal that Catalyst of this member put there, here or on another computer of theirs, alone in
+    its batch: that batch is the member's own to take back on the server. batch — its changeset, remote — the
+    connection of the crystal."""
+    return (f"(({link}.agent = '{PUBLISHER}' OR (starts_with({link}.agent, '{KEEPER_THERE}') "
+            f"AND {batch}.person = {remote}.member)) "
+            f"AND NOT EXISTS (SELECT 1 FROM link o WHERE o.changeset_id = {batch}.id AND o.id <> {link}.id) "
+            f"AND NOT EXISTS (SELECT 1 FROM atom_revision o WHERE o.changeset_id = {batch}.id))")
+
+
+def end_there(conn, link_id, *, agent: str, reason: str) -> bool:
+    """End a link of Catalyst in a cloud crystal (catalysts_sql); False — it is not one. The server ends it, by undoing
+    the batch that holds nothing else, and the copy catches up; a link that has not left yet ends here. agent — the
+    person, or PUBLISHER when Catalyst takes back his own. No connection, or a refusal of the server — SyncError."""
+    from . import api, sync
+    row = conn.execute(
+        "SELECT a.crystal, c.id, EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = l.id), EXISTS (SELECT 1 FROM "
+        "sync_outbox o WHERE o.remote = r.id AND o.state = 'sent' AND l.id = ANY(o.links)) FROM link l "
+        "JOIN atom a ON a.id = l.src_atom JOIN remote r ON r.crystal = a.crystal JOIN changeset c "
+        f"ON c.id = l.changeset_id WHERE l.id = %s AND l.retired_at IS NULL AND {catalysts_sql()}",
+        (link_id,)).fetchone()
+    if row is None:
+        return False
+    crystal, batch, there, sent = row
+    remote = sync.by_crystal(conn, crystal)
+    if there:
+        for unit in sync.batches_there(conn, remote, batch):
+            sync.forward(conn, remote, "POST", f"/api/v1/changesets/{unit}/revert", {"reason": reason}, agent=agent)
+        api._catch_up(conn, remote, None)
+    elif sent:                                            # it left and the server has not answered yet
+        raise sync.SyncError("the link was sent and the server has not answered yet: exchange first",
+                             state="offline", code="needs_connection")
+    else:
+        # the record it starts at is on the server, and the guard takes any change of such a link for one of the record
+        with sync.applying(conn, crystal):
+            _retire(conn, link_id, agent=agent, reason=reason)
+    return True
+
+
+def take_back(conn) -> int:
+    """End the links of Catalyst in cloud crystals whose text has changed since (reconcile has closed their
+    proposals): he does it under his own name, and looks for a link on the new text as in the own crystals. A server
+    that did not answer is asked again at the next pass; one that lets only a person do it (access.server_sql) keeps
+    the link until they do. How many ended."""
+    from . import sync
+    rows = conn.execute(
+        "SELECT DISTINCT a.crystal, l.id FROM link_proposal p JOIN link l ON l.id = p.link_id "
+        "JOIN atom a ON a.id = l.src_atom JOIN remote r ON r.crystal = a.crystal "
+        "WHERE p.state = 'stale' AND p.link_created AND l.agent = %s AND l.retired_at IS NULL "
+        "AND NOT EXISTS (SELECT 1 FROM link_proposal q WHERE q.link_id = l.id AND q.state = 'published') "
+        f"AND {access.work_sql('a')} AND {access.server_sql('a')} AND {visible_proposal()} "
+        "ORDER BY a.crystal, l.id", (PUBLISHER,)).fetchall()
+    ended, silent = 0, set()
+    for crystal, link_id in rows:
+        if crystal in silent:
+            continue
+        try:
+            with runs.publication(conn):
+                ended += end_there(conn, link_id, agent=PUBLISHER, reason="an end of the link has changed")
+        except sync.SyncError as e:
+            log.info("the links of a cloud crystal are taken back at the next pass: %s", e)
+            silent.add(crystal)
+    return ended
 
 
 def revive(conn, atom: uuid.UUID) -> int:
@@ -982,7 +1082,8 @@ def _veto_ends(conn, rel: str, src, dst) -> tuple[uuid.UUID, uuid.UUID, bool]:
 def withdraw(conn, *, owner, rel: str, src: str, dst: str, reason: str) -> dict:
     """The owner withdraws a relation between two permanent ids: the active link (any author) is retired, open and
     published proposals of it — and of see_also between the pair — are closed, and a veto blocks republishing on
-    any revision until restore(). Repeating it returns the same veto."""
+    any revision until restore(). Repeating it returns the same veto. A link a cloud server has is ended before this,
+    by that server (end_there): here only the veto is left to write."""
     owner = _owner(owner)
     records._require_autocommit(conn)
     reason = _strip_text(reason, "reason", [])
@@ -997,7 +1098,8 @@ def withdraw(conn, *, owner, rel: str, src: str, dst: str, reason: str) -> dict:
             conn.execute("INSERT INTO link_veto (id, rel, a_atom, b_atom, owner, reason) VALUES (%s, %s, %s, %s, %s, %s)",
                          (veto, rel, a, b, owner, reason))
         existing = _active_link(conn, rel, a, b, symmetric)
-        if existing is not None:
+        if existing is not None and not conn.execute("SELECT 1 FROM sync_known WHERE ref = %s",
+                                                     (existing[0],)).fetchone():
             _retire(conn, existing[0], agent=owner, reason=reason)
         rels = [rel, "see_also"]
         closed = [r[0] for r in conn.execute(

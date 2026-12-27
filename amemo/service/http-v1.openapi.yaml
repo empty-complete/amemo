@@ -11708,7 +11708,7 @@ components:
         state:
           type: string
           enum: [pending, published, rejected, stale, withdrawn, countered]
-          description: "published — its link is active now. stale — no longer published: pending_reason says why (stale_revision — an end changed; replaced — a newer reviewed link; reverted — the publication changeset was reverted; retired — the link was retired by another operation). withdrawn — an owner veto (pending_reason owner_withdrawn), listed in /link-vetoes until restored, or a link that was not made: cloud_record — it would start in a record of a connected cloud crystal, not_written — the database did not take it, placeholder_reason — its reason said nothing."
+          description: "published — its link is active now. stale — no longer published: pending_reason says why (stale_revision — an end changed; replaced — a newer reviewed link; reverted — the publication changeset was reverted; retired — the link was retired by another operation). withdrawn — an owner veto (pending_reason owner_withdrawn), listed in /link-vetoes until restored, or a link that was not made: cloud_record — it would start in a record of a cloud crystal where Catalyst may not write it, not_written — the database did not take it, placeholder_reason — its reason said nothing."
         pending_reason: { type: [string, "null"] }
         link_id: { type: [string, "null"], description: "the link this decision published; kept as history after it is retired" }
         proposer_model: { type: [string, "null"], description: "exact model observed on the completed proposer run" }
@@ -11773,7 +11773,7 @@ components:
           type: string
           enum: [manual, accepted, reviewed, unknown]
           description: "manual — a person's link; accepted — published after a review in a separate run on a different observed model (and every decision before 0028); reviewed — published after a review in a separate run on the same or an unconfirmed model; unknown — any other machine link (legacy or imported, no review record)."
-        cloud: { type: boolean, description: "The cloud server has the link: it is not withdrawn here (409 cloud_link)" }
+        cloud: { type: boolean, description: "The cloud server has the link, and it is not of this person's Catalyst: it is not withdrawn here (409 cloud_link)" }
 
     ChangeEvent:
       type: object

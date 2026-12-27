@@ -1018,12 +1018,13 @@ def _changes(conn: psycopg.Connection, result: dict) -> dict:
 
 def _cloud_links(conn: psycopg.Connection, link_ids) -> set:
     """Links of connected crystals the server has: link_withdraw refuses them (cloud_link), so the screen offers no
-    withdrawal. A link not sent yet is still the person's own."""
+    withdrawal. A link not sent yet is still the person's own, and what their Catalyst put there they take back."""
     if not link_ids or conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is None:
         return set()
     return {str(r[0]) for r in conn.execute(
         "SELECT l.id FROM link l JOIN atom a ON a.id = l.src_atom JOIN remote r ON r.crystal = a.crystal "
-        "JOIN sync_known k ON k.ref = l.id WHERE l.id = ANY(%s::uuid[])", (list(link_ids),)).fetchall()}
+        "JOIN sync_known k ON k.ref = l.id JOIN changeset c ON c.id = l.changeset_id "
+        f"WHERE l.id = ANY(%s::uuid[]) AND NOT {link_review.catalysts_sql()}", (list(link_ids),)).fetchall()}
 
 
 def links(conn: psycopg.Connection, ref, *, ends: bool = True) -> list[dict]:
@@ -3454,10 +3455,11 @@ def _changeset_remote(conn: psycopg.Connection, cs: uuid.UUID):
 
 def _catch_up(conn: psycopg.Connection, remote, store) -> None:
     """После действия на сервере — сразу получить его итог в копию; сбой обмена не отменяет сделанное на сервере
-    (состояние связи покажет причину, следующий обмен догонит)."""
+    (состояние связи покажет причину, следующий обмен догонит). Полученное не зависит от прав того, кто действовал."""
     from . import sync
     try:
-        sync.pull(conn, remote.name, sync.transport_for(conn, remote.name), store=store)
+        with rights.exchanging(conn):
+            sync.pull(conn, remote.name, sync.transport_for(conn, remote.name), store=store)
     except sync.SyncError:
         pass
 
@@ -3888,6 +3890,9 @@ def link_withdraw(conn: psycopg.Connection, link_id, *, agent: str, can_write: b
     if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is not None:
         from . import sync
         remote = sync.by_crystal(conn, conn.execute("SELECT crystal FROM atom WHERE id = %s", (src,)).fetchone()[0])
+        if remote is not None and link_review.end_there(conn, lid, agent=agent, reason=_note(reason) or "withdrawn"):
+            # what the person's Catalyst put into the cloud crystal: taken back there, and not proposed again here
+            return link_review.withdraw(conn, owner=agent, rel=rel, src=f"atm:{src}", dst=f"atm:{dst}", reason=reason)
         if remote is not None and conn.execute("SELECT 1 FROM sync_known WHERE ref = %s", (lid,)).fetchone():
             # the cloud server keeps no owner's withdrawals (access: links/{id}/withdraw is off there): a link it has
             # stays; the screen does not offer this (links: cloud), and a call says why instead of a guard's sentence
