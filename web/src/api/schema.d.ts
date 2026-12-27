@@ -8813,7 +8813,7 @@ export interface components {
             state: "connected" | "not_connected" | "old_version" | "never_called" | "broken" | "manual_entry" | "not_installed" | "unavailable";
             /** @enum {string|null} */
             way: "plugin" | "direct" | "command" | "address" | "upload" | "manual" | null;
-            problems: ("several_plugins" | "plugin_and_direct" | "two_servers" | "other_marketplace" | "desktop_and_app")[];
+            problems: ("several_plugins" | "old_account" | "plugin_and_direct" | "two_servers" | "other_marketplace" | "desktop_and_app")[];
             detail: string | null;
             plugin_version: string | null;
             plugin_api: number | null;

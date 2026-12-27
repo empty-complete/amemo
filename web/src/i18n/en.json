@@ -2746,7 +2746,6 @@
     "upload_self": "Upload the plugin to Claude yourself: Customize → Plugins → Upload.",
     "done": "Connected.",
     "already": "Already connected.",
-    "failed": "Did not connect: {{detail}}",
     "copy": "Copy",
     "copied": "Copied.",
     "copy_failed": "Cannot copy. Select the text and copy it.",
@@ -2769,8 +2768,7 @@
       "several_plugins": "Claude has several amemo plugins. Remove the old ones: Customize → Plugins.",
       "plugin_and_direct": "The plugin and the direct installation are both set. «Fix» removes the direct one.",
       "two_servers": "The settings have two amemo entries. «Fix» keeps one.",
-      "other_marketplace": "The amemo marketplace in Claude Code points elsewhere. amemo keeps it.",
-      "desktop_and_app": "amemo is connected to Claude twice. Remove one way."
+      "other_marketplace": "The amemo marketplace in Claude Code points elsewhere. amemo keeps it."
     },
     "way": {
       "plugin": "Plugin",
@@ -2791,8 +2789,7 @@
       "ok": "Works.",
       "service_down": "The amemo service is not running.",
       "not_configured": "The program is not set up.",
-      "old_version": "The plugin is old.",
-      "failed": "Error: {{detail}}"
+      "old_version": "The plugin is old."
     },
     "left": {
       "upload_plugin": "Upload the plugin in Claude: Customize → Plugins → Upload.",

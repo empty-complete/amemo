@@ -148,9 +148,11 @@ computers, and an old plugin keeps working with a new amemo.
   `amemo install claude-code --unless-synced` installs amemo into Claude Code directly until the plugin arrives, then
   removes the direct install so the server and hooks are not there twice, and puts it back if the plugin goes away. The
   amemo app for Windows does this by itself.
-- **Updates and removal.** Moving amemo does not need a new plugin. If Connections says "The plugin is old. Update
-  it.", press **Make the plugin file** (or run `amemo install cowork`) and upload the new file.
-  `amemo uninstall cowork` deletes only the zip; remove the plugin itself in **Customize → Plugins**.
+- **Updates and removal.** Moving amemo does not need a new plugin. If Connections says that the plugin in your Claude
+  account is old, delete it in **Customize → Plugins**: amemo cannot change your account, and a new file beside the old
+  one makes two plugins. Then press **Make the plugin file** (or run `amemo install cowork`) and upload it.
+  `amemo uninstall cowork` deletes only the zip. An old copy of the account does not disturb Claude Code when
+  `amemo@amemo` is there: Claude Code does not load it. **Update the plugin** updates `amemo@amemo`.
 
 ## Direct installation
 

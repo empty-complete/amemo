@@ -4,6 +4,7 @@
 Всё — на временном HOME; программы — заглушки в PATH; настоящие Claude, Codex и прочие не запускаются.
 """
 import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -160,9 +161,43 @@ def test_account_plugins_several_and_old_are_named(env, home):
     (synced / "other").mkdir()
     assert len(connections.account_plugins(env)) == 3
     row = connections.row(connections.BY_ID["claude-app"], env)
-    assert row.installed and row.state == "old_version" and "several_plugins" in row.problems
-    assert "plugin_zip" in row.actions and row.way == "upload" and row.plugin_api == cowork.PLUGIN_API
+    assert row.installed and row.state == "old_version" and row.problems == ["several_plugins"]
+    assert row.actions == [] and row.way == "upload" and row.plugin_api == cowork.PLUGIN_API    # one more zip adds one
     assert connections.check("claude-app", env).reason == "old_version"
+
+
+def plugin_list(home, **plugins) -> str:
+    """The answer of `claude plugin list --json`: origin → the version of the plugin's wiring."""
+    return json.dumps([{"id": f"amemo@{origin}", "enabled": True,
+                        "installPath": str(plugin_dir(home / "cache" / origin, api, f"{origin}-{api}"))}
+                       for origin, api in plugins.items()])
+
+
+def test_an_old_copy_of_the_account_is_not_a_fault_of_claude_code(env, home, claude):
+    """Claude Code does not load amemo@synced beside amemo@amemo: the row was red for ever, and no press helped."""
+    plugin_dir(home / ".claude" / "plugins" / "synced" / "x" / "amemo", None, "0.1.0a11")
+    env = {**env, "STUB_PLUGINS": plugin_list(home, synced=None, amemo=cowork.PLUGIN_API)}
+    row = connections.row(connections.BY_ID["claude-code"], env)
+    assert (row.state, row.problems, row.plugin_api) == ("never_called", [], cowork.PLUGIN_API)
+    assert row.plugin_version == f"amemo-{cowork.PLUGIN_API}" and "update_plugin" not in row.actions
+    assert connections.check("claude-code", {**env, "AMEMO_URL": "http://127.0.0.1:9"}).reason == "service_down"
+    app = connections.row(connections.BY_ID["claude-app"], env)
+    assert (app.state, app.problems, app.actions) == ("old_version", ["old_account"], [])     # the person deletes it
+
+
+def test_an_old_own_plugin_is_updated_and_the_answer_is_what_happened(env, home, claude):
+    env = {**env, "STUB_PLUGINS": plugin_list(home, amemo=None)}
+    row = connections.row(connections.BY_ID["claude-code"], env)
+    assert row.state == "old_version" and "update_plugin" in row.actions
+    result = connections.connect("claude-code", env)               # Claude Code kept the old one
+    assert not result.ok and "did not update" in result.error
+    assert ["plugin", "marketplace", "update", "amemo"] in claude()
+    assert ["plugin", "update", "amemo@amemo", "--scope", "user"] in claude()
+    shutil.rmtree(home / "cache" / "amemo")
+    plugin_dir(home / "cache" / "amemo", cowork.PLUGIN_API)        # now it did update
+    first = connections.connect("claude-code", env)                # the settings of the catalogue are written
+    again = connections.connect("claude-code", env)
+    assert first.ok and first.changed and again.ok and not again.changed
 
 
 def test_claude_code_plugin_and_direct_install_at_once(env, home, claude):
@@ -208,15 +243,14 @@ def test_a_failed_plugin_install_leaves_no_marketplace_and_falls_back_to_the_dir
     assert install.inspect("claude-code", env) is not None
 
 
-def test_connect_all_connects_every_found_program_once_and_builds_the_account_zip(env, home):
+def test_connect_all_connects_every_found_program_once_and_leaves_an_old_account_plugin_to_the_person(env, home):
     for folder in (".codex", ".cursor", ".gemini"):
         (home / folder).mkdir()
-    synced = home / ".claude" / "plugins" / "synced" / "x"
-    plugin_dir(synced / "amemo", None)
+    plugin_dir(home / ".claude" / "plugins" / "synced" / "x" / "amemo", None)
     results = {r.program: r for r in connections.connect_all(env)}
-    assert {"codex", "cursor", "gemini", "claude-code", "claude-app"} <= set(results)
+    assert {"codex", "cursor", "gemini", "claude-code"} == set(results)
     assert all(r.ok for r in results.values()), results
-    assert results["claude-app"].left == "upload_plugin" and (home / cowork.FILENAME).exists()
+    assert not (home / cowork.FILENAME).exists()
     again = {r.program for r in connections.connect_all(env)}
     assert not again & {"codex", "cursor", "gemini"}
 
@@ -496,10 +530,9 @@ def test_claude_desktop_and_the_claude_app_are_not_both_connected_by_one_button(
     monkeypatch.setattr(platforms, "system_name", lambda system=None: "darwin")
     config = platforms.desktop_config(env, "darwin")
     config.parent.mkdir(parents=True)
-    plugin_dir(home / ".claude" / "plugins" / "synced" / "x" / "amemo", None)      # an old account plugin
     results = {r.program: r for r in connections.connect_all(env)}
     assert results["claude-desktop"].left == "decide" and not config.exists()
-    assert results["claude-app"].ok
+    assert results["claude-app"].left == "upload_plugin" and (home / cowork.FILENAME).exists()
     install.install("claude-desktop", env)                  # both set up by hand
     plugin_dir(home / ".claude" / "plugins" / "synced" / "y" / "amemo", cowork.PLUGIN_API)
     by = {r.id: r for r in connections.rows(env)}

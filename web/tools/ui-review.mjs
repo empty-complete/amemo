@@ -1427,7 +1427,7 @@ function connectionRows() {
       plugin_api: 1,
       problems: ["several_plugins"],
       last_seen: ago(60 * 26),
-      actions: ["plugin_zip", "check"],
+      actions: [], // as the service: only the person removes a plugin from the Claude account
     },
     {
       ...base,

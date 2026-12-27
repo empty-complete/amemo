@@ -39,12 +39,9 @@ const rows = (): Row[] => [
     name: "Claude",
     kind: "agent",
     installed: true,
-    state: "old_version",
+    state: "not_connected",
     way: "upload",
-    plugin_version: "0.1.0a11",
-    plugin_api: 1,
-    problems: ["several_plugins"],
-    actions: ["plugin_zip", "check"],
+    actions: ["plugin_zip"],
   },
   {
     ...base,
@@ -119,6 +116,9 @@ const connected = (r: Row): Row => ({
   way: r.way ?? (r.id === "cursor" ? "address" : "command"),
 });
 
+/** What a press can do, as the service judges it (connections.connect_all). */
+const DOES = ["connect", "fix", "update_plugin", "plugin_zip"] as const;
+
 /** «Подключения»: состояние в памяти мока; «Подключить всё» подключает найденные программы. */
 export const handlersConnections = [
   http.get("/api/v1/connections", () => HttpResponse.json(st)),
@@ -130,7 +130,9 @@ export const handlersConnections = [
       ...st,
       programs: st.programs.map((r) => {
         const wanted =
-          program === "all" ? r.installed && r.kind === "agent" && r.state !== "connected" : r.id === program;
+          program === "all"
+            ? r.installed && r.kind === "agent" && DOES.some((a) => r.actions.includes(a))
+            : r.id === program;
         if (!wanted) return r;
         if (r.conflict && !replace) {
           results.push({
@@ -144,7 +146,8 @@ export const handlersConnections = [
           return r;
         }
         const left = r.id === "claude-app" ? "upload_plugin" : null;
-        results.push({ program: r.id, ok: true, changed: true, left, error: null, notes: [] });
+        const notes = left ? ["C:\\Users\\me\\amemo-plugin.zip"] : [];
+        results.push({ program: r.id, ok: true, changed: true, left, error: null, notes });
         return left ? r : connected(r);
       }),
     };

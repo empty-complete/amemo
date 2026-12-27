@@ -2746,7 +2746,6 @@
     "upload_self": "Загрузите плагин в Claude сами: Customize → Plugins → Upload.",
     "done": "Подключена.",
     "already": "Уже подключена.",
-    "failed": "Не подключилась: {{detail}}",
     "copy": "Копировать",
     "copied": "Скопировано.",
     "copy_failed": "Не удалось скопировать. Выделите текст и скопируйте.",
@@ -2769,8 +2768,7 @@
       "several_plugins": "В Claude несколько плагинов amemo. Удалите старые: Customize → Plugins.",
       "plugin_and_direct": "Стоят и плагин, и прямая установка. «Исправить» уберёт прямую.",
       "two_servers": "В настройках два описания amemo. «Исправить» оставит одно.",
-      "other_marketplace": "Каталог amemo в Claude Code ведёт на другой источник. amemo его не меняет.",
-      "desktop_and_app": "amemo подключён к Claude дважды. Уберите один способ."
+      "other_marketplace": "Каталог amemo в Claude Code ведёт на другой источник. amemo его не меняет."
     },
     "way": {
       "plugin": "Плагин",
@@ -2791,8 +2789,7 @@
       "ok": "Работает.",
       "service_down": "Служба amemo не запущена.",
       "not_configured": "Программа не настроена.",
-      "old_version": "Плагин старый.",
-      "failed": "Ошибка: {{detail}}"
+      "old_version": "Плагин старый."
     },
     "left": {
       "upload_plugin": "Загрузите плагин в Claude: Customize → Plugins → Upload.",
