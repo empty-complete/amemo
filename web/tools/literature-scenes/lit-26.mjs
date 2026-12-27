@@ -2,8 +2,17 @@
 // «LaTeX · .bib»; the formats stand as small tails.
 export default ({ t, open, shot }) => ({
   async "lit26-export"(page) {
+    // «Экспорт» takes cards with fields only: the one card of the sample is of before them, so it gets its type here
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/documents"),
+      async (route) => {
+        const response = await route.fetch();
+        const body = await response.json();
+        const items = body.items?.map((row) => (row.card && !row.type ? { ...row, type: "report" } : row));
+        await route.fulfill({ response, json: { ...body, items } });
+      },
+    );
     await open(page, "/ui/documents");
-    // «Экспорт» takes cards only: a row of a file without a card (the newest rows of the sample) does not offer it
     const row = page
       .locator('.docs-row[data-card="yes"]')
       .filter({ has: page.getByRole("checkbox") })
