@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { test as base, expect, type Page } from "@playwright/test";
+import { stillProfile } from "../russian-profile";
 import { chooseValue, NO_VALUE, selectButton, selectValue } from "../select";
 import { openSampleCrystal } from "./sample-crystal";
 
@@ -27,7 +28,9 @@ const test = base.extend<{ branch: Branch }>({
     }
   },
 });
-test.use({ locale: "en-US", storageState: { cookies: [], origins: [] } });
+// the address of playwright.service.config.ts
+const SERVICE = `http://127.0.0.1:${process.env.AMEMO_E2E_PORT ?? 8768}`;
+test.use({ locale: "en-US", storageState: stillProfile(SERVICE) });
 
 const row = (page: Page, name: string) =>
   page.locator("#sidebar").getByRole("link", { name: new RegExp(`^${name} \\d+$`) });

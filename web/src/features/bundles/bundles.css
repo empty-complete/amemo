@@ -96,7 +96,7 @@
 }
 
 /* редкое — отчёт для чтения — под раскрывашкой, чтобы не путать с обычной подборкой */
-.bmore .uifold__panel:not([hidden]) {
+.bmore .uifold__in {
   display: grid;
   gap: var(--s-xs);
 }

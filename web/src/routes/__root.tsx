@@ -17,6 +17,7 @@ import { OfferedConnect } from "../features/team/offer";
 import { ReloadBanner } from "../features/updates/ReloadBanner";
 import { UndoToasts } from "../features/write/UndoToast";
 import { ColumnGrip } from "../ui/ColumnGrip";
+import { Leaving } from "../ui/Leaving";
 import "../app/shell/shell.css";
 
 const AgentChat = lazy(() => import("../features/chat/AgentChat").then((m) => ({ default: m.AgentChat })));
@@ -26,11 +27,15 @@ const SettingsWindow = lazy(() => import("../features/settings/SettingsWindow"))
 /** Окно настроек грузится, только когда его открыли. */
 function SettingsLazy() {
   const open = useSettingsWindow();
-  return open != null ? (
-    <Suspense fallback={null}>
-      <SettingsWindow />
-    </Suspense>
-  ) : null;
+  return (
+    <Leaving>
+      {open != null && (
+        <Suspense fallback={null}>
+          <SettingsWindow />
+        </Suspense>
+      )}
+    </Leaving>
+  );
 }
 
 const PersonPage = lazy(() => import("../features/people/PersonPage"));
@@ -42,11 +47,15 @@ function PersonLazy() {
   const own = !!(session.data?.local && session.data.agent.startsWith("person:") && !session.data.role);
   useEffect(() => personPage.enable(own), [own]);
   const who = usePersonPage();
-  return who != null ? (
-    <Suspense fallback={null}>
-      <PersonPage />
-    </Suspense>
-  ) : null;
+  return (
+    <Leaving>
+      {who != null && (
+        <Suspense fallback={null}>
+          <PersonPage />
+        </Suspense>
+      )}
+    </Leaving>
+  );
 }
 
 const BARE = ["/join", "/about"];

@@ -8,6 +8,7 @@ import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { CrystalLabel } from "../../ui/CrystalLabel";
 import { FilterChip, FilterPill } from "../../ui/FilterPill";
+import { Unfold } from "../../ui/Fold";
 import { plainPreview } from "../../ui/format";
 import { Highlight } from "../../ui/Highlight";
 import { RegionState } from "../../ui/RegionState";
@@ -261,14 +262,16 @@ export function SearchResults({ params }: { params: SearchParams }) {
         >
           {t(open ? "search.partsHide" : "search.partsShow", { count: parts.length })}
         </button>
-        <ul
-          id={listId}
-          className="rows search-parts"
-          aria-label={t("search.partsOf", { label: hit.label ?? hit.ref })}
-          hidden={!open}
-        >
-          {parts.map((part) => resultItem(part, true))}
-        </ul>
+        {/* a group that Back opened stands open at once: the row the person came from is measured now */}
+        <Unfold open={open} still={!opened.has(hit.ref)}>
+          <ul
+            id={listId}
+            className="rows search-parts"
+            aria-label={t("search.partsOf", { label: hit.label ?? hit.ref })}
+          >
+            {parts.map((part) => resultItem(part, true))}
+          </ul>
+        </Unfold>
       </li>
     );
   }

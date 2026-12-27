@@ -11,7 +11,7 @@ import { errorText, problemFromResponse } from "../../api/errors";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { FileButton } from "../../ui/FileButton";
-import { Fold } from "../../ui/Fold";
+import { Fold, Unfold } from "../../ui/Fold";
 import { EditionLinks } from "./EditionLinks";
 
 type S = components["schemas"];
@@ -205,7 +205,9 @@ function Actions({ doc, owner, revision, citedVersion }: { doc: Doc; owner: stri
       <button type="button" aria-expanded={members} onClick={() => setMembers(!members)}>
         {t("documents.atoms", { count: doc.count })}
       </button>
-      {members && <Connections doc={doc} owner={owner} />}
+      <Unfold open={members}>
+        <Connections doc={doc} owner={owner} />
+      </Unfold>
       {doc.url && (
         <a href={doc.url} target="_blank" rel="noreferrer">
           {doc.url}
@@ -326,10 +328,15 @@ export function DocumentActions({ id, ...context }: { id: string } & DocumentCon
       <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
         {t("documents.manage")}
       </button>
-      {expanded && doc.error && <p role="alert">{errorText(doc.error, t("chat.offline"))}</p>}
-      {expanded && doc.data && !doc.error && (
-        <Actions key={owner + id + doc.data.version} doc={doc.data} owner={owner} {...context} />
-      )}
+      <Unfold open={expanded && (!!doc.error || !!doc.data)}>
+        {doc.error ? (
+          <p role="alert">{errorText(doc.error, t("chat.offline"))}</p>
+        ) : (
+          doc.data && (
+            <Actions key={owner + id + doc.data.version} doc={doc.data} owner={owner} {...context} />
+          )
+        )}
+      </Unfold>
     </>
   );
 }

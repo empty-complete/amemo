@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { crystalApi, refreshCrystals } from "../../api/queries/crystals";
+import { Unfold } from "../../ui/Fold";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
@@ -243,8 +244,9 @@ function CrystalList() {
                   )}
                 </span>
               </div>
-              {ontologyId === c.id && (
-                <Suspense fallback={null}>
+              {/* the block unrolls when its part is loaded */}
+              <Suspense fallback={null}>
+                <Unfold open={ontologyId === c.id}>
                   <OntologyWizard
                     id={c.id}
                     start={library && c.main ? "library" : undefined}
@@ -253,8 +255,8 @@ function CrystalList() {
                       setOntologyId(null);
                     }}
                   />
-                </Suspense>
-              )}
+                </Unfold>
+              </Suspense>
             </li>
           ),
         )}

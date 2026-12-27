@@ -1,4 +1,3 @@
-import { Disclosure } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
@@ -8,6 +7,7 @@ import { errorText } from "../../api/errors";
 import { attachmentUrl, q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { FileLink } from "../../ui/FileLink";
+import { Fold } from "../../ui/Fold";
 import { Icon } from "../../ui/icons";
 import { KindChip } from "../../ui/KindChip";
 import { RegionState } from "../../ui/RegionState";
@@ -158,23 +158,6 @@ export function LinksWidget({ recordRef }: { recordRef: string }) {
   );
 }
 
-function Lazy({ title, children }: { title: string; children: (open: boolean) => React.ReactNode }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <Disclosure className="widget fold" isExpanded={open} onExpandedChange={setOpen}>
-      <Disclosure.Heading>
-        <Disclosure.Trigger className="fold__trigger">
-          {title}
-          <Disclosure.Indicator />
-        </Disclosure.Trigger>
-      </Disclosure.Heading>
-      <Disclosure.Content>
-        <Disclosure.Body>{children(open)}</Disclosure.Body>
-      </Disclosure.Content>
-    </Disclosure>
-  );
-}
-
 function SimilarList({ recordRef }: { recordRef: string }) {
   const { t, i18n } = useTranslation();
   const s = useQuery(q.similar(recordRef));
@@ -199,5 +182,10 @@ function SimilarList({ recordRef }: { recordRef: string }) {
 
 export function SimilarWidget({ recordRef }: { recordRef: string }) {
   const { t } = useTranslation();
-  return <Lazy title={t("record.similar")}>{(open) => open && <SimilarList recordRef={recordRef} />}</Lazy>;
+  const [open, setOpen] = useState(false);
+  return (
+    <Fold className="widget" summary={t("record.similar")} open={open} onOpenChange={setOpen}>
+      {open && <SimilarList recordRef={recordRef} />}
+    </Fold>
+  );
 }

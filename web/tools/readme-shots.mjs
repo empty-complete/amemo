@@ -257,6 +257,7 @@ for (const theme of ["light", "dark"]) {
       localStorage.setItem("amemo.locale", l);
       localStorage.setItem("amemo.theme", t);
       localStorage.setItem("amemo.remember.docs-notice", "1"); // the one-time lit-1 notice is not a README picture
+      localStorage.setItem("amemo.motion", "still"); // the finished state, never the middle of a movement
     },
     [lang, theme],
   );

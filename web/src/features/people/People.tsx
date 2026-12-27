@@ -10,6 +10,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { Check } from "../../ui/Check";
+import { Unfold } from "../../ui/Fold";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { useDebounced } from "../write/Suggest";
@@ -141,8 +142,12 @@ export default function People() {
               {t("people.get")}
             </Check>
           </div>
-          {showStrangers && strangers.map((r) => <Row key={r.who} row={r} />)}
-          {showStrangers && <More shown={strangers.length} all={strangerCount} onPress={more} />}
+          <Unfold open={showStrangers}>
+            {strangers.map((r) => (
+              <Row key={r.who} row={r} />
+            ))}
+            <More shown={strangers.length} all={strangerCount} onPress={more} />
+          </Unfold>
         </section>
       )}
       {(list.data.servers ?? 0) >= 2 && (
@@ -167,8 +172,12 @@ export default function People() {
           >
             {t("people.removed_n", { count: list.data.removed })}
           </Button>
-          {showRemoved && removed.map((r) => <Row key={r.who} row={r} />)}
-          {showRemoved && <More shown={removed.length} all={list.data.removed} onPress={more} />}
+          <Unfold open={showRemoved}>
+            {removed.map((r) => (
+              <Row key={r.who} row={r} />
+            ))}
+            <More shown={removed.length} all={list.data.removed} onPress={more} />
+          </Unfold>
         </section>
       )}
     </div>

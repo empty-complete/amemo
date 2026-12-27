@@ -84,6 +84,11 @@
   gap: var(--s-2xs);
   flex-wrap: wrap;
 }
+/* what a button of the foot opens takes a line of its own under the others */
+.srcpanel__foot > .unfold {
+  flex: 1 0 100%;
+  order: 1;
+}
 /* the plain links and buttons of the foot look like its .navlink */
 .srcpanel__foot > :is(a:not(.navlink), button:not([class])) {
   display: inline-flex;

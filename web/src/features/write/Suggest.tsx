@@ -1,6 +1,7 @@
 // Подсказки под полем ввода (окно «Записать», поле тегов): список по шаблону ARIA combobox — фокус остаётся в
 // поле, стрелки двигают выбор (aria-activedescendant), Enter или Tab подставляют, Esc закрывает.
-import { type KeyboardEvent, useEffect, useId, useState } from "react";
+import { useEnterAnimation } from "@react-aria/utils";
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import "../palette/palette.css";
 
 /** Значение с задержкой: запрос подсказок не на каждую букву. */
@@ -21,15 +22,27 @@ export interface Option {
 }
 
 /** Состояние списка и обработчик клавиш для поля; onPick — что сделать с выбранным. */
-/** tabPicks: false — Tab picks only after the arrows moved the highlight; otherwise it leaves the field (a list that
+/** word: what the list is for now, null — nothing; its place in the text, or 0 where the field holds one word. The
+ * list comes out of the field once for a word and not after every key: the options are gone until each answer.
+ * tabPicks: false — Tab picks only after the arrows moved the highlight; otherwise it leaves the field (a list that
  * opens on focus with nothing typed must not catch Tab). */
-export function useSuggest(options: Option[], onPick: (o: Option) => void, opts?: { tabPicks?: boolean }) {
+export function useSuggest(
+  options: Option[],
+  word: number | null,
+  onPick: (o: Option) => void,
+  opts?: { tabPicks?: boolean },
+) {
   const id = useId();
   const [active, setActive] = useState(0);
   const [closed, setClosed] = useState(false);
   const [moved, setMoved] = useState(false);
   const open = !closed && options.length > 0;
   const at = Math.min(active, Math.max(options.length - 1, 0));
+  /** The word whose list has already come. */
+  const grown = useRef<number | null>(null);
+  useEffect(() => {
+    if (open || word === null) grown.current = word;
+  }, [open, word]);
   const pick = (o: Option) => {
     setActive(0);
     setMoved(false);
@@ -56,6 +69,7 @@ export function useSuggest(options: Option[], onPick: (o: Option) => void, opts?
     if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
+      grown.current = null;
       setClosed(true);
       return true;
     }
@@ -84,13 +98,7 @@ export function useSuggest(options: Option[], onPick: (o: Option) => void, opts?
       "aria-activedescendant": open ? optId(at) : undefined,
     },
     list: open ? (
-      <div
-        id={id}
-        role="listbox"
-        className="palette palette__list suggest"
-        // the field keeps focus while the list is scrolled with the mouse
-        onMouseDown={(e) => e.preventDefault()}
-      >
+      <SuggestList id={id} grows={grown.current !== word}>
         {options.map((o, i) => (
           <div
             key={o.id}
@@ -111,7 +119,26 @@ export function useSuggest(options: Option[], onPick: (o: Option) => void, opts?
             {o.meta && <span className="palette__meta">{o.meta}</span>}
           </div>
         ))}
-      </div>
+      </SuggestList>
     ) : null,
   };
+}
+
+/** The list on the page; its way out of the field is that of the menus (styles/move.css). */
+function SuggestList({ id, grows, children }: { id: string; grows: boolean; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const entering = useEnterAnimation(box);
+  return (
+    <div
+      ref={box}
+      id={id}
+      role="listbox"
+      className="palette palette__list suggest"
+      data-entering={(grows && entering) || undefined}
+      // the field keeps focus while the list is scrolled with the mouse
+      onMouseDown={(e) => e.preventDefault()}
+    >
+      {children}
+    </div>
+  );
 }

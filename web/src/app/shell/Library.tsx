@@ -12,16 +12,7 @@ import {
   useState,
 } from "react";
 import { type DropItem, type TextDropItem, useDrag, useDrop } from "react-aria";
-import {
-  Dialog,
-  Heading,
-  Menu,
-  MenuItem,
-  Modal,
-  ModalOverlay,
-  Popover,
-  Separator,
-} from "react-aria-components";
+import { Dialog, Heading, Menu, MenuItem, Popover, Separator } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { ApiError, problemText as apiProblemText } from "../../api/errors";
 import { folderApi } from "../../api/folders";
@@ -37,6 +28,8 @@ import { stateText } from "../../features/team/words";
 import { MoveDialog } from "../../features/write/MoveDialog";
 import { useMoveRecord, useMoveRecords } from "../../features/write/move";
 import { Icon } from "../../ui/icons";
+import { useHeld } from "../../ui/motion/useHeld";
+import { Window } from "../../ui/Window";
 import { useFolderMove } from "./FolderMove";
 import {
   collapseAll,
@@ -151,9 +144,15 @@ function PointMenu({
   onClose: () => void;
 }) {
   const anchorRef = useRef<HTMLSpanElement>(null);
+  const { point, name, entries } = useHeld({ point: at, name: label, entries: items }, !!at);
   return (
     <>
-      <span ref={anchorRef} aria-hidden="true" className="ctx__anchor" style={{ left: at?.x, top: at?.y }} />
+      <span
+        ref={anchorRef}
+        aria-hidden="true"
+        className="ctx__anchor"
+        style={{ left: point?.x, top: point?.y }}
+      />
       <Popover
         triggerRef={anchorRef}
         isOpen={!!at}
@@ -163,7 +162,7 @@ function PointMenu({
         className="palette ctxmenu"
       >
         <Menu
-          aria-label={label}
+          aria-label={name}
           autoFocus="first"
           className="palette__list"
           onAction={(k) => {
@@ -171,7 +170,7 @@ function PointMenu({
             onAction(String(k));
           }}
         >
-          {items.map((it, i) =>
+          {entries.map((it, i) =>
             it === "-" ? (
               // biome-ignore lint/suspicious/noArrayIndexKey: разделители без своих ключей, порядок не меняется
               <Separator key={`sep${i}`} className="ctxmenu__sep" />
@@ -333,20 +332,18 @@ function TreeDialogs({
   const moveMany = useMoveRecords();
   return (
     <>
-      <ModalOverlay
+      <Window
         isOpen={sharing != null}
         onOpenChange={(o) => !o && onClose()}
         isDismissable
-        className="modal-overlay"
+        className="modal modal--wide"
       >
-        <Modal className="modal modal--wide">
-          <Dialog className="modal__in" aria-label={t("tree.share_title")}>
-            <Heading slot="title">{t("tree.share_title")}</Heading>
-            <p className="muted">{t("tree.share_hint")}</p>
-            {sharing && <ExportForm refs={sharing} share />}
-          </Dialog>
-        </Modal>
-      </ModalOverlay>
+        <Dialog className="modal__in" aria-label={t("tree.share_title")}>
+          <Heading slot="title">{t("tree.share_title")}</Heading>
+          <p className="muted">{t("tree.share_hint")}</p>
+          {sharing && <ExportForm refs={sharing} share />}
+        </Dialog>
+      </Window>
       <MoveDialog
         current={null}
         open={moving != null}

@@ -1,13 +1,17 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { EffectBoundary } from "./EffectBoundary";
 import {
   effectsLevel,
+  moveMode,
   readEffectsChoice,
   resetCanvas2DProbe,
   resetWebGL2Probe,
   setEffectsChoice,
+  watchMove,
 } from "./effects";
 
 // the lazy chunks: a test says whether they draw or throw
@@ -74,6 +78,50 @@ describe("effects setting", () => {
     setEffectsChoice("system");
     expect(localStorage.getItem("amemo.effects")).toBeNull();
     expect(effectsLevel()).toBe("calm");
+  });
+});
+
+describe("motion of the page", () => {
+  const root = document.documentElement;
+  const boot = readFileSync(resolve(process.cwd(), "public/boot.js"), "utf8");
+  afterEach(() => {
+    localStorage.removeItem("amemo.motion");
+    for (const name of ["data-move", "data-reduce-motion", "data-theme", "class"]) root.removeAttribute(name);
+  });
+
+  // the saved choice, the system asks for less motion, the test switch: the mode
+  const modes: [string | null, boolean, string | null, string][] = [
+    [null, false, null, "spring"],
+    ["all", false, null, "spring"],
+    ["calm", false, null, "calm"],
+    ["off", false, null, "fade"],
+    [null, true, null, "fade"],
+    ["all", true, null, "fade"],
+    ["calm", true, null, "fade"],
+    ["all", true, "still", "still"],
+  ];
+  it.each(modes)("choice %s, reduced %s, switch %s: %s at once", (choice, reduced, motion, mode) => {
+    reduceMotion(reduced);
+    if (choice) localStorage.setItem("amemo.effects", choice);
+    if (motion) localStorage.setItem("amemo.motion", motion);
+    new Function(boot)();
+    expect(root.dataset.move).toBe(mode);
+    expect(root.dataset.reduceMotion).toBe(mode === "fade" ? "true" : undefined);
+    // the application goes on by the same rule
+    expect(moveMode()).toBe(mode);
+  });
+
+  it("follows the setting while the page lives", () => {
+    reduceMotion(false);
+    const stop = watchMove();
+    expect(root).toHaveAttribute("data-move", "spring");
+    setEffectsChoice("off");
+    expect(root).toHaveAttribute("data-move", "fade");
+    expect(root).toHaveAttribute("data-reduce-motion", "true");
+    setEffectsChoice("calm");
+    expect(root).toHaveAttribute("data-move", "calm");
+    expect(root).not.toHaveAttribute("data-reduce-motion");
+    stop();
   });
 });
 

@@ -393,7 +393,7 @@ function TagsField({
   const options = (known.data ?? [])
     .filter((x) => !value.includes(x.tag) && x.tag.toLocaleLowerCase() !== query)
     .map((x) => ({ id: x.tag, label: `#${x.tag}`, meta: String(x.count) }));
-  const sug = useSuggest(query ? options : [], (o) => choose(o.id));
+  const sug = useSuggest(query ? options : [], text ? 0 : null, (o) => choose(o.id));
   // a tag typed in full (case aside) is the one Enter adds, even when a longer one is highlighted, unless the arrows
   // chose another one
   const typedNow = text.trim().replace(/^#/, "");

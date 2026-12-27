@@ -1,7 +1,7 @@
 import { Button } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
+import { Dialog, Heading } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { apiFetch } from "../../api/auth";
 import { api } from "../../api/client";
@@ -19,6 +19,7 @@ import "./bundles.css";
 import { Check } from "../../ui/Check";
 import { Fold } from "../../ui/Fold";
 import { Select } from "../../ui/Select";
+import { Window } from "../../ui/Window";
 import { useKindVocab } from "../crystals/kindVocab";
 import "../documents/i18n/load";
 import "./i18n/load";
@@ -70,29 +71,27 @@ function ReportButton({ href }: { href: string }) {
           {err}
         </span>
       )}
-      <ModalOverlay
+      <Window
         isOpen={html != null}
         onOpenChange={(o) => !o && setHtml(null)}
         isDismissable
-        className="modal-overlay"
+        className="modal modal--wide"
       >
-        <Modal className="modal modal--wide">
-          <Dialog className="modal__in report" aria-label={t("bundles.report_title")}>
-            <Heading slot="title">{t("bundles.report_title")}</Heading>
-            <iframe
-              className="report__frame"
-              title={t("bundles.report_title")}
-              sandbox=""
-              srcDoc={html ?? ""}
-            />
-            <div className="editor__foot">
-              <Button slot="close" variant="ghost" onPress={() => setHtml(null)}>
-                {t("window.close")}
-              </Button>
-            </div>
-          </Dialog>
-        </Modal>
-      </ModalOverlay>
+        <Dialog className="modal__in report" aria-label={t("bundles.report_title")}>
+          <Heading slot="title">{t("bundles.report_title")}</Heading>
+          <iframe
+            className="report__frame"
+            title={t("bundles.report_title")}
+            sandbox=""
+            srcDoc={html ?? ""}
+          />
+          <div className="editor__foot">
+            <Button slot="close" variant="ghost" onPress={() => setHtml(null)}>
+              {t("window.close")}
+            </Button>
+          </div>
+        </Dialog>
+      </Window>
     </>
   );
 }

@@ -1,11 +1,13 @@
 // Ответ Каталиста в переписке: Markdown (render.ts), плашки записей открываются роутером, пометка слова показывает
 // его определение по наведению, фокусу и нажатию (тот же текст, что в «Вопросах»).
+import { useExitAnimation } from "@react-aria/utils";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import { pickText } from "../../ui/lang";
+import { useHeld } from "../../ui/motion/useHeld";
 import { RecordCard } from "../../ui/RecordCard";
 import { langOf, terms } from "./glossary";
 import { renderAnswer, type Source } from "./render";
@@ -80,9 +82,12 @@ export function Answer({ text, sources }: { text: string; sources: Source[] }) {
     };
   }, [tip, tipId]);
 
-  // у пометки слова — определение, у плашки записи — её карточка (превью, не ссылка)
-  const term = tip ? words.find((w) => w.id === tip.id) : undefined;
-  const previewRef = tip?.id.startsWith("ref:") ? tip.id.slice(4) : null;
+  // у пометки слова — определение, у плашки записи — её карточка (превью, не ссылка); пузырь уходит со своим текстом
+  const leaving = useExitAnimation(bubble, !!tip);
+  const last = useHeld(tip, !!tip);
+  const shown = tip || leaving ? last : null;
+  const term = shown ? words.find((w) => w.id === shown.id) : undefined;
+  const previewRef = shown?.id.startsWith("ref:") ? shown.id.slice(4) : null;
   const previewOf = sources.find((s) => s.ref === previewRef);
   const idOf = (el: HTMLElement) =>
     el.matches("a.chat-ref") ? `ref:${el.dataset.ref}` : (el.dataset.term ?? "");
@@ -131,12 +136,25 @@ export function Answer({ text, sources }: { text: string; sources: Source[] }) {
         }}
       />
       {term && (
-        <span ref={bubble} id={tipId} role="tooltip" className="chat-termtip">
+        <span
+          ref={bubble}
+          id={tipId}
+          role="tooltip"
+          className="chat-termtip"
+          data-exiting={leaving || undefined}
+        >
           {term.what} {term.use}
         </span>
       )}
       {previewRef && (
-        <span ref={bubble} id={tipId} role="tooltip" className="chat-refpreview" inert>
+        <span
+          ref={bubble}
+          id={tipId}
+          role="tooltip"
+          className="chat-refpreview"
+          data-exiting={leaving || undefined}
+          inert
+        >
           <RecordCard refId={previewRef} summary={previewOf} />
         </span>
       )}

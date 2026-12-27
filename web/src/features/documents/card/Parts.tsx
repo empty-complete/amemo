@@ -13,6 +13,7 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../../api/client";
 import { errorText } from "../../../api/errors";
 import type { components } from "../../../api/schema";
+import { Unfold } from "../../../ui/Fold";
 import { Icon } from "../../../ui/icons";
 import { recordPath } from "../../record/ref";
 import { landOwnSaves } from "../../write/afterOwnSaves";
@@ -160,13 +161,13 @@ export function Parts({ o }: { o: ObjectView }) {
                     {t("docs.parts.pages")}
                   </Button>
                 )}
-                {open === c.id && (
+                <Unfold open={open === c.id}>
                   <Pages
                     what={t("docs.card.do.save")}
                     busy={own.isPending}
                     onPages={(pages) => own.mutate({ card: c.id, pages })}
                   />
-                )}
+                </Unfold>
               </li>
             ))}
           </ul>
@@ -194,10 +195,10 @@ export function Parts({ o }: { o: ObjectView }) {
           </Button>
         </div>
       )}
-      {open === "part" && (
+      <Unfold open={open === "part"}>
         <Pages what={t("docs.do.create")} busy={part.isPending} onPages={(pages) => part.mutate(pages)} />
-      )}
-      {open === "file" && (
+      </Unfold>
+      <Unfold open={open === "file"}>
         <div className="file-parts__find">
           <input
             className="fld"
@@ -216,7 +217,7 @@ export function Parts({ o }: { o: ObjectView }) {
             ))}
           </ul>
         </div>
-      )}
+      </Unfold>
       <QuotesFound quotes={file.data?.quotes} />
       {err && <p role="alert">{errorText(err, t("chat.offline"))}</p>}
     </div>

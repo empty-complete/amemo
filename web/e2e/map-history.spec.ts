@@ -1,8 +1,9 @@
 import { writeFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
+import { MOCK_APP, stillProfile } from "./russian-profile";
 import { chooseValue, selectButton } from "./select";
 
-test.use({ storageState: { cookies: [], origins: [] }, reducedMotion: "reduce" });
+test.use({ storageState: stillProfile(MOCK_APP), reducedMotion: "reduce" });
 
 type Point = { x: number; y: number; z: number };
 type Graph = {

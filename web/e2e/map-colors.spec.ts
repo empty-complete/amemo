@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { MOCK_APP, stillProfile } from "./russian-profile";
 
 type GraphMesh = {
   __graphObjType?: "link" | "node";
@@ -15,7 +16,7 @@ declare global {
 
 const atom = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
 
-test.use({ storageState: { cookies: [], origins: [] }, colorScheme: "dark", reducedMotion: "reduce" });
+test.use({ storageState: stillProfile(MOCK_APP), colorScheme: "dark", reducedMotion: "reduce" });
 
 test.beforeEach(async ({ page }) => {
   // Capture the real scene via the Three.js inspector hook.

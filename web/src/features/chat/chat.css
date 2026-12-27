@@ -250,6 +250,19 @@ a.chat-ref:focus-visible {
   box-shadow: var(--overlay-shadow);
   pointer-events: none;
 }
+/* the tip under a word or a record chip fades in and out (styles/move.css) */
+:is(.chat-termtip, .chat-refpreview) {
+  transition: opacity var(--dur-micro) ease-out;
+}
+:is(.chat-termtip, .chat-refpreview)[data-exiting] {
+  opacity: 0;
+  pointer-events: none;
+}
+@starting-style {
+  :is(.chat-termtip, .chat-refpreview) {
+    opacity: 0;
+  }
+}
 .chat-refpreview .reccard {
   background: var(--overlay);
 }

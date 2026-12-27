@@ -152,6 +152,10 @@
   text-underline-offset: 0.2em;
   cursor: pointer;
 }
+/* the rest of the list goes on under its first line with the step of the list */
+.migr__warn .migr__all {
+  padding-top: calc(var(--s-xs) - var(--s-3xs));
+}
 .migr__all,
 .migr__rejected {
   display: grid;

@@ -5,6 +5,7 @@ import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
+import { Unfold } from "../../ui/Fold";
 import { formatDate } from "../../ui/format";
 import { RegionState } from "../../ui/RegionState";
 import { atomId, type Proposal, type ProposalEnd, proposalsFor, useLinkHistory } from "./api";
@@ -151,7 +152,7 @@ export function LinkEvidence({
       >
         {t("linkhistory.why")}
       </button>
-      {open && (
+      <Unfold open={open}>
         <section id={panel} className="lev" aria-label={t("linkhistory.title", { other: link.other.label })}>
           <EstablishedLine link={link} />
           {hist.isPending ? (
@@ -175,7 +176,7 @@ export function LinkEvidence({
           )}
           {children}
         </section>
-      )}
+      </Unfold>
     </>
   );
 }

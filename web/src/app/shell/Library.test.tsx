@@ -7,6 +7,7 @@ import { MoveDialog } from "../../features/write/MoveDialog";
 import { resetQueue } from "../../features/write/submitQueue";
 import { UndoToasts } from "../../features/write/UndoToast";
 import { db } from "../../mocks/db";
+import { holdLeaving } from "../../test/leaving";
 import { renderWithApp } from "../../test/render";
 import { selectTrigger } from "../../test/select";
 import { collapseAll, newNoteFolder, setNewNoteFolder } from "./folderTree";
@@ -38,6 +39,22 @@ const rootMenu = () => {
   if (!area) throw new Error("нет дерева");
   fireEvent.contextMenu(area);
 };
+
+test("меню правой кнопки уходит со своими пунктами", async () => {
+  const leave = holdLeaving();
+  await renderWithApp(<Library />);
+  rootMenu();
+  const menu = await screen.findByRole("menu");
+  const names = () =>
+    within(menu)
+      .getAllByRole("menuitem")
+      .map((i) => i.textContent);
+  const items = names();
+  fireEvent.keyDown(menu, { key: "Escape" });
+  expect(names()).toEqual(items);
+  await leave.done();
+  expect(screen.queryByRole("menu")).toBeNull();
+});
 
 test("перенос папки с клавиатуры сохраняет раскрытую ветку и разрешает совпадение имён до запроса", async () => {
   const user = userEvent.setup();

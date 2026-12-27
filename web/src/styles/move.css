@@ -1,0 +1,238 @@
+/* Motion of the page. What enters comes on a spring and is nearly in place after 0.1–0.17 s; what leaves goes in
+   120 ms without a spring; nothing that moves blocks a press. The mode is one attribute on <html>: public/boot.js
+   sets it before the first paint and ui/motion/effects.ts keeps it.
+     spring  as drawn here
+     calm    the same without overshoot («Спокойные»)
+     fade    opacity and colours only («Выключены», or the system asks to reduce motion)
+     still   nothing moves (tests and screenshots: localStorage amemo.motion=still)
+   The curves are damped springs, computed once and written as points of linear(); an engine without linear() moves
+   by --ease. Use a spring with its own time: window 460 ms, pop 320, move 420, press 340, size 300. */
+:root {
+  --sp-window: var(--ease);
+  --sp-pop: var(--ease);
+  --sp-move: var(--ease);
+  --sp-press: var(--ease);
+  --sp-size: var(--ease);
+  --mv-out: cubic-bezier(0.4, 0, 1, 1);
+  /* how far a window and a menu grow, and how far a part slides in: nothing under «fade» */
+  --mv-window: 0.94;
+  --mv-pop: 0.96;
+  --mv-shift: 8px;
+}
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --sp-window: linear(
+      0,
+      0.019 2.4%,
+      0.081 5.3%,
+      0.22 9.7%,
+      0.537 18.8%,
+      0.692 24.2%,
+      0.808 29.5%,
+      0.896 35.2%,
+      0.958 41.8%,
+      0.997 50.2%,
+      1.011 63.7%,
+      1
+    );
+    --sp-pop: linear(
+      0,
+      0.019 2.3%,
+      0.082 5.1%,
+      0.215 9.1%,
+      0.554 18.2%,
+      0.708 23.2%,
+      0.824 28.1%,
+      0.911 33.3%,
+      0.973 39.3%,
+      1.009 46.8%,
+      1.02 58.6%,
+      1
+    );
+    --sp-move: linear(
+      0,
+      0.018 2.2%,
+      0.079 4.9%,
+      0.209 8.7%,
+      0.564 17.9%,
+      0.72 22.8%,
+      0.835 27.5%,
+      0.921 32.5%,
+      0.982 38.2%,
+      1.017 45.3%,
+      1.024 56.4%,
+      1
+    );
+    --sp-press: linear(
+      0,
+      0.019 1.8%,
+      0.08 3.9%,
+      0.199 6.6%,
+      0.657 15.1%,
+      0.814 18.6%,
+      0.932 22%,
+      1.014 25.4%,
+      1.068 29.1%,
+      1.093 33.5%,
+      1.085 39.5%,
+      1.008 56.5%,
+      0.991 69%,
+      1
+    );
+    --sp-size: linear(
+      0,
+      0.019 2.5%,
+      0.085 5.8%,
+      0.255 11.7%,
+      0.494 19.8%,
+      0.64 25.9%,
+      0.754 32.2%,
+      0.844 39.2%,
+      0.912 47.6%,
+      0.961 58.7%,
+      0.99 76.1%,
+      1
+    );
+  }
+}
+:root[data-move="calm"] {
+  --sp-window: var(--sp-size);
+  --sp-pop: var(--sp-size);
+  --sp-move: var(--sp-size);
+  --sp-press: var(--sp-size);
+}
+:root[data-move="fade"] {
+  --mv-window: 1;
+  --mv-pop: 1;
+  --mv-shift: 0px;
+}
+/* !important: these two win over the transitions of every component. The list begins with opacity: a transition
+   written with opacity first keeps its own time for it. */
+:root[data-move="fade"] *,
+:root[data-move="fade"] *::before,
+:root[data-move="fade"] *::after {
+  transition-property: opacity, color, background-color, border-color !important;
+  animation-duration: 0ms !important;
+}
+/* the crystal of the Catalyst has its own switch for a still frame (amemo.effects.still) and keeps its pose by an
+   animation that stands */
+:root[data-move="still"] :not(.cr, .cr *, .crpass, .crpass *),
+:root[data-move="still"] *::before,
+:root[data-move="still"] *::after {
+  transition: none !important;
+  animation: none !important;
+}
+
+/* ---- menus, selects, search lists and tips: out of what opened them. React Aria takes data-entering away at once
+   and keeps the element with data-exiting until its transition ends: both are only the far ends of one. ---- */
+:is(.crymenu, .palette, .popover, .dropdown__popover, .icontip, .tip) {
+  animation: none;
+  transform-origin: var(--trigger-anchor-point, 50% 0);
+  transition:
+    opacity var(--dur-micro) ease-out,
+    scale 320ms var(--sp-pop);
+}
+:is(.crymenu, .palette, .popover, .dropdown__popover, .icontip, .tip)[data-entering] {
+  opacity: 0;
+  scale: var(--mv-pop);
+}
+:is(.crymenu, .palette, .popover, .dropdown__popover, .icontip, .tip)[data-exiting] {
+  opacity: 0;
+  scale: calc((1 + var(--mv-pop)) / 2);
+  transition:
+    opacity var(--dur-micro) var(--mv-out),
+    scale var(--dur-micro) var(--mv-out);
+  pointer-events: none;
+}
+/* the search list is as wide as its field from the first frame */
+.palette--search[data-entering] {
+  scale: 1 var(--mv-pop);
+}
+.palette--search[data-exiting] {
+  scale: 1 calc((1 + var(--mv-pop)) / 2);
+}
+/* the list under a field being typed in (write/Suggest.tsx) hangs at its left edge; inside a menu it would take the
+   point of that menu */
+.suggest {
+  transform-origin: 0 0;
+}
+/* on touch HeroUI shows its menu before React Aria reports the opening: a late growth would shake it */
+@media (hover: none) and (pointer: coarse) {
+  .dropdown__popover[data-entering] {
+    scale: 1;
+  }
+}
+
+/* ---- windows (ui/Window.tsx) come out of the place of the press: it writes --from-x and --from-y, the way from the
+   middle of the window. The dimmed page under a window that leaves takes no press. ---- */
+.modal-overlay {
+  transition: opacity var(--dur-micro) ease-out;
+}
+.modal-overlay[data-entering] {
+  opacity: 0;
+}
+.modal-overlay[data-exiting] {
+  opacity: 0;
+  transition-timing-function: var(--mv-out);
+  pointer-events: none;
+}
+.modal-overlay > * {
+  transform-origin: calc(50% + var(--from-x, 0px)) calc(50% + var(--from-y, 0px));
+  transition: scale 460ms var(--sp-window);
+}
+.modal-overlay > [data-entering] {
+  scale: var(--mv-window);
+}
+.modal-overlay > [data-exiting] {
+  scale: calc((1 + var(--mv-window)) / 2);
+  transition: scale var(--dur-micro) var(--mv-out);
+}
+
+/* ---- folds (ui/Fold.tsx): the height opens, then the content may grow and hang over. React Aria writes the height of
+   its panel in pixels while it moves; the block of an own button is a grid row between 0fr and 1fr. ---- */
+.uifold__panel {
+  height: var(--disclosure-panel-height);
+  overflow: clip;
+  opacity: 0;
+  transition:
+    opacity var(--dur-micro) var(--mv-out),
+    height 200ms var(--mv-out);
+}
+.uifold[data-expanded] > .uifold__panel {
+  overflow: visible;
+  opacity: 1;
+  animation: fold-cut 300ms;
+  transition:
+    opacity var(--dur-micro) ease-out,
+    height 300ms var(--sp-size);
+}
+.unfold {
+  transition:
+    opacity var(--dur-micro) ease-out,
+    grid-template-rows 300ms var(--sp-size);
+}
+.unfold[data-entering],
+.unfold[data-exiting] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+.unfold[data-exiting] {
+  transition:
+    opacity var(--dur-micro) var(--mv-out),
+    grid-template-rows 200ms var(--mv-out);
+  pointer-events: none;
+}
+.unfold__in {
+  animation: fold-cut 300ms;
+}
+/* without the animation here it would not run again for a fold opened while it leaves */
+.unfold[data-exiting] > .unfold__in {
+  overflow: clip;
+  animation: none;
+}
+@keyframes fold-cut {
+  from,
+  to {
+    overflow: clip;
+  }
+}

@@ -292,6 +292,12 @@
     font-weight: 500;
     white-space: nowrap;
     pointer-events: none;
+    transition: opacity var(--dur-micro) ease-out;
+  }
+  @starting-style {
+    .sidebar[data-rail] [data-tip]:is(:hover, :focus-visible)::after {
+      opacity: 0;
+    }
   }
 }
 

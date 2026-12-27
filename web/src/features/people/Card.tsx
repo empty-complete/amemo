@@ -4,10 +4,11 @@
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useState } from "react";
-import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
+import { Dialog, Heading } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError } from "../../api/errors";
+import { Window } from "../../ui/Window";
 import {
   denyClaims,
   keepDraft,
@@ -291,50 +292,43 @@ export default function Card({ name }: { name: string }) {
         </>
       )}
       {editing && <CardWindow own={own.data} name={name} onClose={() => setEditing(false)} />}
-      <ModalOverlay
-        isOpen={asking}
-        onOpenChange={(o) => !o && !busy && setAsking(false)}
-        isDismissable
-        className="modal-overlay"
-      >
-        <Modal className="modal">
-          <Dialog className="modal__in">
-            <Heading slot="title">{t("people.card.remove_title")}</Heading>
-            <p>{t("people.card.remove_line")}</p>
-            {(held || unsigned) && (
-              <label className="people__label">
-                <span>{t(held ? "people.card.password" : "people.card.password_others")}</span>
-                <input
-                  className="fld"
-                  type="password"
-                  autoComplete="current-password"
-                  value={removePass}
-                  onChange={(e) => setRemovePass(e.target.value)}
-                />
-              </label>
-            )}
-            {failed && (
-              <p className="fielderr" role="alert">
-                {failed}
-              </p>
-            )}
-            <div className="crymerge__actions">
-              <Button size="sm" variant="ghost" isDisabled={busy} onPress={() => setAsking(false)}>
-                {t("people.card.cancel")}
-              </Button>
-              <Button
-                size="sm"
-                variant="danger"
-                isPending={busy}
-                isDisabled={held && !removePass}
-                onPress={() => void remove()}
-              >
-                {t("people.card.remove")}
-              </Button>
-            </div>
-          </Dialog>
-        </Modal>
-      </ModalOverlay>
+      <Window isOpen={asking} onOpenChange={(o) => !o && !busy && setAsking(false)} isDismissable>
+        <Dialog className="modal__in">
+          <Heading slot="title">{t("people.card.remove_title")}</Heading>
+          <p>{t("people.card.remove_line")}</p>
+          {(held || unsigned) && (
+            <label className="people__label">
+              <span>{t(held ? "people.card.password" : "people.card.password_others")}</span>
+              <input
+                className="fld"
+                type="password"
+                autoComplete="current-password"
+                value={removePass}
+                onChange={(e) => setRemovePass(e.target.value)}
+              />
+            </label>
+          )}
+          {failed && (
+            <p className="fielderr" role="alert">
+              {failed}
+            </p>
+          )}
+          <div className="crymerge__actions">
+            <Button size="sm" variant="ghost" isDisabled={busy} onPress={() => setAsking(false)}>
+              {t("people.card.cancel")}
+            </Button>
+            <Button
+              size="sm"
+              variant="danger"
+              isPending={busy}
+              isDisabled={held && !removePass}
+              onPress={() => void remove()}
+            >
+              {t("people.card.remove")}
+            </Button>
+          </div>
+        </Dialog>
+      </Window>
     </span>
   );
 }

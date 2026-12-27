@@ -3,6 +3,7 @@ import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
+import { Unfold } from "../../ui/Fold";
 import { Icon } from "../../ui/icons";
 import { type AuthorScope, roleOf } from "./roles";
 
@@ -54,11 +55,9 @@ export function RoleBlock({ atom, scope }: { atom: string; scope: AuthorScope })
                 {t("roles.show_paths")}
                 <Icon name="down" size={14} />
               </button>
-              <div id={panelId} hidden={!open}>
-                {open && roles.data && (
-                  <BridgeDetail atom={atom} scope={scope} snapshot={roles.data.snapshot} />
-                )}
-              </div>
+              <Unfold open={open} id={panelId}>
+                <BridgeDetail atom={atom} scope={scope} snapshot={roles.data.snapshot} />
+              </Unfold>
             </>
           )}
           <p className="mapcard__meta muted">{t("roles.note", { scope: scopeName })}</p>

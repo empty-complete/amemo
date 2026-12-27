@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
+import { MOCK_APP, stillProfile } from "./russian-profile";
 import { chooseValue, selectButton, selectValue } from "./select";
 
-test.use({ locale: "ru-RU", storageState: { cookies: [], origins: [] } });
+test.use({ locale: "ru-RU", storageState: stillProfile(MOCK_APP) });
 
 test("a fresh profile opens in English and remembers Russian after reopening", async ({ page, context }) => {
   await page.goto("./settings");

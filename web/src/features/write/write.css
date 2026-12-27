@@ -502,8 +502,7 @@ body:has(.editor__foot--stick) .undo-stack {
   line-height: 1.5;
   resize: none;
   overflow-y: hidden;
-  /* the height follows the text (useAutoGrow): short, never on reduced motion (app.css) */
-  transition: height var(--dur-micro) var(--ease);
+  /* the height follows the text (useAutoGrow) at once: text being typed never moves */
 }
 .quick__text:focus-visible {
   outline: 0;

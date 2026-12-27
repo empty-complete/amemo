@@ -7,8 +7,6 @@ import {
   Keyboard,
   Menu,
   MenuItem,
-  Modal,
-  ModalOverlay,
   Popover,
   Separator,
   SubmenuTrigger,
@@ -17,8 +15,10 @@ import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import { Icon } from "../../ui/icons";
 import { langString, pickText } from "../../ui/lang";
+import { useHeld } from "../../ui/motion/useHeld";
 import { MOD } from "../../ui/platform";
 import { RegionState } from "../../ui/RegionState";
+import { Window } from "../../ui/Window";
 import { documentToRecord, KNOWN, recordToDocument } from "../record/doc";
 import { crossRef, PublishOffer } from "../team/PublishOffer";
 import { useAllowedKinds, useKindsOf } from "../team-work/allowed";
@@ -164,6 +164,7 @@ function FormatMenu({
 }) {
   const { t } = useTranslation();
   const anchor = useRef<HTMLSpanElement>(null);
+  const { point, selected } = useHeld({ point: at, selected: hasSelection }, !!at);
   const item = (c: Cmd) => (
     <MenuItem key={c.key} id={c.key} textValue={t(c.label)} className="palette__opt ctxmenu__opt">
       <span className="palette__label">{t(c.label).replace(/, .*$/, "")}</span>
@@ -187,7 +188,12 @@ function FormatMenu({
   );
   return (
     <>
-      <span ref={anchor} aria-hidden="true" className="ctx__anchor" style={{ left: at?.x, top: at?.y }} />
+      <span
+        ref={anchor}
+        aria-hidden="true"
+        className="ctx__anchor"
+        style={{ left: point?.x, top: point?.y }}
+      />
       <Popover
         triggerRef={anchor}
         isOpen={!!at}
@@ -200,7 +206,7 @@ function FormatMenu({
           aria-label={t("edit.toolbar")}
           autoFocus="first"
           className="palette__list"
-          disabledKeys={hasSelection ? [] : ["cut", "copy"]}
+          disabledKeys={selected ? [] : ["cut", "copy"]}
           onAction={(k) => onPick(String(k))}
         >
           <MenuItem id="wiki" textValue={t("edit.m_link")} className="palette__opt ctxmenu__opt">
@@ -903,6 +909,8 @@ export function RecordEditor(p: RecordEditorProps) {
                   hasSelection={!!menu && !!editor.current?.selection()}
                   onClose={() => setMenu(null)}
                   onPick={(k) => {
+                    // a second key while the menu leaves does nothing
+                    if (!menu) return;
                     setMenu(null);
                     if (k === "cut") {
                       setCutFailed(false);
@@ -968,31 +976,29 @@ export function RecordEditor(p: RecordEditorProps) {
         </span>
       </div>
 
-      <ModalOverlay isOpen={asking} onOpenChange={setAsking} isDismissable className="modal-overlay">
-        <Modal className="modal">
-          <Dialog role="alertdialog" className="modal__in">
-            <Heading slot="title">{t("edit.leave_title")}</Heading>
-            <p>{t("edit.leave_text")}</p>
-            <div className="editor__foot">
-              <Button className="pillbtn" onPress={() => setAsking(false)}>
-                {t("edit.leave_stay")}
-              </Button>
-              <Button
-                variant="ghost"
-                onPress={() => {
-                  setAsking(false);
-                  dropped.current = true;
-                  dropDraft(p.draftKey);
-                  if (sharedText) p.together?.dropCopy();
-                  p.onCancel();
-                }}
-              >
-                {t("edit.leave_drop")}
-              </Button>
-            </div>
-          </Dialog>
-        </Modal>
-      </ModalOverlay>
+      <Window isOpen={asking} onOpenChange={setAsking} isDismissable>
+        <Dialog role="alertdialog" className="modal__in">
+          <Heading slot="title">{t("edit.leave_title")}</Heading>
+          <p>{t("edit.leave_text")}</p>
+          <div className="editor__foot">
+            <Button className="pillbtn" onPress={() => setAsking(false)}>
+              {t("edit.leave_stay")}
+            </Button>
+            <Button
+              variant="ghost"
+              onPress={() => {
+                setAsking(false);
+                dropped.current = true;
+                dropDraft(p.draftKey);
+                if (sharedText) p.together?.dropCopy();
+                p.onCancel();
+              }}
+            >
+              {t("edit.leave_drop")}
+            </Button>
+          </div>
+        </Dialog>
+      </Window>
     </div>
   );
 }

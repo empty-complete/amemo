@@ -6,6 +6,7 @@ import "./app/registry-instance";
 import { App } from "./app/App";
 import { setupI18n } from "./app/i18n";
 import { watchScrolling } from "./app/scrollbars";
+import { watchMove } from "./ui/motion/effects";
 
 async function boot() {
   // моки — только в dev:mock и build:mock; в обычной сборке VITE_MOCK нет, и ветка вырезается целиком
@@ -19,6 +20,7 @@ async function boot() {
   }
   await setupI18n();
   watchScrolling();
+  watchMove();
   const root = document.getElementById("root");
   if (root)
     createRoot(root).render(

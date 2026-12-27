@@ -127,9 +127,11 @@
 .together-left {
   display: contents;
 }
-.together-left > ul {
-  display: grid;
+.together-left > .unfold {
   flex: 1 0 100%;
+}
+.together-left ul {
+  display: grid;
   gap: var(--s-xs);
   margin: 0;
   padding: 0;
@@ -252,10 +254,6 @@
 .teamraw {
   color: var(--muted);
   font-size: var(--t-meta);
-}
-/* closed, the panel keeps its box (hidden="until-found"): without its padding «Подробнее» stands level with the text */
-.teamraw .uifold__panel[hidden] {
-  padding-top: 0;
 }
 .teamrow__do .uifold__trigger {
   font-size: var(--t-meta);

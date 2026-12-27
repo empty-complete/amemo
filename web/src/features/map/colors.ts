@@ -69,15 +69,3 @@ export function useMapColors(ref: RefObject<Element | null>) {
   }, [ref]);
   return colors;
 }
-
-export function useReducedMotion() {
-  const q = "(prefers-reduced-motion: reduce)";
-  const [r, setR] = useState(() => !!window.matchMedia?.(q).matches);
-  useEffect(() => {
-    const mq = window.matchMedia?.(q);
-    const on = () => setR(!!mq?.matches);
-    mq?.addEventListener?.("change", on);
-    return () => mq?.removeEventListener?.("change", on);
-  }, []);
-  return r;
-}
