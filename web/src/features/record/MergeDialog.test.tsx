@@ -155,7 +155,7 @@ test("the older record stands first; the one that goes says what becomes of it, 
     record("project"),
     http.get("/api/v1/merges/preview", ({ request }) => {
       const survivor = new URL(request.url).searchParams.get("survivor");
-      const values = { [OLDER]: "Фасад", [NEWER]: "Кровля" };
+      const values: Record<string, string> = { [OLDER]: "Фасад", [NEWER]: "Кровля" };
       const retired = survivor === OLDER ? NEWER : OLDER;
       return HttpResponse.json({
         survivor,

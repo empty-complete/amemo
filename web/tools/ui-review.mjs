@@ -3800,7 +3800,10 @@ const scenes = {
     await dialog.getByRole("button", { name: t("team.connect_do"), exact: true }).click();
     await dialog.locator(".teamdlg__progress").waitFor();
     await shot(page, "40-team-connect-receiving");
-    await page.getByRole("dialog").getByRole("button", { name: t("team.open_crystal") }).waitFor();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: t("team.open_crystal") })
+      .waitFor();
     await shot(page, "40-team-connect-received");
   },
   // 40. куда ещё ведёт ссылка: второй компьютер, сервер, созданный заново, прерванное подключение, кристалл, который

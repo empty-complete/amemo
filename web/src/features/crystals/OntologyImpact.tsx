@@ -147,9 +147,7 @@ export function OntologyImpact({ preview }: { preview: Preview }) {
       {(["added", "changed", "removed"] as const).map(
         (k) =>
           preview.diff[k].length > 0 && (
-            <p key={k}>
-              {t(`ontology.${k}`, { what: changeNames(preview.diff[k], definitions, t, lang) })}
-            </p>
+            <p key={k}>{t(`ontology.${k}`, { what: changeNames(preview.diff[k], definitions, t, lang) })}</p>
           ),
       )}
       {does === "blocked" ? (

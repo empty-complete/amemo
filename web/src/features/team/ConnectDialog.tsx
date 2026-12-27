@@ -208,7 +208,7 @@ export function ConnectDialog({
   const keep = chosen ?? (inBrief ? "brief" : "full");
   const everywhere = !!seen && !seen.connected && !!shownName.trim() && shownName.trim() !== profile.saved;
   // the field of the link goes away once the link is recognised, and is back where only another link helps
-  const asking = stuck || rows.has("other_id") || !(seen || page || pairing);
+  const asking = stuck || otherId || !(seen || page || pairing);
   // where the refusal stands: under the field that mends it, else over the buttons
   let under: "link" | "code" | "name" | null = null;
   if (failure && !failure.info) {

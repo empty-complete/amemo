@@ -68,7 +68,8 @@ export function OntologyProposal({
       {state === "done" ? (
         <p role="status">{t("dialogue.ontology_applied")}</p>
       ) : (
-        preview.preview && verdict(preview) !== "nothing" && (
+        preview.preview &&
+        verdict(preview) !== "nothing" && (
           <Acts>
             <Button size="sm" isDisabled={state === "busy"} onPress={() => void apply()}>
               {t(verdict(preview) === "adds" ? "ontology.apply" : "ontology.change")}

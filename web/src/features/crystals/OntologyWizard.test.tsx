@@ -95,7 +95,7 @@ test("three answers; what will come is said by name, and only the button adds it
       const diff = { added, removed: [], changed: [] };
       return HttpResponse.json({ ...body, preview: "01a292a2-77b1-7888-8989-000000000001", diff });
     }),
-    http.post("*/api/v1/crystals/:id/ontology/apply", () => HttpResponse.json({ materialized: true })),
+    http.post("*/api/v1/crystals/:id/ontology/apply", state),
   );
   const user = userEvent.setup();
   const { unmount } = await renderWithApp(<OntologyWizard id="one" close={close} />);

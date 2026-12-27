@@ -25,7 +25,11 @@ test("from the record page: its own crystal stands dimmed; a refused move says s
   server.use(
     http.post(
       "*/api/v1/crystals/:id/atoms",
-      () => HttpResponse.json({ status: 409, code: "needs_connection" }, { status: 409 }),
+      () =>
+        HttpResponse.json(
+          { type: "about:blank", title: "Conflict", status: 409, code: "needs_connection" },
+          { status: 409, headers: { "content-type": "application/problem+json" } },
+        ),
       { once: true },
     ),
   );
@@ -52,8 +56,8 @@ test("from the record page: its own crystal stands dimmed; a refused move says s
   expect(confirm).toBeDisabled();
   await user.click(within(dialog).getByText("Лаборатория"));
   await user.click(confirm);
-  const refused = await screen.findByRole("alert");
-  expect(refused).toHaveTextContent("Не перенесено: нет связи");
+  const line = await screen.findByText("Не перенесено: нет связи");
+  const refused = line.closest("[role=alert]") as HTMLElement;
   expect(screen.queryByText("Запись перенесена в «Лаборатория»")).toBeNull();
   expect(db.placement[A3]).toBe(WORK);
   await user.click(within(refused).getByRole("button", { name: "Повторить" }));

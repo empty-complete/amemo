@@ -49,7 +49,7 @@ test("отказ экспорта — словами, как везде; без 
   await renderWithApp(<ExportForm />, "/bundles");
   await user.click(await screen.findByRole("button", { name: "Собрать подборку" }));
   // the text of the code is a whole sentence: no «.: target ontology changed» after it
-  expect(await screen.findByRole("alert")).toHaveTextContent(/Примените её в настройках кристалла\.$/);
+  expect(await screen.findByRole("alert")).toHaveTextContent(/Добавьте их в настройках кристалла\.$/);
   server.use(http.post("/api/v1/bundles/export", () => HttpResponse.error()));
   await user.click(screen.getByRole("button", { name: "Собрать подборку" }));
   await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/Проверьте, запущена ли она\.$/));

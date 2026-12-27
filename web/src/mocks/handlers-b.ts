@@ -62,6 +62,29 @@ function summaries(about: string) {
   return [...fromA, ...fromB];
 }
 
+/** Запись из списка без своей фикстуры: у службы тело есть у каждой записи списка. */
+function listed(ref: string) {
+  const row = db.records.find((r) => r.ref === ref && r.target === "atom");
+  if (!row) return undefined;
+  const { status, recorded_at, agent, folder, about } = row;
+  return {
+    ref,
+    target: row.target,
+    revision: 1,
+    payload: { kind: row.kind_or_class, label: { ru: row.label } },
+    status,
+    review_state: "none",
+    recorded_at,
+    agent,
+    folder,
+    about,
+    ancestors: [],
+    sources: [],
+    open_items: [],
+    usefulness: null,
+  };
+}
+
 /** Обработчики чтения (часть B): запись, история, связи, похожие, карточка, объекты, изменения. */
 export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
   http.get("/api/v1/records", async ({ request }) => {
@@ -74,7 +97,7 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
   }),
   http.get("/api/v1/records/:ref", async ({ params, request }) => {
     await delay(100);
-    const v = db.views[String(params.ref)];
+    const v = db.views[String(params.ref)] ?? listed(String(params.ref));
     if (!v) return problem(404, `Записи ${params.ref} нет`);
     // прежняя ревизия: её тело, остальное — записи (как у службы)
     const n = Number(new URL(request.url).searchParams.get("revision") ?? v.revision);
