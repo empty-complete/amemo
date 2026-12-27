@@ -36,7 +36,7 @@ test("every tag by name with its count; the search narrows by any part, # and ca
   tagged(["метрология", "зима"], ["метрология"], ["Зима2"], ["зима10"], ["авиа"]);
   await renderWithApp(<TagsSection />);
   await waitFor(() => expect(rows()).toHaveLength(5));
-  expect(rows().map((r) => r.querySelector(".cryrow__name")?.textContent)).toEqual([
+  expect(rows().map((r) => r.querySelector(".setitem__name")?.textContent)).toEqual([
     "#авиа",
     "#зима",
     "#Зима2",
@@ -79,7 +79,7 @@ test("a failed load offers a retry", async () => {
   expect(await screen.findByRole("button", { name: "Повторить" })).toBeInTheDocument();
 });
 
-test("the pencil is there only for the person of the app on this machine", async () => {
+test("«Переименовать» is there only for the person of the app on this machine", async () => {
   tagged(["метрология"]);
   await renderWithApp(<TagsSection />);
   await waitFor(() => expect(rows()).toHaveLength(1));
@@ -95,8 +95,9 @@ test("rename in the row: Esc cancels and keeps Settings open, the same name send
   });
   const user = userEvent.setup();
   await renderWithApp(<TagsSection />);
-  const pencil = await screen.findByRole("button", { name: "Переименовать #метрология" });
-  await user.click(pencil);
+  const button = await screen.findByRole("button", { name: "Переименовать #метрология" });
+  expect(button).toHaveTextContent(/^Переименовать$/);
+  await user.click(button);
   const field = screen.getByRole("textbox", { name: "Новое имя тега #метрология" });
   expect(field).toHaveFocus();
   expect(field).toHaveValue("метрология");
@@ -242,7 +243,7 @@ test("a name another tag has asks to merge into the tag the service names", asyn
   expect(await screen.findByRole("status")).toHaveTextContent("#yfxer → #Научка. Изменено записей: 1");
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(db.records[0]?.tags).toEqual(["Научка"]);
-  // once the dialog is gone the focus is on the pencil of the merged tag
+  // once the dialog is gone the focus is on the button of the merged tag
   await waitFor(() => expect(screen.getByRole("button", { name: "Переименовать #Научка" })).toHaveFocus());
 });
 
@@ -310,8 +311,8 @@ test("Esc on the edit buttons cancels the edit only, and does nothing while the 
   expect(escaped).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", { name: "Переименовать #метрология" }));
   await user.type(screen.getByRole("textbox"), "x{Enter}");
-  // the check turns into a spinner; Esc while it runs keeps the edit
-  expect(await screen.findByRole("img", { name: "Загрузка" })).toBeInTheDocument();
+  // the field waits for the answer; Esc while it runs keeps the edit
+  await waitFor(() => expect(screen.getByRole("textbox")).toHaveAttribute("aria-busy", "true"));
   await user.keyboard("{Escape}");
   expect(screen.getByRole("textbox")).toBeInTheDocument();
   expect(escaped).not.toHaveBeenCalled();
