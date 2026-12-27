@@ -26,7 +26,7 @@ import { langOf, pickText, textLang } from "../../ui/lang";
 import { MOD } from "../../ui/platform";
 import { Window } from "../../ui/Window";
 import { CrystalTarget } from "../crystals/CrystalTarget";
-import { useCrystal } from "../crystals/choice";
+import { useTarget } from "../crystals/choice";
 import { AddFiles, CaptureFiles } from "./CaptureFiles";
 import { CaptureHighlight, type Mark, type MarkState } from "./CaptureHighlight";
 import {
@@ -93,8 +93,7 @@ export function QuickWrite({
   focusSearch: () => void;
 }) {
   const { t, i18n } = useTranslation();
-  const { writeId: crystalId, crystal, inbox, main } = useCrystal();
-  const target = crystal ?? (!crystalId ? (inbox ?? main) : null);
+  const { id: crystalId } = useTarget();
   const crystalNow = useRef(crystalId);
   crystalNow.current = crystalId;
   const qc = useQueryClient();
@@ -390,7 +389,7 @@ export function QuickWrite({
   });
   const records = (recordHits.data?.items ?? []).map((h) => ({ ref: h.ref, label: h.label ?? h.ref }));
   const same = twins(records.map((h) => h.label));
-  const tagPool = useTagPool(words, fresh && source === "tags");
+  const tagPool = useTagPool(words, fresh && source === "tags", crystalId);
   const options: Option[] = !fresh
     ? []
     : source === "tags"
@@ -803,7 +802,7 @@ export function QuickWrite({
             ? t(device.state === "saving" ? "quick.device_saving" : "quick.device_saved")
             : ""}
         </span>
-        {target && <CrystalTarget name={target.name} />}
+        <CrystalTarget />
         {(!home || Boolean(draft.text.trim()) || files.length > 0) && (
           <button
             type="button"

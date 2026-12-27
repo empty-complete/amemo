@@ -3,6 +3,7 @@ import { Link, useCanGoBack, useLocation, useNavigate, useRouter } from "@tansta
 import { lazy, Suspense, useMemo, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
+import { CrystalLabel } from "../../ui/CrystalLabel";
 import { type LangString, useText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { useCrystal } from "../crystals/choice";
@@ -36,12 +37,27 @@ const DeviationForm = lazy(() =>
 );
 
 /** Хлебные крошки новой заметки, как в Obsidian: папка, куда она ляжет, и «Новая заметка». */
-function NewCrumbs({ folder, crystal }: { folder: string; crystal: string | null }) {
+function NewCrumbs({
+  folder,
+  crystal,
+  place,
+}: {
+  folder: string;
+  crystal: string | null;
+  /** Кристалл, куда ляжет запись; один на всю базу не называется. */
+  place?: string;
+}) {
   const { t } = useTranslation();
   const parts = folder ? folder.split("/") : [];
   return (
     <div className="note__bar">
       <nav className="crumbs" aria-label={t("edit.new_where")}>
+        {place && (
+          <>
+            <CrystalLabel name={place} />
+            <span aria-hidden="true"> / </span>
+          </>
+        )}
         {parts.length ? (
           parts.map((name, i) => (
             <span key={parts.slice(0, i + 1).join("/")}>
@@ -145,7 +161,7 @@ function GenericNew({
   const refusal = useSyncExternalStore(watch, () => refusals.get(key));
   const aboutRec = useQuery({ ...q.record(about ?? ""), enabled: !!about });
   const question = useQuery({ ...q.record(answers ?? ""), enabled: !!answers });
-  const { writeId, inbox } = useCrystal();
+  const { writeId, inbox, main, crystals } = useCrystal();
   // a decision for a question is written into the question's crystal (a link stays inside one crystal)
   const crystal = (answers && question.data?.crystal?.id) || writeId || inbox?.id;
   // the editor stays while the forms of the crystal, known a moment later, are asked
@@ -178,6 +194,7 @@ function GenericNew({
       <NewCrumbs
         folder={folder === undefined ? newNoteFolder() : folder === "-" ? "" : folder}
         crystal={writeId}
+        place={crystals.length > 1 ? crystals.find((c) => c.id === (crystal ?? main?.id))?.name : undefined}
       />
       <RecordEditor
         crystal={crystal}

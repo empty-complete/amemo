@@ -292,7 +292,7 @@ export function RecordEditor(p: RecordEditorProps) {
   // what @ marks in the text: the kind chosen in Settings (person by default), named in the placeholder
   const [markKind] = useMentionKind();
   const kindNames = useKindVocab(p.crystal);
-  // the crystal the record is written to (useSubmit: the switcher's): «Уже есть» looks there; none chosen — everywhere
+  // the crystal the record is written to (useSubmit): «Уже есть» looks there; none chosen — everywhere
   const { writeId } = useCrystal();
   const markLabel = pickText(kindNames.data?.find((v) => v.code === markKind)?.label, lang) || markKind;
   const markName = markLabel.charAt(0).toLocaleLowerCase(lang) + markLabel.slice(1);

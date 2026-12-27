@@ -1,5 +1,5 @@
-// A new record begun at a folder of one crystal goes into that crystal: the remembered one may be a cloud
-// crystal, and the full editor does not name where it writes.
+// A new record begun at a folder of one crystal goes into that crystal; one begun where a crystal is only looked at
+// goes where the capture field says. The editor names the crystal in its crumbs.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -15,7 +15,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import type { ComponentProps } from "react";
-import { rememberCrystal } from "../../features/crystals/choice";
+import { rememberCrystal, rememberTarget } from "../../features/crystals/choice";
 import { NewRecord } from "../../features/write/NewRecord";
 import { flushAll, resetQueue } from "../../features/write/submitQueue";
 import { db } from "../../mocks/db";
@@ -26,7 +26,7 @@ import { Library } from "./Library";
 import { TopBar } from "./TopBar";
 
 const WORK = "0193b7c2-0000-7000-8000-00000000c001";
-const REMEMBERED = "0193b7c2-0000-7000-8000-00000000c002";
+const HOME = "0193b7c2-0000-7000-8000-00000000c002";
 const STATION = "atm:0193b7c2-5e1a-7d40-9f2e-000000000001";
 
 function Frame() {
@@ -45,7 +45,7 @@ function Page() {
   return path === "/new" ? <NewRecord {...(search as unknown as ComponentProps<typeof NewRecord>)} /> : null;
 }
 
-/** The window with the folder of «Работа» in its tree, while the other crystal is the remembered one. */
+/** The window with the folder of «Работа» in its tree, while thoughts go into the other crystal. */
 async function folderOfWork() {
   const root = createRootRoute({ component: Frame });
   const routes = ["/", "/records", "/atom/$ref", "/new"].map((path) =>
@@ -91,23 +91,34 @@ const own = (id: string, name: string) => ({ id, name, main: false, created_at: 
 
 beforeEach(() => {
   collapseAll();
-  db.crystals.push(own(WORK, "Работа"), own(REMEMBERED, "Дом"));
+  db.crystals.push(own(WORK, "Работа"), own(HOME, "Дом"));
   db.placement[STATION] = WORK;
-  rememberCrystal(REMEMBERED);
+  rememberTarget(HOME);
 });
 afterEach(() => {
   resetQueue();
   rememberCrystal(null);
+  rememberTarget(null);
   localStorage.clear();
 });
 
-test("N in the list of a folder writes into its crystal, the remembered one stays", async () => {
+test("N in the list of a folder writes into its crystal, the place of thoughts stays", async () => {
   const { router, folder } = await folderOfWork();
   await userEvent.click(folder);
   await waitFor(() => expect(router.state.location.search).toMatchObject({ crystal: WORK }));
   await userEvent.keyboard("n");
   expect(await written()).toBe(WORK);
-  expect(localStorage.getItem("amemo.crystal")).toBe(REMEMBERED);
+  expect(localStorage.getItem("amemo.crystal.target")).toBe(HOME);
+});
+
+test("N where a crystal is only looked at writes where the field says, and the editor names it", async () => {
+  const { router } = await folderOfWork();
+  await userEvent.click(await screen.findByRole("link", { name: /^Работа 1$/ }));
+  await waitFor(() => expect(router.state.location.search).toMatchObject({ crystal: WORK }));
+  await userEvent.keyboard("n");
+  const crumbs = within(await screen.findByRole("navigation", { name: "Куда ляжет новая заметка" }));
+  expect(crumbs.getByTitle("Дом")).toBeVisible();
+  expect(await written()).toBe(HOME);
 });
 
 test("the menu of a folder writes into the crystal of its branch, the crumb leads there too", async () => {

@@ -29,7 +29,8 @@ export const Route = createFileRoute("/new")({
       .optional()
       .catch(undefined),
   }),
-  // запись, начатая на странице одного кристалла, пишется в него: любой путь сюда берёт кристалл с собой
+  // запись, начатая в папке или у записи одного кристалла, пишется в него: путь сюда берёт кристалл с собой, кроме
+  // тех, что назвали его явно (TopBar: кристалл, выбранный только для просмотра, места новой записи не меняет)
   search: { middlewares: [retainSearchParams(["crystal"])] },
   component: function NewRoute() {
     const s = Route.useSearch();

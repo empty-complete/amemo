@@ -3281,29 +3281,18 @@ const scenes = {
     await page.locator(".crymenu [role=option]").filter({ hasText: "Obsidian" }).click();
     await idle(page);
     await page.waitForTimeout(600);
-    // K-08: one crystal chosen — the composer names where the note goes
+    // where the note goes is chosen in the pill of the field alone: the list has not changed it
     await page.locator("textarea[data-home-input]").fill(lines[0]);
-    await page.locator(".crystal-target").waitFor();
-    const target = page.locator(".crystal-target");
-    const compact = (await target.getAttribute("data-compact")) !== null;
+    const target = page.locator(".thought-composer .crystal-target");
+    if ((await target.textContent())?.includes("Obsidian"))
+      throw new Error("кристалл, выбранный в списке, стал местом новой записи");
+    await target.getByRole("button").click();
+    await page.locator(".crymenu [role=option]").filter({ hasText: "Obsidian" }).click();
+    await target.filter({ hasText: "Obsidian" }).waitFor();
     await shot(page, "31-crystal-home-one", {
       target: await box(target),
-      compact,
-      cut: await target.evaluate((el) =>
-        [...el.querySelectorAll(":scope > .crylabel .crylabel__name")].some(
-          (n) => n.scrollWidth > n.clientWidth,
-        ),
-      ),
+      cut: await target.locator(".crysel__value").evaluate((el) => el.scrollWidth > el.clientWidth),
     });
-    if (compact) {
-      // the glyph alone: its tooltip from the keyboard
-      for (let i = 0; i < 8; i++) {
-        await page.keyboard.press("Tab");
-        if (await page.locator(".crystal-target__glyph:focus").count()) break;
-      }
-      await page.locator(".icontip").waitFor();
-      await shot(page, "31-crystal-home-one-tip", { tip: await box(page.locator(".icontip")) });
-    }
     await page.locator("textarea[data-home-input]").fill("");
     await open(page, "/ui/records");
     await shot(page, "31-crystal-records-remembered", {

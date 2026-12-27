@@ -48,7 +48,7 @@ export const corePlugin: Plugin = {
       id: "amemo.new",
       title: { ru: "Полный редактор", en: "Full editor" },
       keys: "N",
-      run: ({ navigate }) => navigate("/new"),
+      run: () => placeStore.openQuick(),
     },
     {
       id: "amemo.review",

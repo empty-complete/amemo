@@ -2365,7 +2365,7 @@
     "others_few": "Other crystals: {{count}}",
     "others_many": "Other crystals: {{count}}",
     "others_other": "Other crystals: {{count}}",
-    "target": "The note goes to the crystal {{name}}",
+    "target": "Goes to",
     "list": "Crystals",
     "purpose_inbox": "your notes",
     "purpose_agent_inbox": "from agents",

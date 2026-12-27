@@ -28,10 +28,17 @@ export function TopBar({ onMenu }: { onMenu?: () => void } = {}) {
         if (!menuStore.get() && home && home.getClientRects().length) home.focus();
         else capture.current?.open();
       },
-      full: () => navigate({ to: "/new", search: { about: about ?? undefined } as never }),
+      full: () => {
+        // begun in a folder or about a record, it goes into the crystal of that page (routes/new.tsx); a crystal that
+        // is only looked at stays behind: the record goes where the capture field says
+        const { pathname, search: here } = router.state.location;
+        const placed = (here as { folder?: string }).folder !== undefined || pathname === "/new";
+        const search = about ? { about } : placed ? {} : { crystal: undefined };
+        void navigate({ to: "/new", search: search as never });
+      },
     });
     return () => placeStore.bindEditors(null);
-  }, [navigate, about]);
+  }, [navigate, about, router]);
   const menuOpen = useMenuOpen();
   const menuButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
