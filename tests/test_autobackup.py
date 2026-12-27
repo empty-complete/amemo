@@ -776,11 +776,17 @@ def make(service: Autobackup) -> dict:
     return service.view()
 
 
+def note(dsn: str, key: str, label: str) -> None:
+    with db.connect(dsn) as conn:
+        records.commit(conn, [Item("atom", {"ref": "@new", "kind": "lesson", "key": key, "label": {"ru": label},
+                                            "summary_plain": {"ru": f"{label}: после копии"}})], [], agent=AGENT)
+
+
 def tree(root: Path) -> dict[str, str]:
     return {p.relative_to(root).as_posix(): sha256(p.read_bytes()) for p in root.rglob("*") if p.is_file()}
 
 
-def test_a_copy_of_a_real_base_comes_back_whole(pgdb, tmp_path, docs):
+def test_a_copy_of_a_real_base_comes_back_whole(pgdb, tmp_path, docs, monkeypatch):
     src, dst, old = pgdb(), pgdb(), pgdb()
     filled = fill(src, tmp_path / "objects", docs)
     held = tmp_path / "state" / "held" / f"sha256-{sha256(b'%PDF held')}"
@@ -793,8 +799,7 @@ def test_a_copy_of_a_real_base_comes_back_whole(pgdb, tmp_path, docs):
         more = tmp_path / "ГОСТ.pdf"
         more.write_bytes(b"%PDF-1.4 more")
         objects.store_file(conn, store, more, "ГОСТ.pdf", agent=AGENT)
-        records.commit(conn, [Item("atom", {"ref": "@new", "kind": "lesson", "key": "new", "label": {"ru": "Новое"},
-                                            "summary_plain": {"ru": "После первой копии"}})], [], agent=AGENT)
+    note(src, "new", "Новое")
     assert make(service)["state"] == "idle"
     first, second = lists(chosen)
     data = check(second)
@@ -810,7 +815,17 @@ def test_a_copy_of_a_real_base_comes_back_whole(pgdb, tmp_path, docs):
     ok, log = validate(tmp_path / "back" / "objects")
     assert ok, log
     assert backup.restore(first, old, objects_root=tmp_path / "old" / "objects")["counts"]["atom"] == 3
-    assert backup.verify(chosen, src)["search"]["found"] is True
+    real_restore = backup.restore
+
+    def meanwhile(*args, **kwargs) -> dict:                              # the service makes a newer copy
+        done = real_restore(*args, **kwargs)
+        note(src, "late", "Позднее")
+        assert make(service)["state"] == "idle"
+        return done
+
+    monkeypatch.setattr(backup, "restore", meanwhile)
+    done = backup.verify(chosen, src)
+    assert (done["copy"], done["search"]["probe"]["query"], len(lists(chosen))) == (str(second), "Новое", 3)
 
 
 def test_a_copy_that_is_not_whole_or_not_known_is_not_restored(pgdb, tmp_path, docs):

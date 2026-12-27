@@ -1344,9 +1344,8 @@ def verify(source: Path, dsn: str, *, provider=None, scratch: Path | None = None
             stage = "restore"
             report = restore(source, temp_dsn, objects_root=workdir / "objects" if whole(source) else None)
             stage = "search"
-            listed = auto(source)
-            if listed is not None:
-                manifest = listed
+            if "copy" in report:                     # не auto ещё раз: служба могла уже положить копию новее
+                manifest = Path(report["copy"])
             elif source.is_dir():
                 manifest = _inside(source, _read_json(source / "manifest.json")["dump"]["manifest"], str(source))
             else:
