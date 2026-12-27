@@ -470,6 +470,21 @@ fieldset.docs-filters__set {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.docs-export__left {
+  width: 100%;
+}
+.docs-export__left p {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 0;
+  color: var(--muted, #888);
+  font-size: 13px;
+}
+.docs-export__left span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .docs-export__changed {
   display: flex;
   flex-wrap: wrap;

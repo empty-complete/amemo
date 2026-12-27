@@ -3,7 +3,8 @@
 // of the file) and opens it; «Ещё файл» adds a file amemo already knows to the card of this file (POST
 // /documents/{card}/files), chosen by its name among the documents. No path is typed here. Several cards may hold the
 // whole file (two entries of a list of references with one PDF): each stands here with its own «Страницы», which gives
-// that card its range, so a quote knows its work.
+// that card its range, so a quote knows its work. A card of a cloud crystal stands in the lists without a button: its
+// pages and files are not changed from here.
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -60,7 +61,7 @@ export function Parts({ o }: { o: ObjectView }) {
   const q = useDebounced(find.trim(), 250);
   const cards = o.cards ?? [];
   const wholes = cards.filter((c) => !c.part);
-  const whole = wholes[0];
+  const whole = wholes.find((c) => !c.cloud);
   const parts = cards.filter((c) => c.part);
   const id = (ref: string) => ref.replace(/^atm:/, "");
   const refresh = () => void client.invalidateQueries({ queryKey: ["object", o.id] });
@@ -117,7 +118,7 @@ export function Parts({ o }: { o: ObjectView }) {
     enabled: open === "file" && q.length > 0,
     queryFn: async () => data(await api.GET("/documents", { params: { query: { q } } })) as Rows,
   });
-  if (!cards.length) return null;
+  if (!parts.length && wholes.length < 2 && !whole) return null;
   const mine = o.id.replace(/^obj:/, "");
   const choices = (found.data?.items ?? []).filter((r) => r.object && r.kind === "file" && r.object !== mine);
   const err = part.error ?? own.error ?? file.error;
@@ -143,15 +144,17 @@ export function Parts({ o }: { o: ObjectView }) {
             {wholes.map((c) => (
               <li key={c.id}>
                 <Link {...recordPath(c.id)}>{c.label}</Link>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  aria-expanded={open === c.id}
-                  aria-label={`${t("docs.parts.pages")}: ${c.label}`}
-                  onPress={() => setOpen(open === c.id ? null : c.id)}
-                >
-                  {t("docs.parts.pages")}
-                </Button>
+                {!c.cloud && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-expanded={open === c.id}
+                    aria-label={`${t("docs.parts.pages")}: ${c.label}`}
+                    onPress={() => setOpen(open === c.id ? null : c.id)}
+                  >
+                    {t("docs.parts.pages")}
+                  </Button>
+                )}
                 {open === c.id && (
                   <Pages
                     what={t("docs.card.do.save")}

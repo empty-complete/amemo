@@ -17,14 +17,21 @@ export async function addBytes(file: File, source: "drop" | "picker" | "capture"
   return response.json();
 }
 
-export type Dropped = { added: number; refused: { name: string; error: unknown }[] };
+export type Dropped = {
+  added: number;
+  refused: { name: string; error: unknown }[];
+  /** A file was not found on the disk, and a limit stopped the search: not every folder was searched. */
+  cut: boolean;
+};
 
 /** Many files one after another: a refused file (too large, empty) is named and the next ones still go. */
 export async function addAll(files: File[], source: "drop" | "picker"): Promise<Dropped> {
-  const out: Dropped = { added: 0, refused: [] };
+  const out: Dropped = { added: 0, refused: [], cut: false };
   for (const file of files) {
     try {
-      out.added += (await addBytes(file, source)).added.length;
+      const { added } = await addBytes(file, source);
+      out.added += added.length;
+      if (added.some((a) => a.cut)) out.cut = true;
     } catch (error) {
       out.refused.push({ name: file.name, error });
     }

@@ -1,8 +1,9 @@
 """Файл переехал или изменился (литература, lit-9; спецификация, разделы 6.5 и 6.6).
 
-  relocate(conn, store, object_id, n, agent=…) — при открытии место не отвечает: файл с тем же именем и размером,
-    потом с тем же отпечатком — в той же папке, в папке документов, в папках других известных файлов. Нашёл —
-    новое место, старое помечено ушедшим. Путь к файлу или None.
+  relocate(conn, store, object_id, n, agent=…, cut=…) — при открытии место не отвечает: файл с тем же именем и
+    размером, потом с тем же отпечатком — в той же папке, в папке документов, в папках других известных файлов.
+    Нашёл — новое место, старое помечено ушедшим. Путь к файлу или None; искал не везде (held.SEARCH_MAX,
+    held.FOLDERS_MAX) — отметка в cut.
   bind(conn, store, object_id, n, file, agent=…) — «Указать»: тот же отпечаток — место записано; другой — MovedError
     other_file («Это другой файл.»).
   find_folder(conn, store, folder, agent=…, also=…) — «Найти», первый шаг: по отпечатку; (найдено, искали):
@@ -15,7 +16,7 @@
   new_version(conn, store, object_id, file, agent=…) — тот же путь, новые байты: новая версия того же объекта, без
     копии; тот же текст (same_text) — пунктов нет, иначе source_changed.
   check_all(conn, store, agent=…) — «Проверить файлы»: все места по нажатию; быстрая проверка (размер и время),
-    отпечаток заново только у изменившихся. {"not_found": 3, "changed": 1}."""
+    отпечаток заново только у изменившихся. {"not_found": 3, "changed": 1}, и "cut": True, если искали не везде."""
 from __future__ import annotations
 
 import logging
@@ -28,6 +29,7 @@ from pathlib import Path
 import psycopg
 
 from . import cards, copies, held, objects, places, review, same_quotes, same_text
+from .doc_jobs import FOLDER_MAX
 from .ocfl_store import ObjectStore
 
 log = logging.getLogger(__name__)
@@ -55,7 +57,7 @@ def _version(conn, object_id, n):
 def _gone_folders(conn, object_id, n) -> list[Path]:
     out = []
     for host, value in conn.execute("SELECT host, value FROM object_place WHERE object_id = %s AND n = %s AND "
-                                    "kind = 'path' ORDER BY added_at DESC LIMIT 20", (object_id, n)).fetchall():
+                                    "kind = 'path' ORDER BY added_at DESC", (object_id, n)).fetchall():
         path = places.path_of(host, value)
         if path is not None and Path(path).parent.is_dir():
             out.append(Path(path).parent)
@@ -72,21 +74,25 @@ def _note(conn, object_id, n, file: Path, agent: str) -> None:
         places.note(conn, object_id, n, file, added_by=agent, at=at)
 
 
+def _once(folders: list[Path]) -> list[Path]:
+    unique: dict[str, Path] = {}
+    for folder in folders:
+        unique.setdefault(os.path.normcase(str(folder)), folder)
+    return list(unique.values())
+
+
 def relocate(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID | str, n: int, *,
-             agent: str = "person:local") -> Path | None:
+             agent: str = "person:local", cut: list | None = None) -> Path | None:
     object_id = objects.object_uuid(object_id)
     digest, size, name = _version(conn, object_id, n)
     if size is None:
         return None
-    folders = _gone_folders(conn, object_id, n) + held._folders(conn, store.docs)
-    seen, unique = set(), []
-    for folder in folders:
-        key = os.path.normcase(str(folder))
-        if key not in seen:
-            seen.add(key)
-            unique.append(folder)
-    found = held._search(unique, name or "", size, digest)
+    stopped: list = []
+    folders = _once(_gone_folders(conn, object_id, n) + held._folders(conn, store.docs, cut=stopped))
+    found = held._search(folders, name or "", size, digest, cut=stopped)
     if found is None:
+        if stopped and cut is not None:
+            cut.append(True)
         return None
     _note(conn, object_id, n, found, agent)
     return found
@@ -146,29 +152,21 @@ def put_back(conn, object_id, n: int) -> int | None:
 
 
 def find_folder(conn: psycopg.Connection, store: ObjectStore, folder: Path, *, agent: str,
-                also: uuid.UUID | None = None, left: list | None = None,
-                cut: list | None = None) -> tuple[int, int]:
-    """left получает id файлов, которых в папке не нашлось: их ищет второй шаг (same_work). Папка обходится один раз
-    на все файлы; предел — как у «Папка» (doc_jobs.FOLDER_MAX), и остановка на нём отмечается в cut, если нашлось не
-    всё."""
-    from .doc_jobs import FOLDER_MAX
+                also: uuid.UUID | None = None, left: list | None = None, cut: list | None = None) -> tuple[int, int]:
+    """left получает id файлов, которых в папке не нашлось: их ищет второй шаг (same_work). Папку назвал человек:
+    предел — doc_jobs.FOLDER_MAX, поиск, остановленный на нём, отмечается в cut."""
     missing = _not_found(conn, store, also)
-    stopped: list = []
-    sized: dict[int, list[Path]] = {}
-    if missing:
-        for size, file in held._sized(Path(folder), {row[3] or 0 for row in missing}, limit=FOLDER_MAX, cut=stopped):
-            sized.setdefault(size, []).append(file)
+    there = held._search_all([Path(folder)], [(digest, name or "", size or 0) for _, _, digest, size, name in missing],
+                             limit=FOLDER_MAX, cut=cut)
     found = 0
-    for object_id, n, digest, size, name in missing:
-        file = held.pick(sized.get(size or 0, []), name or "", digest)
+    for object_id, n, digest, _, _ in missing:
+        file = there.get(digest)
         if file is not None:
             _note(conn, object_id, n, file, agent)
             _recheck_quietly(conn, store, digest, agent=agent)
             found += 1
         elif left is not None:
             left.append(object_id)
-    if stopped and found < len(missing) and cut is not None:
-        cut.append(True)
     return found, len(missing)
 
 
@@ -433,9 +431,22 @@ def look_again(conn: psycopg.Connection, store: ObjectStore, *, agent: str, only
 
 
 def check_all(conn: psycopg.Connection, store: ObjectStore, *, agent: str) -> dict:
+    """Описание модуля. Потерянные файлы ищутся там же, где при открытии (relocate), но все за один обход папок,
+    поэтому предел папки — как у «Найти»."""
     changed = look_again(conn, store, agent=agent)
+    lost = _not_found(conn, store)
+    cut: list = []
+    found: dict[str, Path] = {}
+    if lost:
+        folders = [folder for object_id, n, _, _, _ in lost for folder in _gone_folders(conn, object_id, n)]
+        found = held._search_all(
+            _once(folders + held._folders(conn, store.docs, cut=cut)),
+            [(digest, name or "", size) for _, _, digest, size, name in lost if size is not None],
+            limit=FOLDER_MAX, cut=cut)
     not_found = 0
-    for object_id, n, _, _, _ in _not_found(conn, store):
-        if relocate(conn, store, object_id, n, agent=agent) is None:
+    for object_id, n, digest, _, _ in lost:
+        if digest in found:
+            _note(conn, object_id, n, found[digest], agent)
+        else:
             not_found += 1
-    return {"not_found": not_found, "changed": changed}
+    return {"not_found": not_found, "changed": changed, **({"cut": True} if cut and not_found else {})}

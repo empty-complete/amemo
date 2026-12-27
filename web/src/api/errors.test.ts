@@ -1,4 +1,4 @@
-import { ApiError, problemFromResponse, problemText } from "./errors";
+import { ApiError, offlineError, problemFromResponse, problemText } from "./errors";
 import "../features/chat/dialogue-i18n/CatalystTexts";
 
 test("problem+json становится ApiError с кодом и замечаниями", async () => {
@@ -106,6 +106,15 @@ test("заголовок — по коду на языке интерфейса;
   expect(problemText(rules)).toBe(
     "Заметка не проходит правила заметок Каталиста: в ней номер записи — дайте ссылку на запись; в ней код или обратные кавычки.",
   );
+  // a file that moved was looked for, but a limit stopped the search: the words say so
+  const away = { status: 404, code: "not_found", detail: "no file" };
+  expect(problemText(await problem(away, 404))).toBe("Не найдено: no file");
+  expect(problemText(await problem({ ...away, cut: true }, 404))).toBe(
+    "Не найдено: no file. Искали не везде.",
+  );
+  // no answer: the words of the browser are not shown
+  const offline = offlineError(new TypeError("Failed to fetch"));
+  expect(problemText(offline)).toBe(offline.title);
   const unknown = await problem({ title: "Teapot", status: 418, code: "brand_new" }, 418);
   expect(unknown.title).toBe("Teapot");
   // без code — ответ не от службы amemo: его заголовок точнее общего по статусу

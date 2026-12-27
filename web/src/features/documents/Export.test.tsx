@@ -70,6 +70,47 @@ test("«Экспорт» в «Ещё» берёт все карточки; за�
   await waitFor(() => expect(asked).toEqual([{ source: { all: true }, format: "bibtex", paths: false }]));
 });
 
+test("«Сохранить», «В папку» and «Обновить» name what is not in the file; else no line", async () => {
+  localStorage.clear();
+  let apart: object = {};
+  server.use(
+    http.get("*/api/v1/references/files", () => HttpResponse.json({ items: [FILE] })),
+    http.post("*/api/v1/references/export", () =>
+      HttpResponse.json({
+        text: "",
+        name: "references.bib",
+        mime: "application/x-bibtex",
+        count: 4,
+        ...apart,
+      }),
+    ),
+    http.post("*/api/v1/references/files", () => HttpResponse.json({ ...FILE, ...apart })),
+    http.post("*/api/v1/references/files/:id/refresh", () => HttpResponse.json({ ...FILE, ...apart })),
+  );
+  const saved = vi.fn(() => "blob:x");
+  URL.createObjectURL = saved;
+  URL.revokeObjectURL = () => {};
+  const user = userEvent.setup();
+  await renderWithApp(<Export source={{ all: true }} onClose={() => {}} />);
+  const save = await screen.findByRole("button", { name: "Сохранить" });
+  await user.click(save);
+  await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(save).toBeEnabled());
+  expect(screen.queryByText(/Не вошли|Без пути/)).toBeNull();
+  apart = { left: ["proc.pdf"], no_path: 3 };
+  await user.click(save);
+  expect(await screen.findByText("Не вошли: proc.pdf")).toBeInTheDocument();
+  expect(screen.getByText("Без пути: 3")).toBeInTheDocument();
+  apart = { missing: ["smith2020"], no_path: 2 };
+  await user.type(screen.getByLabelText("Путь"), "/home/u/article");
+  await user.click(screen.getByRole("button", { name: "В папку" }));
+  expect(await screen.findByText("Не вошли: @smith2020")).toBeInTheDocument();
+  expect(screen.getByText("Без пути: 2")).toBeInTheDocument();
+  apart = { no_path: 1 };
+  await user.click(screen.getByRole("button", { name: "Обновить" }));
+  expect(await screen.findByText("Без пути: 1")).toBeInTheDocument();
+});
+
 test("a remembered file changed elsewhere asks «Заменить» or «Сохранить рядом»", async () => {
   const how: unknown[] = [];
   server.use(

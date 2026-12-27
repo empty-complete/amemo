@@ -324,6 +324,8 @@
       "pandoc": "Pandoc, Obsidian · .json",
       "paths": "С путями",
       "changed": "Файл изменён не amemo.",
+      "left": "Не вошли: {{names}}",
+      "no_path": "Без пути: {{count}}",
       "do": {
         "export": "Экспорт",
         "save": "Сохранить",

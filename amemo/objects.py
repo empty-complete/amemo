@@ -399,11 +399,12 @@ def _edition_file(conn, docs: Path | None, object_id: uuid.UUID, row, forbidden:
 
 
 def locate(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID | str, n: int, *,
-           among: list | None = None, online: bool = False) -> Path:
+           among: list | None = None, online: bool = False, cut: list | None = None) -> Path:
     """Файл версии n: копия в хранилище, потом файл папки документов с тем же размером и отпечатком (правила — выше).
     among — объекты, у которых можно взять те же байты (None — любые с этим digest); сама версия — всегда. Нет
     версии — ObjectError not_found, версия без файла — ObjectError invalid, байтов нигде нет — NotHere; файл облачного
-    диска есть только в сети — тоже NotHere, кроме online (человек нажал «Открыть»: диск скачает файл)."""
+    диска есть только в сети — тоже NotHere, кроме online (человек нажал «Открыть»: диск скачает файл). cut — отметка,
+    что переехавший файл искали не везде (moved.relocate)."""
     object_id = object_uuid(object_id)
     found, how = _find(conn, store, object_id, n, among=among, ask_zotero=True, online=online)
     if how == "not_downloaded" and not online:
@@ -414,7 +415,7 @@ def locate(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID | 
         # folder and the folders of other known files (lit-9, 6.5); only outside a transaction: it writes the place
         from . import moved
         try:
-            found = moved.relocate(conn, store, object_id, n)
+            found = moved.relocate(conn, store, object_id, n, cut=cut)
         except (moved.MovedError, OSError):
             found = None
     if found is None:

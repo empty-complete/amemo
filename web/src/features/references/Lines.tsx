@@ -2,6 +2,7 @@
 // window only: the copied and saved text is the lines without them.
 import { useTranslation } from "react-i18next";
 import type { ReferenceList } from "../../api/references";
+import { namesText } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 
 const MARK: Record<string, string> = {
@@ -10,9 +11,6 @@ const MARK: Record<string, string> = {
   translit: "refs.translit",
 };
 
-/** So many names of files left out are written; the rest is a number. */
-const NAMED = 5;
-
 export function Lines({
   lines,
   missing = [],
@@ -20,11 +18,10 @@ export function Lines({
 }: {
   lines: ReferenceList["lines"];
   missing?: string[];
-  /** Cited files whose work is not in the list. */
+  /** Cited files whose work is not in the list, and chosen rows without a card. */
   left?: string[];
 }) {
   const { t } = useTranslation();
-  const names = left.slice(0, NAMED).join(", ") + (left.length > NAMED ? ` +${left.length - NAMED}` : "");
   const absent = (
     <>
       {missing.length > 0 && (
@@ -38,7 +35,7 @@ export function Lines({
       {left.length > 0 && (
         <p className="refs__missing">
           <Icon name="warn" />
-          <span>{t("refs.left", { names })}</span>
+          <span>{t("refs.left", { names: namesText(left) })}</span>
         </p>
       )}
     </>

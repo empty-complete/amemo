@@ -58,9 +58,12 @@ function save(list: ReferenceList) {
 
 export default function ReferenceWindow({
   source: given,
+  left = [],
   onClose,
 }: {
   source: ReferenceSource;
+  /** Names of what was chosen and has no card (references/open.tsx). */
+  left?: string[];
   onClose: () => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -182,7 +185,11 @@ export default function ReferenceWindow({
                 {t("refs.failed")}
               </p>
             ) : list ? (
-              <Lines lines={list.lines} missing={list.missing} left={list.left} />
+              <Lines
+                lines={list.lines}
+                missing={list.missing}
+                left={[...(text?.trim() ? [] : left), ...(list.left ?? [])]}
+              />
             ) : running ? (
               <p className="refs__progress" role="status">
                 <span>{t("refs.done", { done: count(running.done), total: count(running.total) })}</span>

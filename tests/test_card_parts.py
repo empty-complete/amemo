@@ -6,6 +6,7 @@ from amemo import cards, check, moved, places
 from amemo.check import Proposal
 from amemo.ids import uuid7
 from test_service_write import PERSON, V1
+from versions_support import cloud_crystal
 
 pytest_plugins = ["test_service_write"]
 
@@ -115,6 +116,16 @@ def test_two_whole_cards_of_one_file_get_pages_of_their_own_and_the_list_names_t
     assert client.post(url, json={"pages": "3-4", "object": src["object"], "own": True}).status_code == 422
     assert cards.holder(kb, src["object"][4:], src["object_version"], 4) == f"atm:{second}"
     assert cards.holder(kb, src["object"][4:], src["object_version"], 8) == f"atm:{first}"
+
+    # a card of a cloud crystal is marked: the page showed it buttons that ended in 404
+    assert not [c for c in obj["cards"] if "cloud" in c]
+    lab = cloud_crystal(kb)
+    kb.execute("UPDATE atom SET crystal = %s WHERE id = %s", (lab, first))
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal, role) VALUES (%s, 'lab', 'https://team.example', "
+               "'amt_x', %s, 'member')", (uuid7(), lab))
+    obj = client.get(f"{V1}/objects/{src['object'][4:]}").json()
+    assert {c["id"]: c.get("cloud") for c in obj["cards"]} == {f"atm:{first}": True, f"atm:{second}": None}
+    assert client.post(f"{V1}/documents/{first}/parts", json={"pages": "3-5"}).status_code == 404
 
 
 def test_another_file_adds_a_known_file_to_the_card_once(start, tmp_path):

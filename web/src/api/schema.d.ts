@@ -134,7 +134,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** A reference list (literature 8.4): the cards the records refs cite (a record that is a card is itself), the cards of the records of a folder or of a tag, the cards with the labels keys or the labels of an article text, or every card (all), in citation order, printed in a style. Without style the last choice. More than 300 cards: 202 with a job (GET /references/list/{id}; «Стоп» is POST /documents/jobs/{id}/stop). 409 style_unknown — the style is removed or unknown (styles names the ones there are); 422 style_broken — the style did not print. Off on a team server */
+        /** A reference list (literature 8.4): the cards the records refs cite (a record that is a card is itself), the cards of the records of a folder or of a tag, the cards with the labels keys or the labels of an article text, or every card (all), in citation order, printed in a style. Without style the last choice. More than 300 cards: 202 with a job (GET /references/list/{id}; «Стоп» is POST /documents/jobs/{id}/stop). 409 style_unknown — the style is removed or unknown (styles names the ones there are); 422 style_broken — the style did not print; 413 too_large — more than 20 000 refs or keys. Off on a team server */
         post: operations["makeReferenceList"];
         delete?: never;
         options?: never;
@@ -7527,6 +7527,8 @@ export interface components {
                  * @enum {string}
                  */
                 state?: "in_place" | "no_place";
+                /** @description With no_place: not every folder was searched, a limit stopped it */
+                cut?: boolean;
             }[];
             refused: {
                 name: string;
@@ -8981,7 +8983,7 @@ export interface components {
             ru?: string;
             en?: string;
         };
-        /** @description RFC 9457; кроме полей ниже — расширения по code (by и at у review_closed, missing и collisions у подборок…) */
+        /** @description RFC 9457; кроме полей ниже — расширения по code (by и at у review_closed, missing и collisions у подборок, cut у открытия: переехавший файл искали не везде…) */
         Problem: {
             type: string;
             title: string;
@@ -10729,6 +10731,8 @@ export interface components {
                 label: string;
                 part: string | null;
                 short: string;
+                /** @description A card of a cloud crystal: it takes no pages and no file from here; absent for an own card */
+                cloud?: boolean;
             }[];
             /** @description У файла из Zotero (lit-35): место Zotero последней версии — для «В Zotero» (zotero://select, zotero://open-pdf) и строки «В корзине Zotero.»; только местный API */
             zotero?: {
@@ -12478,6 +12482,12 @@ export interface components {
             name: string;
             mime: string;
             count: number;
+            /** @description Labels of the text that no card has; absent when none */
+            missing?: string[];
+            /** @description Names of the cited files whose work is not in the export; absent when none */
+            left?: string[];
+            /** @description With paths: cards with a file of their own that went out without a path; absent when none */
+            no_path?: number;
         };
         ImportUnread: {
             /** @description the line of the file where the entry starts (CSL-JSON: the number of the item) */
@@ -12536,6 +12546,12 @@ export interface components {
             written_at?: string | null;
             /** @description false — this computer cannot reach the folder (another side) */
             reachable: boolean;
+            /** @description When the file was written now: labels of the text that no card has; absent when none */
+            missing?: string[];
+            /** @description When the file was written now: names of the cited files whose work is not in the export; absent when none */
+            left?: string[];
+            /** @description When the file was written now with paths: cards with a file of their own that went out without a path; absent when none */
+            no_path?: number;
         };
         StyleTableChange: {
             styles: components["schemas"]["ReferenceStyle"][];
@@ -14041,7 +14057,7 @@ export interface operations {
                         found?: number;
                         /** @description Documents that were not found (lit-9) */
                         total?: number;
-                        /** @description The search stopped at a limit (files of the folder, time, offers): a narrower folder is needed */
+                        /** @description The search stopped at a limit (entries of the folder, time), or only the first files of other are offered: a narrower folder is needed */
                         cut?: boolean;
                         /** @description «Другой файл той же работы»: only when object was sent and something fits; an offer waits an hour */
                         other?: {
@@ -14184,6 +14200,8 @@ export interface operations {
                     "application/json": {
                         not_found: number;
                         changed: number;
+                        /** @description Files are not found and not every folder was searched, a limit stopped it */
+                        cut?: boolean;
                     };
                 };
             };
@@ -19272,6 +19290,18 @@ export interface operations {
                 };
                 content: {
                     "application/octet-stream": string;
+                };
+            };
+            /** @description The file is not here. A plain line for a tab of the browser and for a file of a cloud crystal */
+            404: {
+                headers: {
+                    /** @description A limit stopped the search for the moved file, as the extension cut of the problem says: HEAD has no body */
+                    "X-Amemo-Cut"?: "1";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                    "text/plain": string;
                 };
             };
             default: components["responses"]["Problem"];

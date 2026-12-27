@@ -130,8 +130,9 @@ export function FileBlock({
   const info = o.pages ? t("docs.file.info", { type, pages: o.pages, size }) : `${type} · ${size}`;
   const app = Boolean(desktop()) && owner;
   const err = open.error ?? reveal.error ?? agents.error ?? forget.error ?? copy.error;
-  // the card of the whole file; a card of a cloud crystal takes no file from here
-  const card = o.cloud ? undefined : o.cards?.find((c) => !c.part)?.id.replace(/^atm:/, "");
+  // the own card of the whole file, also when the file itself was sent to a cloud crystal; a card of a cloud crystal
+  // takes no file from here
+  const card = o.cards?.find((c) => !c.part && !c.cloud)?.id.replace(/^atm:/, "");
   return (
     <section className="widget file-block" aria-label={t("docs.file.title")}>
       <h2>{t("docs.file.title")}</h2>

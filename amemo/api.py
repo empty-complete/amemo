@@ -146,11 +146,13 @@ class StoreUnavailable(RuntimeError):
 
 class CopyMissing(objects.ObjectError):
     """Корень хранилища на месте, а копии версии нет (файл удалён вручную, инвентарь не сходится). У службы — 404
-    not_found и предупреждение в журнал: это порча хранилища, а не ошибка запроса; where — только для журнала."""
+    not_found и предупреждение в журнал: это порча хранилища, а не ошибка запроса; where — только для журнала. cut —
+    предел остановил поиск переехавшего файла (moved.relocate): искали не везде."""
 
-    def __init__(self, message: str, *, where: str):
+    def __init__(self, message: str, *, where: str, cut: bool = False):
         super().__init__(message, code="not_found")
         self.where = where
+        self.cut = cut
 
 
 # --- разбор параметров ---
@@ -1283,11 +1285,16 @@ def _object_card(conn: psycopg.Connection, view: dict, store: ObjectStore | None
             from . import moved     # the last version is lost: a version put back at its path stands for the file
             if (back := moved.put_back(conn, objects.object_uuid(view["id"]), versions[-1]["n"])) is not None:
                 extra["back"] = back
-        # карточки файла с диапазоном part: «Страницы» блока файла и карточка черновика «В запись» (lit-19)
+        # карточки файла с диапазоном part: «Страницы» блока файла и карточка черновика «В запись» (lit-19); cloud —
+        # карточка облачного кристалла: диапазон и файл ей отсюда не дать (cards_fill._card), кнопок у неё нет
         held = cards.file_cards(conn, objects.object_uuid(view["id"]))
         names = _labels(conn, [c["id"] for c in held])
+        theirs = {f"atm:{r[0]}" for r in conn.execute(
+            "SELECT a.id FROM atom a WHERE a.id = ANY(%s::uuid[]) AND EXISTS (SELECT 1 FROM remote rm "
+            "WHERE rm.crystal = a.crystal)", ([c["id"][4:] for c in held],)).fetchall()} if held else set()
         extra["cards"] = [{"id": c["id"], "label": names[c["id"]]["label"], "part": c["part"],
-                           "short": cards.short(c["payload"]["bib"], lang.current() or "ru")} for c in held]
+                           "short": cards.short(c["payload"]["bib"], lang.current() or "ru"),
+                           **({"cloud": True} if c["id"] in theirs else {})} for c in held]
         last = versions[-1]["n"] if versions else None
         if last is not None and conn.execute("SELECT to_regclass('zotero_item')").fetchone()[0] is not None:
             from .zotero import files as zotero_files
@@ -1306,7 +1313,7 @@ class Content:
     inline: bool          # тип из белого списка — как есть; иначе application/octet-stream на скачивание
 
 
-def _store_failure(conn, store: ObjectStore, oid: uuid.UUID, n: int, error) -> Exception:
+def _store_failure(conn, store: ObjectStore, oid: uuid.UUID, n: int, error, *, cut: bool = False) -> Exception:
     """Почему файла нет: у базы были копии, а корня хранилища нет — StoreUnavailable (503); иначе — CopyMissing
     (404): ни копии, ни файла с этим содержимым в папке документов."""
     root = Path(store.root)
@@ -1314,7 +1321,7 @@ def _store_failure(conn, store: ObjectStore, oid: uuid.UUID, n: int, error) -> E
         return StoreUnavailable("the file store is not connected: AMEMO_DATA has no OCFL root — check that the data "
                                 "volume is mounted", where=f"{root}: no {STORE_MARK}")
     return CopyMissing(f"obj:{oid}: version {n} is not here — no copy in the store and no file with its content in "
-                       f"the documents folder", where=str(error))
+                       f"the documents folder", where=str(error), cut=cut)
 
 
 def _copy(conn, store: ObjectStore, oid: uuid.UUID, n: int, *, online: bool = False) -> Path:
@@ -1324,6 +1331,7 @@ def _copy(conn, store: ObjectStore, oid: uuid.UUID, n: int, *, online: bool = Fa
     человек: файл, который облачный диск держит только в сети, тоже читается."""
     from . import same_text
 
+    cut: list = []
     try:
         others = same_text.kin(conn, oid, n)
         if others:
@@ -1331,9 +1339,9 @@ def _copy(conn, store: ObjectStore, oid: uuid.UUID, n: int, *, online: bool = Fa
                 found, how = objects._find(conn, store, oid, m, ask_zotero=True, online=online)
                 if found is not None and (online or how != "not_downloaded"):
                     return found
-        return objects.locate(conn, store, oid, n, online=online)
+        return objects.locate(conn, store, oid, n, online=online, cut=cut)
     except (StoreError, OSError) as e:
-        raise _store_failure(conn, store, oid, n, e) from e
+        raise _store_failure(conn, store, oid, n, e, cut=bool(cut)) from e
 
 
 def _check_object_version(conn, oid, version):

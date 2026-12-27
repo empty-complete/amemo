@@ -72,6 +72,12 @@ export function offlineError(cause: unknown): ApiError {
  * в русском интерфейсе впереди идёт заголовок по коду на русском, за ним подробность службы как есть. Подробность
  * уже по-русски (служба прежней версии) или интерфейс английский — она одна. */
 export function problemText(err: ApiError): string {
+  const text = plainText(err);
+  // a file that moved was looked for, but a limit stopped the search: it may still lie somewhere
+  return err.extra.cut === true ? `${text.replace(/\.$/, "")}. ${i18n.t("error.partly")}` : text;
+}
+
+function plainText(err: ApiError): string {
   // a refused note names the rules it breaks (problem extension rules), in the language of the screen
   const rules = Array.isArray(err.extra.rules)
     ? err.extra.rules
@@ -85,7 +91,8 @@ export function problemText(err: ApiError): string {
   // него («.: the owner turned off…») только мешает — и в английском интерфейсе показывается он, а не подробность
   const words = err.code && err.detail === err.code.replaceAll("_", " ");
   const own = !!err.code && i18n.exists(`error.code.${err.code}`);
-  if (!err.detail || (own && (words || /[.!?]$/.test(err.title)))) return err.title;
+  // no answer at all: the detail is the browser's own («Failed to fetch»), it tells the person nothing
+  if (!err.detail || err.status === 0 || (own && (words || /[.!?]$/.test(err.title)))) return err.title;
   if (i18n.language !== "ru" || russian(err.detail)) return err.detail;
   return `${err.title}: ${err.detail}`;
 }

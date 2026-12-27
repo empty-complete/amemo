@@ -158,6 +158,7 @@ test("6.5: a lost file reads «Файл не найден» with «Указат�
   await renderWithApp(<SourcePanel sources={[source({})]} active={0} onActive={() => {}} />);
   const lost = await screen.findByText("Файл не найден");
   expect(lost.closest(".status")).toHaveAttribute("data-tone", "wait");
+  expect(screen.queryByText("Искали не везде.")).toBeNull();
   expect(await screen.findByRole("button", { name: "Указать" })).toBeInTheDocument();
   expect(screen.getAllByText("В-2 завышает влажность при обмерзании")).toHaveLength(1);
   expect(screen.queryByText("Превью нет")).toBeNull();
@@ -184,6 +185,17 @@ test("6.5: a quote of a lost file shows its page in another file of the same wor
   // the file of the source is still lost, and the verdict is still about it
   expect(screen.getByText("Файл не найден")).toBeInTheDocument();
   expect(screen.getAllByText("Страница PDF")).toHaveLength(1);
+});
+
+test("6.5: a search that a limit stopped says «Искали не везде.» under «Файл не найден»", async () => {
+  const cut = { status: 404, headers: { "X-Amemo-Cut": "1" } };
+  server.use(
+    http.get("/api/v1/objects/:id", () => HttpResponse.json(fileView("not_found"))),
+    http.head("/api/v1/objects/:id/versions/:n/content", () => new HttpResponse(null, cut)),
+  );
+  await renderWithApp(<SourcePanel sources={[source({})]} active={0} onActive={() => {}} />);
+  expect(await screen.findByText("Файл не найден")).toBeInTheDocument();
+  expect(screen.getByText("Искали не везде.")).toBeInTheDocument();
 });
 
 test("6.5: a moved file the service finds by itself is not called lost", async () => {

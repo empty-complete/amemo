@@ -151,6 +151,8 @@ async def endpoint(request):
                 if len(works) > OFFERS:
                     cut.append(True)
                 other = _offer(conn, works[:OFFERS])
+                if len(works) > OFFERS:         # the rest is not offered: a narrower folder shows it
+                    cut.append(True)
             return {"bound": bound, "found": found, "total": total, "cut": bool(cut),
                     **({"other": other} if other else {})}
         if path.endswith("/save"):

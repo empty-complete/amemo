@@ -2,7 +2,7 @@
 
 POST /objects/{id}/versions/{n}/place — «Указать»: билет окна выбора (вид file) или один путь в браузере; тот же
   отпечаток — место записано, другой — 409 other_file («Это другой файл.»); билет тогда остаётся для «Ещё файл».
-POST /documents/check — «Проверить файлы»: {"not_found": 3, "changed": 1}.
+POST /documents/check — «Проверить файлы»: {"not_found": 3, "changed": 1}; "cut": true — искали не везде.
 POST /documents/find (http_held) — «Найти» теперь ищет и документы, которые не нашлись: {"found", "total"}.
 Всё — только человек своей службы; на сервере команды нет."""
 from __future__ import annotations

@@ -1,6 +1,6 @@
 // lit-17b. The bar of chosen rows: П6.8 — «Удалить» only for rows «Без места», and in a mixed choice its question
 // names their number; «Верно» only for drafts; «Убрать» asks first and names the records that stop it.
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { expect, test, vi } from "vitest";
@@ -84,6 +84,41 @@ test("«Верно» не берёт облачную карточку: её с�
   alone.unmount();
   await renderWithApp(<DocumentRow doc={cloud} />);
   expect(await screen.findByRole("img", { name: "В облачном кристалле" })).toBeInTheDocument();
+});
+
+test("«Экспорт» и «Список» называют выбранные строки без карточки и не отправляют их", async () => {
+  const user = userEvent.setup();
+  const sent: unknown[] = [];
+  const apa = { id: "apa", origin: "shipped", name: "APA 7", name_en: "APA 7", updated: "2026-12-26" };
+  const list = { style: "apa", sorts: true, cyrillic: false, order: "cited", language: "en", missing: [] };
+  server.use(
+    http.get("*/api/v1/references/files", () => HttpResponse.json({ items: [] })),
+    http.post("*/api/v1/references/export", async ({ request }) => {
+      sent.push(((await request.json()) as { source: unknown }).source);
+      return HttpResponse.json({ text: "", name: "references.bib", mime: "application/x-bibtex", count: 1 });
+    }),
+    http.get("*/api/v1/references/styles", () =>
+      HttpResponse.json({ styles: [{ ...apa, purpose: null, sorts: true, own_locale: false }], last: "apa" }),
+    ),
+    http.post("*/api/v1/references/list", async ({ request }) => {
+      sent.push(((await request.json()) as { refs: unknown }).refs);
+      return HttpResponse.json({ ...list, left: ["proc.pdf"], lines: [], text: "", html: "", latex: "" });
+    }),
+  );
+  URL.createObjectURL = () => "blob:x";
+  URL.revokeObjectURL = () => {};
+  const own = row(1);
+  const file = row(2, { card: null, type: null, label: "old-notes.pdf" });
+  const old = row(3, { type: null, label: "Старый отчёт" }); // an older document: a record without fields
+  await renderWithApp(<SelectionBar rows={[own, file, old]} done={() => {}} clear={() => {}} />);
+  await user.click(await screen.findByRole("button", { name: "Экспорт" }));
+  const dialog = await screen.findByRole("dialog", { name: "Экспорт" });
+  await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+  expect(await screen.findByText("Не вошли: old-notes.pdf, Старый отчёт")).toBeInTheDocument();
+  await user.click(within(dialog).getByRole("button", { name: "Закрыть" }));
+  await user.click(await screen.findByRole("button", { name: "Список" }));
+  expect(await screen.findByText("Не в списке: old-notes.pdf, Старый отчёт, proc.pdf")).toBeInTheDocument();
+  expect(sent).toEqual([{ refs: [`atm:${own.card}`] }, [`atm:${own.card}`]]);
 });
 
 test("«Убрать» спрашивает; отказ называет записи, и ничего не убрано", async () => {

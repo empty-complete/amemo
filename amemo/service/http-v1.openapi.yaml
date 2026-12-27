@@ -240,7 +240,7 @@ paths:
         default: { $ref: "#/components/responses/Problem" }
   /references/list:
     post:
-      summary: "A reference list (literature 8.4): the cards the records refs cite (a record that is a card is itself), the cards of the records of a folder or of a tag, the cards with the labels keys or the labels of an article text, or every card (all), in citation order, printed in a style. Without style the last choice. More than 300 cards: 202 with a job (GET /references/list/{id}; «Стоп» is POST /documents/jobs/{id}/stop). 409 style_unknown — the style is removed or unknown (styles names the ones there are); 422 style_broken — the style did not print. Off on a team server"
+      summary: "A reference list (literature 8.4): the cards the records refs cite (a record that is a card is itself), the cards of the records of a folder or of a tag, the cards with the labels keys or the labels of an article text, or every card (all), in citation order, printed in a style. Without style the last choice. More than 300 cards: 202 with a job (GET /references/list/{id}; «Стоп» is POST /documents/jobs/{id}/stop). 409 style_unknown — the style is removed or unknown (styles names the ones there are); 422 style_broken — the style did not print; 413 too_large — more than 20 000 refs or keys. Off on a team server"
       operationId: makeReferenceList
       tags: [references]
       requestBody:
@@ -250,10 +250,10 @@ paths:
             schema:
               type: object
               properties:
-                refs: { type: array, items: { type: string }, maxItems: 5000, description: "Records (atm: or keys), one of refs, folder, tag, keys" }
+                refs: { type: array, items: { type: string }, maxItems: 20000, description: "Records (atm: or keys), one of refs, folder, tag, keys" }
                 folder: { type: string, description: "A folder: its records and those of the folders below" }
                 tag: { type: string, description: "A tag: the records that carry it" }
-                keys: { type: array, items: { type: string }, maxItems: 5000, description: "Labels of cards (citation keys)" }
+                keys: { type: array, items: { type: string }, maxItems: 20000, description: "Labels of cards (citation keys)" }
                 text: { type: string, maxLength: 2000000, description: "«Из текста»: the text of an article; its labels [@key] and \\cite{key} in order of first use. A bare @name is not a label. Labels without a card come back in missing" }
                 all: { type: boolean, const: true, description: "true — every card of «Документы» («Список» under «Ещё»)" }
                 latin: { type: boolean, default: false, description: "«Латиницей»: a CSL style prints a Cyrillic card from bib_en, else transliterated (BGN/PCGN, the line marked translit), with (In Russ.)" }
@@ -605,7 +605,7 @@ paths:
       tags: [maintenance]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"ticket": {"type": "string", "format": "uuid"}, "paths": {"type": "array", "minItems": 1, "maxItems": 1, "items": {"type": "string"}}, "object": {"type": "string", "format": "uuid"}}}}}}
       responses:
-        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["bound"], "properties": {"bound": {"type": "integer"}, "found": {"type": "integer", "description": "Documents not found before, found now by fingerprint (lit-9)"}, "total": {"type": "integer", "description": "Documents that were not found (lit-9)"}, "cut": {"type": "boolean", "description": "The search stopped at a limit (files of the folder, time, offers): a narrower folder is needed"}, "other": {"type": "array", "description": "«Другой файл той же работы»: only when object was sent and something fits; an offer waits an hour", "items": {"type": "object", "additionalProperties": false, "required": ["id", "card", "label", "name"], "properties": {"id": {"type": "string", "format": "uuid"}, "card": {"type": "string", "format": "uuid"}, "label": {"type": "string"}, "name": {"type": "string"}}}}}}}}}
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["bound"], "properties": {"bound": {"type": "integer"}, "found": {"type": "integer", "description": "Documents not found before, found now by fingerprint (lit-9)"}, "total": {"type": "integer", "description": "Documents that were not found (lit-9)"}, "cut": {"type": "boolean", "description": "The search stopped at a limit (entries of the folder, time), or only the first files of other are offered: a narrower folder is needed"}, "other": {"type": "array", "description": "«Другой файл той же работы»: only when object was sent and something fits; an offer waits an hour", "items": {"type": "object", "additionalProperties": false, "required": ["id", "card", "label", "name"], "properties": {"id": {"type": "string", "format": "uuid"}, "card": {"type": "string", "format": "uuid"}, "label": {"type": "string"}, "name": {"type": "string"}}}}}}}}}
         default: { $ref: "#/components/responses/Problem" }
   /documents/find/apply:
     post:
@@ -648,7 +648,7 @@ paths:
       operationId: documentCheck
       tags: [maintenance]
       responses:
-        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["not_found", "changed"], "properties": {"not_found": {"type": "integer"}, "changed": {"type": "integer"}}}}}}
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["not_found", "changed"], "properties": {"not_found": {"type": "integer"}, "changed": {"type": "integer"}, "cut": {"type": "boolean", "description": "Files are not found and not every folder was searched, a limit stopped it"}}}}}}
         default: { $ref: "#/components/responses/Problem" }
   /documents/copies:
     get:
@@ -3399,6 +3399,13 @@ paths:
       responses:
         "200": { description: Файл, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
         "206": { description: Часть файла, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+        "404":
+          description: "The file is not here. A plain line for a tab of the browser and for a file of a cloud crystal"
+          headers:
+            X-Amemo-Cut: { schema: { type: string, const: "1" }, description: "A limit stopped the search for the moved file, as the extension cut of the problem says: HEAD has no body" }
+          content:
+            application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } }
+            text/plain: { schema: { type: string } }
         default: { $ref: "#/components/responses/Problem" }
 
   /objects/{id}/versions/{n}/text:
@@ -8061,7 +8068,7 @@ components:
     ResearchDecisionResult: {"type": "object", "additionalProperties": false, "required": [], "properties": {"id": {"type": "string", "format": "uuid"}, "thread": {"type": "string", "format": "uuid"}, "state": {"type": "string"}, "version": {"type": "integer"}, "status": {"type": "string"}}}
     BrowserPolicy: {"type": "object", "additionalProperties": false, "required": ["enabled", "allowed", "denied", "generation"], "properties": {"enabled": {"type": "boolean"}, "allowed": {"type": "array", "items": {"type": "string"}}, "denied": {"type": "array", "items": {"type": "string"}}, "generation": {"type": "integer"}, "dynamic": {"type": ["boolean", "null"], "readOnly": true, "description": "Whether a trial render of a constant page in the isolated browser succeeded on this device; null while the trial runs"}}}
     DocumentEntry: {"type": "object", "additionalProperties": false, "required": ["id", "kind", "name", "url", "version", "size", "count", "manage", "archived"], "properties": {"id": {"type": "string", "format": "uuid"}, "kind": {"type": "string", "enum": ["file", "web", "message"]}, "name": {"type": "string"}, "url": {"type": ["string", "null"]}, "version": {"type": "integer"}, "size": {"type": ["integer", "null"]}, "count": {"type": "integer"}, "manage": {"type": "boolean"}, "archived": {"type": "boolean"}, "state": {"type": ["string", "null"], "enum": ["copy", "in_place", "not_downloaded", "not_found", "no_place", "in_cloud", null]}, "digest": {"type": ["string", "null"]}}}
-    DocumentAdded: {"type": "object", "additionalProperties": false, "required": ["added", "refused"], "properties": {"added": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "version", "name", "created", "changing", "pages"], "properties": {"id": {"type": "string", "format": "uuid"}, "version": {"type": "integer"}, "name": {"type": "string"}, "created": {"type": "boolean"}, "changing": {"type": "boolean"}, "pages": {"type": ["integer", "null"]}, "card": {"type": ["string", "null"], "format": "uuid", "description": "The card of the file (lit-15); null when a record already holds it"}, "state": {"type": "string", "enum": ["in_place", "no_place"], "description": "Bytes without a path: found on the disk, or held until a place is known (lit-8)"}}}}, "refused": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["name", "code"], "properties": {"name": {"type": "string"}, "code": {"type": "string"}}}}, "cards": {"type": "array", "items": {"type": "string", "format": "uuid"}, "description": "Cards made from an identifier (lit-15)"}, "job": {"type": "string", "format": "uuid", "description": "A folder: the id of the job with a count that adds its documents (lit-7)"}}}
+    DocumentAdded: {"type": "object", "additionalProperties": false, "required": ["added", "refused"], "properties": {"added": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "version", "name", "created", "changing", "pages"], "properties": {"id": {"type": "string", "format": "uuid"}, "version": {"type": "integer"}, "name": {"type": "string"}, "created": {"type": "boolean"}, "changing": {"type": "boolean"}, "pages": {"type": ["integer", "null"]}, "card": {"type": ["string", "null"], "format": "uuid", "description": "The card of the file (lit-15); null when a record already holds it"}, "state": {"type": "string", "enum": ["in_place", "no_place"], "description": "Bytes without a path: found on the disk, or held until a place is known (lit-8)"}, "cut": {"type": "boolean", "description": "With no_place: not every folder was searched, a limit stopped it"}}}}, "refused": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["name", "code"], "properties": {"name": {"type": "string"}, "code": {"type": "string"}}}}, "cards": {"type": "array", "items": {"type": "string", "format": "uuid"}, "description": "Cards made from an identifier (lit-15)"}, "job": {"type": "string", "format": "uuid", "description": "A folder: the id of the job with a count that adds its documents (lit-7)"}}}
     DocumentRow: {"type": "object", "additionalProperties": false, "description": "One row of Documents: a card (card is set), an older record of kind document without bib (card is set, type null), or a file without a card (card null, label is the file name).", "required": ["id", "card", "object", "version", "label", "name", "type", "author", "year", "status", "state", "kind", "size", "pages", "records", "proposals"], "properties": {"id": {"type": "string", "format": "uuid"}, "card": {"type": ["string", "null"], "format": "uuid"}, "object": {"type": ["string", "null"], "format": "uuid"}, "version": {"type": ["integer", "null"]}, "label": {"type": "string"}, "name": {"type": ["string", "null"]}, "type": {"type": ["string", "null"]}, "author": {"type": ["string", "null"]}, "year": {"type": ["string", "null"]}, "status": {"type": ["string", "null"], "enum": ["draft", "checked", null]}, "state": {"type": ["string", "null"], "enum": ["changing", "copy", "in_place", "not_downloaded", "no_access", "not_found", "in_zotero", "in_cloud", "no_place", "not_here", "no_file", null]}, "kind": {"type": ["string", "null"], "enum": ["file", "web", "message", null]}, "size": {"type": ["integer", "null"]}, "pages": {"type": ["integer", "null"]}, "records": {"type": "integer"}, "proposals": {"type": "integer"}, "digest": {"type": ["string", "null"], "description": "The fingerprint of the file version; the address of «Удалить» of a row «Без места» (lit-8)"}, "cloud": {"type": "boolean", "description": "The card is a record of a cloud crystal: the server sets its status, so it has no «Верно» and is not among drafts. The cloud copy of an own card is no row"}, "zotero": {"type": ["object", "null"], "additionalProperties": false, "required": ["library", "item", "trash"], "description": "The item of Zotero where the document lies (read from Zotero or sent there; lit-34a): «В Zotero» opens zotero://select of it, trash gives «В корзине Zotero.»; null — not in Zotero", "properties": {"library": {"type": "string"}, "item": {"type": "string"}, "trash": {"type": "boolean"}}}}}
     DocumentRows: {"type": "object", "additionalProperties": false, "required": ["items", "cursor", "no_card"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/DocumentRow"}}, "cursor": {"type": ["string", "null"]}, "no_card": {"type": ["integer", "null"], "description": "Files without a card («Без карточки: 4 800»); on the first page only, else null"}}}
     DocumentFile: {"type": "object", "additionalProperties": false, "required": ["object", "version", "name", "kind", "size", "pages", "digest", "state"], "properties": {"object": {"type": "string", "format": "uuid"}, "version": {"type": "integer"}, "name": {"type": "string"}, "kind": {"type": "string", "enum": ["file", "web", "message"]}, "size": {"type": ["integer", "null"]}, "pages": {"type": ["integer", "null"]}, "digest": {"type": ["string", "null"]}, "state": {"type": ["string", "null"], "enum": ["changing", "copy", "in_place", "not_downloaded", "no_access", "not_found", "in_zotero", "in_cloud", "no_place", "not_here", "no_file", null]}}}
@@ -9393,7 +9400,7 @@ components:
       type: object
       required: [type, title, status]
       additionalProperties: true
-      description: "RFC 9457; кроме полей ниже — расширения по code (by и at у review_closed, missing и collisions у подборок…)"
+      description: "RFC 9457; кроме полей ниже — расширения по code (by и at у review_closed, missing и collisions у подборок, cut у открытия: переехавший файл искали не везде…)"
       properties:
         type: { type: string }
         title: { type: string }
@@ -11003,6 +11010,7 @@ components:
               label: { type: string }
               part: { type: [string, "null"] }
               short: { type: string }
+              cloud: { type: boolean, description: "A card of a cloud crystal: it takes no pages and no file from here; absent for an own card" }
         zotero:
           type: object
           description: "У файла из Zotero (lit-35): место Zotero последней версии — для «В Zotero» (zotero://select, zotero://open-pdf) и строки «В корзине Zotero.»; только местный API"
@@ -12537,6 +12545,9 @@ components:
         name: { type: string }
         mime: { type: string }
         count: { type: integer }
+        missing: { type: array, items: { type: string }, description: "Labels of the text that no card has; absent when none" }
+        left: { type: array, items: { type: string }, description: "Names of the cited files whose work is not in the export; absent when none" }
+        no_path: { type: integer, description: "With paths: cards with a file of their own that went out without a path; absent when none" }
     ImportUnread:
       type: object
       required: [line, reason]
@@ -12593,6 +12604,9 @@ components:
         source: { type: object, additionalProperties: true }
         written_at: { type: [string, "null"], format: date-time }
         reachable: { type: boolean, description: "false — this computer cannot reach the folder (another side)" }
+        missing: { type: array, items: { type: string }, description: "When the file was written now: labels of the text that no card has; absent when none" }
+        left: { type: array, items: { type: string }, description: "When the file was written now: names of the cited files whose work is not in the export; absent when none" }
+        no_path: { type: integer, description: "When the file was written now with paths: cards with a file of their own that went out without a path; absent when none" }
     StyleTableChange:
       type: object
       required: [styles, last]

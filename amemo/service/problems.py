@@ -108,6 +108,8 @@ TASK = {"not_found": (404, "not_found"), "closed": (409, "task_closed"), "claime
 MIGRATION = {"not_found": (404, "not_found"), "too_large": (413, "too_large"), "invalid": (422, "migration_invalid"),
              "empty": (422, "migration_empty"), "path": (422, "path_invalid"), "no_folder": (404, "folder_not_found")}
 HTTP = {404: "not_found", 405: "method_not_allowed"}
+# предел остановил поиск переехавшего файла (api.CopyMissing.cut) — то же, что расширение cut: у ответа HEAD нет тела
+CUT = {"X-Amemo-Cut": "1"}
 
 
 class Problem(Exception):
@@ -224,6 +226,8 @@ def to_problem(exc: BaseException) -> Problem:
         problem = Problem(422, exc.code or "bundle_invalid", message)
         problem.extra = dict(exc.details)        # ключи деталей — любые, в том числе detail и headers
         return problem
+    if isinstance(exc, api.CopyMissing) and exc.cut:
+        return Problem(404, "not_found", message, headers=CUT, cut=True)
     if isinstance(exc, objects.ObjectError):
         status, code = OBJECT.get(exc.code, (400, "bad_request"))
         return Problem(status, code, message)

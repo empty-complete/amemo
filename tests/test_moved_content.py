@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pymupdf
 import pytest
 
-from amemo import check, doc_jobs, moved, objects, places, same_quotes, sources
+from amemo import check, moved, objects, places, same_quotes, sources
 from amemo.check import Proposal
 from amemo.ids import uuid7
 from test_service_write import PERSON, V1
@@ -58,6 +58,11 @@ def test_p6_24_a_stamped_copy_is_offered_by_the_doi_of_the_card_and_joins_it(sta
     assert result.state == "approved", result.report["issues"]
     got = client.post(find, json=body).json()
     assert (got["found"], got["total"]) == (0, 1)
+    from amemo.service import http_held
+    with monkeypatch.context() as m:                         # more files than one press offers: the rest is not hidden
+        m.setattr(http_held, "OFFERS", 0)
+        many = client.post(find, json=body).json()
+    assert got["cut"] is False and many["cut"] is True and "other" not in many
     [offer] = got["other"]
     assert (offer["name"], offer["card"]) == ("s-0017.pdf", card)
     assert str(tmp_path) not in json.dumps(got)              # the answer names no path
@@ -201,7 +206,8 @@ def test_a_folder_too_large_for_the_search_says_so(pg, store, tmp_path, monkeypa
     file.unlink()
     for k in range(3):
         copy_of(tmp_path / "far" / f"{k}.pdf", f"Page {k}")
+    copy_of(tmp_path / "far" / "deeper" / "3.pdf", "Page 3")
     cut: list = []
     assert moved.find_folder(pg, store, tmp_path / "far", agent="person:ann", cut=cut) == (0, 1) and cut == []
-    monkeypatch.setattr(doc_jobs, "FOLDER_MAX", 2)
+    monkeypatch.setattr(moved, "FOLDER_MAX", 2)
     assert moved.find_folder(pg, store, tmp_path / "far", agent="person:ann", cut=cut) == (0, 1) and cut == [True]

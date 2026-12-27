@@ -95,6 +95,7 @@ async def endpoint(request):
             raw.extend(chunk)
     elif request.method == "POST":
         body = await _body(request)
+    cut: list = []                          # the file that moved was not looked for everywhere (moved.relocate)
 
     def call(conn):
         if team.initialised(conn):
@@ -107,7 +108,7 @@ async def endpoint(request):
             # (6.5), and both actions then find it inside (read-4 moved-select-6)
             try:
                 with visibility.using(every):
-                    objects.locate(conn, state.store, oid, body["version"])
+                    objects.locate(conn, state.store, oid, body["version"], cut=cut)
             except (StoreError, objects.ObjectError, OSError, ValueError):
                 pass
         with conn.transaction(), visibility.using(every):
@@ -176,7 +177,11 @@ async def endpoint(request):
     try:
         result = await _call(request, call)
     except Refused as exc:
-        raise problems.Problem(exc.status, exc.code, exc.code.replace("_", " ")) from None
+        away = {"cut": True} if cut and exc.code == "edition_not_in_documents" else {}
+        raise problems.Problem(exc.status, exc.code, exc.code.replace("_", " "), **away) from None
+    except api.CopyMissing as exc:
+        exc.cut = bool(cut)
+        raise
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 

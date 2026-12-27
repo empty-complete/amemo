@@ -657,10 +657,11 @@ def build(runtime: Runtime) -> MCPServer:
                 from .. import exchange, reference_list
                 source = {k: v for k, v in (("refs", refs), ("keys", keys), ("text", text)) if v}
                 try:
-                    out, count = exchange.text_of(conn, source, format)
+                    out, count, apart = exchange.text_of(conn, source, format)
                 except exchange.ExchangeError as e:
                     raise http_references._refuse(reference_list.ListError(e.code, str(e), **e.details)) from None
-                return {"format": format, "text": out, "count": count}
+                return {"format": format, "text": out, "count": count, "missing": apart["missing"],
+                        "left": apart["left"]}
             body = {"refs": refs, "keys": keys, "text": text, "style": style or "elsevier-with-titles",
                     "order": order, "language": language, "latin": latin}
             try:
