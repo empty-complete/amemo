@@ -187,9 +187,9 @@ to paste into Claude and ChatGPT.
 ### 2.8 UI (minimal; joins the «Подключения» screen later)
 
 «Настройки → Облачные чаты»: switch (off by default, one sentence on what it opens), public address field with
-«Проверить», connector address with copy, waiting requests (approve read / read and write, deny), granted access
-(client, granted, last used, scope, «Отозвать»), the note that the chat works only while the computer and amemo
-are on. Both themes, phone width, HeroUI.
+«Проверить», connector address with copy, waiting requests («Посмотреть» opens the window with the rights, section 13),
+granted access (client, granted, last used, what it lacks, «Кристаллы», «Отозвать»), the note that the chat works only
+while the computer and amemo are on. Both themes, phone width, HeroUI.
 
 ### 2.9 API for the wizard (agreed with the coordinator for `feat/connections`)
 
@@ -404,11 +404,13 @@ decision of 27 December: by default every crystal, reading and writing, still wi
   (<https://claude.com/docs/connectors/building/directory-vs-custom>) and the 10-minute window together. ChatGPT has no
   such link: its page opens and the address is copied.
 
+The crystals and the right of this section are replaced by section 13.
+
 ## 12. Access keys (a20)
 
 For an app without an OAuth sign-in: `POST /api/v1/cloud-access/keys` (person-only) makes a grant of kind `key` and
-answers with the key once. It is the same `oauth_grant` row, so the list, `PATCH`, `DELETE`, the crystals and the tool
-list of a cloud chat apply without a second set of rules (`amemo/sql/0088_access_keys.sql`).
+answers with the key once. It is the same `oauth_grant` row, so the list, the rights, `DELETE` and the tool list of a
+cloud chat apply without a second set of rules (`amemo/sql/0088_access_keys.sql`).
 
 - **Both ports, one rule.** At `/mcp` of the main port a request without `Authorization` is still a program of this
   computer with the full right. A request that shows any `Authorization`, or a key in another header or in the query,
@@ -424,3 +426,19 @@ list of a cloud chat apply without a second set of rules (`amemo/sql/0088_access
   person deletes the row, makes the key again (`replaces`), or the app signs in again (the same name and return host:
   apps of this computer share `127.0.0.1`).
 - **Known limit.** A key limits the app that uses it. Any program of this computer can still call `/mcp` without one.
+
+## 13. A right in every crystal (a20)
+
+A person pressed «Разрешить», typed the code, and the app could only read: the window did not say what it gives. Now the
+right stands in the window before the press, and what stands there is what is given.
+
+- **One rule, one place.** A site or a key is the agent `grant:<id>` for `amemo_right()` (`amemo/sql/0099_grant_rights.sql`)
+  and for `GET` and `PUT /api/v1/rights`: the same three rights, the same screen «Кристаллы» as for Catalyst and the
+  programs of this computer. `PATCH /api/v1/cloud-access/grants/{id}` is gone.
+- **The default** is reading and writing in own crystals and reading in cloud ones. `GET /cloud-access/requests` gives
+  it as `rights`; `POST /cloud-access/requests/{id}` takes `own`, `cloud` and `crystals`, a map of every crystal to its
+  right as the screen showed it. A crystal that is not named is closed, and so is one made later.
+- **What was given stays.** The update writes the list and the word of an access down crystal by crystal and widens
+  nothing.
+- **Two sides.** `GET /rights/agents` says how much each agent sees and writes; `GET /rights/crystals/{id}` lists the
+  agents of one crystal, the page «Агенты».

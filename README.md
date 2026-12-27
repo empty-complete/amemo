@@ -252,14 +252,20 @@ Hooks remind the agent to search amemo first and to record its findings at the e
 address on the internet. **Allow access** in Settings → Apps → Cloud chats gets one through your
 [Tailscale](https://tailscale.com/) account; your own HTTPS address works too. **Add to Claude** opens Claude with the
 name and the address filled in; **Open ChatGPT** copies the address and opens the page to paste it into; for another
-chat press **Connect a chat** and copy the address. When the chat asks for access, allow it in Settings → Apps and type
-the code from amemo on the sign-in page. A chat you allow reads and writes in every crystal that is open to agents; you can
-let it only read or untick crystals, then or later. Access is off by default. A chat works while the computer is on and
-amemo is running. ChatGPT has not been tried on a real account yet.
+chat press **Connect a chat** and copy the address. When the chat asks for access, press **Look** in Settings → Apps: the
+window names your crystals and says where the chat reads and where it writes. It gets what stands there when you press
+**Allow**; then type the code from amemo on the sign-in page. By default a chat reads and writes your own crystals and
+only reads cloud ones. Access is off by default. A chat works while the computer is on and amemo is running. ChatGPT has
+not been tried on a real account yet.
 
-**Access key.** An app that cannot sign in uses a key. You name the app, choose **Read and write** or **Read only** and
-tick the crystals; amemo shows the key once and keeps only its hash. You can change the rights later or delete the key.
-After you restore a backup, every key and every sign-in stops working and has to be made again.
+**Access key.** An app that cannot sign in uses a key. You name the app and leave it the same rights or others; amemo
+shows the key once and keeps only its hash. You can delete the key. After you restore a backup, every key and every
+sign-in stops working and has to be made again.
+
+**What an app may do.** **Crystals** in the «…» menu of an app, a chat or a key sets **Read and write**, **Read** or
+**None** for all your own crystals, for all cloud ones, and for any crystal apart. **Agents** in the row of a crystal shows
+the same from the other side. A change works at once, without a new sign-in. A chat or a key does not see a crystal you
+make later until you open it there.
 
 MCP tools, manual settings, the plugin and the hooks are in [docs/agents.md](https://github.com/empty-complete/amemo/blob/v0.1.0a19/docs/agents.md).
 
