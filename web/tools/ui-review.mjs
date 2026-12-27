@@ -6366,7 +6366,7 @@ const REPORT = {
   coverage: {
     atoms: 214,
     structural: 214,
-    model: 38,
+    model: 212,
     reused: 0,
     skipped: 2,
     pending: 0,
@@ -6420,7 +6420,7 @@ const REPORT_STOPPED = {
   ...REPORT_FULL,
   id: "0193b7c2-0000-7000-8000-00000000d003",
   state: "partial",
-  coverage: { ...REPORT.coverage, model: 21, pending: 17 },
+  coverage: { ...REPORT.coverage, model: 21, pending: 191 },
   stopped: "provider_limit",
   job: { ...REPORT_JOB, id: "0193b7c2-0000-7000-8000-00000000d004", state: "partial" },
 };
@@ -6447,7 +6447,7 @@ const REPORT_WAITING = {
   state: "waiting_budget",
   waiting: "subscription",
   cause: "provider_limit",
-  coverage: { ...REPORT.coverage, model: 21, pending: 17 },
+  coverage: { ...REPORT.coverage, model: 21, pending: 191 },
   job: {
     ...REPORT_JOB,
     id: "0193b7c2-0000-7000-8000-00000000d006",

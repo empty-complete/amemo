@@ -271,7 +271,8 @@ export function RevisionReport({
           {[
             state,
             t("dialogue.revision_read", {
-              read: r.coverage.model + r.coverage.reused,
+              // pages with an outcome: «model» counts the neighbours read together with a page as well
+              read: r.coverage.atoms - r.coverage.pending - r.coverage.skipped,
               total: r.coverage.atoms,
             }),
           ]
@@ -391,14 +392,7 @@ export function RevisionReport({
 }
 
 // the counters under «Подробнее»; what was read of the whole stands in the line of the report itself
-const COVERAGE = [
-  "structural",
-  "reused",
-  "skipped",
-  "pending",
-  "uncertain",
-  "completed_checks",
-] as const;
+const COVERAGE = ["structural", "reused", "skipped", "pending", "uncertain", "completed_checks"] as const;
 
 export function RevisionLibrary({
   owner,

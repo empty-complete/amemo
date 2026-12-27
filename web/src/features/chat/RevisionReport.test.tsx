@@ -177,9 +177,10 @@ test("новая редакция документа: находка проси�
   expect(await screen.findByText(/Есть новая редакция документа/)).toBeInTheDocument();
 });
 
-test("взятое из прошлой проверки тоже прочитано; нулевых счётчиков нет; цитата без версии", async () => {
+test("взятое из прошлой проверки тоже прочитано, и один раз; нулевых счётчиков нет; цитата без версии", async () => {
   const value = report(true);
-  value.coverage = { ...value.coverage, model: 0, reused: 1, skipped: 1 };
+  // one page read anew together with its neighbour, which was itself taken from the earlier check
+  value.coverage = { ...value.coverage, atoms: 3, model: 2, reused: 1, skipped: 1 };
   value.findings = value.findings.map((f) => ({
     ...f,
     evidence: [
@@ -201,7 +202,7 @@ test("взятое из прошлой проверки тоже прочита�
     http.get(`*/api/v1/catalyst/reports/${ID}`, () => HttpResponse.json(value)),
   );
   renderWithApp(<RevisionReport id={ID} owner="owner-counters" />);
-  expect(await screen.findByText("Прочитано 1 из 2")).toBeVisible();
+  expect(await screen.findByText("Прочитано 2 из 3")).toBeVisible();
   // zero counters are not shown at all; a non-zero one waits under «Подробнее»
   expect(screen.queryByText("Осталось")).toBeNull();
   expect(screen.getByText("Пропущено")).toBeInTheDocument();
