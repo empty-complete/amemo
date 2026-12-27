@@ -98,6 +98,22 @@ test("the pencil ends the edit: the typed text is there at once, and in the reco
   await expect(title).toBeVisible();
 });
 
+for (const ended of [false, true])
+  test(`a window gone over ${ended ? "a text just ended" : "an open editor"}: its text is a version`, async ({
+    page,
+  }) => {
+    await page.goto(`./atom/${N1}`);
+    const pencil = page.getByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ });
+    await pencil.click();
+    await page.getByRole("textbox", { name: "Заголовок" }).fill("Проверить мачту после бури");
+    if (ended) await pencil.click();
+    await page.reload();
+    await expect(page.getByRole("heading", { level: 1, name: "Проверить мачту после бури" })).toBeVisible();
+    // one version, though the packet may have gone twice: as the window went, and at the start
+    await expect(page.getByText("версия 2")).toBeVisible();
+    await expect(page.locator(".sessline")).toHaveCount(0);
+  });
+
 test("правка: «Суть» — строка свойств; правая кнопка на выделении — меню оформления", async ({ page }) => {
   await page.goto(`./atom/${N1}`);
   await page.getByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }).click();
