@@ -93,7 +93,7 @@ describe("useSharedFields (spec-28 live-4)", () => {
   function form(typed: Partial<Draft> = {}, stored: Body = NOTE, by = T("note"), there = stored) {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     const sent: Body[] = [];
-    const answer = { ms: 0 }; // how long the answer to a set is on its way
+    const answer = { ms: 0, lost: false }; // how long the answer to a set is on its way; whether it is lost
     const text = new SharedText({
       crystal: "c",
       record: "r",
@@ -105,6 +105,7 @@ describe("useSharedFields (spec-28 live-4)", () => {
       post: async (body) => {
         sent.push(body);
         if (body.type === "room.set" && answer.ms) await new Promise((done) => setTimeout(done, answer.ms));
+        if (body.type === "room.set" && answer.lost) return { ok: false, status: 0, json: null };
         return { ok: true, status: 200, json: null };
       },
     });
@@ -250,6 +251,21 @@ describe("useSharedFields (spec-28 live-4)", () => {
     await wait(2000);
     expect(latest.current.values.tags).toEqual(["ветер", "снег"]);
     expect(sets().slice(1)).toEqual([["tags", ["ветер", "снег"]]]);
+  });
+
+  it("the answer to a set is lost: what was typed since goes in over the own value", async () => {
+    const { text, latest, room, type, wait, sets, answer } = form();
+    Object.assign(answer, { ms: 100, lost: true });
+    type({ label: "Мачта М" });
+    await wait(850);
+    type({ label: "Мачта М-2" });
+    await wait(100);
+    expect(text.state).toBe("offline");
+    answer.lost = false;
+    room("room.open", { version: 2, you: 1, fields: { ...NOTE, label: { ru: "Мачта М" } } });
+    await wait(1000);
+    expect(sets().map(([, value]) => value)).toEqual([{ ru: "Мачта М" }, { ru: "Мачта М-2" }]);
+    expect([latest.current.label, text.aside]).toEqual(["Мачта М-2", {}]);
   });
 
   it("the same with a property of several values: the typed one stays in the text (read-26)", async () => {

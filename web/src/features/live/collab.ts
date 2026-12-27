@@ -113,6 +113,20 @@ export interface SharedOptions {
   onRefused?: (code: string) => void;
 }
 
+/** An own set the server has not answered yet, or whose answer was lost: its event, or the next room.open, tells
+ * whether it went in. */
+interface Asked {
+  value: unknown;
+  /** The value was seen in the room. */
+  in: boolean;
+  /** The room opened again before the answer, and the value was not in it. */
+  again: boolean;
+  /** Taken for sure: only its event is missing. */
+  sure: boolean;
+  /** What a good answer in time would have done here; set once there was none. */
+  late: (() => void) | null;
+}
+
 const b64 = (u: Uint8Array) => {
   let s = "";
   for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000));
@@ -196,6 +210,8 @@ export class SharedText {
   private counts = new WeakMap<Fields, number>();
   /** Own values the server took whose event has not come back: an event of before them does not take them away. */
   private ahead = new Map<string, unknown>();
+  /** The last own set of a field, while nobody knows yet whether the server took it. */
+  private asked = new Map<string, Asked>();
   /** Fields an own set of which waits for its answer. Its event may be here first; what the form is counted from comes
    * with the answer, so the form is not changed in between. */
   readonly going = new Set<string>();
@@ -597,9 +613,17 @@ export class SharedText {
       this.echo.clear();
       this.ahead.clear();
       this.wroteAt = this.version;
+      // an own value sent before the break: it stands in the room, or it never went in and goes again
+      const went = new Set<string>();
+      for (const [key, set] of [...this.asked]) {
+        if (this.settle(key)) went.add(key);
+        else if (set.late) this.asked.delete(key);
+        else [set.in, set.again] = [false, true];
+      }
+      if (went.size) this.wrote = true;
       if (had) {
         for (const key of this.placed.keys())
-          if (inRoom(key) && !same(had[key], this.fields[key])) this.giveWay(key, had[key]);
+          if (inRoom(key) && !went.has(key) && !same(had[key], this.fields[key])) this.giveWay(key, had[key]);
       }
       if (other) this.news = "rebuilt";
       // the hold of before went with the old connection, or stays there with nobody in the field
@@ -652,6 +676,10 @@ export class SharedText {
       }
       // the own value coming back: a later one may stand here already
       if (due < 2) this.keep(key, data.value);
+      if (data.from === this.you && this.settle(key, true) && !due) {
+        this.wrote = true; // sent before the room opened again, and in it only now
+        this.wroteAt = this.version;
+      }
     } else if (event === "room.aware") {
       // the editor draws the cursors itself; a cursor that cannot be read is not drawn, and stops nothing
       try {
@@ -815,11 +843,21 @@ export class SharedText {
   }
 
   /** One value for everyone in the room; the field is held already. moved: another's value stands there that has not
-   * come to this screen yet (the answer to the hold is faster than the event). */
-  private async set(key: string, value: unknown): Promise<"set" | "moved" | "no"> {
+   * come to this screen yet (the answer to the hold is faster than the event). late: what the caller does after
+   * "set", run by itself when the answer was lost and the room shows later that the value went in. */
+  private async set(key: string, value: unknown, late: () => void): Promise<"set" | "moved" | "no"> {
     this.echo.set(key, (this.echo.get(key) ?? 0) + 1);
+    const asked: Asked = { value: structuredClone(value), in: false, again: false, sure: false, late: null };
+    this.asked.set(key, asked);
     const a = await this.tell({ type: "room.set", key, value, seen: this.version });
-    if (!a.ok) {
+    if (!asked.in && (a.ok ? asked.again : a.status === 0 || a.status >= 500)) {
+      // its event may still come; after a good answer it does, unless another's value took its place before
+      asked.late = late;
+      asked.sure = a.ok;
+      return a.ok ? "moved" : "no";
+    }
+    this.asked.delete(key);
+    if (!a.ok && !asked.in) {
       this.echo.set(key, Math.max(0, (this.echo.get(key) ?? 0) - 1));
       if (a.code === "private_mark" || a.code === "too_large") this.o.onRefused?.(a.code);
       return a.code === "field_moved" ? "moved" : "no";
@@ -833,6 +871,34 @@ export class SharedText {
     this.left = this.left.filter((p) => p.field !== key);
     this.stamp += 1;
     return "set";
+  }
+
+  /** An own set without an answer stands in the room: it went in. event: an own one of that field came. A reference
+   * may come back with another id of the same record; without an answer such a value is not known again, and stays a
+   * change of this person. */
+  private settle(key: string, event = false): boolean {
+    const asked = this.asked.get(key);
+    if (!asked || !((event && asked.sure) || same(asked.value, this.fields[key]))) return false;
+    asked.in = true;
+    if (asked.late) {
+      this.asked.delete(key);
+      asked.late();
+    }
+    return true;
+  }
+
+  /** The own value went in: a later change of the same field here is counted from it, not from the opening one. */
+  private place(key: string, own: unknown) {
+    this.start[key] = structuredClone(own);
+    this.sets += 1;
+    this.placed.set(key, { value: this.start[key], n: this.sets });
+  }
+
+  /** «Не вошло» of that field is decided: the form takes what stands in the room. */
+  private decided(key: string) {
+    this.taken.set(key, this.aside[key] ?? null);
+    delete this.aside[key];
+    this.stamp += 1;
   }
 
   /** The fields the form stands on now, for a payload that is sent later. */
@@ -866,15 +932,14 @@ export class SharedText {
       const plan = fieldPlan(own, this.since(start), this.fields);
       if (!(key in plan.set)) return true;
       const seen = this.version;
-      const done = await this.set(key, plan.set[key]);
+      const taken = () => {
+        // the rest of it both changed: the caller finds that part again
+        if (!plan.clash.includes(key)) this.place(key, own[key]);
+      };
+      const done = await this.set(key, plan.set[key], taken);
       if (done === "no") return false;
       if (done === "set") {
-        // the rest of it both changed: the caller finds that part again
-        if (plan.clash.includes(key)) return true;
-        // taken: a later change of the same field here is counted from this value, not from the opening one
-        this.start[key] = structuredClone(own[key]);
-        this.sets += 1;
-        this.placed.set(key, { value: this.start[key], n: this.sets });
+        taken();
         return true;
       }
       await this.reaches(seen + 1, ON_ITS_WAY);
@@ -915,13 +980,15 @@ export class SharedText {
       if (!stands()) return false;
       if (this.left.some((p) => p.field === key) || !same(value ?? null, seen)) {
         if (!canSet(key) || !(await this.hold([key]))) return false;
-        const ok = stands() && (await this.set(key, this.mineNow(key, value) ?? null)) === "set";
+        const waits = structuredClone(this.aside[key] ?? null);
+        const late = () => {
+          if (same(this.aside[key] ?? null, waits)) this.decided(key);
+        };
+        const ok = stands() && (await this.set(key, this.mineNow(key, value) ?? null, late)) === "set";
         await this.hold();
         if (!ok) return false;
       }
-      this.taken.set(key, this.aside[key] ?? null);
-      delete this.aside[key];
-      this.stamp += 1;
+      this.decided(key);
       this.o.onChange?.();
       return true;
     });

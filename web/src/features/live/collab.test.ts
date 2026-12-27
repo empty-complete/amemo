@@ -674,7 +674,8 @@ describe("a field and its one person (spec-28 live-2, live-4)", () => {
   const own = { ...start, label: { ru: "Аннино" } };
   const turn = () => new Promise((r) => setTimeout(r, 0));
   /** A text open in the room R with Борис. answer: otherwise than ok. */
-  const withBoris = (over: Body = {}, answer?: (body: Body, e: SharedText) => RoomAnswer | undefined) => {
+  type Answer = (body: Body, e: SharedText) => RoomAnswer | Promise<RoomAnswer> | undefined;
+  const withBoris = (over: Body = {}, answer?: Answer) => {
     const sent: Body[] = [];
     const e: SharedText = shared({
       post: async (body) => {
@@ -793,6 +794,125 @@ describe("a field and its one person (spec-28 live-2, live-4)", () => {
     expect(e.fields.label).toEqual({ ru: "Борино" });
     expect(e.aside).toEqual({ label: { ru: "Аннино" } });
     expect(sets()).toHaveLength(1);
+  });
+
+  /** Анна sends her title and the answer is lost; then she types on. */
+  const unanswered = async (fail: (e: SharedText) => void = () => {}) => {
+    let down = true;
+    const all = withBoris({}, (body, e) => {
+      if (body.type !== "room.set" || !down) return undefined;
+      down = false;
+      fail(e);
+      return no(0, "offline");
+    });
+    expect(await all.e.putFields(own, { live: true })).toBe("lost");
+    const later = { ...own, label: { ru: "Аннино новое" } };
+    const opens = (label: unknown) => all.opens({ version: 2, fields: { ...start, label } });
+    return { ...all, later, opens };
+  };
+
+  it("a set without an answer, and the room has its value: what was typed since goes in", async () => {
+    const { e, opens, sets, later } = await unanswered();
+    opens(own.label);
+    expect(e.wrote).toBe(true); // it is in no record yet: «Выйти» asks
+    expect(await e.putFields(later)).toBe("together");
+    expect(sets()).toEqual([own.label, later.label]);
+    expect(e.aside).toEqual({});
+  });
+
+  it("a set without an answer that never came to the room goes again", async () => {
+    const { e, opens, sets } = await unanswered();
+    opens(start.label);
+    expect(e.wrote).toBe(false);
+    expect(await e.putFields(own)).toBe("together");
+    expect(sets()).toEqual([own.label, own.label]);
+  });
+
+  it("a set without an answer and another's value in the room: the own one waits", async () => {
+    const { e, opens, sets, later } = await unanswered();
+    opens({ ru: "Борино" });
+    expect(await e.putFields(later)).toBe("moved");
+    expect([e.fields.label, e.aside]).toEqual([{ ru: "Борино" }, { label: later.label }]);
+    expect(sets()).toHaveLength(1);
+  });
+
+  it("the event of a set comes, its answer never does: the value is the own one", async () => {
+    const event = (e: SharedText) =>
+      e.receive("room.set", { room: "R", key: "label", value: own.label, version: 2, from: 1 });
+    const { e, opens, sets, later } = await unanswered(event);
+    opens(own.label);
+    expect(await e.putFields(later)).toBe("together");
+    expect(sets()).toEqual([own.label, later.label]);
+    // the same when it comes after the lost answer
+    const after = await unanswered();
+    event(after.e);
+    after.opens(own.label);
+    expect(await after.e.putFields(after.later)).toBe("together");
+    expect(after.e.aside).toEqual({});
+  });
+
+  it("the room opens again before the answer: only a value seen in it counts as set", async () => {
+    const waiting: ((a: RoomAnswer) => void)[] = [];
+    let slow = true;
+    const { e, opens, sets } = withBoris({}, (body) =>
+      body.type === "room.set" && slow ? new Promise<RoomAnswer>((done) => waiting.push(done)) : undefined,
+    );
+    const put = e.putFields(own, { live: true });
+    await turn();
+    slow = false;
+    opens(); // the title is not in it
+    waiting[0]?.(no(0, "offline"));
+    await put;
+    expect(e.start.label).toEqual(start.label); // a change of this person still: the form keeps it
+    expect(e.unsent(own)).toEqual(["label"]);
+    opens();
+    expect(await e.putFields(own)).toBe("together");
+    expect(sets()).toEqual([own.label, own.label]);
+  });
+
+  it("a good answer after the room opened again: the event is waited for, the value stays", async () => {
+    const waiting: ((a: RoomAnswer) => void)[] = [];
+    const { e, opens, sets } = withBoris({}, (body) =>
+      body.type === "room.set" ? new Promise<RoomAnswer>((done) => waiting.push(done)) : undefined,
+    );
+    const put = e.putFields({ ...start, about: ["atm:own"] }, { live: true });
+    await turn();
+    opens();
+    waiting[0]?.(ok({}));
+    await turn();
+    expect(e.start.about).toEqual(start.about);
+    e.receive("room.set", { room: "R", key: "about", value: ["atm:cloud"], version: 2, from: 1 });
+    expect(await put).toBe("together");
+    expect([e.fields.about, e.start.about, e.wrote]).toEqual([["atm:cloud"], ["atm:own"], true]);
+    expect(sets()).toHaveLength(1);
+  });
+
+  it("a tag sent without an answer and taken out again does not come back", async () => {
+    let down = true;
+    const { e, opens, sets } = withBoris({}, (body) => {
+      if (body.type !== "room.set" || !down) return undefined;
+      down = false;
+      return no(503, "live_off");
+    });
+    await e.putFields({ ...start, about: ["atm:1", "atm:2"] }, { live: true });
+    opens({ fields: { ...start, about: ["atm:1", "atm:2"] } });
+    expect(await e.putFields(start)).toBe("together");
+    expect(sets().at(-1)).toEqual(["atm:1"]);
+  });
+
+  it("«Ваше» pressed without an answer: the line goes once the room has the value", async () => {
+    let down = true;
+    const { e, opens } = withBoris({}, (body) => {
+      if (body.type !== "room.set" || !down) return undefined;
+      down = false;
+      return no(0, "offline");
+    });
+    boris(e);
+    await e.putFields(own);
+    expect(await e.choose("label", own.label)).toBe(false);
+    expect(e.aside).toEqual({ label: own.label });
+    opens({ fields: structuredClone(own) });
+    expect(e.aside).toEqual({});
   });
 
   it("a list another changed just before the hold gets the own items on top of theirs", async () => {
