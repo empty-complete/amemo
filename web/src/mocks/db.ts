@@ -1,5 +1,6 @@
 // Изменяемое хранилище моков: всё, что записано через /submit, сразу видно чтению.
 // Тесты зовут reset() после каждого теста; в браузере состояние живёт до перезагрузки.
+import type { components } from "../api/schema";
 import cardFx from "./fixtures/card-e3.json";
 import type changesFx from "./fixtures/changes.json";
 import foldersFx from "./fixtures/folders.json";
@@ -16,6 +17,7 @@ const clone = <T>(x: T): T => structuredClone(x);
 /** The main crystal has the id of the base (fixtures/base.json). */
 export const MAIN_CRYSTAL = "0193b000-0000-7000-8000-000000000001";
 
+type Grant = components["schemas"]["CloudGrant"];
 type Summary = (typeof recordsFx.items)[number];
 type View = (typeof viewsFx)[keyof typeof viewsFx];
 type Card = typeof cardFx;
@@ -95,6 +97,8 @@ function fresh() {
       saved: string | null;
       was: string[];
     },
+    /** Apps with access (GET /cloud-access/grants): in force, and switched off by a restore of a copy. */
+    access: { grants: [], restored: [] } as { grants: Grant[]; restored: Grant[] },
     /** Fields over the session fixture (an e2e run seeds { local: true } for the person of the local app). */
     session: {} as { local?: boolean },
   };

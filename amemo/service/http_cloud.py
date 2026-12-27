@@ -7,14 +7,17 @@ request.state.cloud_request; иначе 404): описание ресурса и
 
 Сторона приложения (/api/v1/cloud-access…, только с этой машины): состояние по договорённому с мастером
 «Подключения» виду (status_body), включение и выключение, адрес и его проверка, ожидающие запросы входа и их
-решение, выданный доступ, смена его прав и его отзыв. Всё, что меняет доступ, — только человек (session.person_only).
+решение, выданный доступ, смена его прав и его отзыв, ключи доступа для приложений без входа (create_key). Всё, что
+меняет доступ, — только человек (session.person_only).
 
-Секреты не попадают ни в журнал, ни в текст ошибки: токены и код ходят только в теле POST и в заголовке Location.
+Секреты не попадают ни в журнал, ни в текст ошибки: токены и код ходят только в теле POST и в заголовке Location,
+ключ доступа — один раз в ответе create_key и потом в заголовке Authorization приложения.
 """
 from __future__ import annotations
 
 import html
 import logging
+import re
 import urllib.parse
 import uuid
 
@@ -23,7 +26,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 
-from .. import lang, oauth
+from .. import lang, mcp_bridge, oauth
 from . import access, gate, problems, session
 
 log = logging.getLogger("amemo.service")
@@ -423,7 +426,7 @@ async def _status(request: Request, work=None) -> JSONResponse:
     def run():
         with request.app.state.pool.connection() as conn:
             cloud = work(conn) if work is not None else oauth.state(conn)
-            return cloud, len(oauth.grants(conn))
+            return cloud, sum(g["kind"] == "sign_in" for g in oauth.grants(conn))
     cloud, grants = await anyio.to_thread.run_sync(run)
     request.app.state.cloud = cloud
     return JSONResponse(status_body(request, cloud, grants), headers=NO_STORE)
@@ -880,22 +883,58 @@ async def decide(request: Request) -> JSONResponse:
 
 
 async def list_grants(request: Request) -> JSONResponse:
+    """Действующие доступы и ключи; restored — выключенные восстановлением копии, ждут человека."""
     available(request)
-    return JSONResponse({"grants": await _db(request, oauth.grants)}, headers=NO_STORE)
+    def both(conn):
+        return {"grants": oauth.grants(conn), "restored": oauth.switched_off(conn)}
+    return JSONResponse(await _db(request, both), headers=NO_STORE)
 
 
-def _grant_id(request: Request) -> uuid.UUID:
+KEY_FIELDS = {"name": str, "write": bool, "crystals": list, "outside": bool, "replaces": str}
+
+
+async def create_key(request: Request) -> JSONResponse:
+    """Сделать ключ доступа для любого приложения. Ключ — только в этом ответе: в базе его sha256, в списке доступов
+    последние 4 знака. Открыт ли адрес в интернете, неважно; address — куда приложению обращаться (у ключа для
+    интернета — null, пока адреса нет)."""
+    cloud = available(request)
+    session.person_only(request, "making an access key")
+    from .http_v1 import _body
+    body = await _body(request)
+    if body.keys() - KEY_FIELDS.keys() or any(not isinstance(body[k], KEY_FIELDS[k]) for k in body):
+        raise problems.Problem(400, "bad_request", "name: text; write and outside: true or false; crystals: a list of "
+                               "crystal ids; replaces: the id of a key switched off by a restore")
+    fields = {**body, **({"replaces": _uuid(body["replaces"])} if "replaces" in body else {})}
     try:
-        return uuid.UUID(request.path_params["id"])
+        grant, key = await _db(request, lambda conn: oauth.create_key(conn, **fields))
+    except oauth.TooManyKeys as e:
+        raise problems.Problem(409, "too_many_keys", str(e)) from None
+    except oauth.BadKeyName as e:
+        raise problems.Problem(400, "bad_name", str(e)) from None
+    except ValueError as e:
+        raise problems.Problem(400, "bad_crystals", str(e)) from None
+    except LookupError as e:
+        raise problems.Problem(404, "not_found", str(e)) from None
+    address = cloud.resource if grant["outside"] else f"{mcp_bridge.service_url(request.app.state.settings)}/mcp"
+    return JSONResponse({"grant": grant, "key": key, "address": address}, status_code=201, headers=NO_STORE)
+
+
+def _uuid(text: str) -> uuid.UUID:
+    try:
+        return uuid.UUID(text)
     except ValueError:
         raise problems.Problem(404, "not_found", "no such access") from None
 
 
+def _grant_id(request: Request) -> uuid.UUID:
+    return _uuid(request.path_params["id"])
+
+
 async def change_grant(request: Request) -> JSONResponse:
-    """Права подключённого чата на месте: чтение или чтение и запись, его кристаллы; действует со следующего
-    вызова чата (oauth.change_grant)."""
+    """Права приложения на месте — и вошедшего, и с ключом: чтение или чтение и запись, его кристаллы; действует со
+    следующего вызова (oauth.change_grant)."""
     available(request)
-    session.person_only(request, "changing the access of a cloud chat")
+    session.person_only(request, "changing the access of an app")
     from .http_v1 import _body
     grant = _grant_id(request)
     body = await _body(request)
@@ -914,22 +953,29 @@ async def change_grant(request: Request) -> JSONResponse:
 
 
 async def revoke_grant(request: Request) -> Response:
+    """Удалить доступ или ключ: приложение не войдёт со следующего вызова. Выключенный восстановлением копии — убрать
+    из списка."""
     available(request)
-    session.person_only(request, "revoking the access of a cloud chat")
+    session.person_only(request, "revoking the access of an app")
     grant = _grant_id(request)
-    if not await _db(request, lambda conn: oauth.revoke_grant(conn, grant, "person")):
+    if not await _db(request, lambda conn: oauth.revoke_grant(conn, grant, "person") or oauth.dismiss(conn, grant)):
         raise problems.Problem(404, "not_found", "no such access")
     return Response(status_code=204)
 
 
+_KEY = re.compile(re.escape(oauth.KEY_PREFIX) + r"[A-Za-z0-9_-]+")
+
+
 class RedactOAuthQuery(logging.Filter):
     """Журнал обращений uvicorn пишет путь с запросом: у адресов OAuth запрос (ручка страницы ожидания, state)
-    в журнал не попадает — только путь."""
+    в журнал не попадает — только путь; у /mcp тоже: туда по ошибке вставляют ключ доступа (?key=amk_…). В любом
+    другом адресе ключ закрыт."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         args = record.args
-        if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str) and args[2].startswith("/oauth/"):
-            record.args = (*args[:2], args[2].partition("?")[0], *args[3:])
+        if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str):
+            path = args[2].partition("?")[0] if args[2].startswith(("/oauth/", f"{session.MCP}?")) else args[2]
+            record.args = (*args[:2], _KEY.sub(f"{oauth.KEY_PREFIX}…", path), *args[3:])
         return True
 
 
@@ -999,4 +1045,5 @@ ROUTES = [
     Route(f"{API}/grants", list_grants, methods=["GET"]),
     Route(f"{API}/grants/{{id}}", change_grant, methods=["PATCH"]),
     Route(f"{API}/grants/{{id}}", revoke_grant, methods=["DELETE"]),
+    Route(f"{API}/keys", create_key, methods=["POST"]),
 ]

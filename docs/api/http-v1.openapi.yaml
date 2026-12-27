@@ -40,7 +40,7 @@ tags:
   - { name: settings, description: "Installation settings of this device written to amemo.toml: the documents folder, semantic search, scan recognition" }
   - { name: connections, description: "Programs on this computer and their connection to amemo (amemo/service/http_connections.py); personal service, owner only" }
   - { name: team, description: "Team server: invitations, members, devices, access log (amemo/service/http_team.py); only after amemo team init" }
-  - { name: cloud, description: "Access from cloud chats (amemo/service/http_cloud.py): OAuth for the MCP service of the person's local amemo" }
+  - { name: cloud, description: "Access for apps (amemo/service/http_cloud.py): the OAuth sign-in from the internet and access keys for the MCP service of the person's local amemo" }
   - { name: sync, description: "Team crystal synchronisation (amemo/service/http_sync.py): the change log and push of a team server; on a member device, the sync and publish actions of a connected crystal" }
   - { name: versions, description: "Versions of one record in several crystals (amemo/service/http_versions.py): the joined view, compare, merge, take, keep, own, send, undo and the summary of a crystal; actions only by a person on the member's own amemo" }
 
@@ -6898,7 +6898,7 @@ paths:
     get:
       tags: [cloud]
       operationId: listCloudGrants
-      summary: "Access granted to cloud chats and not revoked"
+      summary: "The apps that have access: those that signed in and those with an access key, newest first. restored — accesses switched off when a copy of the base was restored: they no longer work, and the app has to sign in again or get a new key"
       responses:
         "200":
           description: OK
@@ -6906,16 +6906,17 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [grants]
+                required: [grants, restored]
                 properties:
                   grants: { type: array, items: { $ref: "#/components/schemas/CloudGrant" } }
+                  restored: { type: array, items: { $ref: "#/components/schemas/CloudGrant" } }
         default: { $ref: "#/components/responses/Problem" }
 
   /cloud-access/grants/{id}:
     patch:
       tags: [cloud]
       operationId: changeCloudGrant
-      summary: "Change the rights of a connected chat without a new sign-in: reading or reading and writing, and its crystals. What is not named stays. Works from the chat's next call, also in a session already open. Only the person"
+      summary: "Change the rights of an app without a new sign-in or key: reading or reading and writing, and its crystals. What is not named stays. Works from the app's next call, also in a session already open. Only the person"
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
       requestBody:
@@ -6934,11 +6935,43 @@ paths:
     delete:
       tags: [cloud]
       operationId: revokeCloudGrant
-      summary: "Revoke the access of a cloud chat at once: every token of it stops working. Only the person"
+      summary: "Delete the access of an app at once: every token of it, or its key, stops working. An access from restored only leaves the list. Only the person"
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
       responses:
         "204": { description: Revoked }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /cloud-access/keys:
+    post:
+      tags: [cloud]
+      operationId: createAccessKey
+      summary: "Make an access key for any app. The key is in this answer only: amemo keeps its sha256. The app sends it to address as Authorization: Bearer. Works while the public address is closed too. name and crystals are required without replaces. 400 bad_name, 400 bad_crystals, 409 too_many_keys (20 keys). Only the person"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name: { type: string, minLength: 1, maxLength: 60, description: "The name the person gives the app" }
+                write: { type: boolean, description: "true (default) — read and write; false — read only" }
+                crystals: { type: array, items: { type: string }, description: "The crystals the app may read (and write to), by id. A crystal made later is not added" }
+                outside: { type: boolean, description: "true — the key works from the internet too; false (default) — on this computer only" }
+                replaces: { type: string, description: "The id of a key from restored: what is not named is taken from it, and it leaves the list" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [grant, key, address]
+                properties:
+                  grant: { $ref: "#/components/schemas/CloudGrant" }
+                  key: { type: string, description: "The key, shown once" }
+                  address: { type: [string, "null"], description: "Where the app sends its requests; null — the key is for the internet and there is no public address yet" }
         default: { $ref: "#/components/responses/Problem" }
 
   # --- Versions of one record (spec 2026-12-23-amemo-record-versions-design, plan decisions 6-10) ---
@@ -8720,7 +8753,7 @@ components:
         connector_url: { type: [string, "null"], description: "address + /mcp: the line to paste into Claude or ChatGPT" }
         action_url: { type: [string, "null"], description: "A page to open in the browser (needs_sign_in, needs_approval)" }
         detail: { type: [string, "null"], description: "error or off: why, in one phrase. on: a neutral note (the address could not be checked from this computer); the helper's ready decides on" }
-        grants: { type: integer, description: "Cloud chats with access" }
+        grants: { type: integer, description: "Apps that signed in and have access; access keys are not counted" }
         window_until: { type: [string, "null"], format: date-time, description: "The «Connect a chat» window is open until then; null — closed" }
         one_button: { type: boolean, description: "This installation has the public address helper: start gives an address with no setup" }
         own_address: { type: boolean, description: "address is the person's own (their tunnel), not one the helper gave" }
@@ -8741,16 +8774,20 @@ components:
         approved: { type: boolean, description: "Approved in the app; waits for its code on the sign-in page" }
     CloudGrant:
       type: object
-      required: [id, client_name, redirect_host, known, name_unverified, agent, write, crystals, created_at, last_used_at]
+      required: [id, kind, client_name, redirect_host, known, name_unverified, agent, write, crystals, key_tail, outside, outdated, created_at, last_used_at]
       properties:
         id: { type: string }
-        client_name: { type: string }
-        redirect_host: { type: string }
+        kind: { type: string, enum: [sign_in, key], description: "sign_in — the app signed in; key — it uses an access key" }
+        client_name: { type: string, description: "sign_in — the name the app gave itself; key — the name the person gave it" }
+        redirect_host: { type: [string, "null"], description: "Where the sign-in returned; null for a key" }
         known: { type: boolean }
         name_unverified: { type: boolean }
-        agent: { type: string, description: "model:cloud-<redirect host>-<grant> — the author of its records" }
+        agent: { type: string, description: "model:cloud-<redirect host>-<grant>, for a key model:cloud-key-<name>-<grant> — the author of its records" }
         write: { type: boolean }
-        crystals: { type: array, items: { type: string }, description: "The crystals this chat may read and write" }
+        crystals: { type: array, items: { type: string }, description: "The crystals this app may read and write" }
+        key_tail: { type: [string, "null"], description: "The last 4 characters of the key; null for a sign-in" }
+        outside: { type: boolean, description: "false — a key that works on this computer only" }
+        outdated: { type: boolean, description: "The sign-in was made for an earlier public address and no longer works: the app has to sign in again" }
         created_at: { type: string, format: date-time }
         last_used_at: { type: [string, "null"], format: date-time }
     ReviewBatchResult:

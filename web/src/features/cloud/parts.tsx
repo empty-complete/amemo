@@ -6,8 +6,9 @@ import { type CloudCrystal, type CloudGrant, type CloudSignIn, chatName } from "
 
 type Who = Pick<CloudSignIn | CloudGrant, "redirect_host" | "client_name" | "known" | "name_unverified">;
 
-/** Знакомый чат — именем и адресом, незнакомый — только адресом: имя он дал себе сам. */
+/** Знакомый чат — именем и адресом, незнакомый — только адресом: имя он дал себе сам. Ключ назвал человек. */
 export function ChatTitle({ who }: { who: Who }) {
+  if (who.redirect_host === null) return <span className="cloud-item__title">{who.client_name}</span>;
   const name = chatName(who.redirect_host);
   return (
     <span className="cloud-item__title">
@@ -20,6 +21,7 @@ export function ChatTitle({ who }: { who: Who }) {
 /** Имя, которым чат назвал себя, — только если оно не то, что уже сказано; и что в нём сомнительно. */
 export function ChatClaims({ who }: { who: Who }) {
   const { t } = useTranslation();
+  if (who.redirect_host === null) return null;
   return (
     <>
       {who.client_name !== chatName(who.redirect_host) && (

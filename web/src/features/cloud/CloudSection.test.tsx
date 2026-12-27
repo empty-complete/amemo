@@ -225,7 +225,7 @@ test("включено: раздел перечитывает доступ — �
   let grants: unknown[] = [];
   server.use(
     http.get("/api/v1/cloud-access", () => HttpResponse.json(body)),
-    http.get("/api/v1/cloud-access/grants", () => HttpResponse.json({ grants })),
+    http.get("/api/v1/cloud-access/grants", () => HttpResponse.json({ grants, restored: [] })),
   );
   await renderWithApp(<CloudSection />);
   expect(await screen.findByText("Адрес готов. Чаты могут подключаться.")).toBeInTheDocument();
@@ -234,6 +234,7 @@ test("включено: раздел перечитывает доступ — �
   grants = [
     {
       id: "01900000-0000-7000-8000-0000000000dd",
+      kind: "sign_in",
       client_name: "ChatGPT",
       redirect_host: "chatgpt.com",
       known: true,
@@ -241,6 +242,9 @@ test("включено: раздел перечитывает доступ — �
       agent: "model:cloud-chatgpt.com-00dd",
       write: false,
       crystals: [],
+      key_tail: null,
+      outside: true,
+      outdated: false,
       created_at: now,
       last_used_at: now,
     },

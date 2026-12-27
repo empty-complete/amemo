@@ -132,23 +132,27 @@ def _sign_in(client, *, write=False, scope="amemo.read amemo.write", crystals=No
     return {**issued.json(), "client_id": client_id, "code": code}
 
 
-def _mcp(client, body, token=None, session=None, url=f"{CLOUD}/mcp"):
+CLOUD_MCP = f"{CLOUD}/mcp"
+LOCAL_MCP = "http://127.0.0.1:8767/mcp"             # the main port: a program of this computer
+
+
+def _mcp(client, body, token=None, session=None, url=CLOUD_MCP):
     headers = {**MCP_HEADERS, **({"Authorization": f"Bearer {token}"} if token else {}),
                **({"Mcp-Session-Id": session} if session else {})}
     return client.post(url, content=json.dumps(body), headers=headers)
 
 
-def _open_mcp(client, token) -> str:
-    opened = _mcp(client, INIT, token)
+def _open_mcp(client, token, url=CLOUD_MCP) -> str:
+    opened = _mcp(client, INIT, token, url=url)
     assert opened.status_code == 200, opened.text
     sid = opened.headers["mcp-session-id"]
-    assert _mcp(client, {"jsonrpc": "2.0", "method": "notifications/initialized"}, token, sid).status_code == 202
+    assert _mcp(client, {"jsonrpc": "2.0", "method": "notifications/initialized"}, token, sid, url).status_code == 202
     return sid
 
 
-def _tool(client, token, sid, name, arguments) -> dict:
+def _tool(client, token, sid, name, arguments, url=CLOUD_MCP) -> dict:
     answer = _mcp(client, {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
-                           "params": {"name": name, "arguments": arguments}}, token, sid)
+                           "params": {"name": name, "arguments": arguments}}, token, sid, url)
     assert answer.status_code == 200, answer.text
     return answer.json()["result"]
 
@@ -577,6 +581,12 @@ def test_access_log_drops_the_oauth_query():
                               ("127.0.0.1:1", "GET", "/api/v1/search?q=x", "1.1", 200), None)
     http_cloud.RedactOAuthQuery().filter(other)
     assert "q=x" in other.getMessage()
+    # an access key put into the address by mistake never reaches the log, at any path
+    for path in ("/mcp?key=amk_secret-Key_0123", "/api/v1/search?q=amk_secret-Key_0123", "/amk_secret-Key_0123"):
+        wrong = logging.LogRecord("uvicorn.access", logging.INFO, "x", 1, '%s - "%s %s HTTP/%s" %d',
+                                  ("127.0.0.1:1", "POST", path, "1.1", 401), None)
+        http_cloud.RedactOAuthQuery().filter(wrong)
+        assert "secret" not in wrong.getMessage() and path[:4] in wrong.getMessage()
 
 
 def test_proxy_headers_are_never_local_even_with_cloud_access_off(svc):
@@ -623,6 +633,8 @@ def test_backup_leaves_out_tokens_and_restore_turns_access_off(pgdb, tmp_path):
         records.commit(conn, [Item("atom", {"kind": "fact", "label": {"ru": "Заметка"}})], agent="person:ann")
         granted = _granted(conn)
         assert oauth.authenticate(conn, granted["access_token"], granted["cloud"]) is not None
+        _, key = oauth.create_key(conn, name="Cursor", crystals=[str(_main(conn))])
+        assert oauth.authenticate_key(conn, key, outside=False) is not None
     made = backup.create(src, tmp_path / "bk", now=NOW)
     assert made["counts"].get("oauth_token", 0) == 0 and made["counts"].get("oauth_request", 0) == 0
     report = backup.restore(made["manifest"], dst)
@@ -630,9 +642,11 @@ def test_backup_leaves_out_tokens_and_restore_turns_access_off(pgdb, tmp_path):
         assert conn.execute("SELECT count(*) FROM oauth_token").fetchone()[0] == 0
         assert conn.execute("SELECT enabled FROM cloud_access").fetchone()[0] is False
         assert conn.execute("SELECT count(*) FROM oauth_grant WHERE revoked_at IS NULL").fetchone()[0] == 0
-        assert conn.execute("SELECT revoked_why FROM oauth_grant").fetchone()[0] == "restored"
+        # the person sees both and why: they work again only after a new sign-in or a new key
+        assert {g["client_name"] for g in oauth.switched_off(conn)} == {"Claude", "Cursor"}
         assert oauth.authenticate(conn, granted["access_token"], oauth.state(conn)) is None
-    assert report["quiesced"]["oauth_grant"] == 1 and report["quiesced"]["cloud_access"] == 1
+        assert oauth.authenticate_key(conn, key, outside=False) is None
+    assert report["quiesced"]["oauth_grant"] == 2 and report["quiesced"]["cloud_access"] == 1
 
 
 def test_client_document_fetch_is_bounded(monkeypatch):
@@ -1129,13 +1143,15 @@ def _arg_strings(value) -> list[str]:
     return []
 
 
-@pytest.mark.parametrize("grant", ["main", "two"])
-@pytest.mark.parametrize("name", sorted(access.CLOUD_TOOLS))
+@pytest.mark.parametrize("name, grant", [
+    *((name, grant) for name in sorted(access.CLOUD_TOOLS) for grant in ("main", "two")),
+    *((name, "key") for name in ("amemo_search", "amemo_get", "amemo_submit", "amemo_move"))])
 def test_canary_no_cloud_tool_ever_shows_or_changes_hidden_records(svc, kb, name, grant):
     """N3 and NEW-2: a team crystal and a private record carry SECRET; a visible record links to and mentions each
     of them. Every cloud tool, called with probes, hidden refs (atm: and bare) and hidden text refs, never answers
     with a hidden UUID in any form or with SECRET — in a result, an error or a count — and never changes a hidden
-    record, its links, its folder log or the sync outbox. Nothing is stripped from the answer before the check."""
+    record, its links, its folder log or the sync outbox. Nothing is stripped from the answer before the check.
+    grant «key» — a program of this computer with an access key, on the main port."""
     from amemo import crystals, folders, records
     from amemo.records import Item
 
@@ -1167,13 +1183,15 @@ def test_canary_no_cloud_tool_ever_shows_or_changes_hidden_records(svc, kb, name
     granted = None
     if grant == "two":                                  # a grant of two crystals: nothing is injected for news
         granted = [str(_main(kb)), str(crystals.create(kb, "Second", agent="person:ann")["id"])]
-    signed = _sign_in(svc, write=True, crystals=granted)
-    token = signed["access_token"]
-    sid = _open_mcp(svc, token)
+    if grant == "key":
+        token, url = oauth.create_key(kb, name="Cursor", crystals=[str(_main(kb))])[1], LOCAL_MCP
+    else:
+        token, url = _sign_in(svc, write=True, crystals=granted)["access_token"], CLOUD_MCP
+    sid = _open_mcp(svc, token, url)
     uuids = [ref.split(":")[1] for ref in hidden]
     for args in _canary_args(name, hidden, bridge, holder):
         answer = _mcp(svc, {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
-                            "params": {"name": name, "arguments": args}}, token, sid)
+                            "params": {"name": name, "arguments": args}}, token, sid, url)
         text = answer.text
         assert not any(u in text.lower() for u in uuids), (name, args, text[:600])      # nothing stripped first
         echoed = text.lower()
@@ -1193,7 +1211,7 @@ def test_canary_no_cloud_tool_ever_shows_or_changes_hidden_records(svc, kb, name
         for tool, args in (("amemo_get", {"refs": [hidden[0]]}), ("amemo_timeline", {"ref": hidden[0]}),
                            ("amemo_search", {"query": "team body"}), ("amemo_card", {"ref": "team body"})):
             again = _mcp(svc, {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
-                               "params": {"name": tool, "arguments": args}}, token, sid)
+                               "params": {"name": tool, "arguments": args}}, token, sid, url)
             assert not any(u in again.text.lower() for u in uuids), (tool, again.text[:400])
             result = again.json().get("result") or {}
             if tool == "amemo_search":

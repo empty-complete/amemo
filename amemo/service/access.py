@@ -373,7 +373,7 @@ HTTP: dict[tuple[str, str], Rule] = {
         ("POST", f"{V}/cloud-access/stop"), ("PUT", f"{V}/cloud-access/address"), ("POST", f"{V}/cloud-access/check"),
         ("GET", f"{V}/cloud-access/requests"), ("POST", f"{V}/cloud-access/requests/{{id}}"),
         ("GET", f"{V}/cloud-access/grants"), ("PATCH", f"{V}/cloud-access/grants/{{id}}"),
-        ("DELETE", f"{V}/cloud-access/grants/{{id}}"))},
+        ("DELETE", f"{V}/cloud-access/grants/{{id}}"), ("POST", f"{V}/cloud-access/keys"))},
 }
 
 # Что интерфейс прячет на сервере команды: имя возможности → маршрут таблицы HTTP, который её даёт. Session.off — те
@@ -473,10 +473,10 @@ def decide(rule: Rule | None, principal: team.Principal | None, *, model: bool, 
     return None
 
 
-# Облачный чат (вход OAuth, amemo/oauth.py): явный список — только инструменты, чей ответ фильтрует
-# amemo/cloud_scope.py по кристаллам выдачи. Запись — только своих заметок (submit, helpful, move). Никогда: очередь
-# проверки (review_*), приём файла (mark_object), задачи и статус объектов (это файлы папки документов этого
-# компьютера, у облачного чата её нет), прогоны обслуживания, Каталист, хук и всё, чего нет в списке.
+# Приложение с выданным доступом (вход OAuth или ключ доступа, amemo/oauth.py): явный список — только инструменты, чей
+# ответ фильтрует amemo/cloud_scope.py по кристаллам выдачи. Запись — только своих заметок (submit, helpful, move).
+# Никогда: очередь проверки (review_*), приём файла (mark_object), задачи и статус объектов (это файлы папки документов
+# этого компьютера, у облачного чата её нет), прогоны обслуживания, Каталист, хук и всё, чего нет в списке.
 CLOUD_READ, CLOUD_WRITE = "read", "write"
 CLOUD_TOOLS: dict[str, str] = {
     **{name: CLOUD_READ for name in ("amemo_search", "amemo_similar", "amemo_timeline", "amemo_get", "amemo_card",
@@ -508,10 +508,10 @@ CLOUD_STATIC_RESOURCE_PREFIXES = ("skill://",)
 
 
 def cloud_tool_refusal(name: str, *, write: bool) -> Refusal | None:
-    """Решение для облачного чата до инструмента: None — можно; иначе отказ."""
+    """Решение для приложения с выданным доступом до инструмента: None — можно; иначе отказ."""
     need = CLOUD_TOOLS.get(name)
     if need is None:
-        return Refusal(403, "off_for_cloud", f"the tool {name} is not available to cloud chats")
+        return Refusal(403, "off_for_cloud", f"the tool {name} is not available to an app that signed in or uses a key")
     if need == CLOUD_WRITE and not write:
         return Refusal(403, "insufficient_scope", f"the tool {name} writes, and this app only reads. The person allows "
                        "it in amemo, without a new sign-in or key: Settings → Apps, «Read and write» at this app "

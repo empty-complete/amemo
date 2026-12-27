@@ -895,6 +895,9 @@ def test_cloud_chat_rows_follow_the_real_access():
     assert by["chatgpt"]["state"] == "not_connected" and by["chatgpt"]["reason"] is None
     assert by["alice"]["state"] == "not_connected"
     assert by["kimi-chat"]["state"] == "unavailable" and by["kimi-chat"]["reason"] == "no_mcp"
+    # an access key returns nowhere: it is no sign-in of a chat, whatever the person called it
+    key = {"client_name": "Claude", "redirect_host": None, "write": True, "last_used_at": None}
+    assert connections.with_cloud(rows(), True, [key])[1]["state"] == "not_connected"
 
 
 def test_connections_screen_shows_cloud_rows_on(svc, monkeypatch):

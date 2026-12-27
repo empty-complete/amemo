@@ -6630,7 +6630,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Access granted to cloud chats and not revoked */
+        /** The apps that have access: those that signed in and those with an access key, newest first. restored — accesses switched off when a copy of the base was restored: they no longer work, and the app has to sign in again or get a new key */
         get: operations["listCloudGrants"];
         put?: never;
         post?: never;
@@ -6650,12 +6650,29 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Revoke the access of a cloud chat at once: every token of it stops working. Only the person */
+        /** Delete the access of an app at once: every token of it, or its key, stops working. An access from restored only leaves the list. Only the person */
         delete: operations["revokeCloudGrant"];
         options?: never;
         head?: never;
-        /** Change the rights of a connected chat without a new sign-in: reading or reading and writing, and its crystals. What is not named stays. Works from the chat's next call, also in a session already open. Only the person */
+        /** Change the rights of an app without a new sign-in or key: reading or reading and writing, and its crystals. What is not named stays. Works from the app's next call, also in a session already open. Only the person */
         patch: operations["changeCloudGrant"];
+        trace?: never;
+    };
+    "/cloud-access/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make an access key for any app. The key is in this answer only: amemo keeps its sha256. The app sends it to address as Authorization: Bearer. Works while the public address is closed too. name and crystals are required without replaces. 400 bad_name, 400 bad_crystals, 409 too_many_keys (20 keys). Only the person */
+        post: operations["createAccessKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/records/{ref}/versions": {
@@ -8202,7 +8219,7 @@ export interface components {
             action_url: string | null;
             /** @description error or off: why, in one phrase. on: a neutral note (the address could not be checked from this computer); the helper's ready decides on */
             detail: string | null;
-            /** @description Cloud chats with access */
+            /** @description Apps that signed in and have access; access keys are not counted */
             grants: number;
             /**
              * Format: date-time
@@ -8239,15 +8256,28 @@ export interface components {
         };
         CloudGrant: {
             id: string;
+            /**
+             * @description sign_in — the app signed in; key — it uses an access key
+             * @enum {string}
+             */
+            kind: "sign_in" | "key";
+            /** @description sign_in — the name the app gave itself; key — the name the person gave it */
             client_name: string;
-            redirect_host: string;
+            /** @description Where the sign-in returned; null for a key */
+            redirect_host: string | null;
             known: boolean;
             name_unverified: boolean;
-            /** @description model:cloud-<redirect host>-<grant> — the author of its records */
+            /** @description model:cloud-<redirect host>-<grant>, for a key model:cloud-key-<name>-<grant> — the author of its records */
             agent: string;
             write: boolean;
-            /** @description The crystals this chat may read and write */
+            /** @description The crystals this app may read and write */
             crystals: string[];
+            /** @description The last 4 characters of the key; null for a sign-in */
+            key_tail: string | null;
+            /** @description false — a key that works on this computer only */
+            outside: boolean;
+            /** @description The sign-in was made for an earlier public address and no longer works: the app has to sign in again */
+            outdated: boolean;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -25750,6 +25780,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         grants: components["schemas"]["CloudGrant"][];
+                        restored: components["schemas"]["CloudGrant"][];
                     };
                 };
             };
@@ -25804,6 +25835,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CloudGrant"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createAccessKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The name the person gives the app */
+                    name?: string;
+                    /** @description true (default) — read and write; false — read only */
+                    write?: boolean;
+                    /** @description The crystals the app may read (and write to), by id. A crystal made later is not added */
+                    crystals?: string[];
+                    /** @description true — the key works from the internet too; false (default) — on this computer only */
+                    outside?: boolean;
+                    /** @description The id of a key from restored: what is not named is taken from it, and it leaves the list */
+                    replaces?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        grant: components["schemas"]["CloudGrant"];
+                        /** @description The key, shown once */
+                        key: string;
+                        /** @description Where the app sends its requests; null — the key is for the internet and there is no public address yet */
+                        address: string | null;
+                    };
                 };
             };
             default: components["responses"]["Problem"];
