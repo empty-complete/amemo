@@ -12,7 +12,7 @@ import { Icon } from "../../ui/icons";
 import { type LangString, pickText, useText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { StatusText } from "../../ui/StatusText";
-import { textOf } from "../../ui/textOf";
+import { ownDescription, textOf } from "../../ui/textOf";
 import { useKindVocab } from "../crystals/kindVocab";
 import { MemoryMap } from "../map/MemoryMap";
 import { Body } from "../record/Body";
@@ -20,6 +20,7 @@ import { type Content, RecordContent } from "../record/Content";
 import { Properties } from "../record/Properties";
 import { kindLabel, recordPath } from "../records/RecordList";
 import { SourcePanel } from "../source/SourcePanel";
+import { DeviationText } from "../team-work/RecordParts";
 import { ProposalPane } from "../versions/lazy";
 import { DiffFields } from "./DiffFields";
 import { fieldDiff, wordDiff } from "./diff";
@@ -371,7 +372,13 @@ export function ReviewItemPane({
 
       <Properties view={record} kindLabel={kindLabel(vocab.data, kind, i18n.language)} />
       <RecordContent content={(record.payload as { content?: Content }).content} />
-      {body && <Body text={body} target={(l) => ({ to: "/search", search: { q: l } })} />}
+      {ownDescription(p) ? (
+        <div className="tw-parts">
+          <DeviationText payload={p} />
+        </div>
+      ) : (
+        body && <Body text={body} target={(l) => ({ to: "/search", search: { q: l } })} />
+      )}
       {(record.sources.length > 0 || p.basis) && (
         <div className="ritem__src">
           <SourcePanel sources={record.sources} basis={p.basis} active={active} onActive={setActive} />

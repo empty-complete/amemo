@@ -62,6 +62,35 @@ function PartText({ text, target, onSelection }: ComponentProps<typeof Body>) {
   );
 }
 
+/** Два текста отклонения, «Не прошло» и «Решили», под своими названиями — внутри tw-parts, где бы его ни читали. */
+export function DeviationText({
+  payload,
+  target = toSearch,
+  onSelection,
+}: {
+  payload: unknown;
+  onSelection?: OnTextSelection;
+  target?: (label: string) => WikiTarget;
+}) {
+  const { t, i18n } = useTranslation();
+  const p = payload as Payload;
+  const part = (field: TextField, name: string) => (
+    <Part name={name}>
+      <PartText
+        text={pickText(p[field], i18n.language)}
+        target={target}
+        onSelection={onSelection && ((range, ambiguous) => onSelection(range, ambiguous, field))}
+      />
+    </Part>
+  );
+  return (
+    <>
+      {part("body", t("teamwork.deviation.failed"))}
+      {part("description", t("teamwork.deviation.decided"))}
+    </>
+  );
+}
+
 /** Части отклонения, решения и состояние вопроса. Без своих частей у вида — ничего. */
 export function RecordParts({
   view,
@@ -75,8 +104,6 @@ export function RecordParts({
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const p = view.payload as unknown as Payload;
-  const inField = (field: TextField): OnTextSelection | undefined =>
-    onSelection && ((range, ambiguous) => onSelection(range, ambiguous, field));
   const links = useQuery({ ...q.links(view.ref), enabled: p.kind === "deviation" || p.kind === "question" });
   if (p.kind === "deviation") {
     const was = (links.data ?? []).filter((l) => l.rel === "supersedes" && l.direction === "out");
@@ -101,16 +128,7 @@ export function RecordParts({
               : "—"}
           </p>
         </Part>
-        <Part name={t("teamwork.deviation.failed")}>
-          <PartText text={pickText(p.body, lang)} target={target} onSelection={inField("body")} />
-        </Part>
-        <Part name={t("teamwork.deviation.decided")}>
-          <PartText
-            text={pickText(p.description, lang)}
-            target={target}
-            onSelection={inField("description")}
-          />
-        </Part>
+        <DeviationText payload={p} target={target} onSelection={onSelection} />
         {!!view.about?.length && (
           <Part name={t("teamwork.deviation.about")}>
             <p className="tw-part__text">

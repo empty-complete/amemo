@@ -11,11 +11,12 @@ import { ApiError, errorText } from "../../../api/errors";
 import type { components } from "../../../api/schema";
 import { type LangString, pickText } from "../../../ui/lang";
 import { RegionState } from "../../../ui/RegionState";
-import { summaryOf, textOf } from "../../../ui/textOf";
+import { ownDescription, summaryOf, textOf } from "../../../ui/textOf";
 import { arriveOwn } from "../../record/arrival";
 import { Body } from "../../record/Body";
 import { type Content, RecordContent } from "../../record/Content";
 import { placeText } from "../../source/SourcePanel";
+import { DeviationText } from "../../team-work/RecordParts";
 import { Exposure, needsExposure } from "../../versions/Exposure";
 import { farApi } from "./api";
 import "./i18n/load";
@@ -215,7 +216,13 @@ export function FarRecord({ crystal, wire }: { crystal: string; wire: string }) 
         <>
           <h1>{body.label}</h1>
           {body.summary && <p className="far__text">{body.summary}</p>}
-          {body.body && <Body text={body.body} target={search} />}
+          {ownDescription(rec.page.payload) ? (
+            <div className="tw-parts">
+              <DeviationText payload={rec.page.payload} target={search} />
+            </div>
+          ) : (
+            body.body && <Body text={body.body} target={search} />
+          )}
           <RecordContent content={body.content} />
           {body.tags.length > 0 && <p className="far__tags">{body.tags.map((tag) => `#${tag}`).join(" ")}</p>}
           {body.sources.length > 0 && (

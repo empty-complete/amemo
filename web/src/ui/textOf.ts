@@ -1,5 +1,6 @@
 // Один текст у записи — как amemo/search.py службы (whole_text, main_text, one_text): body; нет его — description
 // (старое место того же текста); оба и разные — body, затем description.
+import { i18n } from "../app/i18n";
 import { hasText, LANGS, type Lang, type LangString, pickText, slotOf } from "./lang";
 
 export type TextField = "body" | "description";
@@ -48,6 +49,7 @@ export function wholePieces(payload: unknown, lang?: string | null): TextPiece[]
   const [other] = piece("description");
   if (!body) return other ? [other] : [];
   if (!other) return [body];
+  if (ownDescription(p)) return [body, other];
   if (holds(body.text, other.text)) return [body];
   return holds(other.text, body.text) ? [other] : [body, other];
 }
@@ -70,8 +72,23 @@ export function textPieces(payload: unknown, lang?: string | null): TextPiece[] 
   return filled(text) ? [{ ...first, skip, text }, ...rest] : rest;
 }
 
-/** Текст записи — один ответ на вопрос «что в ней написано» для страницы, карты, карточек и копии. */
-export const textOf = (payload: unknown, lang?: string | null) => join(textPieces(payload, lang));
+// начало списка, таблицы, цитаты: такой текст стоит с новой строки
+const BLOCK = /^\s*(?:[#>|`$]|[-*+]\s|\d+[.)]\s)/;
+const NAME = { body: "teamwork.deviation.failed", description: "teamwork.deviation.decided" } as const;
+
+/**
+ * Текст записи — один ответ на вопрос «что в ней написано» для страницы, карты, карточек и копии. Поля вида со своим
+ * description названы и в нём: «Не прошло: …», «Решили: …»; их места в записи — у textPieces.
+ */
+export function textOf(payload: unknown, lang?: string | null): string {
+  if (!ownDescription(payload)) return join(textPieces(payload, lang));
+  return wholePieces(payload, lang)
+    .map(({ field, text }) => {
+      const name = i18n.t(NAME[field], lang ? { lng: lang } : {});
+      return `${name}:${BLOCK.test(text) ? "\n\n" : " "}${text.trim()}`;
+    })
+    .join("\n\n");
+}
 
 /** «Суть» — только summary_plain, и её нет, когда она повторяет название или сам текст. */
 export function summaryOf(payload: unknown, lang?: string | null): string {

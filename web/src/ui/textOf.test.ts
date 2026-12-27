@@ -24,6 +24,13 @@ test("a first paragraph equal to the title is not shown twice, and nothing else 
   expect(textOf({ body: ru("Без названия.") })).toBe("Без названия.");
 });
 
+test("both texts of a deviation are read under their names, the same words in both too", () => {
+  const p = record({ kind: "deviation", body: ru("М10 не держит."), description: ru("- М12\n- капсула") });
+  expect(textOf(p, "ru")).toBe("Не прошло: М10 не держит.\n\nРешили:\n\n- М12\n- капсула");
+  expect(textOf({ ...p, description: null }, "en")).toBe("Did not work: М10 не держит.");
+  expect(textOf({ ...p, description: ru("М10 не держит") }, "ru")).toContain("Решили: М10 не держит");
+});
+
 test("the gist is summary_plain alone, and it says neither the title nor the text again", () => {
   const gist = (text: string, fields: object = {}) =>
     summaryOf(record({ summary_plain: ru(text), ...fields }));
