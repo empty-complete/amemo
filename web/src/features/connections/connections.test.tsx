@@ -9,7 +9,9 @@ import en from "../../i18n/en.json";
 import { resetConnections } from "../../mocks/connections";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
+import { rightsMock } from "../../mocks/rights";
 import { renderWithApp } from "../../test/render";
+import { choose } from "../../test/select";
 import { claudeLink } from "../cloud/api";
 import { CLOUD_CHATS, settingsWindow, useSettingsWindow } from "../settings/store";
 import { ConnectionsSection } from "./ConnectionsSection";
@@ -112,14 +114,31 @@ test("«Подключить всё» подключает найденные и
 });
 
 test("старый плагин в аккаунте Claude: сказано, где его удалить, кнопки без пользы нет", async () => {
-  const app = agentRow({ id: "claude-app", name: "Claude", way: "upload", problems: ["old_account"] });
+  const app = agentRow({ id: "claude-desktop", name: "Claude", way: "upload", problems: ["old_account"] });
   resetConnections({ programs: [app] });
   await renderWithApp(<ConnectionsSection />);
   expect(await screen.findByText("Плагин старый.")).toBeInTheDocument();
   expect(screen.getByText("Удалите его в Claude: Customize → Plugins.")).toBeInTheDocument();
   const row = screen.getByText("Claude").closest("li") as HTMLElement;
-  expect(within(row).queryByRole("button")).toBeNull();
+  // the menu leads to its rights, nothing in the row offers an update
+  const menu = await within(row).findByRole("button", { name: "Ещё: Claude" });
+  expect(within(row).getAllByRole("button")).toEqual([menu]);
   expect(screen.queryByRole("button", { name: "Подключить всё" })).toBeNull();
+});
+
+test("«Кристаллы» в меню программы: её права; в строке стоит только отличие", async () => {
+  rightsMock.state.chosen.set("claude-code own", "read");
+  const user = userEvent.setup();
+  await renderWithApp(<ConnectionsSection />);
+  expect(await screen.findByText("Подключена · только читает")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Ещё: Claude Code" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Кристаллы" }));
+  const dialog = await screen.findByRole("dialog", { name: "Кристаллы · Claude Code" });
+  expect(
+    await within(dialog).findByText("Приложение само держится этого права. Замка здесь нет."),
+  ).toBeInTheDocument();
+  await choose(user, "Свои", "Читать и писать", dialog);
+  expect(await screen.findByText("Подключена.")).toBeInTheDocument();
 });
 
 test("«Обновить плагин» говорит, что вышло: обновлён, уже новый или не обновился", async () => {

@@ -1,11 +1,10 @@
 // «Настройки → Подключения» (спецификация 2026-12-15, часть 1): одна строка на программу — знак, имя, состояние
 // значком и одной фразой, чем подключена, версии, последнее обращение и одно действие. Сверху — «Подключить всё».
 // Не найденные программы свёрнуты; облачные чаты — отдельной группой с причиной.
-import { Button, Dropdown, Label } from "@heroui/react";
+import { Button } from "@heroui/react";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
-import { Tip } from "../../ui/IconButton";
 import { Icon, type IconName } from "../../ui/icons";
 import { ProviderMark } from "../../ui/ProviderMark";
 import { RegionState } from "../../ui/RegionState";
@@ -14,6 +13,9 @@ import { useCopy } from "../../ui/useCopy";
 import { Window, WindowFoot } from "../../ui/Window";
 import { CloudAsks } from "../cloud/CloudAsks";
 import { CloudSection } from "../cloud/CloudSection";
+import { AppMenu } from "../rights/AppMenu";
+import { useSetsRights } from "../rights/rights";
+import { useSeen } from "../rights/useSeen";
 import { CLOUD_CHATS, useSettingsWindow } from "../settings/store";
 import { RawDetails } from "../team/RawDetails";
 import { readable } from "../team/words";
@@ -43,6 +45,9 @@ const LOOK: Record<ConnectionRow["state"], [IconName, "ok" | "wait" | "bad" | "q
   not_installed: ["dash", "quiet"],
   unavailable: ["lock", "quiet"],
 };
+
+/** The program works with amemo (connections.in_use). */
+const LINKED: ConnectionRow["state"][] = ["connected", "never_called", "old_version"];
 
 function statePhrase(row: ConnectionRow, t: (k: string) => string): string {
   if (row.state === "unavailable" && row.reason) return t(`connections.reason.${row.reason}`);
@@ -77,6 +82,10 @@ function ProgramRow({
 }) {
   const { t } = useTranslation();
   const act = useConnectionActions();
+  // a program that uses amemo has rights in crystals: what it lacks stands beside its state
+  const seen = useSeen();
+  const linked = useSetsRights() && row.kind === "agent" && LINKED.includes(row.state);
+  const lacks = (linked && seen(row.id)) || [];
   // «Доступ открыт» of a cloud chat is not the minus of a program that is not connected
   const open = row.kind === "cloud" && row.state === "not_connected";
   const [icon, tone]: (typeof LOOK)[ConnectionRow["state"]] = open ? ["check", "quiet"] : LOOK[row.state];
@@ -86,6 +95,8 @@ function ProgramRow({
   const busy =
     (act.connect.isPending && act.connect.variables === row.id) ||
     (act.check.isPending && act.check.variables === row.id);
+  const phrase = statePhrase(row, t);
+  const leaves = row.actions.includes("disconnect");
   const [confirm, setConfirm] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [update, setUpdate] = useState(false);
@@ -117,7 +128,7 @@ function ProgramRow({
         <div className="conn__name">{row.name}</div>
         <p className="conn__state" data-tone={tone}>
           <Icon name={icon} size={13} />
-          <span>{statePhrase(row, t)}</span>
+          <span>{lacks.length ? [phrase.replace(/\.$/, ""), ...lacks].join(" · ") : phrase}</span>
         </p>
         {/* «Адрес» says nothing: the address stands right above */}
         {((row.way && row.way !== "address") || row.plugin_version) && (
@@ -238,21 +249,14 @@ function ProgramRow({
             {t(`connections.action.${action}`)}
           </Button>
         )}
-        {row.actions.includes("disconnect") && (
-          <Dropdown>
-            <Tip text={t("record.more")}>
-              <Button isIconOnly size="sm" variant="ghost" aria-label={`${t("record.more")}: ${row.name}`}>
-                <Icon name="more" />
-              </Button>
-            </Tip>
-            <Dropdown.Popover>
-              <Dropdown.Menu onAction={(key) => key === "disconnect" && setLeaving(true)}>
-                <Dropdown.Item id="disconnect" textValue={t("connections.disconnect.menu")}>
-                  <Label>{t("connections.disconnect.menu")}</Label>
-                </Dropdown.Item>
-              </Dropdown.Menu>
-            </Dropdown.Popover>
-          </Dropdown>
+        {(linked || leaves) && (
+          <AppMenu
+            name={row.name}
+            who={linked ? row.id : undefined}
+            leave={
+              leaves ? { label: t("connections.disconnect.menu"), run: () => setLeaving(true) } : undefined
+            }
+          />
         )}
       </span>
     </li>

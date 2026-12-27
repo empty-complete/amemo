@@ -16,6 +16,8 @@ export type ConnectionResult = components["schemas"]["ConnectionResult"];
 export type ConnectionCheck = components["schemas"]["ConnectionCheck"];
 
 const KEY = ["connections"] as const;
+/** What each agent sees (rights/rights.ts): a program just connected or let go stands there too. */
+const AGENTS = ["rights-agents"];
 
 /** The section exists for the owner of a personal service (a team server or a shared service answers 404); the
  * wizard opens by itself only for the person of the local app. */
@@ -78,6 +80,7 @@ export function useConnectionActions() {
       onSuccess: (done) => {
         const { results: _results, ...rest } = done;
         qc.setQueryData(KEY, rest as Connections);
+        void qc.invalidateQueries({ queryKey: AGENTS });
       },
     }),
     /** Replace an amemo entry the person wrote: one program, only after the confirmation that showed both texts. */
@@ -87,6 +90,7 @@ export function useConnectionActions() {
       onSuccess: (done) => {
         const { results: _results, ...rest } = done;
         qc.setQueryData(KEY, rest as Connections);
+        void qc.invalidateQueries({ queryKey: AGENTS });
       },
     }),
     /** «Отключить»: remove only what amemo wrote into the program's settings, after the confirmation. */
@@ -96,6 +100,7 @@ export function useConnectionActions() {
       onSuccess: (done) => {
         const { results: _results, ...rest } = done;
         qc.setQueryData(KEY, rest as Connections);
+        void qc.invalidateQueries({ queryKey: AGENTS });
       },
     }),
     check: useMutation({
