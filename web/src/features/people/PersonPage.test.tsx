@@ -260,14 +260,16 @@ test("a look at a person asks a crystal kept in brief nothing; the button with i
   connectTeam({ role: "admin", sync: false });
   const asked: string[] = [];
   const twin = { crystal: "Метеостанция", crystal_id: TEAM, uid: ME, name: "Анна", num: 2 };
+  let there: string[] = [];
   server.use(
     member({ same_id: twin }),
     http.all("*/api/v1/crystals/:id/team/*", ({ request }) => {
       asked.push(`${request.method} ${new URL(request.url).pathname.split("/team/")[1]}`);
+      if (request.method === "GET") return HttpResponse.json({ brought: true, count: 0, closed: there });
       return HttpResponse.json({ id: HIS, closed: request.method === "DELETE" });
     }),
   );
-  await renderWithApp(<PersonPage />);
+  const first = await renderWithApp(<PersonPage />);
   act(() => personPage.open(BORIS));
   const close = await screen.findByRole("button", { name: `${ru.people.from_server} · ${TEAM_NAME}` });
   expect(await screen.findByRole("button", { name: "Тот же id: Анна (2)" })).toBeInTheDocument();
@@ -278,7 +280,27 @@ test("a look at a person asks a crystal kept in brief nothing; the button with i
   expect(
     await screen.findByRole("button", { name: `${ru.people.from_server} · ${TEAM_NAME}` }),
   ).toBeInTheDocument();
-  expect(asked).toEqual([`DELETE people/${HIS}`, `PUT people/${HIS}`]);
+  // the press looks first: an id closed there before is not closed again, it can be put back
+  expect(asked).toEqual(["GET people", `DELETE people/${HIS}`, `PUT people/${HIS}`]);
+  first.unmount();
+  asked.length = 0;
+  there = [HIS];
+  await renderWithApp(<PersonPage />);
+  await user.click(await screen.findByRole("button", { name: `${ru.people.from_server} · ${TEAM_NAME}` }));
+  expect(
+    await screen.findByRole("button", { name: `${ru.people.to_server} · ${TEAM_NAME}` }),
+  ).toBeInTheDocument();
+  expect(asked).toEqual(["GET people"]);
+});
+
+test("a crystal that was disconnected here has no button for its server (read-21 brief-3)", async () => {
+  connectTeam({ role: "admin", sync: false, state: "detached" });
+  server.use(member());
+  const { client } = await renderWithApp(<PersonPage />);
+  act(() => personPage.open(BORIS));
+  expect(await screen.findByRole("heading", { name: "Борис" })).toBeInTheDocument();
+  await waitFor(() => expect(client.getQueryData(["crystals"])).toBeDefined());
+  expect(screen.queryByRole("button", { name: new RegExp(ru.people.from_server) })).toBeNull();
 });
 
 function Settings() {

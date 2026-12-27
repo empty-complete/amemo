@@ -372,8 +372,9 @@ def after_update(conn: psycopg.Connection) -> int:
 
 
 def set_state(conn: psycopg.Connection, remote_id: uuid.UUID, state: str, error: str | None = None) -> None:
-    # a disconnected crystal stays detached: a 401 of its server (its token is gone) does not make it «revoked»
-    keep = " AND sync_state IS DISTINCT FROM 'detached'" if state == "revoked" else ""
+    # a disconnected crystal stays detached: a 401 of its server (its token is gone) does not make it «revoked», and no
+    # answer does not make it one in brief
+    keep = " AND sync_state IS DISTINCT FROM 'detached'" if state in ("revoked", "offline") else ""
     conn.execute(f"UPDATE remote SET sync_state = %s, sync_error = %s WHERE id = %s{keep}",
                  (state, (error or "")[:2000] or None, remote_id))
     if state in ("revoked", "detached"):

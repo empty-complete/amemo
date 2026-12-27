@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import main from "../../i18n/ru.json";
 import { server } from "../../mocks/node";
+import { connectTeam, TEAM, TEAM_NAME } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
 import { ConnectDialog } from "./ConnectDialog";
 import dialogs from "./i18n/ru.json";
@@ -123,6 +124,18 @@ test("«Перейти» у кристалла «кратко»: «Хранит�
   await userEvent.clear(await screen.findByLabelText(ru.team.link));
   await paste(LINK);
   expect(await screen.findByRole("radio", { name: ru.team.keep_brief })).toBeChecked();
+});
+
+test("a new link to a crystal kept in brief here keeps it in brief (read-21 brief-2)", async () => {
+  const sent: Record<string, unknown>[] = [];
+  connectTeam({ sync: false, state: "revoked" });
+  serve({ ...SEEN, crystal: { id: TEAM, name: TEAM_NAME } }, [], sent);
+  await renderWithApp(<ConnectDialog onClose={() => {}} />);
+  await paste(LINK);
+  await waitFor(() => expect(screen.getByRole("radio", { name: ru.team.keep_brief })).toBeChecked());
+  await userEvent.click(screen.getByRole("button", { name: ru.team.connect_do }));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]).toMatchObject({ keep: "brief" });
 });
 
 test("ссылка из #open=: до «Продолжить» никуда не ходит, видно только имя сервера", async () => {

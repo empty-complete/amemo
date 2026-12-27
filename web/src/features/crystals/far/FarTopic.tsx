@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { errorText } from "../../../api/errors";
 import type { components } from "../../../api/schema";
 import { RegionState } from "../../../ui/RegionState";
 import { farApi } from "./api";
@@ -29,12 +30,23 @@ export function FarTopic({
   const first = useQuery({
     queryKey: ["far-topic", crystal, tag ?? null, folder ?? null],
     queryFn: () => farApi.records(crystal, { tag, folder }),
-    // opening the topic is the press: nothing here asks the server again by itself
+    // opening the topic is the press: nothing here asks the server again by itself, and closing it drops the answer,
+    // so the next press asks again, after «Нет связи» too
     staleTime: "static",
+    gcTime: 0,
     retry: false,
   });
   const page = first.data;
-  if (!page) return <RegionState state="loading" />;
+  if (!page)
+    return first.isError ? (
+      <RegionState
+        state="error"
+        message={errorText(first.error, t("far.no_link"))}
+        retry={() => void first.refetch()}
+      />
+    ) : (
+      <RegionState state="loading" />
+    );
   if (page.state === "no_connection") return <p className="far__strip">{t("far.no_link")}</p>;
   if (page.state === "closed") return <p className="far__strip">{t("far.closed")}</p>;
   const items = [...page.items, ...more];

@@ -158,7 +158,8 @@ function OldId({ page }: { page: Page }) {
 /** «Убрать с сервера»: the card goes and its id is closed there; «Вернуть на сервер» opens it again in the same
  * place, also after a reload: the server lists the ids it closed. It is asked for the whole list, not for this id. No
  * answer (no connection, an older server without cards) — no button. A crystal kept in brief is not asked by a look at
- * a person: its button stands with its name, and only the press goes there. */
+ * a person: its button stands with its name, and only the press goes there. It looks first, so an id closed there
+ * before gets «Вернуть на сервер». */
 function OnServer({
   crystal,
   id,
@@ -176,9 +177,10 @@ function OnServer({
   const { t } = useTranslation();
   const qc = useQueryClient();
   const queryKey = ["team", crystal.id, "people"];
+  const read = teamApi({ kind: "remote", crystal: crystal.id }).people;
   const server = useQuery({
     queryKey,
-    queryFn: teamApi({ kind: "remote", crystal: crystal.id }).people,
+    queryFn: read,
     enabled: !brief,
     retry: false,
   });
@@ -186,7 +188,13 @@ function OnServer({
   const [did, setDid] = useState<boolean | null>(null);
   const closed = did ?? !!server.data?.closed?.includes(id);
   const turn = useMutation({
-    mutationFn: (close: boolean) => closeOnServer(crystal.id, id, close),
+    mutationFn: async (close: boolean) => {
+      if (brief && did === null && close) {
+        const now = await qc.fetchQuery({ queryKey, queryFn: read, staleTime: 0, retry: false });
+        if (now.closed?.includes(id)) return;
+      }
+      await closeOnServer(crystal.id, id, close);
+    },
     onSuccess: (_, close) => {
       if (brief) setDid(close);
       qc.setQueryData<TeamPeople>(queryKey, (old) => {
@@ -214,11 +222,11 @@ function OnServer({
   );
 }
 
-/** Only to an administrator of a cloud crystal, a button for each. */
+/** Only to an administrator of a cloud crystal that is connected, a button for each. */
 function FromServer({ page, onDone }: { page: Page; onDone: () => void }) {
   const crystals = useQuery(q.crystals());
   const list = crystals.data && "crystals" in crystals.data ? crystals.data.crystals : [];
-  const admin = list.filter((c) => c.remote?.role === "admin");
+  const admin = list.filter((c) => c.remote?.role === "admin" && c.remote.state !== "detached");
   const now = page.ids.filter((i) => !i.until);
   // crystals can name different ids of one person: each server is asked about the id it named itself
   const idOn = (crystal: string) => (now.find((i) => i.crystal_id === crystal) ?? now[0])?.id;

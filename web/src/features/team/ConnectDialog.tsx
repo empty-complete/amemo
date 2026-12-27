@@ -168,7 +168,8 @@ export function ConnectDialog({
   const [waiting, setWaiting] = useState(moved ? null : (offered ?? null));
   const [name, setName] = useState<string | null>(null);
   const [rebuilt, setRebuilt] = useState<boolean | null>(null);
-  const [keep, setKeep] = useState<"full" | "brief">(brief ? "brief" : "full");
+  // «Хранить»: null until the person presses one of the two
+  const [chosen, setKeep] = useState<"full" | "brief" | null>(null);
   const [step, setStep] = useState<Step>({ kind: "ask" });
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{ text: string; code?: string; info?: boolean } | null>(null);
@@ -201,6 +202,10 @@ export function ConnectDialog({
   const here = held?.remote?.state === "revoked" || held?.remote?.state === "detached" ? undefined : held;
   // «Вы там: Анна» — the name on the server stands in the field; otherwise the name of the Profile
   const shownName = name ?? (seen?.member?.name || profile.saved || "");
+  // a crystal kept in brief here stays so with a new link too («Подключить снова»)
+  const kept = seen ? list.data?.crystals.find((c) => c.id === seen.crystal.id)?.remote : undefined;
+  const inBrief = brief || (!!kept && !kept.sync && kept.state !== "detached");
+  const keep = chosen ?? (inBrief ? "brief" : "full");
   const everywhere = !!seen && !seen.connected && !!shownName.trim() && shownName.trim() !== profile.saved;
 
   const fail = (e: unknown) =>
