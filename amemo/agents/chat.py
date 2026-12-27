@@ -548,19 +548,29 @@ def title_of(question):
     return (text if len(text) <= TITLE_LIMIT else text[:TITLE_LIMIT - 1].rstrip() + "…") or "…"
 
 
+def _drop_threads(conn, where, params):
+    # The same statement still sees the receipts that the cascade removes.
+    rows = conn.execute(f"WITH dropped AS (DELETE FROM agent_chat_thread WHERE {where} RETURNING id) "
+                        "SELECT files FROM agent_chat_turn WHERE thread IN (SELECT id FROM dropped) "
+                        "AND files IS NOT NULL "
+                        "UNION ALL SELECT files FROM catalyst_turn_job WHERE thread IN (SELECT id FROM dropped) "
+                        "AND files IS NOT NULL", params)
+    return {f["id"] for files, in rows for f in files}
+
+
 def _prune(conn, login, slot):
     """Удаляет чаты без сообщений дольше KEEP_DAYS и сверх THREAD_LIMIT самых свежих (вместе с их обменами). Чаты, где
     есть ответ или задание, и чаты с одними вопросами без ответа — каждые своим счётом: вопрос, на который ответа не
     вышло, не стоит человеку разговора."""
-    expired = conn.execute("DELETE FROM agent_chat_thread WHERE login=%s AND slot=%s AND updated_at < %s",
-                           (login, slot, datetime.now(timezone.utc) - timedelta(days=KEEP_DAYS))).rowcount
-    older = conn.execute(
-                 "DELETE FROM agent_chat_thread WHERE id IN (SELECT id FROM (SELECT h.id, row_number() OVER ("
+    expired = _drop_threads(conn, "login=%s AND slot=%s AND updated_at < %s",
+                            (login, slot, datetime.now(timezone.utc) - timedelta(days=KEEP_DAYS)))
+    older = _drop_threads(conn,
+                 "id IN (SELECT id FROM (SELECT h.id, row_number() OVER ("
                  f"PARTITION BY (EXISTS (SELECT FROM agent_chat_turn t WHERE t.thread=h.id AND NOT ({UNANSWERED})) "
                  "OR EXISTS (SELECT FROM catalyst_turn_job j WHERE j.thread=h.id)) "
                  "ORDER BY h.updated_at DESC, h.id) AS place FROM agent_chat_thread h WHERE h.login=%s AND h.slot=%s"
-                 ") chats WHERE place > %s)", (login, slot, THREAD_LIMIT)).rowcount
-    return expired or older
+                 ") chats WHERE place > %s)", (login, slot, THREAD_LIMIT))
+    return expired | older
 
 
 def threads(conn, login, slot, *, root=None):
@@ -570,7 +580,7 @@ def threads(conn, login, slot, *, root=None):
         rows = conn.execute(f"SELECT {THREAD_FIELDS} FROM agent_chat_thread WHERE login=%s AND slot=%s "
                             "ORDER BY updated_at DESC, id", (login, slot)).fetchall()
     if pruned and root:
-        chat_files.sweep(conn, root)
+        chat_files.sweep(conn, root, pruned)
     return {"threads": [_thread(r) for r in rows]}
 
 
@@ -593,10 +603,10 @@ def delete_thread(conn, login, slot, thread, activity=None, *, root=None):
         if not conn.execute("SELECT pg_try_advisory_xact_lock(hashtextextended(%s, 0))",
                             (_talk(login, slot),)).fetchone()[0]:
             raise _busy(conn, login, slot, activity)
-        conn.execute("DELETE FROM agent_chat_thread WHERE id=%s", (_uuid(thread, "thread"),))
-    result = threads(conn, login, slot)
+        removed = _drop_threads(conn, "id=%s", (_uuid(thread, "thread"),))
+    result = threads(conn, login, slot, root=root)
     if root:
-        chat_files.sweep(conn, root)
+        chat_files.sweep(conn, root, removed)
     return result
 
 
@@ -1316,7 +1326,7 @@ def _respond(conn, *, login, owner, slot, profile, key, question, env, search_pr
                                      env=env, config=config, asks=asks, search_provider=search_provider, store=store,
                                      docs=docs, complete=run, documents=attached.documents)
                 if pruned and root:
-                    chat_files.sweep(conn, root)
+                    chat_files.sweep(conn, root, pruned)
             except Exception as exc:
                 if not asking.cancel.is_set():
                     raise

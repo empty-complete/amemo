@@ -29,6 +29,7 @@ import logging
 import secrets
 import threading
 import time
+from uuid import UUID
 
 import anyio
 from psycopg_pool import ConnectionPool
@@ -83,6 +84,8 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
         except BaseException:
             await anyio.to_thread.run_sync(pool.close)
             raise
+        base = str(UUID(str(app.state.base_id)))
+        app.state.catalyst_registry.chat_files = settings.state / "chat-files" / base
         app.state.catalyst_owner = f"{app.state.base_id}/{settings.agent}"
         app.state.pool = pool
         await anyio.to_thread.run_sync(_cloud, app)
@@ -199,7 +202,6 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
     places_.AMEMO_ROOTS[:] = [p for p in (settings.data, settings.state) if p is not None]
     places_.DOCS_ROOTS[:] = [settings.docs] if settings.docs is not None else []
     app.state.catalyst_registry = catalyst_registry or catalyst_dispatch.default_registry(store=app.state.store)
-    app.state.catalyst_registry.chat_files = settings.state / "chat-files"
     app.state.base_id = None
     app.state.ui_root = None                          # lifespan запоминает корень сборки /ui (_preload)
     app.state.mcp = endpoint                          # /mcp: его runtime (задачи клиентов без сессии)

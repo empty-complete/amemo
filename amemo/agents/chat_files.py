@@ -132,7 +132,7 @@ def _missing():
 
 def _meta(folder, login):
     try:
-        if folder.parent.is_symlink() or folder.is_symlink() or any(
+        if folder.parent.parent.is_symlink() or folder.parent.is_symlink() or folder.is_symlink() or any(
                 (folder / f).is_symlink() for f in ("meta.json", "data", "text.json", "sent")):
             raise _missing()
         meta = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
@@ -154,9 +154,9 @@ def _used(conn):
         "UNION SELECT f->>'id' FROM catalyst_turn_job t CROSS JOIN LATERAL jsonb_array_elements(t.files) f")}
 
 
-def sweep(conn, root):
+def sweep(conn, root, removed=()):
     """Also collect a crash before meta.json, and a text whose last thread was pruned."""
-    if root.is_symlink() or not root.is_dir():
+    if root.parent.is_symlink() or root.is_symlink() or not root.is_dir():
         return
     with conn.transaction():
         _lock(conn)
@@ -171,7 +171,8 @@ def sweep(conn, root):
             if not re.fullmatch(r"[a-f0-9-]{36}|run-[a-zA-Z0-9_-]+", folder.name):
                 continue
             try:
-                if (folder / "sent").exists() or folder.stat().st_mtime < time.time() - DAY:
+                # Only a committed deletion is evidence. A restored database may know fewer turns.
+                if folder.name in removed or folder.stat().st_mtime < time.time() - DAY:
                     shutil.rmtree(folder)
             except OSError:
                 continue

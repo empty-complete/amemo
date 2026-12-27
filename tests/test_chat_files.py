@@ -79,6 +79,23 @@ def test_owner_origin_size_and_abandoned_upload(serve, monkeypatch):
     assert http.delete(url).status_code == 204 and http.get(url).status_code == 404
 
 
+def test_sweep_is_local_to_one_base_and_keeps_recent_unknown_receipts(serve, pg):
+    state = serve().app.state
+    root = state.catalyst_registry.chat_files
+    assert root == state.settings.state / "chat-files" / state.base_id
+    other = root.parent / str(uuid.uuid4()) / str(uuid.uuid4())
+    unknown = root / str(uuid.uuid4())
+    for directory in (other, unknown):
+        directory.mkdir(parents=True)
+        (directory / "sent").touch()
+    os.utime(other, (1, 1))
+    chat_files.sweep(pg, root)
+    assert unknown.exists() and other.exists()
+    os.utime(unknown, (1, 1))
+    chat_files.sweep(pg, root)
+    assert not unknown.exists() and other.exists()
+
+
 def test_picture_clients_are_gated_and_use_no_tools(tmp_path, monkeypatch, caplog):
     monkeypatch.setattr(providers, "_cache", {})
     catalog = {"models": [{"slug": "one-1", "input_modalities": ["text", "image"]}, {"slug": "two-2"}]}
