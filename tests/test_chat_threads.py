@@ -56,14 +56,15 @@ def test_followup_block_is_stripped_and_bounded():
         "Покажи статистику\nЛишний четвёртый\n</followups>")
     assert text == "Нашёл две записи [1]."
     assert questions == ["Что ещё о датчиках?", "Как их связать?", "Покажи статистику"]
-    assert chat.split_followups("Без блока.") == ("Без блока.", [])
+    assert chat.split_followups("Без блока.") == ("Без блока.", None)        # not asked yet, unlike an empty block
+    assert chat.split_followups("Привет!\n<followups></followups>") == ("Привет!", [])
     assert chat.split_followups("Ответ.\n<followups>\nОборван?") == ("Ответ.", ["Оборван?"])
 
 
 def test_the_name_and_the_words_follow_the_interface_language():
     ru, en = chat.instructions("ru"), chat.instructions("en")
     assert ru.startswith("You are Каталист.") and "никогда не Catalyst" in ru
-    assert "семя — Семя — запись без подтверждённых связей." in ru and "<followups>" in ru
+    assert "семя — Семя — запись без подтверждённых связей." in ru and "<followups>" not in ru
     assert en.startswith("You are Catalyst.") and "Каталист" not in en
     assert "seed — A seed is a record with no accepted links." in en
     assert "Never retell what a card shows" in en and "Never retell what a card shows" in ru

@@ -262,6 +262,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/chat/conversations/{{slot}}"): CAT, ("GET", f"{V}/chat/threads/{{slot}}"): CAT,
     ("PATCH", f"{V}/chat/threads/{{slot}}/{{thread_id}}"): CAT,
     ("DELETE", f"{V}/chat/threads/{{slot}}/{{thread_id}}"): CAT, ("GET", f"{V}/chat/starters"): CAT,
+    ("POST", f"{V}/chat/threads/{{slot}}/{{thread_id}}/followups"): CAT,
     ("POST", f"{V}/chat/conversations/{{slot}}/turns/{{turn_id:uuid}}/apply"): CAT,
     ("GET", f"{V}/catalyst/policy"): CAT, ("PUT", f"{V}/catalyst/policy"): CAT,
     ("GET", f"{V}/maintenance"): CAT, ("PUT", f"{V}/maintenance"): CAT, ("POST", f"{V}/maintenance/run"): CAT,

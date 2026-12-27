@@ -4300,6 +4300,29 @@ export interface paths {
         patch: operations["renameAgentThread"];
         trace?: never;
     };
+    "/chat/threads/{slot}/{thread_id}/followups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slot: components["schemas"]["ChatSlot"];
+                thread_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Questions the owner may ask next, for the last answer of a chat that came without them (followups_pending).
+         * @description The last exchange or job of the chat. Kept questions come back without a model; otherwise one short run of the keeper's model writes them, and a run that failed is kept as none. The list is empty while the last question or job has no answer, while another window asks, and with followups off in GET /catalyst/settings. 409 policy_changed — the answer is hidden or its access has changed.
+         */
+        post: operations["askAgentFollowups"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/chat/starters": {
         parameters: {
             query?: never;
@@ -8104,6 +8127,10 @@ export interface components {
                 job: components["schemas"]["CatalystJob"];
                 /** @description Only for a finished job (it keeps its message and steps; the page draws its line only below a completed or partial answer) or a job held with selection_changed: when one of its visible sources has a newer revision than the one the job read, every visible source of the job, to select again. Absent otherwise. A source that is no longer visible hides the whole item. */
                 stale_atoms?: string[];
+                /** @description Questions the owner may ask next, kept by POST /chat/threads/{slot}/{thread_id}/followups; empty when there are none and when the owner turned them off */
+                followups?: string[];
+                /** @description This answer has no questions yet and can get them (that call, while the job is the last of its chat) */
+                followups_pending?: boolean;
             }[];
         };
         DialogueOffer: {
@@ -8318,6 +8345,8 @@ export interface components {
             roles: {
                 [key: string]: components["schemas"]["CatalystConnection"];
             };
+            /** @description «Вопросы под ответом»: questions the owner may ask next stand under an answer of the chat. On initially; off, the model is not asked for them. */
+            followups?: boolean;
         };
         CatalystSettingsUpdate: {
             cost?: number;
@@ -8337,6 +8366,8 @@ export interface components {
             roles?: {
                 [key: string]: components["schemas"]["CatalystConnection"];
             };
+            /** @description «Вопросы под ответом»: questions the owner may ask next stand under an answer of the chat. On initially; off, the model is not asked for them. */
+            followups?: boolean;
         };
         /** @enum {string} */
         CatalystPolicyMode: "deny" | "read" | "service";
@@ -11845,8 +11876,10 @@ export interface components {
                     reason: string;
                 } | null;
             }[] | null;
-            /** @description Questions the owner may ask next, from the same model turn; empty when the model gave none */
+            /** @description Questions the owner may ask next, from the same model turn or from POST /chat/threads/{slot}/{thread_id}/followups; empty when there are none and when the owner turned them off */
             followups: string[];
+            /** @description This answer came without questions and can still get them (POST /chat/threads/{slot}/{thread_id}/followups while it is the last of its chat) */
+            followups_pending?: boolean;
             /** @description Theme of the exchange, from the same model turn; exchanges in a row with one theme are one section of the talk. Null when the model gave none and in older exchanges */
             theme?: string | null;
             /** Format: date-time */
@@ -11911,6 +11944,9 @@ export interface components {
         };
         ChatThreads: {
             threads: components["schemas"]["ChatThread"][];
+        };
+        ChatFollowups: {
+            questions: string[];
         };
         ChatStarters: {
             starters: ("start" | "kinds" | "import" | "can" | "review" | "unlinked" | "group" | "recent" | "stats")[];
@@ -21695,6 +21731,30 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChatThread"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    askAgentFollowups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slot: components["schemas"]["ChatSlot"];
+                thread_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Questions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatFollowups"];
                 };
             };
             default: components["responses"]["Problem"];

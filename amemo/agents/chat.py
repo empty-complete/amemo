@@ -9,7 +9,7 @@ import tempfile
 import uuid
 from collections import OrderedDict
 from contextlib import contextmanager, nullcontext
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import Lock
@@ -61,11 +61,15 @@ STYLE = ("Write short and plain: one fact per sentence, active voice, the same w
          "terms. When you use one of these terms, use it only in this meaning: ")
 CARDS = ("The application shows every record you cite as [1], [2] as a card with its kind, title, first lines and "
          "date. Never retell what a card shows: no list of titles, no copied text. Write only what the cards do not "
-         "show: one or two sentences with a summary or an observation, with the citations in them. ")
-FOLLOWUPS = ("After every reply that answers the owner (never after a reply that is only a routing JSON object), "
-             "add on new lines <followups>, then up to three short questions the owner may ask you next, one per "
-             "line, written as the owner would ask them, in the owner's language, then </followups>. The "
-             "application removes this block from your reply and shows the questions as buttons.")
+         "show: one or two sentences with a summary or an observation, with the citations in them.")
+# the questions under an answer: the same words in the reply that has them and in the later call that asks for them
+QUESTIONS = ("three short questions the owner may ask you next, one per line, between <followups> and </followups>. "
+             "Each follows from this very answer and names its subject, is written as the owner would ask it, in the "
+             "owner's language, has at most 60 characters and was not asked in this chat yet. After a mere greeting "
+             "or thanks leave the block empty.")
+FOLLOWUPS = (f"At the very end, on new lines, add {QUESTIONS} The application removes the block from your reply and "
+             "shows the questions as buttons. Never add it to a routing JSON object; in a JSON object with \"answer\" "
+             "put the list of the questions into \"followups\" instead.")
 THEME = ("After the reply, on a line of its own before any <followups>, say which theme this exchange belongs to. The "
          "application removes the line and builds the table of contents of the talk from it. talk_theme in the data is "
          "the theme so far. If the question stays on it, or is only a greeting, thanks or a remark, write "
@@ -86,23 +90,35 @@ _SAME = {"same", "the same", "та же", "та же тема"}
 
 def instructions(language=None):
     """Системный текст Каталиста на языке интерфейса: имя, язык ответа, правила, слова приложения из glossary.json
-    (их определения — на том же языке), просьба о блоке следующих вопросов."""
+    (их определения — на том же языке). О теме и следующих вопросах просит сам вызов (_answer.ask)."""
     language = language if language in NAMES else "en"
     terms = "; ".join(f"{t[language]['term']} — {t[language]['what']}" for t in GLOSSARY["terms"])
-    return f"You are {NAMES[language]}. {LANGUAGE[language]} {KEEPER} {STYLE}{terms} {CARDS}{FOLLOWUPS}"
+    return f"You are {NAMES[language]}. {LANGUAGE[language]} {KEEPER} {STYLE}{terms} {CARDS}"
+
+
+def clean_followups(raw):
+    """The questions to keep from either form of the tail, the lines of the block or the list of a JSON object. None —
+    the model left the tail out (it can still be asked), [] — it has nothing to ask."""
+    if isinstance(raw, str):
+        raw = private.strip(raw).splitlines()
+    if not isinstance(raw, list):
+        return None
+    questions = []
+    for line in raw:
+        if not isinstance(line, str) or _broken(line):
+            continue
+        line = re.sub(r"^\s*(?:[-*•]|\d+[.)])\s*", "", private.strip(line)).strip()
+        if line and len(line) <= 200 and line not in questions and len(questions) < FOLLOWUP_LIMIT:
+            questions.append(line)
+    return questions
 
 
 def split_followups(reply):
-    """Ответ модели без блока <followups>…</followups> и до FOLLOWUP_LIMIT вопросов из него; блока нет — []."""
+    """Ответ модели без блока <followups>…</followups> и вопросы из него (clean_followups); блока нет — None."""
     if not isinstance(reply, str):
-        return reply, []
-    questions = []
-    for block in _FOLLOWUP_BLOCK.findall(reply):
-        for line in block.splitlines():
-            line = re.sub(r"^\s*(?:[-*•]|\d+[.)])\s*", "", line).strip()
-            if line and len(line) <= 200 and line not in questions and len(questions) < FOLLOWUP_LIMIT:
-                questions.append(line)
-    return _FOLLOWUP_BLOCK.sub("", reply).strip(), questions
+        return reply, None
+    blocks = _FOLLOWUP_BLOCK.findall(reply)
+    return _FOLLOWUP_BLOCK.sub("", reply).strip(), clean_followups("\n".join(blocks)) if blocks else None
 
 
 def split_theme(reply):
@@ -134,8 +150,8 @@ def clean_theme(raw, current=None):
 @dataclass
 class Tail:
     """What came with the answer besides its text, from the reply that is shown."""
-    theme: str | None = None                            # raw: clean_theme() makes the name of it
-    followups: list[str] = field(default_factory=list)
+    theme: str | None = None                    # raw: clean_theme() makes the name of it
+    followups: list[str] | None = None          # clean_followups(); None — not asked yet
 
 
 log = logging.getLogger("amemo.agents")
@@ -291,6 +307,33 @@ def _lock(conn, login, slot):
         raise ChatError(409, "chat_busy", "another message is being answered")
 
 
+@contextmanager
+def alone(conn, name):
+    """A lock of this connection for as long as a model works, outside of any transaction. False — somebody holds it."""
+    got = conn.execute("SELECT pg_try_advisory_lock(hashtextextended(%s, 0))", (name,)).fetchone()[0]
+    try:
+        yield got
+    finally:
+        if got and not conn.closed:
+            conn.execute("SELECT pg_advisory_unlock(hashtextextended(%s, 0))", (name,))
+
+
+def preferences(conn, owner):
+    """What the person chose for the answers: the words, tone and length of the team (catalyst_team), and whether
+    questions stand under an answer («Вопросы под ответом», catalyst_settings; on until turned off)."""
+    row = conn.execute("SELECT t.config, s.policy->'followups' FROM (SELECT (value #>> '{}') || '/' || %s AS owner "
+                       "FROM meta WHERE key='base_id') me LEFT JOIN catalyst_team t USING (owner) "
+                       "LEFT JOIN catalyst_settings s USING (owner)", (owner,)).fetchone()
+    config, wanted = row or (None, None)
+    return config or {}, wanted is not False
+
+
+def spoken(config):
+    """The language of the answers: the chosen one, or that of the interface."""
+    language = config.get("language", "system")
+    return (lang.current() or "en") if language == "system" else language
+
+
 def _revision_ids(conn, sources):
     if not sources:
         return set()
@@ -321,25 +364,28 @@ def _thread_turns(conn, thread, limit, owner, partition, *, for_prompt=False):
     return _permitted(conn, list(reversed(rows)), owner, partition)
 
 
-def _turn(row):
+def _turn(row, asks=False):
+    """asks — questions stand under the answers of this person: the kept ones are shown, and an answer that came
+    without them can still get them (agents.chat_followups)."""
     group = row[7]
     if group:
         group = {**group, "molecule_id": str(row[8]) if row[8] else None}
     return {"id": str(row[0]), "question": row[1], "answer": row[2], "sources": row[3], "created_at": row[4].isoformat(),
             "statistics": row[5], "grouping": group, "task": row[6], "thread": str(row[9]),
-            "followups": row[10] or [], "duplicates": row[12], "theme": row[13]}
+            "followups": row[10] or [] if asks else [], "followups_pending": asks and row[10] is None,
+            "duplicates": row[12], "theme": row[13]}
 
 
-def _turn_now(conn, row, owner):
+def _turn_now(conn, row, owner, asks=False):
     """Обмен, как его видит читающий сейчас: пары дубликатов — только видимые ему (visible_pairs). Если запись хоть
     одной пары он больше не видит (приватная, «забыть», вне его кристаллов), текст ответа тоже скрыт (withheld):
     модель могла назвать её в словах, и в следующие запросы к модели такой ответ не идёт (M14)."""
-    turn = _turn(row)
+    turn = _turn(row, asks)
     if turn["duplicates"]:
         shown = visible_pairs(conn, owner, turn["duplicates"])
         if len(shown) < len(turn["duplicates"]):
             # и вопросы-подсказки того же ответа модели: они тоже могут назвать скрытую запись (D3)
-            turn["answer"], turn["followups"], turn["withheld"] = "", [], True
+            turn.update(answer="", followups=[], followups_pending=False, withheld=True)
         turn["duplicates"] = shown
     return turn
 
@@ -414,7 +460,8 @@ def history(conn, login, slot, profile, env, thread=None, *, owner):
     with catalyst_scope.operation(conn, owner):
         row = _own_thread(conn, login, slot, thread)
         turns = _thread_turns(conn, row[0], HISTORY_LIMIT, owner, slot)
-        return {"thread": _thread(row), "turns": [_turn_now(conn, r, owner) for r in turns]}
+        _, asks = preferences(conn, owner)
+        return {"thread": _thread(row), "turns": [_turn_now(conn, r, owner, asks) for r in turns]}
 
 
 def _exchange_available(conn, row, partition):
@@ -445,13 +492,14 @@ def apply_grouping(conn, *, login, owner, slot, profile, turn_id, proposal_id, e
             raise ChatError(404, "no_grouping", "this conversation has no such proposal")
         if not _exchange_available(conn, row, slot):
             raise ChatError(409, "stale_grouping", "the proposed exchange is no longer available")
+        _, asks = preferences(conn, owner)
         if row[8]:
-            return _turn(row)
+            return _turn(row, asks)
         molecule = grouping.create(conn, row[7], owner)
         row = conn.execute("UPDATE agent_chat_turn SET applied_molecule=%s "
                            f"WHERE login=%s AND slot=%s AND profile=%s AND client_key=%s RETURNING {TURN_FIELDS}",
                            (molecule["id"], login, slot, profile, turn_id)).fetchone()
-        return _turn(row)
+        return _turn(row, asks)
 
 
 def _search(conn, query, owner, provider):
@@ -499,7 +547,7 @@ def codex_command(cwd, model, answer, effort=None, *, base=None):
 _codex_command = codex_command
 
 
-def completion(client, model, prompt, env, effort=None):
+def completion(client, model, prompt, env, effort=None, *, timeout=TIMEOUT):
     with tempfile.TemporaryDirectory(prefix="amemo-chat-") as tmp:
         cwd = Path(tmp)
         out = cwd / "answer.txt"
@@ -518,7 +566,7 @@ def completion(client, model, prompt, env, effort=None):
             cmd = executors.claude_turn_argv("claude", model=model, mcp_config=executors.empty_mcp_config(cwd),
                                              effort=effort)
         started = spending.now()
-        result = executors.spawn(cmd, env=child_env, timeout=TIMEOUT, cwd=cwd, input_text=prompt)
+        result = executors.spawn(cmd, env=child_env, timeout=timeout, cwd=cwd, input_text=prompt)
         spending.note(client, model, started, result, effort=effort, key=spending.key_of(client, child_env))
         if result.state != "done":
             log.warning("the %s reply failed: reason %s, exit code %s; client said: %s", client, result.reason,
@@ -830,24 +878,22 @@ def _remember(conn, choice, writes, store, docs, owner, partition, basis):
 
 
 def _answer(conn, agent, env, payload, task, owner, search_provider, complete, stage, check_profile, writes=False,
-            store=None, docs=None, tail=None, partition=None, basis=(), pairs=None):
+            store=None, docs=None, tail=None, partition=None, basis=(), pairs=None, config=None, asks=True):
     tail = Tail() if tail is None else tail
     pairs = [] if pairs is None else pairs
 
     from ..catalyst.team import styles
-    configured = conn.execute("SELECT config FROM catalyst_team WHERE owner=(SELECT value #>> '{}' FROM meta WHERE key='base_id')"
-                              " || '/' || %s", (owner,)).fetchone()
-    config = configured[0] if configured else {}
-    language = config.get("language", "system")
-    language = (lang.current() or "en") if language == "system" else language
+    config = config or {}
+    language = spoken(config)
     system = instructions(language) + " " + styles.prompt({**config, "language": language})
+    ending = f"{THEME} {FOLLOWUPS}" if asks else THEME
 
     def ask(instruction):
         # тема и следующие вопросы — из того же ответа модели, что и текст (строка <theme>, блок <followups>), без
         # отдельного вызова; у обмена хвост последнего ответа. Указания — одной строкой, данные — после неё
         check_profile()
         level = {"effort": agent["effort"]} if agent.get("effort") else {}
-        reply = complete(agent["client"], agent["model"], f"{system} {instruction} {THEME}\n" +
+        reply = complete(agent["client"], agent["model"], f"{system} {instruction} {ending}\n" +
                          json.dumps(payload, ensure_ascii=False), env, **level)
         text, tail.theme = split_theme(reply)
         text, tail.followups = split_followups(text)
@@ -857,6 +903,8 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
         """A reply that is one JSON object carries its tail in its own fields."""
         if isinstance(value.get("theme"), str):
             tail.theme = value["theme"]
+        if isinstance(value.get("followups"), list):
+            tail.followups = clean_followups(value["followups"])
 
     query = None
     news = None
@@ -905,7 +953,7 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
         sources, offline = news
         said = "ru" if language == "ru" else "en"
         if not sources:
-            tail.theme, tail.followups = None, []      # the application answers itself: the tail was the choice's
+            tail.theme = tail.followups = None         # the application answers itself: the tail was the choice's
             return (NEWS_OFFLINE if offline else NEWS_NONE)[said], [], None, None
         payload["news_events"] = sources
         stage("answering")
@@ -1012,6 +1060,7 @@ def _respond(conn, *, login, owner, slot, profile, key, question, env, search_pr
         raise ChatError(422, "private_message", "remove private spans before sending a message to an agent")
     with conn.transaction():
         agent = _profile(conn, slot, profile, env)
+        config, asks = preferences(conn, owner)
         _lock(conn, login, slot)
         previous = conn.execute(f"SELECT {TURN_FIELDS}, policy_crystals, policy_epoch FROM agent_chat_turn "
                                 "WHERE login=%s AND slot=%s AND profile=%s AND client_key=%s",
@@ -1021,7 +1070,7 @@ def _respond(conn, *, login, owner, slot, profile, key, question, env, search_pr
                 raise ChatError(409, "policy_changed", "the previous exchange is unavailable")
             if previous[1] != question or previous[6] != task:
                 raise ChatError(409, "key_reused", "this message key already names another question")
-            return _turn_now(conn, previous, owner)
+            return _turn_now(conn, previous, owner, asks)
         if not agent["available"]:
             raise ChatError(503, agent["reason"] or "executor_missing", "the selected agent is unavailable")
         if thread is not None:
@@ -1062,7 +1111,7 @@ def _respond(conn, *, login, owner, slot, profile, key, question, env, search_pr
         with tracker as stage:
             answer, sources, statistics, group = _answer(conn, agent, env, payload, task, owner, search_provider,
                                                         complete, stage, check_profile, writes, store, docs,
-                                                        tail, slot, basis, pairs)
+                                                        tail, slot, basis, pairs, config, asks)
             answer = private.strip(answer).strip()
             if not answer or _broken(answer):
                 raise ChatError(503, "client_error", "the agent did not return a visible answer")
@@ -1070,7 +1119,6 @@ def _respond(conn, *, login, owner, slot, profile, key, question, env, search_pr
             if memory_policy.scope(owner):
                 basis.update(_revision_ids(conn, sources))
             check_profile()
-            followups = [q for q in (private.strip(q).strip() for q in tail.followups) if q]
             if thread is None:
                 _prune(conn, login, slot, keep=THREAD_LIMIT - 1)
                 thread = conn.execute("INSERT INTO agent_chat_thread (id, login, slot, title) VALUES (%s,%s,%s,%s) "
@@ -1083,7 +1131,8 @@ def _respond(conn, *, login, owner, slot, profile, key, question, env, search_pr
                                f"RETURNING {TURN_FIELDS}",
                                (login, slot, profile, key, question, answer, Jsonb(sources),
                                 Jsonb(statistics) if statistics is not None else None, task,
-                                Jsonb(group) if group else None, thread, Jsonb(followups), list(basis),
+                                Jsonb(group) if group else None, thread,
+                                Jsonb(tail.followups) if asks and tail.followups is not None else None, list(basis),
                                 epoch, sorted(visibility.current()), Jsonb(pairs) if pairs else None,
                                 clean_theme(tail.theme, talk_theme))).fetchone()
-            return _turn_now(conn, row, owner)
+            return _turn_now(conn, row, owner, asks)

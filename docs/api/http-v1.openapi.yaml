@@ -4557,6 +4557,22 @@ paths:
         "200": { description: Remaining chats, content: { application/json: { schema: { $ref: "#/components/schemas/ChatThreads" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /chat/threads/{slot}/{thread_id}/followups:
+    parameters:
+      - { name: slot, in: path, required: true, schema: { $ref: "#/components/schemas/ChatSlot" } }
+      - { name: thread_id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: askAgentFollowups
+      summary: Questions the owner may ask next, for the last answer of a chat that came without them (followups_pending).
+      description: >-
+        The last exchange or job of the chat. Kept questions come back without a model; otherwise one short run of the
+        keeper's model writes them, and a run that failed is kept as none. The list is empty while the last question or
+        job has no answer, while another window asks, and with followups off in GET /catalyst/settings. 409
+        policy_changed — the answer is hidden or its access has changed.
+      responses:
+        "200": { description: Questions, content: { application/json: { schema: { $ref: "#/components/schemas/ChatFollowups" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
   /chat/starters:
     get:
       operationId: getAgentStarters
@@ -8409,7 +8425,7 @@ components:
       additionalProperties: false
       required: ["items"]
       properties:
-        items: {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["message", "job"], "properties": {"message": {"type": "string"}, "job": {"$ref": "#/components/schemas/CatalystJob"}, "stale_atoms": {"type":"array","items":{"type":"string","format":"uuid"},"description":"Only for a finished job (it keeps its message and steps; the page draws its line only below a completed or partial answer) or a job held with selection_changed: when one of its visible sources has a newer revision than the one the job read, every visible source of the job, to select again. Absent otherwise. A source that is no longer visible hides the whole item."}}}}
+        items: {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["message", "job"], "properties": {"message": {"type": "string"}, "job": {"$ref": "#/components/schemas/CatalystJob"}, "stale_atoms": {"type":"array","items":{"type":"string","format":"uuid"},"description":"Only for a finished job (it keeps its message and steps; the page draws its line only below a completed or partial answer) or a job held with selection_changed: when one of its visible sources has a newer revision than the one the job read, every visible source of the job, to select again. Absent otherwise. A source that is no longer visible hides the whole item."}, "followups": {"type": "array", "maxItems": 3, "items": {"type": "string"}, "description": "Questions the owner may ask next, kept by POST /chat/threads/{slot}/{thread_id}/followups; empty when there are none and when the owner turned them off"}, "followups_pending": {"type": "boolean", "description": "This answer has no questions yet and can get them (that call, while the job is the last of its chat)"}}}}
     DialogueOffer:
       type: object
       additionalProperties: false
@@ -8839,6 +8855,9 @@ components:
           type: object
           additionalProperties:
             $ref: '#/components/schemas/CatalystConnection'
+        followups:
+          type: boolean
+          description: "«Вопросы под ответом»: questions the owner may ask next stand under an answer of the chat. On initially; off, the model is not asked for them."
     CatalystSettingsUpdate:
       type: object
       additionalProperties: false
@@ -8889,6 +8908,9 @@ components:
           type: object
           additionalProperties:
             $ref: '#/components/schemas/CatalystConnection'
+        followups:
+          type: boolean
+          description: "«Вопросы под ответом»: questions the owner may ask next stand under an answer of the chat. On initially; off, the model is not asked for them."
     CatalystPolicyMode: { type: string, enum: [deny, read, service] }
     CatalystPriority: { type: string, enum: [auto, low, normal, high] }
     CatalystPolicyChange:
@@ -12021,7 +12043,8 @@ components:
                 properties:
                   agent: { type: string }
                   reason: { type: string }
-        followups: { type: array, maxItems: 3, items: { type: string }, description: "Questions the owner may ask next, from the same model turn; empty when the model gave none" }
+        followups: { type: array, maxItems: 3, items: { type: string }, description: "Questions the owner may ask next, from the same model turn or from POST /chat/threads/{slot}/{thread_id}/followups; empty when there are none and when the owner turned them off" }
+        followups_pending: { type: boolean, description: "This answer came without questions and can still get them (POST /chat/threads/{slot}/{thread_id}/followups while it is the last of its chat)" }
         theme: { type: [string, "null"], maxLength: 40, description: "Theme of the exchange, from the same model turn; exchanges in a row with one theme are one section of the talk. Null when the model gave none and in older exchanges" }
         created_at: { type: string, format: date-time }
         question: { type: string }
@@ -12085,6 +12108,11 @@ components:
       required: [threads]
       properties:
         threads: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/ChatThread" } }
+    ChatFollowups:
+      type: object
+      required: [questions]
+      properties:
+        questions: { type: array, maxItems: 3, items: { type: string } }
     ChatStarters:
       type: object
       required: [starters]

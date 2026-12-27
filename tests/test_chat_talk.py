@@ -7,11 +7,12 @@ import uuid
 import pytest
 
 from amemo import records
-from amemo.agents import chat
-from amemo.catalyst import memory_policy
+from amemo.agents import chat, chat_followups
+from amemo.catalyst import memory_policy, recovery, scope
 from amemo.records import Item
-from test_agent_chat import PROFILE, client  # noqa: F401 — client: the fixture with the local fake client
-from test_chat_threads import connected  # noqa: F401 — connected: the same with Catalyst chosen
+from test_agent_chat import PROFILE, V1, client  # noqa: F401 — client: the fixture with the local fake client
+from test_catalyst_orchestrator import dialogue_run  # noqa: F401 — dialogue_run: a client with a scripted job
+from test_chat_threads import connected  # noqa: F401 — connected: the same as client with Catalyst chosen
 
 OWNER = "person:ann"
 
@@ -67,8 +68,10 @@ def test_every_exchange_keeps_the_name_of_its_theme(connected, pg):  # noqa: F81
 
 
 def test_a_reply_that_is_a_json_object_names_its_theme_inside(connected, pg):  # noqa: F811
-    first = talk(pg, json.dumps({"remember": "Fridays", "answer": "Noted.", "theme": "Weekly review"}))
+    first = talk(pg, json.dumps({"remember": "Fridays", "answer": "Noted.", "theme": "Weekly review",
+                                 "followups": ["When is it?", 7, "When is it?", "- Who comes?"]}))
     assert (first["answer"], first["theme"]) == ("Noted.", "Weekly review")
+    assert first["followups"] == ["When is it?", "Who comes?"]
     # the reply that only chose the kind has no say in the theme; the one that answers has
     again = talk(pg, ['{"action":"organize"}\n<theme>Wrong</theme>',
                       json.dumps({"answer": "No group.", "grouping": None, "theme": "same"})], thread=first["thread"])
@@ -96,3 +99,87 @@ def test_a_long_chat_is_read_whole(connected, pg):  # noqa: F811
                "generate_series(1, 44) g")
     turns = opened(pg, turn["thread"])["turns"]
     assert len(turns) == 45 and turns[0]["id"] == turn["id"]
+
+
+# ---------- the questions under an answer ----------
+
+def questions(conn, thread, reply="<followups>\nА вентили?\n</followups>", calls=None):
+    def complete(_client, _model, prompt, _env, **_effort):
+        if calls is not None:
+            calls.append(json.loads(prompt.split("\n", 1)[1]))
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+    return chat_followups.ask(conn, None, login="ann", owner=OWNER, jobs_owner="", slot="linker", thread=thread,
+                              env=os.environ, complete=complete)["questions"]
+
+
+def test_an_answer_without_questions_gets_them_once(connected, pg):  # noqa: F811
+    turn = talk(pg, "Два насоса.")
+    assert turn["followups"] == [] and turn["followups_pending"]
+    calls = []
+    assert questions(pg, turn["thread"], calls=calls) == ["А вентили?"]
+    assert calls == [{"question": "Вопрос", "answer": "Два насоса."}]
+    assert questions(pg, turn["thread"], calls=calls) == ["А вентили?"] and len(calls) == 1
+    [kept] = opened(pg, turn["thread"])["turns"]
+    assert kept["followups"] == ["А вентили?"] and not kept["followups_pending"]
+    # an answer that came with its questions, or with none to ask, is not asked about again
+    talk(pg, "Привет!\n<followups></followups>", thread=turn["thread"])
+    assert questions(pg, turn["thread"], calls=calls) == [] and len(calls) == 1
+    # a run that failed is kept as «none»: the page does not ask in a circle
+    talk(pg, "Пять.", thread=turn["thread"])
+    assert questions(pg, turn["thread"], chat.ChatError(503, "timeout", "late"), calls) == [] and len(calls) == 2
+    assert questions(pg, turn["thread"], calls=calls) == [] and len(calls) == 2
+
+
+def test_an_answer_that_is_no_longer_shown_is_not_sent_to_a_model(connected, pg):  # noqa: F811
+    turn = talk(pg, "Два насоса.")
+    scope.revoke(pg, OWNER)
+    calls = []
+    with pytest.raises(chat.ChatError) as refused:
+        questions(pg, turn["thread"], calls=calls)
+    assert refused.value.code == "policy_changed" and not calls
+
+
+def test_the_questions_can_be_turned_off(connected, pg):  # noqa: F811
+    settings = V1 + "/catalyst/settings"
+    assert connected.get(settings).json()["followups"] is True
+    before = talk(pg, "Да.\n<followups>\nА ещё?\n</followups>")
+    revision = "SELECT revision FROM catalyst_settings"
+    stood = pg.execute(revision).fetchone()
+    assert connected.put(settings, json={"followups": "no"}).status_code == 400
+    assert connected.put(settings, json={"followups": False}).json()["followups"] is False
+    assert pg.execute(revision).fetchone() == stood                     # a step of a job that runs is not fenced out
+    seen = []
+    turn = talk(pg, "Да.\n<theme>Насосы</theme>", thread=before["thread"], seen=seen)
+    assert "<theme>" in seen[0][0] and "<followups>" not in seen[0][0].replace(chat.THEME, "")
+    assert turn["theme"] == "Насосы"
+    assert [(t["followups"], t["followups_pending"]) for t in opened(pg, turn["thread"])["turns"]] == [([], False)] * 2
+    assert questions(pg, turn["thread"], calls=seen) == [] and len(seen) == 1
+    connected.put(settings, json={"followups": True})
+    assert [t["followups"] for t in opened(pg, turn["thread"])["turns"]] == [["А ещё?"], []]
+
+
+def test_a_job_gets_its_questions_too(dialogue_run, pg, monkeypatch):  # noqa: F811
+    http, state, body, _, _ = dialogue_run
+    thread = http.post(V1 + "/catalyst/dialogue", json=body).json()["thread"]
+    asked = []
+    monkeypatch.setattr(chat, "_agents", lambda *_: [{"slot": "linker", "connected": True, "available": True,
+                                                      "client": "codex", "model": "gpt-5.5-codex"}])
+    monkeypatch.setattr(chat_followups.providers, "efforts", lambda *_: ["high", "low", "medium"])
+    monkeypatch.setattr(chat, "completion", lambda _c, _m, prompt, _env, **more: asked.append((prompt, more)) or (
+        "<followups>\nWhat changed?\n</followups>"))
+    route = f"{V1}/chat/threads/linker/{thread}/followups"
+    items = f"{V1}/catalyst/dialogue/threads/{thread}"
+    assert http.post(route).json() == {"questions": []}                 # it still works: nothing is asked or kept
+    for _ in range(2):
+        assert recovery.tick(state.pool.connection, state.catalyst_registry, state.catalyst_owner, lambda: True)
+    [item] = http.get(items).json()["items"]
+    assert item["followups"] == [] and item["followups_pending"] and not asked
+    assert http.post(route).json() == http.post(route).json() == {"questions": ["What changed?"]}
+    [(prompt, more)] = asked
+    assert json.loads(prompt.split("\n", 1)[1]) == {"question": body["context"]["message"],
+                                                    "answer": "Original analysis\n\nIndependent synthesis"}
+    assert more == {"timeout": chat_followups.TIMEOUT, "effort": "low"}
+    [item] = http.get(items).json()["items"]
+    assert item["followups"] == ["What changed?"] and not item["followups_pending"]

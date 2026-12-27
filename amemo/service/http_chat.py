@@ -11,7 +11,7 @@ from starlette.routing import Route
 
 from .. import api, derived
 from ..catalyst import limits, scope, spending
-from ..agents import accounts, chat, providers, usage
+from ..agents import accounts, chat, chat_followups, providers, usage
 from ..agents.install import amemo_command
 from ..maintenance import activation, runs
 from . import problems, session
@@ -127,6 +127,15 @@ async def thread_item(request: Request) -> JSONResponse:
     if set(body) != {"title"}:
         raise problems.Problem(400, "bad_request", "expected title")
     return await _operate(request, lambda c: chat.rename_thread(c, login, slot, thread, body["title"]))
+
+
+async def thread_followups(request: Request) -> JSONResponse:
+    """POST — вопросы под последним ответом чата, если он пришёл без них; уже сохранённые — без вызова модели."""
+    owner = _owner(request)
+    slot, login, state = _slot(request), _login(request), request.app.state
+    return await _operate(request, lambda c: chat_followups.ask(
+        c, state.catalyst_registry, login=login, owner=owner, jobs_owner=state.catalyst_owner, slot=slot,
+        thread=str(request.path_params["thread_id"])))
 
 
 async def starters(request: Request) -> JSONResponse:
@@ -255,5 +264,6 @@ ROUTES = [Route(API + "/chat/agents", agents, methods=["GET", "PUT"]),
           Route(API + "/chat/conversations/{slot}", conversation, methods=["GET", "POST"]),
           Route(API + "/chat/threads/{slot}", thread_list, methods=["GET"]),
           Route(API + "/chat/threads/{slot}/{thread_id}", thread_item, methods=["PATCH", "DELETE"]),
+          Route(API + "/chat/threads/{slot}/{thread_id}/followups", thread_followups, methods=["POST"]),
           Route(API + "/chat/starters", starters, methods=["GET"]),
           Route(API + "/chat/conversations/{slot}/turns/{turn_id:uuid}/apply", apply_grouping, methods=["POST"])]
