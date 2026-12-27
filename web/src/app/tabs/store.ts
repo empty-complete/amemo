@@ -131,6 +131,8 @@ export function createTabs({ many, store }: { many: boolean; store: Store | null
   let data = newSet("", newTab(HOME));
   let others: TabSet[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** After «Выйти» nothing is saved until somebody is named again or a page is opened. */
+  let left = false;
   let onFront = () => {};
   const subs = new Set<() => void>();
   const emit = () => {
@@ -148,6 +150,7 @@ export function createTabs({ many, store }: { many: boolean; store: Store | null
   function flush() {
     clearTimeout(timer);
     timer = undefined;
+    if (left) return;
     try {
       store?.setItem(KEY, JSON.stringify({ v: 1, people: [data, ...others] }));
     } catch {
@@ -180,6 +183,7 @@ export function createTabs({ many, store }: { many: boolean; store: Store | null
   const entry = (key = "") => tabOf(key)?.entries.find((e) => e.state.__TSR_key === key);
 
   function push(href: string, state?: PlaceState) {
+    left = false;
     const tab = front();
     const entries = [...tab.entries.slice(0, tab.index + 1), newEntry(href, state)].slice(-STEPS);
     write({ ...tab, entries, index: entries.length - 1 });
@@ -213,6 +217,7 @@ export function createTabs({ many, store }: { many: boolean; store: Store | null
       if (there && go) show(there.id);
       return { id: there?.id ?? data.front, made: false };
     }
+    left = false;
     const tab = { ...newTab(href), name, mark };
     const next = data.tabs.flatMap((other) => (other.id === data.front ? [other, tab] : [other]));
     if (go) turn({ ...data, tabs: next, front: tab.id });
@@ -268,6 +273,7 @@ export function createTabs({ many, store }: { many: boolean; store: Store | null
     /** The tabs belong to a base and a person: another one gets their own back, else «Запись». */
     belong(owner: string) {
       if (owner === data.owner) return;
+      left = false;
       if (!data.owner) return commit({ ...data, owner });
       // in a browser the page stays, and what the other person kept in this tab goes
       if (!many) return commit(bare(owner));
@@ -277,6 +283,7 @@ export function createTabs({ many, store }: { many: boolean; store: Store | null
     },
     /** «Выйти»: nothing of the pages stays in this browser. */
     forget() {
+      left = true;
       data = bare("");
       others = [];
       clearTimeout(timer);

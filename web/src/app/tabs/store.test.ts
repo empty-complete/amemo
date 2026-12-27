@@ -165,6 +165,21 @@ test("«Выйти» leaves nothing of the pages in the storage", () => {
   tabs.forget();
   expect(store.getItem(KEY)).toBeNull();
   expect(way(tabs)).toEqual(["/ui/a"]);
+  // a reload and closing the window save what stands: the page that was left is not saved again
+  const reload = () => {
+    tabs.keep(page(tabs).state.__TSR_key, { top: 120 });
+    tabs.flush();
+  };
+  reload();
+  expect(store.getItem(KEY)).toBeNull();
+  tabs.belong("anna");
+  reload();
+  expect(store.getItem(KEY)).not.toBeNull();
+  // the same person signs in again: their next page is saved
+  tabs.forget();
+  tabs.push("/ui/b");
+  reload();
+  expect(store.getItem(KEY)).not.toBeNull();
 });
 
 test.each([
