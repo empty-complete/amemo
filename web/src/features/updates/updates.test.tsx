@@ -77,33 +77,30 @@ test.each([
   },
 );
 
+const LIMITED = {
+  ru: "GitHub просит подождать, проверим позже",
+  en: "GitHub asks to wait; amemo checks later",
+};
+const FAILED = {
+  ru: "Обновления не проверены, проверим позже",
+  en: "Updates not checked; amemo tries later",
+};
 test.each([
-  [
-    "ru",
-    "Обновление сейчас не выполняется",
-    "обновлений нет",
-    "Обновления не проверены (GitHub: HTTP 403 (rate limit)). Служба повторит позже",
-  ],
-  [
-    "en",
-    "No update in progress",
-    "no updates",
-    "Update check failed (GitHub: HTTP 403 (rate limit)). The service retries later",
-  ],
-] as const)(
-  "idle in %s with a past check shows the failed check in the interface language",
-  async (locale, summary, incorrect, failed) => {
-    await changeLocale(locale);
-    const raw = "Update check failed: GitHub: HTTP 403 (rate limit). Will retry at the next scheduled check.";
-    resetUpdates({ state: "idle", latest: null, message: raw });
-    await renderWithApp(<UpdatesSection />);
-    expect(await screen.findByText(failed)).toBeVisible();
-    // «idle» draws no state line: it would repeat the lines below
-    expect(screen.queryByText(summary)).toBeNull();
-    expect(screen.queryByText(new RegExp(incorrect, "i"))).toBeNull();
-    expect(screen.queryByText(raw)).toBeNull();
-  },
-);
+  ["ru", "GitHub: HTTP 403 (rate limit)", LIMITED],
+  ["en", "GitHub: HTTP 429 (rate limit)", LIMITED],
+  ["ru", "api.github.com: [Errno 11001] getaddrinfo failed", FAILED],
+  ["en", "PyPI: HTTP 503", FAILED],
+] as const)("a failed check in %s is one plain line without «%s»", async (locale, reason, text) => {
+  await changeLocale(locale);
+  const message = `Update check failed: ${reason}. Will retry at the next scheduled check.`;
+  resetUpdates({ state: "idle", latest: null, message });
+  const { container } = await renderWithApp(<UpdatesSection />);
+  expect(await screen.findByText(text[locale])).toBeVisible();
+  // «idle» draws no state line: it would repeat the lines below
+  expect(screen.queryByText(/^(Обновление сейчас не выполняется|No update in progress)$/)).toBeNull();
+  expect(screen.queryByText(/обновлений нет|no updates/i)).toBeNull();
+  expect(container).not.toHaveTextContent(/HTTP|rate limit|getaddrinfo|Will retry/);
+});
 
 test.each([
   ["ru", "Обновляться автоматически", "Автообновление выключено настройкой", "Сведения службы"],

@@ -98,8 +98,9 @@ const KNOWN: [RegExp, string][] = [
   [/^Update (\S+) installed\. Restart the service\.$/, "updates.msg.installed_restart"],
   [/^amemo was updated to (\S+)$/, "updates.msg.updated"],
   [/^Restarting into (\S+)\.$/, "updates.msg.restarting"],
-  // the reason after the colon is the service's own diagnostic (HTTP status, network error) and stays as is
-  [/^Update check failed: (.+)\. Will retry at the next scheduled check\.$/, "updates.msg.check_failed"],
+  // the reason after the colon (HTTP status, network error) is for the log of the service and for amemo update check
+  [/^Update check failed: GitHub: HTTP (?:403|429)\b.*$/, "updates.msg.check_limited"],
+  [/^Update check failed: .+$/, "updates.msg.check_failed"],
 ];
 
 /** Splits the service message into translatable lines ({key, v}) and the rest, shown raw. */
