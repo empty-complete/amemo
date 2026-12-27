@@ -1,0 +1,62 @@
+/* The first launch: the card hangs from the upper edge of the window, one line of words and the buttons beside it. */
+.first {
+  width: min(720px, calc(100% - 2 * var(--s-md)));
+  max-height: calc(100dvh - 2 * var(--s-md));
+  overflow: hidden auto;
+}
+.first__in {
+  outline: none;
+}
+.first__stage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 34px 44px;
+  /* the strap of the card starts 34 px above it: at the edge of the window */
+  padding: 34px 28px 30px;
+}
+.first__side {
+  width: 262px;
+  animation: first-side 0.45s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+.first__side h2 {
+  margin: 0 0 20px;
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.first__side p {
+  margin: 0 0 var(--s-md);
+  color: var(--ink-2);
+}
+.first__side .fielderr {
+  color: var(--danger);
+}
+.first__acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 10px;
+}
+.first__acts + p {
+  margin: var(--s-md) 0 0;
+}
+.first__key {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+@keyframes first-side {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+@media (max-width: 45rem) {
+  .first__side {
+    width: 300px;
+  }
+}

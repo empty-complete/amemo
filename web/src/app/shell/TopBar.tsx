@@ -1,13 +1,13 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { ConnectionWizardGate } from "../../features/connections/WizardGate";
 import { CommandField } from "../../features/palette/CommandField";
 import { UpdateBadge } from "../../features/updates/UpdateBadge";
 import { placeStore, useWritePlace } from "../../features/write/place";
 import { type CaptureCommands, QuickWrite } from "../../features/write/QuickWrite";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
+import { FirstRun } from "../first/FirstRun";
 import { useHotkeys } from "../keys";
 import { applyTheme, readTheme, resolveTheme } from "../theme";
 import { menuStore, useMenuOpen } from "./menu";
@@ -115,7 +115,7 @@ export function TopBar({ onMenu }: { onMenu?: () => void } = {}) {
         <WindowControls />
       </div>
       <QuickWrite ref={capture} about={about} focusSearch={focusSearch} />
-      <ConnectionWizardGate />
+      <FirstRun />
     </header>
   );
 }

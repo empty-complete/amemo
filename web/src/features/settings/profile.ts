@@ -108,6 +108,10 @@ export function useProfileName() {
       if (editable) return void (await rename.mutateAsync({ name: text, everywhere }));
       if (key) writeLocal(key, text || null);
     },
+    /** The service did not take the name now: it waits in this browser, and the field of the Profile shows it. */
+    keep: (next: string) => {
+      if (key && next.trim()) writeLocal(key, next.trim());
+    },
     saving: rename.isPending,
   };
 }
