@@ -36,7 +36,7 @@ def scenario_scale(world):
             a.exchange()
         with step("scale: Даниил connects: the first exchange"):
             t0 = time.monotonic()
-            d.connect(world.server.invite(role="member"))
+            d.connect(world.server.invite(role="member", author=d.uid))    # the author of the imported records
             d.idle(timeout=900)
             timings["first exchange"] = time.monotonic() - t0
             remote = d.remote()
