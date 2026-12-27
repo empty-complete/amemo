@@ -628,6 +628,36 @@ def test_a_card_and_its_removal_go_to_a_crystal_in_brief_with_the_press_and_wait
     assert [(c["want"], c["result"]) for c in people._clouds(kb)] == [(False, None)]
 
 
+@pytest.mark.parametrize("named", [False, True])
+def test_a_former_key_found_reaches_a_crystal_in_brief_with_the_press(kb, monkeypatch, named):
+    """people-network-12: «Ввести ключ» signs the pointer and, when the own card does not name the former id yet, the
+    card again: both leave with one sending. The card that names it already stays there; only the pointer goes."""
+    from amemo import ids, people_net, person_keys, sync
+    from versions_support import cloud_crystal
+    remote, server, me, today = ids.uuid7(), _FarServer(), uuid.uuid4(), date.today()
+    server.there = True
+    monkeypatch.setattr(person_keys, "HOME", ["state"])
+    monkeypatch.setattr(person_keys, "_owner", lambda conn, remote: me)
+    monkeypatch.setattr(person_keys, "send", lambda *a: None)
+    monkeypatch.setattr(sync, "transport_for", lambda conn, name: server)
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal, sync) VALUES (%s, 'lab', 'https://lab.example.org', "
+               "'amt_x', %s, false)", (remote, cloud_crystal(kb)))
+    kb.execute("INSERT INTO person_key (person, crystal, id, state, by, next_id) VALUES (%s, NULL, %s, 'own', 'here', "
+               "NULL), (%s, NULL, %s, 'replaced', 'import', %s)", (me, ID, me, OTHER.id(), ID))
+    env = people.sign_own(PAIR, ID, name="Анна", was=[OTHER.id()] if named else (), n=people.next_n(today, None),
+                          today=today)
+    people.keep_card(kb, env, PAIR.public(), people.judge_card(env, PAIR.public(), today=today)[1])
+    kb.execute("INSERT INTO people_there (remote, id, want, result, n) VALUES (%s, %s, true, 'seen', %s)",
+               (remote, ID, people.next_n(today, None)))
+    assert people_net.send_in_brief(kb) is False                     # nothing waits before the key is entered
+    people.found(kb, me, OTHER, PAIR)
+    assert people_net.send_in_brief(kb) is True
+    assert server.cards() == (["PUT"] if named else ["PUT", "PUT"])
+    assert dict(kb.execute("SELECT id, result FROM people_there").fetchall()) == \
+        {ID: "seen" if named else "kept", OTHER.id(): "kept"}
+    assert people_net.send_in_brief(kb) is False
+
+
 def test_the_press_of_the_card_answers_with_what_the_server_of_a_crystal_in_brief_said(start, kb, monkeypatch):
     """people-network-1: the answer of POST /people/me/show and /people/me/remove is read after the sending."""
     from amemo import ids, sync

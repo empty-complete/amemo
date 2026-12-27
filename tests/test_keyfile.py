@@ -721,6 +721,22 @@ def test_enter_through_the_service_writes_only_with_yes(start, kb):
     assert contract.check(done, "/identity/enter", "post")["identity"]["key"]["state"] == "open"
 
 
+def test_a_former_key_entered_sends_the_cards_to_crystals_in_brief_with_the_same_press(start, monkeypatch):
+    """people-network-12: a crystal in brief has no exchange, so «Ввести ключ» carries the signed cards itself. The
+    question alone and a key that signs no card carry nothing."""
+    from amemo import people_net
+    person, sent, answer = start(person=True), [], {}
+    monkeypatch.setattr(keyfile, "enter", lambda *a, yes=False, **kw: {**answer, **({"done": True} if yes else {})})
+    monkeypatch.setattr(people_net, "send_in_brief", lambda conn: sent.append(answer["case"]))
+    for case in ("before", "yours", "connect"):
+        answer["case"] = case
+        w = window(person, "enter")
+        for body in ({}, {"yes": True}):
+            asked = person.post(f"{V1}/identity/enter", json={"window": w, "opener": {"words": "x"}, **body})
+            assert asked.status_code == 200, asked.text
+    assert sent == ["before"]
+
+
 IDENTITY_POSTS = ("window", "make", "id", "save", "saved", "words", "words/check", "enter", "new", "computers/link")
 
 

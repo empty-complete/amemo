@@ -493,15 +493,18 @@ _FORMER = (
 
 
 def send_in_brief(conn: psycopg.Connection) -> bool:
-    """«Показать», «Готово», «Убрать», «Это не я»: сразу после нажатия — на серверы кристаллов «кратко», где своя
-    визитка ждёт. Нет связи — строка ждёт дальше, повтор — тем же нажатием. True — такие кристаллы были."""
+    """«Показать», «Готово», «Убрать», «Это не я», «Ввести ключ»: сразу после нажатия — на серверы кристаллов «кратко»,
+    где ждёт своя визитка или указатель прежнего id. Нет связи — строка ждёт дальше, повтор — тем же нажатием. True —
+    такие кристаллы были."""
     from . import far, sync
 
+    kid = people._own_id(conn) or ""
     names = [r[0] for r in conn.execute(
-        f"SELECT r.name FROM remote r JOIN people_there t ON t.remote = r.id WHERE {far.BRIEF} AND t.id = %s "
-        "AND r.crystal IS NOT NULL AND CASE WHEN t.want THEN coalesce(t.result, 'wait') = ANY(%s) "
-        "ELSE t.result IN ('remove', 'unshow') END ORDER BY r.name",
-        (people._own_id(conn) or "", list(AGAIN))).fetchall()]
+        f"SELECT r.name FROM remote r WHERE {far.BRIEF} AND r.crystal IS NOT NULL AND (EXISTS (SELECT 1 "
+        "FROM people_there t WHERE t.remote = r.id AND t.id = %(own)s AND CASE WHEN t.want "
+        "THEN coalesce(t.result, 'wait') = ANY(%(again)s) ELSE t.result IN ('remove', 'unshow') END) "
+        f"OR r.id IN (SELECT mine.remote FROM {_FORMER})) ORDER BY r.name",
+        {"own": kid, "again": list(AGAIN), "chain": people._own_former(conn, kid) if kid else []}).fetchall()]
     for name in names:
         far.bring(conn, sync.get(conn, name), card=True)
     return bool(names)

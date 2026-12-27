@@ -211,15 +211,23 @@ async def words_check(request: Request) -> JSONResponse:
 
 
 async def enter(request: Request) -> JSONResponse:
-    """Что найдено (ничего не пишет) или, с yes, записать. Запись тратит окно."""
+    """Что найдено (ничего не пишет) или, с yes, записать. Запись тратит окно. «Нашёлся прежний ключ» подписывает
+    визитки: в кристалл «кратко» они уходят этим же нажатием, как у «Показать» (http_people._sent)."""
+    from .. import people_net
+
     _person(request, "entering a private key")
     body = await _body(request)
     windows = _windows(request)
     _window(request, body, "enter")
     yes = body.get("yes") is True
-    result = await _run(request, "entering a private key", lambda c, s, a, u, n: _whole(c, a, keyfile.enter(
-        c, s, a, u, body.get("opener"), own=body.get("own"), yes=yes, without=body.get("without") is True,
-        quiet=body.get("quiet") is True)))
+
+    def run(c, s, a, u, n):
+        out = _whole(c, a, keyfile.enter(c, s, a, u, body.get("opener"), own=body.get("own"), yes=yes,
+                                         without=body.get("without") is True, quiet=body.get("quiet") is True))
+        if out.get("done") and out.get("case") == "before":
+            people_net.send_in_brief(c)
+        return out
+    result = await _run(request, "entering a private key", run)
     if yes:
         windows.spend(body["window"])
     return JSONResponse(result, headers=NO_STORE)
