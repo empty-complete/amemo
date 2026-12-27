@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { delay, HttpResponse, http } from "msw";
+import { useState } from "react";
 import { q } from "../../api/queries";
 import en from "../../i18n/en.json";
 import { resetConnections } from "../../mocks/connections";
@@ -9,7 +10,7 @@ import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { claudeLink } from "../cloud/api";
-import { settingsWindow, useSettingsWindow } from "../settings/store";
+import { CLOUD_CHATS, settingsWindow, useSettingsWindow } from "../settings/store";
 import { ConnectionsSection } from "./ConnectionsSection";
 import { ConnectionWizard } from "./ConnectionWizard";
 import { type ConnectionRow, mainAction, markOf, toConnect } from "./connections";
@@ -33,6 +34,18 @@ async function skipPrograms(user: ReturnType<typeof userEvent.setup>) {
 /** Which settings section is asked to open. */
 function SettingsTarget() {
   return <output data-testid="settings">{useSettingsWindow() ?? ""}</output>;
+}
+
+/** The wizard until it closes, then the section it leads to: as the shell and the settings window show them. */
+function WizardThenSection() {
+  const [open, setOpen] = useState(true);
+  const section = useSettingsWindow();
+  return (
+    <>
+      {open && <ConnectionWizard onClose={() => setOpen(false)} />}
+      {section === CLOUD_CHATS && <ConnectionsSection />}
+    </>
+  );
 }
 
 /** The shell loads the session elsewhere; the gate only reads it. */
@@ -666,6 +679,39 @@ test("мастер, последний шаг: «Добавить в Claude» �
   expect(screen.getByTestId("settings")).toHaveTextContent("connections/cloud");
   settingsWindow.close();
   opened.mockRestore();
+});
+
+test("мастер, последний шаг: браузер не открыл Claude — ссылка ждёт в «Облачных чатах»", async () => {
+  let state: Record<string, unknown> = {
+    ...cloudOff,
+    enabled: true,
+    state: "on",
+    address: "https://amemo.tail0.ts.net",
+    connector_url: "https://amemo.tail0.ts.net/mcp",
+  };
+  server.use(
+    http.get("/api/v1/cloud-access", () => HttpResponse.json(state)),
+    http.post("/api/v1/cloud-access/window", () => {
+      state = { ...state, window_until: new Date(Date.now() + 600_000).toISOString() };
+      return HttpResponse.json(state);
+    }),
+  );
+  const link = claudeLink("https://amemo.tail0.ts.net/mcp");
+  const invoke = vi.fn().mockRejectedValue(new Error("no browser"));
+  vi.stubGlobal("__TAURI__", { core: { invoke } });
+  try {
+    const user = userEvent.setup();
+    await renderWithApp(<WizardThenSection />);
+    await skipPrograms(user);
+    await user.click(await screen.findByRole("button", { name: "Дальше" }));
+    await user.click(await screen.findByRole("button", { name: "Добавить в Claude" }));
+    expect(await screen.findByText(link)).toBeInTheDocument();
+    expect(invoke).toHaveBeenCalledWith("open_link", { url: link });
+    expect(await screen.findByRole("button", { name: "Скопировать ссылку" })).toBeInTheDocument();
+  } finally {
+    vi.unstubAllGlobals();
+    settingsWindow.close();
+  }
 });
 
 test("мастер: «Пропустить» во время входа, начатого «Принять» в этом мастере, закрывает доступ", async () => {

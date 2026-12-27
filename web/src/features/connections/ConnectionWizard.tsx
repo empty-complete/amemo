@@ -11,7 +11,7 @@ import { Icon } from "../../ui/icons";
 import { ProviderMark } from "../../ui/ProviderMark";
 import { useCopy } from "../../ui/useCopy";
 import { claudeLink, detailKey } from "../cloud/api";
-import { LinkFallback, useOpenLink } from "../cloud/OpenLink";
+import { LinkFallback, useChatPage, useOpenLink } from "../cloud/OpenLink";
 import { ProfileConsent } from "../keeper/ProfileConsent";
 import { CLOUD_CHATS, settingsWindow } from "../settings/store";
 import {
@@ -48,6 +48,7 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
   const stop = useCloudStop();
   const chat = useCloudWindow();
   const link = useOpenLink();
+  const page = useChatPage();
   const { copy, message } = useCopy(t("connections.copy_failed"));
   const programs = toConnect(list.data?.programs ?? []);
   const decide = toDecide(list.data?.programs ?? []);
@@ -91,9 +92,9 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
     settingsWindow.open(CLOUD_CHATS);
   };
   // «Добавить в Claude» at the last step: the page of Claude and the ten minutes for its sign-in in one press,
-  // then the place where its request will wait
+  // then the place where its request will wait, and the link itself if the page did not open
   const addToClaude = (url: string) => {
-    link.open(claudeLink(url)); // first: a browser opens a page only inside the press itself
+    page.open(claudeLink(url)); // first: a browser opens a page only inside the press itself
     chat.mutate(undefined, { onSuccess: toSignIns });
   };
   const s = cloud.data;
@@ -265,7 +266,10 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
                       variant="ghost"
                       isPending={chat.isPending}
                       isDisabled={!!s.window_until}
-                      onPress={() => chat.mutate()}
+                      onPress={() => {
+                        page.forget();
+                        chat.mutate();
+                      }}
                     >
                       <Icon name={s.window_until ? "check" : "plus"} />
                       {t("cloud.connect")}

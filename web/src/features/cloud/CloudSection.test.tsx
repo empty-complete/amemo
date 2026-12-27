@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
-import { detailKey } from "./api";
+import { claudeLink, detailKey } from "./api";
 import { CloudSection } from "./CloudSection";
 
 const off = {
@@ -127,6 +127,11 @@ test("«Добавить в Claude»: в ссылке только имя и а�
   );
   expect(await screen.findByText(/Теперь начните вход в чате/)).toBeInTheDocument();
   expect(seen.waits).toBe(1);
+  // a browser does not tell whether the page opened: its link stays, until another chat is connected
+  expect(screen.getByText(claudeLink("https://amemo.tail0.ts.net/mcp"))).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Подключить чат" }));
+  await waitFor(() => expect(seen.waits).toBe(2));
+  expect(screen.queryByText(claudeLink("https://amemo.tail0.ts.net/mcp"))).toBeNull();
   opened.mockRestore();
 });
 

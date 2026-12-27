@@ -28,7 +28,7 @@ import {
   usePerson,
 } from "./api";
 import { Grants } from "./Grants";
-import { LinkFallback, useOpenLink } from "./OpenLink";
+import { LinkFallback, useChatPage, useOpenLink } from "./OpenLink";
 import "./cloud.css";
 
 export function CloudSection() {
@@ -308,7 +308,7 @@ function ConnectWindow({
 }) {
   const { t, i18n } = useTranslation();
   const open = useMutation({ mutationFn: openCloudWindow, onSuccess: onDone });
-  const link = useOpenLink();
+  const page = useChatPage();
   // what to paste on the page of ChatGPT; it stays while the window is open: the person comes back to it
   const [paste, setPaste] = useState("");
   const until = s.window_until ? new Date(s.window_until) : null;
@@ -316,7 +316,7 @@ function ConnectWindow({
   const can = { isDisabled: !person, isPending: open.isPending };
   const claude = (address: string) => {
     setPaste("");
-    link.open(claudeLink(address)); // first: a browser opens a page only inside the press itself
+    page.open(claudeLink(address)); // first: a browser opens a page only inside the press itself
     open.mutate();
   };
   const chatgpt = async (address: string) => {
@@ -328,7 +328,7 @@ function ConnectWindow({
     } catch {
       setPaste(t("connections.copy_failed"));
     }
-    link.open(CHATGPT_PAGE);
+    page.open(CHATGPT_PAGE);
   };
   return (
     <div className="cloud-set__connect">
@@ -358,6 +358,7 @@ function ConnectWindow({
           {...can}
           onPress={() => {
             setPaste("");
+            page.forget();
             open.mutate();
           }}
         >
@@ -377,7 +378,7 @@ function ConnectWindow({
         </small>
       )}
       {open.error && <p role="alert">{errorText(open.error, t("cloud.offline"))}</p>}
-      <LinkFallback url={until ? link.opened : null} />
+      <LinkFallback url={until ? page.opened : null} />
     </div>
   );
 }
