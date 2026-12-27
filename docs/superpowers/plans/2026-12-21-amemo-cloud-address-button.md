@@ -27,8 +27,10 @@ G3, G4, G5. Built on PR #202 (cloud access). PR #206 is left alone.
    starts it only from the person-only `POST /cloud-access/start`, stops it on `/stop` and when the person sets an
    own address. The status fills `needs_sign_in` / `needs_approval` / `action_url` / `detail`, stores the address
    when ready and checks it from outside (`/oauth/instance` through the public name; retries for the DNS delay). Any
-   failure rolls cloud access back to off and keeps one short reason for the status (G4). After a restart of amemo
-   the helper comes back only if the person had switched access on.
+   failure rolls cloud access back to off and keeps one short reason for the status (G4). So does a wait of 30
+   minutes from the press, 15 more while the certificate is being issued: the reason is what the helper named, and
+   for its guess about the policy «not finished, press again». After a restart of amemo the helper comes back only if
+   the person had switched access on.
 4. **Connections rows** ChatGPT, claude.ai, Алиса: real state from cloud access and issued grants (G5).
 5. **UI**: one button «Открыть доступ облачным чатам» in Settings → Connections → «Облачные чаты» and in the wizard;
    one sentence about Tailscale and its free account; «Войти» opens the sign-in page; then the address with copy and

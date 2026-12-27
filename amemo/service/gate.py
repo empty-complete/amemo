@@ -38,6 +38,8 @@ NOT_SHIPPED = "the public address helper is not installed with this amemo"
 DAMAGED = "the public address helper is damaged: reinstall amemo"
 STOPPED = "the public address helper stopped"
 LOST = "the public address stopped working: amemo is trying again"
+# слова помощника о правилах Tailscale (gate/main.go, notCovered): догадка, человек мог просто ещё не разрешить
+POLICY_GUESS = "the Tailscale policy may not cover it"
 
 
 PREPARE = "the public address helper could not be prepared"
