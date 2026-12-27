@@ -4,14 +4,14 @@ from dataclasses import asdict, replace
 from importlib.resources import files
 from uuid import UUID
 
-from .. import private, recipes, verbatim, visibility
+from .. import private, recipes, search, verbatim, visibility
 from ..ontology import registry as ontology
 from . import evidence, tariffs
 from .dispatch import Connection, Outcome, Refused, Step, StepType
 
-WHOLE_FIELDS = ("body", "description", "summary_plain", "label")    # the text first, where search.whole_text reads it
-FIELDS = set(WHOLE_FIELDS)
-WHOLE = 4000            # an open or whole record: as much as a selection by hand may hold
+FIELDS = {"body", "description", "summary_plain", "label"}
+WHOLE = 4000            # an open or whole record: as much of one field as a selection by hand may hold
+SOURCES = 128           # excerpts of one context: 64 records, each with its text in two fields
 DOCUMENT_TEXT = 12000   # characters of attached files for one step, whole pages from the first one
 PAGE_TEXT = 3000        # characters of one page
 ANSWER_BYTES = 4096     # room kept for the answer of a model on an API key (adapters.text_response)
@@ -58,14 +58,26 @@ def excerpt(atom, row, field, language, start, end):
                 language=language, start=start, end=end, quote=text[start:end])
 
 
-def whole(atom, row, language, fields=WHOLE_FIELDS):
-    """The excerpt that stands for a whole record: the first filled field, from its start, at most WHOLE characters."""
-    for field in fields:
-        slots = row[3].get(field) or {}
-        lang = next((k for k in (language, "en", "ru") if isinstance(slots, dict) and slots.get(k)), None)
-        if lang:
-            return excerpt(atom, row, field, lang, 0, min(len(slots[lang]), WHOLE))
-    return None
+def _start(atom, row, field, language):
+    """The excerpt from the start of a filled field, at most WHOLE characters; None: the field is empty."""
+    slots = row[3].get(field)
+    lang = next((k for k in (language, "en", "ru") if isinstance(slots, dict) and isinstance(slots.get(k), str)
+                 and slots[k].strip()), None)
+    return excerpt(atom, row, field, lang, 0, min(len(slots[lang]), WHOLE)) if lang else None
+
+
+def whole(atom, row, language):
+    """The excerpts that stand for a whole record: its text, one for each field that holds a part of it
+    (search.text_fields), else the summary, else the title."""
+    text = [found for field in search.text_fields(row[3], language) if (found := _start(atom, row, field, language))]
+    return text or next(([found] for field in ("summary_plain", "label")
+                         if (found := _start(atom, row, field, language))), [])
+
+
+def _one_field(atom, row, language):
+    """How a job asked before 0.1.0a20 read a whole record: its first filled field, without description."""
+    return next(([found] for field in ("body", "summary_plain", "label")
+                 if (found := _start(atom, row, field, language))), [])
 
 
 def renew(conn, sources):
@@ -77,51 +89,61 @@ def renew(conn, sources):
         current = projection(conn, atom_ids([s.get("atom") if isinstance(s, dict) else None for s in sources]), "en")
     except Refused:
         return None
-    renewed = []
+    asked = {}
     for src in sources:
-        if type(src.get("number")) is not int:
-            return None
+        parts = asked.setdefault(src["atom"], [])
+        if src not in parts:
+            parts.append(src)
+    renewed = []
+    for atom, parts in asked.items():
+        numbers = {src.get("number") if type(src.get("number")) is int else None for src in parts}
         old = conn.execute("SELECT a.crystal,r.id,r.n,r.payload,r.recorded_at FROM atom_revision r "
                            "JOIN atom a ON a.id=r.atom_id WHERE a.id=%s AND r.n=%s",
-                           (src["atom"], src["number"])).fetchone()
+                           (atom, *numbers)).fetchone() if len(numbers) == 1 and None not in numbers else None
         if not old:
             return None
         crystal, rev, n, payload, at = old
         payload = verbatim.apply(payload, verbatim.load(conn, "atom", [rev]).get(rev))
         try:
-            row = (str(crystal), str(rev), n, payload, at.isoformat())
-            # a job asked before 0.1.0a20 read a whole record past its description
-            fields = WHOLE_FIELDS if src.get("field") in ("body", "description") else ("body", "summary_plain", "label")
-            value = whole(src["atom"], row, src.get("language"), fields)
-            if value is None or value != {"revision": value["revision"], **src}:
-                return None
-            fresh = whole(src["atom"], current[src["atom"]], src["language"])
+            fresh = _reread(atom, (str(crystal), str(rev), n, payload, at.isoformat()), parts, current[atom])
         except (Refused, KeyError):
             return None
-        if fresh is None:
+        if not fresh:
             return None
-        renewed.append(fresh)
+        renewed += fresh
     return renewed
+
+
+def _reread(atom, row, parts, current):
+    """The excerpts of a whole record read again from its current revision, the way they were read from row; []: they
+    are not a whole record."""
+    for read in (whole, _one_field):
+        for language in dict.fromkeys(src["language"] for src in parts):
+            found = read(atom, row, language)
+            if len(found) == len(parts) and all(v == {"revision": v["revision"], **src}
+                                                for v, src in zip(found, parts)):
+                return read(atom, current, language)
+    return []
 
 
 def preview(conn, ids, language, *, partial=False):
     """The whole-record sources, internal edges and nodes of a set of records. The chat asks for all of them; the
     map (partial) gets the readable ones and the number it may not draw."""
     rows = projection(conn, ids, language, partial=partial)
-    sources = []
+    asked, sources = len(ids), []
     for atom in ids:
-        found = whole(atom, rows[atom], language) if atom in rows else None
-        if found is not None and partial and visibility.clean(conn, {"sources": [found]}) != {"sources": [found]}:
-            found = None
-        if found is None:
+        found = whole(atom, rows[atom], language) if atom in rows else []
+        if found and partial and visibility.clean(conn, {"sources": found}) != {"sources": found}:
+            found = []
+        if not found:
             if partial:
                 continue
             raise Refused("source_unavailable", 403)
-        sources.append(found)
+        sources += found
     if visibility.clean(conn, {"sources": sources}) != {"sources": sources}:
         raise Refused("source_unavailable", 403)
-    missing = len(ids) - len(sources)
-    ids = [s["atom"] for s in sources]
+    read = {s["atom"]: s for s in sources}        # one node for a record, however many fields its text takes
+    ids = list(read)
     links = edges(conn, ids)
     neighbours = {"atm:" + atom: set() for atom in ids}
     for edge in links:
@@ -135,9 +157,9 @@ def preview(conn, ids, language, *, partial=False):
     nodes = [{"atom": s["atom"], "revision": s["revision"], "number": s["number"],
               "degree": len(neighbours["atm:" + s["atom"]]), "status": status[s["atom"]],
               "title": labels["atm:" + s["atom"]]["label"], "kind": labels["atm:" + s["atom"]].get("kind"),
-              "crystal": places.get("atm:" + s["atom"])} for s in sources]
+              "crystal": places.get("atm:" + s["atom"])} for s in read.values()]
     out = {"sources": sources, "edges": links, "nodes": nodes}
-    return {**out, "missing": missing} if partial else out
+    return {**out, "missing": asked - len(ids)} if partial else out
 
 
 def edges(conn, ids):
@@ -203,7 +225,7 @@ def resolve(conn, owner, context, *, allow_empty=False):
         raise Refused("invalid_context")
     message, sources = context["message"], context["sources"]
     if (not isinstance(message, str) or not 1 <= len(message.strip()) <= 4000 or private.marked(message)
-            or not isinstance(sources, list) or len(sources) > 64):
+            or not isinstance(sources, list) or len(sources) > SOURCES):
         raise Refused("invalid_context")
     draft_only = context["scope"] == {"atoms": [], "crystals": []} and (allow_empty or context.get("drafts")) and not sources
     atoms = [] if draft_only else atom_ids(context["scope"]["atoms"])
@@ -299,7 +321,8 @@ def _prefix(text, room):
 def fit(inputs, budget):
     """The whole-record sources (from the start of a field) of one context share one budget of bytes: when the
     inputs are over it, each is cut to its share, short ones leave their rest to the others. Returns the inputs and
-    the number of records cut. A fragment chosen by hand is never cut (too much of it is refused as before)."""
+    the number of records cut, whichever of their fields. A fragment chosen by hand is never cut (too much of it is
+    refused as before)."""
     whole = [i for i, s in enumerate(inputs["sources"]) if s["start"] == 0]
     if sent(inputs) <= budget or not whole:
         return inputs, 0
@@ -310,15 +333,16 @@ def fit(inputs, budget):
     if room <= len(whole) * 64:
         return inputs, 0    # not even the start of each record fits: refused by the size of the plan
     order = sorted(whole, key=lambda i: sent(inputs["sources"][i]["quote"]))
-    cut = 0
+    cut = set()
     for n, i in enumerate(order):
         share = room // (len(order) - n)
         quote = inputs["sources"][i]["quote"]
         part = quote if sent(quote) <= share else _prefix(quote, share)
         room -= sent(part)
-        cut += part != quote
+        if part != quote:
+            cut.add(sources[i]["atom"])
         sources[i] = {**sources[i], "quote": part, "end": sources[i]["start"] + len(part)}
-    return {**inputs, "sources": sources}, cut
+    return {**inputs, "sources": sources}, len(cut)
 
 
 def budget(policy, connections, instructions):

@@ -105,13 +105,42 @@ def test_a_note_file_carries_the_text_and_brings_it_back_into_one_place():
     assert notes_md.shown_text(DEVIATION, "ru") == ("Не держит.", DEVIATION)
 
 
+def test_the_chat_and_the_revision_read_both_texts_of_a_record():
+    for payload in (BOTH, DEVIATION):
+        found = orchestrator.whole("a", ("c", "r", 1, payload, ""), "ru")
+        assert [(s["field"], s["quote"]) for s in found] == [(f, payload[f]["ru"]) for f in ("body", "description")]
+    repeated = BOTH | {"body": {"ru": "Пролёт 42 м.\n\nОпоры прежние."}}
+    assert [s["field"] for s in orchestrator.whole("a", ("c", "r", 1, repeated, ""), "ru")] == ["body"]
+    # страница «Ревизии» читает начало текста: два поля делят его, короткое отдаёт остаток длинному
+    at = datetime(2026, 12, 27, tzinfo=timezone.utc)
+    for body, taken in (("П" * 500, 320 - 14), ("П" * 40, 40)):
+        shown = runtime.excerpts("a", "c", "r", 1, BOTH | {"body": {"ru": body}}, at, None, "ru")
+        assert [(s["field"], s["end"]) for s in shown] == [("body", taken), ("description", 14)]
+
+
+def test_a_whole_record_is_read_again_the_way_it_was_asked():
+    """Правка записи между вопросом и ответом: вопрос прежней версии знал одно поле и дальше читает одно."""
+    row, now = ("c", "r1", 1, BOTH, ""), ("c", "r2", 2, BOTH | {"body": {"ru": "Пролёт 43 м."}}, "")
+    asked = [{k: v for k, v in s.items() if k != "revision"} for s in orchestrator.whole("a", row, "ru")]
+    again = orchestrator._reread("a", row, asked, now)
+    assert [(s["revision"], s["quote"]) for s in again] == [("r2", "Пролёт 43 м."), ("r2", "Опоры прежние.")]
+    assert [s["quote"] for s in orchestrator._reread("a", row, asked[:1], now)] == ["Пролёт 43 м."]
+    assert orchestrator._reread("a", row, asked[1:], now) == []
+
+
+def test_a_record_cut_in_both_its_texts_is_one_record_cut():
+    long = BOTH | {"body": {"ru": "П" * 4000}, "description": {"ru": "О" * 4000}}
+    inputs = {"message": "?", "sources": orchestrator.whole("a", ("c", "r", 1, long, ""), "ru")}
+    fitted, cut = orchestrator.fit(inputs, 4000)
+    assert cut == 1 and orchestrator.sent(fitted) <= 4000 and all(s["quote"] for s in fitted["sources"])
+
+
 def test_the_chat_and_the_revision_quote_the_description_of_a_record_without_a_body():
     at = datetime(2026, 12, 27, tzinfo=timezone.utc)
     payload = HOUSE | {"summary_plain": {"ru": "Мост."}}
     row = ("c", "r", 1, payload, at.isoformat())
-    source = orchestrator.whole("a", row, "ru")
+    [source] = orchestrator.whole("a", row, "ru")
     assert (source["field"], source["quote"]) == ("description", "Пешеходный мост. Пролёт 42 м.")
-    assert orchestrator.whole("a", ("c", "r", 1, BOTH, ""), "ru")["field"] == "body"
     [shown] = runtime.excerpts("a", "c", "r", 1, payload, at, None, "ru")
     assert (shown["field"], shown["quote"]) == ("description", source["quote"])
 

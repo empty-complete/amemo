@@ -288,9 +288,10 @@ def about(row):
 
 def measured(context):
     """The context as the size check before planning sees it: the quotes of whole records (from the start of a
-    field) do not count, because fit cuts them to the budget later and resolve holds them to 64 of 4000 characters."""
+    field) do not count, because fit cuts them to the budget later and resolve holds them to orchestrator.SOURCES of
+    4000 characters."""
     sources = context.get("sources")
-    if not isinstance(sources, list) or len(sources) > 64:
+    if not isinstance(sources, list) or len(sources) > orchestrator.SOURCES:
         return context
     return {**context, "sources": [
         {**s, "quote": ""} if isinstance(s, dict) and s.get("start") == 0 and isinstance(s.get("quote"), str)
