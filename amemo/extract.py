@@ -85,11 +85,20 @@ def _number_text(x: int | float, number_format: str) -> str:
 
 def xlsx_pages(file: Path) -> list[str] | None:
     """Каждый лист (и скрытый) — страница: имя листа, затем строки с ячейками через табуляцию."""
+    try:
+        # the open file, not its path: openpyxl refuses a name without .xlsx, and held bytes have none
+        with open(file, "rb") as source:
+            return _sheets(source)
+    except _BAD_FILE:
+        return None
+
+
+def _sheets(source) -> list[str] | None:
     from openpyxl import load_workbook
     from openpyxl.utils.exceptions import InvalidFileException
 
     try:
-        wb = load_workbook(file, read_only=True, data_only=True)
+        wb = load_workbook(source, read_only=True, data_only=True)
     except (InvalidFileException, *_BAD_FILE):
         return None
     pages: list[str] = []

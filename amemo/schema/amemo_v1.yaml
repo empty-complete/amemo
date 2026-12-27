@@ -135,7 +135,7 @@ enums:
   SourceVerdict:
     description: >-
       Итог сверки источника с текстом файла (уровень 2 автопроверки). Значок в выдаче — ✓, ≈ или ⚠;
-      у no_text и external значка нет.
+      у no_file, no_text и external значка нет.
     permissible_values:
       ok:
         annotations: {label_ru: "на месте", label_en: "ok", definition_ru: "Цитата найдена на указанной странице или страница не указана; одностраничный документ без цитаты — ссылка ведёт в нужный документ."}
@@ -150,7 +150,7 @@ enums:
       not_found:
         annotations: {label_ru: "цитата не найдена", label_en: "not found", definition_ru: "Цитаты в тексте файла нет."}
       no_file:
-        annotations: {label_ru: "нет файла", label_en: "no file", definition_ru: "Файла нет в хранилище копий."}
+        annotations: {label_ru: "нет файла", label_en: "no file", definition_ru: "Файла здесь нет: ни копии, ни файла на месте, текст не сохранён. Не ошибка — цитата остаётся, сверки нет."}
       no_text:
         annotations: {label_ru: "нет текста", label_en: "no text", definition_ru: "У файла нет извлекаемого текста: скан, чертёж, модель."}
       external:
@@ -227,6 +227,8 @@ enums:
         annotations: {label_ru: "запись снята", label_en: "retired record", definition_ru: "Правка записи со статусом deprecated или superseded."}
       record_error:
         annotations: {label_ru: "отказ записи", label_en: "record error", definition_ru: "Поздний отказ записи пакета."}
+      personal_file:
+        annotations: {label_ru: "личный файл", label_en: "personal file", definition_ru: "Запись облачного кристалла ссылается на файл, которого в этом кристалле нет: свой файл сам на сервер не уходит."}
       revision_stale:
         annotations: {label_ru: "запись изменилась", label_en: "revision stale", definition_ru: "Правка начата от ревизии, которая уже не текущая: запись за это время изменили."}
       base_revision_required:
@@ -273,6 +275,10 @@ enums:
         annotations: {label_ru: "сайт или переписка", label_en: "external source", definition_ru: "Источник — страница сайта или переписка."}
       source_error:
         annotations: {label_ru: "сбой источника", label_en: "source error", definition_ru: "Сбой извлечения или сверки."}
+      source_unchecked:
+        annotations: {label_ru: "источник не сверен", label_en: "source not checked", definition_ru: "Файла здесь нет, и его текст не читался: цитата не сверена. Предупреждение у новой записи модели без свидетельства."}
+      source_not_here:
+        annotations: {label_ru: "файла здесь нет", label_en: "file not here", definition_ru: "Файла здесь нет, а сверка автора (свидетельство) нашла цитату: заметка, а не вопрос."}
       numbers_unchecked:
         annotations: {label_ru: "числа не сверены", label_en: "numbers unchecked", definition_ru: "Числа не с чем сверить: нет фрагментов."}
       label_long:
@@ -307,6 +313,12 @@ enums:
         annotations: {label_ru: "свой вид расходится", label_en: "bundle pack conflict", definition_ru: "Свой вид подборки (пакет mine) с тем же кодом, что в базе, но с другим содержимым, или код, занятый пакетом из файла."}
       same_thing:
         annotations: {label_ru: "та же вещь", label_en: "same thing", definition_ru: "Запись вида, который называет вещь, с тем же названием, что у действующей записи этого вида в кристалле (признаки 1–3 спецификации дубликатов)."}
+      card_label_differs:
+        annotations: {label_ru: "название карточки не по правилу", label_en: "card label differs", definition_ru: "Полученная карточка документа названа не по правилу cards.label; тело не меняется (литература 5.5, правило 6)."}
+      card_field_owned:
+        annotations: {label_ru: "поле человека", label_en: "card field owned", definition_ru: "Программа предложила другое значение поля карточки, которое ввёл человек, или поля проверенной карточки: значение сохранено предложением, поле не изменено (литература 5.4, 11.1)."}
+      add_in_amemo:
+        annotations: {label_ru: "добавьте файл в amemo", label_en: "add in amemo", definition_ru: "Программа назвала файл абсолютным путём вне папки документов и вне места с галочкой «Для AI»: человеку оставлен запрос, файл до ответа не читается (литература 6.12)."}
 
   ReviewReason:
     description: Почему запись попала в очередь проверки.
@@ -517,7 +529,7 @@ classes:
       identifier:
         description: Original DOI, HTTPS reference or bibliographic key.
       edition:
-        description: "Редакция документа — атом вида edition (ent: — прежний адрес того же атома)."
+        description: "Держатель файла — карточка или редакция документа (ent: — прежний адрес того же атома)."
         pattern: '^((atm|ent):([0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[a-z0-9][a-z0-9_.]*)|@[a-z0-9_]+)$'
       role:
         range: SourceRole
@@ -789,6 +801,15 @@ classes:
         range: float
         minimum_value: 0
         maximum_value: 1
+      bib:
+        description: "Карточка документа: элемент CSL-JSON без id; имена типов и полей — CSL 1.0.2, type по умолчанию document. Только у записи вида document."
+        range: Any
+      bib_en:
+        description: "Латинская форма полей bib с теми же именами: название, имена, издание, издатель, место."
+        range: Any
+      bib_by:
+        description: "Происхождение значений bib: имя поля → происхождение. Пишет служба, из тела агента не берётся."
+        range: Any
 
   Atom:
     is_a: AtomPayload
@@ -1127,7 +1148,7 @@ classes:
       Манифест подборки amem.bundle/3 (импорт читает и /1, /2) (bundle.export, файл manifest.json): откуда и что отобрано, пакеты, состав
       и sha256 каждого файла подборки (parts). Пишется последним; bundle.inspect сверяет части без базы.
     attributes:
-      format: {required: true, pattern: '^amem\.bundle/[123]$'}
+      format: {required: true, pattern: '^amem\.bundle/[1234]$'}
       created_at: {range: datetime, required: true}
       base_id:
         required: true

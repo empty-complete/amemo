@@ -93,3 +93,36 @@ def test_third_party_actions_are_pinned_by_commit():
             if not re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", m.group(1)):
                 loose.append(f"{path.name}: {m.group(1)}")
     assert loose == []
+
+
+def test_only_the_release_tag_publishes_an_image():
+    """The image of the team server is published only by release.yml publish-image, on a release tag, with packages:
+    write in that job alone (allowed by the owner on 2026-12-26); every other build of it stays on the runner."""
+    patterns = (r"docker\s+push", r"docker/login-action", r"docker\s+login", r"packages:\s*write", r"push:\s*true",
+                r"server_image\.sh[^\n]*--push")
+    found = []
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        workflow = _load(path.name)
+        assert "packages" not in (workflow.get("permissions") or {}), path.name
+        for name, job in workflow["jobs"].items():
+            text = yaml.safe_dump(job, allow_unicode=True, width=10**6)
+            found += [f"{path.name} {name}" for p in patterns if re.search(p, text)]
+    assert sorted(set(found)) == ["release.yml publish-image"]
+    job = _load("release.yml")["jobs"]["publish-image"]
+    assert job["if"] == "github.event_name == 'push' && github.ref_type == 'tag'"
+    assert job["permissions"] == {"contents": "read", "packages": "write"}
+    assert ":latest" not in yaml.safe_dump(job)
+
+
+def test_cloud_small_takes_the_wheels_of_its_own_run():
+    cloud = _load("cloud.yml")
+    jobs = cloud["jobs"]
+    names = _uploads("cloud.yml")
+    assert "cloud-wheels" in names and "cloud-gate-wheels" in names
+    assert jobs["cloud-gate"]["with"]["artifact"] == "cloud-gate-wheels"
+    small = jobs["cloud-small"]
+    assert small["needs"] == "cloud-wheels" and small["env"]["CLOUD_WHEELS"] == "1"
+    downloads = [step["with"] for step in small["steps"]
+                 if str(step.get("uses", "")).startswith("actions/download-artifact")]
+    assert downloads == [{"name": "cloud-wheels", "path": "deploy/wheels"}]
+    assert {"s01-s09", "s10-s29", "l01"} <= set(small["strategy"]["matrix"]["range"])

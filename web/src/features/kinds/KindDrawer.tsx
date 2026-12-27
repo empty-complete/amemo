@@ -1,12 +1,14 @@
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
+import { Button as AriaButton } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { api } from "../../api/client";
-import { type ApiError, problemText } from "../../api/errors";
+import { type ApiError, errorText, problemText } from "../../api/errors";
 import { issueText } from "../../api/issues";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
+import { IconButton, Tip } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { LANGS, type LangString, pickText, withText } from "../../ui/lang";
 import { PropertyEditor } from "../write/fields";
@@ -14,7 +16,11 @@ import { emptyDraft, type FormField, type Template } from "../write/proposal";
 import { slug } from "./slug";
 import "./kinds.css";
 import { Check } from "../../ui/Check";
+import { Radios } from "../../ui/Radios";
+import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
+import { useKindVocab } from "../crystals/kindVocab";
+import { ONTOLOGY_LIBRARY, settingsWindow } from "../settings/store";
 
 type Draft = components["schemas"]["TemplateDraft"];
 const TYPES: FormField["type"][] = [
@@ -84,7 +90,7 @@ function FieldRow({
   onRemove: () => void;
 }) {
   const { t, i18n } = useTranslation();
-  const kinds = useQuery(q.vocab("kind"));
+  const kinds = useKindVocab();
   const props = useQuery(q.vocab("property"));
   const lab = (l: LangString) => pickText(l, i18n.language);
   const toggle = (list: string[] | undefined, v: string) =>
@@ -121,34 +127,33 @@ function FieldRow({
           {t("card.need")}
         </Check>
         <span className="frow2__acts">
-          <button
-            type="button"
-            className="iconbtn"
-            aria-label={t("kinds.up")}
-            disabled={i === 0}
-            onClick={() => onMove(-1)}
-          >
-            ↑
-          </button>
-          <button
-            type="button"
-            className="iconbtn"
-            aria-label={t("kinds.down")}
-            disabled={i === n - 1}
-            onClick={() => onMove(1)}
-          >
-            ↓
-          </button>
-          <button
-            type="button"
-            className="iconbtn"
-            aria-label={t("edit.remove", {
+          <Tip text={t("kinds.up")}>
+            <AriaButton
+              className="iconbtn"
+              aria-label={t("kinds.up")}
+              isDisabled={i === 0}
+              onPress={() => onMove(-1)}
+            >
+              ↑
+            </AriaButton>
+          </Tip>
+          <Tip text={t("kinds.down")}>
+            <AriaButton
+              className="iconbtn"
+              aria-label={t("kinds.down")}
+              isDisabled={i === n - 1}
+              onPress={() => onMove(1)}
+            >
+              ↓
+            </AriaButton>
+          </Tip>
+          <IconButton
+            icon="cross"
+            label={t("edit.remove", {
               what: pickText(f.label, i18n.language) || t("kinds.prop_n", { n: i + 1 }),
             })}
-            onClick={onRemove}
-          >
-            <Icon name="cross" size={12} />
-          </button>
+            onPress={onRemove}
+          />
         </span>
       </div>
       {err && (
@@ -245,8 +250,9 @@ function FieldRow({
 
 /** Конструктор вида (разд. 5.9): свои виды и свойства в пакете «Мои виды»; ничего не зашито. */
 /** Конструктор видов: page — отдельной страницей «Мои виды» (/kinds), иначе — внутри окна настроек
- * (Настройки → Виды атомов → Мои виды; туда же ведёт «Настроить виды» в выборе вида). */
+ * (Настройки → Виды записей → Мои виды; туда же ведёт «Настроить виды» в выборе вида). */
 export function KindDrawer({ page = false }: { page?: boolean } = {}) {
+  const uid = useId();
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const list = useQuery(q.templates("atom", undefined, "library"));
@@ -344,7 +350,15 @@ export function KindDrawer({ page = false }: { page?: boolean } = {}) {
     <>
       {!d ? (
         <div className="drawer__body">
-          <p className="muted">{t("kinds.intro")}</p>
+          {/* «Своих видов нет» only when the list has come: a failed or a slow answer is not an empty list */}
+          {list.isError && !list.data && (
+            <RegionState
+              state="error"
+              message={errorText(list.error, t("region.offline"))}
+              retry={() => list.refetch()}
+            />
+          )}
+          {list.data && mine.length === 0 && <p className="muted">{t("kinds.none")}</p>}
           <ul className="kinds">
             {mine.map((x) => (
               <li key={x.code}>
@@ -357,10 +371,15 @@ export function KindDrawer({ page = false }: { page?: boolean } = {}) {
               </li>
             ))}
           </ul>
-          <Button className="pillbtn" onPress={startNew}>
-            <Icon name="plus" />
-            {t("kinds.new")}
-          </Button>
+          <div className="kinds__acts">
+            <Button className="pillbtn" onPress={startNew}>
+              <Icon name="plus" />
+              {t("kinds.new")}
+            </Button>
+            <Button size="sm" variant="ghost" onPress={() => settingsWindow.open(ONTOLOGY_LIBRARY)}>
+              {t("kinds.to_crystal")}
+            </Button>
+          </div>
         </div>
       ) : (
         <div className="drawer__body">
@@ -393,18 +412,17 @@ export function KindDrawer({ page = false }: { page?: boolean } = {}) {
             />
           </label>
           <fieldset className="fl fl--row">
-            <legend>{t("kinds.family")}</legend>
-            {(["source", "work"] as const).map((fam) => (
-              <label key={fam} className="chk">
-                <input
-                  type="radio"
-                  name="family"
-                  checked={d.family === fam}
-                  onChange={() => setD({ ...d, family: fam })}
-                />
-                {t(`home.f_${fam}`)}
-              </label>
-            ))}
+            <legend id={`${uid}-family`}>{t("kinds.family")}</legend>
+            <Radios
+              row
+              labelledBy={`${uid}-family`}
+              value={d.family}
+              onChange={(family) => setD({ ...d, family })}
+              options={(["source", "work"] as const).map((fam) => ({
+                value: fam,
+                label: t(`home.f_${fam}`),
+              }))}
+            />
           </fieldset>
 
           <h3>{t("kinds.props")}</h3>
@@ -436,18 +454,17 @@ export function KindDrawer({ page = false }: { page?: boolean } = {}) {
           </button>
 
           <fieldset className="fl fl--row">
-            <legend>{t("kinds.body")}</legend>
-            {(["wanted", "required", "none"] as const).map((b) => (
-              <label key={b} className="chk">
-                <input
-                  type="radio"
-                  name="body"
-                  checked={d.body === b}
-                  onChange={() => setD({ ...d, body: b })}
-                />
-                {t(`kinds.body_${b}`)}
-              </label>
-            ))}
+            <legend id={`${uid}-body`}>{t("kinds.body")}</legend>
+            <Radios
+              row
+              labelledBy={`${uid}-body`}
+              value={d.body}
+              onChange={(body) => setD({ ...d, body })}
+              options={(["wanted", "required", "none"] as const).map((b) => ({
+                value: b,
+                label: t(`kinds.body_${b}`),
+              }))}
+            />
           </fieldset>
           <fieldset className="fl fl--row">
             <legend>{t("kinds.widgets")}</legend>
@@ -502,7 +519,7 @@ export function KindDrawer({ page = false }: { page?: boolean } = {}) {
     </>
   );
 
-  // inside Settings: the section draws its own heading and the way back to «Виды атомов»
+  // inside Settings: the section draws its own heading and the way back to «Виды записей»
   if (!page) return <div className="kindspage">{content}</div>;
   return (
     <section className="kindspage" aria-labelledby="kinds-title">

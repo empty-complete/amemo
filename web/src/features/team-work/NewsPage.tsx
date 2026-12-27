@@ -2,15 +2,15 @@
 // после отметки «прочитано», по дням, новые сверху. «Отметить всё прочитанным» и долистывание до конца двигают
 // отметку сервера; открытая строка приглушается в этом окне.
 import { Button, ToggleButton, ToggleButtonGroup } from "@heroui/react";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
-import { q } from "../../api/queries";
 import { markRead, NEWS_MAX, NEWS_PAGE, tw } from "../../api/queries/teamWork";
+import { Author } from "../../ui/Author";
 import { CrystalLabel } from "../../ui/CrystalLabel";
-import { agentName, formatDate, formatTime } from "../../ui/format";
+import { formatDate, formatTime } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
@@ -22,7 +22,6 @@ import {
   eventKind,
   explicitly,
   markable,
-  markDate,
   mergeNews,
   type NewsRow,
   notShown,
@@ -32,22 +31,20 @@ import {
 } from "./news";
 import "./parts.css";
 import "./team-work.css";
+import { useKindVocab } from "../crystals/kindVocab";
 
 function Row({ row, labels, crystalName }: { row: NewsRow; labels: boolean; crystalName?: string }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const navigate = useNavigate();
-  const vocab = useQuery(q.vocab("kind"));
+  const vocab = useKindVocab(row.crystal);
   const [opened, setOpened] = useState(() => openedRows().has(row.key));
   const { word, icon } = eventKind(row);
   const what = word === "record" ? kindLabel(vocab.data, row.kind, lang) : t(`teamwork.news.event.${word}`);
   const second = relatedWord(row);
-  const who =
-    row.by.name && !row.by.agent?.startsWith("model:")
-      ? row.by.name
-      : agentName(row.by.agent, lang, row.by.uid ? { uid: row.by.uid, name: row.by.name } : undefined) ||
-        row.by.name ||
-        t("teamwork.news.someone");
+  const person = row.by.uid
+    ? { uid: row.by.uid, name: row.by.name, num: row.by.num, label: row.by.label }
+    : undefined;
   const open = () => {
     rememberOpened(row.key);
     setOpened(true);
@@ -75,7 +72,11 @@ function Row({ row, labels, crystalName }: { row: NewsRow; labels: boolean; crys
           </span>
         )}
         <span className="tw-news__meta">
-          <span>{who}</span>
+          {row.by.agent || row.by.name ? (
+            <Author agent={row.by.agent} person={person} name={row.by.name} lang={lang} />
+          ) : (
+            <span>{t("teamwork.news.someone")}</span>
+          )}
           <span aria-hidden="true">·</span>
           <time dateTime={row.at}>{formatTime(row.at, lang)}</time>
           {labels && crystalName && <CrystalLabel name={crystalName} />}
@@ -105,7 +106,11 @@ export function NewsPage({ all = false }: { all?: boolean }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const { id, crystals, labels } = useCrystal();
-  const shown = useMemo(() => (id ? crystals.filter((c) => c.id === id) : crystals), [id, crystals]);
+  // a crystal kept in brief (or disconnected) is never asked in the background: no news query for it (far-6)
+  const shown = useMemo(
+    () => (id ? crystals.filter((c) => c.id === id) : crystals).filter((c) => !c.remote || c.remote.sync),
+    [id, crystals],
+  );
   const [limit, setLimit] = useState(NEWS_PAGE);
   const answers = useQueries({
     queries: shown.map((c) => tw.news(c.id, all, limit)),
@@ -172,11 +177,6 @@ export function NewsPage({ all = false }: { all?: boolean }) {
   const more = limit < NEWS_MAX && answers.some((a) => a.data && a.data.events.length < a.data.unread);
   const hiddenRest =
     !all && answers.some((a) => a.data && (a.data.unread_all ?? a.data.unread) > a.data.unread);
-  const lastMark = answers
-    .map((a) => markDate(a.data?.mark))
-    .filter((x): x is string => !!x)
-    .sort()
-    .pop();
   const fetched = answers
     .map((a) => a.data?.fetched_at)
     .filter((x): x is string => !!x)
@@ -278,11 +278,6 @@ export function NewsPage({ all = false }: { all?: boolean }) {
       ) : !rows.length ? (
         <div className="region-msg tw-news__empty">
           <p>{t("teamwork.news.empty")}</p>
-          {lastMark && (
-            <p className="muted">
-              {t("teamwork.news.last_mark", { when: formatDate(lastMark, lang, true) })}
-            </p>
-          )}
         </div>
       ) : (
         <>

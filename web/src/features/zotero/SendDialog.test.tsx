@@ -1,0 +1,51 @@
+// «Отправить в Zotero» opened again (spec 9.6, step 4): the files of an earlier sending that did not go have «Передать
+// файлы» while Zotero remembers the permission, also when nothing is left to create.
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import { server } from "../../mocks/node";
+import { renderWithApp } from "../../test/render";
+import { SendDialog } from "./SendDialog";
+
+const CARD = "0193b7c2-5e1a-7d40-9f2e-0000000000c1";
+const preview = (remember: boolean) =>
+  http.post("*/api/v1/zotero/send/preview", () =>
+    HttpResponse.json({
+      create: 0,
+      there: 3,
+      files: 0,
+      bytes: 0,
+      linkable: 0,
+      group: false,
+      waiting: 2,
+      remember,
+    }),
+  );
+
+test("окно снова: «Передать файлы» досылает ждущие файлы; снятое разрешение убирает кнопку", async () => {
+  const sent: unknown[] = [];
+  server.use(
+    preview(true),
+    http.post("*/api/v1/zotero/send/files", async ({ request }) => {
+      sent.push(await request.json());
+      return HttpResponse.json({ not_sent: 2, not_linked: 0, remember: false });
+    }),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<SendDialog records={[CARD]} onClose={() => {}} />);
+  expect(await screen.findByText("Файлы не переданы: 2.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Создать 0" })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "Передать файлы" }));
+  await waitFor(() => expect(sent).toEqual([{ records: [CARD], library: "user", files: "stored" }]));
+  expect(await screen.findByRole("status")).toHaveTextContent("Файлы не переданы: 2.");
+  expect(screen.queryByRole("button", { name: "Передать файлы" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Без файлов" })).toBeInTheDocument();
+});
+
+test("разрешение не запомнено: ждущим файлам остаются «Ссылками» и «Без файлов»", async () => {
+  server.use(preview(false));
+  await renderWithApp(<SendDialog records={[CARD]} onClose={() => {}} />);
+  expect(await screen.findByRole("button", { name: "Без файлов" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Ссылками" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Передать файлы" })).toBeNull();
+});

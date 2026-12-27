@@ -288,7 +288,7 @@ def test_a_narrow_chat_reads_no_revision_in_the_reason_of_a_lowered_status(kb):
     assert any(r.startswith("versions: take") for r in reasons())         # the person's own history keeps it
     with visibility.using([main_crystal(kb, mine)]):
         narrow = reasons()
-    assert "versions" in narrow and not any(str(r).startswith("versions:") for r in narrow)
+    assert "update" in narrow and not any(str(r).startswith("versions") for r in narrow)
 
 
 # --- view-13: the list of one summary row ---
@@ -324,7 +324,8 @@ def test_an_edit_by_the_agent_of_a_person_names_both_and_a_narrow_chat_gets_no_m
     [dot] = [n for n in shown["nodes"] if n["current"] and n["line"] != "mine"]
     assert {k: dot["who"][k] for k in ("name", "others", "agent")} == \
         {"name": ann["name"], "others": False, "agent": "model:claude-code"}
-    assert set(dot["who"]) == {"name", "others", "agent", "observed_model", "effort"}
+    assert set(dot["who"]) == {"name", "uid", "others", "agent", "observed_model", "effort"}
+    assert dot["who"]["uid"] == str(ann["uid"])                 # people-repairs-0: the name in «Версии» is pressable
     mine_dot = next(n for n in shown["nodes"] if n["line"] == "mine")
     assert mine_dot["who"]["agent"] is None
     assert view.record_versions(kb, mine, agent=PERSON)["other"]["who"]["agent"] == "model:claude-code"

@@ -93,7 +93,8 @@ class Row:
     plugin_api: int | None = None
     amemo_version: str = __version__
     last_seen: str | None = None
-    actions: list[str] = field(default_factory=list)   # connect | fix | update_plugin | plugin_zip | switch_plugin | check
+    # connect | fix | update_plugin | plugin_zip | switch_plugin | check | disconnect
+    actions: list[str] = field(default_factory=list)
     reason: str | None = None
     conflict: dict | None = None                 # two_servers: {theirs, ours} — both texts for the confirmation
     paste: str | None = None                     # manual_entry: the entry the person adds to the file by hand
@@ -291,6 +292,8 @@ def _settle(out: Row, configured: bool) -> Row:
         out.actions.insert(0, "connect")
     if configured:
         out.actions.append("check")
+        if out.id in AUTO:                       # «Отключить»: убрать то, что amemo записал в настройки программы
+            out.actions.append("disconnect")
     return out
 
 
@@ -667,6 +670,25 @@ def connect_lock(env: Mapping[str, str], state_dir: Path | None, wait: float | N
         time.sleep(0.2)
 
 
+OFF = "claude-code.off"                 # «Отключить» у Claude Code: метка выбора человека в папке состояния
+
+
+def turned_off(env: Mapping[str, str], state_dir: Path | None) -> bool:
+    """Человек отключил Claude Code кнопкой и не подключал снова: запуск приложения для Windows
+    (`amemo install claude-code --unless-synced`) тогда ничего не ставит."""
+    folder = Path(state_dir) if state_dir is not None else home_(env) / ".cache" / "amemo"
+    return (folder / OFF).exists()
+
+
+def keep_off(env: Mapping[str, str], state_dir: Path | None, off: bool) -> None:
+    folder = Path(state_dir) if state_dir is not None else home_(env) / ".cache" / "amemo"
+    if off:
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / OFF).write_text("", encoding="utf-8")
+    else:
+        (folder / OFF).unlink(missing_ok=True)
+
+
 @contextmanager
 def _held(lock):
     """Отпустить уже взятый замок по выходе из блока."""
@@ -695,7 +717,10 @@ def connect(program: str, env: Mapping[str, str], *, dry_run: bool = False, repl
                 if current != shown:
                     return Result(program, False, error="the settings changed after you looked at them: nothing was "
                                                         "replaced; look at both texts again")
-            return _connect(program, env, dry_run=dry_run, replace=replace)
+            result = _connect(program, env, dry_run=dry_run, replace=replace)
+            if program == "claude-code" and result.ok and not dry_run:
+                keep_off(env, state_dir, False)
+            return result
         finally:
             forget_plugins()
 
@@ -719,6 +744,69 @@ def _connect(program: str, env: Mapping[str, str], *, dry_run: bool = False, rep
         return Result(program, False, error=str(e))
 
 
+def disconnect(program: str, env: Mapping[str, str], state_dir: Path | None = None) -> Result:
+    """«Отключить» (строка «Подключений», после подтверждения): убрать у программы только то, что amemo в неё записал
+    (install.uninstall: свой сервер MCP, хуки, навыки; копия .amemo-backup, сделанная при подключении, остаётся), а у
+    Claude Code — ещё плагин amemo из каталога amemo и сам каталог, если его добавил amemo. Под тем же замком, что
+    подключение. Ошибка — Result(ok=False, error=…)."""
+    try:
+        lock = connect_lock(env, state_dir)
+        lock.__enter__()
+    except Busy as e:
+        return Result(program, False, error=str(e))
+    except OSError as e:
+        return Result(program, False, error=f"cannot take the connect lock: {e}")
+    with _held(lock):
+        try:
+            result = _disconnect(program, env)
+            if program == "claude-code" and result.ok:
+                try:
+                    keep_off(env, state_dir, True)
+                except OSError as e:
+                    return Result(program, False, error=f"cannot keep the choice to disconnect: {e}")
+            return result
+        finally:
+            forget_plugins()
+
+
+def remove_plugin(env: Mapping[str, str]) -> tuple[bool, str | None, list[str]]:
+    """Убрать плагин amemo, поставленный из каталога amemo (`claude plugin uninstall`), и сам каталог, если его
+    добавил amemo, а не человек (`claude plugin marketplace remove`). Плагин, пришедший из аккаунта claude.ai, другой —
+    его убирает человек. Ответ: (убран ли плагин, ошибка или None, заметки)."""
+    claude = _which("claude", env)
+    if claude is None or not any(p.get("id") == cowork.MARKETPLACE_ID for p in claude_plugins(env) or []):
+        return False, None, []
+    code, text = _run([claude, "plugin", "uninstall", cowork.MARKETPLACE_ID, "--scope", "user"], env)
+    if code != 0:
+        return False, f"plugin uninstall: {text}".strip(), []
+    notes = []
+    path = _claude_settings(env)
+    current = install._load_json(path, install._read(path)) if path.exists() else {}
+    if other_marketplace(current) is None:
+        code, text = _run([claude, "plugin", "marketplace", "remove", cowork.MARKETPLACE, "--scope", "user"], env)
+        if code != 0:
+            notes.append(f"plugin marketplace remove: {text}".strip())
+    return True, None, notes
+
+
+def _disconnect(program: str, env: Mapping[str, str]) -> Result:
+    if program not in AUTO:
+        return Result(program, False, error="amemo does not write the settings of this program")
+    changed, notes = False, []
+    try:
+        if program == "claude-code":
+            removed, error, more = remove_plugin(env)
+            if error is not None:
+                return Result(program, False, error=error)
+            changed, notes = removed, more
+            if install.inspect("claude-code", env) is None:
+                return Result(program, True, changed, notes=notes)
+        report = install.uninstall(program, env)
+        return Result(program, True, changed or bool(report.changes or report.commands), notes=notes + report.notes)
+    except (install.InstallError, install.AgentCommandError, OSError) as e:
+        return Result(program, False, error=str(e))
+
+
 def connect_all(env: Mapping[str, str], state_dir: Path | None = None, *, dry_run: bool = False) -> list[Result]:
     """«Подключить всё»: каждую найденную программу из AUTO, которая не подключена или подключена не лучшим способом,
     и zip плагина для приложения Claude, если плагина в аккаунте нет или он старый."""
@@ -731,7 +819,10 @@ def connect_all(env: Mapping[str, str], state_dir: Path | None = None, *, dry_ru
         return [Result("all", False, error=f"cannot take the connect lock: {e}")]
     with _held(lock):
         try:
-            return _connect_all(env, state_dir, dry_run=dry_run)
+            results = _connect_all(env, state_dir, dry_run=dry_run)
+            if not dry_run and any(r.program == "claude-code" and r.ok for r in results):
+                keep_off(env, state_dir, False)
+            return results
         finally:
             forget_plugins()
 

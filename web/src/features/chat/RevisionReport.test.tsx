@@ -78,6 +78,11 @@ test("рецензент на той же модели: отчёт не назы
   expect(await screen.findByText(/Другая модель выводы не проверяла/)).toBeInTheDocument();
 });
 
+test("the report says how much of a record was read", async () => {
+  await show(true);
+  expect(await screen.findByText("Читается только начало записи или выбранный фрагмент.")).toBeVisible();
+});
+
 test("ревизия остановилась: отчёт говорит почему", async () => {
   await show(true, "provider_limit");
   expect(await screen.findByText(/Лимит Claude Code или Codex исчерпан/)).toBeInTheDocument();
@@ -93,7 +98,10 @@ test("отклонённая находка остаётся свёрнутой 
       return HttpResponse.json({ ...value, findings: value.findings.map((f) => ({ ...f, declined })) });
     }),
     http.post(`*/api/v1/catalyst/reports/${ID}/declined`, async ({ request }) => {
-      const body = (await request.json()) as { topic: string; declined: boolean };
+      const body = (await request.json()) as {
+        topic: string;
+        declined: boolean;
+      };
       sent.push(body);
       declined = body.declined;
       return HttpResponse.json(body);

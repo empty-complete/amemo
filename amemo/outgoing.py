@@ -77,8 +77,10 @@ def clean(payload: dict) -> tuple[dict, list[str]]:
 
 def wire(payload: dict) -> tuple[dict, list[str]]:
     """The body of a revision as it leaves (ids still local: sync_ids.Ids.body_out maps them), and the removed
-    fields. The one function every road uses for a record's text."""
-    return clean(payload)
+    fields. The one function every road uses for a record's text. A document card leaves in its wire form
+    (cards.wire, literature 10.3): its home fields are not listed as removed, they never leave."""
+    from . import cards
+    return clean(cards.wire(payload) if isinstance(payload, dict) else payload)
 
 
 def body_digest(body: dict) -> str:
@@ -90,7 +92,9 @@ def item_digest(body: dict, links: list[dict], files: list[dict]) -> str:
     """Digest of what leaves with one record: its body, its links and its files as the preview shows them."""
     return body_digest({"body": body,
                         "links": [{k: link[k] for k in ("rel", "target", *LINK_FIELDS)} for link in links],
-                        "files": [{k: f[k] for k in ("object", *OBJECT_FIELDS)} for f in files]})
+                        # send (lit-29): whether the bytes go; a preview made before the choice has none and says yes
+        "files": [{k: f[k] for k in ("object", *OBJECT_FIELDS)} | {"send": f.get("send", True)}
+                  for f in files]})
 
 
 def batch_digest(items: Iterable[dict]) -> str:
@@ -179,12 +183,27 @@ def links_of(conn, record: uuid.UUID, *, crystal: uuid.UUID, together: set) -> l
             for rel, dst, note, q, conf, payload in rows if dst in together or dst in there]
 
 
-def files_of(conn, body: dict) -> list[dict]:
+def files_of(conn, body: dict, choice: dict | None = None) -> list[dict]:
+    """The files a body cites, with what leaves about each, and send: whether their bytes go (lit-29). choice —
+    {digest: yes or no} of the publication; a digest it does not name goes, as before lit-31 shows a box. A file goes
+    without bytes when every cited version of it is chosen not to."""
     out = []
+    cited: dict[str, set] = {}
+    for path in ("sources[]", "attachments[]"):
+        for _, item in canon.values_at(body, path):
+            if isinstance(item, dict) and isinstance(item.get("object"), str) and item["object"].startswith("obj:"):
+                cited.setdefault(item["object"][4:], set()).add(item.get("object_version"))
     for object_id in objects_of(body):
         meta = object_wire(conn, object_id)
-        if meta is not None:
-            out.append({"object": f"obj:{object_id}", **meta})
+        if meta is None:
+            continue
+        versions = sorted(n for n in cited.get(object_id, ()) if isinstance(n, int))
+        digests = [r[0] for r in conn.execute(
+            "SELECT digest FROM object_version WHERE object_id = %s AND n = ANY(%s) AND digest IS NOT NULL "
+            "ORDER BY n", (object_id, versions)).fetchall()] if versions else []
+        send = not choice or not digests or any(choice.get(d, True) for d in digests)
+        # digests (lit-31): the tick «Отправить файл» of the preview names the file by them
+        out.append({"object": f"obj:{object_id}", **meta, "send": send, "digests": digests})
     return out
 
 
@@ -215,7 +234,8 @@ def refusals(conn, *, kind: str | None, source: dict, body: dict, crystal: uuid.
     return refused, personal_refs
 
 
-def build(conn: psycopg.Connection, record, *, crystal, together: Iterable = (), payload: dict | None = None) -> dict:
+def build(conn: psycopg.Connection, record, *, crystal, together: Iterable = (), payload: dict | None = None,
+          files: dict | None = None) -> dict:
     """What would leave with one record for the cloud crystal crystal, and what the preview shows.
 
     record — the local id; payload — the text to send instead of the current revision (a merged text), else the
@@ -235,7 +255,7 @@ def build(conn: psycopg.Connection, record, *, crystal, together: Iterable = (),
     source = current if payload is None else payload
     body, removed = wire(source)
     links = links_of(conn, record, crystal=crystal, together=together)
-    files = files_of(conn, body)
+    files = files_of(conn, body, files)
     refused, personal_refs = refusals(conn, kind=kind, source=source, body=body, crystal=crystal, together=together,
                                       links=links, files=files)
     tags = sorted({t for t in body.get("tags") or [] if isinstance(t, str)})
@@ -294,11 +314,26 @@ def _mentions(conn, body: dict, *, crystal: uuid.UUID, together: set) -> tuple[l
     return rows[:MENTIONS_MAX], len(rows)
 
 
-def batch(conn: psycopg.Connection, records: Iterable, *, crystal, payloads: dict | None = None) -> dict:
-    """Outgoing bodies of several records that leave together, and the digest of the whole sending."""
+def batch(conn: psycopg.Connection, records: Iterable, *, crystal, payloads: dict | None = None,
+          documents: Iterable = (), files: dict | None = None) -> dict:
+    """Outgoing bodies of several records that leave together, and the digest of the whole sending.
+
+    files — {digest: yes or no}: whether the bytes of a file go (lit-29); unnamed — yes.
+    documents — own cards the records cite that leave as copies (cards.publish_copy, literature 10.8): each is an item
+    with document: True, its wire body, no links (a copy leaves without them) and the fields that stay at home
+    (stays); references to them are not personal."""
+    from . import cards
+
     ids = [uuid.UUID(str(r)) for r in records]
+    docs = sorted({uuid.UUID(str(d)) for d in documents} - set(ids), key=str)
     payloads = payloads or {}
-    items = [build(conn, r, crystal=crystal, together=ids, payload=payloads.get(r)) for r in ids]
+    together = [*ids, *docs]
+    items = [build(conn, r, crystal=crystal, together=together, payload=payloads.get(r), files=files) for r in ids]
+    for d in docs:
+        item = build(conn, d, crystal=crystal, together=together, files=files)
+        own = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (d,)).fetchone()
+        items.append({**item, "links": [], "document": True, "stays": cards.stays(own[0] if own else {}),
+                      "digest": item_digest(item["body"], [], item["files"])})
     return {"items": items, "digest": batch_digest(items)}
 
 

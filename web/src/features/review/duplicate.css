@@ -3,6 +3,7 @@
   display: flex;
   align-items: center;
   gap: var(--s-xs);
+  margin-bottom: var(--s-xs);
 }
 .dpair__cols {
   display: grid;
@@ -36,7 +37,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--s-2xs);
+  gap: var(--s-2xs) var(--s-sm);
   font-size: var(--t-label);
 }
 .dpair__text {
@@ -86,6 +87,9 @@
   padding: 0;
   list-style: none;
   overflow-wrap: anywhere;
+  /* a long list scrolls in itself, so «Объединить» under it always stays in the column */
+  max-height: 40vh;
+  overflow-y: auto;
 }
 
 .clearpairs__pair {
@@ -100,7 +104,8 @@
 .clearpairs__sides {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
-  flex: 1;
+  /* the two sides take the whole width; «Сравнить» and the cross go under them, at the right */
+  flex: 1 1 100%;
   gap: var(--s-xs);
   min-width: 0;
 }
@@ -118,6 +123,7 @@
   display: flex;
   align-items: center;
   gap: var(--s-2xs);
+  margin-left: auto;
 }
 
 /* пары дубликатов в ответе Каталиста: имена, вид и признак, действия — столбиком; всё переносится внутри панели
@@ -125,6 +131,9 @@
 .chatdups {
   margin-top: var(--s-xs);
   min-width: 0;
+  /* the conversation scrolls: a pair is never hidden in a list of its own */
+  max-height: none;
+  overflow-y: visible;
 }
 .chatdup {
   display: grid;
@@ -150,6 +159,9 @@
 .chatdup__name:hover {
   text-decoration-color: currentColor;
 }
+.chatdup__date {
+  white-space: nowrap;
+}
 .chatdup__acts {
   flex-wrap: wrap;
   min-width: 0;
@@ -157,6 +169,8 @@
   padding: 0;
   border: 0;
 }
+/* on a row of its own «Сравнить» starts at the edge of «Объединить» */
 .chatdup__acts .navlink {
+  padding-inline: 0;
   white-space: normal;
 }

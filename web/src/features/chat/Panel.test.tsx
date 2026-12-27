@@ -74,7 +74,11 @@ test("suggestions never show while an answer is being written", async () => {
   });
   server.use(
     http.post("/api/v1/chat/conversations/:slot", async ({ request }) => {
-      const body = (await request.json()) as { client_key: string; message: string; task: string };
+      const body = (await request.json()) as {
+        client_key: string;
+        message: string;
+        task: string;
+      };
       await gate;
       return HttpResponse.json({
         id: body.client_key,
@@ -105,7 +109,10 @@ test("an error says what happened and offers to try again", async () => {
   server.use(
     http.post("/api/v1/chat/conversations/:slot", async ({ request }) => {
       calls += 1;
-      const body = (await request.json()) as { client_key: string; message: string };
+      const body = (await request.json()) as {
+        client_key: string;
+        message: string;
+      };
       if (calls === 1)
         return HttpResponse.json(
           { type: "about:blank", title: "x", status: 503, code: "timeout", detail: "x" },
@@ -127,7 +134,7 @@ test("an error says what happened and offers to try again", async () => {
   const p = await panel();
   await user.type(await p.findByRole("textbox"), "Hello{Enter}");
   const alert = await p.findByRole("alert");
-  expect(alert).toHaveTextContent("took too long");
+  expect(alert).toHaveTextContent("No reply in time.");
   await user.click(within(alert).getByRole("button", { name: "Try again" }));
   expect(await p.findByText("Now it works.")).toBeInTheDocument();
 });

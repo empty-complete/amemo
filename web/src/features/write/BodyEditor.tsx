@@ -4,9 +4,9 @@ import { autocompletion, type Completion, type CompletionContext } from "@codemi
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
 import { defaultHighlightStyle, syntaxHighlighting } from "@codemirror/language";
-import { EditorSelection, EditorState } from "@codemirror/state";
+import { Compartment, EditorSelection, EditorState, type Extension } from "@codemirror/state";
 import { EditorView, keymap, placeholder as ph } from "@codemirror/view";
-import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { livePreview } from "./livePreview";
 
 export interface BodyEditorApi {
@@ -20,6 +20,8 @@ export interface BodyEditorApi {
   /** Заменить выделение (или вставить в курсор) текстом. */
   insert: (text: string) => void;
   selectAll: () => void;
+  /** The text with the cursor as they are now: the shared editor takes both over (live/Together.tsx). */
+  state: () => { text: string; anchor: number; head: number; focused: boolean } | null;
 }
 
 /** Подсказка-запись: ссылка и подпись; выбор вставляет [[подпись]] и сообщает ссылку (onPick). */
@@ -93,6 +95,46 @@ function heading(view: EditorView, level: number) {
   return true;
 }
 
+/** px: the line of the cursor stops so far from the edge of the window, above the foot of the editor that lies there
+ * (with a question in it, or with the status bar of a phone under it). Not scrollMargins: with them no hints open in
+ * the last lines of the text. */
+const CLEAR = { x: 5, y: 128 };
+
+/** The nearest box that scrolls around the editor is the page itself. */
+function pageScrolls(dom: HTMLElement) {
+  for (let box: HTMLElement | null = dom; box; box = box.parentElement) {
+    const style = getComputedStyle(box);
+    const scrolls = box.scrollHeight > box.clientHeight && /auto|scroll/.test(style.overflowY);
+    if (box === document.body) return scrolls;
+    if (scrolls || style.position === "fixed") return false;
+  }
+  return false;
+}
+
+/** On a narrow window the page scrolls in body (shell.css), but CodeMirror moves the window there, and that stands
+ * still: the cursor would leave the screen. Its line is brought into view here. The place is read in the next step of
+ * the same measuring: inside a scroll handler the editor gives no coordinates. */
+const followInPage = EditorView.scrollHandler.of((view, range, { y, yMargin }) => {
+  if (y !== "nearest" || !pageScrolls(view.dom)) return false;
+  view.requestMeasure({
+    key: "follow in page",
+    read: (v) => {
+      const at = range.head <= v.state.doc.length ? v.coordsAtPos(range.head) : null;
+      if (!at) return 0;
+      // a keyboard on the screen covers a part of the window
+      const top = window.visualViewport?.offsetTop ?? 0;
+      const bottom = top + (window.visualViewport?.height ?? window.innerHeight);
+      // in a low window the two edges would push the line to and fro
+      const gap = Math.max(0, Math.min(yMargin, (bottom - top - (at.bottom - at.top)) / 2));
+      return Math.max(0, at.bottom + gap - bottom) || Math.min(0, at.top - gap - top);
+    },
+    write: (by) => {
+      if (by) document.body.scrollTop += by;
+    },
+  });
+  return false;
+});
+
 const BodyEditor = forwardRef<
   BodyEditorApi,
   {
@@ -107,10 +149,21 @@ const BodyEditor = forwardRef<
     onMenu?: (at: { x: number; y: number }) => void;
     /** Живой предпросмотр: разметка скрыта вне строки с курсором (тело записи, не исходник). */
     live?: boolean;
+    /** A shared text (live/collab.ts), read when the editor is built: a text of an earlier moment would put every
+     * letter in a wrong place (read-13 live-4). The document is not replaced by value then, and Ctrl+Z undoes only
+     * own changes. The editor is built again (key) when it comes or goes. landed: the cursor of the editor before. */
+    shared?: {
+      text: () => string;
+      extension: () => Extension;
+      landed: () => { anchor: number; head: number; focused: boolean } | null;
+    };
+    /** The editor is on the screen. */
+    onReady?: () => void;
   }
 >(function BodyEditor(p, ref) {
   const box = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
+  const [hint] = useState(() => new Compartment());
   const live = useRef(p);
   live.current = p;
 
@@ -149,17 +202,21 @@ const BodyEditor = forwardRef<
         };
       return null;
     };
+    const landed = p.shared?.landed();
     const v = new EditorView({
       parent: box.current,
       state: EditorState.create({
-        doc: p.value,
+        doc: p.shared ? p.shared.text() : p.value,
+        selection: landed ? { anchor: landed.anchor, head: landed.head } : undefined,
         extensions: [
-          history(),
+          p.shared ? p.shared.extension() : history(),
           EditorView.lineWrapping,
+          EditorView.cursorScrollMargin.of(CLEAR),
+          followInPage,
           markdown(),
           syntaxHighlighting(defaultHighlightStyle),
           p.live ? livePreview : [],
-          ph(p.placeholder),
+          hint.of(ph(p.placeholder)),
           autocompletion({ override: [source], icons: false }),
           keymap.of([
             { key: "Mod-b", run: (v) => wrap(v, "**") },
@@ -173,7 +230,7 @@ const BodyEditor = forwardRef<
               },
             },
             ...defaultKeymap,
-            ...historyKeymap,
+            ...(p.shared ? [] : historyKeymap),
           ]),
           EditorView.domEventHandlers({
             contextmenu: (e) => {
@@ -196,6 +253,8 @@ const BodyEditor = forwardRef<
       }),
     });
     view.current = v;
+    if (landed?.focused) v.focus();
+    live.current.onReady?.();
     return () => {
       view.current = null;
       v.destroy();
@@ -204,9 +263,14 @@ const BodyEditor = forwardRef<
 
   useEffect(() => {
     const v = view.current;
-    if (v && v.state.doc.toString() !== p.value)
+    if (v && !live.current.shared && v.state.doc.toString() !== p.value)
       v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: p.value } });
   }, [p.value]);
+
+  // the hint names the kind of @, and the names of kinds may come after the editor is on the screen
+  useEffect(() => {
+    view.current?.dispatch({ effects: hint.reconfigure(ph(p.placeholder)) });
+  }, [hint, p.placeholder]);
 
   useImperativeHandle(ref, () => ({
     wrap: (b, a) => view.current && wrap(view.current, b, a),
@@ -242,6 +306,12 @@ const BodyEditor = forwardRef<
       v.focus();
     },
     focus: () => view.current?.focus(),
+    state: () => {
+      const v = view.current;
+      if (!v) return null;
+      const { anchor, head } = v.state.selection.main;
+      return { text: v.state.doc.toString(), anchor, head, focused: v.hasFocus };
+    },
   }));
 
   return <div ref={box} className="cm cm--edit" />;

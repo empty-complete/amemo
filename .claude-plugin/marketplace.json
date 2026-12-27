@@ -11,7 +11,7 @@
       "source": "./plugins/amemo",
       "description": "Shared memory with sourced claims: search, read and propose records in your amemo crystal through the amemo service on your computer; hooks bring relevant records into each session.",
       "homepage": "https://github.com/empty-complete/amemo",
-      "license": "MIT"
+      "license": "AGPL-3.0-only"
     }
   ]
 }

@@ -1,7 +1,7 @@
 import { api, data } from "../api/client";
+import { personPage } from "../features/people/store";
 import { NeighbourhoodWidget, SourceWidget } from "../features/record/side";
 import { settingsWindow } from "../features/settings/store";
-import { DocumentsWidget } from "../features/source/DocumentsWidget";
 import { placeStore } from "../features/write/place";
 import { MOD } from "../ui/platform";
 import type { Plugin } from "./plugin";
@@ -11,12 +11,6 @@ export const corePlugin: Plugin = {
   id: "amemo",
   title: { ru: "Ядро amemo", en: "amemo core" },
   widgets: [
-    {
-      id: "documents",
-      title: { ru: "Документы", en: "Documents" },
-      slots: ["side"],
-      component: DocumentsWidget,
-    },
     { id: "source", title: { ru: "Источник", en: "Source" }, slots: ["side"], component: SourceWidget },
     {
       id: "map.record",
@@ -70,13 +64,20 @@ export const corePlugin: Plugin = {
     },
     {
       id: "amemo.kinds",
-      title: { ru: "Виды атомов", en: "Atom types" },
+      title: { ru: "Виды записей", en: "Record types" },
       run: ({ navigate }) => navigate("/kinds"),
     },
     {
       id: "amemo.base",
       title: { ru: "О кристалле", en: "About this crystal" },
       run: ({ navigate }) => navigate("/base"),
+    },
+    // only the person of their own app has the section
+    {
+      id: "amemo.people",
+      title: { ru: "Люди", en: "People" },
+      when: personPage.enabled,
+      run: () => settingsWindow.open("people"),
     },
     {
       id: "amemo.settings",

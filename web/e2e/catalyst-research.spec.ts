@@ -103,7 +103,7 @@ test("a literature review goes from the offer to one confirmed atom", async ({ p
   await page.locator(".sidebar__keeper").click();
   const panel = page.locator("#agent-chat-panel");
   // research does not need a connected chat model: the composer with a chosen context is enough
-  await panel.getByRole("button", { name: "Начать запрос с выбором контекста" }).click();
+  await panel.getByRole("button", { name: "Выбрать контекст" }).click();
   await panel.getByRole("textbox").last().fill("/literature_review Что результат MLP говорит о восприятии?");
   const card = panel.getByRole("region", { name: "Исследование" });
   await card.getByRole("button", { name: "Литературный обзор" }).click();
@@ -127,10 +127,10 @@ test("a literature review goes from the offer to one confirmed atom", async ({ p
   ).toHaveAttribute("href", "https://doi.org/10.1234/perception");
   // the panel scrolls like a chat: plain clicks reach the actions, no keyboard workaround
   await panel.getByRole("button", { name: "Действия с выводом" }).click();
-  await panel.getByRole("button", { name: "Предпросмотр нового атома" }).click();
+  await panel.getByRole("button", { name: "Новая запись" }).click();
   await expect(panel.locator("ins")).toContainText("Perception in the MLP.");
   await panel.getByRole("button", { name: "Подтвердить запись" }).click();
-  await expect(panel.getByRole("link", { name: "Открыть сохранённый атом" })).toBeVisible();
+  await expect(panel.getByRole("link", { name: "Открыть запись" })).toBeVisible();
   const made = await calls();
   expect(made.filter((p) => p.endsWith("/confirm"))).toHaveLength(1);
   expect(made.filter((p) => p.endsWith("/research/decisions"))).toHaveLength(1);

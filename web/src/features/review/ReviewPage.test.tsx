@@ -94,27 +94,24 @@ test("пустая очередь — словами", async () => {
   expect(await screen.findByText(/^Проверять нечего/)).toBeInTheDocument();
 });
 
-test("вкладка «Разбирает модель»: смысловая проверка и последний проход проверяющего", async () => {
+test("вкладка «Модели»: смысловая проверка и последний проход проверяющего", async () => {
   const first = db.reviewItems[0];
   if (!first) throw new Error("нет образцов");
   db.reviewItems.push({ ...first, id: ID(0x70), reason: "semantic", label: "Смысл для модели" });
   await renderWithApp(<ReviewPage state="open" who="model" />, "/review?who=model");
-  expect(await screen.findByRole("tab", { name: /^Разбирает модель/ })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
+  expect(await screen.findByRole("tab", { name: /^Модели/ })).toHaveAttribute("aria-selected", "true");
   expect(await screen.findByText(/^Модель проверяла /)).toBeInTheDocument();
   const list = await screen.findByRole("listbox", { name: "Очередь проверки" });
   expect(within(list).getAllByRole("option")).toHaveLength(1);
   expect(within(list).getByText("Смысл для модели")).toBeInTheDocument();
 });
 
-test("вкладки: «Ждут вас» — решает человек, «Разбирает модель» — смысловая проверка; у кнопок — что будет", async () => {
+test("вкладки: «Вам» — решает человек, «Модели» — смысловая проверка; у кнопок — что будет", async () => {
   const first = db.reviewItems[0];
   if (!first) throw new Error("нет образцов");
   db.reviewItems.push({ ...first, id: ID(0x70), reason: "semantic", label: "Смысл для модели" });
   await page(EDIT);
-  const you = await screen.findByRole("tab", { name: /^Ждут вас/ });
+  const you = await screen.findByRole("tab", { name: /^Вам/ });
   expect(you).toHaveAttribute("aria-selected", "true");
   const list = await screen.findByRole("listbox", { name: "Очередь проверки" });
   expect(within(list).queryByText("Смысл для модели")).not.toBeInTheDocument();
@@ -125,7 +122,7 @@ test("вкладки: «Ждут вас» — решает человек, «Р�
   expect(screen.getByRole("button", { name: "Отклонить, N" })).toHaveAccessibleDescription(
     "Отклонить — правка не примется, останется прежняя версия.",
   );
-  expect(screen.getByRole("tab", { name: /^Разбирает модель/ })).toHaveAttribute("aria-selected", "false");
+  expect(screen.getByRole("tab", { name: /^Модели/ })).toHaveAttribute("aria-selected", "false");
 });
 
 const WARN = ID(3);
@@ -140,13 +137,11 @@ test("по причине: группа со счётчиком и фразой,
   advise(AUDIT, false);
   await page(WARN);
   const list = await screen.findByRole("listbox", { name: "Очередь проверки" });
-  expect(within(list).getByText("Ошибка здесь дорого стоит — только по одному.")).toBeInTheDocument();
-  expect(within(list).getByText("Автопроверка нашла замечание.")).toBeInTheDocument();
+  // only «высокий риск» says one more line under its heading: one at a time
+  expect(within(list).getByText("Только по одному.")).toBeInTheDocument();
+  expect(within(list).queryByText("Автопроверка нашла замечание.")).not.toBeInTheDocument();
   const warn = within(list).getByRole("option", { selected: true });
-  expect(within(warn).getByText("Каталист: принять")).toHaveAttribute(
-    "title",
-    expect.stringContaining("уверен"),
-  );
+  expect(within(warn).getByText("Принять")).toHaveAttribute("title", expect.stringContaining("уверен"));
   expect(await screen.findByRole("region", { name: "Совет Каталиста" })).toHaveTextContent(
     "Замечание не меняет",
   );
@@ -161,11 +156,11 @@ test("принять уверенные: список перед примене�
   const bar = await screen.findByRole("group", { name: "Каталист уверен:" });
   const buttons = within(bar).getAllByRole("button");
   expect(buttons).toHaveLength(1);
-  expect(buttons[0]).toHaveAccessibleName("замечание проверки: принять уверенные советы (1)");
+  expect(buttons[0]).toHaveAccessibleName("замечания проверки: принять уверенные советы (1)");
   await user.click(buttons[0] as HTMLElement);
   const dialog = await screen.findByRole("dialog", { name: "Принять советы Каталиста" });
   await user.click(within(dialog).getByRole("button", { name: "Применить: 1" }));
-  expect(await screen.findByText("Принято: 1")).toBeInTheDocument();
+  expect(await screen.findByText("Применено: 1")).toBeInTheDocument();
   expect(db.reviewItems.find((i) => i.id === WARN)?.state).toBe("done");
   expect(db.reviewItems.find((i) => i.id === AUDIT)?.state).toBe("queued");
   await user.click(screen.getByRole("button", { name: "Отменить" }));
@@ -198,4 +193,58 @@ test("читатель сервера команды не видит «Найт�
   await page();
   await screen.findByRole("heading", { name: /Проверка/ });
   expect(screen.queryByRole("button", { name: "Найти дубликаты" })).toBeNull();
+});
+
+// --- a suggested version in the queue: answered only in its own merge step ---
+
+const asSuggestion = (state = "queued") => {
+  const it = db.reviewItems.find((i) => i.id === EDIT) as { reason: string; state: string; details: unknown };
+  it.reason = "divergence";
+  it.state = state;
+  it.details = { proposal: true, base_revision: 1 };
+};
+
+test("a suggested version: its own question, only «Пропустить» under it, and Y does nothing", async () => {
+  const user = userEvent.setup();
+  const resolved: unknown[] = [];
+  server.use(
+    http.post("/api/v1/review/items/:id/resolve", async ({ request }) => {
+      resolved.push(await request.json());
+      return HttpResponse.json({});
+    }),
+  );
+  asSuggestion();
+  await page(EDIT);
+  expect(await screen.findByText("Предложена версия. Принять?")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Подтвердить, Y" })).toBeNull();
+  expect(screen.getByRole("button", { name: /Пропустить/ })).toBeInTheDocument();
+  await user.keyboard("y");
+  await user.keyboard("n");
+  expect(resolved).toEqual([]);
+});
+
+test("a decided suggestion shows that it is decided, without buttons to answer", async () => {
+  asSuggestion("done");
+  await page(EDIT);
+  expect(await screen.findByText("Уже решено.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Принять" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Оставить веткой" })).toBeNull();
+});
+
+test("a conflict that is not a closed item is not called «Уже решено»", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  server.use(
+    http.post("/api/v1/review/items/:id/resolve", () =>
+      HttpResponse.json(
+        { type: "about:blank", title: "merge places", status: 409, code: "merge_places", detail: "places" },
+        { status: 409, headers: { "content-type": "application/problem+json" } },
+      ),
+    ),
+  );
+  await page(SRC);
+  await screen.findByRole("region", { name: "Источник изменился" });
+  await user.click(screen.getByRole("button", { name: "Подтвердить, Y" }));
+  await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 100));
+  expect(screen.queryByText(/Уже решено:/)).toBeNull();
 });

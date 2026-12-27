@@ -10,6 +10,7 @@ import { ApiError } from "../../api/errors";
 import { q } from "../../api/queries";
 import { migrationQuery } from "../../api/queries/migrations";
 import type { components } from "../../api/schema";
+import { agentTitle } from "../../ui/format";
 import { Tip } from "../../ui/IconButton";
 import { Icon, type IconName } from "../../ui/icons";
 import { ProviderMark } from "../../ui/ProviderMark";
@@ -18,7 +19,12 @@ import { cloudAccess } from "../cloud/api";
 import { useSavedRunId } from "../crystals/savedRun";
 import { passRequest, useMaintenance, usePassRequested } from "../maintenance/api";
 import { CLOUD_CHATS, settingsWindow } from "../settings/store";
+import { linkState } from "../team/state";
 import { useUpdates } from "../updates/updates";
+import { AcceptedPoint, AsksPoint } from "./AskPoints";
+import { MadeOnPoint, MinePoint, NewId, SaveKeyPoint } from "./NewId";
+import { NewMember } from "./NewMember";
+import { usePoint } from "./points";
 import { fullest, type ProviderUsage, useUsage, windowShort, windowWords } from "./usage";
 import "./statusbar.css";
 import { CatalystCrystal } from "../../ui/crystal/CatalystCrystal";
@@ -125,13 +131,22 @@ function Catalyst({ onChat }: { onChat: () => void }) {
   const own =
     state === "idle" && ["listening", "thinking", "attention", "done", "sleeping"].includes(crystal.state);
   const word = t(`crystal.state.${crystal.state}`);
+  // not connected: the program the Catalyst is set to run (Claude Code, Codex), else just «AI»
+  const linker = query.data?.agents.find((a) => a.slot === "linker");
+  const known = linker?.client && linker.source !== "default" ? linker : undefined;
+  const program = known ? agentTitle(known.client === "codex-api" ? "codex" : known.client) : "";
+  const disconnected = program
+    ? t("chat.activity.disconnected_program", { name: program })
+    : t("chat.activity.disconnected");
   const label = passing
     ? (pass as string)
     : !paused && !error && query.isPending
       ? t("chat.loading")
       : own
         ? word.charAt(0).toLocaleUpperCase() + word.slice(1)
-        : t(`chat.activity.${state}`);
+        : state === "disconnected"
+          ? disconnected
+          : t(`chat.activity.${state}`);
   const reason = activity?.reason ? t(`maintenance.reason.${activity.reason}`, { defaultValue: "" }) : "";
   const provider = keeper ? (PROVIDER[keeper.client] ?? keeper.client) : null;
   const name = provider ? (NAME[provider] ?? provider) : "";
@@ -230,9 +245,12 @@ function Usage() {
 type Remote = NonNullable<components["schemas"]["CrystalRemote"]>;
 type Exchange = { key: string; icon: IconName; attention: boolean; tone?: "danger"; count?: number };
 
-/** Состояние обмена одного кристалла команды: слово, значок и нужно ли внимание. */
+/** Состояние обмена одного кристалла команды: слово, значок и нужно ли внимание. The state itself comes from
+ * linkState, the one function the crystal list uses too (audit statusbar-in-sync-early): before the first exchange
+ * it is «waiting», with held or lost records «partial», never a check mark. */
 function exchangeOf(r: Remote): Exchange {
-  switch (r.state) {
+  const state = linkState(r);
+  switch (state) {
     case "revoked":
       return { key: "revoked", icon: "shield", attention: true, tone: "danger" };
     // without a connection or with a part not received, the records still waiting to go out are counted too
@@ -240,8 +258,12 @@ function exchangeOf(r: Remote): Exchange {
       return { key: "offline", icon: "warn", attention: true, count: r.unsent || undefined };
     case "partial":
       return { key: "partial", icon: "warn", attention: true, count: r.unsent || undefined };
+    case "exchanging":
+      return { key: "exchanging", icon: "refresh", attention: false };
+    case "waiting":
+      return { key: "waiting", icon: "clock", attention: false };
+    case "pending":
     case "in_sync":
-    case null:
       if (r.diverged > 0) return { key: "diverged", icon: "warn", attention: true, count: r.diverged };
       if (r.unsent > 0) return { key: "unsent", icon: "clock", attention: false, count: r.unsent };
       return { key: "in_sync", icon: "check", attention: false };
@@ -250,7 +272,17 @@ function exchangeOf(r: Remote): Exchange {
   }
 }
 
-const RANK = ["in_sync", "unsent", "partial", "offline", "diverged", "stopped", "revoked"];
+const RANK = [
+  "in_sync",
+  "exchanging",
+  "waiting",
+  "unsent",
+  "partial",
+  "offline",
+  "diverged",
+  "stopped",
+  "revoked",
+];
 
 function Crystals() {
   const { t } = useTranslation();
@@ -397,10 +429,32 @@ function Cloud() {
   );
 }
 
+/** The one point of the parts (points.ts): the smallest number of the shared table. */
+function PointItem() {
+  const point = usePoint();
+  if (!point) return null;
+  return (
+    <>
+      <Item label={point.label} onPress={point.onPress} attention tone="accent">
+        <span className="sbar__point" aria-hidden="true" />
+        <span className="sbar__text">{point.label}</span>
+      </Item>
+      {point.aside && (
+        <Item label={point.aside.label} onPress={point.aside.onPress}>
+          <span className="sbar__text">{point.aside.label}</span>
+        </Item>
+      )}
+    </>
+  );
+}
+
 export function StatusBar({ onChat }: { onChat: () => void }) {
   const { owner, session, query } = useConnections();
   const paused = session.fetchStatus === "paused" || query.fetchStatus === "paused";
-  if (!owner && !session.isError && !paused) return null;
+  // a refused session keeps the bar while it is asked again: a bar that left meanwhile asked anew on each return,
+  // three requests a second from a page waiting for the sign-in
+  const failed = session.isError || (!session.data && session.errorUpdateCount > 0);
+  if (!owner && !failed && !paused) return null;
   return (
     <footer className="keeper-status sbar">
       <div className="sbar__left">
@@ -409,6 +463,14 @@ export function StatusBar({ onChat }: { onChat: () => void }) {
       </div>
       {owner && (
         <div className="sbar__right">
+          <NewMember />
+          <NewId />
+          <SaveKeyPoint />
+          <MinePoint />
+          <MadeOnPoint />
+          <AcceptedPoint />
+          <AsksPoint />
+          <PointItem />
           <Background />
           <Cloud />
           <Crystals />

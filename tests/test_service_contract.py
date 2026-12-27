@@ -35,7 +35,7 @@ LATER_4D: frozenset[tuple[str, str]] = frozenset()
 # маршруты службы вне контракта: сам контракт, живость, интерфейс (и /mcp — с частью 4b)
 OUTSIDE = frozenset({
     ("/api/v1/openapi.json", "get"), ("/health", "get"), ("/mcp", "post"), ("/mcp", "get"), ("/mcp", "delete"),
-    ("/", "get"), ("/ui", "get"), ("/ui/{path}", "get"), ("/join", "get"),
+    ("/", "get"), ("/ui", "get"), ("/ui/{path}", "get"), ("/join", "get"), ("/about", "get"),
     # вход OAuth облачных чатов (http_cloud): документы и точки OAuth по RFC, не контракт v1
     ("/.well-known/oauth-protected-resource", "get"), ("/.well-known/oauth-protected-resource/mcp", "get"),
     ("/.well-known/oauth-authorization-server", "get"), ("/oauth/instance", "get"), ("/oauth/register", "post"),
@@ -332,6 +332,7 @@ def _trickles(piece: bytes):
     return receive
 
 
+@pytest.mark.serial(reason="measures time")
 def test_slow_json_body_408(serve, pg, monkeypatch):
     db.prepare(pg)
     client = serve()
@@ -369,6 +370,7 @@ def test_slow_upload_408_and_part_removed(serve, pg, monkeypatch, tmp_path):
     assert status == 413 and body["code"] == "too_large", body
 
 
+@pytest.mark.serial(reason="measures time")
 @pytest.mark.parametrize("params", [{}, {"limit": "all"}])
 def test_graph_statement_timeout_503(serve, pg, monkeypatch, params):
     db.prepare(pg)

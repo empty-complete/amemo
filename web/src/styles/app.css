@@ -23,6 +23,24 @@ body {
   -webkit-font-smoothing: antialiased;
   caret-color: var(--focus);
 }
+/* Tailwind resets a heading to the text size: the name of a page is never smaller than its title size */
+@layer base {
+  h1 {
+    font-size: var(--t-title);
+    line-height: 1.25;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+}
+/* the chosen part of a row of toggles stands out in both themes: the soft accent of HeroUI is nearly the colour of
+   the others here, as the accent of amemo has no hue */
+.toggle-button {
+  --toggle-button-fg: var(--ink-2);
+  --toggle-button-bg-selected: color-mix(in oklab, var(--foreground) 22%, var(--default));
+  --toggle-button-bg-selected-hover: color-mix(in oklab, var(--foreground) 26%, var(--default));
+  --toggle-button-bg-selected-pressed: color-mix(in oklab, var(--foreground) 26%, var(--default));
+  --toggle-button-fg-selected: var(--foreground);
+}
 ::selection {
   background: var(--select);
   color: var(--foreground);

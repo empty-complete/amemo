@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import json
 import re
 import uuid
 from collections.abc import Iterator, Sequence
@@ -55,7 +56,8 @@ from psycopg.types.json import Jsonb
 from psycopg.types.range import Range
 
 from .catalyst import credits
-from . import attachments, authorship, canon, identity, numbering, search, verbatim
+from . import attachments, authorship, canon, cards, identity, numbering, search, verbatim
+from .cite import citekeys
 from .ids import uuid7
 
 Target = Literal["atom"]
@@ -71,6 +73,10 @@ _KEY = re.compile(r"[a-z0-9][a-z0-9_.]*")
 
 class RecordError(ValueError):
     pass
+
+
+class PersonalFile(RecordError):
+    """A record of a cloud crystal cites a file this crystal does not have: an own file never leaves by itself."""
 
 
 class RecordNotFound(RecordError, LookupError):
@@ -95,6 +101,7 @@ class Item:
     # an equal waiting proposal of another person is not this person's version
     proposal: bool = False
     parents: list[uuid.UUID] | None = None      # atom_revision.parents (0059): wire ids of the revisions it comes from
+    together: dict | None = None                # atom_revision.together (0065): a revision of a shared text
 
     def __post_init__(self):
         if self.target == "entity":                # устаревший target: объект — атом вида семьи object
@@ -481,12 +488,17 @@ def _to_versions_there(conn, payload, crystal: uuid.UUID | None):
     if not found:
         return payload
     # the rule of sync_ids.held: the same wire id, or a pair with a cloud row of another id (version_pair, not marked
-    # different)
-    there = {str(a): str(t) for a, t in conn.execute(
-        "SELECT p.mine, c.id FROM version_pair p JOIN atom c ON c.id = p.cloud AND c.crystal = %(h)s "
+    # different). An own card joined into another one is that card now (cards.not_copy): its pair holds the card it
+    # was joined into, first in the list so that a pair of the card itself wins (read-10 exchange-cards-1)
+    there = {str(a): str(t) for a, t, _ in conn.execute(
+        "SELECT l.dst_atom, c.id, 0 FROM version_pair p JOIN atom c ON c.id = p.cloud AND c.crystal = %(h)s "
+        "JOIN atom j ON j.id = p.mine AND j.status = 'superseded' JOIN link l ON l.src_atom = p.mine "
+        "AND l.rel = 'merged_into' AND l.retired_at IS NULL WHERE p.crystal = %(h)s AND p.different IS NULL "
+        "AND l.dst_atom = ANY(%(ids)s) "
+        "UNION ALL SELECT p.mine, c.id, 1 FROM version_pair p JOIN atom c ON c.id = p.cloud AND c.crystal = %(h)s "
         "WHERE p.crystal = %(h)s AND p.different IS NULL AND p.mine = ANY(%(ids)s) "
-        "UNION ALL SELECT a.id, t.id FROM atom a JOIN atom t ON t.crystal = %(h)s AND coalesce(t.origin, t.id) = "
-        "coalesce(a.origin, a.id) WHERE a.id = ANY(%(ids)s) AND a.crystal <> %(h)s",
+        "UNION ALL SELECT a.id, t.id, 1 FROM atom a JOIN atom t ON t.crystal = %(h)s AND coalesce(t.origin, t.id) = "
+        "coalesce(a.origin, a.id) WHERE a.id = ANY(%(ids)s) AND a.crystal <> %(h)s ORDER BY 3",
         {"h": home, "ids": list(found)}).fetchall()}
     if not there:
         return payload
@@ -524,6 +536,23 @@ def _body_refs(body: dict) -> list[str]:
     return out
 
 
+def _attached_elsewhere(conn, body: dict, ref: str, home: uuid.UUID) -> bool:
+    """A record of another crystal attaches this file, and the body names a version no record of home names yet: the
+    server would give its bytes to the members of home. A version home already has stays in its records."""
+    attach = "r.payload->'attachments' @> %s::jsonb"
+    if conn.execute(f"SELECT 1 FROM atom_revision r JOIN atom a ON a.id = r.atom_id WHERE {attach} AND a.crystal <> %s "
+                    "LIMIT 1", (json.dumps([{"object": ref}]), home)).fetchone() is None:
+        return False
+    named = [a for a in [*(body.get("sources") or []), *(body.get("attachments") or [])]
+             if isinstance(a, dict) and a.get("object") == ref]
+    return any(conn.execute(
+        f"SELECT 1 FROM atom_revision r JOIN atom a ON a.id = r.atom_id WHERE {attach} AND a.crystal = %s UNION ALL "
+        "SELECT 1 FROM source s JOIN atom_revision r ON r.id = s.atom_revision_id JOIN atom a ON a.id = r.atom_id "
+        "WHERE s.object_id = %s AND s.object_version = %s AND a.crystal = %s LIMIT 1",
+        (json.dumps([{"object": ref, "object_version": a.get("object_version")}]), home, ref[4:],
+         a.get("object_version"), home)).fetchone() is None for a in named)
+
+
 def _check_closed(conn, body: dict, crystal: uuid.UUID | None, label: str) -> None:
     """Запись командного кристалла ссылается только внутрь него (спецификация синхронизации, «Связи между
     кристаллами»): записи (about, derived_from, edition_of, проект, редакция источника) — того же кристалла; объекты
@@ -546,14 +575,15 @@ def _check_closed(conn, body: dict, crystal: uuid.UUID | None, label: str) -> No
                 owned = conn.execute("SELECT 1 FROM sync_object WHERE object_id = %s AND remote = %s",
                                      (rest, scope[1])).fetchone()
                 if owned is None:
-                    raise RecordError(f"{label}: {ref} is a personal file: cite the file by its path so that the team "
-                                      "crystal gets its own copy")
+                    raise PersonalFile(f"{label}: {ref} is a personal file: cite the file by its path so that the team "
+                                       "crystal gets its own copy")
             elif conn.execute(
                     "SELECT 1 FROM source s JOIN atom_revision r ON r.id = s.atom_revision_id JOIN atom a "
                     "ON a.id = r.atom_id WHERE s.object_id = %s AND a.crystal <> %s LIMIT 1", (rest, home)).fetchone():
                 raise RecordError(f"{label}: cross_crystal: {ref} is a file of another crystal of this server")
+            elif _attached_elsewhere(conn, body, ref, home):
+                raise RecordError(f"{label}: cross_crystal: {ref} is attached in another crystal of this server")
     if scope[0] == "server":
-        import json
         if len(json.dumps(body, ensure_ascii=False).encode()) > TEAM_PAYLOAD_MAX:
             raise RecordError(f"{label}: the body is larger than {TEAM_PAYLOAD_MAX} bytes — members could not take it")
 
@@ -629,6 +659,13 @@ def rebuild_projections(conn: psycopg.Connection) -> int:
         rows = conn.execute("SELECT id, payload FROM atom_revision ORDER BY id").fetchall()
         for revision_id, body in rows:
             _project_atom(conn, revision_id, body)
+        # card_key — выведена из текущих ревизий, как поиск: стирается и строится заново (П4.4)
+        conn.execute("DELETE FROM card_key")
+        for atom_id, kind, body in conn.execute(
+                "SELECT c.atom_id, a.kind, c.payload FROM atom_current c JOIN atom a ON a.id = c.atom_id "
+                "WHERE a.kind = 'document' AND c.payload ? 'bib'").fetchall():
+            cards.refresh_keys(conn, atom_id, kind, body)
+            citekeys.sync(conn, atom_id, body)
         return len(rows)
 
 
@@ -664,14 +701,20 @@ def _write_revision(conn, plan: _Planned, cs: uuid.UUID, agent: str, reason: str
         raise RecordError(f"revision_limit: {plan.label}: the record reached its last revision number "
                           f"({numbering.N_MAX}) and is not edited further — copy its text into a new record")
     # parents (versions of one record, 0059): only when given, so a write without them reads as before
-    extra, values = ("", ()) if not item.parents else (", parents", (list(item.parents),))
+    # together (a shared text, 0065): the same, only for a revision written from a room
+    extra_cols, extra_vals = [], []
+    if item.parents:
+        extra_cols.append("parents")
+        extra_vals.append(list(item.parents))
+    if item.together and target == "atom":
+        extra_cols.append("together")
+        extra_vals.append(Jsonb(item.together))
     conn.execute(
         f"INSERT INTO {target}_revision (id, {target}_id, n, schema_version, payload, content_hash, changeset_id, "
-        "valid_from, valid_to, recorded_at, review_state" + (", parents" if item.parents else "") +
-        ") VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s" + (", %s" if item.parents else "") + ")",
+        "valid_from, valid_to, recorded_at, review_state" + "".join(f", {c}" for c in extra_cols) +
+        ") VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s" + ", %s" * len(extra_cols) + ")",
         (revision_id, record_id, n, SCHEMA_VERSION[target], Jsonb(body), content_hash, cs,
-         body.get("valid_from"), body.get("valid_to"), at, item.review_state,
-         *([list(item.parents)] if item.parents else [])))
+         body.get("valid_from"), body.get("valid_to"), at, item.review_state, *extra_vals))
     if item.restore_revision is not None:
         source = conn.execute("SELECT id, content_hash FROM atom_revision WHERE atom_id = %s AND n = %s",
                               (record_id, item.restore_revision)).fetchone()
@@ -710,27 +753,44 @@ def _refresh(conn, target: Target, record_id: uuid.UUID) -> None:
     """Проекция текущей ревизии в записи: key, вид; редакция и её срок действия — у любого атома с edition_of (по
     свойствам тела, а не по коду вида; без valid_from срок пуст, как прежде у редакции без даты). Текущей ревизии нет
     (новая запись отклонена) — ключ и срок редакции освобождаются."""
-    row = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (record_id,)).fetchone()
-    conn.execute("DELETE FROM edition WHERE atom_id = %s", (record_id,))
-    if row is None:
-        conn.execute("UPDATE atom SET key = NULL WHERE id = %s", (record_id,))
+    _refresh_many(conn, target, [record_id])
+
+
+def _refresh_many(conn, target: Target, record_ids) -> None:
+    """_refresh of several records, the same rows: their current bodies are read with one statement (a page of a
+    first read), the writes go one a record."""
+    ids = list(dict.fromkeys(record_ids))
+    if not ids:
         return
-    body = row[0]
-    kind = body.get("kind") or body.get("entity_class")          # текущая ревизия до служебной — amem.entity/1
-    try:
-        conn.execute("UPDATE atom SET key = %s, kind = %s WHERE id = %s", (body.get("key"), kind, record_id))
-        if body.get("edition_of"):
-            edition_of = body["edition_of"].split(":", 1)[1]
-            if edition_of == str(record_id):
-                raise RecordError("an edition cannot be an edition of itself")
-            start, end = body.get("valid_from"), body.get("valid_to")
-            valid = Range(date.fromisoformat(start), date.fromisoformat(end) if end else None, "[]") if start else None
-            conn.execute("INSERT INTO edition (atom_id, edition_of, valid) VALUES (%s, %s, %s)",
-                         (record_id, edition_of, valid))
-    except psycopg.errors.UniqueViolation as e:
-        raise RecordError(f"the key {body.get('key')!r} is already taken by another record in this crystal") from e
-    except psycopg.errors.ExclusionViolation as e:
-        raise RecordError("the validity period overlaps another edition of the same document") from e
+    bodies = dict(conn.execute("SELECT atom_id, payload FROM atom_current WHERE atom_id = ANY(%s)",
+                               (ids,)).fetchall())
+    conn.execute("DELETE FROM edition WHERE atom_id = ANY(%s)", (ids,))
+    for record_id in ids:
+        body = bodies.get(record_id)
+        if body is None:
+            conn.execute("UPDATE atom SET key = NULL WHERE id = %s", (record_id,))
+            conn.execute("DELETE FROM card_key WHERE atom_id = %s", (record_id,))
+            continue
+        kind = body.get("kind") or body.get("entity_class")      # текущая ревизия до служебной — amem.entity/1
+        cards.refresh_keys(conn, record_id, kind, body)           # ключи карточки строятся с ревизией (4.6)
+        if cards.is_card(kind, body):
+            citekeys.sync(conn, record_id, body)                  # имена карточки только добавляются (8.3)
+        try:
+            conn.execute("UPDATE atom SET key = %s, kind = %s WHERE id = %s", (body.get("key"), kind, record_id))
+            if body.get("edition_of"):
+                edition_of = body["edition_of"].split(":", 1)[1]
+                if edition_of == str(record_id):
+                    raise RecordError("an edition cannot be an edition of itself")
+                start, end = body.get("valid_from"), body.get("valid_to")
+                valid = Range(date.fromisoformat(start), date.fromisoformat(end) if end else None, "[]") \
+                    if start else None
+                conn.execute("INSERT INTO edition (atom_id, edition_of, valid) VALUES (%s, %s, %s)",
+                             (record_id, edition_of, valid))
+        except psycopg.errors.UniqueViolation as e:
+            raise RecordError(f"the key {body.get('key')!r} is already taken by another record in this crystal") \
+                from e
+        except psycopg.errors.ExclusionViolation as e:
+            raise RecordError("the validity period overlaps another edition of the same document") from e
 
 
 def _log_status(conn, target, record_id, status, agent, reason, at) -> None:

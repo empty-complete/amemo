@@ -90,7 +90,7 @@ def test_actions_r5_1_a_merge_whose_base_names_a_file_by_its_twin_passes_on_the_
     preview = actions.merge_preview(b.conn, f"atm:{p}", {"with": str(other)}, agent=b.agent)
     assert preview["places"] == [], preview["places"]
     done = actions.merge(b.conn, f"atm:{p}", {"with": str(other), "heads": preview["heads"],
-                                              "digest": preview["digest"], "choices": []}, agent=b.agent)
+                                              "digest": preview["result"]["digest"], "choices": []}, agent=b.agent)
     assert done["answer"] is not None
     body = head(b.conn, p)[2]
     assert body["label"]["ru"] == "Расчёт узла Б" and body["summary_plain"]["ru"] == "Кратко Бориса"

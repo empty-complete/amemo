@@ -24,7 +24,9 @@ def test_every_schema_field_has_a_rule():
     assert set(merge.RULES) == set(model_v1.AtomPayload.model_fields)
     assert set(merge.SCOPE_RULES) == set(model_v1.Scope.model_fields)
     assert set(merge.CONTENT_RULES) == set(model_v1.Content.model_fields)
-    assert set(merge.RULES.values()) <= {"drop", "own", "single", "lang", "text", "set", "content", "map", "scope"}
+    assert set(merge.RULES.values()) <= {"drop", "own", "single", "lang", "text", "set", "content", "map", "scope",
+                                         "bib", "properties"}
+    assert {merge.RULES[f] for f in ("bib", "bib_en", "bib_by")} == {"bib"}
     for field in ("key", "provenance", "confidence"):
         assert merge.RULES[field] == "own"
 
@@ -148,6 +150,46 @@ def test_values_are_places_by_property_and_qualifiers():
     assert out.done and [v["amount"] for v in out.body["content"]["values"]] == [2, 5]
     clash = merge.merge3(base, own, body(content={"values": [{"property": "load", "amount": 3, "qualifiers": at20}]}))
     assert where(clash) == ["content.values[load@temperature=20Cel]"]
+
+
+def test_a_property_both_changed_is_asked():
+    # read-20 live-1: the form of an own kind keeps its fields as qualifiers; both values were written, and the next
+    # edit dropped the other person's
+    def at(*values):
+        return body(qualifiers=[{"property": p, "value_text": v} for p, v in values])
+    base = at(("status", "новая"), ("room", "12"))
+    out = merge.merge3(base, at(("status", "в работе"), ("room", "12")), at(("status", "готово"), ("room", "14")))
+    assert where(out) == ["qualifiers.status"]
+    taken = merge.merge3(base, at(("status", "в работе"), ("room", "12")), at(("status", "готово"), ("room", "14")),
+                         choices={out.places[0].path: "cloud"})
+    assert taken.done and taken.body == at(("status", "готово"), ("room", "14"))
+    # one side only: its change, its removal and its addition are taken
+    assert merge.merge3(base, at(("room", "12"), ("mark", "М1")), base).body == at(("room", "12"), ("mark", "М1"))
+    assert merge.merge3(base, base, at(("room", "12"), ("mark", "М1"))).body == at(("room", "12"), ("mark", "М1"))
+    # removed on one side and changed on the other: a question too
+    gone = merge.merge3(base, at(("room", "12")), at(("status", "готово"), ("room", "12")))
+    assert where(gone) == ["qualifiers.status"]
+    assert merge.merge3(base, at(("room", "12")), at(("status", "готово"), ("room", "12")),
+                        choices={gone.places[0].path: "own"}).body == at(("room", "12"))
+
+
+def test_a_property_with_several_values_stays_a_set():
+    def zones(*values):
+        return body(qualifiers=[{"property": "zone", "value_text": v} for v in values])
+    out = merge.merge3(zones("а", "б"), zones("а", "б", "в"), zones("б", "г"))
+    assert out.done and out.body == zones("б", "в", "г")
+    # without a common past a value only one side has is taken, two different ones are asked
+    assert merge.merge3(None, body(), zones("а")).body == zones("а")
+    assert where(merge.merge3(None, zones("а"), zones("б"))) == ["qualifiers.zone"]
+
+
+def test_a_place_of_a_property_shows_its_values():
+    from amemo.versions import actions
+    sides = [body(qualifiers=[{"property": "status", "value_text": v}]) for v in ("новая", "в работе", "готово")]
+    shown = actions._place_json(merge.merge3(*sides).places[0])
+    assert (shown["field"], shown["name"], shown["mine"], shown["other"]) == ("qualifiers", "status", "в работе",
+                                                                            "готово")
+    assert shown["own_text"] is False
 
 
 def test_a_bad_choice_is_refused_and_an_unused_one_is_reported():
@@ -363,6 +405,7 @@ def test_what_is_equal_by_the_version_key_is_no_place():
     assert out.done and out.body["label"] == {"ru": "Другое"}
 
 
+@pytest.mark.scale(reason="a bound on time or size: by hand before a tag")
 def test_repeated_lines_are_bounded_in_time():
     """merge-9: 1000 equal lines, every second one changed on each side."""
     import time
@@ -454,3 +497,41 @@ def test_a_line_added_at_one_point_by_both_stands_once():
 def test_a_line_one_side_wrote_twice_stays_twice():
     out = merge.merge3(body("A"), body("A\nX\nX"), body("A\nB"))
     assert out.done and out.body["body"]["ru"].split("\n").count("X") == 2
+
+
+def card(title, title_en=None, by="person", **more):
+    out = {"kind": "document", "label": {"ru": "Метеостанции"}, "bib": {"type": "book", "title": title, **more},
+           "bib_by": {"type": "person", "title": by}}
+    if title_en:
+        out["bib_en"] = {"title": title_en}
+    return out
+
+
+def test_a_card_field_its_latin_form_and_origin_are_one_place():
+    base = card("Метеостанции", "Meteostantsii")
+    own = card("Метеостанции России", "Meteostantsii Rossii")
+    cloud = card("Метеостанции мира", "Meteostantsii mira", by="crossref")
+    out = merge.merge3(base, own, cloud)
+    assert where(out) == ["bib.title"]
+    place = out.places[0]
+    assert place.own == {"bib": "Метеостанции России", "bib_en": "Meteostantsii Rossii", "bib_by": "person"}
+    assert place.cloud == {"bib": "Метеостанции мира", "bib_en": "Meteostantsii mira", "bib_by": "crossref"}
+    chosen = merge.merge3(base, own, cloud, choices={place.path: "cloud"})
+    assert chosen.done
+    assert chosen.body["bib"]["title"] == "Метеостанции мира" and chosen.body["bib_en"] == {"title": "Meteostantsii mira"}
+    assert chosen.body["bib_by"]["title"] == "crossref" and chosen.body["bib"]["type"] == "book"
+
+
+def test_card_fields_changed_on_one_side_each_need_no_choice():
+    base = card("Метеостанции")
+    own = card("Метеостанции", publisher="Гидрометеоиздат")
+    cloud = card("Метеостанции", page="120-131")
+    out = merge.merge3(base, own, cloud)
+    assert out.places == [] and out.done
+    assert out.body["bib"] == {"type": "book", "title": "Метеостанции", "publisher": "Гидрометеоиздат",
+                               "page": "120-131"}
+
+
+def test_a_body_without_a_card_merges_as_before():
+    out = merge.merge3(body(), body(), body(text="один\nдва"))
+    assert not {"bib", "bib_en", "bib_by"} & set(out.body)

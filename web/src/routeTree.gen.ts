@@ -10,9 +10,11 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AboutRouteImport } from './routes/about'
 import { Route as BaseRouteImport } from './routes/base'
 import { Route as BundlesRouteImport } from './routes/bundles'
 import { Route as ChangesRouteImport } from './routes/changes'
+import { Route as DocumentsRouteImport } from './routes/documents'
 import { Route as DraftsRouteImport } from './routes/drafts'
 import { Route as JoinRouteImport } from './routes/join'
 import { Route as KindsRouteImport } from './routes/kinds'
@@ -24,14 +26,21 @@ import { Route as SearchRouteImport } from './routes/search'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as ShellDemoRouteImport } from './routes/shell-demo'
 import { Route as AtomRefRouteImport } from './routes/atom/$ref'
+import { Route as CrystalIdRouteImport } from './routes/crystal.$id'
 import { Route as EntityRefRouteImport } from './routes/entity/$ref'
 import { Route as LabCrystalRouteImport } from './routes/lab.crystal'
 import { Route as ObjectIdRouteImport } from './routes/object/$id'
 import { Route as ReviewItemIdRouteImport } from './routes/review_.$itemId'
+import { Route as FarCrystalWireRouteImport } from './routes/far.$crystal.$wire'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AboutRoute = AboutRouteImport.update({
+  id: '/about',
+  path: '/about',
   getParentRoute: () => rootRouteImport,
 } as any)
 const BaseRoute = BaseRouteImport.update({
@@ -47,6 +56,11 @@ const BundlesRoute = BundlesRouteImport.update({
 const ChangesRoute = ChangesRouteImport.update({
   id: '/changes',
   path: '/changes',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DocumentsRoute = DocumentsRouteImport.update({
+  id: '/documents',
+  path: '/documents',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DraftsRoute = DraftsRouteImport.update({
@@ -104,6 +118,11 @@ const AtomRefRoute = AtomRefRouteImport.update({
   path: '/atom/$ref',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CrystalIdRoute = CrystalIdRouteImport.update({
+  id: '/crystal/$id',
+  path: '/crystal/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const EntityRefRoute = EntityRefRouteImport.update({
   id: '/entity/$ref',
   path: '/entity/$ref',
@@ -124,12 +143,19 @@ const ReviewItemIdRoute = ReviewItemIdRouteImport.update({
   path: '/review/$itemId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const FarCrystalWireRoute = FarCrystalWireRouteImport.update({
+  id: '/far/$crystal/$wire',
+  path: '/far/$crystal/$wire',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/about': typeof AboutRoute
   '/base': typeof BaseRoute
   '/bundles': typeof BundlesRoute
   '/changes': typeof ChangesRoute
+  '/documents': typeof DocumentsRoute
   '/drafts': typeof DraftsRoute
   '/join': typeof JoinRoute
   '/kinds': typeof KindsRoute
@@ -141,16 +167,20 @@ export interface FileRoutesByFullPath {
   '/settings': typeof SettingsRoute
   '/shell-demo': typeof ShellDemoRoute
   '/atom/$ref': typeof AtomRefRoute
+  '/crystal/$id': typeof CrystalIdRoute
   '/entity/$ref': typeof EntityRefRoute
   '/lab/crystal': typeof LabCrystalRoute
   '/object/$id': typeof ObjectIdRoute
   '/review/$itemId': typeof ReviewItemIdRoute
+  '/far/$crystal/$wire': typeof FarCrystalWireRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/about': typeof AboutRoute
   '/base': typeof BaseRoute
   '/bundles': typeof BundlesRoute
   '/changes': typeof ChangesRoute
+  '/documents': typeof DocumentsRoute
   '/drafts': typeof DraftsRoute
   '/join': typeof JoinRoute
   '/kinds': typeof KindsRoute
@@ -162,17 +192,21 @@ export interface FileRoutesByTo {
   '/settings': typeof SettingsRoute
   '/shell-demo': typeof ShellDemoRoute
   '/atom/$ref': typeof AtomRefRoute
+  '/crystal/$id': typeof CrystalIdRoute
   '/entity/$ref': typeof EntityRefRoute
   '/lab/crystal': typeof LabCrystalRoute
   '/object/$id': typeof ObjectIdRoute
   '/review/$itemId': typeof ReviewItemIdRoute
+  '/far/$crystal/$wire': typeof FarCrystalWireRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/about': typeof AboutRoute
   '/base': typeof BaseRoute
   '/bundles': typeof BundlesRoute
   '/changes': typeof ChangesRoute
+  '/documents': typeof DocumentsRoute
   '/drafts': typeof DraftsRoute
   '/join': typeof JoinRoute
   '/kinds': typeof KindsRoute
@@ -184,18 +218,22 @@ export interface FileRoutesById {
   '/settings': typeof SettingsRoute
   '/shell-demo': typeof ShellDemoRoute
   '/atom/$ref': typeof AtomRefRoute
+  '/crystal/$id': typeof CrystalIdRoute
   '/entity/$ref': typeof EntityRefRoute
   '/lab/crystal': typeof LabCrystalRoute
   '/object/$id': typeof ObjectIdRoute
   '/review_/$itemId': typeof ReviewItemIdRoute
+  '/far/$crystal/$wire': typeof FarCrystalWireRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/about'
     | '/base'
     | '/bundles'
     | '/changes'
+    | '/documents'
     | '/drafts'
     | '/join'
     | '/kinds'
@@ -207,16 +245,20 @@ export interface FileRouteTypes {
     | '/settings'
     | '/shell-demo'
     | '/atom/$ref'
+    | '/crystal/$id'
     | '/entity/$ref'
     | '/lab/crystal'
     | '/object/$id'
     | '/review/$itemId'
+    | '/far/$crystal/$wire'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/about'
     | '/base'
     | '/bundles'
     | '/changes'
+    | '/documents'
     | '/drafts'
     | '/join'
     | '/kinds'
@@ -228,16 +270,20 @@ export interface FileRouteTypes {
     | '/settings'
     | '/shell-demo'
     | '/atom/$ref'
+    | '/crystal/$id'
     | '/entity/$ref'
     | '/lab/crystal'
     | '/object/$id'
     | '/review/$itemId'
+    | '/far/$crystal/$wire'
   id:
     | '__root__'
     | '/'
+    | '/about'
     | '/base'
     | '/bundles'
     | '/changes'
+    | '/documents'
     | '/drafts'
     | '/join'
     | '/kinds'
@@ -249,17 +295,21 @@ export interface FileRouteTypes {
     | '/settings'
     | '/shell-demo'
     | '/atom/$ref'
+    | '/crystal/$id'
     | '/entity/$ref'
     | '/lab/crystal'
     | '/object/$id'
     | '/review_/$itemId'
+    | '/far/$crystal/$wire'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AboutRoute: typeof AboutRoute
   BaseRoute: typeof BaseRoute
   BundlesRoute: typeof BundlesRoute
   ChangesRoute: typeof ChangesRoute
+  DocumentsRoute: typeof DocumentsRoute
   DraftsRoute: typeof DraftsRoute
   JoinRoute: typeof JoinRoute
   KindsRoute: typeof KindsRoute
@@ -271,10 +321,12 @@ export interface RootRouteChildren {
   SettingsRoute: typeof SettingsRoute
   ShellDemoRoute: typeof ShellDemoRoute
   AtomRefRoute: typeof AtomRefRoute
+  CrystalIdRoute: typeof CrystalIdRoute
   EntityRefRoute: typeof EntityRefRoute
   LabCrystalRoute: typeof LabCrystalRoute
   ObjectIdRoute: typeof ObjectIdRoute
   ReviewItemIdRoute: typeof ReviewItemIdRoute
+  FarCrystalWireRoute: typeof FarCrystalWireRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -284,6 +336,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/about': {
+      id: '/about'
+      path: '/about'
+      fullPath: '/about'
+      preLoaderRoute: typeof AboutRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/base': {
@@ -305,6 +364,13 @@ declare module '@tanstack/react-router' {
       path: '/changes'
       fullPath: '/changes'
       preLoaderRoute: typeof ChangesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/documents': {
+      id: '/documents'
+      path: '/documents'
+      fullPath: '/documents'
+      preLoaderRoute: typeof DocumentsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/drafts': {
@@ -384,6 +450,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AtomRefRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/crystal/$id': {
+      id: '/crystal/$id'
+      path: '/crystal/$id'
+      fullPath: '/crystal/$id'
+      preLoaderRoute: typeof CrystalIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/entity/$ref': {
       id: '/entity/$ref'
       path: '/entity/$ref'
@@ -412,14 +485,23 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ReviewItemIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/far/$crystal/$wire': {
+      id: '/far/$crystal/$wire'
+      path: '/far/$crystal/$wire'
+      fullPath: '/far/$crystal/$wire'
+      preLoaderRoute: typeof FarCrystalWireRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AboutRoute: AboutRoute,
   BaseRoute: BaseRoute,
   BundlesRoute: BundlesRoute,
   ChangesRoute: ChangesRoute,
+  DocumentsRoute: DocumentsRoute,
   DraftsRoute: DraftsRoute,
   JoinRoute: JoinRoute,
   KindsRoute: KindsRoute,
@@ -431,10 +513,12 @@ const rootRouteChildren: RootRouteChildren = {
   SettingsRoute: SettingsRoute,
   ShellDemoRoute: ShellDemoRoute,
   AtomRefRoute: AtomRefRoute,
+  CrystalIdRoute: CrystalIdRoute,
   EntityRefRoute: EntityRefRoute,
   LabCrystalRoute: LabCrystalRoute,
   ObjectIdRoute: ObjectIdRoute,
   ReviewItemIdRoute: ReviewItemIdRoute,
+  FarCrystalWireRoute: FarCrystalWireRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

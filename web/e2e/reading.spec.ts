@@ -19,16 +19,14 @@ test("от поиска к записи: заголовок, формула, ц�
   await expect(panel.locator(".pdf__note")).toHaveCount(0);
 });
 
-test("режимы записи: исходник и вид для агента", async ({ page }) => {
+test("режимы записи: исходник и вид для AI", async ({ page }) => {
   await page.goto(`./atom/${A3}`);
   await page.getByRole("button", { name: "Исходник" }).click();
   await expect(page).toHaveURL(/view=source/);
   await expect(page.getByLabel("Исходник записи")).toContainText("kind: parameter");
   await page.getByRole("button", { name: "Ещё" }).click();
-  await page.getByRole("menuitem", { name: "Как видит агент" }).click();
-  await expect(page.getByRole("region", { name: "Запись, как её получает агент" })).toContainText(
-    "verdict: ok",
-  );
+  await page.getByRole("menuitem", { name: "Как видит AI" }).click();
+  await expect(page.getByRole("region", { name: "Запись, как её получает AI" })).toContainText("verdict: ok");
 });
 
 test("от записи к объекту: полнота, «Нужно», расхождение раскрывается", async ({ page }) => {
@@ -55,7 +53,7 @@ test("изменения: дни и фильтр «Люди»", async ({ page })
   await expect(page.getByRole("region", { name: "Сегодня" })).toBeVisible();
   await page.getByRole("radio", { name: "Люди" }).click();
   await expect(page).toHaveURL(/who=person/);
-  await expect(page.getByText("(модель)")).toHaveCount(0);
+  await expect(page.getByText("(агент)")).toHaveCount(0);
 });
 
 test("⌘K: командная строка открывает команду", async ({ page, isMobile }) => {
@@ -124,4 +122,27 @@ test("PDF целиком: открыт на странице цитаты, ли�
   await expect(panel.locator(".pdf[data-full]")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(panel.locator(".pdf[data-full]")).toHaveCount(0);
+});
+
+test("a low window with a long quote still shows the page of the PDF, and the panel scrolls", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1200, height: 640 });
+  await page.goto("./atom/atm:0193b7c2-5e1a-7d40-9f2e-00000000000b");
+  const panel = page.getByRole("complementary", { name: "Источник" });
+  await expect(panel.locator(".textLayer mark.q").first()).toBeAttached({ timeout: 15_000 });
+  const doc = await panel.locator(".pdf__doc").boundingBox();
+  expect(doc?.height ?? 0).toBeGreaterThan(150);
+  await panel.getByRole("link", { name: "Страница источника" }).scrollIntoViewIfNeeded();
+  await expect(panel.getByRole("link", { name: "Страница источника" })).toBeInViewport();
+});
+
+test("a tag on the record leads to the records with this tag", async ({ page }) => {
+  await page.goto(`./atom/${A3}`);
+  await page.getByLabel("Свойства").getByRole("link", { name: "#метео", exact: true }).click();
+  await expect(page).toHaveURL((url) => url.pathname.endsWith("/records") && url.searchParams.has("tag"));
+  const main = page.getByRole("main");
+  await expect(main.getByText("#метео", { exact: true }).first()).toBeVisible();
+  await expect(main.getByRole("link", { name: /Погрешность влажности В-2/ }).first()).toBeVisible();
+  await expect(main.getByRole("link", { name: "Мачта М-2", exact: true })).toHaveCount(0);
 });

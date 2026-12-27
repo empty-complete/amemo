@@ -4,7 +4,7 @@ dynamic = ["version"]                # amemo.__version__; tools/release.py св�
 description = "Verifiable shared memory for AI agents and people: atoms with checked source quotes, revisions and review on PostgreSQL + pgvector"
 readme = "README.md"
 license = "AGPL-3.0-only"
-license-files = []                   # текст лицензии с именем автора в пакет не кладём: он в LICENSE.txt репозитория
+license-files = ["amemo/packs/csl/styles/LICENSE"]   # CC BY-SA 3.0 стилей CSL; текст лицензии amemo с именем автора — в LICENSE.txt репозитория
 authors = [{name = "empty-complete"}]
 requires-python = ">=3.11"
 keywords = ["agent-memory", "claude-memory", "knowledge-base", "mcp-server", "pgvector", "postgresql"]
@@ -25,6 +25,7 @@ dependencies = [
   "psycopg[binary]>=3.2,<4",
   "pgvector>=0.5.1,<1",
   "rfc8785==0.1.4",
+  "mnemonic==0.21",
   # подпись amemo/keys.py: ML-DSA-44 в колёсах с 48.0.0; с 49.0.0 колёс для Mac с Intel нет — там ровно 48.0.1
   "cryptography>=50.0.0; sys_platform != 'darwin' or platform_machine != 'x86_64'",
   "cryptography==48.0.1; sys_platform == 'darwin' and platform_machine == 'x86_64'",
@@ -43,6 +44,16 @@ dependencies = [
   # streamable_http_app(), — в следующей минорной версии они могут поменяться без объявления
   "mcp>=2.3,<2.4",
   "mcp-types>=2.3,<2.4",             # mcp_types импортируется напрямую; mcp 2.3 сам требует ту же версию
+  # канал «кто правит» (amemo/service/http_live.py): ответ text/event-stream; ту же версию уже требует mcp
+  "sse-starlette>=3.3,<5",
+  # общий текст двух людей (amemo/live_room.py): документ Yjs на сервере, тот же формат правок, что у yjs в приложении
+  "pycrdt>=0.14.13,<0.15",
+  # списки литературы (литература 8.7): форматтер CSL; версия закреплена точно — свои шаги опираются на его вывод
+  "citeproc-py==0.13.2",
+  "lxml==6.2.1",
+  # импорт списков (литература 8.2): .bib читает bibtexparser 2, LaTeX полей переводит в текст pylatexenc (оба MIT)
+  "bibtexparser==2.1.0",
+  "pylatexenc==2.11",
 ]
 
 [project.urls]
@@ -54,16 +65,20 @@ Issues = "https://github.com/empty-complete/amemo/issues"
 amemo = "amemo.cli:main"
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.14", "linkml==1.12.1", "linkml-runtime==1.12.1", "jsonschema>=4.20", "ocfl-py==2.1.0",
+dev = ["pytest>=8", "pytest-xdist==3.9.0",  # CI: pytest -n 2 --dist loadfile (.github/workflows/ci.yml)
+       "ruff>=0.14", "linkml==1.12.1", "linkml-runtime==1.12.1", "jsonschema>=4.20", "ocfl-py==2.1.0",
        "httpx2>=2.0",                    # клиент starlette.testclient
        "openapi-spec-validator>=0.8.4"]  # тест: контракт HTTP v1 — верный OpenAPI 3.1 (его ставит и linkml)
 embed = ["fastembed>=0.9.1,<0.10"]
-web = ["amemo-web==0.1.0a18",     # статика веб-UI, web/python; служба отдаёт по /ui. Версия — та же, что у amemo
+web = ["amemo-web==0.1.0a19",     # статика веб-UI, web/python; служба отдаёт по /ui. Версия — та же, что у amemo
        # публичный адрес для облачных чатов одной кнопкой (gate/, колёса под платформу; tools/gate.py)
-       "amemo-gate==0.1.0a18"]   # колеса под платформу нет — pip берёт колесо без файла помощника (только свой адрес)
+       "amemo-gate==0.1.0a19"]   # колеса под платформу нет — pip берёт колесо без файла помощника (только свой адрес)
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# CI runs these after the others, in one process (pytest -m serial), so that no other test loads the runner
+markers = ["serial(reason): measures time or needs the test server for itself",
+           "scale(reason): a bound on time or size; not in the round of a pull request, by hand before a tag"]
 
 [build-system]
 requires = ["setuptools>=77"]        # license как выражение SPDX и license-files (PEP 639)
@@ -76,11 +91,11 @@ version = {attr = "amemo.__version__"}
 include = ["amemo*"]
 
 [tool.setuptools.package-data]
-amemo = ["schema/*.yaml", "schema/*.json", "sql/*.sql", "packs/core/pack.yaml", "packs/core/vocab/*.yaml", "packs/core/templates/*.yaml",
+amemo = ["schema/*.yaml", "schema/*.json", "sql/*.sql", "packs/core/pack.yaml", "packs/core/vocab/*.yaml", "packs/core/bib/*.yaml", "packs/csl/styles/*", "packs/csl/index.json", "cite/trial.json", "packs/core/templates/*.yaml",
         "packs/team/pack.yaml", "packs/team/vocab/*.yaml", "packs/team/templates/*.yaml",
         "service/*.yaml", "service/*.html", "service/gate.sha256.json", "agents/glossary.json", "packs/core/skills/*/SKILL.md", "agents/plugin/commands/*.md", "agents/plugin/agents/*.md",
         "agents/models-fallback.json", "catalyst/roles/*.md", "catalyst/team/factory.json",
-        "keys-sample.json"]
+        "keys-sample.json", "common-passwords.txt"]
 
 [tool.ruff]
 line-length = 120

@@ -24,12 +24,15 @@ NOW = datetime(2026, 11, 5, 8, 0, 0, tzinfo=timezone.utc)
 
 
 def fill(dsn: str, store_root, docs) -> dict:
-    """Маленькая база: атом-документ, атомы с источником-файлом, связь, отметка полезности."""
+    """Маленькая база: атом-документ, атомы с источником-файлом (копия в хранилище), связь, отметка полезности."""
     with db.connect(dsn) as conn:
         db.prepare(conn)
         store = ObjectStore(store_root)
-        resolved = objects.resolve_sources(conn, store, docs, {"sources": [{"path": PDF, "quote": "Таблица 1.1"}]},
-                                           agent=AGENT)
+        # копия, а не файл на месте (lit-1): эти тесты проверяют копию хранилища в снимке; версии без копии — в
+        # tests/test_files_in_place.py и tests/test_literature_road.py
+        copied = objects.store_file(conn, store, docs / PDF, "СП 99.pdf", agent=AGENT)
+        resolved = {"sources": [{"object": copied.ref, "object_version": copied.n, "digest": copied.digest,
+                                 "quote": "Таблица 1.1"}]}
         written = records.commit(conn, [
             Item("atom", {"ref": "@doc", "kind": "document", "key": "sp99", "label": {"ru": "СП 99"}}),
             Item("atom", {"ref": "@wind", "kind": "fact", "key": "wind", "label": {"ru": "Ветровое давление района"},
@@ -348,3 +351,95 @@ def test_counted_tables_follow_applied_migrations(monkeypatch):
     monkeypatch.setattr(backup, "COUNTED_UNTIL", {"9999_gone.sql": ("entity",)})
     assert "entity" in backup.counted_tables({"0001_core.sql"})
     assert "entity" not in backup.counted_tables({"0001_core.sql", "9999_gone.sql"})
+
+
+def test_0062_applies_on_a_filled_team_base(pg, monkeypatch, tmp_path):
+    """0062 только добавляет: база с людьми, участниками, приглашениями, токенами и журналом по прежним действиям
+    принимает её; прежние строки целы, у токенов agent и closed — false, у приглашений author пуст; журнал принимает
+    действие по образцу, а новое приглашение с author и member сразу — нет (проверка NOT VALID держит новые строки)."""
+    from amemo import sync_schema
+
+    before = tmp_path / "sql"
+    before.mkdir()
+    for path in db.SQL_DIR.glob("[0-9][0-9][0-9][0-9]_*.sql"):
+        if path.name != "0062_join.sql":
+            shutil.copy(path, before / path.name)
+    real = db.SQL_DIR
+    monkeypatch.setattr(db, "SQL_DIR", before)
+    assert "0062_join.sql" not in db.migrate(pg)
+    anna, boris, olga = ids.uuid7(), ids.uuid7(), ids.uuid7()
+    pg.execute("INSERT INTO person (uid, name) VALUES (%s, 'Anna'), (%s, 'Boris'), (%s, 'Ольга')", (anna, boris, olga))
+    pg.execute("INSERT INTO member (person, role) VALUES (%s, 'admin'), (%s, 'member')", (anna, boris))
+    used, waiting, device = ids.uuid7(), ids.uuid7(), ids.uuid7()
+    pg.execute("INSERT INTO invitation (id, hash, role, member, created_by, expires_at, used_at, used_by) VALUES "
+               "(%s, %s, 'admin', NULL, NULL, now() + interval '7 days', now(), %s), "
+               "(%s, %s, 'member', NULL, %s, now() + interval '7 days', NULL, NULL), "
+               "(%s, %s, NULL, %s, %s, now() + interval '1 day', NULL, NULL)",
+               (used, "sha256:" + "a" * 64, anna, waiting, "sha256:" + "b" * 64, anna,
+                device, "sha256:" + "c" * 64, boris, anna))
+    token = ids.uuid7()
+    pg.execute("INSERT INTO access_token (id, hash, person, device) VALUES (%s, %s, %s, 'laptop')",
+               (token, "sha256:" + "d" * 64, anna))
+    for action in ("team_init", "invite", "join", "device_invite_for_member", "sign_in_refused"):
+        pg.execute("INSERT INTO access_log (action, person, detail) VALUES (%s, %s, '{\"invitation\": \"x\"}')",
+                   (action, anna))
+    with pytest.raises(psycopg.errors.CheckViolation):         # до 0062 новых действий нет
+        pg.execute("INSERT INTO access_log (action) VALUES ('name_change')")
+    rows = lambda: pg.execute("SELECT id, hash, role, member, created_by, used_by FROM invitation "  # noqa: E731
+                              "ORDER BY id").fetchall()
+    log = lambda: pg.execute("SELECT id, action, person, detail FROM access_log ORDER BY id").fetchall()  # noqa: E731
+    invitations, entries = rows(), log()
+
+    monkeypatch.setattr(db, "SQL_DIR", real)
+    assert db.migrate(pg) == ["0062_join.sql"]
+    assert rows() == invitations and log() == entries
+    assert pg.execute("SELECT key, agent, invitation, closed FROM access_token WHERE id = %s",
+                      (token,)).fetchone() == (None, False, None, False)
+    assert pg.execute("SELECT count(*) FROM invitation WHERE author IS NOT NULL OR by_token IS NOT NULL "
+                      "OR ask IS NOT NULL").fetchone()[0] == 0
+    pg.execute("INSERT INTO access_log (action) VALUES ('name_change')")
+    with pytest.raises(psycopg.errors.CheckViolation):
+        pg.execute("INSERT INTO access_log (action) VALUES ('Name Change')")
+    pg.execute("UPDATE invitation SET author = %s WHERE id = %s", (olga, waiting))
+    with pytest.raises(psycopg.errors.CheckViolation):         # author — у обычного приглашения, не устройства
+        pg.execute("UPDATE invitation SET author = %s WHERE id = %s", (olga, device))
+    assert pg.execute("SELECT count(*) FROM access_ask").fetchone()[0] == 0
+    assert pg.execute("SELECT count(*) FROM asked").fetchone()[0] == 0
+    # asked — своё, в копию и в обмен не идёт; access_ask живёт на сервере
+    assert "asked" in backup.NO_DATA and sync_schema.TABLES["asked"][0] == sync_schema.LOCAL
+    assert sync_schema.TABLES["access_ask"][0] == sync_schema.SERVER
+
+
+def test_no_row_of_a_dump_points_at_a_table_left_out():
+    """A table with a key to a table of NO_DATA is in NO_DATA too: its rows would come back without the row they name,
+    and restore would fail on the key (cloud_file -> remote, 0072)."""
+    import re
+    keys = set()
+    for path in sorted((Path(backup.__file__).parent / "sql").glob("*.sql")):
+        for statement in re.sub(r"--[^\n]*", "", path.read_text(encoding="utf-8")).split(";"):
+            table = re.search(r"\b(?:CREATE\s+TABLE(?:\s+IF\s+NOT\s+EXISTS)?|ALTER\s+TABLE(?:\s+IF\s+EXISTS)?"
+                              r"(?:\s+ONLY)?)\s+(\w+)", statement, re.I)
+            if table:
+                keys |= {(table.group(1).lower(), target.lower(), path.name)
+                         for target in re.findall(r"\bREFERENCES\s+(\w+)", statement, re.I)}
+    assert any(key[:2] == ("cloud_file", "remote") for key in keys)      # the reading finds the keys at all
+    left = set(backup.NO_DATA)
+    assert [key for key in sorted(keys) if key[1] in left and key[0] not in left] == []
+
+
+def test_a_base_connected_to_a_cloud_crystal_comes_back_from_its_copy(pgdb, tmp_path, docs):
+    """A row of cloud_file (0072) names its remote, and remote never goes into a dump: the copy is still restored."""
+    src, dst = pgdb(), pgdb()
+    fill(src, tmp_path / "objects", docs)
+    with db.connect(src) as conn:
+        crystal, rid = ids.uuid7(), ids.uuid7()
+        conn.execute("INSERT INTO crystal (id, name) VALUES (%s, 'Кухня')", (crystal,))
+        conn.execute("INSERT INTO remote (id, name, url, token, crystal, role) "
+                     "VALUES (%s, 'kitchen', 'https://team.example.org', 'amt_x', %s, 'member')", (rid, crystal))
+        conn.execute("INSERT INTO cloud_file (remote, digest, pages, stored) VALUES (%s, 'sha512:aa', 3, false)",
+                     (rid,))
+    made = backup.create(src, tmp_path / "bk", now=NOW)
+    assert backup.restore(made["manifest"], dst)["counts"]["atom"] == 3
+    with psycopg.connect(dst) as conn:
+        assert conn.execute("SELECT count(*) FROM remote").fetchone()[0] == 0
+        assert conn.execute("SELECT count(*) FROM cloud_file").fetchone()[0] == 0

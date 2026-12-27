@@ -1,10 +1,11 @@
-import { screen, within } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { db } from "../../mocks/db";
+import { connectTeam, TEAM } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
 import { selectTrigger } from "../../test/select";
 import { keyChords, SettingsView } from "./SettingsView";
-import { MY_KINDS, settingsWindow } from "./store";
+import { MY_KINDS, settingsWindow, teamOf } from "./store";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -31,7 +32,7 @@ test("Files: a short label and placeholder, no explanation under it", async () =
   const { container } = await renderWithApp(<SettingsView initial="files" />);
   expect(screen.getByRole("combobox", { name: "Папка для новых записей" })).toHaveAttribute(
     "placeholder",
-    "Корень",
+    "Верхний уровень",
   );
   expect(container.querySelector(".settings__row small")).toBeNull();
   expect(screen.queryByText(/Obsidian/)).toBeNull();
@@ -50,7 +51,7 @@ test("atom kinds are listed in place: note first, no table button, no empty pack
   for (const r of db.records)
     if (r.target === "atom" && r.kind_or_class === "decision") r.kind_or_class = "fact";
   await renderWithApp(<SettingsView initial="kinds" />);
-  const region = screen.getByRole("region", { name: "Виды атомов" });
+  const region = screen.getByRole("region", { name: "Виды записей" });
   const rows = await within(region).findAllByRole("link");
   expect(rows[0]).toHaveAccessibleName(/^Заметка/);
   expect(within(region).getByRole("link", { name: /^Вопрос/ })).toHaveAttribute(
@@ -70,13 +71,13 @@ test("a pack kind in use is listed in sentence case with its count", async () =>
   sensor.label = { ru: "показание датчика", en: "sensor reading" };
   fact.kind_or_class = "sensor_reading";
   await renderWithApp(<SettingsView initial="kinds" />);
-  const region = screen.getByRole("region", { name: "Виды атомов" });
+  const region = screen.getByRole("region", { name: "Виды записей" });
   expect(await within(region).findByRole("link", { name: /^Показание датчика/ })).toHaveTextContent(
     "1 запись",
   );
 });
 
-test("«Мои виды» is a page inside Settings with the way back to «Виды атомов»", async () => {
+test("«Мои виды» is a page inside Settings with the way back to «Виды записей»", async () => {
   const user = userEvent.setup();
   const close = vi.spyOn(settingsWindow, "close");
   await renderWithApp(<SettingsView initial="kinds" />);
@@ -85,8 +86,8 @@ test("«Мои виды» is a page inside Settings with the way back to «Ви�
   expect(await within(page).findByRole("button", { name: "Вид" })).toBeInTheDocument();
   expect(close).not.toHaveBeenCalled();
   expect(screen.queryByRole("dialog")).toBeNull();
-  await user.click(within(page).getByRole("button", { name: "Виды атомов" }));
-  expect(await screen.findByRole("region", { name: "Виды атомов" })).toBeInTheDocument();
+  await user.click(within(page).getByRole("button", { name: "Виды записей" }));
+  expect(await screen.findByRole("region", { name: "Виды записей" })).toBeInTheDocument();
   expect(screen.queryByRole("region", { name: "Мои виды" })).toBeNull();
 });
 
@@ -94,7 +95,16 @@ test("Settings can open straight on «Мои виды», as «Настроить
   await renderWithApp(<SettingsView initial={MY_KINDS} />);
   const page = await screen.findByRole("region", { name: "Мои виды" });
   expect(await within(page).findByRole("button", { name: "Вид" })).toBeInTheDocument();
-  expect(within(page).getByRole("button", { name: "Виды атомов" })).toBeInTheDocument();
+  expect(within(page).getByRole("button", { name: "Виды записей" })).toBeInTheDocument();
+});
+
+test("Settings can open straight on «Команда» of a cloud crystal, as «Тот же id» of a person does", async () => {
+  connectTeam({ role: "admin" });
+  act(() => settingsWindow.open(teamOf(TEAM)));
+  await renderWithApp(<SettingsView initial={teamOf(TEAM)} />);
+  expect(await screen.findByRole("region", { name: "Участники" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Команда" })).toHaveAttribute("aria-expanded", "true");
+  act(() => settingsWindow.close());
 });
 
 test("key chords split into keys, without a doubled plus", () => {
@@ -114,7 +124,7 @@ test("Hotkeys: «Сохранить запись» for Ctrl+Enter, no «++»", a
   expect(save?.querySelectorAll("kbd")).toHaveLength(2);
 });
 
-test("Tags sit between atom kinds and crystals, and the settings search finds them by hashtag and merge", async () => {
+test("Tags sit between atom kinds and styles, before crystals, and the settings search finds them by hashtag and merge", async () => {
   const user = userEvent.setup();
   await renderWithApp(<SettingsView />);
   const nav = screen.getByRole("navigation", { name: "Разделы настроек" });
@@ -123,8 +133,8 @@ test("Tags sit between atom kinds and crystals, and the settings search finds th
     .map((b) => b.textContent);
   const at = names.indexOf("Теги");
   expect(at).toBeGreaterThan(0);
-  expect(names[at - 1]).toBe("Виды атомов");
-  expect(names[at + 1]).toBe("Кристаллы");
+  expect(names[at - 1]).toBe("Виды записей");
+  expect(names.slice(at + 1, at + 3)).toEqual(["Стили", "Кристаллы"]);
   const search = within(nav).getByRole("searchbox", { name: "Поиск по настройкам" });
   for (const word of ["хэштег", "объединить"]) {
     await user.clear(search);

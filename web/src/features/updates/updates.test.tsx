@@ -97,9 +97,10 @@ test.each([
     const raw = "Update check failed: GitHub: HTTP 403 (rate limit). Will retry at the next scheduled check.";
     resetUpdates({ state: "idle", latest: null, message: raw });
     await renderWithApp(<UpdatesSection />);
-    expect(await screen.findByRole("status")).toHaveTextContent(summary);
+    expect(await screen.findByText(failed)).toBeVisible();
+    // «idle» draws no state line: it would repeat the lines below
+    expect(screen.queryByText(summary)).toBeNull();
     expect(screen.queryByText(new RegExp(incorrect, "i"))).toBeNull();
-    expect(screen.getByText(failed)).toBeVisible();
     expect(screen.queryByText(raw)).toBeNull();
   },
 );
@@ -154,6 +155,13 @@ test("Docker: кнопки установки нет, объяснение — �
   await renderWithApp(<UpdatesSection />);
   expect(await screen.findByText(/обновите образ/)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Обновить сейчас" })).toBeNull();
+});
+
+test("обновлять нечего — совета, как обновить, нет", async () => {
+  resetUpdates({ install: "source", latest: null, state: "idle", message: "No updates available." });
+  await renderWithApp(<UpdatesSection />);
+  expect(await screen.findByText("Обновлений нет")).toBeInTheDocument();
+  expect(screen.queryByText("Обновите тем же способом, каким ставили")).toBeNull();
 });
 
 test("служба без /updates — раздела нет, ошибок нет", async () => {
@@ -213,3 +221,26 @@ test.each([
     expect(screen.queryByText(details)).toBeNull();
   },
 );
+
+test("в приложении для Windows «Обновить сейчас» просит само приложение, а совет службы на английском не виден", async () => {
+  resetUpdates({
+    auto_locked: true,
+    install: "source",
+    state: "available",
+    message:
+      "Version 0.1.0a2 is available. Install the new version using the same method as the current version.",
+  });
+  const invoke = vi.fn(async () => "0.1.0a2");
+  vi.stubGlobal("__TAURI__", { core: { invoke } });
+  try {
+    const user = userEvent.setup();
+    await renderWithApp(<UpdatesSection />);
+    await user.click(await screen.findByRole("button", { name: "Обновить сейчас" }));
+    expect(invoke).toHaveBeenCalledWith("update_now", {});
+    expect(await screen.findByText("amemo ставит новую версию и перезапустится")).toBeInTheDocument();
+    expect(screen.queryByText(/Install the new version/)).toBeNull();
+    expect(screen.queryByText("Сведения службы")).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

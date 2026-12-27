@@ -32,6 +32,8 @@ export interface Command {
   id: string;
   title: Text;
   keys?: string;
+  /** Есть ли команда здесь и сейчас; без него — есть всегда. */
+  when?: () => boolean;
   run: (ctx: CommandContext) => void | Promise<void>;
 }
 

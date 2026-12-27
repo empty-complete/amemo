@@ -11,8 +11,9 @@ on:
   push:
     tags: ["v*"]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths: ["pyproject.toml", "amemo/__init__.py", "web/python/**", "README.md", "docs/team-server.md", "tools/release.py", "gate/**", "tools/gate.py",
-            "constraints/**", "tools/pinned.py",
+            "constraints/**", "tools/pinned.py", "tools/server_image.sh", "Dockerfile", "docker-compose.team.yml",
             ".github/workflows/release.yml", ".github/workflows/desktop.yml"]
   workflow_dispatch:
 
@@ -33,9 +34,11 @@ defaults:
 jobs:
   # amemo-gate: platform wheels of the public address helper (gate.yml), pulled in by amemo[web]
   gate:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     uses: ./.github/workflows/gate.yml
 
   build:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     needs: gate
     runs-on: ubuntu-latest
     outputs:
@@ -83,8 +86,10 @@ jobs:
           ls -l dist
       - name: No license text inside the packages (the author's name stays in the repository only)
         run: |
-          for f in dist/*.whl; do if unzip -Z1 "$f" | grep -i -E 'LICEN[CS]E'; then exit 1; fi; done
-          for f in dist/*.tar.gz; do if tar -tzf "$f" | grep -i -E 'LICEN[CS]E'; then exit 1; fi; done
+          # the licence of the citation styles (CC BY-SA 3.0) names nobody and has to travel with them
+          styles='amemo/packs/csl/styles/LICENSE$'
+          for f in dist/*.whl; do if unzip -Z1 "$f" | grep -v "$styles" | grep -i -E 'LICEN[CS]E'; then exit 1; fi; done
+          for f in dist/*.tar.gz; do if tar -tzf "$f" | grep -v "$styles" | grep -i -E 'LICEN[CS]E'; then exit 1; fi; done
       - run: twine check --strict dist/*
       - name: amemo[web] from the built wheels in a clean environment
         env:
@@ -95,6 +100,17 @@ jobs:
           "$RUNNER_TEMP/clean/bin/amemo" --version | grep -Fx "amemo $VERSION"
           "$RUNNER_TEMP/clean/bin/python" -c "import amemo_web; assert (amemo_web.static_dir() / 'index.html').is_file()"
           for f in dist/*.whl; do unzip -l "$f" | tail -1; done
+      - name: The release image from these wheels, in the base image of the Dockerfile, before anything is published
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # AMEMO_WHEELS=1: the wheels go in as files, their dependencies by the hashes of constraints/amemo-release.txt
+          # on Linux; the same build as publish-image, here without the push
+          cp dist/*.whl deploy/wheels/
+          tools/server_image.sh amemo-release-check "$VERSION" -- --build-arg AMEMO_WHEELS=1
+          docker run --rm --entrypoint cat amemo-release-check /usr/share/amemo/version | grep -Fx "$VERSION wheels"
+          docker run --rm --entrypoint amemo amemo-release-check --version | grep -Fx "amemo $VERSION"
+          rm -f deploy/wheels/*.whl
       - uses: actions/upload-artifact@v4
         with:
           name: dist
@@ -132,7 +148,7 @@ jobs:
 
   publish-gate:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [build, plugin-channel, cloud]
+    needs: [build, plugin-channel, cloud, desktop]
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -195,6 +211,7 @@ jobs:
 
   # команды README «с нуля»: pipx install с PyPI в чистой машине
   verify:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     needs: [build, publish]
     runs-on: ubuntu-latest
     env:
@@ -211,6 +228,66 @@ jobs:
           amemo --version | grep -Fx "amemo $VERSION"
           pipx runpip amemo show amemo-web | grep -Fx "Version: $VERSION"
 
+  # The release target an operator builds after the tag (docker-compose.team.yml): amemo[web] of this version from
+  # PyPI, up to a healthy service over HTTPS, before the GitHub release tells the services about the version
+  release-image:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [build, verify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CLOUD_DOMAIN: team.amemo.test
+      CLOUD_TARGET: release
+      CLOUD_AMEMO_VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: The test domain points at this machine; 80 and 443 are free
+        run: |
+          echo "127.0.0.1 $CLOUD_DOMAIN" | sudo tee -a /etc/hosts
+          for unit in nginx apache2 caddy; do sudo systemctl stop "$unit" 2>/dev/null || true; done
+          echo "CLOUD_WORK=$RUNNER_TEMP/cloud" >> "$GITHUB_ENV"
+          echo "CLOUD_CADDYFILE=$RUNNER_TEMP/cloud/Caddyfile" >> "$GITHUB_ENV"
+      - name: The release target of this version from PyPI, up to a healthy service over HTTPS
+        run: |
+          python3 tests/cloud/run.py prepare
+          docker compose -f docker-compose.team.yml -f "$CLOUD_WORK/compose.ci.yml" --env-file .env.team build
+          python3 tests/cloud/run.py release
+      - if: always()
+        run: docker compose -f docker-compose.team.yml -f "$CLOUD_WORK/compose.ci.yml" --env-file .env.team down -v
+
+  # The ready image of the team server on the registry of the repository (allowed by the owner on 2026-12-26): the
+  # release wheels of this run, checked and installed from PyPI by verify, the release target up to a healthy service
+  # by release-image. Only this job, only on a tag, may publish an image (tests/test_release_workflows.py). Tag
+  # <version> only: no latest while amemo is an alpha. linux/amd64 only (docs/team-server.md).
+  publish-image:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [build, verify, release-image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - name: Build from the release wheels and push ghcr.io/<repository>:<version>
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:$VERSION"
+          cp dist/*.whl deploy/wheels/
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          tools/server_image.sh "$image" "$VERSION" --push -- --build-arg AMEMO_WHEELS=1
+          docker logout ghcr.io
+
   # приложение для Windows этой версии: установщик (ключ подписи обновлений владельца), комплект, модель; тихая
   # установка, мастер без окна, фон, удаление — как на pull request (desktop.yml, release: true)
   desktop:
@@ -224,7 +301,8 @@ jobs:
   # релиз на GitHub — по нему службы узнают о новой версии (спецификация обновлений, U1). Создаётся последним:
   # к этому моменту версия на PyPI уже есть и ставится, так что служба не увидит релиз, который нечем поставить.
   github-release:
-    needs: [build, verify, desktop]
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    needs: [build, verify, release-image, publish-image, desktop]
     runs-on: ubuntu-latest
     permissions:
       contents: write

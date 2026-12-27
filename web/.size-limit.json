@@ -6,7 +6,7 @@
     "gzip": true
   },
   {
-    "name": "JS: приложение без ленивых кусков (pdf.js, KaTeX, CodeMirror, карта, 3D, конструктор видов, настройки, Markdown, редактор записи, панель Каталиста, эффекты, диалоги командного кристалла; с командным кристаллом: пометки записей и строка состояния на странице записи остаются в основном куске, иначе список сдвигается при их появлении); кристалл Каталиста со значком и состояниями — около 5 kB; тексты «Подключений» и мастера на двух языках и его привратник в оболочке — около 3,5 kB; подписи раздела «Облачные чаты» — около 1.1 kB; работа команды в основном куске: пункт «Новое», части записи и тексты — около 6 kB; одна кнопка облачных чатов (вход, разрешение, причины отказа на двух языках) и значок облака в строке состояния — около 1 kB; общий пул тегов в фильтрах карты и записей (поле тегов, разбор #тегов, написание по пулу) — около 1.2 kB; версии записи: тексты версий и пункты меню — около 2 kB",
+    "name": "JS: приложение без ленивых кусков (pdf.js, KaTeX, CodeMirror, карта, 3D, конструктор видов, настройки, Markdown, редактор записи, панель Каталиста, эффекты, диалоги командного кристалла; с командным кристаллом: пометки записей и строка состояния на странице записи остаются в основном куске, иначе список сдвигается при их появлении); кристалл Каталиста со значком и состояниями — около 5 kB; тексты «Подключений» и мастера на двух языках и его привратник в оболочке — около 3,5 kB; подписи раздела «Облачные чаты» — около 1.1 kB; работа команды в основном куске: пункт «Новое», части записи и тексты — около 6 kB; одна кнопка облачных чатов (вход, разрешение, причины отказа на двух языках) и значок облака в строке состояния — около 1 kB; общий пул тегов в фильтрах карты и записей (поле тегов, разбор #тегов, написание по пулу) — около 1.2 kB; версии записи в основном куске: страж строки, ленивый вход, пометки строк, фильтр «Версии», строка карты, пункт «Вести свою версию» и их тексты — около 3,8 kB",
     "path": [
       "python/amemo_web/dist/assets/*.js",
       "!python/amemo_web/dist/assets/PdfPage-*.js",
@@ -17,6 +17,7 @@
       "!python/amemo_web/dist/assets/float-tooltip-*.js",
       "!python/amemo_web/dist/assets/codemirror-*.js",
       "!python/amemo_web/dist/assets/BodyEditor-*.js",
+      "!python/amemo_web/dist/assets/collab-*.js",
       "!python/amemo_web/dist/assets/KindDrawer-*.js",
       "!python/amemo_web/dist/assets/docx-*.js",
       "!python/amemo_web/dist/assets/DocxView-*.js",
@@ -28,6 +29,8 @@
       "!python/amemo_web/dist/assets/markdownRenderer-*.js",
       "!python/amemo_web/dist/assets/markdown-*.js",
       "!python/amemo_web/dist/assets/RecordEditor-*.js",
+      "!python/amemo_web/dist/assets/ReferenceWindow-*.js",
+      "!python/amemo_web/dist/assets/Export-*.js",
       "!python/amemo_web/dist/assets/physics-*.js",
       "!python/amemo_web/dist/assets/lab.crystal-*.js",
       "!python/amemo_web/dist/assets/TeamDialogs-*.js",
@@ -49,9 +52,11 @@
       "!python/amemo_web/dist/assets/DeviationForm-*.js",
       "!python/amemo_web/dist/assets/KindsDialog-*.js",
       "!python/amemo_web/dist/assets/ConnectionWizard-*.js",
-      "!python/amemo_web/dist/assets/CatalystTexts-*.js"
+      "!python/amemo_web/dist/assets/CatalystTexts-*.js",
+      "!python/amemo_web/dist/assets/Versions-*.js",
+      "!python/amemo_web/dist/assets/ZoteroSection-*.js"
     ],
-    "limit": "532 kB",
+    "limit": "660 kB",
     "gzip": true
   },
   {
@@ -63,7 +68,7 @@
       "python/amemo_web/dist/assets/DuplicateDecide-*.js",
       "python/amemo_web/dist/assets/ClearPairs-*.js"
     ],
-    "limit": "26.5 kB",
+    "limit": "32 kB",
     "gzip": true
   },
   {
@@ -122,7 +127,7 @@
       "python/amemo_web/dist/assets/markdownRenderer-*.js",
       "python/amemo_web/dist/assets/markdown-*.js"
     ],
-    "limit": "55 kB",
+    "limit": "60 kB",
     "gzip": true
   },
   {
@@ -135,25 +140,25 @@
       "python/amemo_web/dist/assets/ResourceDecision-*.js",
       "python/amemo_web/dist/assets/DuplicatePairs-*.js"
     ],
-    "limit": "42 kB",
+    "limit": "50 kB",
     "gzip": true
   },
   {
-    "name": "Лениво: полный редактор записи",
+    "name": "Лениво: полный редактор записи (с общим текстом облачной записи)",
     "path": "python/amemo_web/dist/assets/RecordEditor-*.js",
-    "limit": "42 kB",
+    "limit": "52 kB",
     "gzip": true
   },
   {
     "name": "Лениво: общая укладка и живая физика графа 2D и 3D",
     "path": "python/amemo_web/dist/assets/physics-*.js",
-    "limit": "47 kB",
+    "limit": "52 kB",
     "gzip": true
   },
   {
     "name": "Мастер переноса данных и его переводы",
     "path": "python/amemo_web/dist/assets/MigrationFlow-*.js",
-    "limit": "16 kB",
+    "limit": "18 kB",
     "gzip": true
   },
   {
@@ -165,7 +170,13 @@
   {
     "name": "Лениво: настройки (окно и страница)",
     "path": "python/amemo_web/dist/assets/Settings*-*.js",
-    "limit": "27 kB",
+    "limit": "44 kB",
+    "gzip": true
+  },
+  {
+    "name": "Лениво: раздел Zotero в настройках и его тексты на двух языках",
+    "path": "python/amemo_web/dist/assets/ZoteroSection-*.js",
+    "limit": "4 kB",
     "gzip": true
   },
   {
@@ -180,7 +191,7 @@
       "python/amemo_web/dist/assets/TeamDialogs-*.js",
       "python/amemo_web/dist/assets/TeamDialogs-*.css"
     ],
-    "limit": "21 kB",
+    "limit": "32 kB",
     "gzip": true
   },
   {
@@ -239,7 +250,13 @@
     "gzip": true
   },
   {
-    "name": "CSS приложения (HeroUI — только используемые компоненты; кристалл Каталиста — около 1,5 kB; «Подключения» и мастер — около 0,7 kB; части записи командного кристалла — около 0,3 kB)",
+    "name": "Лениво: версии записи (строка, экран «Версии», объединение, отправка, сводка кристалла) и их тексты",
+    "path": ["python/amemo_web/dist/assets/Versions-*.js", "python/amemo_web/dist/assets/Versions-*.css"],
+    "limit": "28 kB",
+    "gzip": true
+  },
+  {
+    "name": "CSS приложения (HeroUI — только используемые компоненты; кристалл Каталиста — около 1,5 kB; «Подключения» и мастер — около 0,7 kB; части записи командного кристалла — около 0,3 kB; строка «Версии и история», точка на значке версий и связи командного кристалла — около 0,4 kB)",
     "path": [
       "python/amemo_web/dist/assets/*.css",
       "!python/amemo_web/dist/assets/katex-*.css",
@@ -247,9 +264,10 @@
       "!python/amemo_web/dist/assets/TeamBuilder-*.css",
       "!python/amemo_web/dist/assets/AgentChat-*.css",
       "!python/amemo_web/dist/assets/shell-demo-*.css",
-      "!python/amemo_web/dist/assets/team-work-*.css"
+      "!python/amemo_web/dist/assets/team-work-*.css",
+      "!python/amemo_web/dist/assets/Versions-*.css"
     ],
-    "limit": "57 kB",
+    "limit": "70 kB",
     "gzip": true
   }
 ]

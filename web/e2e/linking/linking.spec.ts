@@ -167,7 +167,9 @@ test("настройки Каталиста: состояние простыми
   const sec = page.locator(".keeper-set");
   await expect(sec.getByRole("status").first()).toHaveText(/Выключена|Ждёт следующего прохода|На паузе/);
   // в изолированном окружении нет ни Claude Code, ни Codex: проверка честно недоступна
-  await expect(sec.getByText("Агент не найден на компьютере службы.").first()).toBeVisible();
+  await expect(
+    sec.getByText("Программа не найдена. Установите её или выберите другую.").first(),
+  ).toBeVisible();
   await fits(page, ".keeper-set");
   await shot(page, "settings-before");
 

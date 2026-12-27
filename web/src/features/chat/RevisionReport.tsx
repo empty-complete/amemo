@@ -293,6 +293,7 @@ export function RevisionReport({
       <p className="muted">
         {t(r.independent === false ? "dialogue.revision_method_same_model" : "dialogue.revision_method")}
       </p>
+      <p className="muted">{t("dialogue.revision_reads")}</p>
       <dl>
         {COVERAGE.slice(0, 2).map((field) => (
           <div key={field}>
@@ -327,13 +328,6 @@ export function RevisionReport({
         </p>
       )}
       {r.ended && <p>{t(`dialogue.codes.${r.ended}`)}</p>}
-      {r.coverage.pending > 0 && (
-        <p className="muted">
-          {t("dialogue.revision_pending_reason", {
-            state: stateText(t, r.job.state, r.job.proposal),
-          })}
-        </p>
-      )}
       {active && (
         <div className="cat-finding__buttons">
           {(r.job.state === "running" || r.job.state === "queued") && (
@@ -398,6 +392,7 @@ export function RevisionReport({
                   cost: usd(offer.max_cost, i18n.language),
                 })}
               </p>
+              {offer.days ? <p>{t("dialogue.revision_days", { count: offer.days })}</p> : null}
               <Button size="sm" isDisabled={start.isPending} onPress={() => start.mutate()}>
                 {t("dialogue.revision_start")}
               </Button>

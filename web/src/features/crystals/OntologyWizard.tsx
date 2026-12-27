@@ -2,11 +2,13 @@ import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { errorText } from "../../api/errors";
+import { errorText, LocalError } from "../../api/errors";
 import { ontology, type Preview, type Proposal } from "../../api/queries/ontology";
 import { FileButton } from "../../ui/FileButton";
+import { FileLink } from "../../ui/FileLink";
 import { Fold } from "../../ui/Fold";
 import { IconButton } from "../../ui/IconButton";
+import { Icon } from "../../ui/icons";
 import { Select } from "../../ui/Select";
 import { Fingerprint, OntologyImpact } from "./OntologyImpact";
 import "../chat/dialogue-i18n/CatalystTexts";
@@ -14,11 +16,20 @@ import "../keeper/catalyst-ui.css";
 
 type Choice = "core" | "research" | "project" | "library" | "import" | "git" | "rollback";
 
-export function OntologyWizard({ id, close }: { id: string; close: () => void }) {
+export function OntologyWizard({
+  id,
+  close,
+  start = "research",
+}: {
+  id: string;
+  close: () => void;
+  /** The way chosen first: «Мои виды» when the kinds page sends the person here. */
+  start?: Choice;
+}) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const state = useQuery({ queryKey: ["ontology", id], queryFn: () => ontology.state(id) });
-  const [choice, setChoice] = useState<Choice>("research");
+  const [choice, setChoice] = useState<Choice>(start);
   const [lock, setLock] = useState<File>();
   const [artifact, setArtifact] = useState<File>();
   const [git, setGit] = useState({ url: "", ref: "main", path: "ontology.json" });
@@ -30,6 +41,8 @@ export function OntologyWizard({ id, close }: { id: string; close: () => void })
   const [preview, setPreview] = useState<Preview>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // a full copy that left files out: the person sees what is missing before the download
+  const [copied, setCopied] = useState<{ download: string; warnings: string[] }>();
 
   async function submit() {
     setBusy(true);
@@ -61,7 +74,8 @@ export function OntologyWizard({ id, close }: { id: string; close: () => void })
           .map((line) => line.trim())
           .filter(Boolean)) {
           const [old, next, extra] = line.split(/\s+/);
-          if (!old || !next || extra || Object.hasOwn(mapping, old)) throw new Error(t("ontology.invalid"));
+          if (!old || !next || extra || Object.hasOwn(mapping, old))
+            throw new LocalError(t("ontology.rename_invalid"));
           mapping[old] = next;
         }
         // the archive is uploaded last, right before the preview that reads and removes it
@@ -70,7 +84,7 @@ export function OntologyWizard({ id, close }: { id: string; close: () => void })
           input = { upload: await ontology.upload(lock), ancestor: ancestor || undefined };
         } else if (choice === "import") {
           if (!lock || lock.size > 8192 || (artifact && artifact.size > 2 * 1024 * 1024))
-            throw new Error(t("ontology.invalid"));
+            throw new LocalError(t("ontology.invalid"));
           input = {
             lock: await lock.text(),
             artifact: await artifact?.text(),
@@ -98,12 +112,7 @@ export function OntologyWizard({ id, close }: { id: string; close: () => void })
   return (
     <section className="cat-ui cat-card" aria-label={t("ontology.title")}>
       <h3>{t("ontology.title")}</h3>
-      {state.data && (
-        <p>
-          {t("ontology.active", { generation: state.data.generation })}{" "}
-          <Fingerprint value={state.data.digest} />
-        </p>
-      )}
+      {state.data && <p>{t("ontology.active", { generation: state.data.generation })}</p>}
       <fieldset disabled={busy || !!preview}>
         <div className="team-field">
           <span>{t("ontology.source")}</span>
@@ -180,6 +189,11 @@ export function OntologyWizard({ id, close }: { id: string; close: () => void })
         {/* rarely used: the common ancestor of an import, renames and the folder */}
         <Fold summary={t("ontology.advanced")} level={4}>
           <div className="team-form">
+            {state.data && (
+              <p>
+                <Fingerprint value={state.data.digest} />
+              </p>
+            )}
             {choice === "import" && (
               <div className="team-field">
                 <span>{t("ontology.ancestor")}</span>
@@ -210,6 +224,24 @@ export function OntologyWizard({ id, close }: { id: string; close: () => void })
         </Fold>
       </fieldset>
       {preview && <OntologyImpact preview={preview} />}
+      {copied && (
+        <div className="ontology-copied">
+          <h3>{t("bundles.warnings")}</h3>
+          <ul className="issues">
+            {copied.warnings.map((w) => (
+              <li key={w}>
+                <span className="status" data-tone="wait">
+                  <Icon name="warn" />
+                </span>
+                {w}
+              </li>
+            ))}
+          </ul>
+          <FileLink className="pillbtn" href={copied.download}>
+            {t("bundles.download")}
+          </FileLink>
+        </div>
+      )}
       {(error || state.isError) && <p role="alert">{error || errorText(state.error, t("region.offline"))}</p>}
       {/* one main button; cancel is plain, the two downloads are icons with a tooltip */}
       <div className="cat-finding__buttons ontology-acts">
@@ -239,7 +271,9 @@ export function OntologyWizard({ id, close }: { id: string; close: () => void })
               setBusy(true);
               try {
                 const result = await ontology.fullCopy(id);
-                window.location.assign(result.download);
+                const warnings = (result.summary as { warnings?: string[] }).warnings ?? [];
+                if (warnings.length) setCopied({ download: result.download, warnings });
+                else window.location.assign(result.download);
               } catch (e) {
                 setError(errorText(e, t("region.offline")));
               } finally {

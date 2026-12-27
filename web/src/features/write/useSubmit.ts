@@ -6,7 +6,27 @@ import { useCrystal } from "../crystals/choice";
 import { mapBus } from "../map/bus";
 import type { Family } from "../map/model";
 import type { LinkProposal, Proposal } from "./proposal";
-import { enqueue, type Pending } from "./submitQueue";
+import { enqueue, notFiled, type Pending } from "./submitQueue";
+
+/** What a written record makes stale: read again after a plain save and after a shared one (read-6 live-moved-4). */
+export const WRITTEN = [
+  "records",
+  "templates",
+  "records-about",
+  "record",
+  "graph",
+  "card",
+  "folders",
+  "changes",
+  "history",
+  "base",
+  "search",
+  "crystals",
+  "thought-suggestions",
+  "tags",
+  "replacement-chain",
+  "crystal-kinds",
+] as const;
 
 /** Записать пакет с окном отмены; по успеху — перечитать всё, что могло измениться, и заменить временный атом. */
 export function useSubmit() {
@@ -53,27 +73,10 @@ export function useSubmit() {
             const made = ((r?.records ?? []) as { ref?: string; created?: boolean }[])
               .filter((x, i) => x.created && x.ref && !body.proposals[i]?.record_id)
               .map((x) => x.ref as string);
-            if (folder && made.length)
-              await api.POST("/records/move", { body: { refs: made, folder } }).catch(() => undefined);
-            for (const k of [
-              "records",
-              "templates",
-              "records-about",
-              "record",
-              "graph",
-              "card",
-              "folders",
-              "changes",
-              "history",
-              "base",
-              "search",
-              "crystals",
-              "thought-suggestions",
-              "tags",
-              "replacement-chain",
-              "crystal-kinds",
-            ])
-              qc.invalidateQueries({ queryKey: [k] });
+            // the default folder is a setting of this computer: a cloud crystal gets no new folder because of it
+            const move = { refs: made, folder, create: meta.folder !== undefined };
+            if (folder && made.length) await api.POST("/records/move", { body: move }).catch(notFiled);
+            for (const k of WRITTEN) qc.invalidateQueries({ queryKey: [k] });
             meta.onDone?.(r);
           },
           onIssues: meta.onIssues,

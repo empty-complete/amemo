@@ -1,0 +1,493 @@
+"""Как карточка заполняется (литература, раздел 5.6; lit-15).
+
+from_file — шаг 0, из самого файла, всегда: тип «Документ», название из свойств PDF (происхождение file, самое
+слабое), иначе имя файла по правилу названия; свойства как пришли — строкой card_raw формата pdf. Файлу, который
+уже держит запись (карточка, редакция, старая запись document), второй записи не делается (5.9, П5.19).
+create_all — «Создать»: карточки файлам без держателя, пачкой до limit, от имени нажавшего (П4.9: сама служба
+их не делает). mark_checked — «Верно»: карточка становится verified; дальше машина не меняет в ней ни одного поля."""
+from __future__ import annotations
+
+import json
+import logging
+import uuid
+from pathlib import Path
+
+from . import cards, check, document_list, objects, records, visibility
+from .catalyst.dispatch import Refused
+from .check import Proposal
+from .ids import uuid7
+
+CREATE_STEP = 500
+log = logging.getLogger(__name__)
+
+
+def pdf_info(file: Path | None, suffix: str | None = None) -> dict:
+    """Свойства PDF и XMP (Document.metadata, get_xml_metadata) или {}: битый, чужой или нечитаемый файл — {}.
+    suffix — расширение по имени версии (придержанный файл лежит без расширения), по умолчанию — расширение file."""
+    if file is None or (suffix or file.suffix).lower() != ".pdf":
+        return {}
+    try:
+        import pymupdf
+        with pymupdf.open(file) as doc:
+            info = {k: v for k, v in (doc.metadata or {}).items() if isinstance(v, str) and v.strip()}
+            xmp = doc.get_xml_metadata() or ""
+    except Exception:                                   # noqa: BLE001 — свойства необязательны: карточка будет и без них
+        log.info("pdf properties are not readable", exc_info=True)
+        return {}
+    if xmp.strip():
+        info["xmp"] = xmp[:20000]
+    return info
+
+
+def _title(info: dict) -> str | None:
+    """Название из свойств PDF, если оно похоже на название, а не на имя программы или файла."""
+    title = " ".join(str(info.get("title") or "").split())
+    if len(title) < 3 or len(title) > 500 or title.lower().startswith(("microsoft word", "untitled")) \
+            or title.lower().endswith((".pdf", ".doc", ".docx", ".tex", ".dvi")):
+        return None
+    return title
+
+
+def holder(conn, object_id) -> uuid.UUID | None:
+    """Текущая запись вида document или edition, которая держит файл своим источником без цитаты."""
+    row = conn.execute(
+        "SELECT a.id FROM source s JOIN atom_current r ON r.id = s.atom_revision_id JOIN atom a ON a.id = r.atom_id "
+        "WHERE s.object_id = %s AND s.quote IS NULL AND a.kind IN ('document', 'edition') AND a.status <> ALL(%s) "
+        "ORDER BY a.id LIMIT 1", (object_id, list(cards.RETIRED))).fetchone()
+    return row[0] if row else None
+
+
+def _bodies(conn, store, items: list[tuple]) -> list[tuple[dict, dict]]:
+    out = []
+    for i, (object_id, n, name, digest, file) in enumerate(items):
+        if file is None:
+            try:
+                file = objects.locate(conn, store, object_id, n)
+            except (objects.ObjectError, OSError):
+                file = None
+        info = pdf_info(file, ".pdf") if file is not None and name.lower().endswith(".pdf") else {}
+        bib: dict = {"type": "document"}
+        title = _title(info)
+        if title:
+            bib["title"] = title
+        body = {"ref": f"@c{i}", "kind": "document", "label": {"ru": cards._stem(name) or name or "?"}, "bib": bib,
+                "sources": [{"object": f"obj:{object_id}", "object_version": n, "digest": digest}]}
+        out.append((body, info))
+    return out
+
+
+def _write(conn, store, items: list[tuple], *, agent: str) -> list[uuid.UUID]:
+    """Карточки шага 0 одним пакетом проверки; свойства PDF — в card_raw."""
+    if not items:
+        return []
+    made = _bodies(conn, store, items)
+    result = check.submit(conn, store, None, [Proposal("atom", body) for body, _ in made], agent=agent,
+                          origins={"type": "file", "title": "file"})
+    if result.state != "approved":
+        raise Refused("card_rejected", 422)
+    ids = [uuid.UUID(str(r["record_id"])) for r in result.records]
+    with conn.transaction():
+        for atom_id, (_, info) in zip(ids, made):
+            if info:
+                conn.execute("INSERT INTO card_raw (id, atom_id, format, body, agent) VALUES (%s, %s, 'pdf', %s, %s)",
+                             (uuid7(), atom_id, json.dumps(info, ensure_ascii=False), agent))
+    return ids
+
+
+def from_file(conn, store, object_id, n: int, *, agent: str, file: Path | None = None) -> uuid.UUID | None:
+    """Карточка добавленного файла (П5.1) или держатель, который у него уже есть (П5.19)."""
+    object_id = objects.object_uuid(object_id)
+    held = holder(conn, object_id)
+    if held is not None:
+        return held
+    row = conn.execute("SELECT o.original_name, v.digest FROM object o JOIN object_version v ON v.object_id = o.id "
+                       "WHERE o.id = %s AND v.n = %s AND o.kind = 'file'", (object_id, n)).fetchone()
+    if row is None:
+        return None
+    atom_id = _write(conn, store, [(object_id, n, row[0] or "", row[1], file)], agent=agent)[0]
+    try:
+        by_pattern(conn, store, atom_id, agent=agent, file=file)
+    except Exception:                                   # noqa: BLE001 — шаг 1 необязателен: карточка уже есть
+        log.info("the pattern step of a card failed", exc_info=True)
+    return atom_id
+
+
+def _pages(conn, store, payload: dict, file: Path | None) -> tuple[str, str, str, str, str | None]:
+    """(первая, вторая, последняя страница, XMP, самый крупный текст первой страницы) собственного файла карточки.
+    Текст — из object_text, иначе из самого файла (PyMuPDF); без файла и текста — пустые строки."""
+    src = next((s for s in payload.get("sources") or [] if not s.get("quote")
+                and str(s.get("object", "")).startswith("obj:")), None)
+    if src is None:
+        return "", "", "", "", None
+    object_id, n = src["object"][4:], src.get("object_version") or 1
+    if file is None:
+        try:
+            file = objects.locate(conn, store, object_id, n)
+        except (objects.ObjectError, OSError):
+            file = None
+    digest = src.get("digest")
+    rows = dict(conn.execute("SELECT page, text FROM object_text WHERE digest = %s AND (page <= 2 OR page = "
+                             "(SELECT max(page) FROM object_text WHERE digest = %s))", (digest, digest)).fetchall()) \
+        if digest else {}
+    first, second = rows.get(1, ""), rows.get(2, "")
+    last = rows[max(rows)] if rows and max(rows) > 2 else ""
+    xmp, title = "", None
+    if file is not None and file.suffix.lower() == ".pdf":
+        xmp = pdf_info(file).get("xmp", "")
+        try:
+            import pymupdf
+            with pymupdf.open(file) as doc:
+                if not rows and doc.page_count:
+                    first = doc[0].get_text()
+                    second = doc[1].get_text() if doc.page_count > 1 else ""
+                    last = doc[doc.page_count - 1].get_text() if doc.page_count > 2 else ""
+                if doc.page_count:
+                    title = _largest(doc[0].get_text("dict"))
+        except Exception:                               # noqa: BLE001 — нечитаемый файл: образец без него
+            log.info("the first pages are not readable", exc_info=True)
+    return first, second, last, xmp, title
+
+
+def _largest(page: dict) -> str | None:
+    """Самый крупный текст страницы — отрезки самого большого размера, по порядку (5.6, шаг 1). Без букв (шрифт, который
+    не читается, номер страницы) это не название: остаётся название из свойств или имя файла."""
+    spans = [(round(s.get("size", 0), 1), s.get("text", "")) for b in page.get("blocks", [])
+             for line in b.get("lines", []) for s in line.get("spans", []) if s.get("text", "").strip()]
+    if not spans:
+        return None
+    top = max(size for size, _ in spans)
+    text = " ".join(" ".join(t for size, t in spans if size == top).split())
+    return text if len(text) <= 300 and sum(c.isalpha() for c in text) >= 3 else None
+
+
+def by_pattern(conn, store, atom_id, *, agent: str, file: Path | None = None) -> dict:
+    """Шаг 1, по образцу и без сети: XMP, первые две страницы и последняя (литература 5.6). Поля пишутся с
+    происхождением pattern по правилам 5.4: пустое и более слабое (file) — заменяется, поле человека — предложение.
+    Угаданное название карточек не объединяет: ключ title из pattern недоверенный (5.8)."""
+    from . import card_proposals
+    from .cite import patterns
+    row = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (atom_id,)).fetchone()
+    if row is None:
+        return {"written": [], "proposal": None}
+    first, second, last, xmp, title = _pages(conn, store, row[0], file)
+    patch = patterns.find(first, second, last, xmp=xmp, title=title)
+    if not patch:
+        return {"written": [], "proposal": None}
+    return card_proposals.machine(conn, store, atom_id, patch, "pattern", agent=agent)
+
+
+def create_all(conn, store, *, agent: str, limit: int = CREATE_STEP) -> dict:
+    """«Создать»: карточки файлам без держателя (строки «Без карточки»), не больше limit за вызов."""
+    every = [row[0] for row in conn.execute("SELECT id FROM crystal")]
+    with visibility.using(every):
+        rows = conn.execute(
+            "WITH held AS (" + document_list.HELD + "), attached AS (" + document_list.ATTACHED + ") "
+            "SELECT o.id, v.n, coalesce(o.original_name, ''), v.digest FROM object o "
+            "JOIN object_version v ON v.object_id = o.id AND v.n = (SELECT max(n) FROM object_version m "
+            "WHERE m.object_id = o.id) WHERE o.kind = 'file' AND v.digest IS NOT NULL "
+            "AND o.id NOT IN (SELECT object_id FROM held) "
+            "AND " + document_list.LISTED + " "
+            "AND NOT EXISTS (SELECT 1 FROM document_preference dp WHERE dp.object_id = o.id AND dp.archived) "
+            "AND NOT EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = o.id) "
+            "ORDER BY o.id LIMIT %(limit)s", {"retired": document_list.RETIRED, "limit": limit}).fetchall()
+        made = 0
+        for start in range(0, len(rows), 100):
+            made += len(_write(conn, store, [(*r, None) for r in rows[start:start + 100]], agent=agent))
+        return {"created": made, "left": document_list.no_card(conn)}
+
+
+def check_cards(conn, cards_: list[str], *, agent: str) -> int:
+    ids = []
+    for value in cards_:
+        try:
+            ids.append(uuid.UUID(value))
+        except ValueError:
+            raise Refused("invalid_request", 422) from None
+    found = [r[0] for r in conn.execute(
+        "SELECT a.id FROM atom a JOIN atom_current r ON r.atom_id = a.id WHERE a.id = ANY(%s) AND a.kind = 'document' "
+        "AND r.payload ? 'bib' AND a.status <> ALL(%s) AND NOT EXISTS (SELECT 1 FROM remote rm "
+        "WHERE rm.crystal = a.crystal) AND " + visibility.sql("a"), (ids, document_list.RETIRED))]
+    if len(found) != len(set(ids)):
+        raise Refused("not_found", 404)
+    done = 0
+    for atom_id in found:
+        before = conn.execute("SELECT status FROM atom WHERE id = %s", (atom_id,)).fetchone()[0]
+        if before != "verified":
+            records.set_status(conn, "atom", atom_id, "verified", agent=agent, reason="«Верно»")
+            done += 1
+    return done
+
+
+def mark_checked(conn, store, cards_: list[str], *, agent: str) -> dict:
+    """POST /documents/status."""
+    return {"checked": check_cards(conn, cards_, agent=agent)}
+
+
+def parse_identifier(text: str) -> tuple[str, str, str] | None:
+    """(поле bib, значение, вид card_key) для DOI, ISBN, номера arXiv или адреса; иначе None."""
+    from .catalyst.citations import reference
+
+    text = " ".join((text or "").split())
+    if not text or len(text) > 2000:
+        return None
+    if cards.doi(text):
+        return "DOI", cards.doi(text), "doi"
+    if cards.arxiv(text):
+        return "arxiv", cards.arxiv(text), "arxiv"
+    if cards.isbn13(text) and len([c for c in text if c.isdigit()]) in (9, 10, 12, 13):
+        return "ISBN", text, "isbn"
+    url = reference(text)
+    if url and url.startswith(("https://", "http://")):
+        return "URL", url, ""
+    return None
+
+
+def from_identifier(conn, store, text: str, *, agent: str) -> uuid.UUID:
+    """Карточка «Без файла» по идентификатору, происхождение person (5.6); сеть не используется. Карточка с тем же
+    доверенным ключом уже есть — она и возвращается."""
+    got = parse_identifier(text)
+    if got is None:
+        raise Refused("identifier_invalid", 422)
+    field, value, kind = got
+    if kind:
+        key = {"doi": cards.doi, "arxiv": cards.arxiv, "isbn": cards.isbn13}[kind](value)
+        row = conn.execute(
+            "SELECT a.id FROM card_key k JOIN atom a ON a.id = k.atom_id WHERE k.kind = %s AND k.value = %s "
+            "AND k.trusted AND a.status <> ALL(%s) ORDER BY a.id LIMIT 1",
+            (kind, key, list(cards.RETIRED))).fetchone()
+        if row is not None:
+            return row[0]
+    body = {"ref": "@c", "kind": "document", "label": {"ru": value}, "bib": {"type": "document", field: value}}
+    result = check.submit(conn, store, None, [Proposal("atom", body)], agent=agent)
+    if result.state != "approved":
+        raise Refused("card_rejected", 422)
+    return uuid.UUID(str(result.records[0]["record_id"]))
+
+
+# --- «Ещё документ» и «Ещё файл» (6.10, lit-19) ---
+
+PART_FIELDS = ("issued", "publisher", "publisher-place", "language")      # поля сборника, которые берёт его часть
+
+
+def _card(conn, card) -> tuple[uuid.UUID, int, dict]:
+    """(id, номер текущей ревизии, payload) живой карточки или Refused not_found."""
+    try:
+        atom_id = uuid.UUID(str(card).removeprefix("atm:"))
+    except ValueError:
+        raise Refused("not_found", 404) from None
+    row = conn.execute(
+        "SELECT a.id, r.n, r.payload FROM atom a JOIN atom_current r ON r.atom_id = a.id WHERE a.id = %s "
+        "AND a.kind = 'document' AND r.payload ? 'bib' AND a.status <> ALL(%s) AND NOT EXISTS (SELECT 1 FROM remote rm "
+        "WHERE rm.crystal = a.crystal) AND " + visibility.sql("a"), (atom_id, list(cards.RETIRED))).fetchone()
+    if row is None:
+        raise Refused("not_found", 404)
+    return row[0], row[1], row[2]
+
+
+def _own(payload: dict) -> list[dict]:
+    """Собственные источники-файлы карточки (без цитаты)."""
+    return [s for s in payload.get("sources") or []
+            if isinstance(s.get("object"), str) and s["object"].startswith("obj:") and not s.get("quote")]
+
+
+def _range(conn, payload: dict, pages: str, object_id: str | None) -> tuple[dict, str]:
+    """(собственный источник карточки всего файла, диапазон «120-131») или Refused: страниц нет в файле, карточка уже
+    держит часть, файл из нескольких не назван."""
+    span = cards._pages(pages)
+    own = _own(payload)
+    if object_id is None and len({s["object"] for s in own}) > 1:
+        raise Refused("invalid_request", 422)       # several files: the range is of the one named (read-5 pages-1)
+    files = [s for s in own if object_id is None or s["object"].endswith(str(object_id))]
+    if span is None or span[0] < 1 or not files:
+        raise Refused("invalid_request", 422)
+    src = files[0]
+    total = conn.execute("SELECT f.pages FROM object_version v JOIN object_facts f ON f.digest = v.digest "
+                         "WHERE v.object_id = %s AND v.n = %s",
+                         (objects.object_uuid(src["object"]), src.get("object_version"))).fetchone()
+    if total and total[0] and span[1] > total[0]:
+        raise Refused("invalid_request", 422)
+    if cards.part_of(payload, objects.object_uuid(src["object"])) is not None:
+        raise Refused("invalid_request", 422)              # часть части не делается: диапазон — у карточки файла
+    return src, f"{span[0]}-{span[1]}"
+
+
+def own_part(conn, store, card, pages: str, *, agent: str, object_id: str | None = None) -> uuid.UUID:
+    """«Страницы» у одной из карточек, которые держат файл целиком (6.10): диапазон получает сама карточка, новой
+    карточки нет. После этого цитата на её странице получает её, а другой карточке остаётся остальной файл."""
+    atom_id, n, payload = _card(conn, card)
+    src, value = _range(conn, payload, pages, object_id)
+    body = {k: v for k, v in payload.items() if k != "bib_by"}
+    body["sources"] = [{**s, "selectors": [*(s.get("selectors") or []), {"type": "part", "value": value}]}
+                       if s is src else s for s in payload["sources"]]
+    result = check.submit(conn, store, None, [Proposal("atom", body, atom_id, base_revision=n)], agent=agent)
+    if result.state != "approved":
+        raise Refused("card_rejected", 422)
+    return atom_id
+
+
+def part(conn, store, card, pages: str, *, agent: str, object_id: str | None = None) -> uuid.UUID:
+    """«Ещё документ»: карточка диапазона страниц файла карточки card. Её собственный источник цитирует файл с
+    {type: "part", value: "120-131"} — всегда страницы файла; container-title — название карточки всего файла
+    (П6.23). У карточки несколько файлов — object_id называет нужный."""
+    _, _, payload = _card(conn, card)
+    src, value = _range(conn, payload, pages, object_id)
+    whole = payload["bib"]
+    for one in cards.file_cards(conn, objects.object_uuid(src["object"])):
+        if one["part"] == value:
+            return uuid.UUID(one["id"][4:])                # тот же диапазон уже есть — та же карточка
+    title = cards._text(whole.get("title")).strip()
+    bib = {"type": "chapter", **({"container-title": title} if title else {}),
+           **{k: whole[k] for k in PART_FIELDS if whole.get(k)}}
+    # название ставит служба по правилу 5.5: без title — имя файла с диапазоном (cards.own_file)
+    body = {"ref": "@part", "kind": "document", "bib": bib,
+            "sources": [{"object": src["object"], "object_version": src.get("object_version"),
+                         **({"digest": src["digest"]} if src.get("digest") else {}),
+                         "selectors": [{"type": "part", "value": value}]}]}
+    # the check wants a label in the body it gets; the rule of the card gives the same one again when it is written
+    body["label"] = cards.label(bib, None, cards.own_file(conn, body)) or {"ru": value}
+    result = check.submit(conn, store, None, [Proposal("atom", body)], agent=agent)
+    if result.state != "approved":
+        raise Refused("card_rejected", 422)
+    return uuid.UUID(str(result.records[0]["record_id"]))
+
+
+def second_file(conn, store, card, object_id: str, version: int | None = None, *, agent: str) -> bool:
+    """«Ещё файл»: карточка цитирует ещё один файл, который amemo уже знает (скан и текстовый PDF, авторская и
+    издательская копия). Своего пути адрес не принимает. Файл уже у карточки — False, ничего не меняется."""
+    atom_id, n, payload = _card(conn, card)
+    try:
+        oid = objects.object_uuid(object_id)
+    except (ValueError, objects.ObjectError):
+        raise Refused("not_found", 404) from None
+    row = conn.execute(
+        "SELECT v.n, v.digest FROM object o JOIN object_version v ON v.object_id = o.id WHERE o.id = %s "
+        "AND o.kind = 'file' AND v.digest IS NOT NULL AND v.n = coalesce(%s, (SELECT max(m.n) FROM object_version m "
+        "WHERE m.object_id = o.id))", (oid, version)).fetchone()
+    if row is None:
+        raise Refused("not_found", 404)
+    if any(s["object"].endswith(str(oid)) for s in _own(payload)):
+        return False
+    body = {k: v for k, v in payload.items() if k != "bib_by"}
+    body["sources"] = [*(payload.get("sources") or []),
+                       {"object": f"obj:{oid}", "object_version": row[0], "digest": row[1]}]
+    result = check.submit(conn, store, None, [Proposal("atom", body, atom_id, base_revision=n)], agent=agent)
+    if result.state != "approved":
+        raise Refused("card_rejected", 422)
+    _spare_card(conn, atom_id, oid, agent=agent)
+    return True
+
+
+def _spare_card(conn, atom_id: uuid.UUID, oid: uuid.UUID, *, agent: str) -> None:
+    """After «Ещё файл» the file is held by one card (documents-pages-5): the one other whole card of the file in this
+    crystal, made by a machine (not checked, no field of a person), is joined into this card, its values left out
+    where they differ; else the two are offered as a pair. A failure leaves the file added."""
+    from . import card_pairs, merges
+    rows = conn.execute(
+        "SELECT DISTINCT a.id, a.status, r.payload FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
+        "JOIN atom a ON a.id = r.atom_id WHERE s.object_id = %s AND s.quote IS NULL AND a.kind = 'document' "
+        "AND r.payload ? 'bib' AND a.id <> %s AND a.crystal = (SELECT crystal FROM atom WHERE id = %s) "
+        "AND a.status <> ALL(%s)", (oid, atom_id, atom_id, list(cards.RETIRED))).fetchall()
+    if len(rows) != 1:
+        return
+    other, status, body = rows[0]
+    try:
+        if status != "verified" and not any(str(v).startswith("person:") for v in (body.get("bib_by") or {}).values()):
+            me = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (atom_id,)).fetchone()[0]
+            conflicts = merges.plan(me, body, f"atm:{atom_id}", f"atm:{other}")["conflicts"]
+            merges.merge(conn, atom_id, other, agent=agent, choices={c["field"]: "survivor" for c in conflicts})
+            return
+        a, b = card_pairs._card(conn, atom_id), card_pairs._card(conn, other)
+        if a is not None and b is not None:
+            older, newer = sorted((a, b), key=lambda c: (c["created"], str(c["id"])))
+            card_pairs.propose(conn, older, newer, agent=agent)
+    except Exception:                              # noqa: BLE001 — the file is added; the spare card stays
+        log.warning("the spare card of a file was not joined", exc_info=True)
+
+
+# --- «Каталист» (5.6, lit-20): по нажатию «Спросить» первые страницы уходят модели ---
+
+ASK = ("Read the pages of one document below (its first two pages and its last page) and return only one JSON object "
+       "with the CSL-JSON fields printed there: type, title, author and editor as lists of {\"family\", \"given\"}, "
+       "issued as {\"date-parts\": [[year]]}, container-title, publisher, publisher-place, volume, issue, page, "
+       "number, DOI, ISBN. Leave out every field these pages do not show; invent nothing.")
+ASK_CARDS = 40                  # карточек одного нажатия: столько называет строка «Первые страницы 40 файлов…»
+FILL = "fill"
+
+
+def _asked(reply: str) -> dict:
+    """Ответ модели → поля bib: только переменные CSL, очищенные как ответ сети; type — только названный."""
+    from .cite import lookup
+    text = (reply or "").strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+    try:
+        raw = json.loads(text[text.find("{"):text.rfind("}") + 1]) if "{" in text else None
+    except ValueError:
+        raw = None
+    if not isinstance(raw, dict):
+        return {}
+    fields = lookup.clean(raw)
+    if not str(raw.get("type") or "").strip():
+        fields.pop("type", None)
+    return fields
+
+
+def ask(conn, store, atom_id, *, agent: str, generate) -> dict:
+    """«Спросить» (5.6; П11.5): модели уходит текст только первой, второй и последней страницы собственного файла
+    карточки, и только из этого вызова. generate(prompt) -> текст ответа. Пустые поля пишутся с происхождением agent,
+    остальное — предложение agent; поле человека не меняется никогда. Ответ: {"written": [поля], "proposal": id}."""
+    from . import card_proposals
+    atom_id = uuid.UUID(str(atom_id))
+    row = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (atom_id,)).fetchone()
+    if row is None or not cards.is_card(row[0].get("kind"), row[0]):
+        raise Refused("not_found", 404)
+    first, second, last, _xmp, _title = _pages(conn, store, row[0], None)
+    pages = [p for p in (first, second, last) if p.strip()]
+    if not pages:
+        return {"written": [], "proposal": None}
+    fields = _asked(generate(ASK + "\n\n" + json.dumps({"pages": pages}, ensure_ascii=False)))
+    bib = row[0].get("bib") or {}
+    empty = {k: v for k, v in fields.items() if bib.get(k) in (None, "", [])}
+    rest = {k: {"value": v} for k, v in fields.items() if k not in empty and bib.get(k) != v}
+    got = card_proposals.machine(conn, store, atom_id, empty, "agent", agent=agent) if empty \
+        else {"written": [], "proposal": None}
+    if rest:
+        with conn.transaction():
+            pid = card_proposals.offer(conn, atom_id, rest, "agent")
+        got["proposal"] = got["proposal"] or (str(pid) if pid else None)
+    return got
+
+
+def model(conn):
+    """generate(prompt) Каталиста, которого человек подключил в настройках (связующий); не подключён — отказ."""
+    import os
+
+    from .agents import accounts, chat
+    from .maintenance import runs
+    env = os.environ
+    keeper = next((a for a in chat._agents(conn, env, runs.state(conn)) if a["slot"] == "linker" and a["connected"]),
+                  None)
+    if keeper is None or not keeper.get("available"):
+        raise Refused("agent_not_connected", 409)
+    effective = accounts.effective(conn, env)
+    return lambda prompt: chat.completion(keeper["client"], keeper["model"], prompt, effective)
+
+
+def ask_step(conn, ctx, params: dict, cursor):
+    """Шаг работы fill: одна карточка за шаг; сбой одной карточки — шаг неудачный, работа идёт дальше."""
+    ids = params.get("cards") or []
+    i = cursor if isinstance(cursor, int) else 0
+    if i >= len(ids):
+        return i, None
+    try:
+        ask(conn, ctx.store, ids[i], agent=params["by"], generate=model(conn))
+    except Exception:                               # noqa: BLE001 — одна карточка не валит работу
+        log.info("a card was not filled by the Catalyst", exc_info=True)
+        return i + 1, False
+    return i + 1, True
+
+
+def _register() -> None:
+    from . import doc_jobs
+    doc_jobs.register(FILL, ask_step)
+
+
+_register()

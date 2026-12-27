@@ -14,6 +14,7 @@ import { IconButton } from "../../ui/IconButton";
 import { pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import type { Crystal } from "../crystals/choice";
+import { plainMeaning } from "../kinds/shown";
 import { kindLabel } from "../records/RecordList";
 import { Switch } from "../settings/Row";
 import "./parts.css";
@@ -32,7 +33,7 @@ export function KindsDialog({
   const lang = i18n.language;
   const qc = useQueryClient();
   const kinds = useQuery(tw.kinds(crystal.id, true));
-  const vocab = useQuery(q.vocab("kind"));
+  const vocab = useQuery(q.vocab("kind", crystal.id));
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const [asking, setAsking] = useState<string | null>(null);
@@ -51,7 +52,7 @@ export function KindsDialog({
       .map((v) => ({
         code: v.code,
         label: kindLabel(vocab.data, v.code, lang),
-        meaning: pickText(v.definition, lang),
+        meaning: plainMeaning(pickText(v.definition, lang)),
       }))
       .sort(
         (a, b) => Number(!!top?.has(b.code)) - Number(!!top?.has(a.code)) || by.compare(a.label, b.label),
@@ -107,12 +108,7 @@ export function KindsDialog({
               {crystal.name}
             </p>
             {!editable && <p>{t("teamwork.kinds.admin_only")}</p>}
-            {kinds.data &&
-              (kinds.data.restricted ? (
-                <p>{t("teamwork.kinds.objects_always")}</p>
-              ) : (
-                <p>{t("teamwork.kinds.all_allowed")}</p>
-              ))}
+            {kinds.data?.restricted && <p>{t("teamwork.kinds.objects_always")}</p>}
             {failure && (
               <p className="tw-form__error" role="alert">
                 {failure}

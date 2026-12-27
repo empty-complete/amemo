@@ -1,0 +1,50 @@
+{
+  "zotero": {
+    "title": "Zotero",
+    "enable": "Включить",
+    "closed": "Откройте Zotero.",
+    "allow": "Включите доступ в Zotero.",
+    "allow_note": "Zotero откроет библиотеку всем программам этого компьютера.",
+    "version": "Эта версия Zotero не поддержана.",
+    "wsl": "Недоступен из WSL.",
+    "silent": "Zotero не ответил.",
+    "collections": "Коллекции",
+    "whole": "Вся библиотека",
+    "notes": "Заметки и выделения",
+    "new": "Новых: {{count}}",
+    "failed": "Не прочитано: {{count}}",
+    "do": {
+      "read": "Прочитать",
+      "refresh": "Обновить",
+      "open": "В Zotero",
+      "read_files": "Прочитать файлы",
+      "send": "Отправить",
+      "menu": "Zotero"
+    },
+    "changed": "Изменено: {{count}}",
+    "gone": "Ушло: {{count}}",
+    "trash": "В корзине Zotero.",
+    "send": {
+      "title": "Отправить в Zotero",
+      "there": "Уже есть: {{count}}",
+      "files": "Файлы",
+      "do": {
+        "create": "Создать {{count}}",
+        "stored": "С файлами",
+        "linked": "Ссылками",
+        "none": "Без файлов",
+        "files": "Передать файлы"
+      },
+      "size": "{{count}} файлов, {{size}}, лягут в Zotero.",
+      "upload": "Zotero может выгрузить их на свой сервер.",
+      "stay": "Файлы останутся на месте.",
+      "group": "Файлы увидят участники группы.",
+      "created": "Создано: {{count}}.",
+      "not_sent": "Файлы не переданы: {{count}}.",
+      "not_linked": "Файлы не привязаны: {{count}}.",
+      "other": "Это другой Zotero.",
+      "wait": "Zotero просит подождать."
+    },
+    "update": "Обновите Zotero."
+  }
+}

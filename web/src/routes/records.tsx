@@ -1,9 +1,11 @@
-import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
-import { q, type RecordFilter } from "../api/queries";
+import { type RecordFilter, VERSIONS_ROWS } from "../api/queries";
+import { useLibraryAuthor } from "../app/shell/folderTree";
 import { crystalParam } from "../features/crystals/choice";
+import { useKindVocab } from "../features/crystals/kindVocab";
 import { kindLabel, RecordList } from "../features/records/RecordList";
 import { list } from "../features/search/params";
 
@@ -18,6 +20,11 @@ export const Route = createFileRoute("/records")({
     crystal: crystalParam,
     /** Whose records, from the library tree: library, mine, agents or keeper (Catalyst's own notes). */
     author: z.enum(["library", "mine", "agents", "keeper", "memory"]).optional().catch(undefined),
+    /** Records with another version in a cloud crystal: «Показать список» of a crystal's summary. */
+    versions: z
+      .enum(VERSIONS_ROWS as [string, ...string[]])
+      .optional()
+      .catch(undefined),
   }),
   component: Records,
 });
@@ -28,6 +35,19 @@ function Records() {
   const s = Route.useSearch();
   const navigate = Route.useNavigate();
   const { folder } = s;
+  // the author filter of the library acts on the open list too: its counts and the list say the same
+  const [author, setAuthor] = useLibraryAuthor();
+  const applied = useRef(author);
+  const own = s.author === "memory" || !!s.versions;
+  useEffect(() => {
+    if (applied.current === author) return;
+    applied.current = author;
+    if (own) return;
+    navigate({
+      search: (prev) => ({ ...prev, author: author === "all" ? undefined : author }),
+      replace: true,
+    });
+  }, [author, own, navigate]);
   const title =
     folder === "-"
       ? t("folders.unfiled")
@@ -37,7 +57,7 @@ function Records() {
           ? t("library.catalyst")
           : t("folders.all");
   const target = s.kind?.length ? s.target : undefined;
-  const vocab = useQuery({ ...q.vocab("kind"), enabled: !!target });
+  const vocab = useKindVocab(s.crystal ?? null, !!target);
   const kind = target && s.kind?.length === 1 ? s.kind[0] : undefined;
   const filter = {
     target,
@@ -46,28 +66,34 @@ function Records() {
     status: s.status,
     about: s.about,
     author: s.author,
+    versions: s.versions,
   } as RecordFilter;
   return (
     <RecordList
       folder={folder ?? null}
       title={kind ? kindLabel(vocab.data, kind, i18n.language) : title}
       filter={filter}
-      onFilter={(f) =>
+      onFilter={(f) => {
+        // the author's chip was taken off: the library shows every author again too
+        const everyone = "author" in f && !f.author;
+        if (s.author && everyone) setAuthor("all");
         navigate({
           search: (prev) => ({
-            folder: prev.folder,
+            // a versions row is listed on its own: folder and author do not stay with it
+            folder: f.versions ? undefined : prev.folder,
             crystal: prev.crystal,
-            author: prev.author,
+            author: f.versions || everyone ? undefined : prev.author,
             target: f.kind?.length ? f.target : undefined,
             // пустые фильтры не пишутся в адрес
             tag: f.tag?.length ? f.tag : undefined,
             kind: f.kind?.length ? f.kind : undefined,
             status: f.status?.length ? f.status : undefined,
             about: f.about || undefined,
+            versions: f.versions || undefined,
           }),
           replace: true,
-        })
-      }
+        });
+      }}
     />
   );
 }

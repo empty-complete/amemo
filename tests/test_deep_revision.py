@@ -111,8 +111,9 @@ class Audit:
 
 
 @pytest.fixture
-def audit(serve, pg, monkeypatch):
-    client = serve()
+def audit(serve, pg, monkeypatch, tmp_path):
+    # documents of these tests lie in tmp_path without a copy (lit-1): the service reads them there
+    client = serve({"AMEMO_DOCS": str(tmp_path)})
     assert client.post(PREVIEW, json={}).status_code == 403
     client.get("/api/v1/session", headers={"Sec-Fetch-Site": "same-origin"})
     accounts.add(pg, "openai", "Revision account", "fixture-key")
@@ -298,7 +299,8 @@ def test_private_replacement_after_snapshot_and_incomplete_page_do_not_count_as_
     note(pg, "Second", old=b, private=True)
     count = len(audit.calls)
     result = audit.finish(nxt)
-    assert result["coverage"]["atoms"] == nxt["atoms"] - 1 and result["coverage"]["reused"] == 0
+    # plan 04 T3: the repeat takes the page the stopped revision reviewed (First); Second is new work
+    assert result["coverage"]["atoms"] == nxt["atoms"] - 1 and result["coverage"]["reused"] == 1
     # The privacy trigger revokes the entire job epoch. No new call may
     # consume the old consent, even for an unrelated page that stayed visible.
     assert pg.execute("SELECT state FROM catalyst_job WHERE id=%s", (result["job"]["id"],)).fetchone() == (
@@ -308,7 +310,9 @@ def test_private_replacement_after_snapshot_and_incomplete_page_do_not_count_as_
     fresh = audit.preview()
     assert fresh["atoms"] == nxt["atoms"] - 1
     audit.start(fresh)
-    assert audit.finish(fresh)["state"] == "completed"
+    # the privacy trigger moved the epoch: nothing of the old consent is reused, every page is read again
+    done = audit.finish(fresh)
+    assert done["state"] == "completed" and done["coverage"]["reused"] == 0
     assert all(str(b) not in json.dumps(s) for s, _, _ in audit.calls[count:])
     assert any(s["anchor"] == str(a) for s, _, _ in audit.calls[count:])
     assert reports.compare({"claim": "Old"}, None, False) == "unverified"
@@ -934,6 +938,7 @@ def test_a_note_citing_a_hidden_record_skips_only_its_own_unit(audit, pg):
 
 
 
+@pytest.mark.scale(reason="a bound on time or size: by hand before a tag")
 def test_probe_the_start_of_an_incremental_repeat_with_2000_records(audit, pg):
     """A probe on Actions: the start (snapshot, dependencies, reuse) of a repeat over 2000 unchanged records."""
     import time
@@ -1070,3 +1075,128 @@ def test_a_denied_crystal_leaves_the_report_and_the_comparison_at_once(audit, pg
         assert r.json()["coverage"]["atoms"] == 2
         duplicate = [f for f in r.json()["findings"] if f["kind"] == "duplicate"]
         assert [f["members"] for f in duplicate] == [2]
+
+
+def test_a_long_revision_goes_on_for_days_and_a_repeat_takes_the_reviewed_pages(audit, pg, monkeypatch):
+    """Plan 04 T3: a deep revision has a month, not a day: days pass (a moved clock) and the job goes on. When it
+    still ends before its last page, a repeat takes the pages it reviewed and pays only for the rest. An estimate
+    above the day's runs says about how many days it takes, only when every connection is a sign-in: the runs of a
+    day hold back nothing else (review of PR 275, days-for-api-key)."""
+    from amemo.catalyst import tariffs
+    from amemo.catalyst.dispatch import Connection
+
+    for n in range(5):
+        note(pg, f"Long page {n}", body=f"Text of long page {n}.", tags=[f"long{n}"])
+    with monkeypatch.context() as patched:
+        patched.setattr(tariffs, "candidates",
+                        lambda conn: (Connection("signin", "claude-code", "claude-opus-5-5", None, 0, 0, 1),))
+        signin = audit.preview(mode="full")
+    assert signin["max_calls"] == 35 and signin["days"] == 2    # 35 runs, 30 of the 40 a day are for the background
+    offer = audit.preview(mode="full")
+    assert offer["max_calls"] == 35 and "days" not in offer     # an API key is not held back by the runs of a day
+    reply = audit.start(offer)
+    deadline, created = pg.execute("SELECT deadline, created_at FROM catalyst_job WHERE id=%s",
+                                   (reply["id"],)).fetchone()
+    assert (deadline - created).days >= 29
+    reviewed = "SELECT count(*) FROM catalyst_revision_unit WHERE report=%s AND outcome='reviewed'"
+    while not pg.execute(reviewed, (offer["report"],)).fetchone()[0]:
+        assert audit.tick()
+    first = len(audit.calls)
+    # five days later the job is still open and goes on
+    pg.execute("UPDATE catalyst_job SET created_at=created_at-interval '5 days', deadline=deadline-interval '5 days' "
+               "WHERE id=%s", (reply["id"],))
+    assert audit.tick() and len(audit.calls) == first + 1
+    assert pg.execute("SELECT state FROM catalyst_job WHERE id=%s", (reply["id"],)).fetchone()[0] in (
+        "queued", "running")
+    # the month is over before the last page: the job closes with what it reviewed
+    pg.execute("UPDATE catalyst_job SET deadline=now()-interval '1 minute' WHERE id=%s", (reply["id"],))
+    audit.tick()
+    assert pg.execute("SELECT state, ended FROM catalyst_job WHERE id=%s", (reply["id"],)).fetchone() == (
+        "partial", "job_deadline")
+    done = pg.execute(reviewed, (offer["report"],)).fetchone()[0]
+    assert 1 <= done < 5
+    again = audit.client.post(PREVIEW, json={"prior": offer["report"], "mode": "full"})
+    assert again.status_code == 200, again.text
+    repeat = again.json()
+    assert repeat["max_calls"] == (5 - done) * 7
+    before = len(audit.calls)
+    audit.start(repeat)
+    result = audit.finish(repeat)
+    assert result["state"] == "completed" and result["coverage"]["reused"] == done
+    pages = {json.dumps(sorted(i["sources"][0].items())) for i, _, _ in audit.calls[before:]}
+    assert len(pages) == 5 - done          # the reviewed pages are not sent to a model again
+
+
+
+def test_the_checks_without_a_model_are_stored_before_the_first_model_call(audit, pg):
+    """Plan 04 T2 (0080): the structural pass runs at the start; when the first model call fails, the report over
+    HTTP still names the duplicate of the pages no model reviewed."""
+    a = note(pg, "Tin", body="Tin melts at a low temperature.")
+    b = note(pg, "Tin again", body="Tin melts at a low temperature.")
+    from amemo.catalyst.dispatch import Refused
+
+    tried = []
+
+    def refuse(choice, keys, instruction, inputs, parents, attempt):
+        tried.append(attempt)
+        raise Refused("provider_failed")
+
+    audit.state.catalyst_registry.complete = refuse
+    offer = audit.preview([a, b])
+    audit.start(offer)
+    early = audit.client.get(REPORTS + "/" + offer["report"]).json()
+    assert [f["kind"] for f in early["findings"]] == ["duplicate"]
+    # «Проверено без модели» counts the pages that went through the checks, not the pages a model finished
+    assert early["coverage"]["structural"] == 2
+    for _ in range(4):
+        audit.tick()
+    assert tried, "the model was called and failed"
+    report = audit.client.get(REPORTS + "/" + offer["report"]).json()
+    (duplicate,) = [f for f in report["findings"] if f["kind"] == "duplicate"]
+    assert duplicate["structural"] and {s["atom"] for s in duplicate["evidence"]} == {str(a), str(b)}
+
+
+def _stop_after_one_page(audit, pg, offer):
+    """Start a revision, let a model review a page, then let its month run out: it ends partial before its end."""
+    reply = audit.start(offer)
+    reviewed = "SELECT count(*) FROM catalyst_revision_unit WHERE report=%s AND outcome='reviewed'"
+    while not pg.execute(reviewed, (offer["report"],)).fetchone()[0]:
+        assert audit.tick()
+    pg.execute("UPDATE catalyst_job SET deadline=now()-interval '1 minute' WHERE id=%s", (reply["id"],))
+    audit.tick()
+    assert pg.execute("SELECT state FROM catalyst_job WHERE id=%s", (reply["id"],)).fetchone() == ("partial",)
+    done = pg.execute(reviewed, (offer["report"],)).fetchone()[0]
+    assert 1 <= done < 5
+    return done
+
+
+def test_checking_changes_after_a_stopped_full_revision_keeps_the_pages_of_the_completed_one(audit, pg):
+    """Review of PR 275 (full-repeat-reuses): with a completed revision, a full one stopped after a page does not
+    replace it as the source of «Проверить изменения»: every unchanged page comes from the completed baseline."""
+    for n in range(5):
+        note(pg, f"Base page {n}", body=f"Text of base page {n}.", tags=[f"base{n}"])
+    first = audit.preview(mode="full")
+    audit.start(first)
+    assert audit.finish(first)["state"] == "completed"
+    full = audit.client.post(PREVIEW, json={"prior": first["report"], "mode": "full"}).json()
+    _stop_after_one_page(audit, pg, full)
+    check = audit.client.post(PREVIEW, json={"prior": first["report"], "mode": "incremental"})
+    assert check.status_code == 200, check.text
+    before = len(audit.calls)
+    audit.start(check.json())
+    result = audit.finish(check.json())
+    assert result["coverage"]["reused"] == 5 and len(audit.calls) == before
+
+
+def test_the_estimate_of_a_repeat_is_never_below_what_it_reads(audit, pg):
+    """Review of PR 275 (repeat-estimate-understated): when a page changed since a revision stopped (here a new
+    record), the repeat cannot know which neighbours go to a model again, so «Вызовов до» counts every page."""
+    for n in range(5):
+        note(pg, f"Stop page {n}", body=f"Text of stop page {n}.", tags=[f"stop{n}"])
+    offer = audit.preview(mode="full")
+    done = _stop_after_one_page(audit, pg, offer)
+    same = audit.client.post(PREVIEW, json={"prior": offer["report"], "mode": "full"}).json()
+    assert same["max_calls"] == (5 - done) * 7          # nothing changed: the reviewed pages are taken
+    note(pg, "Stop page 5", body="Text of stop page 5.", tags=["stop5"])
+    changed = audit.client.post(PREVIEW, json={"prior": offer["report"], "mode": "full"}).json()
+    assert changed["atoms"] == 6 and changed["max_calls"] == 6 * 7

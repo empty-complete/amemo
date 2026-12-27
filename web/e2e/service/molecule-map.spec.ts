@@ -144,7 +144,7 @@ test("the group on the ordinary map: only visible members and real links, stable
   await page.screenshot({ path: info.outputPath("group-2d.png") });
 
   // author scope «Mine»: the model's record and its link leave the highlight, the rest stay in place
-  await pickAuthor(page, "Мои");
+  await pickAuthor(page, "Я");
   await expect(page).toHaveURL(/author=mine/);
   await expect(page).toHaveURL(/molecule=/);
   await expect.poll(() => members(page)).toEqual([s.question, s.answer].sort());

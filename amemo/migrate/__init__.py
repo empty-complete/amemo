@@ -31,8 +31,8 @@ SKIP_DIRS = frozenset({".obsidian", ".trash", ".git"})
 
 
 class MigrationError(ValueError):
-    """Источник не читается или вызов неверен. code: invalid (не папка, нет заметок, неверный путь), not_found
-    (нет такой папки), too_large (сверх пределов распаковки)."""
+    """Источник не читается или вызов неверен. code: invalid (не выгрузка или повреждена), path (путь не полный),
+    no_folder (нет такой папки), empty (нет заметок), not_found (нет файла), too_large (сверх пределов распаковки)."""
 
     def __init__(self, message: str, *, code: str = "invalid"):
         super().__init__(message)
@@ -86,7 +86,8 @@ class Note:
 @dataclass
 class Source:
     """Что источник отдал записи: заметки, вложения, ссылки в никуда (путь заметки, как записана), неиспользуемые
-    вложения, то, что не переносится (вид → число файлов или вхождений), предупреждения и предлагаемое имя кристалла."""
+    вложения, то, что не переносится (вид → число файлов или вхождений), предупреждения и предлагаемое имя кристалла.
+    in_place — источник прочитан из своей папки на этом компьютере: документы остаются в ней (writer.stays)."""
     kind: str                               # obsidian, notion, evernote
     name: str
     notes: list[Note] = field(default_factory=list)
@@ -95,6 +96,7 @@ class Source:
     unused: list[str] = field(default_factory=list)          # вложения, на которые не ссылается ни одна заметка
     unsupported: dict[str, int] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
+    in_place: bool = False
 
 
 def _nfc(text):
@@ -181,14 +183,14 @@ def digest(data: bytes) -> str:
 def folder_root(path) -> Path:
     """Папка источника по пути с этой машины: абсолютный путь к существующей папке; иначе MigrationError."""
     if not isinstance(path, str) or not path.strip() or "\x00" in path:
-        raise MigrationError("path: the absolute path of a folder is required")
+        raise MigrationError("path: the absolute path of a folder is required", code="path")
     root = Path(path.strip()).expanduser()
     if not root.is_absolute():
-        raise MigrationError(f"{path}: an absolute path is required")
+        raise MigrationError(f"{path}: an absolute path is required", code="path")
     if not root.exists():
-        raise MigrationError(f"{path}: no such folder", code="not_found")
+        raise MigrationError(f"{path}: no such folder", code="no_folder")
     if not root.is_dir():
-        raise MigrationError(f"{path}: not a folder")
+        raise MigrationError(f"{path}: not a folder", code="no_folder")
     return root.resolve()
 
 

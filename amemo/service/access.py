@@ -104,6 +104,11 @@ HTTP: dict[tuple[str, str], Rule] = {
     # «Новое» командного кристалла — читатель (только то, что он и так может открыть); отметку «прочитано» двигает
     # только сам человек: модель (X-Amemo-Agent) — 403
     ("GET", f"{V}/crystals/{{id}}/news"): R, ("POST", f"{V}/crystals/{{id}}/read"): _r(READER, person=True),
+    # канал «сейчас» («Сейчас», «Адреса»): поток, посылки и список «кто правит» — только человек; читателю — beat
+    ("GET", f"{V}/live"): _r(READER, person=True), ("POST", f"{V}/live"): _r(READER, person=True),
+    ("GET", f"{V}/live/editing"): _r(READER, person=True),
+    ("GET", f"{V}/live/drafts"): DEV, ("GET", f"{V}/live/drafts/{{ref}}"): DEV,
+    ("PUT", f"{V}/live/drafts/{{ref}}"): DEV, ("DELETE", f"{V}/live/drafts/{{ref}}"): DEV,
     # синхронизация: журнал, состояние и файлы командного кристалла — читателю (то же, что /records и /history)
     ("GET", f"{V}/sync/state"): R, ("GET", f"{V}/sync/changes"): R, ("GET", f"{V}/sync/objects/{{digest}}"): R,
     # подборка наружу — чтение; скачивание — только своей (api.bundle_download сверяет владельца-токен)
@@ -122,6 +127,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/tasks"): M,
     # синхронизация: новые записи и связи участника — тот же check.submit от его имени, что POST /submit
     ("PUT", f"{V}/sync/objects/{{digest}}"): M, ("POST", f"{V}/sync/push"): M,
+    # «Забрать файл» (lit-31): отправитель или администратор (sync_docs.take_back); только человек
+    ("DELETE", f"{V}/sync/objects/{{digest}}"): _r(MEMBER, person=True),
     # отменить пакет: участник — свой, администратор — любой
     ("POST", f"{V}/changesets/{{id}}/revert"): _r(MEMBER, person=True, scope="own_changeset"),
     # дубликаты (спецификация 2026-12-15-amemo-duplicates-design): видеть похожие и предложенный текст — читателю;
@@ -135,7 +142,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/merges/{{id}}/undo"): _r(MEMBER, person=True, scope="own_merge"),
     ("POST", f"{V}/records/{{ref}}/merge/undo"): _r(MEMBER, person=True, scope="own_merge_record"),
     # только администратор: виды записей, имя и состав кристаллов, структура папок, импорт, обновления, копии
-    ("POST", f"{V}/crystals"): A, ("PATCH", f"{V}/crystals/{{id}}"): A, ("POST", f"{V}/crystals/{{id}}/atoms"): A,
+    ("POST", f"{V}/crystals"): A, ("POST", f"{V}/crystals/defaults"): OWN, ("PATCH", f"{V}/crystals/{{id}}"): A, ("POST", f"{V}/crystals/{{id}}/atoms"): A,
     ("POST", f"{V}/crystals/{{id}}/merge"): A, ("POST", f"{V}/folders"): A,
     # разрешённые и личные виды кристалла (участники получают список с синхронизацией, GET /sync/state)
     ("GET", f"{V}/crystals/{{id}}/kinds"): A, ("PUT", f"{V}/crystals/{{id}}/kinds"): A,
@@ -146,11 +153,35 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/updates"): A, ("PUT", f"{V}/updates"): A, ("POST", f"{V}/updates/check"): A,
     ("POST", f"{V}/updates/install"): A, ("POST", f"{V}/updates/retry"): A, ("GET", f"{V}/backups"): A,
     # команда: свои устройства — любой участник; состав, приглашения и журнал — администратор
-    ("GET", f"{V}/team/members"): A, ("PATCH", f"{V}/team/members/{{uid}}"): A,
-    ("DELETE", f"{V}/team/members/{{uid}}"): A, ("GET", f"{V}/team/invitations"): A,
-    ("POST", f"{V}/team/invitations"): _r(READER, person=True), ("DELETE", f"{V}/team/invitations/{{id}}"): A,
+    # участник, не администратор, видит и меняет свои строки (http_team._mine, «Кто приглашает»)
+    ("GET", f"{V}/team/members"): _r(READER, person=True), ("PATCH", f"{V}/team/members/{{uid}}"): A,
+    ("DELETE", f"{V}/team/members/{{uid}}"): A, ("GET", f"{V}/team/invitations"): _r(READER, person=True),
+    ("POST", f"{V}/team/invitations"): _r(READER, person=True),
+    ("DELETE", f"{V}/team/invitations/{{id}}"): _r(READER, person=True),
     ("GET", f"{V}/team/tokens"): _r(READER, person=True), ("DELETE", f"{V}/team/tokens/{{id}}"): _r(READER, person=True),
-    ("GET", f"{V}/team/log"): A,
+    ("POST", f"{V}/team/tokens"): _r(READER, person=True), ("POST", f"{V}/team/tokens/revoke"): _r(READER, person=True),
+    ("GET", f"{V}/team/settings"): _r(READER, person=True), ("PUT", f"{V}/team/settings"): A,
+    ("POST", f"{V}/team/admit"): A,                       # «Впустить» после восстановления из копии (net-10)
+    # страница кристалла, ссылки, соседи и владелец («Кристаллы», net-8): читает любой участник и токен агента;
+    # меняет администратор-человек; страница за ссылкой — без входа, под общим пределом
+    ("GET", f"{V}/about"): R, ("PUT", f"{V}/about"): A, ("GET", f"{V}/about/links"): A,
+    ("POST", f"{V}/about/links"): A, ("DELETE", f"{V}/about/links/{{lid}}"): A, ("PUT", f"{V}/about/owner"): A,
+    ("PUT", f"{V}/about/moved"): A, ("GET", f"{V}/about/moved"): PUBLIC,
+    ("POST", f"{V}/about/look"): PUBLIC, ("GET", "/about"): PUBLIC,
+    # заявки (net-14, amemo/service/http_asks.py): просят без входа, под общим пределом; отвечает администратор
+    ("POST", f"{V}/asks"): PUBLIC, ("POST", f"{V}/asks/look"): PUBLIC, ("POST", f"{V}/asks/withdraw"): PUBLIC,
+    ("GET", f"{V}/team/asks"): A, ("POST", f"{V}/team/asks/{{aid}}"): A,
+    ("GET", f"{V}/neighbours"): _r(READER, person=True), ("POST", f"{V}/neighbours"): A,
+    ("DELETE", f"{V}/neighbours/{{nid}}"): A,
+    ("GET", f"{V}/team/log"): A, ("GET", f"{V}/team/authors"): A, ("PUT", f"{V}/team/me"): _r(READER, person=True),
+    # ключи людей (net-6): свои id и компьютеры — сам человек любой роли, токеном человека; «Новые id» — администратор
+    ("GET", f"{V}/sync/keys"): _r(READER, person=True), ("PUT", f"{V}/sync/keys"): _r(READER, person=True),
+    # визитки (net-12, amemo/service/http_people.py): список и своя визитка — человеку, не агенту
+    ("GET", f"{V}/people/cards"): _r(READER, person=True), ("PUT", f"{V}/people/cards"): _r(READER, person=True),
+    ("DELETE", f"{V}/people/cards/me"): _r(READER, person=True),
+    ("DELETE", f"{V}/team/people/{{id}}"): A, ("PUT", f"{V}/team/people/{{id}}"): A,
+    ("GET", f"{V}/team/people"): A, ("PUT", f"{V}/team/people"): A,
+    ("GET", f"{V}/team/ids"): A, ("POST", f"{V}/team/ids/{{uid}}"): A,
     # выключено: Каталист и обслуживание
     ("POST", f"{V}/catalyst/revision/preview"): CAT, ("GET", f"{V}/catalyst/reports"): CAT,
     ("GET", f"{V}/catalyst/reports/{{id:uuid}}"): CAT, ("DELETE", f"{V}/catalyst/reports/{{id:uuid}}"): CAT,
@@ -159,8 +190,52 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/catalyst/research/browser"): CAT, ("PUT", f"{V}/catalyst/research/browser"): CAT,
     ("GET", f"{V}/documents/{{id:uuid}}/graph"): OWN,
     ("GET", f"{V}/documents"): OWN, ("GET", f"{V}/documents/{{id:uuid}}"): OWN,
+    # документы и их карточки (lit-15): только человек своей службы
+    ("GET", f"{V}/documents/types"): OWN, ("GET", f"{V}/documents/{{id:uuid}}/proposals"): OWN,
+    **{("POST", f"{V}/documents/{end}"): OWN for end in ("proposals/accept", "proposals/decline", "status", "cards",
+                                                         "remove")},
+    # «Добавить» и «Для AI» (lit-6): путь или билет окна выбора — только человек своей службы; на сервере команды нет
+    ("POST", f"{V}/documents/add"): OWN, ("PUT", f"{V}/objects/{{id}}/agents"): OWN,
+    # работы со счётом (lit-7): папка документов и другие; на сервере команды нет
+    ("GET", f"{V}/documents/jobs"): OWN, ("POST", f"{V}/documents/jobs/{{id:uuid}}/stop"): OWN,
+    ("POST", f"{V}/documents/jobs/{{id:uuid}}/continue"): OWN,
+    # файлы без пути (lit-8): «Указать папку», «Сохранить», «Удалить»; на сервере команды нет
+    ("POST", f"{V}/documents/find"): OWN, ("POST", f"{V}/documents/find/apply"): OWN,
+    ("GET", f"{V}/documents/held"): OWN,
+    ("GET", f"{V}/documents/requests"): OWN, ("POST", f"{V}/documents/requests/{{id:uuid}}/accept"): OWN,
+    ("POST", f"{V}/documents/requests/{{id:uuid}}/decline"): OWN,
+    ("POST", f"{V}/documents/held/save"): OWN, ("DELETE", f"{V}/documents/held/{{digest}}"): OWN,
+    # список литературы (литература 8.4): вещь своего amemo, на сервере команды литература выключена
+    ("POST", f"{V}/references/list"): LOC, ("GET", f"{V}/references/styles"): LOC,
+    ("GET", f"{V}/references/list/{{id:uuid}}"): LOC,
+    # текст страниц (lit-11): «Забыть текст», «Забыть лишний», размер, окружение цитаты
+    ("POST", f"{V}/objects/{{id}}/forget-text"): OWN, ("GET", f"{V}/objects/{{id}}/around"): OWN,
+    ("GET", f"{V}/documents/text"): OWN, ("POST", f"{V}/documents/text/forget-unused"): OWN,
+    # файл переехал или изменился (lit-9): «Указать», «Проверить файлы»
+    ("POST", f"{V}/objects/{{id}}/versions/{{n}}/place"): OWN, ("POST", f"{V}/documents/check"): OWN,
+    # копии по нажатию (lit-10a): «Хранить копию», «Убрать копию», «Убрать копии»
+    ("POST", f"{V}/objects/{{id}}/versions/{{n}}/copy"): OWN, ("DELETE", f"{V}/objects/{{id}}/versions/{{n}}/copy"): OWN,
+    ("POST", f"{V}/documents/copies/remove"): OWN,
+    # файл облачного кристалла (lit-31): «Открыть» берёт байты в кэш просмотра; «Убрать» и «Оставить» копию
+    ("POST", f"{V}/objects/{{id}}/versions/{{n}}/view"): OWN, ("POST", f"{V}/objects/{{id}}/taken"): OWN,
+    # копии в настройках и бэкап с файлами (lit-10b): счёт, «Убрать копии», «Сделать бэкап» с экрана
+    ("GET", f"{V}/documents/copies"): OWN, ("GET", f"{V}/documents/copies/preview"): OWN,
+    ("GET", f"{V}/backups/outside"): OWN, ("POST", f"{V}/backups/snapshot"): OWN,
+    **{("POST", f"{V}/documents/{end}"): OWN for end in ("lookup", "lookup/apply", "retractions/check")},
+    ("POST", f"{V}/documents/fill"): OWN,
+    # таблица «Стили» (литература 8.7): своя вещь этого компьютера, на сервере команды нет
+    ("GET", f"{V}/references/styles/find"): LOC, ("POST", f"{V}/references/styles"): LOC,
+    ("POST", f"{V}/references/styles/fetch"): LOC, ("POST", f"{V}/references/styles/restore"): LOC,
+    # экспорт карточек (литература 8.1): файлы и пути этого компьютера, на сервере команды нет
+    ("POST", f"{V}/references/export"): LOC, ("GET", f"{V}/references/files"): LOC,
+    ("POST", f"{V}/references/files"): LOC, ("DELETE", f"{V}/references/files/{{id:uuid}}"): LOC,
+    ("POST", f"{V}/references/files/{{id:uuid}}/refresh"): LOC,
+    ("POST", f"{V}/references/import/inspect"): LOC, ("POST", f"{V}/references/import"): LOC,
+    ("POST", f"{V}/references/import/{{id:uuid}}/undo"): LOC, ("POST", f"{V}/references/import/{{id:uuid}}/files"): LOC,
+    ("DELETE", f"{V}/references/styles/{{id}}"): LOC, ("POST", f"{V}/references/styles/{{id}}/undo"): LOC,
     ("GET", f"{V}/documents/{{id:uuid}}/atoms"): OWN, ("GET", f"{V}/documents/{{id:uuid}}/revisions/{{revision:uuid}}/candidates"): OWN,
-    **{("POST", f"{V}/documents/{{id:uuid}}/{end}"): OWN for end in ("versions", "attachments", "preference", "open", "reveal")},
+    **{("POST", f"{V}/documents/{{id:uuid}}/{end}"): OWN for end in ("versions", "attachments", "preference", "open", "reveal",
+                                                                      "parts", "files")},
     ("POST", f"{V}/catalyst/dialogue"): CAT, ("POST", f"{V}/catalyst/dialogue/context"): CAT,
     ("POST", f"{V}/catalyst/dialogue/preview"): CAT, ("GET", f"{V}/catalyst/dialogue/mentions"): CAT,
     ("GET", f"{V}/catalyst/dialogue/badge"): CAT,
@@ -215,17 +290,24 @@ HTTP: dict[tuple[str, str], Rule] = {
     # выключено: программы этой машины и их подключение к amemo (amemo/service/http_connections.py)
     ("GET", f"{V}/connections"): DEV, ("POST", f"{V}/connections/connect"): DEV,
     ("POST", f"{V}/connections/check"): DEV, ("POST", f"{V}/connections/wizard"): DEV,
+    ("POST", f"{V}/connections/disconnect"): DEV,
     # выключено: синхронизация и публикация подключённого кристалла — действия устройства участника
     ("POST", f"{V}/crystals/{{id}}/sync"): DEV, ("POST", f"{V}/crystals/{{id}}/publish"): DEV,
+    ("DELETE", f"{V}/crystals/{{id}}/files/{{digest}}"): DEV,
     # выключено: подключение командного кристалла, что будет при выключении и отключении, состояние записей копии,
     # предпросмотр публикации и раздел «Команда» подключённого кристалла — всё это делает amemo участника
-    ("POST", f"{V}/remotes/preview"): LOC, ("POST", f"{V}/remotes"): LOC, ("POST", f"{V}/remotes/finish"): LOC, ("DELETE", f"{V}/crystals/{{id}}/remote"): LOC,
+    ("POST", f"{V}/remotes/preview"): LOC, ("POST", f"{V}/remotes"): LOC, ("POST", f"{V}/remotes/finish"): LOC,
+    ("GET", f"{V}/asks"): LOC, ("DELETE", f"{V}/asks/{{aid}}"): LOC, ("POST", f"{V}/asks/{{aid}}/connect"): LOC,
+    ("GET", f"{V}/crystals/{{id}}/team/asks"): LOC, ("POST", f"{V}/crystals/{{id}}/team/asks/{{aid}}"): LOC,
+    ("POST", f"{V}/remotes/key"): LOC, ("POST", f"{V}/crystals/{{id}}/remote/key"): LOC,
+    ("POST", f"{V}/crystals/{{id}}/team/admit"): LOC,
+    ("POST", f"{V}/remotes/pair"): LOC, ("POST", f"{V}/identity/computers/link"): LOC, ("DELETE", f"{V}/crystals/{{id}}/remote"): LOC,
     ("GET", f"{V}/crystals/{{id}}/sync/plan"): LOC, ("GET", f"{V}/crystals/{{id}}/sync/records"): LOC,
     ("POST", f"{V}/crystals/{{id}}/publish/preview"): LOC, ("POST", f"{V}/records/{{ref}}/personal-copy"): LOC,
     # версии одной записи (спецификация 2026-12-23-amemo-record-versions-design): свою версию ведёт, обновляет,
     # объединяет, отправляет и отменяет amemo участника — на сервере команды этих путей нет
     **{("POST", f"{V}/records/{{ref}}/versions/{end}"): LOC
-       for end in ("merge/preview", "merge", "take", "keep", "own", "send/preview", "send", "different")},
+       for end in ("merge/preview", "merge", "take", "keep", "own", "send/preview", "send", "different", "one")},
     ("POST", f"{V}/versions/undo"): LOC, ("GET", f"{V}/crystals/{{id}}/versions"): LOC,
     ("POST", f"{V}/crystals/{{id}}/versions"): LOC,
     ("GET", f"{V}/crystals/{{id}}/team/members"): LOC, ("PATCH", f"{V}/crystals/{{id}}/team/members/{{uid}}"): LOC,
@@ -233,13 +315,53 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/crystals/{{id}}/team/invitations"): LOC,
     ("DELETE", f"{V}/crystals/{{id}}/team/invitations/{{iid}}"): LOC, ("GET", f"{V}/crystals/{{id}}/team/tokens"): LOC,
     ("DELETE", f"{V}/crystals/{{id}}/team/tokens/{{tid}}"): LOC, ("GET", f"{V}/crystals/{{id}}/team/log"): LOC,
+    ("GET", f"{V}/crystals/{{id}}/team/authors"): LOC, ("PUT", f"{V}/crystals/{{id}}/team/me"): LOC,
+    ("POST", f"{V}/crystals/{{id}}/team/tokens"): LOC, ("POST", f"{V}/crystals/{{id}}/team/tokens/revoke"): LOC,
+    ("GET", f"{V}/crystals/{{id}}/team/settings"): LOC, ("PUT", f"{V}/crystals/{{id}}/team/settings"): LOC,
+    ("GET", f"{V}/crystals/{{id}}/team/ids"): LOC, ("POST", f"{V}/crystals/{{id}}/team/ids/{{uid}}"): LOC,
+    ("GET", f"{V}/crystals/{{id}}/about"): LOC, ("PUT", f"{V}/crystals/{{id}}/about"): LOC,
+    ("GET", f"{V}/crystals/{{id}}/about/links"): LOC, ("POST", f"{V}/crystals/{{id}}/about/links"): LOC,
+    ("DELETE", f"{V}/crystals/{{id}}/about/links/{{lid}}"): LOC, ("PUT", f"{V}/crystals/{{id}}/about/owner"): LOC,
+    ("POST", f"{V}/crystals/{{id}}/about/moved"): LOC, ("POST", f"{V}/crystals/{{id}}/moved"): LOC,
+    ("POST", f"{V}/crystals/{{id}}/neighbours"): LOC, ("DELETE", f"{V}/crystals/{{id}}/neighbours/{{nid}}"): LOC,
+    ("POST", f"{V}/crystals/{{id}}/neighbours/{{nid}}/look"): LOC,
+    # «кратко» (net-9, amemo/service/http_far.py): a crystal kept without its copy, read by a person's click
+    ("GET", f"{V}/crystals/{{id}}/far/records"): LOC, ("GET", f"{V}/crystals/{{id}}/far/records/{{wire}}"): LOC,
+    ("POST", f"{V}/crystals/{{id}}/far/records/{{wire}}/own"): LOC, ("GET", f"{V}/crystals/{{id}}/far/recent"): LOC,
+    ("GET", f"{V}/crystals/{{id}}/far/objects/{{digest}}"): LOC, ("GET", f"{V}/search/far"): LOC,
+    ("POST", f"{V}/search/far"): LOC,
+    ("DELETE", f"{V}/crystals/{{id}}/team/people/{{card}}"): LOC,
+    ("PUT", f"{V}/crystals/{{id}}/team/people/{{card}}"): LOC,
     # выключено: подтверждение привязки проекта — дело человека своего устройства, в его приложении
     ("GET", f"{V}/projects"): DEV, ("POST", f"{V}/projects/decide"): DEV, ("POST", f"{V}/projects/bind"): DEV,
     ("POST", f"{V}/projects/unbind"): DEV,
     # выключено: человек своей службы — его имя и uid (на сервере команды их ведут приглашения)
     ("GET", f"{V}/identity"): DEV, ("PATCH", f"{V}/identity"): DEV, ("POST", f"{V}/identity/adopt"): DEV,
+    # личный ключ (net-5, amemo/service/http_identity.py): секрет есть только в своём amemo — на сервере этих путей нет
+    **{("POST", f"{V}/identity/{end}"): LOC
+       for end in ("window", "make", "id", "save", "saved", "words", "words/check", "enter", "new",
+                   "computers/{key}/mine", "computers/{key}/revoke")},
+    # «Люди» (net-4, amemo/service/http_people.py): решения человека о других живут только в своём amemo
+    ("GET", f"{V}/people"): LOC, ("GET", f"{V}/people/{{who}}"): LOC, ("PATCH", f"{V}/people/{{who}}"): LOC,
+    ("DELETE", f"{V}/people/{{who}}"): LOC, ("POST", f"{V}/people/{{who}}/return"): LOC,
+    ("POST", f"{V}/people/{{who}}/one"): LOC, ("DELETE", f"{V}/people/{{who}}/one"): LOC,
+    ("POST", f"{V}/people/{{who}}/apart"): LOC,
+    # своя визитка (net-12): черновик, «Показать», «Убрать»
+    ("GET", f"{V}/people/me"): LOC, ("PUT", f"{V}/people/me"): LOC, ("POST", f"{V}/people/me/show"): LOC,
+    ("POST", f"{V}/people/me/remove"): LOC, ("POST", f"{V}/people/me/deny"): LOC,
+    ("DELETE", f"{V}/people/me/before"): LOC, ("POST", f"{V}/people/clear"): LOC, ("PUT", f"{V}/people/settings"): LOC,
+    ("GET", f"{V}/crystals/{{id}}/team/people"): LOC, ("PUT", f"{V}/crystals/{{id}}/team/people"): LOC,
     # выключено: папка документов, смысловой поиск и распознавание сканов — настройки установки своего устройства
+    # Zotero по желанию (литература 9, lit-34a): Zotero этого компьютера, на сервере команды выключено
+    ("GET", f"{V}/zotero"): OWN, ("PUT", f"{V}/zotero"): OWN, ("GET", f"{V}/zotero/collections"): OWN,
+    ("POST", f"{V}/zotero/pick"): OWN, ("POST", f"{V}/zotero/read"): OWN,
+    ("POST", f"{V}/zotero/read-files"): OWN, ("POST", f"{V}/zotero/read-file"): OWN,
+    ("POST", f"{V}/zotero/send/preview"): OWN,
+    ("POST", f"{V}/zotero/send"): OWN, ("POST", f"{V}/zotero/send/files"): OWN,
+    # выделения (литература 9.5, lit-36): выбор человека его amemo, инструментам программ не отдаются
+    ("GET", f"{V}/documents/{{id:uuid}}/highlights"): OWN, ("POST", f"{V}/highlights/{{id}}/record"): OWN,
     ("GET", f"{V}/settings/documents"): DEV, ("PUT", f"{V}/settings/documents"): DEV,
+    ("POST", f"{V}/settings/documents/model"): DEV,
     # доступ из облачных чатов (http_cloud): только у личной службы
     **{key: CLD for key in (
         ("GET", "/.well-known/oauth-protected-resource"), ("GET", "/.well-known/oauth-protected-resource/mcp"),
@@ -266,9 +388,11 @@ FEATURES: dict[str, tuple[str, str]] = {
     "crystals_edit": ("POST", f"{V}/crystals"), "crystals_move": ("POST", f"{V}/crystals/{{id}}/atoms"),
     "kinds_edit": ("PUT", f"{V}/packs/mine/templates/{{code}}"), "bundles_import": ("POST", f"{V}/bundles/import"),
     "migrations": ("POST", f"{V}/migrations"), "updates": ("GET", f"{V}/updates"), "backups": ("GET", f"{V}/backups"),
-    "team_admin": ("GET", f"{V}/team/members"), "team_log": ("GET", f"{V}/team/log"),
+    "team_admin": ("PATCH", f"{V}/team/members/{{uid}}"),   # GET members — и участнику: свои приглашённые
+    "team_log": ("GET", f"{V}/team/log"),
     "remotes": ("POST", f"{V}/remotes"), "sync": ("POST", f"{V}/crystals/{{id}}/sync"),
     "publish": ("POST", f"{V}/crystals/{{id}}/publish"), "documents": ("GET", f"{V}/settings/documents"),
+    "live": ("GET", f"{V}/live"),
 }
 
 
@@ -278,6 +402,8 @@ def off_features(principal: team.Principal | None, *, model: bool) -> list[str]:
                   if decide(HTTP.get(key), principal, model=model, what=name) is not None)
 
 TOOLS: dict[str, Rule] = {
+    "amemo_references": LOC,        # список литературы: литература — вещь своего amemo (литература 8.4)
+    "amemo_document": LOC,          # карточка и текст документа (литература 11.1): только своему amemo
     **{name: R for name in ("amemo_search", "amemo_similar", "amemo_timeline", "amemo_get", "amemo_card",
                             "amemo_browse", "amemo_explore", "amemo_explorer_view", "amemo_graph_roles",
                             "amemo_graph_bridge", "amemo_vocab", "amemo_object_status", "amemo_tasks",
@@ -354,10 +480,14 @@ CLOUD_NEVER = frozenset({
     "amemo_duplicate_propose", "amemo_enrich_propose", "amemo_enrich_queue", "amemo_enrich_review", "amemo_hook",
     "amemo_keeper_lesson", "amemo_keeper_note", "amemo_link_changes", "amemo_link_propose",
     "amemo_link_review_claim", "amemo_link_review_release", "amemo_link_review_resolve", "amemo_mark_object",
-    "amemo_object_status", "amemo_review_claim", "amemo_review_recommend", "amemo_review_release",
+    "amemo_object_status", "amemo_references", "amemo_review_claim", "amemo_review_recommend", "amemo_review_release",
+    "amemo_document",
     "amemo_review_resolve", "amemo_task_cancel", "amemo_task_claim", "amemo_task_done", "amemo_task_release",
     "amemo_tasks", "amemo_verify_queue", "amemo_verify_record",
 })
+# closed to cloud chats, but limited by the visible crystals themselves (visibility.sql): a local session keeps them
+# when another crystal is only read, removed or closed to AI (programs-6)
+CLOUD_NEVER_VISIBLE = frozenset({"amemo_document"})
 CLOUD_RESOURCES = frozenset({"ui://amemo/atom-explorer-v2.html", "ui://amemo/atom-explorer-v1.html"})
 # навыки (skill://ИМЯ/SKILL.md) и команды (подсказки MCP) — тексты из пакета amemo, без данных кристалла: облачному
 # чату они отдаются как есть. tests/test_cloud_access.py сверяет, что каждый объявленный — именно такой текст
@@ -479,11 +609,14 @@ def own_merge_record(conn, principal: team.Principal, ref) -> Refusal | None:
 
 
 def may_invite(principal: team.Principal, *, role, member) -> None:
-    """Приглашение нового человека (role) — администратор; приглашение устройства (member) — сам участник для себя
-    или администратор для любого (восстановление, если участник потерял все устройства)."""
+    """Приглашение нового человека (role) — администратор, а при «Приглашают: все» и участник (это, роль не выше
+    своей и предел приглашений, решает team.invite); приглашение устройства (member) — сам участник для себя или
+    администратор для любого (восстановление, если участник потерял все устройства)."""
     if principal.role == "admin":
         return
     if role is None and member is not None and str(member).strip().lower() == str(principal.person):
+        return
+    if member is None and role is not None:
         return
     raise team.TeamError("only an administrator invites people and devices of other members; a member invites "
                          "only their own device (member: your uid)", code="forbidden")
@@ -575,12 +708,14 @@ class Limiter:
 
 AUTH_FAILURES = (10, 300.0)         # отказов во входе с адреса (IPv6 — /64) за 5 минут; верный токен не блокируется
 JOIN_ATTEMPTS = (10, 600.0)         # отказов в приглашении с адреса за 10 минут; удачный вход не считается
+ASK_REQUESTS = (30, 60.0)           # requests without a sign-in (POST /asks, /asks/look, /asks/withdraw) a minute
 
 
 class Limits:
     def __init__(self, clock=time.monotonic) -> None:
         self.auth = Limiter(*AUTH_FAILURES, clock=clock)
         self.join = Limiter(*JOIN_ATTEMPTS, clock=clock)
+        self.asks = Limiter(*ASK_REQUESTS, clock=clock)
 
 
 class RefusalBook:

@@ -39,6 +39,7 @@
   color: var(--danger);
 }
 .teamrow__unsent {
+  margin-inline-end: var(--s-sm);
   color: var(--warning);
 }
 
@@ -88,6 +89,20 @@
 .recmark[data-tone="bad"] {
   color: var(--danger);
 }
+/* another cloud crystal holds another text of this joined row: the dot of the versions icon (record.css) */
+.recmark[data-dot] {
+  position: relative;
+}
+.recmark[data-dot]::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: -3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--warning);
+}
 .recsync {
   display: grid;
   gap: var(--s-2xs);
@@ -95,6 +110,64 @@
   padding: var(--s-xs) var(--s-sm);
   border-radius: var(--radius);
   background: var(--surface-secondary);
+}
+/* a quiet button on the grey strip has the colour of the page, or it has no shape there */
+[data-theme="light"] :is(.recsync, .backup-files__notice) {
+  --default: var(--surface);
+}
+/* the bars of «Вместе»: the words and the buttons in one row, wrapping only when narrow */
+.recsync.together {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2xs) var(--s-sm);
+  font-size: var(--t-label);
+}
+/* «Не вошло: 2» · «Показать» stand in that row; the opened list takes the next one */
+.together-left {
+  display: contents;
+}
+.together-left > ul {
+  display: grid;
+  flex: 1 0 100%;
+  gap: var(--s-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* a field of «Не вошло»: its name, then the values side by side, each a press */
+.together-left li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--s-2xs) var(--s-xs);
+}
+.together-left li > span:first-child {
+  flex: 1 0 100%;
+}
+.together-value {
+  display: grid;
+  gap: var(--s-3xs);
+  max-width: 100%;
+  padding: var(--s-2xs) var(--s-xs);
+  border: 1px solid var(--separator);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--foreground);
+  font: inherit;
+  text-align: start;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.together-value:hover:enabled {
+  border-color: var(--focus);
+}
+.together-value:focus-visible {
+  outline: 2px solid var(--focus);
+}
+.together-value:disabled {
+  cursor: default;
 }
 .recsync__line {
   display: flex;
@@ -104,6 +177,19 @@
   margin: 0;
   color: var(--ink-2);
   font-size: var(--t-label);
+  line-height: 20px;
+}
+.recsync__line > svg {
+  flex-shrink: 0;
+}
+/* the sentence stays beside its icon: it wraps in its own box instead of falling under the icon */
+.recsync__text {
+  flex: 1;
+  min-width: 0;
+}
+/* «Подробнее» on the line of its sentence */
+.recsync__line .uifold__trigger {
+  min-height: 20px;
   line-height: 20px;
 }
 .recsync__why svg {
@@ -137,7 +223,7 @@
     padding-left: 0;
   }
   /* a narrow row: the count of records not sent takes its own line, the icons stay inside the row */
-  [data-team-crystal] .cryrow__acts {
+  [data-team-crystal] > .cryrow > .cryrow__acts {
     flex: 1 1 100%;
     flex-wrap: wrap;
     justify-content: flex-end;
@@ -152,4 +238,29 @@
 
 .teamunfinished__icon {
   color: var(--warning);
+}
+
+/* the server refused records (remote.rejected): attention, not only colour — the icon and the words say it */
+.teamrow__rejected {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2xs);
+  margin-inline-end: var(--s-sm);
+  color: var(--danger);
+}
+/* the raw reason of the server, behind «Подробнее» */
+.teamraw {
+  color: var(--muted);
+  font-size: var(--t-meta);
+}
+/* closed, the panel keeps its box (hidden="until-found"): without its padding «Подробнее» stands level with the text */
+.teamraw .uifold__panel[hidden] {
+  padding-top: 0;
+}
+.teamrow__do .uifold__trigger {
+  font-size: var(--t-meta);
+}
+.teamraw .uifold__panel span {
+  display: block;
+  overflow-wrap: anywhere;
 }

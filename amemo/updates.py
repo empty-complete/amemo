@@ -367,11 +367,12 @@ def preload(package: str = PACKAGE) -> list[tuple[str, str]]:
 def self_check(settings) -> dict:
     """Проверка этой версии кода на рабочей базе без записи: импорт всего пакета, сборка приложения и /ui, миграции
     в транзакции с откатом (db.rehearse), образец подписи RFC 10073 (keys.self_check: подпись на этом компьютере не
-    работает — версия не ставится). Ответ: version, migrations (новые для базы), ui (есть ли сборка веба), keys."""
+    работает — версия не ставится). Ответ: version, migrations (новые для базы), ui (есть ли сборка веба), keys,
+    keys_folder_open (папка личного ключа, открытая другим пользователям, или null)."""
     failed = preload()
     if failed:
         raise RuntimeError("Could not import: " + "; ".join(f"{name} ({why})" for name, why in failed))
-    from . import db, keys
+    from . import db, keyfile, keys
     from .service import app as app_
     from .service import problems, ui
 
@@ -388,7 +389,8 @@ def self_check(settings) -> dict:
         migrations = db.rehearse(conn)
     finally:
         conn.close()
-    return {"version": __version__, "migrations": migrations, "ui": has_ui, "keys": signing["result"]}
+    return {"version": __version__, "migrations": migrations, "ui": has_ui, "keys": signing["result"],
+            "keys_folder_open": keyfile.open_to_others(settings.state)}
 
 
 def run_check(settings, out=None, err=None) -> int:
@@ -656,7 +658,7 @@ class Updater:
         if _newer(version, self.current):
             reason = app.get("skipped_reason")
             reason = reason.strip()[-APP_REASON_KEPT:] if isinstance(reason, str) and reason.strip() else \
-                "the reason was not recorded (see logs\\amemo.log of the app)"
+                "the reason was not recorded (see logs\\app.log of the app)"
             return {"version": version, "reason": reason, "by": "app"}
         data = self.read() if data is None else data
         mine = data.get("rolled_back")
@@ -1163,9 +1165,11 @@ class Activity:
 
 class Track:
     """Промежуточный слой ASGI над Activity. Не считаются: поток событий MCP (GET /mcp висит всегда), /health (его
-    опрашивает compose) и GET /api/v1/updates (его опрашивает веб, пока ждёт перезапуска)."""
+    опрашивает compose), GET /api/v1/updates (его опрашивает веб, пока ждёт перезапуска) и поток «кто правит»
+    (GET /api/v1/live). Посылки канала (POST /api/v1/live) считаются: обновление их ждёт."""
 
-    QUIET = frozenset({("GET", "/mcp"), ("GET", "/health"), ("GET", "/api/v1/updates")})
+    QUIET = frozenset({("GET", "/mcp"), ("GET", "/health"), ("GET", "/api/v1/updates"),
+                       ("GET", "/api/v1/live")})   # an open stream of who edits does not hold an update back
 
     def __init__(self, app, *, activity: Activity) -> None:
         self.app = app

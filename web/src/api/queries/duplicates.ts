@@ -23,14 +23,21 @@ export const dup = {
       queryFn: async () => data(await api.GET("/duplicates/clear")),
     }),
   /** Действующие записи того же вида с тем же названием — подсказка под полем записи. */
-  candidates: (kind: string, label: string, exclude?: string | null) =>
+  candidates: (kind: string, label: string, exclude?: string | null, crystal?: string | null) =>
     queryOptions({
-      queryKey: ["duplicates", kind, label, exclude ?? null],
+      queryKey: ["duplicates", kind, label, exclude ?? null, crystal ?? null],
       enabled: !!kind && label.trim().length > 1,
       queryFn: async ({ signal }) =>
         data(
           await api.GET("/duplicates/candidates", {
-            params: { query: { kind, label: label.trim(), ...(exclude ? { exclude } : {}) } },
+            params: {
+              query: {
+                kind,
+                label: label.trim(),
+                ...(exclude ? { exclude } : {}),
+                ...(crystal ? { crystal } : {}),
+              },
+            },
             signal,
           }),
         ),
@@ -61,7 +68,17 @@ export async function undoMerge(id: string) {
   return data(await api.POST("/merges/{id}/undo", { params: { path: { id } } }));
 }
 
-export async function markDistinct(body: { a: string; b: string; reason?: string; review_item?: string }) {
+export async function markDistinct(body: {
+  a: string;
+  b: string;
+  reason?: string;
+  review_item?: string;
+  answer?: "edition";
+  /** with answer edition: which value stays where the cards differ (the conflicts of the merge preview) */
+  choices?: Record<string, "survivor" | "retired">;
+  /** with choices: the card that stays, as the window showed it */
+  survivor?: string;
+}) {
   return data(await api.POST("/duplicates/distinct", { body }));
 }
 

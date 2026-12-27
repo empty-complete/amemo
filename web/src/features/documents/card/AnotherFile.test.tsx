@@ -1,0 +1,160 @@
+// «Ещё файл» (literature 6.5, 6.10): a card without a file receives one, and the other file «Указать» has met joins
+// the card. The bytes or the ticket go to /documents/add, then the card gets the id of the file; no path is shown.
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import type { components } from "../../../api/schema";
+import views from "../../../mocks/fixtures/records-b.json";
+import { server } from "../../../mocks/node";
+import { renderWithApp } from "../../../test/render";
+import { FileBlock } from "../FileBlock";
+import ru from "../i18n/ru.json";
+import CardPage from "./CardPage";
+
+type S = components["schemas"];
+
+const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
+const CARD = "0193b7c2-5e1a-7d40-9f2e-0000000000c1";
+const OLD = "0190a000-0000-7000-8000-00000000f1d0";
+const FILE = "0190a000-0000-7000-8000-00000000f1d1";
+const FIRST = "0193b7c2-5e1a-7d40-9f2e-0000000000f1";
+const SECOND = "0193b7c2-5e1a-7d40-9f2e-0000000000f2";
+const ANOTHER = ru.docs.file.do.another_file;
+
+const object = (id: string, state: string) =>
+  ({
+    id,
+    kind: "file",
+    versions: [
+      {
+        n: 1,
+        digest: `sha256:${"b".repeat(64)}`,
+        size: 400,
+        recorded_at: "2026-12-21T10:00:00Z",
+        cited_by: 0,
+        state,
+      },
+    ],
+    cited_by: [],
+    logical_paths: [],
+    cards: [{ id: `atm:${CARD}`, label: "Ветер", part: null, short: "Ветер" }],
+  }) as unknown as S["ObjectView"];
+
+const refused = (code: string) =>
+  HttpResponse.json(
+    { type: "about:blank", title: "No", status: 409, code },
+    { status: 409, headers: { "Content-Type": "application/problem+json" } },
+  );
+const added = () =>
+  HttpResponse.json({
+    added: [{ id: FILE, version: 1, name: "ветер.pdf", created: true, changing: false, pages: 3 }],
+    refused: [],
+  });
+
+/** Every request of the way to the card, in order. */
+function way(add: (sent: unknown) => Response = added) {
+  const sent: unknown[] = [];
+  server.use(
+    http.post("/api/v1/documents/add", async ({ request }) => {
+      const { searchParams } = new URL(request.url);
+      const body = searchParams.has("source") ? Object.fromEntries(searchParams) : await request.json();
+      sent.push(body);
+      return add(body);
+    }),
+    http.post(`/api/v1/documents/${CARD}/files`, async ({ request }) => {
+      sent.push(await request.json());
+      return HttpResponse.json({ added: true });
+    }),
+    http.post(`/api/v1/objects/${OLD}/versions/1/place`, () => refused("other_file")),
+  );
+  return sent;
+}
+
+afterEach(() => {
+  delete (window as { __TAURI__?: unknown }).__TAURI__;
+});
+
+test("a card made from a DOI receives its file by «Ещё файл»", async () => {
+  const sent = way();
+  const card: S["DocumentCard"] = {
+    id: CARD,
+    card: CARD,
+    revision: CARD,
+    label: "Ветер",
+    type: "article-journal",
+    status: "draft",
+    bib: { type: "article-journal", title: "Ветер" },
+    bib_en: null,
+    bib_by: {},
+    records: 0,
+    proposals: 0,
+    files: [],
+  };
+  const file = {
+    object: FILE,
+    version: 1,
+    name: "ветер.pdf",
+    kind: "file",
+    size: 400,
+    pages: 3,
+    digest: null,
+    state: "in_place",
+  };
+  server.use(
+    http.get(`/api/v1/documents/${CARD}`, () =>
+      HttpResponse.json({ ...card, files: sent.length === 2 ? [file] : [] }),
+    ),
+    http.get(`/api/v1/objects/${FILE}`, () => HttpResponse.json(object(FILE, "in_place"))),
+  );
+  const view = {
+    ...views[A3],
+    ref: `atm:${CARD}`,
+    sources: [],
+    payload: { kind: "document", label: { ru: "Ветер" }, bib: card.bib },
+  } as unknown as S["RecordView"];
+  await renderWithApp(<CardPage view={view} />);
+  // no DOI and no address: the block still stands, for the button
+  expect(await screen.findByText(ru.docs.card.file_away)).toBeInTheDocument();
+  const pdf = new File(["%PDF-1.4"], "ветер.pdf", { type: "application/pdf" });
+  await userEvent.upload(screen.getByLabelText(ANOTHER, { selector: "input" }), pdf);
+  await waitFor(() =>
+    expect(sent).toEqual([
+      { name: "ветер.pdf", source: "picker" },
+      { object: FILE, version: 1 },
+    ]),
+  );
+  expect(await screen.findByText("На месте")).toBeInTheDocument();
+  expect(screen.queryByText(ru.docs.card.file_away)).toBeNull();
+});
+
+test("«Это другой файл.»: «Ещё файл» adds that very file to the card", async () => {
+  const sent = way();
+  await renderWithApp(<FileBlock o={object(OLD, "not_found")} type="PDF" owner />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: ru.docs.file.do.locate }));
+  await user.type(screen.getByLabelText(ru.docs.path), "/home/me/ветер.pdf");
+  await user.click(screen.getAllByRole("button", { name: ru.docs.file.do.locate }).at(-1) as HTMLElement);
+  const line = (await screen.findByText(ru.docs.file.other)).parentElement as HTMLElement;
+  await user.click(within(line).getByRole("button", { name: ANOTHER }));
+  expect(await within(line).findByText("Добавлено: 1")).toBeInTheDocument();
+  expect(sent).toEqual([{ paths: ["/home/me/ветер.pdf"] }, { object: FILE, version: 1 }]);
+});
+
+test("in the app the ticket of «Указать» serves «Ещё файл»; an old one opens the dialog again", async () => {
+  const sent = way((body) =>
+    (body as { ticket?: string }).ticket === FIRST ? refused("ticket_unavailable") : added(),
+  );
+  const invoke = vi.fn().mockResolvedValueOnce(FIRST).mockResolvedValueOnce(SECOND);
+  (window as { __TAURI__?: unknown }).__TAURI__ = { core: { invoke } };
+  await renderWithApp(<FileBlock o={object(OLD, "not_found")} type="PDF" owner />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: ru.docs.file.do.locate }));
+  const line = (await screen.findByText(ru.docs.file.other)).parentElement as HTMLElement;
+  await user.click(within(line).getByRole("button", { name: ANOTHER }));
+  expect(await within(line).findByText("Выбор устарел. Выберите снова.")).toBeInTheDocument();
+  expect(invoke).toHaveBeenCalledTimes(1);
+  await user.click(within(line).getByRole("button", { name: ANOTHER }));
+  expect(await within(line).findByText("Добавлено: 1")).toBeInTheDocument();
+  expect(invoke).toHaveBeenLastCalledWith("pick_documents", { kind: "file" });
+  expect(sent).toEqual([{ ticket: FIRST }, { ticket: SECOND }, { object: FILE, version: 1 }]);
+});

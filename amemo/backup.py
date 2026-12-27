@@ -58,7 +58,7 @@ import psycopg
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from . import lang
-from .objects import OBJECTS_LOCK
+from .objects import OBJECTS_LOCK, had_copies
 from .portable import fsync_path, long_path
 from .ocfl_store import ObjectStore, StoreError
 from .search import SEARCH_TEXT_VERSION, UNICODE_CASE_PROJECTION, projection_version
@@ -80,7 +80,16 @@ COUNTED_SINCE = {"0014_link_review.sql": ("link_run", "link_proposal", "link_rev
                  "0017_derived.sql": ("derived_op", "derived_part", "molecule", "molecule_member", "molecule_event"),
                  "0032_crystal.sql": ("crystal", "crystal_log"),
                  "0033_team.sql": ("member", "access_token", "invitation", "access_log"),
-                 "0035_member_model.sql": ("member_model",)}
+                 "0035_member_model.sql": ("member_model",),
+                 # keys of people and computers and the signatures of revisions (net-5); the secret itself lives in
+                 # <state>/keys, never in the base, and no copy carries it (KEYS_NOTE)
+                 "0061_keys.sql": ("key_public", "person_key", "computer_key", "revision_signature", "person_was",
+                                   "written_here"),
+                 # people (net-4): cards and the person's own decisions go into a copy — the old cards are needed for
+                 # «Проверить», and a removed card must not come back after a restore; people_there does not (NO_DATA)
+                 "0064_people.sql": ("people_card", "people_note"),
+                 # one record in several crystals (net-2): which cloud rows are one record (far_page is not copied)
+                 "0063_same.sql": ("atom_family",)}
 # Added to the manifest after the first dumps containing these migrations had already been written.
 EXTENDED_COUNTS = {"0018_verbatim.sql": ("revision_verbatim",),
                    "0019_enrichment.sql": ("kind_pin", "kind_event", "enrich_proposal", "enrich_review"),
@@ -91,7 +100,9 @@ EXTENDED_COUNTS = {"0018_verbatim.sql": ("revision_verbatim",),
 # keeper_account holds the API keys of the keeper's accounts (0030): a dump never carries a provider key.
 # remote holds the plain tokens of the team crystals this person joined (0033, kept like Catalyst keys): a copy never
 # carries them either; after a restore the person adds the crystal again (amemo remote add with a device invitation).
-# sync_known and sync_outbox describe the exchange with that server (0036) and go with remote.
+# sync_known and sync_outbox describe the exchange with that server (0036) and go with remote, and so does cloud_file
+# (0072): a table with a key to a table left out here is left out too, or restore fails on its key
+# (tests/test_backup.py::test_no_row_of_a_dump_points_at_a_table_left_out).
 # The copy itself stays in the dump with crystal.mirror (0059), origin and parents of its rows, and the local
 # version_pair and version_answer, and mirror_object (the objects of the copy with the server's ids, what
 # sync_object knew): restore adopts it again as a detached connection (remote.adopt).
@@ -99,8 +110,10 @@ NO_DATA = ("catalyst_research_offer", "catalyst_research_grant", "document_attac
            "catalyst_team", "catalyst_team_commit", "catalyst_team_preview", "catalyst_role_state",
            "catalyst_revision_topic", "catalyst_report", "catalyst_snapshot_item", "catalyst_report_dependency", "catalyst_revision_unit",
            "catalyst_finding", "ontology_preview", "catalyst_turn_job", "catalyst_text_proposal", "catalyst_app_lease", "catalyst_job", "catalyst_request", "catalyst_step", "catalyst_decision", "catalyst_usage",
-           "run_credential", "keeper_account", "remote", "sync_known", "sync_outbox", "sync_object", "sync_parked",
-           "sync_fetch", "oauth_token", "oauth_request")      # токены и коды облачных чатов в копию не идут
+           "run_credential", "keeper_account", "remote", "asked", "sync_known", "sync_outbox", "sync_object", "sync_parked",
+           "sync_fetch", "oauth_token", "oauth_request", "people_there", "far_page", "cloud_file")      # токены и коды облачных чатов в копию не идут
+# One line for amemo backup create: the person's secret (<state>/keys) is not in a copy of the base.
+KEYS_NOTE = "The private key is not in the copy: keep the key file or the 12 words."
 RESTORED_REASON = "restored from a backup"
 VERIFY_AGENT = "model:amemo-backup-verify"
 CHUNK = 1 << 20
@@ -440,9 +453,14 @@ def create(dsn: str, backup_dir: Path, *, keep: int | None = KEEP, now: datetime
     return made
 
 
+def _beside(path: Path) -> Path:
+    return path.with_suffix(".json") if path.suffix == ".dump" else path
+
+
 def check(manifest: Path) -> dict:
-    """Манифест дампа читается, его файл лежит рядом (не через ссылку), размер и SHA-256 сходятся."""
-    manifest = Path(manifest)
+    """Манифест дампа читается, его файл лежит рядом (не через ссылку), размер и SHA-256 сходятся. Назван сам .dump —
+    берётся манифест рядом."""
+    manifest = _beside(Path(manifest))
     data = _read_json(manifest)
     if data.get("format") != FORMAT or data.get("kind") != "amemo.pg_dump":
         raise BackupError(f"{manifest}: unknown manifest format ({data.get('kind')!r}, {data.get('format')!r})")
@@ -559,15 +577,170 @@ def _file_versions(conn: psycopg.Connection) -> list[dict]:
         "SELECT object_id, n, digest FROM object_version WHERE digest IS NOT NULL ORDER BY object_id, n")]
 
 
+def _outside_candidates(conn: psycopg.Connection) -> set[tuple[str, int]]:
+    """Версии файла, которые вправе лежать без копии: у объекта с версией того же digest есть путь в папке документов
+    (object_path, lit-1) или записанное место файла этого отпечатка (object_place, lit-3: запись прямо в облачный
+    кристалл). Только в личной базе: на сервере команды байты всегда копия."""
+    from . import team
+
+    # на сервере команды — только версии, записанные до режима команды (их файл мог остаться на месте, lost-3)
+    # since is written to the second: a version of that last second counts as before
+    server = team.initialised(conn)
+    before = ("AND date_trunc('second', v.recorded_at) <= (SELECT (value ->> 'since')::timestamptz FROM meta "
+              "WHERE key = 'team')" if server else "")
+    # место файла (lit-3) пишет только личная база
+    place = ("OR EXISTS (SELECT 1 FROM object_place q JOIN object_version u ON u.object_id = q.object_id AND u.n = q.n "
+             "WHERE u.digest = v.digest)") if not server and conn.execute(
+        "SELECT to_regclass('object_place')").fetchone()[0] else ""
+    # bytes that never came, at any time (lit-29): on a server a file sent without them or taken back (sync_file); on
+    # a person's computer a file of a cloud crystal that was not fetched (mirror_object outlives a restore). A fetched
+    # copy has its object_copy row and stays strict through _required
+    absent = ("SELECT 1 FROM sync_file f WHERE f.digest = v.digest AND (f.sent_by IS NULL OR f.removed_at IS NOT NULL)"
+              if server else "SELECT 1 FROM mirror_object m WHERE m.object_id = v.object_id AND m.origin = 'pulled'")
+    return {(str(object_id), n) for object_id, n in conn.execute(
+        "SELECT v.object_id, v.n FROM object_version v WHERE v.digest IS NOT NULL AND (((EXISTS (SELECT 1 FROM "
+        f"object_path p JOIN object_version w ON w.object_id = p.object_id WHERE w.digest = v.digest) {place}) "
+        + before + f") OR EXISTS ({absent}))")}
+
+
+def _split_versions(conn: psycopg.Connection, store: ObjectStore | None, versions: list[dict],
+                    finder: ObjectStore | None = None) -> tuple[list[dict], list[dict], list[dict]]:
+    """(версии с копией, версии вне снимка, из них не найденные нигде). Вне снимка — версия без своей копии в
+    хранилище (копия другой редакции под тем же номером — не её, рецензия lost-2), у которой есть путь
+    (_outside_candidates); у остальных копия обязана быть, как раньше: её отсутствие найдёт _check_store. Версия, чья
+    копия в хранилище числится с тем же digest, а файла нет, остаётся в проверяемых: повреждённую копию найдёт
+    _check_store (readers-2). finder — хранилище, знающее папку документов: им версии вне снимка ищутся на месте;
+    не нашлась ни копией, ни на месте — в третий список (missing) с именем файла."""
+    from . import copies
+    from .objects import _copy_file, _find
+
+    candidates = _outside_candidates(conn)
+    kept, outside, missing = [], [], []
+    for v in versions:
+        own = store is not None and _copy_file(store, v["object"], v["n"], v["digest"]) is not None
+        held = store.version_digest(v["object"], v["n"]) if store is not None else None
+        listed = held == v["digest"]
+        # the store keeps another version's file in this place (a gap filled in a row): this version was never kept;
+        # nothing demands a copy of the digest (a bundle or a cloud crystal brought the version without bytes), or its
+        # bytes lie in this store under another object (two objects of one file on a server): the snapshot holds them
+        if not own and not listed and ((v["object"], v["n"]) in candidates or held is not None
+                                       or not copies.owed(conn, v["digest"])
+                                       or (store is not None and copies.where(conn, store, v["digest"]) is not None)):
+            outside.append(v)
+        else:
+            kept.append(v)
+    for v in outside:
+        found = None
+        if finder is not None:
+            try:
+                # «С файлами» — нажатие человека: файл из Zotero (lit-35) ищется и спросом у Zotero
+                found, _ = _find(conn, finder, uuid.UUID(v["object"]), v["n"], ask_zotero=True)
+            except (StoreError, OSError, ValueError):
+                found = None
+        if found is None:
+            row = conn.execute("SELECT original_name FROM object WHERE id = %s", (v["object"],)).fetchone()
+            missing.append({**v, "name": row[0] if row else None})
+    return kept, outside, missing
+
+
+def _required(conn: psycopg.Connection, store: ObjectStore | None, kept: list[dict],
+              outside: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Strict since lit-10a: a copy written down in object_copy must be in the snapshot. Its version moves from
+    outside to the checked list, so a lost copy fails _check_store instead of passing as a file in place. One version
+    per row: the holder of an object-layout copy, any version with the digest of a digest-layout copy."""
+    if conn.execute("SELECT to_regclass('object_copy')").fetchone()[0] is None:
+        return kept, outside
+    rows = conn.execute("SELECT digest, layout, object_id, n FROM object_copy").fetchall()
+    need: set[tuple[str, int]] = set()
+    by_digest: dict[str, list[dict]] = {}
+    for v in outside:
+        by_digest.setdefault(v["digest"], []).append(v)
+    have = {v["digest"] for v in kept}
+    for digest, layout, object_id, n in rows:
+        if layout == "object":
+            need.add((str(object_id), n))
+        elif digest not in have and by_digest.get(digest):
+            need.add((by_digest[digest][0]["object"], by_digest[digest][0]["n"]))
+    moved = [v for v in outside if (v["object"], v["n"]) in need]
+    if not moved:
+        return kept, outside
+    return kept + moved, [v for v in outside if (v["object"], v["n"]) not in need]
+
+
+def _carry(conn: psycopg.Connection, finder: ObjectStore, outside: list[dict], target: Path) -> list[dict]:
+    """«С файлами» (lit-10b): the files of the versions outside the store, taken from their places, one per digest,
+    into target/<hex>; each copy is checked against its digest. [{digest, file, size, name}]; a file not found or
+    changed while copied stays outside."""
+    from .objects import _find
+
+    target.mkdir()
+    carried: list[dict] = []
+    done: set[str] = set()
+    for v in outside:
+        digest = v["digest"]
+        if digest in done:
+            continue
+        try:
+            found, _ = _find(conn, finder, uuid.UUID(v["object"]), v["n"], ask_zotero=True)
+        except (StoreError, OSError, ValueError):
+            found = None
+        if found is None:
+            continue
+        hexdigest = digest.removeprefix("sha256:")
+        dst = target / hexdigest
+        h = hashlib.sha256()
+        try:
+            with open(found, "rb") as fin, open(dst, "wb") as fout:
+                for chunk in iter(lambda: fin.read(CHUNK), b""):
+                    h.update(chunk)
+                    fout.write(chunk)
+                fout.flush()
+                os.fsync(fout.fileno())
+        except OSError:
+            dst.unlink(missing_ok=True)
+            continue
+        if h.hexdigest() != hexdigest:
+            dst.unlink(missing_ok=True)
+            continue
+        row = conn.execute("SELECT original_name FROM object WHERE id = %s", (v["object"],)).fetchone()
+        carried.append({"digest": digest, "file": hexdigest, "size": dst.stat().st_size,
+                        "name": (row[0] if row else None) or "file"})
+        done.add(digest)
+    _fsync(target)
+    return carried
+
+
+def outside_files(conn: psycopg.Connection, store: ObjectStore) -> int:
+    """How many files a snapshot without «С файлами» leaves outside: versions without their copy, by digest; only
+    the store and the tables are read, no file (the notice «Бэкап без файлов: 4 812.»)."""
+    have = store if (store.root / "0=ocfl_1.1").is_file() else None
+    _, outside, _ = _split_versions(conn, have, _file_versions(conn))
+    return len({v["digest"] for v in outside})
+
+
+def _outside_files(outside: list[dict], carried: list[dict]) -> int:
+    """«Файлов вне бэкапа»: distinct files of the versions outside the store that the snapshot does not carry."""
+    return len({v["digest"] for v in outside} - {c["digest"] for c in carried})
+
+
+def _names(versions: list[dict], limit: int = 5) -> str:
+    """Версии для сообщения: «имя v2, имя v1 …»."""
+    shown = [f"{v.get('name') or 'obj:' + str(v['object'])} v{v['n']}" for v in versions[:limit]]
+    return ", ".join(shown) + (f" and {len(versions) - limit} more" if len(versions) > limit else "")
+
+
 def _check_store(root: Path, versions: list[dict], what: str) -> None:
     """Каждая версия файла из списка есть в хранилище, и её содержимое — тот же digest."""
     store = ObjectStore(long_path(Path(root)))
     for version in versions:
         object_id, n, digest = version["object"], version["n"], version["digest"]
-        try:
-            path = store.content(object_id, n)
-        except (StoreError, OSError, ValueError, KeyError, TypeError) as e:
-            raise BackupError(f"{what}: no version {n} of the object obj:{object_id} ({e})") from None
+        # one store object per digest (lit-10a, «Хранить копию»): the version's bytes are that object's
+        path = store.digest_content(digest) if store.version_digest(object_id, n) != digest else None
+        if path is None:
+            try:
+                path = store.content(object_id, n)
+            except (StoreError, OSError, ValueError, KeyError, TypeError) as e:
+                raise BackupError(f"{what}: no version {n} of the object obj:{object_id} ({e})") from None
         if not path.is_file() or "sha256:" + _sha256(path) != digest:
             raise BackupError(f"{what}: version {n} of the object obj:{object_id} does not match the digest")
 
@@ -588,9 +761,20 @@ def snapshots(snapshot_dir: Path) -> list[dict]:
     return out
 
 
-def snapshot(dsn: str, objects_root: Path, snapshot_dir: Path, *, now: datetime | None = None) -> dict:
-    """Полный снимок: pg/<имя>.dump и .json, objects/ (корень OCFL), manifest.json. Сбой не оставляет готового каталога."""
+def snapshot(dsn: str, objects_root: Path, snapshot_dir: Path, *, now: datetime | None = None,
+             docs: Path | None = None, held: Path | None = None, with_files: bool = False) -> dict:
+    """Полный снимок: pg/<имя>.dump и .json, objects/ (корень OCFL), manifest.json. Сбой не оставляет готового каталога.
+    docs — папка документов: версии без копии ищутся в ней; не найденные нигде идут в список missing манифеста.
+    Корня хранилища нет, а такие есть — отказ, как в 0.1.0a18: это неподключённый том (рецензия lost-4); база, у
+    которой корня никогда не было, снимается без отказа.
+    held — папка состояния службы: придержанные байты файлов без пути (held/, lit-8) едут в снимке, у них другого
+    дома нет; манифест перечисляет их в held с sha256 каждого.
+    with_files — «С файлами» (lit-10b): файлы версий без копии берутся с их мест в files/ снимка (carried);
+    восстановление делает их копиями. Без неё отчёт называет их число: objects.outside_files."""
     name, created_at = _stamp(now)
+    if held is not None:
+        from . import held as held_
+        held_.configure(held)                 # locate видит придержанные байты: такие версии не «missing»
     snapshot_dir, objects_root = Path(snapshot_dir), Path(objects_root)
     target, tmp = snapshot_dir / name, snapshot_dir / f"{name}.tmp"
     if target.exists() or tmp.exists():
@@ -611,18 +795,31 @@ def snapshot(dsn: str, objects_root: Path, snapshot_dir: Path, *, now: datetime 
             state["locked"] = True
             try:
                 def copy_objects(conn):
-                    versions = _file_versions(conn)      # в снимке дампа
-                    if objects_root.exists():
-                        with ObjectStore(objects_root)._locked():
+                    # в снимке дампа; версии без копии с путём в папке документов в снимок не входят (lit-1)
+                    store = ObjectStore(objects_root) if objects_root.exists() else None
+                    finder = ObjectStore(objects_root, docs)
+                    versions, outside, missing = _split_versions(conn, store, _file_versions(conn), finder)
+                    versions, outside = _required(conn, store, versions, outside)
+                    carried = _carry(conn, finder, outside, tmp / "files") if with_files else []
+                    rooted = (objects_root / "0=ocfl_1.1").is_file()
+                    # a base that never made a store root has no volume to connect (objects.had_copies)
+                    if not rooted and missing and had_copies(conn, finder):
+                        raise BackupError(
+                            f"{objects_root}: no store root, and {len(missing)} file versions are found neither as a "
+                            f"copy nor in the documents folder ({_names(missing)}): connect the volume of the store; "
+                            "if its copies are really gone, run amemo init --new-store")
+                    if store is not None:
+                        with store._locked():
                             files = _copy_tree(objects_root, tmp / "objects")
                     elif versions:
                         raise BackupError(f"{objects_root}: no store root, but the base has {len(versions)} "
-                                          "file versions")
+                                          "file versions with a copy")
                     else:
                         (tmp / "objects").mkdir()
                         files = []
                     lock.execute("SELECT pg_advisory_unlock(%s)", (OBJECTS_LOCK,))   # pg_dump читает тот же снимок
-                    state.update(locked=False, versions=versions, files=files)
+                    state.update(locked=False, versions=versions, outside=outside, missing=missing, files=files,
+                                 carried=carried)
 
                 dump = _dump(dsn, tmp / "pg", name, created_at, during=copy_objects)
             finally:
@@ -630,10 +827,16 @@ def snapshot(dsn: str, objects_root: Path, snapshot_dir: Path, *, now: datetime 
                     lock.execute("SELECT pg_advisory_unlock(%s)", (OBJECTS_LOCK,))
         if state["versions"]:
             _check_store(tmp / "objects", state["versions"], "snapshot")
+        kept = _copy_held(held, tmp / "held") if held is not None else []
         data = {"format": FORMAT, "kind": "amemo.snapshot", "created_at": created_at, "base_id": dump["base_id"],
                 "dump": {"manifest": f"pg/{Path(dump['manifest']).name}",
                          "sha256": _sha256(Path(dump["manifest"]))},
-                "objects": {"root": "objects", "files": state["files"], "file_versions": state["versions"]}}
+                "objects": {"root": "objects", "files": state["files"], "file_versions": state["versions"],
+                            "outside": state["outside"], "missing": state["missing"],
+                            "carried": state["carried"],
+                            "outside_files": _outside_files(state["outside"], state["carried"])}}
+        if kept:
+            data["held"] = kept
         _write_json(tmp / "manifest.json", data)
         os.replace(tmp, target)
         _fsync(snapshot_dir)
@@ -641,6 +844,51 @@ def snapshot(dsn: str, objects_root: Path, snapshot_dir: Path, *, now: datetime 
         shutil.rmtree(tmp, ignore_errors=True)
         raise
     return {**data, "path": str(target)}
+
+
+def _copy_held(state: Path, target: Path) -> list[dict]:
+    """Придержанные байты (state/held/*) → target; [{file, sha256}] по порядку имён."""
+    source = Path(state) / "held"
+    target.mkdir()
+    out = []
+    if not source.is_dir():
+        return out
+    for file in sorted(source.iterdir()):
+        if not file.is_file() or file.is_symlink():
+            continue
+        shutil.copy2(file, target / file.name)
+        out.append({"file": file.name, "sha256": _sha256(target / file.name)})
+    return out
+
+
+def _restore_held(source: Path, listed: list[dict], state: Path) -> int:
+    """Придержанные байты снимка → state/held новой папки состояния; каждый файл сверен по sha256 до записи."""
+    target = Path(state) / "held"
+    for item in listed:
+        name = Path(item["file"]).name
+        if name != item["file"] or _sha256(source / "held" / name) != item["sha256"]:
+            raise BackupError(f"{source}: the held file {item['file']} does not match the manifest")
+    target.mkdir(parents=True, exist_ok=True, mode=0o700)
+    for item in listed:
+        if not (target / item["file"]).exists():
+            shutil.copy2(source / "held" / item["file"], target / item["file"])
+    return len(listed)
+
+
+def _restore_carried(source: Path, carried: list[dict], objects_root: Path, dsn: str) -> int:
+    """Files a snapshot carried from their places («С файлами») → copies in the restored store, one store object per
+    digest, and rows object_copy with origin backup: after the restore they read «Копия» (П10.17)."""
+    from . import copies
+
+    store = ObjectStore(objects_root)
+    store.init(create=True)
+    with psycopg.connect(dsn, autocommit=True) as conn:
+        for item in carried:
+            store.keep_digest(source / "files" / item["file"], item.get("name") or "file", item["digest"],
+                              user="amemo", message="amemo restore: a file carried by the snapshot")
+            copies._note(conn, item["digest"], "digest", None, None, "backup", None, replace=True)
+        conn.execute("INSERT INTO meta (key, value) VALUES ('store_made', 'true'::jsonb) ON CONFLICT (key) DO NOTHING")
+    return len(carried)
 
 
 def _read_snapshot(root: Path) -> tuple[dict, Path]:
@@ -663,6 +911,23 @@ def _read_snapshot(root: Path) -> tuple[dict, Path]:
             isinstance(v, dict) and isinstance(v.get("object"), str) and isinstance(v.get("n"), int)
             and isinstance(v.get("digest"), str) for v in versions):
         raise BackupError(f"{root}: the manifest of the snapshot has no list of file versions")
+    outside = objects.setdefault("outside", [])      # снимок до lit-1 списка версий вне снимка не знает: он пуст
+    if not isinstance(outside, list) or not all(
+            isinstance(v, dict) and isinstance(v.get("object"), str) and isinstance(v.get("n"), int)
+            and isinstance(v.get("digest"), str) for v in outside):
+        raise BackupError(f"{root}: the list of file versions outside the snapshot is not readable")
+    if {(v["object"], v["n"]) for v in versions} & {(v["object"], v["n"]) for v in outside}:
+        raise BackupError(f"{root}: a file version is both in the snapshot and outside it")
+    carried = objects.setdefault("carried", [])        # снимок до lit-10b файлов с мест не несёт
+    if not isinstance(carried, list):
+        raise BackupError(f"{root}: the list of carried files is not readable")
+    for item in carried:
+        digest = item.get("digest") if isinstance(item, dict) else None
+        if not isinstance(digest, str) or item.get("file") != digest.removeprefix("sha256:"):
+            raise BackupError(f"{root}: a carried file of the snapshot is not readable")
+        path = _inside(root, f"files/{item['file']}", f"{root}: files")
+        if not path.is_file() or "sha256:" + _sha256(path) != digest:
+            raise BackupError(f"{root}: the carried file {item['file']} does not match its digest")
     listed = set()
     files = objects.get("files")
     if not isinstance(files, list) or not all(isinstance(item, dict) for item in files):
@@ -682,7 +947,7 @@ def _read_snapshot(root: Path) -> tuple[dict, Path]:
 # Восстановление
 
 
-def _quiesce(conn: psycopg.Connection) -> dict:
+def _quiesce(conn: psycopg.Connection, copied_at=None) -> dict:
     """Make the automatic work a copy caught in flight inert; the owner's decisions and all history stay.
 
     A restored vault is a new place: the runner, the agent processes and their secrets of the copied moment do not
@@ -742,6 +1007,12 @@ def _quiesce(conn: psycopg.Connection) -> dict:
         if present("invitation"):
             done["invitation"] = conn.execute(
                 "UPDATE invitation SET expires_at = now() WHERE used_at IS NULL AND expires_at > now()").rowcount
+        # net-10: members come back by key only after the administrator checked them and pressed «Впустить»
+        # (amemo team admit); until then a login by key answers restored
+        if present("member"):
+            from . import key_join
+            if key_join.hold(conn, copied_at):
+                done["held"] = 1
     return done
 
 
@@ -794,8 +1065,9 @@ def _require_empty_dir(path: Path) -> None:
         raise BackupError(f"{path}: the objects folder is not empty — a restore goes only into an empty or new one")
 
 
-def restore(source: Path, dsn: str, *, objects_root: Path | None = None) -> dict:
-    """Дамп (манифест .json) или полный снимок (каталог) → пустая база и, для снимка, пустая папка объектов."""
+def restore(source: Path, dsn: str, *, objects_root: Path | None = None, held: Path | None = None) -> dict:
+    """Дамп (манифест .json) или полный снимок (каталог) → пустая база и, для снимка, пустая папка объектов. held —
+    папка состояния: придержанные байты снимка (lit-8) ложатся в её held/."""
     source = Path(source)
     if source.is_dir():
         snap, manifest = _read_snapshot(source)
@@ -838,7 +1110,7 @@ def restore(source: Path, dsn: str, *, objects_root: Path | None = None) -> dict
         else:
             _restore_via_sql(pg_restore, psql, manifest.parent / dump["file"], conninfo, env, password)
         with psycopg.connect(dsn, autocommit=True) as conn:
-            quiesced = _quiesce(conn)            # first: even a restore that fails the check below hands over nothing live
+            quiesced = _quiesce(conn, dump.get("created_at"))   # first: even a restore that fails the check below hands over nothing live
             facts = _facts(conn, extended_counts=dump.get("counts_version", 1) >= 2)
             for key in ("base_id", "migrations", "counts"):
                 if facts[key] != dump[key]:
@@ -856,7 +1128,9 @@ def restore(source: Path, dsn: str, *, objects_root: Path | None = None) -> dict
         if team_review is not None:
             report["team"] = team_review
         if tmp is not None:
-            if versions != snap["objects"]["file_versions"]:
+            listed = snap["objects"]["file_versions"] + snap["objects"]["outside"]
+            key = lambda v: (v["object"], v["n"])                                    # noqa: E731
+            if sorted(versions, key=key) != sorted(listed, key=key):
                 raise BackupError("restore: file versions in the base do not match the snapshot")
             if inside:
                 for child in sorted(tmp.iterdir()):
@@ -866,7 +1140,14 @@ def restore(source: Path, dsn: str, *, objects_root: Path | None = None) -> dict
                 if objects_root.exists():
                     objects_root.rmdir()
                 os.replace(tmp, objects_root)
-            report["objects"] = {"root": str(objects_root), "file_versions": len(versions)}
+            if snap.get("held") and held is not None:
+                report["held"] = _restore_held(source, snap["held"], held)
+            if snap["objects"].get("carried"):
+                report["carried"] = _restore_carried(source, snap["objects"]["carried"], objects_root, dsn)
+            report["objects"] = {"root": str(objects_root), "file_versions": len(snap["objects"]["file_versions"]),
+                                 "outside": len(snap["objects"]["outside"]),
+                                 "carried": len(snap["objects"].get("carried") or []),
+                                 "missing": list(snap["objects"].get("missing") or [])}
     except BaseException:
         if tmp is not None:
             shutil.rmtree(tmp, ignore_errors=True)
@@ -904,7 +1185,7 @@ def verify(source: Path, dsn: str, *, provider=None, scratch: Path | None = None
             if source.is_dir():
                 manifest = _inside(source, _read_json(source / "manifest.json")["dump"]["manifest"], str(source))
             else:
-                manifest = source
+                manifest = _beside(source)
             probe = _read_json(manifest).get("probe")
             found = None
             if probe:

@@ -82,7 +82,7 @@ test("with three crystals the crystals are the top level and hold their own fold
   await link(/^Основной \d+$/);
   await link(/^Работа 1$/);
   // a team crystal says how its exchange goes
-  expect(await link(/^Команда Обмен с сервером: нет связи/)).toBeVisible();
+  expect(await link(/^Команда Нет связи с сервером/)).toBeVisible();
   // folders sit inside their crystal
   expect(within(nav()).queryByRole("link", { name: /^Проекты \d+$/ })).toBeNull();
   await user.click(within(nav()).getByRole("button", { name: "Раскрыть «Работа»" }));
@@ -145,16 +145,19 @@ test("the author choice changes the folder counts and hides Catalyst's node for 
   const filter = screen.getByRole("button", { name: "Чьи записи: Все" });
   filter.focus();
   await user.keyboard("{Enter}");
-  await user.click(await screen.findByRole("option", { name: "Агентов" }));
-  expect(screen.getByRole("button", { name: "Чьи записи: Агентов" })).toHaveAttribute("data-active");
+  await user.click(await screen.findByRole("option", { name: "AI" }));
+  expect(screen.getByRole("button", { name: "Чьи записи: AI" })).toHaveAttribute("data-active");
   await waitFor(async () => {
     const agents = Number((await link(/^Проекты \d+$/)).textContent?.match(/\d+$/)?.[0]);
     expect(agents).toBeLessThan(all);
   });
   expect(within(nav()).queryByRole("link", { name: /^Каталист/ })).toBeNull();
+  // the filter acts on the lists too: «Все записи» opens the records of the same authors
+  const everything = within(nav()).getByRole("link", { name: "Все записи" });
+  expect(everything).toHaveAttribute("href", expect.stringContaining("author=agents"));
   // the library heading shows the choice as a small removable mark; removing it brings «Все» back
-  const mark = within(nav()).getByRole("button", { name: "Убрать фильтр «Агентов»" });
-  expect(mark).toHaveTextContent("Агентов");
+  const mark = within(nav()).getByRole("button", { name: "Убрать фильтр «AI»" });
+  expect(mark).toHaveTextContent("AI");
   await user.click(mark);
   expect(screen.getByRole("button", { name: "Чьи записи: Все" })).not.toHaveAttribute("data-active");
   // the mark is gone, the keyboard stays in the library

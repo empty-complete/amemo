@@ -1,10 +1,10 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { auth } from "../../api/auth";
 import ru from "../../i18n/ru.json";
 import { server } from "../../mocks/node";
-import { JoinPage, takeCode, takeJoin } from "./JoinPage";
+import { browserDevice, JoinPage, OWN_SERVICE, takeCode, takeJoin } from "./JoinPage";
 
 const CODE = "Q2xh-ZEZy_c2VjcmV0LWNvZGUtMDEyMzQ1Njc4OWFiY2RlZg";
 const JOINED = {
@@ -36,6 +36,7 @@ function preview(device: boolean, seen: Record<string, unknown>[] = []) {
       device,
       expires_at: "2026-12-31T00:00:00Z",
       format: "amem.sync/1",
+      ...(device ? { member: { uid: JOINED.member.uid, name: "Анна" } } : {}),
     });
   });
 }
@@ -47,6 +48,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => auth.clear());
   sessionStorage.clear();
+  localStorage.clear();
 });
 
 test("код берётся из фрагмента один раз и сразу уходит из адреса и истории", () => {
@@ -66,143 +68,201 @@ test("испорченный фрагмент не роняет страницу
   expect(window.location.hash).toBe("");
 });
 
-test("имя → вход: токен сохранён, идентификатор показан, кода в адресе нет", async () => {
-  let body: Record<string, unknown> = {};
-  server.use(
-    http.post("/api/v1/join", async ({ request }) => {
-      body = (await request.json()) as Record<string, unknown>;
-      return HttpResponse.json(JOINED, { status: 201 });
-    }),
-  );
+test("перезагрузка без фрагмента берёт код из сессии вкладки; uid страница не делает", () => {
   window.history.replaceState(null, "", `/ui/join#${CODE}`);
-  render(<JoinPage />);
-  expect(window.location.href).not.toContain(CODE);
-  await userEvent.type(screen.getByLabelText(ru.join.name), "Вера");
-  await userEvent.click(screen.getByRole("button", { name: ru.join.enter }));
-  expect(await screen.findByDisplayValue(JOINED.member.uid)).toBeInTheDocument();
-  expect(body).toMatchObject({ code: CODE, name: "Вера", device: "browser" });
-  expect(body.uid).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
-  expect(sessionStorage.getItem("amemo.join")).toBeNull(); // код потрачен — из сессии убран
-  expect(auth.token()).toBe(JOINED.token);
-  expect(screen.getByText(`${ru.join.role.replace("{{role}}", ru.join.roles.member)}`)).toBeInTheDocument();
-  const writeText = vi.fn().mockResolvedValue(undefined);
-  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-  // fireEvent, а не userEvent: userEvent ставит свою заглушку буфера обмена поверх этой
-  fireEvent.click(screen.getByRole("button", { name: ru.join.copy }));
-  expect(writeText).toHaveBeenCalledWith(JOINED.token);
-  expect(await screen.findByRole("button", { name: ru.join.copied })).toBeInTheDocument();
+  expect(takeJoin()).toBe(CODE);
+  expect(takeJoin()).toBe(CODE);
+  expect(JSON.stringify(sessionStorage)).not.toMatch(/uid/);
 });
 
-test("отказ приглашения — одно сообщение, токена нет, вход не посылается", async () => {
-  let joins = 0;
-  server.use(
-    http.post("/api/v1/join/preview", () =>
-      HttpResponse.json(INVALID, { status: 403, headers: { "Content-Type": "application/problem+json" } }),
-    ),
-    http.post("/api/v1/join", () => {
-      joins += 1;
-      return HttpResponse.json(JOINED, { status: 201 });
-    }),
-  );
-  window.history.replaceState(null, "", "/ui/join#wrong");
-  render(<JoinPage />);
-  await userEvent.type(screen.getByLabelText(ru.join.name), "Ева");
-  await userEvent.click(screen.getByRole("button", { name: ru.join.enter }));
-  expect(await screen.findByRole("alert")).toHaveTextContent(ru.join.invalid);
-  expect(auth.token()).toBeNull();
-  expect(joins).toBe(0);
+test("название браузера — «Браузер · » и шесть знаков, одни и те же в этом браузере", () => {
+  const first = browserDevice();
+  expect(first).toMatch(/^Браузер · [a-z0-9]{6}$/);
+  expect(browserDevice()).toBe(first);
 });
 
-test.each([
-  ["второе устройство участника", "member"],
-  ["возвращение исключённого участника", "reader"],
-])("приглашение устройства (%s): идентификатор страницы не посылается, вход проходит", async (_, role) => {
+test("страница сама спрашивает предпросмотр: кристалл, роль и две кнопки; код не тратится", async () => {
   const seen: Record<string, unknown>[] = [];
-  let body: Record<string, unknown> = {};
+  let joined = false;
   server.use(
-    preview(true, seen),
-    http.post("/api/v1/join", async ({ request }) => {
-      body = (await request.json()) as Record<string, unknown>;
-      return HttpResponse.json({ ...JOINED, member: { ...JOINED.member, role } }, { status: 201 });
+    preview(false, seen),
+    http.post("/api/v1/join", () => {
+      joined = true;
+      return HttpResponse.json(JOINED, { status: 201 });
     }),
   );
   window.history.replaceState(null, "", `/ui/join#${CODE}`);
   render(<JoinPage />);
-  await userEvent.type(screen.getByLabelText(ru.join.name), "Борис");
-  await userEvent.click(screen.getByRole("button", { name: ru.join.enter }));
-  expect(await screen.findByDisplayValue(JOINED.member.uid)).toBeInTheDocument();
-  expect(seen[0]).toMatchObject({ code: CODE, device: "browser" });
-  expect(body).toEqual({ code: CODE, name: "Борис", device: "browser" });
-  expect(auth.token()).toBe(JOINED.token);
+  expect(
+    await screen.findByText(ru.join.crystal.replace("{{crystal}}", JOINED.crystal.name)),
+  ).toBeInTheDocument();
+  expect(screen.getByText(ru.join.role.replace("{{role}}", ru.join.roles.member))).toBeInTheDocument();
+  const open = screen.getByRole("link", { name: ru.join.open_app });
+  const link = `${window.location.origin}/join#${CODE}`;
+  expect(open).toHaveAttribute("href", `${OWN_SERVICE}/ui/#open=${encodeURIComponent(link)}`);
+  expect(open).toHaveAttribute("target", "_blank");
+  expect(screen.getByRole("button", { name: ru.join.here })).toBeInTheDocument();
+  expect(seen).toHaveLength(1);
+  expect(seen[0]).toMatchObject({ code: CODE });
+  expect(seen[0]).not.toHaveProperty("uid");
+  expect(joined).toBe(false);
+  expect(screen.queryByText(/amemo identity adopt/)).toBeNull();
 });
 
-test("без кода — просьба открыть ссылку целиком", () => {
-  window.history.replaceState(null, "", "/ui/join");
-  render(<JoinPage />);
-  expect(screen.getByRole("alert")).toHaveTextContent(ru.join.no_code);
-});
-
-test("ответ не дошёл: повтор, и после перезагрузки, уходит с тем же кодом и идентификатором", async () => {
+test("«Войти здесь» → имя → вход: токен сохранён и не показан; повтор — то же устройство", async () => {
   const bodies: Record<string, unknown>[] = [];
-  let lost = 2;
+  let lost = true;
   server.use(
     http.post("/api/v1/join", async ({ request }) => {
       bodies.push((await request.json()) as Record<string, unknown>);
-      if (lost-- > 0) return HttpResponse.error();
+      if (lost) {
+        lost = false;
+        return HttpResponse.error(); // ответ не дошёл
+      }
       return HttpResponse.json(JOINED, { status: 201 });
     }),
   );
   window.history.replaceState(null, "", `/ui/join#${CODE}`);
-  const first = render(<JoinPage />);
-  await userEvent.type(screen.getByLabelText(ru.join.name), "Вера");
-  await userEvent.click(screen.getByRole("button", { name: ru.join.enter }));
-  expect(await screen.findByRole("alert")).toHaveTextContent(ru.join.failed);
-  first.unmount(); // перезагрузка: фрагмента в адресе уже нет
-  expect(window.location.hash).toBe("");
   render(<JoinPage />);
+  await userEvent.click(await screen.findByRole("button", { name: ru.join.here }));
   await userEvent.type(screen.getByLabelText(ru.join.name), "Вера");
   await userEvent.click(screen.getByRole("button", { name: ru.join.enter }));
   expect(await screen.findByRole("alert")).toHaveTextContent(ru.join.failed);
   await userEvent.click(screen.getByRole("button", { name: ru.join.enter }));
-  expect(await screen.findByDisplayValue(JOINED.member.uid)).toBeInTheDocument();
-  expect(bodies).toHaveLength(3);
-  expect(new Set(bodies.map((b) => `${b.code} ${b.uid}`)).size).toBe(1);
-  expect(bodies[0]?.code).toBe(CODE);
+  expect(
+    await screen.findByText(ru.join.done.replace("{{crystal}}", JOINED.crystal.name)),
+  ).toBeInTheDocument();
+  expect(auth.token()).toBe(JOINED.token);
+  expect(document.body.textContent).not.toContain(JOINED.token);
+  expect(bodies).toHaveLength(2);
+  expect(bodies[0]).toEqual(bodies[1]);
+  expect(bodies[0]).toMatchObject({ code: CODE, name: "Вера" });
+  expect(String(bodies[0]?.device)).toMatch(/^Браузер · /);
+  expect(bodies[0]).not.toHaveProperty("uid");
+  expect(screen.getByRole("link", { name: ru.join.open })).toHaveAttribute("href", "/ui/");
 });
 
-test("другой код в той же вкладке — новый идентификатор", () => {
-  window.history.replaceState(null, "", "/ui/join#first");
-  const one = takeJoin();
-  window.history.replaceState(null, "", "/ui/join#second");
-  const two = takeJoin();
-  expect(two.code).toBe("second");
-  expect(two.uid).not.toBe(one.uid);
-  window.history.replaceState(null, "", "/ui/join");
-  expect(takeJoin()).toEqual(two);
-});
-
-test("приглашение, связанное с человеком базы, в браузере — отказ короткой строкой", async () => {
+test("приглашение устройства: «Вы там: Анна», имя не спрашивается", async () => {
   let body: Record<string, unknown> = {};
   server.use(
+    preview(true),
     http.post("/api/v1/join", async ({ request }) => {
       body = (await request.json()) as Record<string, unknown>;
-      return HttpResponse.json(
-        {
-          type: "about:blank",
-          title: "Conflict",
-          status: 409,
-          code: "identity_mismatch",
-          detail: "this invitation is for another person",
-        },
-        { status: 409, headers: { "Content-Type": "application/problem+json" } },
-      );
+      return HttpResponse.json(JOINED, { status: 201 });
     }),
   );
   window.history.replaceState(null, "", `/ui/join#${CODE}`);
   render(<JoinPage />);
-  await userEvent.type(screen.getByLabelText(ru.join.name), "Ева");
+  expect(await screen.findByText(ru.join.you.replace("{{name}}", "Анна"))).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: ru.join.here }));
+  expect(screen.queryByLabelText(ru.join.name)).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: ru.join.enter }));
+  await screen.findByText(ru.join.done.replace("{{crystal}}", JOINED.crystal.name));
+  expect(body).not.toHaveProperty("name");
+});
+
+const TOO_MANY = { type: "about:blank", title: "Too many attempts", status: 429, code: "too_many_requests" };
+const DOWN = { type: "about:blank", title: "Unavailable", status: 503, code: "unavailable" };
+
+test.each([
+  [403, INVALID, null, ru.join.invalid],
+  [429, TOO_MANY, "60", ru.join.too_many],
+  [429, TOO_MANY, "7200", ru.join.tomorrow],
+  [503, DOWN, null, ru.join.failed],
+])("отказ предпросмотра %s — одна короткая строка", async (status, body, wait, text) => {
+  // a refusal is problem+json, as the contract gives it (default: Problem)
+  server.use(
+    http.post("/api/v1/join/preview", () =>
+      HttpResponse.json(body, {
+        status,
+        headers: { "content-type": "application/problem+json", ...(wait ? { "Retry-After": wait } : {}) },
+      }),
+    ),
+  );
+  window.history.replaceState(null, "", `/ui/join#${CODE}`);
+  render(<JoinPage />);
+  expect(await screen.findByRole("alert")).toHaveTextContent(text);
+  expect(screen.queryByRole("button", { name: ru.join.here })).toBeNull();
+});
+
+test("без кода — «Ссылка неполная», запросов нет", async () => {
+  let asked = false;
+  server.use(
+    http.post("/api/v1/join/preview", () => {
+      asked = true;
+      return HttpResponse.json({});
+    }),
+  );
+  window.history.replaceState(null, "", "/ui/join");
+  render(<JoinPage />);
+  expect(screen.getByRole("alert")).toHaveTextContent(ru.join.no_code);
+  expect(asked).toBe(false);
+});
+
+// --- review of access, points 4 and 6 ---
+
+test("приглашение для человека в браузере — «Эта ссылка — для вашего amemo.» и «Открыть в amemo» (door-4, F4)", async () => {
+  server.use(
+    http.post("/api/v1/join", () =>
+      HttpResponse.json(
+        { type: "about:blank", title: "mismatch", status: 409, code: "identity_mismatch" },
+        { status: 409, headers: { "content-type": "application/problem+json" } },
+      ),
+    ),
+  );
+  window.history.replaceState(null, "", `/ui/join#${CODE}`);
+  render(<JoinPage />);
+  await userEvent.click(await screen.findByRole("button", { name: ru.join.here }));
+  await userEvent.type(screen.getByLabelText(ru.join.name), "Анна");
   await userEvent.click(screen.getByRole("button", { name: ru.join.enter }));
   expect(await screen.findByRole("alert")).toHaveTextContent(ru.join.not_yours);
-  expect(typeof body.uid).toBe("string"); // не приглашение устройства: идентификатор страницы уходит
-  expect(auth.token()).toBeNull();
+  expect(screen.getByRole("link", { name: ru.join.open_app })).toBeInTheDocument();
+});
+
+test("имя, которое сервер не принял, — слово об имени, не «Нет связи» (client-7)", async () => {
+  server.use(
+    http.post("/api/v1/join", () =>
+      HttpResponse.json(
+        { type: "about:blank", title: "bad", status: 400, code: "bad_request" },
+        { status: 400, headers: { "content-type": "application/problem+json" } },
+      ),
+    ),
+  );
+  window.history.replaceState(null, "", `/ui/join#${CODE}`);
+  render(<JoinPage />);
+  await userEvent.click(await screen.findByRole("button", { name: ru.join.here }));
+  await userEvent.type(screen.getByLabelText(ru.join.name), "Ан\u200dна");
+  await userEvent.click(screen.getByRole("button", { name: ru.join.enter }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(ru.join.bad_name);
+});
+
+test("скрытый знак в имени — одна короткая строка без кода знака", async () => {
+  server.use(
+    http.post("/api/v1/join", () =>
+      HttpResponse.json(
+        { type: "about:blank", title: "hidden", status: 400, code: "hidden_character" },
+        { status: 400, headers: { "content-type": "application/problem+json" } },
+      ),
+    ),
+  );
+  window.history.replaceState(null, "", `/ui/join#${CODE}`);
+  render(<JoinPage />);
+  await userEvent.click(await screen.findByRole("button", { name: ru.join.here }));
+  await userEvent.type(screen.getByLabelText(ru.join.name), "Ан\u200dна");
+  await userEvent.click(screen.getByRole("button", { name: ru.join.enter }));
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent(ru.join.hidden);
+  expect(alert.textContent).not.toMatch(/U\+/);
+});
+
+test("браузер уже вошёл — сначала «Открыть», токен меняется только после «Войти заново» (rights-6)", async () => {
+  act(() => auth.set("amt_kept", true));
+  window.history.replaceState(null, "", `/ui/join#${CODE}`);
+  render(<JoinPage />);
+  expect(await screen.findByText(ru.join.signed_in)).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: ru.join.open })).toHaveAttribute("href", "/ui/");
+  expect(screen.queryByRole("button", { name: ru.join.here })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: ru.join.again }));
+  expect(screen.getByRole("button", { name: ru.join.here })).toBeInTheDocument();
+  expect(auth.token()).toBe("amt_kept");
 });

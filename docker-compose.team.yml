@@ -14,10 +14,14 @@ x-net: &net 172.30.0.0/24          # адреса ниже — из этой с�
 
 services:
   amemo:
-    # release — amemo[web] из PyPI той версии, что в этой копии (метка релиза, docs/team-server.md): сборка без Node,
-    # около 0,3 ГБ памяти; target: web собирает исходники копии вместе с веб-частью (Node, около 1,5 ГБ) — для разработки
-    build: {context: ., target: release}
-    image: amemo-web:local
+    # готовый образ этой версии (release.yml, publish-image): docker compose pull берёт его только по команде человека;
+    # tools/release.py versions сверяет версию с amemo/__init__.py
+    image: ghcr.io/empty-complete/amemo:0.1.0a19
+    # вторая дорога — собрать самому (docker compose build): release — amemo[web] из PyPI той версии, что в этой копии
+    # (метка релиза, docs/team-server.md): сборка без Node, около 0,3 ГБ памяти; target: web собирает исходники копии
+    # вместе с веб-частью (Node, около 1,5 ГБ) — для разработки
+    # AMEMO_WHEELS=1 — колёса ветки из deploy/wheels/ вместо PyPI (docs/team-server.md, «Before a release»)
+    build: {context: ., target: release, args: {AMEMO_WHEELS: "${AMEMO_WHEELS:-}"}}
     restart: unless-stopped
     depends_on:
       db: {condition: service_healthy}
@@ -41,7 +45,7 @@ services:
       team: {ipv4_address: 172.30.0.3}
 
   db:
-    image: pgvector/pgvector:0.8.1-pg18
+    image: pgvector/pgvector:0.8.7-pg18
     restart: unless-stopped
     environment:
       POSTGRES_DB: amemo
@@ -58,7 +62,7 @@ services:
       team: {ipv4_address: 172.30.0.4}
 
   caddy:
-    image: caddy:2.10.2
+    image: caddy:2.11.9
     restart: unless-stopped
     depends_on: [amemo]
     environment:

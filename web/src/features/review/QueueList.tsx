@@ -3,10 +3,9 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
-import { agentName } from "../../ui/format";
+import { Author } from "../../ui/Author";
 import { Icon } from "../../ui/icons";
 import { type LangString, useText } from "../../ui/lang";
-import { AuthorMark } from "../../ui/ProviderMark";
 import { RelativeTime } from "../../ui/RelativeTime";
 import type { Grouping, Item, Row } from "./groups";
 import { RecChip } from "./Recommendation";
@@ -14,10 +13,11 @@ import { REASON_ICON } from "./reasons";
 
 const ROW = 84;
 const HEAD = 36;
-const REASON_HEAD = 64; // у группы по причине — ещё одна фраза, что это
+const REASON_HEAD = 64; // only «высокий риск» says one more short line: one at a time
 const VIRTUAL_FROM = 60;
 const REF = /^(atm|ent):/;
-const size = (r: Row | undefined) => (r?.kind === "head" ? (r.reason ? REASON_HEAD : HEAD) : ROW);
+const size = (r: Row | undefined) =>
+  r?.kind === "head" ? (r.reason === "high_risk" ? REASON_HEAD : HEAD) : ROW;
 
 /** О чём сомнение — первый кандидат пункта («Похожая запись: …»); подпись — из кеша, только у видимых строк. */
 function Doubt({ it }: { it: Item }) {
@@ -96,7 +96,7 @@ export function QueueList({
                   <span className="qhead__name">{r.name}</span>
                   <span className="count">{r.count}</span>
                 </span>
-                <span className="qhead__why">{t(`review.why.${r.reason}`)}</span>
+                {r.reason === "high_risk" && <span className="qhead__why">{t("review.why.high_risk")}</span>}
               </div>
             );
           }
@@ -135,8 +135,7 @@ export function QueueList({
                   <span className="qrow__doc">{it.source.object_name}</span>
                 ) : (
                   <span>
-                    <AuthorMark agent={it.author ?? it.created_by} lang={i18n.language} />
-                    {agentName(it.author ?? it.created_by, i18n.language)}
+                    <Author agent={it.author ?? it.created_by} lang={i18n.language} mark />
                   </span>
                 )}
                 <RecChip rec={it.recommendation} />

@@ -81,11 +81,37 @@ test("Catalyst shows its state and opens the panel; the model opens Catalyst set
   const user = userEvent.setup();
   const onChat = vi.fn();
   const { bar: footer } = await bar(onChat);
-  const catalyst = await within(footer).findByRole("button", { name: /^Catalyst: No agent connected/ });
-  expect(within(footer).getByRole("status")).toHaveTextContent("No agent connected");
+  const catalyst = await within(footer).findByRole("button", { name: /^Catalyst: AI not connected/ });
+  expect(within(footer).getByRole("status")).toHaveTextContent("AI not connected");
   await user.click(catalyst);
   expect(onChat).toHaveBeenCalledOnce();
   expect(within(footer).queryByRole("button", { name: /^Catalyst model/ })).toBeNull();
+});
+
+test("not connected, the bar names the program the Catalyst is set to run", async () => {
+  server.use(
+    http.get("/api/v1/chat/agents", () =>
+      HttpResponse.json({
+        activity: { state: "disconnected", reason: null },
+        enabled: false,
+        paused: false,
+        independent_review: false,
+        agents: [
+          {
+            slot: "linker",
+            connected: false,
+            client: "claude-code",
+            model: "claude-opus-5-5",
+            source: "settings",
+            available: false,
+            reason: "agent_not_connected",
+          },
+        ],
+      }),
+    ),
+  );
+  const { bar: footer } = await bar();
+  await within(footer).findByRole("button", { name: /^Catalyst: Claude Code not connected/ });
 });
 
 test("a working Catalyst names its step; a failed read is an error", async () => {
@@ -128,7 +154,7 @@ test("the agents read failing shows the error state", async () => {
     ),
   );
   const { bar: footer } = await bar();
-  await within(footer).findByRole("button", { name: /^Catalyst: Last operation failed/ });
+  await within(footer).findByRole("button", { name: /^Catalyst: Error/ });
 });
 
 test("usage per provider: mark, bar, percent and time to reset; refresh reads again", async () => {
@@ -227,6 +253,10 @@ test.each([
   [{ state: "partial", unsent: 2 }, "“Meteo”: received in part, 2 not sent", true],
   [{ state: "revoked" }, "“Meteo”: access revoked", true],
   [{ state: "history_changed" }, "“Meteo”: exchange stopped", true],
+  // one state with the crystal list (linkState): no check mark before the first exchange or with held records
+  [{ state: null }, "“Meteo”: waiting for the first exchange", false],
+  [{ state: "in_sync", parked: 2 }, "“Meteo”: received in part", true],
+  [{ state: "in_sync", busy: true }, "“Meteo”: exchanging", false],
 ])("a team crystal %o reads «%s»", async (r, words, attention) => {
   server.use(crystals(r));
   const user = userEvent.setup();
@@ -473,4 +503,20 @@ test("cloud access off: no cloud icon", async () => {
   await bar();
   await new Promise((r) => setTimeout(r, 50));
   expect(screen.queryByRole("button", { name: /cloud chats/i })).toBeNull();
+});
+
+test("a session that cannot be read keeps the bar and is not asked in a circle", async () => {
+  let asked = 0;
+  server.use(
+    http.get("/api/v1/session", () => {
+      asked += 1;
+      return HttpResponse.error();
+    }),
+  );
+  const { bar: footer } = await bar();
+  const before = asked;
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  expect(footer).toBeInTheDocument();
+  // the bar asks once more when it appears; the old one left and came back with two questions a second
+  expect(asked - before).toBeLessThanOrEqual(1);
 });

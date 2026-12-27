@@ -500,6 +500,15 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             return self._upload_bytes(request)
         rest = request.path[len("/api/"):] if request.path.startswith("/api/") else None
         if rest == "local/authorize":
+            # документация: тело с appName и заголовок Zotero-Server-ID; без заголовка — 428
+            if "zotero-server-id" not in request.headers:
+                return self._send(428, "Zotero-Server-ID required")
+            try:
+                app = json.loads(request.body or b"{}").get("appName")
+            except (ValueError, AttributeError):
+                app = None
+            if not isinstance(app, str) or not app:
+                return self._send(400, "appName required")
             return self._authorize()
         library, rest = self._library(rest or "")
         if library is None:
@@ -508,7 +517,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             "Bearer ")
         with fake._lock:
             if key not in fake._keys:
-                return self._send(403, "Invalid key")            # ключ погас или не выдан
+                # документация: ключ погас или не выдан — 401 с WWW-Authenticate
+                return self._send(401, "Invalid key",
+                                  headers={"WWW-Authenticate": 'Zotero-API-Key realm="Zotero Local API"'})
         if "zotero-server-id" not in request.headers:
             return self._send(428, "Zotero-Server-ID required")
         if request.headers["zotero-server-id"] != fake.server_id:
@@ -624,13 +635,14 @@ _SCHEMA = {   # малая часть открытой схемы: поддел�
 
 
 @contextlib.contextmanager
-def serve(root: Path, library: tuple[dict, dict] | None = None, *, check: bool = True):
-    """Поддельный Zotero на 127.0.0.1 со своей папкой файлов в root. При выходе — проверка П2.4 и П9.12."""
+def serve(root: Path, library: tuple[dict, dict] | None = None, *, check: bool = True, port: int = 0):
+    """Поддельный Zotero на 127.0.0.1 со своей папкой файлов в root. При выходе — проверка П2.4 и П9.12. port —
+    свой порт (0 — любой свободный); 23119 — тот, где служба ищет настоящий Zotero (e2e, python fake_zotero.py)."""
     lib, files = library if library is not None else (_load("library.json"), _load("files.json"))
     fake = FakeZotero(Path(root) / "zotero", copy.deepcopy(lib), copy.deepcopy(files))
     _write_files(fake)
     handler = type("Handler", (_Handler,), {"fake": fake})
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), handler)
     server.daemon_threads = True
     fake._server = server
     fake.base = f"http://127.0.0.1:{server.server_port}/api/"
@@ -641,3 +653,23 @@ def serve(root: Path, library: tuple[dict, dict] | None = None, *, check: bool =
         fake.close()
     if check and fake.violations:
         raise AssertionError("the fake Zotero got requests amemo must never send: " + "; ".join(fake.violations))
+
+
+if __name__ == "__main__":      # e2e (web/e2e/service/zotero-read.spec.ts): подделка на порту настоящего Zotero
+    import argparse
+    import sys
+    import tempfile
+
+    parser = argparse.ArgumentParser(description="the fake local Zotero API of the tests, until it is stopped")
+    parser.add_argument("--port", type=int, default=23119)
+    parser.add_argument("--window", choices=("allow", "always", "deny"), default="allow",
+                        help="what the person presses in the window of permission (zotero-send.spec.ts)")
+    parser.add_argument("--wrong-md5", action="store_true", help="a sent file gets another md5")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as folder, serve(Path(folder), port=args.port) as running:
+        running.window, running.wrong_md5 = args.window, args.wrong_md5
+        print(f"fake Zotero on {running.base}", flush=True)
+        try:
+            threading.Event().wait()
+        except KeyboardInterrupt:
+            sys.exit(0)

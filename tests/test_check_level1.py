@@ -450,7 +450,9 @@ def test_inactive_template_rule_does_not_fire(pg, monkeypatch, tmp_path):
     monkeypatch.setenv("AMEMO_PACKS", str(CHECK_PACK))
     db.load_vocab(pg)
     assert run(pg, atom("@a"))[1] == [("template", "warning", "@a: codes")]
-    activate_library(pg)
+    activate_library(pg)                         # joins: what only the crystal has stays
+    assert run(pg, atom("@a"))[1] == [("template", "warning", "@a: codes")]
+    activate_library(pg, replace=True)
     assert run(pg, atom("@a"))[1] == []
 
 

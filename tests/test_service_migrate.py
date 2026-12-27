@@ -59,7 +59,7 @@ def test_preview_then_migrate_a_folder_in_the_background(start, kb, vault):
     problem(client.get(f"{V1}/migrations/0193b7c2-5e1a-7d40-9f2e-000000000099"), 404, "not_found",
             "/migrations/{id}")
     assert start().get(f"{V1}/migrations/{run['id']}").status_code == 404           # чужой запуск не виден
-    problem(client.post(f"{V1}/migrations/inspect", json={"path": str(vault / "нет")}), 404, "not_found",
+    problem(client.post(f"{V1}/migrations/inspect", json={"path": str(vault / "нет")}), 404, "folder_not_found",
             "/migrations/inspect", "post")
     problem(client.post(f"{V1}/migrations/inspect", json={}), 400, "bad_request", "/migrations/inspect", "post")
 
@@ -1247,3 +1247,29 @@ def test_an_old_export_that_becomes_a_new_record_keeps_its_own_section(start, kb
     rid, body = _record(kb, run["crystal"]["id"], "Книга.md")
     assert body["body"]["ru"].startswith("Вывод новый.") and "Иванов" in body["body"]["ru"] \
         and body["body"]["ru"].endswith("Мысль."), body
+
+
+def test_a_run_that_ends_while_it_is_read_is_never_interrupted(tmp_path):
+    """The thread saves done and leaves between reading meta.json and asking whether it lives: the run is running
+    (the next read says done), not interrupted. Under load this window let a finished pull look interrupted."""
+    from amemo.migrate.runs import Runs
+
+    runs = Runs(tmp_path, connect=None, store=None, docs=None)
+    run_id = str(uuid.uuid4())
+    runs._folder(run_id).mkdir(parents=True)
+    meta = {"id": run_id, "owner": "o", "state": "running", "crystal": {"id": "c", "name": "c"},
+            "started_at": 0.0}
+    runs._save(run_id, meta)
+    runs.threads[run_id] = object()
+    read = runs._read
+
+    def read_then_finish(rid):
+        seen = read(rid)
+        runs._save(rid, {**meta, "state": "done", "finished_at": 1.0})
+        runs.threads.pop(rid)
+        return seen
+
+    runs._read = read_then_finish
+    assert runs.get(run_id, owner="o")["state"] == "running"
+    runs._read = read
+    assert runs.get(run_id, owner="o")["state"] == "done"

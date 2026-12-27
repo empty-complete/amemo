@@ -6,6 +6,7 @@ import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { choose, selectTrigger } from "../../test/select";
 import { rememberCrystal } from "../crystals/choice";
+import { settingsWindow } from "../settings/store";
 import { ImportFlow } from "./ImportFlow";
 
 const WORK = "0193b7c2-0000-7000-8000-00000000c0b1";
@@ -15,7 +16,7 @@ afterEach(() => rememberCrystal(null));
 
 /** The upload answers without reading the form (a file body does not pass through fetch in jsdom); the import
  * keeps what it was sent. */
-function serve() {
+function serve(warnings: { dry?: string[]; done?: string[] } = {}) {
   const sent: Record<string, unknown>[] = [];
   server.use(
     http.post("*/api/v1/bundles/inspect", () =>
@@ -31,7 +32,7 @@ function serve() {
         complete: true,
         counts: { new: 4, same: 2, changed: 1 },
         queued: [],
-        warnings: [],
+        warnings: (body.dry_run === false ? warnings.done : warnings.dry) ?? [],
         collisions: [],
         report: { dry_run: body.dry_run !== false },
         changeset_id: null,
@@ -68,6 +69,10 @@ test("new records of a bundle go to the chosen crystal; the switcher's crystal i
     [true, HOME],
     [false, HOME],
   ]);
+  // read-13 records-2: the page opened under the window of settings
+  const closed = vi.spyOn(settingsWindow, "close");
+  await user.click(screen.getByRole("link", { name: /^Открыть/ }));
+  expect(closed).toHaveBeenCalled();
 });
 
 test("with one crystal there is nothing to choose: records go to the main one", async () => {
@@ -81,6 +86,18 @@ test("with one crystal there is nothing to choose: records go to the main one", 
     "0193b000-0000-7000-8000-000000000001",
     "0193b000-0000-7000-8000-000000000001",
   ]);
+});
+
+test("what only the import could tell stands in its result (read-17 screens-lists-2)", async () => {
+  const known =
+    "obj:1: file 'СП 20.pdf' is already in the crystal as obj:2 — sources of the bundle refer to it";
+  serve({ dry: [known], done: [known, "atm:3: the folder 'а/-' is not set: «-» cannot be a folder name"] });
+  const user = await upload();
+  await user.click(screen.getByRole("button", { name: "Пробный импорт" }));
+  expect(await screen.findByText("Источник уже есть в кристалле: СП 20.pdf")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Влить в кристалл" }));
+  expect(await screen.findByText("Папка «а/-» не подходит, запись — без папки")).toBeInTheDocument();
+  expect(screen.queryByText(/Источник уже есть/)).toBeNull();
 });
 
 test("a new crystal after the trial asks for a new trial; Catalyst's memory is not offered", async () => {

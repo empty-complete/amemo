@@ -11,13 +11,15 @@ async function pickAuthor(page: import("@playwright/test").Page, name: string) {
 }
 
 // The author scope (All / Mine / Agents / Keeper) on the real service and sample filters by current writer. Hidden records and
-// their links are neither drawn, picked nor reached from the keyboard; visible nodes keep their exact All positions.
+// their links are neither drawn, picked nor reached from the keyboard; every record keeps its place in the layout, and
+// the frame fits what is shown.
 // Needs the e2e build (VITE_E2E_HANDLE=1) for window.__amemoMap: screen geometry of the real canvas.
 
 type Node = components["schemas"]["GraphNode"];
 type Handle = {
   screen: (id: string) => { x: number; y: number } | null;
   positions: (ids: string[]) => Record<string, { x: number; y: number }>;
+  world: (ids: string[]) => Record<string, { x: number; y: number; z: number }>;
   hidden: () => string[];
 };
 
@@ -40,6 +42,27 @@ async function screens(page: Page, ids: string[]) {
 
 async function hidden(page: Page) {
   return page.evaluate(() => (window as unknown as { __amemoMap: Handle }).__amemoMap.hidden().sort());
+}
+
+/** Places in the layout itself, whatever the camera shows. */
+async function places(page: Page, ids: string[]) {
+  return page.evaluate(
+    (list) => (window as unknown as { __amemoMap: Handle }).__amemoMap.positions(list),
+    ids,
+  );
+}
+
+function samePlaces(
+  now: Record<string, { x: number; y: number }>,
+  before: Record<string, { x: number; y: number }>,
+  ids: string[],
+) {
+  for (const id of ids) {
+    const [a, b] = [now[id], before[id]];
+    if (!a || !b) throw new Error(`Missing place for ${id}`);
+    expect(Math.abs(a.x - b.x)).toBeLessThan(0.5);
+    expect(Math.abs(a.y - b.y)).toBeLessThan(0.5);
+  }
 }
 
 async function settle(page: Page, ids: string[]) {
@@ -72,27 +95,22 @@ for (const scheme of ["light", "dark"] as const) {
     const map = page.getByRole("application");
     await expect(map.locator("canvas").first()).toBeVisible();
     await handle(page);
-    const all = await settle(
-      page,
-      nodes.map((n) => n.ref),
-    );
+    const ids = nodes.map((n) => n.ref);
+    await settle(page, ids);
+    const layout = await places(page, ids);
     const ownerLinks = await (await page.request.get("/api/v1/graph", { params: { limit: "all" } })).json();
     const own = new Set(ownerIds);
     const linksMine = (ownerLinks.edges as { src: string; dst: string }[]).filter(
       (e) => own.has(e.src) && own.has(e.dst),
     ).length;
 
-    const author = page.locator("main").getByRole("button", { name: /Чьи записи/ });
-    await pickAuthor(page, "Мои");
+    await pickAuthor(page, "Я");
     await expect(page).toHaveURL(/author=mine/);
     expect(await hidden(page)).toEqual(others.map((n) => n.ref).sort());
     await expect(map).toHaveAccessibleName(new RegExp(`${owner.length} .*${linksMine} `));
-    // visible nodes stay exactly where they were in All
-    const mine = await screens(page, ownerIds);
-    for (const id of ownerIds) {
-      expect(Math.abs((mine[id]?.x ?? 0) - (all[id]?.x ?? 0))).toBeLessThan(0.5);
-      expect(Math.abs((mine[id]?.y ?? 0) - (all[id]?.y ?? 0))).toBeLessThan(0.5);
-    }
+    // every record stays where it was in All; the frame fits the ones shown, so the points are read again
+    const all = await settle(page, ids);
+    samePlaces(await places(page, ids), layout, ids);
 
     // pointer: a hidden node is not pickable, a visible one is. Screen points are viewport coordinates.
     const box = await map.locator("canvas").first().boundingBox();
@@ -108,29 +126,50 @@ for (const scheme of ["light", "dark"] as const) {
       { points: Object.entries(all) },
     );
     const onCanvas = new Set(free);
-    const lonely = agent.find((a) => {
-      const p = all[a.ref];
-      return (
-        p &&
-        onCanvas.has(a.ref) &&
-        p.x > box.x + 20 &&
-        p.y > box.y + 20 &&
-        p.x < box.x + box.width - 20 &&
-        p.y < box.y + box.height - 20 &&
-        ownerIds.every((o) => Math.hypot((all[o]?.x ?? 1e9) - p.x, (all[o]?.y ?? 1e9) - p.y) > 24)
-      );
-    });
-    if (!lonely) throw new Error("no AI node far from own nodes on screen");
-    const at = all[lonely.ref] as { x: number; y: number };
+    const inside = (p: { x: number; y: number }) =>
+      p.x > box.x + 20 && p.y > box.y + 20 && p.x < box.x + box.width - 20 && p.y < box.y + box.height - 20;
+    const nearest = (p: { x: number; y: number }, at: Record<string, { x: number; y: number } | null>) =>
+      Math.min(...ownerIds.map((o) => Math.hypot((at[o]?.x ?? 1e9) - p.x, (at[o]?.y ?? 1e9) - p.y)));
+    // the AI node farthest from every own node; the cards and records of the specs before this one crowd the
+    // fitted view, so the camera zooms in on it (the wheel keeps the point under the pointer) until no own node
+    // lies within 24 px of it
+    const lonely = agent
+      .filter((a) => {
+        const p = all[a.ref];
+        return !!p && onCanvas.has(a.ref) && inside(p);
+      })
+      .map((a) => ({ a, d: nearest(all[a.ref] as { x: number; y: number }, all) }))
+      .sort((x, y) => y.d - x.d)[0]?.a;
+    if (!lonely) throw new Error("no AI node on screen");
+    let near = all;
+    for (let i = 0; i < 8; i++) {
+      const p = near[lonely.ref] as { x: number; y: number };
+      if (nearest(p, near) > 24) break;
+      await page.mouse.move(p.x, p.y);
+      await page.mouse.wheel(0, -500);
+      near = await settle(page, [lonely.ref, ...ownerIds]);
+    }
+    const at = near[lonely.ref] as { x: number; y: number };
+    if (!(inside(at) && nearest(at, near) > 24)) throw new Error("no AI node far from own nodes on screen");
+    expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, at)).toBe("CANVAS");
     await page.mouse.click(at.x, at.y);
     await page.waitForTimeout(400);
     await expect(page.locator(".mapcard")).toHaveCount(0);
+    const shown = new Set(
+      await page.evaluate(
+        ({ points }) =>
+          points
+            .filter(([, p]) => p && document.elementFromPoint(p.x, p.y)?.tagName === "CANVAS")
+            .map(([id]) => id),
+        { points: Object.entries(near) },
+      ),
+    );
     const target = owner.find((o) => {
-      const p = all[o.ref];
-      return !!p && onCanvas.has(o.ref);
+      const p = near[o.ref];
+      return !!p && inside(p) && shown.has(o.ref);
     });
     if (!target) throw new Error("no own node on screen");
-    const tp = all[target.ref] as { x: number; y: number };
+    const tp = near[target.ref] as { x: number; y: number };
     await page.mouse.click(tp.x, tp.y);
     const card = page.locator(".mapcard");
     await expect(card.getByRole("heading")).toHaveText(target.label);
@@ -143,13 +182,9 @@ for (const scheme of ["light", "dark"] as const) {
       expect(labels.has(heading ?? "")).toBe(true);
     }
 
-    // Arrow navigation can pan the camera to a neighbour; changing the author scope keeps that view.
+    // Arrow navigation can pan the camera to a neighbour; another author scope fits its own records again.
     await map.press("Escape");
-    const beforeSwitch = await settle(
-      page,
-      nodes.map((n) => n.ref),
-    );
-    await pickAuthor(page, "Агентов");
+    await pickAuthor(page, "AI");
     await expect(page).toHaveURL(/author=agents/);
     expect(await hidden(page)).toEqual(
       nodes
@@ -159,16 +194,12 @@ for (const scheme of ["light", "dark"] as const) {
     );
     await pickAuthor(page, "Все");
     expect(await hidden(page)).toEqual([]);
-    const back = await screens(
-      page,
-      nodes.map((n) => n.ref),
-    );
-    for (const n of nodes) {
-      const current = back[n.ref];
-      const previous = beforeSwitch[n.ref];
-      if (!current || !previous) throw new Error(`Missing screen position for ${n.ref}`);
-      expect(Math.abs(current.x - previous.x)).toBeLessThan(0.5);
-      expect(Math.abs(current.y - previous.y)).toBeLessThan(0.5);
+    const back = await settle(page, ids);
+    samePlaces(await places(page, ids), layout, ids);
+    for (const id of ids) {
+      const p = back[id];
+      if (!p) throw new Error(`Missing screen position for ${id}`);
+      expect(p.x > box.x && p.y > box.y && p.x < box.x + box.width && p.y < box.y + box.height).toBe(true);
     }
   });
 }
@@ -182,21 +213,19 @@ test("3D keeps the same world positions for visible nodes in Mine", async ({ pag
   await expect(map.locator("canvas[data-engine]")).toBeVisible();
   await handle(page);
   await page.waitForTimeout(1500);
+  // the places in space: the frame fits the records shown, so their points on the screen may move
   const read = () =>
-    page.evaluate((ids) => (window as unknown as { __amemoMap: Handle }).__amemoMap.positions(ids), ownerIds);
+    page.evaluate((ids) => (window as unknown as { __amemoMap: Handle }).__amemoMap.world(ids), ownerIds);
   const all = await read();
   expect(Object.keys(all).length).toBeGreaterThan(0);
-  await pickAuthor(page, "Мои");
+  await pickAuthor(page, "Я");
   expect((await hidden(page)).length).toBe(nodes.length - ownerIds.length);
   const mine = await read();
-  for (const id of Object.keys(all)) {
-    expect(Math.abs((mine[id]?.x ?? 0) - (all[id]?.x ?? 0))).toBeLessThan(0.5);
-    expect(Math.abs((mine[id]?.y ?? 0) - (all[id]?.y ?? 0))).toBeLessThan(0.5);
-  }
+  expect(mine).toEqual(all);
 });
 
 for (const width of [390, 412]) {
-  test(`${width}px: the vault name stays on one line, apart from the author switch, and the map keeps its height`, async ({
+  test(`${width}px: the heading stays on one line, apart from the author switch, and the map keeps its height`, async ({
     page,
   }, info) => {
     await page.setViewportSize({ width, height: 844 });

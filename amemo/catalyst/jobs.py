@@ -26,6 +26,10 @@ ACTIVE = ("queued", "running")
 RENEWABLE = ("scope_changed", "selection_changed", "graph_changed", "finding_unavailable", "connection_required",
              "settings_changed")
 TERMINAL = ("completed", "partial", "failed", "cancelled")
+READS_FILES = ("chat", "compare", "specialist")      # intents whose model reads the attached files
+# Days a job may take; one day unless named here. A deep revision of an ordinary crystal runs for days on the
+# subscription's daily runs (plan 04 T3): it gets a month.
+DEADLINE_DAYS = {"deep_revision": 30}
 RESUME = "The previous run was interrupted. Resume from the last verified checkpoint. Do not repeat completed actions."
 
 
@@ -69,7 +73,7 @@ def build(registry, intent, snap, policy):
                                  "connections": digest([asdict(c) for c in definition.connections]),
                                  "tools": sorted(definition.tools)}
     levels = layers({k: p["after"] for k, p in result.items()})
-    if len(levels) > resources.DEPTH[policy["mode"]] or len(json.dumps(snap["inputs"]).encode()) > resources.CONTEXT_BYTES[policy["mode"]]:
+    if len(levels) > resources.DEPTH[policy["mode"]] or orchestrator.sent(snap["inputs"]) > resources.CONTEXT_BYTES[policy["mode"]]:
         raise Refused("plan_limit")
     return result
 
@@ -282,8 +286,19 @@ def about(row):
             "offered": row["offered"], "ended": row["ended"], "held": row["held"], "session": recovery.live()}
 
 
+def measured(context):
+    """The context as the size check before planning sees it: the quotes of whole records (from the start of a
+    field) do not count, because fit cuts them to the budget later and resolve holds them to 64 of 4000 characters."""
+    sources = context.get("sources")
+    if not isinstance(sources, list) or len(sources) > 64:
+        return context
+    return {**context, "sources": [
+        {**s, "quote": ""} if isinstance(s, dict) and s.get("start") == 0 and isinstance(s.get("quote"), str)
+        and len(s["quote"]) <= orchestrator.WHOLE else s for s in sources]}
+
+
 def normalized(context):
-    if not isinstance(context, dict) or "scope" not in context or len(json.dumps(context)) > 64000:
+    if not isinstance(context, dict) or "scope" not in context or orchestrator.sent(measured(context)) > 64000:
         raise Refused("explicit_scope_required")
     scope = context["scope"]
     if not isinstance(scope, dict) or set(scope) != {"crystals", "atoms"}:
@@ -337,9 +352,10 @@ def create(conn, registry, owner, body):
                                   (owner, list(TERMINAL))).fetchone()
             if count >= 128:
                 raise Refused("queue_full", 429)
-            conn.execute("INSERT INTO catalyst_job(id,owner,thread,intent,context,snapshot,limits,plan,work_key) "
-                         "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-                         (job, owner, thread, intent, Jsonb(context), Jsonb(snap), Jsonb(budget), Jsonb(plan), work))
+            conn.execute("INSERT INTO catalyst_job(id,owner,thread,intent,context,snapshot,limits,plan,work_key,"
+                         "deadline) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,clock_timestamp()+make_interval(days => %s))",
+                         (job, owner, thread, intent, Jsonb(context), Jsonb(snap), Jsonb(budget), Jsonb(plan), work,
+                          DEADLINE_DAYS.get(intent, 1)))
             team_runtime.used(conn, owner, job, plan)
             if intent == "deep_revision":
                 from .revision import runtime
@@ -928,6 +944,13 @@ def execute(connect, registry, ticket, live):
         elif (candidate.client not in adapters.PROVIDERS or candidate.calls != 1 or not candidate.tokens
               or candidate.id == "system"):
             raise Refused("adapter_unavailable")
+        if not signin and adapters.room(candidate, prompt, snapshot["inputs"], ticket["parents"]) < 16:
+            # the request cannot hold the input: nothing is sent, nothing is owed, the step fails plainly (raised
+            # after the commit: inside it the refusal would take the settlement back and the reservation would stay)
+            with connect() as conn, conn.transaction():
+                fenced(conn, registry, ticket, live)
+                resources.record(conn, attempt, "settled", candidate, (0, 0, 0))
+            raise Refused("input_limit")
         with connect() as conn, conn.transaction():
             fenced(conn, registry, ticket, live)
             keys = {} if signin else accounts.for_attempt(conn, provider=adapters.PROVIDERS[candidate.client],
@@ -964,15 +987,25 @@ def execute(connect, registry, ticket, live):
             snapshot = fenced(conn, registry, ticket, live)
         if "role" in snapshot.get("team", {}):
             snapshot = {**snapshot, "inputs": team_runtime.filter_inputs(snapshot["team"]["role"], snapshot["inputs"])}
+        prompt = definition.instruction
+        if ticket["retried"]:
+            prompt = RESUME + "\n" + prompt
+        if row["intent"] in READS_FILES and snapshot["inputs"].get("documents"):
+            # the model reads the attached files: their pages, not only their ids (orchestrator.read_documents); on
+            # an API key as many as its request holds besides the rest and the answer, in UTF-8 bytes
+            room = None
+            if candidate.client in adapters.PROVIDERS and candidate.tokens:
+                rest = {**snapshot["inputs"], "documents": [], "read": []}
+                room = adapters.room(candidate, prompt, rest, ticket["parents"]) - orchestrator.ANSWER_BYTES
+            pages, read = orchestrator.read_documents(connect, registry.store, snapshot["inputs"]["documents"],
+                                                      max(room, 0) if room is not None else None)
+            snapshot = {**snapshot, "inputs": {**snapshot["inputs"], "documents": pages, "read": read}}
         if row["intent"] == "deep_revision":
             from .revision import runtime
             snapshot["inputs"] = runtime.read_inputs(connect, ticket)
             page_bytes = json.dumps([snapshot["inputs"], ticket["parents"]], ensure_ascii=False).encode()
             if len(page_bytes) > ticket["context_limit"]:
                 raise Refused("input_limit")
-        prompt = definition.instruction
-        if ticket["retried"]:
-            prompt = RESUME + "\n" + prompt
         out = definition.handle(Envelope(str(row["id"]), ticket["spec"]["key"], str(attempt), prompt,
                                          snapshot["inputs"], ticket["parents"], candidate, call, generate))
         if not isinstance(out, Outcome) or not isinstance(out.value, dict) or len(json.dumps(out.value)) > 64000:

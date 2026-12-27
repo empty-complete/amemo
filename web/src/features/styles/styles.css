@@ -1,0 +1,77 @@
+/* Settings → «Стили» (literature 8.7): a plain table, a row of buttons, one quiet line of credit. */
+.styles-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--t-label);
+}
+.styles-table th {
+  text-align: start;
+  font-weight: 500;
+  color: var(--muted);
+  font-size: 13px;
+  padding: 4px 8px;
+}
+.styles-table td {
+  padding: 4px 8px;
+  border-top: 1px solid var(--line, rgba(127, 127, 127, 0.2));
+}
+.styles-table__name {
+  overflow-wrap: anywhere;
+}
+.styles-table__date {
+  white-space: nowrap;
+  color: var(--muted);
+}
+.styles-table__act {
+  width: 40px;
+  text-align: end;
+}
+.styles-set__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.styles-set__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.styles-set__credit {
+  margin-top: 12px;
+  font-size: 12px;
+}
+.styles-set__credit a {
+  color: var(--muted);
+}
+.styles-more {
+  width: min(640px, calc(100vw - 24px));
+}
+.styles-more__from {
+  color: var(--muted);
+  font-size: 13px;
+}
+.styles-more__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: min(50vh, 420px);
+  overflow-y: auto;
+}
+.styles-more__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+}
+.styles-more__name {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.styles-more__date {
+  color: var(--muted);
+  white-space: nowrap;
+  font-size: 13px;
+}

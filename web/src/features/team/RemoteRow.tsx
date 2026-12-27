@@ -1,22 +1,27 @@
 // A connected team crystal in Settings → Кристаллы: a row like the local ones with the team mark, the role, the state
-// of the exchange as one icon, the count of records not sent, and a menu — exchange now, synchronisation on or off,
-// connect again, disconnect. Under the row: what to do in an abnormal state, and the «Команда» section when opened.
+// of the exchange as one icon, the count of records not sent, and a menu — «О кристалле», exchange now, synchronisation
+// on or off, connect again, disconnect. Under the row: what to do in an abnormal state, and the «Команда» section when
+// opened.
 import { Button, Dropdown, Label } from "@heroui/react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Suspense, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { Suspense, useRef, useState } from "react";
 import { Link } from "react-aria-components";
 import { useTranslation } from "react-i18next";
-import { errorText } from "../../api/errors";
+import { ApiError, errorText } from "../../api/errors";
 import { refreshTeam, remoteApi } from "../../api/queries/team";
 import { desktop, openLink } from "../../ui/desktop";
 import { IconButton, Tip } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { KindsButton } from "../team-work/KindsButton";
-import { ConnectDialog, LeaveDialog, TeamSection } from "./lazy";
+import { ConnectDialog, LeaveDialog, MovedLook, TeamSection } from "./lazy";
 import { StateIcon, TeamMark } from "./marks";
+import { RawDetails } from "./RawDetails";
 import { type Crystal, linkState, STOPPED } from "./state";
 import { nextStep, roleName, teamError } from "./words";
 import "./team.css";
+import { settingsWindow, teamOf, useSettingsWindow } from "../settings/store";
+import { CrystalSummary } from "../versions/lazy";
 
 /** The team server's own interface: the service serves it under /ui/ next to the API. */
 export const serverPage = (url: string) => new URL("ui/", url.endsWith("/") ? url : `${url}/`).href;
@@ -26,8 +31,11 @@ export function RemoteRow({
   crystals,
   person,
   onStatus,
+  onRename,
 }: {
   crystal: Crystal;
+  /** Open the inline name field (the same as a local row's); the menu's button gets the focus back after it. */
+  onRename?: (menu: HTMLButtonElement | null) => void;
   crystals: Crystal[];
   /** Only a person changes synchronisation and disconnects (a model gets 403). */
   person: boolean;
@@ -35,16 +43,74 @@ export function RemoteRow({
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const remote = crystal.remote;
-  const [open, setOpen] = useState(false);
+  // «Тот же id» on the page of a person leads straight to «Команда» of this crystal
+  const asked = useSettingsWindow() === teamOf(crystal.id);
+  const [open, setOpen] = useState(asked);
   const [leaving, setLeaving] = useState<"disable" | "disconnect" | null>(null);
   const [reconnecting, setReconnecting] = useState(false);
+  // «Перейти» (net-17): the connect window on the address of the owner's checked statement
+  const [going, setGoing] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
+  const menu = useRef<HTMLButtonElement>(null);
   if (!remote) return null;
   const state = linkState(remote);
   const stopped = STOPPED.includes(state);
   const steps = nextStep(t, state, remote);
+
+  // «Подключить» (net-10): the login by key at the remembered address; a refusal opens the connect window — a link
+  // from the administrator is needed then
+  const byKey = async () => {
+    setBusy(true);
+    setFailure("");
+    try {
+      await remoteApi.key(crystal.id);
+      onStatus(t("team.synced"));
+    } catch (e) {
+      const code = e instanceof ApiError ? e.code : undefined;
+      if (code === "key_refused" || code === "address_unknown" || code === "no_key") setReconnecting(true);
+      else setFailure(errorText(e, t("region.offline")));
+    } finally {
+      setBusy(false);
+      refreshTeam(qc);
+    }
+  };
+  // «Перейти» (net-17): a person whose key the new server knows goes with one press; otherwise (no key, a server
+  // without the login by key, any refusal) the connect window asks for an invitation code, as before. Only no
+  // connection and a connection kept unfinished stay a line: the window is the one road to the new address
+  // (keys-cards-3)
+  const go = async (url: string) => {
+    setBusy(true);
+    setFailure("");
+    try {
+      await remoteApi.key(crystal.id, true);
+      onStatus(t("team.synced"));
+    } catch (e) {
+      const code = e instanceof ApiError ? e.code : undefined;
+      const offline =
+        !(e instanceof ApiError) ||
+        e.status === 0 ||
+        e.status >= 500 ||
+        ["unreachable", "bad_answer", "connect_unfinished", "server_old"].includes(code ?? "");
+      if (offline || !["key_refused", "address_unknown", "no_key"].includes(code ?? ""))
+        setFailure(errorText(e, t("region.offline")));
+      if (!offline) setGoing(url);
+    } finally {
+      setBusy(false);
+      refreshTeam(qc);
+    }
+  };
+  const keyed = person && (state === "detached" || state === "revoked") && remote.key !== "closed";
+  const line =
+    remote.key === "restored" && state === "revoked"
+      ? t("team.restored")
+      : remote.key === "closed" && state === "revoked"
+        ? t("team.access_closed")
+        : state === "detached"
+          ? t("team.not_connected")
+          : [t(`team.state.${state}`), ...steps].join(" ");
 
   const run = async (body: Parameters<typeof remoteApi.sync>[1], done: string) => {
     setBusy(true);
@@ -80,7 +146,17 @@ export function RemoteRow({
               {t("team.unsent", { count: remote.unsent })}
             </span>
           )}
-          <span className="cryrow__count">{t("crystals.atoms", { count: crystal.atoms })}</span>
+          {remote.rejected > 0 && (
+            // the server refused records: attention, the records page lists them with the server's reason
+            <span className="cryrow__count teamrow__rejected" data-attention>
+              <Icon name="warn" />
+              {t("team.rejected", { count: remote.rejected })}
+            </span>
+          )}
+          {/* in brief nothing is copied here: no «0 записей» next to «Кратко» */}
+          {(state !== "off" || crystal.atoms > 0) && (
+            <span className="cryrow__count">{t("crystals.atoms", { count: crystal.atoms })}</span>
+          )}
           {remote.reading && (
             <span className="cryrow__count">
               {t("team.reading", { percent: Math.floor((100 * remote.reading.done) / remote.reading.of) })}
@@ -118,13 +194,13 @@ export function RemoteRow({
               icon="team"
               label={t("team.team_open")}
               aria-expanded={open}
-              className="cryrow__first"
               onPress={() => setOpen((x) => !x)}
             />
           )}
           {person && (
             <Dropdown>
               <Button
+                ref={menu}
                 isIconOnly
                 size="sm"
                 variant="ghost"
@@ -139,6 +215,10 @@ export function RemoteRow({
                     ...(state === "detached" ? ["sync", "disconnect"] : []),
                   ]}
                   onAction={(key) => {
+                    if (key === "about") {
+                      void navigate({ to: "/crystal/$id", params: { id: crystal.id } });
+                      settingsWindow.close();
+                    }
                     if (key === "now") void run({ action: "now" }, t("team.synced"));
                     if (key === "sync") {
                       if (remote.sync) setLeaving("disable");
@@ -146,14 +226,25 @@ export function RemoteRow({
                     }
                     if (key === "reconnect") setReconnecting(true);
                     if (key === "disconnect") setLeaving("disconnect");
+                    if (key === "rename") onRename?.(menu.current);
                   }}
                 >
-                  <Dropdown.Item id="now" textValue={t("team.now")}>
-                    <Label>{t("team.now")}</Label>
+                  <Dropdown.Item id="about" textValue={t("crystals.about_page")}>
+                    <Label>{t("crystals.about_page")}</Label>
                   </Dropdown.Item>
+                  {remote.sync ? (
+                    <Dropdown.Item id="now" textValue={t("team.now")}>
+                      <Label>{t("team.now")}</Label>
+                    </Dropdown.Item>
+                  ) : null}
                   <Dropdown.Item id="sync" textValue={remote.sync ? t("team.sync_off") : t("team.sync_on")}>
                     <Label>{remote.sync ? t("team.sync_off") : t("team.sync_on")}</Label>
                   </Dropdown.Item>
+                  {onRename && (
+                    <Dropdown.Item id="rename" textValue={t("crystals.rename")}>
+                      <Label>{t("crystals.rename")}</Label>
+                    </Dropdown.Item>
+                  )}
                   <Dropdown.Item id="reconnect" textValue={t("team.reconnect")}>
                     <Label>{t("team.reconnect")}</Label>
                   </Dropdown.Item>
@@ -166,9 +257,37 @@ export function RemoteRow({
           )}
         </span>
       </div>
-      {(steps.length > 0 || state !== "in_sync") && (
+      {/* the versions of this crystal against my records: one line, «Открыть» shows the rows */}
+      {person && remote.state && (
+        <Suspense fallback={null}>
+          <CrystalSummary
+            crystal={{ id: crystal.id, name: crystal.name }}
+            place="row"
+            onLeave={() => settingsWindow.close()}
+          />
+        </Suspense>
+      )}
+      {remote.moved && (
+        <div className="teamrow__do" data-state="moved">
+          <p>{t("team.moved", { host: remote.moved.host })}</p>
+          {person && (
+            <Button
+              size="sm"
+              variant="ghost"
+              isPending={busy}
+              onPress={() => remote.moved && void go(remote.moved.url)}
+            >
+              <Icon name="link" />
+              {t("team.go")}
+            </Button>
+          )}
+        </div>
+      )}
+      {/* «pending»: the row already says «N записей не отправлены» */}
+      {(steps.length > 0 || (state !== "in_sync" && state !== "pending")) && (
         <div className="teamrow__do" data-state={state}>
-          <p>{[t(`team.state.${state}`), ...steps].join(" ")}</p>
+          <p>{line}</p>
+          {state === "conflict" && <RawDetails text={remote.error} />}
           {person && state === "partial" && remote.lost > 0 && (
             <Button
               size="sm"
@@ -191,7 +310,13 @@ export function RemoteRow({
               {t("team.do.adopt_ontology")}
             </Button>
           )}
-          {person && ["other_server", "history_changed", "revoked", "detached"].includes(state) && (
+          {keyed && (
+            <Button size="sm" variant="ghost" isPending={busy} onPress={() => void byKey()}>
+              <Icon name="link" />
+              {t("team.connect_do")}
+            </Button>
+          )}
+          {person && !keyed && ["other_server", "history_changed", "revoked", "detached"].includes(state) && (
             <Button size="sm" variant="ghost" onPress={() => setReconnecting(true)}>
               <Icon name="link" />
               {t("team.reconnect")}
@@ -206,6 +331,13 @@ export function RemoteRow({
             >
               {t("team.sync_on")}
             </Button>
+          )}
+          {/* in brief no exchange would say «no connection»: the address is offered at once. An address that did not
+              answer «Перейти» can be a mistyped one: the next statement goes into the same field */}
+          {person && (state === "offline" || state === "off") && (!remote.moved || failure) && (
+            <Suspense fallback={null}>
+              <MovedLook crystal={crystal.id} onFound={(url) => void go(url)} />
+            </Suspense>
           )}
         </div>
       )}
@@ -232,6 +364,20 @@ export function RemoteRow({
             onDone={(text) => {
               setLeaving(null);
               onStatus(text);
+            }}
+          />
+        )}
+        {going && (
+          <ConnectDialog
+            offered={going}
+            moved
+            brief={state === "off"}
+            onClose={(text) => {
+              setGoing(null);
+              if (text) {
+                setFailure("");
+                onStatus(text);
+              }
             }}
           />
         )}

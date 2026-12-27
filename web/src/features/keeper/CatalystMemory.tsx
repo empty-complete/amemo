@@ -50,15 +50,11 @@ export function CatalystMemory() {
           <h4 id="kmem-flagged" className="kmem__h">
             {t("keeper.flagged", { n: flagged.length })}
           </h4>
-          <p className="muted kmem__hint">{t("keeper.flagged_info")}</p>
           <ul className="kmem__list">
             {flagged.map((n) => (
               <li key={n.ref}>
                 <span className="kmem__text">
                   <strong>{n.label}</strong>
-                  <span className="muted">
-                    {n.problems.map((p) => t(`keeper.problem.${p}`, { defaultValue: p })).join(" · ")}
-                  </span>
                 </span>
                 <button
                   type="button"
@@ -86,7 +82,6 @@ export function CatalystMemory() {
         level={4}
         summary={<>{t("keeper.lessons", { n: items.length })}</>}
       >
-        <p className="muted kmem__hint">{t("keeper.lessons_info")}</p>
         {items.length === 0 ? (
           <p className="muted">{t("keeper.lessons_empty")}</p>
         ) : (

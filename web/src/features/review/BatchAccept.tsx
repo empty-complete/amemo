@@ -34,6 +34,10 @@ export function BatchAccept({
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const items = list.data?.items ?? [];
+  const counts = (["accept", "reject"] as const)
+    .map((what) => [what, items.filter((i) => i.recommend === what).length] as const)
+    .filter(([, n]) => n)
+    .map(([what, n]) => t(`review.batch_${what}`, { n }));
   const apply = async () => {
     setBusy(true);
     setFailure("");
@@ -62,6 +66,8 @@ export function BatchAccept({
           <p id="rbatch-text" className="muted">
             {t("review.batch_text", { reason: t(`review.r.${reason}`) })}
           </p>
+          {/* both counts above the list: the rejected ones stand at its end, out of sight */}
+          {counts.length > 1 && <p>{counts.join(" · ")}</p>}
           {list.isPending ? (
             <p className="muted">{t("region.loading")}</p>
           ) : (
@@ -107,7 +113,7 @@ export function BatchAccept({
   );
 }
 
-/** Строка после группового решения: сколько принято и «Отменить» одним действием. */
+/** Строка после группового решения: сколько советов применено и «Отменить» одним действием. */
 export function BatchUndo({ done, onClose }: { done: BatchDone; onClose: () => void }) {
   const { t } = useTranslation();
   const qc = useQueryClient();

@@ -1,6 +1,8 @@
 // Words of team crystals that several screens share: the role, the state of the exchange and its next step.
 import type { TFunction } from "i18next";
 import { ApiError } from "../../api/errors";
+import { russian } from "../../api/issues";
+import { i18n } from "../../app/i18n";
 import type { LinkState, Remote } from "./state";
 
 type T = TFunction | ((key: string, o?: Record<string, unknown>) => string);
@@ -35,23 +37,40 @@ export function nextStep(t: T, state: LinkState, r: Remote): string[] {
     case "format_newer":
       return [tt("team.do.format_newer")];
     case "conflict":
-      return [tt("team.do.conflict", { error: r.error ?? "—" })];
+      return [
+        r.error && readable(r.error)
+          ? tt("team.do.conflict", { error: r.error })
+          : tt("team.do.conflict_plain"),
+      ];
     case "detached":
       return [tt("team.do.detached")];
     case "ontology_changed":
       return [tt("team.do.ontology_changed")];
-    case "off":
-      return [tt("team.do.off")];
     default:
       return [];
   }
 }
 
-const TEAM_CODES = ["needs_connection", "access_revoked", "forbidden", "last_admin", "crystal_taken"];
+/** A reason of the server or a program fits inside a sentence of the screen only in the screen's language; otherwise it
+ * goes behind «Подробнее» (RawDetails). */
+export const readable = (text: string) => !i18n.language.startsWith("ru") || russian(text);
+
+const TEAM_CODES = [
+  "needs_connection",
+  "access_revoked",
+  "forbidden",
+  "last_admin",
+  "crystal_taken",
+  "owner",
+  "used",
+  "barred",
+];
 
 /** The error of a team action in plain words when the service named its case; otherwise "". */
 export function teamError(e: unknown, t: T): string {
   if (!(e instanceof ApiError) || !e.code || !TEAM_CODES.includes(e.code)) return "";
   const tt = t as TFunction;
+  if (e.code === "owner") return tt("team.section.owner_first");
+  if (e.code === "barred") return e.title; // «Этот id здесь отклонён», the common words of the code
   return e.code === "last_admin" ? tt("team.section.last_admin") : tt(`team.error.${e.code}`);
 }

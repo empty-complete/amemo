@@ -121,6 +121,12 @@ def test_send_waits_as_a_proposal_and_changes_nothing_here(uploaded):
     assert b.conn.execute("SELECT parents IS NOT NULL FROM atom_revision WHERE atom_id = %s AND "
                           "review_state = 'pending'", (t,)).fetchone() == (True,)
     assert other_state(b.conn, p, b.agent) == "suggested_mine"
+    # the strip names the waiting version by its local dot and its sender, read through the real store (svc2-7)
+    pending = b.conn.execute("SELECT id FROM atom_revision WHERE atom_id = %s AND review_state = 'pending'",
+                             (t,)).fetchone()[0]
+    other = view.record_versions(b.conn, p, agent=b.agent)["other"]
+    assert other["suggested"] == str(pending)
+    assert other["who"] == view._who(b.conn, *view._author(b.conn, pending))
     # an accepted proposal moves the base to my text: no question afterwards
     admin = uploaded["world"]["admin"]["agent"]
     shown = actions.proposal_preview(server, f"atm:{p}", done["proposal"], agent=admin)
@@ -130,7 +136,14 @@ def test_send_waits_as_a_proposal_and_changes_nothing_here(uploaded):
     assert other_state(b.conn, p, b.agent) in (None, "same")
 
 
-def test_a_proposal_kept_as_a_branch_leaves_my_version_quiet(uploaded):
+def test_a_crystal_that_holds_a_card_still_takes_a_version_and_names_its_features(uploaded):
+    a, b, p = uploaded["a"], uploaded["b"], uploaded["ps"][0]
+    a.write({"kind": "document", "label": {"ru": "Отчёт"}, "bib": {"type": "report", "title": "Отчёт об испытаниях"}})
+    a.exchange()                                     # первая карточка: у сервера знак «стоп» для старых клиентов
+    _, n, payload = head(b.conn, p)
+    b.write(records=[(p, n, {**payload, "label": {"ru": "Правка рядом с карточкой"}})], crystal=None)
+    assert _send(b, p)[1]["proposal"] is not None
+    assert "features" in sync.features(b.conn, sync.get(b.conn, b.name), agent=b.agent, transport=b.transport)
     b, p, server = uploaded["b"], uploaded["ps"][1], uploaded["server"]
     _, n, payload = head(b.conn, p)
     b.write(records=[(p, n, {**payload, "label": {"ru": "Ветка"}})], crystal=None)

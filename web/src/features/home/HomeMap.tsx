@@ -6,8 +6,8 @@ import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { Icon } from "../../ui/icons";
-import { PillSelect } from "../../ui/PillSelect";
 import { RegionState } from "../../ui/RegionState";
+import { Select } from "../../ui/Select";
 import { TagFilter } from "../records/RecordFilters";
 import { kindLabel } from "../records/RecordList";
 import "../records/records.css";
@@ -23,6 +23,7 @@ import type { MapView } from "../map/view";
 import { ScopeSelect } from "../search/ScopeSelect";
 import { placeStore } from "../write/place";
 import "./home.css";
+import { useKindVocab } from "../crystals/kindVocab";
 import { useAnchoredPanel } from "./anchor";
 import { useMoleculeHighlight } from "./moleculeHighlight";
 
@@ -72,7 +73,6 @@ export function HomeMap({
   const readView = useRef<() => MapView>(null);
   const home = useRef<HTMLDivElement>(null);
   const returnFocus = useRef(visit?.focus);
-  const base = useQuery(q.base());
   const [selected, setSelected] = useState<string | null>(visit?.selected ?? null);
   const [depth, setDepth] = useState(visit?.depth ?? 2);
   const [summary, setSummary] = useState<MapSummary | null>(null);
@@ -100,7 +100,7 @@ export function HomeMap({
   const filtersPlace = useAnchoredPanel(filtersOpen, filtersButton, stage, 288);
   const fams = useMemo(() => new Set((families?.split(",") ?? []) as Family[]), [families]);
   const filter: Filter = useMemo(() => ({ families: fams, pendingOnly: pending }), [fams, pending]);
-  const kinds = useQuery(q.vocab("kind"));
+  const kinds = useKindVocab();
   const tree = useQuery(q.folders());
   // без фильтров в адресе — последний выбор на этом устройстве
   const scoped = hasScope(scope);
@@ -212,22 +212,15 @@ export function HomeMap({
   }
 
   const folders = flatFolders(tree.data?.folders ?? []);
-  // the title is the switcher's value; with one crystal only, the name of the base (= its main crystal)
-  const title = chosen?.name ?? (crystals.length > 1 ? t("crystals.all") : (base.data?.name ?? "amemo"));
-  const line = summary
-    ? t("home.summary", {
-        scope:
-          center || scoped || chosen || crystals.length < 2
-            ? center
-              ? t("map.around")
-              : scoped
-                ? t("home.filtered")
-                : t("map.name")
-            : `${t("map.name")} · ${t("crystals.count", { count: crystals.length })}`,
-        atoms: t("home.atoms", { count: summary.atoms }),
-        links: t("map.links", { count: summary.links }),
-      })
-    : "";
+  // the page is the map; which crystal is shown stands on the switcher beside it, so the line only counts
+  const part = center
+    ? t("map.around")
+    : scoped
+      ? t("home.filtered")
+      : !chosen && crystals.length > 1
+        ? t("crystals.count", { count: crystals.length })
+        : "";
+  const line = summary ? [part, t("home.atoms", { count: summary.atoms })].filter(Boolean).join(" · ") : "";
 
   const kindOptions = kinds.data ?? [];
   const highlights = [...fams].map((f) => t(`home.f_${f}`));
@@ -262,7 +255,7 @@ export function HomeMap({
     <div ref={home} className="home">
       <header className="home__head">
         <div className="home__intro">
-          <h1>{title}</h1>
+          <h1>{t("map.name")}</h1>
           {line && <p className="home__line">{line}</p>}
         </div>
         <div className="home__actions">
@@ -352,17 +345,14 @@ export function HomeMap({
           aria-label={t("roles.stats")}
         >
           {roles.data ? (
-            <>
-              <dl>
-                {Object.entries(vaultStats(roles.data)).map(([key, value]) => (
-                  <div key={key}>
-                    <dt>{t(`roles.stat_${key}`)}</dt>
-                    <dd>{value}</dd>
-                  </div>
-                ))}
-              </dl>
-              <p className="home__label">{t("roles.note", { scope: t(`roles.scope_${authorScope}`) })}</p>
-            </>
+            <dl>
+              {Object.entries(vaultStats(roles.data)).map(([key, value]) => (
+                <div key={key}>
+                  <dt>{t(`roles.stat_${key}`)}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+            </dl>
           ) : roles.isError ? (
             <RegionState state="error" message={t("region.offline")} retry={() => roles.refetch()} />
           ) : statsOpen ? (
@@ -412,7 +402,8 @@ export function HomeMap({
             // biome-ignore lint/a11y/useSemanticElements: строка фильтров карты, не поля формы
             <div className="home__scope" role="group" aria-label={t("home.scope")}>
               <TagFilter value={scope.tag ?? []} onChange={(tag) => setScope({ ...scope, tag })} />
-              <PillSelect
+              <Select
+                look="pill"
                 label={t("filters.kind")}
                 value={scope.kind ?? ""}
                 onChange={(v) => setScope({ ...scope, kind: v })}
@@ -428,8 +419,9 @@ export function HomeMap({
                     </option>
                   ))}
                 </optgroup>
-              </PillSelect>
-              <PillSelect
+              </Select>
+              <Select
+                look="pill"
                 label={t("home.folder")}
                 value={scope.folder ?? ""}
                 onChange={(v) => setScope({ ...scope, folder: v })}
@@ -445,21 +437,9 @@ export function HomeMap({
                   </option>
                 ))}
                 <option value="-">{t("folders.unfiled")}</option>
-              </PillSelect>
+              </Select>
             </div>
           )}
-          <ul className="legend" aria-label={t("home.legend")}>
-            {FAM.map((f) => (
-              <li key={f} data-family={f}>
-                <i aria-hidden="true" />
-                {t(`home.f_${f}`)}
-              </li>
-            ))}
-            <li data-ring="pending">
-              <i aria-hidden="true" />
-              {t("home.l_pending")}
-            </li>
-          </ul>
         </section>
       </div>
       <div className="home__foot">

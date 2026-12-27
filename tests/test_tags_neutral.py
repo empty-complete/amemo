@@ -2,6 +2,7 @@
 «Служебная ревизия»): где программа спрашивает, кто писал текст или когда он менялся, она смотрит сквозь неё."""
 
 import pytest
+from psycopg.types.json import Jsonb
 
 from amemo import authorship, check, db, records, review, tags
 from amemo.catalyst import credits
@@ -58,6 +59,17 @@ def test_text_revision_looks_through_a_rename(kb, store, docs):
     assert head == (rec["revision_id"], 1, AUTHOR)
     assert current(kb, rec["record_id"])[1] == 2
     assert credits.current(kb, [f"atm:{rec['record_id']}"])[f"atm:{rec['record_id']}"]["writer"] == AUTHOR
+
+
+def test_the_condition_of_a_rename_knows_its_report_and_no_other(kb):
+    def wrote(report) -> bool:
+        return kb.execute(f"SELECT {authorship.renamed_sql('c')} FROM (SELECT %s::jsonb AS check_report) c",
+                          (None if report is None else Jsonb(report),)).fetchone()[0]
+
+    assert wrote(authorship.tag_report("ё" * tags.NAME_MAX, "я" * tags.NAME_MAX)) is True
+    assert wrote(None) is False and wrote("amem.check/1") is False
+    assert wrote({"schema": "amem.check/1", "issues": []}) is False
+    assert wrote({"schema": "amem.check/1", "items": ["x" * 50000]}) is False      # a package of many records
 
 
 def test_person_edit_of_a_model_draft_keeps_its_status_after_a_rename(kb, store, docs):

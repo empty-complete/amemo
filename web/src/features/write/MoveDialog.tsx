@@ -12,15 +12,18 @@ type Folder = components["schemas"]["Folder"];
 const flat = (fs: Folder[], depth = 0): { path: string; name: string; depth: number }[] =>
   fs.flatMap((f) => [{ path: f.path, name: f.name, depth }, ...flat(f.children, depth + 1)]);
 
-/** «Переместить в папку» — то же, что перетаскивание, но из меню записи. */
+/** «Перенести в папку» — то же, что перетаскивание, но из меню записи. */
 export function MoveDialog({
   recordRef,
   current,
   open,
   onClose,
   onMove,
+  crystal,
 }: {
   recordRef?: string;
+  /** Only the folders this crystal has: a member of a cloud crystal files into its folders, an admin makes new ones. */
+  crystal?: string;
   current: string | null;
   open: boolean;
   onClose: () => void;
@@ -28,7 +31,7 @@ export function MoveDialog({
   onMove?: (folder: string | null, name: string) => void;
 }) {
   const { t } = useTranslation();
-  const tree = useQuery({ ...q.folders(), enabled: open });
+  const tree = useQuery({ ...q.folders(crystal ? { crystal } : {}), enabled: open });
   const move = useMoveRecord();
   const [to, setTo] = useState<string>(current ?? "-");
   const items = flat(tree.data?.folders ?? []);

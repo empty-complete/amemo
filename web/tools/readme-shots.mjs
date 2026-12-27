@@ -43,11 +43,81 @@ const items = await api("/review/items?state=queued");
 const item = items.find((x) => (x.label ?? "").startsWith(sample.review)) ?? items[0];
 const reviewTab = item.reason === "semantic" ? "?who=model" : "";
 
+// «О кристалле» облачного кристалла: в образце нет сервера, поэтому ответ GET /crystals/{id}/about подставлен
+const ABOUT_WORDS =
+  {
+    en: {
+      name: "Weather network",
+      about: "Field notes and readings of the weather stations of the network.",
+      owner: "Station keeper",
+      topics: [
+        ["stations", 42],
+        ["sensors", 31],
+        ["calibration", 12],
+        ["manuals", 7],
+      ],
+      neighbour: ["Coastal stations", "Readings of the coastal stations.", ["wind", "tides"], 120],
+    },
+    ru: {
+      name: "Сеть метеостанций",
+      about: "Заметки и показания метеостанций сети.",
+      owner: "Смотритель станции",
+      topics: [
+        ["станции", 42],
+        ["датчики", 31],
+        ["поверка", 12],
+        ["руководства", 7],
+      ],
+      neighbour: ["Прибрежные станции", "Показания прибрежных станций.", ["ветер", "приливы"], 120],
+    },
+  }[lang] ?? null;
+const ABOUT = ABOUT_WORDS && {
+  crystal: { id: "0190f2a4-7c1e-7b3a-9d10-5e2b8c4a6f01", name: ABOUT_WORDS.name },
+  about: ABOUT_WORDS.about,
+  topics: ABOUT_WORDS.topics.map(([name, n]) => ({ name, tag: name, n })),
+  records: 92,
+  owner: { uid: "0190f2a4-7c1e-7b3a-9d10-5e2b8c4a6f02", name: ABOUT_WORDS.owner },
+  neighbours: [
+    {
+      id: "0190f2a4-7c1e-7b3a-9d10-5e2b8c4a6f03",
+      crystal: "0190f2a4-7c1e-7b3a-9d10-5e2b8c4a6f04",
+      url: "https://crystals.example.org",
+      link: "https://crystals.example.org/about#sample",
+      name: ABOUT_WORDS.neighbour[0],
+      about: ABOUT_WORDS.neighbour[1],
+      topics: ABOUT_WORDS.neighbour[2],
+      records: ABOUT_WORDS.neighbour[3],
+    },
+  ],
+  role: "member",
+  url: "https://crystals.example.org",
+  kept: true,
+  fetched_at: new Date().toISOString(),
+};
+const aboutRoute = (page) =>
+  page.route(`**/api/v1/crystals/${ABOUT.crystal.id}/about*`, (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(ABOUT) }),
+  );
+
 const screens = [
   ["map", sample.map(card), 4500],
   ["record", `/ui/atom/${fact}`, 3000],
   ["review", `/ui/review/${item.id}${reviewTab}`, 3000],
   ["card", `/ui/atom/${card}`, 3000],
+  // кристаллы в настройках: список, «Подключить кристалл», переезд из других приложений, проекты
+  ["crystals", "/ui/settings", 2000, (page) => page.locator('button[data-sec="storage"]').click()],
+  // «Документы»: документы образца, два выбраны, чтобы были видны «Список» и «Экспорт»
+  [
+    "documents",
+    "/ui/documents",
+    2500,
+    async (page) => {
+      const rows = page.locator(".docs-row input[type=checkbox]");
+      for (let i = 0; i < Math.min(2, await rows.count()); i++) await rows.nth(i).check({ force: true });
+    },
+  ],
+  // страница облачного кристалла «О кристалле»: в образце нет сервера, ответ службы подставлен (вымышленные данные)
+  ["crystal-page", `/ui/crystal/${ABOUT.crystal.id}`, 2000, null, (page) => aboutRoute(page)],
 ];
 
 // сессия агента (tools/readme_agent_session.py): настоящие вызовы MCP, нарисованные как окно терминала
@@ -186,17 +256,45 @@ for (const theme of ["light", "dark"]) {
     ([l, t]) => {
       localStorage.setItem("amemo.locale", l);
       localStorage.setItem("amemo.theme", t);
+      localStorage.setItem("amemo.remember.docs-notice", "1"); // the one-time lit-1 notice is not a README picture
     },
     [lang, theme],
   );
   const page = await ctx.newPage();
-  for (const [name, path, settle] of screens) {
+  // On a fresh service the connection wizard opens by itself: a modal, and the page under it is inert (the click
+  // on «Хранилище» waited for it in vain). README pictures show the program after it: mark it seen without steps,
+  // as its gate does when there is nothing to offer (ui-review.mjs presses through it instead, scene 00 shoots it).
+  // the call goes from the page, as the app makes it: GET /api/v1/session from its own page grants the person's cookie
+  await page.goto(`${base}/ui/`);
+  const seen = await page.evaluate(async () => {
+    await fetch("/api/v1/session", { credentials: "same-origin" });
+    const r = await fetch("/api/v1/connections/wizard", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ steps: {} }),
+    });
+    return { ok: r.ok, status: r.status, text: r.ok ? "" : await r.text() };
+  });
+  if (!seen.ok) throw new Error(`connection wizard: ${seen.status} ${seen.text}`);
+  for (const [name, path, settle, open, before] of screens) {
+    if (before) await before(page);
     await page.goto(base + path);
     await page.waitForLoadState("networkidle");
+    // a dialog that opened by itself would lie over the picture and make the page under it inert
+    const over = page.locator(".modal-overlay");
+    if (await over.count())
+      throw new Error(`${name}: a dialog over the page: ${(await over.first().innerText()).slice(0, 120)}`);
+    if (open) {
+      await open(page);
+      await page.waitForLoadState("networkidle");
+    }
     await page.waitForTimeout(settle);
-    // панели с прокруткой (пункт проверки сам листает к цитате) — к началу, чтобы был виден заголовок
+    // панели с прокруткой (пункт проверки сам листает к цитате) — к началу, чтобы был виден заголовок;
+    // страница PDF остаётся на цитате: подсветка и есть то, что показывает картинка
     await page.evaluate(() => {
-      for (const e of document.querySelectorAll("*")) if (e.scrollTop) e.scrollTop = 0;
+      for (const e of document.querySelectorAll("*"))
+        if (e.scrollTop && !e.closest(".pdf__doc")) e.scrollTop = 0;
     });
     await page.waitForTimeout(300);
     const file = join(out, `${name}-${theme}.png`);

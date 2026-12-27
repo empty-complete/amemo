@@ -67,7 +67,7 @@ from starlette.datastructures import Headers
 from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from .. import api, binding, bundle, drafts, journal, private
+from .. import api, binding, bundle, drafts, journal, objects, private
 from ..catalyst import destinations
 from . import access, problems, session, timing
 from .app import API, connection, provider
@@ -204,7 +204,11 @@ def get_identity(request: Request) -> JSONResponse:
     человек в своей сессии приложения; на сервере команды выключено (access.HTTP)."""
     session.person_only(request, "showing the identity of the crystal")
     owner = request.app.state.settings.agent
-    return JSONResponse(_identity(request, lambda conn, identity: identity.show(conn, owner)))
+    from .http_identity import fields         # личный ключ (net-5): id, key, was — рядом с именем и uid
+
+    state = request.app.state.settings.state
+    return JSONResponse(_identity(request, lambda conn, identity: {**identity.show(conn, owner),
+                                                                   **fields(conn, owner, state)}))
 
 
 async def rename_identity(request: Request) -> JSONResponse:
@@ -213,8 +217,15 @@ async def rename_identity(request: Request) -> JSONResponse:
     session.person_only(request, "renaming the person of the crystal")
     body = await _body(request)
     owner = request.app.state.settings.agent
-    return JSONResponse(await run_in_threadpool(
-        _identity, request, lambda conn, identity: identity.rename(conn, owner, body.get("name"))))
+    everywhere = body.get("everywhere", False)
+
+    def rename(conn, identity):
+        made = identity.rename(conn, owner, body.get("name"), everywhere=everywhere)
+        if everywhere is True:                # кристаллам без обмена — сразу («Доступ», «Имя»)
+            from .. import sync
+            sync.send_name_now(conn)
+        return made
+    return JSONResponse(await run_in_threadpool(_identity, request, rename))
 
 
 async def adopt_identity(request: Request) -> JSONResponse:
@@ -252,14 +263,27 @@ def _journal(request: Request, result: dict, query: str, started: float) -> None
 
 def search(request: Request) -> JSONResponse:
     started, q = time.monotonic(), _q(request, "q")
+    quiet = request.query_params.get("quiet") == "1"
     with connection(request) as conn:
         result = api.search(conn, q, agent=request.state.agent, kind=_many(request, "kind"),
                             status=_many(request, "status"), entity_class=_many(request, "entity_class"),
                             target=_q(request, "target"), limit=_q(request, "limit"), provider=provider(request),
                             about=_q(request, "about"), author=_q(request, "author"), owner=_owner(request),
-                            crystal=_q(request, "crystal"))
-    _journal(request, result, q, started)
+                            crystal=_q(request, "crystal"), quiet=quiet)
+        _people_names(request, conn, [(hit.get("credit") or {}).get("person") for hit in result["items"]])
+    if not quiet:                       # quiet=1 (net-9): no retrieval row, no line of the query journal
+        _journal(request, result, q, started)
     return JSONResponse(result, headers=_deprecated(request))
+
+
+def _people_names(request: Request, conn, persons: list) -> None:
+    """Только человеку своего приложения: номер у тёзок и «Имя у меня» рядом с именем (net-4, people.decorate).
+    Модели, агенту, токену и серверу команды имя — как сегодня."""
+    if request.app.state.team or not getattr(request.state, "cookie_person", False) \
+            or request.headers.get("x-amemo-agent") is not None:
+        return
+    from .. import people
+    people.decorate(conn, persons)
 
 
 def _deprecated(request: Request) -> dict | None:
@@ -294,20 +318,23 @@ def get_folders(request: Request) -> JSONResponse:
 
 def list_records(request: Request) -> JSONResponse:
     with connection(request) as conn:
-        return JSONResponse(api.record_list(conn, target=_q(request, "target"),
-                                            folder=_q(request, "folder"), kind=_many(request, "kind"),
-                                            status=_many(request, "status"), tag=_many(request, "tag"),
-                                            about=_q(request, "about"), limit=_q(request, "limit"),
-                                            cursor=_q(request, "cursor"), nested=_q(request, "nested"),
-                                            author=_q(request, "author"), owner=_owner(request),
-                                            crystal=_q(request, "crystal"), versions=_q(request, "versions")),
-                            headers=_deprecated(request))
+        result = api.record_list(conn, target=_q(request, "target"),
+                                 folder=_q(request, "folder"), kind=_many(request, "kind"),
+                                 status=_many(request, "status"), tag=_many(request, "tag"),
+                                 about=_q(request, "about"), limit=_q(request, "limit"),
+                                 cursor=_q(request, "cursor"), nested=_q(request, "nested"),
+                                 author=_q(request, "author"), owner=_owner(request),
+                                 crystal=_q(request, "crystal"), versions=_q(request, "versions"))
+        _people_names(request, conn, [(item.get("credit") or {}).get("person") for item in result.get("items") or []])
+        return JSONResponse(result, headers=_deprecated(request))
 
 
 def get_record(request: Request) -> JSONResponse:
     with connection(request) as conn:
-        return JSONResponse(api.record(conn, request.path_params["ref"], revision=_q(request, "revision"),
-                                       agent=request.state.agent))
+        result = api.record(conn, request.path_params["ref"], revision=_q(request, "revision"),
+                            agent=request.state.agent)
+        _people_names(request, conn, [(result.get("credit") or {}).get("person")])
+        return JSONResponse(result)
 
 
 def get_history(request: Request) -> JSONResponse:
@@ -372,32 +399,77 @@ def get_graph_bridge(request: Request) -> JSONResponse:
 
 def get_changes(request: Request) -> JSONResponse:
     with connection(request) as conn:
-        return JSONResponse(api.changes(conn, since=_q(request, "since"), until=_q(request, "until"),
-                                        who=_q(request, "who"), limit=_q(request, "limit"),
-                                        crystal=_q(request, "crystal")))
+        result = api.changes(conn, since=_q(request, "since"), until=_q(request, "until"),
+                             who=_q(request, "who"), limit=_q(request, "limit"), crystal=_q(request, "crystal"))
+        _people_names(request, conn, [e.get("person") for e in result.get("events") or []])
+        return JSONResponse(result)
 
 
 def get_object(request: Request) -> JSONResponse:
     with connection(request) as conn:
-        return JSONResponse(api.object_view(conn, request.path_params["id"]))
+        return JSONResponse(api.object_view(conn, request.path_params["id"], request.app.state.store))
 
 
-def get_object_content(request: Request) -> FileResponse:
+def _person_file(request: Request, conn) -> None:
+    """Правило 4 раздела 6.2 литературы (lit-6): файл, который человек добавил не из папки документов, без галочки
+    «Для AI» — содержимое, текст и лист только человеку с его cookie; модель получает 403 person_required."""
+    if not request.app.state.team and not getattr(request.state, "cookie_person", False) \
+            and objects.person_only(conn, request.path_params["id"]):
+        raise problems.Problem(403, "person_required", "this file was added by the person from their own folder: "
+                               "programs read it only after the box «For AI» is ticked")
+
+
+# a file of a cloud crystal that is not here answers in a plain line, not with an error page (lit-31): it opens in a
+# tab of its own
+CLOUD_LINES = {"taken": {"ru": "Автор забрал файл.", "en": "The author took the file back."},
+               "not_sent": {"ru": "Файла нет в облачном кристалле.", "en": "The file is not in the cloud crystal."},
+               "away": {"ru": "Файл в облачном кристалле. Нажмите «Открыть».",
+                        "en": "The file is in the cloud crystal. Press Open."}}
+
+
+def _cloud_line(request: Request, conn, error: Exception) -> Response | None:
+    from .. import cloud_file, lang
+    try:
+        oid = objects.object_uuid(request.path_params["id"])
+        n = int(request.path_params["n"])
+    except (ValueError, TypeError):
+        return None
+    row = conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s", (oid, n)).fetchone()
+    cloud = cloud_file.view(conn, oid, row[0]) if row and row[0] else None
+    if cloud is None:
+        return None
+    language = lang.current() or ("ru" if request.headers.get("accept-language", "").startswith("ru") else "en")
+    text = CLOUD_LINES["away" if cloud["stored"] else cloud_file.absence(conn, oid, n)]["ru" if language == "ru" else "en"]
+    return Response(text, status_code=404, media_type="text/plain; charset=utf-8", headers=FILE_HEADERS)
+
+
+def get_object_content(request: Request) -> FileResponse | Response:
     with connection(request) as conn:
-        content = api.object_content(conn, request.app.state.store, request.path_params["id"],
-                                     request.path_params["n"])
+        _person_file(request, conn)
+        # a file that a cloud drive keeps only online («Не скачан») is read, and so downloaded, only for the person
+        person = getattr(request.state, "cookie_person", False) and request.headers.get("x-amemo-agent") is None
+        try:
+            content = api.object_content(conn, request.app.state.store, request.path_params["id"],
+                                         request.path_params["n"], online=person, now=_q(request, "now") == "1")
+        except (api.CopyMissing, api.StoreUnavailable) as e:
+            line = None if request.app.state.team else _cloud_line(request, conn, e)
+            if line is None:
+                raise
+            return line
     return FileCopy(content.path, media_type=content.media_type, headers=FILE_HEADERS, filename=content.filename,
                     content_disposition_type="inline" if content.inline else "attachment")
 
 
 def get_object_text(request: Request) -> JSONResponse:
     with connection(request) as conn:
+        _person_file(request, conn)
         return JSONResponse(api.object_text(conn, request.app.state.store, request.path_params["id"],
                                             request.path_params["n"], page=_q(request, "page")))
 
 
 def get_object_sheet(request: Request) -> JSONResponse:
     with connection(request) as conn:
+        _person_file(request, conn)
         return JSONResponse(api.object_sheet(conn, request.app.state.store, request.path_params["id"],
                                              request.path_params["n"], name=_q(request, "name"),
                                              cell_range=_q(request, "range")))
@@ -429,7 +501,8 @@ async def rename_tag(request: Request) -> JSONResponse:
 def get_suggest(request: Request) -> JSONResponse:
     with connection(request) as conn:
         return JSONResponse(api.suggest(conn, q=_q(request, "q"), target=_q(request, "target"),
-                                        kind=_q(request, "kind"), limit=_q(request, "limit")))
+                                        kind=_q(request, "kind"), limit=_q(request, "limit"),
+                                        crystal=_q(request, "crystal")))
 
 
 def get_templates(request: Request) -> JSONResponse:
@@ -452,7 +525,7 @@ def delete_my_template(request: Request) -> Response:
 
 def get_base(request: Request) -> JSONResponse:
     with connection(request) as conn:
-        return JSONResponse(api.base(conn))
+        return JSONResponse(api.base(conn, crystal=_q(request, "crystal")))
 
 
 def get_backups(request: Request) -> JSONResponse:
@@ -687,7 +760,8 @@ async def withdraw_review_item(request: Request) -> JSONResponse:
 async def revert_changeset(request: Request) -> JSONResponse:
     body = await _body(request)
     return JSONResponse(await _call(request, lambda conn: api.revert_changeset(
-        conn, request.path_params["id"], agent=request.state.agent, reason=body.get("reason"))))
+        conn, request.path_params["id"], agent=request.state.agent, reason=body.get("reason"),
+        store=request.app.state.store)))
 
 
 # --- дубликаты и объединение (спецификация 2026-12-15-amemo-duplicates-design) ---
@@ -743,6 +817,7 @@ async def document_settings(request: Request) -> JSONResponse:
             doc_settings.fetch(state.settings, body)
             with doc_settings.LOCK:
                 state.settings = doc_settings.change(state.settings, body)
+                state.store.docs = state.settings.docs      # objects.locate ищет файлы без копии уже в новой папке
         try:
             await run_in_threadpool(run)
         except doc_settings.DocSettingsError as e:
@@ -752,9 +827,31 @@ async def document_settings(request: Request) -> JSONResponse:
             wake = getattr(state, "embed_wake", None)
             if body["semantic"] and wake is not None:
                 wake.set()                        # досчитать вектора записей, сделанных без поиска, сразу (M8)
-    return JSONResponse(await _call(request, lambda conn: doc_settings.view(
-                            conn, state.settings, provider=provider(request), kept=getattr(state, "embed_kept", None))),
+    return JSONResponse(await _call(request, lambda conn: doc_settings_view(state, conn, request)),
                         headers={"Cache-Control": "no-store"})
+
+
+async def download_search_model(request: Request) -> JSONResponse:
+    """«Скачать» модель смыслового поиска (G25b): загрузка в фоне по нажатию человека своего приложения; ответ — тот
+    же DocumentSettings, search.download показывает, сколько уже скачано."""
+    from .. import model_download
+
+    state = request.app.state
+    session.person_only(request, "downloading the semantic search model")
+
+    def ready():
+        state.provider_chosen = False               # выбрать provider заново: у модели теперь есть файлы
+
+    model_download.start(state.pool.connection, on_ready=ready)
+    return JSONResponse(await _call(request, lambda conn: doc_settings_view(state, conn, request)), status_code=202,
+                        headers={"Cache-Control": "no-store"})
+
+
+def doc_settings_view(state, conn, request: Request) -> dict:
+    from .. import doc_settings
+
+    return doc_settings.view(conn, state.settings, provider=provider(request), kept=getattr(state, "embed_kept", None),
+                             store=state.store)
 
 
 def merge_preview(request: Request) -> JSONResponse:
@@ -779,6 +876,12 @@ async def undo_merge(request: Request) -> JSONResponse:
 
 async def mark_distinct(request: Request) -> JSONResponse:
     body = await _body(request)
+    if body.get("answer") == "edition":                  # «Другая редакция» (литература 5.9, lit-21)
+        _person_of_the_app(request, "making two cards editions of one work")
+        return JSONResponse(await _call(request, lambda conn: api.card_editions(
+            conn, a=body.get("a"), b=body.get("b"), review_item=body.get("review_item"),
+            agent=request.state.agent, store=request.app.state.store, choices=body.get("choices"),
+            survivor=body.get("survivor"))), status_code=201)
     done = await _call(request, lambda conn: api.mark_distinct(
         conn, a=body.get("a"), b=body.get("b"), reason=body.get("reason"), review_item=body.get("review_item"),
         agent=request.state.agent, store=request.app.state.store))
@@ -800,7 +903,8 @@ async def withdraw_distinct(request: Request) -> JSONResponse:
 async def enqueue_review(request: Request) -> JSONResponse:
     body = await _body(request)
     return JSONResponse(await _call(request, lambda conn: api.review_enqueue(
-        conn, agent=request.state.agent, ref=body.get("ref"), reason=body.get("reason"), note=body.get("note"))))
+        conn, agent=request.state.agent, ref=body.get("ref"), reason=body.get("reason"), note=body.get("note"),
+        store=request.app.state.store)))
 
 
 def get_review_stats(request: Request) -> JSONResponse:
@@ -827,21 +931,84 @@ async def create_task(request: Request) -> JSONResponse:
 
 # --- submit ---
 
+def _typed(request: Request, proposals) -> bool:
+    """net-11, строка 1 таблицы «Чья подпись у текста»: человек своей службы набрал тексты в редакторе — запрос
+    проходит session.person_only, и в каждом предложении есть текст и нет restore_revision, room и together."""
+    try:
+        session.person_only(request, "typing")
+    except problems.Problem:
+        return False
+    return isinstance(proposals, list) and bool(proposals) and all(
+        isinstance(p, dict) and isinstance(p.get("payload"), dict) and p["payload"]
+        and not any(k in p for k in ("restore_revision", "room", "together")) for p in proposals)
+
+
 async def submit(request: Request) -> JSONResponse:
     body = await _body(request)
     if api.CREDIT_INPUT_FIELDS.intersection(body):
         raise problems.Problem(400, "bad_request", "the service assigns revision credit")
     state = request.app.state
+    room, shared = None, False
+    if state.team and await run_in_threadpool(_replayed, request, body.get("client_key")):
+        given = body.get("proposals")                  # the receipt answers; the room is not asked again
+        shared = isinstance(given, list) and any(isinstance(p, dict) and "together" in p for p in given)
+        if shared:                                     # as save rewrote them; a plain batch repeats as it came
+            body["proposals"] = [{k: v for k, v in p.items() if k not in ("together", "room", "room_version")}
+                                 if isinstance(p, dict) else p for p in given]
+    elif state.team:
+        from .http_live import save
+        room = save(request, body)                 # a shared text: the room's checks, the proposal rewritten
+        shared = room is not None
+        if room is not None and room[3]:
+            rid = body["proposals"][0]["record_id"]
+            return JSONResponse({"records": [{"ref": f"atm:{rid}", "record_id": rid, "same": "main"}],
+                                 "same": "main"})
+    if room is None:
+        return JSONResponse(await _write(request, body, None, shared))
+    from .http_live import moved, release
+    try:
+        return JSONResponse(await _write(request, body, room, shared))
+    except api.CheckRejected as e:
+        if not any(issue["code"] == "revision_stale" for issue in e.issues):
+            raise
+        # another revision came while this one was being written (read-15 live-server-0): nothing is written, the
+        # room takes that revision in, and the app freezes its text again
+        await moved(request, room)
+        raise problems.Problem(409, "room_moved", "the record was changed meanwhile: freeze and write again") from None
+    finally:
+        release(room)
+
+
+async def _write(request: Request, body: dict, room, shared: bool) -> dict:
+    """The write of POST /submit; room — what http_live.save gave for a shared text."""
+    state, team = request.app.state, getattr(request.state, "team", None)
+    together = {0: room[2]} if room is not None and room[2] else None
     result = await _call(request, lambda conn: api.submit(
         conn, state.store, state.settings.docs, agent=request.state.agent, proposals=body.get("proposals"),
-        links=body.get("links"), reason=body.get("reason"), provider=provider(request),
-        client_key=body.get("client_key"), inferred_destination=body.get("crystal") is None,
+        links=body.get("links"), reason=body.get("reason"), provider=provider(request), together=together,
+        room_base=shared, client_key=body.get("client_key"), inferred_destination=body.get("crystal") is None,
+        typed=_typed(request, body.get("proposals")), signer=getattr(team, "person", None),
         crystal=destinations.for_submit(
             conn, body.get("proposals"), body.get("crystal"), owner=state.settings.agent,
             external=not request.state.cookie_person or request.state.agent != state.settings.agent)))
     if request.state.agent.startswith("person:") and any(r.get("ref", "").startswith("atm:") for r in result["records"]):
         state.capture_work.wake.set()
-    return JSONResponse(result)
+    if room is not None and not result.get("replayed"):
+        from .http_live import saved
+        await saved(request, room, result)
+    if state.team:                                  # look goes out to the streams of the channel at once («Сейчас»)
+        from .http_live import poke
+        poke(request.app)
+    return result
+
+
+def _replayed(request: Request, client_key) -> bool:
+    """A repeat of a batch already written under this client_key: api.submit answers it from the receipt, the room
+    is not asked again (it may have moved on since)."""
+    if not isinstance(client_key, str) or not api.CLIENT_KEY.fullmatch(client_key):
+        return False
+    with request.app.state.pool.connection() as conn:
+        return conn.execute("SELECT 1 FROM submit_receipt WHERE client_key = %s", (client_key,)).fetchone() is not None
 
 
 # --- drafts on the device (plan 2026-12-04-amemo-offline-capture; format in amemo/drafts.py) ---
@@ -911,6 +1078,17 @@ async def rename_crystal(request: Request) -> JSONResponse:
         conn, request.path_params["id"], body.get("name"), agent=request.state.agent)))
 
 
+async def crystal_defaults(request: Request) -> JSONResponse:
+    """POST /crystals/defaults {lang}: the language of the screen is known; the default names of the person's own
+    crystals follow it (crystals.default_names). Only the person of this amemo."""
+    from .. import crystals as crystals_
+    session.person_only(request, "naming the own crystals")
+    body = await _body(request)
+    owner = request.state.agent
+    return JSONResponse({"renamed": await _call(request, lambda conn: crystals_.default_names(
+        conn, body.get("lang"), owner))})
+
+
 async def move_to_crystal(request: Request) -> JSONResponse:
     body = await _body(request)
     return JSONResponse(await _call(request, lambda conn: api.crystal_move(
@@ -937,9 +1115,11 @@ async def put_crystal_kinds(request: Request) -> JSONResponse:
 
 def get_crystal_news(request: Request) -> JSONResponse:
     with connection(request) as conn:
-        return JSONResponse(api.crystal_news(conn, request.path_params["id"], owner=_owner(request),
-                                             agent=request.state.agent, everything=_q(request, "all"),
-                                             topic=_q(request, "topic"), limit=_q(request, "limit")))
+        result = api.crystal_news(conn, request.path_params["id"], owner=_owner(request),
+                                  agent=request.state.agent, everything=_q(request, "all"),
+                                  topic=_q(request, "topic"), limit=_q(request, "limit"))
+        _people_names(request, conn, [e.get("by") for e in result.get("events") or [] if isinstance(e, dict)])
+        return JSONResponse(result)
 
 
 async def post_crystal_read(request: Request) -> JSONResponse:
@@ -1032,7 +1212,8 @@ async def move_record(request: Request) -> JSONResponse:
                                "body: the field folder is required — a folder path or null (no folder)")
     may_create = access.may_create_folders(getattr(request.state, "team", None))
     return JSONResponse(await _call(request, lambda conn: api.record_folder(
-        conn, request.path_params["ref"], body["folder"], agent=request.state.agent, may_create=may_create)))
+        conn, request.path_params["ref"], body["folder"], agent=request.state.agent, may_create=may_create,
+        store=request.app.state.store)))
 
 
 async def move_records(request: Request) -> JSONResponse:
@@ -1042,7 +1223,8 @@ async def move_records(request: Request) -> JSONResponse:
                                "body: refs (a list of references) and folder (a folder path or null) are required")
     may_create = access.may_create_folders(getattr(request.state, "team", None))
     return JSONResponse(await _call(request, lambda conn: api.records_folder(
-        conn, body["refs"], body["folder"], agent=request.state.agent, may_create=may_create)))
+        conn, body["refs"], body["folder"], agent=request.state.agent, may_create=may_create,
+        store=request.app.state.store, create=body.get("create") is not False)))
 
 
 # --- подборки ---
@@ -1448,6 +1630,7 @@ ROUTES = [
     Route(f"{API}/similar", similar, methods=["GET"]),
     Route(f"{API}/crystals", get_crystals, methods=["GET"]),
     Route(f"{API}/crystals", create_crystal, methods=["POST"]),
+    Route(f"{API}/crystals/defaults", crystal_defaults, methods=["POST"]),
     Route(f"{API}/crystals/{{id}}", rename_crystal, methods=["PATCH"]),
     Route(f"{API}/crystals/{{id}}/atoms", move_to_crystal, methods=["POST"]),
     Route(f"{API}/crystals/{{id}}/merge", merge_crystal, methods=["POST"]),
@@ -1509,6 +1692,7 @@ ROUTES = [
     Route(f"{API}/duplicates/clear/merge", merge_clear_duplicates, methods=["POST"]),
     Route(f"{API}/duplicates/scan", scan_duplicates, methods=["POST"]),
     Route(f"{API}/settings/documents", document_settings, methods=["GET", "PUT"]),
+    Route(f"{API}/settings/documents/model", download_search_model, methods=["POST"]),
     Route(f"{API}/merges/preview", merge_preview, methods=["GET"]),
     Route(f"{API}/merges", merge_records, methods=["POST"]),
     Route(f"{API}/merges/{{id}}/undo", undo_merge, methods=["POST"]),

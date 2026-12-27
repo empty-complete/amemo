@@ -1,8 +1,9 @@
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent, useContext, useEffect, useId, useRef, useState } from "react";
 import {
   ComboBox,
+  ComboBoxStateContext,
   Dialog,
   Heading,
   Input,
@@ -19,9 +20,12 @@ import { q } from "../../api/queries";
 import { unitLabel } from "../../ui/format";
 import { Icon, type IconName } from "../../ui/icons";
 import { langOf, pickText, typedString, useText } from "../../ui/lang";
+import type { RoomPerson } from "../live/collab";
+import { HeldBy } from "../live/HeldBy";
 import { KindPicker } from "./KindPicker";
 import type { Draft, FieldValue, FormField, Quantity, Template } from "./proposal";
 import { useDebounced, useSuggest } from "./Suggest";
+import { storedKeys } from "./sharedFields";
 import { knownSpelling } from "./tagPool";
 import "../record/record.css";
 import "./write.css";
@@ -38,17 +42,33 @@ const ICON: Record<FormField["type"], IconName> = {
   text: "dash",
 };
 
+/** A pick closes the list. Nothing stays selected in the field, so React Aria would keep the list open under the
+ *  pointer, and the next Tab would take the option the pointer happens to lie on. */
+function CloseOnPick({ picked }: { picked: number }) {
+  const state = useContext(ComboBoxStateContext);
+  const seen = useRef(picked);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only one more chip closes the list
+  useEffect(() => {
+    if (picked > seen.current) state?.close();
+    seen.current = picked;
+  }, [picked]);
+  return null;
+}
+
 /** Ссылки на объекты или записи: плашки с крестиком и поле с подсказками (React Aria ComboBox). */
-function RefField({
+export function RefField({
   f,
   value,
   labels,
   onChange,
+  crystal,
 }: {
   f: FormField;
   value: string[];
   labels: Record<string, string>;
   onChange: (v: string[], labels: Record<string, string>) => void;
+  /** A typed link: records of the accepted kinds from the record's crystal; «О чём» and objects search everywhere. */
+  crystal?: string | null;
 }) {
   const { t } = useTranslation();
   const { lang } = useText();
@@ -65,8 +85,14 @@ function RefField({
     setRestoreFocus(false);
   }, [restoreFocus]);
   // объект — атом любого вида: поиск по всем записям, правило поля kinds (прежде entity_classes) сужает выбор
-  const hits = useQuery(q.pick("atom", query));
   const kinds = f.accepts?.kinds?.length ? f.accepts.kinds : (f.accepts?.entity_classes ?? []);
+  // the service filters by one kind and by crystal; several kinds take a longer list, filtered here
+  const typed = f.type === "record" && kinds.length > 0;
+  const hits = useQuery(
+    typed
+      ? q.pick("atom", query, kinds.length > 1 ? 50 : 8, kinds.length === 1 ? kinds[0] : undefined, crystal)
+      : q.pick("atom", query),
+  );
   const items = (hits.data?.items ?? []).filter(
     (h) => !value.includes(h.ref) && (!kinds.length || !h.kind || kinds.includes(h.kind)),
   );
@@ -108,7 +134,8 @@ function RefField({
         selectedKey={null}
         menuTrigger={restoreFocus ? "input" : "focus"}
         allowsCustomValue
-        allowsEmptyCollection
+        // an empty list stays open only for a typed query: after a pick it closes and leaves the page to a reader
+        allowsEmptyCollection={!!text.trim()}
         onSelectionChange={(k) => {
           if (k === "create") {
             setNewName(text.trim());
@@ -121,6 +148,7 @@ function RefField({
         }}
         className="refs__box"
       >
+        <CloseOnPick picked={value.length} />
         <Input
           ref={input}
           onKeyDown={(e) => {
@@ -263,6 +291,15 @@ function NewObject({
   );
 }
 
+/** A quantity as its field shows it, and what is typed there as a quantity. */
+const quantityText = (v: Quantity) =>
+  v.amount != null ? String(v.amount).replace(".", ",") : (v.value_text ?? "");
+const quantityOf = (raw: string): Quantity => {
+  const n = Number(raw.replace("−", "-").replace(",", ".").trim());
+  if (raw.trim() === "") return { amount: null, value_text: null };
+  return Number.isFinite(n) ? { amount: n, value_text: null } : { amount: null, value_text: raw.trim() };
+};
+
 const UNITS = ["%", "Cel", "K", "hPa", "kPa", "Pa", "s", "min", "h", "V", "A", "W", "m", "mm", "m/s", "1"];
 
 function QuantityField({
@@ -279,9 +316,10 @@ function QuantityField({
   const prop = props.data?.find((p) => p.code === (value.property ?? f.property));
   const unit = value.unit ?? f.unit ?? (prop as { unit?: string } | undefined)?.unit ?? "";
   const id = useId();
-  const [raw, setRaw] = useState(
-    value.amount != null ? String(value.amount).replace(".", ",") : (value.value_text ?? ""),
-  );
+  const [raw, setRaw] = useState(quantityText(value));
+  // another value came from outside (a shared text): what was typed («1,») stays while it says the same
+  const shown = quantityText(value);
+  if (raw !== shown && quantityText(quantityOf(raw)) !== shown) setRaw(shown);
   return (
     <span className="qty">
       {!f.property && (
@@ -308,10 +346,7 @@ function QuantityField({
         onChange={(e) => {
           const v = e.target.value;
           setRaw(v);
-          const n = Number(v.replace("−", "-").replace(",", ".").trim());
-          if (v.trim() === "") onChange({ ...value, amount: null, value_text: null });
-          else if (Number.isFinite(n)) onChange({ ...value, amount: n, value_text: null, unit });
-          else onChange({ ...value, amount: null, value_text: v.trim(), unit });
+          onChange({ ...value, ...quantityOf(v), ...(v.trim() === "" ? {} : { unit }) });
         }}
       />
       <Select
@@ -397,7 +432,7 @@ function TagsField({
           aria-expanded={sug.open}
           aria-label={pickText(f.label, lang)}
           value={text}
-          placeholder={t("edit.add_tag")}
+          placeholder={t(f.key === "codes" ? "edit.add_code" : "edit.add_tag")}
           onChange={(e) => {
             setText(e.target.value);
             sug.reopen();
@@ -428,34 +463,81 @@ function ChoiceField({ f, value, onChange }: { f: FormField; value: string; onCh
 }
 
 /** Свойства в правке (разд. 5.4): строки «значок типа · имя · значение» по форме шаблона; «+ Свойство» — своё. */
+/** One picker for each link the kind requires or recommends, and for a preset link (`answers` from «Ответить»):
+ * named with the word of the link. */
+export function linkFields(
+  template: Template | undefined,
+  draft: Draft,
+  rels: { code: string; label: { ru?: string; en?: string } }[] | undefined,
+): FormField[] {
+  const named = new Map((template?.links ?? []).map((l) => [l.rel, l]));
+  const preset = Object.entries(draft.links ?? {})
+    .filter(([rel, refs]) => refs.length && !named.has(rel))
+    .map(([rel]) => rel);
+  return [
+    ...[...named.values()].map((l) => ({
+      key: `link:${l.rel}`,
+      path: l.rel,
+      type: "record" as const,
+      label: l.label,
+      required: l.required,
+      accepts: { kinds: l.to_kinds, rel: l.rel },
+    })),
+    ...preset.map((rel) => ({
+      key: `link:${rel}`,
+      path: rel,
+      type: "record" as const,
+      label: rels?.find((r) => r.code === rel)?.label ?? { en: rel },
+      accepts: { rel },
+    })),
+  ];
+}
+
+/** A field name with a capital first letter: the vocabularies write link names small («отвечает на»). */
+function capital(text: string, lang: string) {
+  return text.charAt(0).toLocaleUpperCase(lang) + text.slice(1);
+}
+
 export function PropertyEditor({
   template,
   draft,
   labels,
   issues,
   onChange,
+  crystal,
+  holder,
+  shut,
 }: {
   template: Template | undefined;
   draft: Draft;
   labels: Record<string, string>;
   issues: Record<string, string>;
   onChange: (d: Draft, labels?: Record<string, string>) => void;
+  /** The crystal of the record: the words of its links. */
+  crystal?: string | null;
+  /** A shared text: the other person who is in a field of the record now; shut — no connection, every field waits. */
+  holder?: (key: string) => RoomPerson | null;
+  shut?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const lang = langOf(i18n.language);
   const set = (key: string, v: FieldValue, l?: Record<string, string>) =>
     onChange({ ...draft, values: { ...draft.values, [key]: v } }, l);
+  const rels = useQuery({ ...q.vocab("rel", crystal), enabled: Object.keys(draft.links ?? {}).length > 0 });
+  const links = linkFields(template, draft, rels.data);
   const [adding, setAdding] = useState(false);
   const [newName, setNewName] = useState("");
+  const held = (keys: string[]) => keys.map((key) => holder?.(key)).find(Boolean) ?? null;
+  const waits = (keys: string[]) => shut || !!held(keys) || undefined;
   return (
     <fieldset className="props props--edit">
       <legend className="sr-only">{t("record.props")}</legend>
-      <div className="prop prop--gist">
+      <div className="prop prop--gist" data-field="summary_plain">
         <span className="k">
           <Icon name="text" size={14} />
           <span>{t("record.p_summary")}</span>
         </span>
-        <span className="v">
+        <span className="v" inert={waits(["summary_plain"])}>
           <textarea
             className="fld fld--gist"
             aria-label={t("record.p_summary")}
@@ -469,18 +551,20 @@ export function PropertyEditor({
             onChange={(e) => onChange({ ...draft, summary: e.target.value.replace(/\n+/g, " ") })}
           />
         </span>
+        <HeldBy person={held(["summary_plain"])} />
       </div>
       {template?.form.map((f) => {
         const v = draft.values[f.key];
         const err = issues[f.key];
         const empty = v == null || v === "" || (Array.isArray(v) && !v.length);
+        const keys = storedKeys(f);
         return (
-          <div key={f.key} className="prop" data-invalid={err ? true : undefined}>
+          <div key={f.key} className="prop" data-field={keys[0]} data-invalid={err ? true : undefined}>
             <span className="k">
               <Icon name={ICON[f.type]} size={14} />
-              <span>{pickText(f.label, lang)}</span>
+              <span>{capital(pickText(f.label, lang), lang)}</span>
             </span>
-            <span className="v">
+            <span className="v" inert={waits(keys)}>
               {f.type === "object" || f.type === "record" ? (
                 <RefField
                   f={f}
@@ -535,16 +619,39 @@ export function PropertyEditor({
                 </span>
               )}
             </span>
+            <HeldBy person={held(keys)} />
+          </div>
+        );
+      })}
+      {links.map((f) => {
+        const rel = f.path;
+        const v = draft.links?.[rel] ?? [];
+        return (
+          <div key={f.key} className="prop">
+            <span className="k">
+              <Icon name="link" size={14} />
+              <span>{capital(pickText(f.label, lang), lang)}</span>
+            </span>
+            <span className="v">
+              <RefField
+                f={f}
+                value={v}
+                labels={labels}
+                crystal={crystal}
+                onChange={(x, l) => onChange({ ...draft, links: { ...draft.links, [rel]: x } }, l)}
+              />
+              {f.required && !v.length && <span className="need">{t("card.need")}</span>}
+            </span>
           </div>
         );
       })}
       {draft.extra.map((x, i) => (
-        <div key={x.property} className="prop">
+        <div key={JSON.stringify(x.was ?? x.property)} className="prop" data-field="qualifiers">
           <span className="k">
             <Icon name="dash" size={14} />
             <span>{x.label}</span>
           </span>
-          <span className="v">
+          <span className="v" inert={waits(["qualifiers"])}>
             <input
               className="fld"
               aria-label={x.label}
@@ -560,11 +667,18 @@ export function PropertyEditor({
               type="button"
               className="iconbtn"
               aria-label={t("edit.remove", { what: x.label })}
-              onClick={() => onChange({ ...draft, extra: draft.extra.filter((_, j) => j !== i) })}
+              onClick={() =>
+                onChange({
+                  ...draft,
+                  extra: draft.extra.filter((_, j) => j !== i),
+                  removed: [...(draft.removed ?? []), x.property],
+                })
+              }
             >
               <Icon name="cross" size={12} />
             </button>
           </span>
+          <HeldBy person={held(["qualifiers"])} />
         </div>
       ))}
       {adding ? (
@@ -597,7 +711,12 @@ export function PropertyEditor({
           />
         </div>
       ) : (
-        <button type="button" className="addprop" onClick={() => setAdding(true)}>
+        <button
+          type="button"
+          className="addprop"
+          disabled={waits(["qualifiers"])}
+          onClick={() => setAdding(true)}
+        >
           <Icon name="plus" size={14} />
           {t("edit.add_prop")}
         </button>

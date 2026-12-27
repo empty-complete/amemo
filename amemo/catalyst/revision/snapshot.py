@@ -4,7 +4,7 @@ from dataclasses import asdict
 
 from psycopg.types.json import Jsonb
 
-from ... import visibility
+from ... import visibility, witness
 from ...ids import uuid7
 from .. import jobs, tariffs
 from ..dispatch import Refused
@@ -111,15 +111,67 @@ def preview(conn, registry, owner, body):
                     (selected["crystals"],),
                 )
             ]
-            return {
+            # pages already reviewed by an unfinished revision of this scope are not paid for again (runtime.bind);
+            # only when no page changed: a change also sends its neighbours to a model again, which cannot be counted
+            # here, and the «до» of the offer is never exceeded
+            left = count - resumable(conn, rid)
+            daily = jobs.resources.background_runs(settings)
+            out = {
                 "crystal_names": names,
                 "report": str(rid),
                 "scope": selected,
                 "atoms": count,
                 "mode": body["mode"],
-                "max_calls": count * 7,
-                "max_cost": count * 7 * max(c["cost"] for c in choices),
+                "max_calls": left * 7,
+                "max_cost": left * 7 * max(c["cost"] for c in choices),
             }
+            # more runs than a day of the subscription holds: about how many days («Около 6 дней»); only when every
+            # connection is a sign-in, the one kind of connection the runs of a day hold back (resources.available)
+            if daily and left * 7 > daily and all(c["client"] in jobs.resources.SIGNIN for c in choices):
+                out["days"] = -(-left * 7 // daily)
+            return out
+
+
+def unfinished(conn, report):
+    """The newest revision of the same scope, method and policy that ended before its end (a deadline, a stop, a
+    failure) and is newer than the completed baseline, whose reviewed pages a repeat takes. One rule per mode: a full
+    repeat continues only a full revision that stopped before its last page (a page of it has no unit); an
+    incremental one takes an unfinished incremental revision (its units already hold the baseline's pages), or any
+    unfinished one when there is no completed baseline. A comparison keeps using completed reports only."""
+    row = conn.execute(
+        "SELECT o.id FROM catalyst_report r JOIN catalyst_report o ON o.owner=r.owner AND o.scope_key=r.scope_key "
+        "AND o.epoch=r.epoch AND o.method=r.method AND o.id<>r.id JOIN catalyst_job j ON j.id=o.job "
+        "LEFT JOIN catalyst_report b ON b.id=r.baseline "
+        "WHERE r.id=%s AND j.state IN ('partial','failed','cancelled') "
+        "AND (b.id IS NULL OR o.created_at>b.created_at) "
+        "AND CASE WHEN r.mode='full' THEN o.mode='full' AND EXISTS (SELECT FROM catalyst_snapshot_item i "
+        "WHERE i.report=o.id AND NOT EXISTS (SELECT FROM catalyst_revision_unit u WHERE u.report=i.report "
+        "AND u.atom=i.atom)) ELSE b.id IS NULL OR o.mode='incremental' END "
+        "ORDER BY o.created_at DESC LIMIT 1",
+        (report,),
+    ).fetchone()
+    return row[0] if row else None
+
+
+def resumable(conn, report):
+    """How many pages of a new revision an unfinished one already reviewed with the same input; 0 when a page of
+    either snapshot is missing in the other or has another input (runtime.bind then reads more than its own pages)."""
+    prior = unfinished(conn, report)
+    if prior is None:
+        return 0
+    if conn.execute(
+        "SELECT 1 FROM (SELECT atom,input_hash FROM catalyst_snapshot_item WHERE report=%s) n "
+        "FULL JOIN (SELECT atom,input_hash FROM catalyst_snapshot_item WHERE report=%s) o ON o.atom=n.atom "
+        "WHERE n.atom IS NULL OR o.atom IS NULL OR n.input_hash IS DISTINCT FROM o.input_hash LIMIT 1",
+        (report, prior),
+    ).fetchone():
+        return 0
+    return conn.execute(
+        "SELECT count(*) FROM catalyst_revision_unit u JOIN catalyst_snapshot_item o ON o.report=u.report "
+        "AND o.atom=u.atom JOIN catalyst_snapshot_item n ON n.report=%s AND n.atom=u.atom "
+        "AND n.input_hash=o.input_hash WHERE u.report=%s AND u.outcome IN ('reviewed','reused')",
+        (report, prior),
+    ).fetchone()[0]
 
 
 def readable(conn, owner):
@@ -155,10 +207,11 @@ def metadata_sql(crystals):
                       THEN md5((r.payload->'body')::text) END body_key,
                  o.snapshot,o.generation,coalesce(%s::jsonb->a.id::text,'[]') AS fragments,
                  EXISTS (SELECT FROM ontology_code oc WHERE oc.snapshot=o.snapshot
-                         AND oc.scheme=a.kind_scheme AND oc.internal=a.kind_reference) AS kind_known
+                         AND oc.scheme=a.kind_scheme AND oc.code=a.kind) AS kind_known
           FROM atom a JOIN atom_current r ON r.atom_id=a.id JOIN crystal_ontology o ON o.crystal=a.crystal
           LEFT JOIN search_document sd ON sd.target='atom' AND sd.record_id=a.id AND sd.revision_id=r.id
-          WHERE {visibility.sql("a")}
+          -- a document card is no page of a revision (literature 5.7)
+          WHERE {visibility.sql("a")} AND NOT (a.kind='document' AND r.payload ? 'bib')
         ), endpoints AS (
           SELECT l.id::text,l.src_atom,l.dst_atom,l.rel,src.crystal<>dst.crystal AS crosses,
                  coalesce(oc.body->'pairs' ? 'atom>atom',oc.body IS NOT NULL) AS valid
@@ -201,7 +254,9 @@ def metadata_sql(crystals):
             'body_key',v.body_key,'link_crystals',coalesce(reach.data,'{{}}'::jsonb),
             'provenance_missing',docs.data IS NULL,
             'unconfirmed_sources',EXISTS(SELECT FROM jsonb_array_elements(docs.data) d
-                                        WHERE d->>'verdict' IN ('fuzzy','not_found','no_file','unresolved','error')),
+                                        WHERE d->>'verdict' IN ('fuzzy','not_found','no_file','unresolved','error')
+                                        -- a file not here with a witness of a check is not unconfirmed (lit-30b)
+                                        AND NOT (d->>'verdict'='no_file' AND coalesce((d->>'witnessed')::boolean,false))),
             'documents',coalesce(docs.data,'[]') || coalesce(attached.data,'[]'::jsonb)) ELSE '{{}}'::jsonb END AS meta,
             CASE WHEN fragments='[]' THEN array_remove(ARRAY[
               'label:'||label_key,'body:'||body_key] || lexemes ||
@@ -215,6 +270,9 @@ def metadata_sql(crystals):
             SELECT jsonb_agg(jsonb_build_object('object',s.object_id,'edition',s.object_version,'id',s.id,
                    'role',s.role,'verdict',s.verdict,'page',s.page,'digest',ov.digest,
                    'quote_hash',encode(sha256(convert_to(s.quote,'UTF8')),'hex'),
+                   'witnessed',EXISTS(SELECT FROM source_witness w JOIN atom_revision wr ON wr.id=s.atom_revision_id
+                                      WHERE w.revision_wire=coalesce(wr.origin,wr.id) AND w.position=s.position
+                                      AND {witness.counted("w")}),
                    'latest',(SELECT max(n) FROM object_version WHERE object_id=s.object_id)) ORDER BY s.position) data
             FROM source s JOIN object_version ov ON (ov.object_id,ov.n)=(s.object_id,s.object_version)
             WHERE s.atom_revision_id=v.revision

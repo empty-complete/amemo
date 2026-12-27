@@ -61,3 +61,63 @@ test("отказ проверки — замечания с путями", async
     expect.objectContaining({ path: "label.ru", message: "Нужен заголовок" }),
   );
 });
+
+test("an action without onIssues that fails leaves a line with the reason (audit moves-fail-silently)", async () => {
+  const { ApiError } = await import("../../api/errors");
+  const { renderHook } = await import("@testing-library/react");
+  const { useFailures } = await import("./submitQueue");
+  const failures = renderHook(() => useFailures());
+  enqueue({
+    ...meta,
+    what: "Перенос",
+    label: "Перенос",
+    body: { proposals: [], links: [] },
+    apply: () =>
+      Promise.reject(new ApiError(409, "Нет связи с сервером.", "no connection", "needs_connection")),
+    revert: () => Promise.resolve(),
+  });
+  await vi.waitFor(() => expect(failures.result.current).toHaveLength(1));
+  expect(failures.result.current[0]?.text).toBe("Нет связи с сервером");
+});
+
+test("a caller's onIssues still gets the refusal, and no line is added", async () => {
+  const { ApiError } = await import("../../api/errors");
+  const { renderHook } = await import("@testing-library/react");
+  const { useFailures } = await import("./submitQueue");
+  const failures = renderHook(() => useFailures());
+  const issues = vi.fn();
+  enqueue({
+    ...meta,
+    label: "Перенос",
+    body: { proposals: [], links: [] },
+    apply: () => Promise.reject(new ApiError(403, "Ваша роль не даёт это сделать.", undefined, "forbidden")),
+    onIssues: issues,
+  });
+  await vi.waitFor(() => expect(issues).toHaveBeenCalledWith([], "Ваша роль не даёт это сделать."));
+  expect(failures.result.current).toHaveLength(0);
+});
+
+test("an edit whose text is already the current one («same: main») is done, not a failure or a divergence", async () => {
+  const { server } = await import("../../mocks/node");
+  const { HttpResponse, http } = await import("msw");
+  server.use(
+    http.post("/api/v1/submit", () =>
+      HttpResponse.json({
+        changeset_id: "0193b000-0000-7000-8000-000000000300",
+        complete: true,
+        records: [{ label: "Три", same: "main", record_id: "0193b000-0000-7000-8000-000000000301" }],
+        queued: [],
+        report: { issues: [] },
+      }),
+    ),
+  );
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const done = vi.fn();
+  const issues = vi.fn();
+  enqueue({ ...meta, label: "Три", body: body("Три"), onDone: done, onIssues: issues });
+  vi.advanceTimersByTime(UNDO_MS);
+  vi.useRealTimers();
+  await vi.waitFor(() => expect(done).toHaveBeenCalled());
+  expect(done.mock.calls[0]?.[0].records[0].same).toBe("main");
+  expect(issues).not.toHaveBeenCalled();
+});

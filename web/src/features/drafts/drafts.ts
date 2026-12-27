@@ -8,7 +8,7 @@ import { api } from "../../api/client";
 import { ApiError } from "../../api/errors";
 import { q } from "../../api/queries";
 import { newNoteFolder } from "../../app/shell/folderTree";
-import { langOf, textLang } from "../../ui/lang";
+import { langOf, pickText, textLang } from "../../ui/lang";
 import { clearCaptureFiles } from "../write/captureFileStore";
 import { submitCapture } from "../write/captureSubmission";
 import {
@@ -32,6 +32,7 @@ import {
   storeQuickDraft,
 } from "../write/quickDrafts";
 import { resolveDraft } from "../write/resolve";
+import { notFiled } from "../write/submitQueue";
 import { titleOf } from "../write/title";
 
 /** The vault and login a browser draft belongs to (the home capture's scope). */
@@ -46,7 +47,11 @@ export type Reason =
   | "conflict"
   | "rejected"
   | "changed"
-  | "held";
+  | "held"
+  | "together";
+
+/** An unsaved shared text kept by the own amemo (GET /live/drafts): it continues on the record's page. */
+export type SharedDraftRow = { ref: string; crystal: string | null; label: unknown; at: string | null };
 
 export type DraftRow = {
   key: string;
@@ -58,7 +63,11 @@ export type DraftRow = {
   canContinue: boolean;
   /** Can be sent from the list: a public text without files. */
   canRemember: boolean;
-} & ({ local: QuickDraft; held?: never } | { held: HeldDraft; local?: never });
+} & (
+  | { local: QuickDraft; held?: never; shared?: never }
+  | { held: HeldDraft; local?: never; shared?: never }
+  | { shared: SharedDraftRow; local?: never; held?: never }
+);
 
 const HELD: Reason[] = ["conflict", "rejected", "changed"];
 
@@ -96,6 +105,18 @@ function heldRow(h: HeldDraft): DraftRow {
   };
 }
 
+function sharedRow(d: SharedDraftRow, lang: string): DraftRow {
+  return {
+    key: `shared:${d.ref}`,
+    shared: d,
+    title: pickText(d.label as never, lang) || null,
+    updated: d.at,
+    reason: "together",
+    canContinue: true,
+    canRemember: false,
+  };
+}
+
 const byUpdated = (a: DraftRow, b: DraftRow) => (b.updated ?? "").localeCompare(a.updated ?? "");
 
 /** This vault's browser drafts not open in a capture field. */
@@ -115,7 +136,7 @@ function readLocal(scope: string): QuickDraft[] {
 }
 
 /** The drafts of this vault and login, newest first; `ready` once the device's answer is known. */
-export function useDrafts() {
+export function useDrafts(lang = "ru") {
   const session = useQuery(q.session());
   const scope = session.data ? captureScope(session.data) : null;
   // the device keeps drafts only for the person of the local service: elsewhere the list is the browser's
@@ -125,6 +146,16 @@ export function useDrafts() {
     enabled: !!session.data?.agent.startsWith("person:"),
     retry: false,
   });
+  // the unsaved shared texts of the own amemo (not on a team server's page)
+  const shared = useQuery({
+    queryKey: ["drafts", "shared"],
+    queryFn: async () => {
+      const { data } = await api.GET("/live/drafts");
+      return (data?.drafts ?? []) as SharedDraftRow[];
+    },
+    enabled: !!session.data?.agent.startsWith("person:") && !session.data?.role,
+    retry: false,
+  });
   const [tick, setTick] = useState(0);
   useEffect(() => onDraftsChange(() => setTick((n) => n + 1)), []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: tick — the browser drafts changed
@@ -132,8 +163,9 @@ export function useDrafts() {
   const rows = useMemo(() => {
     const recovering = new Set(local.flatMap((d) => (d.recover ? [d.recover] : [])));
     const held = (device.data ?? []).filter((d): d is HeldDraft => isHeld(d) && !recovering.has(d.file));
-    return [...local.map(localRow), ...held.map(heldRow)].sort(byUpdated);
-  }, [local, device.data]);
+    const together = (shared.data ?? []).filter((d) => d.ref).map((d) => sharedRow(d, lang));
+    return [...local.map(localRow), ...held.map(heldRow), ...together].sort(byUpdated);
+  }, [local, device.data, shared.data, lang]);
   return { rows, scope, ready: !!session.data && !device.isPending, device: device.data };
 }
 
@@ -142,8 +174,8 @@ function asLocal(row: DraftRow, scope: string, lang: string): QuickDraft {
   if (row.local) return { ...row.local, homeScope: row.local.homeScope ?? scope };
   return {
     ...newQuickDraft(null, langOf(lang)),
-    text: row.held.text,
-    recover: row.held.file,
+    text: row.held?.text ?? "",
+    recover: row.held?.file,
     homeScope: scope,
   };
 }
@@ -167,7 +199,9 @@ export async function deleteDraft(
   device: readonly DeviceDraft[] | undefined,
   qc: QueryClient,
 ) {
-  if (row.held) {
+  if (row.shared) {
+    await api.DELETE("/live/drafts/{ref}", { params: { path: { ref: row.shared.ref } } });
+  } else if (row.held) {
     await dropHeld(row.held.file);
   } else {
     const d = row.local;
@@ -235,7 +269,8 @@ export async function rememberDraft(
     dropQuickDraft(sending.id);
     await forgetDeviceCopy(sending.id, ctx.device);
     if (sending.recover) await dropHeld(sending.recover).catch(() => {});
-    if (folder) await api.POST("/records/move", { body: { refs: [made], folder } }).catch(() => {});
+    if (folder)
+      await api.POST("/records/move", { body: { refs: [made], folder, create: false } }).catch(notFiled);
     void qc.invalidateQueries();
     return made;
   } catch (error) {

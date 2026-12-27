@@ -9,6 +9,7 @@ from psycopg.types.json import Jsonb
 from .. import objects, private, visibility
 from ..agents import chat
 from ..ids import uuid7
+from ..ocfl_store import StoreError
 from . import browser, dialogue, evidence, jobs, orchestrator, scope, tariffs
 from .browser_policy import domain
 from .dispatch import Outcome, Refused, Step, StepType
@@ -239,6 +240,37 @@ def context_snapshot(conn, owner, ctx):
     return orchestrator.resolve(conn, owner, ctx)
 
 
+def card_for(conn, store, docs, url: str, *, agent: str, crystal) -> str | None:
+    """A source of a research with a DOI or an address points to a document card (literature 11.5, П11.6): the card of
+    the crystal with the same trusted key or the same address, else a new card «Без файла» made for it, origin of the
+    person who saves the finding. Not a DOI, arXiv id, ISBN or address — None. The net is not asked."""
+    from .. import api, cards, cards_fill
+    got = cards_fill.parse_identifier(url)
+    if got is None:
+        return None
+    field, value, kind = got
+    if kind:
+        key = {"doi": cards.doi, "arxiv": cards.arxiv, "isbn": cards.isbn13}[kind](value)
+        row = conn.execute(
+            "SELECT a.id FROM card_key k JOIN atom a ON a.id = k.atom_id WHERE k.kind = %s AND k.value = %s "
+            "AND k.trusted AND a.crystal = %s AND a.status <> ALL(%s) ORDER BY a.id LIMIT 1",
+            (kind, key, crystal, list(cards.RETIRED))).fetchone()
+    else:
+        row = conn.execute(
+            "SELECT a.id FROM atom a JOIN atom_current r ON r.atom_id = a.id WHERE a.kind = 'document' "
+            "AND a.crystal = %s AND a.status <> ALL(%s) AND r.payload -> 'bib' ->> 'URL' = %s ORDER BY a.id LIMIT 1",
+            (crystal, list(cards.RETIRED), value)).fetchone()
+    if row is not None:
+        return f"atm:{row[0]}"
+    body = {"kind": "document", "label": {"ru": value}, "bib": {"type": "document", field: value}}
+    try:
+        result = api.submit(conn, store, docs, agent=agent, proposals=[{"target": "atom", "payload": body}],
+                            crystal=crystal, reason="A card for a source of a Catalyst research", routed=True)
+    except api.CheckRejected:
+        return None                                # the source stays a plain address, as before
+    return f"atm:{result['records'][0]['record_id']}"
+
+
 def selected(conn, registry, owner, login, spec):
     if spec["origin"]:
         f = spec["origin"]
@@ -359,8 +391,9 @@ def register(registry, *, connections=tariffs.candidates, store=None):
         snap = context_snapshot(conn, owner, spec["context"])
         if jobs.digest(snap) != spec["sources"]:
             raise Refused("selection_changed", 409)
+        chosen = connections(conn)
         snap["revision"].update(
-            connections=[asdict(c) for c in connections(conn)], tariff=tariffs.VERSION, consent_epoch=spec["epoch"]
+            connections=[asdict(c) for c in chosen], tariff=tariffs.VERSION, consent_epoch=spec["epoch"]
         )
         from .scope import current_step
 
@@ -378,6 +411,15 @@ def register(registry, *, connections=tariffs.candidates, store=None):
             browser_generation=spec["browser_generation"],
         )
         snap["tools"] = ["read_research_sources"]
+        # whole records cut to the budget as in a question (orchestrator.fitted), after the consent check above, so
+        # the consent still names the selection as chosen
+        from . import resources
+
+        instructions = [registry.steps[k].instruction for k in ("dialectician", "research_review")]
+        inputs, cut = orchestrator.fit(snap["inputs"], orchestrator.budget(resources.settings(conn, owner), chosen,
+                                                                           instructions))
+        if cut:
+            snap["inputs"] = {**inputs, "cut": cut}
         return snap
 
     def read(conn, owner, snap, args):
@@ -398,7 +440,10 @@ def register(registry, *, connections=tariffs.candidates, store=None):
         for doc in inputs["documents"]:
             if store is None:
                 raise Refused("document_unavailable", 409)
-            pages = objects.text(conn, store, doc["object"], doc["version"])
+            try:
+                pages = objects.text(conn, store, doc["object"], doc["version"])
+            except (StoreError, OSError):
+                raise Refused("source_unavailable", 409) from None      # файла здесь нет (рецензия readers-11)
             for page_no, page in enumerate((pages or [])[:3], 1):
                 if private.marked(page):
                     raise Refused("source_unavailable", 403)
@@ -450,6 +495,8 @@ def register(registry, *, connections=tariffs.candidates, store=None):
             research=True,
             claim="\n\n".join(filter(None, [f["claim"], f["alternative"], f["limitations"], "\n".join(references)])),
         )
+        if envelope.inputs.get("cut"):        # a record sent only in part says so, as in a question
+            result["cut"] = envelope.inputs["cut"]
         return Outcome(result, partial=f["unverified"])
 
     def verify_sources(envelope):

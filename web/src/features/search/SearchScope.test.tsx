@@ -16,7 +16,7 @@ const hit = (i: number, author: string) => ({
   author,
 });
 
-test("one author dropdown «Все / Мои / Агентов / Каталиста»; changing it keeps the query", async () => {
+test("one author dropdown «Все / Я / AI / Каталист»; changing it keeps the query", async () => {
   const { router } = await renderWithApp(
     <SearchResults params={p("погрешность")} />,
     "/search?q=погрешность",
@@ -25,13 +25,8 @@ test("one author dropdown «Все / Мои / Агентов / Каталист�
   expect(screen.queryAllByRole("radio")).toEqual([]);
   expect(scope).toHaveTextContent("Все");
   await userEvent.click(scope);
-  expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
-    "Все",
-    "Мои",
-    "Агентов",
-    "Каталиста",
-  ]);
-  await userEvent.click(screen.getByRole("option", { name: "Каталиста" }));
+  expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Все", "Я", "AI", "Каталист"]);
+  await userEvent.click(screen.getByRole("option", { name: "Каталист" }));
   await waitFor(() =>
     expect(router.state.location.search).toMatchObject({ q: "погрешность", author: "keeper" }),
   );
@@ -51,12 +46,12 @@ test("the scope goes to the service, and each row names its author", async () =>
   expect(asked).toEqual(["mine"]);
   expect(rows.map((r) => r.querySelector(".search-author")?.textContent)).toEqual([
     "Моя",
-    "Агент",
+    "AI",
     "Каталист",
     "Другой человек",
     "Автор неизвестен",
   ]);
-  expect(screen.getByRole("button", { name: /Чьи записи/ })).toHaveTextContent("Мои");
+  expect(screen.getByRole("button", { name: /Чьи записи/ })).toHaveTextContent("Я");
 });
 
 test("Mine shows recent personal records before a query", async () => {
@@ -99,10 +94,10 @@ test("empty Mine offers to search the whole base with the same query", async () 
 });
 
 // last in the file: its own search may still be answering when the test ends
-test("an older «ИИ» address stays readable in the dropdown", async () => {
+test("an older «ai» address stays readable in the dropdown", async () => {
   await renderWithApp(<SearchResults params={p("погрешность", "ai")} />, "/search?q=погрешность&author=ai");
   const scope = await screen.findByRole("button", { name: /Чьи записи/ });
-  expect(scope).toHaveTextContent("ИИ");
+  expect(scope).toHaveTextContent("AI и Каталист");
   await userEvent.click(scope);
-  expect(screen.getByRole("option", { name: "ИИ" })).toBeInTheDocument();
+  expect(screen.getByRole("option", { name: "AI и Каталист" })).toBeInTheDocument();
 });

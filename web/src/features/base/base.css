@@ -6,8 +6,13 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* on the phone the switcher goes under the heading instead of breaking it */
 .basepage .page-head {
+  flex-wrap: wrap;
   margin-bottom: var(--s-xs);
+}
+.basepage .page-head h1 {
+  white-space: nowrap;
 }
 .vault-scope {
   display: flex;
@@ -23,7 +28,6 @@
   border-inline-start: 1px solid var(--separator);
 }
 .vault-composition {
-  max-width: 45rem;
   margin: 0;
   background: var(--surface);
   border: 1px solid var(--separator);
@@ -42,14 +46,6 @@
 }
 .vault-composition dt {
   font-weight: 600;
-}
-.vault-composition dt span {
-  display: block;
-  max-width: 60ch;
-  margin-top: var(--s-2xs);
-  font-size: var(--t-label);
-  font-weight: 400;
-  color: var(--muted);
 }
 .vault-composition dd {
   margin: 0;
@@ -91,6 +87,10 @@
 /* the page breaks long values anywhere (ids, digests, file names); a column header wraps only between words */
 .vault-details th[scope="col"] {
   overflow-wrap: normal;
+}
+/* the name of a row keeps its words whole beside a long digest */
+.vault-details th[scope="row"] {
+  overflow-wrap: break-word;
 }
 .vault-details caption {
   margin-bottom: var(--s-xs);
@@ -134,4 +134,23 @@
 .basemeta .mono {
   font-family: var(--mono);
   font-size: var(--t-meta);
+}
+
+/* the backup from the screen (lit-10b): the box «С файлами», «Сделать бэкап» and the notice once */
+.backup-files {
+  display: grid;
+  gap: var(--s-sm);
+  margin-bottom: var(--s-lg);
+}
+.backup-files__do,
+.backup-files__notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs) var(--s-md);
+}
+.backup-files__notice {
+  padding: var(--s-sm) var(--s-md);
+  border-radius: var(--radius);
+  background: var(--surface-secondary);
 }

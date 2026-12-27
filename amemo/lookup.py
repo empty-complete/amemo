@@ -236,6 +236,10 @@ def _row_filters(rec: str, path: str | None, kinds, statuses, nested: bool, obje
         where.append(f"{rec}.folder = %(folder)s")
     if kinds:
         where.append(f"{rec}.kind = ANY(%(kinds)s::text[])")
+    if not kinds or "document" not in kinds:
+        # карточка документа — не строка библиотеки (литература 5.7): она живёт в «Документах»; по виду document — да
+        where.append(f"({rec}.kind <> 'document' OR NOT EXISTS (SELECT 1 FROM atom_current kc "
+                     f"WHERE kc.atom_id = {rec}.id AND kc.payload ? 'bib'))")
     if objects_only:
         where.append(f"{rec}.kind IN {OBJECT_CODES_FOR_RECORD}")
     if statuses:
@@ -333,8 +337,11 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
                  statuses: Iterable[str] | None = None, tag: str | Iterable[str] | None = None,
                  about: str | None = None, nested: bool = True, target: Target | None = None,
                  limit: int = 50, cursor: str | None = None, lang: str | None = None, author: str | None = None,
-                 owner: str | None = None, crystal: uuid.UUID | None = None, with_credit: bool = False) -> dict:
-    """Сводки записей для списка (панель папок, «Все записи»): новые сверху, страницами по курсору.
+                 owner: str | None = None, crystal: uuid.UUID | None = None, with_credit: bool = False,
+                 ids: Iterable[uuid.UUID] | None = None) -> dict:
+    """ids — only these records (the rows of a summary of versions, api._version_list); the other filters add up.
+
+    Сводки записей для списка (панель папок, «Все записи»): новые сверху, страницами по курсору.
 
     author — all / mine / agents / keeper / ai relative to owner (amemo.authorship): writer of the current text, in the query
     itself, so the page and total count only the records of that scope. crystal — id кристалла (amemo.crystals):
@@ -407,6 +414,9 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
                     return dict(_EMPTY)
         params |= {"about": about_id, "object": source_id}
         revision_where = {"atom": _revision_filters("atom", tag, about_id, source_id, crystal=crystal is not None)}
+        if ids is not None:
+            revision_where["atom"].append("r.atom_id = ANY(%(ids)s::uuid[])")
+            params["ids"] = [str(i) for i in ids]
         for t, where in revision_where.items():
             authorship.scope_condition(conn, t, f"r.{t}_id", author, owner, where, params)
         targets = ["atom"]
@@ -525,7 +535,7 @@ def links(conn: psycopg.Connection, node: uuid.UUID | str, *, at: datetime | Non
     when = ("l.created_at <= %(at)s AND (l.retired_at IS NULL OR l.retired_at > %(at)s)" if at
             else "l.retired_at IS NULL")
     # the links of its versions in cloud crystals are its links too (amemo/versions): drawn from this record, as on
-    # the map; a link that both versions have is listed once
+    # the map; a link that both versions have is listed once, the own one first
     from .versions import view as versions_view
     record_id = as_uuid(node)
     family = {record_id} | {r[0] for r in conn.execute(versions_view.same_record_sql("%(id)s::uuid")[1:-1],
@@ -537,11 +547,13 @@ def links(conn: psycopg.Connection, node: uuid.UUID | str, *, at: datetime | Non
            "OR l.dst_atom = ANY(%(own)s::uuid[])) DESC, l.id")
     with conn.cursor(row_factory=dict_row) as cur:
         rows = cur.execute(sql, {"ids": list(family), "own": [record_id], "at": at}).fetchall()
+    # the far end goes through its own fold too: B' of a link A' -> B' is B when B stands for it (view-r4-links-twice)
+    far = versions_view.shown_as(conn, {e for r in rows for e in (r["src"], r["dst"])} - family)
     seen: set = set()
     kept = []
     for r in rows:
-        src = record_id if r["src"] in family else r["src"]
-        dst = record_id if r["dst"] in family else r["dst"]
+        src = record_id if r["src"] in family else far.get(r["src"], r["src"])
+        dst = record_id if r["dst"] in family else far.get(r["dst"], r["dst"])
         if src == dst or (src, dst, r["rel"]) in seen:
             continue
         seen.add((src, dst, r["rel"]))
@@ -692,7 +704,15 @@ def object_view(conn: psycopg.Connection, object_id: uuid.UUID | str) -> dict | 
                               (digest,)).fetchall()
         if cached and cached[0][0] != 0:
             pages = [t for _, t in cached]
-    view["pages"] = len(pages) if pages is not None else None
+    count = None
+    if pages is not None:
+        # the number of a page comes from its row (lit-7: a folder reads only some pages); the file's own count wins
+        count = max(page for page, _ in cached)
+        if conn.execute("SELECT to_regclass('object_facts')").fetchone()[0] is not None:
+            known = conn.execute("SELECT pages FROM object_facts WHERE digest = %s", (digest,)).fetchone()
+            if known and known[0]:
+                count = max(count, known[0])
+    view["pages"] = count
     names = [view.get("original_name", ""), *view.get("logical_paths", [])]
     is_book = any(n.lower().endswith(_SHEET_SUFFIXES) for n in names)
     view["sheets"] = [p.split("\n", 1)[0] for p in pages] if is_book and pages is not None else None
@@ -739,9 +759,26 @@ FILE_TYPES = {
 }
 
 
+CARD_WORDS = 8                         # words of a query matched against a card; the rest are ignored
+
+
+def _card_match(words: list[str]) -> tuple[str, dict]:
+    """lit-17b: a file is found by its card too: every word of the query is in the title, label, authors, year or a
+    cite key of a live card whose own file (a source without a quote) it is. Only cards the call may see."""
+    text = lang_.unicode_lower("concat_ws(' ', cr.payload->'bib'->>'title', cr.payload->>'label', "
+                               "cr.payload->'bib'->>'author', cr.payload->'bib'->>'issued', "
+                               "(SELECT string_agg(k.key, ' ') FROM cite_key k WHERE k.atom_id = ca.id))")
+    args = {f"w{n}": w for n, w in enumerate(words[:CARD_WORDS])}
+    every = " AND ".join(f"strpos({text}, {lang_.unicode_lower(f'%({name})s')}) > 0" for name in args)
+    return ("EXISTS (SELECT 1 FROM source cs JOIN atom_current cr ON cr.id = cs.atom_revision_id "
+            "JOIN atom ca ON ca.id = cr.atom_id WHERE cs.object_id = o.id AND cs.quote IS NULL "
+            f"AND ca.kind = 'document' AND cr.payload ? 'bib' AND {visibility.sql('ca')} AND {every})", args)
+
+
 def object_search(conn: psycopg.Connection, q: str | None = None, *, limit: int = 20, cursor=None,
                   file_type: str | None = None) -> dict:
-    """Объекты по части имени файла, адреса страницы или пути в папке документов, без учёта регистра:
+    """Объекты по части имени файла, адреса страницы, пути в папке документов или карточки (_card_match), без учёта
+    регистра:
     {items: [object_view], next_cursor}. Пустой q — все объекты; порядок — от новых к старым (id — UUIDv7),
     курсор — id последнего объекта страницы. Регистр сравнивается по правилам Unicode;
     запрос — в NFC, «\\» в нём — «/», как у путей объектов.
@@ -754,6 +791,7 @@ def object_search(conn: psycopg.Connection, q: str | None = None, *, limit: int 
     text = unicodedata.normalize("NFC", (q or "").strip().replace("\\", "/")) or None
     after = _object_after(cursor)
     where = [visibility.object_sql("o.id")]
+    card_args: dict = {}
     if text is not None:
         # strpos, а не LIKE: «%» и «_» в запросе — обычные знаки
         query = lang_.unicode_lower("%(q)s")
@@ -761,6 +799,8 @@ def object_search(conn: psycopg.Connection, q: str | None = None, *, limit: int 
         if visibility.current() is None:
             matches.append("EXISTS (SELECT 1 FROM object_path p WHERE p.object_id=o.id "
                            f"AND strpos({lang_.unicode_lower('p.path')}, {query}) > 0)")
+        card, card_args = _card_match(text.split())
+        matches.append(card)
         where.append("(" + " OR ".join(matches) + ")")
     if after is not None:
         where.append("o.id < %(after)s")
@@ -775,7 +815,8 @@ def object_search(conn: psycopg.Connection, q: str | None = None, *, limit: int 
                      + "OR lower(coalesce(o.original_name, '')) ~ %(exts)s)")
     rows = conn.execute(f"SELECT o.id FROM object o WHERE {' AND '.join(where) or 'TRUE'} "
                         "ORDER BY o.id DESC LIMIT %(take)s",
-                        {"q": text, "after": after, "take": limit + 1, "media": list(media), "exts": exts}).fetchall()
+                        {"q": text, "after": after, "take": limit + 1, "media": list(media), "exts": exts,
+                         **card_args}).fetchall()
     page = [r[0] for r in rows[:limit]]
     items = [view for view in (object_view(conn, oid) for oid in page) if view is not None]
     return {"items": items, "next_cursor": _object_cursor(page[-1]) if len(rows) > limit else None}

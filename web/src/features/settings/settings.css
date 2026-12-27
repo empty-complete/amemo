@@ -44,7 +44,8 @@
   overflow-wrap: anywhere;
   font-size: var(--t-meta);
 }
-/* the id is long: its control takes the room the label does not need, on a phone it wraps */
+/* the id is long, and so is the state of the key with its buttons: the control takes the room the label does not
+   need, on a phone it wraps */
 .settings__row.settings__row--id {
   grid-template-columns: auto minmax(0, 1fr);
 }
@@ -114,6 +115,9 @@
     display: flex;
     flex-wrap: wrap;
   }
+  .settings__row--flush {
+    padding-block: var(--s-xs);
+  }
   .settings__row > span:first-child {
     flex: 999 1 8rem;
   }
@@ -149,8 +153,8 @@
 /* разделы настроек, как в Obsidian: слева поиск и разделы, справа строки */
 .setview {
   display: grid;
-  /* wide enough for the search placeholder «Поиск по настройкам» in full */
-  grid-template-columns: 14rem minmax(0, 1fr);
+  /* wide enough for «Документы и поиск» on one line beside the padding and the scrollbar */
+  grid-template-columns: 15.5rem minmax(0, 1fr);
   gap: var(--s-lg);
   min-height: 0;
 }
@@ -215,7 +219,8 @@
   padding: var(--s-sm) 0;
 }
 /* один разделитель между строками раздела, без линии после последней */
-.settings__group > :is(.settings__row, .settings__wide) + :is(.settings__row, .settings__wide) {
+.settings__group > :is(.settings__row, .settings__wide) + :is(.settings__row, .settings__wide),
+.settings__group > div > .settings__row ~ .settings__row {
   border-top: 1px solid var(--separator);
 }
 .settings__leave {
@@ -326,8 +331,9 @@
     border-block-end: 1px solid var(--separator);
     padding: var(--s-sm);
   }
-  /* a strip that scrolls: fades only on the sides with more sections (data-start, data-end from SettingsView) */
-  .setwin .setview__nav ul {
+  /* a strip that scrolls, in the window and on the page /settings: fades only on the sides with more sections
+     (data-start, data-end from SettingsView) */
+  .setview__nav ul {
     --fs: #000;
     --fe: #000;
     display: flex;
@@ -335,13 +341,13 @@
     scrollbar-width: none;
     mask-image: linear-gradient(90deg, var(--fs), #000 3.5rem calc(100% - 3.5rem), var(--fe));
   }
-  .setwin .setview__nav ul[data-start] {
+  .setview__nav ul[data-start] {
     --fs: transparent;
   }
-  .setwin .setview__nav ul[data-end] {
+  .setview__nav ul[data-end] {
     --fe: transparent;
   }
-  .setwin .setview__sec {
+  .setview__sec {
     white-space: nowrap;
   }
   .setwin .setview__body {
@@ -349,7 +355,7 @@
   }
 }
 
-/* список внутри раздела (виды атомов): строки-ссылки с одним разделителем между ними */
+/* список внутри раздела (виды записей): строки-ссылки с одним разделителем между ними */
 .settings__list {
   display: grid;
   margin: 0 0 var(--s-sm);
@@ -478,6 +484,10 @@
 .tags-set .cryrow:not(.cryrow--edit) {
   flex-wrap: nowrap;
 }
+.tags-set .cryrow:not(.cryrow--edit) .cryrow__acts {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+}
 .tags-set__outcome {
   display: grid;
   gap: var(--s-2xs);
@@ -501,6 +511,45 @@
 }
 
 /* «Документы и поиск»: режим распознавания и языки — одной строкой, с переносом на узком экране */
+/* «Скачать» модель поиска: полоса и сколько скачано */
+.docset__progress {
+  display: grid;
+  gap: var(--s-3xs);
+  min-width: 0;
+}
+/* the same bar as the setup wizard (setup.css .st__progress): theme colours, not the browser's green */
+.docset__progress progress {
+  display: block;
+  width: 100%;
+  height: 4px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-tertiary);
+  appearance: none;
+}
+.docset__progress progress::-webkit-progress-bar {
+  border-radius: 999px;
+  background: var(--surface-tertiary);
+}
+.docset__progress progress::-webkit-progress-value {
+  border-radius: 999px;
+  background: var(--press);
+}
+.docset__progress progress::-moz-progress-bar {
+  border-radius: 999px;
+  background: var(--press);
+}
+/* «Убрать копии»: what goes, then «Отмена» and «Убрать» side by side */
+.docset__ask {
+  display: grid;
+  gap: var(--s-2xs);
+  justify-items: end;
+  text-align: end;
+}
+.docset__do {
+  display: flex;
+  gap: var(--s-xs);
+}
 .docset__langs {
   display: flex;
   min-width: 0;

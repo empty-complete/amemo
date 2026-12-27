@@ -58,8 +58,9 @@ SCHEMA: dict[str, dict[str, tuple[bool, str]]] = {
     "witness": {"uid": (REQ, "str"), "id": (REQ, "str"), "key": (REQ, "str"), "record": (REQ, "str"),
                 "text": (REQ, "str"), "source": (REQ, "str"), "digest": (REQ, "str"), "quote": (REQ, "str"),
                 "verdict": (REQ, "str"), "page": (OPT, "str|int")},
-    "card": {"id": (REQ, "str"), "n": (REQ, "int"), "name": (REQ, "str"), "about": (OPT, "str"),
-             "was": (OPT, "str|strs"), "now": (OPT, "str|strs"), "not": (OPT, "str|strs"), "gone": (OPT, "true"),
+    # name is absent in a revocation (gone) and in a pointer (now): amemo/people.py checks which fields go together
+    "card": {"id": (REQ, "str"), "n": (REQ, "int"), "name": (OPT, "str"), "about": (OPT, "str"),
+             "was": (OPT, "strs"), "now": (OPT, "str"), "not": (OPT, "true"), "gone": (OPT, "true"),
              "key": (OPT, "str")},
     "crystal": {"crystal": (REQ, "str"), "url": (REQ, "str"), "was": (OPT, "str"), "n": (REQ, "int"),
                 "id": (REQ, "str")},
@@ -184,6 +185,9 @@ def _unb64url(text: str) -> bytes:
     if _b64url(data) != text:
         raise KeyProblem("not canonical base64url")
     return data
+
+
+b64url, unb64url = _b64url, _unb64url                 # для amemo/keyfile.py: те же строгие правила
 
 
 def key_id(public: bytes) -> str:
@@ -383,6 +387,84 @@ def check(envelope: Any, what: str, public: bytes, *, public_to: bytes | None = 
     if found != what:
         return BAD if found in FIELDS else UNCHECKED
     return judge(claim, what)
+
+
+# --- решения о ключах в базе (net-6): сами строки — amemo/person_keys.py; здесь имена для других частей, без импорта
+# базы при загрузке модуля (задание CI keys зовёт этот файл без psycopg) ---
+
+def present(conn, uid, proof, how, **kw):
+    """id предъявлен при входе или PUT /sync/keys: таблица how (person_keys.present)."""
+    from . import person_keys
+    return person_keys.present(conn, uid, proof, how, **kw)
+
+
+def known(conn, uid, crystal=None):
+    from . import person_keys
+    return person_keys.known(conn, uid, crystal)
+
+
+def vouched(conn, id_, key):
+    from . import person_keys
+    return person_keys.vouched(conn, id_, key)
+
+
+def used(conn, id_, key):
+    from . import person_keys
+    return person_keys.used(conn, id_, key)
+
+
+def last_signed(conn, id_):
+    """День последней подписи текста этим id (для «Прежний id ещё пишет»): date или None."""
+    row = conn.execute("SELECT max(first_seen) FROM revision_signature WHERE id = %s AND signed IS NOT NULL",
+                       (id_,)).fetchone()
+    return row[0].date() if row and row[0] is not None else None
+
+
+def accept_here(conn, uid, id_, yes: bool) -> None:
+    """«Один человек» (yes) и «Разделить» (no): id принят здесь у этого uid (person_key, crystal NULL, accepted,
+    by here) — его подписи под этим uid не помечаются. Решение только здесь, никуда не уходит; снимается только
+    своё решение, слово сервера не трогается."""
+    if yes:
+        conn.execute("INSERT INTO person_key (person, crystal, id, state, by) VALUES (%s, NULL, %s, 'accepted', 'here') "
+                     "ON CONFLICT (person, crystal, id) DO NOTHING", (uid, id_))
+    else:
+        conn.execute("DELETE FROM person_key WHERE person = %s AND crystal IS NULL AND id = %s AND state = 'accepted' "
+                     "AND by = 'here'", (uid, id_))
+
+
+# --- секрет под паролем (файл ключа amem.secret/1; amemo/keyfile.py зовёт только эти две функции) ---
+
+def lock(password: bytes, plain: bytes, fields: Mapping[str, Any], *, salt: bytes, nonce: bytes, memory: int,
+         passes: int, lanes: int) -> bytes:
+    """AES-256-GCM под ключом Argon2id(password): дополнительные данные — RFC 8785 открытых полей файла (fields,
+    без `box`), так что их правка ломает расшифровку. Пароль — уже байты NFC (keyfile.password_bytes)."""
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    return AESGCM(_argon2id(password, salt, memory, passes, lanes)).encrypt(nonce, plain, _aad(fields))
+
+
+def unlock(password: bytes, box: bytes, fields: Mapping[str, Any], *, salt: bytes, nonce: bytes, memory: int,
+           passes: int, lanes: int) -> bytes:
+    """Обратное lock; неверный пароль или правленые поля — KeyProblem("wrong password") без подробностей."""
+    from cryptography.exceptions import InvalidTag
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    try:
+        return AESGCM(_argon2id(password, salt, memory, passes, lanes)).decrypt(nonce, box, _aad(fields))
+    except InvalidTag:
+        raise KeyProblem("wrong password") from None
+
+
+def _argon2id(password: bytes, salt: bytes, memory: int, passes: int, lanes: int) -> bytes:
+    from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
+
+    return Argon2id(salt=salt, length=32, iterations=passes, lanes=lanes, memory_cost=memory).derive(password)
+
+
+def _aad(fields: Mapping[str, Any]) -> bytes:
+    import rfc8785
+
+    return rfc8785.dumps(dict(fields))
 
 
 # --- образец RFC и проверка на этом компьютере ---

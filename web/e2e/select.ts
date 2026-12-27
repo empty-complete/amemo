@@ -16,3 +16,6 @@ export async function chooseValue(page: Page, trigger: Locator, value: string) {
 /** The value of the select trigger, read from React Aria's hidden native select beside it. */
 export const selectValue = (trigger: Locator) =>
   trigger.locator("xpath=ancestor::*[contains(concat(' ', @class, ' '), ' uisel ')][1]").locator("select");
+
+/** What the hidden native select holds for the entry with the value "" (React Aria takes no empty key; ui/Select.tsx). */
+export const NO_VALUE = "__empty__";

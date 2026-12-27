@@ -393,16 +393,27 @@ def _authorized_tool(conn, runtime, ctx, caller, work, *, write):
         boundary = scope.operation(conn, owner, granted=caller.scope.crystals if cloud else None, service=write)
     with boundary:
         visible = cloud_scope.Scope(visibility.current())
-        if not cloud and principal is None and name in access.CLOUD_NEVER and name not in _RUN_TOOLS:
+        if not cloud and principal is None and name in access.CLOUD_NEVER and name not in _RUN_TOOLS \
+                and name not in access.CLOUD_NEVER_VISIBLE:
             modes, _ = scope.policy_for(conn, owner)
             if any(mode != "service" for mode in modes.values()) or visibility.current_atoms() is not None:
                 raise api.Forbidden("this tool requires device-wide access")
         limited = replace(caller, scope=visible) if cloud or name in {"amemo_news", "amemo_vocab"} else caller
+        refused = None
         with conn.transaction() if write else contextlib.nullcontext():
             if write:
                 conn.execute("SELECT epoch FROM catalyst_policy_epoch WHERE owner=%s FOR SHARE", (owner,))
                 scope.recheck(conn)
-            return _scoped(conn, visible, ctx, work, limited, cloud_grant=caller.scope)
+            try:
+                return _scoped(conn, visible, ctx, work, limited, cloud_grant=caller.scope)
+            except problems.Problem as e:
+                # a batch refused by the check writes no record, but what it asks of the person (a file request,
+                # the proposals of a card) must reach them: the transaction commits, the refusal follows it. Only
+                # for amemo_submit: another tool may have written half of its work before a refusal
+                if name != "amemo_submit" or e.code != "check_rejected":
+                    raise
+                refused = e
+        raise refused
 
 
 def _cleaned_problem(conn, scope, exc: BaseException):
@@ -503,7 +514,8 @@ def build(runtime: Runtime) -> MCPServer:
 
     def short(result: dict) -> dict:
         """Шаг 1: {ref, label, kind, status, snippet} и retrieval_id — без ранжирования и каналов."""
-        # other_version: a newer, apart or retired version in a cloud crystal this login may read (amemo/versions)
+        # other_version: a newer, apart or retired version in a cloud crystal this login may read, or a row of the same
+        # record with another text in another cloud crystal (also, other_text) (amemo/versions)
         items = [{"ref": item["ref"], "label": item["label"], "kind": item.get("kind"),
                   "status": item["status"], "snippet": item["snippet"], "author": item.get("author", "unknown"),
                   **({"other_version": item["other_version"]} if item.get("other_version") else {})}
@@ -617,6 +629,68 @@ def build(runtime: Runtime) -> MCPServer:
                         ctx: Context,
                         lang: Lang = None) -> CallToolResult:
         return await call(ctx, lambda conn, caller: api.properties(conn, api.pick(conn, ref)), where=ref, lang=lang)
+
+    @server.tool(annotations=READ, description=(
+        "Список литературы, как окно «Список». / Reference list of the cards the records refs cite, or of the cards "
+        "with the labels keys. style: elsevier-with-titles (default), elsevier-harvard, apa, ieee, "
+        "nlm-citation-sequence, chicago-author-date, gost-2018, gost-2003, gost-2008; another is refused "
+        "with style_unknown."))
+    async def amemo_references(
+            ctx: Context,
+            refs: Annotated[list[str] | None, Field(description="записи atm: или ключи / record references")] = None,
+            keys: Annotated[list[str] | None, Field(description="метки карточек / labels of cards")] = None,
+            text: Annotated[str | None, Field(description="текст статьи: метки [@a] и \\cite{a} / article text")]
+            = None,
+            style: Annotated[str | None, Field(description="имя стиля / style name")] = None,
+            order: Annotated[Literal["cited", "alpha"], Field(description="cited — as cited, alpha — by alphabet")]
+            = "cited",
+            language: Annotated[Literal["en", "ru"], Field(
+                description="language of the words of a CSL style without its own language")] = "en",
+            latin: Annotated[bool, Field(description="Latin script for Cyrillic cards (CSL styles)")] = False,
+            format: Annotated[Literal["list", "bibtex", "ris", "csl"], Field(
+                description="list — the printed list; bibtex, ris or csl — the cards as a file, without paths")]
+            = "list",
+    ) -> CallToolResult:
+        def work(conn, caller):
+            from . import http_references
+            if format != "list":
+                from .. import exchange, reference_list
+                source = {k: v for k, v in (("refs", refs), ("keys", keys), ("text", text)) if v}
+                try:
+                    out, count = exchange.text_of(conn, source, format)
+                except exchange.ExchangeError as e:
+                    raise http_references._refuse(reference_list.ListError(e.code, str(e), **e.details)) from None
+                return {"format": format, "text": out, "count": count}
+            body = {"refs": refs, "keys": keys, "text": text, "style": style or "elsevier-with-titles",
+                    "order": order, "language": language, "latin": latin}
+            try:
+                out = http_references.run(conn, body, use=False)
+            except Exception as e:
+                refusal = http_references._refuse(e)
+                if refusal is None:
+                    raise
+                raise refusal from None
+            return {k: out[k] for k in ("style", "order", "language", "lines", "text", "latex", "missing",
+                                      "left")}
+        return await call(ctx, work)
+
+    @server.tool(annotations=READ, description=(
+        "Карточка документа: поля, происхождение, предложения, файл; без ref — 20 черновиков. / A document card: "
+        "fields with origins, open proposals, file facts; page text only where the person allowed AI (5 pages or "
+        "20,000 characters; default first two and last). Without ref: next 20 drafts to fill via amemo_submit."))
+    async def amemo_document(
+            ctx: Context,
+            ref: Annotated[str | None, Field(description=(
+                "atm: of the card, obj: of its file, or a path from the root of the documents folder"))] = None,
+            pages: Annotated[list[int] | None, Field(description="page numbers, at most 5", max_length=5)] = None,
+            cursor: Annotated[str | None, Field(description="cursor of the former answer without ref")] = None,
+    ) -> CallToolResult:
+        def work(conn, caller):
+            from .. import document_tool
+            if ref is None:
+                return document_tool.drafts(conn, cursor=cursor)
+            return document_tool.read(conn, runtime.store, ref, pages=pages)
+        return await call(ctx, work, where=ref)
 
     # --- graph roles (rules graph-roles/1): the service's computed summary and one bridge's witnesses, read in one
     # repeatable-read snapshot; scope is relative to the person of this base (settings.agent), as in amemo_search ---
@@ -1097,7 +1171,8 @@ TOOLS = ("amemo_search", "amemo_similar", "amemo_timeline", "amemo_get", "amemo_
          "amemo_link_review_resolve", "amemo_link_review_release", "amemo_link_changes", "amemo_enrich_propose",
          "amemo_duplicate_propose", "amemo_enrich_queue", "amemo_enrich_review", "amemo_graph_roles",
          "amemo_graph_bridge", "amemo_browse", "amemo_explore", "amemo_explorer_view", "amemo_keeper_note", "amemo_hook",
-         "amemo_news", "amemo_keeper_lesson", "amemo_verify_queue", "amemo_verify_record", "amemo_review_recommend")
+         "amemo_news", "amemo_keeper_lesson", "amemo_verify_queue", "amemo_verify_record", "amemo_review_recommend",
+         "amemo_references", "amemo_document")
 
 
 # --- /mcp службы ---
@@ -1332,7 +1407,7 @@ class StdioRuntime(Runtime):
         from ..ocfl_store import ObjectStore
 
         self.settings, self.agent, self.pool, self.base_id = settings, agent, pool, base_id
-        self.store = ObjectStore(settings.data)
+        self.store = ObjectStore(settings.data, settings.docs)
         self.label = f"mcp:stdio:{uuid7()}"
         self._provider, self._chosen = provider, provider_chosen or provider is not None
         self._provider_lock = threading.Lock()

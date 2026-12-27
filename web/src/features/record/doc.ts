@@ -37,7 +37,8 @@ export interface DocRecord {
   links: { rel: "see_also"; label: string }[];
 }
 
-const KNOWN = new Set(["kind", "about", "source", "page", "tags", "basis"]);
+/** The keys of the document itself: an own property of the same name is not read back. */
+export const KNOWN = new Set(["kind", "about", "source", "page", "tags", "basis"]);
 const WIKI = /\[\[([^\]\n]+)\]\]/g;
 
 const wikiLabels = (s: string) => [...s.matchAll(WIKI)].map((m) => m[1] as string);

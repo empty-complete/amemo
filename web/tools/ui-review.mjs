@@ -6,11 +6,12 @@
 // Визуальные различия не роняют прогон; падает он, если сцена не нашла свой элемент (тогда рядом
 // failed-<сцена>.png, а остальные сцены всё равно снимаются) или если ширина содержимого изменилась, когда страница
 // стала прокручиваться (layout-shift.json, failures): место под полосу прокрутки должно быть зарезервировано.
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
+import { dictionaries, literatureScenes } from "./literature-scenes/index.mjs";
 
 const base = (process.argv[2] ?? "http://127.0.0.1:8770").replace(/\/$/, "");
 const theme = process.argv[3] ?? "light";
@@ -26,6 +27,7 @@ if (!device) throw new Error(`нет размера окна ${viewportName}: ${
 if (!["light", "dark"].includes(theme)) throw new Error(`нет темы ${theme}: light, dark`);
 const phone = viewportName === "phone";
 const TIMEOUT = 15_000;
+const KEY_PASSWORD = "липа-Кедр-47-ольха"; // the password of the sample key in scenes 81 and 82
 
 const dict = JSON.parse(readFileSync(join(here, "..", "src", "i18n", "ru.json"), "utf8"));
 // Include the dictionaries that load when their respective panels open.
@@ -34,12 +36,36 @@ const merge = (a, b) => {
     a[k] = v && typeof v === "object" && a[k] && typeof a[k] === "object" ? merge(a[k], v) : v;
   return a;
 };
-for (const feature of ["team", "keeper", "chat", "crystals", "settings", "review"]) {
+for (const feature of [
+  "team",
+  "keeper",
+  "chat",
+  "crystals",
+  "settings",
+  "review",
+  "documents",
+  "versions",
+  "live",
+]) {
   merge(
     dict,
     JSON.parse(readFileSync(join(here, "..", "src", "features", feature, "i18n", "ru.json"), "utf8")),
   );
 }
+// «Люди» (net-4) load their own texts with the settings
+merge(
+  dict,
+  JSON.parse(readFileSync(join(here, "..", "src", "features", "people", "i18n", "ru.json"), "utf8")),
+);
+// «Мой id» and «Личный ключ» (net-5) load their own texts with the settings
+merge(
+  dict,
+  JSON.parse(
+    readFileSync(join(here, "..", "src", "features", "settings", "identity", "i18n", "ru.json"), "utf8"),
+  ),
+);
+// the literature dictionaries, one per part that has texts (literature-scenes/index.mjs)
+for (const bundle of dictionaries("ru")) merge(dict, bundle);
 // the team editor of the Catalyst loads its own texts
 merge(
   dict,
@@ -49,10 +75,10 @@ merge(
 dict.dialogue = JSON.parse(
   readFileSync(join(here, "..", "src", "features", "chat", "dialogue-i18n", "ru.json"), "utf8"),
 );
-const t = (key) => {
+const t = (key, values = {}) => {
   const s = key.split(".").reduce((o, k) => o?.[k], dict);
   if (typeof s !== "string") throw new Error(`нет перевода ${key}`);
-  return s;
+  return s.replace(/\{\{(\w+)\}\}/g, (whole, name) => (name in values ? String(values[name]) : whole));
 };
 
 mkdirSync(out, { recursive: true });
@@ -113,7 +139,16 @@ function track(page) {
     if (r.method() === "GET" && url.pathname.startsWith("/api/v1/")) gets.add(url.pathname + url.search);
   });
   for (const end of ["requestfinished", "requestfailed"]) page.on(end, (r) => requests.delete(r));
+  // versions of a record: the sample service does not build them (501 not_ready, the contract's answer), and the
+  // scenes answer them with fakes; neither is the service's timing, so they are not asked again
+  page.on("response", (r) => {
+    const url = new URL(r.url());
+    if (r.status() === 501 && VERSIONS_PATH.test(url.pathname)) notTimed.add(url.pathname + url.search);
+  });
 }
+const VERSIONS_PATH = /\/versions(\/|$)/;
+/** GET addresses that time_requests.py must not ask: faked or not built by the sample service. */
+const notTimed = new Set();
 
 const slow = new Map();
 /** The page has its data: no request without an answer for half a second. A request that takes longer than `limit` is
@@ -144,6 +179,22 @@ async function open(page, path, settle = 1200) {
   await idle(page);
   await page.waitForTimeout(settle);
   await skipWizard(page);
+}
+
+/** The requests of the key pages carry the door of the keys folder, as in the desktop app: the state folder of each
+ * service comes in REVIEW_STATES («address=folder …»), and the service makes the file at the first refused request. */
+async function withDoor(page) {
+  const pair = (process.env.REVIEW_STATES ?? "").split(/\s+/).find((v) => v.startsWith(`${base}=`));
+  if (!pair) return;
+  const file = join(pair.slice(base.length + 1), "keys", "door");
+  await page.route(
+    (u) => u.pathname.startsWith("/api/v1/identity/"),
+    async (route) => {
+      if (!existsSync(file)) await route.fetch().catch(() => null); // refused (403 door), and the file is made
+      const door = existsSync(file) ? { "x-amemo-door": readFileSync(file, "ascii").trim() } : {};
+      return route.continue({ headers: { ...route.request().headers(), ...door } });
+    },
+  );
 }
 
 /** The connection wizard opens by itself on a fresh service: scene 00 shoots it; any scene that still meets it
@@ -495,8 +546,11 @@ async function storageShift(page) {
         sectionWidth: section?.getBoundingClientRect().width ?? null,
       };
     });
+  // «О кристалле» leads to the crystal's details, packs and backups (the page /base): without the line the step fails
+  const about = body.getByRole("link", { name: t("nav.base"), exact: true });
+  if (!(await about.count())) throw new Error("Настройки → Кристаллы: нет строки «О кристалле»");
   const summary = body.locator("details > summary, .uifold__trigger").first();
-  if (!(await summary.count())) return;
+  if (!(await summary.count())) throw new Error("Настройки → Кристаллы: нет раскрываемого раздела");
   const before = await measure();
   await summary.click();
   await idle(page);
@@ -603,14 +657,19 @@ function remoteOf(s) {
     url: TEAM_URL,
     role: s.role ?? "member",
     sync: !(state === "off" || state === "detached"),
+    // «waiting»: connected, before the first exchange (state null with synchronisation on)
     busy: state === "exchanging",
     member: ME_UID,
     device: "0193b7c2-0000-7000-8000-00000000d001",
-    state: ["pending", "exchanging"].includes(state) ? "in_sync" : state === "off" ? null : state,
+    state: ["pending", "exchanging"].includes(state)
+      ? "in_sync"
+      : state === "off" || state === "waiting"
+        ? null
+        : state,
     error:
       s.error ?? (s.reasons ? `2 documents of the server are set aside (for example: ${s.reasons})` : null),
     unsent: s.unsent ?? 0,
-    rejected: 0,
+    rejected: s.rejected ?? 0,
     diverged: 0,
     parked: s.parked ?? 0,
     parked_reasons: s.reasons ? [{ reason: s.reasons, count: s.parked ?? 1 }] : [],
@@ -620,8 +679,11 @@ function remoteOf(s) {
   };
 }
 
-const json = (route, body, status = 200) =>
-  route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+const json = (route, body, status = 200) => {
+  const url = new URL(route.request().url());
+  if (VERSIONS_PATH.test(url.pathname)) notTimed.add(url.pathname + url.search);
+  return route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+};
 
 /** Tags of scene 50: Cyrillic and Latin, two spellings of one name, a long name and one with a slash. */
 const TAG_LIST = [
@@ -706,7 +768,127 @@ async function tagMocks(page, tags) {
   );
 }
 
-async function fakeTeam(page, { states, records = [], teamRefs = [], publish = false, diverge = null }) {
+/** A cloud record in the editor with a shared text open (scenes 113-115): the stream brings Борис's question,
+ * «Вместе» answers it, the editor asks to enter, and the next connection of the stream opens the room with his name;
+ * left: fields of a revision that could not join; revoked: the next letter is refused with 401. */
+async function sharedRoom(page, { left = [], revoked = false } = {}) {
+  const Y = await import("yjs");
+  const ref = await find("Проверить крепление мачты");
+  await fakeTeam(page, { states: [{ state: "in_sync", role: "member" }], teamRefs: [ref] });
+  const record = ref.replace(/^atm:/, "");
+  // the room gives the fields of the record, all but the live text: the form shows what stands there
+  const stored = await page.request.get(`${base}/api/v1/records/${encodeURIComponent(ref)}`);
+  const { body: _text, ...fields } = (await stored.json()).payload;
+  const doc = new Y.Doc();
+  doc
+    .getText("body")
+    .insert(0, "Крепление мачты проверить после ветра 18 м/с.\nСверить болты нижнего пояса.");
+  const update = Buffer.from(Y.encodeStateAsUpdate(doc)).toString("base64");
+  const people = [
+    { uid: "u-me", name: "Я", n: 1, color: 0 },
+    { uid: "u-boris", name: "Борис Петров", n: 2, color: 3 },
+  ];
+  let asked = false;
+  let entered = false;
+  let opened = false;
+  await page.route(
+    (url) => url.pathname.endsWith("/api/v1/live"),
+    async (route) => {
+      const request = route.request();
+      if (request.method() !== "GET") {
+        const body = request.postDataJSON() ?? {};
+        if (body.type === "answer")
+          return route.fulfill({ status: 200, json: { room: "room-1", key: "key-1" } });
+        if (body.type === "room.join" || body.type === "room.resume") {
+          entered = true;
+          return route.fulfill({ status: 200, json: { room: "room-1" } });
+        }
+        if (body.type === "room.change" && revoked)
+          return route.fulfill({ status: 401, json: { title: "revoked", status: 401, code: "revoked" } });
+        return route.fulfill({ status: 204 });
+      }
+      if (opened) return route.abort(); // the room is open: the stream waits, the client tries again later
+      // the question came: this connection waits for the entry, as the one open stream of a real server does
+      for (let i = 0; asked && !entered && i < 50; i++) await new Promise((r) => setTimeout(r, 100));
+      const crystals = new URL(request.url()).searchParams.getAll("crystal");
+      const events = [["tab", { tab: "t1" }]];
+      for (const crystal of crystals) {
+        // no second hello with the room: a new one says that the server took the editor out of it
+        if (entered)
+          events.push([
+            "room.open",
+            {
+              crystal,
+              record,
+              room: "room-1",
+              origin: "origin-1",
+              slot: "ru",
+              update,
+              version: 1,
+              base: 1,
+              base_id: "revision-1",
+              people,
+              you: 1,
+              held: {},
+              left,
+              fields,
+            },
+          ]);
+        else
+          events.push(
+            [
+              "hello",
+              {
+                crystal,
+                live: true,
+                open: true,
+                features: ["together"],
+                you: { uid: "u-me", name: "Я" },
+                editing: [],
+              },
+            ],
+            ["ask", { crystal, record, conn: "c-boris", from: { uid: "u-boris", name: "Борис Петров" } }],
+          );
+      }
+      const opens = entered;
+      const text = events.map(([e, d]) => `event: ${e}\ndata: ${JSON.stringify(d)}\n\n`).join("");
+      const headers = { "Content-Type": "text/event-stream" };
+      await route.fulfill({ status: 200, headers, body: text }).catch(() => {});
+      asked = true;
+      opened = opens;
+    },
+  );
+  // the draft of the shared text stays out of the real service: the next scene would be offered it, and the list of
+  // drafts would hold it
+  await page.route(
+    (url) => url.pathname.includes("/api/v1/live/drafts/"),
+    (route) =>
+      route.request().method() === "GET"
+        ? route.fulfill({ status: 404, json: { title: "no draft", status: 404, code: "not_found" } })
+        : route.fulfill({ status: 204 }),
+  );
+  await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
+  await page.locator("h1").first().waitFor();
+  await page.keyboard.press("ControlOrMeta+e");
+  const strip = page.locator(".recsync.together").first();
+  // the question stands in the foot of the editor, the line of the room above its text
+  const yes = page.locator(".editor__foot").getByRole("button", { name: t("live.together") });
+  await yes.click();
+  // a stream asked for just before the answer brings the question once more: it is answered too, and only then the
+  // name on the strip is the one of the room and not of the question
+  for (let i = 0; i < 50 && !(opened && (await yes.count()) === 0); i++) {
+    if (await yes.count()) await yes.click({ timeout: 1000 }).catch(() => {});
+    await page.waitForTimeout(300);
+  }
+  await strip.getByText("Борис Петров").waitFor({ timeout: 15_000 });
+  await page.waitForTimeout(300);
+  return { strip };
+}
+
+async function fakeTeam(
+  page,
+  { states, records = [], teamRefs = [], publish = false, diverge = null, passOn = false, chain = false },
+) {
   const teams = states.map((s, i) => ({
     id: teamId(i),
     name: NAMES[i] ?? `Команда ${i}`,
@@ -799,6 +981,7 @@ async function fakeTeam(page, { states, records = [], teamRefs = [], publish = f
           { ref: "atm:0193b7c2-0000-7000-8000-0000000000a3", label: "Отчёт за ноябрь" },
         ],
         unsent_links: 0,
+        home: 5,
         move_required: action === "disable",
         copy_kept: action === "disconnect",
         blocked: null,
@@ -832,7 +1015,55 @@ async function fakeTeam(page, { states, records = [], teamRefs = [], publish = f
         records: refs.map((r) => ({ ref: r, label: r, kind: "parameter", person: false })),
         missing: publish ? missing : [],
         chain: publish ? chain : [],
-        outgoing: [],
+        // what leaves, record by record, and the digests the click carries back (amemo.outgoing)
+        outgoing: [
+          ...refs,
+          ...(publish ? chain.filter((c) => !chosen.has(c.ref)).map((c) => c.ref) : []),
+        ].map((ref, i) => {
+          const row = chain.find((c) => c.ref === ref);
+          return {
+            record: ref,
+            revision: null,
+            body: {
+              kind: row?.kind ?? "parameter",
+              label: { ru: row?.label ?? "Погрешность влажности В-2: ±2 %" },
+              summary_plain: { ru: "Погрешность нормируется от 10 до 90 %." },
+            },
+            removed: i === 0 ? ["provenance.import_path"] : [],
+            refused: [],
+            new_tags: i === 0 ? ["влажность"] : [],
+            files:
+              i === 0
+                ? [
+                    {
+                      object: "obj:0193b7c2-0000-7000-8000-0000000f0f01",
+                      name: "Руководство_МС-1.pdf",
+                      kind: "file",
+                      media_type: "application/pdf",
+                      url: null,
+                      retrieved_at: null,
+                    },
+                  ]
+                : [],
+            links:
+              i === 0
+                ? [
+                    {
+                      rel: "about",
+                      target: chain[0].ref,
+                      label: chain[0].label,
+                      note: "датчик этой метеостанции",
+                      qualifiers: null,
+                      confidence: null,
+                    },
+                  ]
+                : [],
+            mentions: i === 0 ? [{ ref: "atm:p9", label: "Черновик о тумане", how: "title" }] : [],
+            mentions_total: i === 0 ? 1 : 0,
+            references: [],
+            digest: `sha256:${ref}`,
+          };
+        }),
         digest: `sha256:${[...refs].sort().join(",")}`,
         digest_with_links: `sha256:links:${[...refs].sort().join(",")}`,
       });
@@ -857,6 +1088,21 @@ async function fakeTeam(page, { states, records = [], teamRefs = [], publish = f
         });
       },
     );
+  // a fake cloud crystal is not in the base: its templates, words, hints and tags (the editor of a record in it) are
+  // the ones of the base, else the service answers 404 and the editor never opens
+  const fakeIds = new Set([...teams.map((c) => c.id), teamId(20)]);
+  await page.route(
+    (u) =>
+      ["/api/v1/templates", "/api/v1/suggest", "/api/v1/tags"].includes(u.pathname) ||
+      u.pathname.startsWith("/api/v1/vocab/")
+        ? fakeIds.has(u.searchParams.get("crystal") ?? "")
+        : false,
+    (route) => {
+      const url = new URL(route.request().url());
+      url.searchParams.delete("crystal");
+      return route.fallback({ url: url.toString() });
+    },
+  );
   if (teamRefs.length)
     await page.route(
       (u) => u.pathname === "/api/v1/records",
@@ -936,10 +1182,30 @@ async function fakeTeam(page, { states, records = [], teamRefs = [], publish = f
       role: "reader",
       joined_at: "2026-12-09T10:00:00Z",
       invited_by: ME_UID,
+      invited_by_name: "Анна Смирнова",
       removed_at: null,
       removed_by: null,
       tokens: 1,
     },
+    // «Кто приглашает» (scenes 90, 91): people Boris brought, two of them within the last 7 days
+    ...(chain
+      ? [
+          ["0193b7c2-0000-7000-8000-00000000a004", "Глеб Орлов", "person:gleb", 1],
+          ["0193b7c2-0000-7000-8000-00000000a005", "Дина Сафина", "person:dina", 2],
+          ["0193b7c2-0000-7000-8000-00000000a006", "Егор Лаптев", "person:egor", 30],
+        ].map(([uid, name, agent, days]) => ({
+          uid,
+          name,
+          agent,
+          role: "reader",
+          joined_at: new Date(Date.now() - days * 86_400_000).toISOString(),
+          invited_by: "0193b7c2-0000-7000-8000-00000000a002",
+          invited_by_name: "Борис Ким",
+          removed_at: null,
+          removed_by: null,
+          tokens: 1,
+        }))
+      : []),
   ];
   const tokens = [
     {
@@ -975,6 +1241,19 @@ async function fakeTeam(page, { states, records = [], teamRefs = [], publish = f
       revoked_at: null,
     },
   ];
+  // the unused invitations; one made in the scene joins them, as on a real server
+  const invited = [
+    {
+      id: "0193b7c2-0000-7000-8000-00000000e001",
+      role: "reader",
+      member: null,
+      created_by: ME_UID,
+      created_at: new Date(Date.now() - 86_400_000).toISOString(),
+      expires_at: new Date(Date.now() + 6 * 86_400_000).toISOString(),
+      used_at: null,
+      used_by: null,
+    },
+  ];
   await page.route(
     (u) => /\/api\/v1\/(crystals\/[^/]+\/)?team\//.test(u.pathname),
     (route) => {
@@ -982,6 +1261,10 @@ async function fakeTeam(page, { states, records = [], teamRefs = [], publish = f
       const what = u.pathname.split("/team/")[1];
       const method = route.request().method();
       if (what === "members") return json(route, { members });
+      if (what === "settings")
+        return json(route, {
+          pass_on: method === "PUT" ? route.request().postDataJSON().pass_on : passOn,
+        });
       if (what === "tokens")
         return json(route, {
           tokens: u.searchParams.get("all") === "true" ? tokens : tokens.filter((x) => x.person === ME_UID),
@@ -989,35 +1272,17 @@ async function fakeTeam(page, { states, records = [], teamRefs = [], publish = f
         });
       if (what === "invitations" && method === "POST") {
         const code = "3f9a1c0e5b7d2a4c6e8f0a1b3c5d7e9f1a2b4c6d8e0f2a4b6c8d0e2f4a6b8c0d";
-        return json(
-          route,
-          {
-            id: "0193b7c2-0000-7000-8000-00000000e009",
-            code,
-            role: "member",
-            member: null,
-            created_at: "2026-12-14T10:00:00Z",
-            expires_at: "2026-12-21T10:00:00Z",
-            link: `${TEAM_URL}/join#${code}`,
-          },
-          201,
-        );
+        const made = {
+          id: "0193b7c2-0000-7000-8000-00000000e009",
+          role: "member",
+          member: null,
+          created_at: new Date().toISOString(),
+          expires_at: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+        };
+        invited.unshift({ ...made, created_by: ME_UID, used_at: null, used_by: null });
+        return json(route, { ...made, code, link: `${TEAM_URL}/join#${code}` }, 201);
       }
-      if (what === "invitations")
-        return json(route, {
-          invitations: [
-            {
-              id: "0193b7c2-0000-7000-8000-00000000e001",
-              role: "reader",
-              member: null,
-              created_by: ME_UID,
-              created_at: "2026-12-13T10:00:00Z",
-              expires_at: "2026-12-20T10:00:00Z",
-              used_at: null,
-              used_by: null,
-            },
-          ],
-        });
+      if (what === "invitations") return json(route, { invitations: invited });
       if (what === "log")
         return json(route, {
           entries: [
@@ -1121,7 +1386,7 @@ function connectionRows() {
       plugin_version: "0.1.0a19",
       plugin_api: 2,
       last_seen: ago(12),
-      actions: ["check"],
+      actions: ["check", "disconnect"],
     },
     {
       ...base,
@@ -1327,6 +1592,348 @@ async function connectionMocks(
   return state;
 }
 
+// --- versions of one record (part 5): the service of the sample does not serve them yet (501), so every route of
+// the contract is answered here for one record; the graph, the strip state and failures are chosen per scene ---
+const VREV = (n) => `0193b7c2-0000-7000-8000-0000000f${n.toString(16).padStart(4, "0")}`;
+const V_LAB = { id: teamId(0), name: NAMES[0] };
+const V_FIELD = { id: teamId(1), name: NAMES[1] };
+const V_AT = (h) => new Date(Date.UTC(2026, 11, 22, 8) - h * 3_600_000).toISOString();
+const ANNA_V = { name: "Анна", others: false };
+const vnode = (id, line, n, parents, h, over = {}) => ({
+  id,
+  line,
+  n,
+  parents,
+  at: V_AT(h),
+  who: { name: null, others: false },
+  current: false,
+  shared: false,
+  merge: parents.length > 1,
+  sent: false,
+  only_yours: false,
+  kept: false,
+  has_text: true,
+  proposal: null,
+  can: [],
+  ...over,
+});
+const vline = (id, kind, crystal, head, over = {}) => ({
+  id,
+  ref: `atm:0193b7c2-5e1a-7d40-9f2e-0000000${id.padEnd(5, "0").slice(0, 5)}`,
+  kind,
+  crystal,
+  who: null,
+  other_device: false,
+  head,
+  state: kind === "own" ? null : "apart_same",
+  base: kind === "own" ? null : VREV(1),
+  synced_at: kind === "own" ? null : V_AT(1),
+  connection: kind === "own" ? null : "online",
+  answer: null,
+  can: kind === "own" ? [] : ["compare"],
+  retired: false,
+  ...(kind === "own" ? {} : { exposes: { chats: [], catalyst: false } }),
+  ...over,
+});
+/** The pictures of the screen «Версии»: one line, a fork, a merge, three branches, a folded run, two servers. */
+function versionGraph(kind, ref) {
+  const S = VREV(1);
+  const own = (head) => vline("mine", "own", null, head, { ref });
+  const lab = (head, over) => vline("lab", "cloud", V_LAB, head, over);
+  const shared = vnode(S, "mine", 1, [], 60, { shared: true, can: ["take"] });
+  const graphs = {
+    one: () => ({
+      versions: [own(VREV(4))],
+      nodes: [
+        vnode(VREV(4), "mine", 4, [VREV(3)], 1, { current: true }),
+        vnode(VREV(3), "mine", 3, [VREV(2)], 20, { can: ["take", "own"] }),
+        vnode(VREV(2), "mine", 2, [S], 40, { who: ANNA_V, can: ["take", "own"] }),
+        { ...shared, shared: false },
+      ],
+    }),
+    fork: () => ({
+      versions: [own(VREV(3)), lab(VREV(13))],
+      nodes: [
+        vnode(VREV(3), "mine", 3, [VREV(2)], 1, { current: true, only_yours: true, can: ["send"] }),
+        vnode(VREV(13), "lab", 3, [VREV(12)], 4, { current: true, who: ANNA_V, can: ["take", "merge"] }),
+        vnode(VREV(2), "mine", 2, [S], 20, { can: ["take"] }),
+        vnode(VREV(12), "lab", 2, [S], 30, { who: ANNA_V, can: ["take", "merge"] }),
+        shared,
+      ],
+    }),
+    merge: () => ({
+      versions: [own(VREV(4)), lab(VREV(13), { state: "newer" })],
+      nodes: [
+        vnode(VREV(4), "mine", 4, [VREV(3), VREV(12)], 1, { current: true }),
+        vnode(VREV(13), "lab", 3, [VREV(12)], 3, { current: true, who: ANNA_V, can: ["take", "merge"] }),
+        vnode(VREV(3), "mine", 3, [S], 20, { can: ["take"] }),
+        vnode(VREV(12), "lab", 2, [S], 30, { who: ANNA_V, can: ["take"] }),
+        shared,
+      ],
+    }),
+    three: () => ({
+      versions: [
+        own(VREV(3)),
+        lab(VREV(13)),
+        vline("petr", "branch", V_LAB, VREV(21), {
+          who: { name: "Пётр", others: false },
+          state: "suggested_other",
+        }),
+        vline("olga", "branch", V_LAB, VREV(31), {
+          who: { name: "Ольга", others: false },
+          state: "suggested_other",
+        }),
+      ],
+      nodes: [
+        vnode(VREV(3), "mine", 3, [S], 1, { current: true }),
+        vnode(VREV(21), "petr", 1, [VREV(13)], 2, {
+          current: true,
+          who: { name: "Пётр", others: false },
+          proposal: "0193b7c2-0000-7000-8000-0000000e0b01",
+          can: ["accept", "branch"],
+        }),
+        vnode(VREV(31), "olga", 1, [VREV(13)], 5, { current: true, who: { name: "Ольга", others: false } }),
+        vnode(VREV(13), "lab", 2, [S], 10, { current: true, who: ANNA_V, can: ["take", "merge"] }),
+        shared,
+      ],
+    }),
+    folded: () => ({
+      versions: [own(VREV(9))],
+      nodes: [
+        // the browser folds the run 8…4 into «ещё 4»
+        vnode(VREV(9), "mine", 9, [VREV(8)], 1, { current: true }),
+        ...[8, 7, 6, 5, 4].map((n) =>
+          vnode(VREV(n), "mine", n, [VREV(n - 1)], 10 + (9 - n) * 3, { can: ["take"] }),
+        ),
+        vnode(VREV(3), "mine", 3, [VREV(2)], 30, { can: ["take"] }),
+        vnode(VREV(2), "mine", 2, [S], 40, { can: ["take"] }),
+        { ...shared, shared: false },
+      ],
+    }),
+    // no common text proven (state unknown): no shared dot, the cloud line offers «Это разные»
+    unproven: () => ({
+      versions: [
+        own(VREV(3)),
+        lab(VREV(13), { state: "unknown", base: null, can: ["compare", "different"] }),
+      ],
+      nodes: [
+        vnode(VREV(3), "mine", 3, [VREV(2)], 1, { current: true }),
+        vnode(VREV(13), "lab", 2, [VREV(12)], 4, { current: true, who: ANNA_V, can: ["take", "merge"] }),
+        vnode(VREV(2), "mine", 2, [], 20, { can: ["take"] }),
+        vnode(VREV(12), "lab", 1, [], 30, { who: ANNA_V, can: ["take", "merge"] }),
+      ],
+    }),
+    servers: () => ({
+      versions: [
+        own(VREV(3)),
+        lab(VREV(13), { state: "newer" }),
+        vline("field", "cloud", V_FIELD, VREV(43), {
+          state: "apart_clean",
+          connection: "stopped",
+          synced_at: V_AT(26),
+        }),
+      ],
+      nodes: [
+        vnode(VREV(3), "mine", 3, [S], 2, { current: true }),
+        vnode(VREV(13), "lab", 2, [S], 4, { current: true, who: ANNA_V, can: ["take", "merge"] }),
+        vnode(VREV(43), "field", 2, [S], 26, { current: true, who: { name: null, others: true } }),
+        shared,
+      ],
+    }),
+  };
+  const g = graphs[kind]();
+  return { shown: g.versions[0].head, ...g, next: null, shortened: false, server: "ok" };
+}
+const V_CHANGES = [
+  {
+    field: "body",
+    slot: "ru",
+    kind: "text",
+    from: "Проверить крепление мачты после ветра.\n\nХомуты верхний и средний.\n\nЗаписать в журнал.",
+    to: "Проверить крепление мачты после ветра.\n\nХомуты верхний, средний и нижний.\n\nЗаписать в журнал.",
+    added: [],
+    removed: [],
+  },
+  {
+    field: "tags",
+    slot: null,
+    kind: "set",
+    from: null,
+    to: null,
+    added: [{ label: "ветер" }],
+    removed: [{ label: "буря" }],
+  },
+];
+/** Answers every versions route for `ref`; `st` is changed by the scene between shots. */
+async function fakeVersions(page, ref, st) {
+  const isRec = (u) => decodeURIComponent(u.pathname).endsWith(`/records/${ref}`);
+  const under = (u, tail) => decodeURIComponent(u.pathname).endsWith(`/records/${ref}/versions${tail}`);
+  const done = (over = {}) => ({
+    ref,
+    revision: 5,
+    revision_id: VREV(5),
+    changeset_id: "0193b7c2-0000-7000-8000-0000000c5001",
+    answer: null,
+    status: "verified",
+    ...over,
+  });
+  await page.route(isRec, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const real = await route.fetch();
+    const view = await real.json();
+    // route.fetch goes to the service past the earlier routes: the crystal fakeTeam gives the record comes here
+    return json(route, {
+      ...view,
+      ...(st.crystal ? { crystal: st.crystal } : {}),
+      ...(st.record ? { versions: st.record() } : {}),
+    });
+  });
+  await page.route(
+    (u) => under(u, ""),
+    (route) => {
+      const g = versionGraph(st.graph ?? "fork", ref);
+      // st.who: Анна's dots written by someone else (her agent, scene 66)
+      if (st.who) g.nodes = g.nodes.map((n) => (n.who?.name === "Анна" ? { ...n, who: st.who } : n));
+      return json(route, g);
+    },
+  );
+  await page.route(
+    (u) => under(u, "/compare"),
+    (route) => {
+      if (st.compareFails) return json(route, { code: "internal", title: "internal", status: 500 }, 500);
+      const q = new URL(route.request().url()).searchParams;
+      const same = q.get("from") === q.get("to") || st.same;
+      return json(route, { from: {}, to: {}, same, changes: same ? [] : V_CHANGES });
+    },
+  );
+  const preview = (chosen = 0) => ({
+    digest: "sha256:mock",
+    base: st.noBase ? null : { id: VREV(1) },
+    heads: { mine: VREV(3), other: VREV(13) },
+    joined: st.noBase ? 0 : 4,
+    places: [
+      {
+        id: "p1",
+        field: "body",
+        slot: "ru",
+        name: null,
+        lang: "ru",
+        part: 3,
+        own_text: true,
+        base: st.noBase ? null : "Хомуты верхний и средний.",
+        mine: "Хомуты верхний, средний и нижний.",
+        other: "Хомуты верхний и средний, растяжки.",
+        both_allowed: true,
+      },
+      {
+        id: "p2",
+        field: "label",
+        slot: "ru",
+        name: null,
+        lang: null,
+        part: null,
+        own_text: true,
+        base: st.noBase ? null : "Проверить крепление мачты",
+        mine: "Проверить крепление мачты после ветра",
+        other: "Проверить мачту и растяжки",
+        both_allowed: false,
+      },
+    ],
+    result: {
+      payload: {},
+      changes: V_CHANGES,
+      digest: `sha256:result-${chosen}`,
+      open: Math.max(0, 2 - chosen),
+    },
+    status: "verified",
+    exposes: { chats: [], catalyst: false },
+  });
+  await page.route(
+    (u) => under(u, "/merge/preview") || /\/versions\/proposals\/[^/]+\/preview$/.test(u.pathname),
+    (route) => {
+      // asked again with the choices: the result of those choices and its digest
+      const body = route.request().postDataJSON() ?? {};
+      const chosen = Array.isArray(body.choices) ? body.choices.length : 0;
+      return json(route, { ...preview(chosen), take_whole: V_CHANGES.slice(0, 1) });
+    },
+  );
+  await page.route(
+    (u) => under(u, "/send/preview"),
+    (route) =>
+      json(route, {
+        crystal: V_LAB,
+        digest: "sha256:3f1c",
+        body: {},
+        changes: V_CHANGES,
+        new_tags: ["ветер"],
+        files: [
+          {
+            object: "obj:0193b7c2-0000-7000-8000-0000000f0a01",
+            name: "паспорт-мачты.pdf",
+            kind: "file",
+            media_type: "application/pdf",
+            url: null,
+            retrieved_at: null,
+          },
+          {
+            object: "obj:0193b7c2-0000-7000-8000-0000000f0a02",
+            name: "Монтаж мачт",
+            kind: "web",
+            media_type: "text/html",
+            url: "https://example.org/mast-guide",
+            retrieved_at: V_AT(30),
+          },
+        ],
+        mentions: [{ label: "Мой черновик", ref: "atm:0193b7c2-5e1a-7d40-9f2e-000000000016" }],
+        blocked: st.blocked ?? null,
+        only_yours: 2,
+      }),
+  );
+  for (const tail of ["/take", "/keep", "/merge", "/send", "/different", "/own"])
+    await page.route(
+      (u) => under(u, tail),
+      (route) =>
+        st.fail ? json(route, { code: st.fail, title: st.fail, status: 409 }, 409) : json(route, done()),
+    );
+  await page.route(
+    (u) => u.pathname.endsWith("/api/v1/versions/undo"),
+    (route) => json(route, { undone: 1, skipped: 0 }),
+  );
+}
+/** RecordView.versions of the strip scenes. */
+const stripVersions =
+  (state, over = {}) =>
+  () => ({
+    total: 2,
+    other: {
+      ref: "atm:0193b7c2-5e1a-7d40-9f2e-0000000c100b",
+      crystal: V_LAB,
+      state,
+      who: ANNA_V,
+      at: V_AT(3),
+      places: state === "apart_same" ? 2 : 0,
+      kept: false,
+      synced_at: V_AT(1),
+      connection: "online",
+      head: VREV(13),
+      mine: false,
+      proposal: state.startsWith("suggested") ? "0193b7c2-0000-7000-8000-0000000e0b01" : null,
+      parts: null,
+      ...over,
+    },
+    dot: false,
+    exposes: { chats: [], catalyst: false },
+    can: {
+      update: ["newer", "apart_clean", "apart_same"].includes(state),
+      merge: state.startsWith("apart"),
+      keep: ["newer", "apart_clean", "apart_same", "retired"].includes(state),
+      send: state === "mine_newer",
+      own: false,
+      compare: true,
+    },
+    send_off: null,
+  });
+
 // постоянная громкость сцены диктовки (amemo.effects.still.voice)
 const VOICE = { silent: "0", quiet: "0.3", loud: "0.85" };
 const scenes = {
@@ -1358,6 +1965,20 @@ const scenes = {
     });
     await page.waitForTimeout(400);
     await shot(page, "39-connections-end");
+    // «Отключить» from the row menu asks first: the row of a connected program has the menu, the dialog says
+    // that only amemo's own entries go and the file copy stays
+    const more = page.getByRole("button", { name: `${t("record.more")}: Claude Code` });
+    await more.scrollIntoViewIfNeeded();
+    await more.click();
+    await page.getByRole("menuitem", { name: t("connections.disconnect.menu") }).click();
+    const leave = page.getByRole("dialog", {
+      name: t("connections.disconnect.title").replace("{{name}}", "Claude Code"),
+    });
+    await leave.waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "39-connections-disconnect");
+    await leave.getByRole("button", { name: t("connections.disconnect.cancel") }).click();
+    await leave.waitFor({ state: "detached" });
   },
   // 39. мастер: найденные программы → облако «выключено» → «войдите в браузере» → «разрешите» → адрес готов и
   // «Подключить чат» → итог «облачным чатам открыт доступ»
@@ -1888,6 +2509,7 @@ const scenes = {
       [t("catalogue.title")]: "kinds",
       [t("tags.title")]: "tags",
       [t("settings.s_storage")]: "storage",
+      Zotero: "zotero",
       [t("connections.title")]: "connections",
       [t("keeper.title")]: "keeper",
       [t("settings.s_hotkeys")]: "hotkeys",
@@ -2306,6 +2928,12 @@ const scenes = {
       .locator(".crymenu")
       .getByRole("option", { name: t("search.scope_mine"), exact: true })
       .click();
+    if (phone) {
+      // the choice filters the open list and closes the menu over it
+      await idle(page);
+      await page.waitForTimeout(400);
+      await openMenu(page);
+    }
     const mark = page.locator("#sidebar .library__filter");
     await mark.waitFor();
     await page.waitForTimeout(500);
@@ -2481,12 +3109,19 @@ const scenes = {
       await page.waitForTimeout(600);
     };
     await openJoin();
+    // предпросмотр сразу: кристалл, роль, «Открыть в amemo» и «Войти здесь»
+    await page.getByRole("button", { name: t("join.here") }).waitFor();
+    await shot(page, "18-join-code", {
+      url: page.url(),
+      codeInUrl: page.url().includes(code),
+      openApp: await page.getByRole("link", { name: t("join.open_app") }).getAttribute("href"),
+    });
+    await page.getByRole("button", { name: t("join.here") }).click();
     const name = page.getByLabel(t("join.name"));
-    await shot(page, "18-join-code", { url: page.url(), codeInUrl: page.url().includes(code) });
     await name.fill("Вера Петрова");
     await shot(page, "18-join-name");
     await page.getByRole("button", { name: t("join.enter") }).click();
-    await page.getByText(t("join.uid")).waitFor();
+    await page.getByRole("link", { name: t("join.open") }).waitFor();
     await shot(page, "18-join-joined");
     answer = "refused";
     await page.evaluate(() => {
@@ -2498,8 +3133,6 @@ const scenes = {
       }
     });
     await openJoin();
-    await name.fill("Ева");
-    await page.getByRole("button", { name: t("join.enter") }).click();
     await page.getByRole("alert").waitFor();
     await shot(page, "18-join-refused", { alert: await page.getByRole("alert").textContent() });
   },
@@ -2714,7 +3347,7 @@ const scenes = {
     await shot(page, "36-migration-choice", { apps: await box(page.locator(".migr__apps")) });
     const fixtures = join(here, "..", "..", "tests", "fixtures");
     await page.locator("#migr-path").fill(join(fixtures, "notion-export"));
-    await page.getByRole("button", { name: t("migrate.folder_pick") }).click();
+    await page.getByRole("button", { name: t("migrate.folder_next") }).click();
     await page.locator("#migr-name").waitFor();
     await page.waitForTimeout(300);
     await shot(page, "36-migration-preview-notion");
@@ -2724,7 +3357,7 @@ const scenes = {
       .click();
     await page.locator(".migr__app", { hasText: "Evernote" }).click();
     await page.locator("#migr-path").fill(join(fixtures, "evernote"));
-    await page.getByRole("button", { name: t("migrate.folder_pick") }).click();
+    await page.getByRole("button", { name: t("migrate.folder_next") }).click();
     await page.locator("#migr-name").waitFor();
     await page.waitForTimeout(300);
     await shot(page, "36-migration-preview-evernote");
@@ -2748,12 +3381,15 @@ const scenes = {
     await shot(page, "36-migration-source");
     const path = page.locator("#migr-path");
     await path.fill("/tmp/sample/state");
-    await page.getByRole("button", { name: t("migrate.folder_pick") }).click();
+    await page.getByRole("button", { name: t("migrate.folder_next") }).click();
     await page.locator(".migr__empty").waitFor();
     await shot(page, "36-migration-empty");
-    await page.getByRole("button", { name: t("migrate.change") }).click();
+    // a folder without notes offers only «Выбрать другую папку»; another failure keeps «Изменить»
+    await page
+      .getByRole("button", { name: new RegExp(`^(${t("migrate.other_folder")}|${t("migrate.change")})$`) })
+      .click();
     await path.fill(join(here, "..", "..", "tests", "fixtures", "obsidian-vault"));
-    await page.getByRole("button", { name: t("migrate.folder_pick") }).click();
+    await page.getByRole("button", { name: t("migrate.folder_next") }).click();
     const name = page.locator("#migr-name");
     await name.waitFor();
     await page.waitForTimeout(300);
@@ -2802,7 +3438,7 @@ const scenes = {
       },
     );
     await open(page, `/ui/atom/${encodeURIComponent(ref)}`, 2500);
-    const signature = "Каталист · Astra 6.3 · xhigh";
+    const signature = "Каталист · Astra 6.3 XHigh";
     const mark = page.locator(".props").getByText(signature, { exact: true });
     const foot = page.locator(".foot").getByText(signature);
     await mark.waitFor();
@@ -2880,20 +3516,41 @@ const scenes = {
     const dialog = page.getByRole("dialog", { name: t("team.connect_title") });
     await dialog.waitFor();
     await shot(page, "40-team-connect-empty");
-    await dialog.getByLabel(t("team.address")).fill("http://team.example.org");
-    await dialog.getByLabel(t("team.code")).fill("m3f9a1c0e5b7d2a4c6e8f0a1b3c5d7e9");
-    await dialog.getByRole("button", { name: t("team.check") }).click();
+    // одно поле «Ссылка»: вставленная ссылка проверяется сразу; http — отказ без запроса
+    await dialog
+      .getByLabel(t("team.link"))
+      .fill("http://team.example.org/join#m3f9a1c0e5b7d2a4c6e8f0a1b3c5d7e9");
     await dialog.getByRole("alert").waitFor();
     await shot(page, "40-team-connect-not-https", { alert: await dialog.getByRole("alert").textContent() });
-    await dialog.getByLabel(t("team.address")).fill("https://team.example.org");
-    await dialog.getByRole("button", { name: t("team.check") }).click();
-    await dialog.getByLabel(t("team.label")).waitFor();
+    await dialog
+      .getByLabel(t("team.link"))
+      .fill("https://team.example.org/join#m3f9a1c0e5b7d2a4c6e8f0a1b3c5d7e9");
+    await dialog.getByLabel(t("team.name")).waitFor();
     await shot(page, "40-team-connect-seen");
+    await dialog.getByLabel(t("team.name")).fill("Анна Новикова");
+    await dialog.getByText(t("team.everywhere")).waitFor();
+    await shot(page, "40-team-connect-everywhere");
     await dialog.getByRole("button", { name: t("team.connect_do"), exact: true }).click();
     await dialog.locator(".teamdlg__progress").waitFor();
     await shot(page, "40-team-connect-receiving");
     await page.waitForTimeout(5000);
     await shot(page, "40-team-connect-received");
+  },
+  // 89. ссылка со страницы приглашения (#open=): до «Продолжить» запросов нет, видно только имя сервера
+  async "89-connect"(page) {
+    await fakeTeam(page, { states: [] });
+    const link = "https://team.example.org/join#m3f9a1c0e5b7d2a4c6e8f0a1b3c5d7e9";
+    let asked = 0;
+    page.on("request", (r) => {
+      if (r.url().includes("/api/v1/remotes/preview")) asked++;
+    });
+    await open(page, `/ui/#open=${encodeURIComponent(link)}`);
+    const dialog = page.getByRole("dialog", { name: t("team.connect_title") });
+    await dialog.getByRole("button", { name: t("team.go_on") }).waitFor();
+    await shot(page, "89-connect-offered", { asked, hashLeft: page.url().includes("#open=") });
+    await dialog.getByRole("button", { name: t("team.go_on") }).click();
+    await dialog.getByLabel(t("team.name")).waitFor();
+    await shot(page, "89-connect-seen", { asked });
   },
   async "41-team-states"(page) {
     await fakeTeam(page, { states: STATES });
@@ -2939,6 +3596,10 @@ const scenes = {
     await row.waitFor();
     await row.getByRole("button", { name: /Действия с кристаллом/ }).click();
     await page.getByRole("menuitem", { name: t("team.sync_off") }).click();
+    // net-9: the lines of what stays sit behind the «i» of the one line; the scene opens it as a person does
+    const tip = page.getByRole("dialog").locator(".infotip");
+    await tip.locator(".infotip__btn").click();
+    await page.getByRole("dialog").locator(".infotip[data-open]").waitFor();
     await page.getByRole("dialog").getByText(t("team.off_anchors")).waitFor();
     await shot(page, "42-team-off-confirm");
     await page.getByRole("button", { name: t("teamwork.kinds.cancel") }).click();
@@ -2946,6 +3607,16 @@ const scenes = {
     await page.getByRole("menuitem", { name: t("team.disconnect") }).click();
     await page.getByRole("dialog").locator(".teamdlg__muted").waitFor();
     await shot(page, "42-team-disconnect-confirm");
+    // own records go home first, by the same step
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: t("team.home_do") })
+      .click();
+    await page
+      .getByRole("dialog")
+      .getByText(t("team.off_home_many", { count: 5 }))
+      .waitFor();
+    await shot(page, "42-team-home-first");
   },
   async "43-team-records"(page) {
     const ref = await find("Проверить крепление мачты");
@@ -2999,35 +3670,163 @@ const scenes = {
     await dialog.locator(".teamdlg__confirm").waitFor();
     await shot(page, "44-team-publish-confirm");
   },
-  // 52. «Сделать личную копию» записи облачного кристалла (G16): пункт меню «Ещё», затем открытая копия; запись
-  // облачная только для приложения (fakeTeam), поэтому ответ копирования подменён ссылкой на настоящую запись образца
-  async "52-team-personal-copy"(page) {
+  // 52. «Вести свою версию» записи облачного кристалла (replaces «Сделать личную копию»): пункт меню «Ещё», затем
+  // открытая своя версия; ответ подменён ссылкой на настоящую запись образца
+  async "52-versions-own"(page) {
     const ref = await find("Проверить крепление мачты");
     const copy = await find("Погрешность влажности В-2");
-    const crystals = await (await api.request.get(`${base}/api/v1/crystals`)).json();
-    const main = crystals.crystals.find((c) => c.main).id;
     await fakeTeam(page, { states: [{ state: "in_sync", role: "reader" }], teamRefs: [ref] });
+    await fakeVersions(page, ref, {
+      record: () => ({
+        total: 1,
+        other: null,
+        dot: false,
+        can: { update: false, merge: false, keep: false, send: false, own: true, compare: false },
+        send_off: "reader",
+      }),
+    });
     await page.route(
-      (url) => url.pathname.endsWith("/personal-copy"),
+      (url) => url.pathname.endsWith("/versions/own"),
       (route) =>
-        route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({ ref: copy, origin: ref, crystal: main, created: true }),
+        json(route, {
+          ref: copy,
+          created: true,
+          revision: 1,
+          revision_id: VREV(31),
+          changeset_id: null,
+          answer: null,
+          status: "verified",
         }),
     );
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
     await page.getByRole("button", { name: t("record.more") }).click();
-    const item = page.getByRole("menuitem", { name: t("team.record.copy_menu") });
+    const item = page.getByRole("menuitem", { name: t("version.menu_own") });
     await item.waitFor();
     await item.hover();
-    await shot(page, "52-team-personal-copy-menu");
+    await shot(page, "52-versions-own-menu");
     await item.click();
     await page.waitForURL((url) => url.pathname.includes(copy.slice(4)));
-    await page.locator("h1").first().waitFor();
+    // the own record opens with its editor
+    await page.locator(".title--edit").first().waitFor();
     await page.waitForTimeout(400);
-    await shot(page, "52-team-personal-copy-open");
+    await shot(page, "52-versions-own-open");
   },
+  // 112. who edits (net-7): «Анна правит» on a cloud record, from the stream of the tab; the pencil, «Вместе» and
+  // «Своя версия»
+  async "112-live-strip"(page) {
+    const ref = await find("Проверить крепление мачты");
+    await fakeTeam(page, { states: [{ state: "in_sync", role: "member" }], teamRefs: [ref] });
+    await fakeVersions(page, ref, {
+      crystal: { id: teamId(0), name: NAMES[0] },
+      record: () => ({
+        total: 1,
+        other: null,
+        dot: false,
+        can: { update: false, merge: false, keep: false, send: false, own: true, compare: false },
+      }),
+    });
+    const record = ref.replace(/^atm:/, "");
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/live"),
+      (route) => {
+        if (route.request().method() !== "GET") return route.fulfill({ status: 204 });
+        const crystals = new URL(route.request().url()).searchParams.getAll("crystal");
+        const since = new Date(Date.now() - 4 * 60_000).toISOString();
+        const people = [{ uid: "u-anna", name: "Анна Смирнова", since }];
+        const events = [
+          ["tab", { tab: "t1" }],
+          ...crystals.map((crystal) => [
+            "hello",
+            {
+              crystal,
+              live: true,
+              open: true,
+              features: ["together"],
+              you: { uid: "u-me", name: "Я" },
+              editing: [{ record, people }],
+            },
+          ]),
+        ];
+        const body = events.map(([e, d]) => `event: ${e}\ndata: ${JSON.stringify(d)}\n\n`).join("");
+        return route.fulfill({ status: 200, headers: { "Content-Type": "text/event-stream" }, body });
+      },
+    );
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
+    const strip = page.locator(".livestrip").first();
+    await strip.waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "112-live-strip", { strip: await box(strip) });
+  },
+  // 113. the shared text (net-16): Борис asks, «Вместе», the room opens with his name in the line above the editor
+  async "113-together"(page) {
+    const { strip } = await sharedRoom(page);
+    await shot(page, "113-together", { strip: await box(strip) });
+  },
+  // 114. «Не вошло: 1» · «Показать»: the value in the room and the one of a revision saved outside it, side by side
+  async "114-left-out"(page) {
+    const value = { ru: "Проверить растяжки мачты" };
+    const { strip } = await sharedRoom(page, {
+      left: [{ field: "label", revision: 7, by: "u-vera", name: "Вера", value }],
+    });
+    await strip.getByRole("button", { name: t("live.show") }).click();
+    await page.waitForTimeout(200);
+    await shot(page, "114-left-out", { strip: await box(strip) });
+  },
+  // 115. «Доступ закрыт, текст здесь» · «Своя версия» · «Скопировать» · «Скачать»: the next letter is refused (the
+  // token revoked), the text stays on the screen
+  async "115-access-ended"(page) {
+    const { strip } = await sharedRoom(page, { revoked: true });
+    await page.locator(".cm-content").first().click();
+    await page.keyboard.type(" и ещё");
+    await strip.getByText(t("live.closed")).waitFor();
+    await page.waitForTimeout(200);
+    await shot(page, "115-access-ended", { strip: await box(strip) });
+  },
+  // 53. audit «cloud»: «не принято: N» on the row, «Переименовать» in its menu with the inline field, the status bar
+  // before the first exchange, and a refused move that says why instead of vanishing
+  async "53-cloud-actions"(page) {
+    const ref = await find("Проверить крепление мачты");
+    await fakeTeam(page, { states: [{ state: "in_sync", rejected: 2 }, { state: "waiting" }] });
+    await open(page, "/ui/");
+    await openStorage(page);
+    await page.locator(".teamrow__rejected").first().waitFor();
+    await shot(page, "53-cloud-rejected", {
+      rejected: await page.locator(".teamrow__rejected").first().textContent(),
+    });
+    await page
+      .locator("[data-team-crystal]")
+      .first()
+      .getByRole("button", { name: /Действия с кристаллом/ })
+      .click();
+    const rename = page.getByRole("menuitem", { name: t("crystals.rename") });
+    await rename.waitFor();
+    await shot(page, "53-cloud-menu");
+    await rename.click();
+    await page.locator(".cryrow__field").waitFor();
+    await shot(page, "53-cloud-rename");
+    await page.keyboard.press("Escape");
+    await page.route(
+      (url) => url.pathname.endsWith("/folder"),
+      (route) =>
+        json(
+          route,
+          { type: "about:blank", title: "x", status: 409, code: "needs_connection", detail: "no connection" },
+          409,
+        ),
+    );
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
+    await page.getByRole("button", { name: t("record.more") }).click();
+    await page.getByRole("menuitem", { name: t("folders.move_to") }).click();
+    await page.locator(".moveopt").first().click();
+    await page
+      .locator(".modal")
+      .getByRole("button", { name: t("folders.move_to") })
+      .click();
+    await page.locator(".undo-failed").waitFor();
+    await shot(page, "53-cloud-move-refused", { text: await page.locator(".undo-failed").textContent() });
+  },
+  // 45. a diverged record of the exchange: «Сравнить» opens the screen «Версии» (the old history path while the
+  // service answers 501 for versions)
   async "45-team-divergence"(page) {
     const ref = await find("Проверить крепление мачты");
     await fakeTeam(page, {
@@ -3038,11 +3837,261 @@ const scenes = {
     });
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
     await page.getByRole("button", { name: t("team.record.compare") }).click();
-    await page.locator(".diverge__sides").waitFor();
-    await shot(page, "45-team-divergence");
-    await page.getByRole("button", { name: t("team.divergence.merge") }).click();
-    await page.locator(".diverge__merged").waitFor();
-    await shot(page, "45-team-divergence-merge");
+    await page.locator(".versions").waitFor();
+    await page.waitForTimeout(600);
+    await shot(page, "45-team-divergence-versions");
+  },
+  // 60. the strip of a record in every state that asks something, then the line after «Оставить мою»
+  async "60-versions-strip"(page) {
+    const ref = await find("Проверить крепление мачты");
+    const st = { record: stripVersions("newer") };
+    await fakeVersions(page, ref, st);
+    const states = [
+      ["newer", {}],
+      ["apart_clean", {}],
+      ["apart_same", {}],
+      ["mine_newer", {}],
+      ["suggested_other", {}],
+      ["suggested_mine", { who: { name: null, others: false } }],
+      ["retired", { status: "superseded", into: { ref, label: "Проверить крепление мачты" } }],
+      ["unknown", {}],
+      ["mine_newer", { connection: "offline" }],
+    ];
+    for (const [state, over] of states) {
+      st.record = stripVersions(state, over);
+      await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`, 600);
+      await page.locator(".vstrip").waitFor();
+      await shot(page, `60-versions-strip-${state}${over.connection ? "-offline" : ""}`);
+    }
+    st.record = stripVersions("newer");
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`, 600);
+    await page
+      .locator(".vstrip")
+      .getByRole("button", { name: t("versions.strip.keep") })
+      .click();
+    await page.locator(".vstrip__done").waitFor();
+    await shot(page, "60-versions-strip-kept");
+    st.fail = "needs_connection";
+    st.record = stripVersions("newer");
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`, 600);
+    await page
+      .locator(".vstrip")
+      .getByRole("button", { name: t("versions.strip.update") })
+      .click();
+    await page.locator(".vstrip [role=alert]").waitFor();
+    await shot(page, "60-versions-strip-error");
+  },
+  // 61. the screen «Версии»: one line, a fork, a merge, three branches, a folded run, two servers
+  async "61-versions-graph"(page) {
+    const ref = await find("Проверить крепление мачты");
+    const st = { record: stripVersions("apart_same"), graph: "one" };
+    await fakeVersions(page, ref, st);
+    for (const kind of ["one", "fork", "merge", "three", "folded", "servers"]) {
+      st.graph = kind;
+      await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=versions`, 600);
+      await page.locator(".vlist .vrow").first().waitFor();
+      await shot(page, `61-versions-graph-${kind}`);
+    }
+    // «ещё N» opens the folded run in place
+    st.graph = "folded";
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=versions`, 600);
+    await page.locator(".vrow--fold").first().click();
+    await page.waitForTimeout(300);
+    await shot(page, "61-versions-graph-folded-open");
+  },
+  // 62. the difference of a dot (on a phone the second step), the same text, a failed comparison
+  async "62-versions-compare"(page) {
+    const ref = await find("Проверить крепление мачты");
+    const st = { record: stripVersions("apart_same"), graph: "fork" };
+    await fakeVersions(page, ref, st);
+    const at = (id) => `/ui/atom/${encodeURIComponent(ref)}?view=versions&at=${id}`;
+    await open(page, at(VREV(13)), 600);
+    await page.locator(".vpane .diff").waitFor();
+    await shot(page, "62-versions-compare");
+    await page
+      .locator(".diff__fold")
+      .first()
+      .click()
+      .catch(() => {});
+    await shot(page, "62-versions-compare-unfolded");
+    st.same = true;
+    await open(page, at(VREV(2)), 600);
+    await page.locator(".vpane__h").waitFor();
+    await shot(page, "62-versions-compare-same");
+    st.same = false;
+    st.compareFails = true;
+    await open(page, at(VREV(12)), 600);
+    await page.locator(".vpane .region-state, .vpane [role=alert]").first().waitFor();
+    await shot(page, "62-versions-compare-error");
+  },
+  // 63. the merge step in the same pane: places to choose, then all chosen
+  async "63-versions-merge"(page) {
+    const ref = await find("Проверить крепление мачты");
+    await fakeVersions(page, ref, { record: stripVersions("apart_same"), graph: "fork" });
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=versions&at=${VREV(13)}&step=merge`, 600);
+    const step = page.locator(".vmerge");
+    await step.waitFor();
+    await shot(page, "63-versions-merge");
+    const groups = step.getByRole("radiogroup");
+    await groups.nth(0).getByRole("radio").nth(2).click({ force: true });
+    await groups.nth(1).getByRole("radio").nth(0).click({ force: true });
+    await page.waitForTimeout(300);
+    await shot(page, "63-versions-merge-chosen");
+    // no common text proven: the comparison of the cloud head offers «Взять», «Объединить» and «Это разные»,
+    // and the merge asks in every place
+    const unproven = { record: stripVersions("unknown"), graph: "unproven", noBase: true };
+    await fakeVersions(page, ref, unproven);
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=versions&at=${VREV(13)}`, 600);
+    await page.locator(".vpane__acts").first().waitFor();
+    await shot(page, "63-versions-unproven-compare");
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=versions&at=${VREV(13)}&step=merge`, 600);
+    await page.locator(".vmerge").waitFor();
+    await shot(page, "63-versions-unproven-merge");
+  },
+  // 64. sending my version: what goes, new tags, files, a mention of a personal record; then a reader's refusal
+  async "64-versions-send"(page) {
+    const ref = await find("Проверить крепление мачты");
+    const st = { record: stripVersions("mine_newer"), graph: "fork" };
+    await fakeVersions(page, ref, st);
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`, 600);
+    await page
+      .locator(".vstrip")
+      .getByRole("button", { name: t("versions.strip.send") })
+      .click();
+    const dialog = page.getByRole("dialog", { name: t("versions.send.title") });
+    await dialog.locator(".diff").waitFor();
+    await shot(page, "64-versions-send");
+    await page.keyboard.press("Escape");
+    st.blocked = "reader";
+    await page
+      .locator(".vstrip")
+      .getByRole("button", { name: t("versions.strip.send") })
+      .click();
+    await dialog.getByText(t("versions.send.blocked.reader")).waitFor();
+    await shot(page, "64-versions-send-reader");
+    // places both changed: «Сначала объедините.» with «Объединить»
+    await page.keyboard.press("Escape");
+    st.blocked = "places_open";
+    await page
+      .locator(".vstrip")
+      .getByRole("button", { name: t("versions.strip.send") })
+      .click();
+    await dialog.getByText(t("versions.send.blocked.places_open")).waitFor();
+    await shot(page, "64-versions-send-places");
+  },
+  // 65. the summary of a cloud crystal against my records: one line in its row, then the rows, then a bulk run
+  async "65-versions-summary"(page) {
+    await fakeTeam(page, { states: [{ state: "in_sync", role: "member" }] });
+    let running = null;
+    let doneN = 0;
+    await page.route(
+      (u) => u.pathname.endsWith(`/api/v1/crystals/${V_LAB.id}/versions`),
+      (route) => {
+        if (route.request().method() === "POST") {
+          running = "update";
+          doneN = 6;
+          return json(
+            route,
+            {
+              action: "update",
+              state: "running",
+              done: 0,
+              skipped: 0,
+              total: 20,
+              changeset_id: null,
+              pairing: null,
+            },
+            202,
+          );
+        }
+        return json(route, {
+          crystal: V_LAB,
+          running,
+          done: doneN,
+          total: 812,
+          shared: 412,
+          counts: { same: 380, newer: 20, mine_newer: 3, sets_only: 7, look: 5, kept: 2, equal: 1 },
+          stamp: "stamp-1",
+          synced_at: V_AT(1),
+          later: false,
+          // the run is read from the summary: the running one, its total fixed at the click
+          last: running
+            ? {
+                action: "update",
+                state: "running",
+                done: doneN,
+                skipped: 0,
+                total: 20,
+                changeset_id: null,
+                pairing: null,
+              }
+            : null,
+          exposes: { chats: [], catalyst: false },
+        });
+      },
+    );
+    await open(page, "/ui/");
+    await openStorage(page);
+    const row = page.locator("[data-team-crystal]").first();
+    await row.locator(".vsum").waitFor();
+    await shot(page, "65-versions-summary-line");
+    await row.getByRole("button", { name: t("versions.summary.open") }).click();
+    await row.locator(".vsum__rows").waitFor();
+    await shot(page, "65-versions-summary");
+    await row.locator('[data-row="newer"]').getByRole("button").click();
+    await row.locator(".vsum__run").waitFor();
+    await shot(page, "65-versions-summary-running");
+  },
+  // 66. one way to show an author: a person, her agent (the «AI» bubble), a model alone and the Catalyst side by side
+  async "66-authors"(page) {
+    const at = (h) => new Date(Date.now() - h * 3600_000).toISOString();
+    const anna = { uid: "0193b7c2-0000-7000-8000-00000000a001", name: "Анна" };
+    const ev = (id, agent, person, h, rel) => ({
+      id: `0193b7c2-0000-7000-8000-0000000ae${id}`,
+      type: "link_created",
+      at: at(h),
+      ref: "atm:0193b7c2-0000-7000-8000-0000000000b1",
+      label: "Датчик влажности В-2",
+      agent,
+      ...(person ? { person } : {}),
+      rel,
+    });
+    await page.route(
+      (u) => u.pathname.endsWith("/api/v1/changes"),
+      (route) =>
+        json(route, {
+          ref: null,
+          since: null,
+          until: null,
+          events: [
+            ev("001", "person:anna", anna, 1, "about"),
+            ev("002", "model:claude-code", anna, 2, "see_also"),
+            ev("003", "model:extractor", null, 3, "part_of"),
+            ev("004", "model:keeper", null, 4, "supports"),
+          ],
+        }),
+    );
+    await open(page, "/ui/changes?since=ever", 800);
+    await page.locator(".ev").first().waitFor();
+    await shot(page, "66-authors-changes");
+    const bubble = page.locator(".author__ai").first();
+    await bubble.hover().catch(() => {});
+    await shot(page, "66-authors-tooltip");
+    // the versions list: Анна's own revision and one her agent wrote with a known model
+    const ref = await find("Проверить крепление мачты");
+    await fakeVersions(page, ref, {
+      graph: "fork",
+      who: {
+        name: "Анна",
+        others: false,
+        agent: "model:claude-code",
+        observed_model: "claude-opus-5-6",
+        effort: "xhigh",
+      },
+    });
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=versions`, 600);
+    await page.locator(".vrow").first().waitFor();
+    await shot(page, "66-authors-versions");
   },
   async "46-team-section"(page) {
     await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }] });
@@ -3077,7 +4126,10 @@ const scenes = {
     const row = page.locator("[data-team-crystal]").first();
     await row.waitFor();
     await row.getByRole("button", { name: t("team.team_open") }).click();
-    await page.locator(".teamsec").getByText(t("team.section.my_devices")).waitFor();
+    await page
+      .locator(".teamsec")
+      .getByRole("button", { name: t("team.section.computers_there") })
+      .waitFor();
     await page.waitForTimeout(400);
     await shot(page, "47-team-member-devices");
   },
@@ -3130,6 +4182,69 @@ const scenes = {
     await shot(page, "48-team-server-settings", {
       sections: await page.locator(".setview__sec").allTextContents(),
     });
+  },
+  // 90. «Кто приглашает»: «Приглашают: все», «приглашение: Борис» у каждого, «Токен для AI» показан один раз
+  async "90-team-invites"(page) {
+    await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }], passOn: true, chain: true });
+    await page.route(
+      (u) => /\/api\/v1\/crystals\/[^/]+\/team\/tokens$/.test(u.pathname),
+      (route) =>
+        route.request().method() === "POST"
+          ? json(
+              route,
+              {
+                token: "amt_Q2xhdWRlLXRva2VuLXNob3duLW9uY2UtZm9yLXJldmlldw",
+                token_id: "0193b7c2-0000-7000-8000-00000000d009",
+                name: "Claude",
+                device: "AI · Claude",
+              },
+              201,
+            )
+          : route.fallback(),
+    );
+    await open(page, "/ui/");
+    await openStorage(page);
+    const row = page.locator("[data-team-crystal]").first();
+    await row.waitFor();
+    await row.getByRole("button", { name: t("team.team_open") }).click();
+    await page
+      .locator(".teamsec")
+      .getByRole("button", { name: new RegExp(`${t("team.section.who_invites")}$`) })
+      .waitFor();
+    await page.waitForTimeout(500);
+    await shot(page, "90-team-invites");
+    await page
+      .locator(".teamsec")
+      .getByRole("button", { name: new RegExp(t("team.section.ai_token")) })
+      .click();
+    await page.getByRole("option", { name: "Claude" }).click();
+    await page.locator(".teammade").first().waitFor();
+    await page.locator(".teammade").first().scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    await shot(page, "90-team-ai-token");
+  },
+  // 91. «Исключить Бориса?» с галочкой «Вошли за 7 дней: 2» и именами за «i»
+  async "91-team-remove"(page) {
+    await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }], passOn: true, chain: true });
+    await open(page, "/ui/");
+    await openStorage(page);
+    const row = page.locator("[data-team-crystal]").first();
+    await row.waitFor();
+    await row.getByRole("button", { name: t("team.team_open") }).click();
+    await page
+      .locator(".teamsec")
+      .getByRole("button", { name: new RegExp(`${t("team.section.who_invites")}$`) })
+      .waitFor();
+    await page
+      .locator(".teamsec")
+      .getByRole("button", { name: t("team.section.remove"), exact: true })
+      .first()
+      .click();
+    const dialog = page.getByRole("alertdialog");
+    await dialog.waitFor();
+    await dialog.getByText(t("team.section.chain").replace("{{count}}", "2")).waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "91-team-remove", { text: await dialog.textContent() });
   },
   // 40. строка состояния (как у Orca): Каталист, расход лимитов провайдеров, справа обмен кристалла команды, записи на
   // проверке, обновление и перенос заметок. В CI клиентов и сервера команды нет: ответы служб подменяются по
@@ -3565,6 +4680,7 @@ const scenes = {
     await page.getByRole("option", { name: t("search.scope_agents"), exact: true }).click();
     await idle(page);
     await page.waitForTimeout(600);
+    if (phone) await openMenu(page); // the choice filters the open list and closes the menu over it
     await shot(page, "40-library-crystals-agents");
     // the next scenes start from «Все»
     await page.locator("#sidebar .library__filter").click();
@@ -3605,7 +4721,7 @@ const scenes = {
     await shot(page, "46-merge-dialog", { dialog: await box(page.locator(".merge")) });
     await page.keyboard.press("Escape");
   },
-  // 47. полоса объединения: у остающейся записи («Объединено с этой» и «Отменить») и у заменённой
+  // 47. полоса объединения: у остающейся записи («Объединено» и «Отменить») и у заменённой
   async "47-merged-bar"(page) {
     const ref = await find("Ветров А.С.");
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
@@ -3683,7 +4799,7 @@ const scenes = {
     await field.fill("два слова");
     await region.getByRole("alert").waitFor();
     await shot(page, "50-tags-invalid", { field: await box(field) });
-    await field.fill("научка");
+    await field.fill("Научка");
     await field.press("Enter");
     const dialog = page.getByRole("alertdialog");
     await dialog.waitFor();
@@ -3919,19 +5035,74 @@ const scenes = {
     );
     await section();
     await shot(page, "53-documents-settings");
+    // the model of semantic search is missing: «Скачать» with its size, then the bar while it downloads (G25b)
+    const total = 250 * 1048576;
+    const download = { state: "idle", bytes: 0, total, error: null };
+    const missing = (d) => ({
+      docs: { path: "C:\\Users\\anna\\Documents\\Метеостанция", exists: true, locked: false },
+      search: {
+        semantic: "unavailable",
+        reason: "model_missing",
+        on: true,
+        locked: false,
+        state: "unavailable",
+        why: "no_model",
+        missing: null,
+        download: d,
+      },
+      ocr: {
+        mode: "auto",
+        languages: ["rus", "eng"],
+        choices: ["rus", "eng"],
+        installed: ["eng", "rus"],
+        working: ["rus", "eng"],
+        locked: false,
+      },
+      config: "C:\\Users\\anna\\.config\\amemo\\amemo.toml",
+    });
+    let fetching = false;
+    const json = (body, status = 200) => ({
+      status,
+      contentType: "application/json",
+      body: JSON.stringify(body),
+    });
+    // a later route wins over the earlier one of this scene (Playwright runs the newest handler first)
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/settings/documents"),
+      (route) =>
+        route.fulfill(
+          json(missing(fetching ? { ...download, state: "downloading", bytes: total * 0.48 } : download)),
+        ),
+    );
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/settings/documents/model"),
+      (route) => {
+        fetching = true;
+        return route.fulfill(json(missing({ ...download, state: "downloading", bytes: total * 0.48 }), 202));
+      },
+    );
+    await section();
+    await page.getByRole("button", { name: t("docset.model_download") }).waitFor();
+    await shot(page, "53-documents-model-missing");
+    await page.getByRole("button", { name: t("docset.model_download") }).click();
+    await page.getByRole("progressbar", { name: t("docset.model") }).waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "53-documents-model-downloading");
   },
   // 48. the full editor names what @ marks: the kind chosen in Settings, a person by default (as the quick capture)
   async "48-editor-mention"(page) {
     await open(page, "/ui/new");
     await page.getByRole("textbox", { name: t("edit.title") }).waitFor();
-    const placeholder = await page
-      .locator(".cm-placeholder")
-      .first()
-      .textContent()
-      .catch(() => null);
+    // the names of kinds come with the vocabulary, a moment after the editor
+    const hint = page.locator(".cm-placeholder").first();
+    const named = await hint
+      .filter({ hasText: /@ — человек|@ person/ })
+      .waitFor({ timeout: 15_000 })
+      .then(() => true)
+      .catch(() => false);
+    const placeholder = await hint.textContent().catch(() => null);
     await shot(page, "48-editor-mention", { placeholder });
-    if (placeholder && !placeholder.includes("@ — человек") && !placeholder.includes("@ person"))
-      throw new Error(`the editor placeholder does not name the @ kind: ${placeholder}`);
+    if (!named) throw new Error(`the editor placeholder does not name the @ kind: ${placeholder}`);
   },
 
   // 41–43. эффекты: сцена диктовки, волна сохранения, Каталист думает — при «Эффекты: все» и «выключены»
@@ -4078,6 +5249,51 @@ const scenes = {
     await page.waitForTimeout(800);
     await shot(page, "78-ontology-wizard");
   },
+  // 79b. /ontology словами: предложение онтолога — превью мастера в карточке с одной кнопкой «Применить»; ответ, который
+  // не похож на схему, — одна короткая строка.
+  async "79b-ontologist-proposal"(page) {
+    const crystal = "0193b7c2-0000-7000-8000-00000000c001";
+    const step = (n, result) => ({
+      ...dialogueStep(n, "ontologist", "completed", null),
+      result,
+    });
+    const preview = {
+      preview: "0193b7c2-0000-7000-8000-00000000c002",
+      generation: 2,
+      digest: "a".repeat(64),
+      records: 14,
+      links: 6,
+      move: 0,
+      source: {},
+      definitions: {
+        concepts: [
+          { scheme: "kind", code: "sample", label: { ru: "Образец", en: "Sample" } },
+          { scheme: "rel", code: "made_of", label: { ru: "сделан из", en: "made of" } },
+        ],
+        templates: [],
+      },
+      diff: { added: ["concept.kind.sample", "concept.rel.made_of"], removed: [], changed: [] },
+      conflicts: [],
+    };
+    const proposal = {
+      message: "/ontology Образцы для опытов с клеем",
+      job: { ...dialogueJob(5, "completed", [step(1, { crystal, preview })], null).job },
+    };
+    const invalid = {
+      message: "/ontology Что-нибудь про клей",
+      job: { ...dialogueJob(6, "completed", [step(2, { crystal, invalid: true })], null).job },
+    };
+    const panel = await catalystChat(page, { items: [proposal, invalid] });
+    const card = panel.locator(".cat-ontology");
+    await card.waitFor();
+    await card.scrollIntoViewIfNeeded();
+    const line = panel.getByText(t("dialogue.ontology_invalid"));
+    await line.waitFor();
+    await shot(page, "79b-ontologist-proposal", {
+      card: await box(card),
+      apply: await card.getByRole("button", { name: t("dialogue.ontology_apply") }).count(),
+    });
+  },
   // 79. Один вопрос на задачу «ключ API или подождать»: по каждой причине, ожидание подписки со временем следующей
   // попытки, тихая строка повторённой попытки в истории и причина, по которой ревизия остановилась.
   async "79-catalyst-question"(page) {
@@ -4154,6 +5370,183 @@ const scenes = {
     await shot(page, "79-catalyst-settings-jobs", { card: await box(section) });
   },
 
+  // 80. Каталист отвечает тем, что предлагает: «что нового» карточками и пустой ответ одной строкой; предложение
+  // записи — имя кристалла, связи по названиям с галочками, выбор «заметка или вопрос»; ответ одной модели по файлу,
+  // прочитанному не целиком; оценка ревизии в днях.
+  async "80-catalyst-offer"(page) {
+    const hits = await (
+      await api.request.get(`${base}/api/v1/search?q=${encodeURIComponent("точка росы")}`)
+    ).json();
+    const real = hits.items
+      .filter((h, i, all) => all.findIndex((x) => x.ref === h.ref) === i)
+      .slice(0, 2)
+      .map((h) => ({ ref: h.ref, revision: 1, label: h.label ?? h.ref }));
+    if (real.length < 2) throw new Error("образец: мало записей о точке росы");
+    const day = (d) => new Date(Date.now() - d * 86_400_000).toISOString();
+    const turn = (n, question, answer, sources) => ({
+      id: `0193b7c2-0000-7000-8000-00000000f4${n}0`,
+      thread: QUESTION_THREAD,
+      task: "ask",
+      created_at: day(0.01 * n),
+      question,
+      answer,
+      sources,
+      statistics: null,
+      grouping: null,
+      followups: [],
+    });
+    const turns = [
+      turn(
+        1,
+        "Что нового по теме точки росы?",
+        "Две новости о точке росы: одна новая запись и один закрытый вопрос.",
+        [
+          { ...real[0], snippet: `${t("dialogue.record_kinds.note")} · Борис Ким · ${day(1).slice(0, 10)}` },
+          { ...real[1], snippet: `Вопрос закрыт · Вера Петрова · ${day(2).slice(0, 10)}` },
+        ],
+      ),
+      turn(2, "Что нового по теме мачты?", "Нового нет.", []),
+    ];
+    const atom = real[0].ref.slice(4);
+    const source = {
+      atom,
+      crystal: "0193b7c2-0000-7000-8000-0000000000c1",
+      number: 1,
+      field: "body",
+      language: "ru",
+      start: 0,
+      end: 18,
+      quote: "Точка росы зависит",
+    };
+    const finding = {
+      kind: "hypothesis",
+      claim: "Точку росы считают по температуре и влажности воздуха.",
+      status: "supported",
+      alternative: "",
+      limitations: "",
+      action: "",
+      evidence: [source],
+      unverified: false,
+    };
+    const completed = (step) => ({ ...step, result: { findings: [finding] } });
+    const offerItem = dialogueJob(4, "completed", [
+      completed(dialogueStep(1, "dialectician", "completed", null)),
+      completed(dialogueStep(1, "reviewer", "completed", null)),
+    ]);
+    const answer = {
+      ...dialogueStep(1, "catalyst", "completed", null),
+      step: "answer",
+      result: { findings: [finding], read: [{ name: "Паспорт датчика.pdf", pages: 12, total: 80 }] },
+    };
+    const answerItem = {
+      message: "Что в паспорте о точке росы?",
+      job: {
+        id: "0193b7c2-0000-7000-8000-00000000f150",
+        state: "completed",
+        version: 2,
+        steps: [answer],
+        proposal: null,
+      },
+    };
+    let kind = "note";
+    await page.route(
+      (url) => /\/api\/v1\/catalyst\/dialogue\/[^/]+\/proposal$/.test(url.pathname),
+      (route) => {
+        const body = route.request().postDataJSON();
+        kind = body.kind ?? kind;
+        const kept = body.links ?? real.map((r) => r.ref);
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            id: "0193b7c2-0000-7000-8000-00000000f401",
+            fingerprint: `fp-${kind}-${kept.length}`,
+            before: "",
+            after: finding.claim,
+            destination: "0193b7c2-0000-7000-8000-0000000000c2",
+            destination_name: "От AI",
+            dependencies: kept,
+            links: real.map((r) => ({ ref: r.ref, title: r.label, kept: kept.includes(r.ref) })),
+            kinds: ["note", "question"],
+            record_kind: kind,
+          }),
+        });
+      },
+    );
+    const panel = await catalystChat(page, { items: [offerItem, answerItem], turns });
+    const cards = panel.locator(".reccards").first();
+    await cards.locator(".reccard__title").first().waitFor();
+    await cards.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(400);
+    await shot(page, "80-catalyst-news", { cards: await box(cards) });
+    const none = panel.locator(".chat-turn").filter({ hasText: "Нового нет." }).last();
+    await none.scrollIntoViewIfNeeded();
+    await shot(page, "80-catalyst-news-none", { turn: await box(none) });
+    // the line of pages read of a file read in part
+    const read = panel.getByText(
+      t("dialogue.pages_read").replace("{{read}}", "12").replace("{{total}}", "80"),
+    );
+    await read.waitFor();
+    await read.scrollIntoViewIfNeeded();
+    await shot(page, "80-catalyst-pages-read", { line: await box(read) });
+    // the offer of a reviewed finding
+    const card = panel.locator(".cat-finding").first();
+    await card.locator(".uifold__trigger").first().click();
+    await card.getByRole("button", { name: t("dialogue.create") }).click();
+    const offer = card.locator(".cat-finding__offer");
+    await offer.getByText("От AI").waitFor();
+    await offer.scrollIntoViewIfNeeded();
+    await shot(page, "80-catalyst-offer", { offer: await box(offer) });
+    await offer.getByText(real[1].label).click();
+    await page.waitForTimeout(400);
+    await offer.getByRole("button", { name: new RegExp(t("dialogue.record_kind")) }).click();
+    await page.getByRole("option", { name: t("dialogue.record_kinds.question") }).click();
+    await page.waitForTimeout(400);
+    await shot(page, "80-catalyst-offer-question", { offer: await box(offer) });
+    // a deep revision of an ordinary crystal: more runs than a day holds, said in days
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/catalyst/revision/preview"),
+      (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            crystal_names: ["Образец"],
+            report: "0193b7c2-0000-7000-8000-00000000f501",
+            scope: { crystals: ["0193b7c2-0000-7000-8000-0000000000c1"] },
+            atoms: 25,
+            mode: "incremental",
+            max_calls: 175,
+            max_cost: 0,
+            days: 6,
+          }),
+        }),
+    );
+    const field = panel.getByRole("textbox").last();
+    await field.fill("/deep_revision");
+    await field.press("Enter");
+    const days = panel.getByText(t("dialogue.revision_days_many").replace("{{count}}", "6"));
+    await days.waitFor();
+    await days.scrollIntoViewIfNeeded();
+    await shot(page, "80-catalyst-revision-days", { line: await box(days) });
+    // a record chosen by [[ is a chip with its title, never its id (the service answers the mention list)
+    await field.fill("");
+    await field.fill("Что пишут о [[точка");
+    const choice = panel.locator("button.chat-chip").first();
+    await choice.waitFor();
+    await choice.click();
+    const chips = panel.getByRole("region", { name: t("dialogue.context") });
+    await chips.locator("li").first().waitFor();
+    const chip = await chips.locator("li").first().textContent();
+    if (/[0-9a-f]{8}-[0-9a-f]{4}-/.test(chip ?? "")) throw new Error(`id in a chip: ${chip}`);
+    // one pick is one chip, and a chip is one line however long its quote (the quote ends in an ellipsis)
+    const items = chips.locator("li.chat-chip");
+    if ((await items.count()) !== 1) throw new Error(`one pick, ${await items.count()} chips`);
+    const height = (await items.first().boundingBox())?.height ?? 0;
+    if (height > 48) throw new Error(`a chip of ${height}px: more than one line`);
+    await shot(page, "80-catalyst-chips", { chips: await box(chips) });
+  },
+
   // 60–69. работа команды (спецификация 2026-12-14-amemo-team-screens-design): «Новое» с событиями всех видов,
   // пустое и без связи; форма отклонения пустая, с ошибкой и заполненная; страница отклонения; заменённая запись
   // с цепочкой; закрытый вопрос; виды записей у администратора, у участника и подтверждение выключения.
@@ -4207,6 +5600,19 @@ const scenes = {
       .fill("Поставили мачту на 1,5 м на бетонном основании. Датчик ветра перенесли на крышу павильона.");
     await shot(page, "65-deviation-filled");
   },
+  // a deviation from a file: the button on the file page, «Было» is the document
+  async "65-deviation-from-file"(page) {
+    await open(page, "/ui/");
+    const id = await page.evaluate(async () => {
+      const r = await fetch("/api/v1/objects?limit=1");
+      const j = await r.json();
+      return String(j.items[0].id).replace(/^obj:/, "");
+    });
+    await open(page, `/ui/object/${id}`);
+    await page.getByRole("button", { name: t("teamwork.deviation.menu") }).click();
+    await page.locator(".tw-form__chip").first().waitFor();
+    await shot(page, "65-deviation-from-file");
+  },
   async "66-deviation-page"(page) {
     await open(page, "/ui/");
     const made = await teamWorkRecords(page);
@@ -4240,6 +5646,31 @@ const scenes = {
     await shot(page, "68-decision-page", {
       parts: await page.locator(".tw-part__name").allTextContents(),
     });
+  },
+  // an open question: «Ответить» with its two ways, and the picker of a decision
+  async "68-question-open"(page) {
+    await open(page, "/ui/");
+    const question = await openQuestion(page);
+    await open(page, `/ui/atom/${encodeURIComponent(question)}`);
+    await page.locator(".tw-state[data-state=open]").waitFor();
+    await shot(page, "68-question-open");
+    await page.getByRole("button", { name: t("teamwork.answer.menu") }).click();
+    await page.getByRole("menuitem", { name: t("teamwork.answer.new") }).waitFor();
+    await shot(page, "68-question-answer-menu");
+    await page.getByRole("menuitem", { name: t("teamwork.answer.pick") }).click();
+    const dialog = page.getByRole("dialog", { name: t("teamwork.answer.pick") });
+    await dialog.waitFor();
+    await dialog.getByRole("combobox").fill("Мачту");
+    await dialog.getByRole("option").first().waitFor();
+    await shot(page, "68-question-answer-pick");
+  },
+  // «Новое решение»: the form of a decision with the link «отвечает на» already set
+  async "68-decision-for-question"(page) {
+    await open(page, "/ui/");
+    const question = await openQuestion(page);
+    await open(page, `/ui/new?kind=decision&answers=${encodeURIComponent(question)}`);
+    await page.locator(".prop .pill").first().waitFor();
+    await shot(page, "68-decision-for-question");
   },
   async "69-kinds-admin"(page) {
     await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }] });
@@ -4449,58 +5880,198 @@ const scenes = {
     await shot(page, "72-migration-folder-picked");
     await page.locator(".migr__back").click();
   },
-  // 71. «Это я на другой машине» (POST /identity/adopt): объяснение, неверный id, подтверждение, отказ «id другого
-  // человека», готово; в конце сцены прежний id возвращается тем же путём
-  async "71-profile-adopt"(page) {
+  // 105–106. «Люди» (net-4): раздел настроек со своей строкой и «Знакомы», страница человека по нажатию на строку
+  async "105-people"(page) {
     await open(page, "/ui/");
     await openSettings(page);
     const win = page.locator(".setwin");
-    const id = win.locator(".settings__id code");
-    await id.waitFor();
-    const mine = (await id.textContent()).trim();
-    await shot(page, "71-profile-id", { id: await box(id) });
-    const adopt = async (uid, { taken = false, keep = false } = {}) => {
-      await win.getByRole("button", { name: t("settings.adopt"), exact: true }).click();
-      const form = win.getByRole("form", { name: t("settings.adopt") });
-      await form.waitFor();
-      const field = form.getByRole("textbox", { name: t("settings.adopt_field") });
-      await field.fill(uid);
-      await form.getByRole("button", { name: t("settings.adopt_next") }).click();
-      await form.locator(".settings__confirm").waitFor();
-      if (keep) await shot(page, "71-profile-adopt-confirm", { form: await box(form) });
-      if (taken)
-        await page.route(
-          (url) => url.pathname.endsWith("/api/v1/identity/adopt"),
-          (route) =>
-            route.fulfill({
-              status: 409,
-              contentType: "application/problem+json",
-              body: JSON.stringify({ title: "The id is already here", status: 409, code: "identity_taken" }),
-            }),
-          { times: 1 },
-        );
-      await form.getByRole("button", { name: t("settings.adopt_do") }).click();
-      if (taken) {
-        await form.getByText(t("settings.adopt_taken")).waitFor();
-        await shot(page, "71-profile-adopt-taken", { form: await box(form) });
-        await form.getByRole("button", { name: t("settings.adopt_cancel") }).click();
-        return;
-      }
-      await win.getByText(t("settings.adopt_done")).waitFor();
-    };
-    await win.getByRole("button", { name: t("settings.adopt"), exact: true }).click();
-    const form = win.getByRole("form", { name: t("settings.adopt") });
-    await form.getByRole("textbox", { name: t("settings.adopt_field") }).fill("anna");
-    await form.getByText(t("settings.adopt_invalid")).waitFor();
-    await shot(page, "71-profile-adopt-invalid", { form: await box(form) });
-    await form.getByRole("button", { name: t("settings.adopt_cancel") }).click();
-    await adopt("0193b000-0000-7000-8000-0000000000b0", { taken: true, keep: true });
-    const other = "0193c111-0000-7000-8000-0000000000c1";
-    await adopt(other);
-    await win.locator(".settings__id code", { hasText: other }).waitFor();
-    await shot(page, "71-profile-adopt-done");
-    await adopt(mine);
-    await win.locator(".settings__id code", { hasText: mine }).waitFor();
+    await win.locator(".setview__nav").getByText(t("settings.s_people"), { exact: true }).click();
+    const people = win.locator(".people");
+    await people.waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "105-people", { list: await box(people) });
+    await people.locator(".people__row").last().click();
+    await page.locator(".people__page").waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "106-person");
+  },
+  // 107. Визитки (net-12, net-13): «Показать визитку» в окне подключения — выключен, включён — «О себе»; ответы
+  // сервера подменены (RemotePreview с people), секрет «открыт», визитки ещё нет
+  async "107-people-connect-card"(page) {
+    await fakeTeam(page, { states: [] });
+    await page.route("**/api/v1/remotes/preview", (route) =>
+      json(route, {
+        url: TEAM_URL,
+        crystal: { id: teamId(20), name: "Метеостанция" },
+        role: "member",
+        label: "Метеостанция",
+        device: false,
+        expires_at: "2026-12-21T10:00:00Z",
+        name: "meteo",
+        connected: false,
+        detached: false,
+        people: true,
+      }),
+    );
+    await page.route(
+      (u) => u.pathname === "/api/v1/identity",
+      async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        const got = await route.fetch();
+        const body = await got.json();
+        return route.fulfill({
+          response: got,
+          json: { ...body, key: { ...(body.key ?? {}), state: "open" } },
+        });
+      },
+    );
+    await page.route(
+      (u) => u.pathname === "/api/v1/people/me",
+      async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        const got = await route.fetch();
+        const body = await got.json();
+        return route.fulfill({ response: got, json: { ...body, card: null } });
+      },
+    );
+    await open(page, "/ui/");
+    await openStorage(page);
+    await page.getByRole("button", { name: t("team.connect"), exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: t("team.connect_title") });
+    await dialog
+      .getByLabel(t("team.link"))
+      .fill("https://team.example.org/join#m3f9a1c0e5b7d2a4c6e8f0a1b3c5d7e9");
+    const sw = dialog.getByRole("switch", { name: t("people.card.switch") });
+    await sw.waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "107-people-connect-card", { dialog: await box(dialog) });
+    await sw.click();
+    await dialog.getByRole("textbox", { name: t("people.card.about") }).waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "107-people-connect-card-on", { dialog: await box(dialog) });
+  },
+  // 108. «Люди» без своей строки: «Вас здесь нет» и строка визитки (список подменён: me — null)
+  async "108-people-not-here"(page) {
+    await page.route(
+      (u) => u.pathname === "/api/v1/people",
+      async (route) => {
+        const got = await route.fetch();
+        const body = await got.json();
+        return route.fulfill({ response: got, json: { ...body, me: null } });
+      },
+    );
+    await open(page, "/ui/");
+    await openSettings(page);
+    const win = page.locator(".setwin");
+    await win.locator(".setview__nav").getByText(t("settings.s_people"), { exact: true }).click();
+    const here = win.locator(".people__nothere");
+    await here.waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "108-people-not-here", { row: await box(here) });
+  },
+  // 109. Команда облачного кристалла, администратор: «Чужие визитки: 1 240» с переключателем
+  async "109-team-outside-cards"(page) {
+    await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }], passOn: true, chain: true });
+    let brought = true;
+    await page.route(
+      (u) => /\/api\/v1\/crystals\/[^/]+\/team\/people$/.test(u.pathname),
+      (route) => {
+        if (route.request().method() === "PUT") brought = route.request().postDataJSON().brought;
+        return json(route, { brought, count: 1240 });
+      },
+    );
+    await open(page, "/ui/");
+    await openStorage(page);
+    const row = page.locator("[data-team-crystal]").first();
+    await row.waitFor();
+    await row.getByRole("button", { name: t("team.team_open") }).click();
+    const sw = page.locator(".teamsec").getByRole("switch", { name: /^Чужие визитки: / });
+    await sw.waitFor();
+    await sw.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    await shot(page, "109-team-outside-cards", { checked: await sw.isChecked() });
+  },
+  // 80–83. «Мой id» и «Личный ключ» (net-5): строка без ключа и с ключом, окно «Сохранить ключ» (окно системы
+  // подменено: файл «пишется» в никуда), «12 слов» с проверкой и «Ввести ключ» до «Подключить» — ничего не записано.
+  // Сцены не зависят от того, что оставил прежний прогон: ключ делается, только если его нет; пароль у всех один
+  async "80-key-profile"(page) {
+    await withDoor(page);
+    await open(page, "/ui/");
+    await openSettings(page);
+    const win = page.locator(".setwin");
+    const row = win.locator(".settings__row", { hasText: t("identity.key") });
+    await row.waitFor();
+    const make = row.getByRole("button", { name: t("identity.make"), exact: true });
+    if (await make.isVisible()) {
+      await shot(page, "80-key-profile-none", { row: await box(row) });
+      await make.click();
+      await win.locator(".settings__id code").waitFor();
+    }
+    await page.waitForTimeout(300);
+    await shot(page, "80-key-profile", { id: await box(win.locator(".settings__id")), row: await box(row) });
+  },
+  async "81-key-save"(page) {
+    await withDoor(page);
+    await page.addInitScript(() => {
+      window.showSaveFilePicker = async () => ({ createWritable: async () => new WritableStream() });
+    });
+    await open(page, "/ui/");
+    await openSettings(page);
+    const win = page.locator(".setwin");
+    const row = win.locator(".settings__row", { hasText: t("identity.key") });
+    await row.getByRole("button", { name: t("identity.save"), exact: true }).click();
+    const dialog = page.locator(".modal__in"); // the window «Настройки» under it is a dialog too
+    await dialog.waitFor();
+    const fields = dialog.locator('input[type="password"]');
+    if ((await fields.count()) === 2) {
+      await fields.nth(0).fill("липа-Кедр");
+      await dialog.getByText(t("identity.short_few").replace("{{count}}", "3")).waitFor();
+      await shot(page, "81-key-save-short", { dialog: await box(dialog) });
+      await fields.nth(0).fill(KEY_PASSWORD);
+      await fields.nth(1).fill(KEY_PASSWORD);
+    }
+    await page.waitForTimeout(300);
+    await shot(page, "81-key-save", { dialog: await box(dialog) });
+    await dialog.getByRole("button", { name: t("identity.save"), exact: true }).click();
+    await dialog.waitFor({ state: "detached", timeout: 60_000 });
+    await row.getByText(/^сохранён /).waitFor();
+    await shot(page, "81-key-save-done", { row: await box(row) });
+  },
+  async "82-key-words"(page) {
+    await withDoor(page);
+    await open(page, "/ui/");
+    await openSettings(page);
+    const row = page.locator(".setwin .settings__row", { hasText: t("identity.key") });
+    await row.getByRole("button", { name: t("identity.menu"), exact: true }).click();
+    await page.getByRole("menuitem", { name: t("identity.words"), exact: true }).click();
+    const dialog = page.locator(".modal__in");
+    await dialog.getByLabel(t("identity.password"), { exact: true }).fill(KEY_PASSWORD);
+    await dialog.getByRole("button", { name: t("identity.next"), exact: true }).click();
+    await dialog.getByText(t("identity.words_write")).waitFor({ timeout: 60_000 });
+    await shot(page, "82-key-words", { dialog: await box(dialog) });
+    await dialog.getByRole("button", { name: t("identity.next"), exact: true }).click();
+    await dialog.locator("input").first().waitFor();
+    await shot(page, "82-key-words-check", { dialog: await box(dialog) });
+    await dialog.getByRole("button", { name: t("identity.cancel"), exact: true }).click();
+  },
+  async "83-key-enter"(page) {
+    await withDoor(page);
+    await open(page, "/ui/");
+    await openSettings(page);
+    const row = page.locator(".setwin .settings__row", { hasText: t("identity.key") });
+    await row.getByRole("button", { name: t("identity.menu"), exact: true }).click();
+    await page.getByRole("menuitem", { name: t("identity.enter_key"), exact: true }).click();
+    const dialog = page.locator(".modal__in");
+    await dialog.waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "83-key-enter", { dialog: await box(dialog) });
+    await dialog.getByRole("button", { name: t("identity.words"), exact: true }).click();
+    const field = dialog.getByRole("textbox", { name: t("identity.words"), exact: true });
+    await field.fill(`${"abandon ".repeat(11)}about`);
+    await field.blur();
+    await dialog.getByRole("status").waitFor();
+    await shot(page, "83-key-enter-found", { dialog: await box(dialog) });
+    await dialog.getByRole("button", { name: t("identity.cancel"), exact: true }).click();
   },
   // 41. сцена диктовки с постоянной громкостью: тишина, тихий голос, громкий — тяга к ядру видна на одном кадре
   ...Object.fromEntries(
@@ -4536,6 +6107,69 @@ const scenes = {
       },
     ]),
   ),
+  // last: a crystal with the built-in «Исследование» (its own kinds, in Russian, and the picker of its link)
+  async "99-lab-kinds"(page) {
+    await open(page, "/ui/");
+    await labCrystal(page);
+    await openKinds(page, LAB);
+    await shot(page, "99-lab-kinds");
+  },
+  async "99-lab-experiment-form"(page) {
+    await open(page, "/ui/");
+    const lab = await labCrystal(page);
+    await open(page, `/ui/new?kind=experiment&crystal=${lab}`);
+    await page.locator(".prop").filter({ hasText: "проверяет" }).waitFor();
+    await shot(page, "99-lab-experiment-form");
+  },
+  // «Проект» joins the crystal's kinds: the preview adds, it removes nothing
+  async "99-lab-wizard-join"(page) {
+    await open(page, "/ui/");
+    await labCrystal(page);
+    await openStorage(page);
+    const row = page.locator(".cryrow__item").filter({ hasText: LAB });
+    await row.getByRole("button", { name: t("ontology.title") }).click();
+    const wizard = page.getByRole("region", { name: t("ontology.title") });
+    await wizard.waitFor();
+    await wizard.getByRole("button", { name: new RegExp(`${t("ontology.source")}$`) }).click();
+    await page.locator('.crymenu [role="option"]:has([data-value="project"])').click();
+    await wizard.getByRole("button", { name: t("ontology.preview") }).click();
+    await wizard.getByRole("button", { name: t("ontology.apply") }).waitFor();
+    await wizard.scrollIntoViewIfNeeded();
+    await shot(page, "99-lab-wizard-join");
+  },
+  // net-8: the bare page a stranger opens by a crystal link (/about#<code>), without sign-in; then a closed link
+  async "99-about-link"(page) {
+    const code = "YWJvdXQtbGluay1mb3ItdWktcmV2aWV3LTAxMjM0NTY3";
+    let open = true;
+    await page.route("**/api/v1/about/look", (route) =>
+      open
+        ? route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              crystal: { id: "01938a4c-0000-7000-8000-000000000003", name: "Метеостанция" },
+              about: "Наблюдения за ветром и осадками на площадке у реки, приборы и их поверка.",
+              topics: ["ветер", "осадки", "поверка приборов"],
+              records: 410,
+              moved: null,
+              features: ["asks"],
+              key_sets: [],
+            }),
+          })
+        : route.fulfill(problemJson(404, "not_found")),
+    );
+    await page.goto(`${base}/about#${code}`);
+    await page.locator(".signin__box .title").waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "99-about-link", { codeInUrl: page.url().includes(code) });
+    open = false;
+    // the page takes the code from the address at once: open it anew, as a second visitor would
+    await page.goto("about:blank");
+    await page.goto(`${base}/about#${code}`);
+    await page.getByRole("alert").waitFor();
+    await shot(page, "99-about-link-closed");
+    await page.unroute("**/api/v1/about/look");
+  },
 };
 
 const problemJson = (status, code) => ({
@@ -4805,7 +6439,10 @@ const MEMORY = {
 
 /** Панель Каталиста с доступным Claude Code (в CI клиента нет: /chat/* подменены). reports — библиотека ревизий
  * с одним отчётом. Возвращает панель. */
-async function catalystChat(page, { reports = false, stopped = false, waiting = false, items = null } = {}) {
+async function catalystChat(
+  page,
+  { reports = false, stopped = false, waiting = false, items = null, turns = [] } = {},
+) {
   const json = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
   const agent = (slot, source) => ({
     slot,
@@ -4834,7 +6471,9 @@ async function catalystChat(page, { reports = false, stopped = false, waiting = 
   );
   // items — история Каталиста в одной беседе (задачи с вопросом, ожиданием, повторённой попыткой)
   const now = new Date().toISOString();
-  const threads = items ? [{ id: QUESTION_THREAD, title: "Каталист", created_at: now, updated_at: now }] : [];
+  // turns — ответы чата в той же беседе (новости карточками)
+  const own = !!items || turns.length > 0;
+  const threads = own ? [{ id: QUESTION_THREAD, title: "Каталист", created_at: now, updated_at: now }] : [];
   // a later route wins over an earlier one: called again on the same page, the new history is shown
   await page.route(
     (url) => url.pathname.endsWith("/api/v1/chat/threads/linker"),
@@ -4842,12 +6481,12 @@ async function catalystChat(page, { reports = false, stopped = false, waiting = 
   );
   await page.route(
     (url) => url.pathname.endsWith("/api/v1/chat/conversations/linker"),
-    (route) => route.fulfill(json({ thread: items ? QUESTION_THREAD : null, turns: [] })),
+    (route) => route.fulfill(json({ thread: own ? QUESTION_THREAD : null, turns })),
   );
-  if (items) {
+  if (own) {
     await page.route(
       (url) => url.pathname.endsWith(`/api/v1/catalyst/dialogue/threads/${QUESTION_THREAD}`),
-      (route) => route.fulfill(json({ items })),
+      (route) => route.fulfill(json({ items: items ?? [] })),
     );
   }
   if (reports) {
@@ -5044,6 +6683,15 @@ async function teamWorkRecords(page) {
 }
 
 async function kindsMock(page, crystal, allowed) {
+  // the made-up cloud crystal has no ontology on this service: its kinds are those of the main crystal
+  await page.route(
+    (u) => u.pathname === "/api/v1/vocab/kind" && u.searchParams.get("crystal") === crystal,
+    async (route) => {
+      const url = new URL(route.request().url());
+      url.searchParams.delete("crystal");
+      await route.fulfill({ response: await route.fetch({ url: url.toString() }) });
+    },
+  );
   await page.route(
     (u) => u.pathname === `/api/v1/crystals/${crystal}/kinds`,
     (route) =>
@@ -5063,6 +6711,80 @@ async function kindsMock(page, crystal, allowed) {
 }
 
 /** Настройки → «Кристаллы» → значок «Виды записей» у кристалла name (null — у первого). */
+/** One open question of its own (no answer yet), made once per run. */
+let questionMade = null;
+async function openQuestion(page) {
+  if (questionMade) return questionMade;
+  questionMade = await page.evaluate(async () => {
+    const r = await fetch("/api/v1/submit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        proposals: [
+          {
+            target: "atom",
+            record_id: null,
+            payload: {
+              ref: "@q",
+              basis: "author",
+              kind: "question",
+              label: { ru: "Нужен ли навес над датчиком осадков?" },
+              summary_plain: { ru: "Снег забивает воронку датчика." },
+            },
+          },
+        ],
+        links: [],
+      }),
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error(JSON.stringify(j).slice(0, 400));
+    return j.records[0].ref;
+  });
+  return questionMade;
+}
+
+/** The crystal «Лаборатория» with the built-in «Исследование», made once per run. */
+const LAB = "Лаборатория";
+let labMade = null;
+async function labCrystal(page) {
+  if (labMade) return labMade;
+  labMade = await page.evaluate(async () => {
+    const call = async (path, body) => {
+      const r = await fetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error(`${path}: ${JSON.stringify(j).slice(0, 300)}`);
+      return j;
+    };
+    const { id } = await call("/api/v1/crystals", { name: "Лаборатория" });
+    const root = `/api/v1/crystals/${id}/ontology`;
+    const { preview } = await call(`${root}/preview`, { builtin: "research" });
+    await call(`${root}/apply`, { preview });
+    await call("/api/v1/submit", {
+      proposals: [
+        {
+          target: "atom",
+          record_id: null,
+          payload: {
+            ref: "@h",
+            basis: "author",
+            kind: "hypothesis",
+            label: { ru: "Навес снижает ошибку датчика зимой" },
+            summary_plain: { ru: "Навес снижает ошибку датчика зимой." },
+          },
+        },
+      ],
+      links: [],
+      crystal: id,
+    });
+    return id;
+  });
+  return labMade;
+}
+
 async function openKinds(page, name) {
   await open(page, "/ui/");
   await openSettings(page);
@@ -5244,11 +6966,11 @@ async function crystalStates(page) {
     reason: null,
   };
   const waiting = {
+    ...questionItem("provider_limit").job,
     id: "01938a4c-0000-7000-8000-0000000000e1",
-    version: 2,
-    state: "waiting_user",
-    proposal: null,
-    steps: [],
+    intent: "compare",
+    created: ahead(-5),
+    message: "Сравни две позиции о высоте мачты.",
   };
   // что сейчас отвечает служба: стадия хранителя, подключён ли он, задания
   const s = { activity: "idle", connected: true, jobs: [], running: [], model: null };
@@ -5498,12 +7220,44 @@ const STORAGE = {
   ),
 };
 
+// the scenes of the literature parts, after the others (literature-scenes/index.mjs)
+const literature = await literatureScenes({
+  base,
+  t,
+  open,
+  shot,
+  phone,
+  theme,
+  viewport: viewportName,
+  find,
+  // the cloud crystal of the team fakes (lit-32: the summary of a cloud crystal in its row of Settings)
+  team: { fake: fakeTeam, storage: openStorage, json, crystal: V_LAB },
+});
+Object.assign(scenes, literature.scenes);
+Object.assign(ONLY, literature.only);
+Object.assign(STORAGE, literature.storage);
+
+// tools/ui-review-parts.mjs runs the scenes in parts: REVIEW_LIST=<file> writes the names of the scenes there and
+// stops; REVIEW_SCENES=a,b runs only these (in their order here) and writes to ran.json the names it ran and the
+// names of all the scenes as the loop found them (a block that adds scenes after the list is then seen)
+if (process.env.REVIEW_LIST) {
+  writeFileSync(process.env.REVIEW_LIST, JSON.stringify(Object.keys(scenes)));
+  await browser.close();
+  process.exit(0);
+}
+const only = process.env.REVIEW_SCENES ? new Set(process.env.REVIEW_SCENES.split(",")) : null;
+const ran = [];
+const known = Object.keys(scenes);
 for (const [name, scene] of Object.entries(scenes)) {
+  if (only && !only.has(name)) continue;
+  ran.push(name);
   if (ONLY[name] && ONLY[name] !== viewportName) {
     report.skipped.push({ scene: name, reason: `only ${ONLY[name]}` });
     continue;
   }
-  const page = await newPage(STORAGE[name]);
+  // the notice «amemo больше не копирует файлы.» shows once: every other scene starts after it was closed
+  const notice = name.startsWith("lit01-update-notice") ? {} : { "amemo.remember.docs-notice": "1" };
+  const page = await newPage({ ...notice, ...STORAGE[name] });
   try {
     await scene(page);
   } catch (e) {
@@ -5519,7 +7273,7 @@ const write = (file, data) => writeFileSync(join(out, file), `${JSON.stringify(d
 report.shots = counter;
 report.slow = Object.fromEntries(slow);
 write("scenes.json", report);
-write("requests.json", [...gets].sort());
+write("requests.json", [...gets].filter((g) => !notTimed.has(g)).sort());
 write("backgrounds.json", { theme, viewport: viewportName, scenes: backgrounds });
 write("anchors.json", { theme, viewport: viewportName, size: device.viewport, ...anchors });
 write("layout-shift.json", {
@@ -5530,6 +7284,7 @@ write("layout-shift.json", {
   failures: layoutFailures,
 });
 if (textareaHeights) write("textarea-heights.json", { theme, viewport: viewportName, ...textareaHeights });
+if (only) write("ran.json", { ran, known });
 if (report.failed.length) {
   console.error(`не вышли сцены: ${report.failed.map((f) => f.scene).join(", ")}`);
   process.exitCode = 1;

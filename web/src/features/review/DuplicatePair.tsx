@@ -3,18 +3,20 @@
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import type { components } from "../../api/schema";
-import { creditName, formatDate } from "../../ui/format";
+import { formatDate } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
 import { StatusText } from "../../ui/StatusText";
 import { DistinctMark } from "../record/DistinctMarks";
 import { recordPath } from "../records/RecordList";
 import "./duplicate.css";
+import "../documents/i18n/load";
+import { CreditAuthor } from "../../ui/Author";
 
 type View = components["schemas"]["RecordView"];
 type Pair = components["schemas"]["DuplicatePair"];
 
-function Side({ view, keep }: { view: View; keep: boolean }) {
+function Side({ view, keep, pages }: { view: View; keep: boolean; pages?: number | null }) {
   const { t, i18n } = useTranslation();
   const p = view.payload as {
     label?: LangString;
@@ -31,8 +33,13 @@ function Side({ view, keep }: { view: View; keep: boolean }) {
       </h2>
       {!!p.aliases?.length && <p className="muted">{p.aliases.join(" · ")}</p>}
       <p className="muted dpair__meta">
-        <StatusText status={view.status} /> {creditName(view.credit, t)} ·{" "}
-        {formatDate(view.recorded_at, i18n.language)}
+        <StatusText status={view.status} />
+        {/* each part is whole: a line never begins with a dot of its own */}
+        <span>
+          <CreditAuthor credit={view.credit} />
+        </span>
+        <span>{formatDate(view.recorded_at, i18n.language)}</span>
+        {pages != null && <span>{t("docs.pair.pages", { n: pages })}</span>}
       </p>
       {text ? <p className="dpair__text">{text}</p> : <p className="muted">{t("record.no_body")}</p>}
     </section>
@@ -64,10 +71,16 @@ export function DuplicatePair({ pair, record, claim }: { pair: Pair; record: Vie
         />
       )}
       <div className="dpair__cols">
-        <Side view={pair.other} keep />
-        <Side view={record} keep={false} />
+        <Side view={pair.other} keep pages={pair.files?.pages[0]} />
+        <Side view={record} keep={false} pages={pair.files?.pages[1]} />
       </div>
       <ul className="dpair__cmp">
+        {pair.files?.other_file && (
+          <li>
+            <Icon name="dash" /> {t("source.state.other_file")}
+            {pair.files.differ != null && <> · {t("docs.pair.differ", { n: pair.files.differ })}</>}
+          </li>
+        )}
         {pair.same.length > 0 && (
           <li>
             <Icon name="check" /> {t("dup.same")}: {pair.same.map(field).join(", ")}

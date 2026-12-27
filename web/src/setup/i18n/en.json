@@ -25,7 +25,7 @@
   },
   "lang": {
     "title": "amemo language",
-    "lead": "Language of amemo and of hints for agents. Change it later in Settings.",
+    "lead": "Language of amemo and of hints for AI. Change it later in Settings.",
     "ru": "Русский",
     "en": "English"
   },
@@ -60,8 +60,8 @@
     }
   },
   "agents": {
-    "title": "Connect agents",
-    "lead": "amemo becomes your agent's memory.",
+    "title": "Connect programs",
+    "lead": "amemo becomes the memory of your AI.",
     "claude": "Claude app",
     "claudeNote": "The amemo server, skills and hooks for Cowork and Claude Code.",
     "opencode": "OpenCode",
@@ -82,7 +82,7 @@
       "store": "File store",
       "search": "Semantic search",
       "ocr": "Scan recognition",
-      "agents": "Connecting agents"
+      "agents": "Connecting programs"
     },
     "state": {
       "waiting": "waiting",
@@ -103,17 +103,17 @@
     "pause": "Pause",
     "play": "Play",
     "go": "Example {{n}}",
-    "map": "Atoms, objects and their links.",
+    "map": "Records, objects and their links.",
     "write": "One line: claim, source, page.",
     "source": "The quote highlighted on the PDF page.",
-    "review": "A person confirms or fixes an agent's proposals.",
+    "review": "A person confirms or fixes AI proposals.",
     "card": "Everything about a building, joint or material."
   },
   "done": {
     "title": "amemo is ready",
     "lead": "Where to start:",
-    "find": "Find — ask your agent or search in amemo.",
-    "write": "Write — ask your agent to remember a finding with its source.",
+    "find": "Find — ask your AI or search in amemo.",
+    "write": "Write — ask your AI to remember a finding with its source.",
     "check": "Check — confirm proposals in Review.",
     "shortcut": "Desktop shortcut",
     "autostart": "Start when I sign in to Windows",
@@ -145,7 +145,7 @@
     },
     "paused": {
       "title": "amemo is paused",
-      "lead": "Agents cannot see it for now."
+      "lead": "Programs cannot see it for now."
     },
     "retry": "Try again",
     "resume": "Resume",

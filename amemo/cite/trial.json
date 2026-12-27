@@ -1,0 +1,125 @@
+{
+ "about": "Five cards of the amemo test set (tests/fixtures/cite/cards.json) for the trial list of a new style (literature 8.7, step 5).",
+ "cards": [
+  {
+   "type": "article-journal",
+   "language": "en",
+   "author": [
+    {
+     "family": "Watson",
+     "given": "James D."
+    },
+    {
+     "family": "Crick",
+     "given": "Francis H. C."
+    }
+   ],
+   "title": "Molecular structure of nucleic acids: a structure for deoxyribose nucleic acid",
+   "container-title": "Nature",
+   "volume": "171",
+   "issue": "4356",
+   "page": "737-738",
+   "issued": {
+    "date-parts": [
+     [
+      1953,
+      4,
+      25
+     ]
+    ]
+   },
+   "DOI": "10.1038/171737a0"
+  },
+  {
+   "type": "book",
+   "language": "en",
+   "author": [
+    {
+     "family": "Goodfellow",
+     "given": "Ian"
+    },
+    {
+     "family": "Bengio",
+     "given": "Yoshua"
+    },
+    {
+     "family": "Courville",
+     "given": "Aaron"
+    }
+   ],
+   "title": "Deep learning",
+   "publisher-place": "Cambridge, MA",
+   "publisher": "MIT Press",
+   "issued": {
+    "date-parts": [
+     [
+      2016
+     ]
+    ]
+   },
+   "number-of-pages": "775",
+   "ISBN": "978-0-262-03561-3"
+  },
+  {
+   "type": "chapter",
+   "language": "en",
+   "author": [
+    {
+     "family": "Hoare",
+     "given": "C. A. R."
+    }
+   ],
+   "title": "Notes on data structuring",
+   "container-title": "Structured programming",
+   "publisher-place": "London",
+   "publisher": "Academic Press",
+   "issued": {
+    "date-parts": [
+     [
+      1972
+     ]
+    ]
+   },
+   "page": "83-174"
+  },
+  {
+   "type": "standard",
+   "language": "ru",
+   "number": "СП 20.13330.2016",
+   "title": "Нагрузки и воздействия",
+   "genre": "свод правил",
+   "publisher-place": "Москва",
+   "publisher": "Стандартинформ",
+   "issued": {
+    "date-parts": [
+     [
+      2018
+     ]
+    ]
+   },
+   "number-of-pages": "95"
+  },
+  {
+   "type": "article-journal",
+   "language": "ru",
+   "author": [
+    {
+     "family": "Колмогоров",
+     "given": "Андрей Николаевич"
+    }
+   ],
+   "title": "Локальная структура турбулентности в несжимаемой вязкой жидкости при очень больших числах Рейнольдса",
+   "container-title": "Доклады Академии наук СССР",
+   "volume": "30",
+   "issue": "4",
+   "page": "299-303",
+   "issued": {
+    "date-parts": [
+     [
+      1941
+     ]
+    ]
+   }
+  }
+ ]
+}

@@ -143,7 +143,7 @@ test("черновик модели: одна фраза, что исходна�
   ).toBeInTheDocument();
 });
 
-test("заменённая запись: полоса «Заменена отклонением» и цепочка замен одним запросом", async () => {
+test("заменённая запись: полоса «Заменено отклонением» и цепочка замен одним запросом", async () => {
   server.use(
     http.get("/api/v1/records/:ref/links", ({ params }) =>
       HttpResponse.json(
@@ -185,7 +185,7 @@ test("заменённая запись: полоса «Заменена отк�
     "/",
   );
   const bar = await screen.findByRole("note");
-  expect(bar).toHaveTextContent("Заменена отклонением:");
+  expect(bar).toHaveTextContent("Заменено отклонением:");
   const chain = await screen.findByRole("region", { name: "Цепочка замен" });
   const items = within(chain).getAllByRole("listitem");
   expect(items.map((x) => x.textContent)).toEqual([
@@ -421,7 +421,6 @@ test("доступность формы: поиск записи — combobox с
   );
   await renderWithApp(<DeviationForm />, "/new");
   const was = await screen.findByRole("combobox", { name: "Было" });
-  expect(was).toHaveAccessibleDescription("Запись или документ. Можно вписать текстом.");
   await user.type(was, "Анкер");
   expect(await screen.findByRole("listbox")).toBeInTheDocument();
   expect(was).toHaveAttribute("aria-expanded", "true");
@@ -532,4 +531,104 @@ test("«было» текстом в кристалле, где человек �
   } finally {
     rememberCrystal(null);
   }
+});
+
+const FILE_INPUT = {
+  was: { ref: "obj:019a0000-0000-7000-8000-000000000009", label: "схема.pdf" },
+  wasText: "",
+  failed: "Чертёж не учёл грунт.",
+  decided: "Бетонное основание.",
+  about: { ref: "atm:node", label: "Мачта" },
+  label: "",
+};
+
+test("«было» — файл: запись «документ» с одним названием и файлом-источником, supersedes к ней", () => {
+  const batch = deviationBatch(FILE_INPUT, "ru", "019a0000-0000-7000-8000-0000000000aa", {
+    version: 2,
+    digest: "abc",
+  });
+  // a document is an object kind: no page or quote is asked of its source, and it is never superseded
+  expect(batch.proposals.map((p) => p.payload.kind)).toEqual(["document", "deviation"]);
+  expect(batch.proposals[0]?.payload).toEqual({
+    ref: "@was",
+    kind: "document",
+    label: { ru: "схема.pdf" },
+    sources: [{ object: FILE_INPUT.was.ref, object_version: 2, digest: "abc" }],
+  });
+  expect(batch.links).toEqual([{ rel: "supersedes", src: "@x", dst: "@was" }]);
+  expect(batch.crystal).toBeUndefined();
+});
+
+test("«было» — файл, у которого уже есть запись «документ» в кристалле: она и есть «было», новой нет", () => {
+  const batch = deviationBatch(FILE_INPUT, "ru", null, { version: 2, digest: "abc" }, "atm:doc1");
+  expect(batch.proposals.map((p) => p.payload.kind)).toEqual(["deviation"]);
+  expect(batch.links).toEqual([{ rel: "supersedes", src: "@x", dst: "atm:doc1" }]);
+});
+
+test("«было» — файл в кристалле, где человек только читает: форма говорит это до «Запомнить»", async () => {
+  const TEAM = "0193b7c2-0000-7000-8000-0000000000d4";
+  const OBJ = "019a0000-0000-7000-8000-00000000000a";
+  db.crystals.push({
+    id: TEAM,
+    name: "Объект Г",
+    main: false,
+    created_at: "2026-12-14T09:00:00Z",
+    remote: {
+      name: "team-d",
+      url: "https://team.example.org",
+      role: "reader",
+      sync: true,
+      state: "in_sync",
+      error: null,
+      unsent: 0,
+      rejected: 0,
+      diverged: 0,
+      parked: 0,
+      parked_reasons: [],
+      incomplete: [],
+      lost: 0,
+      synced_at: "2026-12-14T09:00:00Z",
+    },
+  });
+  server.use(
+    http.get(`/api/v1/objects/${OBJ}`, () =>
+      HttpResponse.json({
+        id: OBJ,
+        kind: "file",
+        original_name: "схема.pdf",
+        media_type: "application/pdf",
+        versions: [{ n: 1, digest: "abc", size: 10, recorded_at: "2026-12-14T09:00:00Z", cited_by: 0 }],
+        cited_by: [],
+      }),
+    ),
+  );
+  rememberCrystal(TEAM);
+  try {
+    await renderWithApp(<DeviationForm was={`obj:${OBJ}`} />, "/new");
+    expect(
+      await screen.findByText("В этот кристалл писать нельзя. Выберите другой или запись «Было»."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Запомнить" })).toHaveAttribute("aria-disabled", "true");
+  } finally {
+    rememberCrystal(null);
+  }
+});
+
+test("форма, открытая с файла: подставленное «Было» ещё не заполнение, «Не прошло» не красное", async () => {
+  const OBJ = "019a0000-0000-7000-8000-00000000000b";
+  server.use(
+    http.get(`/api/v1/objects/${OBJ}`, () =>
+      HttpResponse.json({
+        id: OBJ,
+        kind: "file",
+        original_name: "схема.pdf",
+        media_type: "application/pdf",
+        versions: [{ n: 1, digest: "abc", size: 10, recorded_at: "2026-12-14T09:00:00Z", cited_by: 0 }],
+        cited_by: [],
+      }),
+    ),
+  );
+  await renderWithApp(<DeviationForm was={`obj:${OBJ}`} />, "/new");
+  expect(await screen.findByText("схема.pdf")).toBeInTheDocument();
+  expect(screen.getByRole("textbox", { name: "Не прошло" })).not.toHaveAttribute("aria-invalid");
 });

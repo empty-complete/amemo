@@ -149,7 +149,7 @@ class Context:
     def store(self):
         from ..ocfl_store import ObjectStore
 
-        return ObjectStore(self.settings.data)
+        return ObjectStore(self.settings.data, self.settings.docs)
 
     def provider(self):
         """provider смыслового канала по AMEMO_BACKEND, как у службы; не выбирается — None (канал пропускается)."""

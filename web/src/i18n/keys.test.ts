@@ -2,16 +2,28 @@ import dialogueEn from "../features/chat/dialogue-i18n/en.json";
 import dialogueRu from "../features/chat/dialogue-i18n/ru.json";
 import chatEn from "../features/chat/i18n/en.json";
 import chatRu from "../features/chat/i18n/ru.json";
+import aboutEn from "../features/crystals/about/i18n/en.json";
+import aboutRu from "../features/crystals/about/i18n/ru.json";
 import crystalsEn from "../features/crystals/i18n/en.json";
 import crystalsRu from "../features/crystals/i18n/ru.json";
+import docsEn from "../features/documents/i18n/en.json";
+import docsRu from "../features/documents/i18n/ru.json";
 import keeperEn from "../features/keeper/i18n/en.json";
 import keeperRu from "../features/keeper/i18n/ru.json";
 import builderEn from "../features/keeper/team-i18n/en.json";
 import builderRu from "../features/keeper/team-i18n/ru.json";
+import liveEn from "../features/live/i18n/en.json";
+import liveRu from "../features/live/i18n/ru.json";
+import refsEn from "../features/references/i18n/en.json";
+import refsRu from "../features/references/i18n/ru.json";
 import reviewEn from "../features/review/i18n/en.json";
 import reviewRu from "../features/review/i18n/ru.json";
 import settingsEn from "../features/settings/i18n/en.json";
 import settingsRu from "../features/settings/i18n/ru.json";
+import stylesEn from "../features/styles/i18n/en.json";
+import stylesRu from "../features/styles/i18n/ru.json";
+import zoteroEn from "../features/zotero/i18n/en.json";
+import zoteroRu from "../features/zotero/i18n/ru.json";
 import en from "./en.json";
 import ru from "./ru.json";
 
@@ -27,9 +39,27 @@ test("ru и en имеют одинаковые ключи", () => {
   expect(flat(dialogueEn).sort()).toEqual(flat(dialogueRu).sort());
   expect(flat(settingsEn).sort()).toEqual(flat(settingsRu).sort());
   expect(flat(reviewEn).sort()).toEqual(flat(reviewRu).sort());
-  const keys = [en, keeperEn, builderEn, chatEn, crystalsEn, settingsEn, reviewEn].flatMap((bundle) =>
-    flat(bundle),
-  );
+  expect(flat(docsEn).sort()).toEqual(flat(docsRu).sort());
+  expect(flat(refsEn).sort()).toEqual(flat(refsRu).sort());
+  expect(flat(stylesEn).sort()).toEqual(flat(stylesRu).sort());
+  expect(flat(zoteroEn).sort()).toEqual(flat(zoteroRu).sort());
+  expect(flat(liveEn).sort()).toEqual(flat(liveRu).sort());
+  expect(flat(aboutEn).sort()).toEqual(flat(aboutRu).sort());
+  const keys = [
+    en,
+    keeperEn,
+    builderEn,
+    chatEn,
+    crystalsEn,
+    settingsEn,
+    reviewEn,
+    docsEn,
+    liveEn,
+    stylesEn,
+    aboutEn,
+    zoteroEn,
+    refsEn,
+  ].flatMap((bundle) => flat(bundle));
   expect(new Set(keys).size).toBe(keys.length);
 });
 

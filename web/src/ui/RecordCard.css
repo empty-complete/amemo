@@ -51,6 +51,13 @@ a.reccard:focus-visible {
   -webkit-line-clamp: 2;
   line-clamp: 2;
 }
+.reccard__event {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--t-meta);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .reccard__meta {
   display: flex;
   align-items: center;

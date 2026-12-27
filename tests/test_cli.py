@@ -138,6 +138,28 @@ def test_init_prepares_base_and_store_and_is_repeatable(run, pg, tmp_path):
     assert code == 0 and first["base_id"] in out and "Migrations applied: 0" in out
 
 
+def test_init_new_store_forgets_the_copies_that_are_gone(run, pg, tmp_path, docs):
+    """Reading copies-send-6: after the store is lost, amemo init --new-store takes away the rows of copies that are
+    gone, so a full backup leaves their files outside instead of demanding them for ever."""
+    from amemo import copies
+    from amemo.ocfl_store import ObjectStore
+    db.prepare(pg)
+    store = ObjectStore(tmp_path / "objects", docs)
+    v = objects.ingest(pg, store, docs, "Заметки/узел.md", agent="person:ann")
+    objects.init_store(pg, store)
+    store.add_version(v.object_id, 1, docs / "Заметки" / "узел.md", "узел.md", v.digest, user="person:ann",
+                      message="amemo 0.1.0a18")
+    assert copies.note_existing(pg, store) == 1
+    shutil.rmtree(store.root)
+    code, _, err = run("init", "--new-store")
+    assert code == 0, err
+    assert pg.execute("SELECT count(*) FROM object_copy").fetchone() == (0,)
+    have = ObjectStore(store.root)
+    kept, outside, _ = backup._split_versions(pg, have, backup._file_versions(pg), ObjectStore(store.root, docs))
+    kept, outside = backup._required(pg, have, kept, outside)
+    assert v.digest not in {x["digest"] for x in kept} and v.digest in {x["digest"] for x in outside}
+
+
 def test_init_with_dsn_saves_config_0600(run, dsn, tmp_path):
     code, out, _ = run("init", "--dsn", dsn, "--json", extra={"AMEMO_DSN": None})
     assert code == 0
@@ -193,7 +215,7 @@ def test_init_asks_about_ocr_in_a_terminal(run, pg, tmp_path, monkeypatch, answe
 
 
 def test_init_refuses_empty_store_of_a_base_with_files(run, kb, store, docs, tmp_path):
-    objects.ingest(kb, store, docs, "Заметки/узел.md", agent=PERSON)
+    copied(kb, store, docs)
     shutil.rmtree(tmp_path / "objects")
     (tmp_path / "objects").mkdir()                               # пустой том на месте хранилища
     code, _, err = run("init")
@@ -235,6 +257,7 @@ def test_diagnostic_help_in_english(command, expected, tmp_path, capsys):
 
 def test_doctor(run, base, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)                                  # не корень git: проекта для агентов нет
+    assert run("init")[0] == 0                                   # файлы на месте: корень хранилища делает init
     code, out, _ = run("doctor", "--json")
     report = js(out)
     assert code == 0 and report["ok"]
@@ -272,10 +295,21 @@ def test_doctor_plain_report_preserves_user_text(run, env, kb, tmp_path, doctor_
 def test_doctor_reports_missing_store_of_a_base_with_files(run, kb, store, docs, tmp_path):
     code, out, _ = run("doctor", "--json")
     assert code == 0 and {c["name"]: c["status"] for c in js(out)["checks"]}["хранилище"] == "warn"   # ещё нет
-    objects.ingest(kb, store, docs, "Заметки/узел.md", agent=PERSON)
+    copied(kb, store, docs)
     shutil.rmtree(tmp_path / "objects")
     code, out, _ = run("doctor")
     assert code == 1 and "FAIL  file store" in out
+
+
+def copied(kb, store, docs, name="Заметки/узел.md"):
+    """База как после 0.1.0a18: у версии есть копия в хранилище, а файл на месте потом изменён — без хранилища версии
+    больше нигде нет (lit-1 копий не делает, поэтому копия кладётся здесь)."""
+    version = objects.ingest(kb, store, docs, name, agent=PERSON)
+    kb.execute("DELETE FROM meta WHERE key = 'files_in_place'")     # 0.1.0a18 did not know this mark
+    store.init(create=True)
+    store.add_version(version.object_id, 1, docs / name, "узел.md", version.digest, user=PERSON, message="0.1.0a18")
+    (docs / name).write_text("# Узел\n\nДругая редакция.\n", encoding="utf-8")
+    return version
 
 
 def base_id_of(report) -> str:
@@ -871,10 +905,21 @@ def test_backup_create_list_verify_restore(run, pgdb, tmp_path, monkeypatch):
     folder = tmp_path / "копии"
     extra = {"AMEMO_DSN": source, "AMEMO_BACKUPS": str(folder)}
     assert run("backup", "list", extra=extra)[:2] == (0, f"No backups in {folder}.\n")
+    from amemo import identity, keyfile, keys
+    with db.connect(source) as conn:                     # личный ключ есть: его секрета в копии быть не должно
+        keyfile.make(conn, tmp_path / "state", identity.ensure(conn, "person:ann"))
+    person = json.loads((keyfile.folder(tmp_path / "state") / keyfile.NAME).read_text(encoding="utf-8"))["person"]
+    secret = keys.unb64url(person["secret"])
     code, out, err = run("backup", "create", extra=extra)
     assert code == 0 and "Backup created" in out, err
+    assert backup.KEYS_NOTE in err and not list(folder.rglob("person.json"))   # <state>/keys в копию не идёт
     printed = Path(out.split("Backup created: ", 1)[1].splitlines()[0])   # сама копия, не папка
     assert printed.parent == folder and printed.suffix == ".dump" and printed.is_file()
+    assert f"amemo backup restore {printed.with_suffix('.json')}" in out
+    for copied in folder.rglob("*"):
+        if copied.is_file():
+            body = copied.read_bytes()
+            assert secret not in body and person["secret"].encode() not in body and secret.hex().encode() not in body
     code, out, err = run("backup", "list", extra=extra)
     assert code == 0 and " bytes" in out, err
     code, out, err = run("backup", "create", "--json", extra={"AMEMO_DSN": source})
@@ -885,7 +930,7 @@ def test_backup_create_list_verify_restore(run, pgdb, tmp_path, monkeypatch):
     code, out, err = run("backup", "verify", made["manifest"], extra={"AMEMO_DSN": source})
     assert code == 0, err
     assert "Backup verified" in out and "no search probe" in out
-    code, out, err = run("backup", "restore", made["manifest"], extra={"AMEMO_DSN": pgdb()})
+    code, out, err = run("backup", "restore", made["dump"], extra={"AMEMO_DSN": pgdb()})   # the .dump finds its .json
     assert code == 0 and f"Restored database {made['base_id']}" in out, err
     code, out, err = run("backup", "restore", made["manifest"], "--json", extra={"AMEMO_DSN": target})
     assert code == 0, err

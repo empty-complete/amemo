@@ -229,6 +229,8 @@
   }
   .sidebar[data-rail] .sidebar__content {
     overflow: visible;
+    margin-right: 0;
+    padding-right: 0;
   }
   .sidebar[data-rail] .sidebar__library-rail {
     display: block;
@@ -307,6 +309,11 @@
   .sidebar[data-open] {
     height: calc(100dvh - var(--bar-h) - var(--status-height, 0px));
   }
+  /* the library is as tall as its tree: the whole menu scrolls, and what stands below it never lies on its rows */
+  .library {
+    flex: none;
+    min-height: 0;
+  }
   .sidebar__top,
   .sidebargrip {
     display: none;
@@ -316,14 +323,22 @@
 .library__keeper {
   margin-top: var(--s-2xs);
 }
+/* the mark is its own column after the cut name, before the count */
+.sidebar .crystal-branch a:has(> .syncmark) {
+  grid-template-columns: 16px minmax(0, 1fr) auto auto;
+}
 .syncmark {
   display: inline-flex;
-  margin-left: var(--s-2xs);
-  vertical-align: -1px;
+  color: var(--muted);
+}
+.syncmark[data-tone="ok"] {
+  color: var(--success);
+}
+.syncmark[data-tone="wait"] {
   color: var(--warning);
 }
-.syncmark[data-state="in_sync"] {
-  color: var(--success);
+.syncmark[data-tone="bad"] {
+  color: var(--danger);
 }
 .sidebar .syncmark svg {
   color: inherit;
@@ -352,4 +367,11 @@
   overflow: hidden;
   font-size: 0;
   line-height: 0;
+}
+
+/* narrow windows show «Изменения» in the list of sections (show-s) */
+@media (max-width: 60rem) {
+  .sidebar__changes {
+    display: none;
+  }
 }

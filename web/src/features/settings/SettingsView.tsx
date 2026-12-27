@@ -3,10 +3,11 @@
 import { Button } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { lazy, type ReactNode, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
+import { lazy, type ReactNode, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { ComboBox, Input, ListBox, ListBoxItem, Popover } from "react-aria-components";
 import { useTranslation } from "react-i18next";
-import { auth, useAuthToken } from "../../api/auth";
-import { errorText } from "../../api/errors";
+import { useAuthToken } from "../../api/auth";
+import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { changeLocale, i18n, type Locale } from "../../app/i18n";
@@ -31,14 +32,18 @@ import { ConnectionsSection } from "../connections/ConnectionsSection";
 import { useCanConnect } from "../connections/connections";
 import { useMigrationOpen } from "../crystals/migrationView";
 import { personKinds, sentence } from "../kinds/shown";
+import Card from "../people/Card";
+import People from "../people/People";
 import { SpeechSection } from "../speech/SpeechSection";
 import { usagePolling, useUsagePolling } from "../statusbar/usage";
+import StylesSection from "../styles/StylesSection";
 import { TeamSection } from "../team/lazy";
 import { UpdatesSection } from "../updates/UpdatesSection";
 import { useMentionKind } from "../write/mentionKind";
 import { CrystalsSection } from "./CrystalsSection";
 import { DocumentSettings } from "./DocumentSettings";
-import { PersonId } from "./PersonId";
+import { Identity, ServerKeyLine } from "./identity/Identity";
+import { Leave } from "./Leave";
 import { useProfileName } from "./profile";
 import { Row, Switch } from "./Row";
 import {
@@ -46,15 +51,22 @@ import {
   CORE_PLUGINS,
   type CorePlugin,
   MY_KINDS,
+  ONTOLOGY_LIBRARY,
   setCorePlugin,
   settingsWindow,
+  teamOf,
   useCorePlugin,
 } from "./store";
 import { TagsSection } from "./TagsSection";
 import "./settings.css";
 // strings of the identity and project rows: a small bundle of the lazy settings chunk
+import "../palette/palette.css";
 import "./i18n/load";
 
+// Zotero (literature, lit-34a): optional, its section and texts load only when the section is shown
+const ZoteroSection = lazy(() =>
+  import("../zotero/ZoteroSection").then((m) => ({ default: m.ZoteroSection })),
+);
 const KindDrawer = lazy(() => import("../kinds/KindDrawer").then((m) => ({ default: m.KindDrawer })));
 const KeeperSettings = lazy(() =>
   import("../keeper/KeeperSettings").then((m) => ({ default: m.KeeperSettings })),
@@ -72,6 +84,10 @@ function DisplayName() {
   const [text, setText] = useState<string | null>(null);
   const [error, setError] = useState("");
   const shown = text ?? profile.value;
+  // a cloud crystal is connected: a changed name goes there too, and the line says so before it is saved
+  const crystals = useQuery({ ...q.crystals(), enabled: profile.editable && !profile.server });
+  const cloud = !!crystals.data?.crystals.some((c) => c.remote);
+  const everywhere = cloud && text !== null && !!text.trim() && text.trim() !== profile.saved;
   const save = async (explicit: boolean) => {
     const draft = text ?? (explicit && profile.pending ? profile.pending : null);
     if (draft === null) return;
@@ -82,14 +98,25 @@ function DisplayName() {
       return;
     }
     try {
-      await profile.setName(next);
+      await profile.setName(next, everywhere);
       setText(null);
       setError("");
     } catch (e) {
-      setError(errorText(e, t("region.offline")));
+      // a hidden character: one short line without its code (the code stays in the service log); another refusal
+      // of the name itself (400): in the words of the field, not a common error
+      setError(
+        e instanceof ApiError && e.code === "hidden_character"
+          ? t("join.hidden")
+          : e instanceof ApiError && e.status === 400
+            ? t("join.bad_name")
+            : errorText(e, t("region.offline")),
+      );
     }
   };
-  const note = error || (profile.pending && text === null ? t("settings.name_pending") : "");
+  const note =
+    error ||
+    (everywhere ? t("settings.name_everywhere") : "") ||
+    (profile.pending && text === null ? t("settings.name_pending") : "");
   return (
     <span className="settings__name">
       <input
@@ -185,47 +212,56 @@ function EffectsSelect() {
   );
 }
 
-/** Папка для новых записей этого интерфейса: путь, пусто — корень; подсказки — уже заведённые папки.
- * Сохраняется по Enter и при уходе из поля. */
+/** Папка для новых записей этого интерфейса: путь, пусто — корень; подсказки — уже заведённые папки (общий список
+ * подсказок, не системный). Сохраняется по Enter, выбором подсказки и при уходе из поля. */
 function NewInField() {
   const { t } = useTranslation();
   const [newIn, setNewIn] = useNewNoteFolder();
   const [text, setText] = useState(newIn);
   const tree = useQuery(q.folders());
-  const list = useId();
-  const save = () => {
-    const path = text
+  const tidy = (value: string) =>
+    value
       .split("/")
       .map((x) => x.trim())
       .filter(Boolean)
       .join("/");
+  const save = (value = text) => {
+    const path = tidy(value);
     setText(path);
     if (path !== newIn) setNewIn(path);
   };
+  const needle = text.trim().toLowerCase();
+  const paths = flat(tree.data?.folders ?? []).filter((p) => !needle || p.toLowerCase().includes(needle));
   return (
-    <>
-      <input
+    <ComboBox
+      aria-label={t("settings.new_in")}
+      inputValue={text}
+      onInputChange={setText}
+      allowsCustomValue
+      menuTrigger="focus"
+      onSelectionChange={(key) => {
+        if (key != null) save(String(key));
+      }}
+    >
+      <Input
         className="fld"
-        aria-label={t("settings.new_in")}
-        list={list}
-        value={text}
         placeholder={t("settings.new_in_root")}
         spellCheck={false}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={save}
+        onBlur={() => save()}
         onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            save();
-          }
+          if (e.key === "Enter") save();
         }}
       />
-      <datalist id={list}>
-        {flat(tree.data?.folders ?? []).map((p) => (
-          <option key={p} value={p} />
-        ))}
-      </datalist>
-    </>
+      <Popover className="palette" placement="bottom start">
+        <ListBox className="palette__list">
+          {paths.map((p) => (
+            <ListBoxItem key={p} id={p} textValue={p} className="palette__opt">
+              <span className="palette__label">{p}</span>
+            </ListBoxItem>
+          ))}
+        </ListBox>
+      </Popover>
+    </ComboBox>
   );
 }
 
@@ -274,13 +310,7 @@ function About() {
           <dd>{session.data.amem_version}</dd>
         </dl>
       )}
-      {token && (
-        <div className="settings__leave">
-          <Button variant="outline" onPress={() => auth.clear()}>
-            {t("signin.leave")}
-          </Button>
-        </div>
-      )}
+      {token && <Leave onServer={!!session.data && !session.data.local && !!session.data.role} />}
     </>
   );
 }
@@ -298,7 +328,7 @@ function CoreToggle({ id }: { id: CorePlugin }) {
   return <Switch label={t(`settings.core.${id}`)} checked={on} onChange={(v) => setCorePlugin(id, v)} />;
 }
 
-/** Виды атомов списком, как в Orca: имя, число записей, переход к выборке. Служебные виды пакетов без записей
+/** Виды записей списком, как в Orca: имя, число записей, переход к выборке. Служебные виды пакетов без записей
  * скрыты (kinds/shown.ts); свои виды правятся в «Мои виды». */
 function KindRows({ onMine }: { onMine: () => void }) {
   const { t } = useTranslation();
@@ -379,11 +409,21 @@ function Hotkeys() {
     [`${MOD}K`, t("settings.key_search")],
     ["Shift+C", t("settings.key_collapse")],
   ];
+  // the keys of «Проверка» work only on its page
+  const review: [string, string][] = [
+    ["J", t("settings.key_review_next")],
+    ["K", t("settings.key_review_previous")],
+    ["Y", t("settings.key_review_accept")],
+    ["N", t("settings.key_review_refuse")],
+    ["A", t("settings.key_review_advice")],
+    ["S", t("settings.key_review_skip")],
+  ];
   const rows: [string, string][] = [
     ...[...registry.commands.values()]
       .filter((c) => c.keys)
       .map((c) => [c.keys ?? "", c.title[lang]] as [string, string]),
     ...editor,
+    ...review,
   ];
   return (
     <table className="settings__keys">
@@ -426,6 +466,19 @@ type Item = {
   render: () => ReactNode;
 };
 type Section = { id: string; icon: IconName; title: string; items: Item[] };
+
+/** «О кристалле»: the crystal's records, documents, packs, backups and version, on the page /base. */
+function AboutCrystal() {
+  const { t } = useTranslation();
+  // the migration from Obsidian is a page of its own: nothing foreign under it
+  if (useMigrationOpen()) return null;
+  return (
+    <Link className="settings__item" to="/base" onClick={() => settingsWindow.close()}>
+      <span>{t("nav.base")}</span>
+      <Icon name="chev" size={13} />
+    </Link>
+  );
+}
 
 /** The import and export block under the crystals; it steps aside while the migration from Obsidian is open. */
 function BundlesBeside() {
@@ -474,15 +527,42 @@ function useSections(onMine: () => void): Section[] {
           ),
           render: () => <DisplayName />,
         },
-        // one wide row with the adopt form under it; only the person of their own service has it
+        // «Мой id» and «Личный ключ» (net-5): only the person of their own amemo; a server page says one line
         ...(session.data?.agent.startsWith("person:") && session.data.local
-          ? [{ id: "person-id", label: t("settings.id"), wide: true, render: () => <PersonId /> }]
-          : []),
+          ? [
+              {
+                id: "person-key",
+                label: t("identity.key"),
+                hint: t("identity.my_id"),
+                wide: true,
+                render: () => <Identity />,
+              },
+              // «Визитка» (net-12): under «Мой id» and «Личный ключ»
+              {
+                id: "person-card",
+                label: t("settings.card"),
+                render: () => <Card name={session.data?.person?.name ?? ""} />,
+              },
+            ]
+          : session.data?.role
+            ? [{ id: "person-key", label: t("identity.key"), render: () => <ServerKeyLine /> }]
+            : []),
         { id: "language", label: t("settings.language"), render: () => <Language /> },
         { id: "updates", label: t("updates.title"), wide: true, render: () => <UpdatesSection /> },
         { id: "about", label: t("settings.s_about"), wide: true, render: () => <About /> },
       ],
     },
+    // «Люди» (net-4): after «Профиль», only for the person of their own app — decisions about others stay here
+    ...(session.data?.agent.startsWith("person:") && session.data.local && !session.data.role
+      ? [
+          {
+            id: "people",
+            icon: "team" as IconName,
+            title: t("settings.s_people"),
+            items: [{ id: "people", label: t("settings.s_people"), wide: true, render: () => <People /> }],
+          },
+        ]
+      : []),
     {
       id: "speech",
       icon: "mic",
@@ -526,6 +606,23 @@ function useSections(onMine: () => void): Section[] {
       ],
     },
     {
+      id: "zotero",
+      icon: "archive",
+      title: "Zotero",
+      items: [
+        {
+          id: "zotero",
+          label: "Zotero",
+          bare: true,
+          render: () => (
+            <Suspense fallback={<RegionState state="loading" />}>
+              <ZoteroSection />
+            </Suspense>
+          ),
+        },
+      ],
+    },
+    {
       id: "kinds",
       icon: "stack",
       title: t("catalogue.title"),
@@ -548,6 +645,12 @@ function useSections(onMine: () => void): Section[] {
       ],
     },
     {
+      id: "styles",
+      icon: "text",
+      title: t("styles.title"),
+      items: [{ id: "styles", label: t("styles.title"), wide: true, render: () => <StylesSection /> }],
+    },
+    {
       id: "storage",
       icon: "crystal",
       title: t("settings.s_storage"),
@@ -558,6 +661,13 @@ function useSections(onMine: () => void): Section[] {
           hint: `${t("crystals.create")} ${t("crystals.rename")} ${t("crystals.merge")}`,
           wide: true,
           render: () => <CrystalsSection />,
+        },
+        {
+          id: "about",
+          label: t("nav.base"),
+          hint: `${t("basepage.details")} ${t("settings.s_bundles")}`,
+          bare: true,
+          render: () => <AboutCrystal />,
         },
         {
           id: "bundles",
@@ -683,7 +793,7 @@ function useStrip(current: string) {
 /** Настройки: поиск по подписям и пояснениям всех разделов; без поиска — выбранный раздел. */
 export function SettingsView({ initial = "profile", titleId }: { initial?: string; titleId?: string }) {
   const { t } = useTranslation();
-  // «Мои виды» — a page inside the «Виды атомов» section, with the way back; MY_KINDS opens straight on it
+  // «Мои виды» — a page inside the «Виды записей» section, with the way back; MY_KINDS opens straight on it
   const [mine, setMine] = useState(initial === MY_KINDS);
   const sections = useSections(() => setMine(true));
   const [current, setCurrent] = useState(() => {
@@ -694,11 +804,15 @@ export function SettingsView({ initial = "profile", titleId }: { initial?: strin
           ? "kinds"
           : initial === CLOUD_CHATS
             ? "connections"
-            : initial; // прежние разделы
+            : initial === ONTOLOGY_LIBRARY || initial.startsWith(teamOf(""))
+              ? "storage"
+              : initial; // прежние разделы
     return sections.some((x) => x.id === start) ? start : "profile";
   });
   const [query, setQuery] = useState("");
   const strip = useStrip(current);
+  // while the migration is open its own heading «Переезд из …» heads the page; «Кристаллы» stays for the screen reader
+  const migrating = useMigrationOpen();
   const body = useRef<HTMLDivElement>(null);
   // a new section starts at its top: the scroll of the previous one would hide its first rows under the strip
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the shown section changes
@@ -723,7 +837,8 @@ export function SettingsView({ initial = "profile", titleId }: { initial?: strin
           className="fld"
           type="search"
           aria-label={t("settings.search")}
-          placeholder={t("settings.search")}
+          // the full words are the name; the column is too narrow for them as a placeholder
+          placeholder={t("settings.search_short")}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
@@ -769,7 +884,12 @@ export function SettingsView({ initial = "profile", titleId }: { initial?: strin
               className="settings__group"
               aria-labelledby={i === 0 && titleId ? titleId : `set-${x.id}`}
             >
-              <h2 id={i === 0 && titleId ? titleId : `set-${x.id}`}>{x.title}</h2>
+              <h2
+                id={i === 0 && titleId ? titleId : `set-${x.id}`}
+                className={migrating && x.id === "storage" ? "sr-only" : undefined}
+              >
+                {x.title}
+              </h2>
               {x.items.map((it) =>
                 it.bare ? (
                   <div key={it.id}>{it.render()}</div>

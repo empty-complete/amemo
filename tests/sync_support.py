@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from amemo import api, db, identity, sync, team
+from amemo import api, db, identity, person_keys, sync, team
 from amemo.ids import uuid7
 from amemo.ocfl_store import ObjectStore
 
@@ -75,25 +75,32 @@ class Member:
         return sync.exchange(self.conn, self.name, self.transport, store=self.store)
 
 
-def publish(member: "Member", refs, *, with_links: bool = False) -> dict:
-    """Publish as the window does: the preview first, then the click with its digest (required, amemo.outgoing)."""
+def publish(member: "Member", refs, *, with_links: bool = False, files: bool = False) -> dict:
+    """Publish as the window does: the preview first, then the click with its digest (required, amemo.outgoing).
+    files — every tick «Отправить файл» on (lit-31; off by default, as in the window)."""
     refs = [r if str(r).startswith("atm:") else f"atm:{r}" for r in refs]
     preview = sync.publish_preview(member.conn, member.name, refs)
+    choice = None
+    if files:
+        choice = {d: True for item in preview["outgoing"] for f in item["files"] for d in f.get("digests") or ()}
+        preview = sync.publish_preview(member.conn, member.name, refs, files=choice)
     return sync.publish(member.conn, member.name, refs, with_links=with_links, agent=member.agent,
-                        digest=preview["digest_with_links" if with_links else "digest"])
+                        digest=preview["digest_with_links" if with_links else "digest"], files=choice)
 
 
 def doc(label: str, **extra) -> dict:
     return {"kind": "document", "label": {"ru": label}, **extra}
 
 
-def connect(server_kb, http, conn, tmp_path, who: str, *, role: str = "member") -> Member:
-    """Клиент: своя база, человек who, участник сервера с тем же uid, подключённый кристалл с синхронизацией."""
+def connect(server_kb, http, conn, tmp_path, who: str, *, role: str = "member", code: str | None = None,
+            device: str | None = None) -> Member:
+    """Клиент: своя база, человек who, участник сервера с тем же uid, подключённый кристалл с синхронизацией.
+    code — код приглашения (устройства: второй компьютер того же uid); без него — обычное с ролью role."""
     db.prepare(conn)
     agent = f"person:{who}"
     me = identity.show(conn, agent)
-    joined = team.join(server_kb, team.invite(server_kb, role=role)["code"], name=me["name"], uid=me["uid"],
-                       device=f"{who}-laptop")
+    joined = team.join(server_kb, code or team.invite(server_kb, role=role)["code"], name=me["name"], uid=me["uid"],
+                       device=device or f"{who}-laptop")
     crystal = team.crystal(server_kb)
     conn.execute("INSERT INTO remote (id, name, url, token, token_id, crystal, crystal_name, role, member, state) "
                  "VALUES (%s, 'team', 'http://127.0.0.1:8767', %s, %s, %s, %s, %s, %s, 'connected')",
@@ -102,7 +109,7 @@ def connect(server_kb, http, conn, tmp_path, who: str, *, role: str = "member") 
     transport = AppTransport(http, joined["token"])
     docs = tmp_path / f"docs-{who}"
     docs.mkdir(parents=True, exist_ok=True)
-    member = Member(conn, ObjectStore(tmp_path / f"objects-{who}"), transport, agent, me["uid"], docs=docs,
+    member = Member(conn, ObjectStore(tmp_path / f"objects-{who}", docs), transport, agent, me["uid"], docs=docs,
                     extra={"token_id": joined["token_id"]})
     sync.enable(conn, "team", transport, store=member.store)
     member.crystal = sync.get(conn, "team").crystal
@@ -113,8 +120,8 @@ def connect(server_kb, http, conn, tmp_path, who: str, *, role: str = "member") 
 @pytest.fixture
 def pg3(request, pg):
     """Третья чистая схема на том же сервере — второй участник."""
-    from conftest import _schema
-    with _schema(request.node.callspec.params["pg"]) as conn:
+    from conftest import third_schema
+    with third_schema(request) as conn:
         yield conn
 
 
@@ -126,6 +133,9 @@ def two(server_, world, kb, pg2, pg3, tmp_path, monkeypatch):
     b = connect(kb, http, pg3, tmp_path, "bella")
     by_conn = {id(a.conn): a.transport, id(b.conn): b.transport}
     monkeypatch.setattr(sync, "transport_for", lambda conn, name: by_conn[id(conn)])
+    # no folder of keys: a service started by another test of this process leaves its own in the module, and the first
+    # exchange would make a key there and sign
+    monkeypatch.setattr(person_keys, "HOME", [None])
     return {"server": kb, "http": http, "a": a, "b": b, "world": world}
 
 

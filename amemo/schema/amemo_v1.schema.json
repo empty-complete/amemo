@@ -141,6 +141,39 @@
           ],
           "description": "Основание значения без документа; при заданном basis источник не обязателен (has_source 1.1.0)."
         },
+        "bib": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Any"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Карточка документа: элемент CSL-JSON без id; имена типов и полей — CSL 1.0.2, type по умолчанию document. Только у записи вида document."
+        },
+        "bib_by": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Any"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Происхождение значений bib: имя поля → происхождение. Пишет служба, из тела агента не берётся."
+        },
+        "bib_en": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Any"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Латинская форма полей bib с теми же именами: название, имена, издание, издатель, место."
+        },
         "body": {
           "anyOf": [
             {
@@ -462,6 +495,39 @@
           ],
           "description": "Основание значения без документа; при заданном basis источник не обязателен (has_source 1.1.0)."
         },
+        "bib": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Any"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Карточка документа: элемент CSL-JSON без id; имена типов и полей — CSL 1.0.2, type по умолчанию document. Только у записи вида document."
+        },
+        "bib_by": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Any"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Происхождение значений bib: имя поля → происхождение. Пишет служба, из тела агента не берётся."
+        },
+        "bib_en": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Any"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Латинская форма полей bib с теми же именами: название, имена, издание, издатель, место."
+        },
         "body": {
           "anyOf": [
             {
@@ -773,7 +839,7 @@
           "type": "string"
         },
         "format": {
-          "pattern": "^amem\\.bundle/[123]$",
+          "pattern": "^amem\\.bundle/[1234]$",
           "type": "string"
         },
         "packs": {
@@ -1148,6 +1214,7 @@
         "machine_link_requires_review",
         "retired_record",
         "record_error",
+        "personal_file",
         "revision_stale",
         "base_revision_required",
         "base_unknown",
@@ -1171,6 +1238,8 @@
         "no_text",
         "external_source",
         "source_error",
+        "source_unchecked",
+        "source_not_here",
         "numbers_unchecked",
         "label_long",
         "edition_filled",
@@ -1187,7 +1256,10 @@
         "bundle_key_collision",
         "bundle_object_conflict",
         "bundle_pack_conflict",
-        "same_thing"
+        "same_thing",
+        "card_label_differs",
+        "card_field_owned",
+        "add_in_amemo"
       ],
       "title": "CheckCode",
       "type": "string"
@@ -2606,7 +2678,7 @@
           ]
         },
         "edition": {
-          "description": "Редакция документа — атом вида edition (ent: — прежний адрес того же атома).",
+          "description": "Держатель файла — карточка или редакция документа (ent: — прежний адрес того же атома).",
           "pattern": "^((atm|ent):([0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[a-z0-9][a-z0-9_.]*)|@[a-z0-9_]+)$",
           "type": [
             "string",
@@ -2696,7 +2768,7 @@
       "type": "string"
     },
     "SourceVerdict": {
-      "description": "Итог сверки источника с текстом файла (уровень 2 автопроверки). Значок в выдаче — ✓, ≈ или ⚠; у no_text и external значка нет.",
+      "description": "Итог сверки источника с текстом файла (уровень 2 автопроверки). Значок в выдаче — ✓, ≈ или ⚠; у no_file, no_text и external значка нет.",
       "enum": [
         "ok",
         "moved",

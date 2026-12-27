@@ -159,12 +159,20 @@ test("длинное дерево прокручивается между шап
     expect(gap).toBeGreaterThanOrEqual(0);
     expect(gap).toBeLessThan(32);
     await expect(actions.getByRole("button", { name: /Профиль$/ })).toBeInViewport({ ratio: 1 });
-    // only the library tree scrolls; the items above it stay put
-    expect(await content.evaluate((el) => el.scrollTop)).toBe(0);
-    const scroll = await tree.evaluate((el) => {
+    // the previous height may have moved a column that does not fit a low window: start from its top
+    await content.evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    // on a phone the whole menu scrolls, on a wide screen the library tree alone
+    const scroll = await (isMobile ? content : tree).evaluate((el) => {
       el.scrollTop = el.scrollHeight;
       return { top: el.scrollTop, height: el.clientHeight, content: el.scrollHeight };
     });
+    // on a wide screen the items above the tree stay put, and the column never scrolls sideways
+    if (!isMobile) {
+      expect(await content.evaluate((el) => el.scrollTop)).toBe(0);
+      expect(await content.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    }
     expect(scroll.height).toBeGreaterThanOrEqual(
       await resources.evaluate((el) => el.getBoundingClientRect().height),
     );
@@ -199,12 +207,13 @@ test("в низком узком окне профиль закреплён пр
   const actions = nav.locator(".sidebar__foot");
   const settings = actions.getByRole("button", { name: /Профиль$/ });
   const changes = nav.getByRole("link", { name: "Изменения" });
-  const tree = nav.locator(".ftree");
+  // a narrow window scrolls the whole menu, not the library tree alone
+  const content = nav.locator(".sidebar__content");
   const initial = await actions.boundingBox();
   const snapshot = async (position: string) => {
     await expect(settings).toBeInViewport({ ratio: 1 });
     const footer = await actions.boundingBox();
-    const scroll = await tree.evaluate((el) => ({
+    const scroll = await content.evaluate((el) => ({
       top: el.scrollTop,
       height: el.clientHeight,
       max: el.scrollHeight - el.clientHeight,
@@ -293,7 +302,7 @@ test("окно настроек: Ctrl+, разделы и поиск; карту
   // поле пути с подсказками папок (datalist) — для доступности это combobox
   await expect(win.getByRole("combobox", { name: "Папка для новых записей" })).toBeVisible();
   await win.getByRole("searchbox", { name: "Поиск по настройкам" }).fill("");
-  await win.getByRole("button", { name: "Плагины ядра" }).click();
+  await win.getByRole("button", { name: "Дополнения" }).click();
   await win.getByRole("switch", { name: "Карта памяти", exact: true }).uncheck();
   await win.getByRole("button", { name: "Закрыть" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Все записи" })).toBeVisible();
@@ -303,4 +312,18 @@ test("окно настроек: Ctrl+, разделы и поиск; карту
   await page.getByRole("link", { name: "amemo, на главную" }).click();
   await expect(page.getByPlaceholder("Одна мысль — своими словами")).toBeVisible();
   await expect(mapEntry).toHaveCount(0);
+});
+
+test("the list of changes, with the undo of an agent's batch, is one click away on every window", async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto("./?view=map");
+  const nav = page.getByRole("navigation", { name: "Разделы" });
+  if (isMobile) await page.getByRole("button", { name: "Меню", exact: true }).click();
+  const changes = nav.getByRole("link", { name: "Изменения", exact: true }).locator("visible=true");
+  await expect(changes).toHaveCount(1);
+  await changes.click();
+  await expect(page).toHaveURL(/\/changes$/);
+  await expect(page.getByRole("heading", { name: "Изменения", level: 1 })).toBeVisible();
 });

@@ -231,6 +231,8 @@ const paths = {
   checks: <path d="m1.8 8.6 2.6 2.6 5.2-6M7.6 10.8l.4.4 6.2-6.2" />,
   /** Удалить: корзина. */
   trash: <path d="M2.8 4.3h10.4M6.4 4.3V2.6h3.2v1.7M4.3 4.3l.6 9.1h6.2l.6-9.1M6.8 6.9v4M9.2 6.9v4" />,
+  /** Zotero: the letter Z, for «В Zotero» and «Отправить в Zotero» (own drawing, not Zotero's mark). */
+  zotero: <path d="M4 3.4h8L4 12.6h8" />,
 } as const;
 
 export type IconName = keyof typeof paths;

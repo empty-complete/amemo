@@ -321,6 +321,18 @@ def test_zip_bundle_imports(pg, pg2, monkeypatch, store, store2, docs, tmp_path)
         encoding="utf-8")
 
 
+def test_p10_11_files_of_a_bundle_are_marked_copy_after_import(pg, pg2, monkeypatch, store, store2, docs, tmp_path):
+    """П10.11: файлы внутри подборки после импорта — «Копия», и каждая записана строкой object_copy (lit-10a)."""
+    _prepare(pg, monkeypatch); _prepare(pg2, monkeypatch)
+    refs = _seed(pg, store, docs)
+    _export(pg, store, tmp_path / "b")
+    bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER)
+    oid = lookup.get(pg2, "atom", refs["@m"])["sources"][0]["object"].split(":", 1)[1]
+    assert objects.file_state(pg2, store2, oid, 1) == "copy"
+    digest = pg2.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = 1", (oid,)).fetchone()[0]
+    assert pg2.execute("SELECT origin FROM object_copy WHERE digest = %s", (digest,)).fetchone() == ("bundle",)
+
+
 def _source_row(conn, rid):
     return conn.execute("SELECT s.verdict, s.page FROM source s JOIN atom_current c ON c.id = s.atom_revision_id "
                         "WHERE c.atom_id = %s", (rid,)).fetchone()
@@ -347,6 +359,30 @@ def test_verdict_no_file_without_files(pg, pg2, monkeypatch, store, store2, docs
     assert lookup.get(pg2, "atom", refs["@n"])["status"] == "verified"
     [item] = [q for q in r.queued if q["reason"] == "imported"]
     assert str(item["record_id"]) == refs["@m"]
+
+
+def test_read8_copies_files_3_a_bundle_without_files_leaves_the_full_backup_possible(pgdb, monkeypatch, store, docs,
+                                                                                    tmp_path):
+    """A bundle made without files (the default) brings a version whose bytes nothing here demands: the full snapshot
+    names it in missing instead of failing on it (reading copies-files-3)."""
+    import psycopg
+    from amemo import backup
+    src, dst = pgdb(), pgdb()
+    mine = ObjectStore(tmp_path / "objects-b", tmp_path / "docs-b")
+    with psycopg.connect(src, autocommit=True) as a, psycopg.connect(dst, autocommit=True) as b:
+        _prepare(a, monkeypatch)
+        _prepare(b, monkeypatch)
+        _seed(a, store, docs)
+        _export(a, store, tmp_path / "bare", with_files=False)
+        bundle.import_(b, mine, tmp_path / "bare", agent=OTHER)
+        # a base that has had its store root, whose old copies the service wrote down at its start
+        mine.init(create=True)
+        b.execute("INSERT INTO meta (key, value) VALUES ('store_made', 'true'::jsonb), ('copies_noted', 'true'::jsonb) "
+                  "ON CONFLICT (key) DO NOTHING")
+        [digest] = {r[0] for r in b.execute("SELECT digest FROM object_version WHERE digest IS NOT NULL")}
+    snap = backup.snapshot(dst, mine.root, tmp_path / "snap", docs=tmp_path / "docs-b")
+    assert digest in {v["digest"] for v in snap["objects"]["missing"]}
+    assert digest not in {v["digest"] for v in snap["objects"]["file_versions"]}
 
 
 def test_object_status_is_carried(pg, pg2, monkeypatch, store, store2, docs, tmp_path):
@@ -773,6 +809,8 @@ def test_new_version_between_objects_and_write_gives_source_changed(pg, pg2, mon
     _prepare(pg, monkeypatch); _prepare(pg2, monkeypatch)
     refs = _seed(pg, store, docs)
     _export(pg, store, tmp_path / "b")
+    # a bundle of an older amemo names the place of the file: a changed file there is its next version here too
+    _rewrite(tmp_path / "b", "objects.jsonl", lambda row: {**row, "logical_paths": ["заметка.md"]})
     with (docs / "заметка.md").open("a", encoding="utf-8") as f:
         f.write("\nДобавлено позже.\n")
     adopt, versions = objects.adopt, []
@@ -798,9 +836,9 @@ def test_new_version_between_objects_and_write_gives_source_changed(pg, pg2, mon
 @pytest.fixture
 def pg3(request, pg):
     """Третья чистая схема на том же сервере — база, куда та же подборка вливается без сбоя (для сравнения)."""
-    from conftest import _schema
+    from conftest import third_schema
 
-    with _schema(request.node.callspec.params["pg"]) as conn:
+    with third_schema(request) as conn:
         yield conn
 
 
@@ -918,6 +956,8 @@ def test_ingest_during_write_waits_and_marks_written_revision(pg, pg2, monkeypat
     _prepare(pg, monkeypatch); _prepare(pg2, monkeypatch)
     refs = _seed(pg, store, docs)
     _export(pg, store, tmp_path / "b")
+    # a bundle of an older amemo names the place of the file: a changed file there is its next version here too
+    _rewrite(tmp_path / "b", "objects.jsonl", lambda row: {**row, "logical_paths": ["заметка.md"]})
     with (docs / "заметка.md").open("a", encoding="utf-8") as f:
         f.write("\nДобавлено позже.\n")
     app = f"amemo-ingest-{time.monotonic_ns()}"
@@ -1173,3 +1213,21 @@ def test_m5_a_bundle_with_a_merge_round_trips(pg, pg2, monkeypatch, store, store
     assert done.counts["created"] == 2 and done.counts["links"] >= 1     # пункты проверки ввезённого — не ошибка
     assert pg2.execute("SELECT count(*) FROM link WHERE rel = 'merged_into' AND src_atom = %s AND dst_atom = %s "
                        "AND retired_at IS NULL", (b, a)).fetchone()[0] == 1
+
+
+def test_bytes_of_a_bundle_are_kept_for_a_local_version_whose_file_is_gone(pg, pg2, monkeypatch, store, store2, docs,
+                                                                          tmp_path):
+    # second reading r2-readers-1-bundle: the same file known here under another id, cited in place and deleted
+    _prepare(pg, monkeypatch); _prepare(pg2, monkeypatch)
+    _seed(pg, store, docs)
+    _export(pg, store, tmp_path / "b")
+    docs2 = store2.docs
+    docs2.mkdir(parents=True, exist_ok=True)
+    (docs2 / "заметка.md").write_bytes((docs / "заметка.md").read_bytes())
+    local = objects.ingest(pg2, store2, docs2, "заметка.md", agent=OTHER)
+    (docs2 / "заметка.md").unlink()
+    with pytest.raises(objects.NotHere):
+        objects.locate(pg2, store2, local.object_id, local.n)
+    got = bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER)
+    assert got.counts["created"] >= 1
+    assert objects.locate(pg2, store2, local.object_id, local.n).read_bytes() == (docs / "заметка.md").read_bytes()

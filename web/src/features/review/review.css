@@ -21,24 +21,36 @@
   padding: var(--s-md) 0 var(--s-sm);
   border-right: 1px solid var(--separator);
 }
-.review__list > * {
+.review__list > *,
+.review__flow > * {
   margin-inline: var(--s-md);
 }
-.review__list > .queue {
+.review__list > .review__flow {
+  display: flex;
   flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--s-xs);
   min-height: 0;
   margin-inline: 0;
+  overflow-y: auto;
 }
-/* подсказка клавиш — внизу колонки, сколько бы ни было фильтров и строк над очередью */
-.review__list > .review__keys {
-  margin-top: auto;
+.review__flow > * {
+  flex-shrink: 0;
+}
+/* the queue takes what the blocks over it leave, but at least a few rows: then the column scrolls */
+.review__flow > .queue {
+  flex: 1 0 15rem;
+  min-height: 0;
+  margin-inline: 0;
+  border-bottom: 1px solid var(--separator);
 }
 .review__h {
   display: flex;
   align-items: baseline;
   gap: var(--s-xs);
   margin: 0;
-  font-size: var(--t-section);
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 .review__h .count {
   color: var(--muted);
@@ -114,9 +126,6 @@
   gap: var(--s-3xs);
   color: var(--ink-2);
 }
-.review__keys {
-  font-size: var(--t-meta);
-}
 .review__item {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
@@ -134,7 +143,8 @@
 .review__status:not(:empty) {
   padding-block: var(--s-xs);
 }
-.ritem__back {
+/* the list stands beside the record: no way back (the phone rule below shows it); the weight beats .navlink */
+.ritem .ritem__back {
   display: none;
 }
 .review__pick {
@@ -222,6 +232,30 @@
   background: color-mix(in oklab, var(--success) 18%, transparent);
   text-decoration: none;
 }
+/* sets (tags, sources, references): one chip per item, struck out or underlined */
+.diff__set {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  white-space: normal;
+}
+.diff__set del,
+.diff__set ins {
+  padding: 0 var(--s-2xs);
+  border-radius: var(--s-2xs);
+}
+.diff__fold {
+  display: block;
+  margin-block: var(--s-2xs);
+  color: var(--muted);
+  font-size: var(--t-meta);
+}
+.diff__slot {
+  text-transform: uppercase;
+}
 .vers {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -270,6 +304,13 @@
   .decide__note {
     flex-basis: 100%;
   }
+  /* the three decisions share one row, each as wide as its words, the main one included */
+  fieldset.decide > button {
+    flex: 1 1 auto;
+    min-height: 2.5rem;
+    padding-inline: var(--s-xs);
+    white-space: nowrap;
+  }
   .vers {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -281,8 +322,9 @@
   .main__in:has(> .review) {
     height: auto;
   }
+  /* the status bar at the bottom is fixed over the page: the column ends above it (as the map does) */
   .review {
-    height: calc(100dvh - var(--bar-h));
+    height: calc(100dvh - var(--bar-h) - var(--status-height, 0px));
   }
 }
 
@@ -349,15 +391,6 @@
   font-size: var(--t-meta);
   text-wrap: pretty;
 }
-.decide__after {
-  flex-basis: 100%;
-  display: grid;
-  gap: var(--s-3xs);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: var(--t-meta);
-}
 .review__item .decide {
   flex-wrap: wrap;
 }
@@ -396,6 +429,13 @@
 }
 .recchip__unsure {
   font-weight: 600;
+}
+/* the advice, its reason and «Как советует» each on its own line, apart from the record's title below */
+.recpanel {
+  display: grid;
+  justify-items: start;
+  gap: var(--s-xs);
+  margin-bottom: var(--s-md);
 }
 .recpanel h2 {
   display: flex;
@@ -494,6 +534,7 @@
 }
 .rbatch__actions {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: var(--s-xs);
 }
@@ -551,12 +592,16 @@
 .rfilters form .fld {
   width: 100%;
 }
-/* «Показать ещё»: a normal button, not a bar across the column */
-.review__list > .review__more {
+/* «Показать ещё»: a normal button, not a bar across the column; it stands under the list's edge, not over its
+   last row */
+.review__flow > .review__more {
   align-self: center;
+  margin-block: var(--s-2xs);
 }
-/* the tab names stay on one line; on a narrow column the tabs scroll instead of wrapping */
+/* the tab names stay on one line; on a narrow column the tabs scroll instead of wrapping. The row keeps its
+   height: in the phone's column (a flex column) a scrolling box could shrink to a cut strip of text */
 .rtabs {
+  flex-shrink: 0;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -565,28 +610,23 @@
   white-space: nowrap;
 }
 /* blocks over the queue keep to the column's width */
-.review__list > * {
+.review__list > *,
+.review__flow > * {
   min-width: 0;
   max-width: calc(100% - 2 * var(--s-md));
 }
-.review__list > .queue {
+.review__list > .review__flow,
+.review__flow > .queue {
   max-width: none;
 }
 @media (max-width: 40rem) {
   .rtab {
     padding-inline: var(--s-xs);
   }
-  /* a phone has no keys: no hint; «Показать ещё» stands under the list's edge, not over its last row */
-  .review__list > .review__keys {
-    display: none;
-  }
-  .review__list > .queue {
-    border-bottom: 1px solid var(--separator);
-  }
-  .review__list > .review__more {
+  .review__flow > .review__more {
     margin-block: var(--s-xs);
   }
 }
-.review__list > .clearpairs {
+.review__flow > .clearpairs {
   margin-inline: var(--s-md);
 }

@@ -12,8 +12,10 @@ import {
   pickText,
   slotFor,
   slotOf,
+  textLang,
   withText,
 } from "../../ui/lang";
+import { same } from "../live/fields";
 
 export type Template = components["schemas"]["TemplateView"];
 export type FormField = components["schemas"]["FormField"];
@@ -29,6 +31,11 @@ export interface Quantity {
   value_state?: "unknown" | null;
 }
 export type FieldValue = string[] | string | Quantity | { from?: string; to?: string } | null | undefined;
+interface Qualifier {
+  property: string;
+  label?: LangString;
+  value_text?: string;
+}
 export interface DraftSource {
   prefix?: string;
   suffix?: string;
@@ -38,6 +45,8 @@ export interface DraftSource {
   object_version: number;
   digest?: string;
   edition?: string;
+  /** The card of the edition as the draft shows it (lit-19); not sent. */
+  edition_label?: string;
   role?: "primary" | "secondary" | "derived";
   media_type?: string | null;
   selectors: { type: string; value: string; label?: string }[];
@@ -50,7 +59,10 @@ export interface Draft {
   summary: string;
   body: string;
   values: Record<string, FieldValue>;
-  extra: { property: string; label: string; value: string }[];
+  /** was: the stored value of the row where its text does not tell it: an amount, or one of several values. */
+  extra: { property: string; label: string; value: string; was?: Qualifier }[];
+  /** Own properties taken away with ×: without this the stored ones would stay. */
+  removed?: string[];
   sources: DraftSource[];
   basis?: "author" | "default" | "assumed";
   derived_from?: string[];
@@ -64,6 +76,9 @@ export interface Draft {
    * restored draft links to the record that was picked, not to the first record with the same name. Absent in
    * drafts saved before 0.1.0a19. */
   wiki?: Record<string, string>;
+  /** Links the kind asks for (Template.links) and a preset one such as `answers`: rel → the records picked. Only
+   * new links are sent; an existing link is withdrawn in link review. */
+  links?: Record<string, string[]>;
 }
 export interface Proposal {
   target: "atom" | "entity";
@@ -104,37 +119,92 @@ function putText(payload: Record<string, unknown>, key: string, value: string, l
   if (hasText(next)) payload[key] = next;
   else delete payload[key];
 }
+/** Слоты полей черновика, с теми, что набраны в пустом поле: их слот — по буквам текста, как запишет его putText. */
+export function typedSlots(d: Draft, lang: string = i18n.language): Draft["slots"] {
+  const texts = { label: d.label, summary_plain: d.summary, body: d.body };
+  const typed = (Object.keys(texts) as TextKey[]).filter((k) => !d.slots?.[k] && texts[k].trim());
+  return { ...Object.fromEntries(typed.map((k) => [k, textLang(texts[k], lang)])), ...d.slots };
+}
+
 /** Имя новой записи внутри пакета (`@[a-z0-9_]+`). */
 export const NEW_REF = "@n0";
 const WIKI = /\[\[([^\]\n]+)\]\]/g;
 /** The key of a [[label]] in Draft.wiki. */
 export const wikiKey = (label: string) => label.trim().toLowerCase();
 const propIn = (path: string) => path.match(/\[property=([^\]]+)\]/)?.[1] ?? null;
+const propOf = (f: FormField) => propIn(f.path) ?? f.key;
 
-/** Значение формы — в тело записи по пути FormField.path. */
-function put(payload: Record<string, unknown>, f: FormField, v: FieldValue) {
-  const empty = v == null || v === "" || (Array.isArray(v) && v.length === 0);
+const hasAmount = (q: Quantity) =>
+  q.amount != null || q.lower_bound != null || q.upper_bound != null || !!q.value_text || !!q.value_state;
+const noValue = (v: FieldValue) => v == null || v === "" || (Array.isArray(v) && v.length === 0);
+/** Whether a field of the form stands empty: a quantity that has its name alone is empty too. */
+export const isEmpty = (f: FormField, v: FieldValue) =>
+  f.path.startsWith("content.values") ? !hasAmount((v ?? {}) as Quantity) : noValue(v);
+
+/** The stored values a field of the form shows the first one of: those of its property, or all when it names none. */
+export function storedValues(f: FormField, payload: Record<string, unknown>): unknown[] {
+  if (f.path.startsWith("content.values")) {
+    const all = (payload.content as { values?: Quantity[] } | null | undefined)?.values ?? [];
+    const named = f.property ?? propIn(f.path);
+    return named ? all.filter((x) => x.property === named) : all;
+  }
+  if (!f.path.startsWith("qualifiers")) return [];
+  return ((payload.qualifiers ?? []) as Qualifier[]).filter((q) => q.property === propOf(f));
+}
+
+/** The form shows one value of a property, the first one: that one is replaced (null: taken away), and the others the
+ * record has stay as they are. */
+function replaced<T>(all: T[], at: number, next: T | null): T[] {
+  const own = next ? [next] : [];
+  if (at < 0) return [...all, ...own];
+  const others = (part: T[]) => part.filter((x) => !next || !same(x, next));
+  return [...others(all.slice(0, at)), ...own, ...others(all.slice(at + 1))];
+}
+
+/** The shown value is out of the record already (toProposal, gone): a new one stands before the others, where the form
+ * shows it. */
+function inFront<T>(all: T[], at: number, next: T | null): T[] {
+  if (!next) return all;
+  const others = (part: T[]) => part.filter((x) => !same(x, next));
+  return at < 0 ? [...all, next] : [...others(all.slice(0, at)), next, ...others(all.slice(at))];
+}
+
+/** Значение формы — в тело записи по пути FormField.path. null — a text merged without the field: every value goes.
+ * was: the stored value the field was filled from; gone: that one is out of the record already. */
+function put(
+  payload: Record<string, unknown>,
+  f: FormField,
+  v: FieldValue,
+  { was, gone = false }: { was?: FieldValue; gone?: boolean } = {},
+) {
+  const empty = noValue(v);
+  const lay = gone ? inFront : replaced;
   if (f.path.startsWith("content.values")) {
     const q = (v ?? {}) as Quantity;
-    const has =
-      q.amount != null || q.lower_bound != null || q.upper_bound != null || q.value_text || q.value_state;
     const content = (payload.content ?? {}) as { values?: Quantity[] };
-    const property = q.property ?? f.property ?? propIn(f.path) ?? "value";
-    const rest = (content.values ?? []).filter((x) => x.property !== property);
-    content.values = has
-      ? [...rest, { property, ...strip(q), unit: q.unit ?? f.unit ?? undefined } as Quantity]
-      : rest;
+    const named = f.property ?? propIn(f.path);
+    const property = q.property ?? named ?? "value";
+    const all = content.values ?? [];
+    const next = hasAmount(q)
+      ? ({ property, ...strip(q), unit: q.unit ?? f.unit ?? undefined } as Quantity)
+      : null;
+    // a field that names no property shows the first value of all: under another name it is still that one
+    const first = !named && all.length > 0 && (gone || was != null);
+    const own = first ? 0 : all.findIndex((x) => x.property === property);
+    if (v !== null) content.values = lay(all, own, next);
+    else content.values = named ? all.filter((x) => x.property !== named) : [];
     if (content.values.length) payload.content = content;
     else delete payload.content;
     return;
   }
   if (f.path.startsWith("qualifiers")) {
-    const property = propIn(f.path) ?? f.key;
-    const qs = ((payload.qualifiers ?? []) as { property: string; value_text?: string }[]).filter(
-      (q) => q.property !== property,
-    );
-    if (!empty) qs.push({ property, value_text: String(v) });
-    payload.qualifiers = qs;
+    const property = propOf(f);
+    const all = (payload.qualifiers ?? []) as Qualifier[];
+    const own = all.findIndex((q) => q.property === property);
+    const label = all[own]?.label;
+    const next = empty ? null : { property, ...(label ? { label } : {}), value_text: String(v) };
+    if (v !== null) payload.qualifiers = lay(all, own, next);
+    else payload.qualifiers = all.filter((q) => q.property !== property);
     return;
   }
   if (f.type === "period") {
@@ -155,7 +225,8 @@ const strip = (q: Quantity) =>
   ) as Quantity;
 
 /** Документ → Proposal. base — текущее тело при правке: неизвестные форме поля и другие языковые слоты
- * сохраняются; lang — язык правки (по умолчанию — интерфейса). */
+ * сохраняются; lang — язык правки (по умолчанию — интерфейса). gone: fields emptied in the form whose value is out of
+ * base already (a shared text): the next value of the property was never shown, and stays. */
 export function toProposal(
   d: Draft,
   t: Template | undefined,
@@ -164,6 +235,7 @@ export function toProposal(
     base?: Record<string, unknown>;
     resolve?: (label: string) => string | undefined;
     lang?: string;
+    gone?: ReadonlySet<string>;
   } = {},
 ): { proposal: Proposal; links: LinkProposal[] } {
   const lang = opts.lang ?? i18n.language;
@@ -176,28 +248,63 @@ export function toProposal(
   putText(payload, "body", t?.body !== "none" ? d.body : "", lang, d.slots?.body);
   // без шаблона (ещё не загрузился) простые ключи — это и есть пути в теле: about, tags, valid_from
   const form = t?.form ?? Object.keys(d.values).map((k) => ({ key: k, path: k, type: "text" }) as FormField);
-  for (const f of form) if (f.key in d.values) put(payload, f, d.values[f.key]);
-  if (d.extra.length) {
-    const own = new Set(d.extra.map((x) => x.property));
-    const all = (payload.qualifiers ?? []) as { property: string; label?: LangString }[];
-    const before = new Map(all.map((q) => [q.property, q.label]));
-    payload.qualifiers = [
+  // a field that stands as the stored record fills it is not touched: the record may have more than the form shows
+  const stored = opts.base ? fromPayload(opts.base, t, d.target, lang, d.slots) : null;
+  const shown: Draft["values"] = stored?.values ?? {};
+  const asStored = (f: FormField) =>
+    f.key in shown && d.values[f.key] !== null && same(d.values[f.key], shown[f.key]);
+  for (const f of form) {
+    if (!(f.key in d.values) || asStored(f)) continue;
+    // after a change of the kind the form was empty there: what the new form would show was not on the screen
+    const was = stored?.kind === d.kind ? shown[f.key] : undefined;
+    put(payload, f, d.values[f.key], { was, gone: opts.gone?.has(f.key) });
+  }
+  // a field of the form that names the same property and is filled has written its value above: a row of that name
+  // (left from the kind of before) or its × takes nothing away from it
+  const filled = new Set(form.filter((f) => f.path.startsWith("qualifiers") && d.values[f.key]).map(propOf));
+  const rows = d.extra.filter((x) => !filled.has(x.property));
+  const removed = (d.removed ?? []).filter((x) => !filled.has(x));
+  if (rows.length || removed.length) {
+    const own = new Set([...rows.map((x) => x.property), ...removed]);
+    const all = (payload.qualifiers ?? []) as Qualifier[];
+    const carried = rows.map((x) => JSON.stringify(x.was));
+    const free = all.filter((q) => !carried.includes(JSON.stringify(q)));
+    // a row of a draft that does not say its stored value: the next one of its property
+    const nextOf = (property: string) => {
+      const at = free.findIndex((q) => q.property === property);
+      return at < 0 ? undefined : free.splice(at, 1)[0];
+    };
+    const next = [
       ...all.filter((q) => !own.has(q.property)),
-      ...d.extra
-        .filter((x) => x.value.trim())
-        .map((x) => ({
-          property: x.property,
-          label: withText(before.get(x.property), x.label, lang),
-          value_text: x.value.trim(),
-        })),
+      ...rows.flatMap((x) => {
+        const was = x.was ?? nextOf(x.property);
+        // not touched: as it is stored; the form shows only the text of a property, never its amount
+        if (was && x.value.trim() === (was.value_text ?? "").trim()) return [was];
+        if (!x.value.trim()) return [];
+        const label = withText(was?.label, x.label, lang);
+        return [{ property: x.property, label, value_text: x.value.trim() }];
+      }),
     ];
+    if (next.length || payload.qualifiers) payload.qualifiers = next;
   }
   if (d.sources.length) {
-    payload.sources = d.sources.map(({ object_name: _name, media_type: _media, object, quote, ...pin }) => ({
-      ...pin,
-      ...(object ? { object: object.startsWith("obj:") ? object : `obj:${object}` } : {}),
-      ...(quote ? { quote } : {}),
-    }));
+    payload.sources = d.sources.map(
+      ({
+        object_name: _name,
+        media_type: _media,
+        edition_label: _card,
+        object,
+        quote,
+        selectors,
+        ...pin
+      }) => ({
+        ...pin,
+        // the stored source has no empty list: with it an untouched source looks changed in a merge
+        ...(selectors?.length ? { selectors } : {}),
+        ...(object ? { object: object.startsWith("obj:") ? object : `obj:${object}` } : {}),
+        ...(quote ? { quote } : {}),
+      }),
+    );
     if (payload.basis === "author") delete payload.basis;
   } else {
     delete payload.sources;
@@ -211,7 +318,12 @@ export function toProposal(
   const links = [...d.body.matchAll(WIKI)]
     .map((m) => opts.resolve?.(m[1] as string))
     .filter((x): x is string => !!x)
-    .map((dst) => ({ src, dst, rel: "see_also" }));
+    .map((dst) => ({ src, dst, rel: "see_also" }))
+    .concat(
+      Object.entries(d.links ?? {}).flatMap(([rel, refs]) =>
+        refs.filter((dst) => dst !== src).map((dst) => ({ src, dst, rel })),
+      ),
+    );
   // record_id в /submit — UUID записи без приставки atm:/ent: (контракт 4a)
   const recordId = opts.recordId ? opts.recordId.replace(/^(atm|ent):/, "") : null;
   const base = recordId && d.revision ? { base_revision: d.revision } : {};
@@ -266,25 +378,32 @@ export function issuesToFields(issues: CheckIssue[], t: Template | undefined): F
 }
 
 /** Тело записи → документ правки по форме шаблона (обратный путь для правки своей записи); текст — на языке
- * lang с заменой (по умолчанию — интерфейса), тот же слот toProposal потом и правит. */
+ * lang с заменой (по умолчанию — интерфейса), тот же слот toProposal потом и правит. slots — языки, на которых уже
+ * набран черновик: его поля остаются на них, на каком бы языке ни был экран (read-16 live-browser-3). stored — the
+ * text of the record this one goes over, when it is another (a merge): what only that one has is taken away, or the
+ * stored value would come back (toProposal keeps what a draft does not name). */
 export function fromPayload(
   p: Record<string, unknown>,
   t: Template | undefined,
   target: "atom" | "entity",
   lang: string = i18n.language,
+  slots: Draft["slots"] = {},
+  stored?: Record<string, unknown>,
 ): Draft {
   const s = (x: unknown) => pickText(x as LangString | null | undefined, lang);
+  const typed = (x: unknown, slot?: Lang) =>
+    slot && x && typeof x === "object" ? ((x as Partial<Record<Lang, string>>)[slot] ?? "") : s(x);
   const d = emptyDraft(String(p.kind ?? p.entity_class ?? "note"), target);
-  d.label = s(p.label);
-  d.summary = s(p.summary_plain ?? p.description);
-  d.body = s(p.body);
+  d.label = typed(p.label, slots.label);
+  d.summary = typed(p.summary_plain ?? p.description, slots.summary_plain);
+  d.body = typed(p.body, slots.body);
   const shown = (x: unknown) => slotOf(x as LangString | null | undefined, lang) ?? undefined;
   d.slots = Object.fromEntries(
     (
       [
-        ["label", shown(p.label)],
-        ["summary_plain", shown(p.summary_plain)],
-        ["body", shown(p.body)],
+        ["label", slots.label ?? shown(p.label)],
+        ["summary_plain", slots.summary_plain ?? shown(p.summary_plain)],
+        ["body", slots.body ?? shown(p.body)],
       ] as const
     ).filter(([, v]) => v),
   ) as Draft["slots"];
@@ -296,20 +415,29 @@ export function fromPayload(
       if (v) d.values[f.key] = v;
     } else if (f.path.startsWith("qualifiers")) {
       const q = ((p.qualifiers ?? []) as { property: string; value_text?: string }[]).find(
-        (x) => x.property === (propIn(f.path) ?? f.key),
+        (x) => x.property === propOf(f),
       );
       if (q) d.values[f.key] = q.value_text ?? "";
     } else if (f.type === "period") {
       d.values[f.key] = { from: p.valid_from as string | undefined, to: p.valid_to as string | undefined };
     } else if (p[f.path] != null) d.values[f.key] = p[f.path] as FieldValue;
   }
-  const known = new Set(
-    (t?.form ?? []).filter((f) => f.path.startsWith("qualifiers")).map((f) => propIn(f.path) ?? f.key),
-  );
-  d.extra = ((p.qualifiers ?? []) as { property: string; label?: LangString; value_text?: string }[])
-    .filter((q) => !known.has(q.property))
-    .map((q) => ({ property: q.property, label: s(q.label) || q.property, value: q.value_text ?? "" }));
+  const known = new Set((t?.form ?? []).filter((f) => f.path.startsWith("qualifiers")).map(propOf));
+  const own = ((p.qualifiers ?? []) as Qualifier[]).filter((q) => !known.has(q.property));
+  const alone = (q: Qualifier) => own.filter((x) => x.property === q.property).length === 1;
+  d.extra = own.map((q) => ({
+    property: q.property,
+    label: s(q.label) || q.property,
+    value: q.value_text ?? "",
+    ...(q.value_text && alone(q) ? {} : { was: q }),
+  }));
   d.sources = ((p.sources ?? []) as DraftSource[]).map((x) => ({ ...x, selectors: x.selectors ?? [] }));
   d.basis = p.basis as Draft["basis"];
+  if (stored) {
+    const was = fromPayload(stored, t, target, lang, slots);
+    for (const key of Object.keys(was.values)) if (!(key in d.values)) d.values[key] = null;
+    const there = new Set(own.map((q) => q.property));
+    d.removed = was.extra.map((x) => x.property).filter((x) => !there.has(x));
+  }
   return d;
 }

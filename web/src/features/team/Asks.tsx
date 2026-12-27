@@ -1,0 +1,458 @@
+// Заявки на доступ (net-14; spec «Доступ», «Заявки»). AskForm — «Имя», «Сообщение», «Попросить» under the page of a
+// pasted crystal link in «Подключить кристалл». MyAsks — the own requests in Settings, Crystals: «ждёт ответа» ·
+// «Отозвать», «вас приняли» · «Подключить», «отказ» and «заявка закрыта» · «Убрать». TeamAsks — «Заявки: N» of an
+// administrator in «Команда»: who, by which link, the message as plain text (addresses in it are not links), the role,
+// «Принять» · «Отклонить».
+import { Button } from "@heroui/react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { api, data } from "../../api/client";
+import { ApiError, errorText } from "../../api/errors";
+import { refreshTeam } from "../../api/queries/team";
+import type { TeamPlace } from "../../api/queries/teamSection";
+import type { components } from "../../api/schema";
+import { Select } from "../../ui/Select";
+import { useProfileName } from "../settings/profile";
+import { Confirm } from "./Confirm";
+import { roleName, teamError } from "./words";
+import "./i18n/load";
+import "./team-dialogs.css";
+
+type Asked = components["schemas"]["Asked"];
+type TeamAsk = components["schemas"]["TeamAsks"]["asks"][number];
+
+/** The host that gets the name: shown before the click. */
+function hostOf(link: string): string {
+  try {
+    return new URL(link).host;
+  } catch {
+    return "";
+  }
+}
+
+/** «Попросить» under the page of a crystal link; the server without `ask` — «Сервер старее.». `features` null: not
+ * known here (a neighbour), the own service asks the page and refuses with server_old. `via` — the crystal whose page
+ * named the neighbour. */
+export function AskForm({
+  link,
+  features,
+  via,
+}: {
+  link: string;
+  features: string[] | undefined | null;
+  via?: string;
+}) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const profile = useProfileName();
+  const [name, setName] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [failure, setFailure] = useState("");
+  if (features !== null && !features?.includes("ask"))
+    return <p className="teamdlg__note">{t("team.ask.old")}</p>;
+  if (sent) return <p role="status">{t("team.ask.sent")}</p>;
+  const shown = name ?? profile.saved ?? "";
+  const host = hostOf(link);
+  const send = async () => {
+    setBusy(true);
+    setFailure("");
+    try {
+      data(
+        await api.POST("/asks", {
+          body: {
+            link,
+            name: shown.trim(),
+            ...(note.trim() ? { note: note.trim() } : {}),
+            ...(via ? { via } : {}),
+          },
+        }),
+      );
+      setSent(true);
+      void qc.invalidateQueries({ queryKey: ["asks"] });
+    } catch (e) {
+      const code = e instanceof ApiError ? e.code : undefined;
+      setFailure(
+        code === "member"
+          ? t("team.ask.member")
+          : code === "asks_off"
+            ? t("team.ask.off")
+            : code === "server_old"
+              ? t("team.ask.old")
+              : teamError(e, t) || errorText(e, t("region.offline")),
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="teamdlg__form">
+      {host && <p className="teamdlg__note">{t("team.ask.to", { host })}</p>}
+      <label className="teamdlg__field">
+        <span>{t("team.ask.name")}</span>
+        <input className="fld" maxLength={200} value={shown} onChange={(e) => setName(e.target.value)} />
+      </label>
+      <label className="teamdlg__field">
+        <span>{t("team.ask.note")}</span>
+        <input className="fld" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />
+      </label>
+      {failure && (
+        <p className="crymerge__error" role="alert">
+          {failure}
+        </p>
+      )}
+      <div className="crymerge__actions">
+        <Button size="sm" isPending={busy} isDisabled={!shown.trim()} onPress={() => void send()}>
+          {t("team.ask.do")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+const STATE = {
+  waiting: "team.ask.waiting",
+  yes: "team.ask.accepted",
+  no: "team.ask.declined",
+  closed: "team.ask.closed",
+};
+
+/** The own requests, from the own service: it asks the server of a waiting one only when its time came (every 5
+ * minutes the first day, then every hour), however many windows read this. */
+export function useMyAsks() {
+  return useQuery({
+    queryKey: ["asks"],
+    queryFn: async () => data(await api.GET("/asks")).asks,
+    refetchInterval: 5 * 60_000,
+    staleTime: 60_000,
+    retry: false,
+  });
+}
+
+/** «Подключить» and «Отозвать» / «Убрать» of an own request. */
+function useAskActions() {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState("");
+  const [failure, setFailure] = useState("");
+  // «Это кристалл …, созданный заново?» — the server looks made again from a copy kept here; the answer goes again
+  const [question, setQuestion] = useState<{ id: string; name: string } | null>(null);
+  const act = async (a: Asked, connect: boolean, rebuilt?: boolean) => {
+    setBusy(a.id);
+    setFailure("");
+    setQuestion(null);
+    try {
+      if (connect) {
+        data(
+          await api.POST("/asks/{aid}/connect", {
+            params: { path: { aid: a.id } },
+            ...(rebuilt === undefined ? {} : { body: { rebuilt } }),
+          }),
+        );
+        refreshTeam(qc);
+      } else {
+        const r = await api.DELETE("/asks/{aid}", {
+          params: { path: { aid: a.id } },
+        });
+        if (r.error !== undefined) throw r.error;
+      }
+    } catch (e) {
+      const code = e instanceof ApiError ? e.code : undefined;
+      if (code === "rebuilt_question" && e instanceof ApiError)
+        setQuestion({
+          id: a.id,
+          name: String(e.extra.name ?? a.name ?? a.url),
+        });
+      else if (code === "identity_taken" && e instanceof ApiError)
+        // the server knows this id (an author of records, a removed member): only the administrator can let it in;
+        // asked — the refusal waits as a request again, and the row says so after the refetch
+        setFailure(
+          t(
+            e.extra.reason === "member"
+              ? "team.error.identity_taken_member"
+              : e.extra.asked === true
+                ? "team.error.identity_taken_asked"
+                : "team.error.identity_taken",
+          ),
+        );
+      // the key changed since the request: its code admits nobody else, and the row says «заявка закрыта»
+      else if (code === "proof_invalid" && e instanceof ApiError && e.extra.reason === "other_id")
+        setFailure(t("team.error.proof_other"));
+      else setFailure(teamError(e, t) || errorText(e, t("region.offline")));
+    } finally {
+      // after a refusal too: the row may have gone back to waiting
+      void qc.invalidateQueries({ queryKey: ["asks"] });
+      setBusy("");
+    }
+  };
+  return { act, busy, failure, question };
+}
+
+/** The own requests; nothing when there are none. */
+export function MyAsks() {
+  const { t } = useTranslation();
+  const list = useMyAsks();
+  const { act, busy, failure, question } = useAskActions();
+  if (!list.data?.length) return null;
+  return (
+    <section className="teamsec__part" aria-label={t("team.ask.do")}>
+      <ul className="teamsec__list">
+        {list.data.map((a) => (
+          <li key={a.id} className="teamsec__item teamrow">
+            <span className="teamrow__main">{t(STATE[a.state], { crystal: a.name ?? a.url })}</span>
+            <span className="cryrow__acts">
+              {a.state === "yes" && (
+                <Button size="sm" isPending={busy === a.id} onPress={() => void act(a, true)}>
+                  {t("team.connect_do")}
+                </Button>
+              )}
+              <Button size="sm" variant="ghost" isDisabled={busy === a.id} onPress={() => void act(a, false)}>
+                {a.state === "waiting" ? t("team.ask.withdraw") : t("team.ask.drop")}
+              </Button>
+            </span>
+            {question?.id === a.id && (
+              <span className="teamrow__main">
+                {t("team.rebuilt_question", question)}
+                <span className="cryrow__acts">
+                  <Button size="sm" onPress={() => void act(a, true, true)}>
+                    {t("team.yes")}
+                  </Button>
+                  <Button size="sm" variant="ghost" onPress={() => void act(a, true, false)}>
+                    {t("team.no")}
+                  </Button>
+                </span>
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+      {failure && (
+        <p className="crymerge__error" role="alert">
+          {failure}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/** The block «Попросить» of a neighbour (spec «Доступ», «Соседи»): not asked — «Попросить»; waiting — «ждёт ответа»;
+ * accepted — «Подключить»; connected — «Открыть» (the page shows it). The request goes straight to the neighbour's
+ * server, only by the click under its address. */
+export function NeighbourAsk({
+  crystal,
+  name,
+  link,
+  via,
+}: {
+  crystal: string;
+  name: string;
+  link: string;
+  via: string;
+}) {
+  const { t } = useTranslation();
+  const list = useMyAsks();
+  const { act, busy, failure, question } = useAskActions();
+  const [open, setOpen] = useState(false);
+  const mine = (list.data ?? []).find((a) => a.crystal === crystal);
+  if (mine)
+    return (
+      <span className="cryrow__acts">
+        <span>{t(STATE[mine.state], { crystal: mine.name ?? name })}</span>
+        {mine.state === "yes" ? (
+          <Button size="sm" isPending={busy === mine.id} onPress={() => void act(mine, true)}>
+            {t("team.connect_do")}
+          </Button>
+        ) : (
+          mine.state !== "waiting" && (
+            <Button
+              size="sm"
+              variant="ghost"
+              isDisabled={busy === mine.id}
+              onPress={() => void act(mine, false)}
+            >
+              {t("team.ask.drop")}
+            </Button>
+          )
+        )}
+        {question?.id === mine.id && (
+          <>
+            <span>{t("team.rebuilt_question", question)}</span>
+            <Button size="sm" onPress={() => void act(mine, true, true)}>
+              {t("team.yes")}
+            </Button>
+            <Button size="sm" variant="ghost" onPress={() => void act(mine, true, false)}>
+              {t("team.no")}
+            </Button>
+          </>
+        )}
+        {failure && (
+          <span className="crymerge__error" role="alert">
+            {failure}
+          </span>
+        )}
+      </span>
+    );
+  if (!open)
+    return (
+      <Button size="sm" variant="secondary" onPress={() => setOpen(true)}>
+        {t("team.ask.do")}
+      </Button>
+    );
+  return <AskForm link={link} features={null} via={via} />;
+}
+
+const ROLES = ["reader", "member", "admin"] as const;
+
+/** The answer about a known uid; `proven` — the row stood as signed: the server refuses when it is so no more. */
+type Known = { as: "author" | "readmit"; proven?: true };
+
+const knownAs = (ask: TeamAsk): Known => ({
+  as: ask.known === "removed" ? "readmit" : "author",
+  ...(ask.proven ? { proven: true } : {}),
+});
+
+function asksApi(place: TeamPlace) {
+  if (place.kind === "server")
+    return {
+      list: async () => data(await api.GET("/team/asks")).asks,
+      answer: async (aid: string, accept: boolean, role: string, as?: Known) =>
+        data(
+          await api.POST("/team/asks/{aid}", {
+            params: { path: { aid } },
+            body: { accept, role: role as never, ...as },
+          }),
+        ),
+    };
+  const id = place.crystal;
+  return {
+    list: async () => data(await api.GET("/crystals/{id}/team/asks", { params: { path: { id } } })).asks,
+    answer: async (aid: string, accept: boolean, role: string, as?: Known) =>
+      data(
+        await api.POST("/crystals/{id}/team/asks/{aid}", {
+          params: { path: { id, aid } },
+          body: { accept, role: role as never, ...as },
+        }),
+      ),
+  };
+}
+
+/** «Заявки: N» of an administrator; only when there are some (an older server answers 404: nothing is shown). */
+export function TeamAsks({ place }: { place: TeamPlace }) {
+  const { t, i18n } = useTranslation();
+  const qc = useQueryClient();
+  const a = asksApi(place);
+  const key = ["team", place.kind === "server" ? "server" : place.crystal, "asks"];
+  const list = useQuery({ queryKey: key, queryFn: a.list, retry: false });
+  const [roles, setRoles] = useState<Record<string, string>>({});
+  const [failure, setFailure] = useState("");
+  // «Это автор» and «Вернуть» open a window with the full id to check by voice; only its button answers
+  const [sure, setSure] = useState<TeamAsk | null>(null);
+  if (!list.data?.length) return null;
+  const day = (at: string) =>
+    new Date(at).toLocaleDateString(i18n.language, { day: "numeric", month: "long" });
+  // a signature proves the uid, never the name typed beside it: the row then has the name the server holds
+  const held = (ask: TeamAsk) => (ask.proven && ask.known_name) || ask.name;
+  // the server names what it knows of the uid; without a signature of its accepted id it is only claimed
+  const who = (ask: TeamAsk) =>
+    ask.known === "removed"
+      ? ask.proven
+        ? t("team.asks.removed", { name: held(ask), date: day(ask.removed_at ?? ask.created_at) })
+        : `${t("team.asks.calls", { name: ask.name })} · ${t("team.asks.removed", { name: "", date: day(ask.removed_at ?? ask.created_at) }).replace(/^ · /, "")}`
+      : ask.known === "author" && ask.proven
+        ? t("team.asks.author", { name: held(ask), count: ask.records ?? 0 })
+        : t("team.asks.calls", { name: ask.name });
+  // the role chosen in the row; a held invitation keeps its own one, which the server names (ask.role)
+  const chosen = (ask: TeamAsk) => roles[ask.id] ?? "reader";
+  // an author proven by the signature is accepted at once; a claimed one and a removed one — in the window
+  const direct = (ask: TeamAsk) => !ask.known || (ask.known === "author" && ask.proven && !ask.role);
+  const answer = async (ask: TeamAsk, accept: boolean) => {
+    setFailure("");
+    try {
+      await a.answer(ask.id, accept, chosen(ask), accept && ask.known ? knownAs(ask) : undefined);
+    } catch (e) {
+      setFailure(teamError(e, t) || errorText(e, t("region.offline")));
+    } finally {
+      // after a refusal too: the row may stand differently now
+      void qc.invalidateQueries({ queryKey: ["team"] });
+    }
+  };
+  const asWord = (ask: TeamAsk) =>
+    ask.known === "removed" ? t("team.asks.readmit") : t("team.asks.is_author");
+  return (
+    <section className="teamsec__part" aria-label={t("team.asks.title", { count: list.data.length })}>
+      <h4 className="teamsec__head">{t("team.asks.title", { count: list.data.length })}</h4>
+      <ul className="teamsec__list">
+        {list.data.map((ask) => (
+          <li key={ask.id} className="teamsec__item">
+            <div className="teamrow">
+              <span className="teamrow__main">
+                <span className="teamrow__name">{who(ask)}</span>
+                <span className="teamrow__meta">
+                  {ask.link
+                    ? t("team.asks.by_link", { label: ask.link })
+                    : ask.invited_at
+                      ? t("team.asks.by_invite", { date: day(ask.invited_at) })
+                      : day(ask.created_at)}
+                  {ask.no_address && <> · {t("team.asks.no_addresses")}</>}
+                </span>
+                {held(ask) !== ask.name && (
+                  <span className="teamrow__meta">{t("team.asks.calls", { name: ask.name })}</span>
+                )}
+                {ask.known === "author" && !ask.proven && (
+                  <span className="teamrow__meta">{t("team.asks.claims", { count: ask.records ?? 0 })}</span>
+                )}
+                {ask.note && <span className="teamrow__meta">{ask.note}</span>}
+              </span>
+              <span className="cryrow__acts">
+                {!ask.role && (
+                  <Select
+                    look="pill"
+                    label={t("team.asks.role", { role: roleName(t, chosen(ask)) })}
+                    value={chosen(ask)}
+                    onChange={(v) => setRoles((r) => ({ ...r, [ask.id]: v }))}
+                  >
+                    {ROLES.map((r) => (
+                      <option key={r} value={r}>
+                        {roleName(t, r)}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+                <Button size="sm" onPress={() => (direct(ask) ? void answer(ask, true) : setSure(ask))}>
+                  {direct(ask) ? t("team.asks.accept") : asWord(ask)}
+                </Button>
+                <Button size="sm" variant="ghost" onPress={() => void answer(ask, false)}>
+                  {t("team.asks.decline")}
+                </Button>
+              </span>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {failure && (
+        <p className="crymerge__error" role="alert">
+          {failure}
+        </p>
+      )}
+      {sure && (
+        <Confirm
+          title={asWord(sure)}
+          text={`${who(sure)} · ${roleName(t, sure.role ?? chosen(sure))}`}
+          action={asWord(sure)}
+          onClose={() => setSure(null)}
+          run={async () => {
+            try {
+              await a.answer(sure.id, true, chosen(sure), knownAs(sure));
+            } finally {
+              void qc.invalidateQueries({ queryKey: ["team"] });
+            }
+          }}
+        >
+          <p className="teamdlg__note teamdlg__id">{t("team.asks.uid", { id: sure.uid ?? "" })}</p>
+        </Confirm>
+      )}
+    </section>
+  );
+}

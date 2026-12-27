@@ -9,16 +9,18 @@ from amemo import model_v1, packs
 
 CHECK_CODES = {
     "schema", "unknown_code", "ref_unknown", "template", "ucum", "unit_required", "bounds_order",
-    "link_not_allowed", "link_required", "link_pair", "machine_link_requires_review", "retired_record", "record_error", "revision_stale", "base_revision_required",
+    "link_not_allowed", "link_required", "link_pair", "machine_link_requires_review", "retired_record", "record_error", "personal_file", "revision_stale", "base_revision_required",
     "base_unknown", "person_only", "too_many_versions",
     "kind_not_allowed", "personal_kind", "cross_crystal", "already_replaced",
     "source_unresolved", "version_missing", "digest_mismatch", "pdf_page_required", "pdf_quote_required",
     "quote_not_found", "quote_fuzzy", "quote_ocr", "number_not_found", "page_moved", "place_unresolved", "no_text",
+    "source_unchecked", "source_not_here",
     "external_source", "source_error", "numbers_unchecked", "label_long", "edition_filled",
     "unknown_property", "out_of_range", "unit_mismatch", "conflict",
     "duplicate", "related",
     "basis_author_model", "basis_without_rule", "confidence_person", "bundle_pack_missing", "bundle_key_collision",
-    "bundle_object_conflict", "bundle_pack_conflict", "deprecated_target", "same_thing",
+    "bundle_object_conflict", "bundle_pack_conflict", "deprecated_target", "same_thing", "card_label_differs",
+    "card_field_owned", "add_in_amemo",
 }
 
 REPORT = {

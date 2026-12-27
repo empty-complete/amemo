@@ -1,23 +1,30 @@
-import { ToggleButton, ToggleButtonGroup } from "@heroui/react";
-import { useQuery } from "@tanstack/react-query";
+import { Button, ToggleButton, ToggleButtonGroup } from "@heroui/react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
-import { lazy, Suspense, useMemo } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { apiFetch } from "../../api/auth";
+import { api, data } from "../../api/client";
 import { contentUrl, q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { Icon, type IconName } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
-import { DocumentActions } from "./DocumentsWidget";
+import { type Bib, names, openLink, plainText, yearOf } from "../documents/card/bib";
+import { fileVersion } from "../documents/fileVersion";
+import { DocumentActions } from "./DocumentActions";
 import { EditionLinks } from "./EditionLinks";
 import { MarkdownView } from "./FileViews";
 import { fileKind, useSheetNames } from "./kind";
 import { SheetPreview } from "./SheetPreview";
 import { TextFragment } from "./TextFragment";
+import { Witness } from "./Witness";
 import "./source.css";
 
 const DocxView = lazy(() => import("./DocxView"));
 const PdfPage = lazy(() => import("./PdfPage"));
+const KeepCopy = lazy(() => import("./KeepCopy"));
+const FindFiles = lazy(async () => ({ default: (await import("../documents/FindFiles")).FindFiles }));
 
 type Source = components["schemas"]["SourceView"];
 type Selector = { type: string; value?: unknown; label?: string };
@@ -30,7 +37,7 @@ const VERDICT: Record<Verdict, [IconName, "ok" | "wait" | "bad" | "quiet"]> = {
   by_locator: ["warn", "wait"],
   unresolved: ["cross", "bad"],
   not_found: ["cross", "bad"],
-  no_file: ["cross", "bad"],
+  no_file: ["dash", "quiet"],
   no_text: ["dash", "quiet"],
   external: ["dash", "quiet"],
   error: ["cross", "bad"],
@@ -57,7 +64,9 @@ export function fileType(
 export function placeText(selectors: unknown[] | undefined, t: TFunction) {
   const parts: string[] = [];
   for (const s of (selectors ?? []) as Selector[]) {
-    if (s.type === "page") parts.push(t("source.page", { n: s.label ?? s.value }));
+    // печатная страница — «с. 114», без подписи — «стр. файла 3» (7.2): сверка читает страницу файла
+    if (s.type === "page")
+      parts.push(s.label ? t("source.page_printed", { n: s.label }) : t("source.page_file", { n: s.value }));
     else if (s.type === "slide") parts.push(t("source.slide", { n: s.label ?? s.value }));
     else if (s.type === "sheet") parts.push(t("source.sheet", { name: s.value }));
     else if (s.type === "range") parts.push(String(s.value));
@@ -66,6 +75,12 @@ export function placeText(selectors: unknown[] | undefined, t: TFunction) {
   return parts.join(", ");
 }
 
+// без файла и без текста — не ошибка, а состояние: тихая черта и слово о файле
+const STATE: Partial<Record<Verdict, string>> = {
+  no_file: "source.state.not_here",
+  no_text: "source.state.only_in_file",
+};
+
 export function VerdictText({ verdict }: { verdict: Source["verdict"] | null | undefined }) {
   const { t } = useTranslation();
   const v: Verdict = verdict ?? "none";
@@ -73,18 +88,19 @@ export function VerdictText({ verdict }: { verdict: Source["verdict"] | null | u
   return (
     <span className="status" data-tone={tone}>
       <Icon name={icon} />
-      {t(`source.verdict.${v}`)}
+      {t(STATE[v] ?? `source.verdict.${v}`)}
     </span>
   );
 }
 
-function Viewer({ s }: { s: Source }) {
+function Viewer({ s, here, gone }: { s: Source; here: boolean; gone: boolean }) {
   const { t } = useTranslation();
   // слайд презентации — её страница (так же считает проверка службы)
   const page = Number(sel(s, "page")?.value ?? sel(s, "slide")?.value ?? 0) || undefined;
   const kind = fileKind(s);
   const quotes = useMemo(() => (s.quote ? [s.quote] : []), [s.quote]);
-  if (s.object_kind === "web" || s.object_kind === "message" || s.verdict === "no_file") {
+  const [asText, setAsText] = useState(false);
+  if (!here) {
     return s.quote ? (
       <blockquote className="quote">{s.quote}</blockquote>
     ) : (
@@ -92,10 +108,28 @@ function Viewer({ s }: { s: Source }) {
     );
   }
   if (kind === "pdf") {
+    // «Текст страницы» (spec, chapter 12): the words of the page instead of its picture; for a document from Zotero
+    // the service takes Zotero's text, then the file, and keeps neither (6.8)
     return (
-      <Suspense fallback={<RegionState state="loading" />}>
-        <PdfPage url={contentUrl(s.object, s.object_version)} page={page ?? 1} quotes={quotes} />
-      </Suspense>
+      <>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="srcpanel__as-text"
+          aria-pressed={asText}
+          onPress={() => setAsText((v) => !v)}
+        >
+          <Icon name="text" />
+          {t("source.page_text")}
+        </Button>
+        {asText ? (
+          <TextFragment id={s.object} version={s.object_version} page={page ?? 1} quotes={quotes} />
+        ) : gone ? null : (
+          <Suspense fallback={<RegionState state="loading" />}>
+            <PdfPage url={contentUrl(s.object, s.object_version)} page={page ?? 1} quotes={quotes} />
+          </Suspense>
+        )}
+      </>
     );
   }
   if (sel(s, "range") || sel(s, "sheet")) return <SheetSource s={s} />;
@@ -127,7 +161,115 @@ function SheetSource({ s }: { s: Source }) {
   return <SheetPreview id={s.object} version={s.object_version} sheets={sheets} cited={cited} />;
 }
 
+/** The card that holds the cited file (lit-19): the source reads «Иванов, 2020, с. 12»; when the file is not here,
+ * the DOI or address of the work is a link that opens only on a press, nothing is asked before (П6.32). */
+function CardLine({ s }: { s: Source }) {
+  const { t } = useTranslation();
+  const ref = s.edition?.startsWith("atm:") || s.edition?.startsWith("ent:") ? s.edition : "";
+  const card = useQuery({ ...q.record(ref), enabled: !!ref });
+  const bib = (card.data?.payload as { bib?: Bib } | undefined)?.bib;
+  if (!bib || typeof bib !== "object") return null;
+  const who = names(bib.author ?? bib.editor)[0];
+  const head = (who && (who.family || who.literal)) || plainText(bib["title-short"] ?? bib.title);
+  const pageSel = sel(s, "page");
+  const page = pageSel
+    ? pageSel.label
+      ? t("source.page_printed", { n: pageSel.label })
+      : t("source.page_file", { n: pageSel.value })
+    : "";
+  const link = s.verdict === "no_file" ? openLink(bib) : null;
+  return (
+    <>
+      <p className="srcpanel__card">{[head, yearOf(bib), page].filter(Boolean).join(", ")}</p>
+      {link && (
+        <a className="srcpanel__link" href={link} target="_blank" rel="noreferrer noopener">
+          {link}
+        </a>
+      )}
+    </>
+  );
+}
+
 /** Панель источника справа от записи: что за файл, где цитата, нашлась ли — и сама страница. */
+/** The quote with the text around it (lit-11): about 300 characters on each side, cut from the stored page text when
+ * shown; only for the person of this service, by its own address. Text forgotten, or none: the quote alone. */
+function Quote({ s }: { s: Source }) {
+  const session = useQuery(q.session());
+  const own = !!session.data?.owner && !session.data?.role;
+  const file = s.object_kind !== "web" && s.object_kind !== "message";
+  const around = useQuery({
+    queryKey: ["around", s.object, s.object_version, s.page ?? null, s.quote],
+    enabled: own && file && !!s.quote && !s.prefix && !s.suffix,
+    queryFn: async () =>
+      data(
+        await api.GET("/objects/{id}/around", {
+          params: {
+            path: { id: s.object },
+            query: { version: s.object_version, quote: s.quote ?? "", ...(s.page ? { page: s.page } : {}) },
+          },
+        }),
+      ).around,
+    staleTime: 60_000,
+  });
+  const got = around.data;
+  return (
+    <blockquote className="srcpanel__quote">
+      {s.prefix ?? (got?.before ? <span className="srcpanel__around">…{got.before}</span> : null)}
+      <q>{s.quote}</q>
+      {s.suffix ?? (got?.after ? <span className="srcpanel__around">{got.after}…</span> : null)}
+    </blockquote>
+  );
+}
+
+/** The file of a source as it is now (6.5); the verdict of the source is what its last check saw. A file changed in its
+ * place is not lost: only when neither the cited version nor the last one is found. Asking for its bytes makes the
+ * service look for it nearby first, so «Файл не найден» is said after that. `last` is the version the search is for.
+ * `here`: the bytes can be shown; a check made before the file came («no_file») does not hide a file that is here now. */
+function useFile(s: Source | undefined, own: boolean) {
+  const client = useQueryClient();
+  const file = !!s && s.object_kind !== "web" && s.object_kind !== "message";
+  const unseen = s?.verdict === "no_file";
+  const id = s?.object ?? "";
+  const n = s?.object_version ?? 1;
+  const object = useQuery({ ...q.object(id), enabled: file && (own || unseen) });
+  const last = own && file && !unseen && object.data ? fileVersion(object.data) : undefined;
+  const cited = object.data?.versions.find((v) => v.n === n);
+  const lost = last?.state === "not_found" && cited?.state === "not_found";
+  const look = useQuery({
+    queryKey: ["object", id, "look", n],
+    enabled: lost,
+    queryFn: async () => {
+      const here = (await apiFetch(contentUrl(id, n), { method: "HEAD" })).ok;
+      if (here) void client.invalidateQueries({ queryKey: ["object", id], exact: true });
+      return here;
+    },
+  });
+  const came = cited?.state === "copy" || cited?.state === "in_place" || cited?.state === "no_place";
+  return { last, here: file && (!unseen || came), gone: lost && look.data === false };
+}
+
+/** «Файл не найден» with «Указать» and «Найти» (6.5). The buttons stay once shown: the file they bind is in its place
+ * at once, and their answer («Найдено 1 из 3») must still be read. */
+function LostFile({ id, version, gone }: { id: string; version: number; gone: boolean }) {
+  const { t } = useTranslation();
+  const [finding, setFinding] = useState(false);
+  if (gone && !finding) setFinding(true);
+  if (!finding) return null;
+  return (
+    <>
+      {gone && (
+        <span className="status" data-tone="wait">
+          <Icon name="clock" />
+          {t("source.check.file_not_found")}
+        </span>
+      )}
+      <Suspense fallback={null}>
+        <FindFiles id={id} version={version} />
+      </Suspense>
+    </>
+  );
+}
+
 export function SourcePanel({
   revision,
   sources,
@@ -142,6 +284,9 @@ export function SourcePanel({
   onActive: (i: number) => void;
 }) {
   const { t, i18n } = useTranslation();
+  const session = useQuery(q.session());
+  const own = !!session.data?.owner && !session.data?.role;
+  const { last, here, gone } = useFile(sources[Math.min(active, sources.length - 1)], own);
   if (!sources.length) {
     return (
       <aside className="srcpanel" aria-label={t("source.panel")}>
@@ -153,6 +298,9 @@ export function SourcePanel({
   }
   const s = sources[Math.min(active, sources.length - 1)] as Source;
   const place = placeText(s.selectors, t);
+  const file = s.object_kind !== "web" && s.object_kind !== "message";
+  // the quote with the text around it; with no page to look at it takes the place of the page, not a second one
+  const quote = !!s.quote && (!!s.prefix || !!s.suffix || file) && <Quote s={s} />;
   let link: URL | undefined;
   if (s.object_kind === "web" && s.object_name) {
     try {
@@ -200,18 +348,27 @@ export function SourcePanel({
             </span>
           </span>
         </div>
-        <VerdictText verdict={s.verdict} />
+        {last && <LostFile key={s.object} id={s.object} version={last.n} gone={gone} />}
+        {/* «Файла здесь нет» was true at the check; the page below shows the file came since */}
+        {!(here && s.verdict === "no_file") && <VerdictText verdict={s.verdict} />}
+        {own && s.verdict === "no_text" && (
+          <Suspense fallback={null}>
+            <KeepCopy key={`${s.object}-${s.object_version}`} id={s.object} version={s.object_version} />
+          </Suspense>
+        )}
+        {s.witness ? (
+          <Witness seen={s.witness} />
+        ) : (
+          s.verdict === "no_file" && <span className="muted">{t("source.check.unchecked")}</span>
+        )}
+        <CardLine s={s} />
       </header>
       <div className="srcpanel__view">
-        <Viewer key={`${s.object}-${active}`} s={s} />
+        {/* the page of a lost file cannot be shown: the quote stands in its place, the stored text after it */}
+        {gone && quote}
+        {(!here && quote) || <Viewer key={`${s.object}-${active}`} s={s} here={here} gone={gone} />}
       </div>
-      {s.quote && (s.prefix || s.suffix || (s.object_kind !== "web" && s.object_kind !== "message")) && (
-        <blockquote>
-          {s.prefix}
-          <q>{s.quote}</q>
-          {s.suffix}
-        </blockquote>
-      )}
+      {here && !gone && quote}
       {link ? (
         <a href={link.href} target="_blank" rel="noreferrer">
           {s.identifier ?? link.href}
@@ -225,9 +382,7 @@ export function SourcePanel({
           <Icon name="file" />
           {t("source.open_page")}
         </Link>
-        {s.object_kind !== "web" && s.object_kind !== "message" && (
-          <EditionLinks id={s.object} version={s.object_version} name={s.object_name} />
-        )}
+        {here && <EditionLinks id={s.object} version={s.object_version} name={s.object_name} />}
       </footer>
     </aside>
   );

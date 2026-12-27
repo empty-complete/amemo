@@ -222,3 +222,9 @@
 .selbar .spacer {
   flex: 1;
 }
+/* on a phone the icons go to the second line together, not one by one */
+@media (max-width: 40rem) {
+  .selbar:has(> .chipbtn) .spacer {
+    flex-basis: 100%;
+  }
+}

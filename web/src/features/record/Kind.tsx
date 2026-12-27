@@ -13,6 +13,7 @@ import { kindLabel } from "../records/RecordList";
 import "./kind.css";
 import { Fold } from "../../ui/Fold";
 import { Select } from "../../ui/Select";
+import { useKindVocab } from "../crystals/kindVocab";
 
 type S = components["schemas"];
 type KindState = S["KindState"];
@@ -43,15 +44,17 @@ export const proposalsQuery = (ref: string, enabled: boolean) => ({
   enabled,
 });
 
-/** «Kind» on the record card (spec «Периодическая таблица»): the kind, whether the owner pinned it, the owner's
- * change and pin, the history of kind changes and the machine suggestions about this atom with their outcome. Machine
- * batches are applied only by the runner after independent review; here the owner may only withdraw a pending one. */
-export function KindWidget({ recordRef }: { recordRef: string }) {
+/** «Kind» on the record card (spec «Периодическая таблица»): whether the owner pinned the kind, the owner's
+ * change and pin, the history of kind changes and the machine suggestions about this atom with their outcome. The
+ * kind itself stands in the properties at the top, not here a second time. Machine batches are applied only by the
+ * runner after independent review; here the owner may only withdraw a pending one. blocked: no change now, as with the
+ * pencil of the page. */
+export function KindWidget({ recordRef, blocked }: { recordRef: string; blocked?: boolean }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const qc = useQueryClient();
   const state = useQuery(kindQuery(recordRef));
-  const vocab = useQuery(q.vocab("kind"));
+  const vocab = useKindVocab(useQuery(q.record(recordRef)).data?.crystal?.id);
   const owner = !!state.data?.can_change;
   const suggestions = useQuery(proposalsQuery(recordRef, owner));
   const [open, setOpen] = useState(false);
@@ -93,24 +96,21 @@ export function KindWidget({ recordRef }: { recordRef: string }) {
     );
   // a pending proposed title waits under the record's title (TitleProposal); decided ones stay in this history
   const items = (suggestions.data ?? []).filter((p) => !(p.state === "pending" && isTitleProposal(p)));
+  if (!owner && !s.pin && !s.history.length) return null;
   return (
-    <section className="widget" aria-labelledby="w-kind">
-      <h2 id="w-kind">{t("kind.title")}</h2>
-      <p className="kind__now">
-        <strong>{label(s.kind)}</strong>{" "}
-        <span className="muted">{s.pin ? t("kind.pinned") : t("kind.open")}</span>
-      </p>
+    <section className="widget" aria-label={t("kind.title")}>
+      {s.pin && <p className="kind__now muted">{t("kind.pinned")}</p>}
       {owner && (
         <div className="kind__actions">
-          <Button size="sm" variant="secondary" onPress={() => setOpen(true)}>
+          <Button size="sm" variant="secondary" isDisabled={blocked} onPress={() => setOpen(true)}>
             {t("kind.change")}
           </Button>
           {s.pin ? (
-            <Button size="sm" variant="ghost" onPress={unpin}>
+            <Button size="sm" variant="ghost" isDisabled={blocked} onPress={unpin}>
               {t("kind.unpin")}
             </Button>
           ) : (
-            <Button size="sm" variant="ghost" onPress={pin}>
+            <Button size="sm" variant="ghost" isDisabled={blocked} onPress={pin}>
               {t("kind.pin")}
             </Button>
           )}

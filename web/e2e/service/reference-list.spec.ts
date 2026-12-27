@@ -1,0 +1,85 @@
+// The window «Список» against the real service (literature 8.4, lit-23b; П8.30): one card, reached from the record
+// selection bar, from the menu of its folder and from the row of its tag in Settings → Tags.
+import AxeBuilder from "@axe-core/playwright";
+import { expect, type Page, test } from "@playwright/test";
+import { openCrystalBranch } from "./sample-crystal";
+
+const BIB = {
+  type: "article-journal",
+  language: "en",
+  title: "Molecular structure of nucleic acids",
+  author: [{ family: "Watson", given: "J. D." }],
+  "container-title": "Nature",
+  volume: "171",
+  page: "737-738",
+  issued: { "date-parts": [[1953]] },
+};
+
+async function card(page: Page, tag: string, folder: string) {
+  await page.goto("./");
+  // the cookie of the person (granted to same-origin requests): a card body is written by a person, not a program
+  const session = await page.request.get("/api/v1/session", { headers: { "Sec-Fetch-Site": "same-origin" } });
+  expect((await session.json()).agent).toBe("person:e2e");
+  const headers = { origin: new URL(page.url()).origin };
+  const sent = await page.request.post("/api/v1/submit", {
+    headers,
+    data: {
+      proposals: [
+        {
+          target: "atom",
+          payload: { ref: "@c", kind: "document", label: { en: "Watson 1953" }, bib: BIB, tags: [tag] },
+        },
+      ],
+    },
+  });
+  expect(sent.ok(), await sent.text()).toBe(true);
+  const ref = (await sent.json()).records[0].ref as string;
+  const moved = await page.request.patch(`/api/v1/records/${ref}/folder`, { headers, data: { folder } });
+  expect(moved.ok(), await moved.text()).toBe(true);
+  return ref;
+}
+
+async function seesTheLine(page: Page) {
+  const dialog = page.getByRole("dialog", { name: "Список литературы" });
+  await expect(dialog.getByText(/^\[1\] J\.D\. Watson, Molecular structure/)).toBeVisible();
+  await expect(dialog.getByRole("button", { name: /Стиль$/ })).toContainText("Elsevier");
+  return dialog;
+}
+
+test("П8.30: the list from records, from a folder and from a tag", async ({ page }) => {
+  const n = Date.now() % 1_000_000;
+  const tag = `lit${n}`;
+  const folder = `Литература ${n}`;
+  const ref = await card(page, tag, folder);
+
+  // a card is no row of the library (literature 5.7): the list shows it under the kind «Документ»
+  await page.goto(`./records?folder=${encodeURIComponent(folder)}&kind=document`);
+  // the box of a row of the records is a plain input (RecordList), pressed itself
+  await page.getByRole("checkbox").first().click();
+  await page.getByRole("toolbar").getByRole("button", { name: "Список литературы", exact: true }).click();
+  const dialog = await seesTheLine(page);
+  const audit = await new AxeBuilder({ page }).include('[role="dialog"]').analyze();
+  expect(audit.violations.map((v) => v.id)).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+
+  // the folder stands under the crystal of the card, which is closed when there are several
+  const { crystals } = await (await page.request.get("/api/v1/crystals")).json();
+  const stored = await (await page.request.get(`/api/v1/records/${ref}`)).json();
+  if (crystals.length > 1) await openCrystalBranch(page, stored.crystal.id);
+  const nav = page.getByRole("navigation", { name: "Разделы" });
+  await nav.getByRole("link", { name: new RegExp(`^${folder} \\d+$`) }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Список", exact: true }).click();
+  await seesTheLine(page);
+  await page.keyboard.press("Escape");
+
+  await page.goto("./settings");
+  await page
+    .getByRole("navigation", { name: "Разделы настроек" })
+    .getByRole("button", { name: "Теги", exact: true })
+    .click();
+  const tags = page.getByRole("region", { name: "Теги", exact: true });
+  await tags.getByRole("searchbox", { name: "Найти тег" }).fill(tag);
+  await tags.getByRole("button", { name: `Список: #${tag}` }).click();
+  await seesTheLine(page);
+});

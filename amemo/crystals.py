@@ -39,6 +39,12 @@ from . import folders, identity, records
 from .ids import uuid7
 
 MAIN_NAME = "Основной"
+# names a personal crystal gets by itself, in both languages of the screen: the main one and the three destinations
+# (catalyst/destinations.NAMES). default_names turns one into the other while the person has not renamed it
+DEFAULT_NAMES = {"main": {"ru": MAIN_NAME, "en": "Main"},
+                 "inbox": {"ru": "Входящие", "en": "Inbox"},
+                 "agent_inbox": {"ru": "От AI", "en": "From AI"},
+                 "catalyst": {"ru": "Каталист", "en": "Catalyst"}}
 NAME_MAX = 80
 CRYSTALS_LOCK = 0x616D656D00000006  # ключ pg_advisory_xact_lock имён кристаллов: «amemo» + 6
 
@@ -67,6 +73,51 @@ def ensure_main(conn: psycopg.Connection) -> None:
         "coalesce(nullif(btrim(left(n.value #>> '{}', %(max)s)), ''), %(name)s) "
         "FROM meta m LEFT JOIN meta n ON n.key = 'base_name' WHERE m.key = 'base_id' "
         "ON CONFLICT (id) DO NOTHING", {"max": NAME_MAX, "name": MAIN_NAME})
+
+
+def default_names(conn: psycopg.Connection, lang, owner: str | None = None) -> list[dict]:
+    """The language of the screen is known (start, the choice in Settings): a personal crystal whose name is still the
+    default one of the other language (the main one, the three destinations of owner; «Входящие (2)» too) takes the
+    name of this language. A name the person changed stays; a name taken by another crystal stays; a cloud copy is
+    never touched. No line in the journal of the person's changes: the person did not rename anything. Answer: the
+    renamed ones, [{id, from, to}]."""
+    import re
+
+    from . import team
+    if lang not in ("ru", "en"):
+        raise CrystalError("lang: ru or en", code="invalid")
+    if conn.execute("SELECT to_regclass('crystal')").fetchone()[0] is None or team.initialised(conn):
+        return []
+    other = "en" if lang == "ru" else "ru"
+    targets: list[tuple[uuid.UUID, str]] = []
+    main = main_id(conn)
+    if main is not None:
+        targets.append((main, "main"))
+    if owner and conn.execute("SELECT to_regclass('catalyst_destination')").fetchone()[0] is not None:
+        targets += [(r[1], r[0]) for r in conn.execute(
+            "SELECT purpose, crystal FROM catalyst_destination WHERE owner = %s ORDER BY purpose", (owner,)).fetchall()
+            if r[0] in DEFAULT_NAMES]
+    renamed: list[dict] = []
+    with conn.transaction():
+        conn.execute("SELECT pg_advisory_xact_lock(%s)", (CRYSTALS_LOCK,))
+        for cid, purpose in targets:
+            row = conn.execute("SELECT name FROM crystal WHERE id = %s AND retired_at IS NULL AND mirror IS NULL",
+                               (cid,)).fetchone()
+            if row is None:
+                continue
+            if conn.execute("SELECT 1 FROM crystal_log WHERE crystal = %s AND action = 'rename' LIMIT 1",
+                            (cid,)).fetchone():
+                continue                    # the person named it, even with a default word (read-6 live-moved-7)
+            found = re.fullmatch(re.escape(DEFAULT_NAMES[purpose][other]) + r"( \(\d{1,4}\))?", row[0])
+            if found is None:
+                continue
+            new = DEFAULT_NAMES[purpose][lang] + (found.group(1) or "")
+            if conn.execute("SELECT 1 FROM crystal WHERE lower(name) = lower(%s) AND id <> %s AND retired_at IS NULL",
+                            (new, cid)).fetchone():
+                continue
+            conn.execute("UPDATE crystal SET name = %s WHERE id = %s", (new, cid))
+            renamed.append({"id": str(cid), "from": row[0], "to": new})
+    return renamed
 
 
 def _now() -> datetime:

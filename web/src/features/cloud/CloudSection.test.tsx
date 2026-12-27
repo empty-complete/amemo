@@ -37,7 +37,6 @@ test("выключено: тот же переключатель и одна ф�
   const open = await screen.findByRole("switch", { name: "Открыть доступ" });
   expect(open).not.toBeChecked();
   expect(screen.getByText(/сторонний сервис Tailscale/)).toBeInTheDocument();
-  expect(screen.getByText(/Личный аккаунт бесплатный/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Свой адрес" })).toHaveAttribute("aria-expanded", "false");
   expect(screen.queryByText(/туннел|funnel/i)).toBeNull();
   await waitFor(() => expect(open).toBeEnabled());
@@ -114,7 +113,7 @@ test("без помощника: переключатель недоступен
   status({ one_button: false });
   await renderWithApp(<CloudSection />);
   expect(await screen.findByRole("switch", { name: "Открыть доступ" })).toBeDisabled();
-  expect(screen.getByText("На этом компьютере нужен «Свой адрес».")).toBeInTheDocument();
+  expect(screen.getByText("Нужен свой адрес")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Свой адрес" })).toHaveAttribute("aria-expanded", "true");
   expect(screen.getByLabelText("Публичный адрес")).toHaveValue("");
 });
@@ -252,7 +251,7 @@ test("сохранённый свой адрес: «Свой адрес» рас
   await renderWithApp(<CloudSection />);
   expect(await screen.findByRole("button", { name: "Свой адрес" })).toHaveAttribute("aria-expanded", "true");
   expect(screen.getByLabelText("Публичный адрес")).toHaveValue("https://amemo.example.org");
-  expect(screen.getByText(/Отключите и свой адрес/)).toBeInTheDocument();
+  expect(screen.getByText(/отключите и свой адрес/)).toBeInTheDocument();
   expect(screen.queryByText(/сторонний сервис Tailscale/)).toBeNull();
 });
 

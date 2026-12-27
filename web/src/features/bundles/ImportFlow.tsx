@@ -1,7 +1,7 @@
 import { Button } from "@heroui/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiFetch } from "../../api/auth";
 import { api, langHeaders } from "../../api/client";
@@ -9,8 +9,11 @@ import { ApiError, problemFromResponse, problemText } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { FileButton } from "../../ui/FileButton";
 import { Icon } from "../../ui/icons";
+import { Radios } from "../../ui/Radios";
 import { Select } from "../../ui/Select";
 import { type Crystal, sortCrystals, useCrystal } from "../crystals/choice";
+import { settingsWindow } from "../settings/store";
+import { bundleWarnings } from "./warnings";
 
 type Imported = components["schemas"]["Imported"];
 type Inspect = {
@@ -32,9 +35,31 @@ type Inspect = {
  * Catalyst's memory takes no ordinary records. */
 const own = (c: Crystal) => !c.remote && c.purpose !== "catalyst";
 
+/** What did not go in as it was: said after the trial, and after the import what only the import could tell. */
+function Warnings({ list }: { list: string[] }) {
+  const { t } = useTranslation();
+  if (!list.length) return null;
+  return (
+    <>
+      <h3>{t("bundles.warnings")}</h3>
+      <ul className="issues">
+        {bundleWarnings(t, list).map((w) => (
+          <li key={w}>
+            <span className="status" data-tone="wait">
+              <Icon name="warn" />
+            </span>
+            {w}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
 /** Импорт (разд. 5.10): файл → проверка (inspect) → пробный импорт с отчётом → «Влить в кристалл». Новые записи
  * ложатся в выбранный кристалл (по умолчанию — кристалл переключателя); запись, которая уже есть, остаётся в своём. */
 export function ImportFlow() {
+  const uid = useId();
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const switcher = useCrystal();
@@ -167,10 +192,10 @@ export function ImportFlow() {
           <h2>{t("bundles.in_bundle")}</h2>
           {notes ? (
             <p>
-              {t("bundles.notes_counts", {
-                notes: rep.counts?.notes ?? 0,
-                with_id: rep.counts?.with_id ?? 0,
-              })}
+              {t("bundles.notes_counts", { notes: rep.counts?.notes ?? 0 })}
+              {/* notes that came out of amemo are named only when there are some */}
+              {(rep.counts?.with_id ?? 0) > 0 &&
+                ` ${t("bundles.notes_with_id", { with_id: rep.counts?.with_id })}`}
             </p>
           ) : (
             <>
@@ -196,13 +221,16 @@ export function ImportFlow() {
           </p>
           {!done && !notes && (
             <fieldset className="fl">
-              <legend>{t("bundles.trust")}</legend>
-              {(["keep", "review"] as const).map((v) => (
-                <label key={v} className="chk">
-                  <input type="radio" name="trust" checked={trust === v} onChange={() => setTrust(v)} />
-                  {t(`bundles.trust_${v}`)}
-                </label>
-              ))}
+              <legend id={`${uid}-trust`}>{t("bundles.trust")}</legend>
+              <Radios
+                labelledBy={`${uid}-trust`}
+                value={trust}
+                onChange={setTrust}
+                options={(["keep", "review"] as const).map((v) => ({
+                  value: v,
+                  label: t(`bundles.trust_${v}`),
+                }))}
+              />
             </fieldset>
           )}
           {!done && crystals.length > 1 && (
@@ -230,7 +258,6 @@ export function ImportFlow() {
               <Button className="pillbtn" isDisabled={busy || !rep.ok} onPress={() => run(true)}>
                 {t("bundles.dry")}
               </Button>
-              <span className="muted">{t("bundles.dry_hint")}</span>
             </div>
           )}
         </section>
@@ -246,22 +273,8 @@ export function ImportFlow() {
             })}
           </p>
           {!!c(dry).skipped && <p className="muted">{t("bundles.notes_skipped", { n: c(dry).skipped })}</p>}
-          <p>{t("bundles.queued", { n: queuedN(dry) })}</p>
-          {!!dry.warnings?.length && (
-            <>
-              <h3>{t("bundles.warnings")}</h3>
-              <ul className="issues">
-                {dry.warnings.map((w) => (
-                  <li key={String(w)}>
-                    <span className="status" data-tone="wait">
-                      <Icon name="warn" />
-                    </span>
-                    {typeof w === "string" ? w : JSON.stringify(w)}
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
+          {queuedN(dry) > 0 && <p>{t("bundles.queued", { n: queuedN(dry) })}</p>}
+          <Warnings list={dry.warnings ?? []} />
           <p className="muted">
             {dry.collisions?.length
               ? `${t("bundles.collisions")}: ${dry.collisions.length}`
@@ -286,11 +299,30 @@ export function ImportFlow() {
               ? t("bundles.imported_into", { new: c(done).new ?? 0, crystal: crystal.name })
               : t("bundles.imported", { new: c(done).new ?? 0 })}
           </h2>
-          <p>{t("bundles.queued", { n: queuedN(done) })}</p>
+          {/* nothing went to the review queue: the next step is the crystal itself, not an empty queue */}
+          {queuedN(done) > 0 && <p>{t("bundles.queued", { n: queuedN(done) })}</p>}
+          <Warnings list={(done.warnings ?? []).filter((w) => !dry?.warnings?.includes(w))} />
           <div className="editor__foot">
-            <Link className="pillbtn" to="/review" search={{ reason: "imported" } as never}>
-              {t("bundles.to_review")}
-            </Link>
+            {queuedN(done) > 0 ? (
+              // the import stands in the window of settings: the page it leads to must not stay under it
+              <Link
+                className="pillbtn"
+                to="/review"
+                search={{ reason: "imported" } as never}
+                onClick={() => settingsWindow.close()}
+              >
+                {t("bundles.to_review")}
+              </Link>
+            ) : (
+              <Link
+                className="pillbtn"
+                to="/records"
+                search={{ crystal: tried ?? crystal?.id } as never}
+                onClick={() => settingsWindow.close()}
+              >
+                {t("bundles.open_crystal")}
+              </Link>
+            )}
             <Button variant="ghost" onPress={() => reset()}>
               {t("bundles.other_file")}
             </Button>

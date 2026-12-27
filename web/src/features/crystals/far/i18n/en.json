@@ -1,0 +1,23 @@
+{
+  "far": {
+    "recent": "Recent",
+    "more": "Show more",
+    "nothing": "Nothing here",
+    "crystal": "Crystal “{{name}}”",
+    "refresh": "Refresh",
+    "own": "Own version",
+    "saved_offline": "of {{date}} · No connection",
+    "no_link": "No connection",
+    "gone": "The record is gone there · of {{date}}",
+    "access_closed": "Access closed · of {{date}}",
+    "closed": "Access closed",
+    "left_out": "Left out: links {{links}}, sources {{sources}}",
+    "cancel": "Cancel",
+    "open_mine": "Open mine",
+    "search": "Search in others",
+    "goes_to": "The query goes to: {{names}}",
+    "topic": "Crystal “{{name}}” · topic “{{topic}}”",
+    "group": "Crystal “{{name}}” · {{count}}",
+    "not_found": "Nothing found"
+  }
+}

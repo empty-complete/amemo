@@ -83,7 +83,7 @@ test("все отобранные — в папку одним запросом,
   });
   await bar.getByRole("button", { name: "Перенести в папку" }).click();
   await page.getByRole("radio", { name: "Архив" }).check({ force: true });
-  await page.getByRole("dialog").getByRole("button", { name: "Переместить в папку" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Перенести в папку" }).click();
   await expect(page.getByRole("button", { name: "Отменить" })).toHaveCount(1);
   await expect(bar).toBeHidden();
   await expect.poll(() => moves.length).toBe(1);

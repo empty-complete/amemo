@@ -19,12 +19,15 @@ import "./bundles.css";
 import { Check } from "../../ui/Check";
 import { Fold } from "../../ui/Fold";
 import { Select } from "../../ui/Select";
+import { useKindVocab } from "../crystals/kindVocab";
+import "../documents/i18n/load";
+import { bundleWarnings } from "./warnings";
 
 type Status = components["schemas"]["Status"];
 const STATUSES: Status[] = ["verified", "auto_verified", "needs_review", "draft", "deprecated", "superseded"];
 type Result = {
   id: string;
-  summary: { format?: string; counts?: Record<string, number> };
+  summary: { format?: string; counts?: Record<string, number>; warnings?: string[]; missing_files?: number };
   download: string;
   report: string | null;
 };
@@ -97,7 +100,7 @@ function ReportButton({ href }: { href: string }) {
  * refs — выбранные в списке записи: отбор — ровно они (поля отбора скрыты), статусы — любые. */
 export function ExportForm({ refs, share = false }: { refs?: string[]; share?: boolean } = {}) {
   const { t, i18n } = useTranslation();
-  const kinds = useQuery(q.vocab("kind"));
+  const kinds = useKindVocab();
   const projects = useQuery({
     ...q.records(null),
     select: (d) => d.items.filter((r) => r.kind_or_class === "project"),
@@ -115,7 +118,8 @@ export function ExportForm({ refs, share = false }: { refs?: string[]; share?: b
   );
   const [since, setSince] = useState("");
   // «Поделиться» — подборка, которую другой человек импортирует целиком: с исходными файлами
-  const [withFiles, setWithFiles] = useState(true);
+  // «Приложить файлы» (lit-31, literature 10.1): the bytes of files only with this tick, off
+  const [withFiles, setWithFiles] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [res, setRes] = useState<Result | null>(null);
@@ -175,6 +179,24 @@ export function ExportForm({ refs, share = false }: { refs?: string[]; share?: b
                 objects: c.objects ?? 0,
               })}
         </p>
+        {!!res.summary.missing_files && (
+          <p className="muted">{t("docs_cloud.missing", { count: res.summary.missing_files })}</p>
+        )}
+        {!!res.summary.warnings?.length && (
+          <>
+            <h3>{t("bundles.warnings")}</h3>
+            <ul className="issues">
+              {bundleWarnings(t, res.summary.warnings).map((w) => (
+                <li key={w}>
+                  <span className="status" data-tone="wait">
+                    <Icon name="warn" />
+                  </span>
+                  {w}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
         <div className="editor__foot">
           <FileLink className="pillbtn" href={res.download} download={zipName(title, res.id)}>
             {t("bundles.download")}
@@ -254,10 +276,7 @@ export function ExportForm({ refs, share = false }: { refs?: string[]; share?: b
         </fieldset>
       )}
       <Check className="chk bpreset" checked={withFiles} onChange={(on) => setWithFiles(on)}>
-        <span>
-          <strong>{t("bundles.with_files")}</strong>
-          <span className="muted">{t("bundles.with_files_hint")}</span>
-        </span>
+        <strong>{t("docs_cloud.do.attach")}</strong>
       </Check>
       <Check className="chk bpreset" checked={md} onChange={(on) => setFormat(on ? "markdown" : "bundle")}>
         <span>

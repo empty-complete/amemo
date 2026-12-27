@@ -21,7 +21,7 @@ import { q } from "../../api/queries";
 import { Icon } from "../../ui/icons";
 import { langOf } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
-import { launchContext, ownerKey } from "../chat/context";
+import { launchContext, ownerKey, previewEntries, titlesOf } from "../chat/context";
 import { linkKey, MoleculeBadge, type MoleculeHighlight } from "../home/moleculeHighlight";
 import { kindLabel, recordPath } from "../records/RecordList";
 import { placeStore } from "../write/place";
@@ -36,6 +36,7 @@ import { induced } from "./selection";
 import type { Shape } from "./shapes";
 import type { MapView } from "./view";
 import "./map.css";
+import { useKindVocab } from "../crystals/kindVocab";
 
 const MapCanvas = lazy(() => import("./MapCanvas"));
 const Map3D = lazy(() => import("./Map3D"));
@@ -164,8 +165,8 @@ export function MemoryMap(props: MemoryMapProps) {
       ),
     onSuccess: (result) => {
       launchContext(owner, [
-        ...result.sources.map((source) => ({ kind: "source" as const, wholeAtom: true, source })),
-        { kind: "graph", edges: result.edges },
+        ...previewEntries(result),
+        { kind: "graph", edges: result.edges, titles: titlesOf(result.nodes) },
       ]);
       setFull(false);
     },
@@ -211,7 +212,10 @@ export function MemoryMap(props: MemoryMapProps) {
   const [labelMax] = useLabelMax();
   const graph = useMapGraph({ ...props, depth });
   const [extra, setExtra] = useState<
-    { node: import("./model").MapNode; links: { source: string; target: string; rel: string }[] }[]
+    {
+      node: import("./model").MapNode;
+      links: { source: string; target: string; rel: string }[];
+    }[]
   >([]);
   // другой центр — новые атомы прошлой карты не тянем
   // biome-ignore lint/correctness/useExhaustiveDependencies: сброс именно при смене центра или проекта
@@ -248,6 +252,14 @@ export function MemoryMap(props: MemoryMapProps) {
     () => (model ? authorHidden(model, props.author ?? "all") : new Set<string>()),
     [model, props.author],
   );
+  // another author scope: the frame fits what stays shown, so a few records never sit as a dot at the side
+  const author = useRef(props.author);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the renderer is read at the change, not a trigger
+  useEffect(() => {
+    if (author.current === props.author) return;
+    author.current = props.author;
+    renderer.current?.fit();
+  }, [props.author]);
   // the visible induced graph: what the owner sees and counts in this scope
   // (the card and its follow action read it; the renderers keep the full map for coordinates)
   const shown = useMemo(() => {
@@ -338,7 +350,7 @@ export function MemoryMap(props: MemoryMapProps) {
     placeStore.setMapNode(node ? { ref: node.id, label: node.label } : null);
   }, [node]);
   useEffect(() => () => placeStore.setMapNode(null), []);
-  const vocab = useQuery(q.vocab("kind"));
+  const vocab = useKindVocab();
 
   useEffect(() => {
     if (!props.onSummary) return;

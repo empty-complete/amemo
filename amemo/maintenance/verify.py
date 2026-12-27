@@ -234,6 +234,15 @@ def _place(conn, item: dict, place) -> dict:
 MATCHED = ("ok", "moved")
 
 
+def _witnessed(conn, revision, position: int) -> bool:
+    """A witness of a check that found the quote stands at this source of the revision (literature 7.5, lit-30b)."""
+    from .. import witness
+    return conn.execute("SELECT 1 FROM source_witness w JOIN atom_revision r ON coalesce(r.origin, r.id) = "
+                        f"w.revision_wire WHERE r.id = %s AND w.position = %s AND w.verdict = ANY(%s) AND "
+                        f"{witness.counted('w')}",
+                        (revision, position, list(witness.FOUND))).fetchone() is not None
+
+
 def unverifiable(conn, item_id, place: dict | None) -> str | None:
     """Почему подтверждение нельзя применить по этому месту (None — можно). Проверяет служба, а не модель: у источника
     есть сохранённый фрагмент, который автопроверка нашла в документе; цитата места — не меньше 4 слов или 20 знаков и
@@ -252,7 +261,9 @@ def unverifiable(conn, item_id, place: dict | None) -> str | None:
     src = conn.execute("SELECT quote, verdict FROM source WHERE atom_revision_id = %s AND position = %s",
                        (revision, place["source"])).fetchone()
     fragment = " ".join(private.strip((src[0] if src else None) or "").split())
-    if not fragment or src[1] not in MATCHED:
+    # a file not here whose quote a witness of a check found (lit-30b): found; the fragment is the quote itself
+    if not fragment or (src[1] not in MATCHED and not (src[1] == "no_file" and _witnessed(conn, revision,
+                                                                                          place["source"]))):
         return "no_fragment"
     quote = str(place.get("quote") or "")
     if len(re.findall(r"[^\W_]+", quote)) < QUOTE_MIN_WORDS and len(quote.strip()) < QUOTE_MIN_CHARS:

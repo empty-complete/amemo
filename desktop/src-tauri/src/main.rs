@@ -126,6 +126,25 @@ fn state_dir() -> std::path::PathBuf {
     drafts::resolve_state(env.as_deref(), config.as_deref(), config_file.parent(), &paths::home())
 }
 
+/// The door of the keys folder (N5B-ACC-1, net-6): the personal service wants it on every address that touches the
+/// private key, so a cookie of a shared computer alone opens none. Only the main window on the personal service's
+/// own page gets it; the file belongs to this system user (0600).
+#[tauri::command]
+fn key_door(window: tauri::WebviewWindow) -> Result<String, String> {
+    let origin = window.url().map_err(|e| e.to_string())?;
+    if window.label() != MAIN || origin.scheme() != "http" || origin.host_str() != Some("127.0.0.1")
+        || origin.port_or_known_default() != Some(Service::port()) || !origin.path().starts_with("/ui/")
+    {
+        return Err("unavailable".into());
+    }
+    let value = std::fs::read_to_string(state_dir().join("keys").join("door")).map_err(|_| "unavailable")?;
+    let value = value.trim();
+    if value.len() != 43 || !value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        return Err("unavailable".into());
+    }
+    Ok(value.to_string())
+}
+
 /// Redeem a short-lived personal-service ticket. The webview never supplies a filesystem path.
 #[tauri::command]
 fn open_document(window: tauri::WebviewWindow, ticket: String, extension: String) -> Result<(), String> {
@@ -184,7 +203,11 @@ fn open_link(window: tauri::WebviewWindow, url: String) -> Result<(), String> {
     {
         return Err("unavailable".into());
     }
-    let link = web_link(&url).ok_or("not a web page")?;
+    browse(&web_link(&url).ok_or("not a web page")?)
+}
+
+/// A checked http(s) page in the person's default browser.
+fn browse(link: &tauri::Url) -> Result<(), String> {
     #[cfg(windows)]
     {
         // ShellExecute receives a checked http(s) URL, with no command string or parameters.
@@ -201,6 +224,21 @@ fn open_link(window: tauri::WebviewWindow, url: String) -> Result<(), String> {
         let _ = link;
         Err("browser unavailable".into())
     }
+}
+
+/// Every new window the page asks for (a link with target=_blank, window.open): a web page goes to the person's
+/// browser, anything else is refused. The app never opens a second webview.
+fn new_window(url: tauri::Url) -> tauri::webview::NewWindowResponse<tauri::Wry> {
+    match web_link(url.as_str()) {
+        Some(link) => {
+            log!("ссылка в браузер: {}", link.host_str().unwrap_or(""));
+            if let Err(e) = browse(&link) {
+                log!("браузер не открылся: {e}");
+            }
+        }
+        None => log!("новое окно отклонено: {}", url.scheme()),
+    }
+    tauri::webview::NewWindowResponse::Deny
 }
 
 /// The page of the local service in the main window: the only remote page some app commands answer.
@@ -220,6 +258,51 @@ async fn pick_folder(window: tauri::WebviewWindow, initial: Option<String>) -> R
     }
     let app = window.app_handle().clone();
     Ok(setup::pick_folder_over(app, Some(window), initial).await)
+}
+
+/// A fresh UUIDv7 in its text form (the service's tickets are UUIDv7): 48 bits of milliseconds, then random bits from
+/// the standard library's per-process random hasher keys; no crate for one id.
+fn ticket_id() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis()) as u64;
+    let mut random = [0u64; 2];
+    for (i, slot) in random.iter_mut().enumerate() {
+        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+        h.write_u64(ms ^ i as u64);
+        h.write_u128(std::time::Instant::now().elapsed().as_nanos());
+        *slot = h.finish();
+    }
+    let a = (random[0] >> 52) & 0x0fff;
+    let b = (random[1] & 0x3fff_ffff_ffff_ffff) | 0x8000_0000_0000_0000;
+    format!("{:08x}-{:04x}-7{:03x}-{:04x}-{:012x}", ms >> 16, ms & 0xffff, a, b >> 48, b & 0xffff_ffff_ffff)
+}
+
+/// Write the chosen paths of «Добавить» under a single-use ticket: `document-add/<ticket>.ready`, JSON
+/// `{"kind": …, "paths": […]}`. The service takes it within a minute and deletes it (amemo/service/tickets.py).
+fn write_add_ticket(root: &std::path::Path, kind: &str, paths: &[String]) -> Result<String, String> {
+    std::fs::create_dir_all(root).map_err(|_| "ticket unavailable")?;
+    let ticket = ticket_id();
+    let body = serde_json::json!({ "kind": kind, "paths": paths }).to_string();
+    let part = root.join(format!("{ticket}.part"));
+    std::fs::write(&part, body).map_err(|_| "ticket unavailable")?;
+    std::fs::rename(&part, root.join(format!("{ticket}.ready"))).map_err(|_| "ticket unavailable")?;
+    Ok(ticket)
+}
+
+/// «Добавить», «Папка», «Указать»: the native dialog of files (kind "files"), of one folder ("folder") or of one file
+/// ("file"). The page gets only the id of a single-use ticket that holds the chosen paths, None when the person
+/// cancelled; it never sees a path.
+#[tauri::command]
+async fn pick_documents(window: tauri::WebviewWindow, kind: String) -> Result<Option<String>, String> {
+    if !service_page(&window) || !matches!(kind.as_str(), "files" | "folder" | "file") {
+        return Err("unavailable".into());
+    }
+    let app = window.app_handle().clone();
+    let paths = setup::pick_documents_over(app, Some(window), &kind).await;
+    if paths.is_empty() {
+        return Ok(None);
+    }
+    write_add_ticket(&state_dir().join("document-add"), &kind, &paths).map(Some)
 }
 
 /// Start screen while the service is stopped: the drafts written on this device, newest first.
@@ -287,6 +370,17 @@ struct AppStatus {
     /// шаг перехода на новый комплект (updating): backup, download, migrate
     step: Option<String>,
     version: String,
+}
+
+/// «Обновить» в настройках страницы службы: проверить и поставить новую версию сейчас (приложение перезапустится
+/// новой). Ответ — найденная версия или None, если новой нет.
+#[tauri::command]
+async fn update_now(window: tauri::WebviewWindow) -> Result<Option<String>, String> {
+    if !service_page(&window) {
+        return Err("unavailable".into());
+    }
+    let app = window.app_handle().clone();
+    update::check_now(&app).await
 }
 
 /// Обновление до мастера (первый запуск): окно показывает его, пока ответ не None, и потом мастер.
@@ -556,15 +650,23 @@ fn main() {
             drafts_list,
             drafts_save,
             open_document,
+            key_door,
             show_document,
             open_link,
             pick_folder,
+            pick_documents,
+            update_now,
         ])
         .setup(move |app| {
             if quit_only {
                 std::process::exit(0); // другого экземпляра нет — останавливать нечего
             }
             log!("запуск {version}{}", if background { " в фоне" } else { "" });
+            // the main window is made here, not from the config alone: its new windows go through new_window
+            let config = app.config().app.windows.iter().find(|w| w.label == MAIN).ok_or("нет окна main")?.clone();
+            tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?
+                .on_new_window(|url, _features| new_window(url))
+                .build()?;
             let handle = app.handle().clone();
             tray(&handle)?;
             follow_status(handle.clone());
@@ -643,5 +745,26 @@ mod tests {
                     "http://", "not a url"] {
             assert!(web_link(bad).is_none(), "{bad}");
         }
+    }
+}
+
+#[cfg(test)]
+mod add_ticket_tests {
+    use super::{service_ticket, write_add_ticket};
+
+    #[test]
+    fn the_add_ticket_holds_the_paths_and_the_page_gets_only_its_id() {
+        let root = std::env::temp_dir().join(format!("amemo-add-{}", std::process::id()));
+        let paths = vec!["C:\\Docs\\A.pdf".to_string(), "C:\\Docs\\B.pdf".to_string()];
+        let ticket = write_add_ticket(&root, "files", &paths).unwrap();
+        assert!(service_ticket(&ticket), "{ticket}");
+        assert!(!ticket.contains("Docs"));
+        let text = std::fs::read_to_string(root.join(format!("{ticket}.ready"))).unwrap();
+        let body: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(body["kind"], "files");
+        assert_eq!(body["paths"][1], "C:\\Docs\\B.pdf");
+        assert!(!root.join(format!("{ticket}.part")).exists());
+        assert_ne!(write_add_ticket(&root, "file", &paths[..1]).unwrap(), ticket);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

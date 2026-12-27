@@ -58,20 +58,20 @@ test("перенос папки с клавиатуры сохраняет ра�
     await user.click(parent.getByRole("button", { name: "Раскрыть «Листы»" }));
     branch.focus();
     await user.keyboard("{Shift>}{F10}{/Shift}");
-    await user.click(await screen.findByRole("menuitem", { name: "Переместить…" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Перенести…" }));
     const dialog = within(await screen.findByRole("dialog"));
-    await user.click(selectTrigger("Куда переместить"));
-    expect(await screen.findByRole("option", { name: "Корень папок" })).toBeInTheDocument();
+    await user.click(selectTrigger("Куда перенести"));
+    expect(await screen.findByRole("option", { name: "Верхний уровень" })).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: source })).toBeNull();
     expect(screen.queryByRole("option", { name: `${source}/Листы` })).toBeNull();
-    await user.click(screen.getByRole("option", { name: "Корень папок" }));
+    await user.click(screen.getByRole("option", { name: "Верхний уровень" }));
     expect(dialog.getByRole("alert")).toHaveTextContent(/уже есть/i);
-    expect(dialog.getByRole("button", { name: "Переместить" })).toBeDisabled();
+    expect(dialog.getByRole("button", { name: "Перенести" })).toBeDisabled();
     expect(rename).not.toHaveBeenCalled();
     const name = dialog.getByRole("textbox", { name: "Имя папки" });
     await user.clear(name);
     await user.type(name, "Астралит 2");
-    await user.click(dialog.getByRole("button", { name: "Переместить" }));
+    await user.click(dialog.getByRole("button", { name: "Перенести" }));
     expect(await tree.findByRole("button", { name: "Свернуть «Астралит 2»" })).toHaveAttribute(
       "aria-expanded",
       "true",
@@ -195,12 +195,12 @@ test.each([
   },
 );
 
-test("«Переместить в папку» уходит сразу; «Отменить» возвращает в прежнюю папку", async () => {
+test("«Перенести в папку» уходит сразу; «Отменить» возвращает в прежнюю папку", async () => {
   const user = userEvent.setup();
   const ref = "atm:0193b7c2-5e1a-7d40-9f2e-00000000001e";
   await renderWithApp(<MoveHarness recordRef={ref} />);
   await user.click(await screen.findByRole("radio", { name: "Архив" }));
-  await user.click(screen.getByRole("button", { name: "Переместить в папку" }));
+  await user.click(screen.getByRole("button", { name: "Перенести в папку" }));
   await waitFor(() => expect(db.records.find((r) => r.ref === ref)?.folder).toBe("Архив"));
   await user.click(await screen.findByRole("button", { name: "Отменить" }));
   await waitFor(() => expect(db.records.find((r) => r.ref === ref)?.folder).toBeNull());
@@ -253,7 +253,7 @@ test("заметки в дереве: Ctrl добавляет к выбору, �
   await user.click(await screen.findByRole("menuitem", { name: /^Поделиться/ }));
   const dlg = await screen.findByRole("dialog", { name: "Поделиться заметками" });
   expect(within(dlg).getByText(/^В подборке 2 записи/)).toBeInTheDocument();
-  expect(within(dlg).getByRole("checkbox", { name: /^Приложить исходные документы/ })).toBeChecked();
+  expect(within(dlg).getByRole("checkbox", { name: "Приложить файлы" })).not.toBeChecked();
 });
 
 test("Shift выбирает диапазон от прошлой выбранной, без Ctrl — заменяет выбор", async () => {

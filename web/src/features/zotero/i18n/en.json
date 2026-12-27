@@ -1,0 +1,50 @@
+{
+  "zotero": {
+    "title": "Zotero",
+    "enable": "Turn on",
+    "closed": "Open Zotero.",
+    "allow": "Allow access in Zotero.",
+    "allow_note": "Zotero will open the library to every program on this computer.",
+    "version": "This Zotero version is not supported.",
+    "wsl": "Not reachable from WSL.",
+    "silent": "Zotero did not answer.",
+    "collections": "Collections",
+    "whole": "Whole library",
+    "notes": "Notes and highlights",
+    "new": "New: {{count}}",
+    "failed": "Not read: {{count}}",
+    "do": {
+      "read": "Read",
+      "refresh": "Refresh",
+      "open": "In Zotero",
+      "read_files": "Read files",
+      "send": "Send",
+      "menu": "Zotero"
+    },
+    "changed": "Changed: {{count}}",
+    "gone": "Gone: {{count}}",
+    "trash": "In Zotero's trash.",
+    "send": {
+      "title": "Send to Zotero",
+      "there": "Already there: {{count}}",
+      "files": "Files",
+      "do": {
+        "create": "Create {{count}}",
+        "stored": "With files",
+        "linked": "As links",
+        "none": "No files",
+        "files": "Send files"
+      },
+      "size": "{{count}} files, {{size}}, will go into Zotero.",
+      "upload": "Zotero may upload them to its server.",
+      "stay": "Files stay in place.",
+      "group": "Group members will see the files.",
+      "created": "Created: {{count}}.",
+      "not_sent": "Files not sent: {{count}}.",
+      "not_linked": "Files not linked: {{count}}.",
+      "other": "This is a different Zotero.",
+      "wait": "Zotero asks to wait."
+    },
+    "update": "Update Zotero."
+  }
+}

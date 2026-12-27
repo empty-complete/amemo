@@ -1,7 +1,7 @@
 """Personal write destinations. Owner and operation origin come from the service session."""
 from .. import api, crystals, ids, team, visibility
 
-NAMES = {"inbox": "Входящие", "agent_inbox": "От агентов", "catalyst": "Каталист"}
+NAMES = {p: crystals.DEFAULT_NAMES[p]["ru"] for p in ("inbox", "agent_inbox", "catalyst")}
 
 
 def assignments(conn, owner):

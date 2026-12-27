@@ -79,7 +79,8 @@ export function ReviewPage({
   // по причине — по умолчанию во вкладке «Ждут вас»; по времени и по документам — по выбору
   const grouping: Grouping = group ?? (state === "open" && who !== "model" ? "reason" : "time");
   const names = useMemo(
-    () => ({ none: t("review.no_source"), reason: (r: string) => t(`review.r.${r}`) }),
+    // a group stands with its number: its name is in the plural
+    () => ({ none: t("review.no_source"), reason: (r: string) => t(`review.rg.${r}`) }),
     [t],
   );
   const firstPage = list.data?.pages[0];
@@ -143,7 +144,9 @@ export function ReviewPage({
   const idx = current ? ordered.indexOf(current) : -1;
   const act = (outcome: Outcome) => {
     // пару «дубликат» решают «Объединить» и «Это разные», а не «верно / неверно»
-    if (!current || state === "done" || current.reason === "duplicate") return;
+    // a divergence is answered in its own merge step with the choices and what was shown: Y and N do nothing here
+    if (!current || state === "done" || current.reason === "duplicate" || current.reason === "divergence")
+      return;
     setAlready(null);
     // после решения — следующий пункт той же группы: документ разбирается подряд
     const n = nextAfter(ordered, current, grouping)?.id ?? null;
@@ -351,81 +354,83 @@ export function ReviewPage({
           </p>
         )}
         {filters}
-        {state === "open" && <VerifyOffer />}
-        {state === "open" && who !== "model" && batches.length > 0 && (
-          <fieldset className="rbatchbar">
-            <legend className="rbatchbar__lead">
-              <Icon name="crystal" size={12} />
-              {t("review.batch_group")}
-            </legend>
-            {batches.map((b) => (
-              <button
-                key={b.key}
-                type="button"
-                className="rbatchbtn"
-                title={t("review.batch_hint")}
-                aria-label={t("review.batch_in", { reason: t(`review.r.${b.key}`), n: b.batch })}
-                onClick={() => setBatchFor(b.key)}
-              >
-                <Icon name={REASON_ICON[b.key]} size={12} />
-                <span className="rbatchbtn__text">{t(`review.r.${b.key}`)}</span>
-                <span className="count">{b.batch}</span>
-              </button>
-            ))}
-          </fieldset>
-        )}
-        {batchDone && <BatchUndo done={batchDone} onClose={() => setBatchDone(null)} />}
-        {batchFor && (
-          <BatchAccept
-            reason={batchFor}
-            crystal={crystal}
-            folder={folder}
-            onClose={() => setBatchFor(null)}
-            onDone={(done) => {
-              setBatchFor(null);
-              setBatchDone(done);
-            }}
-          />
-        )}
-        {state === "open" && who !== "model" && (
-          <Suspense fallback={null}>
-            <ClearPairs />
-          </Suspense>
-        )}
-        {list.isPending ? (
-          <RegionState state="loading" />
-        ) : list.isError ? (
-          <RegionState
-            state="error"
-            message={errorText(list.error, t("region.offline"))}
-            retry={() => list.refetch()}
-          />
-        ) : ordered.length === 0 ? (
-          <RegionState
-            state="empty"
-            text={
-              state === "done"
-                ? t("review.empty_done")
-                : who === "model"
-                  ? t("review.empty_model")
-                  : t("review.empty_you")
-            }
-          />
-        ) : (
-          <QueueList rows={rows} grouping={grouping} selected={itemId ?? null} onSelect={(id) => go(id)} />
-        )}
-        {list.hasNextPage && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="review__more"
-            isPending={list.isFetchingNextPage}
-            onPress={() => void list.fetchNextPage()}
-          >
-            {list.isFetchingNextPage ? t("records.loading_more") : t("records.more")}
-          </Button>
-        )}
-        <p className="muted review__keys">{t("review.keys")}</p>
+        {/* the blocks over the queue and the queue scroll together: an opened block never takes the queue away */}
+        <div className="review__flow">
+          {state === "open" && <VerifyOffer />}
+          {state === "open" && who !== "model" && batches.length > 0 && (
+            <fieldset className="rbatchbar">
+              <legend className="rbatchbar__lead">
+                <Icon name="crystal" size={12} />
+                {t("review.batch_group")}
+              </legend>
+              {batches.map((b) => (
+                <button
+                  key={b.key}
+                  type="button"
+                  className="rbatchbtn"
+                  title={t("review.batch_hint")}
+                  aria-label={t("review.batch_in", { reason: t(`review.rg.${b.key}`), n: b.batch })}
+                  onClick={() => setBatchFor(b.key)}
+                >
+                  <Icon name={REASON_ICON[b.key]} size={12} />
+                  <span className="rbatchbtn__text">{t(`review.rg.${b.key}`)}</span>
+                  <span className="count">{b.batch}</span>
+                </button>
+              ))}
+            </fieldset>
+          )}
+          {batchDone && <BatchUndo done={batchDone} onClose={() => setBatchDone(null)} />}
+          {batchFor && (
+            <BatchAccept
+              reason={batchFor}
+              crystal={crystal}
+              folder={folder}
+              onClose={() => setBatchFor(null)}
+              onDone={(done) => {
+                setBatchFor(null);
+                setBatchDone(done);
+              }}
+            />
+          )}
+          {state === "open" && who !== "model" && (
+            <Suspense fallback={null}>
+              <ClearPairs />
+            </Suspense>
+          )}
+          {list.isPending ? (
+            <RegionState state="loading" />
+          ) : list.isError ? (
+            <RegionState
+              state="error"
+              message={errorText(list.error, t("region.offline"))}
+              retry={() => list.refetch()}
+            />
+          ) : ordered.length === 0 ? (
+            <RegionState
+              state="empty"
+              text={
+                state === "done"
+                  ? t("review.empty_done")
+                  : who === "model"
+                    ? t("review.empty_model")
+                    : t("review.empty_you")
+              }
+            />
+          ) : (
+            <QueueList rows={rows} grouping={grouping} selected={itemId ?? null} onSelect={(id) => go(id)} />
+          )}
+          {list.hasNextPage && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="review__more"
+              isPending={list.isFetchingNextPage}
+              onPress={() => void list.fetchNextPage()}
+            >
+              {list.isFetchingNextPage ? t("records.loading_more") : t("records.more")}
+            </Button>
+          )}
+        </div>
       </section>
       <section className="review__item" aria-label={current?.label ?? t("review.pick")}>
         {/* строка статуса всегда на месте: сетка «статус · пункт · решение» не сдвигается */}
@@ -451,57 +456,70 @@ export function ReviewPage({
                   onSkip={skip}
                   onDone={(text) => {
                     setAlready(text);
-                    go(nextAfter(ordered, current, grouping)?.id ?? null);
+                    // /review is another route: leaving for it would drop the line that says what was done, so the
+                    // last pair of the queue stays open under that line
+                    const next = nextAfter(ordered, current, grouping)?.id;
+                    if (next) go(next);
                   }}
                 />
               </Suspense>
             )}
-            {state !== "done" && current && current.reason !== "duplicate" && (
-              <fieldset className="decide">
-                <legend className="sr-only">{t("review.title")}</legend>
-                <input
-                  className="fld decide__note"
-                  aria-label={t("review.note")}
-                  placeholder={t("review.note_ph")}
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                />
-                <Button
-                  variant="ghost"
-                  onPress={skip}
-                  aria-label={t("review.skip_k")}
-                  aria-describedby="after-skip"
-                >
+            {state !== "done" && current?.reason === "divergence" && (
+              <div className="decide">
+                <Button variant="ghost" onPress={skip} aria-label={t("review.skip_k")}>
                   {t("review.skip")}
                 </Button>
-                <Button
-                  variant="outline"
-                  onPress={() => act("refuted")}
-                  aria-label={t("review.refute_k")}
-                  aria-describedby="after-refute"
-                >
-                  {t("review.refute")}
-                </Button>
-                <Button
-                  className="pillbtn"
-                  onPress={() => act("confirmed")}
-                  aria-label={t("review.confirm_k")}
-                  aria-describedby="after-confirm"
-                >
-                  {t("review.confirm")}
-                </Button>
-                {/* что будет после каждой кнопки — словами, под кнопками */}
-                <ul className="decide__after muted">
-                  <li id="after-confirm">
-                    {aboutEdit(current.reason) ? t("review.after_confirm_edit") : t("review.after_confirm")}
-                  </li>
-                  <li id="after-refute">
-                    {aboutEdit(current.reason) ? t("review.after_refute_edit") : t("review.after_refute")}
-                  </li>
-                  <li id="after-skip">{t("review.after_skip")}</li>
-                </ul>
-              </fieldset>
+              </div>
             )}
+            {state !== "done" &&
+              current &&
+              current.reason !== "duplicate" &&
+              current.reason !== "divergence" && (
+                <fieldset className="decide">
+                  <legend className="sr-only">{t("review.title")}</legend>
+                  <input
+                    className="fld decide__note"
+                    aria-label={t("review.note")}
+                    placeholder={t("review.note_ph")}
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                  />
+                  <Button
+                    variant="ghost"
+                    onPress={skip}
+                    aria-label={t("review.skip_k")}
+                    aria-describedby="after-skip"
+                  >
+                    {t("review.skip")}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onPress={() => act("refuted")}
+                    aria-label={t("review.refute_k")}
+                    aria-describedby="after-refute"
+                  >
+                    {t("review.refute")}
+                  </Button>
+                  <Button
+                    className="pillbtn"
+                    onPress={() => act("confirmed")}
+                    aria-label={t("review.confirm_k")}
+                    aria-describedby="after-confirm"
+                  >
+                    {t("review.confirm")}
+                  </Button>
+                  {/* what each button does, for a screen reader: the buttons themselves say it on the screen */}
+                  <ul className="sr-only">
+                    <li id="after-confirm">
+                      {aboutEdit(current.reason) ? t("review.after_confirm_edit") : t("review.after_confirm")}
+                    </li>
+                    <li id="after-refute">
+                      {aboutEdit(current.reason) ? t("review.after_refute_edit") : t("review.after_refute")}
+                    </li>
+                    <li id="after-skip">{t("review.after_skip")}</li>
+                  </ul>
+                </fieldset>
+              )}
           </>
         ) : (
           ordered.length > 0 && <p className="muted review__pick">{t("review.pick")}</p>

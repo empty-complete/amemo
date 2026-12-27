@@ -160,6 +160,13 @@ kbd {
   box-shadow: var(--surface-shadow);
   color: var(--muted);
 }
+/* a key hint inside a button («Готово Ctrl+Enter») means nothing on a touch screen and pushes the button out of a
+   narrow window */
+@media (pointer: coarse), (max-width: 40rem) {
+  button > kbd {
+    display: none;
+  }
+}
 
 .body {
   grid-area: workspace;
@@ -265,6 +272,12 @@ kbd {
   }
   body:has(.main .home) {
     scrollbar-gutter: auto;
+  }
+  /* a touch screen draws no bar: a reserved gutter would only push the page off centre */
+  @media (pointer: coarse) {
+    body {
+      scrollbar-gutter: auto;
+    }
   }
   .shell:has(> .keeper-status) {
     --status-height: calc(1.875rem + env(safe-area-inset-bottom, 0px));
@@ -447,6 +460,16 @@ kbd {
   border-radius: 8px;
   overflow-y: auto;
   scrollbar-gutter: stable;
+  /* the gutter goes into the panel's padding, so the counts of the tree stand in one column with those above it */
+  margin-right: -8px;
+}
+/* on the phone the whole menu scrolls, so no crystal hides inside a list of its own */
+@media (max-width: 60rem) {
+  .ftree {
+    flex: none;
+    margin-right: 0;
+    overflow: visible;
+  }
 }
 /* разделы колонки и библиотека над закреплённым профилем; прокрутка целиком — только в очень низком окне */
 .sidebar__content {
@@ -456,6 +479,9 @@ kbd {
   gap: var(--s-md);
   min-height: 0;
   overflow-y: auto;
+  /* .ftree reaches 8px into the panel's padding: the same room here, or the column would scroll sideways */
+  margin-right: -8px;
+  padding-right: 8px;
 }
 /* В низком узком окне промежутки меньше, чтобы под шапкой осталось место для прокрутки. */
 @media (max-width: 60rem) and (max-height: 22rem) {
@@ -534,6 +560,30 @@ kbd {
 /* кнопки окна входа — по своей ширине, как «Войти»: ссылка «Открыть кристалл» не растягивается на всю строку */
 .signin__box > .pillbtn {
   justify-self: start;
+}
+/* «Открыть в amemo» · «Войти здесь» · значок «скопировать ссылку» — в одну строку, по своей ширине */
+.signin__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs);
+}
+/* on a phone the copy icon stays in the row of the two buttons; the words of a button never break in two */
+@media (max-width: 40rem) {
+  .signin__row {
+    gap: var(--s-2xs);
+  }
+  .signin__row > :is(.pillbtn, .button:not(.button--icon-only)) {
+    padding-inline: var(--s-xs);
+    white-space: nowrap;
+  }
+}
+/* an editor with unsaved text is open: the sign-in waits in a corner and leaves the editor usable */
+.signin--aside {
+  inset: auto var(--s-md) var(--s-md) auto;
+  padding: 0;
+  background: none;
+  backdrop-filter: none;
 }
 /* черновики, оставшиеся в браузере: имя и две кнопки-значка в строке */
 .signin {

@@ -166,7 +166,7 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
       })
       .onBackgroundClick(() => {
         const now = performance.now();
-        if (now - lastBg < 320) fitCapped(g, live.current.reducedMotion, fit.current);
+        if (now - lastBg < 320) fitCapped(g, live.current.reducedMotion, fit.current, live.current.hidden);
         else live.current.onSelect(null);
         lastBg = now;
       })
@@ -192,7 +192,7 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
         // вписываем на каждой остановке, пока карту не трогали руками
         if (needFit.current || !touched.current) {
           needFit.current = false;
-          fitCapped(g, live.current.reducedMotion, fit.current);
+          fitCapped(g, live.current.reducedMotion, fit.current, live.current.hidden);
         }
       });
     // Placement comes from placeMap. The simulation keeps only link springs
@@ -217,7 +217,8 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
       if (center) g.centerAt(center.x, center.y);
       // пока карту не трогали руками, после смены размера вписываем заново
       clearTimeout(resizeT);
-      if (!touched.current) resizeT = setTimeout(() => fitCapped(g, true, fit.current), 60);
+      if (!touched.current)
+        resizeT = setTimeout(() => fitCapped(g, true, fit.current, live.current.hidden), 60);
     });
     ro.observe(el);
     return () => {
@@ -294,7 +295,7 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
     }
     if (added.length || (!prev.size && !live.current.initialCamera)) {
       const t = setTimeout(
-        () => fitCapped(g, props.reducedMotion, fit.current),
+        () => fitCapped(g, props.reducedMotion, fit.current, live.current.hidden),
         props.reducedMotion ? 0 : 900,
       );
       return () => clearTimeout(t);
@@ -325,7 +326,7 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
       };
     },
     fit() {
-      if (fg.current) fitCapped(fg.current, live.current.reducedMotion, fit.current);
+      if (fg.current) fitCapped(fg.current, live.current.reducedMotion, fit.current, live.current.hidden);
     },
     focus(id) {
       const n = nodes.current.get(id);
@@ -366,8 +367,14 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
 export default MapCanvas;
 
 /** Вписать карту с полями под заголовок и легенду; маленькую базу не раздувать сильнее 1.6×. */
-function fitCapped(g: ForceGraph<N, L>, reduced: boolean, fit: { at: number; zoom: number }) {
-  const bounds = g.getGraphBbox((n) => Number.isFinite(n.x) && Number.isFinite(n.y));
+function fitCapped(
+  g: ForceGraph<N, L>,
+  reduced: boolean,
+  fit: { at: number; zoom: number },
+  hidden: Set<string> | undefined,
+) {
+  // only what is shown: the records an author scope hides keep their place but do not widen the frame
+  const bounds = g.getGraphBbox((n) => Number.isFinite(n.x) && Number.isFinite(n.y) && !hidden?.has(n.id));
   const width = g.width();
   const height = g.height();
   if (!bounds || !width || !height) return;

@@ -53,11 +53,23 @@ def tag_report(source: str, target: str) -> dict:
     return {"format": TAG_REPORT, "from": source, "to": target}
 
 
+# The report of a rename holds two tag names. The check report of a package describes each of its records and may take
+# hundreds of kilobytes: unpacked for every record of a list only to see that it is no rename, it cost most of the time.
+RENAME_BYTES = 8000
+
+
+def renamed_sql(changeset: str) -> str:
+    """SQL condition: a tag rename (tag_report) wrote the changeset. A stored report of more than RENAME_BYTES is none
+    and is not unpacked (pg_column_size reads the stored size)."""
+    return (f"CASE WHEN pg_column_size({changeset}.check_report) > {RENAME_BYTES} THEN false "
+            f"ELSE coalesce({changeset}.check_report->>'format', '') = '{TAG_REPORT}' END")
+
+
 def _text_revision(record: str, n: str, column: str) -> str:
     return (f"(SELECT {column} FROM atom_revision t_r JOIN changeset t_cs ON t_cs.id = t_r.changeset_id "
             f"WHERE t_r.atom_id = {record} AND t_r.n <= {n} "
             f"AND (t_r.n = {n} OR t_r.review_state IN ('none', 'accepted')) "
-            f"AND coalesce(t_cs.check_report->>'format', '') <> '{TAG_REPORT}' ORDER BY t_r.n DESC LIMIT 1)")
+            f"AND NOT {renamed_sql('t_cs')} ORDER BY t_r.n DESC LIMIT 1)")
 
 
 def text_revision_sql(record: str, n: str) -> str:

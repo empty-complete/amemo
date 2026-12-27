@@ -20,6 +20,16 @@ DEFAULTS = {"mode": "balanced", "currency": "USD", "cost": 0, "tokens": 0, "call
             "chat_reserve": 0, "parallel": 2, "order": list(PRIORITY), "roles": {}, "enabled": True}
 
 
+def runs_reserve(policy):
+    """Runs of the day kept for jobs that are not background (questions in the chat): a quarter of them."""
+    return policy["runs"] // 4
+
+
+def background_runs(policy):
+    """Runs of the day a background job may use."""
+    return policy["runs"] - runs_reserve(policy)
+
+
 def admit(remaining, reserve, upper_bound, needs_consent):
     if reserve < 0 or (upper_bound is not None and upper_bound < 0):
         raise ValueError("invalid_budget")
@@ -237,7 +247,9 @@ def available(conn, owner, job, policy, budget, conn_spec, *, background):
     if row[0] >= min(policy["parallel"], MODES[policy["mode"]][0]) or row[1] >= budget.get("parallel", 4):
         return "busy"
     signin = conn_spec.client in SIGNIN
-    if signin and admit(policy["runs"] - row[8], 0, conn_spec.calls, False) != "ready":
+    # a quarter of the day's runs stays for the open chat: a background job (a revision) does not use them up
+    if signin and admit(policy["runs"] - row[8], runs_reserve(policy) if background else 0, conn_spec.calls,
+                        False) != "ready":
         return "runs_limit"     # amemo's own runs of the day
     for i, key in enumerate(DIMENSIONS):
         upper = getattr(conn_spec, key)

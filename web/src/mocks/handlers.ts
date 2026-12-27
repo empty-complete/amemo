@@ -9,7 +9,9 @@ import vocabClass from "./fixtures/vocab-entity_class.json";
 import vocabKind from "./fixtures/vocab-kind.json";
 import vocabGroup from "./fixtures/vocab-parameter_group.json";
 import vocabOrigin from "./fixtures/vocab-parameter_origin.json";
+import { keyHandlers } from "./keys";
 import { isObjectKind } from "./objects";
+import { peopleHandlers } from "./people";
 import { tagCounts } from "./tags";
 import { inVersionsRow, otherVersion } from "./versions";
 
@@ -94,7 +96,8 @@ export const handlers = [
     HttpResponse.json({ ...session, ...db.session, person: { uid: db.person.uid, name: db.person.name } }),
   ),
   // the person of this service: their name signs their records (amemo identity)
-  http.get("/api/v1/identity", () => HttpResponse.json(db.person)),
+  ...keyHandlers,
+  ...peopleHandlers,
   http.post("/api/v1/identity/adopt", async ({ request }) => {
     const { uid } = (await request.json()) as { uid?: string };
     if (!uid || !/^[0-9a-f-]{36}$/i.test(uid)) return problem(400, "bad_request", "not a UUID");
@@ -165,6 +168,18 @@ export const handlers = [
     const url = new URL(request.url);
     const unknown = unknownCrystal(url);
     if (unknown) return unknown;
+    // as the service: a row of the versions summary needs its cloud crystal
+    if (url.searchParams.get("versions") && !url.searchParams.get("crystal"))
+      return HttpResponse.json(
+        {
+          type: "about:blank",
+          title: "bad_request",
+          status: 400,
+          code: "bad_request",
+          detail: "versions: give the cloud crystal (crystal=…)",
+        },
+        { status: 400, headers: { "content-type": "application/problem+json" } },
+      );
     const items = byCrystal(
       byScope(
         filterSummaries(db.records, url)
@@ -209,6 +224,8 @@ export const handlers = [
       .map((r) => ({ ref: r.ref, target: r.target, kind_or_class: r.kind_or_class, label: r.label }));
     return HttpResponse.json(rows);
   }),
+  // «Искать в других» (net-9): no crystal is kept in brief in the mocks unless a test says so
+  http.get("/api/v1/search/far", () => HttpResponse.json({ crystals: [] })),
   http.get("/api/v1/search", async ({ request }) => {
     await delay(150);
     const url = new URL(request.url);

@@ -73,6 +73,9 @@ LOCAL_HOSTS = ("127.0.0.1", "localhost", "[::1]")
 WILDCARD_HOSTS = frozenset({"0.0.0.0", "::", "[::]", ""})      # адрес «на всех интерфейсах» — не имя службы
 API_PREFIX = "/api/v1/"
 INSPECT = "/api/v1/bundles/inspect"
+# routes that take a file as application/octet-stream: a dropped file, a reference list for the import
+BYTES_ROUTES = (("POST", "/api/v1/documents/add"), ("POST", "/api/v1/references/import/inspect"),
+                ("POST", "/api/v1/references/import"))
 UPLOADS = {INSPECT: "bundle upload", "/api/v1/objects": "file upload"}    # POST multipart с Origin
 PUBLIC = frozenset({"/health"})          # без входа и в общей службе: проверка живости для compose и мониторинга
 UI_PUBLIC = ("/", "/ui")                 # статика интерфейса без входа и в общей службе; API за ней — по токену
@@ -246,8 +249,12 @@ class Guard:
                                              "a file for a push is sent as application/octet-stream")
             elif (media or _has_body(headers)) and media != "application/json":
                 # The document handler checks its binary body after authenticating the owner.
-                if not (method == "POST" and path.startswith("/api/v1/documents/") and
-                        access.route_of(scope["app"], scope)[0] == ("POST", "/api/v1/documents/{id:uuid}/attachments")):
+                # A dropped file comes to documents/add as application/octet-stream (http_add.add_endpoint), and so
+                # does a reference list to the import (http_exchange.import_inspect, import_run; literature 8.2).
+                route = access.route_of(scope["app"], scope)[0] if method == "POST" and path.startswith(
+                    ("/api/v1/documents/", "/api/v1/references/import")) else None
+                if not (route == ("POST", "/api/v1/documents/{id:uuid}/attachments") or (
+                        route in BYTES_ROUTES and media == "application/octet-stream")):
                     return problems.response(415, "unsupported_media_type",
                                              "writing accepts only application/json, not "
                                              f"{media or 'a body without a type'}")
@@ -385,10 +392,20 @@ class Guard:
         if rule is not None and rule.role == access.NONE:
             # POST /join: порог отказов проверяет http_team.join уже после кода — верный код порог не останавливает
             return None
+        # канал «сейчас» («Сейчас», «Вход и проверки»): модель с заголовком — 403 до обращения к базе; вход — из памяти
+        # канала (Hub.principal, не старше 5 с), иначе из базы
+        hub = getattr(app.state, "live", None) if key[1].startswith(f"{API_PREFIX}live") else None
+        if hub is not None and rule is not None and rule.person and Headers(scope=scope).get(AGENT_HEADER) is not None:
+            return problems.response(403, "forbidden", f"{what} is done by the person, not by a model (X-Amemo-Agent)")
         # сначала токен: верный токен не блокируется никогда, сколько бы отказов ни набрал его адрес (общий NAT)
         principal = None
         if secret.startswith(team_.TOKEN_PREFIX) and len(secret) <= 128:
-            principal = await anyio.to_thread.run_sync(_authenticate, app, secret)
+            digest = team_.digest(secret) if hub is not None else None
+            principal = hub.principal(digest) if digest is not None else None
+            if principal is None:
+                principal = await anyio.to_thread.run_sync(_authenticate, app, secret)
+                if principal is not None and digest is not None:
+                    hub.remember(digest, principal)
         if principal is None:
             # отказом во входе считается предъявленный неверный токен; запрос без токена (интерфейс до входа) —
             # нет: иначе страница, открытая до входа, сама исчерпала бы порог своего адреса
@@ -405,7 +422,8 @@ class Guard:
         model = None
         header = Headers(scope=scope).get(AGENT_HEADER)
         if key[1] != MCP:                                 # /mcp: агента модели задаёт HttpMcp тем же правилом
-            model = access.team_model(header, principal, default=False)
+            # токен агента («Токен для AI»): любой запрос — модель, и без заголовка (model:member.<имя>)
+            model = access.team_model(header, principal, default=principal.agent_token)
             if isinstance(model, access.Refusal):
                 return problems.response(model.status, model.code, model.detail)
             if model is not None:

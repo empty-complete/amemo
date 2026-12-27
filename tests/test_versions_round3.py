@@ -66,8 +66,11 @@ def take(kb, mine, rev):
 def merge_all(kb, mine, rev, pick="other"):
     preview = actions.merge_preview(kb, ref(mine), {"with": str(rev)}, agent=PERSON)
     choices = [{"id": p["id"], "take": pick} for p in preview["places"]]
+    chosen = actions.merge_preview(kb, ref(mine), {"with": str(rev), "choices": choices, "digest": preview["digest"]},
+                                   agent=PERSON) if choices else preview
     return preview, actions.merge(kb, ref(mine), {"with": str(rev), "heads": preview["heads"],
-                                                  "digest": preview["digest"], "choices": choices}, agent=PERSON)
+                                                  "digest": chosen["result"]["digest"], "choices": choices},
+                                  agent=PERSON)
 
 
 def bulk(kb, lab, action="update"):
@@ -381,8 +384,10 @@ def test_actions_17_a_record_published_elsewhere_leaves_the_counts(kb):
     cloud = twin(kb, mine, a)
     cloud_edit(kb, cloud, {"summary_plain": {"ru": "новое"}})
     assert store.summary(kb, a)["counts"]["newer"] == 1
+    assert view.other_versions(kb, [ref(mine)])[ref(mine)]["state"] == "newer"
     kb.execute("UPDATE atom SET crystal = %s WHERE id = %s", (b, mine))
     assert store.summary(kb, a)["counts"]["newer"] == 0
+    assert view.other_versions(kb, [ref(mine)]) == {}                     # the pair sleeps: no mark of it in a list
     kb.execute("UPDATE atom SET crystal = %s WHERE id = %s", (crystals.main_id(kb), mine))
     assert store.summary(kb, a)["counts"]["newer"] == 1
 

@@ -52,11 +52,15 @@ type PublishRow = { ref: string; label: string; kind: string | null; person: boo
 export const team = {
   records: [] as SyncRecord[],
   plan: null as null | Record<string, unknown>,
+  /** records published from a personal crystal: «Хранить кратко» brings them home */
+  home: 0,
   chain: [] as PublishRow[],
   /** what the record being published refers to directly */
   start: [] as string[],
   /** busy answers of GET /crystals before the first exchange is done (connect progress) */
   polls: 0,
+  /** «Приглашают: все» of the server; null — an older server without /team/settings */
+  passOn: false as boolean | null,
   members: [
     {
       uid: ME,
@@ -188,12 +192,64 @@ function teamRoutes(prefix: string) {
       m.role = role;
       return HttpResponse.json(m);
     }),
-    http.delete(`${prefix}/members/:uid`, ({ params }) => {
+    http.delete(`${prefix}/members/:uid`, ({ params, request }) => {
       const m = team.members.find((x) => x.uid === params.uid);
       if (!m) return problem(404, "not_found");
-      m.removed_at = new Date().toISOString();
+      const at = new Date().toISOString();
+      m.removed_at = at;
       m.removed_by = ME;
-      return HttpResponse.json(m);
+      if (new URL(request.url).searchParams.get("chain") !== "1") return HttpResponse.json(m);
+      // those who joined through them within 7 days, down the chain (team.chain), administrators not taken
+      const since = Date.now() - 7 * 86_400_000;
+      const taken: string[] = [];
+      let edge = [m.uid as string];
+      while (edge.length) {
+        const next = team.members.filter(
+          (x) => edge.includes(x.invited_by as string) && x.role !== "admin" && !x.removed_at,
+        );
+        for (const x of next)
+          if (Date.parse(x.joined_at as string) > since) {
+            x.removed_at = at;
+            taken.push(x.uid as string);
+          }
+        edge = next.map((x) => x.uid as string);
+      }
+      return HttpResponse.json({ ...m, chain: taken });
+    }),
+    http.get(`${prefix}/settings`, () =>
+      team.passOn === null ? problem(404, "not_found") : HttpResponse.json({ pass_on: team.passOn }),
+    ),
+    http.put(`${prefix}/settings`, async ({ request }) => {
+      const { pass_on } = (await request.json()) as { pass_on: boolean };
+      team.passOn = pass_on;
+      return HttpResponse.json({ pass_on });
+    }),
+    http.post(`${prefix}/tokens`, async ({ request }) => {
+      const { name } = (await request.json()) as { name: string };
+      const id = newId("obj");
+      team.tokens.unshift({
+        id,
+        person: ME,
+        device: `AI · ${name}`,
+        created_at: new Date().toISOString(),
+        last_used_at: null,
+        revoked_at: null,
+        via: DEVICE,
+        key: null,
+        agent: true,
+        closed: false,
+      });
+      return HttpResponse.json(
+        { token: "amt_mock-token-for-ai", token_id: id, name, device: `AI · ${name}` },
+        { status: 201 },
+      );
+    }),
+    http.post(`${prefix}/tokens/revoke`, async ({ request }) => {
+      const { tokens } = (await request.json()) as { tokens: string[] };
+      const at = new Date().toISOString();
+      const hit = team.tokens.filter((x) => tokens.includes(x.id as string));
+      for (const tk of hit) Object.assign(tk, { revoked_at: at, closed: true });
+      return HttpResponse.json({ tokens: hit, invitations_deleted: 0 });
     }),
     http.get(`${prefix}/invitations`, () => HttpResponse.json({ invitations: team.invitations })),
     http.post(`${prefix}/invitations`, async ({ request }) => {
@@ -234,10 +290,16 @@ function teamRoutes(prefix: string) {
       return HttpResponse.json(tk);
     }),
     http.get(`${prefix}/log`, () => HttpResponse.json({ entries: team.log })),
+    // «Новые id» (net-6): nothing waits unless a test says so
+    http.get(`${prefix}/ids`, () => HttpResponse.json({ waiting: [], same: [] })),
+    // requests to join by a crystal link (net-14): none waits unless a test says so
+    http.get(`${prefix}/asks`, () => HttpResponse.json({ asks: [] })),
   ];
 }
 
 export const handlersTeam = [
+  // the requests this person sent by a crystal link (net-14): the status bar asks on every page
+  http.get("/api/v1/asks", () => HttpResponse.json({ asks: [] })),
   http.post("/api/v1/remotes/preview", async ({ request }) => {
     const { url, code } = (await request.json()) as { url: string; code: string };
     if (/^http:\/\//i.test(url)) return problem(400, "not_https");
@@ -299,6 +361,7 @@ export const handlersTeam = [
       unsent: unsent.map((r) => ({ ref: r.ref, label: r.label })),
       unsent_links: 0,
       move_required: action === "disable" && unsent.length > 0,
+      home: team.home,
       copy_kept: action === "disconnect",
       blocked: null,
       ...(team.plan ?? {}),
@@ -323,6 +386,7 @@ export const handlersTeam = [
     if (body.action === "disable") {
       if (!body.confirm) return problem(400, "confirm_required");
       team.records = [];
+      team.home = 0;
       setRemote({ sync: false, state: null, unsent: 0 });
     }
     if (body.action === "resend")
@@ -347,7 +411,50 @@ export const handlersTeam = [
       records: refs.map((r) => ({ ref: r, label: r, kind: "document", person: false })),
       missing: team.chain.filter((c) => wanted.has(c.ref)),
       chain: team.chain.filter((c) => !chosen.has(c.ref)),
-      outgoing: [],
+      outgoing: [...refs, ...team.chain.filter((c) => !chosen.has(c.ref)).map((c) => c.ref)].map((ref, i) => {
+        const row = team.chain.find((c) => c.ref === ref);
+        const first = i === 0;
+        return {
+          record: ref,
+          revision: null,
+          body: {
+            kind: row?.kind ?? "note",
+            label: { ru: row?.label ?? "Погрешность" },
+            text: { ru: "Ветер 7 м/с." },
+          },
+          removed: first ? ["provenance.import_path"] : [],
+          refused: row?.person ? ["person_record"] : [],
+          new_tags: first ? ["мачта"] : [],
+          files: first
+            ? [
+                {
+                  object: "obj:0193b7c2-0000-7000-8000-0000000f0f01",
+                  name: "паспорт.pdf",
+                  kind: "file",
+                  media_type: "application/pdf",
+                  url: "https://example.org/passport",
+                  retrieved_at: null,
+                },
+              ]
+            : [],
+          links: first
+            ? [
+                {
+                  rel: "see_also",
+                  target: "atm:p3",
+                  label: "Площадка",
+                  note: "после бури",
+                  qualifiers: { скорость: "7 м/с" },
+                  confidence: 0.8,
+                },
+              ]
+            : [],
+          mentions: first ? [{ ref: "atm:p9", label: "Мой черновик", how: "title" }] : [],
+          mentions_total: first ? 3 : 0,
+          references: [],
+          digest: `sha256:${ref}`,
+        };
+      }),
       digest: `sha256:${[...refs].sort().join(",")}`,
       digest_with_links: `sha256:links:${[...refs].sort().join(",")}`,
     });

@@ -51,7 +51,7 @@ def test_base_prepared_by_0_1_0a14_prepares_with_current_code(pg, monkeypatch):
 
     core = packs.load_pack(packs.CORE_PACK)
     pack, concepts, active = _state(pg)
-    assert [p[0] for p in pack] == ["core", "core", "team"]                  # ядро 2.0.0 — историей, 2.1.0 — рядом
+    assert [p[0] for p in pack] == ["core", "core", "team"]                  # ядро 2.0.0 — историей, нынешнее — рядом
     assert pack[:2] == [("core", "2.0.0", A14), ("core", core.version, core.digest)]
     assert concepts_before < concepts == {(c.scheme, c.code) for c in core.concepts}
     shipped_team = {t.code for t in packs.load_pack(packs.TEAM_PACK).templates}       # пакет team — рядом с ядром

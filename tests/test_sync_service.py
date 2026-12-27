@@ -24,7 +24,7 @@ def _dsn(conn) -> str:
 
 
 @pytest.fixture
-def local(two, tmp_path, monkeypatch):
+def member_app(two, tmp_path, monkeypatch):
     """Своя служба участника a на его базе; любой обмен идёт его транспортом."""
     a = two["a"]
     monkeypatch.setattr(sync, "transport_for", lambda conn, name: a.transport)
@@ -49,23 +49,23 @@ def test_crystals_show_the_exchange_of_a_connected_crystal(two):
     assert listed[a.personal]["remote"] is None
 
 
-def test_the_local_service_lists_and_exchanges(local, two):
+def test_the_local_service_lists_and_exchanges(member_app, two):
     a = two["a"]
     a.transport.cut = True
     a.write(doc("Через службу"))
     a.transport.cut = False
-    body = contract.check(local.get(f"{V1}/crystals"), "/crystals")
+    body = contract.check(member_app.get(f"{V1}/crystals"), "/crystals")
     team = next(c for c in body["crystals"] if c["id"] == str(a.crystal))
     assert team["remote"]["unsent"] == 1
-    done = local.post(f"{V1}/crystals/{a.crystal}/sync", json={"action": "now"}, headers=PERSON)
+    done = member_app.post(f"{V1}/crystals/{a.crystal}/sync", json={"action": "now"}, headers=PERSON)
     assert done.status_code == 200, done.text
-    after = local.get(f"{V1}/crystals").json()
+    after = member_app.get(f"{V1}/crystals").json()
     assert next(c for c in after["crystals"] if c["id"] == str(a.crystal))["remote"]["unsent"] == 0
 
 
-def test_disable_needs_confirmation_through_the_service(local, two):
+def test_disable_needs_confirmation_through_the_service(member_app, two):
     a = two["a"]
-    response = local.post(f"{V1}/crystals/{a.crystal}/sync", json={"action": "disable"}, headers=PERSON)
+    response = member_app.post(f"{V1}/crystals/{a.crystal}/sync", json={"action": "disable"}, headers=PERSON)
     assert response.status_code == 400 and response.json()["code"] == "confirm_required"
     assert sync.get(a.conn, "team").sync is True
 
@@ -85,9 +85,27 @@ def test_the_pause_grows_after_failures_and_is_capped():
     assert service_app.sync_delay(50) == service_app.SYNC_MAX
 
 
-def test_the_exchange_loop_stops_with_the_service(local):
+def test_a_look_of_the_channel_ends_the_pause_but_not_before_the_gap(monkeypatch):
+    """«Сейчас»: after another's write the server says look, and the own amemo exchanges at once instead of waiting
+    for its 30-second turn — but not sooner than SYNC_WAKE_GAP after the last exchange."""
+    import time
+
+    import anyio
+
+    monkeypatch.setattr(service_app, "SYNC_WAKE_GAP", 0.2)
+    monkeypatch.setattr(service_app, "SYNC_WAKE_STEP", 0.02)
+    sync.WAKE.clear()
+    sync.LOOK.clear()
+    sync.look("lab")
+    began = time.monotonic()
+    anyio.run(service_app.sync_pause, 30.0)
+    took = time.monotonic() - began
+    assert 0.2 <= took < 2.0
+
+
+def test_the_exchange_loop_stops_with_the_service(member_app):
     """Служба с фоновым обменом закрывается без ожидания паузы (фикстура закрывает её после теста)."""
-    assert local.get("/health").status_code == 200
+    assert member_app.get("/health").status_code == 200
 
 
 def test_cli_remote_status_and_sync(two, tmp_path, capsys, monkeypatch):
@@ -155,3 +173,107 @@ def test_a_refusal_whose_body_broke_off_keeps_the_unit_sent_and_sends_it_again(t
             "accepted"
     finally:
         server.shutdown()
+
+
+class _Answer:
+    """Ответ urllib для sync._read: тело по частям (read1), заголовки, остаток length как у HTTPResponse."""
+
+    def __init__(self, body: bytes, encoding: str = "", status: int = 200):
+        import io
+        from email.message import Message
+
+        self.stream, self.status, self.length = io.BytesIO(body), status, len(body)
+        self.headers = Message()
+        self.headers["Content-Type"] = "application/json"
+        if encoding:
+            self.headers["Content-Encoding"] = encoding
+
+    def read1(self, n: int = -1) -> bytes:
+        chunk = self.stream.read1(n)
+        self.length -= len(chunk)
+        return chunk
+
+    read = read1
+
+    def close(self) -> None:                     # HTTPError closes its body (tempfile closer) when it is collected
+        self.stream.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def test_a_gzip_answer_reads_the_same_as_a_plain_one(monkeypatch):
+    """«Сжатые ответы»: обмен просит gzip; ответ со сжатием и без даёт те же записи, отказ сервера тоже читается."""
+    import gzip
+    import urllib.error
+
+    from amemo import remote
+
+    page = json.dumps({"documents": [{"id": f"atm:{i}", "label": "Кронштейн " * 40} for i in range(300)],
+                       "last": 300}, ensure_ascii=False).encode()
+    assert sync._read(_Answer(page)) == sync._read(_Answer(gzip.compress(page), "gzip")) == page
+    asked = []
+
+    def opened(request, timeout):
+        asked.append(request)
+        return _Answer(gzip.compress(page), "gzip")
+    monkeypatch.setattr(remote, "_open", opened)
+    answer = sync.UrlTransport("https://team.test", "amt_x").request("GET", "/api/v1/sync/changes")
+    assert asked[0].get_header("Accept-encoding") == "gzip" and json.loads(answer.body) == json.loads(page)
+
+    refusal = json.dumps({"code": "cursor_unknown", "detail": "нет такой отметки"}, ensure_ascii=False).encode()
+
+    def refused(request, timeout):
+        body = _Answer(gzip.compress(refusal), "gzip", 409)
+        raise urllib.error.HTTPError(request.full_url, 409, "Conflict", body.headers, body)
+    monkeypatch.setattr(remote, "_open", refused)
+    answer = sync.UrlTransport("https://team.test", "amt_x").request("GET", "/api/v1/sync/changes")
+    assert answer.status == 409 and json.loads(answer.body)["code"] == "cursor_unknown"
+
+
+def test_a_small_gzip_answer_that_unpacks_past_64_mib_is_refused():
+    """Предел — по распакованному: 64 КБ сжатого, которые разворачиваются больше чем в 64 МиБ, обрываются
+    page_too_large, не заполняя память; ровно 64 МиБ проходят; битое и оборванное сжатие — обрыв связи."""
+    import gzip
+    import zlib
+
+    bomb = gzip.compress(b"\0" * (sync.BODY_MAX + 1), compresslevel=9)
+    assert len(bomb) < (128 << 10)
+    with pytest.raises(sync.SyncError) as e:
+        sync._read(_Answer(bomb, "gzip"))
+    assert e.value.code == "page_too_large"
+    exact = gzip.compress(b"\0" * sync.BODY_MAX, compresslevel=9)
+    assert len(sync._read(_Answer(exact, "gzip"))) == sync.BODY_MAX
+    whole = gzip.compress(b'{"last": 1}')
+    for broken in (whole[:-6], whole[:10] + bytes(16)):
+        with pytest.raises(sync.TransportError):
+            sync._read(_Answer(broken, "gzip"))
+    with pytest.raises(sync.SyncError) as e:                   # не просили — не читаем
+        sync._read(_Answer(zlib.compress(b"{}"), "br"))
+    assert e.value.code == "bad_answer"
+
+
+def test_together_travels_with_a_revision_and_a_wrong_form_is_dropped(two):
+    """«Сейчас», «Данные»: the optional field together of a revision document; a wrong form does not hold the
+    document back, the revision is applied without it, and the parked list stays empty."""
+    import uuid
+
+    a, b = two["a"], two["b"]
+    a.write(doc("Вместе"), doc("Сломано"))
+    a.exchange()
+    remote = sync.get(b.conn, "team")
+    batch = b.transport.request("GET", f"{V1}/sync/changes",
+                                params={"after": remote.cursor, "mark": str(remote.cursor_mark)}).json()
+    good = {"room": str(uuid.uuid4()), "version": 812, "with": [{"uid": str(uuid.uuid4()), "name": "Анна"}],
+            "more": False}
+    for d in batch["documents"]:
+        if d["type"] == "revision":
+            d["together"] = good if d["payload"]["label"]["ru"] == "Вместе" else {"room": "nope", "with": "all"}
+    sync.apply_batch(b.conn, remote, batch)
+    got = dict(b.conn.execute("SELECT r.payload->'label'->>'ru', r.together FROM atom_revision r "
+                              "JOIN atom t ON t.id = r.atom_id WHERE t.crystal = %s", (b.crystal,)).fetchall())
+    assert got == {"Вместе": good, "Сломано": None}
+    assert b.conn.execute("SELECT count(*) FROM sync_parked").fetchone()[0] == 0

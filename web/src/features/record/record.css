@@ -4,8 +4,10 @@
   height: 100%;
   padding: 0;
 }
+/* the right panel reaches the edge of the window: the note keeps the place of the scroll bar, not the page */
 .main:has(.recpage) {
   overflow: hidden;
+  scrollbar-gutter: auto;
 }
 .recpage {
   display: grid;
@@ -15,6 +17,7 @@
 }
 .note {
   overflow: auto;
+  scrollbar-gutter: stable;
   padding: var(--s-lg) var(--s-xl) var(--s-xl);
 }
 .note > * {
@@ -35,6 +38,27 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* phone: the folder or the parent record gets its own line above the status and the buttons, instead of a sliver */
+@media (max-width: 40rem) {
+  .note__bar {
+    flex-wrap: wrap;
+    row-gap: var(--s-2xs);
+  }
+  .note__bar > .crumbs {
+    flex-basis: 100%;
+  }
+  .note__bar > .crumbs:empty {
+    display: none;
+  }
+  /* the page of a file: its icon, «Источник» and the action stay on one line */
+  .objpage .note__bar > .crumbs {
+    flex-basis: auto;
+  }
+}
+/* a band over the record (replaced, answered) keeps air above the title */
+.tw-band + .title {
+  margin-top: var(--s-md);
 }
 .crumbs a {
   color: var(--muted);
@@ -185,13 +209,6 @@ a.pill:hover {
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
 }
-.lede {
-  text-wrap: pretty;
-  margin-block: 0 var(--s-md);
-  font-size: var(--t-body);
-  line-height: 1.6;
-}
-
 .prose {
   font-size: var(--t-body);
   line-height: 1.6;
@@ -274,6 +291,45 @@ a.pill:hover {
 }
 .fold__trigger:hover {
   color: var(--foreground);
+}
+/* a card of «Упоминания»: with a title of two lines the kind, the status and the time stand on its first line */
+.widget .row,
+.widget .row .line1 {
+  align-items: start;
+}
+.widget .row .kind {
+  margin-top: 1px;
+}
+.widget .row__side {
+  min-height: 24px;
+}
+/* «Версии и история · 5»: one row that opens the screen «Версии» (it replaces the history fold) */
+.widget__row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  min-height: 32px;
+  color: var(--muted);
+  font-size: var(--t-label);
+  font-weight: 500;
+  text-decoration: none;
+}
+.widget__row:hover {
+  color: var(--foreground);
+}
+/* the versions icon carries a dot when the cloud changed after «Оставить мою» */
+.note__versions[data-dot] {
+  position: relative;
+}
+.note__versions[data-dot]::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warning);
 }
 .srcs {
   display: grid;
@@ -526,6 +582,7 @@ a.pill:hover {
   }
   .main:has(.recpage) {
     overflow: auto;
+    scrollbar-gutter: stable;
   }
   .main__in:has(> .recpage) {
     height: auto;
@@ -544,6 +601,15 @@ a.pill:hover {
   .hist li {
     grid-template-columns: minmax(0, 1fr);
     gap: 0;
+  }
+}
+
+/* here the page itself scrolls (shell.css): a scroll area of its own around the record would hold nothing back, and
+   the foot of the editor could not stick to the window */
+@media (max-width: 60rem) {
+  .main:has(.recpage) {
+    overflow: visible;
+    scrollbar-gutter: auto;
   }
 }
 

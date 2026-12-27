@@ -25,6 +25,7 @@ import http.client
 import json
 import logging
 import re
+import threading
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -34,7 +35,7 @@ from urllib.parse import urlencode
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import authorship, canon, private, records
+from . import authorship, canon, cards, limits, live, private, records
 from .catalyst import credits
 from .ids import uuid7
 
@@ -50,6 +51,10 @@ from . import numbering                    # noqa: E402 — номер реви�
 STATES = ("in_sync", "partial", "offline", "revoked", "other_server", "history_changed", "format_newer", "conflict",
           "detached", "ontology_changed")
 STOPPED = ("revoked", "other_server", "history_changed", "format_newer", "detached")   # обмен ждёт человека
+# what this amemo can read beyond amem.sync/1 (literature 10.5): named to the server in GET /sync/state, GET
+# /sync/changes and every push; a crystal that needs more answers with its stop sign (format_newer here)
+CLIENT_FEATURES = ("cards", "files_optional")
+FEATURES_KEY = "sync_features"          # meta: the list this amemo named the last time it started
 ORDER = ("person", "changeset", "object", "folder", "record", "revision", "link", "review")
 STATUSES = ("draft", "needs_review", "auto_verified", "verified", "rejected", "deprecated", "superseded")
 REVIEW_STATES = ("none", "pending", "accepted", "declined")
@@ -129,7 +134,8 @@ class UrlTransport(Transport):
         from . import remote
 
         url = self.url + path + (("?" + urlencode(params)) if params else "")
-        head = {"Accept": "application/json", **(headers or {})}
+        # gzip: Caddy сжимает JSON от 512 байт («Доступ», «Сжатые ответы»); zstd не просим — в Python 3.11 его нет
+        head = {"Accept": "application/json", "Accept-Encoding": "gzip", **(headers or {})}
         if json_body is not None:
             data = json.dumps(json_body, ensure_ascii=False).encode()
             head["Content-Type"] = "application/json"
@@ -148,7 +154,7 @@ class UrlTransport(Transport):
             # отказ, тело которого оборвалось или не пришло вовремя, — обрыв связи, а не отказ: единица остаётся
             # отправленной и уходит снова с тем же id (иначе push пометил бы её отклонённой без причины)
             try:
-                body = remote.error_body(e, broken=True)
+                body = remote.error_body(_inflated(e), broken=True)
             except remote.Unbounded as u:
                 raise TransportError(f"the refusal of the server broke off: {u}", sent=True) from None
             return Answer(e.code, body, e.headers.get("Content-Type", "") if e.headers else "")
@@ -192,9 +198,79 @@ def _maybe_sent(e: BaseException) -> bool:
     return not isinstance(reason, (ConnectionRefusedError, socket.gaierror))
 
 
+class _Inflating:
+    """Сжатое тело ответа как поток распакованного: read1 отдаёт не больше n байт распакованного за шаг, читая
+    сжатое по частям; предел read_bounded поэтому считается по распакованному («Доступ», «Сжатые ответы»), и
+    маленький ответ, который разворачивается в гигабайты, обрывается на BODY_MAX, а не заполняет память."""
+
+    def __init__(self, response, limit: int = BODY_MAX):
+        import zlib
+
+        self.response = response
+        self.inflate = zlib.decompressobj(16 + zlib.MAX_WBITS)     # gzip-обёртка
+        self.read = getattr(response, "read1", None) or response.read
+        self.done = False
+        # сжатое тоже считается: байты после конца потока и пустые блоки распакованного не дают, и без этого
+        # счёта read_bounded не увидел бы ни предела, ни срока
+        self.limit, self.raw = limit + (64 << 10), 0
+
+    @property
+    def length(self):                                  # недочитанное сжатое тело — обрыв (read_bounded)
+        return getattr(self.response, "length", None)
+
+    def read1(self, n: int) -> bytes:
+        import zlib
+
+        from . import remote
+
+        while not self.done:
+            try:
+                if self.inflate.unconsumed_tail:
+                    out = self.inflate.decompress(self.inflate.unconsumed_tail, n)
+                else:
+                    chunk = self.read(1 << 16)
+                    if not chunk:
+                        self.done = True
+                        if not self.inflate.eof:
+                            raise http.client.IncompleteRead(b"")    # сжатое тело кончилось раньше потока gzip
+                        return b""
+                    if self.inflate.eof:                             # после конца потока gzip — ничего
+                        raise http.client.IncompleteRead(b"")
+                    self.raw += len(chunk)
+                    if self.raw > self.limit:
+                        raise remote.Unbounded("too_large", f"the answer of the server is larger than "
+                                                            f"{self.limit} compressed bytes")
+                    out = self.inflate.decompress(chunk, n)
+                    if self.inflate.eof and self.inflate.unused_data:
+                        raise http.client.IncompleteRead(b"")
+            except zlib.error:
+                raise http.client.IncompleteRead(b"") from None     # битое сжатие — как оборванный ответ
+            if out:
+                return out
+        return b""
+
+
+def _encoding(response) -> str:
+    headers = getattr(response, "headers", None)
+    return (headers.get("Content-Encoding", "") if headers is not None else "").strip().lower()
+
+
+def _inflated(response):
+    """Отказ сервера тоже приходит сжатым: тело читается распакованным (без сжатия — как есть)."""
+    from . import remote
+
+    return _Inflating(response, remote.ERROR_MAX) if _encoding(response) == "gzip" else response
+
+
 def _read(response) -> bytes:
     from . import remote
 
+    encoding = _encoding(response)
+    if encoding == "gzip":
+        response = _Inflating(response)
+    elif encoding not in ("", "identity"):
+        raise SyncError(f"the server answered with the encoding {encoding!r}, which was not asked for",
+                        code="bad_answer")
     try:
         return remote.read_bounded(response, BODY_MAX)
     except remote.Unbounded as e:
@@ -223,9 +299,16 @@ def local_writes(conn: psycopg.Connection, remote: "Remote | None" = None) -> It
         with conn.transaction():
             conn.execute("SELECT set_config('amemo.sync', 'local', true)")
             yield
+        # an own write waits for the exchange: the task of that connection goes soon (all of them without a remote)
+        look(remote.name) if remote is not None else WAKE.set()
     finally:
         if token is not None:
             objects.TEAM_OBJECTS.reset(token)
+
+
+# an own write into a connected crystal wakes the exchange loop of the service (amemo/service/app.py), so a new
+# record goes out within seconds, not at the next 30-second turn (audit exchange-after-own-write)
+WAKE = threading.Event()
 
 
 @contextlib.contextmanager
@@ -272,8 +355,31 @@ def by_crystal(conn: psycopg.Connection, crystal) -> Remote | None:
     return _remote(row) if row else None
 
 
+def after_update(conn: psycopg.Connection) -> int:
+    """Once after an update (literature 10.5): the list of what this amemo can read grew, or was never kept — every
+    crystal stopped at format_newer goes back to the background exchange, which brings what it could not read
+    before; nothing to press. A server that is still newer stops it again at that exchange. A later core (the schema of
+    the server) counts as one more thing it can read. Returns how many."""
+    from .ontology import artifact
+
+    can = {*CLIENT_FEATURES, f"core {artifact.core().version}"}
+    row = conn.execute("SELECT value FROM meta WHERE key = %s", (FEATURES_KEY,)).fetchone()
+    known = set(row[0]) if row and isinstance(row[0], list) else None
+    if known is not None and can <= known:
+        return 0
+    with conn.transaction():
+        lifted = conn.execute("UPDATE remote SET sync_state = NULL, sync_error = NULL "
+                              "WHERE sync_state = 'format_newer'").rowcount
+        conn.execute("INSERT INTO meta (key, value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE SET value = "
+                     "EXCLUDED.value", (FEATURES_KEY, Jsonb(sorted(can | (known or set())))))
+    return lifted
+
+
 def set_state(conn: psycopg.Connection, remote_id: uuid.UUID, state: str, error: str | None = None) -> None:
-    conn.execute("UPDATE remote SET sync_state = %s, sync_error = %s WHERE id = %s",
+    # a disconnected crystal stays detached: a 401 of its server (its token is gone) does not make it «revoked», and no
+    # answer does not make it one in brief
+    keep = " AND sync_state IS DISTINCT FROM 'detached'" if state in ("revoked", "offline") else ""
+    conn.execute(f"UPDATE remote SET sync_state = %s, sync_error = %s WHERE id = %s{keep}",
                  (state, (error or "")[:2000] or None, remote_id))
     if state in ("revoked", "detached"):
         # доступа больше нет: кэш «Нового» (подписи, полученные, пока он был) не показывается и не хранится
@@ -317,7 +423,7 @@ def server_state(transport: Transport) -> dict:
     """GET /sync/state. Сервер без этого пути (0.1.0a18 и старше: синхронизации ещё нет) отвечает 404 not_found —
     это server_old с понятной причиной, а не «сервер ответил 404» (найдено живой проверкой обновления с 0.1.0a18)."""
     try:
-        answer = _call(transport, "GET", "/api/v1/sync/state")
+        answer = _call(transport, "GET", "/api/v1/sync/state", params={"features": ",".join(CLIENT_FEATURES)})
     except SyncError as e:
         if e.code in ("not_found", "http_404"):
             raise SyncError("the team server runs an older amemo without synchronisation: ask its administrator to "
@@ -409,6 +515,12 @@ def _check_doc(d: dict, remote: Remote, inside: set, objects_: set) -> None:
                 raise SyncError("object.versions[]: n is required")
             if v.get("digest") is not None and (not isinstance(v["digest"], str) or not DIGEST.fullmatch(v["digest"])):
                 raise SyncError("object.versions[].digest: sha256:<64 hex> is required")
+            # files_optional (lit-29): how many pages, and whether the server holds the bytes
+            if v.get("pages") is not None and (not isinstance(v["pages"], int) or isinstance(v["pages"], bool)
+                                               or v["pages"] < 0):
+                raise SyncError("object.versions[].pages: a whole number from 0")
+            if v.get("stored") is not None and not isinstance(v["stored"], bool):
+                raise SyncError("object.versions[].stored: true or false")
     elif t == "folder":
         _str(d.get("path"), "folder.path", null=False, limit=900)
     elif t == "record":
@@ -491,6 +603,95 @@ def _order(docs: list[dict]) -> list[dict]:
                                        d.get("n") if isinstance(d.get("n"), int) else 0))
 
 
+class _Page:
+    """What one statement per kind knows about the rows a page names (the first read brings thousands of new
+    records): records of the crystal with these wire ids, ids taken in atom and atom_revision, revisions of the
+    crystal, log rows, own records with these ids. Kept up to date with what the page writes; dropped (ok = False)
+    when a savepoint rolls back, and then every question goes to the base as before."""
+
+    def __init__(self, conn, crystal, docs):
+        recs = {_safe_uuid(d.get("id")) for d in docs if d.get("type") == "record"} - {None}
+        revs = {_safe_uuid(d.get("id")) for d in docs if d.get("type") == "revision"} - {None}
+        # records a revision of the page names, also those made by an earlier page (a first read brings a record and
+        # its revision on different pages)
+        named = recs | ({_safe_uuid(d.get("record")) for d in docs if d.get("type") == "revision"} - {None})
+        logs = {(t, _safe_uuid(x.get("id"))) for d in docs if d.get("type") == "record"
+                for t in ("status_log", "folder_log") for x in (d.get(t) or []) if isinstance(x, dict)}
+        logs = {(t, i) for t, i in logs if i is not None}
+        self.ok = bool(recs)
+        self.new_records: set = set()
+        self.new_revs: dict = {}
+        self.new_ns: set = set()
+        self.absent: set = set()
+        self.atom_taken: set = set()
+        self.rev_crystal: set = set()
+        self.rev_taken: set = set()
+        self.logs: dict = {}
+        self.scope: set = set()           # existing records whose revisions the page read (see below)
+        self.own: dict = {}
+        self.waiting: set = set()
+        self.local: dict = {}             # wire id → local row of the crystal, for every record the page names
+        self.known_seq: dict = {}         # local row → its sync_known seq (None: a row without seq), until written
+        self.unknown: set = set()         # local rows with no sync_known row, until written
+        self.used_ns: set = set()         # (record, n) of every revision of these records
+        self.max_n: dict = {}             # record → its greatest n
+        if not self.ok:
+            return
+        ids = list(recs)
+        self.local = dict(conn.execute("SELECT coalesce(origin, id), id FROM atom WHERE crystal = %s "
+                                       "AND coalesce(origin, id) = ANY(%s)", (crystal, list(named))).fetchall())
+        found = set(self.local)
+        self.absent = recs - found
+        if self.local:
+            # what a record or revision of an existing record asks one by one, asked once: known refs and their
+            # positions, the revisions and numbers in use (the same answers, kept up to date as the page writes)
+            existing = list(self.local.values())
+            known = dict(conn.execute("SELECT ref, seq FROM sync_known WHERE ref = ANY(%s)", (existing,)).fetchall())
+            self.known_seq = known
+            self.unknown = set(existing) - set(known)
+            for atom, wire, local, n, origin_n, confirmed in conn.execute(
+                    "SELECT r.atom_id, coalesce(r.origin, r.id), r.id, r.n, coalesce(r.origin_n, r.n), "
+                    "EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = r.id AND k.confirmed) "
+                    "FROM atom_revision r WHERE r.atom_id = ANY(%s)", (existing,)).fetchall():
+                self.new_revs[(atom, wire)] = local
+                self.used_ns.add((atom, n))
+                self.max_n[atom] = max(self.max_n.get(atom, 0), n)
+                if confirmed:
+                    self.new_ns.add((atom, origin_n))
+            self.scope = set(existing)
+        self.atom_taken = {r[0] for r in conn.execute("SELECT id FROM atom WHERE id = ANY(%s)", (ids,)).fetchall()}
+        from .versions.store import PERSONAL_CRYSTAL
+        # own records with these wire ids, at home (the rule of _Apply._pair, exchange-r4-6)
+        for mine, wire in conn.execute(
+                "SELECT a.id, w.w FROM unnest(%s::uuid[]) w(w) JOIN atom a ON a.id = w.w OR a.origin = w.w "
+                f"JOIN crystal cr ON cr.id = a.crystal WHERE {PERSONAL_CRYSTAL} ORDER BY a.id", (ids,)).fetchall():
+            self.own.setdefault(wire, []).append(mine)
+        self.waiting = {r[0] for r in conn.execute(
+            "SELECT wire FROM version_pair WHERE crystal = %s AND cloud IS NULL AND wire = ANY(%s)",
+            (crystal, ids)).fetchall()}
+        if revs:
+            self.rev_crystal = {r[0] for r in conn.execute(
+                "SELECT coalesce(r.origin, r.id) FROM atom_revision r JOIN atom a ON a.id = r.atom_id "
+                "WHERE a.crystal = %s AND coalesce(r.origin, r.id) = ANY(%s)", (crystal, list(revs))).fetchall()}
+            self.rev_taken = {r[0] for r in conn.execute("SELECT id FROM atom_revision WHERE id = ANY(%s)",
+                                                         (list(revs),)).fetchall()}
+        for table in ("status_log", "folder_log"):
+            wanted = [i for t, i in logs if t == table]
+            if wanted:
+                have = dict(conn.execute(f"SELECT id, record_id FROM {table} WHERE id = ANY(%s)",
+                                         (wanted,)).fetchall())
+                self.logs.update({(table, i): have.get(i) for i in wanted})
+
+    def created(self, wire, local) -> None:
+        self.new_records.add(local)
+        self.local[wire] = local
+        self.absent.discard(wire)
+        self.atom_taken.add(local)
+
+    def drop(self) -> None:
+        self.ok = False
+
+
 class _Apply:
     """Применение документов одной порции в транзакции вызывающего (amemo.sync = 'apply')."""
 
@@ -509,8 +710,17 @@ class _Apply:
         from .sync_ids import Ids
         self.ids = Ids(conn, remote.id, remote.crystal)     # wire ids of the server ↔ local rows of this crystal
         self._fresh: dict[tuple, uuid.UUID] = {}
+        self._agent_cache: dict[tuple, str] = {}
+        self.page = _Page(conn, remote.crystal, docs)       # what one statement per page knows (first read)
+        for wire, local in self.page.local.items():
+            self.ids._records_in[wire] = local
+            self.ids._records_out[local] = wire
+        self.deferred: dict | None = None    # records to project at the end of the page's one savepoint
         self.seq: int | None = None          # отметка журнала, с которой пришёл применяемый документ
         self.page_next: int | None = None    # отметка, до которой дойдёт копия с этой порцией
+        self.touched: set[uuid.UUID] = set()  # local rows whose record or text this page changed (family.settle)
+        got = conn.execute("SELECT complete FROM remote WHERE id = %s", (remote.id,)).fetchone()
+        self.complete = bool(got and got[0])   # false — первое полное чтение (net-11, «без подписи»)
 
     def agent(self, server_agent: str | None) -> str | None:
         """Локальное имя агента сервера: человек, у которого здесь своё имя (сам участник), — оно; имя, занятое здесь
@@ -526,6 +736,12 @@ class _Apply:
         return local
 
     def _local_agent(self, server_agent, uid):
+        key = (server_agent, uid)
+        if key not in self._agent_cache:
+            self._agent_cache[key] = self._name_agent(server_agent, uid)
+        return self._agent_cache[key]
+
+    def _name_agent(self, server_agent, uid):
         local = server_agent
         if server_agent.startswith("person:"):
             own = self.conn.execute("SELECT agent FROM person WHERE uid = %s", (uid,)).fetchone() if uid else None
@@ -535,6 +751,9 @@ class _Apply:
             elif taken is not None and (uid is None or taken[0] != uid):
                 # имя занято здесь другим человеком (или человек сервера неизвестен): не выдавать чужое за своё
                 local = f"{server_agent}.{uid.hex[:8] if uid else self.remote.name}"
+        return self._agent_row(local, server_agent)
+
+    def _agent_row(self, local, server_agent):
         if len(local) > 200:
             raise SyncError(f"agent {server_agent!r}: not a name")
         try:
@@ -545,12 +764,16 @@ class _Apply:
         return local
 
     def person(self, d: dict) -> None:
+        self._agent_cache.clear()
         # only a person without a name, or one this crystal's server named, takes the server's name (privacy-9)
         self.conn.execute("INSERT INTO person (uid, name, named_by) VALUES (%(u)s, %(n)s, CASE WHEN %(n)s::text IS "
                           "NOT NULL THEN %(c)s::uuid END) ON CONFLICT (uid) DO UPDATE SET name = EXCLUDED.name, "
                           "named_by = EXCLUDED.named_by WHERE person.agent IS NULL AND EXCLUDED.name IS NOT NULL "
                           "AND (person.name IS NULL OR person.named_by = EXCLUDED.named_by)",
                           {"u": d["uid"], "n": d.get("name"), "c": self.remote.crystal})
+        if "keys" in d:                          # net-6: каждое утверждение проверяется здесь
+            from . import person_keys
+            person_keys.take_person_keys(self.conn, _uuid(d["uid"], "person.uid"), self.remote.crystal, d["keys"])
 
     def changeset(self, d: dict) -> None:
         if d.get("person") is not None:
@@ -594,6 +817,24 @@ class _Apply:
                                   (local, d["kind"], v["n"], v.get("digest"), v.get("size"), v["recorded_at"]))
             elif have[0] != v.get("digest"):
                 raise SyncError(f"the object {wire} has another file in version {v['n']} here")
+            # what the server says of the file (files_optional, lit-29): applied to a version here already too, so a
+            # file sent without bytes shows an honest state and is not asked for
+            if d["kind"] == "file" and v.get("digest") and ("stored" in v or "pages" in v):
+                # taken_at (lit-31): the server held the bytes and holds them no more — the author took the file
+                # back. A copy here stays: only the person's own «Убрать» removes it («Автор забрал файл: N»). The
+                # old tick goes too: the next edit of a record citing it does not send the file again (read-9
+                # files-import-2); only a new tick does
+                taken = self.conn.execute(
+                    "INSERT INTO cloud_file (remote, digest, pages, stored) VALUES (%s, %s, %s, %s) "
+                    "ON CONFLICT (remote, digest) DO UPDATE SET pages = coalesce(EXCLUDED.pages, cloud_file.pages), "
+                    "stored = coalesce(EXCLUDED.stored, cloud_file.stored), taken_at = CASE WHEN EXCLUDED.stored IS "
+                    "FALSE AND cloud_file.stored IS TRUE THEN now() ELSE cloud_file.taken_at END, send = CASE WHEN "
+                    "EXCLUDED.stored IS FALSE AND cloud_file.stored IS TRUE THEN false ELSE cloud_file.send END "
+                    "RETURNING stored IS FALSE",
+                    (self.remote.id, v["digest"], v.get("pages"), v.get("stored"))).fetchone()
+                if taken and taken[0]:
+                    from . import view_cache          # the view cache lets a taken file go at the next exchange
+                    view_cache.drop(self.conn, v["digest"])
 
     def folder(self, d: dict) -> None:
         self.conn.execute("INSERT INTO folder (path, created_at, created_by) VALUES (%s, %s, %s) "
@@ -603,7 +844,11 @@ class _Apply:
         """A row of this crystal with this id that was moved in from a personal crystal (publish) and that the server
         never accepted goes back to that crystal (plan, part 2 (g)): the server already holds a record with this id,
         so the cloud row is inserted beside it. Its text and history stay as they were."""
-        if self.conn.execute("SELECT 1 FROM sync_known WHERE ref = %s", (local,)).fetchone():
+        page = self.page
+        if page.ok and local in page.known_seq:     # the page read sync_known of its records
+            return False
+        if not (page.ok and local in page.unknown) and \
+                self.conn.execute("SELECT 1 FROM sync_known WHERE ref = %s", (local,)).fetchone():
             return False
         source = self.conn.execute(
             "SELECT l.source FROM crystal_log l WHERE l.atom_id = %s AND l.action IN ('move', 'merge') "
@@ -640,13 +885,16 @@ class _Apply:
         (exchange-r4-6); the next settle joins them when it comes home. A pair waiting for another wire id is not
         filled with this row (exchange-r4-5): its answers belong to another record."""
         from .versions.store import PERSONAL_CRYSTAL
-        self.conn.execute(
-            "UPDATE version_pair p SET cloud = %(cloud)s FROM atom a JOIN crystal cr ON cr.id = a.crystal "
-            f"WHERE p.crystal = %(c)s AND p.wire = %(w)s AND p.cloud IS NULL AND a.id = p.mine AND {PERSONAL_CRYSTAL}",
-            {"cloud": cloud, "c": self.remote.crystal, "w": wire})
-        for (mine,) in self.conn.execute(
+        page = self.page
+        if not page.ok or wire in page.waiting:      # the page read which wire ids have a pair waiting here
+            self.conn.execute(
+                "UPDATE version_pair p SET cloud = %(cloud)s FROM atom a JOIN crystal cr ON cr.id = a.crystal "
+                f"WHERE p.crystal = %(c)s AND p.wire = %(w)s AND p.cloud IS NULL AND a.id = p.mine AND "
+                f"{PERSONAL_CRYSTAL}", {"cloud": cloud, "c": self.remote.crystal, "w": wire})
+        mines = [(x,) for x in page.own.get(wire, []) if x != cloud] if page.ok else self.conn.execute(
                 "SELECT a.id FROM atom a JOIN crystal cr ON cr.id = a.crystal WHERE (a.id = %(w)s OR a.origin = %(w)s) "
-                f"AND a.id <> %(cloud)s AND {PERSONAL_CRYSTAL} ORDER BY a.id", {"w": wire, "cloud": cloud}).fetchall():
+                f"AND a.id <> %(cloud)s AND {PERSONAL_CRYSTAL} ORDER BY a.id", {"w": wire, "cloud": cloud}).fetchall()
+        for (mine,) in mines:
             self.conn.execute(
                 "INSERT INTO version_pair (id, mine, crystal, wire, cloud, found) VALUES (%s, %s, %s, %s, %s, %s) "
                 "ON CONFLICT (mine, crystal) DO UPDATE SET cloud = EXCLUDED.cloud WHERE version_pair.cloud IS NULL "
@@ -654,22 +902,37 @@ class _Apply:
 
     def record(self, d: dict) -> None:
         wire = _uuid(d["id"], "record.id")
-        local = self.ids.record(wire)
+        page = self.page
+        local = None if page.ok and wire in page.absent else self.ids.record(wire)
         moved = local is not None and self._move_back(local)
         if moved:
             local = None
+            page.drop()                          # an own record moved home: what the page read is not true now
         if local is None:
-            local, origin = self.ids.new_record(wire)
-            self.conn.execute("INSERT INTO atom (id, kind, status, created_at, status_changed_at, folder, crystal, origin) "
-                              "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+            local, origin = self.ids.new_record(wire, taken=(wire in page.atom_taken) if page.ok else None)
+            # same (net-2): the marks of the records this one is made of, read only when the record first arrives
+            from .versions.family import valid_marks
+            from .versions.errors import VersionError
+            try:
+                marks = valid_marks(d.get("same"), "record.same")
+            except VersionError as e:
+                raise SyncError(str(e)) from None
+            self.conn.execute("INSERT INTO atom (id, kind, status, created_at, status_changed_at, folder, crystal, origin, "
+                              "same) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
                               (local, d["kind"], d["status"], d["created_at"], d["status_changed_at"],
-                               d.get("folder"), self.remote.crystal, origin))
+                               d.get("folder"), self.remote.crystal, origin, marks))
+            page.created(wire, local)
             self._pair(wire, local, "publish" if moved else "id")
         else:
             # документ, пришедший с журнала раньше уже применённого (отложенный и применённый позже), не возвращает
             # прежние статус и папку. Порядок — по отметке журнала сервера; время сервера с часами устройства не
             # сравнивается (у устройства с часами впереди иначе не дошёл бы ни один статус сервера)
-            stored = self.conn.execute("SELECT seq FROM sync_known WHERE ref = %s", (local,)).fetchone()
+            if page.ok and local in page.known_seq:
+                stored = (page.known_seq[local],)
+            elif page.ok and local in page.unknown:
+                stored = None
+            else:
+                stored = self.conn.execute("SELECT seq FROM sync_known WHERE ref = %s", (local,)).fetchone()
             # позиция дальше отметки копии — из другого (прежнего) журнала: она ничего не упорядочивает
             if stored is not None and stored[0] is not None and stored[0] > (self.page_next or 0):
                 stored = None
@@ -690,6 +953,7 @@ class _Apply:
                                   "changed_at) VALUES (%s, 'atom', %s, %s, %s, %s, %s) ON CONFLICT (id) DO NOTHING",
                                   (log_id, local, s.get("folder_from"), s.get("folder_to"), self.agent(s["agent"]),
                                    s["changed_at"]))
+        self.touched.add(local)
         self.known(local, "atom")
 
     def _log_id(self, table: str, s: dict, local, column: str, value):
@@ -697,8 +961,14 @@ class _Apply:
         when it is free; a row with that id that belongs to another record (an own record with the same history)
         does not swallow the cloud row: it gets a new id, and is recognised again by (record, value, time)."""
         wire = _uuid(s.get("id"), f"{table}.id")
-        row = self.conn.execute(f"SELECT record_id FROM {table} WHERE id = %s", (wire,)).fetchone()
+        page = self.page
+        if page.ok and local in page.new_records and (table, wire) in page.logs:
+            row = (page.logs[(table, wire)],) if page.logs[(table, wire)] is not None else None
+        else:
+            row = self.conn.execute(f"SELECT record_id FROM {table} WHERE id = %s", (wire,)).fetchone()
         if row is None:
+            if page.ok:
+                page.logs[(table, wire)] = local          # the caller writes it now
             return wire
         if row[0] == local:
             return None
@@ -711,6 +981,8 @@ class _Apply:
 
     def known(self, ref, kind: str) -> None:
         # позиция из прежнего журнала (дальше отметки этой порции) заменяется, а не берётся наибольшей
+        self.page.known_seq.pop(ref, None)         # written now: the page asks the base again
+        self.page.unknown.discard(ref)
         self.conn.execute("INSERT INTO sync_known (ref, remote, kind, seq) VALUES (%s, %s, %s, %s) "
                           "ON CONFLICT (ref) DO UPDATE SET confirmed = true, seq = CASE "
                           "WHEN sync_known.seq IS NULL OR sync_known.seq > %s THEN EXCLUDED.seq "
@@ -728,18 +1000,59 @@ class _Apply:
         if writer and writer.startswith("person:"):
             person = credit.get("person")
             uid = _uuid(person["uid"], "credit.person.uid") if person else None
-            writer = self._local_agent(writer, uid)
+            server_writer, writer = writer, self._local_agent(writer, uid)
+            if uid is not None and self._elsewhere(d, local, uid, writer, new=new):
+                # текст под моим uid без признаков, что он мой: не в «Моих» — та же форма, что у имени, занятого
+                # другим (решается для каждой ревизии, а не раз на имя)
+                writer = self._agent_row(f"{server_writer}.{uid.hex[:8]}", server_writer)
         credits.save(self.conn, local, {**credit, "writer": writer})
+
+    def _elsewhere(self, d: dict, local, uid, writer, *, new: bool) -> bool:
+        """net-11, «Текст под моим uid»: writer — мой местный агент, а ревизия пришла обменом без признаков, что она
+        моя. Ревизия, записанная здесь (не new и без прежнего решения), — моя. Решение — строка none, why elsewhere."""
+        from . import text_signatures
+        own = self.conn.execute("SELECT agent FROM person WHERE uid = %s", (uid,)).fetchone()
+        if own is None or own[0] != writer:
+            return False
+        if not new and not text_signatures.is_elsewhere(self.conn, local):
+            return False
+        if text_signatures.elsewhere(self.conn, self.remote.crystal, local, uid=uid, changeset=d.get("changeset"),
+                                     recorded_at=d.get("recorded_at")):
+            text_signatures.mark_elsewhere(self.conn, local, uid)
+            return True
+        text_signatures.clear_elsewhere(self.conn, local)
+        return False
+
+    def _signatures(self, d: dict, local, *, new: bool = False) -> None:
+        """net-11: подписи текста из документа ревизии хранятся и проверяются; новая ревизия без подписи — строка
+        none («без подписи»), если id человека здесь уже был (решается один раз, при получении)."""
+        from . import text_signatures
+        if d.get("signatures"):
+            text_signatures.take(self.conn, local, d["signatures"])
+        if new:
+            text_signatures.unsigned(self.conn, self.remote.crystal, local, complete=self.complete)
+
+    def _witnesses(self, d: dict, local) -> None:
+        """lit-30a: the witnesses of checks in a revision document, placed by its source rows (witness.take_doc)."""
+        if d.get("witnesses"):
+            from . import witness
+            witness.take_doc(self.conn, local, _uuid(d["id"], "revision.id"), d["witnesses"])
 
     def revision(self, d: dict) -> None:
         wire = _uuid(d["id"], "revision.id")
         record_id = self.ids.record(d["record"])
         if record_id is None:
             raise SyncError(f"revision {wire}: its record {d['record']} is not here")
-        local = self.ids.revision(record_id, wire)
-        if local is None and self.conn.execute(
+        self.touched.add(record_id)
+        page = self.page
+        # a record made by this page has only the revisions this page wrote, and the revisions of an existing record
+        # the page names were read when the page began: what one statement per page read answers the questions below
+        # without a statement each (the same answers)
+        fast = page.ok and (record_id in page.new_records or record_id in page.scope)
+        local = page.new_revs.get((record_id, wire)) if fast else self.ids.revision(record_id, wire)
+        if local is None and (wire in page.rev_crystal if fast else self.conn.execute(
                 "SELECT 1 FROM atom_revision r JOIN atom a ON a.id = r.atom_id WHERE a.crystal = %s "
-                "AND coalesce(r.origin, r.id) = %s", (self.remote.crystal, wire)).fetchone():
+                "AND coalesce(r.origin, r.id) = %s", (self.remote.crystal, wire)).fetchone()):
             raise SyncError(f"the revision {wire} differs here: the batch is not applied")
         if local is not None:
             have = self.conn.execute("SELECT coalesce(origin_n, n), payload, content_hash, origin_hash, review_state "
@@ -751,11 +1064,14 @@ class _Apply:
                                   "WHERE id = %s", (d["review_state"], self.agent(d["reviewed_by"]),
                                                     d["reviewed_at"], local))
                 self.project(record_id)
+            self._signatures(d, local)
+            self._witnesses(d, local)                   # lit-30a: also to a revision that is already here
             self._credit(d, local)
             self.known(local, "revision")
+            page.new_ns.add((record_id, have[0]))       # now confirmed: what the page read of its numbers stays true
             return
         # the server's number held by another revision the server confirmed: two histories — not applied
-        if self.conn.execute(
+        if ((record_id, d["n"]) in page.new_ns) if fast else self.conn.execute(
                 "SELECT 1 FROM atom_revision r JOIN sync_known k ON k.ref = r.id AND k.confirmed "
                 "WHERE r.atom_id = %s AND coalesce(r.origin_n, r.n) = %s", (record_id, d["n"])).fetchone():
             raise SyncError(f"the record {d['record']} has another revision {d['n']} here: the batch is not applied")
@@ -763,28 +1079,39 @@ class _Apply:
         # backup, …): the new revision takes the next free number in order of arrival and keeps the server's
         # number beside it (origin_n), so its text is seen at once; the lost one stays «есть только у вас»
         n, origin_n = d["n"], None
-        if self.conn.execute("SELECT 1 FROM atom_revision WHERE atom_id = %s AND n = %s",
-                             (record_id, d["n"])).fetchone():
-            n = self.conn.execute("SELECT max(n) + 1 FROM atom_revision WHERE atom_id = %s",
-                                  (record_id,)).fetchone()[0]
+        if ((record_id, d["n"]) in page.used_ns) if fast else self.conn.execute(
+                "SELECT 1 FROM atom_revision WHERE atom_id = %s AND n = %s", (record_id, d["n"])).fetchone():
+            n = page.max_n[record_id] + 1 if fast else self.conn.execute(
+                "SELECT max(n) + 1 FROM atom_revision WHERE atom_id = %s", (record_id,)).fetchone()[0]
             origin_n = d["n"]
-        local, origin = self.ids.fresh("atom_revision", wire)
+        local, origin = self.ids.fresh("atom_revision", wire,
+                                       taken=(wire in page.rev_taken) if fast else None)
+        page.new_revs[(record_id, wire)] = local
+        page.new_ns.add((record_id, d["n"]))             # coalesce(origin_n, n) of the revision written below
+        page.used_ns.add((record_id, n))
+        page.max_n[record_id] = max(page.max_n.get(record_id, 0), n)
+        page.rev_crystal.add(wire)
+        page.rev_taken.add(local)
         body = self.ids.body_in(d["payload"])
         content_hash = d["content_hash"] if body == d["payload"] else canon.content_hash(body)
         parents = d.get("parents")
         parents = [_uuid(p, "revision.parents") for p in parents] if isinstance(parents, list) else None
+        # together («Сейчас», «Данные»): a wrong form is dropped, the revision is applied
+        together = live.together_ok(d.get("together")) if "together" in d else None
         self.conn.execute(
             "INSERT INTO atom_revision (id, atom_id, n, schema_version, payload, content_hash, changeset_id, "
             "valid_from, valid_to, recorded_at, review_state, reviewed_by, reviewed_at, origin, origin_hash, parents, "
-            "origin_n) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            "origin_n, together) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (local, record_id, n, d["schema_version"], Jsonb(body), content_hash, d["changeset"],
              d.get("valid_from"), d.get("valid_to"), d["recorded_at"], d["review_state"],
              self.agent(d.get("reviewed_by")), d.get("reviewed_at"), origin,
-             d["content_hash"] if content_hash != d["content_hash"] else None, parents, origin_n))
+             d["content_hash"] if content_hash != d["content_hash"] else None, parents, origin_n,
+             Jsonb(together) if together is not None else None))
         if d.get('ontology') is None:
             self.conn.execute('DELETE FROM revision_ontology WHERE revision=%s', (local,))
         else:
             self.conn.execute('UPDATE revision_ontology SET snapshot=%s WHERE revision=%s', (d['ontology'], local))
+        self._signatures(d, local, new=True)
         self._credit(d, local, new=True)
         if d.get("verbatim"):
             self.conn.execute("INSERT INTO revision_verbatim (revision_id, target, strings) VALUES (%s, 'atom', %s)",
@@ -806,14 +1133,33 @@ class _Apply:
                  Jsonb(s["selectors"]) if s.get("selectors") is not None else None, s.get("quote"),
                  edition, s.get("role"), s.get("verdict"), s.get("page"), s.get("anchor"),
                  s.get("checked_at")))
+        # after the sources: a witness is placed by the source rows of its revision (read-7 witness-programs-2)
+        self._witnesses(d, local)
         self.project(record_id)
         self.known(local, "revision")
 
-    def project(self, record_id: uuid.UUID) -> None:
+    def project_all(self, record_ids: list) -> None:
+        """project(quick=True) of every record of a page at once: the same rows, read for all of them together
+        (records._refresh_many, search.refresh_records); a taken key fails the page as before."""
+        from . import search
+        records._refresh_many(self.conn, "atom", record_ids)
+        search.refresh_records(self.conn, "atom", record_ids)
+
+    def project(self, record_id: uuid.UUID, *, quick: bool = False) -> None:
         """Проекции записи из её текущей ревизии (ключ, вид, редакция, поиск). Ключ, который в кристалле занят
         неотправленной записью, снимается с неё (её тело не меняется; сервер её с этим ключом всё равно не примет);
-        занят записью, которую сервер знает, — порция не применяется."""
+        занят записью, которую сервер знает, — порция не применяется. Inside
+        the one savepoint of a page (deferred is a dict) the record is only noted and projected once at the end of
+        the page; quick — without a savepoint of its own: a taken key fails the page, which is then applied document
+        by document as before."""
         from . import search
+        if self.deferred is not None:
+            self.deferred[record_id] = None
+            return
+        if quick:
+            records._refresh(self.conn, "atom", record_id)
+            search.refresh_record(self.conn, "atom", record_id)
+            return
         for _ in range(2):
             try:
                 with self.conn.transaction():
@@ -973,7 +1319,8 @@ def apply_batch(conn: psycopg.Connection, remote: Remote, batch: dict, *, retry_
     docs = _check_batch(batch, remote)
     seq = batch["next"]
     with applying(conn, remote.crystal):
-        row = conn.execute("SELECT cursor FROM remote WHERE id = %s FOR UPDATE", (remote.id,)).fetchone()
+        # «Хранить кратко» may have come while this page was on its way: a crystal without a copy takes no page
+        row = conn.execute("SELECT cursor FROM remote WHERE id = %s AND sync FOR UPDATE", (remote.id,)).fetchone()
         if row is None or row[0] != batch["after"]:
             return 0
         from .ontology import exchange
@@ -1018,28 +1365,7 @@ def apply_batch(conn: psycopg.Connection, remote: Remote, batch: dict, *, retry_
         work = _Apply(conn, remote, [d for d, _ in everything])
         work.page_next = seq
         applied = 0
-        for d, pid in everything:
-            try:
-                _check_doc(d, remote, inside, objects_)
-                work.seq = seq_of[pid] if pid is not None else seq
-                with conn.transaction():
-                    getattr(work, d["type"])(d)
-                applied += 1
-                if pid is not None:
-                    conn.execute("DELETE FROM sync_parked WHERE id = %s", (pid,))
-            except APPLY_ERRORS as e:
-                work.agents.clear()                  # агенты, вставленные в откаченной точке сохранения
-                work.ids.forget()                    # and the local ids chosen there (exchange-13)
-                if d["type"] == "record":
-                    inside.discard(_safe_uuid(d.get("id")))
-                if d["type"] == "object":
-                    objects_.discard(_safe_uuid(d.get("id")))
-                reason = getattr(getattr(e, "diag", None), "message_primary", None) or str(e) or type(e).__name__
-                if pid is not None:
-                    conn.execute("UPDATE sync_parked SET reason = %s, attempts = attempts + 1 WHERE id = %s",
-                                 (reason[:2000], pid))
-                else:
-                    _park(conn, remote, d, reason, seq)
+        applied = _apply_docs(conn, remote, work, everything, seq, seq_of, inside, objects_)
         count = conn.execute("SELECT count(*) FROM sync_parked WHERE remote = %s", (remote.id,)).fetchone()[0]
         if count > PARKED_MAX:
             raise SyncError(f"{count} documents of the server could not be applied (more than {PARKED_MAX}): the "
@@ -1054,8 +1380,76 @@ def apply_batch(conn: psycopg.Connection, remote: Remote, batch: dict, *, retry_
                      "journal_end = coalesce(%s::bigint, CASE WHEN %s THEN journal_end END) WHERE id = %s",
                      (batch["next"], batch.get("mark"), end, bool(retry_parked), remote.id))
         settle(conn, remote)
+        if work.touched:
+            # one record in several crystals (net-2): the families of the rows this page changed
+            from .versions import family
+            try:
+                with conn.transaction():          # a family fault never rolls back the page and its cursor
+                    family.settle_first(conn)
+                    family.settle(conn, work.touched)
+            except psycopg.Error as e:
+                log.warning("families of %d rows not settled: %s", len(work.touched), e)
     remote.cursor = batch["next"]
     remote.cursor_mark = batch.get("mark") or remote.cursor_mark
+    return applied
+
+
+def _apply_docs(conn, remote: Remote, work: "_Apply", everything, seq, seq_of, inside, objects_) -> int:
+    """The documents of one page (apply_batch), each in its own savepoint; a document that cannot be applied is
+    parked. Return how many were applied.
+
+    A page of new documents (nothing parked among them) is tried first in one savepoint: almost always every
+    document applies, and one savepoint is one wait instead of one per document. Any failure rolls the whole try back
+    and the page is applied again document by document, as before, so what is parked is the same."""
+    if len(everything) > 1 and all(pid is None for _, pid in everything):
+        try:
+            # pipeline mode only for the page's one savepoint: a statement whose result is not read does not wait
+            # for its answer, and any error fails the whole try. The road document by document below runs without
+            # it, as before: there the answer of a statement must be read where it is written (records._refresh
+            # turns a taken key into RecordError, which _Apply.project answers by freeing an unsent holder)
+            with conn.pipeline(), conn.transaction():
+                # the projections of a record (key, kind, edition, search) once at the end of the page, not after
+                # each of its revisions, and without a savepoint of their own: any failure falls back as below
+                work.deferred = {}
+                for d, _ in everything:
+                    _check_doc(d, remote, inside, objects_)
+                    work.seq = seq
+                    getattr(work, d["type"])(d)
+                deferred, work.deferred = work.deferred, None
+                work.project_all(list(deferred))
+            return len(everything)
+        except APPLY_ERRORS:
+            work.deferred = None
+            work.agents.clear()
+            work._agent_cache.clear()
+            work._fresh.clear()
+            work.ids.forget()
+            work.page.drop()
+    applied = 0
+    for d, pid in everything:
+        try:
+            _check_doc(d, remote, inside, objects_)
+            work.seq = seq_of[pid] if pid is not None else seq
+            with conn.transaction():
+                getattr(work, d["type"])(d)
+            applied += 1
+            if pid is not None:
+                conn.execute("DELETE FROM sync_parked WHERE id = %s", (pid,))
+        except APPLY_ERRORS as e:
+            work.agents.clear()                  # агенты, вставленные в откаченной точке сохранения
+            work._agent_cache.clear()
+            work.page.drop()                     # what the page knew may name rows of the rolled back savepoint
+            work.ids.forget()                    # and the local ids chosen there (exchange-13)
+            if d["type"] == "record":
+                inside.discard(_safe_uuid(d.get("id")))
+            if d["type"] == "object":
+                objects_.discard(_safe_uuid(d.get("id")))
+            reason = getattr(getattr(e, "diag", None), "message_primary", None) or str(e) or type(e).__name__
+            if pid is not None:
+                conn.execute("UPDATE sync_parked SET reason = %s, attempts = attempts + 1 WHERE id = %s",
+                             (reason[:2000], pid))
+            else:
+                _park(conn, remote, d, reason, seq)
     return applied
 
 
@@ -1068,6 +1462,8 @@ def restart(conn: psycopg.Connection, remote: Remote) -> None:
         conn.execute("DELETE FROM sync_fetch WHERE remote = %s", (remote.id,))
         conn.execute("UPDATE remote SET cursor = 0, cursor_mark = NULL, retry = false, complete = false, "
                      "journal_end = NULL WHERE id = %s", (remote.id,))
+        from . import people_net                     # список визиток этого сервера — тоже с начала
+        people_net.forget(conn, remote.id)
 
 
 def retry_parked(conn: psycopg.Connection, remote: Remote) -> int:
@@ -1114,19 +1510,113 @@ def _state(conn, remote: Remote, transport: Transport, *, adopt: bool = False) -
             team_kinds.from_state(conn, remote.crystal, state["kinds"])
     if remote.crystal is not None:
         remember_features(conn, remote.crystal, state)
+        _follow_about(conn, remote, state, transport)
+        from . import team_state
+        team_state.remember(conn, remote.crystal, state)
     return state
+
+
+SEEN: dict[str, frozenset] = {}     # crystal → the features of its server from the last state (memory; «Сейчас»)
+LOOK: dict[str, threading.Event] = {}   # connection name → «exchange now» (look of the channel, own write)
+
+
+def look(name: str) -> None:
+    """Wake the exchange task of this connection now (the event look of the channel, «Сейчас», «Вход и проверки»)."""
+    LOOK.setdefault(name, threading.Event()).set()
+
+
+def seen(conn: psycopg.Connection, crystal) -> frozenset:
+    """The features of the crystal's server: from memory after an exchange, else as the last exchange stored them."""
+    key = str(crystal)
+    if key not in SEEN:
+        row = conn.execute("SELECT value FROM meta WHERE key = %s", (f"versions_features:{crystal}",)).fetchone()
+        SEEN[key] = frozenset(row[0] if row and isinstance(row[0], list) else [])
+    return SEEN[key]
+
+
+def cloud_names(conn: psycopg.Connection) -> dict:
+    """The cloud crystals here: id → name (the box of the mark names them)."""
+    from .versions import store as vstore
+    return vstore.cloud_crystals(conn)
+
+
+def _follow_about(conn, remote: Remote, state: dict, transport: Transport) -> None:
+    """The page of the crystal (net-8): read again only when the hash in the state changed, and only from a server
+    that names the feature about; a failure leaves the kept page as it is."""
+    want = state.get("about")
+    if "about" not in (state.get("features") or []) or not isinstance(want, str):
+        return
+    row = conn.execute("SELECT about->>'hash' FROM remote WHERE id = %s", (remote.id,)).fetchone()
+    if row is not None and row[0] == want:
+        return
+    try:
+        answer = transport.request("GET", "/api/v1/about")
+    except TransportError:
+        return
+    if answer.status != 200:
+        return
+    page = answer.json()
+    if isinstance(page, dict):
+        from . import about
+        about.store(conn, remote.crystal, page)
+
+
+def server_has(conn: psycopg.Connection, crystal, feature: str) -> bool:
+    """The server of the crystal named the feature in its last GET /sync/state (remember_features)."""
+    row = conn.execute("SELECT value FROM meta WHERE key = %s", (f"versions_features:{crystal}",)).fetchone()
+    return row is not None and isinstance(row[0], list) and feature in row[0]
 
 
 def remember_features(conn: psycopg.Connection, crystal, state: dict) -> None:
     """What the server of the crystal can do (the features of its GET /sync/state), for the versions view
     (view.server_ok): written by every exchange and by the send preview, which both read the state here; only when it
-    changed, so an exchange without changes writes nothing. A state without a list is an old server: an empty list."""
+    changed, so an exchange without changes writes nothing. A state without a list is an old server: an empty list.
+    The same list stays in memory (SEEN) for the channel of who edits."""
     features = sorted({str(f) for f in state.get("features") or []})
+    SEEN[str(crystal)] = frozenset(features)
     key = f"versions_features:{crystal}"
     row = conn.execute("SELECT value FROM meta WHERE key = %s", (key,)).fetchone()
     if row is None or row[0] != features:
         conn.execute("INSERT INTO meta (key, value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE SET value = "
                      "EXCLUDED.value", (key, Jsonb(features)))
+
+
+FOLDER_BATCH = 500       # records in one POST /records/move (the server takes up to api.MOVE_LIMIT)
+
+
+def _send_folders(conn: psycopg.Connection, remote: Remote, transport: Transport) -> None:
+    """The folder a person gave to a record of the cloud crystal before the server knew it. The unit of push holds no
+    folder, and the next page would put the server's empty one here, so it goes by the road of a known record (POST
+    /records/move) before the first page after the acceptance: such a record is known and has no position of the
+    journal yet. Only a folder given in this crystal leaves: a published record still stands in the folder of its
+    personal crystal, and that name is not sent. Without an answer nothing is read and the folder waits here; a
+    refusal (a folder that is gone from the server) does not stop the exchange."""
+    from .sync_ids import Ids
+    rows = conn.execute(
+        "SELECT a.id, a.folder, f.agent FROM sync_known k JOIN atom a ON a.id = k.ref AND a.crystal = %(c)s "
+        "JOIN LATERAL (SELECT l.agent, l.folder_to, l.changed_at FROM folder_log l WHERE l.record_id = a.id "
+        "ORDER BY l.changed_at DESC, l.id DESC LIMIT 1) f ON f.folder_to = a.folder "
+        "WHERE k.remote = %(r)s AND k.kind = 'atom' AND k.confirmed AND k.seq IS NULL "
+        "AND NOT EXISTS (SELECT 1 FROM crystal_log m WHERE m.atom_id = a.id AND m.crystal = a.crystal "
+        "AND m.action = 'move' AND m.at >= f.changed_at) ORDER BY a.id",
+        {"c": remote.crystal, "r": remote.id}).fetchall()
+    if not rows:
+        return
+    ids = Ids(conn, remote.id, remote.crystal)
+    ids.prime(r[0] for r in rows)
+    groups: dict[tuple[str, str], list[str]] = {}
+    for atom_id, folder, agent in rows:
+        groups.setdefault((folder, agent), []).append(f"atm:{ids.record_wire(atom_id)}")
+    for (folder, agent), refs in groups.items():
+        headers = {} if agent.startswith("person:") else {"X-Amemo-Agent": agent}
+        for i in range(0, len(refs), FOLDER_BATCH):
+            try:
+                _call(transport, "POST", "/api/v1/records/move", headers=headers,
+                      json_body={"refs": refs[i:i + FOLDER_BATCH], "folder": folder})
+            except SyncError as e:
+                if e.state != "conflict":
+                    raise
+                log.warning("%s records keep the folder of the server: %s", len(refs[i:i + FOLDER_BATCH]), e.code)
 
 
 def pull(conn: psycopg.Connection, name: str, transport: Transport, *, store=None, limit: int = 500,
@@ -1140,6 +1630,7 @@ def pull(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
     try:
         if state is None:
             _state(conn, remote, transport)
+        _send_folders(conn, remote, transport)
         applied = batches = 0
         restarted = False
         if conn.execute("SELECT retry FROM remote WHERE id = %s", (remote.id,)).fetchone()[0]:
@@ -1148,7 +1639,7 @@ def pull(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
             retry_parked(conn, remote)
             remote = get(conn, name)
         while True:
-            params = {"after": remote.cursor, "limit": limit}
+            params = {"after": remote.cursor, "limit": limit, "features": ",".join(CLIENT_FEATURES)}
             if remote.cursor:
                 params["mark"] = str(remote.cursor_mark)
             try:
@@ -1172,6 +1663,8 @@ def pull(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
             applied += apply_batch(conn, remote, batch)
             batches += 1
             remote = get(conn, name)
+            if not remote.sync:                      # turned off meanwhile: the copy is gone and is not read again
+                return {"applied": applied, "batches": batches}
             if not batch.get("more"):
                 conn.execute("UPDATE remote SET complete = true WHERE id = %s", (remote.id,))
                 break
@@ -1191,8 +1684,29 @@ def pull(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
     return {"applied": applied, "batches": batches}
 
 
+# the versions fetch_files asks for (v: object_version, so: its sync_object): a file the server holds no bytes of (sent
+# without them, lit-29) is not asked for, it would answer not_sent; the file of a document (cited by a source) is not
+# fetched by itself any more (lit-31, literature 10.5): «Открыть» brings it into the view cache. Pictures of notes
+# (attachments) come as before
+_FETCHED = (
+    "NOT EXISTS (SELECT 1 FROM cloud_file cf WHERE cf.remote = so.remote AND cf.digest = v.digest "
+    "AND cf.stored IS FALSE) "
+    "AND (NOT EXISTS (SELECT 1 FROM source s WHERE s.object_id = v.object_id AND s.object_version = v.n) "
+    "OR EXISTS (SELECT 1 FROM atom_revision r WHERE r.payload->'attachments' @> jsonb_build_array("
+    "jsonb_build_object('object', 'obj:' || v.object_id::text))))")
+
+
+def brings(conn: psycopg.Connection, object_id, n: int) -> bool:
+    """The exchange will still bring the file of this version of a pulled object: fetch_files asks for it."""
+    return conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM object_version v JOIN sync_object so ON so.object_id = v.object_id "
+        f"AND so.origin = 'pulled' WHERE v.object_id = %s AND v.n = %s AND v.digest IS NOT NULL AND {_FETCHED})",
+        (object_id, n)).fetchone()[0]
+
+
 def fetch_files(conn: psycopg.Connection, remote: Remote, transport: Transport, store) -> int:
-    """Содержимое файлов копии, которого ещё нет в хранилище: GET /sync/objects/{digest} во временный файл, сверка
+    """Содержимое файлов копии, которого ещё нет в хранилище (кроме файлов документов, lit-31: их приносит
+    «Открыть» в кэш просмотра; картинки заметок — как раньше): GET /sync/objects/{digest} во временный файл, сверка
     sha256 (ObjectStore.add_version считает хэш заново); файл с другим содержимым не сохраняется. Каждый файл — сам
     по себе: неудача одного (нет на сервере, слишком большой, не тот хэш) не мешает остальным и не меняет состояние
     связи; следующая попытка — после паузы, которая растёт (sync_fetch)."""
@@ -1206,58 +1720,85 @@ def fetch_files(conn: psycopg.Connection, remote: Remote, transport: Transport, 
         "SELECT DISTINCT v.object_id, v.n, v.digest, o.original_name FROM object_version v "
         "JOIN object o ON o.id = v.object_id JOIN sync_object so ON so.object_id = v.object_id AND so.remote = %s "
         "WHERE v.digest IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sync_fetch f WHERE f.remote = %s "
-        "AND f.digest = v.digest AND f.next_at > now()) ORDER BY v.object_id, v.n", (remote.id, remote.id)).fetchall()
+        "AND f.digest = v.digest AND f.next_at > now()) "
+        f"AND {_FETCHED} "
+        # of the person's own object only versions the server holds: those cited by a revision it confirmed. A
+        # private edition, never published, is not asked for: its digest does not leave (review lost-7)
+        "AND (so.origin = 'pulled' OR EXISTS (SELECT 1 FROM source s JOIN sync_known k ON k.ref = s.atom_revision_id "
+        "AND k.remote = so.remote AND k.confirmed WHERE s.object_id = v.object_id AND s.object_version = v.n)) "
+        "ORDER BY v.object_id, v.n", (remote.id, remote.id)).fetchall()
     stored = 0
     if rows:
         from . import objects
         with conn.transaction():
             objects._lock(conn)
-            # корень хранилища создаётся, только пока у базы нет своих файлов (файлы копии ещё не скачаны — их
-            # строки есть, а содержимого нет): пустая папка при своих файлах — неподключённый том
-            own = conn.execute(
-                "SELECT EXISTS (SELECT 1 FROM object_version v WHERE v.digest IS NOT NULL AND NOT EXISTS "
-                "(SELECT 1 FROM sync_object so WHERE so.object_id = v.object_id AND so.origin = 'pulled'))").fetchone()[0]
+            # корень хранилища создаётся, только пока у базы не было своих копий (файлы копии ещё не скачаны — их
+            # строки есть, а содержимого нет): пустая папка при потерянных копиях — неподключённый том
             try:
-                store.init(create=not own)
+                objects.init_store(conn, store, pulled=False)
             except StoreError as e:
                 log.warning("sync: the object store is not ready, files are not fetched: %s", e)
                 return 0
+    from . import objects
     for object_id, n, digest, name in rows:
+        # the bytes are here already: a copy, or the person's own file in place (a published file is not fetched
+        # back from the server and kept as a copy). Only files this server may know are here count: its own
+        # object, the personal file of the pair and files it delivered (_kin, review privacy-3)
+        # a received file has its own copy, as before lit-1: only its own copy or the person's own file in place is
+        # a reason not to keep one. A kin's copy is copied under this object, so a snapshot finds it and a purge of
+        # the kin does not take the bytes away (review lost-1)
+        kin_copy = None
         try:
-            store.content(object_id, n)
+            found, how = objects._find(conn, store, object_id, n, among=_kin(conn, object_id, digest, remote.id))
+        except (StoreError, objects.ObjectError, OSError):
+            found, how = None, None
+        # an object written here into this crystal keeps no copy (lit-3): a kin's copy (0.1.0a18) is enough
+        # a file in place that a cloud drive keeps online («Не скачан») is the person's own file in place too
+        if how in ("in_place", "not_downloaded") or (
+                how == "copy" and (objects._copy_file(store, object_id, n, digest) is not None
+                                   or _local(conn, object_id, remote.id))):
+            conn.execute("DELETE FROM sync_fetch WHERE remote = %s AND digest = %s", (remote.id, digest))
             continue
-        except StoreError:
-            pass
+        # _find gives a kin's copy before the documents folder: a version kept earlier under its own path (in
+        # «Загрузки») is done, not kept again at every exchange (second reading r2-sync-2)
+        if how == "copy" and objects._in_docs(conn, store.docs, digest, None, [object_id]) is not None:
+            conn.execute("DELETE FROM sync_fetch WHERE remote = %s AND digest = %s", (remote.id, digest))
+            continue
+        if how == "copy":
+            kin_copy = found
         error = None
-        local = _local_copy(conn, store, object_id, digest, remote.id)
-        if local is not None:
-            # the same content is already in the store (a personal object with the same file, the same file of
-            # another server): copied from there instead of downloaded; add_version checks the digest again
-            try:
-                store.add_version(object_id, n, local, name or "file", digest, user=SYNC_AGENT,
-                                  message=f"amemo sync: obj:{object_id}")
-                stored += 1
-                conn.execute("DELETE FROM sync_fetch WHERE remote = %s AND digest = %s", (remote.id, digest))
-                continue
-            except (StoreError, OSError):
-                pass
         if not DIGEST.fullmatch(digest or ""):
             error = "not a sha256 digest"
         else:
             with tempfile.TemporaryDirectory() as tmp:
                 path = Path(tmp) / "file"
                 try:
-                    transport.download(f"/api/v1/sync/objects/{digest}", path, UPLOAD_MAX)
+                    if kin_copy is not None:
+                        path = kin_copy
+                    else:
+                        transport.download(f"/api/v1/sync/objects/{digest}", path, UPLOAD_MAX)
                     h = hashlib.sha256()
                     with path.open("rb") as f:
                         for chunk in iter(lambda: f.read(1 << 20), b""):
                             h.update(chunk)
                     if "sha256:" + h.hexdigest() != digest:
                         error = "the file from the server does not match its digest"
-                    else:
-                        store.add_version(object_id, n, path, name or "file", digest, user=SYNC_AGENT,
-                                          message=f"amemo sync: obj:{object_id}")
+                    elif store.head(object_id) in (n - 1, n):
+                        from . import copies
+                        copies.add(conn, store, object_id, n, path, name or "file", digest, user=SYNC_AGENT,
+                                   message=f"amemo sync: obj:{object_id}", origin="fetched")
                         stored += 1
+                    else:
+                        # the store keeps versions in a row: a version that does not follow the last copy goes to
+                        # the uploads folder with its own path, so nothing is lost (lit-1)
+                        with conn.transaction():
+                            at = objects._lock(conn)
+                            kept = objects.to_uploads(conn, store.docs, object_id, path, name or "file", digest, at)
+                        if kept is None:
+                            error = (f"the store has no copy of version {n - 1} and the documents folder is "
+                                     "unavailable")
+                        else:
+                            stored += 1
                 except (SyncError, TransportError, StoreError, OSError) as e:
                     error = str(e) or type(e).__name__
         if error is None:
@@ -1274,24 +1815,56 @@ def fetch_files(conn: psycopg.Connection, remote: Remote, transport: Transport, 
     return stored
 
 
-def _local_copy(conn, store, object_id, digest, remote_id):
-    """A file in the store with this digest that this server may know is here, or None: a file this server already
-    delivered (sync_object, pulled) or the personal file of the pair (the object whose id is this one's wire id: it
-    went to the server from here). Any other file is downloaded as before, so the server learns nothing about what
-    else is on this computer (review privacy-3)."""
+def _files_here(conn, store, remote: Remote, files: list) -> None:
+    """Publishing refuses, before anything moves, a cited file whose bytes are not here and that the server does not
+    hold yet (review lost-8): the server would refuse the unit after the move. Named by its file name."""
+    from . import objects
     from .ocfl_store import StoreError
-
-    for other, n in conn.execute(
-            "SELECT v.object_id, v.n FROM object_version v WHERE v.digest = %(d)s AND v.object_id <> %(o)s AND ("
-            "EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = v.object_id AND so.remote = %(r)s "
-            "AND so.origin = 'pulled') OR v.object_id = (SELECT wire FROM sync_object WHERE object_id = %(o)s "
-            "AND remote = %(r)s)) ORDER BY v.object_id, v.n LIMIT 5",
-            {"d": digest, "o": object_id, "r": remote_id}).fetchall():
-        try:
-            return store.content(other, n)
-        except (StoreError, OSError):
+    for object_id, n, digest in files:
+        held = conn.execute(
+            "SELECT 1 FROM sync_object so WHERE so.object_id = %(o)s AND so.remote = %(r)s AND so.origin = 'pulled' "
+            "UNION ALL SELECT 1 FROM source s JOIN sync_known k ON k.ref = s.atom_revision_id AND k.remote = %(r)s "
+            "AND k.confirmed WHERE s.object_id = %(o)s AND s.object_version = %(n)s LIMIT 1",
+            {"o": object_id, "r": remote.id, "n": n}).fetchone()
+        if held is not None:
             continue
-    return None
+        try:
+            objects.locate(conn, store, object_id, n, among=_kin(conn, object_id, digest, remote.id))
+        except (objects.ObjectError, OSError, StoreError):
+            row = conn.execute("SELECT original_name FROM object WHERE id = %s", (object_id,)).fetchone()
+            name = (row[0] if row else None) or f"obj:{object_id}"
+            raise SyncError(f"the file {name} (version {n}) is not here: cite the edition that is here, or put "
+                            "the file back, and publish again", code="file_missing", status=409) from None
+
+
+def _local(conn, object_id, remote_id) -> bool:
+    """The object was written on this computer into the copy of this remote (sync_object, origin local)."""
+    return conn.execute("SELECT 1 FROM sync_object WHERE object_id = %s AND remote = %s AND origin = 'local'",
+                        (object_id, remote_id)).fetchone() is not None
+
+
+def _kin(conn, object_id, digest, remote_id) -> list:
+    """Objects whose bytes with this digest this server may know are here: a file this server already delivered
+    (sync_object, pulled) and the personal file of the pair (the object whose id is this one's wire id: it went to
+    the server from here). Any other file is downloaded as before, so the server learns nothing about what else is
+    on this computer (review privacy-3).
+
+    An object written on this computer into this crystal (origin local) also takes the bytes of an object that holds
+    the live place of its file (lit-3): the place stays with whoever noted the path first (a personal cite, another
+    cloud crystal, an object another server delivered), and its digest was taken from the bytes here."""
+    return [r[0] for r in conn.execute(
+        "SELECT DISTINCT v.object_id FROM object_version v WHERE v.digest = %(d)s AND v.object_id <> %(o)s AND ("
+        "EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = v.object_id AND so.remote = %(r)s "
+        "AND so.origin = 'pulled') OR v.object_id = (SELECT wire FROM sync_object WHERE object_id = %(o)s "
+        "AND remote = %(r)s) OR (" + _HOLDS_PLACE + "))", {"d": digest, "o": object_id, "r": remote_id}).fetchall()]
+
+
+# the object is local for this remote, and version v holds a live place of a path (lit-3). A holder another server
+# delivered counts too: the path's bytes are here, and a local object never takes a version from a server
+_HOLDS_PLACE = (
+    "EXISTS (SELECT 1 FROM sync_object me WHERE me.object_id = %(o)s AND me.remote = %(r)s AND me.origin = 'local') "
+    "AND EXISTS (SELECT 1 FROM object_place q WHERE q.object_id = v.object_id AND q.n = v.n AND q.kind = 'path' "
+    "AND q.gone_at IS NULL)")
 
 
 def _refs_of(conn, revisions: list) -> dict:
@@ -1301,6 +1874,53 @@ def _refs_of(conn, revisions: list) -> dict:
                                          (revisions,)).fetchall():
         out[atom_id] = {_safe_uuid(r.split(":", 1)[1]) for r in body_refs(payload) if r.startswith(("atm:", "ent:"))}
     return out
+
+
+def _withdrawn(a: str) -> str:
+    """SQL: the record a was withdrawn before it left (an undo of its unsent batch): the server never had it, it is
+    retired, and it was retired after it came into its crystal. Such a record never leaves (review-train-1)."""
+    return (f"({a}.status = 'deprecated' AND NOT EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = {a}.id) "
+            f"AND NOT EXISTS (SELECT 1 FROM crystal_log l WHERE l.atom_id = {a}.id AND l.action = 'move' "
+            f"AND l.crystal = {a}.crystal AND l.at >= {a}.status_changed_at))")
+
+
+def _drop_withdrawn(conn: psycopg.Connection, remote: Remote) -> None:
+    """Take withdrawn records of the crystal out of the units not yet sent. The caller holds the lock of the remote."""
+    _take_out(conn, remote.id, {r[0] for r in conn.execute(
+        f"SELECT a.id FROM atom a WHERE a.crystal = %s AND {_withdrawn('a')}", (remote.crystal,)).fetchall()})
+
+
+def withdraw(conn: psycopg.Connection, moved: list[dict]) -> None:
+    """Records moved out of a connected crystal before the server had them (crystals.move answers): out of the units
+    not yet sent, or the rest of such a unit would never leave (review-train-1)."""
+    out: dict = {}
+    for m in moved:
+        if m["moved"]:
+            out.setdefault(uuid.UUID(m["from"]), set()).add(uuid.UUID(m["ref"].removeprefix("atm:")))
+    for crystal, atoms in out.items():
+        remote = conn.execute("SELECT id FROM remote WHERE crystal = %s FOR UPDATE", (crystal,)).fetchone()
+        if remote is not None:
+            _take_out(conn, remote[0], atoms)
+
+
+def _take_out(conn: psycopg.Connection, remote_id, gone: set) -> None:
+    """Records gone, their revisions, links touching them and retired links out of the units of remote_id not yet
+    sent; a unit left empty goes."""
+    for unit_id, recs, revs, links in conn.execute(
+            "SELECT id, records, revisions, links FROM sync_outbox WHERE remote = %s AND state = 'unsent'",
+            (remote_id,)).fetchall():
+        dead = {r[0] for r in conn.execute(
+            "SELECT id FROM link WHERE id = ANY(%s) AND (retired_at IS NOT NULL OR src_atom = ANY(%s) "
+            "OR dst_atom = ANY(%s))", (list(links), list(gone), list(gone))).fetchall()} if links else set()
+        if not dead and not gone & set(recs):
+            continue
+        keep = [i for i, r in enumerate(recs) if r not in gone]
+        rest = [x for x in links if x not in dead]
+        if not keep and not rest:
+            conn.execute("DELETE FROM sync_outbox WHERE id = %s AND witnesses = '{}'", (unit_id,))
+            continue
+        conn.execute("UPDATE sync_outbox SET records = %s, revisions = %s, links = %s, reason = NULL WHERE id = %s",
+                     ([recs[i] for i in keep], [revs[i] for i in keep], rest, unit_id))
 
 
 def queue_units(conn: psycopg.Connection, remote: Remote) -> int:
@@ -1318,6 +1938,7 @@ def queue_units(conn: psycopg.Connection, remote: Remote) -> int:
     from .sync_ids import held
     with conn.transaction():
         conn.execute("SELECT 1 FROM remote WHERE id = %s FOR UPDATE", (remote.id,))
+        _drop_withdrawn(conn, remote)
         units = conn.execute("SELECT id, state, records, revisions, links, agent FROM sync_outbox WHERE remote = %s "
                              "AND state <> 'accepted' ORDER BY created_at, id", (remote.id,)).fetchall()
         taken = set()
@@ -1327,12 +1948,16 @@ def queue_units(conn: psycopg.Connection, remote: Remote) -> int:
             for i, atom_id in enumerate(recs):
                 if state in ("unsent", "sent"):
                     open_of[atom_id] = (unit_id, state, revs[i], unit_agent)
+        # the records first, then the current revisions of these records: joined in one statement, the whole view
+        # atom_current was compared with every record that waits
+        waiting = [r[0] for r in conn.execute(
+            "SELECT a.id FROM atom a WHERE a.crystal = %s AND NOT EXISTS "
+            f"(SELECT 1 FROM sync_known k WHERE k.ref = a.id) AND NOT {_withdrawn('a')}",
+            (remote.crystal,)).fetchall()]
         revs = conn.execute(
             f"SELECT c.atom_id, c.id, c.changeset_id, coalesce({authorship.text_agent_sql('c.atom_id', 'c.n')}, "
-            "cs.agent) FROM atom a JOIN atom_current c ON c.atom_id = a.id "
-            "JOIN changeset cs ON cs.id = c.changeset_id WHERE a.crystal = %s AND NOT EXISTS "
-            "(SELECT 1 FROM sync_known k WHERE k.ref = a.id) ORDER BY cs.created_at, c.id",
-            (remote.crystal,)).fetchall()
+            "cs.agent) FROM atom_current c JOIN changeset cs ON cs.id = c.changeset_id WHERE c.atom_id = ANY(%s) "
+            "ORDER BY cs.created_at, c.id", (waiting,)).fetchall() if waiting else []
         items: dict = {}
         for atom_id, rev_id, cs, agent in revs:
             if rev_id in taken:
@@ -1348,19 +1973,22 @@ def queue_units(conn: psycopg.Connection, remote: Remote) -> int:
                 # другой агент: запись — из той единицы (пустая удаляется) в новую единицу своего агента
                 conn.execute("UPDATE sync_outbox SET records = array_remove(records, %s), "
                              "revisions = array_remove(revisions, %s) WHERE id = %s", (atom_id, old_rev, unit_id))
-                conn.execute("DELETE FROM sync_outbox WHERE id = %s AND records = '{}' AND links = '{}'", (unit_id,))
+                conn.execute("DELETE FROM sync_outbox WHERE id = %s AND records = '{}' AND links = '{}' "
+                             "AND witnesses = '{}'", (unit_id,))
             items.setdefault((agent, cs), {"records": [], "revisions": [], "links": []})
             items[(agent, cs)]["records"].append(atom_id)
             items[(agent, cs)]["revisions"].append(rev_id)
         fresh = conn.execute(
             "SELECT l.id, l.changeset_id, l.agent, l.dst_atom FROM link l JOIN atom a ON a.id = l.src_atom "
             "WHERE a.crystal = %s AND l.retired_at IS NULL AND NOT EXISTS (SELECT 1 FROM sync_known k "
-            "WHERE k.ref = l.id) ORDER BY l.created_at, l.id", (remote.crystal,)).fetchall()
+            f"WHERE k.ref = l.id) AND NOT {_withdrawn('a')} AND NOT EXISTS (SELECT 1 FROM atom d "
+            f"WHERE d.id = l.dst_atom AND {_withdrawn('d')}) ORDER BY l.created_at, l.id", (remote.crystal,)).fetchall()
         # the same rule as the preview (sync_ids.held): a link leaves only when the crystal holds its other end — a
         # row of the crystal or a record whose version is there; a link to a personal record never leaves
         there = held(conn, remote.crystal, {r[3] for r in fresh})
+        stay = links_home(conn, remote.crystal)          # left at home by a publishing: never by themselves
         for link_id, cs, agent, dst in fresh:
-            if link_id not in taken and dst in there:
+            if link_id not in taken and dst in there and link_id not in stay:
                 items.setdefault((agent, cs), {"records": [], "revisions": [], "links": []})["links"].append(link_id)
         new = []
         all_links = [link for u in items.values() for link in u["links"]]
@@ -1397,7 +2025,7 @@ def queue_units(conn: psycopg.Connection, remote: Remote) -> int:
             for i in range(0, len(rest), PUSH_LINKS):
                 new.append({"agent": agent, "changeset": cs, "records": [], "revisions": [],
                             "links": rest[i:i + PUSH_LINKS]})
-        new = _in_reference_order(conn, new)
+        new = _in_reference_order(conn, new, remote.crystal)
         used: set = set()
         for u in new:
             # id единицы — id локального пакета, если он ещё не занят (у сервера пакет с тем же id); иначе новый
@@ -1412,9 +2040,26 @@ def queue_units(conn: psycopg.Connection, remote: Remote) -> int:
     return len(new)
 
 
-def _in_reference_order(conn, units: list[dict]) -> list[dict]:
+def _as_rows(conn, crystal, ids) -> dict:
+    """id → строка кристалла, под которой ссылка на него уходит (ids.body_out): своя карточка — её копия, двойник —
+    строка кристалла (held). Чего кристалл не держит, остаётся как есть."""
+    from .sync_ids import held
+
+    ids = {i for i in ids if i is not None}
+    out = {i: i for i in ids}
+    wires = held(conn, crystal, ids, outside=True)
+    if wires:
+        rows = dict(conn.execute("SELECT coalesce(origin, id), id FROM atom WHERE crystal = %s "
+                                 "AND coalesce(origin, id) = ANY(%s)", (crystal, sorted(set(wires.values()), key=str)))
+                    .fetchall())
+        out.update({a: rows[w] for a, w in wires.items() if w in rows})
+    return out
+
+
+def _in_reference_order(conn, units: list[dict], crystal) -> list[dict]:
     """Единицы так, чтобы единица с записями, на которые ссылаются тела или связи другой, шла раньше неё (иначе
-    сервер отверг бы ссылку как ведущую вне кристалла). Цикл — порядок создания."""
+    сервер отверг бы ссылку как ведущую вне кристалла). Цикл — порядок создания. Ссылка на свою карточку — ссылка
+    на её копию в кристалле (_as_rows)."""
     home = {atom: i for i, u in enumerate(units) for atom in u["records"]}
     refs = _refs_of(conn, [r for u in units for r in u["revisions"]])
     ends = {}
@@ -1429,6 +2074,7 @@ def _in_reference_order(conn, units: list[dict]) -> list[dict]:
             wanted |= refs.get(atom, set())
         for link_id in u["links"]:
             wanted |= ends.get(link_id, set())
+        wanted = set(_as_rows(conn, crystal, wanted).values())
         needs.append({home[a] for a in wanted if a in home and home[a] != i})
     order, state = [], {}
 
@@ -1468,27 +2114,40 @@ def resend(conn: psycopg.Connection, name: str, atom_id) -> uuid.UUID:
     return unit
 
 
-def _unit_body(conn, remote: Remote, unit: dict) -> tuple[dict, list[tuple[uuid.UUID, int, str]],
-                                                         tuple[str, str] | None]:
+def _unit_body(conn, remote: Remote, unit: dict, *, signing: dict | None = None
+               ) -> tuple[dict, list[tuple[uuid.UUID, int, str]], tuple[str, str] | None]:
     """Тело единицы push, файлы для загрузки и отказ (код, текст), если единицу нельзя отправить. Тело каждой
     записи, связи и файла — то, что строит amemo.outgoing для предпросмотра (wire, link_wire, object_wire): поля
     импорта и происхождения не уходят; личная запись, метка <private> (в тексте, заметке связи, имени файла),
     структурная ссылка на личную запись и запись о человеке, перенесённая из личного кристалла, — отказ, и ничего не
     уходит. Уходят только объекты копии командного кристалла (sync_object) и только версии, на которые ссылаются
     источники и вложения ревизий единицы: другие версии и черновики личного объекта с тем же содержимым — никогда.
-    wire_hashes — хэш тела на проводе у ревизий, чьё тело отличается от своего (push пишет его в origin_hash)."""
+    wire_hashes — хэш тела на проводе у ревизий, чьё тело отличается от своего (push пишет его в origin_hash).
+    signing — ответ GET /sync/state: сервер с signatures получает у каждой записи подпись текста (net-11), над
+    готовым телом на проводе; без подписи (нечем, не та роль) запись уходит как прежде."""
     from . import outgoing
     from .sync_ids import Ids, held
     ids = Ids(conn, remote.id, remote.crystal)
     recs = conn.execute("SELECT r.atom_id, r.id, r.n, r.payload, r.content_hash, r.origin_hash, a.kind, "
                         "EXISTS (SELECT 1 FROM crystal_log l WHERE l.atom_id = r.atom_id AND l.action = 'move' "
-                        "AND l.crystal = %s) FROM atom_revision r JOIN atom a ON a.id = r.atom_id "
+                        "AND l.crystal = %s), a.status FROM atom_revision r JOIN atom a ON a.id = r.atom_id "
                         "WHERE r.id = ANY(%s) ORDER BY r.id", (remote.crystal, unit["revisions"])).fetchall()
+    # the marks of the records (net-2) go only to a server that named the feature same
+    marks = dict(conn.execute("SELECT id, same FROM atom WHERE id = ANY(%s) AND same IS NOT NULL",
+                              ([r[0] for r in recs],)).fetchall()) if recs and server_has(conn, remote.crystal,
+                                                                                         "same") else {}
     links = conn.execute("SELECT id, rel, src_atom, dst_atom, note, qualifiers, confidence FROM link "
                          "WHERE id = ANY(%s) ORDER BY id", (unit["links"],)).fetchall()
     inside = {r[0] for r in recs}
+    ids.prime(inside | {end for link in links for end in link[2:4]})
     out_records, hashes = [], {}
-    for atom_id, rev_id, n, payload, content_hash, origin_hash, kind, moved in recs:
+    # witnesses of the author (literature 10.6, lit-30a): only to a server that names files_optional
+    witnessing, witnesses = server_has(conn, remote.crystal, "files_optional"), []
+    known: dict = {}                             # the roles of the signatures, read once for the whole unit
+    if signing is not None and recs:
+        from . import text_signatures
+        known = text_signatures.unit_roles(conn, signing, [r[1] for r in recs])
+    for atom_id, rev_id, n, payload, content_hash, origin_hash, kind, moved, status in recs:
         body, _ = outgoing.wire(payload)
         refused, _ = outgoing.refusals(conn, kind=kind, source=payload, body=body, crystal=remote.crystal,
                                        together=inside, person=moved)
@@ -1502,8 +2161,23 @@ def _unit_body(conn, remote: Remote, unit: dict) -> tuple[dict, list[tuple[uuid.
             wire_hash = canon.content_hash(on_wire)
             if wire_hash not in (content_hash, origin_hash):
                 hashes[rev_id] = wire_hash
-        out_records.append({"id": str(ids.record_wire(atom_id)), "revision": str(ids.revision_wire(rev_id)), "n": n,
-                            "payload": on_wire})
+        record_out = {"id": str(ids.record_wire(atom_id)), "revision": str(ids.revision_wire(rev_id)), "n": n,
+                      "payload": on_wire, **({"same": list(marks[atom_id])} if atom_id in marks else {}),
+                      # the person marked the card as right (literature 5.7): the server gives it verified
+                      **({"checked": True} if cards.is_card(kind, payload) and status == "verified" else {})}
+        if signing is not None:
+            from . import person_keys, text_signatures
+            signature = text_signatures.sign_revision(
+                conn, person_keys.HOME[0], signing, revision=rev_id, record_wire=record_out["id"], base_wire=None,
+                wire_body=on_wire, ids=ids, crystal=remote.crystal, known=known)
+            if signature is not None:
+                record_out["signature"] = signature
+        if witnessing:
+            from . import person_keys, text_signatures, witness
+            witnesses += witness.make(conn, person_keys.HOME[0], signing, revision=rev_id,
+                                      record_wire=record_out["id"],
+                                      text=text_signatures.text_key(conn, remote.crystal, on_wire, ids))
+        out_records.append(record_out)
     out_links = []
     there = held(conn, remote.crystal, {dst for _, _, _, dst, _, _, _ in links} - inside)
     for i, rel, src, dst, note, q, c in links:
@@ -1520,6 +2194,7 @@ def _unit_body(conn, remote: Remote, unit: dict) -> tuple[dict, list[tuple[uuid.
     for object_id, n in conn.execute("SELECT object_id, object_version FROM source WHERE atom_revision_id = ANY(%s)",
                                      (unit["revisions"],)).fetchall():
         cited.add((object_id, n))
+    by_source = {o for o, _ in cited}
     for rec in recs:
         for a in rec[3].get("attachments") or []:
             if isinstance(a, dict) and isinstance(a.get("object"), str) and isinstance(a.get("object_version"), int):
@@ -1549,23 +2224,156 @@ def _unit_body(conn, remote: Remote, unit: dict) -> tuple[dict, list[tuple[uuid.
         return {}, [], ("personal_file", f"the records cite files that are not files of the team crystal "
                                          f"({', '.join(foreign)}): cite them by path again so that the team crystal "
                                          "gets its own copy")
+    optional = server_has(conn, remote.crystal, "files_optional")
     for object_id in sorted(owned | twins):
         meta = outgoing.object_wire(conn, object_id)
         if private.marked_fields(meta):
             return {}, [], ("private_mark", f"the file obj:{object_id} holds a <private> mark in its name or address "
                                             "— nothing was sent")
         wanted = sorted(n for oid, n in cited if oid == object_id)
-        versions = conn.execute("SELECT n, digest, size FROM object_version WHERE object_id = %s AND n = ANY(%s) "
-                                "ORDER BY n", (object_id, wanted)).fetchall()
+        versions = conn.execute(
+            "SELECT v.n, v.digest, v.size, f.pages, c.send FROM object_version v "
+            "LEFT JOIN object_facts f ON f.digest = v.digest "
+            "LEFT JOIN cloud_file c ON c.remote = %s AND c.digest = v.digest "
+            "WHERE v.object_id = %s AND v.n = ANY(%s) ORDER BY v.n", (remote.id, object_id, wanted)).fetchall()
+        out_versions = []
+        for n, dg, sz, pages, send in versions:
+            version = {"n": n, "digest": dg, "size": sz}
+            if optional and meta["kind"] == "file" and dg:
+                # files_optional (lit-29): the number of pages, and stored false for a file the person chose not to
+                # send (cloud_file.send, written by the publication) — its bytes stay here
+                # A document (cited by a source, or of a document type) without a choice stays here: the rule «a
+                # file only with its tick» holds in the service for every road — a record written straight into the
+                # crystal by a program, the command line (read-7 files-lists-0)
+                version |= {"pages": pages, "stored": send is True or (send is None and not is_document(
+                    meta.get("name"), object_id in by_source))}
+            elif send is False and dg:
+                return {}, [], ("server_too_old", "the server of this cloud crystal is older and cannot take a record "
+                                                  "without its file: ask its administrator to update amemo there — "
+                                                  "nothing was sent")
+            out_versions.append(version)
+            if dg and version.get("stored", True):
+                files.append((object_id, n, dg))
         objects_.append({"id": str(ids.object_wire(object_id)), "kind": meta["kind"],
                          "original_name": meta["name"], "media_type": meta["media_type"], "url": meta["url"],
-                         "retrieved_at": meta["retrieved_at"],
-                         "versions": [{"n": n, "digest": dg, "size": sz} for n, dg, sz in versions]})
-        files += [(object_id, n, dg) for n, dg, _ in versions if dg]
+                         "retrieved_at": meta["retrieved_at"], "versions": out_versions})
     # wire ids only (amemo/sync_ids.py): rows of this crystal that got a local id leave with the server's id
-    body = {"id": str(unit["id"]), "records": out_records, "links": out_links, "objects": objects_}
+    if witnessing and unit.get("witnesses"):
+        witnesses += _own_witnesses(conn, remote, ids, unit["witnesses"])
+    # never more than the server takes in one unit: the records always go, whatever happens to the witnesses
+    # (read-7 witness-programs-4)
+    witnesses = witnesses[:limits.WITNESSES_UNIT]
+    body = {"id": str(unit["id"]), "records": out_records, "links": out_links, "objects": objects_,
+            **({"witnesses": witnesses} if witnesses else {})}
     unit["wire_hashes"] = hashes
     return body, files, None
+
+
+def _own_witnesses(conn, remote: Remote, ids, revisions) -> list[dict]:
+    """A unit with witnesses alone (lit-30a): the own source_witness rows of these revisions, as they leave."""
+    from . import outgoing, text_signatures, witness
+    me = conn.execute("SELECT member FROM remote WHERE id = %s", (remote.id,)).fetchone()
+    if me is None or me[0] is None:
+        return []
+    out = []
+    for rev_id, atom_id, payload in conn.execute("SELECT id, atom_id, payload FROM atom_revision WHERE id = ANY(%s)",
+                                                 (list(revisions),)).fetchall():
+        body, _ = outgoing.wire(payload)
+        text = text_signatures.text_key(conn, remote.crystal, ids.body_out(body), ids)
+        out += witness.own(conn, ids.revision_wire(rev_id), me[0], record_wire=str(ids.record_wire(atom_id)),
+                           text=text)
+    return out
+
+
+def _held_there(conn, remote: Remote, object_id, n) -> bool:
+    """The server holds this version already: the object came from it, or a revision it confirmed cites the version
+    (the condition of fetch_files): its bytes need not be sent again."""
+    return conn.execute(
+        "SELECT 1 FROM sync_object so WHERE so.object_id = %s AND so.remote = %s AND (so.origin = 'pulled' OR EXISTS "
+        "(SELECT 1 FROM source s JOIN sync_known k ON k.ref = s.atom_revision_id AND k.remote = so.remote "
+        "AND k.confirmed WHERE s.object_id = so.object_id AND s.object_version = %s))",
+        (object_id, remote.id, n)).fetchone() is not None
+
+
+def is_document(name: str | None, cited_by_source: bool) -> bool:
+    """A file whose bytes go only with its own tick (lit-31, literature 6.9 and 10.1): cited by a source, or of a
+    document type by its name (places.DOCUMENT_TYPES). Other attachments (pictures of notes) go as before."""
+    from . import places
+    from pathlib import PurePosixPath
+    return cited_by_source or PurePosixPath(name or "").suffix.lower() in places.DOCUMENT_TYPES
+
+
+def _same_file(path, digest: str) -> bool:
+    """The file at path has these bytes, read in pieces (a unit may cite many large files, reading copies-send-5)."""
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return "sha256:" + h.hexdigest() == digest
+
+
+def _not_read(conn, remote: Remote, body: dict, object_id, n: int, changed: bool, left: list) -> tuple[str, str] | None:
+    """A file of the unit that cannot be sent now: the server holds it — nothing to send; a server with
+    files_optional — the version leaves with stored false (lit-29) and its name goes to left; an older server — the
+    reason (code, text) the unit waits with (changed in place: cite it again)."""
+    from .sync_ids import Ids
+    if _held_there(conn, remote, object_id, n):
+        return None
+    wire = str(Ids(conn, remote.id, remote.crystal).object_wire(object_id))
+    version = next((v for o in body.get("objects") or [] if o["id"] == wire for v in o.get("versions") or []
+                    if v["n"] == n), None)
+    name = (outgoing_name(conn, object_id)) or "file"
+    if version is not None and server_has(conn, remote.crystal, "files_optional"):
+        version["stored"] = False
+        left.append(name)
+        return None
+    if changed:
+        return "file_changed", f"not sent: the file «{name}» changed after it was cited: cite it again"
+    return "file_not_here", (f"not sent: the file «{name}» is not on this computer; the record leaves by itself when "
+                             "the file is back")
+
+
+def _bytes_of(conn, remote: Remote, store, body: dict, files: list) -> tuple[list, tuple[str, str] | None, list]:
+    """The files a unit sends [(digest, path, object_id, n)], checked before it is marked sent and read one by one
+    only at their own PUT, the local reason (code, text) when it has to wait, and the names of the files chosen to be
+    sent that leave without their bytes. Only this object's own bytes, the personal file of the pair or files this
+    server delivered: never a private file that happens to have the digest (review paths-3). A file not here or
+    changed: _not_read."""
+    from . import objects
+    from .ocfl_store import StoreError
+    if store is None:
+        return [], None, []
+    out, left = [], []
+    for object_id, n, digest in files:
+        changed = False
+        try:
+            path = objects.locate(conn, store, object_id, n, among=_kin(conn, object_id, digest, remote.id))
+            if _same_file(path, digest):
+                out.append((digest, path, object_id, n))
+                continue
+            changed = True                             # the file changed after it was cited (paths-2)
+        except (StoreError, objects.ObjectError, OSError):  # the file is not here; never a MemoryError
+            pass
+        waiting = _not_read(conn, remote, body, object_id, n, changed, left)
+        if waiting is not None:
+            return [], waiting, []
+    return out, None, left
+
+
+def _read_same(path, digest: str) -> bytes | None:
+    """The bytes of one file just before its PUT, or None when it cannot be read or changed since the check."""
+    import hashlib
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    return data if "sha256:" + hashlib.sha256(data).hexdigest() == digest else None
+
+
+def outgoing_name(conn, object_id) -> str | None:
+    from . import outgoing
+    return (outgoing.object_wire(conn, object_id) or {}).get("name")
 
 
 def _keep_wire_hashes(conn, remote: Remote, hashes: dict) -> None:
@@ -1593,7 +2401,8 @@ def _local_report(code: str, message: str) -> dict:
                                                   "message": message}]}
 
 
-def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=None, state: dict | None = None) -> dict:
+def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=None, state: dict | None = None,
+         again: bool = True) -> dict:
     """Отправить единицы unsent и sent (sent — ответа не было: тот же id) по порядку, по агенту пакета (модель —
     заголовком X-Amemo-Agent, как у POST /submit). Ответ — в одной транзакции: accepted — записи, ревизии и связи
     известны серверу; rejected — причина у единицы. Отказ сервера одной единице (4xx, слишком большое тело или файл,
@@ -1607,11 +2416,15 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
     # Stage local edits even if the first request to the server fails. Sending
     # still requires the remote ontology check and the current generation.
     queue_units(conn, remote)
-    offered = (state if state is not None else _state(conn, remote, transport)).get("ontology")
+    state = state if state is not None else _state(conn, remote, transport)
+    offered = state.get("ontology")
     pin = {k: offered[k] for k in ("digest", "generation")} if offered else None
-    rows = conn.execute("SELECT id, agent, records, revisions, links, state FROM sync_outbox WHERE remote = %s "
-                        "AND state IN ('unsent', 'sent') ORDER BY created_at, id", (remote.id,)).fetchall()
+    rows = conn.execute("SELECT id, agent, records, revisions, links, state, witnesses FROM sync_outbox "
+                        "WHERE remote = %s AND state IN ('unsent', 'sent') ORDER BY created_at, id",
+                        (remote.id,)).fetchall()
     sent = accepted = rejected = 0
+    met = 0                                     # units answered card_exists that wait again with the pair (lit-32)
+    later = 0                                   # those whose card there is not in the copy yet: after the next pull
     # записи отклонённых единиц, которые больше нигде не ждут отправки: единица, что на них ссылается, не уходит
     blocked = {r[0] for r in conn.execute(
         "SELECT DISTINCT r FROM sync_outbox o, unnest(o.records) r WHERE o.remote = %(id)s AND o.state = 'rejected' "
@@ -1620,8 +2433,8 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
         "AND k.confirmed)", {"id": remote.id}).fetchall()}
     # one that went home because the server already has it (_Apply._move_back) is there: the unit may leave
     blocked -= set(held(conn, remote.crystal, blocked, outside=True))
-    for unit_id, agent, recs, revs, links, before in rows:
-        waits = _depends_on(conn, recs, revs, links) & blocked
+    for unit_id, agent, recs, revs, links, before, wits in rows:
+        waits = _depends_on(conn, recs, revs, links, remote.crystal) & blocked
         if waits:
             conn.execute("UPDATE sync_outbox SET reason = %s WHERE id = %s", (Jsonb(_local_report(
                 "depends_on_rejected", "not sent: it refers to a record the server refused (" +
@@ -1630,16 +2443,35 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
             continue
         known = {r[0] for r in conn.execute("SELECT ref FROM sync_known WHERE ref = ANY(%s) AND confirmed",
                                             (list(recs) + list(revs) + list(links),)).fetchall()}
-        if known >= set(recs) | set(revs) | set(links):
+        if not wits and known >= set(recs) | set(revs) | set(links):
             # сервер уже отдал порцией и записи, и именно эти ревизии и связи: принят, ответ потерялся
             conn.execute("UPDATE sync_outbox SET state = 'accepted', answered_at = now() WHERE id = %s", (unit_id,))
             _retry_after_answer(conn, remote)
             continue
-        unit = {"id": unit_id, "revisions": list(revs), "links": list(links)}
-        body, files, problem = _unit_body(conn, remote, unit)
+        unit = {"id": unit_id, "revisions": list(revs), "links": list(links), "witnesses": list(wits)}
+        body, files, problem = _unit_body(conn, remote, unit, signing=state)
+        if problem is None and wits and not recs and not links and not body.get("witnesses"):
+            # witnesses alone that cannot leave (an older server, nothing of mine left): nothing to send
+            conn.execute("UPDATE sync_outbox SET state = 'accepted', answered_at = now() WHERE id = %s", (unit_id,))
+            continue
+        if problem is None and "cards" not in (state.get("features") or []) and any(
+                cards.is_card(r["payload"].get("kind"), r["payload"]) for r in body["records"]):
+            # a new amemo, an older server (literature 10.5): the card does not leave, and the person reads «Обновите
+            # сервер.»
+            problem = ("server_too_old", "the server of this cloud crystal is older and cannot take document cards: "
+                                         "ask its administrator to update amemo there — nothing was sent")
         if problem is not None:
             _reject_unit(conn, unit_id, _local_report(*problem))
             rejected += 1
+            continue
+        # the bytes, before the unit is marked sent (lit-29; reading of lit-3): a file not here that the server does
+        # not hold yet goes without bytes to a server with files_optional; an older server would refuse the unit, so
+        # it stays unsent with a reason that names the file and leaves by itself when the file is back
+        uploads, waiting, left = _bytes_of(conn, remote, store, body, files)
+        if waiting is not None:
+            conn.execute("UPDATE sync_outbox SET reason = %s WHERE id = %s",
+                         (Jsonb(_local_report(*waiting)), unit_id))
+            blocked |= set(recs)
             continue
         _keep_wire_hashes(conn, remote, unit["wire_hashes"])
         headers = {} if agent.startswith("person:") else {"X-Amemo-Agent": agent}
@@ -1647,20 +2479,38 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
         marked = conn.execute(
             "UPDATE sync_outbox o SET state = 'sent', sent_at = now() WHERE o.id = %s AND o.state IN ('unsent', 'sent') "
             "AND NOT EXISTS (SELECT 1 FROM unnest(o.records) r WHERE NOT EXISTS (SELECT 1 FROM atom a WHERE a.id = r "
-            "AND a.crystal = %s))", (unit_id, remote.crystal)).rowcount
+            f"AND a.crystal = %s AND NOT {_withdrawn('a')}))", (unit_id, remote.crystal)).rowcount
         if not marked:
             continue
         try:
-            for object_id, n, digest in files:
-                if store is None:
-                    continue
-                try:
-                    data = store.content(object_id, n).read_bytes()
-                except Exception:                      # noqa: BLE001 — файла нет: сервер ответит file_missing
+            waiting = None
+            for digest, path, object_id, n in uploads:
+                # one file in memory at a time: read just before its own PUT and checked again (copies-send-5)
+                data = _read_same(path, digest)
+                if data is None:
+                    waiting = _not_read(conn, remote, body, object_id, n, True, left)
+                    if waiting is not None:
+                        break
                     continue
                 _call(transport, "PUT", f"/api/v1/sync/objects/{digest}", data=data, headers=headers)
+                del data
+            if waiting is not None:
+                # an older server: the unit waits as it would have before it was marked sent
+                conn.execute("UPDATE sync_outbox SET state = CASE WHEN %s = 'unsent' THEN 'unsent' ELSE state END, "
+                             "reason = %s WHERE id = %s", (before, Jsonb(_local_report(*waiting)), unit_id))
+                blocked |= set(recs)
+                continue
+            # files chosen to be sent that could not be read: the record leaves without them, and the reason names
+            # them and stays after the answer (reading copies-send-4)
+            left_report = None
+            if left:
+                report = _local_report("file_left_here", "sent without the file " + ", ".join(
+                    f"«{f}»" for f in dict.fromkeys(left)) + ": it could not be read")
+                report["issues"][0]["files"] = list(dict.fromkeys(left))     # record_states names them: file_left
+                left_report = Jsonb(report)
             answer = _call(transport, "POST", "/api/v1/sync/push", headers=headers, json_body={
                 "format": FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [body],
+                "features": list(CLIENT_FEATURES),
                 **({'installation': inst} if (inst := installation(conn, remote)) else {}),
                 **({'ontology': pin} if pin else {})})
             try:
@@ -1693,8 +2543,8 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
             with conn.transaction():
                 if got.get("state") == "accepted":
                     accepted += 1
-                    conn.execute("UPDATE sync_outbox SET state = 'accepted', reason = NULL, answered_at = now() "
-                                 "WHERE id = %s", (unit_id,))
+                    conn.execute("UPDATE sync_outbox SET state = 'accepted', reason = %s, answered_at = now() "
+                                 "WHERE id = %s", (left_report, unit_id))
                     # известны серверу — только записи и ревизии, которые ответ называет: повтор старого ответа на тот
                     # же id (replayed) не делает известной ревизию, которой в единице тогда не было. Ревизия единицы,
                     # которой нет в ответе, остаётся неподтверждённой: обмен показывает её потерянной (lost), она
@@ -1705,13 +2555,25 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
                     told_recs = {str(g.get("id")) for g in named}
                     told_revs = {str(g.get("revision")) for g in named}
                     ids = Ids(conn, remote.id, remote.crystal)
+                    ids.prime(recs)
                     for kind, refs in (("atom", [r for r in recs if str(ids.record_wire(r)) in told_recs]),
                                        ("revision", [r for r in revs if str(ids.revision_wire(r)) in told_revs]),
                                        ("link", links)):
                         for ref in refs:
                             conn.execute("INSERT INTO sync_known (ref, remote, kind) VALUES (%s, %s, %s) "
                                          "ON CONFLICT (ref) DO UPDATE SET confirmed = true", (ref, remote.id, kind))
+                    if recs:
+                        _signed_here(conn, ids, unit_id, revs, body, got)
                     _retry_after_answer(conn, remote)
+                elif (how := _card_exists(conn, remote, unit_id, recs, revs, links, got.get("report"))) == "met":
+                    met += 1                   # one work from two computers: not a refusal (lit-32)
+                elif how == "waits":
+                    # the card there comes with the pull of this exchange; what cites the card written here waits
+                    # with it: alone it would be refused for a record the server does not know
+                    later += 1
+                    blocked |= set(recs)
+                elif how == "refused":
+                    rejected += 1              # a card written in the cloud crystal itself (export-lists-2)
                 else:
                     rejected += 1
                     report = got.get("report") or _local_report("rejected", "refused")
@@ -1719,7 +2581,82 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
                     # the records the report names stay refused; the rest of the unit goes again by itself
                     blocked |= _split_refused(conn, remote, unit_id, body, recs, revs, links, report)
                     _retry_after_answer(conn, remote)
-    return {"sent": sent, "accepted": accepted, "rejected": rejected}
+    if met and again:
+        # the unit goes once more at once, without its own copy of the card (literature 10.8)
+        more = push(conn, name, transport, store=store, state=state, again=False)
+        sent, accepted, rejected = sent + more["sent"], accepted + more["accepted"], rejected + more["rejected"]
+        later = more.get("later", 0)
+    return {"sent": sent, "accepted": accepted, "rejected": rejected, **({"later": later} if later else {})}
+
+
+def _card_exists(conn, remote: Remote, unit_id, recs, revs, links, report) -> str | None:
+    """lit-32 (литература 10.8): сервер ответил card_exists — у работы уже есть карточка в кристалле. Не отказ: своя
+    неушедшая копия карточки уходит из кристалла (весь её текст есть в своей карточке), своя карточка встаёт в пару
+    с названной, и единица ждёт снова новой единицей (у прежнего id на сервере есть отказ) без копии: ссылки на
+    карточку уходят с id облачной (sync_ids.held). Названной карточки здесь ещё нет — единица целиком ждёт получения
+    ("waits"). Своей карточки дома нет (карточка написана прямо в кристалл), а названная уже здесь — единица отказана
+    с id названной карточки: иначе она ходила бы по кругу (export-lists-2). Вернуть "met", "waits" или "refused",
+    когда ответ — card_exists, иначе None."""
+    from . import card_sync
+    from .sync_ids import Ids
+    issues = [i for i in (report or {}).get("issues") or [] if isinstance(i, dict) and i.get("code") == "card_exists"]
+    details = issues[0].get("details") if issues else None
+    if not isinstance(details, dict) or not details.get("record") or not details.get("card"):
+        return None
+    copy = conn.execute("SELECT id FROM atom WHERE id = ANY(%s) AND coalesce(origin, id)::text = %s",
+                        (list(recs), str(details["record"]))).fetchone()
+    pair = conn.execute("SELECT mine FROM version_pair WHERE cloud = %s AND crystal = %s",
+                        (copy[0], remote.crystal)).fetchone() if copy else None
+    named = Ids(conn, remote.id, remote.crystal).record(details["card"])
+    recs, revs = list(recs), list(revs)
+    if copy is not None and pair is None and named is not None:
+        # the records cite the card written here; only the person can point them to the card already there
+        _reject_unit(conn, unit_id, _local_report(
+            "card_exists", f"not sent: the cloud crystal already holds a card of this work, atm:{named}; "
+                           f"cite that card in place of atm:{copy[0]} and send again"))
+        return "refused"
+    # the unit leaves the queue before the copy is retired: while it stands there as sent, the guard of the database
+    # refuses every write of its records. The new unit keeps its place in the queue: it goes before the records that
+    # cite its card, so the next push pairs the card (or blocks them again) before their bodies are built (read-10
+    # exchange-cards-0)
+    row = conn.execute("DELETE FROM sync_outbox WHERE id = %s RETURNING changeset, agent, witnesses, created_at",
+                       (unit_id,)).fetchone()
+    if copy is not None and pair is not None and named is not None:
+        with local_writes(conn):
+            conn.execute("DELETE FROM version_pair WHERE mine = %s AND crystal = %s", (pair[0], remote.crystal))
+            records._ensure_agent(conn, SYNC_AGENT)
+            records._lock(conn, "atom", copy[0])
+            records.set_status_locked(conn, "atom", copy[0], "deprecated", agent=SYNC_AGENT,
+                                      reason="the cloud crystal already holds a card of this work",
+                                      at=datetime.now(timezone.utc))
+            card_sync.meet(conn, remote.crystal, pair[0], cloud=named)
+        gone = {r[0] for r in conn.execute("SELECT id FROM atom_revision WHERE atom_id = %s", (copy[0],)).fetchall()}
+        recs = [r for r in recs if r != copy[0]]
+        revs = [r for r in revs if r not in gone]
+        waits = None
+    else:
+        waits = _local_report("card_exists", "not sent yet: the cloud crystal already holds a card of this work; "
+                                             "it comes with the exchange")
+    if recs or links or row[2]:
+        conn.execute("INSERT INTO sync_outbox (id, remote, changeset, agent, records, revisions, links, witnesses, "
+                     "state, reason, created_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'unsent', %s, %s)",
+                     (uuid7(), remote.id, row[0], row[1], recs, revs, list(links), row[2],
+                      Jsonb(waits) if waits else None, row[3]))
+    return "waits" if waits else "met"
+
+
+def _signed_here(conn, ids, unit_id, revs, body: dict, got: dict) -> None:
+    """net-11: единица принята — пакет сервера ушёл отсюда (written_here sent, его id и есть id единицы); подписи,
+    которые сервер сохранил (kept), хранятся и у своей ревизии: потерянная правка уйдёт с той же ролью."""
+    from . import text_signatures
+    text_signatures.written(conn, unit_id, "sent")
+    text_signatures.reclaim(conn)                          # запоздавшая строка sent возвращает текст в «Мои»
+    kept = got.get("signatures") if isinstance(got.get("signatures"), dict) else {}
+    by_wire = {str(ids.revision_wire(r)): r for r in revs}
+    for record in body.get("records") or []:
+        local = by_wire.get(str(record.get("revision")))
+        if local is not None and record.get("signature") and kept.get(str(record.get("revision"))) == "kept":
+            text_signatures.take(conn, local, [record["signature"]])
 
 
 def _split_refused(conn, remote: Remote, unit_id, body: dict, recs, revs, links, report) -> set:
@@ -1765,15 +2702,16 @@ def _retry_after_answer(conn, remote: Remote) -> None:
 BUSY: set[str] = set()                # имена подключений, у которых сейчас идёт обмен (для интерфейса: «обмен идёт»)
 
 
-def _depends_on(conn, recs, revs, links) -> set:
-    """Записи вне единицы, на которые она ссылается: концы её связей и ссылки тел её ревизий."""
+def _depends_on(conn, recs, revs, links, crystal) -> set:
+    """Записи вне единицы, на которые она ссылается: концы её связей и ссылки тел её ревизий; своя карточка — её
+    копия в кристалле (_as_rows)."""
     own = set(recs)
     out = set()
     for src, dst in conn.execute("SELECT src_atom, dst_atom FROM link WHERE id = ANY(%s)", (list(links),)).fetchall():
         out |= {src, dst}
     for refs in _refs_of(conn, list(revs)).values():
         out |= set(refs)
-    return out - own
+    return set(_as_rows(conn, crystal, out).values()) - own
 
 
 def exchange(conn: psycopg.Connection, name: str, transport: Transport | None = None, *, store=None) -> dict:
@@ -1798,6 +2736,14 @@ def _exchange(conn: psycopg.Connection, name: str, transport: Transport | None =
     except SyncError as e:
         set_state(conn, remote.id, e.state, str(e))
         raise
+    _send_name(conn, remote, transport, state)
+    # ключи (net-6): до отправки текстов — у читателя тоже; сервер без отметки keys не получает ни одного поля
+    from . import person_keys
+    person_keys.retry_closing(conn, remote, transport)
+    person_keys.send(conn, remote, transport, state)
+    # визитки (net-12): после ключей — сервер знает id, своя визитка ложится; без отметки people запросов нет
+    from . import people_net
+    people_net.exchange(conn, remote, transport, state)
     failed = None
     if remote.cursor == 0 or conn.execute("SELECT 1 FROM sync_known WHERE remote = %s AND NOT confirmed LIMIT 1",
                                           (remote.id,)).fetchone():
@@ -1814,11 +2760,104 @@ def _exchange(conn: psycopg.Connection, name: str, transport: Transport | None =
         if e.state in STOPPED or (e.state == "offline" and e.sent is False):
             raise
     pulled = pull(conn, name, transport, store=store, state=state)
+    if pushed.pop("later", 0) and failed is None:
+        # the card the server named came with this pull: the records waiting for it leave now, not an exchange later
+        try:
+            more = push(conn, name, transport, store=store, state=state)
+            more.pop("later", None)
+            pushed = {**pushed, **{k: pushed.get(k, 0) + v for k, v in more.items()}}
+        except SyncError as e:
+            failed = e
     refresh_news(conn, get(conn, name), transport)
     if failed is not None:
         set_state(conn, remote.id, failed.state, str(failed))
         raise failed
     return {"name": name, **pushed, **pulled, "state": get(conn, name).state}
+
+
+def _send_name(conn: psycopg.Connection, remote: Remote, transport: Transport, state: dict) -> None:
+    """Имя на сервере («Доступ», «Имя»), только у сервера с отметкой name. Ждёт отправки (смена с everywhere, имя из
+    окна при входе) — PUT /api/v1/team/me; сервер сменил его сам (второй компьютер того же человека), а здесь имя с
+    прошлого раза не меняли — новое имя берётся в Профиль и дальше не шлётся. Сбой обмен не останавливает: имя уйдёт
+    следующим."""
+    from . import identity
+
+    if "name" not in (state.get("features") or []):
+        return
+    row = conn.execute("SELECT p.uid, p.name FROM remote r JOIN person p ON p.uid = r.member "
+                       "WHERE r.id = %s AND p.agent IS NOT NULL", (remote.id,)).fetchone()
+    if row is None:                           # только владелец этого компьютера: чужой uid сервер не переименует
+        return
+    theirs = _fair_name(state.get("name"))
+    uid, mine = row
+    held = identity.name_sent(conn)
+    rid = str(remote.id)
+    last = held["servers"].get(rid)
+    if rid in held["pending"]:
+        want = held["pending"][rid] or mine   # подтверждённое строкой «Имя изменится везде.», не позднее
+        if want and want != theirs:
+            try:
+                answer = transport.request("PUT", "/api/v1/team/me", json_body={"name": want})
+            except TransportError:
+                return
+            if answer.status != 200:
+                log.info("sync %s: the name was not taken (%s)", remote.name, answer.status)
+                if answer.status != 429:          # отказ по существу: больше не пытаться
+                    identity.server_name(conn, remote.id, last)
+                    _done_name(conn, rid)
+                return
+            identity.server_name(conn, remote.id, want)
+            _done_name(conn, rid)
+        elif theirs is not None:
+            identity.server_name(conn, remote.id, theirs)
+            _done_name(conn, rid)
+    elif theirs is None:
+        return
+    elif last is not None and theirs != last and mine == last:
+        with conn.transaction():              # имя сменили на другом компьютере: берём, не рассылая дальше
+            conn.execute("UPDATE person SET name = %s WHERE uid = %s", (theirs, uid))
+            identity.server_name(conn, remote.id, theirs)
+    elif last is None:
+        identity.server_name(conn, remote.id, theirs)
+
+
+def _fair_name(name) -> str | None:
+    """Имя из состояния сервера проходит ту же проверку, что новое имя здесь (непустое, не длиннее NAME_MAX, без
+    невидимых и управляющих знаков, names.plain); иначе его нет: ни в Профиль, ни в память о сервере."""
+    from . import identity, names
+
+    if not isinstance(name, str) or not name.strip() or len(name) > identity.NAME_MAX:
+        return None
+    try:
+        names.plain(name)
+    except names.NotPlain:
+        return None
+    return name
+
+
+def send_name_now(conn: psycopg.Connection) -> None:
+    """Кристаллам без обмена (sync выключен) новое имя уходит сразу после сохранения в Профиле: обмена, который
+    его отнёс бы, у них нет. Нет связи — имя ждёт в pending."""
+    from . import identity
+
+    pending = set(identity.name_sent(conn)["pending"])
+    for name, rid in conn.execute("SELECT name, id FROM remote WHERE NOT sync AND token <> ''").fetchall():
+        if str(rid) not in pending:
+            continue
+        try:
+            transport = transport_for(conn, name)
+            _send_name(conn, get(conn, name), transport, server_state(transport))
+        except (SyncError, TransportError) as e:
+            log.info("sync %s: the name waits: %s", name, e)
+
+
+def _done_name(conn: psycopg.Connection, rid: str) -> None:
+    from . import identity
+
+    with conn.transaction():
+        held = identity.name_sent(conn)
+        held["pending"].pop(rid, None)
+        identity._keep_name_sent(conn, held)
 
 
 def adopt_ontology(conn: psycopg.Connection, name: str, transport: Transport | None = None, *, store=None) -> dict:
@@ -1838,7 +2877,7 @@ def adopt_ontology(conn: psycopg.Connection, name: str, transport: Transport | N
 
 
 def forward(conn: psycopg.Connection, remote: Remote, method: str, path: str, body, *, agent: str,
-            transport: Transport | None = None, params: dict | None = None) -> dict:
+            transport: Transport | None = None, params: dict | None = None, sign_as: str | None = None) -> dict:
     """Действие над записью, которую знает сервер, — на адрес API сервера от имени владельца токена (модель — по
     X-Amemo-Agent). Тело уходит через outgoing.forwarded (без частей <private>, без полей импорта в тексте правки;
     личная запись — отказ private_record); вырезанное — предупреждения private_removed в ответе. Ответ сервера
@@ -1856,7 +2895,18 @@ def forward(conn: psycopg.Connection, remote: Remote, method: str, path: str, bo
     headers = {} if agent.startswith("person:") else {"X-Amemo-Agent": agent}
     # local ids of rows that got one on collision go out as the server's ids, and come back as local ids
     ids = Ids(conn, remote.id, remote.crystal)
+    if path.rstrip("/").endswith("/submit") and isinstance(body, dict) and isinstance(body.get("proposals"), list):
+        # a proposed text names rows of other crystals too (the own card a source cites): they leave as the rows of
+        # this crystal that stand for them (its copy), as the exchange sends them (body_out)
+        body = {**body, "proposals": [{**p, "payload": ids.body_out(p["payload"])}
+                                      if isinstance(p, dict) and isinstance(p.get("payload"), dict) else p
+                                      for p in body["proposals"]]}
     path, body, params = ids.outward(path), ids.outward(body), ids.outward(params)
+    if sign_as is not None and path == "/api/v1/submit" and isinstance(body, dict):
+        try:
+            body = _sign_forwarded(conn, remote, transport, ids, body, sign_as)
+        except Exception:                               # noqa: BLE001 — подпись не останавливает правку
+            logging.getLogger("amemo.keys").info("the edit leaves without a signature", exc_info=True)
     try:
         answer = transport.request(method, path, json_body=body, headers=headers, params=params)
     except TransportError as e:
@@ -1870,6 +2920,8 @@ def forward(conn: psycopg.Connection, remote: Remote, method: str, path: str, bo
         problem = answer.json() if answer.body else {}
         problem = problem if isinstance(problem, dict) else {}
         extra = ids.inward({k: v for k, v in problem.items() if k not in ("type", "title", "status", "code", "detail")})
+        if answer.status == 403:
+            extra["server"] = remote.name       # the refusal is the server's (a role there), not of this app
         raise SyncError(str(problem.get("detail") or err), state=err.state,
                         code=problem.get("code") or err.code, status=answer.status, extra=extra)
     result = ids.inward(answer.json())
@@ -1942,7 +2994,8 @@ def server_numbers(conn: psycopg.Connection, proposals):
 def features(conn: psycopg.Connection, remote: Remote, *, agent: str, transport: Transport | None = None) -> dict:
     """GET /sync/state сервера — его возможности (features) перед действием, которого прежний сервер не поймёт
     (sync_docs.require_feature)."""
-    return forward(conn, remote, "GET", "/api/v1/sync/state", None, agent=agent, transport=transport)
+    return forward(conn, remote, "GET", "/api/v1/sync/state", None, agent=agent, transport=transport,
+                   params={"features": ",".join(CLIENT_FEATURES)})
 
 
 def installation(conn: psycopg.Connection, remote: Remote) -> str | None:
@@ -2091,6 +3144,12 @@ def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: T
     remote = get(conn, name)
     sent, skipped, failed = [], [], []
     lost = lost_records(conn, remote)
+    # a retired record is never queued again (queue_units, _withdrawn once its known row is gone): it stays lost and
+    # only here, named in skipped, so nothing promises that a later exchange sends it
+    retired = {r[0] for r in conn.execute("SELECT id FROM atom WHERE id = ANY(%s) AND status = 'deprecated'",
+                                          (lost,)).fetchall()} if lost else set()
+    skipped += [f"atm:{a}" for a in lost if a in retired]
+    lost = [a for a in lost if a not in retired]
     links = lost_links(conn, remote)
     if lost or links:
         # whole records and links the server lost: they become unsent again (their rows, revisions and links stay as
@@ -2150,12 +3209,17 @@ def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: T
         if problem is not None:
             skipped.append(f"atm:{atom_id}")
             continue
-        unit = {"id": str(uuid7()), "records": [{**built["records"][0], "base": base}], "links": []}
+        record_out = {**built["records"][0], "base": base}
+        signed = _sign_lost(conn, remote, transport, rev_id, atom_id, base, record_out)
+        if signed is not None:
+            record_out["signature"] = signed
+        unit = {"id": str(uuid7()), "records": [record_out], "links": []}
         same = False
         if server_max is not None and server_max == base and base < n:
             _keep_wire_hashes(conn, remote, probe["wire_hashes"])
             answer = _call(transport, "POST", "/api/v1/sync/push", headers=headers, json_body={
-                "format": FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [unit]}).json()
+                "format": FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [unit],
+                "features": list(CLIENT_FEATURES)}).json()
             same = any(u.get("state") == "accepted" for u in answer.get("units") or [])
         if same:
             conn.execute("UPDATE sync_known SET confirmed = true WHERE ref = %s", (rev_id,))
@@ -2172,6 +3236,56 @@ def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: T
         sent.append(f"atm:{atom_id}")
     pull(conn, name, transport)
     return {"name": name, "resent": sent, "skipped": skipped, "failed": failed}
+
+
+def _sign_forwarded(conn, remote: Remote, transport, ids, body: dict, sign_as: str) -> dict:
+    """net-11: правка облачной записи уходит подписанной — над телом после outgoing.forwarded и Ids.outward, после
+    них тело не меняет ничто. Роль передаёт api.submit (author — набрал человек, agent — модель, иначе sender);
+    основа — ревизия сервера с номером base_revision. Сервер без signatures — тело как есть."""
+    from . import person_keys, text_signatures
+    try:
+        signing = server_state(transport)
+    except SyncError:
+        return body
+    if not text_signatures.can_sign(signing) or not isinstance(body.get("proposals"), list):
+        return body
+    out = []
+    for p in body["proposals"]:
+        if isinstance(p, dict) and isinstance(p.get("record_id"), str) and isinstance(p.get("payload"), dict) \
+                and not p.get("restore_revision") and type(p.get("base_revision")) is int:
+            local = ids.record(p["record_id"])
+            row = conn.execute("SELECT r.id FROM atom_revision r JOIN sync_known k ON k.ref = r.id AND k.confirmed "
+                               "WHERE r.atom_id = %s AND coalesce(r.origin_n, r.n) = %s LIMIT 1",
+                               (local or p["record_id"], p["base_revision"])).fetchone()
+            envelope = text_signatures.sign(
+                conn, person_keys.HOME[0], record=p["record_id"],
+                base=str(ids.revision_wire(row[0])) if row else None, as_=sign_as,
+                text=text_signatures.text_key(conn, remote.crystal, p["payload"], ids)) if row else None
+            if envelope is not None:
+                p = {**p, "signature": envelope}
+        out.append(p)
+    return {**body, "proposals": out}
+
+
+def _sign_lost(conn, remote: Remote, transport, rev_id, atom_id, base: int, record_out: dict) -> dict | None:
+    """Подпись потерянной сервером ревизии (net-11, строка 11): роль — моей прежней подписи, основа — ревизия
+    сервера с номером base. Сервер без signatures — None."""
+    from . import person_keys, text_signatures
+    from .sync_ids import Ids
+    try:
+        signing = server_state(transport)
+    except SyncError:
+        return None
+    if not text_signatures.can_sign(signing):
+        return None
+    row = conn.execute("SELECT r.id FROM atom_revision r JOIN sync_known k ON k.ref = r.id AND k.confirmed "
+                       "WHERE r.atom_id = %s AND coalesce(r.origin_n, r.n) = %s LIMIT 1", (atom_id, base)).fetchone()
+    if row is None:
+        return None
+    ids = Ids(conn, remote.id, remote.crystal)
+    return text_signatures.sign_revision(conn, person_keys.HOME[0], signing, revision=rev_id,
+                                         record_wire=record_out["id"], base_wire=str(ids.revision_wire(row[0])),
+                                         wire_body=record_out["payload"], ids=ids, crystal=remote.crystal)
 
 
 def _drop_if_held(conn, remote: Remote, atom_id, rev_id) -> bool:
@@ -2226,7 +3340,8 @@ def summary(conn: psycopg.Connection, crystal) -> dict | None:
     if remote is None:
         return None
     unsent = conn.execute("SELECT count(*) FROM atom a WHERE a.crystal = %s AND NOT EXISTS "
-                          "(SELECT 1 FROM sync_known k WHERE k.ref = a.id)", (crystal,)).fetchone()[0]
+                          f"(SELECT 1 FROM sync_known k WHERE k.ref = a.id) AND NOT {_withdrawn('a')}",
+                          (crystal,)).fetchone()[0]
     rejected = conn.execute(
         "SELECT count(DISTINCT r) FROM sync_outbox o, unnest(o.records) r WHERE o.remote = %s AND o.state = 'rejected' "
         "AND NOT EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = r) AND NOT EXISTS (SELECT 1 FROM sync_outbox n "
@@ -2259,7 +3374,19 @@ def summary(conn: psycopg.Connection, crystal) -> dict | None:
             # revisions and whole records the server lost: «есть только у вас», sent again only on request
             "lost": len(lost_revisions(conn, remote)) + len(lost_records(conn, remote)) +
             len(lost_links(conn, remote)),
-            "synced_at": row[0].isoformat() if row[0] else None}
+            "synced_at": row[0].isoformat() if row[0] else None, "team": _team_state(conn, crystal),
+            "key": _key_note(conn, crystal)}
+
+
+def _key_note(conn: psycopg.Connection, crystal) -> str | None:
+    """What the login by key met (net-10): restored — the server waits for its administrator; closed — no more tries."""
+    from . import key_join
+    return key_join.noted(conn, crystal)
+
+
+def _team_state(conn: psycopg.Connection, crystal) -> dict | None:
+    from . import team_state
+    return team_state.read(conn, crystal)
 
 
 # --- включение, выключение, публикация ---
@@ -2272,7 +3399,7 @@ def enable(conn: psycopg.Connection, name: str, transport: Transport | None = No
     return {"name": name, "crystal": str(crystal), **pull(conn, name, transport, store=store)}
 
 
-def attach(conn: psycopg.Connection, name: str, transport: Transport | None = None) -> uuid.UUID:
+def attach(conn: psycopg.Connection, name: str, transport: Transport | None = None, *, brief: bool = False) -> uuid.UUID:
     """Первая часть включения: база и кристалл — из /sync/state сервера; в своей базе — кристалл с id кристалла
     сервера (имя — crystal_name подключения, при совпадении с другим — с номером). Записи не скачиваются: их приносит
     обмен (pull). Так кристалл виден в списке сразу после подключения, пока идёт первый обмен."""
@@ -2310,17 +3437,26 @@ def attach(conn: psycopg.Connection, name: str, transport: Transport | None = No
                     n += 1
                     final = f"{wanted[:crystals.NAME_MAX - 6]} ({n})"
             conn.execute("INSERT INTO crystal (id, name) VALUES (%s, %s)", (crystal, final))
-        conn.execute("UPDATE remote SET base = %s, crystal = %s, sync = true, sync_state = NULL, sync_error = NULL, "
-                     "role = coalesce(%s, role) WHERE id = %s", (base, crystal, state.get("role"), remote.id))
+        # brief («кратко», net-9): the crystal is set up without a copy, so no exchange takes it (far-5). A new
+        # connection has read nothing yet: until its first exchange ends the reading is not complete (net-11)
+        conn.execute("UPDATE remote SET base = %s, crystal = %s, sync = %s, sync_state = NULL, sync_error = NULL, "
+                     "complete = complete AND cursor > 0, role = coalesce(%s, role) WHERE id = %s",
+                     (base, crystal, not brief, state.get("role"), remote.id))
         mirror(conn, remote.id)
+        # what the server can do: a crystal kept in brief has no exchange that would read it later (far-0)
+        remember_features(conn, crystal, state)
     return crystal
 
 
 def mirror(conn: psycopg.Connection, remote_id) -> None:
     """The crystal row of a copy names the cloud crystal it follows (0059): it travels in a backup, the remote row
     with its token does not — after a restore the copy is guarded and can be connected again (remote.adopt)."""
-    conn.execute("UPDATE crystal c SET mirror = jsonb_build_object('url', r.url, 'base', r.base, 'name', "
-                 "r.crystal_name) FROM remote r WHERE r.id = %s AND c.id = r.crystal", (remote_id,))
+    # own keys are added to the former ones (net-8): owner and moved_n of others stay; left is taken away as before;
+    # owner changes only to a new known value, an empty one never erases it
+    conn.execute("UPDATE crystal c SET mirror = (coalesce(c.mirror, '{}'::jsonb) - 'left') || jsonb_build_object("
+                 "'url', r.url, 'base', r.base, 'name', r.crystal_name) || CASE WHEN r.about->'owner'->>'uid' "
+                 "IS NOT NULL THEN jsonb_build_object('owner', r.about->'owner'->>'uid') ELSE '{}'::jsonb END "
+                 "FROM remote r WHERE r.id = %s AND c.id = r.crystal", (remote_id,))
 
 
 def _unsent(conn, remote: Remote) -> tuple[list[uuid.UUID], list[uuid.UUID]]:
@@ -2483,6 +3619,25 @@ PURGE_TABLES = ("atom", "atom_revision", "link", "changeset", "status_log", "fol
                 "object", "object_version", "object_status", "atom_use")
 
 
+def _places_go_home(conn: psycopg.Connection, object_id, leaving: set) -> None:
+    """Строки объекта копии, которые ссылаются на его версии и держат его удаление (lit-3): места файлов и галочка
+    «Для AI» — до object_version. Живое место пути с тем же отпечатком переходит к объекту, который остаётся (личный
+    объект — раньше), остальные места объекта уходят: место, которое держит личный объект, не трогается."""
+    from . import objects
+
+    conn.execute("DELETE FROM object_agents WHERE object_id = %s", (object_id,))
+    for place_id, digest in conn.execute(
+            "SELECT p.id, v.digest FROM object_place p JOIN object_version v ON v.object_id = p.object_id "
+            "AND v.n = p.n WHERE p.object_id = %s AND p.kind = 'path' AND p.gone_at IS NULL ORDER BY p.id",
+            (object_id,)).fetchall():
+        heir = conn.execute(
+            "SELECT object_id, n FROM object_version WHERE digest = %s AND NOT (object_id = ANY(%s)) "
+            f"ORDER BY {objects.personal_first(conn)}, n DESC LIMIT 1", (digest, list(leaving))).fetchone()
+        if heir is not None:
+            conn.execute("UPDATE object_place SET object_id = %s, n = %s WHERE id = %s", (heir[0], heir[1], place_id))
+    conn.execute("DELETE FROM object_place WHERE object_id = %s", (object_id,))
+
+
 def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None = None, home: dict | None = None,
           agent: str = SYNC_AGENT, notes: list | None = None) -> int:
     """Удалить локальную копию кристалла одной транзакцией (только по явному выключению — disable). Триггеры
@@ -2491,7 +3646,9 @@ def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None
     производное их ревизий; затем каждая запись — в своей точке сохранения: запись, на которую ссылается личная
     (связь, «о чём», «выведено из», редакция, молекула…), остаётся якорем со своими ревизиями. Пакеты и объекты
     удаляются, только если на них больше ничего не ссылается; текст файла — только если его digest не остался ни у
-    одной версии. Вернуть число оставшихся записей-якорей.
+    одной версии (настройка amemo.text_forget — только на это удаление). Места файлов объектов копии уходят вместе с
+    ними; живой путь, у которого есть личный объект с тем же отпечатком, переходит к нему (_places_go_home). Вернуть
+    число оставшихся записей-якорей.
 
     Текст, которого нет на сервере, не удаляется никогда: после блокировок неотправленное считается заново (запись,
     появившаяся после проверки disable, — отказ unsent_records, всё откатывается), а запись, у которой есть ревизия,
@@ -2501,6 +3658,9 @@ def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None
     пункты очереди) и не удаляются; связь из такой записи на удаляемую запись копии оставляет ту якорем."""
     crystal = remote.crystal
     with conn.transaction():
+        # the row of the connection first, then the tables, as apply_batch does: an exchange that is writing a page ends
+        # before, the next one finds sync = false, and neither waits for the other in a ring (read-20 brief-0)
+        conn.execute("SELECT 1 FROM remote WHERE id = %s FOR NO KEY UPDATE", (remote.id,))
         for table in PURGE_TABLES:
             conn.execute(f"ALTER TABLE {table} DISABLE TRIGGER USER")
         if home:
@@ -2589,15 +3749,25 @@ def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None
         for object_id in sorted(objects_):
             try:
                 with conn.transaction():
+                    _places_go_home(conn, object_id, objects_)
                     conn.execute("DELETE FROM sync_object WHERE object_id = %s AND remote = %s",
                                  (object_id, remote.id))
                     conn.execute("DELETE FROM object_status WHERE object_id = %s", (object_id,))
+                    # the copy row of the leaving object (lit-10a) goes before its versions: its bytes are no
+                    # longer the copy of any version here
+                    if conn.execute("SELECT to_regclass('object_copy')").fetchone()[0] is not None:
+                        conn.execute("DELETE FROM object_copy WHERE layout = 'object' AND object_id = %s",
+                                     (object_id,))
                     conn.execute("DELETE FROM object_version WHERE object_id = %s", (object_id,))
                     conn.execute("DELETE FROM object WHERE id = %s", (object_id,))
             except psycopg.errors.IntegrityError:
                 pass
+        # текст страниц — не кэш (0070, amemo_text_guard): с копией уходит только текст, у отпечатка которого не
+        # осталось ни одной версии; настройка включена только на это удаление
+        conn.execute("SELECT set_config('amemo.text_forget', 'on', true)")
         conn.execute("DELETE FROM object_text t WHERE NOT EXISTS (SELECT 1 FROM object_version v "
                      "WHERE v.digest = t.digest)")
+        conn.execute("SELECT set_config('amemo.text_forget', 'off', true)")
         # what this server once confirmed and stays here (anchors, texts it lost) stays known but unconfirmed, as
         # remote.adopt leaves a restored copy: the next full read confirms what the server has, the rest is «only
         # yours» and goes back only by resend_lost, never as new (review life-8, exchange-9)
@@ -2610,6 +3780,8 @@ def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None
         conn.execute("DELETE FROM sync_outbox WHERE remote = %s", (remote.id,))
         conn.execute("DELETE FROM sync_parked WHERE remote = %s", (remote.id,))
         conn.execute("DELETE FROM sync_fetch WHERE remote = %s", (remote.id,))
+        # what this computer knew of the files of the crystal goes with its copy (lit-29)
+        conn.execute("DELETE FROM cloud_file WHERE remote = %s", (remote.id,))
         conn.execute("UPDATE remote SET sync = false, cursor = 0, cursor_mark = NULL, sync_state = NULL, "
                      "sync_error = NULL, retry = false, complete = false, journal_end = NULL WHERE id = %s",
                      (remote.id,))
@@ -2618,21 +3790,19 @@ def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None
     return kept
 
 
-def _refuse_paired_elsewhere(conn: psycopg.Connection, crystal, atoms) -> None:
-    """An own record that is already a version of a record of another cloud crystal (a pair with its cloud row) is
-    not published (loss-order-1): moved, its pair would have a cloud row as its own side. Keeping such a pair for
-    one record in several crystals belongs to the network design."""
-    there = [r[0] for r in conn.execute(
-        "SELECT DISTINCT p.mine FROM version_pair p WHERE p.mine = ANY(%s::uuid[]) AND p.crystal <> %s "
-        "AND p.cloud IS NOT NULL AND p.different IS NULL ORDER BY p.mine", (list(atoms), crystal)).fetchall()]
-    if there:
-        raise SyncError(f"{', '.join(f'atm:{a}' for a in there[:5])} is already a version of a record in another "
-                        "cloud crystal: it cannot be published here too — make a copy and publish the copy",
-                        code="version_elsewhere", status=409)
+def _refuse_other_cloud(conn, name: str, start, crystal) -> None:
+    """A record of another cloud crystal is never moved out of it by publishing (net-2): its own version is
+    published instead, and both crystals keep their row."""
+    from .versions import family
+    away = family.other_cloud_of(conn, start, crystal)
+    if away:
+        raise SyncError(f"{', '.join(f'atm:{a}' for a in away[:5])} lies in another cloud crystal: publish your own "
+                        f"version of it to {name}", code="cloud_elsewhere", status=409)
 
 
 def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links: bool, agent: str,
-            digest: str | None = None, transport: Transport | None = None) -> dict:
+            digest: str | None = None, transport: Transport | None = None, store=None, mark: bool = True,
+            files: dict | None = None) -> dict:
     """Опубликовать личные записи в командный кристалл: та же запись (id, ревизии, автор) переходит в кристалл и при
     обмене уходит на сервер как новая. Записи, на которые она ссылается (связи из неё, «о чём», «выведено из»), из
     личных кристаллов: без with_links — отказ chain_required со списком; с with_links — переходят вместе, кроме
@@ -2644,10 +3814,16 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
     отпечаток предпросмотра (publish_preview: digest или digest_with_links), обязателен: другой — отказ
     version_moved. Цепочка, тела, отпечаток и всё, что проверит отправка (файлы, связи), считаются под блокировкой
     записей в той же транзакции, что и перенос: правка в другом окне ждёт её конца или отказывает публикации, и отказ
-    оставляет всё как было."""
-    from . import crystals, outgoing
+    оставляет всё как было. files — {отпечаток: да или нет} (lit-29): уходят ли байты файла; выбор пишется в
+    cloud_file.send в этой же транзакции, и отправка читает его оттуда, даже после перезапуска службы. Не названный
+    отпечаток уходит с байтами, как раньше; предпросмотр с тем же files даёт тот же digest."""
+    from . import card_sync, crystals, outgoing
+    from .versions import family
 
     from .sync_ids import held
+    if files is not None and (not isinstance(files, dict) or not all(
+            isinstance(k, str) and DIGEST.fullmatch(k) and isinstance(v, bool) for k, v in files.items())):
+        raise SyncError("files: {sha256:<64 hex>: true or false}", code="bad_request", status=400)
 
     if not isinstance(digest, str) or not digest:
         raise SyncError("publishing needs the digest of its preview (publish_preview: digest or digest_with_links): "
@@ -2670,12 +3846,16 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
         # one lock for the chain, the bodies, the digest and the move (review outgoing-3): an edit saved between the
         # preview and the click changes the digest and is refused here; one saved after waits for this transaction
         records._lock_many(conn, [("atom", a) for a in sorted(start, key=str)])
+        _refuse_other_cloud(conn, name, start, remote.crystal)
         there = sorted(held(conn, remote.crystal, start), key=str)
         if there:
             raise SyncError(f"the crystal {name} already has a version of "
                             f"{', '.join(f'atm:{a}' for a in there[:5])}: compare the versions and send yours "
                             "instead of publishing", code="version_there", status=409)
-        chosen, frontier = set(start), list(start)
+        # own cards, chosen or cited, leave as copies and stay at home whole (10.8)
+        documents: set[uuid.UUID] = cards.card_ids(conn, start)
+        chosen = set(start) - documents
+        frontier = list(chosen)
         chain: set[uuid.UUID] = set()
         while frontier:
             atom_id = frontier.pop()
@@ -2686,10 +3866,16 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
                 if ref.startswith(("atm:", "ent:")) and _safe_uuid(ref[4:]) is not None:
                     targets.add(_safe_uuid(ref[4:]))
             published = held(conn, remote.crystal, targets - chosen)
+            cited_cards = cards.card_ids(conn, targets - chosen - set(published))
+            # a record of another cloud crystal never leaves it by a link (net-2): only a link the crystal holds goes
+            away = set(family.other_cloud_of(conn, targets - chosen - set(published), remote.crystal))
             for t in targets:
                 home = conn.execute("SELECT crystal, kind FROM atom WHERE id = %s", (t,)).fetchone()
-                if home is None or t in chosen or t in published:
+                if home is None or t in chosen or t in published or t in away:
                     continue                  # in the cloud crystal or its version is there: counts as published
+                if t in cited_cards:
+                    documents.add(t)          # a copy leaves, the own card stays at home
+                    continue
                 if not with_links:
                     chain.add(t)
                     continue
@@ -2703,39 +3889,144 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
             raise SyncError(f"the records refer to {len(chain)} personal records: publish the chain (with_links) or "
                             f"remove the references: {', '.join(f'atm:{c}' for c in sorted(chain))}",
                             code="chain_required", status=409)
-        _refuse_paired_elsewhere(conn, remote.crystal, chosen)
-        leaving = outgoing.batch(conn, sorted(chosen), crystal=remote.crystal)
+        # one work from two computers (lit-32): an own card whose work the cloud crystal holds already gets no copy;
+        # it becomes a pair with that card, and the records cite it by that card's id (sync_ids.held)
+        documents -= card_sync.meet_all(conn, remote.crystal, documents)
+        files = file_choice(conn, remote, chosen | documents, files)
+        leaving = outgoing.batch(conn, sorted(chosen), crystal=remote.crystal, documents=documents, files=files)
         try:
             outgoing.require_allowed(leaving["items"])
             outgoing.require_digest(digest, leaving["items"])
         except outgoing.Refused as e:
             raise SyncError(str(e), code=e.code, status=409) from None
-        moved = crystals.move(conn, remote.crystal, [f"atm:{a}" for a in sorted(chosen)], agent=agent)
+        # the mark (net-2): a record that is a version of rows of other cloud crystals carries their marks, before
+        # the move, in the same transaction; the server without the feature gets no field (its check would refuse
+        # the unit), and an unticked box sends none: marks left from an earlier publishing are cleared, never sent.
+        # Its pairs with those crystals sleep while it lies here
+        from .versions import family
+        marking = mark and server_has(conn, remote.crystal, "same")
+        for a in sorted(chosen, key=str):
+            marks = family.marks_for(conn, a, remote.crystal) if marking else []
+            conn.execute("UPDATE atom SET same = %s WHERE id = %s AND same IS DISTINCT FROM %s",
+                         (marks or None, a, marks or None))
         # файлы, на которые ссылаются текущие ревизии опубликованных записей (источники и вложения), публикуются
         # вместе с ними: человек сам выбрал эти записи и видел их имена. Уйдут только версии, на которые они
-        # ссылаются (_unit_body), не другие версии объекта
+        # ссылаются (_unit_body), не другие версии объекта. Раньше копий карточек: их тела держат файл, и запись в
+        # облачный кристалл без строки sync_object отказывает (records._check_closed)
         cited = sorted({uuid.UUID(o) for item in leaving["items"] for o in outgoing.objects_of(item["body"])}
                        | {r[0] for r in conn.execute(
                            "SELECT DISTINCT s.object_id FROM source s JOIN atom_current c ON c.id = s.atom_revision_id "
                            "WHERE c.atom_id = ANY(%s)", (sorted(chosen),)).fetchall()}, key=str)
         conn.execute("INSERT INTO sync_object (object_id, remote, origin) SELECT o.id, %s, 'local' FROM object o "
                      "WHERE o.id = ANY(%s) ON CONFLICT DO NOTHING", (remote.id, cited))
+        # the choice of the files (lit-29), in this transaction: the sending reads it from cloud_file.send
+        for chosen_digest, send in sorted((files or {}).items()):
+            conn.execute("INSERT INTO cloud_file (remote, digest, send) SELECT %s, %s, %s WHERE EXISTS (SELECT 1 FROM "
+                         "object_version v WHERE v.digest = %s AND v.object_id = ANY(%s)) ON CONFLICT (remote, digest) "
+                         "DO UPDATE SET send = EXCLUDED.send", (remote.id, chosen_digest, send, chosen_digest, cited))
+        # cards are not moved: each gets a copy in the cloud crystal and a pair (literature 10.8)
+        copies = [cards.publish_copy(conn, remote.crystal, d, agent=agent) for d in sorted(documents, key=str)]
+        moved = crystals.move(conn, remote.crystal, [f"atm:{a}" for a in sorted(chosen)], agent=agent)
         # everything the sending checks, before anything is final (review outgoing-8): a unit that would be refused
         # later refuses the publishing now, and the transaction leaves all as it was
         revisions = [r[0] for r in conn.execute("SELECT id FROM atom_current WHERE atom_id = ANY(%s) ORDER BY atom_id",
-                                                (sorted(chosen),)).fetchall()]
-        links = [r[0] for r in conn.execute("SELECT id FROM link WHERE src_atom = ANY(%s) AND retired_at IS NULL "
-                                            "ORDER BY id", (sorted(chosen),)).fetchall()]
-        body, _, problem = _unit_body(conn, remote, {"id": uuid7(), "revisions": revisions, "links": links})
+                                                (sorted(chosen | set(copies)),)).fetchall()]
+        # only the links whose other end leaves too or the crystal holds (the rule of outgoing.links_of and
+        # queue_units): a link to a record of another cloud crystal stays at home (net-2, read-8 import-second-6)
+        live = conn.execute("SELECT id, dst_atom FROM link WHERE src_atom = ANY(%s) AND retired_at IS NULL "
+                            "ORDER BY id", (sorted(chosen),)).fetchall()
+        ends = held(conn, remote.crystal, {dst for _, dst in live})
+        links = [i for i, dst in live if dst in chosen or dst in documents or dst in ends]
+        body, files, problem = _unit_body(conn, remote, {"id": uuid7(), "revisions": revisions, "links": links})
         if problem is not None:
             raise SyncError(problem[1], code=problem[0], status=409)
+        if store is not None:
+            _files_here(conn, store, remote, files)
         # what the sending builds is what the preview showed (review exchange-1, life-2, privacy-1): records, every
         # link with its note and qualifiers, every file. Any difference refuses, and the transaction moves nothing
         differs = _sending_differs(conn, remote, leaving["items"], body)
         if differs:
             raise SyncError(f"what would leave differs from the preview ({differs}): look at it again before "
                             "sending", code=outgoing.MOVED, status=409)
-    return {"name": name, "published": [m["ref"] for m in moved if m.get("moved")]}
+        # the links left out stay at home for good (read-9 asks-second-0): when the crystal holds their other end
+        # later, queue_units does not send them without a click; a later publishing that takes them drops them here
+        _keep_links_home(conn, remote.crystal, add={i for i, _ in live} - set(links), drop=set(links))
+    from .versions import family
+    family.settle(conn, chosen)
+    return {"name": name, "published": [m["ref"] for m in moved if m.get("moved")],
+            "documents": [f"atm:{c}" for c in copies]}
+
+
+def _links_home_key(crystal) -> str:
+    return f"links_home:{crystal}"
+
+
+def links_home(conn, crystal) -> set[uuid.UUID]:
+    """The live links of the crystal that a publishing left at home: their other end was not there (net-2)."""
+    row = conn.execute("SELECT value FROM meta WHERE key = %s", (_links_home_key(crystal),)).fetchone()
+    value = row[0] if row is not None and isinstance(row[0], list) else []
+    return {u for u in (_safe_uuid(v) for v in value if isinstance(v, str)) if u is not None}
+
+
+def _keep_links_home(conn, crystal, *, add: set, drop: set) -> None:
+    """The row links_home:<crystal>: add and drop ids; an id whose link was retired or whose record went home goes."""
+    ids = (links_home(conn, crystal) - drop) | add
+    ids = sorted(str(r[0]) for r in conn.execute(
+        "SELECT l.id FROM link l JOIN atom a ON a.id = l.src_atom WHERE l.id = ANY(%s) AND a.crystal = %s "
+        "AND l.retired_at IS NULL", (sorted(ids), crystal)).fetchall())
+    if ids:
+        conn.execute("INSERT INTO meta (key, value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE SET value = "
+                     "EXCLUDED.value", (_links_home_key(crystal), Jsonb(ids)))
+    else:
+        conn.execute("DELETE FROM meta WHERE key = %s", (_links_home_key(crystal),))
+
+
+def take_back(conn: psycopg.Connection, name: str, digest: str, *, store=None,
+              transport: Transport | None = None) -> dict:
+    """«Забрать файл» (lit-31, литература 10.7): байты файла уходят с сервера облачного кристалла; записи и
+    свидетельства остаются. Только с сетью; отказ сервера (не отправитель и не администратор — not_yours) — как есть.
+    Своя копия и свой файл здесь остаются. Ответ сервера."""
+    remote = get(conn, name)
+    transport = transport or transport_for(conn, name)
+    answer = _call(transport, "DELETE", f"/api/v1/sync/objects/{digest}")
+    with conn.transaction():
+        # the tick goes with the bytes: an edit of a record citing the file does not send it again, a new tick
+        # does (read-9 files-import-2)
+        conn.execute("INSERT INTO cloud_file (remote, digest, stored, send) VALUES (%s, %s, false, false) ON CONFLICT "
+                     "(remote, digest) DO UPDATE SET stored = false, send = false", (remote.id, digest))
+    try:                                           # the others learn it by the journal; here at once
+        pull(conn, name, transport, store=store)
+    except SyncError:
+        pass
+    return answer.json()
+
+
+def file_choice(conn, remote: Remote, ids, files: dict | None) -> dict | None:
+    """lit-31 (литература 10.7): файл документа уходит только со своей галочкой, а она выключена. Отпечатки файлов,
+    которые цитируют источники текущих ревизий ids и которых выбор files не называет, получают «нет», когда сервер
+    принимает версию без байт (files_optional). Старый сервер (0.1.0a18) получает файлы, как раньше; картинки из
+    заметок (вложения) — тоже, как раньше. Вернуть выбор для outgoing.batch."""
+    if not server_has(conn, remote.crystal, "files_optional"):
+        return files
+    out = dict(files or {})
+    for (digest,) in conn.execute(
+            "SELECT DISTINCT v.digest FROM source s JOIN atom_current c ON c.id = s.atom_revision_id "
+            "JOIN object_version v ON v.object_id = s.object_id AND v.n = s.object_version "
+            "JOIN object o ON o.id = v.object_id WHERE c.atom_id = ANY(%s) AND o.kind = 'file' "
+            "AND v.digest IS NOT NULL", (sorted(ids, key=str),)).fetchall():
+        out.setdefault(digest, False)
+    # a document attached to a note (role «attachment», no source row) is off too; pictures stay on (read-7
+    # files-lists-5, literature 6.9: the rule follows the type of the file, not its role)
+    for digest, name in conn.execute(
+            "SELECT DISTINCT v.digest, o.original_name FROM atom_current c "
+            "CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(c.payload->'attachments') = 'array' "
+            "THEN c.payload->'attachments' ELSE '[]'::jsonb END) x "
+            "JOIN object_version v ON 'obj:' || v.object_id::text = x->>'object' AND v.n::text = x->>'object_version' "
+            "JOIN object o ON o.id = v.object_id WHERE c.atom_id = ANY(%s) AND o.kind = 'file' "
+            "AND v.digest IS NOT NULL", (sorted(ids, key=str),)).fetchall():
+        if is_document(name, False):
+            out.setdefault(digest, False)
+    return out or None
 
 
 def _shown(conn, remote: Remote, items: list[dict]) -> dict:
@@ -2749,7 +4040,7 @@ def _shown(conn, remote: Remote, items: list[dict]) -> dict:
                      *(link[k] for k in ("note", "qualifiers", "confidence"))]
                     for i in items for link in i["links"]), key=_key)
     files = sorted({str(ids.object_wire(f["object"])): [f[k] for k in ("name", "kind", "media_type", "url",
-                                                                         "retrieved_at")]
+                                                                         "retrieved_at")] + [f.get("send", True)]
                     for i in items for f in i["files"]}.items())
     return {"records": records_, "links": links, "files": files}
 
@@ -2764,7 +4055,9 @@ def _sent(body: dict) -> dict:
             "links": sorted(([link["rel"], link["src"], link["dst"],
                               *(link[k] for k in ("note", "qualifiers", "confidence"))]
                              for link in body.get("links") or []), key=_key),
-            "files": sorted((o["id"], [o["original_name"], o["kind"], o["media_type"], o["url"], o["retrieved_at"]])
+            # a file leaves with its bytes unless every version leaves with stored false (lit-29)
+            "files": sorted((o["id"], [o["original_name"], o["kind"], o["media_type"], o["url"], o["retrieved_at"],
+                                       not o.get("versions") or any(v.get("stored", True) for v in o["versions"])])
                             for o in body.get("objects") or [])}
 
 
@@ -2792,6 +4085,7 @@ def exchange_all(conn: psycopg.Connection | None, *, store=None, now=None, conne
     is held while the servers are waited for. Вернуть True."""
     import time
     now = time.monotonic() if now is None else now
+    _key_rejoin(conn, connect, now)
     query = ("SELECT name FROM remote WHERE sync AND (sync_state IS NULL OR sync_state <> ALL(%s)) ORDER BY name",
              (list(STOPPED),))
     if conn is None:
@@ -2820,6 +4114,20 @@ def exchange_all(conn: psycopg.Connection | None, *, store=None, now=None, conne
             except Exception as e:                   # noqa: BLE001 — no connection from the pool: the next round tries
                 log.warning("sync: %s: %s", type(e).__name__, e)
     return True
+
+
+def _key_rejoin(conn, connect, now: float) -> None:
+    """401 on a connected crystal: the login by key (net-10, key_join.retry_revoked) before the round; a crystal let in
+    again leaves the revoked state and exchanges in this round."""
+    from . import key_join
+    try:
+        if conn is None:
+            with connect() as own:
+                key_join.retry_revoked(own, now)
+        else:
+            key_join.retry_revoked(conn, now)
+    except Exception as e:                           # noqa: BLE001 — the exchange of the others goes on
+        log.info("key join: %s: %s", type(e).__name__, e)
 
 
 def _exchange_one(conn: psycopg.Connection, name: str, store, now: float) -> None:
@@ -2878,7 +4186,9 @@ def plan(conn: psycopg.Connection, name: str, action: str) -> dict:
     atoms, links = _unsent(conn, remote) if remote.crystal else ([], [])
     # as disable counts: records published from a personal crystal go back there (home, the default) and do not
     # need move_to; their unsent links go with them (review life-13)
-    going_home = homes(conn, remote) if action == "disable" and remote.crystal else {}
+    own = homes(conn, remote) if remote.crystal else {}
+    # disconnecting leaves them in the copy: the plan only counts them (home), the screen offers disable first
+    going_home = own if action == "disable" else {}
     atoms = [a for a in atoms if a not in going_home]
     labels = _labels(conn, atoms[:PLAN_LIST])
     unsent = [{"ref": f"atm:{a}", "label": labels.get(a, "")} for a in atoms[:PLAN_LIST]]
@@ -2897,14 +4207,15 @@ def plan(conn: psycopg.Connection, name: str, action: str) -> dict:
                 if conn.execute(_TWIN_AT_HOME, {"a": atom_id, "t": target}).fetchone())
     return {"name": name, "action": action, "records": records_, "unsent_count": len(atoms), "unsent": unsent,
             "unsent_links": len(links), "move_required": action == "disable" and bool(atoms),
-            "copy_kept": action == "disconnect" and records_ > 0, "blocked": blocked, "home": len(going_home),
+            "copy_kept": action == "disconnect" and records_ > 0, "blocked": blocked, "home": len(own),
             "twins": twins, "only_here": only_here(conn, remote) if action == "disable" and remote.crystal else 0}
 
 
 def record_states(conn: psycopg.Connection, crystal) -> list[dict]:
     """Записи подключённого кристалла не в обычном состоянии, для пометок в списках и на странице записи:
     unsent — сервер её не знает (sent — ушла, ответа нет); rejected — сервер отказал, с причиной из отчёта;
-    diverged — открыт пункт «расхождение» (item — его id); lost — у записи есть ревизия, которой у сервера больше нет.
+    diverged — открыт пункт «расхождение» (item — его id); lost — у записи есть ревизия, которой у сервера больше нет;
+    file_left — сервер принял запись без выбранного файла, который не прочитался при обмене (reason — имена файлов).
     Обычные записи (сервер знает, вопросов нет) не перечисляются."""
     remote = by_crystal(conn, crystal)
     if remote is None or remote.crystal is None:
@@ -2936,12 +4247,28 @@ def record_states(conn: psycopg.Connection, crystal) -> list[dict]:
     for (atom_id,) in conn.execute("SELECT DISTINCT src_atom FROM link WHERE id = ANY(%s)",
                                    (lost_links(conn, remote),)).fetchall():
         out.setdefault(atom_id, {"state": "lost", "reason": None})
+    # accepted without a file chosen to go, which could not be read at the exchange (reading copies-files-4): named
+    # until the server holds the bytes (a later record citing the file with the tick brings them)
+    for atom_id, reason in conn.execute(
+            "SELECT a.id, o.reason FROM atom a JOIN LATERAL (SELECT u.state, u.reason FROM sync_outbox u WHERE "
+            "u.remote = %(r)s AND a.id = ANY(u.records) ORDER BY u.created_at DESC LIMIT 1) o ON true "
+            "WHERE a.crystal = %(c)s AND o.state = 'accepted' AND o.reason -> 'issues' -> 0 ->> 'code' = "
+            "'file_left_here' AND EXISTS (SELECT 1 FROM atom_current r JOIN object_version v ON v.digest IS NOT NULL "
+            "AND (EXISTS (SELECT 1 FROM source s WHERE s.atom_revision_id = r.id AND s.object_id = v.object_id "
+            "AND s.object_version = v.n) OR r.payload -> 'attachments' @> jsonb_build_array(jsonb_build_object("
+            "'object', 'obj:' || v.object_id::text))) WHERE r.atom_id = a.id AND NOT EXISTS (SELECT 1 FROM "
+            "cloud_file cf WHERE cf.remote = %(r)s AND cf.digest = v.digest AND (cf.stored IS TRUE OR "
+            "cf.send IS FALSE)))", {"r": remote.id, "c": remote.crystal}).fetchall():
+        issue = ((reason or {}).get("issues") or [{}])[0]
+        files = [str(f) for f in issue.get("files") or [] if f]
+        out.setdefault(atom_id, {"state": "file_left",
+                                 "reason": (", ".join(files) or str(issue.get("message") or ""))[:2000] or None})
     labels = _labels(conn, list(out))
     return [{"ref": f"atm:{a}", "label": labels.get(a, ""), "item": None, **v} for a, v in
             sorted(out.items(), key=lambda kv: str(kv[0]))]
 
 
-def publish_preview(conn: psycopg.Connection, name: str, refs: list[str]) -> dict:
+def publish_preview(conn: psycopg.Connection, name: str, refs: list[str], files: dict | None = None) -> dict:
     """Что тянет за собой публикация записей refs, без изменений: records — сами записи; missing — личные записи, на
     которые они ссылаются (связи из них, «о чём», «выведено из»…) и которых нет в refs, каждая с тем, на что ссылается
     она сама (refers), и пометкой person (запись о человеке не публикуется); chain — вся цепочка, которую возьмёт
@@ -2950,8 +4277,19 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str]) -> dic
     if not remote.sync:
         raise SyncError(f"synchronisation of {name} is off: turn it on first", code="sync_off", status=409)
     from .sync_ids import held
+    from .versions import family
     start = [records.resolve(conn, ref)[1] for ref in refs]
-    _refuse_paired_elsewhere(conn, remote.crystal, start)
+    _refuse_other_cloud(conn, name, start, remote.crystal)
+    there = sorted(held(conn, remote.crystal, set(start)), key=str)
+    if there and set(there) >= set(start):
+        # as publish refuses it, but before the last step (flows/F13): the way is «Отправить версию»
+        raise SyncError(f"the crystal {name} already has a version of {', '.join(f'atm:{a}' for a in there[:5])}: "
+                        "compare the versions and send yours instead of publishing", code="version_there",
+                        status=409, extra={"there": [{"ref": f"atm:{a}", "label": label} for a, label in
+                                                     sorted(_labels(conn, there).items(), key=lambda kv: str(kv[0]))]})
+    # net-2: of several records, those whose version is there already are shown apart with «Отправить версию»; the
+    # preview, its digest and the publishing take the others
+    start = [a for a in start if a not in set(there)]
 
     def targets(atom_id) -> set:
         out = {r[0] for r in conn.execute("SELECT dst_atom FROM link WHERE src_atom = %s AND retired_at IS NULL",
@@ -2962,13 +4300,20 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str]) -> dic
                 out.add(_safe_uuid(ref[4:]))
         # a record of the cloud crystal or whose version is already there counts as published, as in publish
         published = held(conn, remote.crystal, out)
+        away = set(family.other_cloud_of(conn, out - set(published), remote.crystal))   # stays there, as in publish
         personal = set()
         for t in out:
             home = conn.execute("SELECT crystal FROM atom WHERE id = %s", (t,)).fetchone()
-            if home is not None and t != atom_id and t not in published:
+            if home is not None and t != atom_id and t not in published and t not in away:
                 personal.add(t)
-        return personal
+        cited[atom_id] = cards.card_ids(conn, personal)       # own cards leave as copies, not as a chain (10.8)
+        return personal - cited[atom_id]
 
+    cited: dict[uuid.UUID, set] = {}
+
+    # a chosen own card leaves as a copy too, as in publish (10.8): it is a document, not a record that moves
+    own = cards.card_ids(conn, start)
+    start = [a for a in start if a not in own]
     chosen = set(start)
     missing = set()
     for a in start:
@@ -2982,19 +4327,71 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str]) -> dic
     kinds = dict(conn.execute("SELECT id, kind FROM atom WHERE id = ANY(%s)", (list(chain),)).fetchall())
     labels = _labels(conn, list(chain))
 
+    # the mark (net-2): which records would carry marks of other cloud crystals, and their names for the box
+    # «Отметка: есть и в кристалле …»; a server without the feature gets no field and shows no box
+    marking = server_has(conn, remote.crystal, "same")
+    names = cloud_names(conn) if marking else {}
+
     def row(a, *, refers: bool = False) -> dict:
         out = {"ref": f"atm:{a}", "label": labels.get(a, ""), "kind": kinds.get(a), "person": kinds.get(a) == "person"}
+        if marking:
+            also = [names[c] for (c,) in conn.execute(
+                "SELECT DISTINCT p.crystal FROM version_pair p WHERE p.mine = %s AND p.crystal <> %s "
+                "AND p.cloud IS NOT NULL AND p.different IS NULL", (a, remote.crystal)) if c in names]
+            if family.marks_for(conn, a, remote.crystal):
+                # the own mark of a record that lay in another cloud crystal names that crystal too
+                also += [names[c] for (c,) in conn.execute(
+                    f"SELECT DISTINCT cr.id FROM crystal_log l JOIN crystal cr ON cr.id IN (l.crystal, l.source) "
+                    f"WHERE l.atom_id = %s AND cr.id <> %s AND {family.store.CLOUD_CRYSTAL}", (a, remote.crystal))
+                    if c in names]
+                out["same"] = sorted(set(also))
         if refers:
             out["refers"] = [f"atm:{t}" for t in sorted(targets(a), key=str)]
         return out
 
     # что уйдёт на сервер (amemo.outgoing — та же функция, что у publish): тела записей и цепочки, отказы, новые
     # теги, файлы, упоминания личных записей; digest — отпечаток без цепочки, digest_with_links — с ней
-    from . import outgoing
-    leaving = outgoing.batch(conn, sorted(chain, key=str), crystal=remote.crystal)
-    alone = [i for i in leaving["items"] if i["record"] in set(start)]
-    return {"name": name, "records": [row(a) for a in start],
-            "missing": [row(a, refers=True) for a in sorted(missing, key=str)],
-            "chain": [row(a, refers=True) for a in sorted(chain - set(start), key=str)],
+    from . import card_sync, outgoing
+    docs_alone = own.union(*(cited.get(a, set()) for a in start))
+    docs_chain = own.union(*(cited.get(a, set()) for a in chain))
+    doc_labels = _labels(conn, list(docs_chain))
+    shown = {"records": [row(a) for a in start],
+             "missing": [row(a, refers=True) for a in sorted(missing, key=str)],
+             "chain": [row(a, refers=True) for a in sorted(chain - set(start), key=str)]}
+    # one work from two computers (lit-32): the pairs publish would make are made here only for the preview and taken
+    # back with it, so the bodies, the refusals and the digest are those of publish; such a card does not leave
+    with conn.transaction(force_rollback=True):
+        met = card_sync.meet_all(conn, remote.crystal, docs_chain)
+        docs_alone, docs_chain = docs_alone - met, docs_chain - met
+        # files — the choice of the bytes (lit-29, lit-31): each file of outgoing carries send; a document goes only
+        # with its own tick, which is off
+        files = file_choice(conn, remote, chain | docs_chain, files)
+        leaving = outgoing.batch(conn, sorted(chain, key=str), crystal=remote.crystal, documents=docs_chain,
+                                 files=files)
+    alone = [i for i in leaving["items"]
+             if i["record"] in set(start) or (i.get("document") and i["record"] in docs_alone)]
+    # the links that stay at home (asks-second-0): their other end neither leaves nor is there; publish keeps them
+    # out for good, so the window names them. chain — only the chain has their record. A card met above is there: its
+    # pair is taken back with the preview, but publish makes it and the link leaves (read-11)
+    live = conn.execute("SELECT DISTINCT src_atom, dst_atom FROM link WHERE src_atom = ANY(%s) AND retired_at IS NULL "
+                        "ORDER BY src_atom, dst_atom", (sorted(chain, key=str),)).fetchall()
+    ends = held(conn, remote.crystal, {dst for _, dst in live})
+    home = [(src, dst) for src, dst in live
+            if dst not in chain and dst not in docs_chain and dst not in met and dst not in ends]
+    home_labels = _labels(conn, [dst for _, dst in home])
+    server = conn.execute("SELECT value FROM meta WHERE key = %s",
+                          (f"versions_features:{remote.crystal}",)).fetchone()
+    there_labels = _labels(conn, there)
+    return {"name": name, **shown,
+            "there": [{"ref": f"atm:{a}", "label": there_labels.get(a, "")} for a in there],
+            "documents": [{"ref": f"atm:{i['record']}", "label": doc_labels.get(i["record"], ""),
+                           "stays": i["stays"], "chain": i["record"] not in docs_alone}
+                          for i in leaving["items"] if i.get("document")],
+            "already_there": [{"ref": f"atm:{d}", "label": doc_labels.get(d, "")} for d in sorted(met, key=str)],
+            "home_links": [{"ref": f"atm:{src}", "target": f"atm:{dst}", "label": home_labels.get(dst, ""),
+                            "chain": src not in set(start)} for src, dst in home],
+            "server_cards": ("cards" in server[0]) if server else None,
+            # lit-31: the server takes a file without its bytes, so each file has its tick «Отправить файл»
+            "server_files": server_has(conn, remote.crystal, "files_optional"),
             "outgoing": [outgoing.as_json(i) for i in leaving["items"]],
-            "digest": outgoing.batch_digest(alone), "digest_with_links": leaving["digest"]}
+            "digest": outgoing.batch_digest(alone), "digest_with_links": leaving["digest"], "mark": marking}

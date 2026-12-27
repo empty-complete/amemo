@@ -20,5 +20,10 @@
 	reverse_proxy amemo:8767 {
 		header_up -Forwarded
 		header_up -X-Real-IP
+		# служба закрывает свободное соединение через 5 секунд (uvicorn). Прокси отпускает его раньше: запрос по
+		# только что закрытому соединению кончился бы ответом 502, а POST Caddy сам не повторяет
+		transport http {
+			keepalive 2s
+		}
 	}
 }

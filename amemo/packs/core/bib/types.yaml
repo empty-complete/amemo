@@ -1,0 +1,37 @@
+# Seventeen simple types of a document card (design of literature, 5.2): screen words, the CSL type and the fields
+# the form shows at once. Any other CSL type is kept as it came and shown under its CSL name.
+types:
+- {code: article, csl: article-journal, ru: Статья, en: Article,
+   fields: [author, title, container-title, issued, volume, issue, page, DOI]}
+- {code: book, csl: book, ru: Книга, en: Book,
+   fields: [author, editor, title, edition, publisher-place, publisher, issued, number-of-pages, ISBN]}
+- {code: chapter, csl: chapter, ru: Глава, en: Chapter,
+   fields: [author, title, container-title, editor, page, publisher-place, publisher, issued]}
+- {code: paper, csl: paper-conference, ru: Доклад, en: Paper,
+   fields: [author, title, container-title, editor, page, publisher-place, publisher, issued]}
+- {code: standard, csl: standard, ru: Стандарт, en: Standard, designation: true,
+   fields: [number, title, genre, status, publisher-place, publisher, issued, number-of-pages]}
+- {code: law, csl: legislation, ru: Закон, en: Law, designation: true,
+   fields: [number, title, genre, status, publisher-place, publisher, issued, number-of-pages]}
+- {code: thesis, csl: thesis, genre: диссертация, ru: Диссертация, en: Thesis,
+   fields: [author, title, genre, publisher, publisher-place, issued, number-of-pages]}
+- {code: thesis_abstract, csl: thesis, genre: автореферат, ru: Автореферат, en: Thesis abstract,
+   fields: [author, title, genre, publisher, publisher-place, issued, number-of-pages]}
+- {code: report, csl: report, ru: Отчёт, en: Report,
+   fields: [title, publisher, author, publisher-place, issued, number-of-pages]}
+- {code: patent, csl: patent, ru: Патент, en: Patent, designation: true,
+   fields: [number, authority, title, author, publisher, submitted, issued]}
+- {code: catalogue, csl: pamphlet, ru: Каталог, en: Catalogue,
+   fields: [title, publisher, issued, number, number-of-pages]}
+- {code: drawing, csl: graphic, ru: Чертёж, en: Drawing,
+   fields: [title, publisher, issued, number, number-of-pages]}
+- {code: letter, csl: personal_communication, ru: Письмо, en: Letter,
+   fields: [title, author, issued, number, number-of-pages]}
+- {code: slides, csl: speech, ru: Слайды, en: Slides,
+   fields: [title, author, issued, number, number-of-pages]}
+- {code: spreadsheet, csl: dataset, ru: Таблица, en: Spreadsheet,
+   fields: [title, publisher, issued, number, number-of-pages]}
+- {code: webpage, csl: webpage, ru: Сайт, en: Web page,
+   fields: [title, container-title, issued, URL, accessed]}
+- {code: document, csl: document, ru: Документ, en: Document,
+   fields: [title, publisher, issued, number, number-of-pages]}

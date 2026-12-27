@@ -1,28 +1,33 @@
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { lazy, Suspense, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "../../api/client";
 import { type ApiError, errorText, problemText } from "../../api/errors";
 import { contentUrl, q } from "../../api/queries";
 import type { components } from "../../api/schema";
-import { AuthedImg, FileLink } from "../../ui/FileLink";
+import { AuthedImg } from "../../ui/FileLink";
 import { formatDate, formatSize } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { KindChip } from "../../ui/KindChip";
 import { type LangString, pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { useCopy } from "../../ui/useCopy";
+import { FileBlock } from "../documents/FileBlock";
+import { fileVersion } from "../documents/fileVersion";
+import { Highlights } from "../documents/Highlights";
 import { Body } from "../record/Body";
-import { DocumentActions } from "./DocumentsWidget";
+import { DocumentActions } from "./DocumentActions";
 import "../record/record.css";
 import { recordPath } from "../records/RecordList";
+import { FileState } from "./FileState";
 import { MarkdownView, SlidesView } from "./FileViews";
 import { fileKind, useSheetNames } from "./kind";
 import { type CitedRange, SheetPreview } from "./SheetPreview";
 import { fileType, placeText, VerdictText } from "./SourcePanel";
 import { TextFragment } from "./TextFragment";
+import { quoteDraft } from "./toRecord";
 import "./source.css";
 
 const PdfPage = lazy(() => import("./PdfPage"));
@@ -121,8 +126,16 @@ function Brief({ objectId }: { objectId: string }) {
 function ObjectView_({ o }: { o: Obj }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
+  const session = useQuery(q.session());
+  const own = !!session.data?.owner && !session.data?.role;
   const { copy, message } = useCopy(t("record.copy_failed"));
-  const last = o.versions[o.versions.length - 1];
+  const navigate = useNavigate();
+  // a file put back to earlier bytes: the version at its path is read and quoted (documents-lookup-3)
+  const last = fileVersion(o);
+  // the file itself is not here: no preview reads its bytes (a text preview still serves from the stored text); a
+  // file that a cloud drive keeps only online waits for «Открыть»: a preview would start its download
+  const online = last?.state === "not_downloaded";
+  const file = last && last.state !== "not_found" && !online ? last : undefined;
   const path = o.logical_paths?.[0] ?? o.url ?? null;
   const cited = o.cited_by ?? [];
   const ranges: CitedRange[] = useMemo(
@@ -163,6 +176,7 @@ function ObjectView_({ o }: { o: Obj }) {
           {fileType(o, lang)}
         </span>
         <span className="crumbs">{t("source.panel")}</span>
+        <DeviateFromFile objectId={o.id} />
       </div>
       <h1 id="obj-title" className="title">
         {name.replace(/_/g, " ").replace(/\.[a-z0-9]+$/i, "")}
@@ -225,64 +239,82 @@ function ObjectView_({ o }: { o: Obj }) {
 
       <Brief objectId={o.id} />
 
-      <section className="widget" aria-label={t("source.preview")}>
-        <h2>{t("source.preview")}</h2>
-        {last && kind === "pdf" ? (
-          <Suspense fallback={<RegionState state="loading" />}>
-            <div className="objpdf">
-              <PdfPage url={contentUrl(o.id, last.n)} page={pageQuotes.page} quotes={pageQuotes.quotes} />
-            </div>
-          </Suspense>
-        ) : last && kind === "sheet" ? (
-          sheets.pending ? (
-            <RegionState state="loading" />
-          ) : sheets.names.length ? (
-            <SheetPreview id={o.id} version={last.n} sheets={sheets.names} cited={ranges} />
+      <div className="widgets">
+        <FileBlock o={o} type={fileType(o, lang)} owner={own} />
+
+        {own && <Highlights id={o.id} />}
+
+        <section className="widget" aria-label={t("source.preview")}>
+          <h2>{t("source.preview")}</h2>
+          {last && !file && (
+            <p className="muted">{t(online ? "source.state.not_downloaded" : "source.state.not_here")}</p>
+          )}
+          {file && kind === "pdf" ? (
+            <Suspense fallback={<RegionState state="loading" />}>
+              <div className="objpdf">
+                <PdfPage
+                  url={contentUrl(o.id, file.n)}
+                  page={pageQuotes.page}
+                  quotes={pageQuotes.quotes}
+                  onQuote={(p) =>
+                    void navigate({ to: "/new", search: { draft: quoteDraft(o, file, p) } as never })
+                  }
+                />
+              </div>
+            </Suspense>
+          ) : file && kind === "sheet" ? (
+            sheets.pending ? (
+              <RegionState state="loading" />
+            ) : sheets.names.length ? (
+              <SheetPreview id={o.id} version={file.n} sheets={sheets.names} cited={ranges} />
+            ) : (
+              <p className="muted">{t("source.no_preview")}</p>
+            )
+          ) : file && kind === "image" ? (
+            <AuthedImg className="objimg" src={contentUrl(o.id, file.n)} alt={name} />
+          ) : file && kind === "docx" ? (
+            <Suspense fallback={<RegionState state="loading" />}>
+              <DocxView
+                url={contentUrl(o.id, file.n)}
+                quotes={[]}
+                fallback={<TextFragment id={o.id} version={file.n} quotes={[]} />}
+              />
+            </Suspense>
+          ) : last && kind === "md" ? (
+            <MarkdownView id={o.id} version={last.n} quotes={[]} />
+          ) : last && kind === "slides" ? (
+            <SlidesView id={o.id} version={last.n} slide={slide} onSlide={setSlide} quotes={[]} />
+          ) : last && o.kind === "file" ? (
+            <TextFragment id={o.id} version={last.n} quotes={[]} />
           ) : (
             <p className="muted">{t("source.no_preview")}</p>
-          )
-        ) : last && kind === "image" ? (
-          <AuthedImg className="objimg" src={contentUrl(o.id, last.n)} alt={name} />
-        ) : last && kind === "docx" ? (
-          <Suspense fallback={<RegionState state="loading" />}>
-            <DocxView
-              url={contentUrl(o.id, last.n)}
-              quotes={[]}
-              fallback={<TextFragment id={o.id} version={last.n} quotes={[]} />}
-            />
-          </Suspense>
-        ) : last && kind === "md" ? (
-          <MarkdownView id={o.id} version={last.n} quotes={[]} />
-        ) : last && kind === "slides" ? (
-          <SlidesView id={o.id} version={last.n} slide={slide} onSlide={setSlide} quotes={[]} />
-        ) : last && o.kind === "file" ? (
-          <TextFragment id={o.id} version={last.n} quotes={[]} />
-        ) : (
-          <p className="muted">{t("source.no_preview")}</p>
-        )}
-      </section>
+          )}
+        </section>
+      </div>
 
       <div className="widgets">
-        <section className="widget" aria-label={t("source.cited_by")}>
-          <h2>{t("source.cited_by")}</h2>
-          <ul className="cites">
-            {cited.map((c) => (
-              <li key={`${c.record.ref}-${JSON.stringify(c.selectors)}`}>
-                <Link {...recordPath(c.record.ref)} className="cite">
-                  {c.record.kind && <KindChip kind={c.record.kind} />}
-                  <span className="cite__main">
-                    <span>{c.record.label}</span>
-                    <span className="muted">
-                      {placeText(c.selectors, t)}
-                      {c.quote ? ` · «${c.quote}»` : ""}
+        {cited.length > 0 && (
+          <section className="widget" aria-label={t("source.cited_by")}>
+            <h2>{t("source.cited_by")}</h2>
+            <ul className="cites">
+              {cited.map((c) => (
+                <li key={`${c.record.ref}-${JSON.stringify(c.selectors)}`}>
+                  <Link {...recordPath(c.record.ref)} className="cite">
+                    {c.record.kind && <KindChip kind={c.record.kind} />}
+                    <span className="cite__main">
+                      <span>{c.record.label}</span>
+                      <span className="muted">
+                        {placeText(c.selectors, t)}
+                        {c.quote ? ` · «${c.quote}»` : ""}
+                      </span>
                     </span>
-                  </span>
-                  <VerdictText verdict={c.verdict} />
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
+                    <VerdictText verdict={c.verdict} />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         <section className="widget" aria-label={t("source.versions")}>
           <h2>{t("source.versions")}</h2>
@@ -293,6 +325,7 @@ function ObjectView_({ o }: { o: Obj }) {
                 <span>
                   {t("source.version", { n: v.n })}
                   {v.size != null && ` · ${formatSize(v.size, lang)}`}
+                  <FileState state={v.state} />
                 </span>
                 <span className="muted">{v.cited_by ? t("source.v_cited", { count: v.cited_by }) : ""}</span>
               </li>
@@ -320,10 +353,7 @@ function ObjectView_({ o }: { o: Obj }) {
       </div>
       {last && (
         <footer className="foot">
-          <FileLink className="navlink" href={contentUrl(o.id, last.n)} target="_blank" rel="noreferrer">
-            <Icon name="external" />
-            {t("source.open_file")}
-          </FileLink>
+          {/* the file opens from the block «Файл» above: one «Открыть» on the page */}
           <DocumentActions id={o.id} />
           <span className="spacer" />
           <code className="ref">{o.id}</code>
@@ -334,6 +364,25 @@ function ObjectView_({ o }: { o: Obj }) {
 }
 
 /** Страница источника (разд. 5.12): свойства и путь, превью с цитатами, кто ссылается, версии, что не разобрано. */
+/** «Записать отклонение» от файла: документ или чертёж становится тем, что «было». */
+function DeviateFromFile({ objectId }: { objectId: string }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const session = useQuery(q.session());
+  if (!session.data?.can_write || !session.data.agent.startsWith("person:")) return null;
+  const was = objectId.startsWith("obj:") ? objectId : `obj:${objectId}`;
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      className="objpage__deviate"
+      onPress={() => void navigate({ to: "/new", search: { kind: "deviation", was } as never })}
+    >
+      {t("teamwork.deviation.menu")}
+    </Button>
+  );
+}
+
 export function ObjectPage({ objectId }: { objectId: string }) {
   const { t } = useTranslation();
   const o = useQuery(q.object(objectId));

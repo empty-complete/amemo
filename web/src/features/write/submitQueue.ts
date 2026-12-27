@@ -4,8 +4,9 @@
 import { useSyncExternalStore } from "react";
 import { apiFetch } from "../../api/auth";
 import { langHeaders } from "../../api/client";
-import { ApiError, problemFromResponse, problemText } from "../../api/errors";
+import { ApiError, errorText, problemFromResponse, problemText } from "../../api/errors";
 import type { components } from "../../api/schema";
+import { i18n } from "../../app/i18n";
 import { mapBus } from "../map/bus";
 import type { MapNode } from "../map/model";
 import { type LinkProposal, type Proposal, withSummary } from "./proposal";
@@ -37,15 +38,67 @@ export interface Pending {
 }
 
 let items: Pending[] = [];
+/** Batches whose answer has not come yet. */
+const underWay = new Map<Pending, Promise<Submitted | null>>();
+/** Saves of a shared text: they go past the queue, and the pencil waits for them as for the others. */
+const together = new Map<Promise<unknown>, string>();
 const subs = new Set<() => void>();
 const emit = () => {
   items = [...items];
   for (const s of subs) s();
 };
 
+/** A failed action whose caller gave no onIssues: one line in the toast stack says why (audit moves-fail-silently). */
+export interface Failure {
+  id: string;
+  text: string;
+}
+export const FAILURE_MS = 8000;
+let failures: Failure[] = [];
+const failSubs = new Set<() => void>();
+const emitFailures = () => {
+  failures = [...failures];
+  for (const s of failSubs) s();
+};
+
+export function dismissFailure(id: string) {
+  failures = failures.filter((f) => f.id !== id);
+  emitFailures();
+}
+
+function addFailure(id: string, text: string) {
+  failures.push({ id, text });
+  emitFailures();
+  setTimeout(() => dismissFailure(id), FAILURE_MS);
+}
+
+/** A new record is written, but its folder («куда класть новые записи») refused it: the line says so. */
+export function notFiled(e: unknown) {
+  const why = errorText(e, i18n.t("region.offline"));
+  addFailure(`filing-${Date.now().toString(36)}`, i18n.t("write.not_filed", { why }));
+}
+
+/** The one place a refusal goes: the caller's onIssues, or else a failure line with the service's reason. */
+function fail(p: Pending, issues: CheckIssue[], e: unknown) {
+  const err = e instanceof ApiError ? e : null;
+  const text = err ? problemText(err) : i18n.t("region.offline");
+  if (p.onIssues) {
+    p.onIssues(issues, text);
+    return;
+  }
+  addFailure(`${p.id}-failed`, i18n.t("write.failed", { why: text.replace(/[.!?]$/, "") }));
+}
+
 const url = () => `${typeof location === "undefined" ? "http://localhost" : location.origin}/api/v1/submit`;
 
-async function send(p: Pending, keepalive = false) {
+/** Resolves with the answer of the service; null: refused, or an action without one. */
+function send(p: Pending, keepalive = false): Promise<Submitted | null> {
+  const going = deliver(p, keepalive).finally(() => underWay.delete(p));
+  underWay.set(p, going);
+  return going;
+}
+
+async function deliver(p: Pending, keepalive: boolean): Promise<Submitted | null> {
   items = items.filter((x) => x.id !== p.id);
   emit();
   if (p.run) {
@@ -53,10 +106,9 @@ async function send(p: Pending, keepalive = false) {
       await p.run(keepalive);
       p.onDone?.({} as Submitted);
     } catch (e) {
-      const err = e instanceof ApiError ? e : null;
-      p.onIssues?.([], err ? problemText(err) : "Нет связи со службой amemo");
+      fail(p, [], e);
     }
-    return;
+    return null;
   }
   try {
     const res = await apiFetch(url(), {
@@ -66,12 +118,13 @@ async function send(p: Pending, keepalive = false) {
       keepalive,
     });
     if (!res.ok) throw await problemFromResponse(res);
-    const r = (await res.json()) as Submitted;
-    p.onDone?.(r);
+    const answer = (await res.json()) as Submitted;
+    p.onDone?.(answer);
+    return answer;
   } catch (e) {
-    const err = e instanceof ApiError ? e : null;
     mapBus.retract(p.id);
-    p.onIssues?.(err?.issues ?? [], err ? problemText(err) : "Нет связи со службой amemo");
+    fail(p, e instanceof ApiError ? e.issues : [], e);
+    return null;
   }
 }
 
@@ -106,8 +159,7 @@ async function act(p: Pending, fn: () => Promise<void>): Promise<boolean> {
     return true;
   } catch (e) {
     drop(p.id);
-    const err = e instanceof ApiError ? e : null;
-    p.onIssues?.([], err ? problemText(err) : "Нет связи со службой amemo");
+    fail(p, [], e);
     return false;
   }
 }
@@ -148,6 +200,36 @@ if (typeof window !== "undefined") {
   });
 }
 
+const saves = (p: Pending, recordId: string) =>
+  !p.apply && !p.run && p.body.proposals.some((x) => x.record_id === recordId);
+
+/** A shared text of this record is on its way to the service. */
+export function landsTogether(recordId: string, going: Promise<unknown>) {
+  const end = going.catch(() => undefined);
+  together.set(end, recordId);
+  void end.then(() => together.delete(end));
+}
+
+/** A save of this record waits for its time to undo or for an answer. */
+export const landing = (recordId: string) =>
+  [...underWay.keys(), ...items].some((p) => saves(p, recordId)) || [...together.values()].includes(recordId);
+
+/** Send what waits for this record now; resolves when each of its saves has an answer. true: the service kept one
+ * beside the record, it waits for a decision and the text of the record stays as it was. */
+export async function landSaves(recordId: string): Promise<boolean> {
+  for (const p of items.filter((x) => saves(x, recordId))) {
+    if (p.timer) clearTimeout(p.timer);
+    void send(p);
+  }
+  await Promise.all([...together].filter(([, id]) => id === recordId).map(([going]) => going));
+  const answers = await Promise.all(
+    [...underWay].filter(([p]) => saves(p, recordId)).map(([, going]) => going),
+  );
+  type Written = { record_id?: string; review_state?: string };
+  const written = answers.flatMap((a) => (a?.records ?? []) as Written[]);
+  return written.some((r) => r.record_id === recordId && r.review_state === "pending");
+}
+
 const subscribe = (fn: () => void) => {
   subs.add(fn);
   return () => subs.delete(fn);
@@ -161,9 +243,24 @@ export function usePending() {
   );
 }
 
+export function useFailures() {
+  return useSyncExternalStore(
+    (fn: () => void) => {
+      failSubs.add(fn);
+      return () => failSubs.delete(fn);
+    },
+    () => failures,
+    () => failures,
+  );
+}
+
 /** Для тестов: очистить очередь без отправки. */
 export function resetQueue() {
   for (const p of items) if (p.timer) clearTimeout(p.timer);
   items = [];
+  underWay.clear();
+  together.clear();
+  failures = [];
   emit();
+  emitFailures();
 }

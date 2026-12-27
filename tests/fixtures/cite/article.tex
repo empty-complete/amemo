@@ -1,0 +1,37 @@
+% The check of a .bib written by amemo (literature 8.1, П8.18; .github/workflows/tex.yml). One file for three runs:
+%   pdflatex "\def\amemostyle{elsarticle-num}\input{article}"  then bibtex article
+%   pdflatex "\def\amemostyle{elsarticle-harv}\input{article}" then bibtex article
+%   pdflatex "\def\usebiber{}\input{article}"                 then biber article
+% refs.bib lies beside it; every entry is cited by \nocite{*}.
+% T2A is loaded last, so it is the encoding of the text: T1 has no Cyrillic letters, T2A has the Latin ones too.
+\ifdefined\usebiber
+  \documentclass{article}
+  \usepackage[T1,T2A]{fontenc}
+  \usepackage[utf8]{inputenc}
+  \usepackage[russian,english]{babel}
+  \usepackage[backend=biber,style=numeric,autolang=other]{biblatex}
+  \addbibresource{refs.bib}
+\else
+  \ifdefined\amemostyle\else\def\amemostyle{elsarticle-num}\fi
+  \def\harv{elsarticle-harv}
+  \ifx\amemostyle\harv
+    \documentclass[authoryear,preprint]{elsarticle}
+  \else
+    \documentclass[preprint]{elsarticle}
+  \fi
+  \usepackage[T1,T2A]{fontenc}
+  \usepackage[utf8]{inputenc}
+  \usepackage[russian,english]{babel}
+  % elsarticle prints a DOI as \path{...}: without this package an underscore of a DOI stops LaTeX
+  \usepackage{hyperref}
+\fi
+\begin{document}
+A check of the references.
+\nocite{*}
+\ifdefined\usebiber
+  \printbibliography
+\else
+  \bibliographystyle{\amemostyle}
+  \bibliography{refs}
+\fi
+\end{document}

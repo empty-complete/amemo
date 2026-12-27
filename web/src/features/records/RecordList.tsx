@@ -1,7 +1,7 @@
 import { Button } from "@heroui/react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useDrag } from "react-aria";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
@@ -10,7 +10,7 @@ import { allRecordRefs, q, type RecordFilter } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { RECORD_MIME } from "../../app/shell/Library";
 import { CrystalLabel } from "../../ui/CrystalLabel";
-import { Icon } from "../../ui/icons";
+import { IconButton } from "../../ui/IconButton";
 import { KindChip } from "../../ui/KindChip";
 import { pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
@@ -19,13 +19,19 @@ import { StatusText } from "../../ui/StatusText";
 import { ExportForm } from "../bundles/ExportForm";
 import { CrystalSelect } from "../crystals/CrystalSelect";
 import { useCrystal } from "../crystals/choice";
+import { useKindVocab } from "../crystals/kindVocab";
 import { MoveCrystalDialog } from "../crystals/MoveCrystalDialog";
 import { recordPath } from "../record/ref";
+import { useReferenceWindow } from "../references/open";
 import { RowSyncMark } from "../team/marks";
+import { linkState } from "../team/state";
 import { MoveDialog } from "../write/MoveDialog";
 import { useMoveRecords } from "../write/move";
 import { hasFilter, RecordFilters } from "./RecordFilters";
 import "./records.css";
+import { RowVersionMark } from "../versions/marks";
+
+const About = lazy(() => import("../crystals/about/About").then((m) => ({ default: m.About })));
 
 type Summary = components["schemas"]["RecordSummary"];
 type Vocab = components["schemas"]["VocabEntry"][];
@@ -63,7 +69,7 @@ export function RecordRow({
   const { dragProps, isDragging } = useDrag({
     getItems: () => [{ [RECORD_MIME]: r.ref, "text/plain": r.label }],
     // щелчок и клавиши по строке — открыть запись, а не начать перетаскивание с клавиатуры (иначе следующий
-    // щелчок отменяет перетаскивание); мышью строку тянут как раньше, с клавиатуры — «Переместить в папку»
+    // щелчок отменяет перетаскивание); мышью строку тянут как раньше, с клавиатуры — «Перенести в папку»
     hasDragButton: true,
   });
   return (
@@ -110,6 +116,7 @@ export function RecordRow({
         </span>
         <span className="row__side">
           <RowSyncMark recordRef={r.ref} />
+          <RowVersionMark other={r.other_version} />
           <StatusText status={r.status} />
           <RelativeTime at={r.recorded_at} />
         </span>
@@ -138,7 +145,8 @@ export function RecordList({
   const person = !!session.data?.can_write && !!session.data.agent.startsWith("person:");
   const filter: RecordFilter = crystal ? { ...given, crystal } : given;
   const list = useInfiniteQuery(q.recordPages(folder, filter));
-  const vocab = useQuery(q.vocab("kind", crystal));
+  // the kinds of every crystal in the list, not only the main one: a kind never shows as its bare code
+  const vocab = useKindVocab(crystal);
   const end = useRef<HTMLDivElement>(null);
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = list;
   useEffect(() => {
@@ -155,6 +163,12 @@ export function RecordList({
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
   const items = list.data?.pages.flatMap((p) => p.items) ?? [];
   const total = list.data?.pages[0]?.total ?? items.length;
+  // a crystal kept in brief has no copy here: its page stands in place of the list, and records that stayed on this
+  // computer are listed under it. A folder or a filter shows the list as usual
+  const remote = crystals.find((c) => c.id === crystal)?.remote;
+  const narrowed = folder !== null || hasFilter(given) || !!given.versions || given.author === "memory";
+  const brief = !narrowed && remote && linkState(remote) === "off" ? crystal : null;
+  const bare = !!brief && items.length === 0;
 
   // выбор: набор ссылок или «все отобранные» (все записи под фильтром, не только загруженные)
   const [sel, setSel] = useState<Set<string>>(new Set());
@@ -164,6 +178,7 @@ export function RecordList({
   const [toCrystal, setToCrystal] = useState(false);
   const [exporting, setExporting] = useState<string[] | null>(null);
   const moveMany = useMoveRecords();
+  const references = useReferenceWindow();
   const scope = JSON.stringify([folder, filter]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: другой набор — выбор сбрасывается
   useEffect(() => {
@@ -194,20 +209,36 @@ export function RecordList({
     });
   };
   const chosen = all ? total : sel.size;
+  // «Перенести в кристалл» only when no chosen record lives in a cloud crystal (it leaves one only as a personal
+  // copy) and a crystal without a server is there to take them; «all under the filter» counts the records not loaded
+  const cloud = new Set(crystals.filter((c) => c.remote).map((c) => c.id));
+  const inCloud =
+    items.some((r) => (all || sel.has(r.ref)) && !!r.crystal && cloud.has(r.crystal.id)) ||
+    (all && (crystal ? cloud.has(crystal) : crystals.some((c) => c.remote && c.atoms > 0)));
+  const canCrystal = person && crystals.filter((c) => !c.remote).length > 1 && !inCloud;
   const refs = () => (all ? allRecordRefs(folder, filter) : Promise.resolve([...sel]));
+  const head = (
+    <div className="page-head">
+      <h1 id="records-title">{brief ? t("records.here") : title}</h1>
+      {list.data && <span className="count">{t("records.count", { count: total })}</span>}
+    </div>
+  );
   return (
-    <section aria-labelledby="records-title">
-      <div className="page-head">
-        <h1 id="records-title">{title}</h1>
-        {list.data && <span className="count">{t("records.count", { count: total })}</span>}
-      </div>
-      {onFilter ? (
+    <section aria-labelledby={bare ? undefined : "records-title"}>
+      {!brief && head}
+      {onFilter && !brief ? (
         <RecordFilters value={given} onChange={onFilter} lead={<CrystalSelect />} />
       ) : (
         <div className="filters recfilters">
           <CrystalSelect />
         </div>
       )}
+      {brief && (
+        <Suspense fallback={<RegionState state="loading" />}>
+          <About key={brief} crystal={brief} />
+        </Suspense>
+      )}
+      {brief && !bare && head}
       {onFilter && chosen > 0 && (
         <div className="selbar" role="toolbar" aria-label={t("select.bar")}>
           <span className="selbar__n" aria-live="polite">
@@ -219,24 +250,21 @@ export function RecordList({
             </button>
           )}
           <span className="spacer" />
-          <Button size="sm" variant="outline" onPress={() => setMoving(true)}>
-            {t("select.move")}
-          </Button>
-          {person && crystals.length > 1 && (
-            <Button size="sm" variant="outline" onPress={() => setToCrystal(true)}>
-              <Icon name="moveTo" />
-              {t("crystals.move_menu")}
-            </Button>
+          {/* icons with their words in the tooltip: the bar stays one line on a phone too */}
+          <IconButton icon="folder" label={t("select.move")} onPress={() => setMoving(true)} />
+          {canCrystal && (
+            <IconButton icon="moveTo" label={t("crystals.move_menu")} onPress={() => setToCrystal(true)} />
           )}
-          <Button size="sm" variant="outline" onPress={() => void refs().then(setExporting)}>
-            {t("select.export")}
-          </Button>
-          <Button size="sm" variant="ghost" onPress={clear}>
-            {t("select.clear")}
-          </Button>
+          <IconButton icon="zip" label={t("select.export")} onPress={() => void refs().then(setExporting)} />
+          <IconButton
+            icon="text"
+            label={t("refs.title")}
+            onPress={() => void refs().then((r) => references.open({ refs: r }))}
+          />
+          <IconButton icon="cross" label={t("select.clear")} onPress={clear} />
         </div>
       )}
-      {list.isPending ? (
+      {bare ? null : list.isPending ? (
         <RegionState state="loading" />
       ) : list.isError ? (
         <RegionState
@@ -309,6 +337,7 @@ export function RecordList({
           </Dialog>
         </Modal>
       </ModalOverlay>
+      {references.window}
     </section>
   );
 }

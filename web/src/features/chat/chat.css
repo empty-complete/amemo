@@ -11,14 +11,15 @@
 }
 .chat-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
-  gap: var(--s-xs);
+  gap: 0 var(--s-xs);
   padding-bottom: var(--s-xs);
   border-bottom: 1px solid var(--separator);
 }
 .chat-header__name {
-  /* the box shrinks down to the title word only (the model line adds no width, see .chat-model); a panel too
-     narrow even for that wraps the tools instead of running them into the title */
+  /* the box shrinks down to the title word only; a panel too narrow even for that wraps the tools instead of
+     running them into the title */
   flex: 1 1 0;
   min-width: min-content;
 }
@@ -36,13 +37,14 @@
   outline: 2px solid var(--focus);
 }
 .chat-model {
+  /* its own row across the whole header, under the title: the model and its effort are read in full */
   display: flex;
+  flex-basis: 100%;
   align-items: center;
   gap: var(--s-2xs);
+  min-width: 0;
   margin: 0;
-  /* takes the box's width without adding its own: a long model name ellipsizes instead of widening the title */
-  width: 0;
-  min-width: 100%;
+  padding-inline-start: calc(32px + var(--s-xs));
   color: var(--muted);
   font-size: var(--t-meta);
 }
@@ -307,6 +309,36 @@ a.chat-ref:focus-visible {
 .chat-chip:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 1px;
+}
+/* a chip of the message context, one line: its title, the start of its quote, then pin and remove; the quote
+   shrinks first, then a long title; the buttons always stay */
+.chat-chips > li.chat-chip {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--s-2xs);
+  max-width: 100%;
+  min-width: 0;
+  padding-right: var(--s-2xs);
+  cursor: default;
+}
+.chat-chips > li.chat-chip > .chat-chip__tool {
+  flex: none;
+}
+.chat-chips > li.chat-chip > :is(span, q) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-chips > li.chat-chip > :is(q, ul) {
+  flex-shrink: 1000;
+}
+.chat-chips > li.chat-chip q {
+  color: var(--muted);
+}
+.chat-chip__tool.iconbtn[aria-pressed="true"] {
+  color: var(--accent);
 }
 .chat-start {
   padding-top: var(--s-xs);
@@ -584,12 +616,32 @@ a.chat-ref:focus-visible {
 .chat-foot > .chat-textbtn {
   align-self: flex-start;
 }
+/* under the large centred crystal the sentence and its button are centred too */
+.chat-empty > .chat-empty__lead,
+.chat-empty > .chat-empty__lead + button {
+  justify-self: center;
+  margin: 0;
+  text-align: center;
+}
 .chat-preview {
   flex: 0 1 auto;
   min-height: 0;
   max-height: 45dvh;
   overflow: auto;
   overscroll-behavior: contain;
+}
+/* the parts above the field (chips, offers, the revision form) stand apart from each other and from the
+   field; the column is never wider than the panel */
+.chat-preview:not(:empty) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-xs);
+  margin-bottom: var(--s-2xs);
+  padding-block: var(--s-xs) var(--s-2xs);
+}
+/* a form above the field leaves the log little room: the first questions give way, not cut in half */
+.agent-chat:has(.chat-preview .cat-card) .chat-start > .chat-chips {
+  display: none;
 }
 .chat-preview:empty {
   display: none;

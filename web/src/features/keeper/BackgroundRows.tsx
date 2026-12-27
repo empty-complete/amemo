@@ -9,7 +9,6 @@ import { Fold } from "../../ui/Fold";
 import { formatDate } from "../../ui/format";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { type MaintenanceRun, reasonBase, useMaintenance, useMaintenanceActions } from "../maintenance/api";
-import { VerifyOffer } from "../review/VerifyOffer";
 import { Row, Switch } from "../settings/Row";
 import { CatalystMemory } from "./CatalystMemory";
 
@@ -92,7 +91,7 @@ export function BackgroundRows() {
           />
         </Row>
         {s.verification && (s.verification.open_semantic > 0 || s.verification.open_other > 0) && (
-          <Row label={t("keeper.queue")}>
+          <Row wide label={t("keeper.queue")}>
             <span>
               {t("keeper.queue_state", {
                 semantic: s.verification.open_semantic,
@@ -102,7 +101,6 @@ export function BackgroundRows() {
             </span>
           </Row>
         )}
-        <VerifyOffer />
         {owner && <CatalystMemory />}
       </section>
       <section className="kcard" aria-labelledby="keeper-background">

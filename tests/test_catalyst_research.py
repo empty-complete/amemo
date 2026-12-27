@@ -155,7 +155,12 @@ def test_research_is_separately_approved_and_signed_once(case, pg, monkeypatch):
     assert pg.execute("SELECT payload->'sources'->0->>'quote' FROM atom_revision WHERE id=%s", (rid,)).fetchone() == (
         "Perception in the MLP.",
     )
-    assert pg.execute("SELECT count(*) FROM atom_revision").fetchone() == (n + 1,)
+    # the record and, for its DOI, a document card «Без файла» its source points to (П11.6, 3b2ef4ff)
+    edition = pg.execute("SELECT payload->'sources'->0->>'edition' FROM atom_revision WHERE id=%s",
+                         (rid,)).fetchone()[0]
+    assert edition and pg.execute("SELECT payload->'bib'->>'DOI' FROM atom_current WHERE atom_id = %s",
+                                  (edition[4:],)).fetchone() == ("10.1234/perception",)
+    assert pg.execute("SELECT count(*) FROM atom_revision").fetchone() == (n + 2,)
     assert ontology.state(pg, dest) == previous
     # a blocked site added later does not hide the finished answer
     rules = client.get(BASE + "research/browser").json()
@@ -361,3 +366,55 @@ def test_browser_rules_saved_during_a_research_end_it_and_keep_what_it_found(cas
     assert len(calls) == paid
     if paid:
         assert any(s["state"] == "completed" and s["role"] != "reviewer" for s in value["steps"])
+
+
+def test_six_long_records_fit_a_research_after_consent(monkeypatch):
+    """Whole records of 4000 Cyrillic characters are cut to the budget of the mode, not refused as plan_limit."""
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from amemo.catalyst import dispatch, jobs, orchestrator, research, resources, scope, tariffs
+
+    crystal = str(uuid4())
+    sources = [{"atom": str(uuid4()), "crystal": crystal, "revision": str(uuid4()), "number": 1, "field": "body",
+                "language": "ru", "start": 0, "end": 4000, "quote": "ж" * 4000} for _ in range(6)]
+    spec = {"context": {"scope": {"crystals": [crystal], "atoms": [s["atom"] for s in sources]}}, "sources": "d",
+            "epoch": 1, "browser_generation": None, "words": [], "url": None, "dynamic": False, "action": "read"}
+
+    class Conn:
+        def execute(self, sql, args=()):
+            row = (spec,) if "catalyst_research_offer" in sql else None
+            return SimpleNamespace(fetchone=lambda: row, fetchall=lambda: [])
+
+    monkeypatch.setattr(research, "context_snapshot", lambda conn, owner, ctx: {
+        "scope": ctx["scope"], "revision": {}, "inputs": {"sources": sources, "message": "?", "documents": []},
+        "tools": []})
+    monkeypatch.setattr(jobs, "digest", lambda snap: "d")
+    monkeypatch.setattr(tariffs, "signins", lambda conn: [dispatch.Connection()])
+    monkeypatch.setattr(scope, "current_step", lambda: SimpleNamespace(epoch=1))
+    monkeypatch.setattr(resources, "settings", lambda conn, owner, **kw: {"mode": "balanced"})
+    registry = dispatch.default_registry()
+    offer = str(uuid4())
+    snap = registry.resolvers["research"](Conn(), "owner", {**spec["context"], "offer": offer})
+    assert orchestrator.sent(snap["inputs"]) <= resources.CONTEXT_BYTES["balanced"]
+    assert snap["inputs"]["cut"] == 6
+    jobs.build(registry, "research", snap, {"mode": "balanced"})
+
+
+def test_p11_6_a_research_source_with_a_doi_or_an_address_makes_or_finds_a_card(pg, store, docs, monkeypatch):
+    from amemo import db
+    from amemo.catalyst.research import card_for
+    from test_service_write import PERSON
+
+    monkeypatch.setenv("AMEMO_BACKEND", "none")
+    db.prepare(pg)
+    kb = pg
+    crystal = kb.execute("SELECT id FROM crystal ORDER BY created_at LIMIT 1").fetchone()[0]
+    first = card_for(kb, store, docs, "https://doi.org/10.1234/Wind.7", agent=PERSON, crystal=crystal)
+    assert first and card_for(kb, store, docs, "doi:10.1234/wind.7", agent=PERSON, crystal=crystal) == first
+    bib = kb.execute("SELECT payload -> 'bib' FROM atom_current WHERE atom_id = %s", (first[4:],)).fetchone()[0]
+    assert bib["DOI"] == "10.1234/wind.7"
+    page = card_for(kb, store, docs, "https://example.org/wind-loads", agent=PERSON, crystal=crystal)
+    assert page and page != first
+    assert card_for(kb, store, docs, "https://example.org/wind-loads", agent=PERSON, crystal=crystal) == page
+    assert card_for(kb, store, docs, "a page of a book", agent=PERSON, crystal=crystal) is None

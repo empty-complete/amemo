@@ -129,10 +129,14 @@ def test_the_release_target_of_the_image_installs_through_the_lock_of_its_versio
     assert 'pinned.py pick /src/constraints "$version" "$checkout"' in stage
     installs = [line for line in stage.splitlines() if "pip install" in line or "pinned.py install" in line]
     pinned_installs = [line for line in installs if 'pinned.py install "$lock"' in line]
+    # AMEMO_WHEELS=1: the wheels of the branch, the dependencies by the constraints of this very checkout
+    wheels = [line for line in installs if "pinned.py install /src/constraints/amemo-release.txt --find-links "
+              "/src/wheels" in line]
     plain = [line for line in installs if "pip install" in line]
-    assert len(pinned_installs) == 1 and len(plain) == 1 and len(installs) == 2, installs
+    assert len(pinned_installs) == 1 and len(wheels) == 1 and len(plain) == 1 and len(installs) == 3, installs
     assert "python -I -m pip install" in plain[0]
     assert "has no constraints file" in stage
+    assert 'ARG AMEMO_WHEELS=""' in stage and "image-version.py wheels /src/amemo/amemo" in stage
 
 
 def test_a_lock_belongs_to_its_version(tmp_path):

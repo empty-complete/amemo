@@ -29,7 +29,8 @@ export type LinkState =
 
 export function linkState(r: Remote): LinkState {
   if (r.state === "detached") return "detached";
-  if (!r.sync) return "off";
+  // a crystal in brief has no exchange, but a closed access is told there too: «Подключить» lets it in again
+  if (!r.sync) return r.state === "revoked" ? "revoked" : "off";
   if (r.busy) return "exchanging";
   if (!r.state) return "waiting";
   // in_sync with records still waiting to go is not «everything is sent»: the exchange has work left
@@ -115,6 +116,7 @@ export function useSyncMarks(): Map<string, SyncRecord & { crystal: string }> {
 }
 
 /** Team crystals a person may publish into: synchronisation on, a role that writes, access not revoked. */
-export function publishTargets(crystals: Crystal[]): Crystal[] {
-  return crystals.filter((c) => c.remote?.sync && !writeGate(c.remote).create);
+export function publishTargets(crystals: Crystal[], held: readonly string[] = []): Crystal[] {
+  // net-2: a crystal that already holds a version of the record is not offered; a reader's crystal never is
+  return crystals.filter((c) => c.remote?.sync && !writeGate(c.remote).create && !held.includes(c.id));
 }

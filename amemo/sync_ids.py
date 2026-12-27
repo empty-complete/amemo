@@ -47,12 +47,28 @@ def held(conn, crystal, records, *, outside: bool = False) -> dict[uuid.UUID, uu
         return {}
     # a pair of an own record with a cloud row of another id («Вести свою версию», a copy, an import, equal texts,
     # «Считать одной записью»; version_pair, not marked different) holds the record too (fixes-server-5)
+    # the named records are read first (MATERIALIZED): while a new crystal has no statistics yet, one join of the two
+    # sides read the whole table once for each record of the crystal
     return dict(conn.execute(
+        "WITH named AS MATERIALIZED (SELECT id, crystal, coalesce(origin, id) AS wire FROM atom "
+        "WHERE id = ANY(%(ids)s)) "
         "SELECT p.mine, coalesce(c.origin, c.id) FROM version_pair p JOIN atom c ON c.id = p.cloud "
         "AND c.crystal = %(c)s WHERE p.crystal = %(c)s AND p.different IS NULL AND p.mine = ANY(%(ids)s) "
-        "UNION ALL SELECT a.id, coalesce(t.origin, t.id) FROM atom a JOIN atom t ON t.crystal = %(c)s "
-        "AND coalesce(t.origin, t.id) = coalesce(a.origin, a.id) WHERE a.id = ANY(%(ids)s)"
-        + (" AND a.crystal <> %(c)s" if outside else ""), {"c": crystal, "ids": ids}).fetchall())
+        "UNION ALL SELECT a.id, a.wire FROM named a JOIN atom t ON t.crystal = %(c)s "
+        "AND coalesce(t.origin, t.id) = a.wire"
+        + (" WHERE a.crystal <> %(c)s" if outside else ""), {"c": crystal, "ids": ids}).fetchall())
+
+
+def records_as_sent(conn, crystal, payload):
+    """people-4: a stored body with its record references (atm:, ent:) as they travel: coalesce(origin, id) of the
+    atoms of this crystal, as Ids.same_body does. obj: ids stay local (text_key finds a file's digest by them)."""
+    def swap(prefix, local):
+        if prefix == "obj":
+            return local
+        row = conn.execute("SELECT coalesce(origin, id) FROM atom WHERE id = %s AND crystal = %s",
+                           (local, crystal)).fetchone()
+        return row[0] if row else local
+    return Ids(conn, None, crystal)._walk(payload, swap)
 
 
 class Ids:
@@ -88,15 +104,23 @@ class Ids:
                 self._records_out[row[0]] = wire
         return self._records_in[wire]
 
-    def new_record(self, wire) -> tuple[uuid.UUID, uuid.UUID | None]:
+    def new_record(self, wire, taken: bool | None = None) -> tuple[uuid.UUID, uuid.UUID | None]:
         """(local id, origin) for a record of this crystal that is not here yet: the server's id if it is free here,
-        else a new uuid7 with origin = the server's id."""
+        else a new uuid7 with origin = the server's id. taken — already known (sync._Page), else asked."""
         wire = _id(wire)
-        taken = self.conn.execute("SELECT 1 FROM atom WHERE id = %s", (wire,)).fetchone() is not None
+        if taken is None:
+            taken = self.conn.execute("SELECT 1 FROM atom WHERE id = %s", (wire,)).fetchone() is not None
         local, origin = (uuid7(), wire) if taken else (wire, None)
         self._records_in[wire] = local
         self._records_out[local] = wire
         return local, origin
+
+    def prime(self, records) -> None:
+        """The wire ids of many rows with one statement: record_wire asks nothing more for them."""
+        wanted = {i for i in (_id(r) for r in records) if i is not None} - set(self._records_out)
+        if wanted:
+            wires = held(self.conn, self.crystal, wanted)
+            self._records_out.update({i: wires.get(i, i) for i in wanted})
 
     def record_wire(self, local) -> uuid.UUID:
         local = _id(local)
@@ -139,11 +163,13 @@ class Ids:
             "AND coalesce(i.origin, i.id) = %s", (self.crystal, _id(wire))).fetchone()
         return row[0] if row else None
 
-    def fresh(self, table: str, wire) -> tuple[uuid.UUID, uuid.UUID | None]:
-        """(local id, origin) for a new row of table: the server's id if no row of the table has it, else uuid7."""
+    def fresh(self, table: str, wire, taken: bool | None = None) -> tuple[uuid.UUID, uuid.UUID | None]:
+        """(local id, origin) for a new row of table: the server's id if no row of the table has it, else uuid7.
+        taken — already known (sync._Page), else asked."""
         assert table in ("atom_revision", "link", "review_item", "source", "status_log", "folder_log")
         wire = _id(wire)
-        taken = self.conn.execute(f"SELECT 1 FROM {table} WHERE id = %s", (wire,)).fetchone() is not None
+        if taken is None:
+            taken = self.conn.execute(f"SELECT 1 FROM {table} WHERE id = %s", (wire,)).fetchone() is not None
         return (uuid7(), wire) if taken else (wire, None)
 
     # --- files ---

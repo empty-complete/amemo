@@ -83,6 +83,11 @@
   font-size: var(--t-meta);
   overflow-wrap: anywhere;
 }
+/* «Подробнее» with the service's own words: a quiet line like the others of the row */
+.conn__main .uifold__trigger {
+  min-height: 20px;
+  font-size: var(--t-meta);
+}
 .conn__error {
   margin: 0;
   color: var(--danger);
@@ -90,6 +95,13 @@
 }
 .conn__act {
   flex-shrink: 0;
+}
+/* the one action and, for a connected program, the menu with «Отключить» */
+.conn__acts {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--s-3xs);
 }
 .conn__foldbtn {
   display: inline-flex;
@@ -111,7 +123,11 @@
   .conn__row {
     flex-wrap: wrap;
   }
-  .conn__act {
+  /* the words take the whole line beside the mark, the action stands under them */
+  .conn__main {
+    flex-basis: calc(100% - 32px - var(--s-sm));
+  }
+  .conn__acts {
     margin-left: calc(32px + var(--s-sm));
   }
 }
@@ -133,8 +149,9 @@
   color: var(--foreground);
   font-size: var(--t-label);
 }
-.connwiz__mark[data-dim="true"] {
-  opacity: 0.6;
+/* a row that needs the person is not faded: its note has the secondary text colour and a warning mark */
+.connwiz__ask {
+  color: var(--ink-2);
 }
 .connwiz__will {
   color: var(--success);
@@ -161,14 +178,9 @@
   gap: var(--s-xs);
   padding-top: var(--s-2xs);
 }
-@media (max-width: 40rem) {
-  .connwiz__actions {
-    flex-direction: column-reverse;
-    align-items: stretch;
-  }
-}
+/* on a phone too the buttons stay in one row at the right, as in the other dialogs, and wrap only when they must */
 .conn__pre {
-  max-height: 10rem;
+  max-height: 12rem;
   margin: 0;
   overflow: auto;
   padding: var(--s-xs);
@@ -178,6 +190,11 @@
   font-size: var(--t-meta);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+/* the text to copy, then «Копировать» apart from its frame */
+.conn__paste {
+  display: grid;
+  gap: var(--s-xs);
 }
 /* мастер, адрес готов и окно «Подключить чат» открыто: куда придёт вход чата */
 .connwiz__allow {

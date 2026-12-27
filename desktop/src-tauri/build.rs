@@ -1,6 +1,6 @@
 /// Команды приложения — только по разрешениям: мастеру и экрану запуска (capabilities/main.json, свои страницы
-/// приложения) — да, странице службы на 127.0.0.1 (capabilities/service.json) — нет, кроме open_document и
-/// pick_folder (они сами проверяют, что их зовёт страница службы в главном окне).
+/// приложения) — да, странице службы на 127.0.0.1 (capabilities/service.json) — нет, кроме open_document,
+/// key_door, pick_folder, pick_documents и update_now (они сами проверяют, что их зовёт страница службы в главном окне).
 const COMMANDS: &[&str] = &[
     "setup_defaults",
     "setup_check_folder",
@@ -18,9 +18,12 @@ const COMMANDS: &[&str] = &[
     "drafts_list",
     "drafts_save",
     "open_document",
+    "key_door",
     "show_document",
     "open_link",
     "pick_folder",
+    "pick_documents",
+    "update_now",
 ];
 
 fn main() {

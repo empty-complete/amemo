@@ -1,9 +1,7 @@
 name: web
 on:
-  push:
-    branches: [main]
-    paths: ["web/**", "docs/api/**", "amemo/**", "pyproject.toml", "tools/seed_sample.py", "tools/check_ui_wheel.py", ".github/workflows/web.yml"]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths: ["web/**", "docs/api/**", "amemo/**", "pyproject.toml", "tools/seed_sample.py", "tools/check_ui_wheel.py", ".github/workflows/web.yml"]
 
 # A newer push to a pull request cancels the run it replaces; runs on main, tags, schedules and manual runs each
@@ -14,9 +12,58 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # The checks of the web part run side by side: one failure must not hide the ones behind it.
   web:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45       # a hang stops here; the job takes about 23 minutes (e2e on the development server)
+    timeout-minutes: 15       # a hang stops here; the job takes about 3 minutes
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - id: packages
+        run: npm ci
+      - name: Контракт (redocly lint)
+        run: npx --yes @redocly/cli@2 lint ../docs/api/http-v1.openapi.yaml --config ../docs/api/redocly.yaml
+      # errors alone: twenty warnings in front would hide which file is wrong
+      - run: npm run lint -- --diagnostic-level=error --max-diagnostics=200
+        if: ${{ !cancelled() && steps.packages.outcome == 'success' }}
+      - run: npm run api:check
+        if: ${{ !cancelled() && steps.packages.outcome == 'success' }}
+      - run: npm run typecheck
+        if: ${{ !cancelled() && steps.packages.outcome == 'success' }}
+      - id: build
+        run: npm run build
+        if: ${{ !cancelled() && steps.packages.outcome == 'success' }}
+      - name: Setup wizard of the Windows app (setup.html → dist-setup)
+        run: npm run build:setup
+        if: ${{ !cancelled() && steps.packages.outcome == 'success' }}
+      - run: npm run chunks
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      - run: npm run size
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Пакет amemo-web
+        working-directory: web/python
+        run: pip install -q -e ".[dev]" && pytest -q tests
+
+  # vitest in two parts: about 2 minutes each
+  web-units:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15       # a hang stops here
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     defaults:
       run:
         working-directory: web
@@ -28,47 +75,53 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
-      - name: Контракт (redocly lint)
-        run: npx --yes @redocly/cli@2 lint ../docs/api/http-v1.openapi.yaml --config ../docs/api/redocly.yaml
-      - run: npm run lint
-      - run: npm run api:check
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
-      - name: Setup wizard of the Windows app (setup.html → dist-setup)
-        run: npm run build:setup
-      - run: npm run chunks
-      - run: npm run size
-      - uses: actions/setup-python@v5
+      - run: npm test -- --shard=${{ matrix.part }}/2
+
+  # Playwright on the built mock app in three parts: about 5 minutes each
+  web-e2e:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20       # a hang stops here
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          python-version: "3.12"
-      - name: Пакет amemo-web
-        working-directory: web/python
-        run: pip install -q -e ".[dev]" && pytest -q tests
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: npm run e2e
+      - run: npm run e2e -- --shard=${{ matrix.part }}/3
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: setup-shots
+          name: setup-shots-${{ matrix.part }}
           path: web/setup-shots
           retention-days: 14
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.part }}
           path: web/playwright-report
           retention-days: 7
 
   # веб на настоящей службе (часть H): колёса amemo и amemo-web в чистом окружении, /ui по правилам службы,
   # e2e на образце «метеостанция» (tools/seed_sample.py)
   web-service:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 30       # a hang stops here; the job takes about 8 minutes
     services:
       db:
-        image: pgvector/pgvector:0.8.1-pg18
+        image: pgvector/pgvector:0.8.7-pg18
         env: {POSTGRES_DB: test, POSTGRES_USER: test, POSTGRES_PASSWORD: test}
         ports: ["5432:5432"]
         options: >-

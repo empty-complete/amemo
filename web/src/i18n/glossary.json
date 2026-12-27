@@ -2,6 +2,20 @@
   "about": "Words of the interface: what to write and, in do_not_write, what never to write in a text a person sees. do_not_write holds regular expressions (case-insensitive, Unicode); i18n/strings.test.ts checks every string bundle against them. The words of Catalyst's chat (what a term means, its forms) live in amemo/agents/glossary.json.",
   "terms": [
     {
+      "id": "ai",
+      "ru": "AI",
+      "en": "AI",
+      "note": "Who writes besides people: «AI» for what programs wrote, the name of the program (Claude Code, Codex) where a real one is meant, «программа» for the program itself.",
+      "do_not_write": { "ru": ["агент"], "en": ["(?<!\\{\\{)\\bagents?\\b(?!\\.md|\\}\\})"] }
+    },
+    {
+      "id": "move",
+      "ru": "перенести",
+      "en": "move",
+      "note": "Moving a record to a folder or a crystal: one verb everywhere.",
+      "do_not_write": { "ru": ["перемест"], "en": [] }
+    },
+    {
       "id": "crystal",
       "ru": "кристалл",
       "en": "crystal",
@@ -42,6 +56,36 @@
       "en": "address",
       "note": "The way cloud chats reach amemo; how it is made stays behind the scenes.",
       "do_not_write": { "ru": ["туннел", "воронк"], "en": ["tunnel", "funnel"] }
+    },
+    {
+      "id": "record",
+      "ru": "запись",
+      "en": "record",
+      "note": "What a person writes and finds. A thing the notes are about is «объект»; its type is «вид».",
+      "do_not_write": {
+        "ru": ["сущност", "класс объект", "(?<![а-яё])атом"],
+        "en": ["\\bentit(y|ies)\\b", "(?<!\\{\\{)\\batoms?\\b(?!\\}\\})"]
+      }
+    },
+    {
+      "id": "plain",
+      "ru": "",
+      "en": "",
+      "note": "Plain words, not jargon: «Каталист», «поставщик», «проверка», «ссылка», «черновик», «обмен», «расхождение», «поделиться».",
+      "do_not_write": {
+        "ru": [
+          "ассистент",
+          "(?<![\\p{L}])бот(?:а|у|ом|е|ы|ов|ам|ами|ах)?(?![\\p{L}])",
+          "вендор",
+          "верификац",
+          "(?<![\\p{L}])линк",
+          "драфт",
+          "(?<![\\p{L}])синк",
+          "конфликт",
+          "расшар"
+        ],
+        "en": []
+      }
     }
   ]
 }

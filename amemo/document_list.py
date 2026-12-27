@@ -1,0 +1,443 @@
+"""Строки страницы «Документы» (литература, lit-15; спецификация, разделы 4.7, 6.11, 12, 14).
+
+Строка — карточка (запись вида document с bib), старая запись вида document без bib или файл без держателя — по
+имени файла (раздел 4.7: служба сама карточек старым файлам не делает). Держатель файла — текущая запись вида
+document или edition, которая цитирует файл как свой источник без цитаты.
+
+rows — одна страница одним запросом: фильтр, поиск и курсор (id последней строки; строки идут от новых к старым,
+id — uuid7). Состояние файла выводится в том же запросе из записанного: копия, живое место, придержанные байты,
+место, которого больше нет, файл облачного кристалла; места вида path страница проверяет на диске без запросов к
+базе. card — карточка по id; types — семнадцать типов; remove — «Убрать»."""
+from __future__ import annotations
+
+import re
+import time
+import uuid
+from pathlib import Path
+
+from . import cards, page_text, places, visibility
+from .catalyst.dispatch import Refused
+
+PAGE, MAX_PAGE = 50, 200
+SCAN, SCAN_SECONDS = 200, 2.0       # «Не найдены»: строк за запрос и секунд на взгляды на диск за один ответ
+FILTERS = ("all", "drafts", "not_found", "copy", "proposals", "no_place")
+RETIRED = list(cards.RETIRED)
+
+
+class Cited(Exception):
+    """«Убрать»: записи цитируют выбранное — ничего не убрано. records — сколько текущих записей."""
+
+    def __init__(self, records: int):
+        super().__init__(f"records: {records}")
+        self.records = records
+
+
+def types() -> dict:
+    return {"items": [{"code": t["code"], "csl": t["csl"], "genre": t.get("genre"),
+                       "name": {"ru": t["ru"], "en": t["en"]}, "fields": list(t.get("fields") or [])}
+                      for t in cards.types()]}
+
+
+# Держатели: текущие записи вида document или edition, которые называют файл своим источником без цитаты.
+HELD = ("SELECT hs.object_id FROM source hs JOIN atom_current hr ON hr.id = hs.atom_revision_id "
+        "JOIN atom ha ON ha.id = hr.atom_id WHERE hs.quote IS NULL AND hs.object_id IS NOT NULL "
+        "AND ha.kind IN ('document', 'edition') AND ha.status <> ALL(%(retired)s)")
+
+# Файлы, которые записи держат только вложениями (картинка в заметке): не документы, строкой не идут (6.9).
+ATTACHED = ("SELECT substr(x->>'object', 5)::uuid FROM atom_current ar, "
+            "jsonb_array_elements(CASE WHEN jsonb_typeof(ar.payload->'attachments') = 'array' "
+            "THEN ar.payload->'attachments' ELSE '[]'::jsonb END) x WHERE x->>'object' LIKE 'obj:%%'")
+
+# Строка файла без держателя: вложением не держится, цитируется источником или сам — документ этой базы (PDF из
+# заметок Obsidian остаётся в их папке, 6.9): правило идёт от типа файла, а не от его роли.
+LISTED = ("(o.id NOT IN (SELECT * FROM attached) OR EXISTS (SELECT 1 FROM source s WHERE s.object_id = o.id) "
+          "OR (lower(coalesce(o.original_name, '')) ~ '[.](" + "|".join(sorted(t[1:] for t in places.DOCUMENT_TYPES))
+          + ")$' AND NOT EXISTS (SELECT 1 FROM sync_object sa WHERE sa.object_id = o.id)))")
+
+# Состояние файла версии из записанного, по порядку раздела 3 (придержанные байты — раньше места: место во временной
+# папке или корзине держит байты, и строка — «Без места», held.settle) (без «Меняется», «Не скачан», «Нет доступа»:
+# их видит только чтение файла). Версии старше этого выпуска без мест — копия: amemo копировал каждый файл. Карточка
+# без файла, у которой есть непрочитанное вложение Zotero, — «В Zotero» (№ 7, то же условие — zotero.files.unread).
+STATE = """CASE
+  WHEN o.id IS NULL AND EXISTS (SELECT 1 FROM zotero_item zi WHERE """ + cards.or_joined("zi.atom_id", "d.card") + """
+      AND zi.attachment_key <> ''
+      AND zi.object_id IS NULL AND zi.gone_at IS NULL AND zi.link_mode = ANY(%(link_files)s)) THEN 'in_zotero'
+  WHEN o.id IS NULL THEN 'no_file'
+  WHEN o.kind <> 'file' THEN NULL
+  WHEN EXISTS (SELECT 1 FROM object_copy c WHERE c.digest = v.digest) THEN 'copy'
+  WHEN EXISTS (SELECT 1 FROM object_held h WHERE h.digest = v.digest) THEN 'no_place'
+  WHEN EXISTS (SELECT 1 FROM object_place p WHERE p.object_id = o.id AND p.kind = 'path' AND p.gone_at IS NULL)
+    THEN 'in_place'
+  WHEN EXISTS (SELECT 1 FROM object_place p WHERE p.object_id = o.id AND p.kind = 'zotero' AND p.gone_at IS NULL)
+    THEN 'in_zotero'
+  WHEN EXISTS (SELECT 1 FROM object_place p WHERE p.object_id = o.id AND p.kind IN ('path', 'zotero'))
+    THEN 'not_found'
+  WHEN EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = o.id) THEN 'not_here'
+  WHEN EXISTS (SELECT 1 FROM object_path op WHERE op.object_id = o.id) THEN 'in_place'
+  ELSE 'copy' END"""
+
+# Записи, которые цитируют строку: текущие, в обороте, не сама карточка и не другие карточки; цитируют файл строки
+# или держат карточку (source.edition_id). {cited} — видимость записи (visibility.sql): скрытая не входит и в счёт.
+RECORDS = """(SELECT count(DISTINCT cr.atom_id) FROM source cs JOIN atom_current cr ON cr.id = cs.atom_revision_id
+  JOIN atom ca ON ca.id = cr.atom_id WHERE ca.status <> ALL(%(retired)s) AND ca.id IS DISTINCT FROM d.card AND {cited}
+  AND NOT (ca.kind = 'document' AND cr.payload ? 'bib')
+  AND ((d.object IS NOT NULL AND cs.object_id = d.object) OR (d.card IS NOT NULL AND (cs.edition_id = d.card
+    OR cs.edition_id IN (SELECT ml.src_atom FROM link ml WHERE ml.rel = 'merged_into' AND ml.dst_atom = d.card
+      AND ml.retired_at IS NULL)))))"""
+
+# Строки двух родов. Карточка, старая запись document и редакция без текущей edition_of (5.9): объект — первый
+# собственный источник-файл. Облачная копия своей карточки (cards.publish_copy) и вторая облачная версия одной
+# карточки строкой не идут ({shown} — shown): одна работа — одна строка (глава 3). cloud — карточка облачного
+# кристалла: её статус ставит сервер, «Верно» у неё нет (5.7).
+ROWS = """
+WITH held AS (""" + HELD + """), attached AS (""" + ATTACHED + """),
+d AS (
+  SELECT a.id AS id, a.id AS card, own.object_id AS object, own.object_version AS version,
+    coalesce(r.payload->'label'->>'ru', r.payload->'label'->>'en', a.key, '') AS label,
+    r.payload->'bib' AS bib, a.status AS status, r.payload ? 'bib' AS is_card,
+    EXISTS (SELECT 1 FROM remote rm WHERE rm.crystal = a.crystal) AS cloud
+  FROM atom a JOIN atom_current r ON r.atom_id = a.id
+  LEFT JOIN LATERAL (SELECT s.object_id, s.object_version FROM source s WHERE s.atom_revision_id = r.id
+    AND s.quote IS NULL AND s.object_id IS NOT NULL ORDER BY s.position LIMIT 1) own ON true
+  WHERE (a.kind = 'document' OR (a.kind = 'edition' AND NOT EXISTS (SELECT 1 FROM edition e
+      JOIN atom ea ON ea.id = e.edition_of WHERE e.atom_id = a.id AND ea.status <> ALL(%(retired)s))))
+    AND a.status <> ALL(%(retired)s) AND {atoms} AND ({shown} OR {only_here})
+  UNION ALL
+  SELECT o.id, NULL, o.id, (SELECT max(n) FROM object_version mv WHERE mv.object_id = o.id),
+    coalesce(o.original_name, o.url, ''), NULL, NULL, false, false
+  FROM object o
+  WHERE o.id NOT IN (SELECT object_id FROM held)
+    AND """ + LISTED + """
+    AND NOT EXISTS (SELECT 1 FROM document_preference dp WHERE dp.object_id = o.id AND dp.archived)
+    AND ({objects} OR NOT EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = o.id))
+),
+x AS (
+  SELECT d.*, o.kind AS kind, coalesce(o.original_name, o.url) AS name, v.size AS size, f.pages AS pages,
+    v.digest AS digest,
+    """ + STATE + """ AS state,
+    (SELECT count(*) FROM card_proposal cp WHERE cp.atom_id = d.card AND cp.state = 'open') AS proposals
+  FROM d LEFT JOIN object o ON o.id = d.object
+  LEFT JOIN object_version v ON v.object_id = d.object AND v.n = d.version
+  LEFT JOIN object_facts f ON f.digest = v.digest
+)
+SELECT x.id, x.card, x.object, x.version, x.label, x.name, x.bib, x.status, x.is_card, x.cloud, x.kind, x.size, x.pages,
+  x.digest, x.state, x.proposals, """ + RECORDS.replace("d.", "x.") + """ AS records,
+  (SELECT coalesce(jsonb_agg(jsonb_build_array(p.host, p.value)), '[]'::jsonb) FROM object_place p
+     WHERE p.object_id = x.object AND p.n = x.version AND p.kind = 'path' AND p.gone_at IS NULL) AS live
+FROM x WHERE {where}
+ORDER BY x.id DESC LIMIT %(limit)s"""
+
+
+def shown() -> str:
+    """SQL: карточка a — своя строка списка: не облачная версия, за которую стоит своя карточка (также объединённая с
+    другой) или первая из её облачных версий. То же правило у «Экспорта» и «Списка» всей библиотеки."""
+    from .versions import view
+
+    return f"{view.folded_sql('a')} AND {cards.not_copy('a', None)}"
+
+
+def _only_here() -> str:
+    """SQL: the cloud card a (revision r) holds a file that neither the own card standing for it nor an earlier cloud
+    card of the same own card has (by the bytes: the same file may be two objects on two computers). A colleague's PDF
+    of a work the person has a card of without a file is a row of its own: hidden, no list would show the file."""
+    return ("EXISTS (SELECT 1 FROM source fs JOIN object_version fv ON fv.object_id = fs.object_id "
+            "AND fv.n = fs.object_version WHERE fs.atom_revision_id = r.id AND fs.quote IS NULL AND fv.digest IS NOT NULL "
+            "AND NOT EXISTS (SELECT 1 FROM version_pair vp LEFT JOIN version_pair vq ON vq.mine = vp.mine "
+            f"AND vq.different IS NULL AND vq.cloud < a.id JOIN atom h ON h.id = {cards.MINE} OR h.id = vq.cloud "
+            "JOIN atom_current hc ON hc.atom_id = h.id JOIN source hs ON hs.atom_revision_id = hc.id "
+            "AND hs.quote IS NULL JOIN object_version hv ON hv.object_id = hs.object_id AND hv.n = hs.object_version "
+            "WHERE vp.cloud = a.id AND vp.different IS NULL AND hv.digest = fv.digest "
+            f"AND h.status <> ALL(%(retired)s) AND {visibility.sql('h')}))")
+
+
+def _first_family(bib: dict) -> str | None:
+    for who in bib.get("author") or bib.get("editor") or []:
+        if isinstance(who, dict):
+            name = cards._text(who.get("family") or who.get("literal"))
+            if name:
+                return name
+    return None
+
+
+def _query_keys(q: str) -> list[str]:
+    """Значения card_key, которым может быть равен запрос: DOI, ISBN, arXiv, обозначение или номер патента."""
+    keys = [cards.doi(q), cards.isbn13(q), cards.arxiv(q)]
+    if any(ch.isdigit() for ch in q):
+        folded = cards._fold(q)
+        keys += [folded, re.sub(r"\s+", "", folded)]
+    return [k for k in dict.fromkeys(keys) if k]
+
+
+def _reachable(live: list) -> bool:
+    """Хоть одно живое место вида path есть на диске (только stat, без чтения и без базы)."""
+    for host, value in live:
+        path = places.path_of(host, value)
+        try:
+            if path is not None and Path(path).is_file():
+                return True
+        except (OSError, ValueError):
+            continue
+    return False
+
+
+def _state(rec: dict) -> str | None:
+    """Состояние строки: записанное, а у файла «На месте» — ещё живой взгляд на его место."""
+    if rec["state"] == "in_place" and rec["live"] and not _reachable(rec["live"]):
+        return "not_found"
+    return rec["state"]
+
+
+def _row(rec: dict) -> dict:
+    bib = rec["bib"] if isinstance(rec["bib"], dict) else None
+    status = None
+    if rec["is_card"]:
+        status = "checked" if rec["status"] == "verified" else "draft"
+    year = cards._year(bib) if bib else ""
+    return {"id": str(rec["id"]), "card": str(rec["card"]) if rec["card"] else None,
+            "object": str(rec["object"]) if rec["object"] else None, "version": rec["version"],
+            "label": rec["label"] or rec["name"] or "", "name": rec["name"],
+            "type": (bib.get("type") or "document") if bib is not None else None,
+            "author": _first_family(bib) if bib else None, "year": year or None, "status": status,
+            "state": _state(rec), "kind": rec["kind"], "size": rec["size"], "pages": rec["pages"],
+            "records": rec["records"], "proposals": rec["proposals"], "digest": rec.get("digest"),
+            "cloud": bool(rec["cloud"])}
+
+
+def _zotero(conn, found: list[dict], items: list[dict]) -> None:
+    """«В Zotero» на строке: элемент карточки или вложение файла, с корзиной (раздел 9.4); одним запросом."""
+    from .zotero import files as zotero_files
+
+    by_card, by_object = zotero_files.items(conn, [r["card"] for r in found if r["card"]],
+                                            [r["object"] for r in found if r["object"]])
+    for rec, item in zip(found, items):
+        item["zotero"] = by_card.get(rec["card"]) or by_object.get(rec["object"])
+
+
+def _limit(value) -> int:
+    if value is None:
+        return PAGE
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        raise Refused("invalid_limit", 422) from None
+    if not 1 <= n <= MAX_PAGE:
+        raise Refused("invalid_limit", 422)
+    return n
+
+
+def _records(conn, sql: str, args: dict) -> list[dict]:
+    cur = conn.execute(sql, args)
+    names = [c.name for c in cur.description]
+    return [dict(zip(names, row)) for row in cur.fetchall()]
+
+
+def _lost(conn, sql: str, args: dict, n: int) -> tuple[list[dict], str | None]:
+    """Страница фильтра «Не найдены»: те же строки, что список метит «Не найден» (_state). Файл, который перенесли,
+    в базе ещё «На месте», поэтому берутся и такие строки, а остаются те, чьего места на диске нет. Взгляд на диск
+    бывает долгим (сетевая папка): через SCAN_SECONDS ответ отдаёт найденное, хотя бы и ничего, и cursor — откуда
+    идти дальше."""
+    found: list[dict] = []
+    until = None
+    while True:
+        batch = _records(conn, sql, args)
+        until = until or time.monotonic() + SCAN_SECONDS
+        for rec in batch:
+            rec["state"] = _state(rec)
+            if rec["state"] == "not_found":
+                if len(found) == n:
+                    return found, str(found[-1]["id"])
+                found.append(rec)
+            args["cursor"] = rec["id"]
+            if time.monotonic() > until:
+                return found, str(rec["id"])
+        if len(batch) < args["limit"]:
+            return found, None
+
+
+def rows(conn, store, *, filter_: str = "all", q: str = "", cursor: str | None = None, limit=None) -> dict:
+    """Одна страница строк «Документов» одним запросом («Не найдены» — _lost); no_card — только на первой странице."""
+    from .zotero.files import LINK_FILES
+
+    if visibility.current() is None:
+        raise Refused("scope_unavailable", 403)
+    if filter_ not in FILTERS:
+        raise Refused("invalid_filter", 422)
+    q = " ".join((q or "").split())
+    if len(q) > 200:
+        raise Refused("invalid_query", 422)
+    n = _limit(limit)
+    args: dict = {"retired": RETIRED, "limit": n + 1, "link_files": list(LINK_FILES)}
+    where = ["true"]
+    lost = filter_ == "not_found"
+    if cursor or lost:
+        try:
+            args["cursor"] = uuid.UUID(cursor) if cursor else uuid.UUID(int=2 ** 128 - 1)
+        except ValueError:
+            raise Refused("invalid_cursor", 422) from None
+        where.append("x.id < %(cursor)s")
+    # «Черновики» — то, что ждёт «Верно» человека: статус облачной карточки ставит сервер (5.7)
+    where.append({"all": "true", "drafts": "x.is_card AND x.status <> 'verified' AND NOT x.cloud",
+                  "not_found": "x.state IN ('not_found', 'in_place')", "copy": "x.state = 'copy'",
+                  "proposals": "x.proposals > 0", "no_place": "x.state = 'no_place'"}[filter_])
+    if q:
+        args["like"] = "%" + q.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        args["keys"] = _query_keys(q)
+        where.append("(lower(x.label) LIKE %(like)s OR lower(coalesce(x.name, '')) LIKE %(like)s "
+                     "OR lower(coalesce(x.bib->>'number', '')) LIKE %(like)s "
+                     "OR lower(coalesce(x.bib->'author'->0->>'family', '')) LIKE %(like)s "
+                     "OR x.card IN (SELECT k.atom_id FROM card_key k WHERE k.value = ANY(%(keys)s)))")
+    sql = ROWS.format(atoms=visibility.sql("a"), shown=shown(), only_here=_only_here(), cited=visibility.sql("ca"),
+                      objects=visibility.object_sql("o.id"), where=" AND ".join(where))
+    if lost:
+        found, after = _lost(conn, sql, {**args, "limit": SCAN}, n)
+    else:
+        found = _records(conn, sql, args)
+        after = str(found[n - 1]["id"]) if len(found) > n else None
+    items = [_row(r) for r in found[:n]]
+    _zotero(conn, found[:n], items)
+    return {"items": items, "cursor": after, "no_card": None if cursor else no_card(conn)}
+
+
+def no_card(conn) -> int:
+    """Файлы без карточки — строка «Без карточки: 4 800» с «Создать»."""
+    return conn.execute(
+        "WITH held AS (" + HELD + "), attached AS (" + ATTACHED + ") SELECT count(*) FROM object o "
+        "WHERE o.kind = 'file' AND o.id NOT IN (SELECT object_id FROM held) "
+        "AND " + LISTED + " "
+        "AND NOT EXISTS (SELECT 1 FROM document_preference dp WHERE dp.object_id = o.id AND dp.archived) AND ("
+        + visibility.object_sql("o.id") + " OR NOT EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = o.id))",
+        {"retired": RETIRED}).fetchone()[0]
+
+
+def _uuid(value) -> uuid.UUID | None:
+    try:
+        return uuid.UUID(str(value))
+    except ValueError:
+        return None
+
+
+def card(conn, store, oid) -> dict | None:
+    """Карточка по id или None — тогда адрес ищет файл (раздел 3.4 плана). Состояние файлов — чтением мест. unread —
+    у карточки есть вложение Zotero, файл которого amemo ещё не читал («В Zotero», «Открыть» на карточке)."""
+    from . import objects
+    from .zotero import files as zotero_files
+
+    atom_id = _uuid(oid)
+    if atom_id is None:
+        return None
+    row = conn.execute(
+        "SELECT a.id, a.status, r.id, r.payload FROM atom a JOIN atom_current r ON r.atom_id = a.id "
+        "WHERE a.id = %s AND a.kind = 'document' AND r.payload ? 'bib' AND a.status <> ALL(%s) AND "
+        + visibility.sql("a"), (atom_id, RETIRED)).fetchone()
+    if row is None:
+        return None
+    _, status, revision, payload = row
+    files = []
+    for ref in payload.get("sources") or []:
+        obj = ref.get("object")
+        if not (isinstance(obj, str) and obj.startswith("obj:")) or ref.get("quote"):
+            continue
+        got = conn.execute(
+            "SELECT o.id, o.kind, coalesce(o.original_name, o.url, ''), v.n, v.size, v.digest, f.pages "
+            "FROM object o JOIN object_version v ON v.object_id = o.id LEFT JOIN object_facts f ON f.digest = v.digest "
+            "WHERE o.id = %s AND v.n = coalesce(%s, (SELECT max(n) FROM object_version WHERE object_id = o.id))",
+            (obj[4:], ref.get("object_version"))).fetchone()
+        if got is None:
+            continue
+        object_id, kind, name, n, size, digest, pages = got
+        state = (objects.file_state(conn, store, object_id, n) if kind == "file" else None) if store else None
+        files.append({"object": str(object_id), "version": n, "name": name, "kind": kind, "size": size,
+                      "pages": pages, "digest": digest, "state": state})
+    lang = cards.language(payload["bib"])
+    label = payload.get("label") or {}
+    records = conn.execute(
+        "SELECT " + RECORDS.format(cited=visibility.sql("ca")).replace("%(retired)s", "%(r)s") + " FROM (SELECT %(card)s::uuid AS card, "
+        "%(obj)s::uuid AS object) d",
+        {"r": RETIRED, "card": atom_id, "obj": files[0]["object"] if files else None}).fetchone()[0]
+    proposals = conn.execute("SELECT count(*) FROM card_proposal WHERE atom_id = %s AND state = 'open'",
+                             (atom_id,)).fetchone()[0]
+    return {"id": str(atom_id), "card": str(atom_id), "revision": str(revision),
+            "label": label.get(lang) or label.get("ru") or label.get("en") or "",
+            "type": payload["bib"].get("type") or "document",
+            "status": "checked" if status == "verified" else "draft", "bib": payload["bib"],
+            "bib_en": payload.get("bib_en") if isinstance(payload.get("bib_en"), dict) else None,
+            "bib_by": payload.get("bib_by") or {}, "records": records, "proposals": proposals, "files": files,
+            "zotero": _card_zotero(conn, atom_id, files), "unread": bool(zotero_files.unread(conn, atom_id))}
+
+
+def _card_zotero(conn, atom_id, files: list[dict]) -> dict | None:
+    from .zotero import files as zotero_files
+
+    by_card, by_object = zotero_files.items(conn, [atom_id], [uuid.UUID(f["object"]) for f in files])
+    return by_card.get(atom_id) or next((by_object[o] for o in by_object), None)
+
+
+def remove(conn, ids: list[str], *, agent: str) -> dict:
+    """«Убрать» (6.11): карточка выходит из оборота (deprecated), файл без карточки — из списка
+    (document_preference.archived); места помечены ушедшими, текст страниц забыт, если его байты больше ничьи.
+    Вложение заметки место сохраняет: из заметки файл открывается и дальше.
+    Файл на диске, копия и придержанные байты остаются. Цитирует хоть одна текущая запись — Cited, ничего не
+    тронуто."""
+    from . import records as records_mod
+
+    wanted = [u for u in (_uuid(i) for i in ids) if u is not None]
+    if len(wanted) != len(ids):
+        raise Refused("invalid_request", 422)
+    with conn.transaction():
+        conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
+        cards_ = [r[0] for r in conn.execute(
+            "SELECT a.id FROM atom a WHERE a.id = ANY(%s) AND a.kind IN ('document', 'edition') "
+            "AND a.status <> ALL(%s) AND "
+            + visibility.sql("a"), (wanted, RETIRED))]
+        own = conn.execute(
+            "SELECT DISTINCT s.object_id FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
+            "WHERE r.atom_id = ANY(%s) AND s.quote IS NULL AND s.object_id IS NOT NULL", (cards_,)).fetchall()
+        files = [r[0] for r in conn.execute(
+            "SELECT o.id FROM object o WHERE o.id = ANY(%s) AND (" + visibility.object_sql("o.id")
+            + " OR NOT EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = o.id))",
+            ([u for u in wanted if u not in cards_],))]
+        if len(cards_) + len(files) != len(set(wanted)):
+            raise Refused("not_found", 404)
+        objects_ = list({*files, *(r[0] for r in own)})
+        cited = conn.execute(
+            "SELECT count(DISTINCT cr.atom_id) FROM source cs JOIN atom_current cr ON cr.id = cs.atom_revision_id "
+            "JOIN atom ca ON ca.id = cr.atom_id WHERE ca.status <> ALL(%s) AND NOT (ca.id = ANY(%s)) "
+            "AND NOT (ca.kind = 'document' AND cr.payload ? 'bib') "
+            "AND (cs.object_id = ANY(%s) OR cs.edition_id = ANY(%s) OR cs.edition_id IN (SELECT ml.src_atom FROM "
+            "link ml WHERE ml.rel = 'merged_into' AND ml.dst_atom = ANY(%s) AND ml.retired_at IS NULL))",
+            (RETIRED, cards_, objects_, cards_, cards_)).fetchone()[0]
+        if cited:
+            raise Cited(cited)
+        at = conn.execute("SELECT now()").fetchone()[0]
+        for atom_id in cards_:
+            records_mod.set_status_locked(conn, "atom", atom_id, "deprecated", agent=agent, reason="removed from "
+                                          "Documents", at=at)
+        # a file that another current card or edition still holds keeps its place and its page text
+        held = {r[0] for r in conn.execute(
+            "SELECT hs.object_id FROM source hs JOIN atom_current hr ON hr.id = hs.atom_revision_id "
+            "JOIN atom ha ON ha.id = hr.atom_id WHERE hs.quote IS NULL AND hs.object_id = ANY(%s) "
+            "AND ha.kind IN ('document', 'edition') AND ha.status <> ALL(%s) AND NOT (ha.id = ANY(%s))",
+            (objects_, RETIRED, cards_))}
+        objects_ = [o for o in objects_ if o not in held]
+        # the mark goes on the files of removed cards too: without it the file comes back at once as a row without a
+        # card (HELD leaves the retired card out) and «Создать» makes the card again (read-4 moved-select-0)
+        for object_id in objects_:
+            conn.execute(
+                "INSERT INTO document_preference (object_id, version, remote_url, archived) VALUES (%s, "
+                "(SELECT max(n) FROM object_version WHERE object_id = %s), NULL, true) "
+                "ON CONFLICT (object_id) DO UPDATE SET archived = true", (object_id, object_id))
+        if objects_:
+            # an attachment of a note keeps its place: the document leaves the list, the note still opens its file
+            attached = {r[0] for r in conn.execute("SELECT o.id FROM object o WHERE o.id = ANY(%s) AND o.id IN ("
+                                                   + ATTACHED + ")", (objects_,))}
+            conn.execute("UPDATE object_place SET gone_at = %s WHERE object_id = ANY(%s) AND gone_at IS NULL",
+                         (at, [o for o in objects_ if o not in attached]))
+            # текст страниц забывается у байтов, которые больше ни у какого объекта в списке не лежат
+            digests = [r[0] for r in conn.execute(
+                "SELECT DISTINCT v.digest FROM object_version v WHERE v.object_id = ANY(%s) AND v.digest IS NOT NULL "
+                "AND NOT EXISTS (SELECT 1 FROM object_version w WHERE w.digest = v.digest "
+                "AND NOT (w.object_id = ANY(%s)))", (objects_, objects_))]
+            # with the mark «forgotten» and the text around quotes, as «Забыть текст»: a later read must not store
+            # the text of a removed document again (6.8)
+            page_text._forget_digests(conn, digests)
+    return {"removed": len(cards_) + len(files)}

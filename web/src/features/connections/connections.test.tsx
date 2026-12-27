@@ -57,9 +57,35 @@ test("строка на программу: состояние одной фра
   expect(within(app).getByText(/Загрузите плагин в Claude сами/)).toBeInTheDocument();
   expect(within(codex).getByText(/два описания amemo/)).toBeInTheDocument();
   expect(within(codex).getByRole("button", { name: "Исправить" })).toBeInTheDocument();
+  // the English reason of the service stands behind «Подробнее»
+  expect(within(codex).getByRole("button", { name: "Подробнее" })).toHaveAttribute("aria-expanded", "false");
   expect(screen.getByRole("button", { name: "Не найдены (2)" })).toHaveAttribute("aria-expanded", "false");
   expect(screen.getByText("Пока не подключается.")).toBeInTheDocument();
   expect(screen.getByText("Нужен доступ из облака.")).toBeInTheDocument();
+});
+
+test("«Отключить» в меню строки спрашивает и убирает подключение", async () => {
+  const user = userEvent.setup();
+  let posted: unknown = null;
+  const seen = async ({ request }: { request: Request }) => {
+    if (request.url.endsWith("/connections/disconnect")) posted = await request.clone().json();
+  };
+  server.events.on("request:start", seen);
+  await renderWithApp(<ConnectionsSection />);
+  const list = await screen.findByRole("list", { name: "Программы на этом компьютере" });
+  const code = within(list).getAllByRole("listitem")[0] as HTMLElement;
+  expect(within(list).getAllByRole("button", { name: /^Ещё: / })).toHaveLength(1);
+  await user.click(within(code).getByRole("button", { name: "Ещё: Claude Code" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Отключить" }));
+  const dialog = await screen.findByRole("dialog", { name: "Отключить Claude Code?" });
+  expect(dialog).toHaveTextContent("amemo уберёт из её настроек только своё. Копия файла останется.");
+  expect(posted).toBeNull();
+  await user.click(within(dialog).getByRole("button", { name: "Отключить" }));
+  expect(await within(code).findByText("Отключено")).toBeInTheDocument();
+  expect(posted).toEqual({ program: "claude-code" });
+  expect(within(code).getByText("Не подключена.")).toBeInTheDocument();
+  expect(within(code).queryByRole("button", { name: "Ещё: Claude Code" })).toBeNull();
+  server.events.removeListener("request:start", seen);
 });
 
 test("«Подключить всё» подключает найденные и называет оставшийся шаг", async () => {
@@ -326,7 +352,7 @@ test("знаки, главное действие и список для мас�
 test("нечего подключать — кнопки «Подключить всё» нет", async () => {
   resetConnections({ programs: [] });
   await renderWithApp(<ConnectionsSection />);
-  expect(await screen.findByText("amemo не нашёл программ, которые можно подключить.")).toBeInTheDocument();
+  expect(await screen.findByText("Программ нет")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Подключить всё" })).toBeNull();
 });
 
@@ -410,7 +436,7 @@ test("своё описание amemo заменяется только по «�
 test("amemo не запускается вместе с системой — одна фраза; не знаем — молчим", async () => {
   resetConnections({ autostart: false });
   await renderWithApp(<ConnectionsSection />);
-  expect(await screen.findByText(/не стартует с системой/)).toBeInTheDocument();
+  expect(await screen.findByText("Автозапуск выключен")).toBeInTheDocument();
 });
 
 test("мастер, открытый вручную, ждёт проверку доступа из облака: быстрое нажатие не пропускает шаг", async () => {
@@ -501,18 +527,18 @@ test("мастер не называет подключённой програм
   expect(within(kimi).queryByText("уже подключена")).toBeNull();
 });
 
-test("мастер: то, что подключит «Принять», идёт первым с пометкой, остальное — приглушено", async () => {
+test("мастер: то, что подключит «Принять», идёт первым с пометкой; ничего не приглушено", async () => {
   server.use(http.get("/api/v1/cloud-access", () => new HttpResponse(null, { status: 404 })));
   await renderWithApp(<ConnectionWizard onClose={() => {}} />);
   const list = await screen.findByRole("list", { name: "Программы на этом компьютере" });
   const items = within(list).getAllByRole("listitem");
   const first = items[0] as HTMLElement;
   expect(within(first).getByText("будет подключена")).toBeInTheDocument();
-  expect(first).toHaveAttribute("data-dim", "false");
+  expect(first).toHaveAttribute("data-will", "true");
   const code = items.find((li) => li.textContent?.includes("Claude Code")) as HTMLElement;
-  expect(code).toHaveAttribute("data-dim", "true");
-  const order = items.map((li) => li.getAttribute("data-dim"));
-  expect(order).toEqual([...order].sort());
+  expect(code).toHaveAttribute("data-will", "false");
+  const order = items.map((li) => li.getAttribute("data-will"));
+  expect(order).toEqual([...order].sort().reverse());
 });
 
 test("«Облачные чаты» — один блок в «Подключениях»: доступ и «Подключить чат» здесь", async () => {
@@ -591,8 +617,7 @@ test("мастер, адрес готов: «Подключить чат» об�
     </>,
   );
   await skipPrograms(user);
-  expect(await screen.findByText("Нажмите, затем начните вход в чате.")).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: /Подключить чат/ }));
+  await user.click(await screen.findByRole("button", { name: /Подключить чат/ }));
   expect(await screen.findByText(/Окно открыто до/)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Открыть «Облачные чаты»" }));
   expect(closed).toBe(true);
@@ -725,7 +750,7 @@ test("мастер, доступ открыт и адрес готов: Escape �
   expect(stopped).toBe(false);
 });
 
-test("строка облачного чата при открытом доступе: «Доступ открыт. Подключите amemo в самом чате.»", async () => {
+test("строка облачного чата при открытом доступе: «Доступ открыт»", async () => {
   resetConnections({
     programs: [
       {
@@ -750,9 +775,11 @@ test("строка облачного чата при открытом дост�
   });
   server.use(http.get("/api/v1/cloud-access", () => new HttpResponse(null, { status: 404 })));
   await renderWithApp(<ConnectionsSection />);
-  expect(await screen.findByText("Доступ открыт. Подключите amemo в самом чате.")).toBeInTheDocument();
+  expect(await screen.findByText("Доступ открыт")).toBeInTheDocument();
+  // the way «Адрес» is not printed: the address stands right above
+  expect(screen.queryByText("Адрес")).toBeNull();
 });
 
 test("итог мастера по-английски не обещает, что чаты уже подключаются: адрес может ещё проверяться", () => {
-  expect(en.connections.wizard.done_cloud).toBe("Cloud chats reach amemo. Close it in Connections.");
+  expect(en.connections.wizard.done_cloud).toBe("Cloud chats reach amemo. Close the access in Connections.");
 });

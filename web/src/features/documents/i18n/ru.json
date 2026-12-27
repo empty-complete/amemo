@@ -1,0 +1,372 @@
+{
+  "docs": {
+    "notice": {
+      "no_copy": "amemo больше не копирует файлы.",
+      "kept": "Прежние копии на месте."
+    },
+    "title": "Документы",
+    "do": {
+      "add": "Добавить",
+      "folder": "Папка",
+      "create": "Создать",
+      "more": "Ещё",
+      "check": "Проверить файлы",
+      "choose": "Выбрать",
+      "correct": "Верно",
+      "remove": "Убрать",
+      "clear": "Снять",
+      "to_record": "В запись"
+    },
+    "empty": "Документов нет.",
+    "added": "Добавлено: {{count}}",
+    "path": "Путь",
+    "identifier": "DOI, ISBN",
+    "old_app": "Обновите приложение.",
+    "file": {
+      "title": "Файл",
+      "info": "{{type}} · {{pages}} с. · {{size}}",
+      "do": {
+        "more": "Ещё",
+        "open": "Открыть",
+        "reveal": "В папке",
+        "ai": "Для AI",
+        "forget": "Забыть текст",
+        "locate": "Указать",
+        "find": "Найти",
+        "keep": "Хранить копию",
+        "drop": "Убрать копию",
+        "another_document": "Ещё документ",
+        "another_file": "Ещё файл",
+        "read": "Читать"
+      },
+      "fingerprint": "Отпечаток",
+      "other": "Это другой файл.",
+      "kept": "Копия сохранена.",
+      "nowhere": "Больше нигде нет."
+    },
+    "jobs": {
+      "read": "Прочитано {{done}} из {{total}}",
+      "failed": "Не прочитано: {{count}}",
+      "do": {
+        "stop": "Стоп",
+        "continue": "Продолжить"
+      }
+    },
+    "filter": {
+      "all": "Все",
+      "drafts": "Черновики",
+      "not_found": "Не найдены",
+      "copy": "С копией",
+      "proposals": "С предложениями",
+      "no_place": "Без места"
+    },
+    "search": "Поиск",
+    "no_card": "Без карточки: {{count}}",
+    "none": "Ничего не нашлось.",
+    "drop": "Перетащите файлы",
+    "held": {
+      "question": "Где лежат файлы?",
+      "do": {
+        "pick": "Указать папку",
+        "save": "Сохранить",
+        "remove": "Удалить"
+      },
+      "narrower": "Укажите папку точнее",
+      "remove_one": "Удалить {{count}} файл?",
+      "remove_few": "Удалить {{count}} файла?",
+      "remove_many": "Удалить {{count}} файлов?",
+      "waiting_one": "Ждут места: {{count}} файл, {{size}}",
+      "waiting_few": "Ждут места: {{count}} файла, {{size}}",
+      "waiting_many": "Ждут места: {{count}} файлов, {{size}}",
+      "remove_other": "Удалить {{count}} файла?",
+      "waiting_other": "Ждут места: {{count}} файла, {{size}}"
+    },
+    "records": "Записи: {{count}}",
+    "role": {
+      "source": "Источник"
+    },
+    "lookup": {
+      "do": {
+        "look": "В сети",
+        "search": "Искать",
+        "right": "Верно",
+        "wrong": "Не то",
+        "accept": "Принять"
+      },
+      "doi": "DOI уйдёт на doi.org и в его реестр.",
+      "arxiv": "Номер уйдёт в arXiv.",
+      "isbn": "ISBN уйдёт в OpenLibrary.",
+      "title": "Название уйдёт в Crossref.",
+      "many_doi_one": "{{count}} DOI уйдёт на doi.org и в его реестр.",
+      "many_doi_few": "{{count}} DOI уйдут на doi.org и в его реестр.",
+      "many_doi_many": "{{count}} DOI уйдут на doi.org и в его реестр.",
+      "many_doi_other": "{{count}} DOI уйдут на doi.org и в его реестр.",
+      "many_arxiv_one": "{{count}} номер уйдёт в arXiv.",
+      "many_arxiv_few": "{{count}} номера уйдут в arXiv.",
+      "many_arxiv_many": "{{count}} номеров уйдут в arXiv.",
+      "many_arxiv_other": "{{count}} номера уйдут в arXiv.",
+      "many_isbn_one": "{{count}} ISBN уйдёт в OpenLibrary.",
+      "many_isbn_few": "{{count}} ISBN уйдут в OpenLibrary.",
+      "many_isbn_many": "{{count}} ISBN уйдут в OpenLibrary.",
+      "many_isbn_other": "{{count}} ISBN уйдут в OpenLibrary.",
+      "many_title_one": "{{count}} название уйдёт в Crossref.",
+      "many_title_few": "{{count}} названия уйдут в Crossref.",
+      "many_title_many": "{{count}} названий уйдут в Crossref.",
+      "many_title_other": "{{count}} названия уйдут в Crossref.",
+      "container": "Документ — часть этого издания.",
+      "asked": "Спрошено {{done}} из {{total}}",
+      "nothing": "Ничего не нашлось.",
+      "busy": "Сервис занят.",
+      "refused": "Не записано: {{count}}.",
+      "refused_mark": "не записано",
+      "offline": "Нет связи."
+    },
+    "text": {
+      "stay": "Цитаты останутся.",
+      "do": {
+        "forget": "Забыть"
+      }
+    },
+    "card": {
+      "draft": "Черновик",
+      "checked": "Проверено",
+      "incomplete": "Неполная: нет года",
+      "do": {
+        "correct": "Верно",
+        "edit": "Править",
+        "fields": "Ещё поля",
+        "save": "Сохранить",
+        "cancel": "Отмена",
+        "add_name": "Добавить",
+        "drop_name": "Убрать"
+      },
+      "reference": "Ссылка",
+      "type": "Тип",
+      "label": "Метка",
+      "latin": "{{field}} латиницей",
+      "name_only": "Известно только имя файла.",
+      "file_away": "Файла здесь нет",
+      "retracted": "Отозвана"
+    },
+    "retract": {
+      "do": {
+        "open": "Отозванные",
+        "check": "Проверить"
+      },
+      "list": "Список скачается с GitLab.",
+      "found": "Отозвано: {{count}}",
+      "source": "Источник: {{source}}",
+      "selected_one": "{{count}} DOI уйдёт в Crossref.",
+      "selected_few": "{{count}} DOI уйдут в Crossref.",
+      "selected_many": "{{count}} DOI уйдут в Crossref.",
+      "selected_other": "{{count}} DOI уйдут в Crossref."
+    },
+    "proposal": {
+      "title": "Предложение",
+      "tags": "Теги: {{count}}",
+      "do": {
+        "accept": "Принять",
+        "no": "Нет",
+        "all": "Принять все"
+      },
+      "origin": {
+        "zotero": "Zotero",
+        "import": "Импорт",
+        "service": "Сеть",
+        "agent": "AI",
+        "pattern": "Образец",
+        "file": "Файл"
+      }
+    },
+    "types": {
+      "article": "Статья",
+      "book": "Книга",
+      "chapter": "Глава",
+      "paper": "Доклад",
+      "standard": "Стандарт",
+      "law": "Закон",
+      "thesis": "Диссертация",
+      "thesis_abstract": "Автореферат",
+      "report": "Отчёт",
+      "patent": "Патент",
+      "catalogue": "Каталог",
+      "drawing": "Чертёж",
+      "letter": "Письмо",
+      "slides": "Слайды",
+      "spreadsheet": "Таблица",
+      "webpage": "Сайт",
+      "document": "Документ"
+    },
+    "field": {
+      "author": "Авторы",
+      "editor": "Редакторы",
+      "translator": "Переводчики",
+      "title": "Название",
+      "title-short": "Короткое название",
+      "container-title": "В издании",
+      "journal": "Журнал",
+      "site": "Сайт",
+      "collection-title": "Серия",
+      "volume": "Том",
+      "issue": "Выпуск",
+      "page": "Страницы",
+      "number-of-pages": "Страниц",
+      "number-of-volumes": "Томов",
+      "edition": "Издание",
+      "issued": "Год",
+      "date": "Дата",
+      "submitted": "Подан",
+      "accessed": "Обращение",
+      "publisher": "Издатель",
+      "organisation": "Организация",
+      "applicant": "Заявитель",
+      "publisher-place": "Место",
+      "number": "Номер",
+      "designation": "Обозначение",
+      "authority": "Страна",
+      "genre": "Вид",
+      "degree": "Степень",
+      "status": "Статус",
+      "event-title": "Событие",
+      "event-place": "Место события",
+      "DOI": "DOI",
+      "ISBN": "ISBN",
+      "ISSN": "ISSN",
+      "URL": "Адрес",
+      "language": "Язык",
+      "abstract": "Аннотация",
+      "note": "Заметка",
+      "keyword": "Ключевые слова",
+      "family": "Фамилия",
+      "given": "Имя"
+    },
+    "find": {
+      "found": "Найдено {{found}} из {{total}}"
+    },
+    "checked": "Не найдено: {{not_found}} · Изменилось: {{changed}}",
+    "pair": {
+      "do": {
+        "edition": "Другая редакция"
+      },
+      "edition_done": "Две редакции одной работы.",
+      "pages": "{{n}} с.",
+      "differ": "Отличие с с. {{n}}"
+    },
+    "request": {
+      "title": "Запросы файлов",
+      "named": "{{client}} просит: {{name}}",
+      "unnamed": "AI просит: {{name}}",
+      "do": {
+        "add": "Добавить",
+        "no": "Нет"
+      }
+    },
+    "selected_one": "Выбран {{count}}",
+    "selected_few": "Выбрано {{count}}",
+    "selected_many": "Выбрано {{count}}",
+    "selected_other": "Выбрано {{count}}",
+    "at_most": "Не больше {{most}}.",
+    "remove": {
+      "title_one": "Убрать {{count}} документ?",
+      "title_few": "Убрать {{count}} документа?",
+      "title_many": "Убрать {{count}} документов?",
+      "title_other": "Убрать {{count}} документа?",
+      "text": "Текст страниц забудется."
+    },
+    "highlights": {
+      "count": "Выделения: {{count}}",
+      "failed": "Zotero не отдал выделения.",
+      "record": "Запись"
+    },
+    "parts": {
+      "pages": "Страницы"
+    },
+    "fill": {
+      "do": {
+        "catalyst": "Каталист",
+        "ask": "Спросить"
+      },
+      "one": "Первые страницы уйдут модели.",
+      "many_one": "Первые страницы {{count}} файла уйдут модели.",
+      "many_few": "Первые страницы {{count}} файлов уйдут модели.",
+      "many_many": "Первые страницы {{count}} файлов уйдут модели.",
+      "many_other": "Первые страницы {{count}} файла уйдут модели."
+    },
+    "copies": {
+      "count_one": "Копии: {{count}} файл, {{size}}",
+      "count_few": "Копии: {{count}} файла, {{size}}",
+      "count_many": "Копии: {{count}} файлов, {{size}}",
+      "count_other": "Копии: {{count}} файла, {{size}}",
+      "do": {
+        "remove": "Убрать копии",
+        "confirm": "Убрать",
+        "cancel": "Отмена"
+      },
+      "will": "Уберём {{count}}.",
+      "nowhere": "Оставим {{count}}.",
+      "drives": "Останутся на дисках: {{drives}}."
+    },
+    "backup": {
+      "do": {
+        "with_files": "С файлами",
+        "make": "Сделать бэкап",
+        "ok": "Понятно"
+      },
+      "outside": "Файлов вне бэкапа: {{count}}",
+      "text": "В бэкапе есть текст документов.",
+      "notice": "Бэкап без файлов: {{count}}."
+    },
+    "export": {
+      "latex": "LaTeX · .bib",
+      "zotero": "Zotero · .json",
+      "ris": "EndNote, Mendeley · .ris",
+      "pandoc": "Pandoc, Obsidian · .json",
+      "paths": "С путями",
+      "changed": "Файл изменён не amemo.",
+      "do": {
+        "export": "Экспорт",
+        "save": "Сохранить",
+        "folder": "В папку",
+        "refresh": "Обновить",
+        "replace": "Заменить",
+        "beside": "Сохранить рядом"
+      }
+    },
+    "import": {
+      "do": {
+        "import": "Импорт",
+        "run": "Импортировать",
+        "undo": "Отменить",
+        "link": "Привязать файлы"
+      },
+      "entries": "Записей: {{count}}",
+      "new": "Новых: {{count}}",
+      "known": "Уже есть: {{count}}",
+      "encoding": "Кодировка",
+      "unread": "Не прочитано: {{count}}",
+      "line": "строка {{line}}",
+      "done": "Добавлено: {{added}} · Предложений: {{proposals}}",
+      "undone": "Отменено",
+      "files": "Файлы: {{found}} из {{count}}",
+      "kept_one": "Отменено. Осталась {{count}} карточка: её уже правили",
+      "kept_few": "Отменено. Остались {{count}} карточки: их уже правили",
+      "kept_many": "Отменено. Остались {{count}} карточек: их уже правили",
+      "kept_other": "Отменено. Остались {{count}} карточки: их уже правили"
+    }
+  },
+  "docs_cloud": {
+    "from": "От: {{name}}",
+    "copies": "У участников могли остаться копии.",
+    "taken": "Автор забрал файл: {{count}}",
+    "by_author": "Сверено у автора",
+    "by_member": "Сверено у участника",
+    "who": "{{name}}, {{date}}",
+    "do": {
+      "take_back": "Забрать файл",
+      "remove": "Убрать",
+      "keep": "Оставить",
+      "attach": "Приложить файлы"
+    },
+    "missing": "Не найдено: {{count}}"
+  }
+}

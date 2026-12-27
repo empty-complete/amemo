@@ -1,14 +1,17 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "service",
-  "description": "The amemo web UI served by amemo serve on 127.0.0.1: window controls, single-use owner-approved document tickets (open, show in folder), external web pages opened in the browser and the native folder dialog of the settings.",
+  "description": "The amemo web UI served by amemo serve on 127.0.0.1: window controls, single-use owner-approved document tickets (open, show in folder), external web pages opened in the browser the native folder dialog of the settings, the dialog of «Добавить» on the documents page (a ticket, never a path) «Обновить» (update now) and the door of the keys folder (key_door), which the addresses of the private key want.",
   "windows": ["main"],
   "remote": { "urls": ["http://127.0.0.1:*/*"] },
   "permissions": [
     "allow-open-document",
+    "allow-key-door",
     "allow-show-document",
     "allow-open-link",
     "allow-pick-folder",
+    "allow-pick-documents",
+    "allow-update-now",
     "core:window:allow-close",
     "core:window:allow-minimize",
     "core:window:allow-toggle-maximize",

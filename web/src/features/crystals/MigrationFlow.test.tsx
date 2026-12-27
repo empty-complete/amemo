@@ -40,7 +40,6 @@ test("the first step offers three apps; Obsidian is chosen, the others change th
       .map((r) => r.getAttribute("value")),
   ).toEqual(["obsidian", "notion", "evernote"]);
   expect(within(apps).getByRole("radio", { name: /Obsidian/ })).toBeChecked();
-  expect(screen.getByText("Папки .obsidian, .trash и .git пропускаются.")).toBeInTheDocument();
   await user.click(within(apps).getByRole("radio", { name: /Notion/ }));
   expect(screen.getByText("Архив выгрузки .zip")).toBeInTheDocument();
   expect(screen.getByLabelText("Архив выгрузки .zip")).toHaveAttribute("accept", ".zip,application/zip");
@@ -102,7 +101,7 @@ test("a Notion folder: the preview names the app and its not-carried kinds", asy
   const user = await openFlow();
   await user.click(screen.getByRole("radio", { name: /Notion/ }));
   await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/Export-1");
-  await user.click(screen.getByRole("button", { name: "Выбрать папку" }));
+  await user.click(screen.getByRole("button", { name: "Дальше" }));
   expect(await screen.findByRole("heading", { name: "Переезд из Notion" })).toBeInTheDocument();
   expect(screen.getByText("2 заметки не пройдут проверку и останутся в Notion")).toBeInTheDocument();
   expect(screen.getByText("Базы данных: виды, формулы и сам CSV")).toBeInTheDocument();
@@ -115,7 +114,7 @@ test("preview with the service's numbers, the name of the new crystal, the run a
   asLocalOwner();
   const user = await openFlow();
   await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/Vault");
-  await user.click(screen.getByRole("button", { name: "Выбрать папку" }));
+  await user.click(screen.getByRole("button", { name: "Дальше" }));
   expect(await screen.findByText("Шаг 2 из 3 · Просмотр")).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "Переезд из Obsidian" })).toBeInTheDocument();
   const notes = screen.getByText("Заметки").closest(".migr__line") as HTMLElement;
@@ -124,6 +123,8 @@ test("preview with the service's numbers, the name of the new crystal, the run a
   expect(notes).not.toHaveTextContent("из");
   expect(screen.getByText("2 заметки не пройдут проверку и останутся в Obsidian")).toBeInTheDocument();
   expect(screen.getByText("Холсты .canvas")).toBeInTheDocument();
+  // the documents of the vault are not copied, so the vault must stay
+  expect(screen.getByText(/На месте: 31/)).toBeInTheDocument();
   expect(screen.getByLabelText("Имя нового кристалла")).toHaveValue("Vault");
   await user.clear(screen.getByLabelText("Имя нового кристалла"));
   await user.type(screen.getByLabelText("Имя нового кристалла"), "основной");
@@ -143,7 +144,7 @@ test("an error says the service's message and offers «Повторить»", as
   asLocalOwner();
   const user = await openFlow();
   await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/нет");
-  await user.click(screen.getByRole("button", { name: "Выбрать папку" }));
+  await user.click(screen.getByRole("button", { name: "Дальше" }));
   const alert = await screen.findByRole("alert");
   expect(alert).toHaveTextContent("Не получилось");
   expect(within(alert).getByRole("button", { name: "Повторить" })).toBeInTheDocument();
@@ -153,7 +154,7 @@ test("a vault without notes: nothing to start, other sources offered", async () 
   asLocalOwner();
   const user = await openFlow();
   await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/пусто");
-  await user.click(screen.getByRole("button", { name: "Выбрать папку" }));
+  await user.click(screen.getByRole("button", { name: "Дальше" }));
   expect(await screen.findByText("В этой папке нет заметок Markdown")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Выбрать другую папку" })).toBeInTheDocument();
   await waitFor(() => expect(screen.queryByRole("button", { name: /^Перенести/ })).not.toBeInTheDocument());
@@ -186,11 +187,11 @@ test("in the desktop app the folder dialog picks the folder and previews it; the
   }
 });
 
-test("a browser has no folder dialog: only the typed path", async () => {
+test("a browser has no folder dialog: «Дальше» goes on with the typed path", async () => {
   asLocalOwner();
   await openFlow();
   expect(await screen.findByLabelText("Папка на этом компьютере")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Выбрать папку" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Дальше" })).toBeDisabled();
 });
 
 test("again into an existing crystal: a taken name leads there; changed and edited notes are listed, edits stay unless ticked", async () => {
@@ -214,7 +215,7 @@ test("again into an existing crystal: a taken name leads there; changed and edit
   try {
     const user = await openFlow();
     await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/Vault");
-    await user.click(screen.getByRole("button", { name: "Выбрать папку" }));
+    await user.click(screen.getByRole("button", { name: "Дальше" }));
     expect(await screen.findByText("Шаг 2 из 3 · Просмотр")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("«Vault» уже есть");
     await user.click(screen.getByRole("button", { name: "Подтянуть изменения в «Vault»" }));
@@ -268,7 +269,7 @@ test("«В существующий» chooses nothing by itself; a crystal witho
   );
   const user = await openFlow();
   await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/Сад");
-  await user.click(screen.getByRole("button", { name: "Выбрать папку" }));
+  await user.click(screen.getByRole("button", { name: "Дальше" }));
   await user.click(await screen.findByRole("radio", { name: "В существующий" }));
   const select = selectTrigger("Кристалл");
   expect(select).toHaveTextContent("Выберите кристалл");
@@ -360,7 +361,7 @@ async function intoLichnoe(into: Record<string, unknown>) {
   );
   const user = await openFlow();
   await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/Рецепты");
-  await user.click(screen.getByRole("button", { name: "Выбрать папку" }));
+  await user.click(screen.getByRole("button", { name: "Дальше" }));
   await user.click(await screen.findByRole("radio", { name: "В существующий" }));
   await choose(user, "Кристалл", "Личное");
   return { user, sent };
@@ -448,7 +449,7 @@ test("a new crystal of notes that are all unchanged in other crystals says so an
   );
   const user = await openFlow();
   await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/Выгрузка");
-  await user.click(screen.getByRole("button", { name: "Выбрать папку" }));
+  await user.click(screen.getByRole("button", { name: "Дальше" }));
   const line = (await screen.findByText("Уже есть в других кристаллах, без изменений")).closest(
     ".migr__line",
   ) as HTMLElement;
@@ -501,7 +502,7 @@ test("the result of a created crystal says which notes were kept and why others 
   );
   const user = await openFlow();
   await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/Сад");
-  await user.click(screen.getByRole("button", { name: "Выбрать папку" }));
+  await user.click(screen.getByRole("button", { name: "Дальше" }));
   await user.click(await screen.findByRole("button", { name: "Перенести 208 заметок" }));
   expect(await screen.findByText("Кристалл «Сад» создан")).toBeInTheDocument();
   expect(screen.getByText("1 запись осталась как есть: изменена в amemo")).toBeInTheDocument();
@@ -523,7 +524,7 @@ test("the result of a run into an existing crystal says the changes were moved a
   });
   const user = await openFlow();
   await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/Vault");
-  await user.click(screen.getByRole("button", { name: "Выбрать папку" }));
+  await user.click(screen.getByRole("button", { name: "Дальше" }));
   await user.click(await screen.findByRole("button", { name: "Подтянуть изменения в «Vault»" }));
   await user.click(await screen.findByRole("button", { name: "Подтянуть 8 изменений" }));
   expect(
@@ -537,7 +538,7 @@ test("«Новый кристалл» goes back to the name", async () => {
   asLocalOwner();
   const user = await openFlow();
   await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/Сад");
-  await user.click(screen.getByRole("button", { name: "Выбрать папку" }));
+  await user.click(screen.getByRole("button", { name: "Дальше" }));
   await user.click(await screen.findByRole("radio", { name: "В существующий" }));
   await choose(user, "Кристалл", "Основной");
   expect(await screen.findByRole("region", { name: "Что изменится" })).toBeInTheDocument();
@@ -556,9 +557,9 @@ test("a desktop shell that refuses the dialog hides it and asks to type the path
     const user = await openFlow();
     await user.click(await screen.findByRole("button", { name: "Выбрать папку" }));
     expect(await screen.findByText("Окно выбора не открылось: впишите путь.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Выбрать папку" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Дальше" })).toBeDisabled();
     await user.type(screen.getByLabelText("Папка на этом компьютере"), "/home/sample/Vault");
-    expect(screen.getByRole("button", { name: "Выбрать папку" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Дальше" })).toBeEnabled();
   } finally {
     vi.unstubAllGlobals();
   }
@@ -599,7 +600,7 @@ test("a new crystal tells which records of other crystals the notes with amemo_i
   );
   const user = await openFlow();
   await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/Выгрузка");
-  await user.click(screen.getByRole("button", { name: "Выбрать папку" }));
+  await user.click(screen.getByRole("button", { name: "Дальше" }));
   const line = (await screen.findByText("Изменятся в других кристаллах")).closest(
     ".migr__line",
   ) as HTMLElement;
@@ -627,7 +628,7 @@ test("«Продолжить перенос» continues the same run: the servic
   try {
     const user = await openFlow();
     await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/Сад");
-    await user.click(screen.getByRole("button", { name: "Выбрать папку" }));
+    await user.click(screen.getByRole("button", { name: "Дальше" }));
     await user.click(await screen.findByRole("button", { name: "Перенести 208 заметок" }));
     await user.click(await screen.findByRole("button", { name: "Остановить" }));
     await user.click(await screen.findByRole("button", { name: "Продолжить перенос" }));

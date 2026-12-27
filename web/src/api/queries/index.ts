@@ -15,7 +15,13 @@ export interface RecordFilter {
   crystal?: string;
   /** Whose records by current writer; library — all but Catalyst's own notes (the library tree). */
   author?: TreeAuthor;
+  /** Records with another version in a cloud crystal, by its state (the filter «Версии»). */
+  versions?: VersionsRow;
 }
+
+/** The rows of a crystal's summary of versions, also the filter «Версии» of Records. */
+export type VersionsRow = "newer" | "mine_newer" | "sets_only" | "look" | "kept" | "equal";
+export const VERSIONS_ROWS: VersionsRow[] = ["newer", "mine_newer", "sets_only", "look", "kept", "equal"];
 
 /** The author filter of the library tree and its lists (AuthorScope of the API). */
 export type TreeAuthor = Scope | "library" | "memory";
@@ -31,6 +37,7 @@ export function recordQuery(folder: string | null, f: RecordFilter) {
     ...(f.about ? { about: f.about } : {}),
     ...(f.crystal ? { crystal: f.crystal } : {}),
     ...(f.author && f.author !== "all" ? { author: f.author } : {}),
+    ...(f.versions ? { versions: f.versions } : {}),
   };
 }
 
@@ -92,10 +99,11 @@ export const q = {
       queryKey: ["updates"],
       queryFn: async () => data(await api.GET("/updates")),
     }),
-  base: () =>
+  /** crystal: the counts and the name of one crystal («О кристалле»); without it every crystal. */
+  base: (crystal?: string | null) =>
     queryOptions({
-      queryKey: ["base"],
-      queryFn: async () => data(await api.GET("/base")),
+      queryKey: ["base", crystal ?? null],
+      queryFn: async () => data(await api.GET("/base", { params: { query: crystal ? { crystal } : {} } })),
       refetchInterval: 60_000,
     }),
   /** The folder tree; view — one crystal's tree and the author filter of its counts (the library). */
@@ -277,11 +285,22 @@ export const q = {
     }),
   /** Подсказки при наборе: часть названия без учёта регистра (/suggest), пустой текст — последние записи.
    * Форма — как у выдачи поиска (items с ref, label, kind / entity_class), чтобы поля и окна не менялись. */
-  pick: (target: "atom" | "entity", text: string, limit = 8, kind?: string) =>
+  pick: (target: "atom" | "entity", text: string, limit = 8, kind?: string, crystal?: string | null) =>
     queryOptions({
-      queryKey: ["pick", target, text, ...(limit === 8 ? [] : [limit]), ...(kind ? [kind] : [])],
+      queryKey: [
+        "pick",
+        target,
+        text,
+        ...(limit === 8 ? [] : [limit]),
+        ...(kind ? [kind] : []),
+        ...(crystal ? [{ crystal }] : []),
+      ],
       queryFn: async () => {
-        const list = data(await api.GET("/suggest", { params: { query: { q: text, target, limit, kind } } }));
+        const list = data(
+          await api.GET("/suggest", {
+            params: { query: { q: text, target, limit, kind, crystal: crystal ?? undefined } },
+          }),
+        );
         return {
           items: list.map((x) => ({
             ref: x.ref,
@@ -472,3 +491,6 @@ export const q = {
 /** Адрес файла версии — для pdf.js и «Открыть файл». */
 export const contentUrl = (id: string, n: number) =>
   `${globalThis.location?.origin ?? ""}/api/v1/objects/${encodeURIComponent(id)}/versions/${n}/content`;
+
+/** Адрес вложения заметки: документ, изменённый на своём месте после записи, открывается таким, какой он сейчас. */
+export const attachmentUrl = (id: string, n: number) => `${contentUrl(id, n)}?now=1`;

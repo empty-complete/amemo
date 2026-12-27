@@ -1,0 +1,372 @@
+{
+  "docs": {
+    "notice": {
+      "no_copy": "amemo no longer copies files.",
+      "kept": "Earlier copies are in place."
+    },
+    "title": "Documents",
+    "do": {
+      "add": "Add",
+      "folder": "Folder",
+      "create": "Create",
+      "more": "More",
+      "check": "Check files",
+      "choose": "Choose",
+      "correct": "Correct",
+      "remove": "Remove",
+      "clear": "Clear",
+      "to_record": "To record"
+    },
+    "empty": "No documents.",
+    "added": "Added: {{count}}",
+    "path": "Path",
+    "identifier": "DOI, ISBN",
+    "old_app": "Update the app.",
+    "file": {
+      "title": "File",
+      "info": "{{type}} · {{pages}} pp. · {{size}}",
+      "do": {
+        "more": "More",
+        "open": "Open",
+        "reveal": "In folder",
+        "ai": "For AI",
+        "forget": "Forget text",
+        "locate": "Locate",
+        "find": "Find",
+        "keep": "Keep copy",
+        "drop": "Remove copy",
+        "another_document": "Another document",
+        "another_file": "Another file",
+        "read": "Read"
+      },
+      "fingerprint": "Fingerprint",
+      "other": "This is another file.",
+      "kept": "Copy kept.",
+      "nowhere": "Not found anywhere else."
+    },
+    "jobs": {
+      "read": "Read {{done}} of {{total}}",
+      "failed": "Not read: {{count}}",
+      "do": {
+        "stop": "Stop",
+        "continue": "Continue"
+      }
+    },
+    "filter": {
+      "all": "All",
+      "drafts": "Drafts",
+      "not_found": "Not found",
+      "copy": "With copy",
+      "proposals": "With proposals",
+      "no_place": "No place"
+    },
+    "search": "Search",
+    "no_card": "Without a card: {{count}}",
+    "none": "Nothing found.",
+    "drop": "Drop files here",
+    "held": {
+      "question": "Where are the files?",
+      "do": {
+        "pick": "Pick folder",
+        "save": "Save",
+        "remove": "Delete"
+      },
+      "narrower": "Name a narrower folder",
+      "remove_one": "Delete {{count}} file?",
+      "remove_other": "Delete {{count}} files?",
+      "waiting_one": "Waiting for a place: {{count}} file, {{size}}",
+      "waiting_other": "Waiting for a place: {{count}} files, {{size}}",
+      "remove_few": "Delete {{count}} files?",
+      "remove_many": "Delete {{count}} files?",
+      "waiting_few": "Waiting for a place: {{count}} files, {{size}}",
+      "waiting_many": "Waiting for a place: {{count}} files, {{size}}"
+    },
+    "records": "Records: {{count}}",
+    "role": {
+      "source": "Source"
+    },
+    "lookup": {
+      "do": {
+        "look": "Look up",
+        "search": "Search",
+        "right": "Correct",
+        "wrong": "Not this",
+        "accept": "Accept"
+      },
+      "doi": "The DOI goes to doi.org and its registry.",
+      "arxiv": "The id goes to arXiv.",
+      "isbn": "The ISBN goes to OpenLibrary.",
+      "title": "The title goes to Crossref.",
+      "many_doi_one": "{{count}} DOI goes to doi.org and its registry.",
+      "many_doi_few": "{{count}} DOIs go to doi.org and its registry.",
+      "many_doi_many": "{{count}} DOIs go to doi.org and its registry.",
+      "many_doi_other": "{{count}} DOIs go to doi.org and its registry.",
+      "many_arxiv_one": "{{count}} id goes to arXiv.",
+      "many_arxiv_few": "{{count}} ids go to arXiv.",
+      "many_arxiv_many": "{{count}} ids go to arXiv.",
+      "many_arxiv_other": "{{count}} ids go to arXiv.",
+      "many_isbn_one": "{{count}} ISBN goes to OpenLibrary.",
+      "many_isbn_few": "{{count}} ISBNs go to OpenLibrary.",
+      "many_isbn_many": "{{count}} ISBNs go to OpenLibrary.",
+      "many_isbn_other": "{{count}} ISBNs go to OpenLibrary.",
+      "many_title_one": "{{count}} title goes to Crossref.",
+      "many_title_few": "{{count}} titles go to Crossref.",
+      "many_title_many": "{{count}} titles go to Crossref.",
+      "many_title_other": "{{count}} titles go to Crossref.",
+      "container": "The document is part of this publication.",
+      "asked": "Asked {{done}} of {{total}}",
+      "nothing": "Nothing found.",
+      "busy": "The service is busy.",
+      "refused": "Not written: {{count}}.",
+      "refused_mark": "not written",
+      "offline": "No connection."
+    },
+    "text": {
+      "stay": "Quotes will stay.",
+      "do": {
+        "forget": "Forget"
+      }
+    },
+    "card": {
+      "draft": "Draft",
+      "checked": "Checked",
+      "incomplete": "Incomplete: no year",
+      "do": {
+        "correct": "Correct",
+        "edit": "Edit",
+        "fields": "More fields",
+        "save": "Save",
+        "cancel": "Cancel",
+        "add_name": "Add",
+        "drop_name": "Remove"
+      },
+      "reference": "Reference",
+      "type": "Type",
+      "label": "Cite label",
+      "latin": "{{field}} in Latin script",
+      "name_only": "Only the file name is known.",
+      "file_away": "File is not here",
+      "retracted": "Retracted"
+    },
+    "retract": {
+      "do": {
+        "open": "Retracted",
+        "check": "Check"
+      },
+      "list": "The list comes from GitLab.",
+      "found": "Retracted: {{count}}",
+      "source": "Source: {{source}}",
+      "selected_one": "{{count}} DOI goes to Crossref.",
+      "selected_few": "{{count}} DOIs go to Crossref.",
+      "selected_many": "{{count}} DOIs go to Crossref.",
+      "selected_other": "{{count}} DOIs go to Crossref."
+    },
+    "proposal": {
+      "title": "Proposal",
+      "tags": "Tags: {{count}}",
+      "do": {
+        "accept": "Accept",
+        "no": "No",
+        "all": "Accept all"
+      },
+      "origin": {
+        "zotero": "Zotero",
+        "import": "Import",
+        "service": "Network",
+        "agent": "AI",
+        "pattern": "Pattern",
+        "file": "File"
+      }
+    },
+    "types": {
+      "article": "Article",
+      "book": "Book",
+      "chapter": "Chapter",
+      "paper": "Paper",
+      "standard": "Standard",
+      "law": "Law",
+      "thesis": "Thesis",
+      "thesis_abstract": "Thesis abstract",
+      "report": "Report",
+      "patent": "Patent",
+      "catalogue": "Catalogue",
+      "drawing": "Drawing",
+      "letter": "Letter",
+      "slides": "Slides",
+      "spreadsheet": "Spreadsheet",
+      "webpage": "Web page",
+      "document": "Document"
+    },
+    "field": {
+      "author": "Authors",
+      "editor": "Editors",
+      "translator": "Translators",
+      "title": "Title",
+      "title-short": "Short title",
+      "container-title": "Published in",
+      "journal": "Journal",
+      "site": "Website",
+      "collection-title": "Series",
+      "volume": "Volume",
+      "issue": "Issue",
+      "page": "Pages",
+      "number-of-pages": "Page count",
+      "number-of-volumes": "Volumes",
+      "edition": "Edition",
+      "issued": "Year",
+      "date": "Date",
+      "submitted": "Filed",
+      "accessed": "Accessed",
+      "publisher": "Publisher",
+      "organisation": "Organisation",
+      "applicant": "Applicant",
+      "publisher-place": "Place",
+      "number": "Number",
+      "designation": "Designation",
+      "authority": "Country",
+      "genre": "Kind",
+      "degree": "Degree",
+      "status": "Status",
+      "event-title": "Event",
+      "event-place": "Event place",
+      "DOI": "DOI",
+      "ISBN": "ISBN",
+      "ISSN": "ISSN",
+      "URL": "Address",
+      "language": "Language",
+      "abstract": "Abstract",
+      "note": "Note",
+      "keyword": "Keywords",
+      "family": "Family name",
+      "given": "Given name"
+    },
+    "find": {
+      "found": "Found {{found}} of {{total}}"
+    },
+    "checked": "Not found: {{not_found}} · Changed: {{changed}}",
+    "pair": {
+      "do": {
+        "edition": "Another edition"
+      },
+      "edition_done": "Two editions of one work.",
+      "pages": "{{n}} pp.",
+      "differ": "They differ from p. {{n}}"
+    },
+    "request": {
+      "title": "File requests",
+      "named": "{{client}} asks for: {{name}}",
+      "unnamed": "AI asks for: {{name}}",
+      "do": {
+        "add": "Add",
+        "no": "No"
+      }
+    },
+    "selected_one": "{{count}} selected",
+    "selected_other": "{{count}} selected",
+    "at_most": "At most {{most}}.",
+    "remove": {
+      "title_one": "Remove {{count}} document?",
+      "title_other": "Remove {{count}} documents?",
+      "text": "Page text will be forgotten.",
+      "title_few": "Remove {{count}} documents?",
+      "title_many": "Remove {{count}} documents?"
+    },
+    "selected_few": "{{count}} selected",
+    "selected_many": "{{count}} selected",
+    "highlights": {
+      "count": "Highlights: {{count}}",
+      "failed": "Zotero gave no highlights.",
+      "record": "Record"
+    },
+    "parts": {
+      "pages": "Pages"
+    },
+    "fill": {
+      "do": {
+        "catalyst": "Catalyst",
+        "ask": "Ask"
+      },
+      "one": "First pages go to the model.",
+      "many_one": "First pages of {{count}} file go to the model.",
+      "many_few": "First pages of {{count}} files go to the model.",
+      "many_many": "First pages of {{count}} files go to the model.",
+      "many_other": "First pages of {{count}} files go to the model."
+    },
+    "copies": {
+      "count_one": "Copies: {{count}} file, {{size}}",
+      "count_other": "Copies: {{count}} files, {{size}}",
+      "count_few": "Copies: {{count}} files, {{size}}",
+      "count_many": "Copies: {{count}} files, {{size}}",
+      "do": {
+        "remove": "Remove copies",
+        "confirm": "Remove",
+        "cancel": "Cancel"
+      },
+      "will": "{{count}} will be removed.",
+      "nowhere": "{{count}} will stay.",
+      "drives": "They stay on drives: {{drives}}."
+    },
+    "backup": {
+      "do": {
+        "with_files": "With files",
+        "make": "Back up",
+        "ok": "Got it"
+      },
+      "outside": "Files outside the backup: {{count}}",
+      "text": "The backup holds document text.",
+      "notice": "Backup without files: {{count}}."
+    },
+    "export": {
+      "latex": "LaTeX · .bib",
+      "zotero": "Zotero · .json",
+      "ris": "EndNote, Mendeley · .ris",
+      "pandoc": "Pandoc, Obsidian · .json",
+      "paths": "With paths",
+      "changed": "The file was changed elsewhere.",
+      "do": {
+        "export": "Export",
+        "save": "Save",
+        "folder": "To folder",
+        "refresh": "Refresh",
+        "replace": "Replace",
+        "beside": "Save beside"
+      }
+    },
+    "import": {
+      "do": {
+        "import": "Import",
+        "run": "Import",
+        "undo": "Undo",
+        "link": "Link files"
+      },
+      "entries": "Entries: {{count}}",
+      "new": "New: {{count}}",
+      "known": "Known: {{count}}",
+      "encoding": "Encoding",
+      "unread": "Not read: {{count}}",
+      "line": "line {{line}}",
+      "done": "Added: {{added}} · Proposals: {{proposals}}",
+      "undone": "Undone",
+      "files": "Files: {{found}} of {{count}}",
+      "kept_one": "Undone. {{count}} card stays: it was edited since",
+      "kept_other": "Undone. {{count}} cards stay: they were edited since",
+      "kept_few": "Undone. {{count}} cards stay: they were edited since",
+      "kept_many": "Undone. {{count}} cards stay: they were edited since"
+    }
+  },
+  "docs_cloud": {
+    "from": "From: {{name}}",
+    "copies": "Members may still have copies.",
+    "taken": "The author took back: {{count}}",
+    "by_author": "Checked by the author",
+    "by_member": "Checked by a member",
+    "who": "{{name}}, {{date}}",
+    "do": {
+      "take_back": "Take back",
+      "remove": "Remove",
+      "keep": "Keep",
+      "attach": "Attach files"
+    },
+    "missing": "Not found: {{count}}"
+  }
+}

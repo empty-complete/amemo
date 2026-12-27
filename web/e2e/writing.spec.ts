@@ -78,7 +78,7 @@ test("правка своей записи: заголовок → новая р
   await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
   await page.waitForTimeout(WINDOW);
   await expect(page.getByRole("heading", { level: 1, name: "Проверить мачту после бури" })).toBeVisible();
-  await expect(page.getByText("ревизия 2")).toBeVisible();
+  await expect(page.getByText("версия 2")).toBeVisible();
 });
 
 test("правка: «Суть» — строка свойств; правая кнопка на выделении — меню оформления", async ({ page }) => {
@@ -108,6 +108,38 @@ test("правка: «Суть» — строка свойств; правая �
   await expect(page.locator(".prose strong", { hasText: "проверить растяжки" })).toBeVisible();
 });
 
+test("«Записать» is in view over a long text and covers none of it (spec-27 live-7)", async ({
+  page,
+  isMobile,
+}) => {
+  if (isMobile) await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto(`./atom/${N1}`);
+  await page.getByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }).click();
+  const body = page.getByRole("textbox", { name: "Текст записи" });
+  await setEditorText(body, Array.from({ length: 80 }, (_, i) => `строка ${i + 1}`).join("\n"));
+  const foot = page.locator(".editor__foot--stick");
+  const save = foot.getByRole("button", { name: "Записать" });
+  // the cursor stands at the end of the text, and its line above the foot
+  const last = body.getByText("строка 80", { exact: true });
+  const clear = async () => {
+    const [line, bar] = [await last.boundingBox(), await foot.boundingBox()];
+    return !!line && !!bar && line.y + line.height <= bar.y;
+  };
+  await expect.poll(clear).toBe(true);
+  await expect(save).toBeInViewport({ ratio: 1 });
+  // at the beginning of the text too, with no line of it under the foot
+  await page.getByRole("textbox", { name: "Заголовок" }).focus();
+  await expect(page.getByRole("textbox", { name: "Заголовок" })).toBeInViewport();
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await save.click({ trial: true });
+  const below = await foot.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    return !!document.elementFromPoint(box.left + 24, box.bottom + 4)?.closest(".cm-editor");
+  });
+  expect(below).toBe(false);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
 test("живой предпросмотр: разметка скрыта вне строки с курсором", async ({ page }) => {
   await page.goto(`./atom/${N1}`);
   await page.getByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }).click();
@@ -123,22 +155,27 @@ test("живой предпросмотр: разметка скрыта вне 
   await expect(body).not.toContainText("## ");
 });
 
-test("история: сравнить прежнюю ревизию с текущей и вернуть её новой ревизией", async ({ page }) => {
+test("версии: значок открывает экран, точка показывает отличие от текущей", async ({ page, isMobile }) => {
   await page.goto(`./atom/${N1}`);
   await page.getByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }).click();
   await page.getByRole("textbox", { name: "Заголовок" }).fill("Проверить мачту после бури");
   await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
   await page.waitForTimeout(WINDOW);
   await expect(page.getByRole("heading", { level: 1, name: "Проверить мачту после бури" })).toBeVisible();
-  await page.getByRole("button", { name: "История" }).click();
-  await page.getByRole("button", { name: "Сравнить с текущей" }).first().click();
-  await expect(page.locator(".hist del, .hist ins").first()).toBeVisible();
-  await page.getByRole("button", { name: "Вернуть эту ревизию" }).first().click();
-  await page.waitForTimeout(WINDOW);
-  await expect(
-    page.getByRole("heading", { level: 1, name: "Проверить крепление мачты после ветра" }),
-  ).toBeVisible();
-  await expect(page.getByText("ревизия 3")).toBeVisible();
+  await page
+    .getByRole("button", { name: /^Версии/ })
+    .first()
+    .click();
+  await expect(page).toHaveURL(/view=versions/);
+  const list = page.getByRole("listbox", { name: "Версии" });
+  await expect(list.getByRole("option").first()).toBeVisible();
+  await list.getByRole("option").last().click();
+  await expect(page.locator(".vpane__h")).toBeVisible();
+  // on a phone the pane covers the list: back to the list first
+  if (isMobile) await page.getByRole("button", { name: "К списку" }).click();
+  // Esc in the list returns to the record
+  await list.getByRole("option").last().press("Escape");
+  await expect(page).not.toHaveURL(/view=versions/);
 });
 
 test("запись модели — «Поставить на проверку» из меню «Ещё»", async ({ page }) => {
@@ -225,10 +262,10 @@ test("перенос в папку сохраняется, даже если с�
   const move = async () => {
     await page.goto(`./atom/${N1}`);
     await page.getByRole("button", { name: "Ещё" }).click();
-    await page.getByRole("menuitem", { name: "Переместить в папку" }).click();
+    await page.getByRole("menuitem", { name: "Перенести в папку" }).click();
     await page.getByRole("radio", { name: "Архив" }).check({ force: true });
     const done = page.waitForResponse((r) => r.request().method() === "PATCH" && r.url().endsWith("/folder"));
-    await page.getByRole("dialog").getByRole("button", { name: "Переместить в папку" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Перенести в папку" }).click();
     await expect(page.getByText("Перенесено в «Архив»")).toBeVisible();
     await done;
   };
@@ -239,9 +276,9 @@ test("перенос в папку сохраняется, даже если с�
   await expect(inArchive()).toBeVisible();
   await page.goto(`./atom/${N1}`);
   await page.getByRole("button", { name: "Ещё" }).click();
-  await page.getByRole("menuitem", { name: "Переместить в папку" }).click();
+  await page.getByRole("menuitem", { name: "Перенести в папку" }).click();
   await page.getByRole("radio", { name: "Без папки" }).check({ force: true });
-  await page.getByRole("dialog").getByRole("button", { name: "Переместить в папку" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Перенести в папку" }).click();
   const back = page.waitForResponse(
     (r) => r.request().method() === "PATCH" && r.request().postData()?.includes("Архив") === true,
   );

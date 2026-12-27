@@ -95,6 +95,25 @@
 .thought-composer[data-scene] .dictation__cancel {
   visibility: hidden;
 }
+/* the faded status and cancel leave the flow, so they never wrap the row and push the microphone */
+.thought-composer[data-scene] .dictation {
+  position: relative;
+  flex-wrap: nowrap;
+}
+.thought-composer[data-scene] .dictation > :not(.dictation__micwrap) {
+  position: absolute;
+  inset-inline-start: 0;
+  top: 0;
+  white-space: nowrap;
+}
+/* what is below the card (receipt, recent records) fades while the scene lies over it */
+.thought-composer ~ * {
+  transition: opacity 0.28s ease;
+}
+.thought-composer[data-scene] ~ * {
+  opacity: 0;
+  pointer-events: none;
+}
 /* the scene grows over what is below the card: the card is lifted above it, its own size does not change */
 .thought-composer[data-scene] {
   z-index: 6;
@@ -175,16 +194,26 @@
 .fx-scene__ring canvas {
   display: block;
 }
+/* up to two lines; when the words run longer the oldest go out at the top, the newest stay seen */
 .fx-scene__text {
   position: absolute;
   left: 72px;
   right: 72px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  max-height: 48px;
   margin: 0;
   overflow: hidden;
   color: var(--foreground);
   font-size: var(--t-body, 1rem);
   line-height: 24px;
   text-align: center;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+}
+@media (max-width: 40rem) {
+  /* the microphone takes 52px of the corner; the text keeps clear of it on both sides */
+  .fx-scene__text {
+    left: 56px;
+    right: 56px;
+  }
 }

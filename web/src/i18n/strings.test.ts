@@ -1,5 +1,6 @@
 // Every string bundle of the interface, the lazy ones included: the same keys in ru and en, no word from the «do not
 // write» column of glossary.json, no Russian in an English text, no English sentence in a Russian one, no long text.
+import chat from "../../../amemo/agents/glossary.json";
 import glossary from "./glossary.json";
 
 type Bundle = { default: object };
@@ -48,11 +49,38 @@ test("no word from the «do not write» column of the glossary", () => {
   expect(hits).toEqual([]);
 });
 
+// the chat's own words (term tips, «Вопросы», first questions) live outside the bundles and keep the same rules
+const chatTexts = (l: "ru" | "en") => [
+  ...chat.terms.flatMap((term) => [term[l].what, term[l].use]),
+  ...chat.questions.flatMap((question) => [question[l].q, question[l].a]),
+  ...Object.values(chat.starters).map((s) => s[l]),
+];
+
+test("the chat's glossary uses no word from the «do not write» column and no other language", () => {
+  const hits = glossary.terms.flatMap((term) =>
+    (["ru", "en"] as const).flatMap((l) =>
+      term.do_not_write[l].flatMap((source) =>
+        chatTexts(l)
+          .filter((text) => new RegExp(source, "iu").test(text))
+          .map((text) => `${term.id}: ${text}`),
+      ),
+    ),
+  );
+  expect(hits).toEqual([]);
+  expect(chatTexts("en").filter((text) => /[А-Яа-яЁё]/.test(text))).toEqual([]);
+});
+
+test("the chat's glossary explains the words of the cloud", () => {
+  expect(chat.terms.map((term) => term.id)).toEqual(
+    expect.arrayContaining(["cloud_crystal", "provider", "account", "exchange"]),
+  );
+});
+
 test("no Russian in English bundles, no English sentence in Russian ones", () => {
   const hits = files.flatMap((file) =>
     flat((bundles[file] as Bundle).default)
       .filter(([key, text]) => {
-        if (lang(file) === "en") return /[А-Яа-яЁё]/.test(text) && !key.startsWith("lang.");
+        if (lang(file) === "en") return /[А-Яа-яЁё]/.test(text) && !/^(lang|refs\.languages)\./.test(key);
         if (RU_LATIN_KEYS.has(key)) return false;
         // placeholders, commands of the terminal, paths and file names are not words of a sentence
         const words = text
@@ -103,87 +131,19 @@ test("a text with id does not say key", () => {
   expect(hits).toEqual([]);
 });
 
-/**
- * No new text says «агент» or agent: on the screen it is «AI» (people-network-shared, sections 6 and 9). These keys
- * said it before the rule; the list only gets shorter.
- */
-const AGENT_WORD = /агент|agent/iu;
-const AGENT_OLD = new Set([
-  "agents.codexNote",
-  "agents.lead",
-  "agents.title",
-  "bundles.from",
-  "carousel.review",
-  "changes.model",
-  "chat.activity.disconnected",
-  "chat.errors.client_error",
-  "chat.errors.timeout",
-  "crystals.project_unbind_confirm",
-  "crystals.projects_empty",
-  "crystals.projects_intro",
-  "crystals.purpose_agent_inbox",
-  "done.find",
-  "done.write",
-  "edit.summary_ph",
-  "error.code.agent_bad_output",
-  "error.code.agent_failed",
-  "error.code.agent_limit",
-  "error.code.agent_missing",
-  "error.code.agent_signed_out",
-  "error.code.agent_timeout",
-  "error.code.bad_agent",
-  "error.code.executor_unsupported",
-  "error.code.task_claimed",
-  "install.stages.agents",
-  "join.token_once",
-  "keeper.destination_agent_inbox",
-  "keeper.destination_agent_inbox_hint",
-  "keeper.pick",
-  "kind.by_agents",
-  "kind.change_keeps",
-  "kind.open",
-  "kind.pinned",
-  "kind.suggestions",
-  "kind.unpin",
-  "lang.lead",
-  "linkhistory.withdraw_hint",
-  "maintenance.reason.auth_required",
-  "maintenance.reason.cancelled",
-  "maintenance.reason.client_error",
-  "maintenance.reason.executor_incompatible",
-  "maintenance.reason.executor_missing",
-  "maintenance.reason.executor_unsupported",
-  "maintenance.reason.exit",
-  "maintenance.reason.killed",
-  "maintenance.reason.output_undecodable",
-  "maintenance.reason.spawn_failed",
-  "maintenance.reason.timeout",
-  "maintenance.reason.usage_limit",
-  "map.empty_agents",
-  "record.agent_view",
-  "record.hint.summary",
-  "record.mode_agent",
-  "roles.author_agent",
-  "roles.scope_agents",
-  "search.authorAgent",
-  "search.scope_agents",
-  "source.ask_agent",
-  "source.task_open",
-  "source.task_set",
-  "start.paused.lead",
-]);
+/** On screen the word for an agent is «AI» (people-network-shared, section 9): no «агент» or agent in any text.
+ * Kept on purpose: placeholders ({{agent}}) and the names of programs' files (AGENTS.md). The list of old texts with
+ * the word is empty and stays empty. */
+const AGENT_WORD = /агент|\bagents?\b/iu;
+const AGENT_KEPT = /\{\{agent\}\}|AGENTS\.md/g;
 
-test("no new text says agent", () => {
-  const hits = files.flatMap((file) =>
-    flat((bundles[file] as Bundle).default)
-      .filter(([key, text]) => AGENT_WORD.test(text) && !AGENT_OLD.has(key))
-      .map(([key, text]) => `${file} ${key}: ${text}`),
-  );
+test("no text says «агент» or agent", () => {
+  const hits = files
+    .filter((file) => !file.endsWith("/glossary.json"))
+    .flatMap((file) =>
+      flat((bundles[file] as Bundle).default)
+        .filter(([, text]) => AGENT_WORD.test(text.replace(AGENT_KEPT, "")))
+        .map(([key, text]) => `${file} ${key}: ${text}`),
+    );
   expect(hits).toEqual([]);
-});
-
-test("every old key with agent still says it", () => {
-  const texts = files.flatMap((file) => flat((bundles[file] as Bundle).default));
-  const still = new Set(texts.filter(([, text]) => AGENT_WORD.test(text)).map(([key]) => key));
-  expect([...AGENT_OLD].filter((key) => !still.has(key))).toEqual([]);
 });

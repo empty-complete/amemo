@@ -5,6 +5,7 @@ name: readme-shots
 on:
   workflow_dispatch:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "tools/seed_sample*.py"
       - "tools/sample_en/**"
@@ -26,6 +27,7 @@ permissions:
 
 jobs:
   shots:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -43,7 +45,7 @@ jobs:
             prompt: Какая погрешность у В-2 у верхнего края шкалы? Со ссылкой на источник.
     services:
       db:
-        image: pgvector/pgvector:0.8.1-pg18
+        image: pgvector/pgvector:0.8.7-pg18
         env: {POSTGRES_DB: test, POSTGRES_USER: test, POSTGRES_PASSWORD: test}
         ports: ["5432:5432"]
         options: >-

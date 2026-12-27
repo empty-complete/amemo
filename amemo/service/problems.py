@@ -29,6 +29,7 @@ from starlette.responses import JSONResponse
 
 from .. import api, binding, bundle, db, embed, graph_roles, link_review, mine, objects, records, review, tasks, \
     sync, sync_docs, team, updates, vocab
+from .. import remote as remote_mod
 from ..canon import CanonError
 from ..check import CheckError
 from ..crystals import CrystalError
@@ -75,6 +76,7 @@ CODE_TITLES = {"read_only": "Read only", "snapshot_stale": "The graph changed", 
                "binding_invalid": "The binding file cannot be read",
                "folder_missing": "No such folder", "not_a_repository": "Not a git repository",
                "identity_mismatch": "The invitation is for another person",
+               "hidden_character": "The name has a hidden character",
                "last_admin": "The last administrator stays", "off_in_team": "Off on a team server",
                "too_many_requests": "Too many attempts", "team_restart": "Restart the service",
                "not_initialised": "Not a team server",
@@ -99,10 +101,12 @@ TAG = {"not_found": (404, "tag_not_found"), "exists": (409, "tag_exists"), "inva
 MINE = {"exists": (409, "template_exists"), "in_use": (409, "template_in_use"), "invalid": (422, "template_invalid"),
         "not_found": (404, "not_found"), "forbidden": (403, "forbidden")}
 OBJECT = {"too_large": (413, "too_large"), "not_found": (404, "not_found"), "invalid": (400, "bad_request"),
+          "not_sent": (404, "not_sent"), "not_downloaded": (409, "not_downloaded"),
           "path_taken": (409, "object_path_taken"), "docs_unavailable": (503, "docs_unavailable")}
 TASK = {"not_found": (404, "not_found"), "closed": (409, "task_closed"), "claimed": (409, "task_claimed"),
         "forbidden": (403, "forbidden"), "invalid": (400, "bad_request")}
-MIGRATION = {"not_found": (404, "not_found"), "too_large": (413, "too_large"), "invalid": (422, "migration_invalid")}
+MIGRATION = {"not_found": (404, "not_found"), "too_large": (413, "too_large"), "invalid": (422, "migration_invalid"),
+             "empty": (422, "migration_empty"), "path": (422, "path_invalid"), "no_folder": (404, "folder_not_found")}
 HTTP = {404: "not_found", 405: "method_not_allowed"}
 
 
@@ -167,7 +171,11 @@ def to_problem(exc: BaseException) -> Problem:
             at = exc.at.isoformat() if isinstance(exc.at, datetime) else None
             who = f"resolved by {exc.by}" if exc.by else "closed without a decision"
             return Problem(status, code, f"{message} ({who}{', ' + at if at else ''})", by=exc.by, at=at)
-        return Problem(status, code, message, **exc.extra)
+        # the review's own code rides along where the HTTP code is shared (review_bad, review_forbidden): a member's
+        # amemo that forwarded the decision names the true cause (decision 11 of the review of PR 259)
+        extra = {**exc.extra, **({"review": exc.code} if code in ("review_bad", "review_forbidden")
+                                 and "review" not in exc.extra else {})}
+        return Problem(status, code, message, **extra)
     if isinstance(exc, FolderError):
         status, code = FOLDER.get(exc.code, (422, "folder_invalid"))
         return Problem(status, code, message)
@@ -191,6 +199,13 @@ def to_problem(exc: BaseException) -> Problem:
     if isinstance(exc, tasks.TaskError):
         status, code = TASK.get(exc.code, (400, "bad_request"))
         return Problem(status, code, message)
+    if isinstance(exc, sync.SyncError) and exc.status == 401:
+        # 401 чужого сервера — строка в окне или у кристалла, не вход в своё amemo (web client.ts просит токен на
+        # любой 401): у сервера отозван токен этого компьютера
+        return Problem(409, "access_revoked", message)
+    if isinstance(exc, remote_mod.RemoteError) and exc.status == 401:
+        # сервер по ссылке (прокси с паролем, чужая служба) просит вход: для этого окна — не сервер amemo
+        return Problem(409, "bad_answer", message)
     if isinstance(exc, (sync.SyncError, sync_docs.SyncError)):
         # fields of the server's problem (places, whole_removes, base, main, proposal, issues …) reach the person
         # through their own amemo (server-9)
@@ -201,8 +216,8 @@ def to_problem(exc: BaseException) -> Problem:
     if isinstance(exc, psycopg.errors.RaiseException) and message.startswith("amemo_sync:"):
         # сторож копии командного кристалла (0036): запись, которую знает сервер, меняют через сервер
         return Problem(409, "team_remote", message.removeprefix("amemo_sync:").strip().split("\n")[0])
-    if isinstance(exc, team.TeamError):        # и remote.RemoteError — его наследник
-        return Problem(exc.status, exc.code, message)
+    if isinstance(exc, team.TeamError):        # и remote.RemoteError — его наследник; extra — identity_taken reason
+        return Problem(exc.status, exc.code, message, **exc.extra)
     if isinstance(exc, updates.UpdateError):
         return Problem(400 if exc.code == "bad_request" else 409, exc.code, message)
     if isinstance(exc, bundle.BundleError):
@@ -257,7 +272,7 @@ HANDLED = (Problem, api.CheckRejected, api.Ambiguous, api.Forbidden, api.ReadOnl
            api.RunCredentialRequired, api.Conflict, binding.Conflict, link_review.LinkReviewError,
            records.RecordError, review.ReviewError, FolderError, TagError, MigrationError, mine.MineError, tasks.TaskError, bundle.BundleError,
            updates.UpdateError, team.TeamError, sync.SyncError, sync_docs.SyncError,
-           objects.ObjectError, CheckError,
+           objects.ObjectError, CheckError, VersionError,
            db.BaseNameError, vocab.VocabError, CanonError, PackError, embed.EmbeddingError, api.StoreUnavailable,
            api.QuotaExceeded, psycopg.OperationalError, psycopg.DataError, HTTPException, ValueError, Exception)
 HANDLERS = {cls: handle for cls in HANDLED}

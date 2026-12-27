@@ -46,11 +46,13 @@ def test_build_writes_a_thin_plugin_zip_with_manifest_server_hooks_and_helpers(h
     for name in ("agents/verifier.md", "agents/ingester.md"):
         assert files[name].startswith("---\n") and "\ndescription: " in files[name] and "{amemo}" not in files[name]
     assert "\nname: verifier\n" in files["agents/verifier.md"]
+    # the card of a document comes before its records: the helper fills it and makes no second record of the document
+    assert "`amemo_document(ref)`" in files["agents/ingester.md"] and "`record_id`" in files["agents/ingester.md"]
     for helper, skill in (("linker", "amemo-link"), ("link-reviewer", "amemo-link-review")):
         assert f"\nname: {helper}\n" in files[f"agents/{helper}.md"]
         assert f"`{skill}`" in files[f"agents/{helper}.md"]
     manifest = json.loads(files[".claude-plugin/plugin.json"])
-    assert manifest["name"] == "amemo" and manifest["version"] and manifest["license"] == "MIT"
+    assert manifest["name"] == "amemo" and manifest["version"] and manifest["license"] == "AGPL-3.0-only"
     assert {"displayName", "description", "author", "homepage"} <= set(manifest)
     server = json.loads(files[".mcp.json"])["mcpServers"]["amemo"]
     assert server == {"type": "http", "url": "${AMEMO_URL:-http://127.0.0.1:8767}/mcp",

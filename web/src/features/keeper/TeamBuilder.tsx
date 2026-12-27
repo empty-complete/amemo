@@ -64,6 +64,12 @@ export function TeamBuilder({
     },
   });
   const team = query.data;
+  // a role by its own name: the alias, the word of a built-in role or its name, never the code
+  const roleName = (id: string) => {
+    const r = team?.roles.find((x) => x.id === id);
+    if (!r) return id;
+    return r.alias || (r.builtin ? t(`teamBuilder.role_${r.id}`) : r.name);
+  };
   const error = query.error || preview.error || apply.error;
   const review = (change: Change) => {
     apply.reset();
@@ -97,10 +103,15 @@ export function TeamBuilder({
       ) : offer ? (
         <>
           <h4>{t("teamBuilder.confirm_title")}</h4>
-          <p>{offer.summary}</p>
+          {/* what will be done: the past-tense reason_* words are for the history */}
+          <p>
+            {t(`teamBuilder.offer_${offer.action ?? "other"}`, {
+              defaultValue: t("teamBuilder.offer_other"),
+            })}
+          </p>
           {offer.matches.length > 0 && (
             <p>
-              {t("teamBuilder.matches")} {offer.matches.join(", ")}
+              {t("teamBuilder.matches")} {offer.matches.map(roleName).join(", ")}
             </p>
           )}
           {/* what will be written, for whoever wants to read it: files and raw values under «Подробнее» */}

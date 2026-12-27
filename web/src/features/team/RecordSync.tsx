@@ -1,18 +1,18 @@
 // A record of a team crystal on its page: its state when it is not ordinary (not sent, waits for the server, not
-// accepted with the server's reason, divergence, not on the server) with what the person can do, and what writing it
+// accepted with the server's reason, went apart — compared on the screen «Версии» —, not on the server) with what the person can do, and what writing it
 // allows now (a reader writes nothing; without the server, records the server knows do not change).
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Suspense, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { refreshTeam, remoteApi, teamQ } from "../../api/queries/team";
 import { Icon } from "../../ui/icons";
 import { MoveCrystalDialog } from "../crystals/MoveCrystalDialog";
-import { DivergenceDialog } from "./lazy";
-import { RecordMark } from "./marks";
+import { RecordMark, recordTip } from "./marks";
+import { RawDetails } from "./RawDetails";
 import { type Remote, useRemoteOf, writeGate } from "./state";
-import { teamError } from "./words";
+import { readable, teamError } from "./words";
 import "./team.css";
 
 /** The team side of a record: its crystal's remote, its own state, and what writing allows now. */
@@ -40,6 +40,7 @@ export function RecordSyncBanner({
   rec,
   why,
   onEdit,
+  onCompare,
 }: {
   recordRef: string;
   label: string;
@@ -49,13 +50,14 @@ export function RecordSyncBanner({
   /** Why changes cannot be made now (gate), or null. */
   why: string | null;
   onEdit: () => void;
+  /** «Сравнить» of a record that went apart: the screen «Версии». */
+  onCompare: () => void;
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const [moving, setMoving] = useState(false);
-  const [comparing, setComparing] = useState(false);
   const [status, setStatus] = useState("");
   if (!remote || (!rec && !why) || why === "reader") return null;
 
@@ -77,18 +79,24 @@ export function RecordSyncBanner({
     <div className="recsync" data-state={rec?.state ?? why ?? undefined}>
       {rec && (
         <p className="recsync__line">
-          <RecordMark rec={rec} />
-          <span>
-            {rec.state === "rejected"
-              ? t("team.record.rejected_text", { reason: rec.reason || t("team.record.rejected_no_reason") })
-              : t(`team.record.${rec.state}_tip`)}
+          {/* rejected: the red icon only, the sentence after it says what happened */}
+          <RecordMark rec={rec} compact={rec.state === "rejected"} />
+          <span className="recsync__text">
+            {rec.state !== "rejected"
+              ? recordTip(t, rec)
+              : rec.reason && !readable(rec.reason)
+                ? t("team.record.rejected_plain")
+                : t("team.record.rejected_text", {
+                    reason: rec.reason || t("team.record.rejected_no_reason"),
+                  })}
           </span>
+          {rec.state === "rejected" && <RawDetails text={rec.reason} />}
         </p>
       )}
       {why && why !== "reader" && (
         <p className="recsync__line recsync__why">
           <Icon name={why === "revoked" ? "lock" : why === "detached" ? "unlink" : "cloudOff"} />
-          <span>{gateText(t, why)}</span>
+          <span className="recsync__text">{gateText(t, why)}</span>
         </p>
       )}
       {rec && (
@@ -114,8 +122,8 @@ export function RecordSyncBanner({
               </Button>
             </>
           )}
-          {rec.state === "diverged" && rec.item && (
-            <Button size="sm" variant="ghost" onPress={() => setComparing(true)}>
+          {rec.state === "diverged" && (
+            <Button size="sm" variant="ghost" onPress={onCompare}>
               <Icon name="merge" />
               {t("team.record.compare")}
             </Button>
@@ -151,17 +159,6 @@ export function RecordSyncBanner({
             refreshTeam(qc);
           }}
         />
-      )}
-      {comparing && rec?.item && (
-        <Suspense fallback={null}>
-          <DivergenceDialog
-            itemId={rec.item}
-            onClose={(s) => {
-              setComparing(false);
-              if (s) setStatus(s);
-            }}
-          />
-        </Suspense>
       )}
     </div>
   );

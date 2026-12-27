@@ -60,15 +60,18 @@ from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 
 from .catalyst import credits
-from . import (__version__, authorship, canon, crystals, identity, legacy_entities, lookup, mine, model_v1, objects, packs,
-               records, review, verbatim, vocab)
+from . import (__version__, authorship, canon, crystals, identity, keys, legacy_entities, lookup, mine, model_v1, objects,
+               packs, records, review, verbatim, vocab)
 from .ids import uuid7
 from .ocfl_store import StoreError
 from .records import PREFIX, RecordError, Target
 
 FORMAT = "amem.bundle/3"
+# a bundle with a document card (literature 10.5): an a18 reader stops on it with its one clear line; signatures and
+# keys.jsonl alone keep FORMAT, and so does any bundle without a new field of the literature work
+FORMAT_CARDS = "amem.bundle/4"
 # импорт /1 — бессрочно (спецификация objects-as-atoms, разд. 4.6); /2 — до людей (person identity): человек — null
-READABLE = ("amem.bundle/1", "amem.bundle/2", "amem.bundle/3")
+READABLE = ("amem.bundle/1", "amem.bundle/2", "amem.bundle/3", "amem.bundle/4")
 STATUSES = ("draft", "needs_review", "auto_verified", "verified", "rejected", "deprecated", "superseded")
 DEFAULT_STATUSES = tuple(s for s in STATUSES if s != "rejected")
 PARTS = ("atoms.jsonl", "links.jsonl", "objects.jsonl", "sources.jsonl", "concepts.jsonl")
@@ -76,6 +79,9 @@ PARTS_V1 = ("entities.jsonl", *PARTS)
 # Optional parts (migration 0017, amemo/derived.py): owner-confirmed splits and molecules whose atoms all travel in the
 # bundle. A bundle without them (older ones) imports as before; an older reader lists them as unexpected files.
 DERIVED_PARTS = ("splits.jsonl", "molecules.jsonl")
+# net-11: keys and statements of the people who signed the shown revisions, one line per person; optional, an older
+# reader takes it as one more part and does not read it
+KEYS_PART = "keys.jsonl"
 # Agent of the changeset that writes a machine link from a bundle: no model acted in this base, and the review that
 # accepted the link elsewhere did not happen here, so the link stays an unreviewed machine link (link_review
 # review_classes: unknown) until this base's own review accepts it. The source agent stays in the changeset report.
@@ -321,7 +327,35 @@ def _record_rows(conn, target: Target, current: dict[uuid.UUID, dict], with_hist
         r["credit"] = signatures[r["id"]]
         if exact.get(uuid.UUID(r["id"])):
             r["verbatim"] = exact[uuid.UUID(r["id"])]
+    # net-11: the shown revision carries its signatures as in the exchange document; rows of history have none
+    from . import text_signatures
+    signed = text_signatures.of_revisions(conn, [uuid.UUID(item["revision"]["id"]) for item in out])
+    for item in out:
+        got = signed.get(uuid.UUID(item["revision"]["id"]))
+        if got:
+            item["revision"]["signatures"] = got
+    # lit-30b: the witnesses of checks of the shown revision, and this base's own check where it found the quote
+    from . import witness
+    witnessed = witness.bundled(conn, [uuid.UUID(item["revision"]["id"]) for item in out])
+    for item in out:
+        got = witnessed.get(uuid.UUID(item["revision"]["id"]))
+        if got:
+            item["revision"]["witnesses"] = got
     return out
+
+
+def _key_rows(conn, atom_rows: list[dict]) -> list[dict]:
+    """keys.jsonl (net-11, part 8): one line per person who signed a shown revision, in the form of the field keys of
+    the person document: the person statements of the signing ids, computer and cancel of the signing keys."""
+    from . import person_keys
+
+    signers: dict[str, set[tuple[str, str]]] = {}
+    for row in atom_rows:
+        for item in row["revision"].get("signatures") or []:
+            claim = keys.parse_signed(item.get("signed")) or {}
+            if all(isinstance(claim.get(k), str) for k in ("uid", "id", "key")):
+                signers.setdefault(claim["uid"], set()).add((claim["id"], claim["key"]))
+    return person_keys.bundle_keys(conn, signers)
 
 
 def _links(conn, nodes: set[uuid.UUID]) -> list[dict]:
@@ -401,10 +435,13 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def _copy_files(store, objects: list[dict], dst: Path) -> None:
-    """Файлы версий объектов из хранилища — по digest; копия сверяется с digest базы."""
+def _copy_files(conn, store, rows: list[dict], dst: Path) -> list[str]:
+    """Файлы версий объектов — по digest: копия в хранилище или файл на месте (objects.locate); сверяется с digest
+    базы. Файла здесь нет — версия идёт без файла (импорт это принимает), и она в ответе: «имя vN» (рецензия lost-5).
+    Несовпадение digest и сбой хранилища по-прежнему отказ."""
     dst.mkdir(parents=True)
-    for o in objects:
+    missing: list[str] = []
+    for o in rows:
         if o["kind"] != "file":
             continue
         for v in o["versions"]:
@@ -413,12 +450,20 @@ def _copy_files(store, objects: list[dict], dst: Path) -> None:
             if target.exists():
                 continue
             try:
-                shutil.copyfile(store.content(o["id"], v["n"]), target)
-            except (StoreError, OSError) as e:
+                shutil.copyfile(objects.locate(conn, store, o["id"], v["n"]), target)
+            except objects.NotHere as e:
+                if objects.volume_away(conn, store):
+                    raise BundleError(f"obj:{o['id']} version {v['n']}: the file is not copied from the store: "
+                                      f"{_reason(e)}") from e
+                missing.append(f"{o.get('original_name') or 'obj:' + str(o['id'])} v{v['n']}")
+                target.unlink(missing_ok=True)
+                continue
+            except (StoreError, objects.ObjectError, OSError) as e:
                 raise BundleError(f"obj:{o['id']} version {v['n']}: the file is not copied from the store: "
                                   f"{_reason(e)}") from e
             if _sha256(target) != hexdigest:
                 raise BundleError(f"obj:{o['id']} version {v['n']}: the copy in the store does not match the digest of the base")
+    return missing
 
 
 def _copy_packs(conn, pack_rows: list[dict], dst: Path) -> None:
@@ -620,7 +665,7 @@ def _export(conn: psycopg.Connection, *, store, folder: Path, selection: Selecti
     try:
         from .ontology import portable
         if crystal is None:
-            atoms = gather(conn, selection)
+            atoms = gather(conn, selection)            # карточка — в виде для отправки (cards.wire, ниже)
         else:
             from . import visibility
             crystal = crystals.as_id(crystal)
@@ -640,6 +685,29 @@ def _export(conn: psycopg.Connection, *, store, folder: Path, selection: Selecti
                 atoms[atom_id] = {**row, "key": key, "status": status, "folder": folder_, "code": code}
         atoms, left_out, wire = _one_version(conn, atoms, crystal)
         atom_rows = _rows_to_wire(_record_rows(conn, "atom", atoms, with_history), wire)
+        from . import cards
+        if crystal is None:
+            # a bundle of chosen records carries a card in its wire form (literature 10.3); the owner's full export of
+            # a crystal keeps the whole body
+            for row in atom_rows:
+                for revision in [row["revision"], *row.get("history", [])]:
+                    if isinstance(revision.get("payload"), dict):
+                        body = cards.wire(revision["payload"])
+                        if body != revision["payload"]:
+                            # the hash names the body that leaves, and no exact string of a field left at home
+                            revision["payload"], revision["content_hash"] = body, canon.content_hash(body)
+                            revision.pop("signatures", None)    # they name the text at home, not this one
+                            kept = {path: exact for path, exact in (revision.get("verbatim") or {}).items()
+                                    if verbatim.apply(body, {path: exact}) != body}
+                            if kept:
+                                revision["verbatim"] = kept
+                            else:
+                                revision.pop("verbatim", None)
+        key_rows = _key_rows(conn, atom_rows)
+        with_cards = any(isinstance(rev.get("payload"), dict) and cards.is_card(rev["payload"].get("kind"),
+                                                                                 rev["payload"])
+                         for row in atom_rows for rev in [row["revision"], *row.get("history", [])]) \
+            or any(row["revision"].get("witnesses") for row in atom_rows)   # a witness is new to a18 (lit-30b)
         if crystal is not None:
             inside = {uuid.UUID(wire.get(str(a), str(a))) for a in atoms}
             if any(_body_refs(r["payload"]) - inside for a in atom_rows for r in [a["revision"], *a["history"]]):
@@ -663,8 +731,10 @@ def _export(conn: psycopg.Connection, *, store, folder: Path, selection: Selecti
                     source_rows.append({"revision_id": row["revision"]["id"], "target": target, **s})
                     object_ids.add(_ref_uuid(s["object"]))
         source_rows = _to_wire(source_rows, wire)
-        object_rows = [{**lookup.get_object(conn, o), "status": lookup.object_status(conn, o)}
-                       for o in sorted(object_ids)]
+        # logical_paths (names of folders under the documents folder, such as names of clients) no longer leave in a
+        # bundle (literature 10.2); an older bundle with them is still read, and lookup.get_object still gives them here
+        object_rows = [{**{k: v for k, v in lookup.get_object(conn, o).items() if k != "logical_paths"},
+                        "status": lookup.object_status(conn, o)} for o in sorted(object_ids)]
         pack_rows, concept_rows = _packs_used(conn, set() if crystal is not None else _codes(atom_rows, link_rows))
         base_id = conn.execute("SELECT value FROM meta WHERE key = 'base_id'").fetchone()
         if base_id is None:
@@ -674,11 +744,13 @@ def _export(conn: psycopg.Connection, *, store, folder: Path, selection: Selecti
         for name, rows in zip(PARTS + DERIVED_PARTS, (atom_rows, link_rows, object_rows, source_rows,
                                                       concept_rows, split_rows, molecule_rows)):
             _write_jsonl(work / name, rows)
-        if with_files:
-            _copy_files(store, object_rows, work / "objects" / "sha256")
+        if key_rows:                                    # only with signatures: a bundle without them stays as it was
+            _write_jsonl(work / KEYS_PART, key_rows)
+        missing = _copy_files(conn, store, object_rows, work / "objects" / "sha256") if with_files else []
         if with_packs:
             _copy_packs(conn, pack_rows, work / "packs")
-        manifest = {"format": FORMAT, "created_at": datetime.now(timezone.utc).isoformat(), "base_id": base_id[0],
+        manifest = {"format": FORMAT_CARDS if with_cards else FORMAT, "created_at": datetime.now(timezone.utc).isoformat(),
+                    "base_id": base_id[0],
                     "agent": agent, "amem_version": __version__, "selection": selection.as_json(),
                     "packs": pack_rows,
                     "counts": {"atoms": len(atom_rows), "links": len(link_rows),
@@ -707,9 +779,16 @@ def _export(conn: psycopg.Connection, *, store, folder: Path, selection: Selecti
     finally:
         if work.exists():
             shutil.rmtree(work)
+    warnings = []
     if left_out:
-        manifest = {**manifest, "warnings": [f"{left_out} other versions of records in the bundle (the same record in "
-                                             "another crystal) are left out: a bundle holds one version per record"]}
+        warnings.append(f"{left_out} other versions of records in the bundle (the same record in another crystal) "
+                        "are left out: a bundle holds one version per record")
+    if missing:
+        warnings.append(f"{len(missing)} files are not here and are left out: {', '.join(missing)}")
+    if warnings:
+        manifest = {**manifest, "warnings": warnings}
+    if missing:                                     # «Не найдено: N» under «Приложить файлы» (lit-31)
+        manifest = {**manifest, "missing_files": len(missing)}
     return manifest
 
 
@@ -933,6 +1012,7 @@ class _Rec:
     reasons: list[tuple[str, dict]] = field(default_factory=list)
     checks: list[tuple[int, str, int | None, str | None]] = field(default_factory=list)
     unconfirmed: list[dict] = field(default_factory=list)
+    witnessed: set[int] = field(default_factory=set)     # no_file whose quote a witness of the bundle found (lit-30b)
     revision: records.Revision | None = None
     legacy: bool = False                 # строка entities.jsonl подборки amem.bundle/1: тело amem.entity/1
     origin: uuid.UUID | None = None      # wire id of a record only a cloud copy has here: a personal one is created
@@ -1055,7 +1135,7 @@ def _same_on_disk(name, version, digest) -> bool:
 def _older_core(version, loaded) -> bool:
     """Ядро подборки старше загруженного в базе: новое ядро содержит всё прежнего — 2.x всё из 1.x (классы сущностей —
     виды семьи object, спецификация objects-as-atoms, разд. 4.6), 2.1.0 — всё из 2.0.0 и ещё naming и merged_into
-    (спецификация дубликатов). Подборки прежних выпусков принимаются; коды, которых нет, отвергнет уровень 1."""
+    (спецификация дубликатов), 2.2.0 — всё из 2.1.0 и ещё селектор part. Подборки прежних выпусков принимаются; коды, которых нет, отвергнет уровень 1."""
     from packaging.version import InvalidVersion, Version
     try:
         return isinstance(version, str) and isinstance(loaded, str) and Version(version) < Version(loaded)
@@ -1264,7 +1344,7 @@ def _local_versions(conn, o: dict) -> dict[int, tuple[uuid.UUID, int]]:
 
 def _known(conn, store, object_id: uuid.UUID, o: dict, files: dict[str, Path]) -> bool:
     """Объект базы, которому подборка ничего не добавляет: все версии есть с тем же digest, все пути записаны,
-    копии файлов подборки уже в хранилище. Его adopt не нужен: повтор той же подборки не берёт исключительную
+    байты файлов подборки уже здесь — копия или файл на месте (objects.locate). Его adopt не нужен: повтор той же подборки не берёт исключительную
     блокировку объектов вовсе."""
     have = dict(conn.execute("SELECT n, digest FROM object_version WHERE object_id = %s", (object_id,)).fetchall())
     versions = o.get("versions") or []
@@ -1275,19 +1355,23 @@ def _known(conn, store, object_id: uuid.UUID, o: dict, files: dict[str, Path]) -
                               (paths,)).fetchone()[0] < len(paths):
         return False
     with_copy = [v["n"] for v in versions if o.get("kind") == "file" and v.get("digest") in files]
-    return not with_copy or store.head(object_id) >= max(with_copy)
+    return all(objects._find(conn, store, object_id, n)[0] is not None for n in with_copy)
 
 
 def _plan_objects(conn, store, rows: list[dict], referenced: set[SourceKey], files: dict[str, Path],
-                  warnings: list[str]) -> tuple[list[dict], dict[SourceKey, SourceKey], int]:
+                  warnings: list[str]) -> tuple[list[dict], dict[SourceKey, SourceKey], int, list[tuple]]:
     """Объекты подборки: что принимать (adopt), какие источники перевести на локальные объекты и сколько новых.
     Известный объект без новых версий, путей и копий не принимается заново (_known).
 
     Объект, известный базе под другим id (тот же файл по digest, тот же адрес сайта или название переписки), — тот же
     источник: ссылки на него переводятся на локальный (предупреждение), иначе уникальные индексы отвергли бы его.
     Совпадение частичное — не все версии, на которые ссылаются источники, найдены, или они ведут на разные
-    локальные объекты — отказ bundle_object_conflict: молча принять второй экземпляр документа нельзя."""
-    adopt, vmap, new = [], {}, 0
+    локальные объекты — отказ bundle_object_conflict: молча принять второй экземпляр документа нельзя.
+
+    Nothing is written here (it runs at dry_run too). The fourth item lists (local object, n, digest, name) of
+    versions taken as local whose bytes came in the bundle and are not here: the caller keeps them (second reading
+    r2-readers-1-bundle)."""
+    adopt, vmap, new, keep = [], {}, 0, []
     for o in rows:
         try:
             object_id = objects.object_uuid(o.get("id", ""))
@@ -1311,15 +1395,24 @@ def _plan_objects(conn, store, rows: list[dict], referenced: set[SourceKey], fil
                    if len(targets) > 1 else f"no local versions {lost} that sources refer to")
             raise BundleError(f"{ref}: the object of the bundle matched the crystal only in part — {why}",
                               code="bundle_object_conflict", object=ref, local=[f"obj:{t}" for t in targets], lost=lost)
+        digests = {v.get("n"): v.get("digest") for v in o.get("versions") or [] if isinstance(v, dict)}
         for n, (oid, m) in found.items():
             vmap[(ref, n)] = (f"obj:{oid}", m)
+            digest = digests.get(n)
+            if o.get("kind") == "file" and digest in files:
+                try:
+                    here = objects._find(conn, store, oid, m)[0]
+                except (objects.ObjectError, StoreError, OSError):
+                    here = None
+                if here is None:
+                    keep.append((oid, m, digest, o.get("original_name") or files[digest].name))
         what = o.get("url") or o.get("original_name") or ""
         others = sorted(n for n in (v.get("n") for v in o.get("versions") or [] if isinstance(v, dict))
                         if n not in found)
         warnings.append(f"{ref}: {o.get('kind')} {what!r} is already in the crystal as obj:{targets[0]} — sources of the bundle "
                         "refer to it" + (f"; versions {others}, which sources do not refer to and the "
                                                "crystal does not have, are not carried over" if others else ""))
-    return adopt, vmap, new
+    return adopt, vmap, new, keep
 
 
 _AGENT = re.compile(r"(person|model):[a-z0-9_.-]+")
@@ -1760,8 +1853,8 @@ def _history_rows(conn, recs: list[_Rec], origin_base: str) -> list[tuple]:
 
 def _own_check(conn, store, rec: _Rec, crystal=None) -> None:
     """Своя сверка источников тела, которое будет записано (шаг 9), — не верой подборке: файл с копией версии в
-    хранилище сверяется уровнем 2 (level2.judge_source: место и цитата по тексту копии); файл без копии — no_file,
-    пока файл не придёт; страница сайта и переписка — external. Итоги sources.jsonl не переносятся: чужой вердикт —
+    хранилище или на месте сверяется уровнем 2 (level2.judge_source: место и цитата по тексту файла или хранимому
+    тексту); ни файла, ни текста — no_file, пока файл не придёт; страница сайта и переписка — external. Итоги sources.jsonl не переносятся: чужой вердикт —
     утверждение, которое здесь не проверено. Считается до транзакции записи и без блокировки объектов (извлечение
     текста бывает долгим) — по копиям, уже принятым adopt; итоги — в rec.checks и rec.unconfirmed."""
     from .check import level2
@@ -1770,7 +1863,8 @@ def _own_check(conn, store, rec: _Rec, crystal=None) -> None:
     from . import profile
 
     t = rec.target
-    rec.checks, rec.unconfirmed = [], []
+    rec.checks, rec.unconfirmed, rec.witnessed = [], [], set()
+    from . import witness
     kind = rec.body.get("kind") or rec.body.get("entity_class")
     rules = profile.rules_for_kind(conn, kind, crystal=crystal) if kind else None       # вид-объект сверяется мягко (шаблон object)
     for position, src in enumerate(rec.body.get("sources") or []):
@@ -1781,14 +1875,18 @@ def _own_check(conn, store, rec: _Rec, crystal=None) -> None:
             continue                # источник без объекта или с чужим объектом: тело отвергнет records.commit
         if not isinstance(n, int):
             continue
-        if kind == "file" and store.head(object_id) < n:
-            verdict, page, anchor = "no_file", None, None
-        else:
-            got = level2.judge_source(conn, store, t, src, position, Report(), rules=rules)
-            verdict, page, anchor = got.verdict, got.page, got.anchor
+        # ни копии, ни файла на месте, ни хранимого текста — judge_source сам даёт no_file; прочитанный раньше текст
+        # сверяет цитату и без файла (lit-1)
+        got = level2.judge_source(conn, store, t, src, position, Report(), rules=rules)
+        verdict, page, anchor = got.verdict, got.page, got.anchor
         if verdict is None:
             continue                                      # не сверялся (источник сущности-документа, правило PDF)
         rec.checks.append((position, verdict, page, anchor))
+        # a file not here whose quote a witness of the shown revision found: not unconfirmed, no warning (lit-30b)
+        if verdict == "no_file" and witness.covers(conn, src, position, (rec.row.get("revision") or {}).get(
+                "witnesses"), rec.body):
+            rec.witnessed.add(position)
+            continue
         if level2.strict(rules) and verdict in UNCONFIRMED:
             rec.unconfirmed.append({"position": position, "object": src["object"], "object_version": n,
                                     "verdict": verdict})
@@ -1798,7 +1896,7 @@ def _apply_checks(conn, rec: _Rec, at: datetime, warnings: list[str]) -> None:
     """Итоги своей сверки (_own_check) — в строки source созданной ревизии, в транзакции записи."""
     t = rec.target
     for position, verdict, page, anchor in rec.checks:
-        if verdict in SHAKY or verdict == "no_file":
+        if (verdict in SHAKY or verdict == "no_file") and position not in rec.witnessed:
             warnings.append(f"{rec.ref}: sources[{position}]: own check against the file — {verdict}")
         conn.execute(f"UPDATE source SET verdict = %s, page = %s, anchor = %s, checked_at = %s "
                      f"WHERE {t}_revision_id = %s AND position = %s",
@@ -1910,7 +2008,8 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
             schema = portable.read(root, manifest["parts"])
         except (ValueError, KeyError, TypeError) as exc:
             raise BundleError("the bundle ontology is invalid", code=DAMAGED) from exc
-        if schema and registry.state(conn, crystal)["lock"] != schema[0]:
+        # the schema's bytes decide, not the whole lock: a built-in lock of an earlier release reads back as local
+        if schema and registry.state(conn, crystal)["digest"] != schema[0]["ontology"]["sha256"]:
             raise BundleError("preview and confirm the bundled crystal.lock in the target crystal before importing",
                               code="bundle_ontology_mismatch")
         installed: list[str] = []
@@ -1955,7 +2054,7 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
         new_kinds, pack_collisions = mine.compare(conn, kinds) if kinds else ([], [])
         kinds = [k for k in kinds if k[0].code in new_kinds]
         collisions: list[str] = list(pack_collisions)
-        adopt, vmap, new_objects = _plan_objects(conn, store, object_rows, _referenced(recs), files, warnings)
+        adopt, vmap, new_objects, keep = _plan_objects(conn, store, object_rows, _referenced(recs), files, warnings)
         person = agent.startswith("person:")
         for rec in recs:
             _plan_record(conn, rec, vmap, origin_base=origin_base, own_base=own_base, trust=trust, person=person,
@@ -1964,6 +2063,7 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
         new_links, retire = _plan_links(conn, link_rows, warnings, collisions)
         machine = _machine_links(link_rows)
         split_rows = _optional_jsonl(root, manifest, "splits.jsonl")
+        key_rows = _optional_jsonl(root, manifest, KEYS_PART)
         molecule_rows = _optional_jsonl(root, manifest, "molecules.jsonl")
         counts = {a: sum(r.action == a for r in recs) for a in ("created", "unchanged", "pending", "skipped")}
         counts |= {"links": len(new_links), "objects": new_objects}
@@ -2003,6 +2103,16 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
                 warnings.extend(objects.adopt(conn, store, record, files=files, agent=agent))
             except (objects.ObjectError, StoreError) as e:
                 raise BundleError(f"the bundle is not accepted: {e}") from e
+        # a version known here under another object, whose file is gone: the bytes that came are kept
+        for oid, m, digest, name in keep:
+            try:
+                with conn.transaction():
+                    at = objects._lock(conn)
+                    objects.init_store(conn, store)
+                    objects.keep_bytes(conn, store, oid, m, files[digest], name, digest, agent=agent, at=at,
+                                       origin="bundle")
+            except (objects.ObjectError, StoreError) as e:
+                raise BundleError(f"the bundle is not accepted: {e}") from e
         for rec in recs:
             if rec.body is None:
                 continue
@@ -2014,7 +2124,7 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
         try:
             with conn.transaction():
                 if schema:
-                    if registry.state(conn, crystal, locked=True)["lock"] != schema[0]:
+                    if registry.state(conn, crystal, locked=True)["digest"] != schema[0]["ontology"]["sha256"]:
                         raise BundleError("target ontology changed during import", code="bundle_ontology_mismatch")
                     for pin, raw in schema[1].values():
                         registry.store(conn, pin, raw)
@@ -2025,6 +2135,8 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
                                     agent=agent, origin_base=origin_base, reason=reason, machine=machine,
                                     crystal=crystal, confirmed_credit=agent.startswith("person:") and trust == "keep")
                 _pair_imported(conn, recs)
+                _take_signatures(conn, recs, key_rows, crystal)
+                _take_witnesses(conn, recs)
                 if split_rows or molecule_rows:
                     cs, derived_counts = _write_derived(conn, split_rows, molecule_rows, cs, warnings, agent, reason)
                     counts.update(derived_counts)
@@ -2051,6 +2163,32 @@ def _parents(rec: _Rec) -> list[uuid.UUID] | None:
         return [uuid.UUID(str(rec.row["revision"]["id"]))]
     except (KeyError, TypeError, ValueError):
         return None
+
+
+def _take_signatures(conn, recs: list[_Rec], key_rows: list[dict], crystal) -> None:
+    """net-11, part 8: keys.jsonl first (each statement checked here), then the signatures of each shown revision that
+    was written or matched; a signature is kept only when it fits the written body here (text_signatures.take_bundled)."""
+    signed = [r for r in recs if r.revision is not None and r.row["revision"].get("signatures")]
+    if not signed:
+        return
+    from . import person_keys, text_signatures
+    proved = person_keys.take_bundle_keys(conn, key_rows, crystal or crystals.main_id(conn))
+    for r in signed:
+        rev = r.row["revision"]
+        author = (rev.get("person") or {}).get("uid") if isinstance(rev.get("person"), dict) else None
+        text_signatures.take_bundled(conn, r.revision.revision_id, rev["signatures"], record=str(r.row["id"]),
+                                     author=author, proved=proved)
+
+
+def _take_witnesses(conn, recs: list[_Rec]) -> None:
+    """lit-30b: the witnesses of each shown revision that was written, under its id here; each is placed by its quote
+    and file (witness.take_doc): a signature that does not fit is not kept."""
+    from . import witness
+    for r in recs:
+        items = (r.row.get("revision") or {}).get("witnesses")
+        if r.revision is None or r.action != "created" or not items:
+            continue
+        witness.take_doc(conn, r.revision.revision_id, r.revision.revision_id, items)
 
 
 def _pair_imported(conn, recs: list[_Rec]) -> None:

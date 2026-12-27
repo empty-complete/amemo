@@ -8,6 +8,16 @@
     "send": "Send message",
     "cancel": "Cancel",
     "empty": "Catalyst has no model yet.",
+    "effort": {
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High",
+      "xhigh": "Extra high",
+      "max": "Max",
+      "ultra": "Ultra",
+      "minimal": "Minimal",
+      "none": "None"
+    },
     "close": "Close Catalyst",
     "errors": {
       "private_message": "Remove private spans before sending.",
@@ -19,8 +29,8 @@
       "model_unavailable": "Model unavailable. Choose another in the Catalyst settings.",
       "agent_changed": "The connection changed. Open the Catalyst settings.",
       "chat_busy": "Catalyst is already answering. Try again after the answer.",
-      "client_error": "The agent did not reply. Check the provider sign-in.",
-      "timeout": "The agent took too long to reply. Try sending again.",
+      "client_error": "The program did not reply. Check the provider sign-in.",
+      "timeout": "No reply in time.",
       "thread_full": "This chat is full. Start a new chat.",
       "no_thread": "This chat no longer exists. Start a new chat."
     },
@@ -35,7 +45,7 @@
       "open": "Show on map"
     },
     "counts": {
-      "atoms": "Atoms",
+      "atoms": "Records",
       "atoms_hint": "One thought, fact or decision with its source.",
       "objects": "Files",
       "objects_hint": "Files are the documents that records come from.",
@@ -50,7 +60,6 @@
       "run_review_hint": "Catalyst checks drafts against sources. You decide."
     },
     "runPass": "Find and check links",
-    "passHelp": "Links Catalyst finds come to you for review.",
     "greeting": "Hello. I am Catalyst, and I answer from your records.",
     "new": "New chat",
     "threads": "Chats",

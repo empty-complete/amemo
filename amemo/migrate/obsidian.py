@@ -221,11 +221,12 @@ def _links(path: str, body: str, index: _Index, unsupported: dict[str, int]) -> 
     return links, files, dangling
 
 
-def read(root: Path, *, name: str | None = None) -> Source:
-    """Хранилище Obsidian в папке root → Source. Нет ни одной заметки — MigrationError."""
+def read(root: Path, *, name: str | None = None, in_place: bool = False) -> Source:
+    """Хранилище Obsidian в папке root → Source. Нет ни одной заметки — MigrationError. in_place — папка самого
+    человека, а не распакованный архив: её документы остаются на месте (Source.in_place)."""
     root = Path(root)
     found, warnings, hidden = walk(root)
-    source = Source(KIND, name or root.name or "Obsidian", warnings=warnings)
+    source = Source(KIND, name or root.name or "Obsidian", warnings=warnings, in_place=in_place)
     if hidden.get(".obsidian"):
         source.unsupported["settings"] = hidden[".obsidian"]
     raw: dict[str, dict] = {}
@@ -245,7 +246,7 @@ def read(root: Path, *, name: str | None = None) -> Source:
         else:
             files[rel] = (file, size)
     if not raw:
-        raise MigrationError(f"{root.name}: no notes (.md) in the folder")
+        raise MigrationError(f"{root.name}: no notes (.md) in the folder", code="empty")
     index = _Index(raw, list(files))
     used: set[str] = set()
     for rel, item in raw.items():

@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import type { Preview } from "../../api/queries/ontology";
 import { Fold } from "../../ui/Fold";
@@ -97,25 +98,39 @@ function DefinitionRows({ definitions }: { definitions: Definitions }) {
   );
 }
 
+/** «concept.kind.sample» → «Вид: образец», «template.atom.deliverable» → «Правило: результат»; the code only when
+ * the definitions have no name for it. */
+function changeName(entry: string, definitions: Definitions, t: TFunction, lang: string): string {
+  const [part, scheme = "", ...rest] = entry.split(".");
+  const code = rest.join(".");
+  const label = (c?: Concept) => c?.label?.[lang] ?? c?.label?.en;
+  const concepts = definitions.concepts ?? [];
+  if (part === "concept") {
+    const name = label(concepts.find((c) => c.scheme === scheme && c.code === code));
+    const word = ["kind", "rel", "property"].includes(scheme) ? t(`ontology.${scheme}`) : scheme;
+    return name ? `${word}: ${name}` : entry;
+  }
+  if (part === "template") {
+    const name = label(concepts.find((c) => c.scheme === "kind" && c.code === code));
+    return name ? `${t("ontology.rule")}: ${name}` : entry;
+  }
+  return entry;
+}
+
 export function OntologyImpact({ preview }: { preview: Preview }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const lang = i18n.language.startsWith("ru") ? "ru" : "en";
   const commit = (preview.source as { commit?: unknown }).commit;
+  const definitions = (preview.definitions ?? {}) as Definitions;
   return (
     <section aria-live="polite">
       <p>{t("ontology.impact", { records: preview.records, links: preview.links, move: preview.move })}</p>
-      <p>
-        <Fingerprint value={preview.digest} />
-      </p>
-      {typeof commit === "string" && (
-        <p>
-          {t("ontology.commit")} <Fingerprint value={commit} />
-        </p>
-      )}
       {(["added", "removed", "changed"] as const).map(
         (k) =>
           preview.diff[k].length > 0 && (
             <p key={k}>
-              {t(`ontology.${k}`)} · {preview.diff[k].join(", ")}
+              {t(`ontology.${k}`)} ·{" "}
+              {preview.diff[k].map((x) => changeName(x, definitions, t, lang)).join(", ")}
             </p>
           ),
       )}
@@ -133,6 +148,17 @@ export function OntologyImpact({ preview }: { preview: Preview }) {
         </p>
       ))}
       <DefinitionRows definitions={preview.definitions as Definitions} />
+      {/* the fingerprints are for checking by hand: out of the way */}
+      <Fold summary={t("ontology.fingerprint")} level={4}>
+        <p>
+          <Fingerprint value={preview.digest} />
+        </p>
+        {typeof commit === "string" && (
+          <p>
+            {t("ontology.commit")} <Fingerprint value={commit} />
+          </p>
+        )}
+      </Fold>
     </section>
   );
 }

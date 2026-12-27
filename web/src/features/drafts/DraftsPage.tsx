@@ -23,7 +23,7 @@ export function DraftsPage() {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const { rows, scope, ready, device } = useDrafts();
+  const { rows, scope, ready, device } = useDrafts(i18n.language);
   const { writeId: crystalId, crystal, crystals, inbox, main } = useCrystal();
   const target = crystal ?? (!crystalId ? (inbox ?? main) : null);
   const [markKind] = useMentionKind();
@@ -51,6 +51,8 @@ export function DraftsPage() {
     });
 
   function open(r: DraftRow) {
+    // a shared text continues on its record («Продолжить» there)
+    if (r.shared) return void navigate({ to: "/atom/$ref", params: { ref: r.shared.ref } });
     if (!scope) return;
     continueDraft(r, scope, i18n.language);
     void navigate({ to: "/", search: {} });

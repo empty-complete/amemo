@@ -272,6 +272,7 @@ def test_a_late_check_of_an_old_address_is_not_written_to_the_new_one(svc, monke
         assert oauth.state(conn).check_ok is True
 
 
+@pytest.mark.serial(reason="measures time")
 def test_closing_access_does_not_wait_for_the_outside_check(svc, monkeypatch):
     # recheck M1: the check of an own address takes up to 10 s; closing must take effect at once
     import threading
@@ -395,6 +396,7 @@ def test_an_own_address_that_answers_late_after_a_start_turns_on_by_itself(svc, 
     assert svc.get(API).json()["state"] == "on"
 
 
+@pytest.mark.serial(reason="depends on real time")
 def test_an_own_address_that_stays_down_is_rechecked_slowly_and_comes_back(svc, monkeypatch):
     svc.open_()
     http_cloud.forget_own_checks(svc.app)
@@ -604,6 +606,7 @@ def test_a_helper_failure_while_the_click_is_saved_is_not_lost(svc, tmp_path, mo
     assert len(fake.runs()) == 1
 
 
+@pytest.mark.serial(reason="measures time")
 def test_the_helper_lock_never_holds_up_the_service(svc, tmp_path):
     import threading
 
@@ -648,6 +651,7 @@ def test_a_stop_during_a_slow_start_never_leaves_a_helper_running_with_access_of
         assert oauth.state(conn).enabled is False
 
 
+@pytest.mark.serial(reason="depends on real time")
 def test_an_unfinished_sign_in_ends_after_a_time_limit(svc, tmp_path, monkeypatch):
     monkeypatch.setattr(http_cloud, "PENDING_LIMIT", 0.5)
     fake = _helper(svc, tmp_path, [{"state": "starting"}, {"state": "needs_sign_in", "url": SIGN_IN}])

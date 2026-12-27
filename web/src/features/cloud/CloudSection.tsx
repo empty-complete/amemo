@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { IconButton } from "../../ui/IconButton";
+import { InfoTip } from "../../ui/InfoTip";
 import { Icon } from "../../ui/icons";
 import { useRowsFollowCloud } from "../connections/connections";
 import { Switch } from "../settings/Row";
@@ -97,11 +98,10 @@ export function CloudSection() {
   const canOpen = s.one_button || (s.own_address && !!s.address);
   return (
     <div className="cloud-set" ref={box}>
-      {/* one form in every state: the switch; the explanation only while it is off */}
+      {/* one form in every state: the switch */}
       <div className="cloud-set__row">
         <span>
           <span className="cloud-set__name">{t("cloud.switch")}</span>
-          {!s.enabled && <small className="muted">{t("cloud.switch_hint")}</small>}
         </span>
         <Switch
           label={t("cloud.switch")}
@@ -135,7 +135,6 @@ export function CloudSection() {
         <>
           {s.connector_url && <Connector url={s.connector_url} />}
           <ConnectWindow s={s} person={person} onDone={put} />
-          <p className="muted cloud-set__note">{t("cloud.while_on")}</p>
           <SignIns
             items={signIns.data?.requests ?? []}
             crystals={signIns.data?.crystals ?? []}
@@ -248,9 +247,12 @@ function Address({
   const changed = value.trim() !== own;
   return (
     <div className="cloud-set__address">
-      <label htmlFor={id} className="cloud-set__name">
-        {t("cloud.address")}
-      </label>
+      <span className="cloud-set__label">
+        <label htmlFor={id} className="cloud-set__name">
+          {t("cloud.address")}
+        </label>
+        <InfoTip>{t("cloud.address_hint", { port: s.cloud_port ?? "—" })}</InfoTip>
+      </span>
       <div className="cloud-set__line">
         <input
           id={id}
@@ -275,7 +277,6 @@ function Address({
           />
         )}
       </div>
-      <small className="muted">{t("cloud.address_hint", { port: s.cloud_port ?? "—" })}</small>
       {(save.error || check.error) && (
         <p role="alert">{errorText(save.error || check.error, t("cloud.offline"))}</p>
       )}
@@ -444,13 +445,14 @@ function ConnectWindow({
         <Icon name="plus" />
         {t("cloud.connect")}
       </Button>
-      <small className="muted">
-        {until
-          ? t("cloud.window_open", {
-              time: until.toLocaleTimeString(i18n.language, { hour: "2-digit", minute: "2-digit" }),
-            })
-          : t("cloud.window_hint")}
-      </small>
+      {/* before the press the button says it; after it — until when the window is open */}
+      {until && (
+        <small className="muted">
+          {t("cloud.window_open", {
+            time: until.toLocaleTimeString(i18n.language, { hour: "2-digit", minute: "2-digit" }),
+          })}
+        </small>
+      )}
     </div>
   );
 }

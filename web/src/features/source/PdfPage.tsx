@@ -5,11 +5,12 @@
 import { Button } from "@heroui/react";
 import { GlobalWorkerOptions, getDocument, type PDFDocumentProxy, TextLayer } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { authHeaders } from "../../api/auth";
 import { markRange, scrollWithin } from "./mark";
 import { findQuote } from "./quote";
+import { type Picked, Selection } from "./Selection";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 const ORIGINAL_KEY = "amemo.pdf_original";
@@ -142,6 +143,8 @@ export default function PdfPage({
   page,
   quotes,
   onSelectText,
+  onQuote,
+  tools,
 }: {
   url: string;
   /** Страница цитаты: с неё документ открывается. */
@@ -149,6 +152,10 @@ export default function PdfPage({
   quotes: string[];
   /** Выделение в слое текста — цитата для «+ Источник». */
   onSelectText?: (text: string) => void;
+  /** «В запись» у выделения (lit-19): цитата и страница файла. */
+  onQuote?: (p: Picked) => void;
+  /** Кнопки у панели страниц: «Ещё документ» (lit-19). */
+  tools?: ReactNode;
 }) {
   const { t } = useTranslation();
   const view = useRef<HTMLElement>(null);
@@ -236,7 +243,7 @@ export default function PdfPage({
   const onScroll = () => {
     const el = view.current;
     if (!el) return;
-    const mid = el.scrollTop + el.clientHeight / 3;
+    const mid = el.scrollTop + el.clientHeight / 2;
     const sheets = el.querySelectorAll<HTMLElement>("[data-page]");
     let at = 1;
     for (const s of sheets) if (s.offsetTop <= mid) at = Number(s.dataset.page);
@@ -265,7 +272,12 @@ export default function PdfPage({
   }, [full]);
 
   return (
-    <div className="pdf" data-original={original || undefined} data-full={full || undefined}>
+    <div
+      className="pdf"
+      data-original={original || undefined}
+      data-full={full || undefined}
+      data-empty={state === "error" || undefined}
+    >
       {state === "missing" && <p className="pdf__note">{t("source.quote_missing")}</p>}
       {state === "error" && (
         <p className="pdf__note" role="alert">
@@ -288,21 +300,27 @@ export default function PdfPage({
           </span>
         )}
         <span className="spacer" />
-        <Button
-          size="sm"
-          variant="ghost"
-          className="pdf__darkbtn"
-          aria-pressed={original}
-          onPress={toggleOriginal}
-        >
-          {t("source.original_colors")}
-        </Button>
-        <Button size="sm" variant="ghost" aria-pressed={zoom} onPress={() => setZoom((z) => !z)}>
-          {zoom ? t("source.zoom_fit") : t("source.zoom_in")}
-        </Button>
-        <Button size="sm" variant="ghost" aria-pressed={full} onPress={() => setFull((f) => !f)}>
-          {full ? t("source.full_exit") : t("source.full")}
-        </Button>
+        {tools}
+        {/* nothing to enlarge without a preview */}
+        {state !== "error" && (
+          <>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="pdf__darkbtn"
+              aria-pressed={original}
+              onPress={toggleOriginal}
+            >
+              {t("source.original_colors")}
+            </Button>
+            <Button size="sm" variant="ghost" aria-pressed={zoom} onPress={() => setZoom((z) => !z)}>
+              {zoom ? t("source.zoom_fit") : t("source.zoom_in")}
+            </Button>
+            <Button size="sm" variant="ghost" aria-pressed={full} onPress={() => setFull((f) => !f)}>
+              {full ? t("source.full_exit") : t("source.full")}
+            </Button>
+          </>
+        )}
       </div>
       <section
         ref={view}
@@ -336,6 +354,7 @@ export default function PdfPage({
               />
             ))}
         </div>
+        {onQuote && <Selection root={view} onPick={onQuote} />}
       </section>
     </div>
   );

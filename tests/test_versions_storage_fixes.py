@@ -2,6 +2,7 @@
 points of the coordinator): every test fails without its fix."""
 import json
 import uuid
+from pathlib import Path
 
 import pytest
 
@@ -449,18 +450,50 @@ def test_an_own_version_is_paired_again_when_its_cloud_row_comes_back(two):
     assert b.conn.execute("SELECT cloud FROM version_pair WHERE id = %s", (pair_id,)).fetchone()[0] == row
 
 
-def test_a_record_that_is_a_version_in_another_cloud_crystal_is_not_published(two):
+def test_a_record_that_is_a_version_in_another_cloud_crystal_is_published_and_its_pair_sleeps(two):
+    """net-2: the refusal version_elsewhere is gone. The record is published; its pair with crystal y sleeps (the
+    own side lies in a cloud crystal now), so the row of y is listed by itself, not hidden under the published row."""
     from versions_support import cloud_crystal, write
+    from amemo.versions import view
 
     b = two["b"]
     m = write(b.conn, doc("Своя"), agent=b.agent)
     y = cloud_crystal(b.conn, "y")
     cy = write(b.conn, doc("Своя"), crystal=y)
     store.make_pair(b.conn, m, y, cy, cy, "id")
-    for call in (lambda: sync.publish_preview(b.conn, "team", [f"atm:{m}"]),
-                 lambda: sync.publish(b.conn, "team", [f"atm:{m}"], with_links=False, agent=b.agent, digest="x",
-                                      transport=b.transport)):
-        with pytest.raises(sync.SyncError) as e:
-            call()
-        assert e.value.code == "version_elsewhere"
-    assert crystal_of(b.conn, m) != b.crystal
+    preview = sync.publish_preview(b.conn, "team", [f"atm:{m}"])
+    sync.publish(b.conn, "team", [f"atm:{m}"], with_links=False, agent=b.agent, digest=preview["digest"],
+                 transport=b.transport)
+    assert crystal_of(b.conn, m) == str(b.crystal)
+    shown = b.conn.execute(f"SELECT {view.folded_sql('a')} FROM atom a WHERE a.id = %s", (cy,)).fetchone()[0]
+    assert shown
+    assert "version_elsewhere" not in Path(sync.__file__).read_text(encoding="utf-8")
+
+
+def test_an_unticked_box_sends_no_marks_left_from_an_earlier_publishing(two):
+    """network-7: a record that came home with marks from another cloud crystal and is published with the box unticked
+    leaves without them."""
+    from versions_support import write
+    from amemo.versions import family
+
+    b = two["b"]
+    m = write(b.conn, doc("Вернулась домой"), agent=b.agent)
+    b.conn.execute("UPDATE atom SET same = %s WHERE id = %s", ([family.mark(uuid7())], m))
+    preview = sync.publish_preview(b.conn, "team", [f"atm:{m}"])
+    sync.publish(b.conn, "team", [f"atm:{m}"], with_links=False, agent=b.agent, digest=preview["digest"],
+                 transport=b.transport, mark=False)
+    assert crystal_of(b.conn, m) == str(b.crystal)
+    assert b.conn.execute("SELECT same FROM atom WHERE id = %s", (m,)).fetchone()[0] is None
+
+
+def test_a_record_that_lay_in_another_cloud_crystal_shows_the_box_with_its_name(two):
+    """network-7: its own mark leaves with it, so the preview names that crystal and the dialog shows the box."""
+    from versions_support import cloud_crystal, personal_crystal, write
+
+    b = two["b"]
+    m = write(b.conn, doc("Была в облаке"), agent=b.agent)
+    y = cloud_crystal(b.conn, "y")
+    b.conn.execute("INSERT INTO crystal_log (agent, action, crystal, source, atom_id) VALUES (%s, 'move', %s, %s, %s)",
+                   (b.agent, y, personal_crystal(b.conn), m))
+    preview = sync.publish_preview(b.conn, "team", [f"atm:{m}"])
+    assert preview["records"][0]["same"] == ["y"]

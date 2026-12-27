@@ -125,9 +125,7 @@ test("a name the editor would not read as a tag is said under the row; an existi
   const field = screen.getByRole("textbox", { name: "Новое имя тега #метрология" });
   await user.clear(field);
   await user.type(field, "два слова");
-  expect(screen.getByRole("alert")).toHaveTextContent(
-    "Только буквы, цифры, _ и -. Нужна хотя бы одна буква.",
-  );
+  expect(screen.getByRole("alert")).toHaveTextContent("Только буквы, цифры, _ и -");
   expect(field).toHaveAttribute("aria-invalid", "true");
   expect(screen.getByRole("button", { name: "Сохранить" })).toBeDisabled();
   await user.clear(field);
@@ -227,8 +225,8 @@ test("a name another tag has asks to merge into the tag the service names", asyn
   await user.type(field, "научка{Enter}");
   const dialog = await screen.findByRole("alertdialog");
   expect(dialog).toHaveTextContent("Объединить #yfxer с #Научка?");
-  expect(dialog).toHaveTextContent("#Научка получат записей: 1.");
-  expect(dialog).not.toHaveTextContent("останутся");
+  expect(dialog).toHaveTextContent("1 запись получит #Научка.");
+  expect(dialog).not.toHaveTextContent("останется");
   expect(dialog).toHaveTextContent("Разделить обратно будет нельзя.");
   await waitFor(() => expect(within(dialog).getByRole("button", { name: "Отмена" })).toHaveFocus());
   await user.keyboard("{Escape}");
@@ -262,7 +260,7 @@ test("the merge question says how many records change and how many keep the old 
   await user.clear(screen.getByRole("textbox"));
   await user.type(screen.getByRole("textbox"), "Научка{Enter}");
   const dialog = await screen.findByRole("alertdialog");
-  expect(dialog).toHaveTextContent("#Научка получат записей: 4. С #yfxer останутся: 3.");
+  expect(dialog).toHaveTextContent("4 записи получат #Научка. У 3 останется #yfxer.");
 });
 
 test("a merge into a tag with a space asks to rename that tag first", async () => {
@@ -348,7 +346,7 @@ test("a new case of a tag with a slash is checked as a new name, as the service 
   const field = screen.getByRole("textbox");
   await user.clear(field);
   await user.type(field, "Проект/Кампус");
-  expect(screen.getByRole("alert")).toHaveTextContent("Только буквы, цифры, _ и -.");
+  expect(screen.getByRole("alert")).toHaveTextContent("Только буквы, цифры, _ и -");
   expect(screen.getByRole("button", { name: "Сохранить" })).toBeDisabled();
   await user.clear(field);
   await user.type(field, "проект/кампус");

@@ -1,3 +1,5 @@
+import { isDocument } from "../documents/documentTypes";
+
 /** File bytes stay in IndexedDB until this draft is explicitly sent. Its small manifest lives with the text. */
 export interface CaptureFile {
   id: string;
@@ -35,10 +37,11 @@ async function fileTransaction<T>(
   }
 }
 
+/** A document is a source from the start, any other file belongs to the note (literature 6.9). */
 export async function stageCaptureFile(
   draftId: string,
   file: File,
-  role: CaptureFile["role"] = "attachment",
+  role: CaptureFile["role"] = isDocument(file.name) ? "source" : "attachment",
 ): Promise<CaptureFile> {
   const id = crypto.randomUUID();
   await fileTransaction("readwrite", (store) => store.add(file, [draftId, id]));

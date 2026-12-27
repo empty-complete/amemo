@@ -6,19 +6,21 @@ import { errorText } from "../../api/errors";
 import { issueText } from "../../api/issues";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
-import { agentName, creditName, KEEPER_AGENT } from "../../ui/format";
+import { AUTHOR_SLOT, Author, AuthorCheck, CreditAuthor, WithAuthor } from "../../ui/Author";
+import { agentName, KEEPER_AGENT } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { type LangString, pickText, useText } from "../../ui/lang";
-import { AuthorMark } from "../../ui/ProviderMark";
 import { RegionState } from "../../ui/RegionState";
 import { StatusText } from "../../ui/StatusText";
+import { useKindVocab } from "../crystals/kindVocab";
 import { MemoryMap } from "../map/MemoryMap";
 import { Body } from "../record/Body";
 import { type Content, RecordContent } from "../record/Content";
 import { Properties } from "../record/Properties";
+import { sameText } from "../record/summary";
 import { kindLabel, recordPath } from "../records/RecordList";
 import { SourcePanel } from "../source/SourcePanel";
-import { DivergenceView } from "../team/lazy";
+import { ProposalPane } from "../versions/lazy";
 import { DiffFields } from "./DiffFields";
 import { fieldDiff, wordDiff } from "./diff";
 import { REASON_ICON } from "./reasons";
@@ -72,6 +74,7 @@ function Diff({ v }: { v: View }) {
   const prop = v.proposed as {
     payload?: Record<string, unknown>;
     credit?: components["schemas"]["RevisionCredit"];
+    check?: components["schemas"]["AuthorCheck"];
   } | null;
   const changes = fieldDiff(cur, prop?.payload ?? {});
   return (
@@ -79,7 +82,15 @@ function Diff({ v }: { v: View }) {
       <h2>
         {t("review.diff")}
         {prop?.credit && (
-          <span className="muted"> · {t("review.diff_by", { who: creditName(prop.credit, t) })}</span>
+          <span className="muted">
+            {" "}
+            ·{" "}
+            <WithAuthor
+              text={t("review.diff_by", { who: AUTHOR_SLOT })}
+              author={<CreditAuthor credit={prop.credit} />}
+            />{" "}
+            <AuthorCheck check={prop.check} />
+          </span>
         )}
       </h2>
       <DiffFields changes={changes} />
@@ -161,7 +172,7 @@ export function ReviewItemPane({
   const { t, i18n } = useTranslation();
   const word = useCodeText();
   const v = useQuery(q.reviewItem(id));
-  const vocab = useQuery(q.vocab("kind"));
+  const vocab = useKindVocab();
   const [active, setActive] = useState(0);
   if (v.isPending) return <RegionState state="loading" />;
   if (v.isError)
@@ -197,6 +208,10 @@ export function ReviewItemPane({
     basis?: string;
   };
   const kind = p.kind ?? "";
+  // quick capture stores one sentence as the title, the summary and the text: the title says it once, a distinct
+  // summary is «Суть» among the properties
+  const body = pickText(p.body, i18n.language);
+  const shown = [p.label, p.summary_plain].map((x) => pickText(x, i18n.language));
   return (
     <article className="ritem" aria-labelledby="ritem-title">
       {onBack && (
@@ -206,7 +221,11 @@ export function ReviewItemPane({
       )}
       <p className="ritem__q">
         <Icon name={REASON_ICON[item.reason]} />
-        {t(`review.q.${item.reason}`)}
+        {t(
+          item.reason === "divergence" && (item.details as { proposal?: boolean } | null)?.proposal
+            ? "review.q.proposal"
+            : `review.q.${item.reason}`,
+        )}
       </p>
       {advice}
       <div className="ritem__head">
@@ -216,10 +235,19 @@ export function ReviewItemPane({
         <StatusText status={record.status} />
       </div>
       <p className="muted">
-        {t("review.by", {
-          who: agentName(item.author ?? record.agent, i18n.language),
-          when: new Date(item.created_at).toLocaleString(i18n.language),
-        })}
+        <WithAuthor
+          text={t("review.by", {
+            who: AUTHOR_SLOT,
+            when: new Date(item.created_at).toLocaleString(i18n.language),
+          })}
+          author={
+            record.credit && (!item.author || item.author === record.credit.writer) ? (
+              <CreditAuthor credit={record.credit} />
+            ) : (
+              <Author agent={item.author ?? record.agent} lang={i18n.language} />
+            )
+          }
+        />
       </p>
 
       {item.reason === "semantic_doubt" && item.created_by === KEEPER_AGENT && d.note && (
@@ -235,9 +263,9 @@ export function ReviewItemPane({
         <section className="widget" aria-label={t("review.decided")}>
           <h2>{t("review.decided")}</h2>
           <p>
-            <AuthorMark agent={done.agent} lang={i18n.language} />
-            <strong>{agentName(done.agent, i18n.language)}</strong>
-            {done.model && <span className="muted"> · {done.model}</span>}
+            <strong>
+              <Author agent={done.agent} model={done.model} lang={i18n.language} mark />
+            </strong>
             <span className="muted">
               {" "}
               · {t(`review.verdict_v.${done.outcome}`, { defaultValue: done.outcome })}
@@ -266,7 +294,12 @@ export function ReviewItemPane({
                 · {t("review.confidence", { n: Math.round(d.confidence * 100) })}
               </span>
             )}
-            {d.model && <span className="muted"> · {agentName(d.model, i18n.language)}</span>}
+            {d.model && (
+              <span className="muted">
+                {" "}
+                · <Author agent={d.model} lang={i18n.language} />
+              </span>
+            )}
           </p>
           {d.note && <p>{d.note}</p>}
         </section>
@@ -314,18 +347,35 @@ export function ReviewItemPane({
         </Suspense>
       )}
       {item.reason === "edit" && v.data.proposed && <Diff v={v.data} />}
-      {item.reason === "divergence" && (
+      {item.reason === "divergence" && (item.state === "done" || item.state === "obsolete") && (
+        // a closed item: what was decided, without buttons
+        <>
+          <p className="recsync__status" role="status">
+            {t("review.closed_item")}
+          </p>
+          {v.data.proposed && <Diff v={v.data} />}
+        </>
+      )}
+      {item.reason === "divergence" && item.state !== "done" && item.state !== "obsolete" && (
         <Suspense fallback={null}>
-          <DivergenceView view={v.data} />
+          {/* a suggested version: the merge step of the screen «Версии» (part 5 of the versions) */}
+          <ProposalPane
+            recordRef={record.ref}
+            itemId={item.id}
+            who={agentName(
+              (v.data.proposed as { agent?: string } | null)?.agent ?? item.author ?? record.agent,
+              i18n.language,
+            )}
+            crystal={(record as { crystal?: { name?: string } | null }).crystal?.name ?? ""}
+          />
         </Suspense>
       )}
       {item.reason === "source_changed" && <Versions v={v.data} />}
 
       <Properties view={record} kindLabel={kindLabel(vocab.data, kind, i18n.language)} />
-      {p.summary_plain && <p className="lede">{pickText(p.summary_plain, i18n.language)}</p>}
       <RecordContent content={(record.payload as { content?: Content }).content} />
-      {p.body && (
-        <Body text={pickText(p.body, i18n.language)} target={(l) => ({ to: "/search", search: { q: l } })} />
+      {body && !shown.some((x) => sameText(x, body)) && (
+        <Body text={body} target={(l) => ({ to: "/search", search: { q: l } })} />
       )}
       {(record.sources.length > 0 || p.basis) && (
         <div className="ritem__src">

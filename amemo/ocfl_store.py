@@ -1,6 +1,8 @@
 """Хранилище копий файлов-источников: корень OCFL 1.1 с раскладкой 0004-hashed-n-tuple-storage-layout.
 
-Объект OCFL — один логический документ, его id — obj:<UUID> объекта базы. Версия (v1, v2…) — состояние файла:
+Объект OCFL — один логический документ, его id — obj:<UUID> объекта базы (раскладка object, копии до 0.1.0a19 и
+копии сервера команды), или один отпечаток, его id — sha256:<hex> (раскладка digest, lit-10a: «Хранить копию»; одна
+версия v1, один объект хранилища на отпечаток, два документа с одними байтами делят его). Версия (v1, v2…) — состояние файла:
 в каждой версии один файл, логическое имя — исходное имя файла в NFC; имя на диске длиннее 255 байт укорачивается
 с тем же расширением. Алгоритм дайджеста — sha256, тот же хэш, что digest источника. Содержимое, уже лежащее
 в объекте, второй раз не копируется (manifest OCFL).
@@ -62,7 +64,17 @@ class StoreError(RuntimeError):
 
 
 def ocfl_id(object_id: uuid.UUID | str) -> str:
+    """id объекта OCFL: obj:<UUID> объекта базы, а отпечаток «sha256:…» (раскладка digest) — он сам."""
+    if isinstance(object_id, str) and DIGEST.fullmatch(object_id):
+        return object_id
     return f"obj:{uuid.UUID(str(object_id))}"
+
+
+def _key(object_id: uuid.UUID | str) -> uuid.UUID | str:
+    """Ключ объекта внутри модуля: UUID объекта базы или отпечаток «sha256:…» как есть."""
+    if isinstance(object_id, str) and DIGEST.fullmatch(object_id):
+        return object_id
+    return uuid.UUID(str(object_id))
 
 
 def layout_path(identifier: str) -> str:
@@ -115,8 +127,12 @@ def _same_device(a: Path, b: Path) -> bool:
 
 
 class ObjectStore:
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, docs: Path | None = None):
+        """root — корень OCFL; docs — папка документов, если её знает тот, кто создаёт хранилище (служба, MCP,
+        командная строка): objects.locate ищет там файл версии без копии. Без docs (тесты, проверка бэкапа)
+        locate смотрит только копии."""
         self.root = Path(root)
+        self.docs = Path(docs) if docs is not None else None
         self.lockfile = self.root.with_name(self.root.name + ".lock")
 
     @property
@@ -182,11 +198,11 @@ class ObjectStore:
         for work in self.deposit.iterdir():
             mark = work / MARK
             if mark.is_file():
-                self._repair(uuid.UUID(mark.read_text(encoding="utf-8").strip()))
+                self._repair(_key(mark.read_text(encoding="utf-8").strip()))
             shutil.rmtree(work, ignore_errors=True)
         self._drop_inner_deposit()
 
-    def _repair(self, object_id: uuid.UUID) -> None:
+    def _repair(self, object_id: uuid.UUID | str) -> None:
         """Объект — к его корневому inventory: лишние vN прочь, sidecar — по inventory. Записанное не удаляется:
         объекта нет — убрать пустые папки раскладки; нет корневого inventory — взять inventory старшей версии."""
         obj = self.object_dir(object_id)
@@ -244,6 +260,16 @@ class ObjectStore:
         inventory = self._inventory(object_id)
         return int(inventory["head"][1:]) if inventory else 0
 
+    def version_digest(self, object_id: uuid.UUID | str, n: int) -> str | None:
+        """«sha256:…» версии n по инвентарю (без чтения файла) или None, если такой версии в хранилище нет."""
+        try:
+            state = ((self._inventory(object_id) or {}).get("versions", {}).get(f"v{n}", {}) or {}).get("state")
+        except (OSError, ValueError):
+            return None
+        if not state or len(state) != 1:
+            return None
+        return f"sha256:{next(iter(state))}"
+
     def content(self, object_id: uuid.UUID | str, n: int) -> Path:
         """Файл версии n — копия, которую видел источник, даже если файл в папке документов изменили."""
         inventory = self._inventory(object_id)
@@ -259,7 +285,7 @@ class ObjectStore:
 
         Хэш считается заново при копировании: файл, изменившийся после подсчёта, — ошибка, версия не пишется.
         Ошибка файловой системы — StoreError с именем файла; объект при этом возвращается к прежнему состоянию."""
-        object_id = uuid.UUID(str(object_id))
+        object_id = _key(object_id)
         name = unicodedata.normalize("NFC", name)
         if not name or name in (".", "..") or any(c in name for c in "/\\\x00"):
             raise StoreError(f"{name!r}: a file name that is not allowed")
@@ -288,7 +314,7 @@ class ObjectStore:
                 shutil.rmtree(work, ignore_errors=True)
                 self._drop_inner_deposit()
 
-    def _add(self, object_id: uuid.UUID, n: int, src: Path, name: str, hexdigest: str, work: Path, *, user: str,
+    def _add(self, object_id: uuid.UUID | str, n: int, src: Path, name: str, hexdigest: str, work: Path, *, user: str,
              message: str) -> None:
         obj = self.object_dir(object_id)
         inventory = self._inventory(object_id)
@@ -343,7 +369,7 @@ class ObjectStore:
         _write(obj / "inventory.json", raw)
         _write(obj / "inventory.json.sha256", _sidecar(raw))
 
-    def _rollback(self, object_id: uuid.UUID, n: int, work: Path) -> None:
+    def _rollback(self, object_id: uuid.UUID | str, n: int, work: Path) -> None:
         """Откатить версию n, которой база не знает: корневой inventory — из v(n-1), vn — прочь. v1 — весь объект:
         он переносится во временную папку одним переименованием и удаляется уже там."""
         obj = self.object_dir(object_id)
@@ -357,6 +383,51 @@ class ObjectStore:
         _write(obj / "inventory.json", raw)
         _write(obj / "inventory.json.sha256", _sidecar(raw))
         shutil.rmtree(obj / f"v{n}")
+
+    # раскладка digest (lit-10a): один объект хранилища на отпечаток
+
+    def keep_digest(self, src: Path, name: str, digest: str, *, user: str, message: str) -> None:
+        """Байты отпечатка digest — объектом sha256:<hex> с одной версией; он уже есть — ничего не пишется. Хэш
+        считается заново при копировании: другой файл — StoreError, ничего не записано."""
+        if not DIGEST.fullmatch(digest or ""):
+            raise StoreError(f"digest {digest!r}: sha256: and 64 characters 0-9a-f are required")
+        if self.digest_content(digest) is not None:
+            return
+        self.add_version(digest, 1, src, name, digest, user=user, message=message)
+
+    def digest_content(self, digest: str) -> Path | None:
+        """Файл копии отпечатка в раскладке digest — обычный файл внутри своего объекта, — или None."""
+        if not DIGEST.fullmatch(digest or "") or self.version_digest(digest, 1) != digest:
+            return None
+        try:
+            path = self.content(digest, 1).resolve()
+            if path.is_relative_to(self.object_dir(digest).resolve()) and path.is_file():
+                return path
+        except (StoreError, OSError, ValueError, KeyError, TypeError):
+            pass
+        return None
+
+    def drop(self, object_id: uuid.UUID | str) -> bool:
+        """Убрать объект хранилища целиком («Убрать копию»): переносом во временную папку одним переименованием и
+        удалением уже там. False — объекта нет. Решает, можно ли, вызывающий (amemo/copies.py)."""
+        object_id = _key(object_id)
+        if not (self.root / "0=ocfl_1.1").is_file():
+            return False
+        with self._locked():
+            self._recover()
+            obj = self.object_dir(object_id)
+            if not obj.is_dir():
+                return False
+            self.deposit.mkdir(parents=True, exist_ok=True)
+            work = Path(tempfile.mkdtemp(dir=self.deposit))
+            try:
+                os.replace(obj, work / "dropped")
+                _fsync_dir(obj.parent)
+                self._prune(obj.parent)
+            finally:
+                shutil.rmtree(work, ignore_errors=True)
+                self._drop_inner_deposit()
+        return True
 
     @staticmethod
     def _copy(src: Path, dst: Path, hexdigest: str) -> None:

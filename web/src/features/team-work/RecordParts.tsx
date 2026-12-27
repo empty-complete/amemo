@@ -1,6 +1,6 @@
 // Части записей командного набора на странице записи (спецификация 2026-12-14-amemo-team-screens-design, раздел 2):
 // отклонение — «Было», «Не прошло», «Решили», «К чему относится» подписанными частями; решение — «Решение» и «Действует с»; вопрос —
-// «Открыт» или «Закрыт решением»; заменённая запись — полоса «Заменена отклонением» и цепочка замен.
+// «Открыт» или «Закрыт решением»; заменённая запись — полоса «Заменено отклонением» и цепочка замен.
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { ComponentProps, ReactNode } from "react";
@@ -8,12 +8,14 @@ import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import { tw } from "../../api/queries/teamWork";
 import type { components } from "../../api/schema";
-import { agentName, formatDate } from "../../ui/format";
+import { formatDate } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
 import { Body, type WikiTarget } from "../record/Body";
 import { recordPath } from "../records/RecordList";
+import { AnswerQuestion } from "./AnswerQuestion";
 import "./parts.css";
+import { AUTHOR_SLOT, Author, WithAuthor } from "../../ui/Author";
 
 type View = components["schemas"]["RecordView"];
 type Payload = {
@@ -154,17 +156,19 @@ export function RecordParts({
             t("teamwork.parts.open")
           )}
         </span>
+        {!answer && <AnswerQuestion view={view} />}
       </p>
     );
   }
   return null;
 }
 
-/** Полоса над заменённой записью: «Заменена отклонением: название». */
+/** Полоса над заменённой записью: «Заменено отклонением: название». */
 export function SupersededBar({ view }: { view: View }) {
   const { t } = useTranslation();
   const links = useQuery({ ...q.links(view.ref), enabled: view.status === "superseded" });
-  if (view.status !== "superseded" || links.isPending) return null;
+  // a merged record: the merge bar above already says where it went
+  if (view.status !== "superseded" || view.merge?.into || links.isPending) return null;
   const by = (links.data ?? []).find((l) => l.rel === "supersedes" && l.direction === "in");
   return (
     <p className="tw-band tw-band--warn" role="note">
@@ -196,9 +200,12 @@ export function ReplacementChain({ view }: { view: View }) {
   const steps = chain.data;
   if (!steps || (!steps.before.length && !steps.after.length)) return null;
   const line = (s: Step) =>
-    s.agent && s.at
-      ? t("teamwork.parts.chain_line", { who: agentName(s.agent, lang), when: formatDate(s.at, lang, true) })
-      : null;
+    s.agent && s.at ? (
+      <WithAuthor
+        text={t("teamwork.parts.chain_line", { who: AUTHOR_SLOT, when: formatDate(s.at, lang, true) })}
+        author={<Author agent={s.agent} lang={lang} />}
+      />
+    ) : null;
   return (
     <section className="widget" aria-labelledby="tw-chain-title">
       <h2 id="tw-chain-title">{t("teamwork.parts.chain")}</h2>

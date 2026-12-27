@@ -35,7 +35,7 @@ test("в приложении «Показать в папке» отдаёт п
   expect(asked).toEqual([{ id: ID, body: { version: 2 } }]);
 });
 
-test("нет файла этой редакции в папке документов — так и сказано, открыть и сохранить копию можно по-прежнему", async () => {
+test("нет файла этой редакции в папке документов — так и сказано, открыть и скачать можно по-прежнему", async () => {
   const invoke = vi.fn().mockResolvedValue(undefined);
   (window as { __TAURI__?: unknown }).__TAURI__ = { core: { invoke } };
   server.use(
@@ -57,5 +57,5 @@ test("нет файла этой редакции в папке документ
   expect(await screen.findByRole("alert")).toHaveTextContent("Файла этой редакции нет в папке документов");
   expect(invoke).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: "Открыть файл" })).toBeInTheDocument();
-  expect(screen.getByText("Сохранить копию")).toBeInTheDocument();
+  expect(screen.getByText("Скачать")).toBeInTheDocument();
 });

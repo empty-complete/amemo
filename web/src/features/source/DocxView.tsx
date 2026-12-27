@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiFetch } from "../../api/auth";
 import { RegionState } from "../../ui/RegionState";
-import { markQuote } from "./mark";
+import { markQuote, scrollWithin } from "./mark";
 
 export { markQuote };
 
@@ -44,7 +44,7 @@ export default function DocxView({
         if (!alive || !box.current) return;
         setState("ok");
         const first = quotes.map((q) => (box.current ? markQuote(box.current, q) : null)).find(Boolean);
-        first?.scrollIntoView({ block: "center" });
+        scrollWithin(first ?? null);
       } catch {
         if (alive) setState("failed");
       }

@@ -29,6 +29,7 @@ UNICODE_CASE_PROJECTION = 3          # с этой версии FTS привод
 RECORD_NAME_PROJECTION = 5           # с этой версии проекция пишет и названия записей (record_name, дубликаты)
 PROJECTION = RECORD_NAME_PROJECTION
 PROJECTION_LOCK = 0x616D656D00000005  # pg_advisory_xact_lock перестройки при старте: «amemo» + 5 (1–4 заняты)
+SHOWN_SKIP = ("property", "quantity_kind", "unit")     # ключи величины: в фрагмент находки не идут
 Target = Literal["atom"]          # запись одна — атом; "entity" принимается как устаревшее имя (до 0.3.0)
 _UUID = re.compile(r"(?:atm:|ent:|obj:)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
 
@@ -66,7 +67,8 @@ def _slot(value, slot: str) -> list[str]:
 
 def _content_strings(value, shown: bool = False, lang: str | None = None) -> list[str]:
     """Строки содержимого в стабильном порядке; порядок списков значим, порядок JSON-ключей — нет.
-    shown — текст на одном языке: у вложенного LangString (только ключи ru, en) — один слот по lang.pick."""
+    shown — текст на одном языке: у вложенного LangString (только ключи ru, en) — один слот по lang.pick; коды
+    словаря и единица без своего числа (SHOWN_SKIP) — не слова для чтения."""
     if isinstance(value, str):
         return [] if _UUID.fullmatch(value) else [value]
     if isinstance(value, dict):
@@ -75,7 +77,8 @@ def _content_strings(value, shown: bool = False, lang: str | None = None) -> lis
             return [text] if text else []
         out = []
         for key in sorted(value):
-            out.extend(_content_strings(value[key], shown, lang))
+            if not (shown and key in SHOWN_SKIP):
+                out.extend(_content_strings(value[key], shown, lang))
         return out
     if isinstance(value, list):
         out = []
@@ -126,8 +129,9 @@ def search_text(payload: dict, target: Target) -> SearchText:
 
 
 def shown_text(payload: dict, target: Target, lang: str | None = None) -> str:
-    """Текст записи на одном языке — каждое LangString-поле одним слотом по lang.pick(…, lang); порядок и состав —
-    как у документа search_text. Из него строится фрагмент находки."""
+    """Текст записи на одном языке — каждое LangString-поле одним слотом по lang.pick(…, lang); порядок — как у
+    документа search_text, без кодов словаря (SHOWN_SKIP) и без марок и синонимов, которые в тексте уже есть (без учёта
+    регистра). Из него строится фрагмент находки."""
     if target not in ("atom", "entity"):
         raise ValueError(f"unknown record target {target!r}")
 
@@ -137,15 +141,27 @@ def shown_text(payload: dict, target: Target, lang: str | None = None) -> str:
 
     a, b, c, d = _parts(payload, target, text)
     c = c + _content_strings(payload.get("content", {}), shown=True, lang=lang)
-    d = list(payload.get("aliases") or []) + list(payload.get("codes") or []) + d
+    said = " ".join([*a, *b, *c]).casefold()
+    d = [name for name in [*(payload.get("aliases") or []), *(payload.get("codes") or [])] if isinstance(name, str)
+         and not re.search(rf"(?<!\w){re.escape(name.casefold())}(?!\w)", said)] + d
     return " ".join(fragment for parts in (a, b, c, d) for fragment in _fragments(parts))
 
 
-def _name_keys(conn: psycopg.Connection, payload: dict, crystal=None) -> set[str]:
-    """Ключи record_name (M4 рецензии): только у видов, которые называют вещь; слова имени — только у людей."""
-    from . import vocab
+def _name_keys(conn: psycopg.Connection, payload: dict, crystal=None, known: dict | None = None) -> set[str]:
+    """Ключи record_name (M4 рецензии): только у видов, которые называют вещь; слова имени — только у людей.
+    known — the naming of a (kind, crystal) already asked in this call (refresh_records): asked once."""
+    from . import cards, vocab
     kind = payload.get("kind") or payload.get("entity_class")
-    naming = vocab.naming(conn, kind, crystal=crystal) if isinstance(kind, str) else "none"
+    if cards.is_card(kind, payload):
+        return set()               # карточка не сталкивается по названию: две «Нагрузки и воздействия» (5.7, П5.10)
+    if not isinstance(kind, str):
+        naming = "none"
+    elif known is not None and (kind, crystal) in known:
+        naming = known[(kind, crystal)]
+    else:
+        naming = vocab.naming(conn, kind, crystal=crystal)
+        if known is not None:
+            known[(kind, crystal)] = naming
     if naming == "none":
         return set()
     return {k for k in names.keys(payload) if naming == "person" or k.startswith("n:")}
@@ -159,56 +175,73 @@ def _has_record_name(conn: psycopg.Connection) -> bool:
 
 def refresh_record(conn: psycopg.Connection, target: Target, record_id) -> None:
     """Проекция одной записи из её текущей ревизии; вызывается в транзакции записи и при перестройке."""
+    refresh_records(conn, target, [record_id])
+
+
+def refresh_records(conn: psycopg.Connection, target: Target, record_ids) -> None:
+    """The search projection of several records from their current revisions, the same rows as refresh_record of
+    each: what they need is read once for all of them (current revisions, withdrawn memory, crystals, the naming of
+    each kind), so a page of a first read waits for the database a few times, not several times a record."""
     if target not in ("atom", "entity"):
         raise ValueError(f"unknown record target {target!r}")
     target = "atom"
+    ids = list(dict.fromkeys(record_ids))
+    if not ids:
+        return
     with conn.transaction():
-        row = conn.execute(
-            "SELECT id, payload, content_hash, recorded_at FROM atom_current WHERE atom_id = %s",
-            (record_id,)).fetchone()
+        # the crystal of a record is needed only for its names; a base before 0032 has no such column yet
+        names_ = _has_record_name(conn)
+        current = {r[0]: r[1:] for r in conn.execute(
+            f"SELECT c.atom_id, c.id, c.payload, c.content_hash, c.recorded_at, {'a.crystal' if names_ else 'NULL'} "
+            "FROM atom_current c JOIN atom a ON a.id = c.atom_id WHERE c.atom_id = ANY(%s)", (ids,)).fetchall()}
         # Personal memory has its own partition-aware retrieval. Rebuilding the generic search index must
         # never resurrect entries removed on consent withdrawal. Older schema versions have no registry.
-        if (row and conn.execute("SELECT to_regclass('catalyst_memory_item')").fetchone()[0]
-                and conn.execute("SELECT 1 FROM catalyst_memory_item WHERE atom=%s", (record_id,)).fetchone()):
-            row = None
-        names_ = _has_record_name(conn)
+        if current and conn.execute("SELECT to_regclass('catalyst_memory_item')").fetchone()[0]:
+            for (atom,) in conn.execute("SELECT atom FROM catalyst_memory_item WHERE atom = ANY(%s)",
+                                        (list(current),)).fetchall():
+                current.pop(atom, None)
         if names_:
-            conn.execute("DELETE FROM record_name WHERE record_id = %s", (record_id,))
-        if row is None:
-            conn.execute("DELETE FROM search_code WHERE target = %s AND record_id = %s", (target, record_id))
-            conn.execute("DELETE FROM search_document WHERE target = %s AND record_id = %s", (target, record_id))
-            return
-        revision_id, payload, content_hash, recorded_at = row
-        text = search_text(payload, target)
-        # конфигурация FTS → части по весам; ключ параметра — «конфигурация_вес», имена только из кода
-        configs = {lang_.FTS["ru"]: text.weighted, lang_.FTS["en"]: text.english}
-        parts = {}
-        vectors = []
-        for config, weighted in configs.items():
-            for weight in "ABCD":
-                name = f"{config}_{weight.lower()}"
-                parts[name] = " ".join(weighted[weight])
-                part = lang_.tsvector(config, f"%({name})s")
-                vectors.append(f"setweight({part}, '{weight}')")
-        vector = " || ".join(vectors)
-        params = {"target": target, "record_id": record_id, "revision_id": revision_id,
-                  "content_hash": content_hash, "document": text.document, "codes": list(text.codes),
-                  "updated_at": recorded_at, **parts}
-        conn.execute(
-            f"INSERT INTO search_document (target, record_id, revision_id, content_hash, document, search_vector, "
-            f"codes, updated_at) VALUES (%(target)s, %(record_id)s, %(revision_id)s, %(content_hash)s, %(document)s, "
-            f"{vector}, %(codes)s, %(updated_at)s) ON CONFLICT (target, record_id) DO UPDATE SET "
-            "revision_id = EXCLUDED.revision_id, content_hash = EXCLUDED.content_hash, "
-            "document = EXCLUDED.document, search_vector = EXCLUDED.search_vector, codes = EXCLUDED.codes, "
-            "updated_at = EXCLUDED.updated_at", params)
-        conn.execute("DELETE FROM search_code WHERE target = %s AND record_id = %s", (target, record_id))
-        with conn.cursor() as cur:
-            cur.executemany("INSERT INTO search_code (target, record_id, code) VALUES (%s, %s, %s)",
-                            [(target, record_id, code) for code in text.codes])
+            conn.execute("DELETE FROM record_name WHERE record_id = ANY(%s)", (ids,))
+        conn.execute("DELETE FROM search_code WHERE target = %s AND record_id = ANY(%s)", (target, ids))
+        gone = [i for i in ids if i not in current]
+        if gone:
+            conn.execute("DELETE FROM search_document WHERE target = %s AND record_id = ANY(%s)", (target, gone))
+        codes, keys, naming = [], [], {}
+        for record_id in ids:
+            if record_id not in current:
+                continue
+            revision_id, payload, content_hash, recorded_at, crystal = current[record_id]
+            text = search_text(payload, target)
+            # конфигурация FTS → части по весам; ключ параметра — «конфигурация_вес», имена только из кода
+            configs = {lang_.FTS["ru"]: text.weighted, lang_.FTS["en"]: text.english}
+            parts = {}
+            vectors = []
+            for config, weighted in configs.items():
+                for weight in "ABCD":
+                    name = f"{config}_{weight.lower()}"
+                    parts[name] = " ".join(weighted[weight])
+                    part = lang_.tsvector(config, f"%({name})s")
+                    vectors.append(f"setweight({part}, '{weight}')")
+            vector = " || ".join(vectors)
+            params = {"target": target, "record_id": record_id, "revision_id": revision_id,
+                      "content_hash": content_hash, "document": text.document, "codes": list(text.codes),
+                      "updated_at": recorded_at, **parts}
+            conn.execute(
+                f"INSERT INTO search_document (target, record_id, revision_id, content_hash, document, search_vector, "
+                f"codes, updated_at) VALUES (%(target)s, %(record_id)s, %(revision_id)s, %(content_hash)s, "
+                f"%(document)s, {vector}, %(codes)s, %(updated_at)s) ON CONFLICT (target, record_id) DO UPDATE SET "
+                "revision_id = EXCLUDED.revision_id, content_hash = EXCLUDED.content_hash, "
+                "document = EXCLUDED.document, search_vector = EXCLUDED.search_vector, codes = EXCLUDED.codes, "
+                "updated_at = EXCLUDED.updated_at", params)
+            codes += [(target, record_id, code) for code in text.codes]
             if names_:
+                keys += [(record_id, key) for key in sorted(_name_keys(conn, payload, crystal, naming))]
+        with conn.cursor() as cur:
+            if codes:
+                cur.executemany("INSERT INTO search_code (target, record_id, code) VALUES (%s, %s, %s)", codes)
+            if keys:
                 cur.executemany("INSERT INTO record_name (record_id, key) VALUES (%s, %s) ON CONFLICT DO NOTHING",
-                                [(record_id, key) for key in sorted(_name_keys(conn, payload, conn.execute(
-                                    "SELECT crystal FROM atom WHERE id=%s", (record_id,)).fetchone()[0]))])
+                                keys)
 
 
 def projection_version(conn: psycopg.Connection) -> int:
@@ -245,6 +278,20 @@ def rebuild_search(conn: psycopg.Connection) -> int:
 
 
 _CHANNEL_LIMIT = 50
+# rows a channel reads when the records of all crystals may hold two versions of one record (amemo/versions): the
+# versions are folded after the channel (recipes._response) and the channel is cut to _CHANNEL_LIMIT records then, so
+# an uploaded base is searched as deep as one copy (view-r4-channel-limit-halves)
+_CHANNEL_READ_VERSIONS = 2 * _CHANNEL_LIMIT
+
+
+def _channel_limit(conn: psycopg.Connection, crystal) -> int:
+    """Rows a channel reads: _CHANNEL_LIMIT, or _CHANNEL_READ_VERSIONS in all crystals when a record has a version
+    in a cloud crystal."""
+    if crystal is not None:
+        return _CHANNEL_LIMIT
+    paired = conn.execute("SELECT EXISTS (SELECT 1 FROM version_pair WHERE different IS NULL "
+                          "AND cloud IS NOT NULL)").fetchone()[0]
+    return _CHANNEL_READ_VERSIONS if paired else _CHANNEL_LIMIT
 _REF_PREFIX = {"atom": "atm"}
 _TARGETS = ("atom", "entity")                       # entity — устаревшее имя атома вида семьи object (до 0.3.0)
 # виды семьи object — бывшие классы сущностей: ими отвечает устаревший target=entity
@@ -278,15 +325,36 @@ def _channel_targets(target, kinds, classes) -> tuple[Target, ...]:
     return ("atom",)
 
 
-def _kind_conditions(table: str, kinds, classes, conditions: list[str], params: dict, target=None) -> None:
+def _kind_conditions(table: str, kinds, classes, conditions: list[str], params: dict, target=None,
+                     cards: bool | None = None) -> None:
     """Условие вида атома: kind и устаревший entity_class сливаются в один отбор kind; устаревший target entity —
-    виды семьи object."""
+    виды семьи object. cards — карточки документов: None — только при виде document (или по доверенному ключу),
+    False — никогда (проверка одинаковых записей, литература 5.7)."""
     merged = tuple(dict.fromkeys((kinds or ()) + (classes or ()))) or None
     if merged is not None:
         conditions.append("rec.kind = ANY(%(kinds)s)")
         params["kinds"] = list(merged)
     if target == "entity":
         conditions.append(f"rec.kind IN {OBJECT_CODES_FOR_RECORD}")
+    if cards is False or merged is None or "document" not in merged:
+        # карточка — не ответ обычного поиска (литература 5.7): только по виду document или по доверенному ключу
+        known = " OR " + _CARD_KEY_MATCH if "card_keys" in params and cards is not False else ""
+        conditions.append(f"(rec.kind <> 'document' OR NOT {_CARD_REVISION}{known})")
+
+
+# ревизия находки — карточка (cards.is_card: вид document и блок bib); rec.kind уже document
+_CARD_REVISION = "EXISTS (SELECT 1 FROM atom_revision cr WHERE cr.id = d.revision_id AND cr.payload ? 'bib')"
+# запрос равен доверенному ключу карточки (card_key, литература 5.7 и 5.8)
+_CARD_KEY_MATCH = ("EXISTS (SELECT 1 FROM card_key ck WHERE ck.atom_id = d.record_id AND ck.trusted "
+                   "AND ck.kind || ':' || ck.value = ANY(%(card_keys)s))")
+
+
+def _card_keys(conn: psycopg.Connection, query: str, params: dict) -> None:
+    """Ключи карточки, которым может быть равен запрос, — в params["card_keys"]; базе без card_key (до 0071) — нет."""
+    from . import cards
+    found = [f"{kind}:{value}" for kind, value in cards.query_keys(query)]
+    if found and conn.execute("SELECT to_regclass('card_key')").fetchone()[0] is not None:
+        params["card_keys"] = found
 
 
 SCOPE_DEPTH = 3                    # уровней part_of вниз от объекта: здание → система → изделие → деталь
@@ -371,6 +439,8 @@ def _lexical_channel(conn: psycopg.Connection, query: str, channel: str, *, targ
         params["exclude_record_ids"] = [str(i) for i in exclude[1]] if isinstance(exclude[1], (list, tuple, set)) \
             else [str(exclude[1])]
 
+    if channel == "code_exact":
+        _card_keys(conn, query, params)
     selects = []
     for current_target in targets:
         table = current_target                             # только из закрытого _REF_PREFIX
@@ -384,8 +454,9 @@ def _lexical_channel(conn: psycopg.Connection, query: str, channel: str, *, targ
         _crystal_condition(crystal, conditions, params)
         if channel == "code_exact":
             source_rank = "NULL::float"
-            conditions.append("EXISTS (SELECT 1 FROM search_code c WHERE c.target = d.target "
-                              "AND c.record_id = d.record_id AND c.code = %(query)s)")
+            known = " OR " + _CARD_KEY_MATCH if "card_keys" in params else ""
+            conditions.append("(EXISTS (SELECT 1 FROM search_code c WHERE c.target = d.target "
+                              f"AND c.record_id = d.record_id AND c.code = %(query)s){known})")
         elif channel == "code_prefix":
             source_rank = "NULL::float"
             conditions.append("EXISTS (SELECT 1 FROM search_code c WHERE c.target = d.target "
@@ -403,7 +474,7 @@ def _lexical_channel(conn: psycopg.Connection, query: str, channel: str, *, targ
                        f"WHERE {' AND '.join(conditions)}")
     order = "source_rank DESC, target, record_id" if channel == "fts" else "target, record_id"
     rows = conn.execute(f"SELECT * FROM ({' UNION ALL '.join(selects)}) found "
-                        f"ORDER BY {order} LIMIT {_CHANNEL_LIMIT}", params).fetchall()
+                        f"ORDER BY {order} LIMIT {_channel_limit(conn, crystal)}", params).fetchall()
     return [{"target": row[0], "record_id": str(row[1]), "revision_id": str(row[2]),
              "ref": f"{_REF_PREFIX[row[0]]}:{row[1]}", "rank": rank, "source_rank": row[3]}
             for rank, row in enumerate(rows, 1)]
@@ -528,7 +599,7 @@ def _current_embedding(conn: psycopg.Connection, target: Target, record_id, mode
 
 def _vector(conn: psycopg.Connection, vector, model_id, *, target=None, kind=None,
             entity_class=None, statuses=None, exclude=None, scope=None, author=None, owner=None,
-            crystal=None) -> list[dict]:
+            crystal=None, cards: bool | None = None) -> list[dict]:
     """Топ-50 по фактическому cosine distance среди свежих векторов активной модели."""
     kinds, classes = _codes(kind, "kind"), _codes(entity_class, "entity_class")
     targets = _channel_targets(target, kinds, classes)
@@ -557,7 +628,7 @@ def _vector(conn: psycopg.Connection, vector, model_id, *, target=None, kind=Non
         params[f"target_{table}"] = table
         if exclude is not None:
             conditions.append("d.record_id <> ALL(%(exclude_record_ids)s::uuid[])")
-        _kind_conditions(table, kinds, classes, conditions, params, target)
+        _kind_conditions(table, kinds, classes, conditions, params, target, cards)
         _scope_conditions(table, scope, conditions, params)
         authorship.scope_condition(conn, table, "d.record_id", author, owner, conditions, params)
         _crystal_condition(crystal, conditions, params)
@@ -574,7 +645,7 @@ def _vector(conn: psycopg.Connection, vector, model_id, *, target=None, kind=Non
         conn.execute("SET LOCAL hnsw.iterative_scan = 'strict_order'")
         rows = conn.execute(
             f"SELECT * FROM ({' UNION ALL '.join(selects)}) found "
-            f"ORDER BY source_rank ASC, target, record_id LIMIT {_CHANNEL_LIMIT}", params).fetchall()
+            f"ORDER BY source_rank ASC, target, record_id LIMIT {_channel_limit(conn, crystal)}", params).fetchall()
     return [{"target": row[0], "record_id": str(row[1]), "revision_id": str(row[2]),
              "ref": f"{_REF_PREFIX[row[0]]}:{row[1]}", "rank": rank, "source_rank": float(row[3])}
             for rank, row in enumerate(rows, 1)]

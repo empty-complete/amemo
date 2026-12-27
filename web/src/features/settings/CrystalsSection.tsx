@@ -3,7 +3,7 @@
 // The main crystal can be renamed and cannot be merged away. A taken name is said under the row being edited.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type KeyboardEvent, lazy, Suspense, useRef, useState } from "react";
+import { type KeyboardEvent, lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
@@ -13,12 +13,13 @@ import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { type Crystal, sortCrystals } from "../crystals/choice";
 import { migrationView, useMigrationOpen } from "../crystals/migrationView";
-import { ConnectDialog } from "../team/lazy";
+import { ConnectDialog, MyAsks } from "../team/lazy";
 import { RemoteRow } from "../team/RemoteRow";
 import { UnfinishedRow } from "../team/Unfinished";
 import { KindsButton } from "../team-work/KindsButton";
 import { MergeDialog } from "./MergeDialog";
 import { ProjectsBlock } from "./ProjectsBlock";
+import { ONTOLOGY_LIBRARY, useSettingsWindow } from "./store";
 import "../crystals/crystals.css";
 
 const MigrationFlow = lazy(() =>
@@ -53,7 +54,14 @@ function CrystalList() {
   const off = new Set(session.data?.off ?? []);
   const person = !!session.data?.agent.startsWith("person:") && session.data?.can_write !== false;
   const editable = person && !off.has("crystals_edit");
+  // «Добавить в кристалл» on the page of own kinds opens the wizard of the main crystal on «Мои виды»
+  const asked = useSettingsWindow() === ONTOLOGY_LIBRARY;
   const [ontologyId, setOntologyId] = useState<string | null>(null);
+  const [library, setLibrary] = useState(asked);
+  const main = list.data?.crystals.find((c) => c.main)?.id ?? null;
+  useEffect(() => {
+    if (library && main && editable) setOntologyId(main);
+  }, [library, main, editable]);
   const [connecting, setConnecting] = useState(false);
   const crystals = sortCrystals(list.data?.crystals ?? [], i18n.language);
   const [edit, setEdit] = useState<Edit | null>(null);
@@ -138,7 +146,7 @@ function CrystalList() {
         <IconButton icon="cross" tipOnFocus label={t("crystals.cancel")} onPress={() => close(id)} />
       </div>
       {error && (
-        <p id="crystal-name-error" className="cryrow__error" role="alert">
+        <p id="crystal-name-error" ref={bringIntoView} className="cryrow__error" role="alert">
           {error}
         </p>
       )}
@@ -157,13 +165,28 @@ function CrystalList() {
   const creating = edit?.id === NEW;
   return (
     <div className="crystals-set">
-      <p className="crystals-set__intro">{t("crystals.intro")}</p>
       <ul className="crylist" aria-label={t("crystals.list")}>
         {crystals.map((c) =>
-          c.remote ? (
-            <RemoteRow key={c.id} crystal={c} crystals={crystals} person={person} onStatus={setStatus} />
-          ) : edit?.id === c.id ? (
+          edit?.id === c.id ? (
             editRow(c.id)
+          ) : c.remote ? (
+            <RemoteRow
+              key={c.id}
+              crystal={c}
+              crystals={crystals}
+              person={person}
+              onStatus={setStatus}
+              // the same inline field as a local row: the name is this app's, the server keeps its own
+              onRename={
+                editable
+                  ? (el) => {
+                      buttons.current.set(c.id, el);
+                      setFailure("");
+                      setEdit({ id: c.id, name: c.name });
+                    }
+                  : undefined
+              }
+            />
           ) : (
             <li key={c.id} className="cryrow__item">
               <div className="cryrow">
@@ -172,8 +195,14 @@ function CrystalList() {
                   <span className="cryrow__name" title={c.name}>
                     {c.name}
                   </span>
-                  {c.main && <span className="cryrow__badge">{t("crystals.main_badge")}</span>}
-                  {c.purpose && <span className="cryrow__badge">{t(`crystals.purpose_${c.purpose}`)}</span>}
+                  {/* a badge goes when the crystal's own name already says it («Основной», «От AI») */}
+                  {c.main && t("crystals.main_badge").toLocaleLowerCase() !== c.name.toLocaleLowerCase() && (
+                    <span className="cryrow__badge">{t("crystals.main_badge")}</span>
+                  )}
+                  {c.purpose &&
+                    t(`crystals.purpose_${c.purpose}`).toLocaleLowerCase() !== c.name.toLocaleLowerCase() && (
+                      <span className="cryrow__badge">{t(`crystals.purpose_${c.purpose}`)}</span>
+                    )}
                 </span>
                 <span className="cryrow__acts">
                   <span className="cryrow__count">{t("crystals.atoms", { count: c.atoms })}</span>
@@ -189,7 +218,6 @@ function CrystalList() {
                       <IconButton
                         icon="pencil"
                         label={t("crystals.rename")}
-                        className="cryrow__first"
                         ref={(el) => {
                           buttons.current.set(c.id, el);
                         }}
@@ -201,8 +229,14 @@ function CrystalList() {
                       />
                       <IconButton
                         icon="merge"
-                        label={c.main ? t("crystals.merge_main") : t("crystals.merge")}
-                        isDisabled={c.main || busy}
+                        label={
+                          c.main
+                            ? t("crystals.merge_main")
+                            : c.purpose
+                              ? t("crystals.merge_purpose")
+                              : t("crystals.merge")
+                        }
+                        isDisabled={c.main || !!c.purpose || busy}
                         onPress={() => setMerging(c)}
                       />
                     </>
@@ -211,7 +245,14 @@ function CrystalList() {
               </div>
               {ontologyId === c.id && (
                 <Suspense fallback={null}>
-                  <OntologyWizard id={c.id} close={() => setOntologyId(null)} />
+                  <OntologyWizard
+                    id={c.id}
+                    start={library && c.main ? "library" : undefined}
+                    close={() => {
+                      setLibrary(false);
+                      setOntologyId(null);
+                    }}
+                  />
                 </Suspense>
               )}
             </li>
@@ -222,7 +263,6 @@ function CrystalList() {
         ))}
         {creating && editRow(NEW)}
       </ul>
-      {crystals.length === 1 && !creating && <p className="crystals-set__intro">{t("crystals.only_main")}</p>}
       {status && (
         <p className="crystals-set__status" role="status">
           <Icon name="check" />
@@ -277,6 +317,11 @@ function CrystalList() {
           />
         )}
       </Suspense>
+      {person && !off.has("remotes") && (
+        <Suspense fallback={null}>
+          <MyAsks />
+        </Suspense>
+      )}
       {person && <ProjectsBlock />}
       {merging && (
         <MergeDialog
@@ -297,3 +342,6 @@ function CrystalList() {
     </div>
   );
 }
+
+/** On a phone the reason under the name field lies below the window's edge: bring it into view. */
+const bringIntoView = (el: HTMLElement | null) => el?.scrollIntoView?.({ block: "nearest" });

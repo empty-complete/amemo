@@ -292,7 +292,6 @@ export function chatHandlers() {
       }
       return HttpResponse.json(crystalPolicy);
     }),
-    http.get("*/api/v1/documents", () => HttpResponse.json({ items: [], next: null })),
     http.get("*/api/v1/catalyst/reports", () => HttpResponse.json({ reports: [] })),
     http.get("*/api/v1/catalyst/research/browser", () => HttpResponse.json(browserPolicy)),
     http.put("*/api/v1/catalyst/research/browser", async ({ request }) => {

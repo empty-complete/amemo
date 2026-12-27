@@ -24,8 +24,14 @@ export const settingsWindow = {
   },
 };
 
-/** The page «Мои виды» inside «Виды атомов»: settingsWindow.open(MY_KINDS). */
+/** The page «Мои виды» inside «Виды записей»: settingsWindow.open(MY_KINDS). */
 export const MY_KINDS = "kinds/mine";
+
+/** «Хранилище» with the ontology wizard of the main crystal open on «Мои виды»: own kinds go into a crystal there. */
+export const ONTOLOGY_LIBRARY = "storage/library";
+
+/** «Хранилище» with «Команда» of one cloud crystal open: settingsWindow.open(teamOf(id)). */
+export const teamOf = (crystal: string) => `storage/team/${crystal}`;
 
 /** «Подключения» scrolled to the block «Облачные чаты» (the status-bar cloud icon). */
 export const CLOUD_CHATS = "connections/cloud";

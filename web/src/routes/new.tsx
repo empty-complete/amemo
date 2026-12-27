@@ -20,6 +20,14 @@ export const Route = createFileRoute("/new")({
     folder: z.string().optional().catch(undefined),
     // отклонение: что было (запись, с которой начали)
     was: z.string().optional().catch(undefined),
+    // решение отвечает на вопрос (страница вопроса, «Ответить»): связь answers уже задана
+    answers: z.string().optional().catch(undefined),
+    // черновик «В запись» из просмотра PDF (lit-19): карточка, страница и цитата уже в нём
+    draft: z
+      .string()
+      .regex(/^[0-9a-f]{1,32}$/)
+      .optional()
+      .catch(undefined),
   }),
   component: function NewRoute() {
     const s = Route.useSearch();
@@ -31,6 +39,8 @@ export const Route = createFileRoute("/new")({
         issue={s.issue}
         folder={s.folder}
         was={s.was}
+        answers={s.answers}
+        draft={s.draft}
       />
     );
   },

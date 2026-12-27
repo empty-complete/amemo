@@ -6,8 +6,9 @@ preview(conn, source, agent=…) — отчёт без записи в базу:
 просмотре не идут: им нужны файлы в хранилище, а просмотр ничего не пишет.
 
 write(conn, store, docs, source, crystal=…, agent=…) — перенос в действующий кристалл:
-1. вложения — в хранилище копий (objects.store_file; то же содержимое — та же версия), и те, на которые никто не
-   ссылается (они перечисляются в отчёте);
+1. вложения, и те, на которые никто не ссылается (они перечисляются в отчёте): документ из папки человека остаётся
+   на месте, его путь — место файла (stays, objects.add_file); картинка и любой файл выгрузки или архива — в
+   хранилище копий (objects.store_file). То же содержимое — та же версия;
 2. заметки — пачками по BATCH через check.submit с crystal: новые атомы ложатся в кристалл, автор — тот, кто
    переносит. Пачка, отклонённая проверкой, пишется по одной заметке: не прошедшие — в отчёте с причиной и не мешают
    остальным. Новый атом сразу встаёт в папку источника (глубже folders.MAX_DEPTH — в восьмую, с предупреждением);
@@ -33,11 +34,11 @@ import uuid
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
 import psycopg
 
-from .. import authorship, bundle, check, crystals, drafts, folders, notes_md, objects
+from .. import authorship, bundle, check, crystals, drafts, folders, held, notes_md, objects, places
 from .. import tags as tags_
 from ..check import Proposal, level1
 from ..check.report import Report
@@ -719,6 +720,19 @@ def _skip(path: str, p: Planned) -> dict:
     return {"path": path, "code": code, "reason": SKIPPED.get(code, CLOUD)}
 
 
+def stays(conn: psycopg.Connection, source: Source, file: Path) -> bool:
+    """Файл документного типа из папки человека не копируется (литература, 6.9): он остаётся, где лежит. Копия — если
+    место записать нельзя: на сервере команды, при неизвестном имени дистрибутива WSL и во временной папке, когда
+    держать байты негде (командная строка)."""
+    if not source.in_place or not places.document_type(file) or objects._team_server(conn):
+        return False
+    try:
+        places.form(file)
+    except ValueError:
+        return False
+    return places.counts(file) or held.root() is not None
+
+
 def preview(conn: psycopg.Connection, source: Source, *, agent: str, crystal=None) -> dict:
     """Отчёт просмотра; в базу ничего не пишет. holders — кристаллы, где уже есть заметки этого источника.
     И для нового кристалла: elsewhere — записи других кристаллов, которые перенос изменит (по кристаллу записи),
@@ -760,6 +774,7 @@ def preview(conn: psycopg.Connection, source: Source, *, agent: str, crystal=Non
               "links": len(pairs(source, present, _tail_links(source, planned))),
               "dangling": len(source.dangling), "files": len(source.attachments),
               "files_size": sum(a.size for a in source.attachments), "unused": len(source.unused),
+              "in_place": sum(1 for a in source.attachments if stays(conn, source, a.file)),
               "rejected": len(rejected), "elsewhere": len(elsewhere), "edited": len(lists["edited"]),
               "same_elsewhere": len(lists["same_elsewhere"])}
     out = {"source": source.kind, "name": source.name, "counts": counts,
@@ -875,10 +890,17 @@ def write(conn: psycopg.Connection, store, docs, source: Source, *, crystal, age
             raise Interrupted("the migration was stopped — run it again into the same crystal to continue")
 
     stored: dict[str, dict] = {}
+    in_place = 0
     for item in source.attachments:
-        version = objects.store_file(conn, store, item.file, PurePosixPath(item.path).name, agent=agent)
-        stored[item.path] = {"object": version.ref, "object_version": version.n,
-                             "name": PurePosixPath(item.path).name}
+        file_name = PurePosixPath(item.path).name
+        if stays(conn, source, item.file):
+            # its text is read when it is needed: a vault may hold thousands of documents
+            version = objects.add_file(conn, store, item.file, agent=agent, text=False, online=True).version
+            held.settle(conn, item.file, version.digest, file_name)
+            in_place += 1
+        else:
+            version = objects.store_file(conn, store, item.file, file_name, agent=agent)
+        stored[item.path] = {"object": version.ref, "object_version": version.n, "name": file_name}
         tick("files")
 
     planned = plan(conn, source, crystal)
@@ -954,8 +976,8 @@ def write(conn: psycopg.Connection, store, docs, source: Source, *, crystal, age
         tick("notes", len(part))
 
     wanted = [(ids[a], ids[b]) for a, b in pairs(source, set(ids), _tail_links(source, planned))]
-    held = list(set(ids.values()))
-    have, gone = _have_links(conn, held), _gone_links(conn, held)
+    atoms = list(set(ids.values()))
+    have, gone = _have_links(conn, atoms), _gone_links(conn, atoms)
     links = [{"rel": REL, "src": f"atm:{a}", "dst": f"atm:{b}"} for a, b in wanted
              if frozenset((a, b)) not in have and frozenset((a, b)) not in gone]
     made_links = 0
@@ -973,7 +995,8 @@ def write(conn: psycopg.Connection, store, docs, source: Source, *, crystal, age
     keys = {_key(source.kind, note.path) for note in source.notes}
     written_tags = {t for note in source.notes if note.path in ids for t in note.tags}
     return {"crystal": {"id": str(crystal), "name": name},
-            "counts": {**counts, "notes": len(source.notes), "links": made_links, "files": len(stored), "tags": len(written_tags),
+            "counts": {**counts, "notes": len(source.notes), "links": made_links, "files": len(stored),
+                       "in_place": in_place, "tags": len(written_tags),
                        "dangling": len(source.dangling), "unused": len(source.unused), "rejected": len(rejected)},
             "rejected": rejected, "unused": source.unused,
             "missing": planned.missing(source.kind, keys),

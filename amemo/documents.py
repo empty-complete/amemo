@@ -9,6 +9,7 @@ from .catalyst import jobs, scope
 from .catalyst.citations import candidate, reference
 from .catalyst.dispatch import Refused
 from .ids import uuid7
+from .ocfl_store import StoreError
 
 MAX_UPLOAD = 16 * 1024 * 1024
 
@@ -27,8 +28,10 @@ def _uses(oid):
 
 
 def _orphans(oid):
+    """A file of this computer that no record cites yet: in the documents folder, or added where it lies (lit-6)."""
     return (
-        f"(EXISTS (SELECT 1 FROM object_path p WHERE p.object_id={oid}) AND NOT EXISTS "
+        f"((EXISTS (SELECT 1 FROM object_path p WHERE p.object_id={oid}) OR EXISTS "
+        f"(SELECT 1 FROM object_place p WHERE p.object_id={oid} AND p.gone_at IS NULL)) AND NOT EXISTS "
         f"(SELECT 1 FROM sync_object so WHERE so.object_id={oid}) AND NOT EXISTS "
         f"(SELECT 1 FROM atom_revision r WHERE {_uses(oid)}))"
     )
@@ -48,12 +51,16 @@ def _manage(conn, oid, allowed):
     ).fetchone()[0]
 
 
-def catalog(conn, owner, *, offset=0, only=None, limit=30):
+def catalog(conn, owner, *, offset=0, only=None, limit=30, store=None):
     if visibility.current() is None:
         raise Refused("scope_unavailable", 403)
     main = crystals.main_id(conn)
-    modes, _ = scope.policy_for(conn, owner)
-    service = [c for c in visibility.current() if modes.get(c) == "service"]
+    if scope.current_step() is None:
+        # the person: every crystal in view is theirs to manage (a cloud crystal is excluded by _manage)
+        service = list(visibility.current())
+    else:
+        modes, _ = scope.policy_for(conn, owner)
+        service = [c for c in visibility.current() if modes.get(c) == "service"]
     local_orphan = _orphans("o.id") if main in visibility.current() and visibility.current_atoms() is None else "FALSE"
     archived = (
         "(coalesce(p.archived,false) AND "
@@ -80,14 +87,14 @@ def catalog(conn, owner, *, offset=0, only=None, limit=30):
     for oid, kind, name, url, remote, preferred, archived, orphan in rows[:limit]:
         manage = main in service if orphan else _manage(conn, oid, service)
         edition = conn.execute(
-            "SELECT n,size FROM object_version v WHERE object_id=%s AND (%s OR "
+            "SELECT n,size,digest FROM object_version v WHERE object_id=%s AND (%s OR "
             + visibility.object_sql("v.object_id", "v.n")
             + ") ORDER BY n DESC LIMIT 1",
             (oid, manage or orphan),
         ).fetchone()
         if edition is None:
             continue
-        n, size = edition
+        n, size, digest = edition
         count = conn.execute(
             "SELECT count(*) FROM atom_current r JOIN atom a ON a.id=r.atom_id WHERE "
             + _uses("%s::uuid")
@@ -106,13 +113,17 @@ def catalog(conn, owner, *, offset=0, only=None, limit=30):
                 count=count,
                 manage=manage,
                 archived=bool(archived),
+                # where the file of the latest version lies (lit-6): copy, in_place, not_found; None — no file
+                **({"state": objects.file_state(conn, store, oid, n) if kind == "file" else None,
+                    "digest": digest}
+                   if store is not None else {}),
             )
         )
     return {"items": items, "next": offset + limit if len(rows) > limit else None}
 
 
-def document(conn, owner, oid, *, manage=False):
-    found = catalog(conn, owner, only=oid)["items"]
+def document(conn, owner, oid, *, manage=False, store=None):
+    found = catalog(conn, owner, only=oid, store=store)["items"]
     if not found or found[0]["archived"]:
         raise Refused("not_found", 404)
     item = found[0]
@@ -204,7 +215,16 @@ def replace(conn, store, owner, oid, expected, attachment):
             with tempfile.TemporaryDirectory() as tmp:
                 path = Path(tmp, "incoming")
                 path.write_bytes(raw)
-                store.add_version(oid, n, path, item["name"], digest, user=owner, message="Owner replaced the document")
+                if store.head(oid) == n - 1:
+                    objects.init_store(conn, store)
+                    from . import copies
+                    copies.add(conn, store, oid, n, path, item["name"], digest, user=owner,
+                               message="Owner replaced the document", origin="attachment")
+                elif objects.to_uploads(conn, store.docs, oid, path, item["name"], digest, at) is None:
+                    # the store keeps versions in a row, and earlier versions lie in place without a copy: the new
+                    # file goes to the uploads folder of the documents folder; without that folder nothing is lost
+                    # either — the replacement is refused before anything is written
+                    raise Refused("docs_unavailable", 503)
         conn.execute(
             "UPDATE document_attachment SET bytes=%s, expected_version=%s, receipt_version=%s, receipt_action=%s WHERE id=%s",
             (b"", expected, n, action, token),
@@ -243,7 +263,7 @@ def consequences(conn, owner, oid, body):
                 (oid, item["version"], url, body["action"] == "archive"),
             )
         return dict(
-            fingerprint=fp, allowed=allowed, version=item["version"], revisions=len(rows), bytes_freed=0, url=url
+            fingerprint=fp, allowed=allowed, version=item["version"], revisions=len(rows), url=url
         )
 
 
@@ -261,7 +281,11 @@ def candidates(conn, store, owner, oid, revision):
     ).fetchall()
     if not rows:
         raise Refused("not_found", 404)
-    pages = objects.text(conn, store, oid, item["version"])
+    try:
+        pages = objects.text(conn, store, oid, item["version"])
+    except (StoreError, OSError):
+        # файла здесь нет и текста не сохранено: понятный ответ, не 500 (рецензия readers-10)
+        raise Refused("file_not_here", 404) from None
     return {
         "version": item["version"],
         "items": [candidate(pages, src.get("quote"), src.get("prefix", ""), src.get("suffix", "")) for (src,) in rows],

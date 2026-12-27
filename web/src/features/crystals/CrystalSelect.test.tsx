@@ -1,6 +1,8 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
 import { db } from "../../mocks/db";
+import { server } from "../../mocks/node";
 import { connectTeam, TEAM, TEAM_NAME } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
 import { RecordList } from "../records/RecordList";
@@ -114,4 +116,65 @@ test("a connected team crystal shows its exchange state in the list and on the t
   expect(mark).toHaveAttribute("title", said);
   expect(trigger).toHaveAccessibleName(new RegExp(`${TEAM_NAME}.*${said}`));
   expect(within(trigger).getByRole("img")).not.toHaveAttribute("title");
+});
+
+// --- a crystal kept in brief: its page «О кристалле» stands in place of the list ---
+
+function inBrief() {
+  connectTeam({ sync: false, state: null });
+  server.use(
+    http.get(`/api/v1/crystals/${TEAM}/about`, () =>
+      HttpResponse.json({
+        crystal: { id: TEAM, name: TEAM_NAME },
+        about: "Ножи и рецепты",
+        chosen: ["ножи"],
+        topics: [{ name: "ножи", tag: "ножи", n: 38 }],
+        records: 412,
+        owner: { uid: "u", name: "Анна" },
+        neighbours: [],
+        role: "member",
+        url: "https://team.example.org",
+        kept: true,
+        brief: true,
+        fetched_at: "2026-12-21T10:00:00Z",
+      }),
+    ),
+    http.get(`/api/v1/crystals/${TEAM}/far/recent`, () => HttpResponse.json({ items: [] })),
+  );
+}
+
+test("a crystal kept in brief shows its page, not «Пока пусто», and the switcher stays", async () => {
+  inBrief();
+  const user = userEvent.setup();
+  await renderWithApp(
+    <RecordList folder={null} title="Все записи" onFilter={() => {}} />,
+    `/records?crystal=${TEAM}`,
+  );
+  expect(await screen.findByText("Записей: 412")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "ножи · 38" })).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByText(/Пока пусто/)).toBeNull());
+  expect(screen.queryByText("0 записей")).toBeNull();
+  await user.click(screen.getByRole("button", { name: new RegExp(TEAM_NAME) }));
+  await user.click(within(await screen.findByRole("listbox")).getByRole("option", { name: "Все кристаллы" }));
+  expect((await screen.findAllByText("Датчик температуры Т-1")).length).toBeGreaterThan(0);
+  expect(screen.queryByText("Записей: 412")).toBeNull();
+});
+
+test("records of a crystal in brief that stayed on this computer are listed under its page", async () => {
+  inBrief();
+  db.placement[STATION] = TEAM;
+  await renderWithApp(<RecordList folder={null} title="Все записи" />, `/records?crystal=${TEAM}`);
+  expect(await screen.findByText("Записей: 412")).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "На этом компьютере" })).toBeInTheDocument();
+  expect(screen.getByText("1 запись")).toBeInTheDocument();
+});
+
+test("a filter in a crystal in brief lists the records as usual", async () => {
+  inBrief();
+  await renderWithApp(
+    <RecordList folder={null} title="Все записи" filter={{ tag: ["ножи"] }} onFilter={() => {}} />,
+    `/records?crystal=${TEAM}`,
+  );
+  expect(await screen.findByRole("heading", { name: "Все записи" })).toBeInTheDocument();
+  expect(screen.queryByText("Записей: 412")).toBeNull();
 });

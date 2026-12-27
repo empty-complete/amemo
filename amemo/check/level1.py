@@ -96,6 +96,8 @@ class Prepared:
     restore_revision: int | None = None
     base_revision: int | None = None   # правка начата от этой ревизии (check.Proposal.base_revision)
     propose: dict | None = None        # предложение версии (check.Proposal.propose): ждёт решения при любой базе
+    together: dict | None = None       # общий текст (check.Proposal.together): уходит в atom_revision.together
+    basis_kept: bool = False           # основание — прежней ревизии, не программы (check.Proposal.basis_kept)
     # «это другая вещь» (check.Proposal.distinct_from): [{ref, reason}] — уровень 4 не считает эти записи дубликатами,
     # запись пачки сохраняет пары в distinct_pair (спецификация дубликатов)
     distinct_from: list[dict] = field(default_factory=list)
@@ -256,6 +258,8 @@ class _Level1:
             item.restore_revision = getattr(proposal, "restore_revision", None)
             item.base_revision = getattr(proposal, "base_revision", None)
             item.propose = getattr(proposal, "propose", None)
+            item.together = getattr(proposal, "together", None)
+            item.basis_kept = getattr(proposal, "basis_kept", False)
         self.select(item.crystal)
         self.distinct(item, getattr(proposal, "distinct_from", None))
         item.ok = self.parse(MODELS[target], payload, label)
@@ -415,7 +419,7 @@ class _Level1:
         self.field_rules(label, target, body, item.rules)
         self.hard_rules(label, target, body)
         self.label_length(label, body)
-        self.basis_rules(label, body)
+        self.basis_rules(label, body, kept=item.basis_kept)
 
     def label_length(self, label: str, body: dict) -> None:
         names = body.get("label")
@@ -507,7 +511,26 @@ class _Level1:
                  f"{slot.label}: {where}", message, template=slot.origin, path=rule["path"], rule=kind, **extra)
 
     def hard_rules(self, label: str, target: str, body: dict) -> None:
-        """Что шаблоном не выразить: у значения или границы есть единица, границы по порядку, значение в границах."""
+        """Что шаблоном не выразить: у значения или границы есть единица, границы по порядку, значение в границах;
+        блок карточки (bib, bib_en, bib_by) — только у записи вида document (литература 4.1)."""
+        if target != "link" and body.get("kind") != "document":
+            for name in ("bib", "bib_en", "bib_by"):
+                if name in body:
+                    self.add("violation", "schema", f"{label}: {name}",
+                             f"{name} belongs to a record of kind document only, not {body.get('kind')!r}.",
+                             field=name, kind=body.get("kind"))
+        # a date of a card from a program: CSL date-parts is a list of lists (programs-5), never [2019]
+        if body.get("kind") == "document" and (self.agent or "").startswith("model:"):
+            for name in ("bib", "bib_en"):
+                block = body.get(name)
+                for date_field in ("issued", "accessed", "submitted"):
+                    date = block.get(date_field) if isinstance(block, dict) else None
+                    parts = date.get("date-parts") if isinstance(date, dict) else None
+                    if parts is not None and not (isinstance(parts, list) and parts and all(
+                            isinstance(x, list) and x for x in parts)):
+                        self.add("violation", "schema", f"{label}: {name}.{date_field}",
+                                 f"{date_field}: date-parts is a list of lists, as {{\"date-parts\": [[2019, 5, 12]]}}.",
+                                 field=f"{name}.{date_field}")
         for path in VALUES[target]:
             for where, v in canon.values_at(body, path):
                 if not isinstance(v, dict):
@@ -525,13 +548,14 @@ class _Level1:
                     self.add("violation", "bounds_order", f"{label}: {where}",
                              f"The value {amount} is outside the bounds: {_span(low, high)}.", **bounds)
 
-    def basis_rules(self, label: str, body: dict) -> None:
+    def basis_rules(self, label: str, body: dict, *, kept: bool = False) -> None:
         """Основание и уверенность (спецификация 3c, разд. 2.1–2.2): author — слово человека, confidence — оценка
-        модели; умолчанию и допущению нужно правило методики в derived_from, чтобы было видно, откуда они."""
+        модели; умолчанию и допущению нужно правило методики в derived_from, чтобы было видно, откуда они.
+        kept — основание перешло из прежней ревизии (карточка из записи человека): программа его не ставила."""
         basis = body.get("basis")
         model = self.agent is not None and self.agent.startswith("model:")
         person = self.agent is not None and self.agent.startswith("person:")
-        if basis == "author" and model:
+        if basis == "author" and model and not kept:
             self.add("violation", "basis_author_model", f"{label}: basis",
                      "Only a person (agent person:) can set basis author — the author's own statement.",
                      basis=basis, agent=self.agent)

@@ -96,7 +96,8 @@ test("a card names its pair for its actions and tells the two records apart by t
   expect(group).toHaveClass("chatdup__acts");
   for (const link of screen.getAllByRole("link", { name: "Пальчиковский В.В." }))
     expect(link).not.toHaveClass("navlink");
-  expect(screen.getAllByText(/· \d/).length).toBe(2);
+  const dates = [...document.querySelectorAll(".chatdup__date")].map((d) => d.textContent);
+  expect(dates).toEqual([expect.stringMatching(/\d/), expect.stringMatching(/\d/)]);
 });
 
 type ServerState = "open" | "different";

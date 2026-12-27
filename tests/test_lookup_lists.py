@@ -471,3 +471,30 @@ def test_list_records_by_several_tags(kb):
     assert lookup.list_records(kb, tag=[])["total"] == 2
     with pytest.raises(RecordError):
         lookup.list_records(kb, tag=["ветер", 1])
+
+
+def test_object_search_finds_a_file_by_its_card(kb, store, tmp_path):
+    """lit-17b: «+ Источник» finds a file by the title, author, year or label of its card, not only by its name."""
+    from amemo import objects
+    from cards_support import body, write
+
+    docs = tmp_path / "d"
+    docs.mkdir()
+    (docs / "scan-0042.md").write_text("Ветровая нагрузка.", encoding="utf-8")
+    (docs / "other.md").write_text("Другое.", encoding="utf-8")
+    obj = objects.ingest(kb, store, docs, "scan-0042.md", agent=HUMAN).object_id
+    objects.ingest(kb, store, docs, "other.md", agent=HUMAN)
+    version, digest = kb.execute("SELECT n, digest FROM object_version WHERE object_id = %s ORDER BY n DESC LIMIT 1",
+                                 (obj,)).fetchone()
+    bib = {"type": "article-journal", "title": "Ветровая нагрузка на фасад", "issued": {"date-parts": [[2019]]},
+           "author": [{"family": "Петров", "given": "И."}], "language": "ru"}
+    write(kb, store, docs, [body("Петров 2019", bib, sources=[{"object": f"obj:{obj}", "object_version": version,
+                                                               "digest": digest}])])
+
+    def found(q):
+        return [i["id"] for i in lookup.object_search(kb, q)["items"]]
+
+    assert found("ветровая нагрузка") == [str(obj)]       # название карточки
+    assert found("петров 2019") == [str(obj)]             # автор и год, слова в любом месте карточки
+    assert found("scan-0042") == [str(obj)]               # имя файла по-прежнему
+    assert found("петров 2020") == []

@@ -46,6 +46,8 @@ export function TextFragment({
 
   if (text.isPending) return <RegionState state="loading" />;
   if (text.isError) return <RegionState state="error" message={errorText(text.error, t("region.offline"))} />;
+  // no box without text
+  if (!paras.length) return null;
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: выделение мышью; с клавиатуры цитата вводится полем рядом
     <div

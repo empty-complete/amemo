@@ -8,12 +8,13 @@ import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { CrystalLabel } from "../../ui/CrystalLabel";
 import { FilterChip, FilterPill } from "../../ui/FilterPill";
-import { creditName } from "../../ui/format";
+import { plainPreview } from "../../ui/format";
 import { Highlight } from "../../ui/Highlight";
 import { RegionState } from "../../ui/RegionState";
 import { StatusText } from "../../ui/StatusText";
 import { CrystalSelect } from "../crystals/CrystalSelect";
 import { useCrystal } from "../crystals/choice";
+import { FarSearch } from "../crystals/far/FarSearch";
 import { kindChoice, kindCode } from "../records/kindChoice";
 import { recordPath } from "../records/RecordList";
 import { RowSyncMark } from "../team/marks";
@@ -22,6 +23,9 @@ import type { SearchParams } from "./params";
 import { ScopeSelect } from "./ScopeSelect";
 import type { Scope } from "./scope";
 import "./search.css";
+import { CreditAuthor } from "../../ui/Author";
+import { useKindVocab } from "../crystals/kindVocab";
+import { RowVersionMark } from "../versions/marks";
 
 type Hit = components["schemas"]["SearchHit"];
 
@@ -47,7 +51,7 @@ const AUTHOR_LABEL: Record<string, string> = {
 function AuthorText({ author, credit }: Pick<Hit, "author" | "credit">) {
   const { t } = useTranslation();
   const key = AUTHOR_LABEL[author ?? "unknown"] ?? "search.authorUnknown";
-  return <span className="search-author">{credit ? creditName(credit, t) : t(key)}</span>;
+  return <span className="search-author">{credit ? <CreditAuthor credit={credit} /> : t(key)}</span>;
 }
 
 /** Mine before a query: the newest records whose current text was written by the owner. */
@@ -102,7 +106,8 @@ function excerpt(label: string | null, snippet: string) {
       .replace(/^\.\s+/, "")
       .trimStart();
   }
-  return text;
+  // the marks of Markdown and formula source are not words to read in a hit
+  return plainPreview(text);
 }
 
 export function SearchResults({ params }: { params: SearchParams }) {
@@ -110,7 +115,7 @@ export function SearchResults({ params }: { params: SearchParams }) {
   const navigate = useNavigate();
   const { id: crystal, labels } = useCrystal();
   const res = useQuery(q.search({ ...params, crystal }));
-  const vocab = useQuery(q.vocab("kind"));
+  const vocab = useKindVocab(crystal);
   // A new query can reuse this component. Wait until its route and rows belong to the same entry.
   const entry = useRouterState({ select: (s) => (s.status === "idle" ? s.location.state : undefined) });
   const key = entry?.__TSR_key;
@@ -230,6 +235,7 @@ export function SearchResults({ params }: { params: SearchParams }) {
             <AuthorText author={h.author} credit={h.credit} />
           )}
           <RowSyncMark recordRef={h.ref} />
+          <RowVersionMark other={h.other_version} />
           {(h.status === "deprecated" || h.status === "superseded" || h.status === "rejected") && (
             <StatusText status={h.status} />
           )}
@@ -396,6 +402,7 @@ export function SearchResults({ params }: { params: SearchParams }) {
           )}
         </>
       )}
+      <FarSearch q={params.q} />
     </section>
   );
 }

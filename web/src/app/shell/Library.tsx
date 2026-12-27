@@ -31,6 +31,9 @@ import { ExportForm } from "../../features/bundles/ExportForm";
 import { type Crystal, useCrystal } from "../../features/crystals/choice";
 import { DraftsEntry } from "../../features/drafts/DraftsEntry";
 import { recordPath } from "../../features/records/RecordList";
+import { useReferenceWindow } from "../../features/references/open";
+import { type LinkState, LOOK, linkState } from "../../features/team/state";
+import { stateText } from "../../features/team/words";
 import { MoveDialog } from "../../features/write/MoveDialog";
 import { useMoveRecord, useMoveRecords } from "../../features/write/move";
 import { Icon } from "../../ui/icons";
@@ -243,7 +246,7 @@ function TreeRecord({
       return refs.map((ref) => ({ [RECORD_MIME]: ref, "text/plain": ref === r.ref ? r.label : ref }));
     },
     // щелчок и клавиши по строке — открыть запись, а не начать перетаскивание с клавиатуры (иначе следующий
-    // щелчок отменяет перетаскивание); мышью строку тянут как раньше, с клавиатуры — «Переместить в папку»
+    // щелчок отменяет перетаскивание); мышью строку тянут как раньше, с клавиатуры — «Перенести в папку»
     hasDragButton: true,
   });
   return (
@@ -544,7 +547,7 @@ function CrystalBranch({
   const view = { crystal: c.id, author };
   const expandable = !!tree.data && (tree.data.folders.length > 0 || tree.data.unfiled > 0);
   const shown = open && expandable;
-  const state = c.remote?.state;
+  const state = c.remote ? linkState(c.remote) : null;
   return (
     <li className="crystal-branch">
       <div className="folder-row">
@@ -568,15 +571,13 @@ function CrystalBranch({
           title={t("records.count", { count: tree.data?.total ?? c.atoms })}
         >
           <Icon name="crystal" />
-          <span title={c.name}>
-            {c.name}
-            {state && (
-              <>
-                {" "}
-                <SyncMark state={state} />
-              </>
-            )}
-          </span>{" "}
+          <span title={c.name}>{c.name}</span>
+          {state && (
+            <>
+              {" "}
+              <SyncMark state={state} />
+            </>
+          )}{" "}
           <span className="n">{tree.data?.total ?? ""}</span>
         </Link>
       </div>
@@ -590,14 +591,16 @@ function CrystalBranch({
   );
 }
 
-/** The exchange state of a team crystal (amemo remote): a check when in sync, a warning otherwise. It sits inside the
- * crystal's link, so its words join the link's accessible name and show as its tooltip. */
-function SyncMark({ state }: { state: string }) {
+/** The exchange state of a team crystal, the same icon and sentence as the switcher and the settings (linkState):
+ * a check only when everything is sent. It stands after the name, so a long cut name never hides it; it sits inside
+ * the crystal's link, so its words join the link's accessible name and show as its tooltip. */
+function SyncMark({ state }: { state: LinkState }) {
   const { t } = useTranslation();
-  const text = t(`library.sync.${state}`, { defaultValue: t("library.sync.other") });
+  const [icon, tone] = LOOK[state];
+  const text = stateText(t, state);
   return (
-    <span role="img" aria-label={text} title={text} className="syncmark" data-state={state}>
-      <Icon name={state === "in_sync" ? "check" : "warn"} size={12} />
+    <span role="img" aria-label={text} title={text} className="syncmark" data-state={state} data-tone={tone}>
+      <Icon name={icon} size={12} />
     </span>
   );
 }
@@ -610,6 +613,7 @@ export function Library() {
   const allLink = useRef<HTMLAnchorElement>(null);
   const [authorChoice, setAuthorChoice] = useLibraryAuthor();
   const author = apiAuthor(authorChoice);
+  const everything = listSearch({ crystal: null, author });
   const { crystals, id: chosen, main } = useCrystal();
   const several = crystals.length > 1;
   const shown = useQuery(q.folders({ author }));
@@ -627,6 +631,7 @@ export function Library() {
   const [moving, setMoving] = useState<string[] | null>(null);
   const area = useRef<HTMLDivElement>(null);
   const folderMove = useFolderMove(tree.data?.folders);
+  const references = useReferenceWindow();
   const dropFolder = person && session.data?.can_write ? folderMove.drop : undefined;
   const { dropProps, isDropTarget } = useTreeDrop(area, null, t("folders.unfiled"), dropFolder);
   const count = useTreePick().size;
@@ -644,6 +649,7 @@ export function Library() {
         { id: "note", label: t("folders.new_note") },
         ...(person ? [{ id: "child", label: t("folders.new_inside") }] : []),
         { id: "list", label: t("folders.open_list") },
+        { id: "references", label: t("refs.do.list") },
         ...(person ? ["-" as const, { id: "rename", label: t("folders.rename") }] : []),
         ...(dropFolder ? [{ id: "move_folder", label: t("folders.move_action") }] : []),
         ...(person ? [{ id: "delete", label: t("folders.delete") }] : []),
@@ -675,8 +681,9 @@ export function Library() {
     }
     if (k === "rename" && f) setEdit({ path: f.path, mode: "rename" });
     if (k === "move_folder" && f && dropFolder) folderMove.choose(f.path);
-    if (k === "list") navigate({ to: "/records", search: { folder: f?.path } as never });
-    if (k === "all") navigate({ to: "/records" });
+    if (k === "list") navigate({ to: "/records", search: { ...everything, folder: f?.path } as never });
+    if (k === "references" && f) references.open({ folder: f.path });
+    if (k === "all") navigate({ to: "/records", search: everything as never });
     if (k === "import") navigate({ to: "/bundles", search: { tab: "import" } as never });
     if (k === "collapse") collapseAll();
     if (k === "delete" && f) {
@@ -718,7 +725,13 @@ export function Library() {
           </button>
         )}
       </div>
-      <Link ref={allLink} className="library__all" to="/records" activeOptions={{ exact: true }}>
+      <Link
+        ref={allLink}
+        className="library__all"
+        to="/records"
+        search={everything as never}
+        activeOptions={{ exact: true }}
+      >
         <Icon name="stack" />
         <span>{t("folders.all")}</span>
       </Link>
@@ -818,6 +831,7 @@ export function Library() {
         }}
       />
       {folderMove.dialog}
+      {references.window}
     </section>
   );
 }

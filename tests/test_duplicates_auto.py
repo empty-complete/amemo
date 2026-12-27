@@ -10,9 +10,9 @@ import uuid
 import pytest
 from psycopg.types.json import Jsonb
 
-from amemo import crystals, db, duplicates, lookup, merges, records
+from amemo import api, crystals, db, duplicates, lookup, merges, records
 from amemo.maintenance import runs
-from merge_support import OWNER, PERSON, edit, link, put as put_any, status
+from merge_support import OWNER, PERSON, active_links, edit, link, put as put_any, status
 
 
 @pytest.fixture
@@ -52,6 +52,11 @@ def queued(kb) -> list:
 
 def body(kb, record_id) -> dict:
     return kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (record_id,)).fetchone()[0]
+
+
+def batch_of(kb, merge: dict) -> str:
+    """The changeset of a merge: what the feed gives to «Отменить пакет»."""
+    return str(kb.execute("SELECT changeset_id FROM record_merge WHERE id = %s", (merge["id"],)).fetchone()[0])
 
 
 def auto_on(kb):
@@ -97,6 +102,41 @@ def test_catalyst_merges_a_clear_pair_only_when_turned_on_and_it_can_be_undone(k
     assert "Главный инженер проекта." in text and "Подписал акт приёмки." in text
     merges.undo(kb, m["id"], agent=PERSON)
     assert status(kb, b) == "auto_verified"
+
+
+def test_the_feed_names_the_merge_and_its_one_button_undoes_all_of_it(kb):
+    """«Отменить пакет» of the feed on a merge of the Catalyst: the second record is live again with its text, the
+    redirect is gone and its links are back (spec «Объединить»: «отменяется одной кнопкой»)."""
+    a, b = pair(kb)
+    c = put(kb, {"kind": "project", "label": {"ru": "Мост"}})
+    link(kb, "used_in", b, c)
+    before = lookup.get(kb, "atom", a)["summary_plain"]
+    links_b = active_links(kb, b)
+    auto_on(kb)
+    cs = batch_of(kb, duplicates.scan(kb)["merged"][0])
+    events = api.changes(kb)["events"]
+    batch = [e for e in events if e.get("changeset") == cs]
+    assert {e["type"] for e in batch} == {"revision", "link_created"} and all(e["merge"] is True for e in batch)
+    assert not any(e.get("merge") for e in events if e.get("changeset") != cs)
+
+    out = api.revert_changeset(kb, cs, agent=PERSON)
+    assert out["reverted"] == cs and set(out["restored"]) == {f"atm:{a}", f"atm:{b}"}
+    assert out["retired"] == out["skipped"] == out["declined"] == [] and out["links"] >= 2
+    assert status(kb, b) == "auto_verified" and records.merged_into(kb, b) is None and merged(kb) == 0
+    assert lookup.get(kb, "atom", a)["summary_plain"] == before and active_links(kb, b) == links_b
+    with pytest.raises(merges.MergeError) as again:
+        api.revert_changeset(kb, cs, agent=PERSON)
+    assert again.value.code == "merge_not_undoable" and again.value.why == "already_undone"
+
+
+def test_a_merge_whose_record_was_edited_since_is_not_undone_by_half(kb):
+    a, b = pair(kb)
+    auto_on(kb)
+    cs = batch_of(kb, duplicates.scan(kb)["merged"][0])
+    edit(kb, a, {**OWNER, "summary_plain": {"ru": "Новый текст."}}, agent=PERSON)
+    with pytest.raises(merges.MergeError) as e:
+        api.revert_changeset(kb, cs, agent=PERSON)
+    assert e.value.why == "edited_later" and status(kb, b) == "superseded" and records.merged_into(kb, b) == a
 
 
 def test_a_team_server_never_merges(kb):

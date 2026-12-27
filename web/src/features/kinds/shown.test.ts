@@ -1,5 +1,5 @@
 import type { Template } from "../write/proposal";
-import { personKinds, sentence } from "./shown";
+import { personKinds, plainMeaning, sentence } from "./shown";
 
 const kind = (code: string, pack: string, records: number | undefined, editable = false): Template => ({
   code,
@@ -21,6 +21,11 @@ test("kind names are written in sentence case whatever the pack wrote", () => {
   expect(sentence("Заметка", "ru")).toBe("Заметка");
   expect(sentence("field reading", "en")).toBe("Field reading");
   expect(sentence("", "ru")).toBe("");
+});
+
+test("the pack's own code in brackets is not shown to a person", () => {
+  expect(plainMeaning("Источник — сам автор (basis author).")).toBe("Источник — сам автор.");
+  expect(plainMeaning("Величина (с единицей).")).toBe("Величина (с единицей).");
 });
 
 test("pack kinds without records are hidden; notes, own kinds and kinds in use stay", () => {

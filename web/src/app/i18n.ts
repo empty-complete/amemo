@@ -7,6 +7,20 @@ import { MOD } from "../ui/platform";
 export type Locale = "ru" | "en";
 const KEY = "amemo.locale";
 
+/** The language was chosen (Settings, or the setup of the desktop app), not the fallback English of a fresh
+ * browser: only then do the default crystal names follow it (read-6 live-moved-7). */
+export function localeChosen(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const v = window.localStorage.getItem(KEY) ?? window.sessionStorage.getItem(KEY);
+    if (v === "ru" || v === "en") return true;
+  } catch {
+    // no storage: nothing was chosen here
+  }
+  const setup = new URLSearchParams(window.location.hash.slice(1)).get("setup-lang");
+  return setup === "ru" || setup === "en";
+}
+
 export function readLocale(): Locale {
   if (typeof window === "undefined") return "en";
   try {
@@ -49,6 +63,21 @@ export async function changeLocale(locale: Locale) {
   }
   await i18n.changeLanguage(locale);
   document.documentElement.lang = locale;
+}
+
+type Bundles = Partial<Record<Locale, object>>;
+
+// The one way a feature adds its strings. A module that the entry chunk evaluates (not only a lazy chunk) may run
+// before setupI18n() has called init(): i18next has no store then and addResourceBundle throws, so the application
+// stays blank. Before init the strings wait for the "initialized" event; after it they are added at once.
+export function addStrings(bundles: Bundles, instance: typeof i18n = i18n): void {
+  const add = () => {
+    for (const [locale, bundle] of Object.entries(bundles)) {
+      instance.addResourceBundle(locale, "translation", bundle, true, false);
+    }
+  };
+  if (instance.isInitialized) add();
+  else instance.once("initialized", add);
 }
 
 export { i18n };

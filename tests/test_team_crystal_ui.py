@@ -9,7 +9,7 @@ from starlette.testclient import TestClient
 import contract
 from amemo import api, remote, settings, sync, team
 from amemo.service import access, app as service_app, create_app
-from sync_support import doc
+from sync_support import doc, publish
 from test_sync_service import _dsn
 from test_team_service import auth
 
@@ -109,6 +109,19 @@ def test_the_plan_of_disable_lists_unsent_records_and_asks_for_a_personal_crysta
     assert gone["copy_kept"] is True and gone["move_required"] is False
     # план ничего не меняет
     assert sync.get(a.conn, "team").sync is True
+
+
+def test_the_plan_of_disconnecting_counts_own_records_and_disable_first_brings_them_home(local, two):
+    a = two["a"]
+    path = f"{V1}/crystals/{a.crystal}/sync/plan"
+    mine = a.write(doc("Моя запись"), crystal=None)["records"][0]["ref"]
+    publish(a, [mine[4:]])
+    a.exchange()
+    before = contract.check(local.get(path, params={"action": "disconnect"}), "/crystals/{id}/sync/plan")
+    assert before["home"] == 1 and before["copy_kept"] is True and before["unsent_count"] == 0
+    api.crystal_sync(a.conn, a.crystal, agent=a.agent, action="disable", confirm=True, store=a.store)
+    assert a.conn.execute("SELECT crystal::text FROM atom WHERE id = %s", (mine[4:],)).fetchone()[0] == a.personal
+    assert local.get(path, params={"action": "disconnect"}).json()["home"] == 0
 
 
 def test_record_states_name_unsent_rejected_and_diverged_records(local, two):
@@ -293,9 +306,10 @@ def test_the_team_section_goes_to_the_server_with_this_device_token(local, two):
     tokens = contract.check(local.get(f"{V1}/crystals/{a.crystal}/team/tokens", headers=PERSON),
                             "/crystals/{id}/team/tokens")
     assert [t["id"] for t in tokens["tokens"]] == [a.extra["token_id"]]
-    # участник — не администратор: состав команды сервер не отдаёт, и своя служба этого не обходит
+    # участник — не администратор: состав команды сервер не отдаёт (только он сам и его приглашённые, net-3), и
+    # своя служба этого не обходит
     members = local.get(f"{V1}/crystals/{a.crystal}/team/members", headers=PERSON)
-    assert members.status_code == 403 and members.json()["code"] == "forbidden"
+    assert members.status_code == 200 and [m["uid"] for m in members.json()["members"]] == [str(a.uid)]
     made = local.post(f"{V1}/crystals/{a.crystal}/team/invitations", json={"member": a.uid, "hours": 2},
                       headers=PERSON)
     assert made.status_code == 201 and made.json()["code"]
@@ -454,7 +468,7 @@ def test_connect_previews_then_joins_and_says_what_failed(server_, world, kb, pg
     assert seen["connected"] is False
     with pytest.raises(api.Forbidden):
         api.remote_connect(pg2, agent="model:x", url="https://team.example.org", code=made["code"])
-    monkeypatch.setattr(sync, "attach", lambda conn, name, transport=None: None)
+    monkeypatch.setattr(sync, "attach", lambda conn, name, transport=None, **kw: None)
     done = api.remote_connect(pg2, agent=agent, url="https://team.example.org", code=made["code"], label="Команда")
     assert done["crystal"]["name"] == "Команда" and done["role"] == "member"
     again = team.invite(kb, role="reader")
@@ -490,8 +504,10 @@ def test_the_same_code_again_after_a_lost_answer_connects_from_amemo_itself(clie
     db.prepare(pg2)
     request, lost = _lost_once(http)
     monkeypatch.setattr(remote, "_request", request)
+    # without the repeats of _join (proven in test_remote_bounds): the person connects again by hand
+    monkeypatch.setattr(remote, "RETRY_WAITS", ())
     monkeypatch.setattr(sync, "transport_for", lambda conn, name: None)
-    monkeypatch.setattr(sync, "attach", lambda conn, name, transport=None: None)
+    monkeypatch.setattr(sync, "attach", lambda conn, name, transport=None, **kw: None)
     agent, url = "person:gleb", "https://team.example.org"
     made = team.invite(kb, role="member")
 
@@ -572,7 +588,7 @@ def test_a_failure_recording_the_connection_keeps_nothing_and_revokes_the_token(
 def test_a_failure_setting_the_crystal_up_leaves_a_visible_unfinished_connection(
         server_, world, kb, pg2, monkeypatch, failure):
     _, made = _gleb(server_, kb, pg2, monkeypatch)
-    monkeypatch.setattr(sync, "attach", lambda conn, name, transport=None: (_ for _ in ()).throw(failure))
+    monkeypatch.setattr(sync, "attach", lambda conn, name, transport=None, **kw: (_ for _ in ()).throw(failure))
     with pytest.raises(remote.RemoteError) as unfinished:
         api.remote_connect(pg2, agent="person:gleb", url=URL, code=made["code"], label="Команда")
     assert unfinished.value.code == "connect_unfinished"
@@ -584,7 +600,7 @@ def test_a_failure_setting_the_crystal_up_leaves_a_visible_unfinished_connection
     monkeypatch.undo()
     created = {}
 
-    def attach_ok(conn, name, transport=None):
+    def attach_ok(conn, name, transport=None, **kw):
         crystal = conn.execute("SELECT crystal FROM remote WHERE name = %s", (name,)).fetchone()[0]
         conn.execute("INSERT INTO crystal (id, name) VALUES (%s, 'Команда')", (crystal,))
         conn.execute("UPDATE remote SET base = %s WHERE name = %s", (crystal, name))
@@ -625,17 +641,20 @@ def _refused(response) -> bool:
     return response.status_code == 403 and response.json().get("code") == "person_required"
 
 
-@pytest.mark.parametrize("method,path,body", PERSON_ROUTES, ids=[f"{m} {p} {b and b.get('action')}"
-                                                                for m, p, b in PERSON_ROUTES])
-def test_only_the_person_of_the_app_connects_syncs_publishes_and_manages_the_team(local, two, method, path, body):
+def test_only_the_person_of_the_app_connects_syncs_publishes_and_manages_the_team(local, two):
+    """Every route of PERSON_ROUTES, on one pair of bases: a refusal changes nothing, so the routes need no fresh base
+    each."""
     a = two["a"]
-    url = V1 + path.format(id=a.crystal)
-    kw = {"json": body} if body is not None else {}
-    with_agent = local.request(method, url, headers={**PERSON, "X-Amemo-Agent": "model:helper"}, **kw)
-    assert _refused(with_agent), with_agent.text
-    local.cookies.clear()                                    # the same request without the app's session: a model
-    without = local.request(method, url, headers=PERSON, **kw)
-    assert _refused(without), without.text
+    session = type(local.cookies)(local.cookies)
+    for method, path, body in PERSON_ROUTES:
+        url = V1 + path.format(id=a.crystal)
+        kw = {"json": body} if body is not None else {}
+        local.cookies = session                              # the client keeps a copy
+        with_agent = local.request(method, url, headers={**PERSON, "X-Amemo-Agent": "model:helper"}, **kw)
+        assert _refused(with_agent), (method, path, with_agent.text)
+        local.cookies.clear()                                # the same request without the app's session: a model
+        without = local.request(method, url, headers=PERSON, **kw)
+        assert _refused(without), (method, path, without.text)
 
 
 def test_exchange_now_stays_open_to_a_model(local, two):

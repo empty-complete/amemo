@@ -58,7 +58,7 @@ test("выбор провайдера: значки, один OpenAI вмест�
   expect(trigger.querySelector(".provmark[data-provider='openai']")).not.toBeNull();
 });
 
-test("список моделей: имя и точная версия в одной строке, псевдонимы у модели, на которую они указывают", async () => {
+test("список моделей: имя и точная версия в одной строке, у модели по умолчанию тихая пометка, без псевдонимов", async () => {
   const user = userEvent.setup();
   const { calls } = serve();
   await renderWithApp(<KeeperSettings />);
@@ -66,10 +66,11 @@ test("список моделей: имя и точная версия в одн
   await user.click(await screen.findByRole("button", { name: /Модель/ }));
   const opus = await screen.findByRole("option", { name: /Opus 5\.5/ });
   expect(opus).toHaveTextContent("claude-opus-5-5");
-  expect(opus).toHaveTextContent("default, opus");
+  expect(opus).toHaveTextContent("по умолчанию");
+  expect(opus).not.toHaveTextContent("opus,");
   const fable = screen.getByRole("option", { name: /Fable 5\.2/ });
   expect(fable).toHaveTextContent("claude-fable-5-2");
-  expect(fable).toHaveTextContent("fable");
+  expect(fable).not.toHaveTextContent("по умолчанию");
   await user.click(fable);
   // сохраняется точный ID, и поле показывает его
   await waitFor(() =>
@@ -79,7 +80,7 @@ test("список моделей: имя и точная версия в одн
     }),
   );
   expect(await screen.findByRole("button", { name: /Модель/ })).toHaveTextContent("claude-fable-5-2");
-  expect(within(screen.getByRole("region", { name: "Агент и модель" })).queryByRole("textbox")).toBeNull();
+  expect(within(screen.getByRole("region", { name: "Модель" })).queryByRole("textbox")).toBeNull();
 });
 
 test("усилие: только уровни модели, по умолчанию клиента отмечено, выбор уходит вместе с моделью", async () => {
@@ -251,10 +252,10 @@ test("проверка другой моделью выключена по ум�
 test("заголовки разделов, «Обновить аккаунты» — кнопка-значок с подсказкой", async () => {
   serve();
   await renderWithApp(<KeeperSettings />);
-  expect(await screen.findByRole("heading", { name: "Агент и модель" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Модель" })).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "Проверка" })).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "Аккаунты" })).toBeInTheDocument();
-  expect(await screen.findByText("Включена")).toBeInTheDocument();
+  expect(await screen.findByText("Работать в фоне")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Обновить аккаунты" }).querySelector("svg")).not.toBeNull();
 });
 
@@ -315,7 +316,7 @@ test("модель, которую служба не смогла запусти
   const box = alert.closest("[role='alert']") as HTMLElement;
   // выбор не сброшен к «Выберите модель»
   expect(screen.getByRole("button", { name: /Модель/ })).toHaveTextContent("claude-opus-5-5");
-  expect(box).toHaveTextContent("Агент не вошёл. Войдите на этом компьютере");
+  expect(box).toHaveTextContent("Программа не вошла в аккаунт. Войдите на этом компьютере");
   expect(box).toHaveTextContent("не в WSL");
   expect(within(box).getByText("Not logged in · Please run /login")).toBeInTheDocument();
   expect(box).toHaveTextContent("код выхода 1");
@@ -379,7 +380,6 @@ test("«Каталист проверяет записи» выключено, �
     expect(calls).toContainEqual({ path: "/maintenance", body: { catalyst_verifies: true } }),
   );
   expect(await screen.findByText("Заметки не по правилам: 1")).toBeInTheDocument();
-  expect(screen.getByText("имя инструмента · \\n в тексте")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Перенести" }));
   await waitFor(() => expect(moved).toEqual(["atm:0193a000-0000-7000-8000-0000000000bb"]));
   await user.click(screen.getByText("Служебная память: 1"));

@@ -55,6 +55,8 @@ export function Sidebar({ chatOpen, onChat }: { chatOpen: boolean; onChat: () =>
   const label = (text: string) => ({ "aria-label": text, "data-tip": text });
   // a team server: Catalyst is off for everyone, writing for a reader (Session.off)
   const off = useOff();
+  // «Документы» (lit-6): the person's own base only; a team server and its readers have no such page
+  const own = !!session.data?.owner && !session.data?.role;
   return (
     <nav
       id="sidebar"
@@ -143,6 +145,22 @@ export function Sidebar({ chatOpen, onChat }: { chatOpen: boolean; onChat: () =>
               )}
             </Link>
           </li>
+          {/* the desktop column: the list of changes (with the undo of an agent's batch); narrow windows have it
+              in the list below */}
+          <li className="sidebar__changes">
+            <Link to="/changes" {...label(t("nav.changes"))}>
+              <Icon name="history" />
+              <span className="sidebar__label">{t("nav.changes")}</span>
+            </Link>
+          </li>
+          {own && (
+            <li>
+              <Link to="/documents" {...label(t("nav.documents"))}>
+                <Icon name="file" />
+                <span className="sidebar__label">{t("nav.documents")}</span>
+              </Link>
+            </li>
+          )}
           <li className="sidebar__library-rail">
             <Link to="/records" activeOptions={{ exact: true }} {...label(t("nav.library"))}>
               <Icon name="folder" />

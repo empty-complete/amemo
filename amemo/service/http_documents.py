@@ -1,18 +1,21 @@
-"""Owner-only, ID-based document actions. No request accepts a local path."""
+"""Owner-only document actions by id. No request here accepts a local path: a path makes amemo read a file, so only
+«Добавить» takes one (amemo/service/http_add.py, spec 2026-12-24-amemo-literature-design, section 6.2): from the
+desktop app as a single-use ticket of its dialog, from a browser without the app only from the signed-in person.
+«Show in folder» finds the file itself, at its recorded place or in the documents folder, and hands its path to the
+desktop app under a ticket."""
 
-import hashlib
 import os
 import shutil
 import time
-from pathlib import Path
+from pathlib import PurePosixPath
 
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from .. import api, documents, objects, team
-from ..catalyst import scope
+from .. import api, document_list, documents, objects, team, visibility
 from ..catalyst.dispatch import Refused
 from ..ids import uuid7
+from ..ocfl_store import StoreError
 from . import problems, session
 from .app import API
 from .http_chat import _owner
@@ -26,8 +29,9 @@ def open_copy(conn, state, store, oid, version, item):
         api._check_object_version(conn, oid, version)
     if version > item["version"]:
         raise Refused("version_conflict", 409)
-    path = api._copy(store, oid, version)
-    ext = path.suffix.lower()
+    path = api._copy(conn, store, oid, version, online=True)        # a press: a cloud drive may download the file
+    # a held file lies without an extension (held/sha256-…): the extension of the name of the object then
+    ext = path.suffix.lower() or PurePosixPath(item.get("name") or "").suffix.lower()
     with path.open("rb") as file:
         header = file.read(16)
     signatures = {".pdf": b"%PDF-", ".png": b"\x89PNG\r\n\x1a\n", ".jpg": b"\xff\xd8\xff", ".jpeg": b"\xff\xd8\xff"}
@@ -53,9 +57,9 @@ def _ticket_root(state, name):
     return root
 
 
-def reveal_ticket(conn, state, docs, oid, version, item):
-    """«Show in folder»: the service itself finds the file of this edition in the documents folder — same size and
-    SHA-256 as the edition — and leaves its path for the desktop app under a single-use ticket. The page never sends
+def reveal_ticket(conn, state, docs, oid, version, item, store=None):
+    """«Show in folder»: the service itself finds the file of this edition at its recorded place or in the documents
+    folder — same size and SHA-256 as the edition — and leaves its path for the desktop app under a single-use ticket. The page never sends
     a path, and the object store is never shown: without such a file the answer is edition_not_in_documents."""
     if item["kind"] != "file" or type(version) is not int or version < 1:
         raise Refused("invalid_version")
@@ -63,7 +67,7 @@ def reveal_ticket(conn, state, docs, oid, version, item):
         api._check_object_version(conn, oid, version)
     if version > item["version"]:
         raise Refused("version_conflict", 409)
-    file = _edition_file(conn, docs, oid, version)
+    file = objects.edition_file(conn, docs, oid, version, forbidden=(store.root,) if store is not None else ())
     if file is None:
         raise Refused("edition_not_in_documents", 409)
     root = _ticket_root(state, "document-reveal")
@@ -71,29 +75,6 @@ def reveal_ticket(conn, state, docs, oid, version, item):
     (root / (token + ".part")).write_text(str(file), encoding="utf-8")
     os.replace(root / (token + ".part"), root / (token + ".ready"))
     return {"ticket": token}
-
-
-def _edition_file(conn, docs, oid, version):
-    """The documents-folder file with the content of edition `version` (size, then SHA-256), or None."""
-    if docs is None:
-        return None
-    digest, size = conn.execute("SELECT digest, size FROM object_version WHERE object_id=%s AND n=%s",
-                                (oid, version)).fetchone()
-    rows = conn.execute("SELECT path FROM object_path WHERE object_id=%s ORDER BY added_at DESC", (oid,)).fetchall()
-    for (rel,) in rows:
-        file = objects._locate(Path(docs).resolve(), rel)
-        try:
-            if file is None or file.stat().st_size != size:
-                continue
-            sha = hashlib.sha256()
-            with file.open("rb") as f:
-                while chunk := f.read(1 << 20):
-                    sha.update(chunk)
-        except OSError:
-            continue
-        if "sha256:" + sha.hexdigest() == digest:
-            return file
-    return None
 
 
 async def endpoint(request):
@@ -118,9 +99,18 @@ async def endpoint(request):
     def call(conn):
         if team.initialised(conn):
             raise Refused("unavailable", 403)
-        with conn.transaction(), scope.operation(conn, principal):
-            conn.execute("SELECT epoch FROM catalyst_policy_epoch WHERE owner=%s FOR SHARE", (principal,))
-            scope.recheck(conn)
+        # the person's own screen: every crystal of this base, whatever the rule for Catalyst says (that rule
+        # limits Catalyst's runs only)
+        every = [row[0] for row in conn.execute("SELECT id FROM crystal")]
+        if (path.endswith("/open") or path.endswith("/reveal")) and type(body.get("version")) is int:
+            # a file that moved is looked for here, outside the transaction: locate writes its new place only there
+            # (6.5), and both actions then find it inside (read-4 moved-select-6)
+            try:
+                with visibility.using(every):
+                    objects.locate(conn, state.store, oid, body["version"])
+            except (StoreError, objects.ObjectError, OSError, ValueError):
+                pass
+        with conn.transaction(), visibility.using(every):
             if path.endswith("/attachments"):
                 return documents.attach(conn, principal, oid, bytes(raw))
             if path.endswith("/versions"):
@@ -157,13 +147,22 @@ async def endpoint(request):
                     oid,
                     body["version"],
                     documents.document(conn, principal, oid),
+                    state.store,
                 )
             if "revision" in request.path_params:
                 return documents.candidates(conn, state.store, principal, oid, request.path_params["revision"])
             if path.endswith("/graph"):
                 return documents.atoms(conn, principal, oid, graph=True)
             if oid and not path.endswith("/atoms"):
-                return documents.document(conn, principal, oid)
+                # the id of a card first, then of a file (lit-15): a file without a card stays a row by its name
+                card = document_list.card(conn, state.store, oid)
+                return card if card is not None else documents.document(conn, principal, oid, store=state.store)
+            if not oid and "offset" not in request.query_params:
+                # the rows of the page Documents (lit-15); with offset — the earlier list for the side panel
+                query = request.query_params
+                return document_list.rows(conn, state.store, filter_=query.get("filter", "all"),
+                                          q=query.get("q", ""), cursor=query.get("cursor"),
+                                          limit=query.get("limit"))
             try:
                 offset = int(request.query_params.get("offset", "0"))
                 if not 0 <= offset < 2**31:
@@ -172,7 +171,7 @@ async def endpoint(request):
                 raise Refused("invalid_offset") from None
             if oid:
                 return documents.atoms(conn, principal, oid, offset)
-            return documents.catalog(conn, principal, offset=offset)
+            return documents.catalog(conn, principal, offset=offset, store=state.store)
 
     try:
         result = await _call(request, call)

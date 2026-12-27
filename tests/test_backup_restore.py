@@ -71,28 +71,35 @@ def test_dump_restores_records_marks_and_search(pgdb, tmp_path, docs):
 
 
 def test_snapshot_restore_opens_the_old_file_version(pgdb, tmp_path, docs):
+    """П10.17: версия 1 — прежняя копия, версия 2 — файл на месте без копии. Снимок держит первую и называет вторую
+    в objects.outside; после восстановления первая читается из хранилища, вторая — из папки документов (lit-1)."""
     src, dst = pgdb(), pgdb()
     fill(src, tmp_path / "objects", docs)
     old = (docs / PDF).read_bytes()
-    (docs / PDF).write_bytes(old + "\n% ред. 2".encode())
     with db.connect(src) as conn:
-        newer = objects.ingest(conn, ObjectStore(tmp_path / "objects"), docs, PDF, agent=AGENT)
-        assert newer.n == 2
+        store_src = ObjectStore(tmp_path / "objects", docs)
+        objects.ingest(conn, store_src, docs, PDF, agent=AGENT)        # путь достаётся объекту копии
+        (docs / PDF).write_bytes(old + "\n% ред. 2".encode())
+        newer = objects.ingest(conn, store_src, docs, PDF, agent=AGENT)
+        assert newer.n == 2 and objects.file_state(conn, store_src, newer.object_id, 2) == "in_place"
         wind = conn.execute("SELECT id FROM atom WHERE key = 'wind'").fetchone()[0]
         [old_revision] = lookup.history(conn, "atom", wind)
     snap = backup.snapshot(src, tmp_path / "objects", tmp_path / "snap", now=NOW)
+    assert [v["n"] for v in snap["objects"]["file_versions"]] == [1]
+    assert [v["n"] for v in snap["objects"]["outside"]] == [2]
 
     report = backup.restore(snap["path"], dst, objects_root=tmp_path / "restored" / "objects")
 
-    assert report["objects"]["file_versions"] == 2
+    assert (report["objects"]["file_versions"], report["objects"]["outside"]) == (1, 1)
     ok, log = validate(tmp_path / "restored" / "objects")
     assert ok, log
-    store = ObjectStore(tmp_path / "restored" / "objects")
+    store = ObjectStore(tmp_path / "restored" / "objects", docs)
     with db.connect(dst) as conn:
         [source] = lookup.revision_sources(conn, "atom", old_revision["id"])
         assert source["object_version"] == 1
-        assert store.content(source["object"].split(":", 1)[1], 1).read_bytes() == old
-        assert store.content(source["object"].split(":", 1)[1], 2).read_bytes() == old + "\n% ред. 2".encode()
+        object_id = source["object"].split(":", 1)[1]
+        assert objects.locate(conn, store, object_id, 1).read_bytes() == old
+        assert objects.locate(conn, store, object_id, 2).read_bytes() == old + "\n% ред. 2".encode()
 
 
 def test_snapshot_restores_into_a_root_that_is_a_mount_point(pgdb, tmp_path, docs, monkeypatch):
@@ -226,6 +233,7 @@ def test_restore_refuses_unsafe_targets_before_writing(pgdb, tmp_path, docs, mon
         assert conn.execute("SELECT count(*) FROM pg_tables WHERE schemaname = 'public'").fetchone()[0] == 0
 
 
+@pytest.mark.serial(reason="needs the test server for itself")
 def test_verify_restores_into_a_temporary_database_and_searches(pgdb, tmp_path, docs):
     src = pgdb()
     fill(src, tmp_path / "objects", docs)
@@ -329,7 +337,8 @@ def test_objects_written_during_a_snapshot_stay_consistent(pgdb, tmp_path, docs,
 
         def write():
             with db.connect(src) as conn:
-                state["written"] = objects.ingest(conn, store, docs, PDF, agent=AGENT)
+                # копия (вложение): файл папки документов больше не копируется (lit-1)
+                state["written"] = objects.store_file(conn, store, docs / PDF, "СП 99.pdf", agent=AGENT)
 
         thread = threading.Thread(target=write)
         thread.start()
@@ -342,13 +351,13 @@ def test_objects_written_during_a_snapshot_stay_consistent(pgdb, tmp_path, docs,
     snap = backup.snapshot(src, tmp_path / "objects", tmp_path / "snap", now=NOW)
     monkeypatch.undo()
     state["thread"].join(10)
-    assert state["waited"] and state["written"].n == 2          # запись прошла после копии
+    assert state["waited"] and state["written"].created         # запись прошла после копии
     report = backup.restore(snap["path"], dst, objects_root=tmp_path / "restored")
     assert report["objects"]["file_versions"] == 1
     restored = ObjectStore(tmp_path / "restored")
     with db.connect(dst) as conn:
-        again = objects.ingest(conn, restored, docs, PDF, agent=AGENT)
-    assert (again.n, again.created) == (2, True)
+        again = objects.store_file(conn, restored, docs / PDF, "СП 99.pdf", agent=AGENT)
+    assert (again.n, again.created) == (1, True)
 
 
 def test_interrupted_restore_leaves_the_target_empty(pgdb, tmp_path, docs, monkeypatch):
@@ -390,7 +399,7 @@ def test_snapshot_waits_for_a_file_version_that_is_not_yet_committed(pgdb, tmp_p
 
     def write():
         with db.connect(src) as conn:
-            objects.ingest(conn, store, docs, PDF, agent=AGENT)
+            objects.store_file(conn, store, docs / PDF, "СП 99.pdf", agent=AGENT)     # копия (lit-1)
 
     writer = threading.Thread(target=write)
     writer.start()
@@ -492,7 +501,7 @@ def test_snapshot_releases_the_objects_lock_only_after_the_copy(pgdb, tmp_path, 
         if threading.current_thread() is main and not stored.is_set():
             def write():
                 with db.connect(src) as conn:
-                    objects.ingest(conn, store, docs, PDF, agent=AGENT)
+                    objects.store_file(conn, store, docs / PDF, "СП 99.pdf", agent=AGENT)     # копия (lit-1)
 
             threading.Thread(target=write, daemon=True).start()
             stored.wait(1.0)                    # даём писателю шанс — он должен ждать блокировку снимка
@@ -529,3 +538,51 @@ def test_dump_taken_before_0029_restores_and_migrates(pgdb, tmp_path, migrations
         assert conn.execute("SELECT kind FROM atom WHERE id = %s", (rid,)).fetchone() == ("project",)
         assert conn.execute("SELECT schema_version FROM atom_current WHERE atom_id = %s",
                             (rid,)).fetchone() == ("amem.atom/1",)
+
+
+def test_p10_17_with_files_carries_the_files_and_they_are_copies_after_restore(pgdb, tmp_path, docs):
+    """П10.17 (lit-10b): без «С файлами» отчёт называет «Файлов вне бэкапа»; с ней файл версии без копии едет в
+    снимке, а после восстановления он «Копия» и строка object_copy с origin backup; файла на месте уже нет."""
+    src, dst = pgdb(), pgdb()
+    fill(src, tmp_path / "objects", docs)
+    old = (docs / PDF).read_bytes()
+    with db.connect(src) as conn:
+        store_src = ObjectStore(tmp_path / "objects", docs)
+        objects.ingest(conn, store_src, docs, PDF, agent=AGENT)
+        (docs / PDF).write_bytes(old + "\n% ред. 2".encode())
+        newer = objects.ingest(conn, store_src, docs, PDF, agent=AGENT)
+    plain = backup.snapshot(src, tmp_path / "objects", tmp_path / "plain", now=NOW, docs=docs)
+    assert plain["objects"]["outside_files"] == 1 and plain["objects"]["carried"] == []
+    snap = backup.snapshot(src, tmp_path / "objects", tmp_path / "snap", now=NOW, docs=docs, with_files=True)
+    assert snap["objects"]["outside_files"] == 0 and len(snap["objects"]["carried"]) == 1
+
+    report = backup.restore(snap["path"], dst, objects_root=tmp_path / "restored" / "objects")
+    assert report["carried"] == 1
+    ok, log = validate(tmp_path / "restored" / "objects")
+    assert ok, log
+    (docs / PDF).unlink()
+    store = ObjectStore(tmp_path / "restored" / "objects", docs)
+    with db.connect(dst) as conn:
+        assert objects.file_state(conn, store, newer.object_id, 2) == "copy"
+        assert objects.locate(conn, store, newer.object_id, 2).read_bytes() == old + "\n% ред. 2".encode()
+        assert conn.execute("SELECT origin FROM object_copy WHERE digest = %s",
+                            (newer.digest,)).fetchone() == ("backup",)
+
+
+def test_a_written_down_copy_that_is_gone_fails_the_snapshot(pgdb, tmp_path, docs):
+    """lit-10b: строгий _check_store — копия, записанная в object_copy, обязана быть в снимке; пропала — отказ, а не
+    «файл на месте»."""
+    from amemo import copies
+
+    src = pgdb()
+    fill(src, tmp_path / "objects", docs)
+    old = (docs / PDF).read_bytes()
+    with db.connect(src) as conn:
+        store_src = ObjectStore(tmp_path / "objects", docs)
+        objects.ingest(conn, store_src, docs, PDF, agent=AGENT)
+        (docs / PDF).write_bytes(old + "\n% ред. 2".encode())
+        newer = objects.ingest(conn, store_src, docs, PDF, agent=AGENT)
+        copies.keep(conn, store_src, newer.object_id, 2, by=AGENT)
+    assert store_src.drop(newer.digest)
+    with pytest.raises(BackupError):
+        backup.snapshot(src, tmp_path / "objects", tmp_path / "snap", now=NOW, docs=docs)

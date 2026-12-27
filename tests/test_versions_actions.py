@@ -91,7 +91,7 @@ def test_versions_actions_refuse_agent_token_and_cloud(kb):
     assert snapshot(kb, mine) == before
     writes = [("POST", r.path) for r in http_versions.ROUTES if "POST" in r.methods and "/proposals/" not in r.path
               and "/draft/" not in r.path]
-    assert len(writes) == 10
+    assert len(writes) == 11
     assert all(access.HTTP[key].role == access.OFF for key in writes), writes
 
 
@@ -149,8 +149,8 @@ def test_merge_joins_both_sides_and_asks_where_both_changed(kb):
     assert preview["places"] == []
     body = preview["result"]["payload"]
     assert body["label"] == {"ru": "Порядок обхода цеха"} and body["summary_plain"] == {"ru": "Обход дважды в смену"}
-    done = actions.merge(kb, ref(mine), {"with": str(rev), "heads": preview["heads"], "digest": preview["digest"],
-                                         "choices": []}, agent=PERSON)
+    done = actions.merge(kb, ref(mine), {"with": str(rev), "heads": preview["heads"],
+                                         "digest": preview["result"]["digest"], "choices": []}, agent=PERSON)
     assert head(kb, mine)[2]["label"] == {"ru": "Порядок обхода цеха"}
     assert len(kb.execute("SELECT parents FROM atom_revision WHERE id = %s",
                           (done["revision_id"],)).fetchone()[0]) == 2
@@ -161,8 +161,8 @@ def test_merge_joins_both_sides_and_asks_where_both_changed(kb):
     assert [p["field"] for p in preview["places"]] == ["summary_plain"]
     before = snapshot(kb, mine)
     with pytest.raises(VersionError) as e:
-        actions.merge(kb, ref(mine), {"with": str(rev2), "heads": preview["heads"], "digest": preview["digest"],
-                                      "choices": []}, agent=PERSON)
+        actions.merge(kb, ref(mine), {"with": str(rev2), "heads": preview["heads"],
+                                      "digest": preview["result"]["digest"], "choices": []}, agent=PERSON)
     assert e.value.code == "choice_missing" and snapshot(kb, mine) == before
     place = preview["places"][0]["id"]
     with pytest.raises(VersionError) as e:            # choices without the digest of what was shown
@@ -170,12 +170,16 @@ def test_merge_joins_both_sides_and_asks_where_both_changed(kb):
                                       "choices": [{"id": place, "take": "mine"}]}, agent=PERSON)
     assert e.value.code == "version_moved" and snapshot(kb, mine) == before
     with pytest.raises(VersionError) as e:
-        actions.merge(kb, ref(mine), {"with": str(rev2), "heads": preview["heads"], "digest": preview["digest"],
+        actions.merge(kb, ref(mine), {"with": str(rev2), "heads": preview["heads"],
+                                      "digest": preview["result"]["digest"],
                                       "choices": [{"id": "summary_plain.ru~0000000000", "take": "mine"}]},
                       agent=PERSON)
     assert e.value.code == "unknown_choice"
-    actions.merge(kb, ref(mine), {"with": str(rev2), "heads": preview["heads"], "digest": preview["digest"],
-                                  "choices": [{"id": place, "take": "mine"}]}, agent=PERSON)
+    picked = [{"id": place, "take": "mine"}]
+    chosen = actions.merge_preview(kb, ref(mine), {"with": str(rev2), "choices": picked, "digest": preview["digest"]},
+                                   agent=PERSON)
+    actions.merge(kb, ref(mine), {"with": str(rev2), "heads": preview["heads"], "digest": chosen["result"]["digest"],
+                                  "choices": picked}, agent=PERSON)
     assert head(kb, mine)[2]["summary_plain"] == {"ru": "Обход трижды в смену"}
 
 
@@ -329,6 +333,61 @@ def test_own_version_of_a_cloud_record_is_paired_at_once(kb):
     assert again["created"] is False and again["ref"] == done["ref"]
 
 
+def test_own_version_of_an_unwritten_text_goes_on_from_its_base(kb):
+    """«Своя версия» when a shared text is over for this person: the typed text, compared from now on with the
+    revision it goes on from, not with a later one."""
+    lab = cloud_crystal(kb)
+    cloud = write(kb, note("Обход утром"), crystal=lab, agent="model:server", status="verified")
+    base, _, body, _ = head(kb, cloud)
+    cloud_edit(kb, cloud, {"summary_plain": {"ru": "Обход утром и вечером"}})
+    typed = {**body, "label": {"ru": "Обход утром, набрано вместе"}, "tags": []}
+    done = actions.own(kb, ref(cloud), {"payload": typed, "base": str(base)}, agent=PERSON)
+    mine = uuid.UUID(done["ref"].split(":", 1)[1])
+    assert done["created"] is True and done["answer"]
+    assert head(kb, mine)[2]["label"] == {"ru": "Обход утром, набрано вместе"}
+    assert head(kb, mine)[2]["summary_plain"] == {"ru": "Обход утром"}
+    (f,) = store.record_facts(kb, mine)
+    assert f.pair.cloud == cloud and str(f.base_revision) == str(base)
+    assert f.state.kind == Kind.BOTH_CHANGED and f.state.places == 0
+    # pressed twice: one record
+    again = actions.own(kb, ref(cloud), {"payload": typed, "base": str(base)}, agent=PERSON)
+    assert again["created"] is False and again["ref"] == done["ref"]
+
+
+def test_an_unwritten_text_never_changes_the_own_version_that_is_there(kb):
+    lab = cloud_crystal(kb)
+    cloud = write(kb, note("Обход утром"), crystal=lab, agent="model:server", status="verified")
+    base, _, body, _ = head(kb, cloud)
+    first = uuid.UUID(actions.own(kb, ref(cloud), {}, agent=PERSON)["ref"].split(":", 1)[1])
+    before = snapshot(kb, first)
+    typed = {**body, "summary_plain": {"ru": "Набрано вместе"}}
+    done = actions.own(kb, ref(cloud), {"payload": typed, "base": str(base)}, agent=PERSON)
+    apart = uuid.UUID(done["ref"].split(":", 1)[1])
+    assert done["created"] is True and done["answer"] is None and apart != first
+    assert head(kb, apart)[2]["summary_plain"] == {"ru": "Набрано вместе"}
+    assert snapshot(kb, first) == before
+    assert [r[0] for r in kb.execute("SELECT mine FROM version_pair WHERE cloud = %s", (cloud,))] == [first]
+
+
+def test_an_unwritten_text_with_an_unknown_base_is_kept_apart(kb):
+    lab = cloud_crystal(kb)
+    cloud = write(kb, note("Обход утром"), crystal=lab, agent="model:server", status="verified")
+    other = write(kb, note("Другая запись"), crystal=lab, agent="model:server", status="verified")
+    body = head(kb, cloud)[2]
+    done = actions.own(kb, ref(cloud), {"payload": body, "base": str(uuid7())}, agent=PERSON)
+    assert done["created"] is True and done["answer"] is None
+    assert kb.execute("SELECT count(*) FROM version_pair").fetchone()[0] == 0
+    records = kb.execute("SELECT count(*) FROM atom").fetchone()[0]
+    for bad, code in (({"payload": "text"}, "bad_request"), ({"payload": {}}, "bad_request"),
+                      ({"payload": body, "base": "5"}, "bad_request"),
+                      ({"payload": body, "from": str(head(kb, cloud)[0])}, "bad_request"),
+                      ({"payload": body, "base": str(head(kb, other)[0])}, "not_found")):
+        with pytest.raises(VersionError) as e:
+            actions.own(kb, ref(cloud), bad, agent=PERSON)
+        assert e.value.code == code
+    assert kb.execute("SELECT count(*) FROM atom").fetchone()[0] == records
+
+
 # --- tag renames since the base are not a change of every line (scenario 7) ---
 
 def _tagged(kb, text="Обход #alpha"):
@@ -386,6 +445,7 @@ def test_a_tag_renamed_on_both_sides_is_the_same_record(kb):
     assert store.summary(kb, lab)["counts"]["same"] == 1
 
 
+@pytest.mark.scale(reason="a bound on time or size: by hand before a tag")
 def test_a_tag_renamed_in_5000_records_asks_nothing(kb):
     from versions_support import many, twins
     lab = cloud_crystal(kb)

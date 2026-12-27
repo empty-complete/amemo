@@ -109,7 +109,8 @@ export function formatSize(bytes: number | null | undefined, lang = "ru") {
     n /= 1024;
     i++;
   }
-  return `${new Intl.NumberFormat(en ? "en" : "ru", { maximumFractionDigits: i ? 1 : 0 }).format(n)} ${units[i]}`;
+  // the unit never leaves its number for the next line
+  return `${new Intl.NumberFormat(en ? "en" : "ru", { maximumFractionDigits: i ? 1 : 0 }).format(n)}\u00a0${units[i]}`;
 }
 
 export function formatDate(at: string, lang = "ru", withTime = false) {
@@ -139,23 +140,84 @@ export function creditName(credit: components["schemas"]["RevisionCredit"] | und
   const role = id
     ? t(`search.writerRole.${id}`, { defaultValue: t("search.authorAgent") })
     : t("search.authorAgent");
-  return [role, credit?.observed_model, credit?.effort].filter(Boolean).join(" · ");
+  const model = [modelTitle(credit?.observed_model), effortTitle(credit?.effort)].filter(Boolean).join(" ");
+  return [role, model].filter(Boolean).join(" · ");
 }
 
 /** Внутреннее имя агента Каталиста (authorship.KEEPER_AGENT службы). */
 export const KEEPER_AGENT = "model:keeper";
+/** The agent of the merges the Catalyst makes itself (merges.CATALYST of the service): the same Catalyst on screen. */
+const MERGING_AGENT = "model:amemo-catalyst";
+export const isCatalyst = (agent: string | null | undefined) =>
+  agent === KEEPER_AGENT || agent === MERGING_AGENT;
 
-/** «person:anna» → «anna», «model:extractor» → «extractor (модель)». person — человек ревизии или события (поле
- * person ответа): у человека — его имя для показа, у модели — для кого она писала: «extractor · для Анна». */
-export function agentName(agent: string | null | undefined, lang = "ru", person?: Person) {
+/** The name of a client agent as people write it: «claude-code» → «Claude Code», «codex» → «Codex». */
+export function agentTitle(name: string): string {
+  const known: Record<string, string> = {
+    opencode: "OpenCode",
+    openai: "OpenAI",
+    chatgpt: "ChatGPT",
+    gpt: "GPT",
+  };
+  return name
+    .split(/[-_\s]+/)
+    .filter(Boolean)
+    .map((w) => known[w.toLowerCase()] ?? w.charAt(0).toUpperCase() + w.slice(1))
+    .join(" ");
+}
+
+const cap = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
+
+/** A model id as people say it: claude-opus-5-6 → «Opus 5.6», gpt-5.2-codex → «GPT-5.2 Codex»; unknown ids stay. */
+export function modelTitle(id: string | null | undefined): string {
+  if (!id) return "";
+  const claude = /^claude-([a-z]+)-(\d+)(?:-(\d+))?(?:-\d{8})?$/i.exec(id);
+  if (claude?.[1] && claude[2]) return `${cap(claude[1])} ${claude[2]}${claude[3] ? `.${claude[3]}` : ""}`;
+  const gpt = /^gpt-(\d+(?:\.\d+)?)(?:-(.+))?$/i.exec(id);
+  if (gpt?.[1]) return `GPT-${gpt[1]}${gpt[2] ? ` ${gpt[2].split("-").map(cap).join(" ")}` : ""}`;
+  return id;
+}
+
+/** An effort as people say it: low → Low, xhigh → XHigh; unknown values stay. */
+export function effortTitle(effort: string | null | undefined): string {
+  if (!effort) return "";
+  const known: Record<string, string> = {
+    low: "Low",
+    medium: "Medium",
+    high: "High",
+    xhigh: "XHigh",
+    max: "Max",
+  };
+  return known[effort.toLowerCase()] ?? effort;
+}
+
+/** What wrote, for the «AI» bubble: the model with its effort («Opus 5.6 XHigh»); without a model, the client
+ * («Claude Code»). */
+export function writerTitle(agent: string | null | undefined, model?: string | null, effort?: string | null) {
+  if (model) return [modelTitle(model), effortTitle(effort)].filter(Boolean).join(" ");
+  return agent?.startsWith("model:") ? agentTitle(agent.slice("model:".length)) : "";
+}
+
+/** Plain text of an author (tooltips, aria, search): «person:anna» → «anna», «model:extractor» → «Extractor».
+ * person — человек ревизии или события: у модели — для кого она писала: «Анна, Opus 5.6 XHigh» (with the model) or
+ * «Анна, Claude Code». On screen use the Author component (ui/Author.tsx). */
+export function agentName(
+  agent: string | null | undefined,
+  lang = "ru",
+  person?: Person,
+  model?: string | null,
+  effort?: string | null,
+) {
   if (!agent) return "";
   // единственное место имени Каталиста: внутреннее имя агента model:keeper не меняется
-  if (agent === KEEPER_AGENT) return lang.startsWith("en") ? "Catalyst" : "Каталист";
+  if (isCatalyst(agent)) return lang.startsWith("en") ? "Catalyst" : "Каталист";
   const [kind, name] = agent.split(":", 2);
   const shown = person?.name?.trim();
   if (kind === "model") {
-    if (shown) return `${name} · ${lang.startsWith("en") ? "for" : "для"} ${shown}`;
-    return `${name} (${lang.startsWith("en") ? "model" : "модель"})`;
+    const what = writerTitle(agent, model, effort);
+    if (shown) return `${shown}, ${what}`;
+    const client = agentTitle(name ?? "");
+    return model ? `${client}, ${what}` : client;
   }
   return shown || (name ?? agent);
 }
@@ -169,4 +231,84 @@ export function usd(cents: number, language: string) {
     maximumFractionDigits: cents % 100 ? 2 : 0,
     minimumFractionDigits: cents % 100 ? 2 : 0,
   }).format(cents / 100);
+}
+
+/** The commands of TeX people write in notes; a backslash before any other word is a path or a login. */
+const TEX_WORDS =
+  "frac dfrac tfrac sqrt cdot cdots ldots dots times div pm mp le leq ge geq ne neq ll gg approx sim simeq " +
+  "equiv propto infty partial nabla sum prod int iint oint lim log ln lg exp sin cos tan tg ctg cot arcsin " +
+  "arccos arctan min max left right big Big bigl bigr Bigl Bigr text textbf textit mathrm mathbf mathit " +
+  "mathcal mathbb operatorname overline underline bar hat vec dot ddot tilde quad qquad begin end to " +
+  "rightarrow leftarrow Rightarrow Leftarrow Leftrightarrow mapsto in notin subset cup cap forall exists " +
+  "circ degree prime langle rangle lfloor rfloor lceil rceil alpha beta gamma delta epsilon varepsilon zeta " +
+  "eta theta vartheta iota kappa lambda mu nu xi pi rho sigma tau upsilon phi varphi chi psi omega Gamma " +
+  "Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega";
+const TEX = new Set(TEX_WORDS.split(" "));
+
+/** A word of formula source: every command in it is known or takes braces; one unknown makes it a path. */
+function isTex(word: string) {
+  if (/^["'`«(]*([A-Za-z]:\\|\\\\)/.test(word)) return false;
+  const commands = [...word.matchAll(/\\([a-zA-Z]+)(\{?)/g)];
+  return commands.length > 0 && commands.every(([, name, brace]) => TEX.has(name ?? "") || brace !== "");
+}
+
+/** Formula source: a command, or an index or a power without a sentence around it. */
+function hasTex(text: string) {
+  if (text.split(/\s+/).some(isTex)) return true;
+  return /[_^][{\p{L}\d]/u.test(text) && !/\p{Script=Cyrillic}{4,}/u.test(text);
+}
+
+/** «$x$», «$2a + b$»: Latin letters and numbers without words, or formula source («$5 … 6$» is money). */
+function inDollars(text: string) {
+  if (hasTex(text)) return true;
+  return /^[\w({+\-−|]/.test(text) && !/\p{Script=Cyrillic}/u.test(text) && !/[\s(][A-Za-z]{3,}/.test(text);
+}
+
+/** Formula source without delimiters (a snippet cut inside a formula): a token with a TeX command and the short
+ * math tokens around it (T_d, =, a, -) go together, so no stump of the formula is left. */
+function dropTex(text: string) {
+  const parts = text.split(/(\s+)/);
+  const math = (w: string) => /^[\w{}()^=+\-*/.,:;<>|]{1,4}$/.test(w);
+  const drop = parts.map(isTex);
+  for (let i = 0; i < parts.length; i++) {
+    if (!drop[i]) continue;
+    for (let j = i - 1; j >= 0 && (/^\s+$/.test(parts[j] ?? "") || math(parts[j] ?? "")); j--) drop[j] = true;
+    for (let j = i + 1; j < parts.length && (/^\s+$/.test(parts[j] ?? "") || math(parts[j] ?? "")); j++)
+      drop[j] = true;
+  }
+  return parts.map((w, i) => (drop[i] ? " " : w)).join("");
+}
+
+/** A block of a formula goes when it is closed, or when it is cut off and formula source follows its mark. */
+const block = (all: string, before: string, body: string, end: string) =>
+  end || hasTex(body) ? `${before} ` : all;
+const words = (_: string, target: string, shown?: string) => shown ?? target;
+
+/** A preview line of a record without its markup: formula source (TeX, closed or cut off) and the marks of Markdown
+ * go, the words stay, and so do paths, money, «C#» and «T > 5». Used by the record card and by the search results. */
+export function plainPreview(text: string) {
+  const formulas = text
+    .replace(/(^|[^$])\$\$([\s\S]*?)(\$\$|$)/g, block)
+    // «\(» and «\[» inside a path («C:\(old)») open nothing
+    .replace(/(^|[\s(«"„—–])\\\[([\s\S]*?)(\\\]|$)/g, block)
+    .replace(/(^|[\s(«"„—–])\\\(([\s\S]*?)(\\\)|$)/g, block)
+    // as in Markdown: no space inside the marks, no digit after them («from $5 to $7» is money)
+    .replace(/(?<!\w)\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\w)/g, (all, x: string) => (inDollars(x) ? " " : all));
+  const plain = dropTex(formulas)
+    // links leave their words: [[record|words]], [words](address)
+    .replace(/\[\[([^[\]|\n]+)(?:\|([^[\]\n]+))?\]\]/g, words)
+    .replace(/!?\[([^[\]\n]*)\]\([^()\s]*\)/g, "$1")
+    // a heading is a line of its own: a full stop keeps it apart from the text under it
+    .replace(/(?<=^|\s)#{1,6}[ \t]+([^\n]*[\p{L}\p{N}»)])[ \t]*\n+(?=\s*\S)/gu, "$1.\n")
+    // marks at the start of a line: a heading (also after a cut), a point of a list, a quotation
+    .replace(/(^|\s)#{1,6}(?=\s)/g, "$1")
+    .replace(/^[ \t]*[*>][ \t]+(?=[\p{L}«"[*_`])/gmu, "")
+    // the borders of a table
+    .replace(/\|?(?:\s*:?-{3,}:?\s*\|)+(?:\s*:?-{3,}:?)?/g, " ")
+    .replace(/(^|\s)\|+(?=\s|$)/g, "$1")
+    .replace(/\*{2,}|`+/g, "")
+    .replace(/(?<![\p{L}\p{N}*])\*(\S|\S[^*\n]*?\S)\*(?![\p{L}\p{N}*])/gu, "$1")
+    // «_» of emphasis goes; inside a code (SNIP_2) it stays
+    .replace(/(^|[^\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, "$1");
+  return plain.replace(/\s+/g, " ").trim();
 }

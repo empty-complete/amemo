@@ -106,7 +106,7 @@
   border-radius: var(--r-panel);
   background: var(--surface);
   box-shadow: var(--overlay-shadow);
-  overflow-y: auto;
+  overflow: hidden auto;
   opacity: 1;
   translate: 0 0;
   transition:
@@ -198,8 +198,8 @@
   max-width: none;
 }
 .home__scope .fld--inline {
-  height: 28px;
-  padding: 0 var(--s-sm);
+  height: 32px;
+  padding: 0 var(--s-xs);
   border: 0;
   border-radius: 999px;
   background: var(--surface-secondary);
@@ -208,24 +208,27 @@
   font-size: var(--t-meta);
 }
 .home__scope .fld--inline:hover {
-  background: var(--surface-tertiary);
+  background-color: var(--surface-tertiary);
 }
 /* the tag field, «Любой вид» and «Любая папка» are one width with one arrow (the field opens the tag list) */
 .home__scope .fld--inline,
-.home__scope .pillsel {
-  width: 10rem;
+.home__scope .uisel {
+  width: 100%;
   max-width: 100%;
 }
-.home__scope .pillsel select {
+.home__scope .uisel__pill {
   width: 100%;
-  max-width: none;
 }
 .home__scope .fld--inline {
-  padding-inline-end: calc(var(--s-sm) + 12px);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16' fill='none' stroke='%23888' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.8 6 8 10.2 12.2 6'/%3E%3C/svg%3E");
+  padding-inline-end: calc(var(--s-sm) + 14px);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 16 16' fill='none' stroke='%236d6a64' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.8 6 8 10.2 12.2 6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right var(--s-xs) center;
-  background-size: 12px;
+  background-size: 14px;
+}
+/* the colour of the arrow is --muted of each theme: a picture cannot read the variable */
+[data-theme="dark"] .home__scope .fld--inline {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 16 16' fill='none' stroke='%23aaa8a1' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.8 6 8 10.2 12.2 6'/%3E%3C/svg%3E");
 }
 .home__scope .fld--inline:focus-visible,
 .home__scope .pill button:focus-visible {
@@ -234,7 +237,7 @@
 }
 .home__head h1 {
   margin: 0;
-  font-size: var(--t-section);
+  font-size: var(--t-title);
   font-weight: 600;
 }
 .home__line {
@@ -247,13 +250,18 @@
   display: none;
 }
 .home__filters {
-  gap: var(--s-3xs);
-  flex-wrap: wrap;
+  /* two even columns: the marks stand under each other and in line with the fields below */
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  justify-content: start;
+  justify-items: start;
+  gap: var(--s-3xs) var(--s-xs);
   background: color-mix(in oklab, var(--map-bg) 70%, transparent);
   border-radius: var(--radius);
 }
 .home__chip {
   gap: var(--s-2xs);
+  padding-inline: var(--s-xs);
   color: var(--map-ink);
   background: transparent;
 }
@@ -263,8 +271,7 @@
 .home__chip[data-selected] {
   background: color-mix(in oklab, var(--map-ink) 22%, transparent);
 }
-.home__chip i,
-.legend li i {
+.home__chip i {
   width: 8px;
   height: 8px;
   border-radius: 50%;
@@ -279,8 +286,7 @@
 [data-family="object"] {
   --dot: var(--fam-object);
 }
-.home__chip[data-family="pending"] i,
-.legend li[data-ring="pending"] i {
+.home__chip[data-family="pending"] i {
   border: 1px dashed var(--map-ink);
 }
 .home__card {
@@ -312,6 +318,13 @@
   color: var(--map-muted);
   font-size: var(--t-meta);
 }
+/* the keys of the map show only while the map has the keyboard focus: a page does not explain itself */
+.home__keys {
+  visibility: hidden;
+}
+.home:has([role="application"]:focus-visible) .home__keys {
+  visibility: visible;
+}
 .home__foot .navlink:first-of-type {
   margin-left: auto;
 }
@@ -320,18 +333,6 @@
 }
 .home__foot .navlink:hover {
   background: color-mix(in oklab, var(--map-ink) 14%, transparent);
-}
-.legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-2xs) var(--s-md);
-  color: var(--map-muted);
-  font-size: var(--t-meta);
-}
-.legend li {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2xs);
 }
 @media (max-width: 60rem) {
   .main:has(.home) {
@@ -352,7 +353,7 @@
   .home__head:not(:has(.navlink)) .home__intro {
     display: contents;
   }
-  /* the vault name, its summary and the actions (author, statistics, filters) each get a full row: the name never
+  /* the heading, its summary and the actions (author, statistics, filters) each get a full row: the heading never
      shares its row with the controls, so it stays on one line */
   .home__head:not(:has(.navlink)) .home__intro h1 {
     grid-column: 1 / -1;
@@ -416,7 +417,7 @@
   .home__actions button,
   .home__reset,
   .home__chip,
-  .home__scope .pillsel,
+  .home__scope .uisel__pill,
   .home__scope .pill,
   .home__scope .fld--inline,
   .home__foot .navlink {

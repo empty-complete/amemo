@@ -133,6 +133,8 @@ def test_a_team_record_citing_personal_content_gets_its_own_object_and_sends_not
     cited = a.conn.execute("SELECT s.object_id FROM source s JOIN atom_current c ON c.id = s.atom_revision_id "
                            "WHERE c.atom_id = %s", (record_id,)).fetchone()[0]
     assert cited != mine
+    a.conn.execute("INSERT INTO cloud_file (remote, digest, send) SELECT r.id, v.digest, true FROM remote r, "
+                   "object_version v WHERE r.name = %s AND v.object_id = %s", (a.name, cited))     # the tick
     a.exchange()
     on_server = server.execute("SELECT id, original_name FROM object WHERE id = %s", (cited,)).fetchall()
     assert on_server == [(cited, "копия.md")]
@@ -157,8 +159,11 @@ def test_a_team_record_cannot_cite_a_personal_object_directly(two):
     payload = {"kind": "fact", "label": {"ru": "Ссылка на личный"}, "summary_plain": {"ru": "Ссылка."},
                "sources": [{"object": f"obj:{version.object_id}", "object_version": 1, "digest": version.digest,
                             "selectors": [{"type": "heading", "value": "Пункт"}], "quote": "Личный текст."}]}
-    with pytest.raises(api.CheckRejected):
+    with pytest.raises(api.CheckRejected) as refused:
         a.write(payload)
+    # one short line of its own code, without the file's id
+    issue, = refused.value.issues
+    assert issue["code"] == "personal_file" and issue["message"] == "The file is not in this crystal."
 
 
 def test_old_staged_uploads_are_swept(tmp_path):
@@ -286,6 +291,28 @@ def test_push_refuses_a_source_or_attachment_naming_an_object_of_another_crystal
         assert got["state"] == "rejected", got
     assert two["server"].execute("SELECT count(*) FROM atom WHERE id IN (%s, %s)",
                                  (source["id"], attached["id"])).fetchone()[0] == 0
+
+
+def test_push_refuses_a_file_that_a_record_of_another_crystal_only_attaches(two, tmp_path):
+    """The guard looked at sources alone: the picture of a closed note could be named and then downloaded."""
+    server = two["server"]
+    other = crystals.create(server, "Закрытый", agent="person:anna")["id"]
+    picture = tmp_path / "схема.png"
+    picture.write_bytes(b"\x89PNG closed picture")
+    made = objects.store_file(server, two["http"].app.state.store, picture, "схема.png", agent="person:anna")
+    named = {"attachments": [{"object": f"obj:{made.object_id}", "object_version": 1, "digest": made.digest}]}
+    records.commit(server, [records.Item("atom", {**doc("Закрытая"), **named})], agent="person:anna", crystal=other)
+    got = _push(two, _unit(_record({**doc("Чужая картинка"), **named}))).json()["units"][0]
+    assert got["state"] == "rejected"
+    # a picture that stands in both crystals already does not stop an edit of the note of this one
+    both = records.commit(server, [records.Item("atom", doc("Своя"))], agent="person:anna").revisions[0].record_id
+    own = tmp_path / "своя.png"
+    own.write_bytes(b"\x89PNG own picture")
+    mine = objects.store_file(server, two["http"].app.state.store, own, "своя.png", agent="person:anna")
+    shared = {"attachments": [{"object": f"obj:{mine.object_id}", "object_version": 1, "digest": mine.digest}]}
+    records.commit(server, [records.Item("atom", {**doc("Своя"), **shared}, both)], agent="person:anna")
+    records.commit(server, [records.Item("atom", {**doc("И там"), **shared})], agent="person:anna", crystal=other)
+    records.commit(server, [records.Item("atom", {**doc("Своя, правка"), **shared}, both)], agent="person:anna")
 
 
 # --- H3: запись, перенесённая в командный кристалл, и база, ставшая сервером ---
@@ -557,6 +584,37 @@ def test_objects_of_a_rejected_unit_are_not_kept(two):
     assert server.execute("SELECT 1 FROM object WHERE id = %s", (oid,)).fetchone() is None
 
 
+def _rejected_then_sent_again(two, files):
+    """files: [(n, bytes)] of one new object; the first unit is refused by the check, the second is right."""
+    from test_team_service import auth
+    http, world, server = two["http"], two["world"], two["server"]
+    oid = uuid7()
+    versions, sources = [], []
+    for n, data in files:
+        digest = "sha256:" + hashlib.sha256(data).hexdigest()
+        http.put(f"{V1}/sync/objects/{digest}", content=data,
+                 headers=auth(world, "member", **{"Content-Type": "application/octet-stream"}))
+        versions.append({"n": n, "digest": digest, "size": len(data)})
+        sources.append({"object": f"obj:{oid}", "object_version": n, "digest": digest,
+                        "quote": data.decode().split()[0]})
+    objects_ = [{"id": str(oid), "kind": "file", "original_name": "f.txt", "versions": versions}]
+    bad = _record({**doc("Отклонится", kind="no_such_kind_code"), "sources": sources})
+    assert _push(two, _unit(bad, objects=objects_)).json()["units"][0]["state"] == "rejected"
+    good = _record({**doc("Принята"), "sources": sources})
+    got = _push(two, _unit(good, objects=objects_)).json()["units"][0]
+    assert got["state"] == "accepted", got
+    rows = server.execute("SELECT n, digest FROM object_version WHERE object_id = %s ORDER BY n", (oid,)).fetchall()
+    assert rows == [(v["n"], v["digest"]) for v in versions]
+
+
+def test_a_file_of_a_refused_unit_can_be_sent_again(two):
+    # second reading r2-sync-1: the store kept the version of the refused unit; the same bytes are taken again
+    _rejected_then_sent_again(two, [(1, "первая редакция файла".encode())])
+
+
+def test_two_versions_of_a_refused_unit_can_be_sent_again(two):
+    _rejected_then_sent_again(two, [(1, "первая редакция".encode()), (2, "вторая редакция".encode())])
+
 # --- M6: один плохой файл не мешает остальным ---
 
 def test_one_failing_file_does_not_stop_the_others(two):
@@ -684,8 +742,26 @@ def test_l4_a_huge_revision_number_is_refused(two):
     assert got["state"] == "rejected" and got["report"]["issues"][0]["code"] == "revision_too_high"
 
 
-def test_l6_a_batch_of_links_only_is_refused_for_every_crystal(two):
+def test_l6_an_empty_batch_is_refused_and_links_alone_to_unknown_records_are_not_written(two):
     a = two["a"]
     with pytest.raises(api.BadRequest, match="proposals"):
+        api.submit(a.conn, a.store, None, agent=a.agent, proposals=[], links=[])
+    # links alone are a batch since «Выбрать решение»; ends that do not exist are still refused
+    with pytest.raises((api.BadRequest, api.CheckRejected)):
         api.submit(a.conn, a.store, None, agent=a.agent, proposals=[],
                    links=[{"rel": "see_also", "src": f"atm:{uuid7()}", "dst": f"atm:{uuid7()}"}])
+
+
+def test_links_alone_from_a_record_not_sent_yet_stay_here_until_the_exchange(two):
+    """A link whose one end the server does not know yet is written here and leaves with the next exchange: sent
+    at once, the server would refuse it, and the person would not see why."""
+    a = two["a"]
+    known = a.write(doc("Известная"))["records"][0]["ref"]
+    a.exchange()
+    fresh = a.write(doc("Ещё не ушла"))["records"][0]["ref"]
+    before = len(a.transport.sent)
+    a.write(links=[{"rel": "see_also", "src": fresh, "dst": known}])
+    assert len(a.transport.sent) == before
+    ends = sorted([fresh.removeprefix("atm:"), known.removeprefix("atm:")])
+    assert a.conn.execute("SELECT count(*) FROM link WHERE least(src_atom, dst_atom)::text = %s "
+                          "AND greatest(src_atom, dst_atom)::text = %s AND retired_at IS NULL", ends).fetchone()[0] == 1

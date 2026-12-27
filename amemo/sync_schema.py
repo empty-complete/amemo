@@ -23,11 +23,19 @@ TABLES: dict[str, tuple[str, str | None]] = {
     "object": (SYNCED, "object"), "object_version": (SYNCED, "object.versions"),
     # список видов кристалла — поле kinds ответа GET /sync/state (план 2026-12-14-amemo-team-work, решение c)
     "crystal_kinds": (SYNCED, "state.kinds"),
+    # keys of people and computers and the signatures of revisions (0061, net-5): the field keys of a person and the
+    # signatures of a revision; the person's other uids and what was written here stay on this computer
+    "key_public": (SYNCED, "person.keys"), "person_key": (SYNCED, "person.keys"),
+    "computer_key": (SYNCED, "person.keys"), "revision_signature": (SYNCED, "revision.signatures"),
+    "person_was": (LOCAL, None), "written_here": (LOCAL, None),
+    # people (0064, net-4): cards travel by their own addresses (/api/v1/people/cards), not in the exchange documents;
+    # what this person decided about others never leaves the computer, and what each server holds stays here too
+    "people_card": (LOCAL, None), "people_note": (LOCAL, None), "people_there": (LOCAL, None),
     # выводятся локально
     "atom_about": (DERIVED, None), "atom_derived": (DERIVED, None), "atom_property": (DERIVED, None),
     "edition": (DERIVED, None), "agent": (DERIVED, None), "search_document": (DERIVED, None),
     "search_code": (DERIVED, None), "embedding": (DERIVED, None), "embedding_model": (LOCAL, None),
-    "object_text": (DERIVED, None), "object_status": (LOCAL, None), "task": (LOCAL, None),
+    "object_text": (LOCAL, None), "object_status": (LOCAL, None), "task": (LOCAL, None),
     "record_name": (DERIVED, None),
     # своё устройство
     "object_path": (LOCAL, None), "crystal": (LOCAL, None), "crystal_log": (LOCAL, None),
@@ -57,12 +65,21 @@ TABLES: dict[str, tuple[str, str | None]] = {
     # доступ из облачных чатов (0044): вход OAuth своей службы — только это устройство
     "cloud_access": (LOCAL, None), "oauth_client": (LOCAL, None), "oauth_grant": (LOCAL, None),
     "oauth_request": (LOCAL, None), "oauth_token": (LOCAL, None),
-    "meta": (LOCAL, None), "schema_migrations": (LOCAL, None), "remote": (LOCAL, None),
+    "meta": (LOCAL, None), "schema_migrations": (LOCAL, None), "remote": (LOCAL, None), "asked": (LOCAL, None),
     "sync_known": (LOCAL, None), "sync_outbox": (LOCAL, None), "sync_object": (LOCAL, None),
     "sync_parked": (LOCAL, None), "sync_fetch": (LOCAL, None),
     # versions of one record (0059): pairs of an own record and its cloud version, and the person's answers — this
     # computer only, part of the backup, never sent
     "version_pair": (LOCAL, None), "version_answer": (LOCAL, None), "mirror_object": (LOCAL, None),
+    # one record in several crystals (0063): which cloud rows are one record — this computer only, part of the backup;
+    # far_page holds the opened records of a crystal kept in brief — the text of others, never in a backup
+    "atom_family": (LOCAL, None), "far_page": (LOCAL, None),
+    # files in place (literature, 0070): places of files, copies, facts read from the bytes, held files, equal texts,
+    # the box «Для AI», requests for a file, works with a count — this computer only, rows of the backup, never sent;
+    # object_text is no longer a cache that is built again: it is kept here and guarded (amemo_text_guard)
+    "object_place": (LOCAL, None), "object_copy": (LOCAL, None), "object_facts": (LOCAL, None),
+    "object_held": (LOCAL, None), "object_text_equal": (LOCAL, None), "object_agents": (LOCAL, None),
+    "file_request": (LOCAL, None), "doc_job": (LOCAL, None),
     # Каталист разбирает очередь (0043): его вердикты, групповые решения, служебная память, найденные заметки
     "catalyst_verdict": (LOCAL, None), "review_batch": (LOCAL, None), "review_batch_item": (LOCAL, None),
     "catalyst_destination": (LOCAL, None), "catalyst_consent": (LOCAL, None),
@@ -77,9 +94,29 @@ TABLES: dict[str, tuple[str, str | None]] = {
     "read_mark": (LOCAL, None),
     # подтверждение привязки репозитория человеком — только это устройство
     "project_trust": (LOCAL, None),
+    # карточки документов (0071, литература 4.3): ключи выводятся из блока bib тела; имена-метки, записи как пришли
+    # и предложения — только это устройство; требования облачного кристалла к клиентам — только сервер
+    "card_key": (DERIVED, None), "cite_key": (LOCAL, None), "card_raw": (LOCAL, None), "card_proposal": (LOCAL, None),
+    "sync_need": (SERVER, None),
+    # files in cloud crystals (0072, lit-29): witnesses of a check travel with the revision; who sent a file is known
+    # only to the server; what this computer knows about the files of a crystal, the choice to send them and the cache
+    # of «Открыть» never leave it
+    "source_witness": (SYNCED, "revision.witnesses"), "sync_file": (SERVER, None),
+    "cloud_file": (LOCAL, None), "view_cache": (LOCAL, None),
+    # Zotero по желанию (0073, литература 4.5): связь с библиотекой, элементы и выделения, отправленное, окружение
+    # цитат документов из Zotero — только это устройство, строки бэкапа, в обмен не идут
+    "zotero_link": (LOCAL, None), "zotero_item": (LOCAL, None), "zotero_annotation": (LOCAL, None),
+    "zotero_sent": (LOCAL, None), "quote_around": (LOCAL, None),
+    # стили списков (0075, литература 8.7): вещь этого компьютера — в бэкап с базой, в обмен никогда
+    "bib_style": (LOCAL, None),
+    # запомненные файлы экспорта и прочитанные файлы импорта (0074, литература 8.1–8.2): тоже вещь этого компьютера
+    "bib_export": (LOCAL, None),
+    "bib_import": (LOCAL, None),
     # только сервер команды
-    "member": (SERVER, None), "access_token": (SERVER, None), "invitation": (SERVER, None),
+    "member": (SERVER, None), "access_token": (SERVER, None), "invitation": (SERVER, None), "access_ask": (SERVER, None),
     "access_log": (SERVER, None), "member_model": (SERVER, None), "sync_log": (SERVER, None),
+    # страница кристалла, ссылки на неё и соседи (0063) — только сервер
+    "crystal_about": (SERVER, None), "about_link": (SERVER, None), "neighbour": (SERVER, None),
 }
 
 COLUMNS: dict[str, dict[str, str]] = {
@@ -89,12 +126,16 @@ COLUMNS: dict[str, dict[str, str]] = {
     "atom": {"library_kind": DERIVED, "kind_definition": DERIVED, "kind_reference": DERIVED, "id": SYNCED, "kind": DERIVED, "status": SYNCED, "created_at": SYNCED, "status_changed_at": SYNCED,
              "folder": SYNCED, "crystal": SYNCED, "key": DERIVED, "kind_scheme": DERIVED,
              # the server's id when it is taken here (0059): local, the exchange speaks wire ids (amemo/sync_ids.py)
-             "origin": LOCAL},
+             "origin": LOCAL,
+             # marks of the records this one is made of (0063): the field same of a record document
+             "same": SYNCED},
     "atom_revision": {c: SYNCED for c in ("id", "atom_id", "n", "schema_version", "payload", "content_hash",
                                           "changeset_id", "valid_from", "valid_to", "recorded_at", "review_state",
                                           "reviewed_by", "reviewed_at")}
                      # 0059: origin and origin_hash map the server's id and hash; parents are wire ids
-                     | {"origin": LOCAL, "origin_hash": LOCAL, "parents": SYNCED, "origin_n": LOCAL},
+                     | {"origin": LOCAL, "origin_hash": LOCAL, "parents": SYNCED, "origin_n": LOCAL}
+                     # 0065: who saved a shared text together («Сейчас», «Данные»)
+                     | {"together": SYNCED},
     "source": {c: SYNCED for c in ("id", "atom_revision_id", "position", "object_id", "object_version", "selectors",
                                    "quote", "edition_id", "role", "verdict", "page", "anchor", "checked_at")},
     "catalyst_credit": {c: SYNCED for c in ("revision", "writer", "person", "role", "observed_model", "effort",
@@ -121,4 +162,19 @@ COLUMNS: dict[str, dict[str, str]] = {
     "object_version": {c: SYNCED for c in ("object_id", "kind", "n", "digest", "size", "recorded_at")},
     "crystal_kinds": {"crystal": SYNCED, "allowed": SYNCED, "personal": SYNCED, "changed_at": SYNCED,
                       "changed_by": LOCAL, "upgraded_at": LOCAL, "server_version": LOCAL},
+    # 0061: what the person marked, the device name, the join before it is certified and the verdict of the check
+    # stay here; former goes with the statements
+    "key_public": {"id": SYNCED, "set": SYNCED, "public": SYNCED},
+    "person_key": {c: SYNCED for c in ("person", "crystal", "id", "state", "seen", "since", "signed", "sig", "former",
+                                      "next_id", "next_signed", "next_sig", "next_sig_to")}
+                  | {"by": LOCAL, "stolen": LOCAL},
+    "computer_key": {c: SYNCED for c in ("id", "key", "person", "signed", "sig", "cancel_signed", "cancel_sig",
+                                        "cancelled", "used", "first_seen")}
+                    | {"label": LOCAL, "closing": LOCAL, "join_signed": LOCAL, "join_sig": LOCAL},
+    "revision_signature": {c: SYNCED for c in ("revision", "person", "role", "id", "key", "signed", "sig", "waiting",
+                                              "first_seen")} | {"fits": LOCAL, "why": LOCAL},
+    # each base checks a witness's signature itself (design 4.4): fits and received_at stay here
+    "source_witness": {c: SYNCED for c in ("revision_wire", "position", "person", "verdict", "page", "digest",
+                                           "quote_hash", "checked_at", "signed", "sig", "first_seen")}
+                      | {"fits": LOCAL, "received_at": LOCAL},
 }

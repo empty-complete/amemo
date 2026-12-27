@@ -166,12 +166,19 @@ def test_two_edits_of_one_revision_diverge_and_keep_both_texts(two):
 
 def test_rejected_record_stays_with_reason_then_fixed_and_resent(two):
     a, b = two["a"], two["b"]
-    b.write(doc("Ключ Беллы", key="kb14"))
+    bella = rid(b.write(doc("Ключ Беллы", key="kb14")))
     b.exchange()
     a.transport.cut = True
     mine = rid(a.write(doc("Ключ Алекса", key="kb14")))       # в копии ключа ещё нет — локально принято
     a.transport.cut = False
     a.exchange()
+    # the key is taken off the unsent holder (its body keeps it) and the server's record applies in the same
+    # exchange: its revision, its key and its search row are here, nothing is parked
+    assert revisions(a.conn, bella)
+    assert a.conn.execute("SELECT key FROM atom WHERE id = %s", (mine,)).fetchone()[0] is None
+    assert a.conn.execute("SELECT key FROM atom WHERE id = %s", (bella,)).fetchone()[0] == "kb14"
+    assert a.conn.execute("SELECT 1 FROM search_document WHERE record_id = %s", (bella,)).fetchone()
+    assert a.conn.execute("SELECT count(*) FROM sync_parked").fetchone()[0] == 0
     reason = a.conn.execute("SELECT state, reason FROM sync_outbox WHERE %s = ANY(records)", (mine,)).fetchone()
     assert reason[0] == "rejected" and reason[1]["issues"]
     assert sync.summary(a.conn, a.crystal)["rejected"] == 1
@@ -182,6 +189,41 @@ def test_rejected_record_stays_with_reason_then_fixed_and_resent(two):
     assert unsent(a.conn, a.crystal) == 0
     b.exchange()
     assert revisions(b.conn, mine)[-1][2] == "Ключ Алекса"
+
+
+def _parked(conn) -> list[str]:
+    return [r[0] for r in conn.execute("SELECT reason FROM sync_parked ORDER BY reason").fetchall()]
+
+
+def test_a_key_held_by_a_record_the_server_knows_parks_with_the_readable_reason(two):
+    a, b = two["a"], two["b"]
+    a.transport.cut = True
+    mine = rid(a.write(doc("Ключ Алекса", key="kb16")))
+    a.transport.cut = False
+    # as if the server knew this record (a rename of it has not come yet): its key is not taken off
+    a.conn.execute("INSERT INTO sync_known (ref, remote, kind) VALUES (%s, %s, 'atom')",
+                   (mine, sync.get(a.conn, "team").id))
+    bella = rid(b.write(doc("Ключ Беллы", key="kb16")))
+    b.exchange()
+    a.exchange()
+    assert a.conn.execute("SELECT key FROM atom WHERE id = %s", (mine,)).fetchone()[0] == "kb16"
+    assert _parked(a.conn) == [f"atm:{bella}: the key 'kb16' is already taken by another record in this crystal"]
+
+
+def test_an_overlapping_edition_parks_with_the_readable_reason(two):
+    a, b = two["a"], two["b"]
+    document = rid(b.write(doc("Норматив")))
+    b.exchange()
+    a.exchange()
+    a.transport.cut = True
+    a.write({"kind": "edition", "label": {"ru": "Редакция Алекса"}, "edition_of": f"atm:{document}",
+             "valid_from": "2020-01-01"})
+    a.transport.cut = False
+    bella = rid(b.write({"kind": "edition", "label": {"ru": "Редакция Беллы"}, "edition_of": f"atm:{document}",
+                         "valid_from": "2021-01-01"}))
+    b.exchange()
+    a.exchange()
+    assert _parked(a.conn) == [f"atm:{bella}: the validity period overlaps another edition of the same document"]
 
 
 def test_team_to_personal_link_refused_before_sending(two):
@@ -361,6 +403,27 @@ def test_disable_removes_copy_only_after_unsent_is_moved_and_keeps_anchors(two):
     assert sync.get(a.conn, "team").sync is False
 
 
+def test_a_page_on_its_way_while_the_copy_goes_brings_nothing_back(two):
+    # read-20 brief-0: «Хранить кратко» during an exchange; the pages after it filled the removed copy again
+    a, b = two["a"], two["b"]
+    for i in range(3):
+        a.write(doc(f"Запись {i}"))
+    a.exchange()
+    asked = []
+
+    def off(method, path, answer):
+        if path == "/api/v1/sync/changes":
+            asked.append(path)
+            if len(asked) == 1:                             # the page is read, not yet applied
+                sync.disable(b.conn, "team", confirm=True, agent=b.agent)
+        return answer
+
+    b.transport.rewrite = off
+    assert sync.pull(b.conn, "team", b.transport, limit=1)["applied"] == 0
+    assert len(asked) == 1 and sync.get(b.conn, "team").sync is False
+    assert b.conn.execute("SELECT count(*) FROM atom WHERE crystal = %s", (b.crystal,)).fetchone()[0] == 0
+
+
 def test_publish_moves_the_record_and_its_chain_and_sends_it(two):
     a, b = two["a"], two["b"]
     target = rid(a.write(doc("Цель"), crystal=None))
@@ -393,10 +456,10 @@ def test_a_file_with_a_wrong_hash_is_not_stored(two):
     b.conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
                    "VALUES (%s, 'file', 1, %s, %s, now())", (oid, digest, len(data)))
     b.conn.execute("INSERT INTO sync_object (object_id, remote, origin) SELECT %s, id, 'pulled' FROM remote", (oid,))
+    # a picture of a note: the file of a document is no longer fetched by itself (lit-31), a picture is
     with sync.applying(b.conn, b.crystal):
-        made = records.commit(b.conn, [records.Item("atom", {**doc("С файлом"), "sources": [
-            {"object": f"obj:{oid}", "object_version": 1, "digest": digest, "quote": "file"}]})], agent=b.agent,
-            crystal=b.crystal)
+        made = records.commit(b.conn, [records.Item("atom", {**doc("С файлом"), "attachments": [
+            {"object": f"obj:{oid}", "object_version": 1}]})], agent=b.agent, crystal=b.crystal)
     assert made.revisions
     stored = sync.fetch_files(b.conn, sync.get(b.conn, "team"), b.transport, b.store)
     assert stored == 0

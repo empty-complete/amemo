@@ -24,7 +24,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .. import __version__
 from ..remote import Unbounded, read_bounded
@@ -286,3 +286,135 @@ def fulltext(key: str, *, library: str = "users/0", base: str = ZOTERO_URL,
 
     return Fulltext(data["content"], number("indexedPages"), number("totalPages"), number("indexedChars"),
                     number("totalChars"), answer.number("Last-Modified-Version"))
+
+
+# --- запись (lit-37, раздел 9.6): только создание. PUT, PATCH и DELETE в коде нет (9.7) ---
+# POST уходит только из «Отправить» и «Передать файлы» (amemo/zotero/send.py, П2.4). Ключ записи живёт в памяти
+# вызывающего и нигде не пишется.
+
+MAX_WRITE = 50                  # объектов в одном запросе (документация)
+FILE_MAX = 4 << 30              # больше 4 ГБ файл не передаётся (9.6, шаг 10)
+
+
+class WriteError(ZoteroError):
+    """Отказ записи. kind: key — ключ погас или не выдан (401 по документации, 403 прежде: просить новый, не повторять); wait — 429
+    (больше пяти окон за минуту); amemo — 428 (в запросе amemo нет нужного заголовка: ошибка amemo); denied — человек
+    отказал в окне Zotero; update — нет /api/local/authorize; changed, other_zotero — как у чтения."""
+
+
+@dataclass(frozen=True)
+class Grant:
+    """Разрешение записи из окна Zotero: key — только в памяти; remember — Zotero запомнил разрешение (Always Allow)."""
+    key: str = field(repr=False)
+    remember: bool
+
+
+def _post(path: str, body: bytes, *, base: str, content_type: str, headers: dict | None = None,
+          server_id: str | None = None, url: str | None = None, timeout: float = TIMEOUT) -> _Answer:
+    target = url or _url(base, path, None)
+    request = urllib.request.Request(target, data=body, method="POST", headers={
+        "Host": HOST, "User-Agent": USER_AGENT, "Accept": "application/json", "Zotero-API-Version": API_VERSION,
+        "Content-Type": content_type, **(headers or {})})
+    try:
+        response = _OPENER.open(request, timeout=timeout)
+    except urllib.error.URLError as e:
+        raise ZoteroError("closed", f"Zotero is closed ({type(e.reason).__name__})") from None
+    except (http.client.HTTPException, OSError) as e:
+        raise ZoteroError("silent", f"Zotero did not answer ({type(e).__name__})") from None
+    with response:
+        try:
+            data = read_bounded(response, ANSWER_MAX, deadline=time.monotonic() + DEADLINE)
+        except (Unbounded, OSError) as e:
+            raise ZoteroError("silent", f"Zotero did not answer ({type(e).__name__})") from None
+        answer = _Answer(response.status, response.headers, data)
+    status, sid = answer.status, answer.header("Zotero-Server-ID")
+    if status in (401, 403):
+        # documentation of the local API: a write with a spent or unknown key answers 401 — authorize again
+        raise WriteError("key", "the write key is spent or refused", status=status)
+    if status == 412:
+        if server_id is not None and sid is not None and sid != server_id:
+            raise WriteError("other_zotero", "this is another Zotero", status=412, server_id=sid)
+        raise WriteError("changed", "the library has changed", status=412, server_id=sid)
+    if status == 428:
+        raise WriteError("amemo", "a precondition header is missing", status=428)
+    if status == 429:
+        raise WriteError("wait", "Zotero asks to wait", status=429)
+    if status == 404:
+        raise WriteError("update", "no such endpoint", status=404)
+    if not 200 <= status < 300:
+        raise WriteError("refused", f"Zotero refused with {status}", status=status, server_id=sid)
+    return answer
+
+
+WINDOW = 300.0      # секунд ждать ответа окна разрешения: ответ приходит только после нажатия человека
+
+
+def authorize(*, server_id: str, base: str = ZOTERO_URL) -> Grant:
+    """Окно разрешения Zotero (POST /api/local/authorize, документация местного API: тело с appName и заголовок
+    Zotero-Server-ID, без него 428). Ответ ждёт нажатия человека, поэтому срок — WINDOW, а не обычный. Человек
+    отказал — WriteError denied; нет адреса (Zotero старше 10.0.6) — update; больше пяти окон за минуту — wait."""
+    try:
+        answer = _post("local/authorize", json.dumps({"appName": "amemo"}).encode(), base=base,
+                       content_type="application/json", headers={"Zotero-Server-ID": server_id}, timeout=WINDOW)
+    except WriteError as e:
+        if e.kind == "key" and e.status == 403:
+            raise WriteError("denied", "the person refused in Zotero", status=403) from None
+        raise
+    got = _json(answer)
+    if not isinstance(got, dict) or not isinstance(got.get("key"), str):
+        raise ZoteroError("bad_answer", "no key in the answer of Zotero")
+    return Grant(got["key"], bool(got.get("remember")))
+
+
+def create(objects: list[dict], *, grant: Grant, server_id: str, version: int | None, library: str = "users/0",
+           base: str = ZOTERO_URL) -> tuple[dict, int | None]:
+    """Создать элементы (не больше 50, родитель раньше вложения): (ответ success/failed, новая версия библиотеки).
+    Каждый запрос несёт Zotero-Server-ID и версию библиотеки (If-Unmodified-Since-Version)."""
+    if len(objects) > MAX_WRITE:
+        raise ValueError(f"at most {MAX_WRITE} objects in a request")
+    headers = {"Zotero-API-Key": grant.key, "Zotero-Server-ID": server_id}
+    if version is not None:
+        headers["If-Unmodified-Since-Version"] = str(version)
+    answer = _post(f"{_library(library)}/items", json.dumps(objects, ensure_ascii=False).encode(), base=base,
+                   content_type="application/json", headers=headers, server_id=server_id)
+    got = _json(answer)
+    if not isinstance(got, dict):
+        raise ZoteroError("bad_answer", "the answer of Zotero is not an object")
+    return got, answer.number("Last-Modified-Version")
+
+
+def _local_upload(url: str, base: str) -> str:
+    """Адрес выгрузки байт, который назвал Zotero: только тот же узел, что у местного API, без прокси и переходов."""
+    want, got = urllib.parse.urlsplit(base), urllib.parse.urlsplit(url)
+    if got.scheme != "http" or got.netloc != want.netloc:
+        raise ZoteroError("bad_answer", "Zotero named an upload address outside this computer")
+    return url
+
+
+def upload(item: str, data: bytes, *, md5: str, filename: str, mtime: int, grant: Grant, server_id: str,
+           library: str = "users/0", base: str = ZOTERO_URL) -> str:
+    """Файл вложения тремя шагами документации: объявить (If-None-Match: * — только новый файл, никогда замена),
+    отдать байты, подтвердить. Ответ: exists — у Zotero уже есть этот файл, done — передан."""
+    path = f"{_library(library)}/items/{_key(item)}/file"
+    headers = {"Zotero-API-Key": grant.key, "Zotero-Server-ID": server_id, "If-None-Match": "*"}
+    form = urllib.parse.urlencode({"md5": md5, "filename": filename, "filesize": len(data), "mtime": mtime}).encode()
+    got = _json(_post(path, form, base=base, content_type="application/x-www-form-urlencoded", headers=headers,
+                      server_id=server_id))
+    if isinstance(got, dict) and got.get("exists"):
+        return "exists"
+    if not isinstance(got, dict) or not isinstance(got.get("url"), str) or not isinstance(got.get("uploadKey"), str):
+        raise ZoteroError("bad_answer", "no upload address in the answer of Zotero")
+    prefix, suffix = str(got.get("prefix") or "").encode(), str(got.get("suffix") or "").encode()
+    _post("", prefix + data + suffix, base=base, url=_local_upload(got["url"], base),
+          content_type=str(got.get("contentType") or "application/octet-stream"))
+    _post(path, urllib.parse.urlencode({"upload": got["uploadKey"]}).encode(), base=base,
+          content_type="application/x-www-form-urlencoded", headers=headers, server_id=server_id)
+    return "done"
+
+
+def item(key: str, *, library: str = "users/0", base: str = ZOTERO_URL, server_id: str | None = None) -> dict:
+    """Один элемент (после передачи файла amemo читает md5 вложения и сравнивает со своим)."""
+    got = _json(_get(f"{_library(library)}/items/{_key(key)}", base=base, server_id=server_id))
+    if not isinstance(got, dict):
+        raise ZoteroError("bad_answer", "an item of Zotero is not an object")
+    return got

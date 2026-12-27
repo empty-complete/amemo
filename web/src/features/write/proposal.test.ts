@@ -1,6 +1,16 @@
 import recs from "../../mocks/fixtures/records-b.json";
 import templates from "../../mocks/fixtures/templates.json";
-import { emptyDraft, fromPayload, issuesToFields, type Template, toProposal, withSummary } from "./proposal";
+import {
+  type Draft,
+  emptyDraft,
+  type FieldValue,
+  fromPayload,
+  issuesToFields,
+  type Template,
+  toProposal,
+  typedSlots,
+  withSummary,
+} from "./proposal";
 
 const T = (code: string) => (templates as Template[]).find((t) => t.code === code);
 const E3 = "ent:0193b7c2-5e1a-7d40-9f2e-000000000003";
@@ -58,6 +68,108 @@ test("ревизия: record_id, своё свойство в qualifiers, неи
     value_text: "🌱 росток",
   });
   expect(links).toEqual([{ src: A3, dst: "atm:14", rel: "see_also" }]);
+});
+
+test("an own property taken away goes, and one with an amount stays as it is stored", () => {
+  const amount = { property: "height", label: { ru: "Высота" }, amount: 12, unit: "m" };
+  const text = { property: "maturity", label: { ru: "Зрелость" }, value_text: "росток" };
+  const base = { kind: "note", label: { ru: "Мачта" }, qualifiers: [amount, text] };
+  const d = fromPayload(base, T("note"), "atom");
+  const save = (x: typeof d) => toProposal(x, T("note"), { recordId: "atm:1", base }).proposal.payload;
+  expect(save(d).qualifiers).toEqual([amount, text]);
+  const removed = { ...d, extra: d.extra.filter((x) => x.property !== "maturity"), removed: ["maturity"] };
+  expect(save(removed).qualifiers).toEqual([amount]);
+  const tree = { property: "maturity", label: "Зрелость", value: "дерево" };
+  const again = { ...removed, extra: [...removed.extra, tree] };
+  expect(save(again).qualifiers).toEqual([amount, { ...text, value_text: "дерево" }]);
+});
+
+test("each of several values of one property stays as it is stored", () => {
+  const height = (over: object) => ({ property: "height", label: { ru: "Высота" }, ...over });
+  const all = [
+    height({ amount: 12, unit: "m" }),
+    height({ amount: 15, unit: "m" }),
+    height({ value_text: "II" }),
+  ];
+  const base = { kind: "note", label: { ru: "Мачта" }, qualifiers: all };
+  const d = fromPayload(base, T("note"), "atom");
+  const save = (x: typeof d) => toProposal(x, T("note"), { recordId: "atm:1", base }).proposal.payload;
+  expect(save({ ...d, label: "Мачта 2" }).qualifiers).toEqual(all);
+  expect(save({ ...d, extra: d.extra.slice(1), removed: ["height"] }).qualifiers).toEqual(all.slice(1));
+  const added = { property: "height", label: "Высота", value: "" };
+  expect(save({ ...d, extra: [...d.extra, added] }).qualifiers).toEqual(all);
+});
+
+test("two values of one parameter: a new title keeps both, a new value replaces the shown one", () => {
+  const load = (amount: number) => ({ property: "load", amount, unit: "kN" });
+  const base = { kind: "parameter", label: { ru: "Нагрузка" }, content: { values: [load(5), load(4)] } };
+  const d = fromPayload(base, T("parameter"), "atom");
+  const save = (x: typeof d) => toProposal(x, T("parameter"), { recordId: "atm:1", base }).proposal.payload;
+  expect(save({ ...d, label: "Нагрузка 2" }).content).toEqual(base.content);
+  const values = (value: FieldValue) => save({ ...d, values: { ...d.values, value } }).content;
+  expect(values(load(6))).toEqual({ values: [load(6), load(4)] });
+  expect(values({ property: "load" })).toEqual({ values: [load(4)] });
+  expect(values(null)).toBeUndefined(); // a merged text has none
+});
+
+test("a value named as another quantity takes the place of the shown one, never of one the form did not show", () => {
+  const value = (property: string, amount: number) => ({ property, amount, unit: "kN" });
+  const save = (values: object[], typed: FieldValue, was = "parameter") => {
+    const base = { kind: was, label: { ru: "Нагрузка" }, content: { values } };
+    const d = fromPayload(base, T("parameter"), "atom");
+    const next = { ...d, kind: "parameter", values: { ...d.values, value: typed } };
+    return toProposal(next, T("parameter"), { recordId: "atm:1", base }).proposal.payload.content;
+  };
+  const [load, mass] = [value("load", 5), value("mass", 3)];
+  expect(save([load], value("mass", 5))).toEqual({ values: [value("mass", 5)] });
+  expect(save([load, mass], value("mass", 5))).toEqual({ values: [value("mass", 5), mass] });
+  expect(save([load, mass], { property: "mass" })).toEqual({ values: [mass] });
+  // the kind changed here: the form was empty and showed nothing of the stored values
+  expect(save([mass], load, "sensor_reading")).toEqual({ values: [mass, load] });
+});
+
+test("the same for a text field of an own kind, an amount in its place, and a draft of 0.1.0a18", () => {
+  const form = [{ key: "status", path: "qualifiers[property=status]", type: "text" }];
+  const t = { ...T("note"), form } as unknown as Template;
+  const status = (over: object) => ({ property: "status", label: { ru: "Статус" }, ...over });
+  const save = (qualifiers: object[], over: Partial<Draft>, by = t) => {
+    const base = { kind: "note", label: { ru: "Мачта" }, qualifiers };
+    const d = { ...fromPayload(base, by, "atom"), ...over };
+    return toProposal(d, by, { recordId: "atm:1", base }).proposal.payload.qualifiers;
+  };
+  const [two, amount] = [[status({ value_text: "а" }), status({ value_text: "б" })], [status({ amount: 3 })]];
+  expect(save(two, { label: "Мачта 2" })).toEqual(two);
+  expect(save(two, { values: { status: "в" } })).toEqual([status({ value_text: "в" }), two[1]]);
+  expect(save(amount, { label: "Мачта 2" })).toEqual(amount);
+  const row = { property: "status", label: "Статус", value: "" };
+  const amounts = [...amount, status({ amount: 5 })];
+  expect(save(amounts, { extra: [row, row] }, T("note"))).toEqual(amounts);
+});
+
+test("× on a row takes nothing from the field of the kind that names the same property", () => {
+  const form = [{ key: "maturity", path: "qualifiers[property=maturity]", type: "text" }];
+  const t = { ...T("note"), form } as unknown as Template;
+  const d = { ...emptyDraft(), label: "Мачта", values: { maturity: "дерево" } };
+  const want = [{ property: "maturity", value_text: "дерево" }];
+  const row = { property: "maturity", label: "Зрелость", value: "росток" };
+  expect(toProposal({ ...d, removed: ["maturity"] }, t).proposal.payload.qualifiers).toEqual(want);
+  expect(toProposal({ ...d, extra: [row] }, t).proposal.payload.qualifiers).toEqual(want);
+});
+
+test("a merged text over the stored one: what it does not have is taken away", () => {
+  const text = (property: string, value_text: string) => ({ property, label: { ru: property }, value_text });
+  const kept = text("height", "12 м");
+  const stored = {
+    kind: "note",
+    label: { ru: "Мачта" },
+    tags: ["снег"],
+    qualifiers: [text("maturity", "росток"), kept],
+  };
+  const merged = { kind: "note", label: { ru: "Мачта 2" }, qualifiers: [kept] };
+  const d = fromPayload(merged, T("note"), "atom", "ru", {}, stored);
+  const { payload } = toProposal(d, T("note"), { recordId: "atm:1", base: stored }).proposal;
+  expect(payload).toMatchObject({ label: { ru: "Мачта 2" }, qualifiers: [kept] });
+  expect(payload.tags).toBeUndefined();
 });
 
 test("обычная правка сохраняет закреплённые версии источника и вложения", () => {
@@ -203,6 +315,37 @@ test("new text takes the slot of its own letters under either interface, mixed n
   }
   const digits = toProposal({ ...emptyDraft("note"), label: "42", body: "12:30" }, T("note"), { lang: "en" });
   expect(digits.proposal.payload).toMatchObject({ label: { en: "42" }, body: { en: "12:30" } });
+});
+
+test("a draft merged on a screen of another language stays in the languages it was typed in (read-16 live-browser-3)", () => {
+  const merged = {
+    kind: "note",
+    label: { ru: "Мачта", en: "Mast" },
+    summary_plain: { en: "In short" },
+    body: { ru: "Набрано по-русски", en: "In English" },
+    basis: "author",
+  };
+  const slots = { label: "en", summary_plain: "ru", body: "ru" } as const;
+  const d = fromPayload(merged, T("note"), "atom", "en", slots);
+  expect(d).toMatchObject({ label: "Mast", summary: "", body: "Набрано по-русски", slots });
+  d.body = "Набрано ещё";
+  const out = toProposal(d, T("note"), { recordId: "atm:x", base: merged, lang: "en" }).proposal.payload;
+  expect(out.body).toEqual({ ru: "Набрано ещё", en: "In English" });
+  expect(out.summary_plain).toEqual({ en: "In short" });
+});
+
+test("a text typed into an empty field stays in its language when the draft is merged (read-17 live-browser-3)", () => {
+  // the record had no text; Russian is typed on an English screen, and a revision brings an English one
+  const slots = { label: "en" } as const;
+  const d = { ...emptyDraft("note"), label: "Mast", body: "Набрано по-русски", slots };
+  expect(typedSlots(d, "en")).toEqual({ label: "en", body: "ru" });
+  const merged = {
+    kind: "note",
+    label: { en: "Mast" },
+    body: { ru: "Набрано по-русски", en: "From a revision" },
+    basis: "author",
+  };
+  expect(fromPayload(merged, T("note"), "atom", "en", typedSlots(d, "en")).body).toBe("Набрано по-русски");
 });
 
 test("an edit keeps the slot shown at opening after an interface switch; the other language and NFD survive", () => {

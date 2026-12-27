@@ -4,6 +4,7 @@
   gap: var(--s-sm);
   min-height: 0;
   height: 100%;
+  overflow: auto;
   padding: var(--s-md);
   border-left: 1px solid var(--separator);
   background: var(--surface-secondary);
@@ -51,14 +52,45 @@
   overflow: auto;
   border-radius: var(--radius);
 }
+/* the button above the page takes its own row: only the page scrolls, not the view around it */
+.srcpanel__view:has(> .srcpanel__as-text + .pdf) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+/* in a low window a long quote does not squeeze the view to a strip: the view keeps its height, the panel scrolls */
+.srcpanel:has(> .srcpanel__view > :is(.pdf:not([data-empty]), .docxview)) {
+  grid-template-rows: auto minmax(19rem, 1fr) auto;
+}
+/* .tabs: the sheets of a table */
+.srcpanel:has(> .srcpanel__view > :is(.textfrag, .mdfile, .tabs)) {
+  grid-template-rows: auto minmax(10rem, 1fr) auto;
+}
 .srcpanel__foot {
   display: flex;
+  align-items: center;
   gap: var(--s-2xs);
   flex-wrap: wrap;
+}
+/* the plain links and buttons of the foot look like its .navlink */
+.srcpanel__foot > :is(a:not(.navlink), button:not([class])) {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 var(--s-sm);
+  border-radius: 999px;
+  color: var(--foreground);
+  text-decoration: none;
+  font-size: var(--t-label);
+  font-weight: 500;
+}
+.srcpanel__foot > :is(a:not(.navlink), button:not([class])):hover {
+  background: var(--surface-tertiary);
 }
 
 .pdf {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-xs);
 }
 .pdf__note {
@@ -87,6 +119,8 @@
 }
 .pdf__tools {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
   gap: var(--s-2xs);
 }
@@ -117,9 +151,15 @@
 }
 /* весь документ: страницы друг под другом, прокрутка внутри панели */
 .pdf__doc {
+  position: relative;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
+}
+/* «В запись» под выделением на странице (lit-19) */
+.pdf__pick {
+  position: absolute;
+  z-index: 3;
 }
 .pdf__doc .pdf__page {
   display: grid;
@@ -131,6 +171,7 @@
   inset: 0;
 }
 .pdf__pages {
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: var(--s-xs);
@@ -241,6 +282,13 @@ blockquote.quote {
   /* документ листается внутри окна заданной высоты: страницы рисуются только рядом с видимой частью */
   height: min(80dvh, 900px);
 }
+/* nothing to show: the blocks below move up */
+.objpdf:has(> .pdf[data-empty]) {
+  height: auto;
+}
+.pdf[data-empty] .pdf__page {
+  min-height: 0;
+}
 .objimg {
   max-width: 100%;
   border-radius: var(--radius);
@@ -331,8 +379,8 @@ blockquote.quote {
 }
 /* на узком экране панель стоит под записью: у документа своя высота, листается внутри */
 @media (max-width: 64rem) {
-  .srcpanel .pdf:not([data-full]) {
-    height: 70dvh;
+  .side .srcpanel .pdf:not([data-full], [data-empty]) {
+    height: calc(70dvh - 2.25rem);
   }
 }
 
@@ -377,4 +425,26 @@ blockquote.quote {
 .slides__card .textfrag {
   min-height: 12rem;
   box-shadow: var(--surface-shadow);
+}
+
+/* где лежит файл версии (FileState): «Не найден» — тоном ожидания, а не красным */
+.file-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: var(--s-sm);
+  color: var(--muted);
+  /* in a line of text its words stand on that line, not on the lower edge of the icon */
+  vertical-align: top;
+}
+.file-state-in_place {
+  color: var(--foreground);
+}
+
+/* the text around a quote (lit-11): quieter than the quote itself */
+.srcpanel__around {
+  color: var(--muted);
+}
+.srcpanel__as-text {
+  align-self: flex-start;
 }

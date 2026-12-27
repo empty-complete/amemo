@@ -14,10 +14,14 @@ rule fails tests/test_versions_merge.py as it fails tests/test_merges.py):
   wrote stay once, and only what really differs is a place. Both sides added different units at one point: both
   stay, the cloud ones first, with no question (the point is listed in both_added for the preview); when the text
   is in paragraphs, a blank line keeps the two additions apart;
-- set: tags, aliases, codes, about, derived_from, sources, attachments, qualifiers: (base less what either side
-  removed) plus what either side added; never a question;
+- set: tags, aliases, codes, about, derived_from, sources, attachments: (base less what either side removed) plus
+  what either side added; never a question;
+- properties: qualifiers: one place per property that has one value on every side; a property with several values is a
+  set, as above;
 - content: values by property with their qualifiers (merges' value key), formula and table: one place each;
 - map: external_ids, one place per key;
+- bib: the card of a document, one place per field: the value in bib, its Latin form in bib_en and its origin in
+  bib_by are chosen together;
 - own: key, provenance, confidence and scope.visibility always stay own; ref is dropped.
 
 Two values are compared in one form, the form of content.version_key: NFC, texts without spaces at line ends and blank
@@ -60,8 +64,9 @@ from ..migrate import writer
 from . import content
 
 _FROM_MERGES = {"skip": "drop", "survivor": "own", "same": "single", "label": "lang", "union": "set", "text": "text",
-                "content": "content", "map": "map", "single": "single"}
-_DIFFERENT_HERE = {"confidence": "own", "scope": "scope", "summary_plain": "lang", "retrieval_context": "lang"}
+                "content": "content", "map": "map", "single": "single", "bib": "bib"}
+_DIFFERENT_HERE = {"confidence": "own", "scope": "scope", "summary_plain": "lang", "retrieval_context": "lang",
+                   "qualifiers": "properties"}
 RULES: dict[str, str] = {f: _DIFFERENT_HERE.get(f, _FROM_MERGES[r]) for f, r in merges.FIELD_RULES.items()}
 SCOPE_RULES = {"project": "single", "discipline": "single", "visibility": "own"}
 CONTENT_RULES = {"values": "values", "formula": "single", "table": "single"}
@@ -625,9 +630,8 @@ def _vkey(v: Any) -> str:
     return _key([v.get("property"), v.get("qualifiers") or []])
 
 
-def _qualifier_name(q: Any) -> str:
-    if not isinstance(q, dict):
-        return _key(q)
+def qualifier_text(q: Mapping[str, Any]) -> str:
+    """The value of a qualifier as text: its amount, text, bounds or state, with the unit."""
     if q.get("amount") is not None:
         value = f"{q['amount']}"
     elif q.get("value_text") is not None:
@@ -636,7 +640,32 @@ def _qualifier_name(q: Any) -> str:
         value = f"{q.get('lower_bound', '')}..{q.get('upper_bound', '')}"
     else:
         value = f"{q.get('value_state') or ''}"
-    return f"{q.get('property')}={value}{q.get('unit') or ''}"
+    return f"{value}{q.get('unit') or ''}"
+
+
+def _qualifier_name(q: Any) -> str:
+    return f"{q.get('property')}={qualifier_text(q)}" if isinstance(q, dict) else _key(q)
+
+
+def _properties(run: _Run, base: Any, own: Any, cloud: Any) -> list:
+    """The qualifiers of a record. A form keeps one value per property: two sides that changed it are a place, else
+    both values would stand and the next edit would drop one of them. Several values of a property are a set."""
+    def groups(items):
+        out: dict[str, list] = {}
+        for q in items or []:
+            out.setdefault(str(q.get("property")) if isinstance(q, dict) else _key(q), []).append(q)
+        return out
+    b, o, c = groups(base if run.based else None), groups(own), groups(cloud)
+    out: list = []
+    for k in list(o) + [k for k in c if k not in o]:
+        sides = [g.get(k) or [] for g in (b, o, c)]
+        if max(map(len, sides)) > 1 or not (run.based or all(sides[1:])):
+            out.extend(_merge_set(*sides, run.based))
+            continue
+        value = run.place(f"qualifiers.{k}", *(s[0] if s else None for s in sides))
+        if value is not None:
+            out.append(value)
+    return out
 
 
 def _value_name(v: Any) -> str:
@@ -726,6 +755,17 @@ def _replay(base: dict, own: dict, cloud: dict, renames_own: Sequence[tuple[str,
     return base, own, cloud
 
 
+def _bib(run: _Run, base: Mapping, own: Mapping, cloud: Mapping) -> dict:
+    """The card: one place per bib field, holding its value, Latin form and origin together."""
+    fb, fo, fc = merges.bib_fields(dict(base)), merges.bib_fields(dict(own)), merges.bib_fields(dict(cloud))
+    out = {}
+    for name in sorted({*fb, *fo, *fc}):
+        value = run.place(f"bib.{name}", fb.get(name), fo.get(name), fc.get(name))
+        if value not in EMPTY:
+            out[name] = value
+    return {part: block for part, block in merges.bib_blocks(out).items() if block}
+
+
 # --- the merge ---
 
 def merge3(base: Mapping[str, Any] | None, own: Mapping[str, Any], cloud: Mapping[str, Any], *,
@@ -757,6 +797,8 @@ def merge3(base: Mapping[str, Any] | None, own: Mapping[str, Any], cloud: Mappin
             value = o
         elif rule == "set":
             value = _merge_set(b, o, c, based)
+        elif rule == "properties":
+            value = _properties(run, b, o, c)
         elif rule == "lang":
             value = _per_lang(run, name, b, o, c, lambda r, p, x, y, z: r.place(p, x, y, z, fits="string"))
         elif rule == "text":
@@ -765,6 +807,10 @@ def merge3(base: Mapping[str, Any] | None, own: Mapping[str, Any], cloud: Mappin
             value = _content(run, b, o, c)
         elif rule == "map":
             value = _map(run, name, b, o, c)
+        elif rule == "bib":
+            if name == "bib":
+                body.update(_bib(run, base, own, cloud))
+            continue
         elif rule == "scope":
             value = _map(run, name, b, o, c, SCOPE_RULES)
         else:
@@ -775,6 +821,13 @@ def merge3(base: Mapping[str, Any] | None, own: Mapping[str, Any], cloud: Mappin
     run.out.unused = sorted(set(run.choices) - run.used)
     run.out.digest = digest
     return run.out
+
+
+def result_digest(body: Mapping[str, Any], main: Any, other: Any) -> str:
+    """The digest of a merge result as a preview shows it: the body that will be written and the two heads it was
+    made from. The versions routes write only the text whose result digest comes back (decision 5 of the review of
+    PR 259): choices that would give another text, or heads that moved, answer version_moved."""
+    return _digest(dict(body), str(main), str(other))
 
 
 def merge_chosen(base: Mapping[str, Any] | None, own: Mapping[str, Any], cloud: Mapping[str, Any], *,

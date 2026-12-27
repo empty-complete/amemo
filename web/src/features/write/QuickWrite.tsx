@@ -18,6 +18,7 @@ import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { primaryModifier } from "../../app/keys";
 import { newNoteFolder } from "../../app/shell/folderTree";
+import { crystalSignals } from "../../ui/crystal/signals";
 import { InfoTip } from "../../ui/InfoTip";
 import { Icon } from "../../ui/icons";
 import { langOf, pickText, textLang } from "../../ui/lang";
@@ -51,11 +52,13 @@ import {
 } from "./quickDrafts";
 import { pickedFor, resolveDraft, resolveToken, sameLabel } from "./resolve";
 import { type Option, useDebounced, useSuggest } from "./Suggest";
+import { notFiled } from "./submitQueue";
 import { useTagPool } from "./tagPool";
 import { titleOf } from "./title";
 import { parseTokens, removeTokens, type Token, TRIGGERS, typingAt } from "./tokens";
 import { useAutoGrow } from "./useAutoGrow";
 import "./write.css";
+import { useKindVocab } from "../crystals/kindVocab";
 
 const DEVICE_DELAY_MS = 250;
 const sessionScope = (session: { base: unknown; agent: unknown }) =>
@@ -364,7 +367,7 @@ export function QuickWrite({
   const [markKind] = useMentionKind();
   const ofKind = useQuery({ ...q.ofKind(markKind), enabled: showing });
   // the line under the field names what @ marks by the kind chosen in Settings (person by default)
-  const kinds = useQuery({ ...q.vocab("kind"), enabled: showing });
+  const kinds = useKindVocab(crystalId, showing);
   const hintId = useId();
   useAutoGrow(field, draft?.text, home ? 1 : 4, 12);
   const markName = pickText(kinds.data?.find((v) => v.code === markKind)?.label, i18n.language) || markKind;
@@ -560,6 +563,8 @@ export function QuickWrite({
       const made = (result.records[0] as { ref?: string } | undefined)?.ref;
       if (!made) throw new Error("Missing record in the submission response");
       confirmed = true;
+      // the Catalyst figure gives its short «готово» move: the record is remembered
+      crystalSignals.done();
       home?.onSaved(made);
       const privateRemoved = result.warnings?.some((w) => w.code === "private_removed");
       const keepOriginal = privateDraft || privateRemoved;
@@ -586,7 +591,8 @@ export function QuickWrite({
         requestAnimationFrame(() => field.current?.focus());
       }
       setNotice(keepOriginal ? t("quick.public_saved") : home ? "" : t("quick.saved"));
-      if (folder) await api.POST("/records/move", { body: { refs: [made], folder } });
+      if (folder)
+        await api.POST("/records/move", { body: { refs: [made], folder, create: false } }).catch(notFiled);
     } catch (error) {
       if (confirmed) {
         setDraft((d) => (d?.id === current.id ? { ...current, delivery: "published" } : d));

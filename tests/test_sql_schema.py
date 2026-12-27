@@ -28,6 +28,8 @@ ENUM_COLUMNS = [
 ]
 # Служебные перечни базы без соответствующего перечисления в LinkML.
 NOT_ENUM = {
+    # how two cloud rows became one record (0063, net-2): read by amemo/versions/family.py
+    ("atom_family", "found"),
     ("catalyst_policy", "mode"), ("catalyst_policy", "priority"),
     ("catalyst_report", "mode"), ("catalyst_revision_unit", "outcome"),
     ("catalyst_research_offer", "status"), ("document_attachment", "receipt_action"),
@@ -50,7 +52,26 @@ NOT_ENUM = {
     # версии одной записи (0059): как найдена пара и ответ человека — местные таблицы, не поля схемы записи
     ("version_pair", "found"),
     ("version_answer", "answer"),
+    # ключи людей (0061): состояние ключа и чем он доказан, роль подписи, как написана строка здесь
+    ("person_key", "state"), ("person_key", "by"), ("revision_signature", "role"), ("written_here", "how"),
     ("mirror_object", "origin"),  # объект копии (0059): тот же признак, что sync_object.origin, и переживает копию базы
+    # файлы на месте (0070): вид и сторона места, раскладка и происхождение копии, откуда придержанный файл,
+    # запрос файла, работа со счётом — местные таблицы, не поля схемы записи
+    ("object_place", "kind"), ("object_place", "host"),
+    ("object_copy", "layout"), ("object_copy", "origin"),
+    ("object_held", "source"),
+    ("file_request", "host"), ("file_request", "state"),
+    ("doc_job", "state"),
+    # Zotero (0073): что стало с файлом отправленной карточки, откуда окружение цитаты — местные таблицы
+    ("zotero_sent", "file"), ("quote_around", "origin"),
+    # карточка документа (0071): вид ключа, формат и состояние присланных данных, откуда ключ ссылки, чего ждёт обмен
+    ("card_key", "kind"), ("card_raw", "format"), ("card_proposal", "state"), ("cite_key", "origin"),
+    ("sync_need", "need"),
+    ("source_witness", "fits"),  # what keys.check answered here about a witness of a check (0072): local
+    ("bib_style", "origin"),  # стиль списка (0075): из коробки или добавлен человеком — местная таблица
+    ("bib_export", "host"),  # запомненный файл экспорта (0074): сторона пути, как у object_place
+    ("bib_export", "format"),  # bibtex, ris, csl
+    ("bib_import", "format"),
     ("catalyst_destination", "purpose"),
     ("catalyst_memory_item", "purpose"),
     ("project_trust", "state"),  # подтверждение привязки репозитория (0038): ждёт, доверено, отклонено
@@ -98,7 +119,8 @@ NOT_ENUM = {
     # Командный кристалл: роль участника и приглашения, действие журнала доступа, роль в подключённом кристалле.
     ("member", "role"),
     ("invitation", "role"),
-    ("access_log", "action"),
+    # действие журнала доступа с 0062 — по образцу (team.ACTIONS), а не перечнем; заявки на доступ и их отметка
+    ("access_ask", "state"), ("access_ask", "role"), ("asked", "state"),
     ("remote", "role"),
     # Каталист разбирает очередь (0043): вид и итог его вердикта, состояние, откуда урок, решение по заметке.
     ("catalyst_verdict", "kind"),

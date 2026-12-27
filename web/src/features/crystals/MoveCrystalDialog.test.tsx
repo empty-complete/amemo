@@ -73,3 +73,40 @@ test("from the list: the selected rows, where they are now, every crystal offere
   await waitFor(() => expect(db.placement[humidity]).toBe(WORK));
   expect(screen.queryByRole("toolbar", { name: "Выбранные записи" })).not.toBeInTheDocument();
 });
+
+test("from the list: a record of a cloud crystal is not offered «Перенести в кристалл»", async () => {
+  seed();
+  const TEAM = "0193b7c2-0000-7000-8000-00000000c003";
+  db.crystals.push({
+    id: TEAM,
+    name: "Метеостанция",
+    main: false,
+    created_at: "2026-12-03T10:00:00Z",
+    remote: {
+      name: "team",
+      url: "https://team.example",
+      role: "member",
+      sync: true,
+      busy: false,
+      state: "in_sync",
+      error: null,
+      unsent: 0,
+      rejected: 0,
+      diverged: 0,
+      parked: 0,
+      parked_reasons: [],
+      incomplete: [],
+      lost: 0,
+      member: null,
+      device: null,
+      synced_at: null,
+    },
+  });
+  db.placement["atm:0193b7c2-5e1a-7d40-9f2e-000000000001"] = TEAM;
+  const user = userEvent.setup();
+  await renderWithApp(<RecordList folder={null} title="Все записи" onFilter={() => {}} />, "/records");
+  await user.click(await screen.findByRole("checkbox", { name: "Выбрать «Датчик температуры Т-1»" }));
+  expect(await screen.findByRole("button", { name: "Перенести в кристалл" })).toBeInTheDocument();
+  await user.click(screen.getByRole("checkbox", { name: "Выбрать «Метеостанция МС-1»" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Перенести в кристалл" })).toBeNull());
+});

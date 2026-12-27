@@ -28,7 +28,8 @@ amemo. Each refused route answers `403 off_in_team` with the reason.
 - A VPS with a public IPv4 or IPv6 address, 1 GB of RAM and 20 GB of disk to start with ("Size of the server" below
   has the measured numbers).
 - Docker Engine with the Compose plugin and git, for example on Debian or Ubuntu:
-  `curl -fsSL https://get.docker.com | sudo sh && sudo apt-get install -y git`.
+  `curl -fsSL https://get.docker.com | sudo sh && sudo apt-get install -y git`. If you are not root, then run
+  `sudo usermod -aG docker "$USER"` and sign in again: the `docker` commands below are written without `sudo`.
 - A domain name whose A/AAAA record points at the server. Check it before the first start: `dig +short
   team.example.org` (or `getent hosts team.example.org`) must print the address of the server; Caddy cannot get a
   certificate until it does.
@@ -49,24 +50,29 @@ amemo. Each refused route answers `403 off_in_team` with the reason.
 ## Start
 
 ```sh
-git clone --depth 1 --branch v0.1.0a18 https://github.com/empty-complete/amemo.git && cd amemo
+git clone --depth 1 --branch v0.1.0a19 https://github.com/empty-complete/amemo.git && cd amemo
 cp .env.team.example .env.team
 $EDITOR .env.team                       # AMEMO_DOMAIN and AMEMO_PG_PASSWORD (openssl rand -hex 24)
-docker compose -f docker-compose.team.yml --env-file .env.team --progress plain build
-docker compose -f docker-compose.team.yml --env-file .env.team run --rm amemo cat /usr/share/amemo/version
+docker compose -f docker-compose.team.yml --env-file .env.team pull
 docker compose -f docker-compose.team.yml --env-file .env.team run --rm amemo sh -c "amemo init && amemo team init"
 docker compose -f docker-compose.team.yml --env-file .env.team up -d --wait
 curl -fsS https://team.example.org/health          # prints ok: Caddy has the certificate and the service answers
 ```
 
-`v0.1.0a18` is the release this document belongs to. The newest release is on
-<https://github.com/empty-complete/amemo/releases>; clone that tag and read its `docs/team-server.md`. A tag can
-appear in git a few minutes before its packages are on PyPI: if `build` stops with `No matching distribution found`,
-the release is still being published; wait until it is on the releases page and build again.
+`v0.1.0a19` is the release this document belongs to. The newest release is on
+<https://github.com/empty-complete/amemo/releases>; clone that tag and read its `docs/team-server.md`.
+`pull` downloads the ready image of that release, `ghcr.io/empty-complete/amemo:0.1.0a19` (named in
+`docker-compose.team.yml`; linux/amd64 only), with PostgreSQL and Caddy; nothing is downloaded without this command.
+A tag appears in git a few minutes before its image: if `pull` says the image is not found, wait until the release
+is on the releases page and pull again.
+
+Build it yourself instead of `pull` (an arm64 machine, or to see what goes in) with
+`docker compose -f docker-compose.team.yml --env-file .env.team --progress plain build`; the rest is the same.
 `build` installs amemo of the release named by the checkout from PyPI (the `release` target of the `Dockerfile`, no
-Node) and prints one line `amemo 0.1.0a18 installed from PyPI (release v0.1.0a18)`; `--progress plain` keeps that
+Node) and prints one line `amemo 0.1.0a19 installed from PyPI (release v0.1.0a19)`; `--progress plain` keeps that
 line and any warning on the screen (without it the build folds them away), and `cat /usr/share/amemo/version` prints
-`0.1.0a18 pypi` afterwards. A checkout that is not a release tag (a branch) builds too, with a warning: the image
+`0.1.0a19 pypi` afterwards (in the pulled image: `0.1.0a19 wheels`, built from the same wheels the release put on
+PyPI). A checkout that is not a release tag (a branch) builds too, with a warning: the image
 still holds the released package, not those sources. If that checkout has database migrations the released package
 does not have, the build stops instead and names the tag to check out: an older package would refuse a database that
 these sources already migrated. The sources and their web interface build with the `web` target
@@ -100,6 +106,10 @@ If an older amemo service used a tokens file (`AMEMO_TOKENS`), it is not read on
 so in its log when it starts. A service that was already running when `amemo team init` ran notices it within a
 second and then answers `503 team_restart` until it is restarted; in that second the old tokens still work.
 
+`AMEMO_OUTSIDE_PRIVATE` (key `outside_private` in `amemo.toml`, a list of names, empty by default) is needed only
+when another server this amemo asks without a connection lives in a home or other private network: for exactly those
+names it lifts the check that refuses private addresses, and nothing else.
+
 ### Client addresses behind Docker
 
 Rate limits and the access log use the client address that Caddy puts into `X-Forwarded-For`; the service believes
@@ -125,24 +135,23 @@ Passing the code as an argument also works (`amemo remote add <address> <code>`)
 history and, while the command runs, in the process list that other local users can read.
 
 In the amemo app the same is **Settings → Crystals → Connect a crystal** (Настройки → Кристаллы → Подключить
-кристалл): type the server address and the code (or
-paste the whole invitation link), check what the server says (the crystal and your role), choose the name the
-crystal has on your device, and connect. The first exchange starts at once and its progress is shown. The app shows
-the state of the exchange on the crystal's row and the records that did not reach the server.
+кристалл): paste the invitation link, or type the server address (`https://` may be left out) and the code. The
+window shows what the server says (the crystal and your role) before the code is spent, and «Подключить» connects.
+The first exchange starts at once and its progress is shown. The app shows the state of the exchange on the
+crystal's row and the records that did not reach the server.
 
-From the browser you enter a name; the page makes a person id and shows it. Run
-`amemo identity adopt <id>` in your own amemo later to use the same id there.
+From the browser you enter a name and work in the page; the page does not show a person id. To use your own amemo
+later, make a device link in «Команда» on the server's page and paste it into your amemo: the window says «Вы там:
+Анна», and «Подключить» takes your id from the server (`amemo identity adopt`), with the records you made before.
+If that amemo already has crystals connected under its own id, it refuses before the code is spent; then use an
+invitation for a new person, or disconnect them first.
 
 **A personal base that became the server** (`amemo team init` on a base with records): its own person wrote those
-records and is not a member yet. Only the server command line lets this person in under the same id: `amemo team
-invite --member <uid>` (the uid from `amemo identity`; `--role`, default admin) makes an invitation that only this id
-can accept, from the amemo that holds it (`amemo remote add`); the web never offers it.
-
-The service itself runs as the person in `AMEMO_AGENT` (on a personal base by default `person:<your user name>`, the
-one that wrote the records), and that person cannot also be a member: the server would refuse to start. So take the
-uid from `amemo identity` first, then set `AMEMO_AGENT` of the service to another person (for example
-`person:amemo-server`), restart the service, and only then run `amemo team invite --member <uid>`. Both the command
-and the join refuse the person the service runs as (`409 service_person`), and the code is not used.
+records and is not a member yet. While there is no active member, the code printed by `amemo team init` admits that
+person under the same id: accept it from the amemo that holds the base (`amemo remote add`). Once there is an active
+member, an administrator invites the person as the author of those records: `amemo team invite --role admin
+--author <uid>` (the uid from `amemo identity`), or «Кто» in the invitation form of «Команда». Such an invitation
+admits only that id, and only from its own amemo.
 
 ## Invitations
 
@@ -166,12 +175,17 @@ docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo 
 - An invitation works only while its creator may still issue it: removing a member, or demoting an administrator,
   expires the unused invitations they created (a demoted administrator keeps invitations of their own devices), and
   each join checks the creator again.
-- A person id that is already known in this crystal cannot join with an ordinary invitation, with one exception: an
-  id the server knows only as the author of imported or exchanged records (never a member, no token, no invitation of
-  its own). The person who joins with it becomes a member under it and the records keep their author; the access log
-  and the member list say so, with the name the records came with («joined as the author of 12 imported records,
-  before: Olga», «вход как автор 12 перенесённых записей, раньше: Ольга»; also in `amemo team members` and `amemo team log`). **A second
-  device of a member** joins with a *device invitation*: the member creates one for themselves with a signed-in device
+- A person id that is already known in this crystal joins only with an invitation made for that id; an ordinary
+  invitation refuses it with `409 identity_taken` before the code is used (`reason`: `member` for a member,
+  `known` for anyone else the server knows), and the code stays valid. **An author of imported or exchanged records**
+  (never a member) joins with an *author invitation*: an administrator picks them under «Кто» (Who) in the
+  invitation form, which lists the authors who are not members with their record counts (`GET /api/v1/team/authors`),
+  or runs `amemo team invite --role member --author <uid>`. The person who joins with it becomes a member under that
+  id and the records keep their author; the access log and the member list say so, with the name the records came
+  with («joined as the author of 12 imported records, before: Olga», «вход как автор 12 перенесённых записей, раньше:
+  Ольга»; also in `amemo team members` and `amemo team log`). The invitation page shows «Вы автор 12 записей» (You are
+  the author of 12 records) only to the id it was made for. A person who joins without a known id gets a new one
+  from the server. **A second device of a member** joins with a *device invitation*: the member creates one for themselves with a signed-in device
   (`POST /api/v1/team/invitations` with `{"member": "<their uid>"}`), or an administrator creates one for a member
   who lost every device (`amemo team invite --member <uid>`). A device invitation keeps the member's role and expires
   in 24 hours by default. An administrator's device invitation for someone else is written to the access log and
@@ -183,30 +197,37 @@ docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo 
   Removed (Исключённые) in the member list. When they join with it the removal is lifted, the role is set, the name
   they send replaces the old one and the access log has a new `join_device` row that says so. Their old tokens stay
   revoked.
+- **A signed join needs no invitation made for the id.** The amemo of a person signs the join with their own key. When
+  the id of that key is accepted on this server for the same person id (`bound` or `replaced`), and the computer is
+  neither revoked nor closed, any ordinary invitation lets the author in under their id, and an ordinary invitation an
+  administrator (or `amemo team invite`) made **after** the removal brings a removed member back with its role; the
+  row in the access log carries the id. An id that waits for «Принять» or came with a bundle proves nothing: the join
+  is refused as above and waits in «Заявки». The signature holds for this server (`AMEMO_PUBLIC_URL`), this crystal and
+  this code only.
 - If a connection breaks after the server accepted the code but before the answer arrived (a timeout), connecting
   again with the same code from the same device within 15 minutes (`amemo remote add`, Connect a crystal in Settings
-  or the browser page) gives a new token, as long as the first one was
-  never used. The browser page keeps its person id with the code for the session, so pressing Join again there does
-  the same. Later, or from another device, the code is used up: ask the administrator for a device invitation.
-- A device invitation pasted into the amemo of another computer that still has its own id is refused before the code
-  is used: press «Это я на другой машине» (This is me on another machine) in Settings there with the member's id
-  first, then connect again with the same code.
+  or the browser page) gives a new token, as long as the first one was never used. amemo asks again by itself after
+  2 and 5 seconds; the browser page keeps the code for the tab and the name of the browser («Браузер · a1b2c3»), so
+  pressing Enter (Войти) again does the same. Later, or from another device, the code is used up: ask the
+  administrator for a device invitation.
+- The invitation page checks the code without using it and offers «Открыть в amemo» (Open in amemo: the own amemo of
+  this computer gets the link and asks «Сервер: host» · «Продолжить» before anything goes to the server) and
+  «Войти здесь» (Sign in here, in this browser).
+- A name changed in Settings while a cloud crystal is connected changes there too («Имя изменится везде.»): the next
+  exchange sends it (`PUT /api/v1/team/me`, five times a day). A name changed on the server is taken by the
+  computer when it still has the old one.
+- The owner of the crystal cannot be removed or demoted (`409 owner`); give the crystal to someone else first.
+- A device invitation pasted into the amemo of another computer that still has its own id takes the member's id only
+  with the person's yes: the window shows «Вы там: <name>» before «Подключить», and `amemo remote add` refuses with
+  `409 identity_mismatch` before the code is used unless `--this-is-me` is given; it then prints the new id. The own
+  records of that computer move to the id. Or, in Settings there, enter the key file of the first device first
+  («Ввести ключ», Enter key: the file carries the member's id), then connect with the same code.
 
-### When someone joined under another person's id
+### When an id is refused
 
-The person id is not secret, so someone with an ordinary invitation can join under the id of an author of imported
-records before that author does. The member list shows it («joined as the author of N imported records, before: Olga»), and the
-author then gets `409 identity_taken`. To give the id back without losing anything:
-
-1. Remove the member (`amemo team remove <uid>`, or Remove in the member list). This revokes every token of the id
-   and deletes the device invitations made for it, including one the taker may have kept for themselves.
-2. Readmit the real author: make a device invitation for that id (`amemo team invite --member <uid>`, or Readmit
-   (Вернуть) under Removed (Исключённые)) and send it to them. Joining with it lifts the removal and gives them a token
-   under their id, and the name they send replaces the taker's.
-3. Invite the taker again with an ordinary invitation if they should stay; they get an id of their own.
-
-Revoking the taker's devices without removing the member is not enough: the taker keeps the name, and a device
-invitation they made for that id still lets them back in.
+`409 identity_taken` means the server already knows the id that this computer presented. With `reason: member` the
+id is a member's: join from their own device, or ask for a device invitation. With `reason: known` the id is an author
+of records here: ask an administrator for an author invitation (`--author <uid>`, «Кто» in the invitation form).
 
 Each device gets its own token (`amt_…`, 256 random bits, shown once; only its hash is stored). A member lists and
 revokes their own devices (`GET`/`DELETE /api/v1/team/tokens`); an administrator sees and revokes any. Revocation,
@@ -226,20 +247,126 @@ another member's agent gets `409 model_taken`.
 Folders: members move records into existing folders; only an administrator creates, renames or deletes folders,
 including by moving a record into a path that does not exist yet.
 
+### Token for AI
+
+«Токен для AI» ("Token for AI") in «Команда» gives an agent a token of its own (`POST /api/v1/team/tokens
+{"agent": true, "name": "Claude"}`, shown once, at most 10 live ones per person). Every request with it is a model
+request, with or without `X-Amemo-Agent`: it writes drafts and gets `403` on everything only a person does (team
+management, invitations, tokens, the name, the settings). It shows in the device list as «AI · Claude» and is revoked
+on its own, like a device.
+
+Each token remembers the token it came from (`via` in `GET /api/v1/team/tokens`: the token that made the invitation
+it joined by; a token for AI comes from the token that asked for it). `POST /api/v1/team/tokens/revoke {"tokens":
+[…]}` revokes several at once: they are marked `closed` and the unused invitations they made are deleted.
+`DELETE /api/v1/team/tokens/{id}` does the same for one. When someone else revokes a person's token, the unused
+device invitations that person made before this update are deleted too. An administrator's device invitation for
+another member can close that member's earlier computers at once («Закрыть прежние», `close` in
+`POST /api/v1/team/invitations`).
+
+### Who invites
+
+«Приглашают» ("Who invites") is «администраторы» by default: only administrators invite new people, as before. With
+«все» (`PUT /api/v1/team/settings {"pass_on": true}`, an administrator) any active member invites new people with a
+role not above their own. Author invitations, «Вернуть» and devices of other members stay with administrators.
+
+- A member who is not an administrator holds at most 20 unused invitations, and at most 5 people a day join by their
+  invitations: the sixth gets `429 too_many` with `Retry-After`, and the code stays valid for later.
+- An invitation works only while its maker may still give it: switching «Приглашают» back to «администраторы»
+  expires the unused invitations of members, and an invitation for a role above the maker's present role stops.
+- Such a member sees only «Приглашения» with their own links and «Мои приглашённые» ("People I invited"); `GET
+  /api/v1/team/members` gives them themselves and the people they invited. Administrators see «приглашение: Борис»
+  ("invited by Boris") at every member, and a point «Новый участник: Вера» ("New member: Vera") in the status bar of
+  their own amemo when someone joins by a member's invitation.
+- «Исключить» ("Remove") offers «Исключить и вошедших по приглашению за 7 дней: N» ("Also remove those who joined
+  through them within 7 days: N"), on by default: it also removes everyone who joined through that person, down the
+  chain, within the last 7 days, in one transaction
+  (`DELETE /api/v1/team/members/{uid}?chain=1`). Administrators are not removed, and the chain stops at them. People
+  who joined earlier stay.
+
+A server older than this has no `/api/v1/team/settings`: «Команда» then shows «Сервер старее.» ("The server is
+older.") instead of these buttons.
+
+### The private key of a member
+
+A member makes their private key in their own amemo (Settings → Profile → «Личный ключ» → «Сделать»), saves it as a
+password-protected key file and, once saved, writes down its 12 words. The key and its words never reach the server:
+the server page in a browser has no field for them and says only «Ключ вводят в своём amemo» ("The key is entered in
+your own amemo"). The public part is the id shown as `K7QF-2MXD-9TRA-H4WP-6BNC`. On another computer the member enters
+the key file or the words (`«Ввести ключ»`); a lost key is replaced with «Новый ключ», and old records keep their id.
+A backup of the member's own amemo does not contain the key (`amemo backup create` says so): keep the file.
+
+### People of the crystals
+
+Each member's own amemo has Settings → «Люди» ("People"): the people who wrote in the cloud crystals of this computer
+(«Знакомы: Лаборатория»), each with a number when names are equal («Анна (2)», in the order they appeared here). The
+search reads the name, «Имя у меня» and «О себе» of all of them; the command «Люди» opens the section. A press on an
+author's name opens the person's page. «Имя у меня» gives a person one's own name for them, «Убрать» hides them from
+the list and «Вернуть» brings them back, «Один человек с…» joins two rows and «Разделить» parts them. All of it stays
+on that computer: records, the names at them and signatures do not change, nothing goes to the server, and models, AI
+tokens and the server page never see these names or numbers. Text written by AI carries a small «AI» bubble at the
+person's name; its tooltip is only the model and its effort, for example «Opus 5.6 XHigh».
+
+A member may write a business card (Profile → «Визитка»): the name of the Profile and a few words «О себе», signed by
+the member's own key. It reaches a server only after «Показать» for that crystal; the server keeps it only for an id it
+knows for that member (`GET`/`PUT /api/v1/people/cards`, feature `people`), and every member's amemo checks the
+signature and keeps the card, so it stays when the server is gone; a changed or foreign card is not kept. «Убрать»
+lays a revocation. When the key is saved with a password, the window offers a field for it: with the password the
+revocation is signed and reaches the others, without it the servers drop the card by the token and copies others hold
+may stay. An administrator removes a card from the server and closes its id («Убрать с сервера» on the person's page,
+`DELETE /api/v1/team/people/{id}`) and opens it again («Вернуть на сервер» in the same place, `PUT`; access log
+`people_close`, `people_open`); the card itself returns when the member shows it again. The closed ids stand in
+`GET /api/v1/team/people` (`closed`). Two members with one id show the administrator «Тот же id: Анна (2)» on the
+person's page; a press opens «Команда». Readers lay their own card only; AI tokens get 403 on every card address, and
+cards are not in search, MCP or the Catalyst.
+
+Cards may also travel between crystals, but only after a member presses «Включить» under «Люди»: once a day that
+member's amemo brings up to 50 cards it has held for a week to each of its servers. On the server they lie on that
+member's shelf (200 cards, 50 new a day, 2 000 on the server; the oldest goes first); an id of a member here is never
+brought by others. Servers never talk to each other. An administrator sees «Чужие визитки: N» and switches them off
+with `PUT /api/v1/team/people {brought: false}`, which removes the brought cards (access log `people_brought`). At home
+they are «Не встречались» until the person meets them; «Очистить» removes them, and «Получать» off reads no new ones
+(the switch stands under «Люди» while a server with cards is connected). A person who lost the key names the old id on
+the new card («Раньше вы были» · «Да»); somebody who knew the old id sees «Говорит: раньше …» · «Проверить» with the
+old card's text and joins the two by «Один человек»; a claim alone changes no name, record or right. A person who finds
+the old key and enters it («Ввести ключ») needs no such press: the old card is signed as a pointer to the new id, the
+shown new card names the old one, and everybody who has both cards sees one row. «Разделить» parts it again on one's
+own computer.
+
+### Signatures of texts
+
+A server with the feature `signatures` takes a signature with each new text: the member's amemo signs it with the key
+of that computer, which the member's private key vouched for (`signature` of a record in `POST /api/v1/sync/push` and
+of a proposal in `POST /api/v1/submit`). The role is set by how the text came about (`author`, `agent`, `sender`);
+the request names none. The server checks the signature over the revision it has just stored and keeps it in the same
+transaction: the answer is `signature: "kept"` or `{"refused": "<code>"}`, and the text is accepted either way. An AI
+token may sign only `agent` or `sender`. An older server gets no `signature` field.
+
+Every member's amemo checks each signature again over its own copy (`signatures` of a revision in `GET
+/api/v1/sync/changes`, the keys in the person document). A right signature shows nothing. A text the server changed,
+or one that names another author, shows «Автор не подтверждён» ("Author not confirmed") at the name; a new id shows
+«Новый id · 24 декабря» for 30 days. The reason is in «Версии» («подпись не подходит», «другой id», «компьютер
+отозван», «не с ваших компьютеров», «без подписи»). The page of a person says «С подписью: 40 из 52» ("Signed: 40 of
+52"): their texts in this computer's cloud crystals since their id is known here. «Один человек с…» between a person
+and the card of another id accepts that id here, so its signatures under that person carry no mark; «Разделить» takes
+it back. Both stay on that computer.
+
+A bundle carries the signatures of the shown revisions and `keys.jsonl` (one line per signer: the person, computer and
+cancel statements); the format stays `amem.bundle/3`, so an older amemo still reads it. An import keeps a signature only
+when it fits the written text and the record, and an id from a bundle is `waiting`, `by: import`: it is never
+accepted by itself and proves nothing about who the person is.
+
 ### What the roles do not protect against
 
-- The token belongs to the person. An agent that holds it can leave out `X-Amemo-Agent` on HTTP and act as the
-  person: its writes are then not drafts, and with an administrator's token it reaches administrator routes. Give
-  agents a token only on a device you trust with your own access.
+- A device token belongs to the person. An agent that holds it can leave out `X-Amemo-Agent` on HTTP and act as
+  the person: its writes are then not drafts, and with an administrator's token it reaches administrator routes.
+  Give an agent its own «Токен для AI» instead.
 - An administrator can create a device invitation for any member and join as that member. This is the recovery path
   for a member who lost every device; it is written to the access log and shows in the member's own device list,
   but the member is not notified.
 - Members write to every record. Besides reverting their own batches, a member can edit another member's record or
   queue it for review and refute it; the history keeps every step.
-- The person id is not secret. A newcomer can claim the id of a person who is not yet in this crystal, and the id of
-  an author of imported records who has not joined yet: there is no proof of possession, and the first to join with an
-  id holds it here. The member list and `amemo team log` show such a join with the name the records came with; "When
-  someone joined under another person's id" says how to give the id back.
+- The person id is not secret. Only an administrator decides who joins under a known id (an author invitation);
+  whoever holds that invitation gets the id, so send it to the author only.
 
 ## Backups
 
@@ -288,9 +415,20 @@ or one of the `snapshot …` lines of `backup list`; write it down before the da
 restores the same way without the two middle lines about the volume: `amemo backup restore
 /var/lib/amemo/backups/<name>.json`; the files already in the volume stay.
 
-**After a restore every member's app shows "Access is revoked" («Доступ отозван») on purpose: the administrator makes a device invitation
-for each member on the server (`amemo team invite --member <uid>`), and each member connects the crystal again with
-it, keeping their copy and unsent records.**
+**After a restore every token is revoked and the login by key is held: members' apps show "The server was restored
+and waits for the administrator." («Сервер восстановлен, ждёт администратора.»). The administrator signs in with a
+device invitation from the command line, checks the members (Team shows "Copy of …: check the members." — «Копия от
+…: проверьте участников.»), removes or demotes anyone removed or demoted since the copy, and presses "Let in"
+(«Впустить») or runs `amemo team admit`. Then every member whose computer holds their key comes back by itself, under
+the same id, with their copy and unsent records. A member without a key on that computer needs a device invitation
+(`amemo team invite --member <uid>`) as before.**
+
+The login by key needs `AMEMO_PUBLIC_URL`: the proof of a member is signed for that address and no other.
+
+A restored server holds the login by key until an administrator checks the members: the crystal page shows
+«Копия от …: проверьте участников.» (Copy of …: check the members) with «Впустить» (Let in), or run `amemo team admit`
+in the `exec amemo` form (`POST /api/v1/team/admit`). Until then a member's press of «Подключить» waits; afterwards it
+makes them a member again under the same id (`POST /api/v1/join` with a proof and no code).
 
 The restore prints the members with their roles as of the copy. Check them as said above, then make a device
 invitation for each member (`amemo team invite --member <uid>` in the `exec amemo` form) and send it: each member
@@ -301,8 +439,8 @@ their unsent records stay on their device.
 ## Updating
 
 ```sh
-git fetch --depth 1 origin tag v0.1.0a18 && git checkout v0.1.0a18      # the new release tag
-docker compose -f docker-compose.team.yml --env-file .env.team --progress plain build
+git fetch --depth 1 origin tag v0.1.0a19 && git checkout v0.1.0a19      # the new release tag
+docker compose -f docker-compose.team.yml --env-file .env.team pull      # or build, as in Start
 docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo backup create
 docker compose -f docker-compose.team.yml --env-file .env.team up -d --wait
 ```
@@ -310,9 +448,29 @@ docker compose -f docker-compose.team.yml --env-file .env.team up -d --wait
 The service applies database migrations when it starts. The image does not update itself. The new release tag is the
 newest on <https://github.com/empty-complete/amemo/releases>; the backup is made by the running old version before
 `up` starts the new one. Settings → Version and updates (Настройки → Версия и обновления) and `amemo update` on the
-server name these commands with the version they found. The versions of the dependencies are fixed for each release
+server name these commands with the version they found. An older version refuses the updated database: to go back, check out
+the old tag, build it and follow "Restoring a backup" with the backup made before the update. Records written since
+are lost, and each member needs a new device invitation. The versions of the dependencies are fixed for each release
 (`/usr/share/amemo/constraints.txt` in the image), so a rebuild of the same tag installs the same ones, and their
 fixes come with the next release.
+
+### Before a release: the wheels of a branch
+
+To try a change on your own server before it has a tag, build the same `release` target from the wheels of its
+branch instead of PyPI. Take the artifact `cloud-wheels` of the branch's run of the workflow `cloud` (GitHub,
+Actions, the run, Artifacts), unpack its `.whl` files into `deploy/wheels/` of a checkout of that same commit, then:
+
+```sh
+AMEMO_WHEELS=1 docker compose -f docker-compose.team.yml --env-file .env.team --progress plain build
+docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo backup create
+AMEMO_WHEELS=1 docker compose -f docker-compose.team.yml --env-file .env.team up -d --wait
+```
+
+No Node and no image registry are needed. The dependencies are the pinned ones of the checkout. The build stops if
+one `.py` or `.sql` file of the checkout differs from the wheels, so wheels of another commit are never installed.
+`/usr/share/amemo/version` in the image says `<version> wheels`. To go back to a release, check out its tag and build
+without `AMEMO_WHEELS`. A database migrated by a branch cannot go back to an older release, so try a branch only on a
+server you can restore from a backup.
 
 ## Size of the server
 
@@ -323,6 +481,12 @@ Measured by CI (`.github/workflows/cloud.yml`, a 4-core runner) on every change 
 - **The running server** with a small crystal: the service about 90 MB, PostgreSQL about 45–60 MB, Caddy about 15 MB.
 - **Enforced, not only measured**: the job `cloud` runs every scenario with the three containers limited to 1 GB
   together (the service 640 MB, PostgreSQL 288 MB, Caddy 96 MB, no swap on top; `tests/cloud/compose.ci.yml`).
+- **The release image under load** (job `cloud-small`): the `release` target built from the wheels of the branch
+  runs the scenarios and the loads (`tests/cloud/l*.py`: 2 000 records at once, 200 at 100 and 300 ms of network
+  delay, light readers) within the same 1 GB. The job summary shows the greatest `memory.peak`, `anon` and `shmem` of
+  each container. The job fails when a container is killed for memory, or when the greatest `anon` of the three
+  together is above 800 MB: on a real server of 1 GB the system needs the rest. `memory.peak` counts file pages the
+  system gives back by itself, and `shmem` is the shared memory of PostgreSQL, so both are only shown.
 
 So **1 GB of RAM is enough** to build and run the server, also when an update builds while the server keeps running;
 no swap is needed. Building the sources with the `web` target (development, CI) is different: the web interface is
@@ -375,7 +539,7 @@ doubles after failures, up to 15 minutes), right after an edit and on `amemo rem
 After the server is restored from a backup or rebuilt, a member's amemo stops exchanging (`revoked` after a restore,
 because a restore revokes every device token; `history_changed` or `other_server` after a rebuild) and keeps its copy
 untouched; connect the crystal again (`amemo remote add` with a device
-invitation).
+invitation; after a rebuild see [A server made again from a bundle](#a-server-made-again-from-a-bundle)).
 
 ## Working as a team
 
@@ -437,6 +601,182 @@ Reading never moves the mark; only the person does, with `amemo news --read` or 
 lines, once per session); it does not move the mark either. `GET /api/v1/crystals` carries the unread count of each
 crystal; on a member's device it comes from the last exchange.
 
+## The crystal page, links and neighbours
+
+Every member sees the page «О кристалле» ("About"): what the crystal is about, its topics with counts, the number of
+records and the owner. An administrator writes «О чём» and picks up to 20 topics (`PUT /api/v1/about`); the number and
+the frequent tags are counted at most once an hour.
+
+Nobody outside sees the crystal until an administrator makes a link (`POST /api/v1/about/links`, at most 20 open). The
+link `https://<address>/about#<code>` shows only the name, «О чём», the chosen topics and the number rounded to two
+digits; the code is shown once and kept only as a hash. Its page begins with «Открыть в amemo» (Open in amemo): the
+reader's own amemo opens «Подключить кристалл» with this link and asks the server only after «Продолжить». Without a
+link, with a wrong or a closed one the server answers 404, the same way each time.
+
+A neighbour is an introduction: the page of another crystal, added by its link (`POST /api/v1/neighbours`, at most 50).
+Servers never talk to each other: «Посмотреть» in a member's amemo asks the neighbour's server directly, so a server
+that goes down cuts nobody off from the others. «Назначить владельцем» makes an acting administrator the owner; the
+owner cannot be removed until another owner is named.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/en/crystal-page-dark.png">
+  <img alt="The page About of a cloud crystal: what it is about, the number of records, the owner, topics and a neighbour" src="assets/readme/en/crystal-page-light.png" width="100%">
+</picture>
+
+### Requests for access
+
+A person from outside asks only through a crystal link: they paste it into «Подключить кристалл» (Connect a crystal),
+see the crystal's page and press «Попросить» (Ask) with a name and an optional message. Their amemo makes the
+invitation code itself and sends only its hash (`POST /api/v1/asks` without a sign-in). An administrator sees
+«Заявки: N» (Requests) in «Команда» (`GET /api/v1/team/asks`) with the name, the message and the label of the link,
+and answers «Принять» with a role (reader by default) or «Отклонить» (`POST /api/v1/team/asks/{id}`). Accepting turns
+the hash into an ordinary invitation for 30 days; the asker's amemo learns the answer by itself (`POST
+/api/v1/asks/look`, every five minutes the first day, then hourly) and joins with the code it kept. «Отозвать»
+withdraws a request (`POST /api/v1/asks/withdraw`). Closing a link closes its waiting requests.
+
+The asker's amemo signs the request with the person's own key, for this server, this crystal and this link, valid for
+five minutes. When the id of the key is accepted here for a person the server knows, the row says so without «Называет
+себя» (Calls themselves): «Анна · автор 128 записей» with «Принять», or «Анна · доступ закрыт 3 декабря» with
+«Вернуть». An active member hears «Вы уже здесь» (You are here already). The code of such a request then lets in only
+the same id. Any other request is «Называет себя: Анна».
+
+Limits: 5 new requests a day from one address (IPv6 per /48), 20 waiting per link (a new one pushes out the oldest),
+100 waiting per crystal; beyond that the asker sees «Заявки не принимаются» (Requests are not accepted). A wrong or
+closed link and an unknown hash all answer `404`. Every request and answer is in the access log (`ask`).
+
+### Moving the server to another address
+
+Before the old address goes away, the owner opens «О кристалле» in their own amemo, presses «Новый адрес», types the
+new address and presses «Подписать». Their amemo signs `{crystal, url, n, id}` with the owner's private key and puts
+the statement on the server (`PUT /api/v1/about/moved`; anyone reads it without signing in at
+`GET /api/v1/about/moved`). The text under «Заявление» can also be copied and sent to the members.
+
+Each member's amemo remembers the owner's id from the first page that names it and never takes another id from a
+later page. Only a statement signed by that id, about this crystal, with a larger number and an `https://` address
+counts. Then the crystal's row in Settings shows «Кристалл переехал: <host>» · «Перейти». Nothing moves by itself.
+«Перейти» signs in at the new address with the key of the computer, so one press is enough. A server that does not
+know the key opens the connect window on the new address, and «Попросите новую ссылку» (Ask for a new link) says what
+to do. The copy keeps its connection row and its unsent edits, and the token of the old address is never sent to the
+new one. If the old address is already silent, a member can press «Новый адрес» under the row and paste the address the
+owner sent: the statement is read there and checked the same way. The same field takes the text under «Заявление»
+itself; then nobody is asked. A crystal kept in brief has «Новый адрес» at any time and stays in brief at the new
+address.
+
+Name another owner only after the move. The amemo of a member who joined before keeps the id of the first owner, so it
+does not accept a statement of the new one, and the new owner sees no «Новый адрес». Such members connect to the new
+address with an invitation.
+
+### A server made again from a bundle
+
+A server set up from an exported bundle holds the records, but none of the old members and devices. So nobody is let in
+by themselves, and one crystal link brings everybody back:
+
+1. The owner sets up the server, imports the bundle and makes one crystal link («Ссылки» on «О кристалле»,
+   `POST /api/v1/about/links`), then sends it to all members.
+2. A member pastes the link into the window that «Перейти» or «Подключить кристалл» opens and presses «Попросить».
+3. An administrator answers in «Заявки»: «Принять». A person whose records the bundle holds comes back there as
+   «Называет себя автором 128 записей», because the bundle alone proves nothing about them; «Это автор» lets them in.
+4. The member presses «Подключить» and answers «Это кристалл «…», созданный заново?» (Is this the same crystal, made
+   again?). After the yes the new copy comes from the server, and the old one stays readable with everything in it.
+
+One record that two servers hold (one bundle on both, or a record published into a second crystal with the mark
+«Отметка: есть и в кристалле …») is one row in a member's amemo while the texts are equal; different texts show both
+rows, each with the mark «Есть и в кристалле …», until the person says «Одна запись» or «Разные записи».
+
+## Keeping a crystal in brief
+
+A member can keep a crystal **in brief** («кратко») instead of **in full** («целиком»): the connection and its token
+stay, but no copy of the records is made on the member's computer. The choice is in the connect window («Хранить:
+целиком · кратко», in full by default) and later in the menu of the crystal row («Хранить кратко», «Хранить целиком»).
+
+- A crystal in brief is never asked in the background. Its page, a topic, a record, a file of a source and «Искать в
+  других» are each one click, and only that click reaches the server. In «Записи» the page «О кристалле» stands in
+  place of the list.
+- The person's key goes to its server when the crystal is connected and with the next such click after the key
+  changes. A computer revoked in «Компьютеры» is closed there first, before anything else is asked; «Повторить» in
+  the row of the computer does it at once. The own card, its new version and «Убрать» go with the press; without a
+  connection the row says «ждёт связи», and the same press sends it again.
+- The server sees what such a member opens and searches, and when. A search asks with `quiet=1`, so this server writes
+  no retrieval row and no line of the query journal for it; an older or a changed server may still record it.
+- An opened record is kept on the member's computer as a page (at most 200 a crystal, 1.5 MiB each, the oldest goes).
+  A page is not a record: it is in no search, map, hint, chat or backup, and it is removed when the crystal is kept in
+  full again or disconnected.
+- «Своя версия» takes the text of a page into a personal crystal. Links to records that are not on the computer and
+  sources whose files are not there are named before anything is written.
+- When the server cannot be reached, the kept pages and «Недавние» are still read; everything else says «Нет связи».
+### Who edits
+
+When a member opens the editor of a record of the cloud crystal (the pencil), the others see «Анна правит» on that
+record at once, readers too; «Анна, Борис правят» for several. Only the pencil is told, never reading: opening a
+record sends nothing. The pencil sends the id of the record and nothing of its text. It never locks the record:
+anyone may edit beside, and «Своя версия» makes an own record of it in one press. When another saves while the
+editor is open, the editor stays: «Запись изменилась: Анна» · «Объединить». «Записать» joins the two changes by itself
+and writes them in the same press; only a place both changed is shown first, to choose.
+
+The channel is `GET /api/v1/live` (`text/event-stream`, feature `live` in `GET /api/v1/sync/state`) and
+`POST /api/v1/live`; a client whose stream does not open reads `GET /api/v1/live/editing` every 10 s. It is for
+people only: a model, `X-Amemo-Agent` and a token for AI get 403. Everything of it lives in the memory of the server
+process: nothing is written to the database, the log or a backup. Limits: 100 streams per server, 6 per person,
+4 records a person edits at once, 10 messages a second. A revoked token or a removed member loses the stream within
+5 s. Each own amemo holds one stream per server, however many tabs are open, and closes it 30 s after the last tab;
+a crystal kept in brief or disconnected is never asked. After any change on the server the stream says `look`, and
+the own amemo exchanges with that server at once instead of waiting for its 30-second turn; each server has its own
+exchange and its own pause, so a silent server holds back no other. Caddy passes the stream as it is
+(`Cache-Control: no-transform`); the Caddyfile needs no change.
+
+### One text for two people
+
+Two members may write one record together (feature `together`). One asks («Вместе?»), the one who edits answers, and
+the server opens a room: the text of the record as a Yjs document (pycrdt on the server, yjs in the app), its other
+fields as whole values, each held by one person at a time. Messages `ask`, `answer` and `room.*` go through
+`POST /api/v1/live`; the room's changes and cursors come back through the stream. Only people in the room receive them; a
+reader never enters one. A message of at most 3 MiB: a person who comes back sends the document whole. The writer
+freezes a version (`room.freeze`) and sends it with `together {room, version}` in `POST /api/v1/submit`: the revision
+is the writer's, and `atom_revision.together` names who typed with them (`with`) and whether letters of unknown people
+are in it (`more`, after a break). Someone who typed and erased is not named. A model or a token for AI gets 403
+`person_required`.
+
+A room lives only in the memory of the server process: nothing of it is written to the database, the log or a backup.
+It is made from the current revision of the record; what each person typed before goes in as their own typing. It
+closes 15 minutes after its last person left, and with every restart of the server; the first one who comes back then
+makes it again from the whole document of their editor. A document that comes back adds each letter once, however old
+it is, and an erased letter does not return. A revision written from outside while a room is open is merged into it; a
+single field in dispute keeps the room's value, and every editor sees «Не вошло: 1» · «Показать»: the value now and the
+one of its author side by side. A press on one sets it for everybody; a save waits for nobody's choice and writes the
+value that stands in the room. Limits: 50 rooms per server, 20 people per room, 512 KiB of text, 30 changes a second per
+stream. A text with a `<private>` mark is refused before the room keeps or sends it (422 `private_mark`).
+
+In the app, «Вместе» stands on a record of a cloud crystal whose server announced `together`, while another person edits
+it: in the open editor, and beside «Анна правит» in reading, where it opens the editor and asks. The other one sees the
+question next to «Записать»; several people are answered at once. After 20 seconds without an answer «Вместе» can be
+pressed again, and a late yes still opens the text; after a no there is no «Вместе» for 10 minutes. A person's own other
+computer is only named («Вы на другом компьютере: …»); it cannot be asked yet. Nothing of the text leaves the computer
+before both said «Вместе». The editor then shows the others' cursors with their names; Ctrl+Z undoes only one's own
+typing. The title, the tags, a property or the sources are changed by one person at a time: such a field has the name of
+the one who is in it and cannot be typed in meanwhile, and what they set appears in every form. A person who leaves the
+field, the record or the connection holds nothing any more. After «Записать» everybody stays in the text; «Выйти» leaves
+it. The own amemo keeps the shared text as a draft on this computer (`/api/v1/live/drafts`, a file readable only by its
+owner) every second, with the whole document, and on the server's own page the browser keeps it; after a closed tab, a
+restart or a lost connection the record says «Есть незаписанный текст» · «Продолжить» · «Удалить», in reading and in the
+editor. The draft goes when the shared text is saved. When access ends while typing (a removed member, a reader now, a
+closed record), or the shared text cannot go on, the text stays on the screen with «Своя версия» (an own record made of
+it, only in the own amemo), «Скопировать» and «Скачать».
+
+## Documents in a cloud crystal
+
+A published record takes along the cards of the documents it cites, as copies; the own card stays at home whole. Some
+fields never leave: the abstract, the note, the keywords, the date of access, the cite label, the address and the call
+number («Остаются дома: …», Stay at home, in the window «Что уйдёт»). A document file goes only with its «Отправить
+файл» tick (Send file), off by default; pictures of notes go as before. The text of pages and the places of files
+never leave. The sender or an administrator takes a file back with `DELETE /api/v1/sync/objects/{digest}` (others get
+`403 not_yours`; the person's own amemo asks it with `DELETE /api/v1/crystals/{id}/files/{digest}`): the records stay,
+and the members learn it from the journal. When two members hold one work, their cards become a pair and are compared
+by fields: the summary of the crystal counts «Документы: N изменено», «Документы: N новее» and «Нужно посмотреть: N».
+
+Members need amemo 0.1.0a19 for records with cards; an older member's exchange stops with a sign from the server (the
+first card in the crystal sets it), and their data stays whole. An older server is named in the window as «Обновите
+сервер.» (Update the server), and nothing is sent to it.
+
 ## Known limits
 
 These are known and accepted for now. Plan around them.
@@ -455,9 +795,9 @@ These are known and accepted for now. Plan around them.
 
   ```dockerfile
   # deploy/team/Caddy.Dockerfile
-  FROM caddy:2.10.2-builder AS builder
+  FROM caddy:2.11.9-builder AS builder
   RUN xcaddy build --with github.com/mholt/caddy-ratelimit
-  FROM caddy:2.10.2
+  FROM caddy:2.11.9
   COPY --from=builder /usr/bin/caddy /usr/bin/caddy
   ```
 
@@ -477,11 +817,14 @@ These are known and accepted for now. Plan around them.
   	reverse_proxy amemo:8767 {
   		header_up -Forwarded
   		header_up -X-Real-IP
+  		transport http {
+  			keepalive 2s
+  		}
   	}
   }
   ```
 
-  In `docker-compose.team.yml`, replace `image: caddy:2.10.2` with `build: {context: ., dockerfile:
+  In `docker-compose.team.yml`, replace `image: caddy:2.11.9` with `build: {context: ., dockerfile:
   deploy/team/Caddy.Dockerfile}`. Pick `events` so that your busiest member (the web interface makes several requests
   per screen) stays well below it. A connection limit on the host firewall (for example `nft` or `ufw limit` on
   ports 80 and 443) works too. Neither is set up by default and neither is tested in CI.
@@ -496,7 +839,8 @@ These are known and accepted for now. Plan around them.
   Only then create device invitations for the remaining members (`amemo team invite --member UID`).
 - **Probing person ids with one valid code.** Someone holding a valid invitation code can learn whether a person id
   is already known in this crystal (`409 identity_taken`); the code is not spent. An id known only as the author of
-  imported records is not refused but taken: the join succeeds and shows in the member list and the access log. Each such answer counts toward the
+  imported records is refused with an ordinary invitation too (`409 known`); only an invitation made for that author
+  admits it. Each such answer counts toward the
   per-address limit of refused joins, but these probes are not written to the access log.
 - **A service that was already running when `amemo team init` ran** keeps accepting the old tokens file for up to
   one second before it notices team mode and answers `503 team_restart`. Reading the mode on every request would add

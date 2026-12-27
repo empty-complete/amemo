@@ -139,7 +139,7 @@ class ObjectStatus(str, Enum):
 
 class SourceVerdict(str, Enum):
     """
-    Итог сверки источника с текстом файла (уровень 2 автопроверки). Значок в выдаче — ✓, ≈ или ⚠; у no_text и external значка нет.
+    Итог сверки источника с текстом файла (уровень 2 автопроверки). Значок в выдаче — ✓, ≈ или ⚠; у no_file, no_text и external значка нет.
     """
     ok = "ok"
     moved = "moved"
@@ -196,6 +196,7 @@ class CheckCode(str, Enum):
     machine_link_requires_review = "machine_link_requires_review"
     retired_record = "retired_record"
     record_error = "record_error"
+    personal_file = "personal_file"
     revision_stale = "revision_stale"
     base_revision_required = "base_revision_required"
     base_unknown = "base_unknown"
@@ -219,6 +220,8 @@ class CheckCode(str, Enum):
     no_text = "no_text"
     external_source = "external_source"
     source_error = "source_error"
+    source_unchecked = "source_unchecked"
+    source_not_here = "source_not_here"
     numbers_unchecked = "numbers_unchecked"
     label_long = "label_long"
     edition_filled = "edition_filled"
@@ -236,6 +239,9 @@ class CheckCode(str, Enum):
     bundle_object_conflict = "bundle_object_conflict"
     bundle_pack_conflict = "bundle_pack_conflict"
     same_thing = "same_thing"
+    card_label_differs = "card_label_differs"
+    card_field_owned = "card_field_owned"
+    add_in_amemo = "add_in_amemo"
 
 
 class ReviewReason(str, Enum):
@@ -433,7 +439,7 @@ class Source(ConfiguredBaseModel):
     prefix: Optional[str] = Field(default=None, description="""Verbatim context immediately before the quote.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Source']} })
     suffix: Optional[str] = Field(default=None, description="""Verbatim context immediately after the quote.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Source']} })
     identifier: Optional[str] = Field(default=None, description="""Original DOI, HTTPS reference or bibliographic key.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Source']} })
-    edition: Optional[str] = Field(default=None, description="""Редакция документа — атом вида edition (ent: — прежний адрес того же атома).""", json_schema_extra = { "linkml_meta": {'domain_of': ['Source']} })
+    edition: Optional[str] = Field(default=None, description="""Держатель файла — карточка или редакция документа (ent: — прежний адрес того же атома).""", json_schema_extra = { "linkml_meta": {'domain_of': ['Source']} })
     role: Optional[SourceRole] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Source']} })
 
     @field_validator('object')
@@ -865,6 +871,9 @@ class AtomPayload(ConfiguredBaseModel):
     provenance: Optional[Provenance] = Field(default=None, description="""Происхождение атома при переносе из другой базы; у своих атомов поля нет.""", json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload']} })
     basis: Optional[Basis] = Field(default=None, description="""Основание значения без документа; при заданном basis источник не обязателен (has_source 1.1.0).""", json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'CardField']} })
     confidence: Optional[float] = Field(default=None, description="""Уверенность агента-модели в утверждении (распознавание, извлечение). Человек поле не заполняет.""", ge=0, le=1, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'LinkPayload', 'CardField', 'Verification']} })
+    bib: Optional[Any] = Field(default=None, description="""Карточка документа: элемент CSL-JSON без id; имена типов и полей — CSL 1.0.2, type по умолчанию document. Только у записи вида document.""", json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload']} })
+    bib_en: Optional[Any] = Field(default=None, description="""Латинская форма полей bib с теми же именами: название, имена, издание, издатель, место.""", json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload']} })
+    bib_by: Optional[Any] = Field(default=None, description="""Происхождение значений bib: имя поля → происхождение. Пишет служба, из тела агента не берётся.""", json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload']} })
 
     @field_validator('ref')
     def pattern_ref(cls, v):
@@ -1022,6 +1031,9 @@ class Atom(AtomPayload):
     provenance: Optional[Provenance] = Field(default=None, description="""Происхождение атома при переносе из другой базы; у своих атомов поля нет.""", json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload']} })
     basis: Optional[Basis] = Field(default=None, description="""Основание значения без документа; при заданном basis источник не обязателен (has_source 1.1.0).""", json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'CardField']} })
     confidence: Optional[float] = Field(default=None, description="""Уверенность агента-модели в утверждении (распознавание, извлечение). Человек поле не заполняет.""", ge=0, le=1, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'LinkPayload', 'CardField', 'Verification']} })
+    bib: Optional[Any] = Field(default=None, description="""Карточка документа: элемент CSL-JSON без id; имена типов и полей — CSL 1.0.2, type по умолчанию document. Только у записи вида document.""", json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload']} })
+    bib_en: Optional[Any] = Field(default=None, description="""Латинская форма полей bib с теми же именами: название, имена, издание, издатель, место.""", json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload']} })
+    bib_by: Optional[Any] = Field(default=None, description="""Происхождение значений bib: имя поля → происхождение. Пишет служба, из тела агента не берётся.""", json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload']} })
 
     @field_validator('id')
     def pattern_id(cls, v):
@@ -1911,7 +1923,7 @@ class BundleManifest(ConfiguredBaseModel):
 
     @field_validator('format')
     def pattern_format(cls, v):
-        pattern=re.compile(r"^amem\.bundle/[123]$")
+        pattern=re.compile(r"^amem\.bundle/[1234]$")
         if isinstance(v, list):
             for element in v:
                 if isinstance(element, str) and not pattern.fullmatch(element):

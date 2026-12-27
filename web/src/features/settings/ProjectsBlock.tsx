@@ -83,9 +83,6 @@ export function ProjectsBlock() {
       <h3 id="projects-title" className="crystals-set__subhead">
         {t("crystals.projects_title")}
       </h3>
-      <p className="crystals-set__intro">
-        {t(projects.length ? "crystals.projects_intro" : "crystals.projects_empty")}
-      </p>
       {projects.length > 0 && (
         <ul className="crylist" aria-label={t("crystals.projects_title")}>
           {projects.map((p) => (
@@ -331,7 +328,7 @@ function BindForm({ onDone, onCancel }: { onDone: (status: string) => void; onCa
             {bindError(bind.error, t, t("region.offline"))}
           </p>
         ))}
-      <p className="crystals-set__intro">{t("crystals.project_bind_hint")}</p>
+      {!replace && <p className="crystals-set__intro">{t("crystals.project_bind_hint")}</p>}
       <span className="settings__buttons">
         {replace ? (
           <Button size="sm" isPending={bind.isPending} onPress={() => send(true)}>

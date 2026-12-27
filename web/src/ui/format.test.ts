@@ -1,4 +1,12 @@
-import { agentName, formatSize, formatValue, unitLabel } from "./format";
+import {
+  agentName,
+  effortTitle,
+  formatSize,
+  formatValue,
+  modelTitle,
+  plainPreview,
+  unitLabel,
+} from "./format";
 
 test("значения словами", () => {
   expect(formatValue({ value_text: "±2", unit: "%" })).toBe("±2 %");
@@ -23,7 +31,7 @@ test("составные единицы UCUM словами", () => {
 
 test("размер и агент", () => {
   expect(formatSize(40666)).toMatch(/^39,7\sКБ$/);
-  expect(agentName("model:extractor")).toBe("extractor (модель)");
+  expect(agentName("model:extractor")).toBe("Extractor");
   expect(agentName("model:keeper")).toBe("Каталист");
   expect(agentName("model:keeper", "en")).toBe("Catalyst");
   expect(agentName("model:keeper", "ru", { uid: "u", name: "Анна" })).toBe("Каталист");
@@ -33,8 +41,62 @@ test("размер и агент", () => {
 test("агент и человек ревизии", () => {
   const anna = { uid: "0190b5a0-0000-7000-8000-000000000001", name: "Анна" };
   expect(agentName("person:anna", "ru", anna)).toBe("Анна");
-  expect(agentName("model:claude", "ru", anna)).toBe("claude · для Анна");
-  expect(agentName("model:claude", "en", anna)).toBe("claude · for Анна");
-  expect(agentName("model:claude", "ru", null)).toBe("claude (модель)");
+  expect(agentName("model:claude-code", "ru", anna)).toBe("Анна, Claude Code");
+  expect(agentName("model:claude-code", "ru", anna, "claude-opus-5-6", "xhigh")).toBe("Анна, Opus 5.6 XHigh");
+  expect(agentName("model:codex", "en", anna, "gpt-5.2-codex")).toBe("Анна, GPT-5.2 Codex");
+  expect(agentName("model:claude", "ru", null)).toBe("Claude");
   expect(agentName("person:anna", "ru", { uid: anna.uid, name: null })).toBe("anna");
+});
+
+test("model ids and efforts as people say them", () => {
+  expect(modelTitle("claude-opus-5-6")).toBe("Opus 5.6");
+  expect(modelTitle("claude-sonnet-5-6")).toBe("Sonnet 5.6");
+  expect(modelTitle("gpt-5.2-codex")).toBe("GPT-5.2 Codex");
+  expect(modelTitle("mistral-large")).toBe("mistral-large");
+  expect(effortTitle("xhigh")).toBe("XHigh");
+  expect(effortTitle("medium")).toBe("Medium");
+});
+
+test("a preview line has no Markdown marks and no formula source, codes keep their underscore", () => {
+  expect(plainPreview("… до 90 %. ## Суть источника …")).toBe("… до 90 %. Суть источника …");
+  expect(plainPreview("Время T_d = \\frac{b\\,\\gamma}{a - \\gamma}, \\quad при этом")).toBe(
+    "Время при этом",
+  );
+  expect(plainPreview("**Жирный** и _курсив_, SNIP_2.01")).toBe("Жирный и курсив, SNIP_2.01");
+  expect(plainPreview("формула $x^2$ и $$\\int f$$ конец")).toBe("формула и конец");
+});
+
+test("money and file paths in a preview are words, not formulas", () => {
+  expect(plainPreview("Цена от $5 до $7 за метр")).toBe("Цена от $5 до $7 за метр");
+  expect(plainPreview("Лежит в C:\\Works\\load.pdf и \\\\nas\\docs")).toBe(
+    "Лежит в C:\\Works\\load.pdf и \\\\nas\\docs",
+  );
+});
+
+test("a path, a login and a mark of a formula inside a path stay words (read-13 words-2)", () => {
+  expect(plainPreview("Файл `C:\\Works\\a.pdf` и src\\web\\app, вход DOMAIN\\user")).toBe(
+    "Файл C:\\Works\\a.pdf и src\\web\\app, вход DOMAIN\\user",
+  );
+  expect(plainPreview("C:\\(old)\\отчёт лежит в архиве")).toBe("C:\\(old)\\отчёт лежит в архиве");
+  expect(plainPreview("Было 5$ за штуку, стало 6$ за две")).toBe("Было 5$ за штуку, стало 6$ за две");
+});
+
+test("formulas go, closed or cut off, with an index in Russian too", () => {
+  expect(plainPreview("Напор при \\(\\Delta t_{max")).toBe("Напор при");
+  expect(plainPreview("При \\(T_{вн}\\) и \\[a+b\\] дальше")).toBe("При и дальше");
+  expect(plainPreview("Здесь $T_{вн}$ и $n$ раз")).toBe("Здесь и раз");
+});
+
+test("signs that only look like Markdown stay, its marks go", () => {
+  expect(plainPreview("На C# и F#, T > 5 °C, P(A|B), 2 * 3 * 4, см. [1]")).toBe(
+    "На C# и F#, T > 5 °C, P(A|B), 2 * 3 * 4, см. [1]",
+  );
+  expect(plainPreview("Метка #научка и [[atm:1|Насос]], [[Клапан]], [сайт](https://a.b/c)")).toBe(
+    "Метка #научка и Насос, Клапан, сайт",
+  );
+  expect(plainPreview("# Глава\n* пункт *важный*\n> цитата")).toBe("Глава. пункт важный цитата");
+  expect(plainPreview("до 90 %. ## Суть источника\nПогрешность нормируется")).toBe(
+    "до 90 %. Суть источника. Погрешность нормируется",
+  );
+  expect(plainPreview("| Марка | Цена |\n|---|---|\n| А1 | 5 |")).toBe("Марка Цена А1 5");
 });

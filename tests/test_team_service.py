@@ -58,11 +58,12 @@ def test_every_mcp_tool_has_a_rule(tmp_path):
 
 
 def test_rule_totals(tmp_path):
-    """Итоги таблицы — те, что записаны в плане; новая строка меняет их осознанно."""
+    """Итоги таблицы — те, что записаны в плане; новая строка, открытая на сервере команды, меняет их осознанно.
+    Закрытые там строки (off) не считаются: их прибавляет каждая работа своей службы."""
     roles = [access.NAMES[access.HTTP[op].role] for op in _ops(_app(tmp_path))]
-    assert {r: roles.count(r) for r in set(roles)} == {"none": 7, "reader": 55, "member": 21, "admin": 33, "off": 174}
+    assert {r: roles.count(r) for r in set(roles) - {"off"}} == {"none": 13, "reader": 72, "member": 22, "admin": 49}
     tools = [access.NAMES[rule.role] for rule in access.TOOLS.values()]
-    assert {r: tools.count(r) for r in set(tools)} == {"reader": 14, "member": 11, "off": 15}
+    assert {r: tools.count(r) for r in set(tools) - {"off"}} == {"reader": 14, "member": 11}
 
 
 def test_unknown_route_and_missing_rule_are_refused():
@@ -168,8 +169,9 @@ ROW_WRITE = [("POST", f"{V1}/submit", {}), ("POST", f"{V1}/records/move", {"refs
              ("POST", f"{V1}/tasks", {"kind": "parse"})]
 ROW_REVIEW = [("POST", f"{V1}/review/items/{uuid.UUID(int=1)}/resolve", {"outcome": "confirmed"}),
               ("POST", f"{V1}/review/enqueue", {"ref": "atm:x", "reason": "audit"})]
-ROW_TEAM = [("GET", f"{V1}/team/members", None), ("POST", f"{V1}/team/invitations", {"role": "reader"}),
-            ("GET", f"{V1}/team/invitations", None), ("GET", f"{V1}/team/log", None)]
+# участнику список участников и приглашений — свои строки (test_team_invites_service); администратору — всё
+ROW_TEAM = [("PUT", f"{V1}/team/settings", {"pass_on": False}), ("POST", f"{V1}/team/invitations", {"role": "reader"}),
+            ("GET", f"{V1}/team/authors", None), ("GET", f"{V1}/team/log", None)]
 ROW_ADMIN = [("PUT", f"{V1}/packs/mine/templates/sensor", {}), ("POST", f"{V1}/crystals", {"name": "Отдел"}),
              ("POST", f"{V1}/bundles/import", {"upload_id": "nope", "dry_run": False}),
              ("PUT", f"{V1}/updates", {"auto": False}), ("POST", f"{V1}/folders", {"path": "Новая"})]
@@ -365,6 +367,13 @@ def test_a_readmit_invitation_and_a_repeat_preview_match_the_contract(server_, w
     assert joined.status_code == 201
     seen = contract.check(client.post(f"{V1}/join/preview", json=body, headers=ORIGIN), "/join/preview", "post")
     assert seen["repeat"] is True and seen["role"] == "reader" and seen["device"] is True
+
+
+def test_the_preview_for_the_login_by_key_names_no_crystal(server_, world, kb):
+    """read-7 keys-people-4: without a link or a code nobody learns the name or the id of the crystal."""
+    client = server_()
+    seen = contract.check(client.post(f"{V1}/join/preview", json={"key": True}), "/join/preview", "post")
+    assert "crystal" not in seen and "join_key" in seen["features"]
 
 
 def test_join_answers_are_the_same_for_every_wrong_code(server_, world, kb):
@@ -651,7 +660,7 @@ def test_person_only_routes_refuse_a_model(server_, world, method, url, body):
 
 @pytest.mark.parametrize("method, url", [
     ("GET", f"{V1}/team/log/"), ("HEAD", f"{V1}/team/log"), ("GET", f"{V1}/team/%6Cog"),
-    ("GET", f"{V1}/team/members/"), ("OPTIONS", f"{V1}/team/log"), ("GET", f"{V1}//team/log"),
+    ("GET", f"{V1}/team/authors/"), ("OPTIONS", f"{V1}/team/log"), ("GET", f"{V1}//team/log"),
 ])
 def test_path_variants_still_need_the_role(server_, world, method, url):
     """Слэш на конце, HEAD, OPTIONS, закодированный путь, двойной слэш — ни один не обходит роль: ответ — отказ
@@ -662,12 +671,14 @@ def test_path_variants_still_need_the_role(server_, world, method, url):
     assert not (response.status_code == 200 and "entries" in response.text)
 
 
-def test_a_member_neither_sees_nor_deletes_invitations(server_, world, kb):
+def test_a_member_neither_sees_nor_deletes_invitations_of_others(server_, world, kb):
+    """Участник видит и удаляет только свои приглашения: чужое для него — как несуществующее (404)."""
     client = server_()
     made = team.invite(kb, role="reader")
-    for method in ("GET", "DELETE"):
-        url = f"{V1}/team/invitations" + (f"/{made['id']}" if method == "DELETE" else "")
-        assert refused(client.request(method, url, headers=auth(world, "member")))
+    listed = client.get(f"{V1}/team/invitations", headers=auth(world, "member"))
+    assert listed.status_code == 200 and listed.json()["invitations"] == []
+    gone = client.delete(f"{V1}/team/invitations/{made['id']}", headers=auth(world, "member"))
+    assert gone.status_code == 404 and code(gone) == "not_found"
     assert any(i["id"] == made["id"] for i in team.invitations(kb)["invitations"])
 
 

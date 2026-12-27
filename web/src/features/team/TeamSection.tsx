@@ -4,23 +4,48 @@
 // works on the team server itself and through the member's own amemo (TeamPlace). What a role may see follows the
 // server's role table: a member who is not an administrator sees only their own devices.
 import { Button } from "@heroui/react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { type ReactNode, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { data, api as http } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { TeamInvitationMade, TeamMember, TeamRole, TeamToken } from "../../api/queries/team";
+import { aboutApi } from "../../api/queries/team";
+import type { TeamInvitesApi } from "../../api/queries/teamInvites";
 import { type TeamApi, type TeamPlace, teamApi } from "../../api/queries/teamSection";
 import { formatDate } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
-import { PillSelect } from "../../ui/PillSelect";
 import { RegionState } from "../../ui/RegionState";
 import { RelativeTime } from "../../ui/RelativeTime";
+import { Select } from "../../ui/Select";
 import { useCopy } from "../../ui/useCopy";
+import { usePeopleOn } from "../people/store";
+import { Switch } from "../settings/Row";
+import { settingsWindow } from "../settings/store";
+import { TeamAsks } from "./Asks";
 import { Confirm } from "./Confirm";
+import {
+  AiToken,
+  CopyOf,
+  DeviceFor,
+  InvitedBy,
+  inUse,
+  limitError,
+  MyInvited,
+  RemoveMember,
+  RevokeDevice,
+  rolesUpTo,
+  ServerOlder,
+  tokenIcon,
+  useTeamSettings,
+  WhoInvites,
+} from "./Invites";
+import { NewIds } from "./NewIds";
 import { roleName, teamError } from "./words";
 import "./i18n/load";
+import "../crystals/about/i18n/load";
 import "./team-dialogs.css";
 
 const ROLES: TeamRole[] = ["reader", "member", "admin"];
@@ -47,22 +72,73 @@ export function TeamSection({
   device?: string | null;
 }) {
   const { t } = useTranslation();
+  const qc = useQueryClient();
   const api = useMemo(() => teamApi(place), [place]);
   const admin = role === "admin";
+  // «Токены» и «Кто приглашает»: an older server has no /team/settings — no new buttons, «Сервер старее.»
+  const invites = useTeamSettings(place);
+  const fresh = !invites.older;
+  const refresh = () => void qc.invalidateQueries({ queryKey: ["team"] });
   return (
     <div className="teamsec">
+      {admin && invites.held && <CopyOf api={invites.api} place={place} held={invites.held} />}
+      {admin && <TeamAsks place={place} />}
       {admin ? (
-        <Members api={api} place={place} me={me} device={device} />
+        <Members api={api} place={place} me={me} device={device} invites={invites} />
       ) : (
         <>
-          <p className="teamsec__note">{t("team.section.members_admin_only")}</p>
-          <OwnDevices api={api} place={place} me={me} device={device} />
+          {invites.passOn ? (
+            <Invited api={api} place={place} me={me} />
+          ) : (
+            <p className="teamsec__note">{t("team.section.members_admin_only")}</p>
+          )}
+          <OwnDevices api={api} place={place} me={me} device={device} invites={invites} />
         </>
       )}
-      {admin && <Invitations api={api} place={place} />}
+      {admin && <NewIds api={api} place={place} />}
+      {admin && fresh && <Outside api={api} place={place} />}
+      {admin && invites.known && <WhoInvites api={invites.api} place={place} passOn={invites.passOn} />}
+      {(admin || invites.passOn) && <Invitations api={api} place={place} role={role} />}
+      {fresh ? <AiToken api={invites.api} onMade={refresh} /> : <ServerOlder />}
       {admin && <Log api={api} place={place} />}
     </div>
   );
+}
+
+/** «Чужие визитки: N» with its switch (net-13): cards members bring from other servers. A server without cards
+ * answers with an error — then there is no row. */
+function Outside({ api, place }: { api: TeamApi; place: TeamPlace }) {
+  const { t, i18n } = useTranslation();
+  const qc = useQueryClient();
+  const people = useQuery({ queryKey: key(place, "people"), queryFn: api.people, retry: false });
+  const set = useMutation({
+    mutationFn: api.setPeople,
+    onSuccess: (got) => qc.setQueryData(key(place, "people"), got),
+  });
+  if (!people.data) return null;
+  return (
+    <div className="teamsec__part">
+      <div className="teamrow">
+        <span className="teamrow__main" aria-hidden="true">
+          {t("team.section.cards_outside", { n: people.data.count.toLocaleString(i18n.language) })}
+        </span>
+        <Switch
+          label={t("team.section.cards_outside", { n: people.data.count.toLocaleString(i18n.language) })}
+          checked={people.data.brought}
+          disabled={set.isPending}
+          onChange={(on) => set.mutate(on)}
+        />
+      </div>
+    </div>
+  );
+}
+
+/** «Мои приглашённые» of a member who is not an administrator, at «Приглашают: все». */
+function Invited({ api, place, me }: { api: TeamApi; place: TeamPlace; me: string | null }) {
+  const members = useQuery({ queryKey: key(place, "members"), queryFn: api.members });
+  if (members.isPending) return <RegionState state="loading" />;
+  if (members.isError) return <Failure error={members.error} retry={() => members.refetch()} />;
+  return <MyInvited members={members.data.members} me={me} />;
 }
 
 function Failure({ error, retry }: { error: unknown; retry: () => void }) {
@@ -76,16 +152,51 @@ function Failure({ error, retry }: { error: unknown; retry: () => void }) {
   );
 }
 
+/** The owner of the crystal (net-8, «Назначить владельцем»): read from the crystal page. `known` is false when the
+ * server has no page (an older server, or a kept page built from the copy): then there is no button. */
+function useOwner(place: TeamPlace) {
+  const qc = useQueryClient();
+  const page = useQuery({
+    queryKey: key(place, "about"),
+    queryFn: async () =>
+      place.kind === "server"
+        ? data(await http.GET("/about"))
+        : data(await http.GET("/crystals/{id}/about", { params: { path: { id: place.crystal } } })),
+    retry: false,
+  });
+  const set = useMutation({
+    mutationFn: async (uid: string) =>
+      place.kind === "server"
+        ? data(await http.PUT("/about/owner", { body: { uid } }))
+        : aboutApi.owner(place.crystal, uid),
+    onSuccess: (fresh) => {
+      qc.setQueryData(key(place, "about"), (old: object | undefined) => ({ ...old, ...fresh }));
+      if (place.kind === "remote") void qc.invalidateQueries({ queryKey: ["crystal-about", place.crystal] });
+      void qc.invalidateQueries({ queryKey: ["team"] });
+    },
+  });
+  const p = page.data as
+    | { hash?: string | null; owner?: { uid?: string; name?: string | null } | null }
+    | undefined;
+  return {
+    known: !!p && (p.hash != null || p.owner != null),
+    uid: p?.owner?.uid ?? null,
+    set,
+  };
+}
+
 function Members({
   api,
   place,
   me,
   device,
+  invites,
 }: {
   api: TeamApi;
   place: TeamPlace;
   me: string | null;
   device?: string | null;
+  invites: ReturnType<typeof useTeamSettings>;
 }) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
@@ -93,7 +204,25 @@ function Members({
   const tokens = useQuery({ queryKey: key(place, "tokens-all"), queryFn: () => api.tokens(true) });
   const [removing, setRemoving] = useState<TeamMember | null>(null);
   const [failure, setFailure] = useState("");
+  // «Люди» (net-4): the link opens the section of the own app; a server page has none
+  const peopleOn = usePeopleOn();
+  const owner = useOwner(place);
+  const [newOwner, setNewOwner] = useState<string | null>(null);
   const refresh = () => void qc.invalidateQueries({ queryKey: ["team"] });
+  const makeOwner = async (m: TeamMember) => {
+    setFailure("");
+    try {
+      await owner.set.mutateAsync(m.uid);
+      setNewOwner(
+        t("about.new_owner", {
+          name: m.name ?? m.agent,
+          date: new Date().toLocaleDateString(i18n.language, { day: "numeric", month: "long" }),
+        }),
+      );
+    } catch (e) {
+      setFailure(teamError(e, t) || errorText(e, t("region.offline")));
+    }
+  };
   if (members.isPending) return <RegionState state="loading" />;
   if (members.isError) return <Failure error={members.error} retry={() => members.refetch()} />;
   const active = members.data.members.filter((m) => !m.removed_at);
@@ -114,7 +243,21 @@ function Members({
 
   return (
     <section className="teamsec__part" aria-label={t("team.section.members")}>
-      <h4 className="teamsec__head">{t("team.section.members")}</h4>
+      <h4 className="teamsec__head">
+        {t("team.section.members")}
+        {peopleOn && (
+          <IconButton
+            icon="team"
+            label={t("team.section.people")}
+            onPress={() => settingsWindow.open("people")}
+          />
+        )}
+      </h4>
+      {newOwner && (
+        <p className="teamsec__note" role="status">
+          {newOwner}
+        </p>
+      )}
       <ul className="teamsec__list">
         {active.map((m) => {
           const last = m.role === "admin" && admins === 1;
@@ -128,15 +271,18 @@ function Members({
                     {m.uid === me && <span className="cryrow__badge">{t("team.section.you")}</span>}
                   </span>
                   <span className="teamrow__meta">
+                    {owner.uid === m.uid && <>{t("about.owner", { name: m.name ?? m.agent })} · </>}
                     {t("team.section.joined", { date: formatDate(m.joined_at, i18n.language) })}
                     {m.as_author != null && <> · {t("team.section.as_author", { count: m.as_author })}</>}
                     {m.as_author != null && m.as_author_name && (
                       <>, {t("team.section.before", { name: m.as_author_name })}</>
                     )}
+                    <InvitedBy member={m} />
                   </span>
                 </span>
                 <span className="cryrow__acts">
-                  <PillSelect
+                  <Select
+                    look="pill"
                     label={t("team.section.role_of", { name: m.name ?? m.agent })}
                     value={m.role}
                     onChange={(v) => void setRole(m, v)}
@@ -146,7 +292,15 @@ function Members({
                         {roleName(t, r)}
                       </option>
                     ))}
-                  </PillSelect>
+                  </Select>
+                  {owner.known && m.role === "admin" && owner.uid !== m.uid && (
+                    <IconButton
+                      icon="shield"
+                      label={t("about.make_owner")}
+                      isDisabled={owner.set.isPending}
+                      onPress={() => void makeOwner(m)}
+                    />
+                  )}
                   <IconButton
                     icon="cross"
                     label={last ? t("team.section.last_admin") : t("team.section.remove")}
@@ -161,8 +315,21 @@ function Members({
                 own={m.uid === me}
                 me={me}
                 device={device}
+                current={inUse(tokens.data?.tokens, device)}
+                invites={invites}
                 onChange={refresh}
               />
+              {m.uid !== me && !invites.older && (
+                <DeviceFor
+                  api={invites.api}
+                  member={m.uid}
+                  tokens={byPerson.get(m.uid) ?? []}
+                  listed={tokens}
+                  onMade={refresh}
+                >
+                  {(made) => <Made made={made} note={t("team.section.add_device_note")} />}
+                </DeviceFor>
+              )}
             </li>
           );
         })}
@@ -174,15 +341,14 @@ function Members({
       )}
       <Removed api={api} gone={members.data.members.filter((m) => m.removed_at)} onMade={refresh} />
       {removing && (
-        <Confirm
-          title={t("team.section.remove_title", { name: removing.name ?? removing.agent })}
-          text={t("team.section.remove_text", { name: removing.name ?? removing.agent })}
-          action={t("team.section.remove")}
+        <RemoveMember
+          api={invites.api}
+          member={removing}
+          members={members.data.members}
+          invites={invites}
+          refresh={() => members.refetch()}
           onClose={() => setRemoving(null)}
-          run={async () => {
-            await api.remove(removing.uid);
-            refresh();
-          }}
+          onDone={refresh}
         />
       )}
     </section>
@@ -246,6 +412,8 @@ function Devices({
   own,
   me,
   device,
+  current,
+  invites,
   onChange,
 }: {
   api: TeamApi;
@@ -253,6 +421,9 @@ function Devices({
   own: boolean;
   me: string | null;
   device?: string | null;
+  /** The token in use (inUse); undefined — not known. */
+  current?: string | null;
+  invites?: { api: TeamInvitesApi; older: boolean };
   onChange: () => void;
 }) {
   const { t } = useTranslation();
@@ -265,7 +436,7 @@ function Devices({
             <li key={tk.id} className="teamrow teamrow--sub">
               <span className="teamrow__main">
                 <span className="teamrow__who">
-                  <Icon name="device" />
+                  <Icon name={tokenIcon(tk)} data-icon={tokenIcon(tk)} />
                   <span className="teamrow__name">{tk.device}</span>
                 </span>
                 <span className="teamrow__meta">
@@ -291,16 +462,17 @@ function Devices({
       )}
       {own && me && <AddDevice api={api} me={me} onMade={onChange} />}
       {revoking && (
-        <Confirm
+        <RevokeDevice
+          api={api}
+          invites={invites}
+          token={revoking}
+          tokens={tokens}
+          current={current}
           title={t("team.section.revoke_title", { device: revoking.device })}
           text={t("team.section.revoke_text")}
-          extra={revoking.id === device ? t("team.section.revoke_this") : undefined}
-          action={t("team.section.revoke")}
+          extra={revoking.id === device || revoking.current ? t("team.section.revoke_this") : undefined}
           onClose={() => setRevoking(null)}
-          run={async () => {
-            await api.revoke(revoking.id);
-            onChange();
-          }}
+          onDone={onChange}
         />
       )}
     </>
@@ -312,26 +484,42 @@ function OwnDevices({
   place,
   me,
   device,
+  invites,
 }: {
   api: TeamApi;
   place: TeamPlace;
   me: string | null;
   device?: string | null;
+  invites: { api: TeamInvitesApi; older: boolean };
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const tokens = useQuery({ queryKey: key(place, "tokens"), queryFn: () => api.tokens(false) });
   if (tokens.isPending) return <RegionState state="loading" />;
   if (tokens.isError) return <Failure error={tokens.error} retry={() => tokens.refetch()} />;
+  // own amemo (net-6): the computers of the person are one list in Profile; here stay only the sign-ins without a
+  // computer key (an older amemo, a browser) and «Добавить устройство» until net-10
+  const own = place.kind === "remote";
   return (
     <section className="teamsec__part" aria-label={t("team.section.my_devices")}>
-      <h4 className="teamsec__head">{t("team.section.my_devices")}</h4>
+      <h4 className="teamsec__head">
+        {t("team.section.my_devices")}
+        {own && (
+          <IconButton
+            icon="external"
+            label={t("team.section.computers_there")}
+            onPress={() => settingsWindow.open("profile")}
+          />
+        )}
+      </h4>
       <Devices
         api={api}
-        tokens={tokens.data.tokens.filter((tk) => !tk.revoked_at)}
+        tokens={tokens.data.tokens.filter((tk) => !tk.revoked_at && !(own && tk.key))}
         own
         me={me}
         device={device}
+        current={inUse(tokens.data.tokens, device)}
+        invites={invites}
         onChange={() => void qc.invalidateQueries({ queryKey: ["team"] })}
       />
     </section>
@@ -380,7 +568,11 @@ function AddDevice({ api, me, onMade }: { api: TeamApi; me: string; onMade: () =
       setMade(await api.invite({ member: me, hours: 24 }));
       onMade();
     } catch (e) {
-      setFailure(teamError(e, t) || errorText(e, t("region.offline")));
+      setFailure(
+        limitError(e, t, "team.section.invite_too_many") ||
+          teamError(e, t) ||
+          errorText(e, t("region.offline")),
+      );
     } finally {
       setBusy(false);
     }
@@ -404,12 +596,24 @@ function AddDevice({ api, me, onMade }: { api: TeamApi; me: string; onMade: () =
   );
 }
 
-function Invitations({ api, place }: { api: TeamApi; place: TeamPlace }) {
+function Invitations({ api, place, role: mine }: { api: TeamApi; place: TeamPlace; role: TeamRole | null }) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const list = useQuery({ queryKey: key(place, "invitations"), queryFn: api.invitations });
-  const [role, setRole] = useState<TeamRole>("member");
+  // a member who is not an administrator gives a role not above their own (at «Приглашают: все»)
+  const roles = rolesUpTo(mine);
+  const [role, setRole] = useState<TeamRole>(roles.includes("member") ? "member" : "reader");
+  // a device invitation names the member by name (the list of members, when the role may read it), else a short id
+  const members = useQuery({ queryKey: key(place, "members"), queryFn: api.members, retry: false });
+  const names = new Map((members.data?.members ?? []).map((m) => [m.uid, m.name ?? m.agent]));
   const [days, setDays] = useState("7");
+  // «Кто»: shown only when the server names authors who are not members (GET /team/authors); an administrator's
+  const authors = useQuery({
+    queryKey: key(place, "authors"),
+    queryFn: api.authors,
+    enabled: mine === "admin",
+  });
+  const [who, setWho] = useState("");
   const [made, setMade] = useState<TeamInvitationMade | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
@@ -418,10 +622,15 @@ function Invitations({ api, place }: { api: TeamApi; place: TeamPlace }) {
     setBusy(true);
     setFailure("");
     try {
-      setMade(await api.invite({ role, days: Number(days) }));
+      setMade(await api.invite({ role, days: Number(days), ...(who ? { author: who } : {}) }));
+      setWho("");
       void qc.invalidateQueries({ queryKey: ["team"] });
     } catch (e) {
-      setFailure(teamError(e, t) || errorText(e, t("region.offline")));
+      setFailure(
+        limitError(e, t, "team.section.invite_too_many") ||
+          teamError(e, t) ||
+          errorText(e, t("region.offline")),
+      );
     } finally {
       setBusy(false);
     }
@@ -432,24 +641,35 @@ function Invitations({ api, place }: { api: TeamApi; place: TeamPlace }) {
     <section className="teamsec__part" aria-label={t("team.section.invitations")}>
       <h4 className="teamsec__head">{t("team.section.invitations")}</h4>
       <div className="teamsec__invite">
-        <PillSelect
+        <Select
+          look="pill"
           label={t("team.section.invite_role")}
           value={role}
           onChange={(v) => setRole(v as TeamRole)}
         >
-          {ROLES.map((r) => (
+          {roles.map((r) => (
             <option key={r} value={r}>
               {roleName(t, r)}
             </option>
           ))}
-        </PillSelect>
-        <PillSelect label={t("team.section.invite_days")} value={days} onChange={setDays}>
+        </Select>
+        {mine === "admin" && !!authors.data?.length && (
+          <Select look="pill" label={t("team.section.who")} value={who} onChange={setWho}>
+            <option value="">{t("team.section.new_person")}</option>
+            {authors.data.map((a) => (
+              <option key={a.uid} value={a.uid}>
+                {t("team.section.author", { name: a.name ?? a.uid.slice(0, 8), count: a.records })}
+              </option>
+            ))}
+          </Select>
+        )}
+        <Select look="pill" label={t("team.section.invite_days")} value={days} onChange={setDays}>
           {DAYS.map((d) => (
             <option key={d} value={String(d)}>
               {t("team.section.days", { count: d })}
             </option>
           ))}
-        </PillSelect>
+        </Select>
         <Button size="sm" variant="ghost" isPending={busy} onPress={() => void invite()}>
           <Icon name="plus" />
           {t("team.section.invite")}
@@ -477,7 +697,7 @@ function Invitations({ api, place }: { api: TeamApi; place: TeamPlace }) {
                   <Icon name="link" />
                   <span className="teamrow__name">
                     {i.member
-                      ? t("team.section.for_device", { name: i.member.slice(0, 8) })
+                      ? t("team.section.for_device", { name: names.get(i.member) ?? i.member.slice(0, 8) })
                       : roleName(t, i.role)}
                   </span>
                 </span>
@@ -512,7 +732,23 @@ function Invitations({ api, place }: { api: TeamApi; place: TeamPlace }) {
   );
 }
 
+/** «Журнал» opens with its own button. */
 function Log({ api, place }: { api: TeamApi; place: TeamPlace }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  if (!open)
+    return (
+      <div className="teamsec__add">
+        <Button size="sm" variant="secondary" onPress={() => setOpen(true)}>
+          <Icon name="clock" />
+          {t("team.section.log")}
+        </Button>
+      </div>
+    );
+  return <LogList api={api} place={place} />;
+}
+
+function LogList({ api, place }: { api: TeamApi; place: TeamPlace }) {
   const { t, i18n } = useTranslation();
   const log = useQuery({ queryKey: key(place, "log"), queryFn: api.log });
   const members = useQuery({ queryKey: key(place, "members"), queryFn: api.members });

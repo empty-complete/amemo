@@ -10,6 +10,7 @@ on:
   schedule:
     - cron: "17 5 * * 1"          # по понедельникам: PGDG, Homebrew и образ меняются и без нас
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "docs/install-agent.md"
       - ".github/workflows/install-agent.yml"
@@ -32,9 +33,11 @@ permissions:
 jobs:
   # amemo-gate for amemo[web] (gate.yml): the helper wheel of this branch, not from PyPI
   gate:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     uses: ./.github/workflows/gate.yml
 
   web-wheel:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -57,6 +60,7 @@ jobs:
           retention-days: 7
 
   install:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     needs: [web-wheel, gate]
     name: install (${{ matrix.postgres }})
     runs-on: ${{ matrix.os }}
@@ -112,7 +116,7 @@ jobs:
           docker run -d --name amemo-db --restart unless-stopped \
             -e POSTGRES_USER=amemo -e POSTGRES_PASSWORD="$PW" -e POSTGRES_DB=amemo \
             -p 127.0.0.1:5435:5432 -v amemo-pg:/var/lib/postgresql \
-            pgvector/pgvector:0.8.1-pg18
+            pgvector/pgvector:0.8.7-pg18
           for _ in $(seq 120); do docker exec amemo-db pg_isready -h 127.0.0.1 -U amemo -d amemo && break; sleep 1; done
           docker exec amemo-db pg_isready -h 127.0.0.1 -U amemo -d amemo
           echo "DSN=postgresql://amemo:$PW@127.0.0.1:5435/amemo" >> "$GITHUB_ENV"

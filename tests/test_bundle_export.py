@@ -10,7 +10,7 @@ import pytest
 
 from ontology_support import activate_library
 
-from amemo import bundle, check, db, model_v1, records
+from amemo import bundle, check, db, lookup, model_v1, records
 from amemo.check import Proposal
 from amemo.records import Item
 from check_support import atom, entity, source_md, value
@@ -93,7 +93,9 @@ def test_record_rows_carry_current_revision_as_is(world, tmp_path):
     [src] = _rows(out / "sources.jsonl")
     assert src["revision_id"] == rev["id"] and src["position"] == 0 and src["verdict"] == "ok"
     [obj] = _rows(out / "objects.jsonl")
-    assert obj["kind"] == "file" and obj["logical_paths"] == ["заметка.md"] and obj["status"] is None
+    # П10.10: names of folders do not leave in a bundle; the object page here still has them
+    assert obj["kind"] == "file" and "logical_paths" not in obj and obj["status"] is None
+    assert lookup.get_object(pg, obj["id"])["logical_paths"] == ["заметка.md"]
     assert f"obj:{obj['id']}" == rev["payload"]["sources"][0]["object"]
     model_v1.ObjectRecord.model_validate({k: v for k, v in obj.items() if k != "status"})
 
@@ -325,13 +327,26 @@ def test_export_changes_nothing_and_is_repeatable(world, tmp_path, store):
     assert {k: v for k, v in a.items() if k != "created_at"} == {k: v for k, v in b.items() if k != "created_at"}
 
 
-def test_with_files_store_error_is_bundle_error(world, tmp_path):
+def test_with_files_a_store_that_is_away_is_bundle_error(world, docs, tmp_path, monkeypatch):
+    from amemo import objects
     from amemo.ocfl_store import ObjectStore
     pg, refs = world
+    (docs / "заметка.md").unlink()                      # its place is read before the store
+    monkeypatch.setattr(objects, "volume_away", lambda *_args: True)
     with pytest.raises(bundle.BundleError, match="is not copied from the store"):
         bundle.export(pg, store=ObjectStore(tmp_path / "empty"), folder=tmp_path / "b",
                       selection=bundle.Selection(refs=(refs["@m"],)), agent=PERSON, with_files=True)
     assert not (tmp_path / "b").exists()
+
+
+def test_with_files_a_file_that_is_not_here_is_left_out_and_named(world, docs, tmp_path):
+    from amemo.ocfl_store import ObjectStore
+    pg, refs = world
+    (docs / "заметка.md").unlink()
+    manifest = bundle.export(pg, store=ObjectStore(tmp_path / "empty"), folder=tmp_path / "b",
+                             selection=bundle.Selection(refs=(refs["@m"],)), agent=PERSON, with_files=True)
+    assert manifest["warnings"] == ["1 files are not here and are left out: заметка.md v1"]
+    assert not list((tmp_path / "b" / "objects" / "sha256").iterdir())
 
 
 def test_inspect_requires_every_part(world, tmp_path):
