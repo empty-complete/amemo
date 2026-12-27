@@ -1,5 +1,6 @@
 import {
   agentName,
+  dayText,
   effortTitle,
   formatSize,
   formatValue,
@@ -99,4 +100,22 @@ test("signs that only look like Markdown stay, its marks go", () => {
     "до 90 %. Суть источника. Погрешность нормируется",
   );
   expect(plainPreview("| Марка | Цена |\n|---|---|\n| А1 | 5 |")).toBe("Марка Цена А1 5");
+});
+
+test("день другого года назван с годом, и все дни на экране идут отсюда", () => {
+  const now = new Date();
+  const old = new Date(now.getFullYear() - 1, 4, 12);
+  expect(dayText(new Date(now.getFullYear(), 4, 12), "ru")).toBe("12 мая");
+  expect(dayText(old, "ru", { month: "short" })).toContain(String(old.getFullYear()));
+  expect(dayText("no date", "ru")).toBe("Invalid Date");
+  const sources = import.meta.glob(["../**/*.{ts,tsx}", "!../**/*.test.{ts,tsx}", "!./format.ts"], {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  }) as Record<string, string>;
+  expect(Object.keys(sources).length).toBeGreaterThan(200);
+  // a day and a month written out without a year elsewhere: last year would look like this one
+  const noYear = /day: "numeric"(?![^;]*year:)/;
+  const bare = Object.keys(sources).filter((file) => noYear.test(sources[file] ?? ""));
+  expect(bare).toEqual([]);
 });

@@ -5,6 +5,7 @@ import { Button } from "@heroui/react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../../api/client";
+import { dayText } from "../../../ui/format";
 import { type Computer, type Identity, keyError, withWindow } from "./api";
 import { KeyDialog } from "./KeyDialog";
 import { RevokeComputer, type RevokeResult } from "./RevokeComputer";
@@ -31,9 +32,7 @@ export function Computers({
   if (rows.length === 0) return null;
   const date = (at?: string | null) => {
     const d = at ? new Date(at) : null;
-    return d && !Number.isNaN(d.getTime())
-      ? new Intl.DateTimeFormat(i18n.language, { day: "numeric", month: "long" }).format(d)
-      : "";
+    return d && !Number.isNaN(d.getTime()) ? dayText(d, i18n.language) : "";
   };
   const name = (c: Computer) => c.label || c.key.slice(0, 4);
   // the name is whatever that computer called itself: only the same code on both screens shows it is one's own

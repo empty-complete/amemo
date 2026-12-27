@@ -18,6 +18,7 @@ import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
 import { q } from "../../api/queries";
 import { type TeamPeople, teamApi } from "../../api/queries/teamSection";
+import { dayText } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
 import { RegionState } from "../../ui/RegionState";
 import { shownId } from "../settings/identity/api";
@@ -46,7 +47,7 @@ import "./i18n/load";
 import "./people.css";
 
 const day = (iso: string | null | undefined, lang: string) =>
-  iso ? new Date(`${iso}T00:00:00`).toLocaleDateString(lang, { day: "numeric", month: "long" }) : "";
+  iso ? dayText(`${iso}T00:00:00`, lang) : "";
 
 function Label({ page }: { page: Page }) {
   const { t } = useTranslation();

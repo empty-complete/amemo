@@ -4,7 +4,7 @@ import type { TFunction } from "i18next";
 import { ApiError, errorText } from "../../api/errors";
 import type { VersionLine, VersionNode, VersionPerson } from "../../api/queries/versions";
 import { i18n } from "../../app/i18n";
-import { agentName, writerTitle } from "../../ui/format";
+import { agentName, dayText, writerTitle } from "../../ui/format";
 
 type T = TFunction | ((key: string, o?: Record<string, unknown>) => string);
 const tt = (t: T) => t as TFunction;
@@ -48,14 +48,8 @@ export function personSpoken(t: T, who: VersionPerson | null | undefined, lang: 
 /** A short date: «21 дек.», with the year only when it is not this year; with time «21 дек., 14:02». */
 export function shortDate(at: string | null | undefined, lang: string, withTime = false): string {
   if (!at) return "";
-  const d = new Date(at);
-  const en = lang.startsWith("en");
-  return new Intl.DateTimeFormat(en ? "en" : "ru", {
-    day: "numeric",
-    month: "short",
-    ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}),
-    ...(withTime ? { hour: "2-digit", minute: "2-digit" } : {}),
-  }).format(d);
+  const time = withTime ? ({ hour: "2-digit", minute: "2-digit" } as const) : {};
+  return dayText(at, lang.startsWith("en") ? "en" : "ru", { month: "short", ...time });
 }
 
 const CODES = new Set([

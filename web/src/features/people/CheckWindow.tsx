@@ -3,6 +3,7 @@
 import { Button } from "@heroui/react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
+import { dayText } from "../../ui/format";
 import { shownId } from "../settings/identity/api";
 import type { PersonPage } from "./api";
 import { CopyId } from "./CopyId";
@@ -11,8 +12,7 @@ import "./people.css";
 
 type Claim = NonNullable<PersonPage["claim"]>;
 
-const day = (iso: string, lang: string) =>
-  new Date(`${iso}T00:00:00`).toLocaleDateString(lang, { day: "numeric", month: "long" });
+const day = (iso: string, lang: string) => dayText(`${iso}T00:00:00`, lang);
 
 export function CheckWindow({
   claim,

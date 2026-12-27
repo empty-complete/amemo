@@ -2,11 +2,13 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../../mocks/node";
+import { dayOf } from "../../../test/day";
 import { renderWithApp } from "../../../test/render";
 import { FarRecord } from "./FarRecord";
 import ru from "./i18n/ru.json";
 
 const F = ru.far;
+const OPENED = dayOf("2026-12-21T10:00:00Z");
 const ID = "0190a4b2-7c3d-7e5f-8a9b-0c1d2e3f4a5b";
 const WIRE = "0190a4b2-7c3d-7e5f-8a9b-0c1d2e3f4a5c";
 const MINE = "atm:0190a4b2-7c3d-7e5f-8a9b-0c1d2e3f4a5d";
@@ -39,7 +41,7 @@ test("a record just read has no strip; a kept one without connection says the da
   first.unmount();
   server.use(record(shown("no_connection")));
   await renderWithApp(<FarRecord crystal={ID} wire={WIRE} />);
-  expect(await screen.findByText("от 21 декабря · Нет связи")).toBeInTheDocument();
+  expect(await screen.findByText(`от ${OPENED} · Нет связи`)).toBeInTheDocument();
 });
 
 test("the page shows the text of the record once, its sources and its files", async () => {
@@ -111,11 +113,11 @@ test("a file the server does not give says so beside its name", async () => {
 test("gone, closed and never opened say so", async () => {
   server.use(record(shown("gone")));
   const a = await renderWithApp(<FarRecord crystal={ID} wire={WIRE} />);
-  expect(await screen.findByText("Записи там больше нет · от 21 декабря")).toBeInTheDocument();
+  expect(await screen.findByText(`Записи там больше нет · от ${OPENED}`)).toBeInTheDocument();
   a.unmount();
   server.use(record(shown("closed")));
   const b = await renderWithApp(<FarRecord crystal={ID} wire={WIRE} />);
-  expect(await screen.findByText("Доступ закрыт · от 21 декабря")).toBeInTheDocument();
+  expect(await screen.findByText(`Доступ закрыт · от ${OPENED}`)).toBeInTheDocument();
   b.unmount();
   server.use(record(shown("no_connection", false)));
   await renderWithApp(<FarRecord crystal={ID} wire={WIRE} />);
