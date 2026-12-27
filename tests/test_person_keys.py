@@ -383,3 +383,56 @@ def test_an_id_another_uid_presented_first_waits_and_is_not_accepted_by_time(kb,
                (timedelta(days=days, hours=1), uuid.UUID(str(eve)), x.id))
     assert person_keys.accept_by_time(kb, crystal) == 1
     assert state_of(kb, anna, x.id) == "bound" and state_of(kb, eve, x.id) == "waiting"
+
+
+# --- второй компьютер ---
+
+def test_a_presented_computer_changes_the_mark_and_counts_as_vouched_only_after_the_signature(kb, world):
+    """Первый компьютер читает расклад по keys_mark: ключ второго, пришедший без подписи, меняет её («Ноутбук ваш?»),
+    но заверенным не считается, пока подписи нет."""
+    anna, who = world["member"], Who(33)
+    uid, crystal = uuid.UUID(anna["uid"]), sync_docs.team_crystal(kb)
+    put(kb, anna, who)
+    before = person_keys.server_mark(kb, uid, crystal)
+    put(kb, anna, who, who.person(uid, 1), n=1)
+    presented = person_keys.server_mark(kb, uid, crystal)
+    assert presented != before and not person_keys.vouched(kb, who.id, who.computer(1).id())
+    assert person_keys.mine(kb, uid, crystal)["keys_mark"] == presented
+    put(kb, anna, who, who.vouch(1), n=1)
+    assert person_keys.server_mark(kb, uid, crystal) not in (before, presented)
+    assert person_keys.vouched(kb, who.id, who.computer(1).id())
+
+
+def test_live_counts_the_other_computers_that_can_still_vouch(kb, world):
+    """live — другие открытые токены человека с заверенным ключом или ещё без ключа; токен для AI не считается."""
+    anna, who = world["member"], Who(34)
+    uid, first = uuid.UUID(anna["uid"]), uuid.UUID(anna["token_id"])
+    put(kb, anna, who)
+    second = uuid.UUID(team.join(kb, team.invite(kb, member=uid, actor=uid)["code"], uid=anna["uid"],
+                                 device="phone")["token_id"])
+    team.agent_token(kb, uid, "helper", token=first)
+
+    def live(token):
+        return person_keys.mine(kb, uid, sync_docs.team_crystal(kb), token)["live"]
+    assert live(second) == 1 and live(first) == 1
+    kb.execute("UPDATE access_token SET key = %s WHERE id = %s", (who.computer(1).id(), second))
+    assert live(first) == 0                        # его ключ не заверен: заверить другой он не может
+    team.revoke_token(kb, str(first), actor=uid)
+    assert live(second) == 0
+
+
+@pytest.mark.parametrize("ids,computers,want", [
+    ([("a", "bound"), ("b", "waiting")], [("a", "Рабочий", True, False)], ("a", "Рабочий")),
+    ([("a", "barred"), ("b", "waiting")], [("a", "Рабочий", True, False), ("b", "Дача", True, False)], ("b", "Дача")),
+    ([("a", "bound")], [("a", "Старый", True, True), ("a", "Рабочий", True, False)], ("a", "Рабочий")),
+    ([("a", "bound")], [("a", None, True, False)], ("a", None)),
+    ([("a", "barred")], [("a", "Рабочий", True, False)], (None, "Рабочий")),
+    ([("a", "replaced")], [], (None, None)),
+])
+def test_the_question_names_an_id_that_counts_and_its_vouched_computer(ids, computers, want):
+    """«Ваш id сделан на «Рабочий». Это вы?»: отклонённый и заменённый id не предлагаются — «Да» не показывается."""
+    name = {"a": Who(35).id, "b": Who(36).id, None: None}
+    got = {"ids": [{"id": name[i], "state": s} for i, s in ids],
+           "computers": [{"id": name[i], "key": "k", "label": label, "signed": signed,
+                          "cancelled": AT if cancelled else None} for i, label, signed, cancelled in computers]}
+    assert person_keys._asked(got) == (name[want[0]], want[1])

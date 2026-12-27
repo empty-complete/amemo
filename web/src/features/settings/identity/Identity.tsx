@@ -24,6 +24,7 @@ import "./i18n/load";
 import "./identity.css";
 
 type Open = null | "save" | "words" | "enter" | "new";
+type Ask = NonNullable<Shown["asks"]>[number];
 
 export function Identity() {
   const { t, i18n } = useTranslation();
@@ -55,6 +56,16 @@ export function Identity() {
     onError: (e) => {
       if (isStale(e)) void qc.invalidateQueries({ queryKey: IDENTITY });
     },
+  });
+  // «Это вы?» — «Да» (net-6): the id the question showed becomes the id of this computer without its secret, and the
+  // computer with the key asks «Ноутбук ваш?»
+  const take = useMutation({
+    mutationFn: (ask: Ask) =>
+      withDoor(async () =>
+        data(await api.POST("/identity/id", { body: { crystal: ask.crystal, id: ask.id ?? "", yes: true } })),
+      ),
+    onSuccess: (next) => settle(next, ""),
+    onError: () => void qc.invalidateQueries({ queryKey: IDENTITY }),
   });
   if (me.isError)
     return (
@@ -89,6 +100,9 @@ export function Identity() {
     no_work: t("identity.no_work"),
   };
   const menu = state === "open" || state === "locked" || state === "absent";
+  // a server that names no id to say «Да» to (declined there, an older record) leaves «Ввести» and «Сделать новый»
+  const asked = (me.data.asks ?? []).find((a) => a.id && a.shown);
+  const failed = state === "none" ? (take.error ?? make.error) : null;
   const elsewhere =
     (me.data.asks ?? []).length > 0 ||
     (make.error instanceof ApiError && make.error.code === "key_elsewhere");
@@ -142,8 +156,18 @@ export function Identity() {
           )}
           {state === "none" && elsewhere && (
             <>
-              <span className="muted">{t("identity.elsewhere")}</span>
-              <Button size="sm" onPress={() => setOpen("enter")}>
+              <span className="muted">
+                {asked?.name ? t("statusbar.point.made_on", { name: asked.name }) : t("identity.elsewhere")}
+              </span>
+              {asked && (
+                <>
+                  <code>{asked.shown}</code>
+                  <Button size="sm" isPending={take.isPending} onPress={() => take.mutate(asked)}>
+                    {t("identity.yes")}
+                  </Button>
+                </>
+              )}
+              <Button size="sm" variant={asked ? "ghost" : "primary"} onPress={() => setOpen("enter")}>
                 {t("identity.enter")}
               </Button>
               <Button size="sm" variant="ghost" isPending={make.isPending} onPress={() => make.mutate(true)}>
@@ -189,7 +213,7 @@ export function Identity() {
         </span>
       </div>
       <span role="status" className="muted settings__note">
-        {copy.message || note || (make.error ? keyError(make.error, t) : "")}
+        {copy.message || note || (failed ? keyError(failed, t) : "")}
       </span>
       <Computers
         me={me.data}
@@ -199,7 +223,7 @@ export function Identity() {
           setOpen("new");
         }}
       />
-      <AddComputer />
+      <AddComputer keyState={state} />
       <DoorCode />
       {open === "save" && (
         <SaveKey shown={shown} locked={state === "locked"} onClose={() => setOpen(null)} onSaved={settle} />

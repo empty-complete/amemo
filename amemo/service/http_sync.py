@@ -74,7 +74,8 @@ async def sync_keys(request: Request) -> JSONResponse:
     principal = _team(request)
     from .. import person_keys
     return JSONResponse(await _sync_call(request, lambda conn: person_keys.mine(
-        conn, principal.person, sync_docs.team_crystal(conn))), headers={"Cache-Control": "no-store"})
+        conn, principal.person, sync_docs.team_crystal(conn), principal.token_id)),
+        headers={"Cache-Control": "no-store"})
 
 
 async def sync_keys_put(request: Request) -> JSONResponse:
@@ -321,10 +322,26 @@ async def remotes_key(request: Request) -> JSONResponse:
 
 
 async def pair_link(request: Request) -> JSONResponse:
-    """«Добавить компьютер» (net-10): one link for every connected crystal; the answer is not kept (no-store)."""
-    session.person_only(request, "adding a computer")
-    from .. import pair
-    made = await _call(request, lambda conn: pair.make(conn, agent=request.state.agent))
+    """«Добавить компьютер» (net-10): {window, opener?} → one link for every connected crystal; the answer is not kept
+    (no-store). The link opens every cloud crystal of this person for a day, so a key that is saved (locked) or is on
+    another computer (absent) has to be opened first. The secret itself is not used and not in the link."""
+    from .. import identity, keyfile, pair
+    from . import http_identity
+    from .http_v1 import _body
+    http_identity._person(request, "adding a computer")
+    body = await _body(request)
+    http_identity._window(request, body, "link")
+    agent, state = request.state.agent, request.app.state.settings.state
+
+    def run(conn):
+        try:
+            if keyfile.settle(conn, state, identity.ensure(conn, agent))["state"] in ("locked", "absent"):
+                keyfile.opened(state, body.get("opener"))
+        except keyfile.KeyfileError as e:
+            raise http_identity._problem(e) from None
+        return pair.make(conn, agent=agent)
+    made = await _call(request, run)
+    http_identity._windows(request).spend(body["window"])
     return JSONResponse(made, headers={"Cache-Control": "no-store"})
 
 

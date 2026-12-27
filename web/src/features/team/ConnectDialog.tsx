@@ -264,6 +264,8 @@ export function ConnectDialog({
       const done = await remoteApi.pair(link);
       setPaired(done);
       refreshTeam(qc);
+      // the link gives this computer the name and the id of the first one
+      void qc.invalidateQueries({ queryKey: ["identity"] });
     } catch (e) {
       fail(e);
     } finally {
@@ -514,14 +516,19 @@ export function ConnectDialog({
                             ? "team.pair.no_link"
                             : c.state === "waits"
                               ? "team.pair.waits"
-                              : "team.pair.closed",
+                              : c.state === "other_id"
+                                ? "team.pair.other_id"
+                                : "team.pair.closed",
                         { crystal: c.name ?? c.crystal.slice(0, 8) },
                       )}
                     </li>
                   ))}
                 </ul>
               )}
-              {paired && !paired.crystals.some((c) => c.state === "connected") && (
+              {paired?.crystals.some((c) => c.state === "other_id") && (
+                <p className="teamdlg__note">{t("team.error.identity_remote")}</p>
+              )}
+              {paired && !paired.crystals.some((c) => c.state === "connected" || c.state === "other_id") && (
                 <p className="teamdlg__note">{t("team.pair.new_link")}</p>
               )}
               {page && (

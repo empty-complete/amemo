@@ -92,13 +92,15 @@ def doc(label: str, **extra) -> dict:
     return {"kind": "document", "label": {"ru": label}, **extra}
 
 
-def connect(server_kb, http, conn, tmp_path, who: str, *, role: str = "member") -> Member:
-    """Клиент: своя база, человек who, участник сервера с тем же uid, подключённый кристалл с синхронизацией."""
+def connect(server_kb, http, conn, tmp_path, who: str, *, role: str = "member", code: str | None = None,
+            device: str | None = None) -> Member:
+    """Клиент: своя база, человек who, участник сервера с тем же uid, подключённый кристалл с синхронизацией.
+    code — код приглашения (устройства: второй компьютер того же uid); без него — обычное с ролью role."""
     db.prepare(conn)
     agent = f"person:{who}"
     me = identity.show(conn, agent)
-    joined = team.join(server_kb, team.invite(server_kb, role=role)["code"], name=me["name"], uid=me["uid"],
-                       device=f"{who}-laptop")
+    joined = team.join(server_kb, code or team.invite(server_kb, role=role)["code"], name=me["name"], uid=me["uid"],
+                       device=device or f"{who}-laptop")
     crystal = team.crystal(server_kb)
     conn.execute("INSERT INTO remote (id, name, url, token, token_id, crystal, crystal_name, role, member, state) "
                  "VALUES (%s, 'team', 'http://127.0.0.1:8767', %s, %s, %s, %s, %s, %s, 'connected')",

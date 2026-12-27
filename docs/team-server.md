@@ -526,7 +526,7 @@ doubles after failures, up to 15 minutes), right after an edit and on `amemo rem
 After the server is restored from a backup or rebuilt, a member's amemo stops exchanging (`revoked` after a restore,
 because a restore revokes every device token; `history_changed` or `other_server` after a rebuild) and keeps its copy
 untouched; connect the crystal again (`amemo remote add` with a device
-invitation).
+invitation; after a rebuild see [A server made again from a bundle](#a-server-made-again-from-a-bundle)).
 
 ## Working as a team
 
@@ -635,16 +635,30 @@ the statement on the server (`PUT /api/v1/about/moved`; anyone reads it without 
 Each member's amemo remembers the owner's id from the first page that names it and never takes another id from a
 later page. Only a statement signed by that id, about this crystal, with a larger number and an `https://` address
 counts. Then the crystal's row in Settings shows «Кристалл переехал: <host>» · «Перейти». Nothing moves by itself.
-«Перейти» opens the connect window on the new address. The member needs an invitation from the new server (until
-sign-in by key comes) and «Попросите приглашение» says so. The copy keeps its connection row and its unsent edits, and
-the token of the old address is never sent to the new one. If the old address is already silent, a member can press
-«Новый адрес» under the row and paste the address the owner sent: the statement is read there and checked the same way.
-The same field takes the text under «Заявление» itself; then nobody is asked. A crystal kept in brief has «Новый адрес»
-at any time and stays in brief at the new address.
+«Перейти» signs in at the new address with the key of the computer, so one press is enough. A server that does not
+know the key opens the connect window on the new address, and «Попросите новую ссылку» (Ask for a new link) says what
+to do. The copy keeps its connection row and its unsent edits, and the token of the old address is never sent to the
+new one. If the old address is already silent, a member can press «Новый адрес» under the row and paste the address the
+owner sent: the statement is read there and checked the same way. The same field takes the text under «Заявление»
+itself; then nobody is asked. A crystal kept in brief has «Новый адрес» at any time and stays in brief at the new
+address.
 
 Name another owner only after the move. The amemo of a member who joined before keeps the id of the first owner, so it
 does not accept a statement of the new one, and the new owner sees no «Новый адрес». Such members connect to the new
 address with an invitation.
+
+### A server made again from a bundle
+
+A server set up from an exported bundle holds the records, but none of the old members and devices. So nobody is let in
+by themselves, and one crystal link brings everybody back:
+
+1. The owner sets up the server, imports the bundle and makes one crystal link («Ссылки» on «О кристалле»,
+   `POST /api/v1/about/links`), then sends it to all members.
+2. A member pastes the link into the window that «Перейти» or «Подключить кристалл» opens and presses «Попросить».
+3. An administrator answers in «Заявки»: «Принять». A person whose records the bundle holds comes back there as
+   «Называет себя автором 128 записей», because the bundle alone proves nothing about them; «Это автор» lets them in.
+4. The member presses «Подключить» and answers «Это кристалл «…», созданный заново?» (Is this the same crystal, made
+   again?). After the yes the new copy comes from the server, and the old one stays readable with everything in it.
 
 One record that two servers hold (one bundle on both, or a record published into a second crystal with the mark
 «Отметка: есть и в кристалле …») is one row in a member's amemo while the texts are equal; different texts show both

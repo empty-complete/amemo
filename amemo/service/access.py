@@ -338,7 +338,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/identity"): DEV, ("PATCH", f"{V}/identity"): DEV, ("POST", f"{V}/identity/adopt"): DEV,
     # личный ключ (net-5, amemo/service/http_identity.py): секрет есть только в своём amemo — на сервере этих путей нет
     **{("POST", f"{V}/identity/{end}"): LOC
-       for end in ("window", "make", "save", "saved", "words", "words/check", "enter", "new",
+       for end in ("window", "make", "id", "save", "saved", "words", "words/check", "enter", "new",
                    "computers/{key}/mine", "computers/{key}/revoke")},
     # «Люди» (net-4, amemo/service/http_people.py): решения человека о других живут только в своём amemo
     ("GET", f"{V}/people"): LOC, ("GET", f"{V}/people/{{who}}"): LOC, ("PATCH", f"{V}/people/{{who}}"): LOC,

@@ -184,6 +184,7 @@ and search counts and removes copies. A backup with files: **About this crystal*
 - **Your own id.** Settings → Profile → **Private key** → **Make**: the id and the key are made here, without signing
   up. Save the key to a password-protected file and write down the 12 words; it never goes to a server. On a second
   computer press **Enter key**, or **Add computer** on the first one: that link joins all cloud crystals for a day.
+  Then the first computer asks **Is “Laptop” yours?** — answer **Yes**.
 - **A lost key.** Only you have your private key. **New key** gives a new id for new records; old ones do not change.
   **Revoke** under **Computers** closes a computer that is not yours any more.
 - **Directory of people.** Settings → **People**: who wrote in the cloud crystals of this computer. **My name for

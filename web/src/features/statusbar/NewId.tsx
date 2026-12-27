@@ -72,7 +72,8 @@ export function NewId() {
 }
 
 /** № 1 «Ноутбук ваш?»: a computer of this person on a server that this id has not vouched for; the answer is in the
- * Profile row. */
+ * Profile row. The second computer comes while this window is open, so the Profile is read again every minute (not
+ * where it is refused: the page of a server). */
 export function MinePoint() {
   const { t } = useTranslation();
   const me = useQuery({
@@ -80,6 +81,7 @@ export function MinePoint() {
     queryFn: async () => data(await api.GET("/identity")),
     retry: false,
     staleTime: 60_000,
+    refetchInterval: (query) => (query.state.status === "error" ? false : 60_000),
   });
   const ask = (me.data?.computers ?? []).find((c) => c.state === "ask");
   useEffect(() => {
@@ -99,7 +101,7 @@ export function MinePoint() {
 }
 
 /** № 1 «Ваш id сделан на «Рабочий». Это вы?»: a server already names an id of this person made on another computer,
- * and this one has no key; the answer («Ввести ключ» or «Сделать новый») is in the Profile row. */
+ * and this one has no key; the answer («Да», «Ввести» or «Сделать новый») is in the Profile row beside the full id. */
 export function MadeOnPoint() {
   const { t } = useTranslation();
   const me = useQuery({

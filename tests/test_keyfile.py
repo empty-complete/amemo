@@ -11,6 +11,7 @@ import uuid
 from pathlib import Path
 
 import pytest
+from psycopg.types.json import Jsonb
 
 import contract
 from amemo import backup, identity, keyfile, keys
@@ -625,7 +626,7 @@ def test_enter_through_the_service_writes_only_with_yes(start, kb):
     assert contract.check(done, "/identity/enter", "post")["identity"]["key"]["state"] == "open"
 
 
-IDENTITY_POSTS = ("window", "make", "save", "saved", "words", "words/check", "enter", "new")
+IDENTITY_POSTS = ("window", "make", "id", "save", "saved", "words", "words/check", "enter", "new", "computers/link")
 
 
 def test_a_model_an_agent_header_and_a_token_get_403_on_every_identity_address(start, kb, tmp_path):
@@ -934,7 +935,7 @@ IDENTITY_POSTS_BODY = {"for": "save", "window": "x"}
 
 
 def test_key_addresses_are_closed_on_a_service_open_to_the_network_without_tokens(start, kb):
-    """N5B-ACC-1: служба без токенов не на loopback (--no-auth): восемь POST /identity/* — 403 local_only."""
+    """N5B-ACC-1: служба без токенов не на loopback (--no-auth): каждый POST /identity/* — 403 local_only."""
     person = start({"AMEMO_HOST": "0.0.0.0"}, person=True)
     assert person.get(f"{V1}/identity").status_code == 200
     for end in IDENTITY_POSTS:
@@ -974,3 +975,84 @@ def test_make_refuses_while_a_server_names_an_id_of_this_person_unless_anyway(st
     assert kb.execute("SELECT count(*) FROM person_key WHERE person = %s AND state = 'own'", (uid,)).fetchone()[0] == 0
     made = contract.check(person.post(f"{V1}/identity/make", json={"anyway": True}), "/identity/make", "post")
     assert made["key"]["state"] == "open"
+
+
+# --- второй компьютер: id без секрета («Ваш id сделан на «Ноутбуке». Это вы?» — «Да») ---
+
+def asked(kb, id_, name="Ноутбук") -> str:
+    """Вопрос сервера, как его оставляет обмен (person_keys._send); ответ — id кристалла."""
+    crystal = str(uuid.uuid4())
+    kb.execute("INSERT INTO meta (key, value) VALUES (%s, %s)",
+               (f"keys_ask:{crystal}", Jsonb({"ids": [id_], "id": id_, "computers": [name]})))
+    return crystal
+
+
+def test_take_gives_the_id_without_the_secret_and_never_over_an_own_key(kb, state, me):
+    """net-6: id другого компьютера — свой, секрета здесь нет (absent); свой другой id не меняется никогда."""
+    asked(kb, other_id())
+    assert keyfile.take(kb, state, me, other_id()) is True
+    shown = keyfile.view(kb, state, me)
+    assert shown["id"] == other_id() and shown["key"]["state"] == "absent" and shown["asks"] == []
+    assert own_rows(kb) == [(other_id(), "own")]
+    person = doc(state)["person"]
+    assert "secret" not in person and person["locked"] is None and doc(state)["computer"]["id"]
+    assert keyfile.take(kb, state, me, other_id()) is False            # тот же id — уже взят
+    for id_, code in ((other_id(8), "key_exists"), ("не id", "bad_request")):
+        with pytest.raises(keyfile.KeyfileError) as refused:
+            keyfile.take(kb, state, me, id_)
+        assert refused.value.code == code
+    assert doc(state)["person"]["id"] == other_id()
+
+
+def test_the_words_open_the_key_of_a_taken_id(kb, state, me):
+    """absent — не тупик: слова или файл того же id кладут секрет и сюда."""
+    keyfile.take(kb, state, me, other_id())
+    keyfile.enter(kb, state, PERSON, me, {"words": keyfile.to_words(bytes([7]) * 16)}, yes=True)
+    shown = keyfile.view(kb, state, me)
+    assert shown["id"] == other_id() and shown["key"]["state"] == "open"
+
+
+def test_yes_takes_exactly_the_id_that_was_shown(start, kb):
+    """Сервер один id сюда не ставит: до «Да» ключа нет; id не из вопроса и чужой кристалл — отказ, ничего не
+    записано."""
+    person = start(person=True)
+    crystal = asked(kb, other_id())
+    seen = contract.check(person.get(f"{V1}/identity"), "/identity", "get")
+    assert seen["key"]["state"] == "none"
+    assert seen["asks"] == [{"kind": "made_on", "crystal": crystal, "name": "Ноутбук", "id": other_id(),
+                             "shown": keys.shown(other_id())}]
+    for body, status, code in (({"crystal": crystal, "id": other_id()}, 400, "bad_request"),
+                               ({"crystal": crystal, "id": other_id(8), "yes": True}, 409, "changed"),
+                               ({"crystal": str(uuid.uuid4()), "id": other_id(), "yes": True}, 404, "not_found")):
+        problem(person.post(f"{V1}/identity/id", json=body), status, code, "/identity/id", "post")
+    assert person.get(f"{V1}/identity").json()["key"]["state"] == "none"
+    body = {"crystal": crystal, "id": other_id(), "yes": True}
+    taken = contract.check(person.post(f"{V1}/identity/id", json=body), "/identity/id", "post")
+    assert taken["id"] == other_id() and taken["key"]["state"] == "absent" and taken["asks"] == []
+
+
+def test_the_link_for_a_second_computer_wants_a_window_and_the_password_of_a_saved_key(start, kb, monkeypatch):
+    """net-10: ссылка на день открывает все облачные кристаллы человека, поэтому сохранённый ключ просит пароль."""
+    from amemo import pair
+
+    monkeypatch.setattr(pair, "make", lambda conn, *, agent, opener=None: {
+        "link": "amemo-add:e30", "expires_at": "2026-12-28T10:00:00+00:00", "crystals": []})
+    person = start(person=True)
+    state, uid, path = person.app.state.settings.state, identity.ensure(kb, PERSON), "/identity/computers/link"
+    keyfile.make(kb, state, uid)
+
+    def link(**body):
+        return person.post(f"{V1}{path}", json=body)
+    problem(link(), 403, "window", path, "post")
+    problem(link(window=window(person, "save")), 403, "window", path, "post")
+    w = window(person, "link")
+    made = link(window=w)                                          # ключ открыт — пароля ещё нет
+    assert made.headers["cache-control"] == "no-store"
+    assert contract.check(made, path, "post")["link"] == "amemo-add:e30"
+    problem(link(window=w), 403, "window", path, "post")           # окно потрачено
+    document = keyfile.save_document(kb, state, uid, "Анна", PASSWORD)
+    keyfile.saved(kb, state, uid, document, PASSWORD)
+    w = window(person, "link")
+    problem(link(window=w), 400, "bad_request", path, "post")
+    problem(link(window=w, opener={"password": OTHER}), 400, "wrong_password", path, "post")
+    assert contract.check(link(window=w, opener={"password": PASSWORD}), path, "post")["link"] == "amemo-add:e30"

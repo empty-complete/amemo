@@ -78,7 +78,6 @@
     "revoke": "Отозвать",
     "is_yours": "{{name}} ваш?",
     "waits_for": "{{name}} · этот · ждёт: {{other}}",
-    "gone": "Компьютера больше нет",
     "closed": "Доступ закрыт",
     "revoked_at": "отозван {{date}}",
     "offline": "ждёт связи: {{crystal}}",

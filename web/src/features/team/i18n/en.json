@@ -312,6 +312,7 @@
       "no_link": "{{crystal}}: no connection",
       "waits": "{{crystal}}: waits for the first computer",
       "closed": "{{crystal}}: access closed",
+      "other_id": "{{crystal}}: another id",
       "new_link": "A new link is needed."
     },
     "ask": {
@@ -347,6 +348,6 @@
       "readmit": "Readmit",
       "uid": "id: {{id}}"
     },
-    "ask_invite": "Ask for an invitation"
+    "ask_invite": "Ask for a new link"
   }
 }

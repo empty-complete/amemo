@@ -22,7 +22,8 @@ from .http_v1 import _body
 from .server import loopback
 
 NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
-PURPOSES = ("save", "words", "enter", "new", "revoke", "mine", "moved")   # moved — «Подписать» новый адрес (net-17)
+# moved — «Подписать» новый адрес (net-17); link — «Добавить компьютер» (net-10, http_sync.pair_link)
+PURPOSES = ("save", "words", "enter", "new", "revoke", "mine", "moved", "link")
 
 
 def _windows(request: Request) -> keyfile.Windows:
@@ -134,6 +135,24 @@ async def make(request: Request) -> JSONResponse:
         return _whole(c, a, keyfile.make(c, s, u))
     result = await _run(request, "making a private key", run)
     return JSONResponse(result, headers=NO_STORE)
+
+
+async def take(request: Request) -> JSONResponse:
+    """«Ваш id сделан на «Ноутбуке». Это вы?» — «Да» (person_keys.answer): {crystal, id, yes: true}. id — тот, что
+    стоял в вопросе: если сервер назвал уже другой, ответ 409 changed и ничего не записано."""
+    _person(request, "answering about your id")
+    body = await _body(request)
+    if body.get("yes") is not True:
+        raise problems.Problem(400, "bad_request", "yes: true is required")
+
+    def operation(conn, state, agent, uid, name):
+        from .. import person_keys
+        try:
+            person_keys.answer(conn, state, uid, body.get("crystal"), body.get("id"))
+        except person_keys.KeysRefused as e:
+            raise problems.Problem(e.status, e.code, str(e)) from None
+        return _whole(conn, agent, keyfile.view(conn, state, uid))
+    return JSONResponse(await _run(request, "answering about your id", operation), headers=NO_STORE)
 
 
 async def save(request: Request) -> Response:
@@ -285,6 +304,7 @@ async def mine_computer(request: Request) -> JSONResponse:
 ROUTES = [
     Route(f"{API}/identity/window", open_window, methods=["POST"]),
     Route(f"{API}/identity/make", make, methods=["POST"]),
+    Route(f"{API}/identity/id", take, methods=["POST"]),
     Route(f"{API}/identity/save", save, methods=["POST"]),
     Route(f"{API}/identity/saved", saved, methods=["POST"]),
     Route(f"{API}/identity/words", words, methods=["POST"]),

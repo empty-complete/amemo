@@ -71,6 +71,23 @@ test("a server names an id of this person: «Ключ на другом комп
   expect(await within(region).findByText("не сохранён")).toBeInTheDocument();
 });
 
+test("«Это вы?» — the name, the id and one «Да»: the id is of this computer now, its key stays there", async () => {
+  const user = userEvent.setup();
+  const crystal = "0193b000-0000-7000-8000-00000000c001";
+  const shown = shownId(SAMPLE_IDS.file);
+  keyMock.asks = [{ kind: "made_on", crystal, name: "Рабочий", id: SAMPLE_IDS.file, shown }];
+  const region = await profile();
+  const row = await keyRow(region);
+  expect(await within(row).findByText("Ваш id сделан на «Рабочий». Это вы?")).toBeInTheDocument();
+  expect(within(row).getByText(shown)).toBeInTheDocument();
+  expect(within(row).getByRole("button", { name: "Ввести" })).toBeInTheDocument();
+  expect(db.key.state).toBe("none"); // nothing is taken before the press
+  await user.click(within(row).getByRole("button", { name: "Да" }));
+  expect(await within(region).findByText("не на этом компьютере")).toBeInTheDocument();
+  expect(within(region).getByText(shown)).toBeInTheDocument();
+  expect(keyMock.sent).toEqual([{ path: "id", body: { crystal, id: SAMPLE_IDS.file, yes: true } }]);
+});
+
 test("«Сохранить»: short and different passwords are refused here, the file is written, then «сохранён»", async () => {
   Object.assign(db.key, { state: "open", id: SAMPLE_IDS.made });
   const written = picker("write");

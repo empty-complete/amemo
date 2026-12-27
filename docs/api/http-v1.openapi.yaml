@@ -1616,7 +1616,7 @@ paths:
               type: object
               required: [for]
               properties:
-                for: { type: string, enum: [save, words, enter, new, revoke, mine, moved] }
+                for: { type: string, enum: [save, words, enter, new, revoke, mine, moved, link] }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [window], properties: { window: { type: string } } } } } }
         "400": { $ref: "#/components/responses/Problem" }
@@ -1640,6 +1640,31 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /identity/id:
+    post:
+      tags: [session]
+      operationId: takeId
+      summary: "«Your id was made on “Laptop”. Is this you?» — «Yes» (net-6): the id a cloud crystal named (asks) becomes the id of this computer without its secret (key absent), and the key of this computer goes to the servers under that id unsigned; the computer with the key signs it after its own question. id — the one shown in the question: the server names another one now — 409 changed, nothing is written; no question of this crystal — 404 not_found; a key is here already — 409 key_exists. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [crystal, id, "yes"]
+              properties:
+                crystal: { type: string }
+                id: { type: string }
+                "yes": { type: boolean, const: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Identity" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
         "503": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -6007,7 +6032,7 @@ paths:
     post:
       tags: [sync]
       operationId: pairRemotes
-      summary: "«Добавить компьютер», the second computer (net-10): the link amemo-add:… of the first computer; every crystal of it joins in turn by its device invitation (the uid of the link is taken with the first one), a row for each; the first exchanges start in the background. 400 bad_link — not such a link. Only the person signed in to the app. Off on a team server"
+      summary: "«Добавить компьютер», the second computer (net-10): the link amemo-add:… of the first computer; every crystal of it joins in turn by its device invitation (the uid of the link is taken with the first one), a row for each; a computer without a key takes the id of the link too (key absent, waits for the first computer); other_id — a connected crystal knows this computer under another id, the invitation is not spent; the first exchanges start in the background. 400 bad_link — not such a link. Only the person signed in to the app. Off on a team server"
       requestBody:
         required: true
         content: { application/json: { schema: { type: object, required: [link], properties: { link: { type: string, maxLength: 9000 } } } } }
@@ -6029,7 +6054,7 @@ paths:
                       properties:
                         crystal: { type: string }
                         name: { type: [string, "null"] }
-                        state: { type: string, enum: [connected, unreachable, waits, refused] }
+                        state: { type: string, enum: [connected, unreachable, waits, refused, other_id] }
                         remote: { type: string }
                         code: { type: [string, "null"] }
         default: { $ref: "#/components/responses/Problem" }
@@ -6038,7 +6063,17 @@ paths:
     post:
       tags: [session]
       operationId: computersLink
-      summary: "«Добавить компьютер», the first computer (net-10): a device invitation for this person on every connected crystal for 24 hours, put into one link amemo-add:…; a crystal without a connection goes in without a code. The answer is not kept (no-store). 409 nothing_connected. Only the person signed in to the app. Off on a team server"
+      summary: "«Добавить компьютер», the first computer (net-10): a device invitation for this person on every connected crystal for 24 hours, put into one link amemo-add:…; a crystal without a connection goes in without a code. The link carries the public id of the person, never the secret. A saved key (locked) or a key on another computer (absent) is opened first: opener. The answer is not kept (no-store). 409 nothing_connected. Needs window. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [window]
+              properties:
+                window: { type: string, description: "The one-time value of POST /identity/window" }
+                opener: { $ref: "#/components/schemas/KeyOpener" }
       responses:
         "200":
           description: OK
@@ -6059,6 +6094,10 @@ paths:
                         crystal: { type: string }
                         name: { type: [string, "null"] }
                         state: { type: string, enum: [ready, unreachable, closed] }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
   /remotes/finish:
@@ -8936,6 +8975,7 @@ components:
               join: { type: string }
         statements: { type: array, items: { $ref: "#/components/schemas/SignedEnvelope" } }
         public: { type: object, additionalProperties: { type: string } }
+        live: { type: integer, description: "Other computers of the person that can still vouch for a new one: live tokens, not for AI, whose key is vouched or not presented yet. 0 — a new computer makes a new key itself (absent on an older server)" }
         keys_mark: { type: string }
     TeamIds:
       type: object
@@ -8992,7 +9032,7 @@ components:
         pass_on: { type: boolean, description: "«Приглашают: все» (feature pass_on)" }
         key_sets: { type: array, items: { type: string }, description: "Signature sets a client may sign with (feature keys)" }
         people: { type: integer, description: "The last number of the list of business cards (feature people): a client reads the list only when it grew" }
-        keys_mark: { type: string, description: "16 characters of sha256 of the statements of the signed-in person and their states (feature keys): the same — nothing to present" }
+        keys_mark: { type: string, description: "16 characters of sha256 of the statements of the signed-in person, their states and the computers not vouched yet (feature keys): the same — nothing to present" }
         team_ids:
           type: object
           description: "Administrator only (feature keys): how many ids wait for the administrator, the last one and its name (the point «Новый id»)"
@@ -9817,12 +9857,13 @@ components:
               this: { type: boolean }
               since: { type: [string, "null"] }
               state: { type: string, enum: [this, other, ask, revoked, closed] }
+              waits_for: { type: string, description: "The computer whose «Yes» this one waits for (only of this one, not vouched yet)" }
               revoked: { type: [string, "null"] }
               waiting: { type: array, items: { type: string } }
         asks:
           type: array
-          description: "Questions about ids (net-6): made_on — a server already names an id of this person made on another computer"
-          items: { type: object, required: [kind, crystal], properties: { kind: { type: string, enum: [made_on] }, crystal: { type: string }, name: { type: [string, "null"] } } }
+          description: "Questions about ids (net-6): made_on — a server already names an id of this person made on another computer (name); id and shown — that id, for POST /identity/id; null — nothing to answer «Yes» to (declined there)"
+          items: { type: object, required: [kind, crystal], properties: { kind: { type: string, enum: [made_on] }, crystal: { type: string }, name: { type: [string, "null"] }, id: { type: [string, "null"] }, shown: { type: [string, "null"] } } }
         personal: { type: integer, description: "Personal records here (not in a crystal connected to a server): «Enter key» shows it, a server page cannot know it" }
 
     KeyOpener:

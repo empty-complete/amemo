@@ -1849,6 +1849,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/identity/id": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Your id was made on “Laptop”. Is this you?» — «Yes» (net-6): the id a cloud crystal named (asks) becomes the id of this computer without its secret (key absent), and the key of this computer goes to the servers under that id unsigned; the computer with the key signs it after its own question. id — the one shown in the question: the server names another one now — 409 changed, nothing is written; no question of this crystal — 404 not_found; a key is here already — 409 key_exists. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server */
+        post: operations["takeId"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/identity/save": {
         parameters: {
             query?: never;
@@ -5771,7 +5788,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Добавить компьютер», the second computer (net-10): the link amemo-add:… of the first computer; every crystal of it joins in turn by its device invitation (the uid of the link is taken with the first one), a row for each; the first exchanges start in the background. 400 bad_link — not such a link. Only the person signed in to the app. Off on a team server */
+        /** «Добавить компьютер», the second computer (net-10): the link amemo-add:… of the first computer; every crystal of it joins in turn by its device invitation (the uid of the link is taken with the first one), a row for each; a computer without a key takes the id of the link too (key absent, waits for the first computer); other_id — a connected crystal knows this computer under another id, the invitation is not spent; the first exchanges start in the background. 400 bad_link — not such a link. Only the person signed in to the app. Off on a team server */
         post: operations["pairRemotes"];
         delete?: never;
         options?: never;
@@ -5788,7 +5805,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Добавить компьютер», the first computer (net-10): a device invitation for this person on every connected crystal for 24 hours, put into one link amemo-add:…; a crystal without a connection goes in without a code. The answer is not kept (no-store). 409 nothing_connected. Only the person signed in to the app. Off on a team server */
+        /** «Добавить компьютер», the first computer (net-10): a device invitation for this person on every connected crystal for 24 hours, put into one link amemo-add:…; a crystal without a connection goes in without a code. The link carries the public id of the person, never the secret. A saved key (locked) or a key on another computer (absent) is opened first: opener. The answer is not kept (no-store). 409 nothing_connected. Needs window. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server */
         post: operations["computersLink"];
         delete?: never;
         options?: never;
@@ -8490,6 +8507,8 @@ export interface components {
             public: {
                 [key: string]: string;
             };
+            /** @description Other computers of the person that can still vouch for a new one: live tokens, not for AI, whose key is vouched or not presented yet. 0 — a new computer makes a new key itself (absent on an older server) */
+            live?: number;
             keys_mark: string;
         };
         TeamIds: {
@@ -8546,7 +8565,7 @@ export interface components {
             key_sets?: string[];
             /** @description The last number of the list of business cards (feature people): a client reads the list only when it grew */
             people?: number;
-            /** @description 16 characters of sha256 of the statements of the signed-in person and their states (feature keys): the same — nothing to present */
+            /** @description 16 characters of sha256 of the statements of the signed-in person, their states and the computers not vouched yet (feature keys): the same — nothing to present */
             keys_mark?: string;
             /** @description Administrator only (feature keys): how many ids wait for the administrator, the last one and its name (the point «Новый id») */
             team_ids?: {
@@ -9414,15 +9433,19 @@ export interface components {
                 since?: string | null;
                 /** @enum {string} */
                 state: "this" | "other" | "ask" | "revoked" | "closed";
+                /** @description The computer whose «Yes» this one waits for (only of this one, not vouched yet) */
+                waits_for?: string;
                 revoked?: string | null;
                 waiting?: string[];
             }[];
-            /** @description Questions about ids (net-6): made_on — a server already names an id of this person made on another computer */
+            /** @description Questions about ids (net-6): made_on — a server already names an id of this person made on another computer (name); id and shown — that id, for POST /identity/id; null — nothing to answer «Yes» to (declined there) */
             asks?: {
                 /** @enum {string} */
                 kind: "made_on";
                 crystal: string;
                 name?: string | null;
+                id?: string | null;
+                shown?: string | null;
             }[];
             /** @description Personal records here (not in a crystal connected to a server): «Enter key» shows it, a server page cannot know it */
             personal?: number;
@@ -15967,7 +15990,7 @@ export interface operations {
             content: {
                 "application/json": {
                     /** @enum {string} */
-                    for: "save" | "words" | "enter" | "new" | "revoke" | "mine" | "moved";
+                    for: "save" | "words" | "enter" | "new" | "revoke" | "mine" | "moved" | "link";
                 };
             };
         };
@@ -16020,6 +16043,41 @@ export interface operations {
             403: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             429: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    takeId: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    crystal: string;
+                    id: string;
+                    /** @constant */
+                    yes: true;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Identity"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
@@ -23928,7 +23986,7 @@ export interface operations {
                             crystal: string;
                             name?: string | null;
                             /** @enum {string} */
-                            state: "connected" | "unreachable" | "waits" | "refused";
+                            state: "connected" | "unreachable" | "waits" | "refused" | "other_id";
                             remote?: string;
                             code?: string | null;
                         }[];
@@ -23945,7 +24003,15 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The one-time value of POST /identity/window */
+                    window: string;
+                    opener?: components["schemas"]["KeyOpener"];
+                };
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -23966,6 +24032,10 @@ export interface operations {
                     };
                 };
             };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

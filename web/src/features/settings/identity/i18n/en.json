@@ -78,7 +78,6 @@
     "revoke": "Revoke",
     "is_yours": "Is “{{name}}” yours?",
     "waits_for": "{{name}} · this one · waiting for: {{other}}",
-    "gone": "This computer is gone",
     "closed": "Access closed",
     "revoked_at": "revoked {{date}}",
     "offline": "waiting for connection: {{crystal}}",

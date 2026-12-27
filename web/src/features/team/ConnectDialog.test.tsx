@@ -44,6 +44,24 @@ function serve(
   );
 }
 
+/** The link of a second computer, as the first one makes it: amemo-add:<base64url of JSON>. */
+function secondLink() {
+  const doc = {
+    v: 1,
+    uid: "u",
+    name: "Анна",
+    crystals: [
+      { url: "https://a", crystal: "c1" },
+      { url: "https://b", crystal: "c2" },
+    ],
+  };
+  const bytes = new TextEncoder().encode(JSON.stringify(doc));
+  return `amemo-add:${btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "")}`;
+}
+
 const paste = async (text: string) => {
   const field = await screen.findByLabelText(ru.team.link);
   await userEvent.click(field);
@@ -377,6 +395,27 @@ test.each([
   expect(looked).toEqual([]);
 });
 
+test("«Перейти» на сервер, созданный заново: «Попросите новую ссылку», и окно берёт ссылку на кристалл", async () => {
+  server.use(
+    http.post("/api/v1/about/look", () =>
+      HttpResponse.json({
+        crystal: { id: "01938a4c-0000-7000-8000-000000000009", name: "Кухня" },
+        about: "Ножи и рецепты",
+        topics: [],
+        records: 410,
+        link: "https://new.example.org/about#abc",
+        features: ["ask"],
+      }),
+    ),
+  );
+  await renderWithApp(<ConnectDialog moved offered="https://new.example.org" onClose={() => {}} />);
+  expect(await screen.findByText(ru.team.ask_invite)).toBeInTheDocument();
+  await paste("https://new.example.org/about#abc");
+  expect(await screen.findByText("Ножи и рецепты")).toBeInTheDocument();
+  expect(screen.queryByText(ru.team.ask_invite)).not.toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: ru.team.ask.do })).toBeInTheDocument();
+});
+
 test("закрытая ссылка на кристалл — «Ссылка закрыта»", async () => {
   server.use(
     http.post("/api/v1/about/look", () =>
@@ -405,20 +444,7 @@ test("ссылка второго компьютера: «Анна · крист
       });
     }),
   );
-  const doc = {
-    v: 1,
-    uid: "u",
-    name: "Анна",
-    crystals: [
-      { url: "https://a", crystal: "c1" },
-      { url: "https://b", crystal: "c2" },
-    ],
-  };
-  const bytes = new TextEncoder().encode(JSON.stringify(doc));
-  const link = `amemo-add:${btoa(String.fromCharCode(...bytes))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "")}`;
+  const link = secondLink();
   await renderWithApp(<ConnectDialog onClose={() => {}} />);
   await paste(link);
   expect(await screen.findByText("Анна · кристаллов: 2")).toBeInTheDocument();
@@ -427,4 +453,25 @@ test("ссылка второго компьютера: «Анна · крист
   expect(await screen.findByText("Лаборатория: подключён")).toBeInTheDocument();
   expect(screen.getByText("Кухня: нет связи")).toBeInTheDocument();
   expect(sent).toEqual([{ link }]);
+});
+
+test("этот amemo уже под другим id на том сервере: «другой id» и одна строка что делать, а не «доступ закрыт»", async () => {
+  server.use(
+    http.post("/api/v1/remotes/pair", () =>
+      HttpResponse.json({
+        name: "Анна",
+        crystals: [
+          { crystal: "c1", name: "Лаборатория", state: "other_id" },
+          { crystal: "c2", name: "Кухня", state: "other_id" },
+        ],
+      }),
+    ),
+  );
+  await renderWithApp(<ConnectDialog onClose={() => {}} />);
+  await paste(secondLink());
+  await userEvent.click(await screen.findByRole("button", { name: ru.team.connect_do }));
+  expect(await screen.findByText("Лаборатория: другой id")).toBeInTheDocument();
+  expect(screen.getByText("Кухня: другой id")).toBeInTheDocument();
+  expect(screen.getAllByText(ru.team.error.identity_remote)).toHaveLength(1);
+  expect(screen.queryByText(ru.team.pair.new_link)).not.toBeInTheDocument();
 });

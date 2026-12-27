@@ -87,6 +87,8 @@ export function Computers({
   const line = (c: Computer) => {
     switch (c.state) {
       case "this":
+        // «Да» was said here: the computer with the key answers «ваш?»
+        if (c.waits_for) return t("identity.waits_for", { name: name(c), other: c.waits_for });
         return t("identity.this_one", { name: name(c), date: date(c.since) });
       case "ask":
         return t("identity.is_yours", { name: name(c) });

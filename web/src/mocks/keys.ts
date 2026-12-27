@@ -37,7 +37,13 @@ export const keyMock = {
   /** the next answer of the address (a path after /identity/) is this refusal, once */
   refuse: {} as Record<string, { status: number; code: string; extra?: Record<string, unknown> } | undefined>,
   /** GET /identity asks (net-6): a server names an id of this person made on another computer */
-  asks: [] as { kind: "made_on"; crystal: string; name: string | null }[],
+  asks: [] as {
+    kind: "made_on";
+    crystal: string;
+    name: string | null;
+    id?: string | null;
+    shown?: string | null;
+  }[],
   /** the key file belongs to «Анна» with records under another key here: «Это вы?» */
   isYou: false,
   /** crystals in the key file: the window must not list them (net-10) */
@@ -129,6 +135,16 @@ export const keyHandlers = [
     }
     if (db.key.state !== "none") return refused(409, "key_exists");
     Object.assign(db.key, { state: "open", id: SAMPLE_IDS.made, saved: null });
+    db.save();
+    return HttpResponse.json(identityView());
+  }),
+  http.post("/api/v1/identity/id", async ({ request }) => {
+    const data = await body(request);
+    const ask = keyMock.asks.find((a) => a.crystal === data.crystal);
+    if (!ask?.id || ask.id !== data.id) return refused(409, "changed");
+    keyMock.sent.push({ path: "id", body: data });
+    keyMock.asks = [];
+    Object.assign(db.key, { state: "absent", id: ask.id, saved: null });
     db.save();
     return HttpResponse.json(identityView());
   }),
@@ -267,6 +283,23 @@ export const keyHandlers = [
     db.save();
     spend();
     return HttpResponse.json({ ...found, done: true, identity: identityView(), join: keyMock.join });
+  }),
+  http.post("/api/v1/identity/computers/link", async ({ request }) => {
+    const data = await body(request);
+    const stop = gate("link", data);
+    if (stop) return stop;
+    const { password } = (data.opener ?? {}) as { password?: string };
+    if (db.key.state === "locked" && password !== SAMPLE_PASSWORD) return refused(400, "wrong_password");
+    keyMock.windows.delete(data.window as string);
+    keyMock.sent.push({ path: "link", body: data });
+    return HttpResponse.json({
+      link: "amemo-add:eyJ2IjoxfQ",
+      expires_at: "2026-12-27T10:00:00Z",
+      crystals: [
+        { crystal: "c1", name: "Лаборатория", state: "ready" },
+        { crystal: "c2", name: "Кухня", state: "unreachable" },
+      ],
+    });
   }),
   http.post("/api/v1/identity/computers/:key/revoke", async ({ request, params }) => {
     const data = await body(request);

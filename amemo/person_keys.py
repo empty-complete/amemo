@@ -15,8 +15,9 @@
 | любой, id уже bound | добавляется компьютер, журнал key_add | — |
 | любой, id barred | отказ barred | остаётся |
 
-`keys_mark` — первые 16 знаков sha256 упорядоченного списка «утверждение|состояние» человека: сервер отдаёт его в
-GET /sync/state, своя служба помнит, на каком расклад уже сошёлся, и второй раз его не спрашивает.
+`keys_mark` — первые 16 знаков sha256 упорядоченного списка «утверждение|состояние» человека и ключей его компьютеров,
+которые ещё не заверены: сервер отдаёт его в GET /sync/state, своя служба помнит, на каком расклад уже сошёлся, и
+второй раз его не спрашивает.
 """
 from __future__ import annotations
 
@@ -173,22 +174,40 @@ def statements(conn, uid: uuid.UUID, crystal: uuid.UUID | None) -> list[dict]:
     return out
 
 
-def mark(items: Iterable[dict]) -> str:
-    """keys_mark: 16 знаков sha256 упорядоченного списка «signed|состояние»."""
-    lines = sorted(f"{s['envelope']['signed']}|{s['state']}" for s in items)
+def mark(items: Iterable[dict], asking: Iterable[str] = ()) -> str:
+    """keys_mark: 16 знаков sha256 упорядоченного списка «signed|состояние» (и asking — только у сервера)."""
+    lines = sorted([*(f"{s['envelope']['signed']}|{s['state']}" for s in items), *asking])
     return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()[:16]
 
 
+def _asking(conn, uid: uuid.UUID) -> list[str]:
+    """Компьютеры человека, которых его id ещё не заверил: утверждения о них нет, а первый компьютер должен узнать,
+    что второй пришёл («Ноутбук ваш?»), поэтому они входят в keys_mark."""
+    return [f"{id_}|{key}|asks" for id_, key in conn.execute(
+        "SELECT id, key FROM computer_key WHERE person = %s AND signed IS NULL AND cancelled IS NULL",
+        (uid,)).fetchall()]
+
+
 def server_mark(conn, uid: uuid.UUID, crystal: uuid.UUID) -> str:
-    return mark(statements(conn, uid, crystal))
+    return mark(statements(conn, uid, crystal), _asking(conn, uid))
 
 
 def _ids_of(conn, uid: uuid.UUID, crystal: uuid.UUID | None) -> list[dict]:
     return [{"id": k["id"], "state": k["state"], "since": k["since"]} for k in known(conn, uid, crystal)]
 
 
-def mine(conn, uid: uuid.UUID, crystal: uuid.UUID) -> dict:
-    """GET /api/v1/sync/keys: свои id, компьютеры, утверждения и открытые ключи."""
+def _live(conn, uid: uuid.UUID, token) -> int:
+    """Сколько других компьютеров человека ещё могут заверить новый: токен не закрыт, не для AI, и ключ его заверен и
+    не отозван или ещё не предъявлен. 0 — секрета больше нигде нет: новый компьютер делает новый ключ сам (_send)."""
+    return conn.execute(
+        "SELECT count(*) FROM access_token t WHERE t.person = %s AND t.revoked_at IS NULL AND NOT t.agent "
+        "AND t.id IS DISTINCT FROM %s AND (t.key IS NULL OR EXISTS (SELECT 1 FROM computer_key c WHERE c.key = t.key "
+        "AND c.person = t.person AND c.signed IS NOT NULL AND c.cancelled IS NULL))", (uid, token)).fetchone()[0]
+
+
+def mine(conn, uid: uuid.UUID, crystal: uuid.UUID, token=None) -> dict:
+    """GET /api/v1/sync/keys: свои id, компьютеры, утверждения и открытые ключи. token — чьим токеном спросили: live
+    считает другие."""
     items = statements(conn, uid, crystal)
     computers = []
     for key, id_, label, seen, signed, cancelled, join_signed in conn.execute(
@@ -202,7 +221,7 @@ def mine(conn, uid: uuid.UUID, crystal: uuid.UUID) -> dict:
     ids = {s["id"] for s in items} | {c["key"] for c in computers} | {c["id"] for c in computers}
     return {"ids": _ids_of(conn, uid, crystal), "computers": computers,
             "statements": [s["envelope"] for s in items], "public": publics(conn, ids),
-            "keys_mark": mark(items)}
+            "live": _live(conn, uid, token), "keys_mark": mark(items, _asking(conn, uid))}
 
 
 # --- сервер: кому верить ---
@@ -881,7 +900,8 @@ def vouch_this(conn, uid: uuid.UUID, secret: bytes, computer) -> dict:
 def send(conn, remote, transport, server_state: dict) -> dict | None:
     """Обмен с сервером с отметкой keys: свой расклад сверен с keys_mark сервера; не совпал — GET /sync/keys, затем
     PUT того, чего там нет. Своего ключа нет: сервер уже знает id этого uid — не делаем (вопрос «Ваш id сделан …»),
-    иначе ключ человека делается сам. Сбой обмен не останавливает: ключи уйдут следующим."""
+    иначе — и когда заверить этот компьютер больше некому (_lost) — ключ человека делается сам. Сбой обмен не
+    останавливает: ключи уйдут следующим."""
     from . import keyfile
 
     state = HOME[0]
@@ -922,12 +942,12 @@ def _send(conn, remote, transport, server_state: dict, state, uid: uuid.UUID) ->
         got = _call(transport, "GET", "/api/v1/sync/keys")
         if got is None:
             return None
-        if got.get("ids"):
+        if got.get("ids") and not _lost(conn, state, uid, crystal, got):
+            id_, label = _asked(got)
             with conn.transaction():
                 _take_mine(conn, uid, crystal, got)
-                _put_meta(conn, f"keys_ask:{crystal}", {"ids": [i.get("id") for i in got["ids"]],
-                                                         "computers": [c.get("label") for c in
-                                                                       got.get("computers") or []][:1]})
+                _put_meta(conn, f"keys_ask:{crystal}", {"ids": [i.get("id") for i in got["ids"]], "id": id_,
+                                                         "computers": [label]})
             return {"made": False, "ask": True}
         keyfile.make(conn, state, uid)
     with conn.transaction():
@@ -966,6 +986,29 @@ def _send(conn, remote, transport, server_state: dict, state, uid: uuid.UUID) ->
         _put_meta(conn, sent_key, {"local": local, "server": server_mark_now, "token": token})
         conn.execute("DELETE FROM meta WHERE key = %s", (f"keys_ask:{crystal}",))
     return {"sent": len(missing)}
+
+
+def _asked(got: dict) -> tuple[str | None, str | None]:
+    """О каком id спросить «Это вы?» и как назвать компьютер, где он сделан: принятый сервером id, иначе ждущий
+    (отклонённый и заменённый не называются). Компьютер — первый заверенный этим id, иначе первый с именем."""
+    ids = [i for i in got["ids"] if isinstance(i, dict) and keys.valid_id(i.get("id"))]
+    id_ = next((i["id"] for state in ("bound", "waiting") for i in ids if i.get("state") == state), None)
+    named = [c for c in got.get("computers") or [] if isinstance(c, dict) and isinstance(c.get("label"), str)]
+    first = [c for c in named if c.get("id") == id_ and c.get("signed") and not c.get("cancelled")]
+    return id_, next((c["label"] for c in [*first, *named]), None)
+
+
+def _lost(conn, state, uid: uuid.UUID, crystal: uuid.UUID, got: dict) -> bool:
+    """«Потеряно всё»: у принятого id не осталось ни одного компьютера с доступом (live 0 — администратор закрыл
+    прежние), и другой сервер о ключе не спрашивает. Сервер старше live не отдаёт — тогда вопрос, как раньше."""
+    from . import keyfile
+
+    if got.get("live") != 0 or isinstance(got.get("live"), bool) \
+            or not any(isinstance(i, dict) and i.get("state") == "bound" for i in got["ids"]):
+        return False
+    other = conn.execute("SELECT 1 FROM meta WHERE key LIKE 'keys_ask:%%' AND key <> %s LIMIT 1",
+                         (f"keys_ask:{crystal}",)).fetchone()
+    return other is None and keyfile.settle(conn, state, uid)["state"] == "none"
 
 
 def _take_mine(conn, uid: uuid.UUID, crystal: uuid.UUID, got: dict) -> None:
@@ -1029,6 +1072,7 @@ def computers(conn, state, uid: uuid.UUID, own_id: str | None) -> dict:
         "ORDER BY crystal", (uid, own_id)).fetchall()] if own_id else []
     doc = keyfile.read(state) if state is not None else None
     mine = doc["computer"]["id"] if doc else None
+    kept = (keyfile._ours(conn, doc) or {}).get("state")        # чем здесь можно подписать: open или locked
     rows = []
     if mine is not None:
         label = conn.execute("SELECT label FROM computer_key WHERE key = %s AND label IS NOT NULL LIMIT 1",
@@ -1049,17 +1093,45 @@ def computers(conn, state, uid: uuid.UUID, own_id: str | None) -> dict:
             state_ = "revoked" if csigned else "closed"
         elif closing is not None:
             state_ = "closed"                     # отозван без подписи; кристаллы closing ещё ждут связи
-        elif not signed and id_ == own_id:
-            state_ = "ask"
+        elif not signed and id_ == own_id and kept in ("open", "locked"):
+            state_ = "ask"                        # у absent подписать нечем: ответит компьютер, где ключ
         else:
             state_ = "other"
         rows.append({"key": key, "label": label, "this": False, "since": _iso(first), "state": state_,
                      "revoked": _iso(cancelled), "waiting": [names.get(c) or str(c) for c in closing or []]})
-    asks = []
-    for key, value in conn.execute("SELECT key, value FROM meta WHERE key LIKE 'keys_ask:%%'").fetchall():
-        crystal = key.split(":", 1)[1]
-        asks.append({"kind": "made_on", "crystal": crystal, "name": (value.get("computers") or [None])[0]})
+    if own_id is not None and mine is not None and kept != "open" and not vouched(conn, own_id, mine):
+        signed_by = _signed_by(conn, own_id)
+        first = next((r["label"] for r in rows if r["state"] == "other" and r["key"] in signed_by and r["label"]), None)
+        if first is not None:                        # открытый секрет подпишет себя сам, а этот ждёт «Ноутбук ваш?»
+            rows[0]["waits_for"] = first
+    asks = []                                        # есть свой id — вопрос «Это вы?» уже отвечен
+    for key, value in conn.execute("SELECT key, value FROM meta WHERE key LIKE 'keys_ask:%%' ORDER BY key"
+                                   ).fetchall() if own_id is None else []:
+        crystal, id_ = key.split(":", 1)[1], value.get("id")
+        asks.append({"kind": "made_on", "crystal": crystal, "name": (value.get("computers") or [None])[0],
+                     "id": id_, "shown": keys.shown(id_) if keys.valid_id(id_) else None})
     return {"waiting": waiting, "computers": rows, "asks": asks}
+
+
+def _signed_by(conn, id_: str) -> set[str]:
+    """Ключи компьютеров, заверенные этим id и не отозванные."""
+    return {r[0] for r in conn.execute("SELECT key FROM computer_key WHERE id = %s AND signed IS NOT NULL "
+                                       "AND cancelled IS NULL", (id_,)).fetchall()}
+
+
+def answer(conn, state, uid: uuid.UUID, crystal: Any, id_: Any, transports: dict | None = None) -> None:
+    """«Ваш id сделан на «Ноутбуке». Это вы?» — «Да»: тот id, что показан в вопросе этого кристалла, становится id
+    этого компьютера без секрета (keyfile.take), и ключ компьютера уходит на серверы неподписанным. Ничего другого
+    сервер о id сказать не может: вопрос изменился, пока окно было открыто, — changed."""
+    from . import keyfile
+
+    held = _meta(conn, f"keys_ask:{crystal}") if isinstance(crystal, str) else None
+    if held is None or not keys.valid_id(held.get("id")):
+        raise KeysRefused("no server asks about an id here", code="not_found", status=404)
+    if id_ != held["id"]:
+        raise KeysRefused("the server names another id now: look again", code="changed", status=409)
+    keyfile.take(conn, state, uid, id_)
+    _push_all(conn, transports)
 
 
 def _hostname() -> str:

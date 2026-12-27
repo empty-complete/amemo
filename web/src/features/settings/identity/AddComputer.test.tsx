@@ -1,8 +1,10 @@
 // «Добавить компьютер» (net-10): no button without a cloud crystal; the link is shown with «Скопировать», a row per
-// crystal, «нет связи» for the one without a connection.
+// crystal, «нет связи» for the one without a connection; a saved key asks «Пароль» before the link.
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { db } from "../../../mocks/db";
+import { keyMock, SAMPLE_IDS, SAMPLE_PASSWORD } from "../../../mocks/keys";
 import { server } from "../../../mocks/node";
 import { connectTeam } from "../../../mocks/team";
 import { renderWithApp } from "../../../test/render";
@@ -12,7 +14,7 @@ import ru from "./i18n/ru.json";
 const I = ru.identity;
 
 test("no cloud crystal — no «Добавить компьютер»", async () => {
-  await renderWithApp(<AddComputer />);
+  await renderWithApp(<AddComputer keyState="open" />);
   await new Promise((r) => setTimeout(r, 50));
   expect(screen.queryByRole("button", { name: I.add })).not.toBeInTheDocument();
 });
@@ -33,7 +35,7 @@ test("«Добавить компьютер» shows the link, «Скопиров
     }),
   );
   connectTeam();
-  await renderWithApp(<AddComputer />);
+  await renderWithApp(<AddComputer keyState="open" />);
   await userEvent.click(await screen.findByRole("button", { name: I.add }));
   expect(await screen.findByDisplayValue("amemo-add:eyJ2IjoxfQ")).toBeInTheDocument();
   expect(asked).toBe(1);
@@ -41,4 +43,34 @@ test("«Добавить компьютер» shows the link, «Скопиров
   expect(screen.getByText("Лаборатория")).toBeInTheDocument();
   expect(screen.getByText("Кухня: нет связи")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: I.copy })).toBeEnabled();
+});
+
+test("a saved key: «Пароль» first, a wrong one is refused, the right one goes as the opener and shows the link", async () => {
+  Object.assign(db.key, { state: "locked", id: SAMPLE_IDS.made, saved: "2026-12-24T05:02:11Z" });
+  connectTeam();
+  const user = userEvent.setup();
+  await renderWithApp(<AddComputer keyState="locked" />);
+  await user.click(await screen.findByRole("button", { name: I.add }));
+  const field = await screen.findByLabelText(I.password);
+  expect(screen.queryByRole("button", { name: I.copy })).not.toBeInTheDocument();
+  expect(keyMock.sent).toEqual([]);
+  await user.type(field, "не-тот-пароль-1");
+  await user.click(screen.getByRole("button", { name: I.next }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Пароль не подходит");
+  expect(screen.queryByDisplayValue(/^amemo-add:/)).not.toBeInTheDocument();
+  await user.clear(field);
+  await user.type(field, SAMPLE_PASSWORD);
+  await user.click(screen.getByRole("button", { name: I.next }));
+  expect(await screen.findByDisplayValue("amemo-add:eyJ2IjoxfQ")).toBeInTheDocument();
+  expect(screen.queryByLabelText(I.password)).not.toBeInTheDocument();
+  expect(keyMock.sent).toEqual([
+    { path: "link", body: expect.objectContaining({ opener: { password: SAMPLE_PASSWORD } }) },
+  ]);
+});
+
+test("a computer without the key gives no link: no button", async () => {
+  connectTeam();
+  await renderWithApp(<AddComputer keyState="absent" />);
+  await new Promise((r) => setTimeout(r, 50));
+  expect(screen.queryByRole("button", { name: I.add })).not.toBeInTheDocument();
 });

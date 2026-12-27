@@ -1,17 +1,25 @@
 """«Добавить компьютер» (net-10; spec «Доступ», «Второй компьютер»): the link of the first computer carries a device
 invitation of every connected crystal and only them; a crystal without a connection goes in without a code; the
-second computer joins every crystal and answers with one row each, a refusal of one does not stop the others."""
+second computer joins every crystal and answers with one row each, a refusal of one does not stop the others. The
+id of the link becomes the id of the second computer, without the secret (test_second_computer.py: with a server)."""
 import base64
 import json
 import uuid
 
 import pytest
+from psycopg.types.json import Jsonb
 
-from amemo import identity, ids, pair, remote, sync
+from amemo import identity, ids, keyfile, keys, pair, person_keys, remote, sync
 
 pytest_plugins = ["test_service_write"]       # фикстура kb
 
 PERSON = "person:ann"
+
+
+@pytest.fixture(autouse=True)
+def no_keys(monkeypatch):
+    """No folder of keys unless a test names one: a service started by another test leaves its own in the module."""
+    monkeypatch.setattr(person_keys, "HOME", [None])
 
 
 def _link(doc: dict) -> str:
@@ -152,3 +160,94 @@ def test_a_fresh_second_computer_takes_the_id_of_the_link_and_a_server_naming_an
     assert joins == [("https://a.example", anna)]                    # no join where another person was named
     me = identity.show(kb, PERSON)
     assert me["uid"] == anna and me["name"] == "Анна"
+
+
+# --- the id of the link ---
+
+@pytest.fixture
+def home(tmp_path, no_keys):
+    """The folder of keys of this computer, as the service names it at its start."""
+    person_keys.HOME[0] = tmp_path / "state"
+    return person_keys.HOME[0]
+
+
+def _id(n: int) -> str:
+    return keys.derive(bytes([n]) * 16, "identity").id()
+
+
+def _press(kb, *, one=lambda url, code, uid: {"name": "a"}, by_key=None, code="ca", **fields) -> list[str]:
+    """«Подключить» on a link of this person with the id _id(3); the states of its rows."""
+    crystal = {"url": "https://a.example", "crystal": str(uuid.uuid4()), "name": "A"}
+    if code:
+        crystal["code"] = code
+    link = {"v": 1, "uid": identity.show(kb, PERSON)["uid"], "name": "Анна", "id": _id(3), "crystals": [crystal],
+            **fields}
+    done = pair.connect(kb, _link(link), agent=PERSON, connect_one=one, key_one=by_key)
+    return [row["state"] for row in done["crystals"]]
+
+
+def _shown(kb, home) -> tuple[str, str | None]:
+    view = keyfile.view(kb, home, uuid.UUID(identity.show(kb, PERSON)["uid"]))
+    return view["key"]["state"], view["id"]
+
+
+def test_the_link_names_the_id_only_while_this_computer_goes_by_one(kb, home, monkeypatch):
+    _remote(kb, "lab", "https://lab.example")
+    monkeypatch.setattr(remote, "_request", lambda *a, **k: {"code": "c"})
+
+    def named():
+        return pair.decode(pair.make(kb, agent=PERSON)["link"]).get("id")
+    assert named() is None                                           # no key yet
+    made = keyfile.make(kb, home, uuid.UUID(identity.show(kb, PERSON)["uid"]))["id"]
+    assert named() == made
+    (keyfile.folder(home) / keyfile.NAME).unlink()
+    assert named() is None                                           # the key was lost: nobody here can vouch
+
+
+@pytest.mark.parametrize("fields,want", [
+    ({}, ("absent", _id(3))),
+    ({"id": None}, ("none", None)),                                   # a link of an amemo without a key
+    ({"id": "not an id"}, ("none", None)),
+    ({"uid": "0193b7c2-0000-7000-8000-0000000000a1"}, ("none", None)),  # the uid of the link was not taken here
+])
+def test_connect_takes_the_id_of_the_link_only_for_the_same_person(kb, home, fields, want):
+    assert _press(kb, **fields) == ["connected"]
+    assert _shown(kb, home) == want
+
+
+def test_a_refused_link_gives_no_id(kb, home):
+    def refused(url, code, uid):
+        raise remote.RemoteError("spent", code="invitation_invalid", status=403)
+    assert _press(kb, one=refused) == ["refused"] and _shown(kb, home) == ("none", None)
+
+
+def test_an_own_key_and_another_id_named_by_a_server_stay(kb, home):
+    kb.execute("INSERT INTO meta (key, value) VALUES (%s, %s)", (f"keys_ask:{uuid.uuid4()}", Jsonb(
+        {"ids": [_id(4)], "id": _id(4), "computers": ["Рабочий"]})))
+    _press(kb)
+    assert _shown(kb, home) == ("none", None)                        # «Ваш id сделан …» stays: two ids, one person
+    kb.execute("DELETE FROM meta WHERE key LIKE 'keys_ask:%'")
+    own = keyfile.make(kb, home, uuid.UUID(identity.show(kb, PERSON)["uid"]))["id"]
+    _press(kb)
+    assert _shown(kb, home) == ("open", own)
+
+
+def test_a_crystal_that_knows_this_computer_under_another_id_says_so(kb):
+    """Access is not closed there and a new link would answer the same: a row of its own."""
+    def other(url, code, uid):
+        raise remote.RemoteError("connected under another id", code="identity_remote", status=409)
+    assert _press(kb, one=other) == ["other_id"]
+
+
+def test_a_key_the_first_computer_has_not_vouched_for_is_not_tried(kb, home):
+    uid = uuid.UUID(identity.show(kb, PERSON)["uid"])
+    keyfile.take(kb, home, uid, _id(3))
+    tried = []
+
+    def by_key(url, crystal):
+        tried.append(url)
+        return {"name": "a"}
+    assert _press(kb, code=None, by_key=by_key) == ["waits"] and tried == []
+    kb.execute("INSERT INTO computer_key (id, key, person, signed, sig) VALUES (%s, %s, %s, 'x', '\\x00')",
+               (_id(3), person_keys.this_key(home), uid))
+    assert _press(kb, code=None, by_key=by_key) == ["connected"] and tried == ["https://a.example"]

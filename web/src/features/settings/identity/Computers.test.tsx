@@ -42,13 +42,15 @@ const rows = () => [
   },
 ];
 
-async function list(state: "open" | "locked" = "open") {
+type Rows = typeof keyMock.computers;
+
+async function list(state: "open" | "locked" = "open", change: (all: Rows) => Rows = (all) => all) {
   Object.assign(db.key, {
     state,
     id: SAMPLE_IDS.made,
     saved: state === "locked" ? "2026-12-24T10:02:00Z" : null,
   });
-  keyMock.computers = rows();
+  keyMock.computers = change(rows());
   server.use(
     http.get("*/api/v1/session", () => HttpResponse.json({ ...session, local: true, person: db.person })),
   );
@@ -100,6 +102,11 @@ test("«Повторить» on a row that waits closes the access again; a crys
   expect(await screen.findByText("Склад: закройте там")).toBeInTheDocument();
   // the password is not asked: nothing but the window goes
   expect(sent).toEqual([{ key: KEY("e"), body: { window: expect.any(String) } }]);
+});
+
+test("the second computer waits for the first one: «этот · ждёт: Ноутбук»", async () => {
+  const ul = await list("open", (all) => all.map((c) => (c.this ? { ...c, waits_for: "Ноутбук" } : c)));
+  expect(within(ul).getAllByRole("listitem")[0]).toHaveTextContent("Рабочий · этот · ждёт: Ноутбук");
 });
 
 test("«Да» on «Планшет ваш?» signs the computer", async () => {
