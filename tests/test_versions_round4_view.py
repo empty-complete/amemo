@@ -4,11 +4,12 @@ the role summary; its links are the links of all its versions, each once; nothin
 row the caller may not see. Each test fails without its fix; the id of the finding is in its name."""
 import re
 import uuid
+from types import SimpleNamespace
 
 import pytest
 
 from amemo import api, db, folders, lookup, merges, recipes, review, visibility
-from amemo.versions import actions, store, view
+from amemo.versions import actions, state, store, view
 from check_support import CHECK_PACK
 from merge_support import link
 from versions_support import SERVER, cloud_crystal, cloud_edit, head, many, my_edit, twin, write
@@ -429,6 +430,21 @@ def test_a_tag_added_only_in_the_cloud_is_one_line_of_sets_and_one_click(kb):
     assert store.summary(kb, lab)["counts"]["sets_only"] == 0
     actions.undo(kb, {"changeset": run["changeset_id"]}, agent=PERSON)
     assert all(head(kb, m)[2]["tags"] == ["старый"] for m in mine)
+
+
+def test_one_property_changed_on_both_sides_is_looked_at_not_taken_in_one_click(kb):
+    """read-21 versions-0: tags added on both sides join without a question; one property with two new values has a
+    place to choose, and «Объединить» of the whole line would only skip it."""
+    lab = cloud_crystal(kb)
+    mine = write(kb, note("Регламент", tags=["старый"]), status="verified")
+    cloud = twin(kb, mine, lab)
+    my_edit(kb, mine, {"tags": ["старый", "мой"]}, agent=PERSON)
+    cloud_edit(kb, cloud, {"tags": ["старый", "новый"]})
+    assert store.summary(kb, lab)["counts"]["sets_only"] == 1
+    for places, row in ((0, "sets_only"), (1, "look"), (None, "look")):
+        facts = SimpleNamespace(state=state.State(state.Kind.BOTH_CHANGED, places=places), unproven=False,
+                                sets_only=True, base_key="k", own=SimpleNamespace(payload={"kind": "note"}))
+        assert store.row_of(facts) == row
 
 
 def test_a_tag_added_only_here_stays_mine_newer(kb):

@@ -1448,8 +1448,8 @@ def row_of(f: PairFacts) -> str | None:
         return "sets_only" if f.sets_only and f.base_key is not None else "newer"
     if s.kind == state.Kind.OWN_GOES_ON:
         return "mine_newer"
-    if s.kind == state.Kind.BOTH_CHANGED and f.sets_only and f.base_key is not None:
-        return "sets_only"
+    if s.mergeable and f.sets_only and f.base_key is not None:
+        return "sets_only"             # one property with two new values has a place to choose: looked at
     return "look"
 
 
