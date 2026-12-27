@@ -98,14 +98,7 @@ describe("состояния", () => {
 
   test("ничто не мигает чаще трёх раз в секунду; моргание — раз в 5–7 с", () => {
     for (const look of Object.values(LOOKS)) {
-      for (const period of [
-        look.blink,
-        look.glance,
-        look.turn,
-        look.nod,
-        look.pulse,
-        look.breathe,
-      ])
+      for (const period of [look.blink, look.glance, look.turn, look.nod, look.pulse, look.breathe])
         if (period) expect(1 / period).toBeLessThan(3);
       if (look.blink) {
         expect(look.blink).toBeGreaterThanOrEqual(5);
