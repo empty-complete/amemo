@@ -35,6 +35,27 @@ type Inspect = {
  * Catalyst's memory takes no ordinary records. */
 const own = (c: Crystal) => !c.remote && c.purpose !== "catalyst";
 
+/** What did not go in as it was: said after the trial, and after the import what only the import could tell. */
+function Warnings({ list }: { list: string[] }) {
+  const { t } = useTranslation();
+  if (!list.length) return null;
+  return (
+    <>
+      <h3>{t("bundles.warnings")}</h3>
+      <ul className="issues">
+        {bundleWarnings(t, list).map((w) => (
+          <li key={w}>
+            <span className="status" data-tone="wait">
+              <Icon name="warn" />
+            </span>
+            {w}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
 /** Импорт (разд. 5.10): файл → проверка (inspect) → пробный импорт с отчётом → «Влить в кристалл». Новые записи
  * ложатся в выбранный кристалл (по умолчанию — кристалл переключателя); запись, которая уже есть, остаётся в своём. */
 export function ImportFlow() {
@@ -253,21 +274,7 @@ export function ImportFlow() {
           </p>
           {!!c(dry).skipped && <p className="muted">{t("bundles.notes_skipped", { n: c(dry).skipped })}</p>}
           {queuedN(dry) > 0 && <p>{t("bundles.queued", { n: queuedN(dry) })}</p>}
-          {!!dry.warnings?.length && (
-            <>
-              <h3>{t("bundles.warnings")}</h3>
-              <ul className="issues">
-                {bundleWarnings(t, dry.warnings).map((w) => (
-                  <li key={w}>
-                    <span className="status" data-tone="wait">
-                      <Icon name="warn" />
-                    </span>
-                    {w}
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
+          <Warnings list={dry.warnings ?? []} />
           <p className="muted">
             {dry.collisions?.length
               ? `${t("bundles.collisions")}: ${dry.collisions.length}`
@@ -294,6 +301,7 @@ export function ImportFlow() {
           </h2>
           {/* nothing went to the review queue: the next step is the crystal itself, not an empty queue */}
           {queuedN(done) > 0 && <p>{t("bundles.queued", { n: queuedN(done) })}</p>}
+          <Warnings list={(done.warnings ?? []).filter((w) => !dry?.warnings?.includes(w))} />
           <div className="editor__foot">
             {queuedN(done) > 0 ? (
               // the import stands in the window of settings: the page it leads to must not stay under it
