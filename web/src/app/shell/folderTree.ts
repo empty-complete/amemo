@@ -104,6 +104,16 @@ export function collapseAll() {
   emit();
 }
 
+/** «Новая папка» asked for outside of the tree. The tree gives the deed while the person here may make folders. */
+let make: (() => void) | null = null;
+export const folderMaker = {
+  bind(next: (() => void) | null) {
+    make = next;
+  },
+  can: () => make !== null,
+  run: () => make?.(),
+};
+
 // выбор записей в дереве: отметка у строки и пробел — добавить или снять, Shift — диапазон по порядку в панели
 let picked = new Set<string>();
 let anchor: string | null = null;

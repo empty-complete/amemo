@@ -13,9 +13,10 @@ import { useOff } from "../../features/team/off";
 import { ColumnGrip } from "../../ui/ColumnGrip";
 import { CatalystCrystal } from "../../ui/crystal/CatalystCrystal";
 import { Icon } from "../../ui/icons";
+import { useDarkTheme } from "../../ui/motion/effects";
 import { MOD_KEY } from "../../ui/platform";
 import { tabs } from "../tabs/store";
-import { useDarkTheme } from "../theme";
+import { toggleTheme } from "../theme";
 import { atButton, FrameMenu, type MenuPlace } from "./FrameMenu";
 import { findWindow } from "./find";
 import { authorOf, useLibraryAuthor, WRITERS, writersOf } from "./folderTree";
@@ -226,9 +227,9 @@ export function Sidebar({ chatOpen, onChat }: { chatOpen: boolean; onChat: () =>
 
 function ThemeRow() {
   const { t } = useTranslation();
-  const [dark, setDark] = useDarkTheme();
+  const dark = useDarkTheme();
   return (
-    <Switch className="sidebar__theme" isSelected={dark} onChange={setDark}>
+    <Switch className="sidebar__theme" isSelected={dark} onChange={toggleTheme}>
       <Icon name="theme" />
       <span>{t("menu.dark")}</span>
       <i aria-hidden="true" />

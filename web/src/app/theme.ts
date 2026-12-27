@@ -1,5 +1,3 @@
-import { useSyncExternalStore } from "react";
-
 export type Theme = "system" | "light" | "dark";
 const KEY = "amemo.theme";
 const dark = () => window.matchMedia("(prefers-color-scheme: dark)");
@@ -31,24 +29,12 @@ export function applyTheme(t: Theme) {
   } catch {
     // хранилище недоступно: выбор живёт до перезагрузки
   }
-  for (const f of subs) f();
 }
 
-const subs = new Set<() => void>();
-const subscribe = (f: () => void) => {
-  subs.add(f);
-  return () => {
-    subs.delete(f);
-  };
-};
-const seen = () => document.documentElement.dataset.theme === "dark";
-const choose = (on: boolean) => applyTheme(on ? "dark" : "light");
-/** Тёмная ли тема сейчас на экране, и нажатие: оно делает её выбором человека. */
-export const useDarkTheme = (): [boolean, (on: boolean) => void] => [
-  useSyncExternalStore(subscribe, seen),
-  choose,
-];
-export const toggleTheme = () => choose(!seen());
+/** Тёмная ли тема сейчас на экране (в компонентах — useDarkTheme). */
+export const isDark = () => document.documentElement.dataset.theme === "dark";
+/** Нажатие: увиденное меняется на другое и становится выбором человека. */
+export const toggleTheme = () => applyTheme(isDark() ? "light" : "dark");
 
 /** При «как в системе» следить за сменой темы ОС. */
 export function watchSystemTheme(): () => void {

@@ -31,9 +31,11 @@ import { failed } from "../../features/write/submitQueue";
 import { Icon } from "../../ui/icons";
 import { Window } from "../../ui/Window";
 import { asksMenu, atButton, FrameMenu, type MenuPlace, type MenuRows, underRow } from "./FrameMenu";
+import { foldColumn } from "./fold";
 import { type FolderAt, fits, pathsOf, useFolderMove, wordsOf } from "./folderMove";
 import {
   collapseAll,
+  folderMaker,
   setFolderOpen,
   treeAuthor,
   treePick,
@@ -42,6 +44,9 @@ import {
   useTreePick,
   writersOf,
 } from "./folderTree";
+import { menuStore } from "./menu";
+import { sidebarStore } from "./sidebarRail";
+import { widthNow } from "./width";
 
 type Folder = components["schemas"]["Folder"];
 type Summary = components["schemas"]["RecordSummary"];
@@ -637,6 +642,15 @@ export function Library() {
     if (path) setFolderOpen(path, true);
     setEdit({ path, crystal, mode: "child" });
   }
+  // no list: the tree is drawn anew, and with it what a new folder needs to know
+  useEffect(() => {
+    if (!person) return;
+    folderMaker.bind(() => {
+      if (widthNow() === "wide" ? sidebarStore.get() : !menuStore.get()) foldColumn();
+      addFolder(null, null);
+    });
+    return () => folderMaker.bind(null);
+  });
   async function removeFolder(path: string) {
     try {
       await folderApi.remove(path);

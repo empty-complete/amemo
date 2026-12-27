@@ -348,6 +348,12 @@ export async function landSaves(recordId: string): Promise<Landed> {
   };
 }
 
+/** Every packet that is on its way has its answer, or the service has been silent for so long. */
+export async function allSent(ms = 3000): Promise<void> {
+  const going = [...coming.values(), ...together.keys(), ...underWay.values()];
+  await Promise.race([Promise.allSettled(going), new Promise((done) => setTimeout(done, ms))]);
+}
+
 const subscribe = (fn: () => void) => {
   subs.add(fn);
   return () => subs.delete(fn);

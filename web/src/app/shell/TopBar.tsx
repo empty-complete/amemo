@@ -13,6 +13,7 @@ import { findWindow } from "./find";
 import { foldColumn } from "./fold";
 import { menuStore, useMenuOpen } from "./menu";
 import { useNewsCount } from "./news";
+import { ProgramMenu } from "./ProgramMenu";
 import { useSidebarRail } from "./sidebarRail";
 import { dragRegion, inApp, WindowControls } from "./WindowControls";
 import { useWidth } from "./width";
@@ -62,7 +63,9 @@ export function TopBar() {
   }, [width]);
   useEffect(() => {
     if (!menuOpen) return;
-    document.getElementById("sidebar")?.focus({ preventScroll: true });
+    const column = document.getElementById("sidebar");
+    // «Новая папка» opened it for its field: the focus is there already
+    if (!column?.contains(document.activeElement)) column?.focus({ preventScroll: true });
     // whatever stands over the column (a menu, a window) takes its own Escape first
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
@@ -90,7 +93,8 @@ export function TopBar() {
     >
       amemo
     </Link>,
-    <span key="menu" className="bar__dots" />,
+    // a browser on a phone has its own menu; what it lacks stands at the end of the column
+    (inApp || !slim) && <ProgramMenu key="menu" />,
   ];
   const foldButton = (
     <button

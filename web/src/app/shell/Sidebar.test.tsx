@@ -1,8 +1,11 @@
-import { act, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
 import { useState } from "react";
 import { onTestFinished } from "vitest";
 import { settingsWindow } from "../../features/settings/store";
+import session from "../../mocks/fixtures/session.json";
+import { server } from "../../mocks/node";
 import { rightsMock } from "../../mocks/rights";
 import { renderWithApp } from "../../test/render";
 import { Sidebar } from "./Sidebar";
@@ -173,4 +176,54 @@ test("строка с именем открывает настройки", async
   await userEvent.setup().click(column().getByRole("button", { name: /Профиль$/ }));
   // no place is named: «Профиль» beside the menu, on a phone the list of places
   expect(open).toHaveBeenCalledWith();
+});
+
+test("the menu «…» of a browser: no zoom, no tabs and no way out; a reader of a team server gets less", async () => {
+  const user = userEvent.setup();
+  const names = async () => {
+    await user.click(screen.getByRole("button", { name: "Меню" }));
+    const items = (await screen.findByRole("menu", { name: "Меню" })).querySelectorAll(".fmenu__name");
+    return [...items].map((item) => item.textContent);
+  };
+  const own = await renderWithApp(<TopBar />);
+  await waitFor(() => expect(own.client.getQueryData(["updates"])).toBeDefined());
+  expect(await names()).toEqual([
+    "Новая запись",
+    "Тёмная тема",
+    "Настройки",
+    "Сочетания клавиш",
+    "Обновления",
+  ]);
+  own.unmount();
+  const none = { type: "about:blank", title: "Not found", status: 404 };
+  server.use(
+    http.get("/api/v1/session", () => HttpResponse.json({ ...session, role: "reader", off: ["write"] })),
+    http.get("/api/v1/updates", () =>
+      HttpResponse.json(none, { status: 404, headers: { "content-type": "application/problem+json" } }),
+    ),
+  );
+  const theirs = await renderWithApp(<TopBar />);
+  await waitFor(() => expect(theirs.client.getQueryData(["session"])).toBeDefined());
+  expect(await names()).toEqual(["Тёмная тема", "Настройки", "Сочетания клавиш"]);
+});
+
+test("Ctrl+B folds the column, but not under the hand that writes; G and N lead to «Новое»", async () => {
+  const user = userEvent.setup();
+  const { router } = await renderWithApp(
+    <>
+      {frame}
+      <textarea aria-label="Текст" />
+    </>,
+  );
+  const nav = screen.getByRole("navigation", { name: "Разделы" });
+  const text = screen.getByRole("textbox", { name: "Текст" });
+  await user.click(text);
+  expect(fireEvent.keyDown(text, { code: "KeyB", ctrlKey: true })).toBe(true);
+  expect(nav).not.toHaveAttribute("data-rail");
+  act(() => text.blur());
+  expect(fireEvent.keyDown(document.body, { code: "KeyB", ctrlKey: true })).toBe(false);
+  expect(nav).toHaveAttribute("data-rail");
+  fireEvent.keyDown(document.body, { code: "KeyG" });
+  fireEvent.keyDown(document.body, { code: "KeyN" });
+  await waitFor(() => expect(router.state.location.pathname).toBe("/news"));
 });
