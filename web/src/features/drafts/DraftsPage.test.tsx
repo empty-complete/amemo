@@ -110,6 +110,80 @@ test("the list shows the first line, the time and the reason; another vault's dr
   expect(screen.getByText("4 черновика")).toBeVisible();
 });
 
+/** A copy on the device of a text that was being typed. */
+const typed = (id: string, text: string, updated: string, state = "typing") => ({
+  v: 1,
+  id,
+  text,
+  slot: "ru",
+  about: null,
+  updated,
+  file: `${id}.json`,
+  state,
+});
+const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+
+test("the words a crash took from the browser come back from the device", async () => {
+  const behind = { ...newQuickDraft(null, "ru"), text: "Мачта ст", homeScope: scope, updated: ago(61) };
+  localStorage.setItem(`amemo.capture:${behind.id}`, JSON.stringify(behind));
+  const drafts = [
+    typed("1".repeat(32), "Последние слова перед сбоем", ago(60)),
+    typed(behind.id, "Мачта стоит ровно", ago(60)),
+    // a saved thought is on its way to the base, and the last one is being typed in another window
+    typed("2".repeat(32), "Сохранённая мысль", ago(60), "pending"),
+    typed("3".repeat(32), "Пишется сейчас", ago(0)),
+  ];
+  server.use(http.get("*/api/v1/drafts", () => HttpResponse.json({ drafts })));
+  await renderWithApp(<DraftsOrHome />, "/drafts");
+  const lost = await draftRow("Последние слова перед сбоем");
+  expect(within(lost).getByRole("button", { name: "Запомнить" })).toBeVisible();
+  expect(screen.getByText("2 черновика")).toBeVisible();
+  await userEvent.click(
+    within(await draftRow("Мачта стоит ровно")).getByRole("button", { name: "Продолжить" }),
+  );
+  expect(await screen.findByRole("textbox", { name: "Записать мысль" })).toHaveValue("Мачта стоит ровно");
+  expect(readQuickDrafts()).toMatchObject([{ id: behind.id, text: "Мачта стоит ровно", homeScope: scope }]);
+});
+
+test("a deleted draft takes along the copy the device got after the list was read", async () => {
+  const d = draft("Удалить совсем");
+  const updated = ago(0);
+  let reads = 0;
+  let there = true;
+  server.use(
+    http.get("*/api/v1/drafts", () => {
+      reads += 1;
+      return HttpResponse.json({ drafts: there && reads > 1 ? [typed(d.id, d.text, updated)] : [] });
+    }),
+    http.delete("*/api/v1/drafts/:id", ({ request, params }) => {
+      there = !(params.id === d.id && new URL(request.url).searchParams.get("updated") === updated);
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  await renderWithApp(<DraftsOrHome />, "/drafts");
+  await userEvent.click(within(await draftRow("Удалить совсем")).getByRole("button", { name: "Удалить" }));
+  await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Удалить" }));
+  await waitFor(() => expect(there).toBe(false));
+  expect(await screen.findByText("Черновиков нет.")).toBeVisible();
+});
+
+test("a draft of an earlier session emptied at once takes along its copy on the device", async () => {
+  const updated = ago(60);
+  const dropped: unknown[] = [];
+  server.use(
+    http.get("*/api/v1/drafts", () =>
+      HttpResponse.json({ drafts: dropped.length ? [] : [typed("4".repeat(32), "Вчерашнее", updated)] }),
+    ),
+    http.delete("*/api/v1/drafts/:id", ({ request, params }) => {
+      dropped.push([params.id, new URL(request.url).searchParams.get("updated")]);
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const { field } = await continueFromList("Вчерашнее");
+  await userEvent.clear(field);
+  await waitFor(() => expect(dropped).toEqual([["4".repeat(32), updated]]));
+});
+
 test("continue opens the draft in the home capture field", async () => {
   draft("Обсудить обогрев корпуса");
   const { field } = await continueFromList("Обсудить обогрев корпуса");

@@ -7,11 +7,12 @@ import { DictationEffect } from "../../ui/motion/DictationEffect";
 import { EffectBoundary } from "../../ui/motion/EffectBoundary";
 import { effectsLevel } from "../../ui/motion/effects";
 import { settingsWindow } from "../settings/store";
-import { errorCode, speechSettings, transcribe } from "./api";
+import { errorCode, speechSettings, transcribe, warmSpeech } from "./api";
 import { pcmWav, recordingSeconds } from "./audio";
 import "./speech.css";
 
-type Phase = "idle" | "starting" | "recording" | "transcribing";
+/** failed: the last recognition did not come through; its sound is kept for «Ещё раз» until it is cancelled. */
+type Phase = "idle" | "starting" | "recording" | "transcribing" | "failed";
 
 export function DictationButton({
   onTranscript,
@@ -32,19 +33,19 @@ export function DictationButton({
   // after dictation the scene collapses back into the field for a moment before it goes
   const [closing, setClosing] = useState(false);
   const live = useRef(false);
+  const resting = phase === "idle" || phase === "failed";
   useEffect(() => {
     const now = phase === "recording" || phase === "transcribing";
     const was = live.current;
     live.current = now;
-    if (phase !== "idle") {
+    if (!resting || !was) {
       setClosing(false);
       return;
     }
-    if (!was) return;
     setClosing(true);
     const id = setTimeout(() => setClosing(false), 380);
     return () => clearTimeout(id);
-  }, [phase]);
+  }, [phase, resting]);
   // while the microphone records, the Catalyst crystal listens (its level comes from the dictation effect)
   const recording = phase === "recording";
   useEffect(() => {
@@ -55,6 +56,7 @@ export function DictationButton({
   const mic = useRef<HTMLButtonElement>(null);
   const session = useRef<AbortController | null>(null);
   const recorder = useRef<MediaRecorder | null>(null);
+  const again = useRef<() => void>(() => {});
   const callbacks = useRef({ onTranscript, onBusyChange });
   callbacks.current = { onTranscript, onBusyChange };
 
@@ -91,6 +93,38 @@ export function DictationButton({
       }
     };
     signal.addEventListener("abort", finish, { once: true });
+    // the sound lives until its text stands in the draft: a failure keeps it, and the field is free meanwhile
+    // broken: the recording ended by itself, so the person hears that the words after it are not there
+    const recognise = async (sound: Blob, broken: boolean) => {
+      setPhase("transcribing");
+      setNotice("");
+      try {
+        const text = await transcribe(await pcmWav(sound), signal);
+        if (signal.aborted) return;
+        if (text.trim()) callbacks.current.onTranscript(text);
+        if (broken) setNotice("speech_recording_failed");
+        else if (!text.trim()) setNotice("speech_no_words");
+        finish();
+      } catch (error) {
+        if (signal.aborted) return;
+        const code = errorCode(error);
+        setNotice(code);
+        if (!sound.size) {
+          finish();
+          return;
+        }
+        again.current = () => {
+          callbacks.current.onBusyChange?.(true);
+          void recognise(sound, broken);
+        };
+        recorder.current = null;
+        setPhase("failed");
+        setStream(null);
+        setInterim("");
+        callbacks.current.onBusyChange?.(false);
+        if (code === "speech_model_missing") settingsWindow.open("speech");
+      }
+    };
     setPhase("starting");
     setNotice("");
     let stream: MediaStream | undefined;
@@ -114,6 +148,7 @@ export function DictationButton({
         finish();
         return;
       }
+      void warmSpeech().catch(() => {});
       stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
       if (signal.aborted) {
         release();
@@ -136,7 +171,7 @@ export function DictationButton({
             const run = new AbortController();
             interimRun = run;
             void pcmWav(new Blob(chunks, { type: rec.mimeType }))
-              .then((wav) => transcribe(wav, run.signal))
+              .then((wav) => transcribe(wav, run.signal, true))
               .then((text) => {
                 if (!run.signal.aborted && !signal.aborted) setInterim(text.trim());
               })
@@ -165,29 +200,21 @@ export function DictationButton({
         },
         { once: true },
       );
+      // after an error the recorder hands over what it has and stops: the words said before it are recognised
+      let broken = false;
       rec.onerror = () => {
-        if (signal.aborted) return;
-        controller.abort();
-        setNotice("speech_recording_failed");
+        broken = true;
       };
-      rec.onstop = async () => {
+      rec.onstop = () => {
         clearTimeout(timer);
         dropInterim();
         release();
         if (signal.aborted) return;
-        setPhase("transcribing");
-        try {
-          const wav = await pcmWav(new Blob(chunks, { type: rec.mimeType }));
-          const text = await transcribe(wav, signal);
-          if (!signal.aborted) {
-            if (text.trim()) callbacks.current.onTranscript(text);
-            else setNotice("speech_no_words");
-          }
-        } catch (error) {
-          if (!signal.aborted) setNotice(errorCode(error));
-        } finally {
+        const sound = new Blob(chunks, { type: rec.mimeType });
+        if (broken && !sound.size) {
+          setNotice("speech_recording_failed");
           finish();
-        }
+        } else void recognise(sound, broken);
       };
       try {
         if (interimOn) rec.start(1000);
@@ -212,9 +239,9 @@ export function DictationButton({
       }
     }
   }
-  const label = t(`speech.${phase}`);
+  const label = t(`speech.${phase === "failed" ? "idle" : phase}`);
   return (
-    <span className="dictation">
+    <span className="dictation" data-busy={!resting || undefined}>
       <span className="dictation__micwrap">
         <button
           type="button"
@@ -223,7 +250,7 @@ export function DictationButton({
           title={label}
           aria-label={label}
           aria-pressed={phase === "recording"}
-          disabled={phase === "starting" || phase === "transcribing" || (disabled && phase !== "recording")}
+          disabled={phase !== "recording" && (phase !== "idle" || disabled)}
           onClick={() => (phase === "recording" ? recorder.current?.stop() : void begin())}
         >
           {phase === "recording" ? (
@@ -242,7 +269,7 @@ export function DictationButton({
           <EffectBoundary fallback={null}>
             <DictationEffect
               phase={phase === "recording" ? "recording" : "transcribing"}
-              closing={closing && phase === "idle"}
+              closing={closing && resting}
               stream={stream}
               text={interim}
               anchor={mic.current}
@@ -253,13 +280,25 @@ export function DictationButton({
       </span>
       {phase !== "idle" && (
         <>
-          <span role="status">{t(`speech.status_${phase}`)}</span>
+          <span role="status" title={phase === "failed" ? t(`speech.errors.${notice}`) : undefined}>
+            {t(`speech.status_${phase}`)}
+          </span>
+          {phase === "failed" && (
+            <button
+              type="button"
+              className="dictation__cancel"
+              disabled={disabled}
+              onClick={() => again.current()}
+            >
+              {t("speech.retry")}
+            </button>
+          )}
           <button type="button" className="dictation__cancel" onClick={cancel}>
             {t("speech.cancel")}
           </button>
         </>
       )}
-      {notice && (
+      {notice && phase !== "failed" && (
         <span role="status" className="dictation__notice">
           {t(`speech.errors.${notice}`)}
         </span>

@@ -42,7 +42,9 @@ import {
   type DeviceState,
   dropHeld,
   forgetOnDevice,
+  generationKey,
   holdOpen,
+  type Named,
   newQuickDraft,
   publicDraftText,
   publicText,
@@ -130,7 +132,6 @@ export function QuickWrite({
   const onDevice = useRef(new Set<string>());
   // the generation (updated) of each draft's last confirmed device save: a deletion names exactly that one
   const generation = useRef(new Map<string, string>());
-  const generationKey = (id: string) => `amemo.device-generation:${id}`;
   function deviceGeneration(id: string) {
     try {
       return generation.current.get(id) ?? sessionStorage.getItem(generationKey(id));
@@ -143,17 +144,21 @@ export function QuickWrite({
   // with the draft for a text without letters.
   const slotOfDraft = (d: QuickDraft, text = d.text) => textLang(text, d.lang ?? i18n.language);
 
-  function writeDevice(d: QuickDraft): Promise<boolean> {
-    if (pendingSave.current?.draft.id === d.id) {
-      clearTimeout(pendingSave.current.timer);
-      pendingSave.current = null;
-    }
+  /** The copy waiting for its moment is not written any more: another write or a deletion comes instead. */
+  function unschedule(id: string) {
+    if (pendingSave.current?.draft.id !== id) return;
+    clearTimeout(pendingSave.current.timer);
+    pendingSave.current = null;
+  }
+  /** `saved`: the records of a thought the person has saved; without it a copy of what is being typed, a draft. */
+  function writeDevice(d: QuickDraft, saved?: Named): Promise<boolean> {
+    unschedule(d.id);
     setDevice({ id: d.id, text: d.text, state: "saving" });
     // Requested, not confirmed: a deletion queued while this write runs must still follow it.
     onDevice.current.add(d.id);
     const run = deviceChain.current.then(async () => {
       try {
-        const updated = await saveOnDevice(d, slotOfDraft(d), crystalNow.current);
+        const updated = await saveOnDevice(d, slotOfDraft(d), crystalNow.current, saved);
         generation.current.set(d.id, updated);
         try {
           sessionStorage.setItem(generationKey(d.id), updated);
@@ -173,10 +178,7 @@ export function QuickWrite({
     return run;
   }
   function forgetDevice(id: string) {
-    if (pendingSave.current?.draft.id === id) {
-      clearTimeout(pendingSave.current.timer);
-      pendingSave.current = null;
-    }
+    unschedule(id);
     if (!onDevice.current.delete(id) && !deviceGeneration(id)) return;
     deviceChain.current = deviceChain.current.then(async () => {
       const saved = deviceGeneration(id);
@@ -306,10 +308,7 @@ export function QuickWrite({
     }
     staging.current = true;
     setAddingFiles(true);
-    if (pendingSave.current?.draft.id === draft.id) {
-      clearTimeout(pendingSave.current.timer);
-      pendingSave.current = null;
-    }
+    unschedule(draft.id);
     const epoch = auth.generation();
     const added: CaptureFile[] = [];
     let committed = false;
@@ -467,7 +466,17 @@ export function QuickWrite({
     }
     return [...seen.values()];
   })();
-  const structured = (d: QuickDraft) => resolveDraft(d, markKind, qc);
+  /** What the thought names, at save: its #tags; the page's context first, then the records named with @; the targets
+   * of [[links]]. A file alone names nothing. */
+  async function named(d: QuickDraft) {
+    const found = d.text.trim() ? await resolveDraft(d, markKind, qc) : { tags: [], about: [], links: [] };
+    const about = [...new Set([d.about, ...found.about].filter((ref): ref is string => !!ref))];
+    return { ...found, about };
+  }
+  /** Again after a failed write, as it was meant: a thought already sent is not a text being typed. */
+  async function retryDevice(d: QuickDraft) {
+    await writeDevice(d, d.delivery === "unconfirmed" ? await named(d) : undefined);
+  }
   async function submit(copy: "ordinary" | "public") {
     if (
       !draft ||
@@ -492,12 +501,15 @@ export function QuickWrite({
     if (!persist(draft)) return;
     sending.current.add(current.id);
     setDraft({ ...draft });
+    // resolved before the copy on the device is written: a delivery from there loses no record the text names
+    unschedule(current.id);
+    const found = await named(current);
     // Phase durations (ms) go to the service with the submit: its slow-request log names the slow step.
     const deviceStart = performance.now();
     if (files.length) {
       forgetDevice(draft.id);
       await deviceChain.current;
-    } else if (!privateDraft) await writeDevice(draft);
+    } else if (!privateDraft) await writeDevice(draft, found);
     const device = performance.now() - deviceStart;
     setServiceError(null);
     const folder = newNoteFolder();
@@ -506,9 +518,6 @@ export function QuickWrite({
     const body = fileOnly ? (files[0]?.name ?? "") : visible;
     const slot = slotOfDraft(current, body);
     const label = { [slot]: titleOf(body.trim(), files[0]?.name) };
-    // the page's context first, then the records named with @; #tags; +[[links]] as see_also from the new note
-    const found = fileOnly ? { tags: [], about: [], links: [] } : await structured(current);
-    const about = [...new Set([current.about, ...found.about].filter((ref): ref is string => !!ref))];
     const links = found.links.map((dst) => ({ rel: "see_also", src: "@n0", dst }));
     const payload = {
       ref: "@n0",
@@ -517,7 +526,7 @@ export function QuickWrite({
       label,
       summary_plain: label,
       body: { [slot]: body },
-      ...(about.length ? { about } : {}),
+      ...(found.about.length ? { about: found.about } : {}),
       ...(found.tags.length ? { tags: found.tags } : {}),
     };
     let confirmed = false;
@@ -607,6 +616,8 @@ export function QuickWrite({
           const editable = { ...current, delivery: draft.delivery };
           persist(editable);
           setDraft((d) => (d?.id === current.id ? editable : d));
+          // the thought is not saved: its copy on the device is a draft again
+          if (!editable.delivery) scheduleDevice(editable);
         }
         setServiceError({
           id: current.id,
@@ -725,7 +736,7 @@ export function QuickWrite({
       {device?.id === draft.id && device.state === "failed" && (
         <p role="alert">
           {t("quick.device_failed")}{" "}
-          <button type="button" onClick={() => void writeDevice(draft)}>
+          <button type="button" onClick={() => void retryDevice(draft)}>
             {t("quick.retry_device")}
           </button>
         </p>

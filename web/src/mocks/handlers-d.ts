@@ -265,10 +265,16 @@ function write(proposals: Proposal[], links: LinkP[]) {
 }
 
 /** Запись человека (часть D): /submit с правилами уровней 1–2 образца, шаблоны, объекты, задачи, папки. */
-const deviceDrafts = new Map<
-  string,
-  { v: 1; id: string; text: string; slot: "ru" | "en"; about: string | null; updated: string }
->();
+type DeviceCopy = {
+  v: 1;
+  id: string;
+  text: string;
+  slot: "ru" | "en";
+  about: string | null;
+  updated: string;
+  typing: boolean;
+};
+export const deviceDrafts = new Map<string, DeviceCopy>();
 
 export const handlersD = [
   // поиск для выбора объекта или записи в правке: по подписи и кодам среди записей хранилища моков
@@ -311,14 +317,16 @@ export const handlersD = [
     HttpResponse.json({
       drafts: [...deviceDrafts.values()]
         .sort((a, b) => a.updated.localeCompare(b.updated))
-        .map((d) => ({ ...d, file: `${d.id}.json`, state: "pending" })),
+        .map(({ typing, ...d }) => ({ ...d, file: `${d.id}.json`, state: typing ? "typing" : "pending" })),
     }),
   ),
+  http.post("/api/v1/drafts/deliver", () => HttpResponse.json({ delivered: [], held: {}, failed: {} })),
   http.put("/api/v1/drafts/:id", async ({ request, params }) => {
     const id = String(params.id);
-    const body = (await request.json()) as { text: string; slot: "ru" | "en"; about?: string | null };
+    const body = (await request.json()) as Pick<DeviceCopy, "text" | "slot"> & Partial<DeviceCopy>;
     const updated = new Date().toISOString();
-    deviceDrafts.set(id, { v: 1, id, text: body.text, slot: body.slot, about: body.about ?? null, updated });
+    const { text, slot, about = null, typing = false } = body;
+    deviceDrafts.set(id, { v: 1, id, text, slot, about, updated, typing });
     return HttpResponse.json({ id, saved: "device", updated });
   }),
   http.delete("/api/v1/drafts/:id", ({ params }) => {

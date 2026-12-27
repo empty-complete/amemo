@@ -24,7 +24,7 @@ export function DraftsPage() {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const { rows, scope, ready, device } = useDrafts(i18n.language);
+  const { rows, scope, ready } = useDrafts(i18n.language);
   const { writeId: crystalId, crystal, crystals, inbox, main } = useCrystal();
   const target = crystal ?? (!crystalId ? (inbox ?? main) : null);
   const [markKind] = useMentionKind();
@@ -63,7 +63,7 @@ export function DraftsPage() {
     mark([r.key], true);
     setNotice(null);
     try {
-      await rememberDraft(r, { scope, lang: i18n.language, markKind, crystal: crystalId, device, qc });
+      await rememberDraft(r, { scope, lang: i18n.language, markKind, crystal: crystalId, qc });
       setNotice({ text: t("drafts.remembered") });
     } catch (e) {
       setNotice({ text: errorText(e, t("region.offline")), error: true });
@@ -77,7 +77,7 @@ export function DraftsPage() {
     mark(keys, true);
     setNotice(null);
     try {
-      for (const r of list) await deleteDraft(r, device, qc);
+      for (const r of list) await deleteDraft(r, qc);
       setNotice({ text: t("drafts.deleted", { count: list.length }) });
       setSel((prev) => new Set([...prev].filter((k) => !keys.includes(k))));
     } catch (e) {

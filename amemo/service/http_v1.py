@@ -1095,6 +1095,21 @@ async def save_draft(request: Request) -> JSONResponse:
     return JSONResponse({"id": saved["id"], "saved": "device", "updated": saved["updated"]})
 
 
+async def deliver_drafts(request: Request) -> JSONResponse:
+    """The delivery of the service's start once more: a page asks for it when it loads, for what the start screen or a
+    lost response left on the device since then. skip: the drafts its browser still holds stay with it."""
+    state, app = _drafts_owner(request), request.app.state
+    body = await _body(request) if await request.body() else {}
+    skip = body.get("skip") or []
+    if not isinstance(skip, list) or not all(isinstance(id_, str) for id_ in skip):
+        raise problems.Problem(400, "bad_request", "skip: a list of draft ids is required")
+    report = await _call(request, lambda conn: drafts.deliver(
+        conn, app.store, app.settings.docs, state, agent=app.settings.agent, vault=app.base_id, skip=frozenset(skip)))
+    if report["delivered"]:
+        app.capture_work.wake.set()
+    return JSONResponse(report)
+
+
 def delete_draft(request: Request) -> Response:
     try:
         drafts.remove_owned(_drafts_owner(request), request.path_params["id"], vault=request.app.state.base_id,
@@ -1755,6 +1770,7 @@ ROUTES = [
     Route(f"{API}/tasks", create_task, methods=["POST"]),
     Route(f"{API}/submit", submit, methods=["POST"]),
     Route(f"{API}/drafts", list_drafts, methods=["GET"]),
+    Route(f"{API}/drafts/deliver", deliver_drafts, methods=["POST"]),
     Route(f"{API}/drafts/{{id}}", save_draft, methods=["PUT"]),
     Route(f"{API}/drafts/{{id}}", delete_draft, methods=["DELETE"]),
     Route(f"{API}/vocab/{{scheme}}", get_vocab, methods=["GET"]),

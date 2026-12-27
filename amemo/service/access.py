@@ -289,9 +289,11 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/enrichment/proposals/{{id}}/accept"): OWN, ("POST", f"{V}/enrichment/proposals/{{id}}/reject"): OWN,
     # выключено: устройство локальной службы
     ("GET", f"{V}/drafts"): DEV, ("PUT", f"{V}/drafts/{{id}}"): DEV, ("DELETE", f"{V}/drafts/{{id}}"): DEV,
+    ("POST", f"{V}/drafts/deliver"): DEV,
     ("GET", f"{V}/speech"): DEV, ("PUT", f"{V}/speech"): DEV, ("POST", f"{V}/speech/models"): DEV,
     ("POST", f"{V}/speech/models/check"): DEV, ("POST", f"{V}/speech/models/cancel"): DEV,
     ("POST", f"{V}/speech/models/remove"): DEV, ("POST", f"{V}/speech/transcribe"): DEV,
+    ("POST", f"{V}/speech/warm"): DEV,
     # выключено: программы этой машины и их подключение к amemo (amemo/service/http_connections.py)
     ("GET", f"{V}/connections"): DEV, ("POST", f"{V}/connections/connect"): DEV,
     ("POST", f"{V}/connections/check"): DEV, ("POST", f"{V}/connections/wizard"): DEV,

@@ -104,6 +104,24 @@ test("the panel is not offered while amemo is starting", async () => {
   expect(screen.queryByRole("region", { name: "Write while amemo is stopped" })).toBeNull();
 });
 
+test("a text half-typed in the app is saved in its place as a thought, no longer as a draft", async () => {
+  const { bridge, defaults } = await stopped();
+  const id = "6".repeat(32);
+  const updated = "2026-12-27T00:00:00.000Z";
+  const half = { v: 1 as const, id, text: "Half a thought", slot: "en" as const, about: null, updated };
+  vi.spyOn(bridge.drafts, "list").mockResolvedValue([
+    { ...half, typing: true, vault: "a", file: `${id}.json`, state: "typing" },
+  ]);
+  const save = vi.spyOn(bridge.drafts, "save");
+  render(<Start bridge={bridge} defaults={defaults} />);
+  const panel = await screen.findByRole("region", { name: "Write while amemo is stopped" });
+  expect(await within(panel).findByText("Unfinished, stays a draft")).toBeVisible();
+  await userEvent.click(within(panel).getByRole("button", { name: "Half a thought" }));
+  await userEvent.click(within(panel).getByRole("button", { name: "Save on device" }));
+  await waitFor(() => expect(save).toHaveBeenCalled());
+  expect(save.mock.calls[0]?.[0]).toEqual({ id, text: "Half a thought", slot: "en", about: null });
+});
+
 test("held and foreign drafts show their state; a held one is recovered as a new draft", async () => {
   const { bridge, defaults } = await stopped();
   const base = { v: 1 as const, slot: "en" as const, about: null, updated: "2026-12-04T00:00:00.000Z" };

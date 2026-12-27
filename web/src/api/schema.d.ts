@@ -1920,6 +1920,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/speech/warm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Load the chosen model into memory in the background while the person speaks (owner); a loaded or a busy model stays as it is. 409 speech_model_missing: no model is chosen */
+        post: operations["warmSpeech"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/speech/transcribe": {
         parameters: {
             query?: never;
@@ -1929,7 +1946,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Transcribe up to three minutes of mono 16 kHz 16-bit PCM WAV on the service device (owner) */
+        /** Transcribe up to three minutes of mono 16 kHz 16-bit PCM WAV on the service device (owner). The last recognition waits for its turn, up to 120 seconds; 409 speech_busy after them */
         post: operations["transcribeSpeech"];
         delete?: never;
         options?: never;
@@ -2744,6 +2761,23 @@ export interface paths {
         get: operations["listDrafts"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/drafts/deliver": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Deliver this vault's pending drafts as at the start of the service; the app asks for it once when a page loads. A text still being typed (typing) stays a draft; two pages at once make one record (the key of the draft); only the person of the local service */
+        post: operations["deliverDrafts"];
         delete?: never;
         options?: never;
         head?: never;
@@ -11616,7 +11650,7 @@ export interface components {
             updated: string | null;
             /** @description <id>.json, claims/<id>.<nonce>.json or held/<id>.<nonce>.json — the token for DELETE */
             file: string;
-            /** @description pending, private, unbound, other_vault, delivering, or the held reason: conflict, rejected, changed */
+            /** @description pending, typing (never delivered by itself), private, unbound, other_vault, delivering, or the held reason: conflict, rejected, changed */
             state: string;
             /** @description held/ only: reason, at, and key and record for a conflict */
             held?: Record<string, never>;
@@ -17028,9 +17062,35 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    transcribeSpeech: {
+    warmSpeech: {
         parameters: {
             query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        model: string;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    transcribeSpeech: {
+        parameters: {
+            query?: {
+                /** @description The words while the person speaks: 409 speech_busy while the model works, and the part ends when the last recognition comes */
+                part?: "1";
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -18746,6 +18806,47 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    deliverDrafts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description IDs of the drafts the browser still holds: they stay on the device (held: pending), their editor shows and sends them */
+                    skip?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description IDs of the drafts that became records */
+                        delivered: string[];
+                        /** @description what stays on the device: draft → state or held reason (pending: named in skip; typing, private, unbound, other_vault, conflict) */
+                        held: {
+                            [key: string]: string;
+                        };
+                        /** @description what the check or the crystal refused: draft → message; its text stays on the device in held/ */
+                        failed: {
+                            [key: string]: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     saveDraft: {
         parameters: {
             query?: never;
@@ -18768,11 +18869,17 @@ export interface operations {
                     slot: "ru" | "en";
                     /** @description Record the thought is about */
                     about?: string | null;
+                    /** @description Other records a saved thought is about, in order after about */
+                    also?: string[] | null;
+                    /** @description Records the [[links]] of a saved thought name: a delivery from the device links the note to them (see_also), as the editor's own submission does */
+                    links?: string[] | null;
                     /**
                      * Format: uuid
                      * @description Crystal chosen in the editor (GET /crystals): a delivery from the device writes the note there; gone by then — the draft stays on the device; without it — the personal inbox
                      */
                     crystal?: string | null;
+                    /** @description The text is still being typed: the copy keeps the words and is not delivered as a record by itself. Saving the thought sends it without this mark */
+                    typing?: boolean | null;
                 };
             };
         };

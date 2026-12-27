@@ -23,8 +23,12 @@ export const cancelSpeech = async () => data(await api.POST("/speech/models/canc
 export const removeSpeech = async (model: string) =>
   data(await api.POST("/speech/models/remove", { body: { model } }));
 
-export async function transcribe(wav: Blob, signal: AbortSignal): Promise<string> {
-  const response = await fetch("/api/v1/speech/transcribe", {
+/** The model goes into memory while the person speaks. */
+export const warmSpeech = async () => data(await api.POST("/speech/warm"));
+
+/** `part`: the words while the person speaks; the service refuses them when the model is needed for the last ones. */
+export async function transcribe(wav: Blob, signal: AbortSignal, part = false): Promise<string> {
+  const response = await fetch(`/api/v1/speech/transcribe${part ? "?part=1" : ""}`, {
     method: "POST",
     signal,
     headers: { ...authHeaders(), "Content-Type": "audio/wav" },

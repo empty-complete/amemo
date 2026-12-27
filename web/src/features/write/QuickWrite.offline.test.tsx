@@ -11,7 +11,15 @@ import { resetQueue } from "./submitQueue";
 
 vi.mock("../map/MapCanvas", () => ({ default: () => null }));
 
-type Put = { id: string; text: string; slot: string; about: string | null };
+type Put = {
+  id: string;
+  text: string;
+  slot: string;
+  about: string | null;
+  also?: string[];
+  links?: string[];
+  typing?: boolean;
+};
 
 const puts: Put[] = [];
 const deletes: string[] = [];
@@ -64,7 +72,8 @@ test("the editor says saved on device only after the durable write answers", asy
   expect(await within(sheet).findByText("Сохраняется…")).toBeVisible();
   expect(within(sheet).queryByText("Сохранено")).toBeNull();
   await waitFor(() => expect(puts).toHaveLength(1));
-  expect(puts[0]).toMatchObject({ text: "Мысль без сети", slot: "ru", about: null });
+  // a text being typed: the service keeps the copy and does not make it a record
+  expect(puts[0]).toMatchObject({ text: "Мысль без сети", slot: "ru", about: null, typing: true });
   expect(puts[0]?.id).toMatch(/^[0-9a-f]{32}$/);
   release();
   expect(await within(sheet).findByText("Сохранено")).toBeVisible();
@@ -140,8 +149,57 @@ test("a retry after a lost response reuses the delivery key and the base keeps o
   expect(keys[0]).toBe(keys[1]);
   const id = puts[0]?.id;
   expect(keys[0]).toBe(`draft:${id}:${sha16(text)}`);
+  // «Готово» and «Повторить» are decisions: the service may deliver these copies by itself
+  expect(puts.map((p) => p.typing)).toEqual([undefined, undefined]);
   await waitFor(() => expect(deletes).toContain(id));
   expect(await screen.findByText("Сохранено в кристалле")).toBeVisible();
+});
+
+test("the copy of a saved thought names the same records as its submission", async () => {
+  deviceHandlers();
+  const sent: { proposals: { payload: { about?: string[] } }[]; links: { dst: string }[] }[] = [];
+  server.use(
+    http.post("/api/v1/submit", async ({ request }) => {
+      sent.push((await request.json()) as (typeof sent)[number]);
+      return HttpResponse.error();
+    }),
+  );
+  const [first] = db.records;
+  if (!first) throw new Error("no sample records");
+  const person = { ...first, kind_or_class: "person", about: [], tags: [] };
+  const gleb = "atm:0193b7c2-5e1a-7d40-9f2e-000000000a01";
+  const anna = "atm:0193b7c2-5e1a-7d40-9f2e-000000000a02";
+  db.records.push({ ...person, ref: gleb, label: "Глеб" }, { ...person, ref: anna, label: "Анна" });
+  const dew = db.records.find((r) => r.label === "Точка росы")?.ref;
+  await renderWithApp(<TopBar />);
+  const field = await startCapture();
+  fireEvent.change(field, { target: { value: "@Глеб и @Анна про [[Точка росы]]" } });
+  fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
+  // no answer: the service may deliver the copy at its next start, and «Повторить» must be the same batch
+  await within(screen.getByRole("dialog")).findByRole("button", { name: "Повторить" });
+  expect(puts).toHaveLength(1);
+  expect(puts[0]).toMatchObject({ about: gleb, also: [anna], links: [dew] });
+  expect(puts[0]?.typing).toBeUndefined();
+  expect(sent[0]?.proposals[0]?.payload.about).toEqual([gleb, anna]);
+  expect(sent[0]?.links).toEqual([{ rel: "see_also", src: "@n0", dst: dew }]);
+});
+
+test("a refused thought is a draft again on the device", async () => {
+  deviceHandlers();
+  server.use(
+    http.post("/api/v1/submit", () =>
+      HttpResponse.json(
+        { type: "about:blank", title: "Rejected by the check", code: "check_rejected", status: 422 },
+        { status: 422, headers: { "content-type": "application/problem+json" } },
+      ),
+    ),
+  );
+  await renderWithApp(<TopBar />);
+  const field = await startCapture();
+  fireEvent.change(field, { target: { value: "Не прошла проверку" } });
+  fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
+  await waitFor(() => expect(puts.map((p) => p.typing)).toEqual([undefined, true]));
+  expect(field).toHaveValue("Не прошла проверку");
 });
 
 test("two quick captures are two device drafts with their own IDs", async () => {

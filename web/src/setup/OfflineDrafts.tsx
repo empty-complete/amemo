@@ -5,7 +5,7 @@ import { textLang } from "../ui/lang";
 import type { Bridge, DeviceEntry, Lang } from "./bridge";
 
 /** States whose draft is edited in place (same ID, same vault); anything else opens as a new draft. */
-const IN_PLACE = new Set(["pending", "private", "unbound", "other_vault"]);
+const IN_PLACE = new Set(["pending", "typing", "private", "unbound", "other_vault"]);
 
 type Saving =
   | { state: "idle" }
