@@ -69,6 +69,10 @@
   background: var(--surface-secondary);
   font-size: var(--t-label);
 }
+.clearpairs__more {
+  display: grid;
+  gap: var(--s-xs);
+}
 .clearpairs__head {
   display: flex;
   flex-wrap: wrap;

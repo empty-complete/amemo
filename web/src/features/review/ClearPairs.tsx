@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { dup, mergeClear, refreshAfterMerge, undoMerge } from "../../api/queries/duplicates";
 import type { components } from "../../api/schema";
+import { Unfold } from "../../ui/Fold";
 import { formatDate } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
@@ -95,8 +96,8 @@ export function ClearPairs() {
               {open ? t("dup.clear_hide") : t("dup.clear_show")}
             </Button>
           </p>
-          {open && (
-            <>
+          <Unfold open={open}>
+            <div className="clearpairs__more">
               <ul className="clearpairs__list">
                 {items.map((i) => (
                   <li key={i.item} className="clearpairs__pair">
@@ -122,8 +123,8 @@ export function ClearPairs() {
                 <Icon name="merge" />
                 {t("dup.clear_merge", { count: items.length })}
               </Button>
-            </>
-          )}
+            </div>
+          </Unfold>
         </>
       )}
       {error && (

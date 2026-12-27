@@ -5,6 +5,7 @@
 import { Button } from "@heroui/react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Unfold } from "../../ui/Fold";
 import { readable } from "../review/diff";
 import type { SharedText } from "./collab";
 import { canSet, type LeftOut } from "./fields";
@@ -46,7 +47,7 @@ export function Left({ shared, names = {} }: { shared: SharedText; names?: Recor
       <Button size="sm" variant="ghost" onPress={() => setOpen((o) => !o)} aria-expanded={open}>
         {t(open ? "live.hide" : "live.show")}
       </Button>
-      {open && (
+      <Unfold open={open}>
         <ul>
           {fields.map((field) => {
             const places = left.filter((p) => p.field === field);
@@ -78,7 +79,7 @@ export function Left({ shared, names = {} }: { shared: SharedText; names?: Recor
             );
           })}
         </ul>
-      )}
+      </Unfold>
     </span>
   );
 }

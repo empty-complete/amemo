@@ -19,6 +19,7 @@ import type { components } from "../../api/schema";
 import { Check } from "../../ui/Check";
 import { desktop } from "../../ui/desktop";
 import { FileLink } from "../../ui/FileLink";
+import { Unfold } from "../../ui/Fold";
 import { formatSize } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { FileState } from "../source/FileState";
@@ -195,15 +196,15 @@ export function FileBlock({
           )}
         </p>
       )}
-      {more && (
+      <Unfold open={more}>
         <dl className="file-block__more">
           <dt>{t("docs.file.fingerprint")}</dt>
           <dd>
             <code className="code">{last.digest}</code>
           </dd>
         </dl>
-      )}
-      {more && owner && (
+      </Unfold>
+      <Unfold open={more && owner}>
         <div className="file-block__do">
           {last.state === "copy" ? (
             <Button
@@ -248,7 +249,7 @@ export function FileBlock({
             </>
           )}
         </div>
-      )}
+      </Unfold>
       {copy.isSuccess && copy.variables?.keep && <p role="status">{t("docs.file.kept")}</p>}
       {err && <p role="alert">{errorText(err, t("chat.offline"))}</p>}
     </section>

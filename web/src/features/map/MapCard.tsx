@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
+import { Unfold } from "../../ui/Fold";
 import { formatDate } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { KindChip } from "../../ui/KindChip";
@@ -95,9 +96,9 @@ export function MapCard({
         {t("map.record_links", { total: node.degree })}
         <Icon name="down" size={14} />
       </button>
-      <div id={panelId} hidden={!expanded}>
-        {expanded && <MapLinks model={model} node={node} onFollow={onFollow} />}
-      </div>
+      <Unfold open={expanded} id={panelId}>
+        <MapLinks model={model} node={node} onFollow={onFollow} />
+      </Unfold>
     </section>
   );
 }

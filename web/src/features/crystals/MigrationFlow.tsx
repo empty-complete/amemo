@@ -21,6 +21,7 @@ import {
   migrationQuery,
 } from "../../api/queries/migrations";
 import { Check } from "../../ui/Check";
+import { Unfold } from "../../ui/Fold";
 import { formatSize } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
@@ -442,14 +443,14 @@ function Warning({ text, example, all }: { text: string; example?: string; all: 
       <Icon name="warn" />
       <div>
         <p>{text}</p>
-        {example && !open && <p className="migr__muted migr__meta">{example}</p>}
-        {open && (
+        {example && <p className="migr__muted migr__meta">{example}</p>}
+        <Unfold open={open}>
           <ul className="migr__all">
-            {all.map((x) => (
+            {all.slice(1).map((x) => (
               <li key={x}>{x}</li>
             ))}
           </ul>
-        )}
+        </Unfold>
         {all.length > 1 && (
           <button type="button" className="migr__link" aria-expanded={open} onClick={() => setOpen(!open)}>
             {open ? t("migrate.show_less") : t("migrate.show_all", { count: all.length })}

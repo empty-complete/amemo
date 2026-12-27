@@ -9,6 +9,7 @@ import { type ComponentType, type DragEvent, lazy, Suspense, useState } from "re
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
+import { Unfold } from "../../ui/Fold";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { AddDocument } from "./AddDocument";
@@ -47,13 +48,13 @@ function More() {
         <Icon name="more" />
         {t("docs.do.more")}
       </Button>
-      {open && (
+      <Unfold open={open}>
         <span className="docs-menu__list">
           {ACTIONS.map((Action, i) => (
             <Action key={String(i)} />
           ))}
         </span>
-      )}
+      </Unfold>
     </span>
   );
 }

@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../../api/queries";
+import { Unfold } from "../../../ui/Fold";
 import { formatValue, unitLabel, type ValueLike } from "../../../ui/format";
 import { Icon } from "../../../ui/icons";
 import { useText } from "../../../ui/lang";
@@ -211,10 +212,12 @@ function Row({ f, fill }: { f: CardField; fill?: Fill }) {
         </span>
       </span>
       <Value f={f} open={open} toggle={() => setOpen((o) => !o)} fill={fill} />
-      {f.state === "missing" && open && fill && <FillForm f={f} fill={fill} onDone={() => setOpen(false)} />}
-      {f.state === "conflict" && open && (
+      <Unfold open={open && f.state === "missing" && !!fill}>
+        {fill && <FillForm f={f} fill={fill} onDone={() => setOpen(false)} />}
+      </Unfold>
+      <Unfold open={open && f.state === "conflict"}>
         <ul className="cands" aria-label={t("card.candidates")}>
-          {(f.candidates as Candidate[]).map((c) => (
+          {(f.candidates as Candidate[] | undefined)?.map((c) => (
             <li key={`${c.atom}-${c.source}`}>
               <strong className="num">{formatValue(c.value, i18n.language)}</strong>
               {c.quote && <q>{c.quote}</q>}
@@ -224,7 +227,7 @@ function Row({ f, fill }: { f: CardField; fill?: Fill }) {
             </li>
           ))}
         </ul>
-      )}
+      </Unfold>
     </li>
   );
 }

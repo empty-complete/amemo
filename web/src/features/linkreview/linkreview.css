@@ -1,7 +1,7 @@
 /* «Почему эта связь» в списке связей записи */
 /* раскрытая строка — на всю ширину списка, сетка без распирания: процентный flex-basis при подсчёте
    собственной ширины Chromium берёт как max-content, и виджет вылезал за колонку на узком экране */
-.rel:has(> .lev) {
+.rel:has(> .unfold) {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   flex: 1 1 100%;
@@ -37,7 +37,6 @@
   outline-offset: 2px;
 }
 .lev {
-  grid-column: 1 / -1;
   display: grid;
   gap: var(--s-xs);
   min-width: 0;

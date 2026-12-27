@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import search from "../../mocks/fixtures/search.json";
@@ -80,9 +80,8 @@ test("исходник и две его части — одна группа с 
   await renderWithApp(<SearchResults params={p("крепление")} />);
   const toggle = await screen.findByRole("button", { name: "Показать 2 части" });
   expect(toggle).toHaveAttribute("aria-expanded", "false");
-  const group = document.getElementById(toggle.getAttribute("aria-controls") ?? "") as HTMLElement;
-  expect(group).toHaveAttribute("aria-label", "Части записи «Исходник целиком»");
-  expect(group).not.toBeVisible();
+  const group = () => screen.queryByRole("list", { name: "Части записи «Исходник целиком»" });
+  expect(group()).not.toBeInTheDocument();
   // the parts are not repeated as top-level rows: original, the other note
   expect(screen.getAllByRole("link").map((a) => a.textContent)).toEqual([
     expect.stringContaining("Чужая заметка"),
@@ -92,14 +91,15 @@ test("исходник и две его части — одна группа с 
   expect(toggle).toHaveAttribute("aria-expanded", "true");
   expect(toggle).toHaveAccessibleName("Скрыть 2 части");
   expect(toggle).toHaveFocus();
-  const parts = screen.getAllByRole("link").filter((a) => group.contains(a));
+  expect(group()).toHaveAttribute("id", toggle.getAttribute("aria-controls"));
+  const parts = within(group() as HTMLElement).getAllByRole("link");
   expect(parts.map((a) => decodeURIComponent(a.getAttribute("href") ?? ""))).toEqual([
     `/atom/${id(1)}`,
     `/atom/${id(4)}`,
   ]);
   expect(parts[0]).toHaveTextContent("Часть записи выше");
   await userEvent.keyboard("{Enter}");
-  expect(group).not.toBeVisible();
+  expect(group()).not.toBeInTheDocument();
   expect(toggle).toHaveFocus();
 });
 

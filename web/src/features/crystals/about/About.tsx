@@ -11,6 +11,7 @@ import { q } from "../../../api/queries";
 import { aboutApi, teamQ } from "../../../api/queries/team";
 import type { components } from "../../../api/schema";
 import { Check } from "../../../ui/Check";
+import { Unfold } from "../../../ui/Fold";
 import { RegionState } from "../../../ui/RegionState";
 import { NeighbourAsk } from "../../team/Asks";
 import { roleName } from "../../team/words";
@@ -103,13 +104,13 @@ export function About({ crystal }: { crystal: string }) {
                     {topic.name} · {topic.n}
                   </Link>
                 )}
-                {page.brief && opened === topic.name && (
+                <Unfold open={!!page.brief && opened === topic.name}>
                   <FarTopic
                     crystal={crystal}
                     tag={topic.folder ? null : (topic.tag ?? topic.name)}
                     folder={topic.folder}
                   />
-                )}
+                </Unfold>
               </li>
             ))}
           </ul>
