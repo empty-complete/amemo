@@ -12,6 +12,7 @@
     "core:window:allow-is-maximized",
     "allow-setup-defaults",
     "allow-setup-check-folder",
+    "allow-setup-check-backup",
     "allow-setup-pick-folder",
     "allow-setup-install",
     "allow-setup-finish",

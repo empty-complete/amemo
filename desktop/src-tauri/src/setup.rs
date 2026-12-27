@@ -3,11 +3,11 @@
 //! (спецификация приложения для Windows, п. 4–7):
 //! 1. download — комплект и модель смыслового поиска из релиза этой версии (продолжение с места обрыва, SHA-256),
 //!    распаковка комплекта в `runtime\<версия>`;
-//! 2. database, store, search, ocr, agents — `amemo setup --progress` из комплекта: строки JSON его stderr и есть ход
-//!    этих шагов.
+//! 2. database, restore (выбран бэкап), store, search, ocr, agents — `amemo setup --progress` из комплекта: строки JSON
+//!    его stderr и есть ход этих шагов.
 //!
-//! Какие программы предложить и в каких amemo уже есть — programs.rs. Claude Code, выбранный в мастере, приложение и
-//! дальше держит в порядке (`reconcile_claude`, main.rs: watch_claude).
+//! Есть ли в папке бэкап — backup.rs. Какие программы предложить и в каких amemo уже есть — programs.rs. Claude Code,
+//! выбранный в мастере, приложение и дальше держит в порядке (`reconcile_claude`, main.rs: watch_claude).
 //!
 //! Повторная установка (кнопка «Повторить») продолжает с места: сверенные загрузки и распакованный комплект не
 //! повторяются, `amemo setup` сам переиспользует кластер и настройки.
@@ -58,6 +58,9 @@ pub struct Choices {
     pub lang: String,
     pub data_dir: String,
     pub docs_dir: Option<String>,
+    /// папка автобэкапа: кристалл начинается с её последней копии
+    #[serde(default)]
+    pub restore: Option<String>,
     /// языки распознавания сканов: мастер о них не спрашивает (Настройки → Документы), их задаёт файл
     /// `--setup-unattended`
     #[serde(default)]
@@ -373,6 +376,9 @@ fn run_setup(paths: &Paths, runtime: &Path, model: &Path, choices: &Choices, emi
     if let Some(docs) = choices.docs_dir.as_deref().filter(|d| !d.is_empty()) {
         command.arg("--docs").arg(docs);
     }
+    if let Some(folder) = choices.restore.as_deref().filter(|d| !d.is_empty()) {
+        command.arg("--restore").arg(folder);
+    }
     if !choices.ocr.is_empty() {
         command.arg("--ocr").arg(choices.ocr.join(","));
     }
@@ -391,6 +397,7 @@ fn run_setup(paths: &Paths, runtime: &Path, model: &Path, choices: &Choices, emi
         .spawn()
         .map_err(|e| format!("{}: {e}", paths::python(runtime).display()))?;
     let mut running: Option<String> = None;
+    let mut refused: Option<String> = None;
     let mut tail: VecDeque<String> = VecDeque::new();
     if let Some(stderr) = child.stderr.take() {
         for line in BufReader::new(stderr).lines() {
@@ -401,6 +408,9 @@ fn run_setup(paths: &Paths, runtime: &Path, model: &Path, choices: &Choices, emi
             }
             if let Ok(step) = serde_json::from_str::<Progress>(&line) {
                 running = (step.state == "running").then(|| step.stage.clone());
+                if step.state == "failed" {
+                    refused = step.message.clone();
+                }
                 emit(step);
                 continue;
             }
@@ -415,6 +425,9 @@ fn run_setup(paths: &Paths, runtime: &Path, model: &Path, choices: &Choices, emi
     let status = child.wait().map_err(|e| format!("amemo setup: {e}"))?;
     if status.success() {
         return Ok(());
+    }
+    if let Some(reason) = refused {
+        return Err(reason); // копию не взяли: setup сам сказал почему (first_restore.Refused), одним словом
     }
     let stage = running.unwrap_or_else(|| "database".into());
     let detail = tail.into_iter().collect::<Vec<_>>().join("\n");
