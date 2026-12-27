@@ -375,7 +375,7 @@ def activate_model(conn: psycopg.Connection, model_id) -> dict:
 # --- смысловой поиск включён всегда: вектора досчитывает служба, а не человек командой ---
 
 KEEP_BATCH = 32                         # документов за проход: модель не занимает процессор надолго
-KEEP_LOCK = 0x616D656D00000002          # ключ pg_advisory_lock: один досчитывающий на базу («amemo» + 2)
+KEEP_LOCK = 0x616D656D0000000B          # ключ pg_advisory_lock: один досчитывающий на базу («amemo» + 11)
 _NOT_FRESH = f"(e.revision_id IS NULL OR e.dims <> %(dims)s OR NOT ({_FRESH_TEXT_HASH}))"
 _STALE_FROM = ("FROM search_document d LEFT JOIN embedding e ON e.target = d.target "
                "AND e.revision_id = d.revision_id AND e.model_id = %(model_id)s "
