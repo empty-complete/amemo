@@ -134,10 +134,14 @@ def own_word(ids: dict[str, str], kid: str, fields: dict) -> str | None:
 
 def _own_former(conn, ids: dict[str, str], kid: str, fields: dict) -> bool:
     """«Нашёлся прежний ключ»: указатель с id, которого сервер у этого uid не знает, на id, принятый у него. Закрытый
-    id и id действующего участника так не берутся: чужим ключом была бы заменена чужая визитка."""
+    id и id действующего участника так не берутся: чужим ключом была бы заменена чужая визитка. К одному id таких
+    указателей не больше, чем прежних id в визитке; те, что принесли другие (их полки), не в счёт."""
     from . import team
 
     if kid in ids or ids.get(fields["now_id"]) != "bound":
+        return False
+    if conn.execute("SELECT count(*) FROM people_card WHERE now_id = %s AND signed IS NOT NULL AND brought_by IS NULL "
+                    "AND id <> %s", (fields["now_id"], kid)).fetchone()[0] >= people.WAS_MAX:
         return False
     return not any(state == "barred" or team.uid_state(conn, uid) == "member" for uid, state in conn.execute(
         "SELECT person, state FROM person_key WHERE id = %s AND state IN ('bound', 'barred') AND by <> 'import'",
@@ -209,7 +213,8 @@ def _take_one(conn, env, claim, ids: dict, mine: list, today: date, uid: uuid.UU
     except people.CardError:
         return "bad"
     word = own_word(ids, kid, fields)
-    if word is not None and not _own_former(conn, ids, kid, fields):
+    former = word is not None              # свежих id сколько угодно: их дневной счёт — у человека, а не у id
+    if former and not _own_former(conn, ids, kid, fields):
         return word
     row = conn.execute("SELECT n, signed FROM people_card WHERE id = %s", (kid,)).fetchone()
     if row is not None and row[1] == env.get("signed"):
@@ -218,7 +223,8 @@ def _take_one(conn, env, claim, ids: dict, mine: list, today: date, uid: uuid.UU
     if row is not None and not people.newer(fields["n"], env["signed"], row[0], row[1]) and not (
             acts and row[1] is None and fields["n"] >= row[0]):
         return "older"                      # the same version through a threshold: only for the holder
-    if not fields["gone"] and _day_count(conn, kid, today) >= limits.CARD_VERSIONS_A_DAY:
+    counts = [kid, *([f"former:{uid}"] if former else [])]
+    if not fields["gone"] and any(_day_count(conn, c, today) >= limits.CARD_VERSIONS_A_DAY for c in counts):
         return "later"                      # a revocation is taken at once, whatever the count of the day
     public = _public_of(env, kid)
     if public is None:
@@ -228,8 +234,8 @@ def _take_one(conn, env, claim, ids: dict, mine: list, today: date, uid: uuid.UU
         return "bad"                      # отложенного сервер не хранит: день впереди — тоже bad
     with conn.transaction():
         got = people.keep_card(conn, env, public, checked, own=acts)
-        if got == "kept":
-            _count_put(conn, kid, today)
+        for c in counts if got == "kept" else ():
+            _count_put(conn, c, today)
     return got
 
 

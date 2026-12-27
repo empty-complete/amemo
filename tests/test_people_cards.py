@@ -755,6 +755,9 @@ def test_the_server_takes_the_pointer_of_a_former_id_it_knows_under_no_uid_or_an
     kb.execute("UPDATE person_key SET state = 'bound' WHERE id = %s", (old.id,))
     assert word(old, now=me.id) == "kept"
     assert word(Who(48), now=me.id) == "kept"                 # known under no uid at all
+    assert word(Who(49), now=me.id) == "kept"
+    assert word(Who(50), now=me.id) == "other"                # fresh keys are free: as many as a card has former ids
+    assert word(old, now=me.id) == "same"
 
 
 def test_a_proven_former_id_stays_in_the_card_when_another_computer_changes_it(kb, tmp_path, monkeypatch):
