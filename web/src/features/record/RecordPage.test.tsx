@@ -814,6 +814,35 @@ test("«Выйти без записи» while «Записать» waits for an
   expect(sent).toEqual([]);
 });
 
+test("words in description are the text of the record, and a save puts them into the body", async () => {
+  window.localStorage.clear(); // the draft of another test
+  const words = "Отвес не больше двух градусов.";
+  const old = { kind: "note", label: { ru: "Отвес мачты" }, description: { ru: words }, basis: "author" };
+  const sent: Record<string, unknown>[] = [];
+  server.use(
+    http.get("/api/v1/records/:ref", () =>
+      HttpResponse.json({ ...views[N1], revision_id: REV1, payload: old }),
+    ),
+    http.post("/api/v1/submit", async ({ request }) => {
+      const { proposals } = (await request.json()) as { proposals: { payload: Record<string, unknown> }[] };
+      sent.push(...proposals.map((x) => x.payload));
+      return HttpResponse.json(written("none"));
+    }),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
+  await waitFor(() => expect(document.querySelector(".prose")).toHaveTextContent(words));
+  expect(screen.queryByText("Суть")).toBeNull(); // the same words under another name
+  await user.click(screen.getByRole("button", { name: /^Править,/ }));
+  await user.type(await screen.findByRole("textbox", { name: "Заголовок" }), " М-2");
+  await user.click(screen.getByRole("button", { name: "Записать" }));
+  await waitFor(noEditor);
+  flushAll();
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]).toMatchObject({ body: { ru: words }, summary_plain: { ru: "Отвес мачты М-2" } });
+  expect(sent[0]).not.toHaveProperty("description");
+});
+
 const DRAFT = draftKey("edit", N1);
 const COMPARED = { name: "Сверьте черновик с записью" };
 

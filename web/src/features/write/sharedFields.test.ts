@@ -45,6 +45,13 @@ describe("the form and the fields of the record", () => {
     });
   });
 
+  it("the words of description are the text: neither they nor a gist made of them are a change", () => {
+    const moved = { kind: "note", label: { ru: "Датчик" }, basis: "author" };
+    const stored = { ...moved, description: { ru: "Ёмкостный" } };
+    expect(ownFields(draft(stored), T("note"), stored)).toEqual(stored); // a room of 0.1.0a19
+    expect(ownFields(draft(stored), T("note"), moved)).toEqual(moved);
+  });
+
   it("knows which fields of the record a field of the form writes", () => {
     expect(T("parameter")?.form.map((f) => [f.key, storedKeys(f)])).toEqual([
       ["about", ["about"]],

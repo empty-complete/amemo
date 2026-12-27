@@ -14,6 +14,7 @@ import { langOf, pickText, slotOf } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { StatusText } from "../../ui/StatusText";
 import {
+  oneText,
   ownDescription,
   placeOf,
   summaryOf,
@@ -60,6 +61,7 @@ import {
   type Template,
   toProposal,
   typedSlots,
+  upgraded,
 } from "../write/proposal";
 import { type CaughtUp, RecordEditor } from "../write/RecordEditor";
 import { namesThing } from "../write/SameNameHint";
@@ -472,8 +474,14 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   // a draft may have another kind than the stored text: its fields are those of its own form
   const formOf = (code: string) => templates.data?.find((x) => x.code === code) ?? tpl;
   const editKey = draftKey("edit", view.ref);
+  /** The draft of this browser. One begun in 0.1.0a19 gets the words that stood outside its text field then; a draft
+   * of another revision gets them where it is compared (toProposal). */
+  const typedDraft = () => {
+    const left = loadDraft(editKey);
+    return left?.revision === saved.revision ? upgraded(left, saved.payload as never) : left;
+  };
   // the newest text first: a refused save opens with its own draft, and what is typed after it is only in the browser
-  const draft = editing ? (loadDraft(editKey) ?? rejected?.draft ?? null) : null;
+  const draft = editing ? (typedDraft() ?? rejected?.draft ?? null) : null;
   // who edits («Сейчас»): a cloud record kept in full on the own amemo, or any record on the server page; the pencil
   // tells the others the id of the record, never its text
   const serverPage = !!session.data?.role;
@@ -488,11 +496,13 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   // slot — the language of the text in the editor, the same until it closes, whatever the screen speaks meanwhile
   type From = { id: string; n: number; payload: Record<string, unknown>; slot: string };
   const [from, setFrom] = useState<From | null>(null);
+  const slotIn = (payload: View["payload"]) =>
+    slotOf(oneText(payload as unknown as Payload).body, lang) ?? langOf(lang);
   const fromOf = (v: View, payload = v.payload): From => ({
     id: v.revision_id ?? "",
     n: v.revision,
     payload: payload as Record<string, unknown>,
-    slot: loadDraft(editKey)?.slots?.body ?? slotOf(payload.body as never, lang) ?? langOf(lang),
+    slot: typedDraft()?.slots?.body ?? slotIn(payload),
   });
   const startRev = from?.n ?? null;
   const [mergeNow, setMergeNow] = useState(false);
@@ -595,7 +605,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   };
   // «Вместе»: in the open editor of a person, on a server that offers it; the first text goes out on «Вместе». In
   // reading: a shared text left on this computer, and «Вместе» as the pencil and the question in one press
-  const bodySlot = from?.slot ?? slotOf(view.payload.body as never, lang) ?? langOf(lang);
+  const bodySlot = from?.slot ?? slotIn(view.payload);
   const together = useTogether({
     crystal: liveCrystal,
     record: view.ref,
@@ -606,8 +616,8 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     // a draft kept from an older revision than the one the editor opened with waits for the merge (together-send-1)
     fresh: (loadDraft(editKey)?.revision ?? startRev ?? view.revision) === (startRev ?? view.revision),
     draft: () => {
-      const typed = loadDraft(editKey);
-      const payload = (from?.payload ?? view.payload) as Record<string, unknown>;
+      const typed = typedDraft();
+      const payload = oneText((from?.payload ?? view.payload) as Record<string, unknown>);
       if (!typed) return payload;
       const old = (payload.body as Record<string, string> | undefined) ?? {};
       return { ...payload, body: { ...old, [bodySlot]: typed.body } };
@@ -615,7 +625,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     // the typed text is in the shared one: a draft that says nothing more than the record goes, or the next opening
     // of the editor would ask to merge it
     keepBody: (body) => {
-      const left = loadDraft(editKey);
+      const left = typedDraft();
       if (!left) return;
       const opened = {
         ...fromPayload((from?.payload ?? view.payload) as never, tpl, view.target),
