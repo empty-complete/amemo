@@ -216,6 +216,11 @@ def test_a_subscription_limit_offers_the_key_once_and_the_answer_covers_the_job(
                          "WHERE s.step='dialectician'").fetchall()
     assert refused == [("failed", "provider_limit", 0, 0)]
     answer_offer(client, pg, "confirm")
+    with pg.transaction(force_rollback=True):
+        pg.execute("UPDATE catalyst_job SET consent=consent||%s::jsonb", (json.dumps({"left": 0}),))
+        state = client.app.state
+        assert jobs.claim(pg, state.catalyst_registry, state.catalyst_owner, row["id"], lambda: True) is None
+        assert the_job(client, pg)[1]["proposal"]["switch"] == "amount_spent"
     run(client, rounds=4)
     assert [c for c, _, _ in calls] == ["claude-code", "codex-api", "codex-api"]
     assert pg.execute("SELECT state FROM catalyst_job").fetchone()[0] in ("completed", "partial")

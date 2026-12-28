@@ -554,10 +554,12 @@ def action(conn, registry, owner, job, body):
             if proposal["id"] != body.get("proposal_id"):
                 raise Refused("proposal_expired", 409)
             if (op == "confirm" and not proposal.get("clients")) or (
-                    op == "wait" and proposal["switch"] in ("independent_review", "key_changed")):
+                    op == "wait" and proposal["switch"] in ("independent_review", "key_changed", "amount_spent")):
                 raise Refused("invalid_transition", 409)     # nothing to wait for when only a key can check
             conn.execute("UPDATE catalyst_job SET switch=%s WHERE id=%s", ("paid" if op == "confirm" else "wait", job))
             if op == "confirm":
+                conn.execute("UPDATE catalyst_job SET consent=consent||jsonb_build_object('since',clock_timestamp()) "
+                             "WHERE id=%s", (job,))
                 change(conn, job, "queued")
             elif state == "waiting_budget":
                 # «Wait» in News acknowledges the existing wait without pushing the retry back.
@@ -654,12 +656,25 @@ def _first(definition, policy, candidate, every):
     return all(rank(candidate.client) < rank(c.client) for c in every if c.client not in adapters.PROVIDERS)
 
 
-def _covered(row, candidate):
+def _balance(conn, row):
+    """The agreed sum less settled charges and still outstanding reservations since this answer."""
+    consent = row.get("consent") or {}
+    if row["switch"] != "paid" or consent.get("left") is None or not consent.get("since"):
+        return row
+    used, = conn.execute(
+        "SELECT coalesce(sum(coalesce(b.cost,r.cost)),0) FROM catalyst_step s "
+        "JOIN catalyst_usage r ON r.attempt_id=s.attempt_id AND r.billing_event='reserved' "
+        "LEFT JOIN catalyst_usage b ON b.attempt_id=s.attempt_id AND b.billing_event='settled' "
+        "WHERE s.job=%s AND r.recorded_at>=%s::timestamptz", (row["id"], consent["since"])).fetchone()
+    return {**row, "consent": {**consent, "left": consent["left"] - int(used)}}
+
+
+def _covered(row, candidate, *, price_only=False):
     """The person's «continue on the key» named this connection and a price it does not exceed."""
     consent = row.get("consent") or {}
     named = [candidate.id, candidate.client] in consent.get("keys", [])
     cost = consent.get("cost")
-    left = consent.get("left")
+    left = None if price_only else consent.get("left")
     return named and all(limit is None or (candidate.cost is not None and candidate.cost <= limit)
                          for limit in (cost, left))
 
@@ -679,6 +694,8 @@ def _pick(conn, row, name, definition, policy, prior=(), strict=False):
     assigned to that key, (b) the owner's order puts the key before the sign-ins, (c) the owner chose no sign-in
     at all, or (d) the person answered «continue on the key» in this job. In every other case the job asks, once."""
     background = row["intent"] not in WAITED
+    row = _balance(conn, row)
+    spent = False
     every = resources.ordered(definition, policy)
     options, independent = every, None
     if strict and prior:
@@ -713,6 +730,8 @@ def _pick(conn, row, name, definition, policy, prior=(), strict=False):
             continue
         if not paid or _consented(row, definition, policy, candidate, every):
             return candidate, "ready", None
+        if row["switch"] == "paid" and _covered(row, candidate, price_only=True):
+            spent = True
         offer = offer or candidate
     # a job that already asked or was answered asks again before a key its answer did not name; «wait» waits, unless
     # no sign-in is left among the step's connections: then there is nothing to wait for
@@ -723,6 +742,8 @@ def _pick(conn, row, name, definition, policy, prior=(), strict=False):
     reason = independent or limit or (reasons[0] if reasons else ("key_changed" if again else None))
     if soon:
         return None, "waiting_budget", {"switch": reason, "waiting": "retry", "retry": soon}
+    if spent:
+        return None, "waiting_user", {"switch": "amount_spent"}
     if offer and row["switch"] == "paid" and not independent:
         return None, "waiting_user", {"switch": "key_changed"}
     if reason in LIMITS:
@@ -969,11 +990,6 @@ def claim(conn, registry, owner, job, live):
                          "VALUES (%s,%s,%s,%s,%s,%s,clock_timestamp()+interval '90 seconds','running',false,%s)",
                          (attempt, job, name, n + 1, definition.role, session_id, Jsonb(cached) if cached else None))
             resources.record(conn, attempt, "reserved", candidate, (reservation.cost, reservation.tokens, reservation.calls))
-            # Even a re-plan or another attempt cannot spend beyond the sum the person saw.
-            left = (row["consent"] or {}).get("left")
-            if row["switch"] == "paid" and left is not None and reservation.cost:
-                conn.execute("UPDATE catalyst_job SET consent=%s WHERE id=%s",
-                             (Jsonb({**row["consent"], "left": left - reservation.cost}), job))
             change(conn, job, "running")
             revision, = conn.execute("SELECT revision FROM catalyst_settings WHERE owner=%s", (owner,)).fetchone()
             flag = conn.execute("SELECT independent_review FROM maintenance_state WHERE id=1").fetchone()

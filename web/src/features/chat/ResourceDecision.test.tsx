@@ -95,6 +95,7 @@ test.each([
   ["provider_failed", "Codex не отвечает"],
   ["provider_timeout", "Codex не отвечает"],
   ["runs_limit", "На сегодня хватит"],
+  ["amount_spent", "Утверждённой суммы не хватит"],
 ] as const)("причина %s — своя короткая фраза", async (reason, text) => {
   await renderWithApp(
     <ResourceDecision

@@ -303,6 +303,7 @@
     "switch_provider_refused": "{{program}} needs a sign-in",
     "switch_provider_failed": "{{program}} is not answering",
     "switch_runs_limit": "Enough for today",
+    "switch_amount_spent": "The agreed sum won’t cover the next step",
     "switch_key_changed": "Connections changed",
     "records": "Records changed",
     "resume": "Go on",

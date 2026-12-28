@@ -67,6 +67,7 @@ test.each([
 
 test.each([
   ["independent_review", "Проверка возможна только по ключу. Продолжить за деньги?"],
+  ["amount_spent", "Утверждённой суммы не хватит. Продолжить за деньги?"],
   ["key_changed", "Ключ или цены изменились. Продолжить за деньги?"],
 ])("a paid question without a free option offers a stop (%s)", async (reason, question) => {
   const { act, row, visit, id } = paid(reason);

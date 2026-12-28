@@ -22,7 +22,8 @@ export const titleOf = (row: Need, n = 0) => row.refs[n]?.title || row.refs[n]?.
 export const groupOf = (row: Need) => row.items.length > 0;
 /** An edit of Catalyst that merges two records: the second one is named beside the first. */
 export const joins = (row: Need) => row.kind === "edit" && !groupOf(row) && row.refs.length > 1;
-export const keyOnly = (reason: string) => reason === "independent_review" || reason === "key_changed";
+export const keyOnly = (reason: string) =>
+  ["independent_review", "key_changed", "amount_spent"].includes(reason);
 export const whoOf = (row: Need, lang: string) =>
   row.who?.name || row.who?.client || agentName(row.who?.agent, lang);
 export const shortId = (id?: string | null) => {
