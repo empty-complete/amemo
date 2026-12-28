@@ -1,8 +1,8 @@
 """Once after the update to a20, without a model: what the rules of 0.1.0a19 left in the queue. A doubt asks nobody now
 (review.lane_sql), so the old ones are closed. So is «the file changed» about quotes that stand in its newest text, and
-«refuted» about the text of a program: its record is marked (review.refutation_sql) or, where the place proves nothing
-any more, compared anew. A record that waits for an answer to no question is a draft again. The check asked about a
-namesake instead of the comparing: its rows are closed too, and the draft is compared.
+«refuted» about the text of a program: its record is marked (review.refutation_sql) or, where the answer was not sure or
+its place proves nothing any more, compared anew. A record that waits for an answer to no question is a draft again. The
+check asked about a namesake instead of the comparing: its rows are closed too, and the draft is compared.
 
 Python and not SQL: a status has its line in the log. Only what Catalyst may change is touched, and a status the person
 set by hand stays."""
@@ -72,8 +72,8 @@ def _changed(conn, after) -> tuple[int, uuid.UUID | None]:
 
 def _refuted(conn, after) -> tuple[int, uuid.UUID | None]:
     """The person answers only for their own words and for a status they set by hand. The record of a program stays
-    marked while the quote is found in the document; else the answer is lifted (anew_of) and Catalyst compares it
-    again."""
+    marked while the quote is found in the document. Else the answer is lifted (anew_of) and Catalyst compares it again;
+    where he has nothing to compare it with, the question stays."""
     found, done = _open(conn, "semantic_doubt", after, "ri.details->>'outcome' = 'refuted'"), 0
     if found:
         records._ensure_agent(conn, KEEPER_AGENT)
@@ -86,20 +86,32 @@ def _refuted(conn, after) -> tuple[int, uuid.UUID | None]:
         if state not in review.OPEN or authorship.is_persons(conn, record, status) or review._persons_status(
                 conn, {"record_id": record, "reason": "semantic_doubt"}, status):
             continue
-        review._close(conn, item, "obsolete", at)
-        done += 1
         answers = conn.execute(
             "SELECT v.id, v.review_item_id, v.place FROM verification v JOIN review_item ri "
-            "ON ri.id = v.review_item_id WHERE ri.atom_revision_id = %s AND v.outcome = 'refuted'",
-            (revision,)).fetchall()
-        if review.refutations(conn, [revision]) and not any(
-                verify.unverifiable(conn, judged, place, claim=False) for _, judged, place in answers):
-            continue
-        text = conn.execute("SELECT id FROM atom_current WHERE atom_id = %s", (record,)).fetchone()[0]
-        review_batch._make_room(conn, text, "semantic", at)
-        review.insert_item(conn, "atom", record, text, "semantic", changeset_id=changeset,
-                           details={"anew_of": [str(answer) for answer, _, _ in answers]}, agent=KEEPER_AGENT, at=at)
+            "ON ri.id = v.review_item_id WHERE ri.atom_revision_id = %s AND v.outcome = 'refuted' "
+            f"AND {review.sure_sql('v')}", (revision,)).fetchall()
+        marked = review.refutations(conn, [revision]) and not any(
+            verify.unverifiable(conn, judged, place, claim=False) for _, judged, place in answers)
+        with conn.transaction():
+            if not marked:
+                text = conn.execute("SELECT id FROM atom_current WHERE atom_id = %s", (record,)).fetchone()[0]
+                review_batch._make_room(conn, text, "semantic", at)
+                review.insert_item(conn, "atom", record, text, "semantic", changeset_id=changeset,
+                                   details={"anew_of": [str(answer) for answer, _, _ in answers]}, agent=KEEPER_AGENT,
+                                   at=at)
+                if not _compares(conn, record):
+                    raise psycopg.Rollback
+            review._close(conn, item, "obsolete", at)
+            done += 1
     return done, _next([i for i, _ in found])
+
+
+def _compares(conn, record) -> bool:
+    """Will Catalyst compare the record with its source: an open item of it is on his lane."""
+    return conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM review_item ri WHERE ri.record_id = %s AND ri.state = ANY(%s) "
+        f"AND ri.reason <> %s AND {review.lane_sql()} = 'catalyst')",
+        (record, list(review.OPEN), review.DOUBLE)).fetchone()[0]
 
 
 def _unasked(conn, after, *, only=None) -> list[uuid.UUID]:

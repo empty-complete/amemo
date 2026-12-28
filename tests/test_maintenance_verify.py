@@ -5,6 +5,7 @@
 from datetime import datetime, timezone
 
 import pytest
+from psycopg.types.json import Jsonb
 
 from amemo import api, authorship, check, db, link_review, objects, records, review, review_batch
 from amemo.catalyst import done, scope
@@ -466,24 +467,35 @@ def test_what_the_old_rules_left_is_tidied_once_and_without_a_model(kb, store, d
                       (doubt.records[0]["record_id"],)).fetchone() == (KEEPER, old_queue.REASON)
 
 
+def unsure(conn, item, outcome) -> None:
+    """Ответ с уверенностью 0,4, каким его писала 0.1.0a19: теперь он «не решено»."""
+    conn.execute("UPDATE review_item SET state = 'done', closed_at = now() WHERE id = %s", (item,))
+    conn.execute("INSERT INTO verification (id, review_item_id, method, outcome, confidence, agent, created_at, place) "
+                 "VALUES (%s, %s, 'llm_judge', %s, 0.4, %s, now(), %s)", (uuid7(), item, outcome, KEEPER, Jsonb(PLACE)))
+
+
 def test_old_refutations_of_programs_are_closed_without_a_model(kb, store, docs, monkeypatch):
-    """Вопрос прежних правил о записи программы закрыт. Цитата на месте — запись помечена; цитаты в документе нет —
-    снова черновик, и её сравнят заново. Вопрос о словах человека остаётся."""
+    """Вопрос прежних правил о записи программы закрыт. Цитата на месте — запись помечена, и неуверенное «подтверждено»
+    пометку не снимает. Цитаты в документе нет или ответ не был уверенным — снова черновик, и её сравнят заново. Вопрос
+    о словах человека остаётся, и о записи, которую сравнить не с чем, тоже."""
     monkeypatch.setattr(old_queue, "PORTION", 1)
-    stands, gone, mine = made = [send(kb, store, docs, n) for n in range(3)]
-    answers = [review.resolve(kb, semantic(s), "refuted", confidence=0.9, agent=KEEPER, place={"source": 0, "quote": q})
-               for s, q in zip(made, (PLACE["quote"], "w0 = 0,38 кПа", PLACE["quote"]))]
+    stands, gone, mine, lost, guessed = made = [send(kb, store, docs, n) for n in range(5)]
+    for s, quote in ((stands, PLACE["quote"]), (gone, "w0 = 0,38 кПа"), (mine, PLACE["quote"]), (lost, PLACE["quote"])):
+        review.resolve(kb, semantic(s), "refuted", confidence=0.9, agent=KEEPER, place={"source": 0, "quote": quote})
+    unsure(kb, person_item(kb, stands), "confirmed")
+    records.set_status(kb, "atom", guessed.records[0]["record_id"], "needs_review", agent=KEEPER)
+    unsure(kb, semantic(guessed), "refuted")
+    tamper(kb, lost, verdict="not_found")
     my_edit(kb, mine.records[0]["record_id"], {"body": {"ru": "Проверить по расчёту."}})
-    asked = [person_item(kb, s, "semantic_doubt", outcome="refuted", verification=str(out["verification_id"]))
-             for s, out in zip(made, answers)]
+    asked = [person_item(kb, s, "semantic_doubt", outcome="refuted") for s in made]
     with scope.operation(kb, runs.owner(), service=True):
-        assert old_queue.once(kb) == {"doubts": 0, "changed": 0, "refuted": 2, "drafts": 1, "doubles": 0}
-    assert [item_state(kb, i) for i in asked] == ["obsolete", "obsolete", "queued"]
-    assert [status(kb, s) for s in made] == ["needs_review", "draft", "needs_review"]
-    assert mark(kb, stands) == (0, PLACE["quote"]) and mark(kb, gone) is None
-    assert verify.open_count(kb) == 1
-    [again] = verify.queue(kb, principal=verifier(kb))["items"]
-    assert again["ref"] == f"atm:{gone.records[0]['record_id']}"
+        assert old_queue.once(kb) == {"doubts": 0, "changed": 0, "refuted": 3, "drafts": 2, "doubles": 0}
+    assert [item_state(kb, i) for i in asked] == ["obsolete", "obsolete", "queued", "queued", "obsolete"]
+    assert [status(kb, s) for s in made] == ["needs_review", "draft", "needs_review", "needs_review", "draft"]
+    assert mark(kb, stands) == (0, PLACE["quote"]) and mark(kb, gone) is mark(kb, guessed) is None
+    assert verify.open_count(kb) == 2
+    assert {i["ref"] for i in verify.queue(kb, principal=verifier(kb))["items"]} == {
+        f"atm:{s.records[0]['record_id']}" for s in (gone, guessed)}
 
 
 def test_old_rows_of_the_check_are_closed_and_compared(kb, store, docs, monkeypatch):

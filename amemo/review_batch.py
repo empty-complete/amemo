@@ -184,7 +184,8 @@ def _confirmed_since(conn, record_id, those: list[Decided]) -> bool:
     стоит уже на нём."""
     return conn.execute(
         "SELECT 1 FROM verification v JOIN review_item ri ON ri.id = v.review_item_id WHERE ri.record_id = %s "
-        "AND v.outcome = 'confirmed' AND v.created_at > %s AND v.id <> ALL(%s::uuid[]) AND NOT EXISTS "
+        f"AND v.outcome = 'confirmed' AND {review.sure_sql('v')} AND v.created_at > %s AND v.id <> ALL(%s::uuid[]) "
+        "AND NOT EXISTS "
         "(SELECT 1 FROM review_item u WHERE u.record_id = ri.record_id AND u.details->>'undo_of' = v.id::text) LIMIT 1",
         (record_id, those[-1].at, [d.verification for d in those])).fetchone() is not None
 

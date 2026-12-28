@@ -376,20 +376,34 @@ def lane_sql(ri: str = "ri", *, copies: bool = False) -> str:
         f"WHERE la.id = {ri}.record_id AND rv.id = {ri}.atom_revision_id)")
 
 
-def refutation_sql(record: str, n: str) -> str:
-    """SQL-выражение: пометка «документ говорит другое» у текста записи (её ревизия с номером n) — место источника
-    {source, quote} — или NULL. Стоит, пока последний ответ «подтверждено» или «опровергнуто» об этом тексте —
-    опровержение с найденной цитатой, и его не сняли (undo_of; anew_of — список снятых у пункта, по которому запись
-    сравнят заново: maintenance.old_queue). Новый текст её снимает, переименование тега и новое оформление — нет
-    (authorship.text_revision_sql). record и n — выражения из кода."""
-    return ("(SELECT CASE WHEN rf.outcome = 'refuted' AND coalesce(rf.place->>'quote', '') <> '' "
-            "AND NOT rf.place ? 'unverified' THEN rf.place END FROM verification rf "
+def sure_sql(answer: str) -> str:
+    """SQL-условие: ответ (строка verification) — ответ, а не «не решено»: его дал человек или уверенная программа.
+    _apply пишет неуверенный как uncertain, а 0.1.0a19 писала и «подтверждено», и «опровергнуто» с любой
+    уверенностью."""
+    return f"({answer}.method = 'human' OR {answer}.confidence >= {SEMANTIC_MIN_CONFIDENCE})"
+
+
+def _answer_sql(record: str, n: str, column: str) -> str:
+    """SQL-выражение: column последнего ответа (rf) «подтверждено» или «опровергнуто» о самом тексте записи (её ревизия
+    с номером n) или NULL. Переименованный тег, новое оформление и текст, возвращённый слово в слово, — тот же текст
+    (authorship.text_hash_sql). Не в счёт неуверенный ответ, ответ о паре повторов и снятый (undo_of; anew_of — список
+    снятых у пункта, по которому запись сравнят заново: maintenance.old_queue)."""
+    return (f"(SELECT {column} FROM verification rf "
             "JOIN review_item ro ON ro.id = rf.review_item_id JOIN atom_revision rr ON rr.id = ro.atom_revision_id "
-            f"WHERE ro.record_id = {record} AND rf.outcome IN ('confirmed', 'refuted') "
-            f"AND {authorship.text_revision_sql('rr.atom_id', 'rr.n')} = {authorship.text_revision_sql(record, n)} "
+            f"WHERE ro.record_id = {record} AND ro.reason <> '{DOUBLE}' AND rf.outcome IN ('confirmed', 'refuted') "
+            f"AND {sure_sql('rf')} "
+            f"AND {authorship.text_hash_sql('rr.atom_id', 'rr.n')} = {authorship.text_hash_sql(record, n)} "
             "AND NOT EXISTS (SELECT 1 FROM review_item ru WHERE ru.record_id = ro.record_id "
             "AND (ru.details->>'undo_of' = rf.id::text OR ru.details->'anew_of' ? rf.id::text)) "
             "ORDER BY rf.created_at DESC, rf.id DESC LIMIT 1)")
+
+
+def refutation_sql(record: str, n: str) -> str:
+    """SQL-выражение: пометка «документ говорит другое» у текста записи (её ревизия с номером n) — место источника
+    {source, quote} — или NULL. Стоит, пока последний ответ об этом тексте (_answer_sql) — опровержение с найденной
+    цитатой; новый текст её снимает. record и n — выражения из кода."""
+    return _answer_sql(record, n, "CASE WHEN rf.outcome = 'refuted' AND coalesce(rf.place->>'quote', '') <> '' "
+                                  "AND NOT rf.place ? 'unverified' THEN rf.place END")
 
 
 def refutations(conn, revisions: Sequence) -> dict[uuid.UUID, tuple[int, str]]:

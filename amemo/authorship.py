@@ -141,6 +141,12 @@ def text_revision_sql(record: str, n: str, *, service: bool = True) -> str:
     return _text_revision(record, n, "t_r.id", service)
 
 
+def text_hash_sql(record: str, n: str) -> str:
+    """SQL expression: the content hash of the text revision (text_revision_sql), or NULL. Two numbers of one record
+    with an equal hash hold one text: an undo writes the former text as a new revision."""
+    return _text_revision(record, n, "t_r.content_hash")
+
+
 def text_agent_sql(record: str, n: str) -> str:
     """SQL expression: the agent of the changeset that wrote the text revision (text_revision_sql), or NULL. Where
     Catalyst only took the words of a request out, the text is of the person who wrote the note: titles and typos go on

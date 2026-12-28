@@ -306,6 +306,17 @@ def test_the_mark_goes_with_a_new_text_a_confirmation_and_an_undo(kb, store, doc
     assert mark(kb, rec) is None
 
 
+def test_a_text_put_back_word_for_word_has_its_mark_again(kb, store, docs):
+    s = send(kb, store, docs, wind())
+    rec = s.records[0]["record_id"]
+    refute(kb, s)
+    was = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (rec,)).fetchone()[0]
+    send(kb, store, docs, wind(summary_plain=lab("Давление ветра.")), rec)
+    assert mark(kb, rec) is None
+    records.commit(kb, [records.Item("atom", was, rec)], agent=PERSON)
+    assert mark(kb, rec) == (0, PAGE2)
+
+
 def test_a_source_says_what_the_document_says_otherwise(kb, store, docs):
     s = send(kb, store, docs, wind(sources=[source_pdf(PDF, 2, PAGE2), source_md(MD)]))
     ref = f"atm:{s.records[0]['record_id']}"
