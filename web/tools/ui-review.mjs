@@ -2020,6 +2020,10 @@ async function fakeVersions(page, ref, st) {
       const g = versionGraph(st.graph ?? "fork", ref);
       // st.who: Анна's dots written by someone else (her agent, scene 66)
       if (st.who) g.nodes = g.nodes.map((n) => (n.who?.name === "Анна" ? { ...n, who: st.who } : n));
+      // the version the address names: the page chooses what the service found, never by itself
+      const revision = new URL(route.request().url()).searchParams.get("revision");
+      const found = g.nodes.some((n) => n.id === revision);
+      if (revision) g.wanted = { revision, id: found ? revision : null, found };
       return json(route, g);
     },
   );
