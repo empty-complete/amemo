@@ -8,7 +8,7 @@ import type { components } from "../../api/schema";
 import { CreditAuthor } from "../../ui/Author";
 import { CrystalLabel } from "../../ui/CrystalLabel";
 import { formatDate, formatValue, type ValueLike } from "../../ui/format";
-import { useHintState } from "../../ui/IconButton";
+import { HintKeys } from "../../ui/IconButton";
 import { Icon, type IconName } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
 import { summaryOf } from "../../ui/textOf";
@@ -40,10 +40,10 @@ export type Payload = {
 
 /** Подсказка при наведении и фокусе (React Aria Tooltip); без текста — просто подпись. */
 export function Hint({ text, children }: { text?: string; children: ReactNode }) {
-  const state = useHintState();
   if (!text) return <span>{children}</span>;
   return (
-    <TooltipTrigger {...state} delay={300} closeDelay={100}>
+    <TooltipTrigger delay={300} closeDelay={100}>
+      <HintKeys />
       <AriaButton className="hint">{children}</AriaButton>
       <Tooltip className="tip" placement="top start" offset={6}>
         {text}

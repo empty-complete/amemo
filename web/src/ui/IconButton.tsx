@@ -1,7 +1,14 @@
 // Кнопка-значок с подсказкой (спецификация макета: IconButton 32×32 и Tooltip). Подсказка — тот же текст, что
 // и aria-label; всплывает при наведении и при фокусе с клавиатуры, под кнопкой.
-import { type ReactNode, type Ref, useEffect, useState } from "react";
-import { Button, type ButtonProps, Tooltip, type TooltipProps, TooltipTrigger } from "react-aria-components";
+import { type ReactNode, type Ref, useContext, useEffect } from "react";
+import {
+  Button,
+  type ButtonProps,
+  Tooltip,
+  type TooltipProps,
+  TooltipTrigger,
+  TooltipTriggerStateContext,
+} from "react-aria-components";
 import { flushSync } from "react-dom";
 import { Icon, type IconName } from "./icons";
 import "./ui.css";
@@ -36,17 +43,18 @@ export function IconButton({
   );
 }
 
-/** A key ends the hint and goes on: the library keeps the Esc that closes one to itself, and a window under a resting
- * pointer, or the text in writing, would need a second one. */
-export function useHintState() {
-  const [isOpen, onOpenChange] = useState(false);
+/** Inside of a TooltipTrigger. A key ends the hint and goes on: the library keeps the Esc that closes one to itself, and
+ * a window under a resting pointer, or the text in writing, would need a second one. Its own state shuts the hint: one
+ * that came at once after another and is shut from outside comes back later as an element nobody sees. */
+export function HintKeys() {
+  const hint = useContext(TooltipTriggerStateContext);
   useEffect(() => {
-    if (!isOpen) return;
-    const off = () => flushSync(() => onOpenChange(false));
+    if (!hint?.isOpen) return;
+    const off = () => flushSync(() => hint.close(true));
     window.addEventListener("keydown", off, true);
     return () => window.removeEventListener("keydown", off, true);
-  }, [isOpen]);
-  return { isOpen, onOpenChange };
+  }, [hint]);
+  return null;
 }
 
 /** Подсказка над любым элементом React Aria (кнопка, переключатель): тёмная плашка, текст в одну строку. */
@@ -65,12 +73,12 @@ export function Tip({
 }) {
   return (
     <TooltipTrigger
-      {...useHintState()}
       delay={400}
       closeDelay={0}
       isDisabled={isDisabled}
       trigger={onFocusOnly ? "focus" : undefined}
     >
+      <HintKeys />
       {children}
       <Tooltip className="icontip" placement={placement} offset={6} containerPadding={8}>
         {text}
