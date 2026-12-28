@@ -1,5 +1,5 @@
-// Rows of a list come, go and change place. The one that goes is gone at once; what stood under it slides from where it
-// was seen, and a new row rises where it stands. Put it into the list, with what tells the order of the rows:
+// Rows of a list, or chips in a line, come, go and change place. The one that goes is gone at once; what stood after it
+// slides from where it was seen, and a new one rises where it stands. Put it into the list, with what tells the order:
 //   <ul ref={list}><RowsMove list={list} order={rows.map((r) => r.id).join(" ")} />…</ul>
 // Other rows altogether, or an order of another kind, come as one list. At most ten rows move: the places are read
 // once before the change and once after it. Not for a list that follows every typed letter.
@@ -13,19 +13,24 @@ interface Props {
   list: RefObject<HTMLElement | null>;
   order: string;
 }
-/** How far each row stood from the top of its list. */
-type Places = Map<Element, number>;
+/** How far each row stood from the corner of its list. */
+type Places = Map<Element, { left: number; top: number }>;
 
 function look(list: HTMLElement | null): Places | null {
   if (!list || motion() === "still" || document.hidden) return null;
-  const { top } = list.getBoundingClientRect();
-  return new Map([...list.children].map((row) => [row, row.getBoundingClientRect().top - top]));
+  const { left, top } = list.getBoundingClientRect();
+  return new Map(
+    [...list.children].map((row) => {
+      const at = row.getBoundingClientRect();
+      return [row, { left: at.left - left, top: at.top - top }];
+    }),
+  );
 }
 
 function settle(list: HTMLElement, before: Places) {
-  const { top } = list.getBoundingClientRect();
+  const { left, top } = list.getBoundingClientRect();
   const came: HTMLElement[] = [];
-  const moved: { row: HTMLElement; way: number }[] = [];
+  const moved: { row: HTMLElement; x: number; y: number }[] = [];
   let stays = false;
   for (const row of [...list.children] as HTMLElement[]) {
     const at = row.getBoundingClientRect();
@@ -36,15 +41,16 @@ function settle(list: HTMLElement, before: Places) {
       continue;
     }
     stays = true;
-    const way = old - (at.top - top);
-    if (Math.abs(way) >= 1) moved.push({ row, way });
+    const x = old.left - (at.left - left);
+    const y = old.top - (at.top - top);
+    if (Math.abs(x) >= 1 || Math.abs(y) >= 1) moved.push({ row, x, y });
   }
   if (!came.length && !moved.length) return;
-  const together = moved.every(({ way }) => Math.abs(way - (moved[0]?.way ?? 0)) < 1);
+  const together = moved.every(({ y }) => Math.abs(y - (moved[0]?.y ?? 0)) < 1);
   if (!stays || (!together && moved.length > MANY)) return void fadeIn(list);
   if (travels())
-    for (const { row, way } of moved.slice(0, MANY))
-      play(row, [{ translate: `0 ${way}px` }, { translate: "0px 0" }], 300, "--sp-size", true);
+    for (const { row, x, y } of moved.slice(0, MANY))
+      play(row, [{ translate: `${x}px ${y}px` }, { translate: "0px 0px" }], 300, "--sp-size", true);
   for (const row of came.slice(0, Math.max(0, MANY - moved.length))) riseIn(row, 6, 220);
 }
 

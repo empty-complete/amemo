@@ -6,6 +6,7 @@ import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { tabs } from "../../app/tabs/store";
 import { FilterChip, FilterPill, FilterRow } from "../../ui/FilterPill";
+import { RowsMove } from "../../ui/motion/RowsMove";
 import { Swap } from "../../ui/motion/Swap";
 import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
@@ -61,6 +62,7 @@ export function HomeMap({
   const [visit] = useState(() => visits.get(router.state.location.state.__TSR_key ?? ""));
   const readView = useRef<() => MapView>(null);
   const home = useRef<HTMLDivElement>(null);
+  const chips = useRef<HTMLDivElement>(null);
   const returnFocus = useRef(visit?.focus);
   const [selected, setSelected] = useState<string | null>(visit?.selected ?? null);
   const [depth, setDepth] = useState(visit?.depth ?? 2);
@@ -315,7 +317,8 @@ export function HomeMap({
           </FilterPill>
         </div>
         {chosen.length > 0 && (
-          <div className="home__chosen">
+          <div ref={chips} className="home__chosen">
+            <RowsMove list={chips} order={chosen.map((x) => x.key).join(" ")} />
             {chosen.map((x) => (
               <FilterChip key={x.key} onRemove={x.remove}>
                 {x.name}

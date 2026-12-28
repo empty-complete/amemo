@@ -1,0 +1,32 @@
+import { render } from "@testing-library/react";
+import { useRef } from "react";
+import { watchPlays } from "../../test/played";
+import { RowsMove } from "./RowsMove";
+
+function Chips({ names }: { names: string[] }) {
+  const line = useRef<HTMLDivElement>(null);
+  return (
+    <div ref={line}>
+      <RowsMove list={line} order={names.join(" ")} />
+      {names.map((name) => (
+        <span key={name}>{name}</span>
+      ))}
+    </div>
+  );
+}
+
+test("the chips after the one that went slide along their line", () => {
+  // jsdom lays nothing out: every chip is 60 px wide here
+  const spy = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const n = this.matches("span") ? [...(this.parentElement?.children ?? [])].indexOf(this) : 0;
+    return new DOMRect(n * 60, 0, 60, 28);
+  });
+  const played = watchPlays();
+  const { rerender } = render(<Chips names={["мост", "опора", "трос"]} />);
+  rerender(<Chips names={["опора", "трос"]} />);
+  expect(played.map(({ el, from }) => [el.textContent, from.translate])).toEqual([
+    ["опора", "60px 0px"],
+    ["трос", "60px 0px"],
+  ]);
+  spy.mockRestore();
+});

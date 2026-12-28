@@ -147,7 +147,7 @@ test("a row goes at once, those under it slide, a new one rises, and no more tha
   };
   const less = many.filter((r) => r.id !== "atm:2");
   expect(played).toEqual([]);
-  expect(moves(less)).toEqual([3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => [`atm:${n}`, "0 40px"]));
+  expect(moves(less)).toEqual([3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => [`atm:${n}`, "0px 40px"]));
   expect(moves([...less, { id: "atm:new", title: "Новая" }])).toEqual([["atm:new", "0 6px"]]);
   // other rows altogether come as one list
   expect(moves([{ id: "atm:other", title: "Другая" }])).toEqual([["ul", "opacity"]]);
