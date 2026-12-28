@@ -273,10 +273,11 @@ For another site copy the address from the row **MCP address**, which stands the
 request appears at the top of the same page. A site works while the computer is on and amemo is running. When you
 disconnect the last one, the address closes too. ChatGPT has not been tried on a real account yet.
 
-**Access key.** An app that cannot sign in uses a key: **Add another app**, its name, whether it is on this computer or
-on the internet, and what it may do. **Create key** shows the address, the key and the text for the app’s settings, each
-with its own copy sign. amemo shows the key once and keeps only its hash; **Disconnect** deletes it. After you restore a
-backup, every key and every sign-in stops working: press **Create again** in its row.
+**Access key.** An app that cannot sign in uses a key. Press **Add** in the row **Another app**, give the app a name,
+say whether it is on this computer or on the internet, and what it may do. **Create key** shows the address, the key and
+the text for the app’s settings, each with its own copy sign. amemo shows the key once and keeps only its hash;
+**Disconnect** deletes it. After you restore a backup, every key and every sign-in stops working: **Create again** in
+the row of a key makes a new one, a site is connected anew.
 
 **What an app may do.** **Crystals** in the «…» menu of an app sets **Read and write**, **Read** or **No access** for
 all your own crystals, for all cloud ones, and for any crystal apart. By default every app reads and writes your own

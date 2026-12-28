@@ -63,7 +63,7 @@ def _register(client, uris=(CALLBACK,), name="Claude") -> str:
 
 
 def _authorize(client, client_id, *, scope="amemo.read", redirect_uri=CALLBACK, window=True, **extra):
-    """The chat's browser opens the sign-in page; first the person presses «Connect a chat» in the app (window)."""
+    """The chat's browser opens the sign-in page; first the person goes to connect a site in the app (window)."""
     if window:
         assert client.post(f"{API}/window").status_code == 200
     params = {"response_type": "code", "client_id": client_id, "redirect_uri": redirect_uri,
@@ -762,7 +762,7 @@ def test_the_app_shows_the_code_and_the_sign_in_page_takes_it(svc):
 
 
 def test_sign_in_needs_the_connect_window_and_a_fresh_request(svc, kb):
-    """N7 a: outside a «Connect a chat» window a sign-in never reaches the list; the first approval closes the
+    """N7 a: outside the window (nobody connects a site) a sign-in never reaches the list; the first approval closes the
     window; a request older than 2 minutes cannot be approved."""
     svc.open_()
     client_id = _register(svc)

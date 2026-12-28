@@ -108,7 +108,7 @@ http_headers = { "X-Amemo-Agent" = "model:codex" }
 ```
 
 **With an access key.** For any other app that takes the address of an MCP server and a key, make a key: Settings → Apps
-→ Add another app. The app sends it with every request:
+→ Another app. The app sends it with every request:
 
 ```json
 { "mcpServers": { "amemo": { "type": "http", "url": "http://127.0.0.1:8767/mcp",
@@ -142,7 +142,7 @@ sign-in; make a key again from the same row.
 | Claude Code, Codex inside WSL | the program’s own `mcp add` command, run in the distribution |
 | Orca IDE | its own plugin `amemo-orca-plugin.zip` from the releases page: memory search and the review queue in the right sidebar; on Windows the setup wizard offers it |
 | Claude Cloud, ChatGPT Cloud: the site and the phone | an address on the internet, see below |
-| Any other app | an access key: Settings → Apps → Add another app |
+| Any other app | an access key: Settings → Apps → Another app |
 
 **Connect all** stands at the head of Claude and of ChatGPT while two or more of their places are not connected. It
 connects the programs of that family, on this computer and inside WSL, puts back the parts of amemo that are missing or
@@ -152,9 +152,9 @@ old in their settings, and opens the window of the site last. An amemo entry you
 
 **Claude Cloud and ChatGPT Cloud.** The steps are in the [README](../README.md#agents). A request that waits stands at
 the top of the page until you decide; one that came more than two minutes ago says so, start the sign-in again then. If
-the amemo plugin is already in your Claude account, the row says so before you press: the site would connect twice. Two
-sign-ins of one site stand in one row, and its «…» menu tells their crystals apart by the day. When the address changes,
-the row says **The address changed** and **Create again** leads through the steps once more.
+the amemo plugin is already in your Claude account, the mark in the row says so before you press: the site would connect
+twice. Two sign-ins of one site stand in one row, and its «…» menu tells their crystals apart by the day. When the
+address changes, the row says **The address changed**: press **Connect** and go through the steps once more.
 
 **Claude from the Microsoft Store.** After Claude moves its settings to `%LOCALAPPDATA%\Claude-Data\claude_pzs8sxrjxfjjc`,
 amemo uses the file there. **Disconnect** also removes entries amemo wrote in the old copies. A compatible plugin
