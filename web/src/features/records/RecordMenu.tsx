@@ -125,9 +125,16 @@ export function useRecordMenu({
             void run(async () => {
               const view = await qc.fetchQuery({ ...q.record(first.ref), staleTime: 0 });
               if (current.current === scope)
-                open({ mode: "folder", rows: [{ ...first, folder: view.folder }] });
+                open({
+                  mode: "folder",
+                  rows: [{ ...first, folder: view.folder, crystal: view.crystal ?? first.crystal }],
+                });
             });
-          } else open({ mode: "folder", rows: records });
+          } else {
+            const here = crystals.find((c) => c.id === crystal);
+            const rows = records.map((r) => (r.crystal || !here ? r : { ...r, crystal: here }));
+            open({ mode: "folder", rows });
+          }
         },
       });
     }
@@ -181,7 +188,6 @@ export function useRecordMenu({
         {dialog && (
           <RecordMenuWindows
             dialog={dialog}
-            crystal={crystal}
             busy={busy}
             action={action}
             run={run}

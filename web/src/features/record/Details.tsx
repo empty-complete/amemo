@@ -1,8 +1,9 @@
 // «Сведения» beside a record (FINAL 5.2): its kind, folder, crystal, who made it, its basis, what was joined into it.
-// Only filled rows. A value with ⌄ opens a menu, and the change is done at once.
+// Only filled rows. A value with ⌄ opens its choices.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { type ReactNode, Suspense, useState } from "react";
+import { Button } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError, LocalError } from "../../api/errors";
@@ -13,16 +14,17 @@ import type { components } from "../../api/schema";
 import { Writer } from "../../ui/Author";
 import { formatDate, formatValue } from "../../ui/format";
 import { Icon } from "../../ui/icons";
+import { Leaving } from "../../ui/Leaving";
 import { pickText, useText } from "../../ui/lang";
 import { type MenuRow, StepMenu } from "../../ui/StepMenu";
 import { useKindVocab } from "../crystals/kindVocab";
 import { useGoneLinks } from "../linkreview/unlink";
 import { kindLabel, recordPath } from "../records/RecordLinks";
-import { useRecordTeam } from "../team/RecordSync";
 import { ownLine } from "../versions/tree";
 import { shortDate } from "../versions/words";
 import { afterOwnSaves } from "../write/afterOwnSaves";
 import { deed } from "../write/deed";
+import { MoveDialog, movedTo } from "../write/move";
 import { WRITTEN } from "../write/useSubmit";
 import type { Value } from "./Facts";
 import { groundOf } from "./ground";
@@ -133,30 +135,20 @@ function Kind({ view, blocked }: { view: View; blocked: boolean }) {
   return <Choice name={t("page.kind")} value={name(now)} rows={rows} />;
 }
 
-const flat = (folders: S["Folder"][], over = ""): { path: string; label: string }[] =>
-  folders.flatMap((f) => {
-    const label = over ? `${over} / ${f.name}` : f.name;
-    return [{ path: f.path, label }, ...flat(f.children, label)];
-  });
-
 function Folder({ view, blocked }: { view: View; blocked: boolean }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const [open, show] = useState(false);
   const qc = useQueryClient();
-  const { remote } = useRecordTeam(view.ref, view.crystal?.id);
-  // a member of a cloud crystal files into the folders it has
-  const only = remote && remote.role !== "admin" ? view.crystal?.id : undefined;
-  const tree = useQuery({ ...q.folders(only ? { crystal: only } : {}), enabled: !blocked });
   const now = view.folder ?? null;
-  const none = t("page.folder_none");
   if (blocked) return <>{now}</>;
   const put = (folder: string | null) => async () => {
     data(await api.PATCH("/records/{ref}/folder", { params: { path: { ref: view.ref } }, body: { folder } }));
   };
-  const move = (to: string | null) => () =>
-    to !== now &&
+  const move = (to: string | null) => {
+    if (to === now) return;
     deed({
       ref: view.ref,
-      toast: t("page.changed"),
+      toast: movedTo(qc, { records: [view] }, to),
       run: put(to),
       back: put(now),
       onDone: () => {
@@ -164,16 +156,26 @@ function Folder({ view, blocked }: { view: View; blocked: boolean }) {
           void qc.invalidateQueries({ queryKey: [key] });
       },
     });
-  const rows = (): MenuRow[] => [
-    ...flat(tree.data?.folders ?? []).map(({ path, label }) => ({
-      id: path,
-      label,
-      checked: path === now,
-      run: move(path),
-    })),
-    { id: "@none", label: none, apart: true, checked: !now, run: move(null) },
-  ];
-  return <Choice name={t("page.folder")} value={now ?? none} rows={rows} />;
+  };
+  return (
+    <>
+      <Button className="details__choice" aria-haspopup="dialog" onPress={() => show(true)}>
+        <span>{now ?? t("page.folder_none")}</span>
+        <Icon name="down" size={14} />
+      </Button>
+      <Suspense fallback={null}>
+        <Leaving>
+          {open && (
+            <MoveDialog
+              of={{ records: [{ ...view, label: titleOf(view, i18n.language) }] }}
+              onClose={() => show(false)}
+              onMove={move}
+            />
+          )}
+        </Leaving>
+      </Suspense>
+    </>
+  );
 }
 
 /** Who wrote the first version, and when. */

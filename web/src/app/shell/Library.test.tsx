@@ -1,13 +1,13 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { onTestFinished } from "vitest";
 import { auth } from "../../api/auth";
 import { folderApi } from "../../api/folders";
 import { savedScope, saveScope } from "../../features/map/prefs";
-import { MoveDialog } from "../../features/write/MoveDialog";
 import { resetQueue } from "../../features/write/submitQueue";
 import { UndoToasts } from "../../features/write/UndoToast";
-import { db } from "../../mocks/db";
+import { db, newId } from "../../mocks/db";
+import { writeLog } from "../../mocks/handlers-d";
 import { holdLeaving } from "../../test/leaving";
 import { renderWithApp } from "../../test/render";
 import { collapseAll, newNoteFolder, setNewNoteFolder } from "./folderTree";
@@ -20,17 +20,6 @@ afterEach(() => {
   resetQueue();
   vi.useRealTimers();
 });
-
-// окно переноса закрывается, как на странице записи: под открытым модальным окном тост недоступен
-function MoveHarness({ recordRef }: { recordRef: string }) {
-  const [open, setOpen] = useState(true);
-  return (
-    <>
-      <MoveDialog recordRef={recordRef} current={null} open={open} onClose={() => setOpen(false)} />
-      <UndoToasts />
-    </>
-  );
-}
 
 const nav = () => screen.getByRole("region", { name: "Библиотека" });
 
@@ -97,15 +86,20 @@ test("a folder moves by its menu alone, from the keyboard: a taken name stays, t
     await user.keyboard("пп");
     expect(screen.getByRole("menuitem", { name: "Перенести" })).toHaveFocus();
     await user.keyboard("{Enter}");
-    expect(await screen.findByRole("menuitem", { name: "Верхний уровень" })).toHaveFocus();
-    // neither its own place nor anything inside it
-    expect(screen.queryByRole("menuitem", { name: /Астралит ›|› Астралит|^Ресурсы$/ })).toBeNull();
-    await user.keyboard("{Enter}");
-    expect(await screen.findByRole("alert")).toHaveTextContent("Папка «Астралит» там уже есть");
+    const dialog = within(await screen.findByRole("dialog", { name: "Перенести папку «Астралит»" }));
+    expect(await dialog.findByRole("row", { name: "Ресурсы, здесь" })).toHaveFocus();
+    expect(dialog.queryByRole("row", { name: "Листы" })).toBeNull();
+    await user.keyboard("{Home}{Enter}");
+    const top = dialog.getByRole("row", { name: "Основной, «Астралит» уже есть" });
+    expect(top).toHaveFocus();
+    expect(top).toHaveAttribute("aria-disabled", "true");
+    expect(dialog.getByRole("button", { name: "Перенести" })).toBeDisabled();
     expect(rename).not.toHaveBeenCalled();
-    expect(tree.getByRole("link", { name: "Астралит 1" })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(tree.getByRole("link", { name: "Астралит 1" })).toHaveFocus());
     await user.keyboard("{Shift>}{F10}{/Shift}пп{Enter}");
-    await user.click(await screen.findByRole("menuitem", { name: "Проекты" }));
+    await screen.findByRole("row", { name: "Ресурсы, здесь" });
+    await user.keyboard("про{Enter}");
     // the tree goes to the folder in its new place
     const moved = await waitFor(() => {
       const link = tree.getByRole("link", { name: "Астралит 1" });
@@ -123,6 +117,14 @@ test("a folder moves by its menu alone, from the keyboard: a taken name stays, t
   } finally {
     rename.mockRestore();
   }
+});
+
+test("the move command stays grey when only the current place is left", async () => {
+  db.folders = ["Архив"];
+  await renderLibrary();
+  fireEvent.contextMenu(await within(nav()).findByRole("link", { name: /^Архив/ }));
+  const move = await screen.findByRole("menuitem", { name: "Перенести" });
+  await waitFor(() => expect(move).toHaveAttribute("aria-disabled", "true"));
 });
 
 test("свёрнутые Ресурсы скрывают Астралит, её потомков и записи", async () => {
@@ -248,15 +250,32 @@ test.each([
   },
 );
 
-test("«Перенести в папку» уходит сразу; «Отменить» возвращает в прежнюю папку", async () => {
+test.each(["Основной", "Входящие"])("перенос из «%s» и отмена меняют только папку", async (name) => {
   const user = userEvent.setup();
-  const ref = "atm:0193b7c2-5e1a-7d40-9f2e-00000000001e";
-  await renderWithApp(<MoveHarness recordRef={ref} />);
-  await user.click(await screen.findByRole("radio", { name: "Архив" }));
-  await user.click(screen.getByRole("button", { name: "Перенести в папку" }));
-  await waitFor(() => expect(db.records.find((r) => r.ref === ref)?.folder).toBe("Архив"));
+  const record = db.records.find((r) => !r.folder);
+  if (!record) throw new Error("нет образца");
+  const inbox = name === "Входящие" ? newId("obj") : undefined;
+  if (inbox) {
+    db.crystals.push({ id: inbox, name, main: false, purpose: "inbox", created_at: "2026-01-10T09:00:00Z" });
+    db.placement[record.ref] = inbox;
+  }
+  await renderLibrary();
+  if (inbox) await user.click(await within(nav()).findByRole("button", { name: "Раскрыть «Входящие»" }));
+  fireEvent.contextMenu(await within(nav()).findByRole("link", { name: record.label }));
+  await user.click(await screen.findByRole("menuitem", { name: "Перенести в папку" }));
+  const dialog = within(await screen.findByRole("dialog", { name: `Перенести «${record.label}»` }));
+  const here = await dialog.findByRole("row", { name: `${name}, здесь` });
+  expect(here).toHaveAttribute("aria-disabled", "true");
+  await user.click(dialog.getByRole("row", { name: "Архив" }));
+  await user.click(dialog.getByRole("button", { name: "Перенести" }));
+  await waitFor(() => expect(record.folder).toBe("Архив"));
+  expect(writeLog).toEqual(["move"]);
+  expect(db.placement[record.ref]).toBe(inbox);
+  expect(await screen.findByText("Перенесено в «Архив»")).toBeVisible();
   await user.click(await screen.findByRole("button", { name: "Отменить" }));
-  await waitFor(() => expect(db.records.find((r) => r.ref === ref)?.folder).toBeNull());
+  await waitFor(() => expect(record.folder).toBeNull());
+  expect(writeLog).toEqual(["move", "move"]);
+  expect(db.placement[record.ref]).toBe(inbox);
 });
 
 test("папка раскрывается в панели: внутри её записи и вложенные; записи без папки — в корне под папками", async () => {

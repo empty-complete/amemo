@@ -1,37 +1,40 @@
 import { useTranslation } from "react-i18next";
 import { ExportForm } from "../../features/bundles/ExportForm";
-import { MoveDialog } from "../../features/write/MoveDialog";
-import { useMoveRecords } from "../../features/write/move";
+import { MoveDialog, useMoveRecords } from "../../features/write/move";
+import type { FolderAt, Move } from "../../features/write/moveTree";
 import { Window } from "../../ui/Window";
 import { treePick } from "./folderTree";
 
-/** Окна для записей дерева: поделиться (подборка с исходными файлами) и перенести в папку. */
+/** Окна дерева: поделиться записями или перенести записи либо папку. */
 export default function TreeDialogs({
   sharing,
   moving,
+  onFolder,
   onClose,
 }: {
   sharing: string[] | null;
-  moving: string[] | null;
+  moving: Move | null;
+  onFolder: (folder: FolderAt, parent: string) => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
   const moveMany = useMoveRecords();
-  return (
-    <>
-      <Window title={t("tree.share_title")} isOpen={sharing != null} onOpenChange={(o) => !o && onClose()}>
-        <p className="muted">{t("tree.share_hint")}</p>
-        {sharing && <ExportForm refs={sharing} share />}
-      </Window>
+  if (moving)
+    return (
       <MoveDialog
-        current={null}
-        open={moving != null}
+        of={moving}
         onClose={onClose}
-        onMove={(to, name) => {
-          if (moving) moveMany(moving, to, t("folders.moved_many", { count: moving.length, to: name }));
+        onMove={(to) => {
+          if ("folder" in moving) return onFolder(moving.folder, to ?? "");
+          moveMany(moving.records, to);
           treePick.clear();
         }}
       />
-    </>
+    );
+  return (
+    <Window title={t("tree.share_title")} isOpen={sharing != null} onOpenChange={(o) => !o && onClose()}>
+      <p className="muted">{t("tree.share_hint")}</p>
+      {sharing && <ExportForm refs={sharing} share />}
+    </Window>
   );
 }

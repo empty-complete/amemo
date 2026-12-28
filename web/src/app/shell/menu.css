@@ -85,22 +85,11 @@
 .fmenu__row > .fmenu__tick {
   color: var(--ink-2);
 }
-.fmenu__row > .fmenu__into {
-  margin-right: -3px;
-}
 .fmenu__line {
   height: 1px;
   margin: 4px 0.625rem;
   border: 0;
   background: var(--separator);
-}
-.fmenu__head {
-  margin: 0;
-  padding: 0.375rem 0.625rem 0.25rem;
-  color: var(--muted);
-  font-size: var(--t-meta);
-  font-weight: 600;
-  line-height: 1.125rem;
 }
 /* × lies over the end of the row and takes the place of the tick */
 .fmenu__with {
@@ -144,6 +133,9 @@
   color: var(--foreground);
 }
 @media (pointer: coarse) {
+  .fmenu:has([data-row="move"]) .fmenu__row {
+    min-height: 2.75rem;
+  }
   .fmenu__with .fmenu__x {
     opacity: 1;
   }
