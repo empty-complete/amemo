@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { db } from "../../mocks/db";
 import objects from "../../mocks/fixtures/objects-b.json";
+import views from "../../mocks/fixtures/records-b.json";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { MarkdownView, SelectQuote } from "./FileViews";
@@ -161,6 +162,7 @@ test("нет объекта — ошибка словами", async () => {
 
 test("the file uses its own document rows and tags, without a path, id or fingerprint", async () => {
   const id = "atm:0193b7c2-5e1a-7d40-9f2e-000000000011";
+  const record = views["atm:0193b7c2-5e1a-7d40-9f2e-00000000000b"];
   const label = "Ветер";
   const cards = [{ id, label, part: null, short: label }];
   const payload = {
@@ -171,7 +173,9 @@ test("the file uses its own document rows and tags, without a path, id or finger
   };
   server.use(
     http.get("/api/v1/objects/:id", () => HttpResponse.json({ ...objects[MANUAL], cards })),
-    http.get("/api/v1/records/:ref", () => HttpResponse.json({ ref: id, payload })),
+    http.get("/api/v1/records/:ref", ({ params }) => {
+      if (params.ref === id) return HttpResponse.json({ ...record, ref: id, payload, sources: [] });
+    }),
   );
   await renderWithApp(<ObjectPage objectId={MANUAL} />, `/object/${MANUAL}`);
   const article = await screen.findByRole("article", { name: label });
