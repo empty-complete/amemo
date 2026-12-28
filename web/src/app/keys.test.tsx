@@ -3,7 +3,7 @@ import { act, fireEvent, renderHook, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { placeStore } from "../features/write/place";
 import { renderWithApp } from "../test/render";
-import { useHotkeys } from "./keys";
+import { bindVoice, useHotkeys } from "./keys";
 import { findWindow, useFindWindow } from "./shell/find";
 import { tabs } from "./tabs/store";
 
@@ -75,6 +75,23 @@ test("Ctrl+W closes, Ctrl+Shift+T brings back, Ctrl+T asks what to open", () => 
   });
   expect(asked.result.current).toMatchObject({ tab: true });
   act(findWindow.close);
+});
+
+test("Ctrl+R belongs to a speaking record, including its editor, on either layout", () => {
+  const start = vi.fn();
+  expect(press("KeyR")).toBe(false);
+  const leave = bindVoice({ start, press: () => undefined });
+  onTestFinished(leave);
+  const field = cover("<textarea></textarea>").querySelector("textarea") as HTMLElement;
+  field.focus();
+  expect(fireEvent.keyDown(field, { key: "к", code: "KeyR", ctrlKey: true })).toBe(false);
+  expect(press("KeyR", { repeat: true })).toBe(true);
+  expect(press("KeyR", { metaKey: true, ctrlKey: false })).toBe(true);
+  expect(press("KeyR", { shiftKey: true })).toBe(false);
+  expect(press("F5", { ctrlKey: false })).toBe(false);
+  expect(start).toHaveBeenCalledTimes(2);
+  leave();
+  expect(press("KeyR")).toBe(false);
 });
 
 test("Ctrl+N closes the search first, then writes", async () => {

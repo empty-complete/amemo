@@ -8,6 +8,8 @@ import { i18n } from "../../app/i18n";
 
 export type SpeechSettings = components["schemas"]["SpeechSettings"];
 export type SpeechModelFacts = components["schemas"]["SpeechModelFacts"];
+export const hasSpeech = (me?: components["schemas"]["Session"]) =>
+  !!me?.owner && !me.role && !me.off?.includes("speech");
 export const speechSettings = queryOptions({
   queryKey: ["speech-settings"],
   queryFn: async () => data(await api.GET("/speech")),
