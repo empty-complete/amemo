@@ -252,11 +252,11 @@ def accepted(conn: psycopg.Connection, uid: uuid.UUID, crystal, id_: str, key: s
 def by_code(conn: psycopg.Connection, proof, *, server: str | None, code_hash: str,
             link_hash: str | None = None) -> dict | None:
     """Кто подписал вход по коду (`POST /join {code, proof}`) или заявку (`POST /asks`, link_hash — хэш секрета
-    ссылки): {uid, id, accepted, join}. accepted — id принят здесь у этого uid (функция accepted), а компьютер,
-    подписавший вход, заверен этим id. None — доказательства нет или прочесть его нельзя (набор незнаком, у сервера
-    нет public_url): тогда всё идёт как без него. Подпись не сошлась, другой сервер, кристалл, код или ссылка —
-    400 proof_invalid; у заявки сверяется и время, у входа вызов — сам код. Ничего не записывает: ключи чужого
-    человека в базе не остаются. Вызывать в транзакции."""
+    ссылки): {uid, id, proved, accepted, join}. proved — компьютер, подписавший вход, заверен этим id: id его, а не
+    чужой, который он назвал; accepted — и id принят здесь у этого uid (функция accepted). None — доказательства нет
+    или прочесть его нельзя (набор незнаком, у сервера нет public_url): тогда всё идёт как без него. Подпись не сошлась,
+    другой сервер, кристалл, код или ссылка — 400 proof_invalid; у заявки сверяется и время, у входа вызов — сам код.
+    Ничего не записывает: ключи чужого человека в базе не остаются. Вызывать в транзакции."""
     from . import person_keys, sync_docs
 
     if proof is None:
@@ -298,11 +298,11 @@ def by_code(conn: psycopg.Connection, proof, *, server: str | None, code_hash: s
             uid = uuid.UUID(claim.get("uid"))
         except (TypeError, ValueError):
             raise _invalid("uid") from None
-        fits = (accepted(conn, uid, crystal, id_, key)
-                and _statement(conn, statements, "cancel", id_, key) is None
-                and (person_keys.vouched(conn, id_, key)
-                     or _statement(conn, statements, "computer", id_, key) is not None))
-    return {"uid": uid, "id": id_, "accepted": fits,
+        proved = (_statement(conn, statements, "cancel", id_, key) is None
+                  and (person_keys.vouched(conn, id_, key)
+                       or _statement(conn, statements, "computer", id_, key) is not None))
+        fits = proved and accepted(conn, uid, crystal, id_, key)
+    return {"uid": uid, "id": id_, "proved": proved, "accepted": fits,
             "join": json.dumps({"signed": envelope["signed"], "sig": envelope["sig"]})}
 
 

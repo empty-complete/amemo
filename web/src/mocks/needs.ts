@@ -27,6 +27,10 @@ const measure = (amount: number, unit: string): Value => ({
   upper_bound: null,
   value_text: null,
 });
+const measured = (before: number, after: number, unit: string) => ({
+  fields: [],
+  value: { before: measure(before, unit), after: measure(after, unit) },
+});
 const place = (page: number, quote: string): S["NeedPlace"] => ({
   object: `obj:${id(700)}`,
   version: 1,
@@ -67,6 +71,7 @@ const CASES: { [K in NeedKind]: Sample<K> } = {
       cost: 0.4,
     },
   },
+  backup: { values: { reason: "away", name: null, last: ago(45) } },
   ask: {
     cloud: true,
     who: { uid: null, name: "Тимур Ким", agent: null, client: null },
@@ -96,7 +101,7 @@ const CASES: { [K in NeedKind]: Sample<K> } = {
     crystal: MAIN,
     refs: [record("Высота опоры", 201)],
     place: place(3, "высота опоры 4 от плиты до башмака составляет 14 м"),
-    values: { value: measure(12, "m") },
+    values: { value: measure(12, "m"), says: measure(14, "m"), claim: null },
   },
   two_values: {
     crystal: MAIN,
@@ -123,7 +128,7 @@ const CASES: { [K in NeedKind]: Sample<K> } = {
     crystal: MAIN,
     who: CODEX,
     refs: [record("Канатная дорога на Чайную гору", 204)],
-    values: { fields: [], value: { before: measure(186, "m"), after: measure(188, "m") } },
+    values: measured(186, 188, "m"),
   },
   deviation: {
     cloud: true,
@@ -137,11 +142,11 @@ const CASES: { [K in NeedKind]: Sample<K> } = {
     refs: [record("Как снимать людей с кабины", 207)],
     values: { mine: ago(74), theirs: ago(26), version: id(117) },
   },
+  // the row of one record; the file itself is imported()
   import: {
     crystal: MAIN,
-    refs: [record("Высота опоры", 201), record("Стальные опоры", 206), record("Диаметр каната", 208)],
-    n: 14,
-    values: { file: "campus.amemo" },
+    refs: [record("Высота опоры", 201)],
+    values: { file: "campus.amemo", ...measured(12, 14, "m") },
   },
   rule: {
     crystal: MAIN,
@@ -170,6 +175,7 @@ const ELSEWHERE: NeedKind[] = [
   "signin",
   "login",
   "paid",
+  "backup",
   "accepted",
   "mine",
   "made_on",
@@ -211,6 +217,21 @@ const group = (items: Need[]): Need => ({
   items,
 });
 
+/** A file that changes records is one row with its records, however few. */
+function imported(): Need {
+  const rows: [string, NonNullable<S["NeedValues"]["edit"]>][] = [
+    ["Высота опоры", measured(12, 14, "m")],
+    ["Стальные опоры", TEXT],
+    ["Диаметр каната", { ...measured(42, 48, "mm"), fields: ["tags"] }],
+  ];
+  const file = "campus.amemo";
+  const items = rows.map(([title, change], n) => ({
+    ...need("import", n, title),
+    values: { file, ...change },
+  }));
+  return { ...group(items), values: { file } };
+}
+
 /** Two records that say different things about one value. */
 function pair(title: string, values: number[], unit: string, n: number): Need {
   const sides = values.map((value, i) => ({
@@ -239,9 +260,9 @@ function crowd(): Need[] {
     group(files.map((file, n) => ({ ...need("file", n), values: { file, path: `D:\\Загрузки\\${file}` } }))),
     need("refuted"),
     {
-      ...need("refuted", 1, "Диаметр каната"),
-      place: place(7, "несущий канат диаметром 48 мм"),
-      values: { value: measure(42, "mm") },
+      ...need("refuted", 1, "Уход за кабинами"),
+      place: place(33, "кабины моет щёточная установка нижней станции"),
+      values: { value: null, says: null, claim: "Кабины моют вручную раз в неделю." },
     },
     pair("Ветер для остановки", [12, 15], "m/s", 0),
     pair("Длина пролёта", [186, 188], "m", 1),
@@ -256,7 +277,7 @@ function crowd(): Need[] {
     ...["Как снимать людей с кабины", "Ветер на опоре 5", "Смена длится двенадцать часов"].map((t, n) =>
       need("versions", n, t),
     ),
-    need("import"),
+    imported(),
     need("answered"),
     need("declined"),
   ];
@@ -325,10 +346,10 @@ const worked = (): Thing[] =>
 const fresh = () => ({
   state: "usual" as NeedsState,
   rows: [] as Need[],
-  /** questions answered, put off or read */
+  /** questions answered, put off or read, and things taken back from Catalyst */
   gone: new Set<string>(),
-  /** answers that can be taken back */
-  answers: new Map<string, string>(),
+  /** answers that can be taken back, and the rows each of them still holds */
+  answers: new Map<string, Set<string>>(),
   /** an answer comes too late: somebody was faster (already), or the question is another one by now */
   refuse: null as "already" | "changed" | null,
   /** so many things changed since: «Вернуть» leaves them as they are */
@@ -348,6 +369,7 @@ export const needsMock = {
     needsMock.state = state;
     if (state === "crowded") needsMock.rows = crowd();
     else if (state === "offline") needsMock.rows = [need("versions")];
+    else if (state === "import") needsMock.rows = [imported()];
     else if (state in CASES) needsMock.rows = [need(state as NeedKind)];
     // what the line «Стройка 2 новых» opens
     teamWorkMock.state.news.set(BUILD.id, {
@@ -379,7 +401,8 @@ function shown(): Need[] {
     .flatMap((row) => {
       if (row.items.length === 0) return [row];
       const items = row.items.filter(left);
-      return items.length < 4 ? items : [{ ...row, items, n: items.length }];
+      const least = row.kind === "import" ? 1 : 4;
+      return items.length < least ? items : [{ ...row, items, n: items.length }];
     })
     .map((row) => {
       const two = APART.includes(row.kind);
@@ -393,8 +416,13 @@ function shown(): Need[] {
     });
 }
 
+/** What Catalyst only compared changed nothing and is not in the number of his line. */
+const QUIET: DoneGroup[] = ["compared", "no_proof"];
+const told = () => needsMock.done.filter((t) => !needsMock.gone.has(t.row.key));
+
 function view(): S["Needs"] {
   const items = shown();
+  const things = told().filter((t) => !QUIET.includes(t.group)).length;
   const { state } = needsMock;
   const unread = teamWorkMock.state.news.get(BUILD.id)?.events.length ?? 0;
   return {
@@ -402,13 +430,13 @@ function view(): S["Needs"] {
     items,
     crystals: state === "crystal" ? [] : [{ ...BUILD, unread, offline: state === "offline" }],
     failed: state === "crystal" ? [BUILD] : [],
-    done: { fresh: needsMock.doneSeen ? 0 : needsMock.done.length, any: needsMock.done.length > 0 },
+    done: { fresh: needsMock.doneSeen ? 0 : things, any: things > 0 },
   };
 }
 
 function doneView(url: URL): S["CatalystDone"] {
   const [when, name] = [url.searchParams.get("day"), url.searchParams.get("group")];
-  const things = needsMock.done.filter((t) => !name || (t.day === when && t.group === name));
+  const things = told().filter((t) => !name || (t.day === when && t.group === name));
   return {
     days: [...new Set(things.map((t) => t.day))].map((d) => {
       const found = things.filter((t) => t.day === d);
@@ -427,7 +455,8 @@ const asked = (key: unknown) =>
   shown()
     .flatMap((row) => [row, ...row.items])
     .find((row) => row.key === key);
-const settled = () => problem(409, "already", { who: null });
+const singly = (rows: Need[]) => rows.flatMap((row) => (row.items.length ? row.items : [row]));
+const settled = () => problem(409, "already", { who: null, answer: null });
 
 /** What «Вернуть» leaves as it is. */
 const changed = (things: { key: string; refs: { ref: string }[] }[]): S["NeedUndone"]["skipped"] =>
@@ -437,46 +466,42 @@ const changed = (things: { key: string; refs: { ref: string }[] }[]): S["NeedUnd
 
 export const handlersNeeds = [
   http.get("*/api/v1/needs", () => down() ?? HttpResponse.json(view())),
-  http.post("*/api/v1/needs/answers/:id/undo", ({ params }) => {
-    const key = needsMock.answers.get(String(params.id));
-    if (!key) return problem(409, "already_undone");
-    const rows = needsMock.rows.flatMap((row) => [row, ...row.items]).filter((row) => row.key === key);
-    needsMock.answers.delete(String(params.id));
-    needsMock.gone.delete(key);
-    const things = rows
-      .flatMap((row) => (row.items.length ? row.items : [row]))
-      .filter((row) => !needsMock.gone.has(row.key));
-    // the records of an import go back one by one
-    const parts = things.flatMap((row) =>
-      row.kind === "import"
-        ? Array.from({ length: row.n }, (_, n) => ({ ...row, refs: row.refs.slice(n, n + 1) }))
-        : [row],
-    );
-    const skipped = changed(parts);
-    const back = new Set(parts.slice(skipped.length).map((part) => part.key));
-    for (const { key: kept } of skipped) {
-      if (!back.has(kept)) needsMock.gone.add(kept);
+  http.post("*/api/v1/needs/answers/:id/undo", async ({ params, request }) => {
+    const { key } = JSON.parse((await request.text()) || "{}") as { key?: string };
+    const held = needsMock.answers.get(String(params.id));
+    const rows = [...singly(needsMock.rows), ...needsMock.done.map((t) => t.row)];
+    const things = rows.filter((row) => held?.has(row.key) && (!key || row.key === key));
+    if (!held || things.length === 0) return problem(409, "already_undone");
+    const skipped = changed(things);
+    if (skipped.length === things.length) return problem(409, "changed_since", { skipped });
+    for (const row of things.slice(skipped.length)) {
+      held.delete(row.key);
+      needsMock.gone.delete(row.key);
     }
-    return HttpResponse.json({ undone: parts.length - skipped.length, skipped });
+    return HttpResponse.json({ undone: things.length - skipped.length, skipped });
   }),
-  http.post("*/api/v1/needs/:key", async ({ params }) => {
+  http.post("*/api/v1/needs/:key", async ({ params, request }) => {
     const row = asked(params.key);
+    const { answer } = (await request.json()) as { answer: string };
     if (needsMock.refuse === "changed") return problem(409, "changed");
-    if (needsMock.refuse === "already") return problem(409, "already", { who: IRINA });
+    if (needsMock.refuse === "already") return problem(409, "already", { who: IRINA, answer: "right" });
     if (!row) return settled();
-    if (ELSEWHERE.includes(row.kind as NeedKind)) return problem(400, "bad_request");
+    // «not me» is answered here, «confirm» in the profile
+    const refusing = row.kind === "made_on" && answer === "left";
+    if (ELSEWHERE.includes(row.kind as NeedKind) && !refusing) return problem(400, "bad_request");
     if (needsMock.state === "offline" && row.key.startsWith("cloud."))
       return problem(409, "needs_connection");
-    needsMock.gone.add(row.key);
+    const keys = singly([row]).map((one) => one.key);
+    for (const key of keys) needsMock.gone.add(key);
     if (row.kind === "new_id") return HttpResponse.json({ undo: null });
     const undo = id(5_000 + needsMock.made++);
-    needsMock.answers.set(undo, row.key);
+    needsMock.answers.set(undo, new Set(keys));
     return HttpResponse.json({ undo });
   }),
   http.post("*/api/v1/needs/:key/later", ({ params }) => {
     const row = asked(params.key);
     if (!row) return settled();
-    if (row.kind === "signin") return problem(400, "bad_request");
+    if (["signin", "backup"].includes(row.kind)) return problem(400, "bad_request");
     needsMock.gone.add(row.key);
     return HttpResponse.json({ until: ago(-24 * (row.kind === "key" ? 30 : 7)) });
   }),
@@ -497,13 +522,17 @@ export const handlersNeeds = [
   }),
   http.post("*/api/v1/catalyst/done/undo", async ({ request }) => {
     const body = (await request.json()) as { key?: string; day?: string; group?: string };
-    const chosen = needsMock.done.filter((t) =>
+    const chosen = told().filter((t) =>
       body.key ? t.row.key === body.key : t.day === body.day && t.group === body.group,
     );
     if (chosen.length === 0) return problem(409, "already_undone");
     const skipped = changed(chosen.map((t) => t.row));
-    const stay = new Set(skipped.map((one) => one.key));
-    needsMock.done = needsMock.done.filter((t) => !chosen.includes(t) || stay.has(t.row.key));
-    return HttpResponse.json({ undone: chosen.length - skipped.length, skipped });
+    const back = chosen.slice(skipped.length);
+    for (const { row } of back) needsMock.gone.add(row.key);
+    // a verdict has no way back: its question is on the page anew
+    const keys = back.filter((t) => !QUIET.includes(t.group)).map((t) => t.row.key);
+    const undo = keys.length > 0 ? id(5_000 + needsMock.made++) : null;
+    if (undo) needsMock.answers.set(undo, new Set(keys));
+    return HttpResponse.json({ undone: back.length, skipped, undo });
   }),
 ];

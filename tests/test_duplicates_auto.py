@@ -9,7 +9,7 @@ import uuid
 import pytest
 from psycopg.types.json import Jsonb
 
-from amemo import api, crystals, db, duplicates, lookup, merges, records
+from amemo import api, crystals, db, duplicates, identity, lookup, merges, needs, records, way_back
 from amemo.maintenance import runs
 from merge_support import OWNER, PERSON, active_links, edit, link, put as put_any, status
 
@@ -129,6 +129,30 @@ def test_the_feed_names_the_merge_and_its_one_button_undoes_all_of_it(kb):
     with pytest.raises(merges.MergeError) as again:
         api.revert_changeset(kb, cs, agent=PERSON)
     assert again.value.code == "merge_not_undoable" and again.value.why == "already_undone"
+
+
+def test_the_records_taken_apart_are_merged_again_until_one_of_them_changes(kb):
+    a, b = pair(kb)
+    auto_on(kb)
+    cs = batch_of(kb, duplicates.scan(kb)["merged"][0])
+    call, together = needs.Call(kb, identity.ensure(kb, PERSON), PERSON), body(kb, a)
+    for _ in range(2):
+        assert api.revert_changeset(kb, cs, agent=PERSON)["undoable"] is True
+        assert status(kb, b) == "auto_verified" and merged(kb) == 0
+        out = way_back.undo(call, uuid.UUID(cs))
+        assert (out["undone"], out["skipped"]) == (2, [])
+        assert status(kb, b) == "superseded" and records.merged_into(kb, b) == a and merged(kb) == 1
+        assert body(kb, a) == together
+        with pytest.raises(needs.NeedError) as twice:
+            way_back.undo(call, uuid.UUID(cs))
+        assert twice.value.code == "already_undone"
+    api.revert_changeset(kb, cs, agent=PERSON)
+    edit(kb, b, {**OWNER, "summary_plain": {"ru": "Новый текст."}}, agent=PERSON)
+    with pytest.raises(needs.NeedError) as e:
+        way_back.undo(call, uuid.UUID(cs))
+    assert e.value.code == "changed_since"
+    assert e.value.extra == {"skipped": [{"ref": f"atm:{b}", "code": "changed_since"}]}
+    assert status(kb, b) != "superseded" and merged(kb) == 0
 
 
 def test_a_merge_whose_record_was_edited_since_is_not_undone_by_half(kb):

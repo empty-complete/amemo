@@ -159,8 +159,13 @@ def test_the_text_of_a_program_is_laid_out_and_comes_back_in_one_press(kb, model
     contract.component("CatalystDone", told)
     [group] = told["days"][0]["groups"]
     assert (group["group"], group["rows"][0]["refs"][0]["ref"]) == ("tidied", f"atm:{good}")
-    assert done.undo(kb, agent=PERSON, key=group["rows"][0]["key"]) == {"undone": 1, "skipped": []}
-    assert head(kb, good)[1:] == (3, *before[2:]) and done.view(kb) == {"days": []}
+    call, key = needs.Call(kb, identity.ensure(kb, PERSON), PERSON), group["rows"][0]["key"]
+    undone = done.take_back(call, key=key)
+    assert undone["undone"] == 1 and head(kb, good)[1:] == (3, *before[2:]) and done.view(kb) == {"days": []}
+    assert needs.undo(call, uuid.UUID(undone["undo"])) == {"undone": 1, "skipped": []}
+    assert body(kb, good) == parts and done.view(kb) == told
+    assert done.undo(kb, agent=PERSON, key=key) == {"undone": 1, "skipped": []}
+    assert head(kb, good)[1:] == (5, *before[2:]) and done.view(kb) == {"days": []}
     # what did not come out and what was taken back is not asked about again
     assert go(kb)[0]["tidy"]["reason"] == "nothing_to_tidy" and len(model.asked) == 1
 

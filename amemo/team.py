@@ -567,7 +567,7 @@ def join(conn: psycopg.Connection, code, *, name=None, uid=None, device=None, ad
     db.require_autocommit(conn)
     wanted = digest(code)
     device = _device(device)
-    signed = None
+    signed = shown = None
     try:
         with conn.transaction():
             _lock(conn)
@@ -592,7 +592,8 @@ def join(conn: psycopg.Connection, code, *, name=None, uid=None, device=None, ad
             if member is not None:
                 result = _join_device(conn, member, uid, device, name=name, readmit=_readmit_role(conn, iid))
             else:
-                signed = _signed(conn, proof, uid, server, wanted)
+                shown = _signed(conn, proof, uid, server, wanted)
+                signed = shown if shown is not None and shown["accepted"] else None
                 result = _join_new(conn, iid, role, name, uid, device, created_by, reserved, signed)
             person = uuid.UUID(result["member"]["uid"])
             authored = result.pop("as_author", None)
@@ -620,14 +621,15 @@ def join(conn: psycopg.Connection, code, *, name=None, uid=None, device=None, ad
             log_refusal(conn, "join_refused", address=address)
         if e.code == "identity_taken" and e.extra.get("reason") == "known" and e.person is not None:
             from . import asks                      # net-14: the refusal waits for the administrator as a request
-            if asks.from_refusal(conn, wanted, e.person, name, signed):
+            if asks.from_refusal(conn, wanted, e.person, name, shown):
                 e.extra["asked"] = True
         raise
     return {**result, "crystal": crystal(conn)}
 
 
 def _signed(conn, proof, uid, server: str | None, code_hash: str) -> dict | None:
-    """Чей принятый здесь id подписал этот вход (key_join.by_code) или None. Подписан другой uid — proof_invalid."""
+    """Чей id подписал этот вход (key_join.by_code; accepted — принят ли он здесь) или None. Подписан другой uid —
+    proof_invalid."""
     from . import key_join
 
     signed = key_join.by_code(conn, proof, server=server, code_hash=code_hash)
@@ -635,7 +637,7 @@ def _signed(conn, proof, uid, server: str | None, code_hash: str) -> dict | None
         return None
     if uid in (None, "") or _uid(uid) != signed["uid"]:
         raise key_join._invalid("signed for another person")
-    return signed if signed["accepted"] else None
+    return signed
 
 
 def preview(conn: psycopg.Connection, code, *, uid=None, device=None) -> dict:

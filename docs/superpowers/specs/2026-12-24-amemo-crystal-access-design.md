@@ -685,7 +685,7 @@ ALTER TABLE access_log ADD CONSTRAINT access_log_action_check
 | `POST /api/v1/asks` | `PUBLIC` | `{link?, code_hash, name, note?, proof?}` → `waiting`; тот же хэш ещё раз ничего не меняет; без `link` и без подписи id, который сервер знает у этого uid, — 403 |
 | `POST /api/v1/asks/look` | `PUBLIC` | `{code_hash}` → `waiting`; `yes` с ролью и сроком; `no`; `closed`; `member`; `unknown` |
 | `POST /api/v1/asks/withdraw` | `PUBLIC` | `{code_hash}` |
-| `GET /api/v1/team/asks` | `A` | ждущие заявки: имя, сообщение, откуда, uid, id, что сервер о нём знает; `proven: true` — только у принятого id |
+| `GET /api/v1/team/asks` | `A` | ждущие заявки: имя, сообщение, откуда, uid, что сервер о нём знает, и два id целиком: `person_id` — которым подписана заявка, `accepted_id` — принятый здесь у этого uid; `proven: true` — только у принятого id |
 | `POST /api/v1/team/asks/{id}` | `A` | `{answer: yes \| no, role, author?}` |
 | `GET /api/v1/team/authors` | `A` | авторы без участия: `{uid, name, records}`, до 200 |
 | `GET /api/v1/team/members` | `_r(READER, person=True)`, было `A` | администратору все; остальным — он сам и приглашённые им |

@@ -968,13 +968,31 @@ def revive(conn, atom: uuid.UUID) -> int:
         published = _publish(conn, p)
         if isinstance(published, str):                    # the link would start in a record of a cloud crystal
             continue
-        link_id, created = published
-        conn.execute("UPDATE link_proposal SET state = 'published', pending_reason = NULL, link_id = %s, "
-                     "link_created = %s WHERE id = %s", (link_id, created, p["id"]))
-        conn.execute("UPDATE link_review SET link_id = %s WHERE proposal_id = %s AND link_id = %s "
-                     "AND outcome = 'applied'", (link_id, p["id"], p["link_id"]))
+        goes_on(conn, p["id"], p["link_id"], *published)
         made += 1
     return made
+
+
+def stands_at(conn, atom: uuid.UUID, n: int) -> int | None:
+    """The number of the current revision, when it has the very text of revision n (an undo writes a former text anew)
+    and the record is not replaced by another."""
+    row = conn.execute("SELECT c.n FROM atom_current c JOIN atom_revision r ON r.atom_id = c.atom_id "
+                       "AND r.content_hash = c.content_hash JOIN atom a ON a.id = c.atom_id WHERE c.atom_id = %s "
+                       "AND r.n = %s AND a.status <> %s", (atom, n, REPLACED)).fetchone()
+    return row and row[0]
+
+
+def goes_on(conn, proposal: uuid.UUID, was: uuid.UUID, link: uuid.UUID, created: bool = True, *,
+            pins: tuple = (None, None), when=None) -> None:
+    """A decision that has lost its link (was) holds for another row: a retired one never comes back. pins — the numbers
+    of the current revisions with the texts it is about, when — when it was made; None — as they are."""
+    conn.execute("UPDATE link_proposal SET state = 'published', pending_reason = NULL, link_id = %s, "
+                 "link_created = %s, src_revision = coalesce(%s, src_revision), "
+                 "dst_revision = coalesce(%s, dst_revision), "
+                 "decided_at = coalesce(%s::timestamptz, decided_at) WHERE id = %s",
+                 (link, created, *pins, when, proposal))
+    conn.execute("UPDATE link_review SET link_id = %s WHERE proposal_id = %s AND link_id = %s AND outcome = 'applied'",
+                 (link, proposal, was))
 
 
 _WORD = re.compile(r"\S+\s*|\s+")
@@ -1151,6 +1169,54 @@ def restore(conn, *, owner, rel: str, src: str, dst: str) -> bool:
         records._ensure_agent(conn, owner)
         return conn.execute("UPDATE link_veto SET lifted_at = now(), lifted_by = %s WHERE rel = %s AND a_atom = %s "
                             "AND b_atom = %s AND lifted_at IS NULL", (owner, rel, a, b)).rowcount == 1
+
+
+def beside(conn, proposal: uuid.UUID) -> list[list]:
+    """The other open proposals about the two records of this one, which withdraw() closes with it, for put_back():
+    [id, state, pending_reason, decided_at]."""
+    return [[str(id_), state, why, at and at.isoformat()] for id_, state, why, at in conn.execute(
+        "SELECT o.id, o.state, o.pending_reason, o.decided_at FROM link_proposal p JOIN link_proposal o "
+        "ON o.id <> p.id AND o.rel IN (p.rel, 'see_also') "
+        "AND least(o.src_atom, o.dst_atom) = least(p.src_atom, p.dst_atom) "
+        "AND greatest(o.src_atom, o.dst_atom) = greatest(p.src_atom, p.dst_atom) "
+        "WHERE p.id = %s AND o.state IN ('pending', 'published', 'stale') ORDER BY o.id", (proposal,)).fetchall()]
+
+
+def put_back(conn, proposal: uuid.UUID, *, owner: str, when: str, others: list) -> bool:
+    """Undo of withdraw() of a link Catalyst made: the veto is lifted, the proposals closed with this one stand as they
+    stood (others — beside() of before), and the decision gets a new link and its former time (when). In a cloud crystal
+    it is an own write of his that leaves with the next exchange. False — it is not what the withdrawal left: a text or
+    the use of its record has changed, or the person has refused the relation once more; the caller rolls back."""
+    from . import sync
+    read = ("SELECT p.id, p.rel, p.src_atom, p.src_revision, p.dst_atom, p.dst_revision, p.link_id, p.decided_at "
+            "FROM link_proposal p WHERE p.id = %s AND p.state = 'withdrawn' AND p.pending_reason = 'owner_withdrawn' "
+            f"AND {in_use_sql('p')}")
+    with conn.cursor(row_factory=dict_row) as cur:
+        p = cur.execute(read, (proposal,)).fetchone()
+        if p is None:
+            return False
+        a, b = p["src_atom"], p["dst_atom"]
+        _lock_atoms(conn, a, b)                           # no edit lands between the check and the publication
+        p = cur.execute(f"{read} FOR UPDATE OF p", (proposal,)).fetchone()
+    pins = p and (stands_at(conn, a, p["src_revision"]), stands_at(conn, b, p["dst_revision"]))
+    if not pins or None in pins:
+        return False
+    restore(conn, owner=owner, rel=p["rel"], src=f"atm:{a}", dst=f"atm:{b}")
+    if _vetoed(conn, p["rel"], a, b, p["rel"] in SYMMETRIC):
+        return False
+    published = _publish(conn, p)
+    if published == "not_answered":
+        raise sync.SyncError("the record is on its way to the server and the answer has not come", state="offline",
+                             code="needs_connection")
+    if isinstance(published, str):
+        return False
+    goes_on(conn, p["id"], p["link_id"], *published, pins=pins, when=when)
+    for id_, state, why, at in others:                    # those this withdrawal closed: in one statement with p
+        conn.execute("UPDATE link_proposal p SET state = %s, pending_reason = %s, decided_at = %s WHERE p.id = %s "
+                     "AND p.state = 'withdrawn' AND p.pending_reason = 'owner_withdrawn' AND p.decided_at = %s "
+                     "AND (%s <> 'published' OR EXISTS (SELECT 1 FROM link l WHERE l.id = p.link_id "
+                     "AND l.retired_at IS NULL))", (state, why, at, id_, p["decided_at"], state))
+    return True
 
 
 # --- privacy-safe history ------------------------------------------------------------------------------------

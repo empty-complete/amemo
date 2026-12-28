@@ -1203,7 +1203,8 @@ def revert(conn: psycopg.Connection, changeset_id, *, agent: str, reason: str | 
     - запись после пакета правили ещё (его ревизия уже не текущая) — не трогается, попадает в skipped:
       отмена не затирает чужую позднейшую правку. У пакета просьб (authorship.REQUEST_REPORT) при такой записи
       остаются и связи, поставленные от неё.
-    Связи, созданные пакетом и ещё действующие, выводятся из оборота. Ответ: changeset_id отмены, reverted,
+    Связи, созданные пакетом и ещё действующие, выводятся из оборота. Что вернула отмена прежней отмены этого же пакета
+    (way_back.undo) — тоже его: пакет отменяется ещё раз. Ответ: changeset_id отмены, reverted,
     retired, restored, declined, skipped [{ref, why}], links — число выведенных связей."""
     from . import legacy_entities, review
 
@@ -1225,8 +1226,15 @@ def revert(conn: psycopg.Connection, changeset_id, *, agent: str, reason: str | 
             raise RecordError(f"the changeset {cs} only tidied the layout: restore the version before it on the page "
                               "of the record instead", code="layout_tidied")
         made_at = row[1]
+        back = put_back(conn, cs)
         revisions = [("atom", *r) for r in conn.execute(
-            "SELECT atom_id, id, n, review_state FROM atom_revision WHERE changeset_id = %s", (cs,)).fetchall()]
+            "SELECT r.atom_id, r.id, r.n, r.review_state FROM atom_revision r WHERE r.changeset_id = %(cs)s "
+            # its edit that was asked about again (needs._record_back): the item keeps the batch
+            "OR (r.changeset_id = ANY(%(back)s::uuid[]) AND r.review_state IN ('pending', 'accepted') AND EXISTS "
+            "(SELECT 1 FROM review_item i WHERE i.atom_revision_id = r.id AND i.changeset_id = %(cs)s))",
+            {"cs": cs, "back": back}).fetchall()]
+        asked = {r[1] for r in revisions if r[4] in ("pending", "accepted")}
+        newest = {r[1]: r[2] for r in sorted(revisions, key=lambda r: r[3]) if r[4] in ("none", "accepted")}
         pairs = sorted({(t, record_id) for t, record_id, *_ in revisions}, key=lambda pair: pair[1])
         last = _lock_many(conn, pairs)                 # порядок блокировок — как у commit: по id записи
         at = max(_now(), last) if last is not None else _now()
@@ -1240,7 +1248,8 @@ def revert(conn: psycopg.Connection, changeset_id, *, agent: str, reason: str | 
         for t, record_id, revision_id, n, state in sorted(revisions, key=lambda r: (str(r[1]), r[3])):
             ref = f"{PREFIX[t]}:{record_id}"
             if state == "declined":
-                out["skipped"].append({"ref": ref, "why": "declined"})
+                if record_id not in asked:             # иначе о ней спросили снова: та ревизия — ниже
+                    out["skipped"].append({"ref": ref, "why": "declined"})
                 continue
             if state == "pending":
                 conn.execute(f"UPDATE {t}_revision SET review_state = 'declined', reviewed_by = %s, reviewed_at = %s "
@@ -1250,7 +1259,8 @@ def revert(conn: psycopg.Connection, changeset_id, *, agent: str, reason: str | 
                 continue
             # a later tag rename or a tidied layout is not a new text: the revision of the batch still holds it
             current = authorship.text_head(conn, record_id)
-            if current is None or current[0] != revision_id:
+            if current is None or (current[0] != revision_id and not (newest[record_id] == revision_id
+                                                                       and _written_by(conn, current[0], back))):
                 out["skipped"].append({"ref": ref, "why": "changed_later"})
                 if row[2] == authorship.REQUEST_REPORT:
                     whole.append(record_id)
@@ -1297,14 +1307,27 @@ def revert(conn: psycopg.Connection, changeset_id, *, agent: str, reason: str | 
             search.refresh_record(conn, t, record_id)
             review.close_stale(conn, t, record_id, at=at)
             _hide_outdated_links(conn, t, record_id)
-        _lock_published(conn, "SELECT id FROM link WHERE changeset_id = %s AND retired_at IS NULL", (cs,))
+        batches = [cs, *back]
+        _lock_published(conn, "SELECT id FROM link WHERE changeset_id = ANY(%s::uuid[]) AND retired_at IS NULL",
+                        (batches,))
         retired = [r[0] for r in conn.execute(
-            "UPDATE link SET retired_at = greatest(%s, created_at), retired_by = %s WHERE changeset_id = %s "
-            "AND retired_at IS NULL AND src_atom <> ALL(%s::uuid[]) RETURNING id",
-            (at, new_cs, cs, whole)).fetchall()]
+            "UPDATE link SET retired_at = greatest(%s, created_at), retired_by = %s "
+            "WHERE changeset_id = ANY(%s::uuid[]) AND retired_at IS NULL AND src_atom <> ALL(%s::uuid[]) RETURNING id",
+            (at, new_cs, batches, whole)).fetchall()]
         _unpublish(conn, retired, "reverted", at)
         out["links"] = len(retired)
     return out
+
+
+def put_back(conn, cs: uuid.UUID) -> list[uuid.UUID]:
+    """The changesets in which the reverting of the batch cs was undone (authorship.back_report)."""
+    return [r[0] for r in conn.execute("SELECT id FROM changeset WHERE report_format = %s "
+                                       "AND check_report->>'of' = %s", (authorship.BACK_REPORT, str(cs))).fetchall()]
+
+
+def _written_by(conn, revision_id: uuid.UUID, batches: list[uuid.UUID]) -> bool:
+    return conn.execute("SELECT changeset_id = ANY(%s::uuid[]) FROM atom_revision WHERE id = %s",
+                        (batches, revision_id)).fetchone()[0]
 
 
 def _lock_published(conn, links_sql: str, params) -> None:

@@ -3457,7 +3457,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** The answer. left and right are the pair of the row, right is the one that changes things; editor (ask), both and atm:<uuid> (two_values) are the further ones. The questions signin, login, paid, accepted, mine, made_on, key, refused, answered, declined, and an ask that names a known id, are answered by the calls of their own places: 400. The question of a cloud crystal is answered on its server. 409 already (with who) — settled elsewhere; changed — it is not the one that was shown. undo: for undoNeed, null — there is no way back */
+        /** The answer. left and right are the pair of the row, right is the one that changes things; editor (ask), both and atm:<uuid> (two_values) are the further ones. The questions signin, login, paid, backup, accepted, mine, key, refused, answered, declined, and an ask that names a known id, are answered by the calls of their own places: 400. So is right of made_on (POST /identity/id); left, «not me», is kept here for good and told to nobody, DELETE /needs/{key}/later takes it back too. The question of a cloud crystal is answered on its server. 409 already (with who and answer: left, right, both, atm:<uuid>; null — not known, or not by an answer) — settled elsewhere; changed — it is not the one that was shown. undo: for undoNeed, null — there is no way back */
         post: operations["answerNeed"];
         delete?: never;
         options?: never;
@@ -3474,7 +3474,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Позже»: the question is asked again after a week, key after a month. until: null — after the third time key is not asked again. 400 for signin, which ends by itself */
+        /** «Позже»: the question is asked again after a week, key after a month. until: null — after the third time key is not asked again. 400 for signin and backup, which end by themselves */
         post: operations["putOffNeed"];
         /** «Отменить» after «Позже» */
         delete: operations["bringBackNeed"];
@@ -3509,7 +3509,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Вернуть»: the question is asked again, the records stand as before the answer. A record changed since stays as it is now; the other records of a group and of an import go back. 409 already_undone */
+        /** «Вернуть»: the question is asked again, the records stand as before the answer. key — only this row of the group, the others stay answered; without it everything that is still answered goes back. A record changed since stays as it is now and is named in skipped, the other rows go back; nothing went back — 409 changed_since (with skipped). 409 already_undone. The id that undoCatalystDone gave puts the things back which it took from Catalyst (key — of its row); a thing of a cloud crystal may have to wait for its server (needs_connection) */
         post: operations["undoNeed"];
         delete?: never;
         options?: never;
@@ -3628,7 +3628,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Вернуть» one thing (key) or a group of a day (day and group). What was changed since stays as it is now. A thing of a cloud crystal whose server does not answer stays: in a group it is named in skipped (needs_connection) and the others go back, one thing alone is 409 needs_connection. 409 already_undone */
+        /** «Вернуть» one thing (key) or a group of a day (day and group). What was changed since stays as it is now. A thing of a cloud crystal whose server does not answer stays: in a group it is named in skipped (needs_connection) and the others go back, one thing alone is 409 needs_connection. 409 already_undone. undo — for undoNeed: links, merges, corrected words and layouts can be put back again */
         post: operations["undoCatalystDone"];
         delete?: never;
         options?: never;
@@ -4270,8 +4270,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** records.revert: отменить пакет изменений целиком — только человек (модель — 403 forbidden; на сервере Каталист участника снимает так связи, которые поставил сам). Созданные пакетом записи выводятся из оборота, правленые получают новой ревизией прежнее тело и прежний статус, ревизии на проверке отклоняются, связи пакета выводятся; запись, которую правили после пакета, не трогается (skipped). Пакет объединил две записи — отменяется всё объединение, как POST /merges/{id}/undo; уже нельзя — 409 merge_not_undoable (why). Нет пакета — 404; пакет отклонён проверкой — 400 */
+        /** records.revert: отменить пакет изменений целиком — только человек (модель — 403 forbidden; на сервере Каталист участника снимает так связи, которые поставил сам). Созданные пакетом записи выводятся из оборота, правленые получают новой ревизией прежнее тело и прежний статус, ревизии на проверке отклоняются, связи пакета выводятся; запись, которую правили после пакета, не трогается (skipped). Пакет объединил две записи — отменяется всё объединение, как POST /merges/{id}/undo; уже нельзя — 409 merge_not_undoable (why). Правка, с которой запись впервые пришла на сервер команды, там не отменяется — 409 former_text_here: прежнюю версию возвращают в самой записи. Часть пакета в облачном кристалле, часть нет — 409 batch_mixed. Нет пакета — 404; пакет отклонён проверкой — 400 */
         post: operations["revertChangeset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/changesets/{id}/revert/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Отменить» after revertChangeset (from 0.1.0a20): what the last reverting of the batch by this person took is put back — the records with their texts and statuses, the questions it closed, the links; two records merged by the batch are merged again. Kept for 90 days. A record changed since stays as it is now, with its links, and is named in skipped; nothing went back — 409 changed_since (with skipped). 409 already_undone; 404 — not reverted by this person, or there is no way back (RevertResult.undoable). A batch of a cloud crystal is put back by its server: no connection — 409 needs_connection. The batch can be reverted again. Only a person: 403 for a program */
+        post: operations["undoRevert"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9739,6 +9756,10 @@ export interface components {
                 proven?: boolean;
                 /** @description The name the server holds for that uid. name is only what the asker typed: a signature proves the uid, not that name */
                 known_name?: string | null;
+                /** @description The whole id of the one who asks: they signed the request with it. With a known uid; null — the request is not signed, or it does not prove the id */
+                person_id?: string | null;
+                /** @description The whole id accepted here for that uid; null — none yet */
+                accepted_id?: string | null;
             }[];
         };
         MovedStatement: {
@@ -11566,6 +11587,21 @@ export interface components {
                 clients: string[];
                 cost: number | null;
             };
+            /** @description Goes by itself after a good copy: POST /autobackup/run */
+            backup?: {
+                /**
+                 * @description As in Autobackup
+                 * @enum {string}
+                 */
+                reason: "away" | "full" | "no_right" | "check" | "full_here" | "store" | "database" | "no_tool" | "not_written";
+                /** @description The damaged document, only with store */
+                name: string | null;
+                /**
+                 * Format: date-time
+                 * @description The last copy that is whole
+                 */
+                last: string | null;
+            };
             ask?: {
                 note: string | null;
                 /**
@@ -11614,6 +11650,10 @@ export interface components {
             key?: Record<string, never>;
             refuted?: {
                 value: null | components["schemas"]["NeedValue"];
+                /** @description The value of the document, only where it is certain: right writes a new version of the record with it. null — right puts the record away */
+                says: null | components["schemas"]["NeedValue"];
+                /** @description Without says: the sentence of the record that the document contradicts, as it is written there; null — it cannot be told which */
+                claim: string | null;
             };
             two_values?: {
                 property: components["schemas"]["NeedNamed"];
@@ -11654,8 +11694,15 @@ export interface components {
                  */
                 version: string;
             };
+            /** @description Always a group, however few its rows; the row of the group has only file */
             import?: {
                 file: string | null;
+                /** @description What the file changes, as in edit */
+                fields?: string[];
+                value?: null | {
+                    before: components["schemas"]["NeedValue"];
+                    after: components["schemas"]["NeedValue"];
+                };
             };
             rule?: {
                 /** @description The kind that always asks; null — the person put the record into the queue */
@@ -11687,12 +11734,12 @@ export interface components {
                 id: string | null;
                 name: string | null;
             };
-            /** @description The records it is about, at most three of a group or an import */
+            /** @description The records it is about, at most three of a group */
             refs: {
                 ref: string;
                 title: string | null;
             }[];
-            /** @description As NeedValues says for the kind; empty for a group */
+            /** @description As NeedValues says for the kind; empty for a group, only an import names its file */
             values: {
                 [key: string]: unknown;
             };
@@ -11723,7 +11770,7 @@ export interface components {
                 id: string;
                 name: string;
             }[];
-            /** @description What Catalyst did; null on a team server */
+            /** @description What Catalyst changed: compared and no_proof of CatalystDone are not in it. null on a team server */
             done: null | {
                 /** @description Since CatalystDone was last opened */
                 fresh: number;
@@ -11732,7 +11779,7 @@ export interface components {
             };
         };
         NeedUndone: {
-            /** @description Questions asked again, of an import its records; things taken back */
+            /** @description Questions asked again; things taken back */
             undone: number;
             /** @description Left as they are now */
             skipped: {
@@ -11740,11 +11787,16 @@ export interface components {
                 /** @description The record that stays */
                 ref: string | null;
                 /**
-                 * @description needs_connection — in a cloud crystal whose server does not answer; refused — its server did not take it back; both only in a group of a day of CatalystDone
+                 * @description needs_connection — in a cloud crystal whose server does not answer; refused — its server did not take it back; both only for the things of CatalystDone
                  * @enum {string}
                  */
                 code: "changed_since" | "needs_connection" | "refused";
             }[];
+            /**
+             * Format: uuid
+             * @description For undoNeed, 90 days: puts back what undoCatalystDone has taken back; null — there is no way back. undoNeed gives none
+             */
+            undo?: string | null;
         };
         CatalystDone: {
             days: {
@@ -12503,6 +12555,21 @@ export interface components {
             links: number;
             /** @description Записи, где отменено принятие предложенной версии: она снова ждёт решения */
             reopened?: string[];
+            /** @description true — отмену можно отменить: POST /changesets/{id}/revert/undo; нет поля — нельзя (просьбы, действия с версиями, сервер до 0.1.0a20) */
+            undoable?: boolean;
+        };
+        /** @description What came back (undoRevert) */
+        RevertUndone: {
+            /** @description Records put back; 2 for a merge */
+            undone: number;
+            /** @description Links put back */
+            links: number;
+            /** @description Left as they are now: changed since the batch was reverted */
+            skipped: {
+                ref: string;
+                /** @enum {string} */
+                code: "changed_since";
+            }[];
         };
         ChangesResult: {
             ref?: string | null;
@@ -21868,7 +21935,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description Need.key of the row, as it was shown */
+                    key?: string;
+                };
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -23429,6 +23503,33 @@ export interface operations {
             };
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    undoRevert: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The batch that was reverted: RevertResult.reverted */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevertUndone"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

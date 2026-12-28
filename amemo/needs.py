@@ -27,12 +27,12 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import (asks, authorship, binding, canon, cards, crystals, file_requests, identity, keyfile, keys, lang,
-               legacy_entities, lookup, news, oauth, person_keys, private, records, review, review_batch, sync, tags,
-               team_kinds, verbatim, visibility, vocab)
+from . import (asks, authorship, autobackup, binding, canon, cards, crystals, file_requests, identity, keyfile, keys,
+               lang, legacy_entities, lookup, news, oauth, person_keys, private, records, review, review_batch, rights,
+               sync, tags, team_kinds, verbatim, visibility, vocab)
 from .catalyst import credits
 from .catalyst.dispatch import Refused
-from .check import level3
+from .check import level3, said
 from .ids import uuid7
 
 GROUP = 4                                   # so many rows of one group and more are one row
@@ -43,6 +43,10 @@ KEPT = timedelta(days=90)                   # so long an answer can be taken bac
 RECENT = timedelta(days=30)                 # an answer to a question and a refused edit stand so long
 APART = ("refuted", "two_values")           # contradictions are answered one by one, never as a group
 ABOUT_RECORDS = ("refuted", "two_values", "edit", "deviation", "versions", "import", "rule")
+# the verdict of the right answer to a question about one record; the left one gives the other
+RIGHT = {"refuted": "refuted", "edit": "confirmed", "deviation": "confirmed", "import": "confirmed",
+         "rule": "confirmed"}
+OTHER = {"confirmed": "refuted", "refuted": "confirmed"}
 TITLE, WORDS, QUOTE = 200, 160, 300         # characters of a name, of the first words of a text, of a quote
 _UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 KEY = re.compile(r"[a-z_]{3,20}:[A-Za-z0-9_:-]{1,120}(\.[0-9a-f]{8})?")
@@ -70,6 +74,7 @@ class Call:
     settings: Any = None
     store: Any = None
     owner: str | None = None                # own: whose jobs of Catalyst
+    backup: Callable[[], dict] | None = None      # own: the state of the autobackup
     memo: dict = field(default_factory=dict)
 
     @property
@@ -385,17 +390,28 @@ def _named(call: Call, scheme: str, code: str, crystal: uuid.UUID) -> dict:
 
 
 def _refuted(call: Call) -> list[Row]:
+    """A record its document contradicts. says — the value of the document, only where it is certain (check.said) and
+    the record may be written: the right answer writes it. Else null, and claim is the sentence of the record that is
+    contradicted: the right answer puts the record away. An edit that waits would be lost under a new text."""
     items = [i for i, _ in _own_texts(call, _asked(call, "refuted"))]
+    waits = {i.record for kind in ("edit", "import", "versions") for i, _ in _asked(call, kind)}
+    writable = rights.writable()                # None — the person, who writes everywhere here
     proofs = dict(call.conn.execute("SELECT id::text, place FROM verification WHERE id::text = ANY(%s)",
                                     ([str(i.details.get("verification")) for i in items],)).fetchall())
     sources = lookup.revisions_sources(call.conn, "atom", [i.revision for i in items])
     out = []
     for i in items:
         proof, values = proofs.get(str(i.details.get("verification"))) or {}, _values(i.payload)
+        quote, may = proof.get("quote"), i.record not in waits and (writable is None or i.crystal in writable)
+        found = said.correction(i.payload, quote) if may else None
         out.append(Row("refuted", str(i.id), i.at, crystal=_crystal(call, i.crystal), refs=[_ref(i.record, i.payload)],
-                       values={"value": _value(values[0]) if len(values) == 1 else None},
-                       place=_place(call, sources[i.revision], proof.get("source"), proof.get("quote")),
-                       held={"items": [i.id], "records": [i.record]}))
+                       values={"value": _value(values[0]) if len(values) == 1 else None,
+                               "says": _value(found.value) if found else None,
+                               "claim": None if found else _cut(said.claim(i.payload, quote), QUOTE)},
+                       place=_place(call, sources[i.revision], proof.get("source"), quote),
+                       stamp=_stamp(found.value["amount"]) if found else None,
+                       held={"items": [i.id], "records": [i.record], "revision": i.revision,
+                             "text": found.payload if found else None}))
     return out
 
 
@@ -490,15 +506,12 @@ def _edit(call: Call) -> list[Row]:
 
 
 def _import(call: Call) -> list[Row]:
-    """One question per import: the texts of the file that differ from what stands here."""
-    parts: dict[uuid.UUID | None, list[tuple[Asked, Text]]] = {}
-    for i, now in _own_texts(call, _asked(call, "import")):
-        parts.setdefault(i.changeset, []).append((i, now))
-    return [Row("import", str(cs), max(i.at for i, _ in items), _by(call, items[0][0].agent, items[0][0].person),
-                _crystal(call, items[0][0].crystal), [_ref(i.record, now.payload) for i, now in items[:3]],
-                {"file": items[0][0].task}, n=len(items), stamp=_stamp(*sorted(f"{i.id} {now.id}" for i, now in items)),
-                held={"items": [i.id for i, _ in items], "records": [i.record for i, _ in items]})
-            for cs, items in parts.items()]
+    """The texts of a file that differ from what stands here: a row for each record, and always one question for the
+    file, however few they are."""
+    return [Row("import", str(i.id), i.at, _by(call, i.agent, i.person), _crystal(call, i.crystal),
+                [_ref(i.record, now.payload)], {"file": i.task, **_changes(now.payload, i.payload)},
+                stamp=_stamp(now.id), group=str(i.changeset), least=1, held={"items": [i.id], "records": [i.record]})
+            for i, now in _own_texts(call, _asked(call, "import"))]
 
 
 def _deviation(call: Call) -> list[Row]:
@@ -662,6 +675,16 @@ def _paid(call: Call) -> list[Row]:
                 "text": None if (message or "/").startswith("/") else _cut(message, WORDS),
                 "clients": proposal["clients"], "cost": proposal.get("cost")}))
     return out
+
+
+def _backup(call: Call) -> list[Row]:
+    """The autobackup fails: one row, however often it did, until a copy is made, it is switched off or another folder
+    is chosen. It cannot be put off: that would hide that there is no copy."""
+    try:
+        failed = autobackup.need(call.backup()) if call.backup else None
+    except OSError:
+        return []                           # its state is held by another program: the settings say so
+    return [Row("backup", "copy", _at(failed["at"]), values=failed["values"])] if failed else []
 
 
 def _accepted(call: Call) -> list[Row]:
@@ -830,7 +853,8 @@ def _grouped(rows: list[Row]) -> list[Row]:
         out.append(Row(kind, f"g:{_short(group)}", max((m.at for m in members if m.at), default=None),
                        first.who if all(m.who == first.who for m in members) else None,
                        first.crystal if all(m.crystal == first.crystal for m in members) else None,
-                       [f for m in members[:3] for f in m.refs[:1]], n=len(members),
+                       [f for m in members[:3] for f in m.refs[:1]],
+                       {"file": first.values["file"]} if kind == "import" else {}, n=len(members),
                        stamp=_stamp(*sorted(m.key for m in members)), items=members))
     return out
 
@@ -928,20 +952,75 @@ def _find(call: Call, key: str) -> Row:
 
 
 def _already(call: Call, mark: str) -> NeedError:
-    """Settled elsewhere, and by whom, where the caller may know it."""
-    kind, id_ = mark.split(":", 1)
-    row = None
-    if kind in ABOUT_RECORDS and re.fullmatch(_UUID, id_):
-        row = call.conn.execute(
-            # closed by a verdict, or together with a change of the status (_choose, the page of the record)
-            "SELECT p.uid FROM review_item ri LEFT JOIN verification v ON v.review_item_id = ri.id "
-            "LEFT JOIN status_log s ON s.record_id = ri.record_id AND s.changed_at = ri.closed_at "
-            "JOIN person p ON p.agent = coalesce(v.agent, s.agent) WHERE ri.id = %(id)s OR (ri.reason = 'imported' "
-            "AND ri.changeset_id = %(id)s) ORDER BY ri.closed_at DESC LIMIT 1", {"id": uuid.UUID(id_)}).fetchone()
-    elif kind == "ask" and call.admin and re.fullmatch(_UUID, id_):
-        row = call.conn.execute("SELECT answered_by FROM access_ask WHERE id = %s", (uuid.UUID(id_),)).fetchone()
+    """Settled elsewhere: by whom and how, where the caller may know it. answer — left, right or the value that was
+    chosen; null — it ended in another way than by an answer. An answer that was taken back asks anew: changed."""
+    found = _settled(call, mark)
+    if found is None:
+        return NeedError("the question is asked anew", code="changed")
     return NeedError("the question is settled already", code="already",
-                     extra={"who": _person(call, row[0]) if row else None})
+                     extra={"who": _person(call, found[0]), "answer": found[1]})
+
+
+def _settled(call: Call, mark: str) -> tuple[uuid.UUID | None, str | None] | None:
+    conn, (kind, id_) = call.conn, mark.split(":", 1)
+    if kind in ("ask", "new_id") and not call.admin:
+        return None, None
+    # an answer given on this page, alone or in a group
+    row = conn.execute(
+        "SELECT n.person, n.answer, n.undone_at IS NOT NULL OR coalesce(e.undone, false) FROM need_answer n "
+        "LEFT JOIN LATERAL (SELECT bool_or(r ? 'undone') AS undone FROM jsonb_array_elements(n.undo->'rows') r "
+        "WHERE split_part(r->>'key', '.', 1) = %(mark)s) e ON true "
+        "WHERE split_part(n.key, '.', 1) = %(mark)s OR e.undone IS NOT NULL ORDER BY n.at DESC LIMIT 1",
+        {"mark": mark}).fetchone()
+    if row is not None and row[2] and kind in ABOUT_RECORDS:
+        return None
+    # what is left and right of two versions depends on who looks
+    if row is not None and not row[2] and (kind != "versions" or row[0] == call.person):
+        return row[0], "right" if row[1] == "editor" else row[1]
+    if kind in ABOUT_RECORDS and re.fullmatch(_UUID, id_):
+        return _settled_there(call, kind, uuid.UUID(id_))
+    if kind == "folder":
+        found = _root(conn, *id_.rsplit(":", 1)) if ":" in id_ else None
+        return None, {"trusted": "right", "declined": "left"}.get(found[1]) if found else None
+    where = {"ask": "answered_by, state FROM access_ask WHERE id::text = %s",
+             "new_id": "NULL, state FROM person_key WHERE crystal = amemo_main_crystal() "
+                       "AND person::text || ':' || id = %s",
+             "file": "NULL, state FROM file_request WHERE id::text = %s"}.get(kind)
+    row = conn.execute(f"SELECT {where}", (id_,)).fetchone() if where else None
+    return (row[0], {"yes": "right", "bound": "right", "accepted": "right", "no": "left", "barred": "left",
+                     "declined": "left"}.get(row[1])) if row else (None, None)
+
+
+def _settled_there(call: Call, kind: str, id_: uuid.UUID) -> tuple[uuid.UUID | None, str | None]:
+    """A question about a record that was settled on the page of the record or in the queue: by a verdict, or together
+    with a change of the status."""
+    row = call.conn.execute(
+        "SELECT p.uid, v.outcome, s.status, ri.atom_revision_id, (SELECT b.id FROM atom_revision b "
+        "WHERE b.atom_id = t.atom_id AND b.n < t.n AND b.review_state IN ('none', 'accepted') ORDER BY b.n DESC "
+        "LIMIT 1) FROM review_item ri JOIN atom_revision t ON t.id = ri.atom_revision_id "
+        "LEFT JOIN verification v ON v.review_item_id = ri.id "
+        "LEFT JOIN status_log s ON s.record_id = ri.record_id AND s.changed_at = ri.closed_at "
+        "LEFT JOIN person p ON p.agent = coalesce(v.agent, s.agent) WHERE ri.id = %s AND ri.state <> ALL(%s) LIMIT 1",
+        (id_, list(review.OPEN))).fetchone()
+    if row is None:
+        return None, None
+    who, verdict, status, other, main = row
+    if verdict is None and kind in ("refuted", "rule") and status in review.CLOSING_STATUSES:
+        verdict = "refuted"                 # the question was about the record itself, and it was put away
+    if verdict not in OTHER or kind == "two_values":
+        return who, None
+    right = verdict == RIGHT.get(kind, "confirmed")
+    if kind == "versions" and call.server:
+        writers = _writers(call, [r for r in (main, other) if r is not None])
+        right ^= writers.get(other) == call.person != writers.get(main)
+    return who, "right" if right else "left"
+
+
+def _root(conn, crystal: str, short: str) -> tuple[str, str] | None:
+    """(the folder of a key, the state of its question)."""
+    return next(((root, state) for root, state in conn.execute(
+        "SELECT root, state FROM project_trust WHERE crystal::text = %s", (crystal,)).fetchall()
+        if _short(root) == short), None)
 
 
 def _connection(call: Call, remote: str) -> Connected:
@@ -962,19 +1041,29 @@ def answer(call: Call, key: str, choice) -> dict:
         return _answer_there(call, _connection(call, cloud[1]), key, cloud[2], choice)
     case = _case(call, key)
     if case.answer is None:
-        raise NeedError("this question is answered in its own place", code="bad_request", status=400)
+        raise _elsewhere()
     row = _find(call, key)
     return {"undo": _keep(call, row, choice, case.answer(call, row.items or [row], choice))}
 
 
 def _keep(call: Call, row: Row, choice: str, entries: list[dict]) -> str | None:
+    return keep(call.conn, call.person, row.key, row.kind, choice, entries)
+
+
+def keep(conn, person: uuid.UUID, key: str, kind: str, answer: str, entries: list[dict]) -> str | None:
+    """What the way back of an answer needs → its id; None — there is none. Also of «Вернуть» at what Catalyst did
+    (done.take_back) and of the reverting of a batch (way_back.py)."""
     if not entries:
         return None
     made = uuid7()
-    call.conn.execute("DELETE FROM need_answer WHERE at < now() - %s", (KEPT,))
-    call.conn.execute("INSERT INTO need_answer (id, person, key, kind, answer, undo) VALUES (%s, %s, %s, %s, %s, %s)",
-                      (made, call.person, row.key, row.kind, choice, Jsonb({"rows": entries})))
+    conn.execute("DELETE FROM need_answer WHERE at < now() - %s", (KEPT,))
+    conn.execute("INSERT INTO need_answer (id, person, key, kind, answer, undo) VALUES (%s, %s, %s, %s, %s, %s)",
+                 (made, person, key, kind, answer, Jsonb({"rows": entries})))
     return str(made)
+
+
+def _elsewhere() -> NeedError:
+    return NeedError("this question is answered in its own place", code="bad_request", status=400)
 
 
 def _wrong(choice: str) -> NeedError:
@@ -999,10 +1088,21 @@ def _standing(conn, ids: list[uuid.UUID]) -> dict[uuid.UUID, tuple]:
         (list(review.OPEN), ids)).fetchall()}
 
 
+def _steps(before: dict[uuid.UUID, tuple], after: dict[uuid.UUID, tuple]) -> list[dict]:
+    """What has changed between two looks at the same records (_standing), as «Вернуть» puts it back."""
+    steps = []
+    for record, (status, since, text, open_) in after.items():
+        was, _, old, asked = before[record]
+        closed = [str(i) for i in asked if i not in open_]
+        if (was, old) != (status, text) or closed:
+            steps.append({"record": str(record), "status": [was, status], "since": _iso(since),
+                          "text": [str(old), str(text)], "closed": closed})
+    return steps
+
+
 def _decide(call: Call, rows: list[Row], act: Callable[[Row, datetime], None]) -> list[dict]:
-    """act on the records of each row under their locks, oldest first; what it changed is what «Вернуть» puts back. In
-    a group a row that was settled meanwhile is left out. The records of an import have nothing to do with each other:
-    each of them is an entry of its own."""
+    """act on the records of each row under their locks, oldest first; what it changed is what «Вернуть» puts back, an
+    entry for each row. In a group a row that was settled meanwhile is left out."""
     conn = call.conn
     out = []
     with conn.transaction():
@@ -1020,30 +1120,42 @@ def _decide(call: Call, rows: list[Row], act: Callable[[Row, datetime], None]) -
                 if isinstance(e, review.ReviewError) and e.code in ("closed", "stale", "not_found"):
                     raise _already(call, row.mark) from None
                 raise
-            steps = []
-            for record, (status, since, text, open_) in _standing(conn, row.held["records"]).items():
-                was, _, old, asked = before[record]
-                closed = [str(i) for i in asked if i not in open_]
-                if (was, old) != (status, text) or closed:
-                    steps.append({"record": str(record), "status": [was, status], "since": _iso(since),
-                                  "text": [str(old), str(text)], "closed": closed})
-            out += [{"key": row.key, "records": part}
-                    for part in ([[s] for s in steps] if row.kind == "import" else [steps])]
+            out.append({"key": row.key, "records": _steps(before, _standing(conn, row.held["records"]))})
         if not out:
             raise _already(call, rows[0].mark)
     return out
 
 
-def _resolve(*, left: str, right: str):
+def _resolve(call: Call, rows: list[Row], choice: str) -> list[dict]:
     """An answer that settles the items of a row with a verdict of the person."""
-    def settle(call: Call, rows: list[Row], choice: str) -> list[dict]:
-        verdict = right if _two(choice) else left
+    right = RIGHT[rows[0].kind]
+    verdict = right if _two(choice) else OTHER[right]
 
-        def act(row: Row, _when) -> None:
-            for item in row.held["items"]:
-                review.resolve(call.conn, item, verdict, agent=call.agent)
-        return _decide(call, rows, act)
-    return settle
+    def act(row: Row, _when) -> None:
+        for item in row.held["items"]:
+            review.resolve(call.conn, item, verdict, agent=call.agent)
+    return _decide(call, rows, act)
+
+
+def _correct(call: Call, rows: list[Row], choice: str) -> list[dict]:
+    """The document contradicts a record. With its value known the right answer writes a new version of the record with
+    it, checked by the person; the value and the text are those of the row that was shown."""
+    if not _two(choice) or rows[0].held["text"] is None:
+        return _resolve(call, rows, choice)
+
+    def act(row: Row, _when) -> None:
+        conn, [item], [record], shown = call.conn, row.held["items"], row.held["records"], row.held["revision"]
+        if conn.execute("SELECT 1 FROM review_item i JOIN atom_current c ON c.atom_id = i.record_id WHERE i.id = %s "
+                        "AND i.state = ANY(%s) AND c.id = %s", (item, list(review.OPEN), shown)).fetchone() is None:
+            raise review.ReviewError("the record changed since", code="stale")
+        body = legacy_entities.as_atom_payload(verbatim.overlay(conn, "atom", shown, row.held["text"]))
+        records.commit(conn, [records.Item("atom", body, record, checkpoint=True)], agent=call.agent,
+                       reason="the value of its document")
+        at = max(datetime.now(timezone.utc), records._lock(conn, "atom", record))
+        records.set_status_locked(conn, "atom", record, "verified", agent=call.agent, reason="review:semantic_doubt",
+                                  at=at)
+        review.close_stale(conn, "atom", record, at=at)
+    return _decide(call, rows, act)
 
 
 def _depart(call: Call, rows: list[Row], choice: str) -> list[dict]:
@@ -1130,6 +1242,16 @@ def _take_id(call: Call, rows: list[Row], choice: str) -> list[dict]:
     return []
 
 
+def _not_me(call: Call, rows: list[Row], choice: str) -> list[dict]:
+    """«Не я»: this id is never asked about again. The mark is of this amemo: the crystal is told nothing, and the id is
+    not used. «Подтвердить» takes the id and is a call of the profile (person_keys.answer)."""
+    if _two(choice):
+        raise _elsewhere()
+    call.conn.execute("INSERT INTO need_mark (person, key, later_until) VALUES (%s, %s, 'infinity') "
+                      "ON CONFLICT (person, key) DO UPDATE SET later_until = 'infinity'", (call.person, rows[0].mark))
+    return [{"key": rows[0].key, "mark": rows[0].mark}]
+
+
 def _trust(call: Call, rows: list[Row], choice: str) -> list[dict]:
     held = rows[0].held
     binding.decide(call.conn, held["root"], held["crystal"], "trust" if _two(choice) else "decline", agent=call.agent)
@@ -1187,36 +1309,71 @@ def _again(call: Call, remote: sync.Remote, key: str) -> None:
 
 # --- «Вернуть» ---
 
-def undo(call: Call, answer_id: uuid.UUID) -> dict:
-    """Take an answer back → {undone, skipped: [{key, ref, code: changed_since}]}: the question is asked again. What
-    was changed since the answer stays as it is now and is named (ref)."""
-    gone = NeedError("the answer is taken back already", code="already_undone")
-    kept = call.conn.execute("SELECT undo, undone_at FROM need_answer WHERE id = %s AND person = %s",
-                             (answer_id, call.person)).fetchone()
-    if kept is None:
-        raise NeedError("no such answer", code="not_found", status=404)
-    if kept[1] is not None:
-        raise gone
-    rows = kept[0]["rows"]
-    if "cloud" in rows[0]:
-        return _undo_there(call, answer_id, rows[0])
+def undo(call: Call, answer_id: uuid.UUID, key: str | None = None) -> dict:
+    """Take an answer back, or the one row of it that key names → {undone, skipped: [{key, ref, code}]}: the question is
+    asked again. What was changed since the answer stays as it is now and is named (ref, changed_since); nothing went
+    back — 409 with the same names. Kept are the marks of the rows that went back, so each goes back once, by itself or
+    with the others. The «Отменить» of what was taken back from Catalyst (done.take_back) is one of the answers: what he
+    did in a cloud crystal may have to wait for its server (needs_connection, refused, as in done.undo)."""
+    kept = _kept(call, answer_id)
+    if "cloud" in kept["rows"][0]:
+        return _undo_there(call, answer_id, kept["rows"][0], key)
     skipped: list[dict] = []
-    done = 0
+    done, silent, refusal = 0, set(), None
     with call.conn.transaction():
-        # a second press waits here and finds it done
-        if call.conn.execute("SELECT 1 FROM need_answer WHERE id = %s AND undone_at IS NULL FOR UPDATE",
-                             (answer_id,)).fetchone() is None:
-            raise gone
+        kept = _kept(call, answer_id, " FOR UPDATE")        # a second press waits here and finds it done
+        rows = [e for e in kept["rows"] if key in (None, e["key"])]
+        if not rows:
+            raise NeedError("no such row in this answer", code="not_found", status=404)
+        rows = [e for e in rows if "undone" not in e]
+        if not rows:
+            raise _undone()
         for entries in _together(rows):
-            with call.conn.transaction():
-                back, moved = _back(call, entries)
+            code, home = "changed_since", entries[0].get("crystal")
+            try:
+                if home in silent:          # each request to a silent server waits: one of them is enough
+                    back, moved, code = False, entries[0]["ref"], "needs_connection"
+                else:
+                    with call.conn.transaction():
+                        back, moved = _back(call, entries)
+            except sync.SyncError as e:
+                refusal, back, moved = e, False, entries[0].get("ref")
+                code = "needs_connection" if e.state == "offline" else "refused"
+                if e.state == "offline":
+                    silent.add(home)
             if back:
                 done += len(entries)
+                for entry in entries:
+                    entry["undone"] = True
             else:
-                skipped += [{"key": e["key"], "ref": moved, "code": "changed_since"} for e in entries]
-        if done:
-            call.conn.execute("UPDATE need_answer SET undone_at = now() WHERE id = %s", (answer_id,))
+                skipped += [{"key": e["key"], "ref": moved, "code": code} for e in entries]
+        if not done:
+            if refusal is not None and all(s["code"] != "changed_since" for s in skipped):
+                raise refusal
+            raise _moved(skipped)
+        call.conn.execute("UPDATE need_answer SET undo = %s, undone_at = CASE WHEN %s THEN now() END WHERE id = %s",
+                          (Jsonb(kept), all("undone" in e for e in kept["rows"]), answer_id))
     return {"undone": done, "skipped": skipped}
+
+
+def _kept(call: Call, answer_id: uuid.UUID, lock: str = "") -> dict:
+    """What an answer of this person keeps for its way back."""
+    row = call.conn.execute(f"SELECT undo, undone_at FROM need_answer WHERE id = %s AND person = %s{lock}",
+                            (answer_id, call.person)).fetchone()
+    if row is None:
+        raise NeedError("no such answer", code="not_found", status=404)
+    if row[1] is not None:
+        raise _undone()
+    return row[0]
+
+
+def _undone() -> NeedError:
+    return NeedError("the answer is taken back already", code="already_undone")
+
+
+def _moved(skipped: list[dict]) -> NeedError:
+    """Nothing went back: all of it was changed since."""
+    return NeedError("it was changed since", code="changed_since", extra={"skipped": skipped})
 
 
 def _together(rows: list[dict]) -> list[list[dict]]:
@@ -1228,30 +1385,48 @@ def _together(rows: list[dict]) -> list[list[dict]]:
     return list(out.values())
 
 
-def _undo_there(call: Call, answer_id: uuid.UUID, entry: dict) -> dict:
+def _undo_there(call: Call, answer_id: uuid.UUID, entry: dict, key: str | None) -> dict:
+    """The server keeps the rows of its answer and knows which of them went back; here it is done when all of it is."""
     r = _connection(call, entry["cloud"])
-    remote = sync.get(call.conn, r.name)
-    made = sync.forward(call.conn, remote, "POST", f"/api/v1/needs/answers/{entry['undo']}/undo", None,
-                        agent=call.agent)
-    if made["undone"]:
+    remote, home = sync.get(call.conn, r.name), f"cloud.{r.id}."
+
+    def named(skipped) -> list[dict]:
+        return [{**s, "key": home + s["key"]} for s in skipped or []]
+    whole = key in (None, entry["key"])
+    try:
+        made = sync.forward(call.conn, remote, "POST", f"/api/v1/needs/answers/{entry['undo']}/undo",
+                            None if whole else {"key": key.removeprefix(home)}, agent=call.agent)
+    except sync.SyncError as e:
+        if e.code == "changed_since":
+            _again(call, remote, entry["key"])
+            raise _moved(named(e.extra.get("skipped"))) from None
+        raise
+    if whole and not made["skipped"]:
         call.conn.execute("UPDATE need_answer SET undone_at = now() WHERE id = %s", (answer_id,))
     _again(call, remote, entry["key"])
-    return {"undone": made["undone"], "skipped": [{**s, "key": f"cloud.{r.id}.{s['key']}"} for s in made["skipped"]]}
+    return {"undone": made["undone"], "skipped": named(made["skipped"])}
 
 
 def _back(call: Call, entries: list[dict]) -> tuple[bool, str | None]:
     """(is it taken back, the record that has changed since)."""
     conn, entry = call.conn, entries[0]
+    if "done" in entry:
+        from .catalyst import done
+        return done.again(call, entry), entry["ref"]
     if "ask" in entry:
         return asks.reopen(conn, entry["ask"], actor=call.person, address=call.address), None
+    if "mark" in entry:
+        if conn.execute("UPDATE need_mark SET later_until = NULL WHERE person = %s AND key = %s "
+                        "AND later_until = 'infinity'", (call.person, entry["mark"])).rowcount == 0:
+            raise _undone()                 # by DELETE …/later
+        return True, None
     if "file" in entry:
         return file_requests.reopen(conn, entry["file"], entry["allowed"], agent=call.agent), None
     if "folder" in entry:
-        root = next((r[0] for r in conn.execute(
-            "SELECT root FROM project_trust WHERE crystal = %s AND state <> 'pending'",
-            (entry["crystal"],)).fetchall() if _short(r[0]) == entry["folder"]), None)
+        found = _root(conn, entry["crystal"], entry["folder"])
         return conn.execute("UPDATE project_trust SET state = 'pending', decided_at = NULL, decided_by = NULL "
-                            "WHERE root = %s AND crystal = %s", (root, entry["crystal"])).rowcount == 1, None
+                            "WHERE root = %s AND crystal = %s AND state <> 'pending'",
+                            (found and found[0], entry["crystal"])).rowcount == 1, None
     moved = _records_back(call, _whole(entries))
     return moved is None, moved
 
@@ -1272,8 +1447,7 @@ def _records_back(call: Call, steps: list[dict]) -> str | None:
     records._ensure_agent(conn, call.agent)
     last = records._lock_many(conn, [("atom", r) for r in sorted(uuid.UUID(s["record"]) for s in steps)])
     for s in steps:
-        if review_batch.changed_since(conn, uuid.UUID(s["record"]), s["status"][1], uuid.UUID(s["text"][1]),
-                                      _at(s["since"])):
+        if _changed(conn, s):
             return f"atm:{s['record']}"
     at = max(datetime.now(timezone.utc), last) if last else datetime.now(timezone.utc)
     for step in reversed(steps):
@@ -1281,11 +1455,29 @@ def _records_back(call: Call, steps: list[dict]) -> str | None:
     return None
 
 
-def _record_back(call: Call, record: uuid.UUID, step: dict, at: datetime) -> None:
+def _changed(conn, step: dict) -> bool:
+    """Was the record changed after this step (_steps). To put a former text back over a tag renamed since would undo
+    the renaming too, so then the text must be the very one the step left. A record that went into a cloud crystal
+    since is not written from here (the guard of the exchange, 0036), unless its server has not got it yet and the
+    caller writes there (way_back.undo, sync.local_writes)."""
+    record, (old, new) = uuid.UUID(step["record"]), step["text"]
+    if conn.execute("SELECT 1 FROM atom a JOIN remote m ON m.crystal = a.crystal WHERE a.id = %s "
+                    "AND (current_setting('amemo.sync', true) IS DISTINCT FROM 'local' "
+                    "OR EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = a.id))", (record,)).fetchone():
+        return True
+    if old != new and conn.execute("SELECT 1 FROM atom_current c JOIN atom_revision r USING (content_hash) "
+                                   "WHERE c.atom_id = %s AND r.id = %s", (record, new)).fetchone() is None:
+        return True
+    return review_batch.changed_since(conn, record, step["status"][1], uuid.UUID(new), _at(step["since"]))
+
+
+def _record_back(call: Call, record: uuid.UUID, step: dict, at: datetime, package: uuid.UUID | None = None) -> None:
     """The status and the text from before the answer, and its questions asked again. The former text comes back as a
     new revision, and an edit that waits under it is over (review.close_stale): each of them waits anew above it, no
     matter whether the answer closed its question or this does. An accepted layout (tags.lay_out) goes back with all
-    that rests on the words, as it came: what was asked about the former text is on this one already."""
+    that rests on the words, as it came: what was asked about the former text is on this one already. package — the
+    changeset the records of a batch go back in together (way_back.py), and its links after them: a checked record may
+    miss one until then."""
     conn, reason = call.conn, "an answer is taken back"
     old, new = (uuid.UUID(t) for t in step["text"])
     open_ = _standing(conn, [record])[record][3]
@@ -1299,15 +1491,21 @@ def _record_back(call: Call, record: uuid.UUID, step: dict, at: datetime) -> Non
         if laid:
             back = tags.put_layout(conn, record, body, agent=call.agent, reason=reason, at=at)
         else:
-            [made] = records.commit(conn, [records.Item("atom", body, record, checkpoint=True)], agent=call.agent,
-                                    reason=reason).revisions
+            item = records.Item("atom", body, record, checkpoint=True)
+            if package is None:
+                [made] = records.commit(conn, [item], agent=call.agent, reason=reason).revisions
+            else:
+                plan = records._Planned(item, record, f"atm:{record}", new=False)
+                records._prepare_body(conn, plan, {})
+                made = records._write_revision(conn, plan, package, call.agent, reason, at)
             back = made.revision_id if made.created else None
         if back is not None:
             credits.copy(conn, back, old, restored=True)
-    records.set_status_locked(conn, "atom", record, step["status"][0], agent=call.agent, reason="review:undo", at=at)
+    records.set_status_locked(conn, "atom", record, step["status"][0], agent=call.agent, reason="review:undo", at=at,
+                              pending_body=package is not None)
     review.close_stale(conn, "atom", record, at=at)      # what was asked about the text that is not there any more
     now, n = conn.execute("SELECT id, n FROM atom_current WHERE atom_id = %s", (record,)).fetchone()
-    packages: dict[bool, uuid.UUID] = {}
+    packages: dict[bool, uuid.UUID] = {False: package} if package else {}
     anew: dict[uuid.UUID, uuid.UUID | None] = {}
     for about, number, why, details, asked, state, verdict in conn.execute(
             "SELECT r.id, r.n, i.reason, i.details, i.changeset_id, r.review_state, (SELECT v.id FROM verification v "
@@ -1346,7 +1544,7 @@ def _members(call: Call, key: str) -> list[str]:
                 return [i.mark for i in row.items] or [mark]
             if any(i.mark == mark for i in row.items):
                 return [mark]
-        raise NeedError("the question is settled already", code="already", extra={"who": None})
+        raise NeedError("the question is settled already", code="already", extra={"who": None, "answer": None})
     _case(call, key)
     kind, rows = _kind(key), _rows(call, _kind(key))
     found = _of_group(kind, mark, rows) if mark.startswith(f"{kind}:g:") else [r for r in rows if r.mark == mark]
@@ -1402,21 +1600,22 @@ CASES: dict[str, Case] = {
     "signin": Case(_signin, later=None),
     "login": Case(_login),
     "paid": Case(_paid),
+    "backup": Case(_backup, later=None),
     "ask": Case(_ask, "server", _let_in),
     "accepted": Case(_accepted),
     "new_id": Case(_new_id, "server", _take_id),
     "mine": Case(_own_computer),
-    "made_on": Case(_made_on),
+    "made_on": Case(_made_on, answer=_not_me),
     "folder": Case(_folder, answer=_trust),
     "file": Case(_file, answer=_give),
     "key": Case(_key, later=MONTH, for_good=True),
-    "refuted": Case(_refuted, "both", _resolve(left="confirmed", right="refuted")),
+    "refuted": Case(_refuted, "both", _correct),
     "two_values": Case(_two_values, "both", _choose),
-    "edit": Case(_edit, "both", _resolve(left="refuted", right="confirmed")),
+    "edit": Case(_edit, "both", _resolve),
     "deviation": Case(_deviation, "both", _depart),
     "versions": Case(_versions, "both", _compare),
-    "import": Case(_import, "both", _resolve(left="refuted", right="confirmed")),
-    "rule": Case(_rule, answer=_resolve(left="refuted", right="confirmed")),
+    "import": Case(_import, "both", _resolve),
+    "rule": Case(_rule, answer=_resolve),
     "refused": Case(_refused),
     "answered": Case(_answered, "server", seen=True),
     "declined": Case(_declined, "server", seen=True),

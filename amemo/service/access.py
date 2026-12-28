@@ -145,6 +145,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("DELETE", f"{V}/sync/objects/{{digest}}"): _r(MEMBER, person=True),
     # отменить пакет: участник — свой, администратор — любой
     ("POST", f"{V}/changesets/{{id}}/revert"): _r(MEMBER, person=True, scope="own_changeset"),
+    # и вернуть отменённое: только тот, кто отменил (way_back.py)
+    ("POST", f"{V}/changesets/{{id:uuid}}/revert/undo"): _r(MEMBER, person=True, scope="own_changeset"),
     # дубликаты (спецификация 2026-12-15-amemo-duplicates-design): видеть похожие и предложенный текст — читателю;
     # объединить и «это разные» — участнику-человеку («писать записи», «проверять черновики»); отменить объединение —
     # как отменить пакет: участник — своё, администратор — любое. Каталист на сервере выключен: сам не объединяет

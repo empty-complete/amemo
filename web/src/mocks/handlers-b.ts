@@ -363,7 +363,12 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
       declined: [],
       skipped: [],
       links: 0,
+      undoable: true,
     });
+  }),
+  http.post("/api/v1/changesets/:id/revert/undo", async () => {
+    await delay(50);
+    return HttpResponse.json({ undone: 1, links: 0, skipped: [] });
   }),
   http.get("/api/v1/changes", async ({ request }) => {
     await delay(100);

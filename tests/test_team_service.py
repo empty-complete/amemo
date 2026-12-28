@@ -62,7 +62,7 @@ def test_rule_totals(tmp_path):
     """Итоги таблицы — те, что записаны в плане; новая строка, открытая на сервере команды, меняет их осознанно.
     Закрытые там строки (off) не считаются: их прибавляет каждая работа своей службы."""
     roles = [access.NAMES[access.HTTP[op].role] for op in _ops(_app(tmp_path))]
-    assert {r: roles.count(r) for r in set(roles) - {"off"}} == {"none": 13, "reader": 78, "member": 27, "admin": 49}
+    assert {r: roles.count(r) for r in set(roles) - {"off"}} == {"none": 13, "reader": 78, "member": 28, "admin": 49}
     tools = [access.NAMES[rule.role] for rule in access.TOOLS.values()]
     assert {r: tools.count(r) for r in set(tools) - {"off"}} == {"reader": 14, "member": 11}
 
@@ -211,8 +211,11 @@ def test_role_table_revert_cell(server_, world, kb, role):
     own = mine if role == "member" else theirs if role == "admin" else mine
     response = client.post(f"{V1}/changesets/{own}/revert", json={}, headers=auth(world, role))
     assert (response.status_code == 200) == (role in ("member", "admin")), response.text
+    back = client.post(f"{V1}/changesets/{own}/revert/undo", headers=auth(world, role))
+    assert (back.status_code == 200) == (role in ("member", "admin")), back.text
     if role == "member":
         assert refused(client.post(f"{V1}/changesets/{theirs}/revert", json={}, headers=auth(world, role)))
+        assert refused(client.post(f"{V1}/changesets/{theirs}/revert/undo", headers=auth(world, role)))
         assert refused(client.post(f"{V1}/changesets/{uuid.UUID(int=3)}/revert", json={}, headers=auth(world, role)))
     if role == "admin":
         assert client.post(f"{V1}/changesets/{mine}/revert", json={}, headers=auth(world, role)).status_code == 200
@@ -666,6 +669,7 @@ def test_revocation_closes_an_open_mcp_session(server_, world):
 @pytest.mark.parametrize("method, url, body", [
     ("POST", f"{V1}/team/invitations", {"member": "self"}), ("GET", f"{V1}/team/tokens", None),
     ("DELETE", f"{V1}/team/tokens/self", None), ("POST", f"{V1}/changesets/{uuid.UUID(int=9)}/revert", {}),
+    ("POST", f"{V1}/changesets/{uuid.UUID(int=9)}/revert/undo", None),
 ])
 def test_person_only_routes_refuse_a_model(server_, world, method, url, body):
     client = server_()

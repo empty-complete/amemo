@@ -8,17 +8,21 @@ from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
+from psycopg import Rollback
+from psycopg.errors import RaiseException
 from psycopg.types.json import Jsonb
 
 import contract
-from amemo import about, api, asks, authorship, away, bundle, db, identity, merges, needs, records, review, sync
+from amemo import (about, api, asks, authorship, autobackup, away, bundle, db, identity, link_review, merges, needs,
+                   records, review, rights, sync)
 from amemo.agents import seen
-from amemo.catalyst import done
+from amemo.catalyst import credits, done
 from amemo.ids import uuid7
 from amemo.maintenance import runs
 from amemo.versions import actions
 from catalyst_support import distinct
 from check_support import CHECK_PACK, value
+from maintenance_support import cloud
 from merge_support import OWNER, checked_pair, put
 from test_enrichment import accept, linker, reviewer, seal
 from test_recipes_graph_roles import published
@@ -37,6 +41,8 @@ IDENTITY = {"id": ID, "key": {"state": "open", "saved": False, "made": YESTERDAY
             "computers": [{"key": KEY, "since": YESTERDAY, "label": "Ноутбук", "state": "ask"},
                           {"key": ID, "since": YESTERDAY, "label": "Рабочий", "state": "here"}],
             "asks": [{"kind": "made_on", "crystal": str(uuid7()), "id": None, "name": "Рабочий"}]}
+BROKEN = {**autobackup.sound({}, str(uuid7())), "on": True, "folder": "/b", "path": "/b", "last": {"at": YESTERDAY},
+          "fail": {"reason": "store", "name": "Паспорт.pdf", "since": YESTERDAY}}
 
 
 def body(text: str, *values, kind="note", **extra) -> dict:
@@ -49,7 +55,7 @@ def page(call: needs.Call) -> dict:
     out = needs.page(call)
     contract.component("Needs", out)
     for row in out["items"]:
-        assert not row["items"] or row["values"] == {}
+        assert not row["items"] or set(row["values"]) == ({"file"} if row["kind"] == "import" else set())
         for one in row["items"] or [row]:
             contract.validate(one["values"], contract.pointer("components", "schemas", "NeedValues", "properties",
                                                               one["kind"]))
@@ -96,16 +102,50 @@ def test_a_day_goes_on_past_a_silent_server_and_a_refusal(monkeypatch):
             raise sync.SyncError("no connection", state="offline", code="needs_connection")
         if record.startswith("strict"):
             raise sync.SyncError("not by this person", code="forbidden")
+        if record.startswith("left"):                        # done at home, its record is in a cloud crystal by now
+            raise RaiseException("amemo_sync: the crystal is synchronised with a team server")
         return True
 
-    records_ = ["silent-1", "own-1", "silent-2", "strict-1", "own-2"]
+    records_ = ["silent-1", "own-1", "silent-2", "strict-1", "left-1", "own-2"]
     monkeypatch.setitem(done._BACK, "linked", back)
     monkeypatch.setattr(done, "_things", lambda conn, **kw: [("linked", n, None, r) for n, r in enumerate(records_)])
     out = done.undo(conn, agent=PERSON, day=date.today().isoformat(), group="linked")
     contract.component("NeedUndone", out)
-    assert out["undone"] == 2 and asked == ["silent-1", "own-1", "strict-1", "own-2"]
+    assert out["undone"] == 2 and asked == ["silent-1", "own-1", "strict-1", "left-1", "own-2"]
     assert [(s["ref"], s["code"]) for s in out["skipped"]] == [
-        ("atm:silent-1", "needs_connection"), ("atm:silent-2", "needs_connection"), ("atm:strict-1", "refused")]
+        ("atm:silent-1", "needs_connection"), ("atm:silent-2", "needs_connection"), ("atm:strict-1", "refused"),
+        ("atm:left-1", "changed_since")]
+
+
+def test_things_are_put_back_past_a_silent_server_and_a_refusal(monkeypatch):
+    asked = []
+
+    def again(_call, entry) -> bool:
+        asked.append(entry["ref"])
+        if entry["crystal"] == "silent":
+            raise sync.SyncError("no connection", state="offline", code="needs_connection")
+        if entry["crystal"] == "strict":
+            raise sync.SyncError("not by this person", code="forbidden")
+        if entry["crystal"] == "left":
+            raise RaiseException("amemo_sync: the crystal is synchronised with a team server")
+        return entry["crystal"] == "own"
+
+    kept = [{"key": f"typos:{n}", "done": "typos", "ref": f"atm:{n}", "crystal": crystal}
+            for n, crystal in enumerate(["silent", "own", "silent", "strict", "changed", "left"])]
+    conn = SimpleNamespace(transaction=lambda: contextlib.suppress(Rollback), execute=lambda sql, params: None)
+    monkeypatch.setitem(done._AGAIN, "typos", again)
+    monkeypatch.setattr(needs, "_kept", lambda *_: {"rows": kept})
+    call = needs.Call(conn, uuid7(), PERSON)
+    out = needs.undo(call, uuid7())
+    contract.component("NeedUndone", out)
+    assert out["undone"] == 1 and asked == ["atm:0", "atm:1", "atm:3", "atm:4", "atm:5"]
+    assert [(s["ref"], s["code"]) for s in out["skipped"]] == [
+        ("atm:0", "needs_connection"), ("atm:2", "needs_connection"), ("atm:3", "refused"),
+        ("atm:4", "changed_since"), ("atm:5", "changed_since")]
+    del kept[1:]                                             # nothing but the silence is left: the page says so
+    with pytest.raises(sync.SyncError) as e:
+        needs.undo(call, uuid7())
+    assert e.value.code == "needs_connection"
 
 
 @pytest.mark.parametrize("key, asked", [
@@ -117,6 +157,19 @@ def test_the_key_is_asked_about_from_the_second_day(key, asked):
     assert bool(needs._key(call)) is asked
     call.memo["connected"] = []                              # without a cloud crystal nothing rests on it
     assert needs._key(call) == []
+
+
+def test_a_backup_that_failed_is_one_row_until_a_copy_is_made():
+    def rows(read) -> list:
+        return needs._backup(needs.Call(None, uuid7(), PERSON, backup=read))
+
+    def held():
+        raise PermissionError(13, "held")
+    [row] = rows(lambda: BROKEN)
+    assert row.values == {"reason": "store", "name": "Паспорт.pdf", "last": YESTERDAY}
+    assert rows(lambda: {**BROKEN, "fail": {**BROKEN["fail"], "tries": 9}})[0].key == row.key     # however often
+    assert rows(lambda: {**BROKEN, "fail": None}) == rows(lambda: {**BROKEN, "on": False}) == []
+    assert rows(held) == rows(None) == []                    # the other questions are shown all the same
 
 
 def test_a_row_of_a_server_names_the_site_that_made_the_change(monkeypatch, tmp_path):
@@ -133,6 +186,36 @@ def test_a_row_of_a_server_names_the_site_that_made_the_change(monkeypatch, tmp_
         assert row.who == {"uid": None, "name": None, "agent": site, "client": name}
 
 
+def test_one_row_of_a_group_of_a_server_goes_back_there(monkeypatch):
+    server = needs.Connected(uuid7(), "team", uuid7(), "Команда", True, None, {}, {})
+    home, sent, ended = f"cloud.{server.id}.", [], []
+    kept = {"rows": [{"key": f"{home}edit:g:1.aaaaaaaa", "cloud": str(server.id), "undo": "there"}]}
+
+    def execute(sql, params):
+        ended.extend(params if sql.startswith("UPDATE") else ())
+        return SimpleNamespace(fetchone=lambda: (kept, None))
+
+    def forward(_conn, _remote, _method, path, body, *, agent):
+        sent.append((path, body))
+        if body == {"key": "edit:2"}:
+            raise sync.SyncError("it was changed since", code="changed_since", extra={
+                "skipped": [{"key": "edit:2", "ref": None, "code": "changed_since"}]})
+        return {"undone": 1, "skipped": []}
+    monkeypatch.setattr(sync, "get", lambda *_: None)
+    monkeypatch.setattr(sync, "forward", forward)
+    monkeypatch.setattr(needs, "_again", lambda *_: None)
+    call = needs.Call(SimpleNamespace(execute=execute), uuid7(), PERSON, memo={"connected": [server]})
+    answer_id = uuid7()
+    assert needs.undo(call, answer_id, f"{home}edit:1") == {"undone": 1, "skipped": []}
+    with pytest.raises(needs.NeedError) as e:
+        needs.undo(call, answer_id, f"{home}edit:2")
+    assert (e.value.code, e.value.extra["skipped"][0]["key"]) == ("changed_since", f"{home}edit:2")
+    assert ended == []                                       # the others are still answered
+    needs.undo(call, answer_id)
+    assert ended == [answer_id] and sent == [
+        ("/api/v1/needs/answers/there/undo", b) for b in ({"key": "edit:1"}, {"key": "edit:2"}, None)]
+
+
 # --- the own amemo ---
 
 @pytest.fixture
@@ -143,7 +226,7 @@ def own(pg, monkeypatch, tmp_path):
     monkeypatch.setattr(review, "AUDIT_RATE", 0.0)
     db.prepare(pg)
     uid = identity.ensure(pg, PERSON)
-    return lambda: needs.Call(pg, uid, PERSON, state=tmp_path, owner="ann")
+    return lambda **kw: needs.Call(pg, uid, PERSON, state=tmp_path, owner="ann", **kw)
 
 
 def question(kb, record, reason: str, *, text: dict | None = None, details: dict | None = None):
@@ -164,6 +247,20 @@ def refuted(kb, store, docs):
     review.resolve(kb, queued(made, "semantic"), "refuted", agent=KEEPER, confidence=0.9,
                    place={"source": 0, "quote": "w0 = 0,30 кПа"})
     return [made.records[0]["record_id"]]
+
+
+def contradicted(kb, record, quote: str) -> None:
+    """Catalyst found another value in the document of the record."""
+    review.resolve(kb, question(kb, record, "semantic"), "refuted", agent=KEEPER, confidence=0.9,
+                   place={"source": 0, "quote": quote})
+
+
+def corrected(kb, *_):
+    """The document names the value of the record, and nothing about it is open (check.said)."""
+    record = write(kb, body("Высота опоры", value("length", 12, "m"), body={"ru": "От плиты до башмака 12 м."}),
+                   status="verified")
+    contradicted(kb, record, "высота опоры 4 от плиты до башмака составляет 14 м")
+    return [record]
 
 
 def two_values(kb, *_):
@@ -269,17 +366,20 @@ def test_every_question_of_the_own_amemo_is_on_the_page(own, store, docs, monkey
     for make in ASKED.values():
         make(kb, store, docs)
     monkeypatch.setattr(needs.keyfile, "view", lambda *_: IDENTITY)
-    seen = page(own())
+    seen = page(own(backup=lambda: BROKEN))
     assert kinds(seen) == [k for k, case in needs.CASES.items() if case.where != "server"]
     assert seen["count"] == len(seen["items"]) and [c["unread"] for c in seen["crystals"]] == [0]
     rows = {row["kind"]: row for row in seen["items"]}
     assert (rows["refuted"]["place"]["quote"], rows["refuted"]["values"]["value"]["amount"]) == ("w0 = 0,30 кПа", 0.3)
+    assert rows["refuted"]["values"]["says"] is None and rows["refuted"]["values"]["claim"]      # the same number
     assert [s["value"]["amount"] for s in rows["two_values"]["values"]["sides"]] == [12, 15]     # the older one first
     change = rows["edit"]["values"]
     assert (change["fields"], change["value"]["before"]["amount"], change["value"]["after"]["amount"]) == ([], 186, 188)
     assert [r["title"] for r in rows["deviation"]["refs"]] == ["Анкер М10 заменили на М12", "Опоры из стали"]
     assert rows["edit"]["who"]["agent"] == BOT and rows["login"]["values"] == {"id": "claude-code"}
     assert rows["refused"]["values"] == {"reason": "нет поля «Подрядчик»"}
+    [one] = rows["import"]["items"]                          # a file is a list, however few its records
+    assert (one["values"]["fields"], one["refs"]) == (["body"], rows["import"]["refs"])
     assert rows["accepted"]["crystal"] == {"id": None, "name": "Кухня"}
     assert rows["mine"]["values"]["computer"] == "Ноутбук"
     for kind, case in needs.CASES.items():                   # what is answered in its own place is refused here
@@ -297,6 +397,8 @@ def standing(kb, ids) -> list[tuple]:
     ("folder", "right", [], False),
     ("refuted", "left", ["verified"], False),
     ("refuted", "right", ["rejected"], False),
+    ("corrected", "left", ["verified"], False),
+    ("corrected", "right", ["verified"], True),
     ("two_values", "right", ["deprecated", "verified"], False),
     ("two_values", "both", ["verified", "verified"], False),
     ("edit", "left", ["verified"], False),
@@ -308,7 +410,7 @@ def standing(kb, ids) -> list[tuple]:
     ("rule", "right", ["verified"], False)])
 def test_an_answer_does_what_it_says_and_comes_back_whole(own, store, docs, kind, choice, statuses, taken):
     kb = own().conn
-    ids = ASKED[kind](kb, store, docs)
+    ids = {**ASKED, "corrected": corrected}[kind](kb, store, docs)
     before, [row] = standing(kb, ids), page(own())["items"]
     undo = uuid.UUID(needs.answer(own(), row["key"], choice)["undo"])
     after = standing(kb, ids)
@@ -316,7 +418,7 @@ def test_an_answer_does_what_it_says_and_comes_back_whole(own, store, docs, kind
     assert ([h for _, h in after] != [h for _, h in before]) is taken
     with pytest.raises(needs.NeedError) as late:             # the same press from another window
         needs.answer(own(), row["key"], choice)
-    assert late.value.code == "already"
+    assert (late.value.code, late.value.extra["answer"]) == ("already", choice)
     assert needs.undo(own(), undo) == {"undone": 1, "skipped": []}
     [again] = page(own())["items"]
     assert standing(kb, ids) == before
@@ -325,8 +427,47 @@ def test_an_answer_does_what_it_says_and_comes_back_whole(own, store, docs, kind
     with pytest.raises(needs.NeedError) as twice:
         needs.undo(own(), undo)
     assert twice.value.code == "already_undone"
+    if again["key"] != row["key"]:                           # a window that still shows the first one asks again
+        with pytest.raises(needs.NeedError) as old:
+            needs.answer(own(), row["key"], choice)
+        assert old.value.code == "changed"
     assert needs.answer(own(), again["key"], choice)["undo"]                  # and it can be answered anew
     assert [s for s, _ in standing(kb, ids)] == statuses
+
+
+def test_the_value_of_the_document_is_written_into_a_text_of_the_person(own):
+    """A new version by the one who answers, in the words too; the former text and its writer come back whole."""
+    kb = own().conn
+    [record] = corrected(kb)
+    [row] = page(own())["items"]
+    values = row["values"]
+    assert (values["value"]["amount"], values["says"]["amount"], values["claim"]) == (12, 14, None)
+    undo = uuid.UUID(needs.answer(own(), row["key"], "right")["undo"])
+    revision, n, payload, _ = head(kb, record)
+    assert (n, payload["body"]["ru"], payload["label"]["ru"]) == (2, "От плиты до башмака 14 м.", "Высота опоры")
+    assert payload["content"]["values"] == [value("length", 14, "m")]
+    assert credits.revisions(kb, [revision])[str(revision)]["writer"] == PERSON
+    assert needs.undo(own(), undo) == {"undone": 1, "skipped": []}
+    assert head(kb, record)[2]["body"]["ru"] == "От плиты до башмака 12 м."
+
+
+def test_a_value_is_not_offered_where_it_would_not_be_written_or_would_hide_an_edit(own):
+    kb = own().conn
+    [record] = corrected(kb)
+    [row] = page(own())["items"]
+    main = uuid.UUID(row["crystal"]["id"])
+    with rights.using(kb, rights.Rights(("codex",), frozenset({main}), frozenset())):       # it only reads here
+        [narrow] = needs._rows(own(), "refuted")
+        with pytest.raises(needs.NeedError) as e:
+            needs.answer(own(), row["key"], "right")
+    assert (narrow.values["says"], narrow.values["claim"]) == (None, "От плиты до башмака 12 м.")
+    assert (e.value.code, head(kb, record)[1]) == ("changed", 1)
+    question(kb, record, "edit", text={"label": {"ru": "Высота опоры 4"}})
+    [again] = [r for r in page(own())["items"] if r["kind"] == "refuted"]
+    assert (again["values"]["says"], again["key"]) == (None, narrow.key)
+    with pytest.raises(needs.NeedError) as e:                # a window that still shows two values
+        needs.answer(own(), row["key"], "right")
+    assert (e.value.code, head(kb, record)[3]) == ("changed", "verified")
 
 
 def test_a_record_put_into_the_queue_by_hand_is_a_question_and_a_sample_is_not(own):
@@ -390,6 +531,29 @@ def test_a_question_that_is_another_one_by_now_is_not_answered(own):
     with pytest.raises(needs.NeedError) as e:
         needs.answer(own(), row["key"], "right")
     assert e.value.code == "already" and e.value.extra["who"]["uid"] == str(own().person)
+    assert e.value.extra["answer"] == f"atm:{first}"
+
+
+def test_a_question_settled_in_another_place_says_how(own, store, docs):
+    """On the page of the record, in the queue, in the settings: the row here says the same word."""
+    kb = own().conn
+    for make in (refuted, changed, departure, always, folder, file):
+        make(kb, store, docs)
+    rows = {row["kind"]: row["key"] for row in page(own())["items"]}
+
+    def told(kind: str):
+        with pytest.raises(needs.NeedError) as e:
+            needs.answer(own(), rows[kind], "left")
+        assert e.value.code == "already"
+        return e.value.extra["answer"]
+    for kind, verdict in (("refuted", "refuted"), ("edit", "confirmed"), ("deviation", "refuted")):
+        review.resolve(kb, uuid.UUID(rows[kind].split(":")[1].split(".")[0]), verdict, agent=PERSON)
+    ruled = kb.execute("SELECT record_id FROM review_item WHERE id = %s", (rows["rule"].split(":")[1],)).fetchone()[0]
+    assert away.put_away(kb, [f"atm:{ruled}"], agent=PERSON)["skipped"] == []
+    kb.execute("UPDATE project_trust SET state = 'trusted', decided_at = now(), decided_by = %s", (PERSON,))
+    kb.execute("UPDATE file_request SET state = 'declined', decided_at = now()")
+    assert [told(kind) for kind in ("refuted", "edit", "deviation", "rule", "folder", "file")] == [
+        "right", "right", "left", "left", "right", "left"]
 
 
 def test_what_was_changed_since_the_answer_stays(own):
@@ -399,8 +563,11 @@ def test_what_was_changed_since_the_answer_stays(own):
     undo = uuid.UUID(needs.answer(own(), row["key"], "right")["undo"])
     my_edit(kb, record, {"body": {"ru": "Длину померили ещё раз."}})
     kept = standing(kb, [record])
-    assert needs.undo(own(), undo) == {"undone": 0, "skipped": [
-        {"key": row["key"], "ref": f"atm:{record}", "code": "changed_since"}]}
+    for _ in range(2):                                       # and it can be asked for again: the words are the same
+        with pytest.raises(needs.NeedError) as e:
+            needs.undo(own(), undo)
+        assert (e.value.status, e.value.code, e.value.extra["skipped"]) == (409, "changed_since", [
+            {"key": row["key"], "ref": f"atm:{record}", "code": "changed_since"}])
     assert standing(kb, [record]) == kept and page(own())["items"] == []
 
 
@@ -423,6 +590,44 @@ def test_a_group_with_two_edits_of_one_record_goes_back_whole(own):
     assert whole["n"] == 4 and head(kb, ids[0])[2]["content"]["values"][0]["amount"] == 190
     assert needs.undo(own(), undo) == {"undone": 4, "skipped": []}
     assert standing(kb, ids) == before and lengths(page(own())) == [188, 188, 188, 190]
+
+
+def test_one_row_of_a_group_goes_back_and_the_others_stay_answered(own):
+    kb = own().conn
+    ids = [changed(kb)[0] for _ in range(5)]
+    before, [whole] = standing(kb, ids), page(own())["items"]
+    rows = {r["refs"][0]["ref"][4:]: r["key"] for r in whole["items"]}
+    undo = uuid.UUID(needs.answer(own(), whole["key"], "right")["undo"])
+    one, moved = (rows[str(i)] for i in ids[:2])
+
+    def refused(key=None) -> str:
+        with pytest.raises(needs.NeedError) as e:
+            needs.undo(own(), undo, key)
+        return e.value.code
+    assert needs.undo(own(), undo, one) == {"undone": 1, "skipped": []}
+    after = standing(kb, ids)
+    assert after[0] == before[0] and all(a != b for a, b in zip(after[1:], before[1:]))
+    assert len(page(own())["items"]) == 1 and refused(one) == "already_undone" and refused("edit:x") == "not_found"
+    my_edit(kb, ids[1], {"body": {"ru": "Померили ещё раз."}})
+    kept = standing(kb, ids[1:2])
+    assert refused(moved) == "changed_since"
+    # the common one gives back only what is still answered
+    assert needs.undo(own(), undo) == {"undone": 3, "skipped": [
+        {"key": moved, "ref": f"atm:{ids[1]}", "code": "changed_since"}]}
+    assert standing(kb, ids) == before[:1] + kept + before[2:] and page(own())["items"][0]["n"] == 4
+    assert refused() == "changed_since"
+
+
+def test_a_record_that_went_into_a_cloud_crystal_since_the_answer_stays(own):
+    kb = own().conn
+    ids = [changed(kb)[0] for _ in range(4)]
+    before, [whole] = standing(kb, ids), page(own())["items"]
+    undo = uuid.UUID(needs.answer(own(), whole["key"], "right")["undo"])
+    cloud(kb, f"atm:{ids[0]}")
+    kept = standing(kb, ids[:1])
+    out = needs.undo(own(), undo)
+    assert (out["undone"], [(s["ref"], s["code"]) for s in out["skipped"]]) == (3, [(f"atm:{ids[0]}", "changed_since")])
+    assert standing(kb, ids) == kept + before[1:]
 
 
 @pytest.mark.parametrize("taken", [188, 190])
@@ -452,25 +657,39 @@ def test_two_answers_about_one_record_are_taken_back_one_after_the_other(own):
     assert standing(kb, [record]) == before and lengths(page(own())) == [188, 190]
 
 
-def test_an_import_goes_back_record_by_record(own):
-    kb = own().conn
-    ids = [write(kb, body(title), status="verified") for title in ("Осмотр опор", "Осмотр каната")]
-    made = records.commit(kb, [records.Item("atom", {**head(kb, i)[2], "body": {"ru": "Из файла."}}, i,
-                                            review_state="pending") for i in ids], agent=BOT)
+def imported(kb, *lengths) -> list:
+    """A file that says another length about so many records."""
+    ids = [write(kb, body(f"Пролёт {n}", value("length", 186, "m")), status="verified") for n in range(len(lengths))]
+    texts = [{**head(kb, i)[2], "content": {"values": [value("length", n, "m")]}} for i, n in zip(ids, lengths)]
+    made = records.commit(kb, [records.Item("atom", text, i, review_state="pending") for i, text in zip(ids, texts)],
+                          agent=BOT)
     for r in made.revisions:
         review.insert_item(kb, "atom", r.record_id, r.revision_id, "imported", changeset_id=made.changeset_id,
                            details={}, agent=BOT, at=datetime.now(timezone.utc))
-    before, [row] = standing(kb, ids), page(own())["items"]
-    undo = uuid.UUID(needs.answer(own(), row["key"], "right")["undo"])
-    moved, other = ids                                       # the question names the other one first
-    my_edit(kb, moved, {"body": {"ru": "Своими словами."}})
-    kept = standing(kb, [moved])
+    return ids
+
+
+def test_the_records_of_an_import_are_answered_and_go_back_one_by_one(own):
+    kb = own().conn
+    ids = imported(kb, 188, 190, 192)
+    before, [whole] = standing(kb, ids), page(own())["items"]
+    rows = {r["refs"][0]["ref"][4:]: r for r in whole["items"]}
+    assert (whole["n"], [str(i) in rows for i in ids], lengths({"items": [whole]})) == (3, [True] * 3, [188, 190, 192])
+    first, moved, other = map(str, ids)
+    one = uuid.UUID(needs.answer(own(), rows[first]["key"], "right")["undo"])
+    [left] = page(own())["items"]                            # the answer to one leaves the others open
+    assert (left["kind"], left["n"], [r["key"] for r in left["items"]]) == (
+        "import", 2, [r["key"] for r in whole["items"] if r is not rows[first]])
+    undo = uuid.UUID(needs.answer(own(), left["key"], "right")["undo"])
+    my_edit(kb, uuid.UUID(moved), {"body": {"ru": "Своими словами."}})
+    kept = standing(kb, ids[1:2])
     assert needs.undo(own(), undo) == {"undone": 1, "skipped": [
-        {"key": row["key"], "ref": f"atm:{moved}", "code": "changed_since"}]}
+        {"key": rows[moved]["key"], "ref": f"atm:{moved}", "code": "changed_since"}]}
     [again] = page(own())["items"]
-    assert [r["ref"] for r in row["refs"]] == [f"atm:{other}", f"atm:{moved}"]
-    assert (row["n"], again["n"], again["refs"]) == (2, 1, row["refs"][:1])
-    assert standing(kb, ids) == kept + before[1:]
+    assert (again["n"], again["refs"][0]["ref"], again["items"][0]["values"]) == (
+        1, f"atm:{other}", rows[other]["values"])
+    assert standing(kb, ids[1:]) == kept + before[2:] and head(kb, ids[0])[2]["content"]["values"][0]["amount"] == 188
+    assert needs.undo(own(), one) == {"undone": 1, "skipped": []} and standing(kb, ids[:1]) == before[:1]
 
 
 def test_a_group_later_and_its_cancel(own):
@@ -509,6 +728,27 @@ def test_the_third_later_of_the_key_is_the_last(own, monkeypatch):
         assert (page(own())["items"] == []) is last
 
 
+def test_an_id_that_is_not_mine_is_never_asked_about_again(own, monkeypatch):
+    """Nothing leaves: the answer is a mark of this amemo."""
+    asks_ = [{"kind": "made_on", "crystal": str(uuid7()), "id": id_, "name": "Рабочий"} for id_ in (ID, KEY)]
+    monkeypatch.setattr(needs.keyfile, "view", lambda *_: {**IDENTITY, "computers": [], "asks": asks_})
+    monkeypatch.setattr(sync, "forward", lambda *_, **__: pytest.fail("the crystal is told"))
+    kb, [row, other] = own().conn, page(own())["items"]
+    with pytest.raises(needs.NeedError) as e:                # «Подтвердить» takes the id: a call of the profile
+        needs.answer(own(), row["key"], "right")
+    assert (e.value.status, page(own())["count"]) == (400, 2)
+    undo = uuid.UUID(needs.answer(own(), row["key"], "left")["undo"])
+    kb.execute("UPDATE need_mark SET later_until = later_until - interval '99 years'")          # however long
+    assert page(own())["items"] == [other]
+    assert needs.undo(own(), undo) == {"undone": 1, "skipped": []} and page(own())["items"] == [row, other]
+    undo = uuid.UUID(needs.answer(own(), row["key"], "left")["undo"])
+    needs.not_later(own(), row["key"])                       # the other way back
+    assert page(own())["items"] == [row, other]
+    with pytest.raises(needs.NeedError) as e:
+        needs.undo(own(), undo)
+    assert e.value.code == "already_undone"
+
+
 def test_an_import_is_one_question_with_the_name_of_its_file(own, pg2, store, store2, tmp_path):
     kb = own().conn
     record = write(kb, body("Высота опоры"), status="verified")
@@ -524,6 +764,7 @@ def test_an_import_is_one_question_with_the_name_of_its_file(own, pg2, store, st
     assert carry(pg2, "back", kb, store, PERSON, name="campus.amemo").counts["pending"] == 1
     [row] = page(own())["items"]
     assert (row["kind"], row["n"], row["values"], row["who"]) == ("import", 1, {"file": "campus.amemo"}, None)
+    assert "body" in row["items"][0]["values"]["fields"]
 
 
 def test_the_routes_of_the_page_are_for_a_person_only(start, kb):
@@ -547,7 +788,8 @@ def test_the_routes_of_the_page_are_for_a_person_only(start, kb):
     ask("POST", f"{path}/seen", "/needs/{key}/seen", status=400)
     undo = ask("POST", path, "/needs/{key}", {"answer": "left"})["undo"]
     assert ask("POST", path, "/needs/{key}", {"answer": "left"}, 409)["code"] == "already"
-    assert ask("POST", f"/needs/answers/{undo}/undo", "/needs/answers/{id}/undo")["undone"] == 1
+    ask("POST", f"/needs/answers/{undo}/undo", "/needs/answers/{id}/undo", {"row": row["key"]}, 400)
+    assert ask("POST", f"/needs/answers/{undo}/undo", "/needs/answers/{id}/undo", {"key": row["key"]})["undone"] == 1
     ask("POST", path, "/needs/{key}", {"answer": "maybe"}, 400)
     ask("POST", "/needs/nothing:x", "/needs/{key}", {"answer": "left"}, 404)
     assert ask("GET", "/catalyst/done", "/catalyst/done") == {"days": []}
@@ -617,7 +859,8 @@ def test_two_versions_are_answered_by_either_of_their_authors(server_, world, kb
     press(client, world, "admin", again["key"], {"answer": "left"})                     # her text, the proposed one
     assert text_of(kb, record) == "Правка администратора"
     late = press(client, world, "member", again["key"], {"answer": "right"}, 409)
-    assert (late["code"], late["who"]["name"]) == ("already", "Anna")
+    # she kept hers, that is, his was replaced
+    assert (late["code"], late["who"]["name"], late["answer"]) == ("already", "Anna", "right")
 
 
 def test_the_requests_of_people_are_for_the_administrator(server_, world, kb):
@@ -750,7 +993,8 @@ def test_what_catalyst_did_is_told_and_each_thing_is_taken_back(own, store, docs
     assert (rows["typos"]["before"], rows["typos"]["after"]) == ("бы бы", "бы")
     [one] = done.view(kb, today["day"], "merged")["days"][0]["groups"]
     assert (one["group"], one["n"], one["rows"]) == ("merged", 1, [rows["merged"]])
-    assert done.summary(kb, person) == {"fresh": 5, "any": True}
+    # what he only compared changed nothing: it is not in the number of the line, and he still tells of it in the talk
+    assert done.summary(kb, person) == {"fresh": 3, "any": True} and sum(done.counts(kb, person).values()) == 5
     done.seen(kb, person)
     assert done.summary(kb, person) == {"fresh": 0, "any": True}
 
@@ -769,6 +1013,7 @@ def test_what_catalyst_did_is_told_and_each_thing_is_taken_back(own, store, docs
     assert head(kb, note)[2]["body"] == {"ru": "Я бы бы хотел записать."}
     my_edit(kb, note, {"body": {"ru": "Записал сам."}})       # what was taken back does not come back with an edit
     assert [g["group"] for g in done.view(kb)["days"][0]["groups"]] == ["no_proof"]
+    assert done.summary(kb, person) == {"fresh": 0, "any": False}
 
 
 def test_two_repeats_of_one_record_stand_apart_again(own):
@@ -780,10 +1025,66 @@ def test_two_repeats_of_one_record_stand_apart_again(own):
     before = standing(kb, ids)
     for gone in ids[1:]:
         merges.merge(kb, stays, gone, agent=merges.CATALYST, auto=True, rule="same_name")
-    [group] = done.view(kb)["days"][0]["groups"]
+    together, told = standing(kb, ids), done.view(kb)
+    [group] = told["days"][0]["groups"]
     assert (group["group"], group["n"]) == ("merged", 2)
-    assert done.undo(kb, agent=PERSON, day=date.today().isoformat(), group="merged") == {"undone": 2, "skipped": []}
+    out = done.take_back(own(), day=date.today().isoformat(), group="merged")
+    assert (out["undone"], out["skipped"]) == (2, [])
     assert standing(kb, ids) == before and done.view(kb) == {"days": []}
+    # and both are one record again, in the order they became it
+    assert needs.undo(own(), uuid.UUID(out["undo"])) == {"undone": 2, "skipped": []}
+    assert standing(kb, ids) == together and done.view(kb) == told
+
+
+def his_work(kb) -> dict[str, list]:
+    """A link, a merge and a corrected word of Catalyst: the records of each."""
+    src, dst = write(kb, body("Опора 4")), write(kb, body("Канатная дорога"))
+    records.commit(kb, [], [{"rel": "refines", "src": f"atm:{src}", "dst": f"atm:{dst}"}], agent=link_review.PUBLISHER)
+    published(kb, f"atm:{src}", f"atm:{dst}", "refines")
+    stays, gone = checked_pair(kb)
+    merges.merge(kb, stays, gone, agent=merges.CATALYST, auto=True, rule="same_name")
+    note = write(kb, body("Заметка", body={"ru": "Я бы бы хотел записать."}))
+    kb.execute("UPDATE maintenance_state SET allow_clarity = true")
+    writer, reader = linker(kb), reviewer(kb)
+    accept(kb, needs_clarify(kb, writer, note), reader)
+    seal(kb, writer, reader)
+    return {"linked": [src, dst], "merged": [gone, stays], "typos": [note]}
+
+
+def test_what_is_taken_back_from_catalyst_can_be_put_back_again(own):
+    """«Убрана · Отменить», «Возвращено · Отменить», as often as the person likes: the thing keeps its place and key."""
+    kb = own().conn
+    ids = [record for some in his_work(kb).values() for record in some]
+    before, told = standing(kb, ids), done.view(kb)
+    keys = {g["group"]: g["rows"][0]["key"] for g in told["days"][0]["groups"]}
+    assert set(keys) == {"linked", "merged", "typos"}
+    for by in ({}, {"day": told["days"][0]["day"]}):         # by the thing, then by the group of the day
+        undo = {}
+        for group, key in keys.items():
+            out = done.take_back(own(), **({**by, "group": group} if by else {"key": key}))
+            contract.component("NeedUndone", out)
+            assert (out["undone"], out["skipped"]) == (1, []), group
+            undo[group] = uuid.UUID(out["undo"])
+        assert done.view(kb) == {"days": []} and api.links(kb, f"atm:{ids[0]}") == []
+        for group, id_ in undo.items():
+            assert needs.undo(own(), id_, keys[group]) == {"undone": 1, "skipped": []}, group
+            with pytest.raises(needs.NeedError) as twice:
+                needs.undo(own(), id_)
+            assert twice.value.code == "already_undone"
+        assert standing(kb, ids) == before and done.view(kb) == told
+        assert [link["rel"] for link in api.links(kb, f"atm:{ids[0]}")] == ["refines"]
+
+
+def test_a_thing_changed_since_it_was_taken_back_is_not_put_back(own):
+    kb = own().conn
+    for group, (record, *_) in his_work(kb).items():
+        out = done.take_back(own(), day=date.today().isoformat(), group=group)
+        my_edit(kb, record, {"summary_plain": {"ru": "Записал сам."}})
+        kept = standing(kb, [record])
+        with pytest.raises(needs.NeedError) as e:
+            needs.undo(own(), uuid.UUID(out["undo"]))
+        assert e.value.code == "changed_since", group
+        assert standing(kb, [record]) == kept and done.view(kb, date.today().isoformat(), group) == {"days": []}
 
 
 def needs_clarify(kb, run, record) -> dict:
@@ -797,7 +1098,8 @@ def test_a_verdict_that_proved_nothing_asks_nobody_and_can_be_taken_back(own, st
     kb = own().conn
     record = compared(kb, store, docs, 3, "uncertain", 0.3)
     assert (head(kb, record)[3], open_reasons(kb, record), page(own())["items"]) == ("draft", [], [])
-    assert done.undo(kb, agent=PERSON, day=date.today().isoformat(), group="no_proof")["undone"] == 1
+    out = done.take_back(own(), day=date.today().isoformat(), group="no_proof")
+    assert (out["undone"], out["undo"]) == (1, None)         # its question is asked anew: nothing to cancel
     assert (head(kb, record)[3], open_reasons(kb, record)) == ("draft", ["semantic"])
 
 
