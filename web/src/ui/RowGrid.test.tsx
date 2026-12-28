@@ -134,19 +134,22 @@ function layOut() {
   onTestFinished(() => spy.mockRestore());
 }
 
+/** The list with other rows whenever the test gives them. */
+function Changing({ first, hand }: { first: GridRow[]; hand: (give: (next: GridRow[]) => void) => void }) {
+  const [given, set] = useState(first);
+  useEffect(() => hand(set), [hand]);
+  return <List given={given} seen={() => {}} />;
+}
+
 test("a row goes at once, those under it slide, a new one rises; at most ten move", async () => {
   layOut();
   const played = watchPlays();
   const many = [...Array(16).keys()].map((n) => ({ id: `atm:${n}`, title: `Запись ${n}` }));
   let give: (next: GridRow[]) => void = () => {};
-  function Changing() {
-    const [given, set] = useState<GridRow[]>(many);
-    useEffect(() => {
-      give = set;
-    }, []);
-    return <List given={given} seen={() => {}} />;
-  }
-  await renderWithApp(<Changing />);
+  const hand = (set: typeof give) => {
+    give = set;
+  };
+  await renderWithApp(<Changing first={many} hand={hand} />);
   const moves = (next: GridRow[]) => {
     played.length = 0;
     act(() => give(next));

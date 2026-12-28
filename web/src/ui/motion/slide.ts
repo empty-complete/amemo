@@ -25,7 +25,15 @@ export function fadeIn(el: HTMLElement | null | undefined, ms = 120): Animation 
 
 function come(el: HTMLElement, from: string, ms: number): Animation | null {
   if (!travels()) return fadeIn(el);
-  return play(el, [{ opacity: 0, translate: from }, { opacity: 1, translate: "0px 0" }], ms, "--sp-size");
+  return play(
+    el,
+    [
+      { opacity: 0, translate: from },
+      { opacity: 1, translate: "0px 0" },
+    ],
+    ms,
+    "--sp-size",
+  );
 }
 
 /** It comes from so many pixels beside its place. */
