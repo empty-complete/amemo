@@ -501,21 +501,6 @@ export const q = {
     folder?: string;
     crystal?: string | null;
   }) => q.graph({ ...scope, limit: "all" }),
-  /** Compact roles of the semantic graph in an author scope (rules graph-roles/1). */
-  graphRoles: (scope: Scope = "all") =>
-    queryOptions({
-      queryKey: ["graph-roles", scope],
-      queryFn: async () => data(await api.GET("/graph/roles", { params: { query: { scope } } })),
-      staleTime: 60_000,
-    }),
-  /** Witnesses of one selected bridge on the same scope and snapshot as graphRoles. */
-  graphBridge: (p: { ref: string; snapshot: string; scope: Scope }) =>
-    queryOptions({
-      queryKey: ["graph-bridge", p],
-      queryFn: async () => data(await api.GET("/graph/roles/bridge", { params: { query: p } })),
-      staleTime: 60_000,
-      retry: false,
-    }),
   /** Repositories that ask to bind agents' records to a crystal, waiting or trusted (this device only). */
   projects: () =>
     queryOptions({

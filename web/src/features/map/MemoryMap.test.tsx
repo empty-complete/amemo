@@ -8,9 +8,8 @@ import { server } from "../../mocks/node";
 import { watchPlays } from "../../test/played";
 import { renderWithApp } from "../../test/render";
 import { mapBus } from "./bus";
-import { MapCard } from "./MapCard";
 import { MemoryMap, useMapGraph } from "./MemoryMap";
-import type { MapModel, MapNode } from "./model";
+import type { MapModel } from "./model";
 import { crystalShapes } from "./shapes";
 
 vi.mock("./MapCanvas", () => ({
@@ -76,10 +75,7 @@ test("выбор атома показывает панель; «Открыть�
   expect(writeUrl.searchParams.has("related")).toBe(false);
   expect(card).toHaveTextContent("Погрешность влажности В-2: ±2 %");
   expect(card).not.toHaveTextContent("Ждёт проверки");
-  expect(await within(card).findByRole("time")).toHaveAttribute("datetime");
-  expect(
-    await within(card).findByText(/только в диапазоне от 10 до 90/, {}, { timeout: 4000 }),
-  ).toBeInTheDocument();
+  expect(within(card).queryByRole("group")).toBeNull();
   await user.click(within(card).getByRole("link", { name: "Открыть" }));
   expect(decodeURIComponent(router.state.location.pathname)).toBe(`/atom/${A3}`);
 });
@@ -219,24 +215,6 @@ test("событие «запись создана» добавляет атом
     links: [{ source: "atm:new", target: E3, rel: "about" }],
   });
   await waitFor(() => expect(screen.getByText(/Выбрано: .*«Новая заметка»/)).toBeInTheDocument());
-});
-
-test("карточка заметки показывает её слова без знаков разметки", async () => {
-  const node: MapNode = {
-    id: "atm:0193b7c2-5e1a-7d40-9f2e-00000000001e",
-    label: "Проверить крепление мачты после ветра",
-    kind: "note",
-    family: "object",
-    status: "draft",
-    degree: 0,
-    depth: 0,
-    r: 2.6,
-  };
-  const alone = { center: null, nodes: [node], links: [], byId: new Map(), neighbours: new Map() };
-  const model: MapModel = { ...alone, hubs: new Map([[node.id, 0]]), total: 1, truncated: false };
-  await renderWithApp(<MapCard node={node} model={model} onFollow={() => {}} />);
-  const words = "Хомуты — верхний и средний. Отвес не больше 2°. Записал после бури 3 ноября.";
-  expect(await screen.findByText(words)).toBeInTheDocument();
 });
 
 test("пусто — словами", async () => {

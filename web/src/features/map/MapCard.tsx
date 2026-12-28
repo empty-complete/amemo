@@ -3,21 +3,17 @@ import { Link } from "@tanstack/react-router";
 import { type RefObject, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
+import { CrystalLabel } from "../../ui/CrystalLabel";
 import { Unfold } from "../../ui/Fold";
 import { FoldPanel } from "../../ui/FoldPanel";
-import { formatDate, plainPreview } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { KindChip } from "../../ui/KindChip";
 import { pickText } from "../../ui/lang";
 import { fadeBehind, riseIn } from "../../ui/motion/slide";
-import { summaryOf, textOf } from "../../ui/textOf";
 import { useKindVocab } from "../crystals/kindVocab";
 import { kindLabel, recordPath } from "../records/RecordLinks";
 import { MapVersionLine } from "../versions/marks";
 import type { MapModel, MapNode } from "./model";
-import { RoleBlock } from "./RoleBlock";
-import type { AuthorScope } from "./roles";
-
 /** Selection preview shared by the map and the record neighbourhood. */
 export function MapCard({
   node,
@@ -25,7 +21,6 @@ export function MapCard({
   onFollow,
   onAround,
   onFold,
-  authorScope = "all",
   after,
 }: {
   node: MapNode;
@@ -34,8 +29,6 @@ export function MapCard({
   onAround?: (id: string) => void;
   /** Only the floating card folds. The point stays selected on the map. */
   onFold?: () => void;
-  /** Author scope of the map (All / Mine / Agents): the role is counted in it. */
-  authorScope?: AuthorScope;
   /** Whether a card stood here a moment ago: then this one is there at once, and that one fades over it. */
   after?: RefObject<boolean>;
 }) {
@@ -54,11 +47,6 @@ export function MapCard({
   // временный атом (@new-…) ещё не записана — читать нечего
   const rec = useQuery({ ...q.record(node.id), retry: false, enabled: !node.id.startsWith("@") });
   const vocab = useKindVocab(rec.data?.crystal?.id);
-  const text = textOf(rec.data?.payload, i18n.language);
-  // a note shows its own words, any other record its plain sentence
-  const line = plainPreview(
-    (node.kind === "note" && text) || summaryOf(rec.data?.payload, i18n.language) || text,
-  );
   return (
     <section
       ref={box}
@@ -68,26 +56,11 @@ export function MapCard({
     >
       <div className="mapcard__top">
         <KindChip kind={node.kind} label={kindLabel(vocab.data, node.kind, i18n.language)} />
-        {rec.data?.recorded_at && (
-          <time
-            className="muted mapcard__meta"
-            dateTime={rec.data.recorded_at}
-            data-tip={t("map.revision_date")}
-          >
-            {formatDate(rec.data.recorded_at, i18n.language)}
-          </time>
-        )}
+        {rec.data?.crystal && <CrystalLabel name={rec.data.crystal.name} />}
         {onFold && <FoldPanel panel={cardId} name={t("map.selected")} onPress={onFold} />}
       </div>
       <h3>{node.label}</h3>
-      {line && line !== plainPreview(node.label) && <p className="mapcard__preview">{line}</p>}
-      {node.author && (
-        <p className="muted mapcard__meta" data-author={node.author}>
-          {t(`roles.author_${node.author}`)}
-        </p>
-      )}
       {rec.data && <MapVersionLine recordRef={node.id} versions={rec.data.versions} />}
-      {!node.id.startsWith("@") && <RoleBlock atom={node.id} scope={authorScope} />}
       <div className="mapcard__acts">
         <Link className="pillbtn" {...recordPath(node.id)}>
           {t("map.open")}

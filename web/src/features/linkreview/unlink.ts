@@ -46,8 +46,6 @@ function useRefresh(ref: string) {
       historyKey(ref),
       vetoKey(ref),
       ["graph"],
-      ["graph-roles"],
-      ["graph-bridge"],
     ])
       void qc.invalidateQueries({ queryKey });
   };

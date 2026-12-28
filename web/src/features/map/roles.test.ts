@@ -1,37 +1,5 @@
-import type { components } from "../../api/schema";
-import roles from "../../mocks/fixtures/graph-roles.json";
 import type { MapModel, MapNode } from "./model";
-import { authorHidden, roleOf } from "./roles";
-
-type Roles = components["schemas"]["GraphRoles"];
-const all = roles.all as Roles;
-const mine = roles.mine as Roles;
-const ref = (key: string) => `atm:0193b7c2-5e1a-7d40-9f2e-0000000009${key.charCodeAt(0).toString(16)}`;
-
-test("a bridge atom: tree stage, verified neighbours, its cyclic group and the bridge counts", () => {
-  expect(roleOf(all, ref("X"))).toEqual({
-    stage: "sprout",
-    neighbours: 2,
-    unreviewed: 0,
-    group: null,
-    core: null,
-    bridge: { cyclicGroups: 2, parts: 2 },
-  });
-});
-
-test("a member of a cyclic group without a tight core; an isolate is a seed", () => {
-  const a = roleOf(all, ref("A"));
-  expect(a?.stage).toBe("tree");
-  expect(a?.group).toEqual({ id: "block:1", size: 3 });
-  expect(a?.core).toBeNull();
-  expect(a?.bridge).toBeNull();
-  expect(roleOf(all, ref("O"))).toMatchObject({ stage: "seed", neighbours: 0, group: null });
-});
-
-test("an atom outside the scope has no role", () => {
-  expect(roleOf(mine, ref("X"))).toBeNull();
-  expect(roleOf(undefined, ref("A"))).toBeNull();
-});
+import { authorHidden } from "./roles";
 
 const node = (id: string, author: MapNode["author"], object = false): MapNode => ({
   id,

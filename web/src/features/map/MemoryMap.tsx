@@ -665,7 +665,6 @@ export function MemoryMap(props: MemoryMapProps) {
           model={activeModel}
           after={hadCard}
           onFold={props.card === "floating" ? foldCard : undefined}
-          authorScope={props.author}
           onAround={props.onAround}
           onFollow={(id) => {
             select(id);
