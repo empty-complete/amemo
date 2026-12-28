@@ -168,7 +168,7 @@
 }
 .roundsign::before {
   content: "i";
-  font: 400 1.25rem / 1 "amemo Marks";
+  font: 400 1.25rem / 1 "amemo Marks", sans-serif;
 }
 .roundsign[data-tone="info"] {
   box-shadow: inset 0 0 0 1.5px currentColor;
@@ -982,7 +982,7 @@ input[type="number"]::-webkit-outer-spin-button {
   border-radius: 50%;
   background: var(--bad);
   color: var(--bad-ink);
-  font: 400 1.25rem / 1 "amemo Marks";
+  font: 400 1.25rem / 1 "amemo Marks", sans-serif;
   text-align: start;
 }
 

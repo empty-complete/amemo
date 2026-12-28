@@ -86,7 +86,10 @@ test("the field and its states are shared by setup and the app, before any lazy 
   const field = rules.filter((r) => r.file === "ui/field.css");
   expect(where(rules.filter((r) => r.name === ".fld"))).toEqual(["ui/field.css: .fld"]);
   for (const state of [":hover", ":focus-visible", "aria-invalid", ":disabled", "[readonly]"])
-    expect(field.some((r) => r.name.includes(state)), state).toBe(true);
+    expect(
+      field.some((r) => r.name.includes(state)),
+      state,
+    ).toBe(true);
   expect(field.find((r) => r.name === ".fld")?.body).toContain("height: var(--field-height, 30px)");
   const one = field.find((r) => r.name.includes('[rows="1"]'));
   expect(one?.body).toContain("min-height: var(--field-height, 30px)");

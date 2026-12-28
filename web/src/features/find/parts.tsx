@@ -10,11 +10,7 @@ import type { Row } from "./rows";
 
 /** Catalyst is his figure in every row that speaks of him; here he does not move. */
 export const Sign = ({ icon }: { icon: Row["icon"] }) =>
-  icon === "catalyst" ? (
-    <CatalystCrystal state="idle" size={20} still decorative />
-  ) : (
-    <Icon name={icon} />
-  );
+  icon === "catalyst" ? <CatalystCrystal state="idle" size={20} still decorative /> : <Icon name={icon} />;
 
 /** letters: what was typed and is half bold in the name. */
 export function Line({

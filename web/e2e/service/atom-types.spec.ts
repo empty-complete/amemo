@@ -115,19 +115,24 @@ test("the full editor opens the page of its kind, the search and an old address 
   await page.getByRole("button", { name: "Настроить виды", exact: true }).click();
   const settings = page.getByRole("dialog", { name: "Настройки" });
   await expect(settings.getByRole("region", { name: "Вопрос", exact: true })).toBeVisible();
-  // the way back over the page leads to the list
+  // the way back over the page leads to the list; Escape takes it page by page, then closes the window
   await expect(settings.getByRole("button", { name: "Виды записей", exact: true })).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(settings).toBeHidden();
-  await expect(kind).toBeVisible();
   const list = settings.getByRole("region", { name: "Виды записей", exact: true });
+  const leave = async () => {
+    await expect(list).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(settings.getByRole("region", { name: "Атомы", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(settings).toBeHidden();
+  };
+  await page.keyboard.press("Escape");
+  await leave();
+  await expect(kind).toBeVisible();
   await (await openSearch(page)).fill("Виды записей");
   await page.getByRole("option", { name: "Виды записей", exact: true }).click();
   await expect(list).toBeVisible();
   await page.goto("./kinds");
-  await expect(list).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(settings).toBeHidden();
+  await leave();
   // on the first page the key leads into its own field, elsewhere it opens the small window
   await page.goto("./records");
   await expect(page.getByRole("heading", { name: "Все записи", level: 1 })).toBeVisible();
