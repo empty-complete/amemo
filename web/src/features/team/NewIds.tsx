@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TeamApi, TeamIds, TeamPlace } from "../../api/queries/teamSection";
+import { told } from "../news/state";
 import { Confirm } from "./Confirm";
 import "./i18n/load";
 
@@ -25,6 +26,7 @@ export function NewIds({ api, place }: { api: TeamApi; place: TeamPlace }) {
     setBusy(row.id);
     try {
       qc.setQueryData(key, await api.decideId(row.uid, row.id, accept));
+      told(qc, "new_id", `${row.uid}:${row.id}`, accept);
     } finally {
       setBusy("");
     }
@@ -34,12 +36,17 @@ export function NewIds({ api, place }: { api: TeamApi; place: TeamPlace }) {
       <h4 className="teamsec__head">{t("team.ids.title")}</h4>
       <ul className="teamsec__devices">
         {rows.map((row) => (
-          <li key={`${row.uid}:${row.id}`} className="teamrow teamrow--sub">
+          <li
+            key={`${row.uid}:${row.id}`}
+            data-need={`${row.uid}:${row.id}`}
+            tabIndex={-1}
+            className="teamrow teamrow--sub"
+          >
             <span className="teamrow__main">
               <span className="teamrow__name">
                 {row.first
                   ? t("team.ids.first", { name: row.name ?? "", id: row.shown, count: row.days ?? 0 })
-                  : [row.name ?? "", `${row.shown.slice(0, 9)}…`, row.computer].filter(Boolean).join(" · ")}
+                  : [row.name ?? "", row.shown, row.computer].filter(Boolean).join(" · ")}
               </span>
               {row.stolen && <span className="teamrow__meta">{t("team.ids.stolen")}</span>}
             </span>

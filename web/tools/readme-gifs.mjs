@@ -1,6 +1,6 @@
 // Анимации для README (docs/assets/readme/<язык>/demo-<сцена>.gif): сцены работы с настоящей службой на образце.
 // Видео Playwright → GIF через ffmpeg (палитра palettegen/paletteuse). Курсор и нажатые клавиши рисуются поверх
-// страницы: в видео Playwright их не видно. Сцены меняют базу (запись, решение проверки), поэтому запускать после снимков
+// страницы: в видео Playwright их не видно. Сцены меняют базу (запись), поэтому запускать после снимков
 // readme-shots.mjs.
 // Запуск из web/: node tools/readme-gifs.mjs <адрес службы> <en|ru> [сцена,сцена]; нужен ffmpeg в PATH.
 // Только образцы: ни реальных баз, ни путей, ни имён людей и компаний.
@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
+import { newsScene } from "./news-scenes.mjs";
 
 const base = (process.argv[2] ?? "http://127.0.0.1:8770").replace(/\/$/, "");
 const lang = process.argv[3] ?? "en";
@@ -212,23 +213,19 @@ const scenes = {
     await pause(page, 2600);
     return start;
   },
-  // проверка с клавиатуры: J — следующий пункт, Y — подтвердить, тост с «Отменить»
+  // «Новое»: второй вопрос, ответ и «Отменить» на его месте
   async review(page) {
-    const { counts } = await (await api.request.get(`${base}/api/v1/review/queue`)).json();
-    if (!counts.person && !counts.model) throw new Error("Нет открытых пунктов для сцены проверки");
-    const tab = counts.person ? "" : "?who=model";
-    await page.goto(`${base}/ui/review${tab}`);
-    const list = page.getByRole("listbox", { name: t("review.list") });
-    await list.getByRole("option").first().waitFor();
+    await newsScene(page, "three", lang);
+    await page.goto(base + "/ui/news");
+    await page.locator(".need").first().waitFor();
     await pause(page, 1500);
     const start = mark(page);
-    const steps = Math.min(2, (await list.getByRole("option").count()) - 1);
-    for (let i = 0; i < steps; i++) {
+    for (let i = 0; i < 2; i++) {
       await key(page, "j", "J");
       await pause(page, 1100);
     }
-    await key(page, "y", "Y");
-    await page.getByText(t("review.toast_confirmed"), { exact: true }).first().waitFor();
+    await key(page, "2", "2");
+    await page.locator(".need[data-done]").waitFor();
     await pause(page, 2800);
     return start;
   },

@@ -52,9 +52,8 @@ without a clear leader comes back as `ambiguous: true` with candidates, not as t
   sessions, of the same agent and login); someone else's `retrieval_id` answers `forbidden`.
 - **Documents.** A source cites a file by its path from the root of the documents folder or by `obj:`. An absolute
   path works only for a place a person added to a document ticked **For agents**. Any other absolute path is refused with
-  `add_in_amemo` and leaves a line at the top of **Documents** («Claude Code просит: paper.pdf», Claude Code asks: …);
-  the file is not read before the person presses **Add**. `amemo_references` and `amemo_document` are closed to cloud
-  chats.
+  `add_in_amemo`. A local agent’s request for a document appears in **New**. The file stays unread until the person
+  presses **Give**. `amemo_references` and `amemo_document` are closed to cloud chats.
 - **Query log.** Explicit searches (`amemo search`, `amemo_search`, `amemo_similar`) add a line to
   `AMEMO_STATE/queries.jsonl`; reading steps do not.
 

@@ -240,6 +240,7 @@ test("в низком узком окне профиль закреплён пр
   await openColumn(page);
   await news.click();
   await expect(page).toHaveURL(/\/news/);
+  await expect(page.locator("#news-head")).toHaveText("Новое");
 });
 
 test("на телефоне колонка ведёт в разделы и страница не шире экрана", async ({ page, isMobile }) => {

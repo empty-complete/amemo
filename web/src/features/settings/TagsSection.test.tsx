@@ -177,7 +177,7 @@ test("the reasons a record kept the tag are links to those records, and the link
   await user.type(screen.getByRole("textbox"), "x{Enter}");
   const status = await screen.findByRole("status");
   const pending = within(status).getByRole("link", {
-    name: "Ждут вашего решения в проверке, тег остался: 3",
+    name: "Ждут вашего решения в «Новом», тег остался: 3",
   });
   expect(pending.getAttribute("href")).toContain("/records?tag=");
   expect(decodeURIComponent(pending.getAttribute("href") ?? "")).toContain("метрология");

@@ -9,6 +9,7 @@ import { connectTeam, TEAM } from "../../mocks/team";
 import { dayOf } from "../../test/day";
 import { renderWithApp } from "../../test/render";
 import { chooseValue } from "../../test/select";
+import { shownId } from "../settings/identity/api";
 import { AskForm, MyAsks, TeamAsks } from "./Asks";
 import ru from "./i18n/ru.json";
 
@@ -194,6 +195,8 @@ test("«Заявки: 1»: who and by which link; «Принять» sends the r
 
 test("a refused join of a known id: «по приглашению от …», «Называет себя автором N записей» · «Это автор»; a removed one — «Вернуть»", async () => {
   const answered: unknown[] = [];
+  const offered = "A".repeat(43);
+  const known = "B".repeat(42) + "A";
   const row = (id: string, over: Record<string, unknown>) => ({
     id,
     name: "Анна",
@@ -212,7 +215,12 @@ test("a refused join of a known id: «по приглашению от …», «
     http.get(`/api/v1/crystals/${TEAM}/team/asks`, () =>
       HttpResponse.json({
         asks: [
-          row("0193b7c2-0000-7000-8000-00000000f00a", { known: "author", role: "member" }),
+          row("0193b7c2-0000-7000-8000-00000000f00a", {
+            known: "author",
+            role: "member",
+            person_id: offered,
+            accepted_id: known,
+          }),
           row("0193b7c2-0000-7000-8000-00000000f00b", {
             name: "Ольга",
             known: "removed",
@@ -231,6 +239,8 @@ test("a refused join of a known id: «по приглашению от …», «
   connectTeam({ role: "admin" });
   await renderWithApp(<TeamAsks place={{ kind: "remote", crystal: TEAM }} />);
   expect(await screen.findByText("Называет себя автором 128 записей")).toBeInTheDocument();
+  expect(screen.getByText("Просит · " + shownId(offered))).toBeInTheDocument();
+  expect(screen.getByText("Автор 128 записей · " + shownId(known))).toBeInTheDocument();
   expect(screen.getAllByText(`по приглашению от ${dayOf("2026-12-21T10:00:00Z")}`)).toHaveLength(2);
   expect(screen.getByText(`Называет себя: Ольга · доступ закрыт ${REMOVED}`)).toBeInTheDocument();
   // no «Принять» and no role for a known id: only the separate answers

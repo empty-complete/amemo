@@ -39,7 +39,6 @@ function mock(asked: unknown[]) {
     http.get("/api/v1/documents", () => HttpResponse.json({ items: rows, cursor: null, no_card: 0 })),
     http.get("/api/v1/documents/jobs", () => HttpResponse.json({ items: [] })),
     http.get("/api/v1/documents/held", () => HttpResponse.json({ count: 0, size: 0 })),
-    http.get("/api/v1/documents/requests", () => HttpResponse.json({ items: [] })),
     http.post("/api/v1/documents/add", async ({ request }) => {
       asked.push(await request.json());
       rows = [ROW];

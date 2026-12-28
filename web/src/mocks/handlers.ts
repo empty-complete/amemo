@@ -16,6 +16,7 @@ import vocabGroup from "./fixtures/vocab-parameter_group.json";
 import vocabOrigin from "./fixtures/vocab-parameter_origin.json";
 import vocabRel from "./fixtures/vocab-rel.json";
 import { keyHandlers } from "./keys";
+import { needsMock } from "./needs";
 import { isObjectKind } from "./objects";
 import { peopleHandlers } from "./people";
 import { placeOf, wordsOf } from "./place";
@@ -200,9 +201,38 @@ export const handlers = [
     }),
   ),
   ...accessHandlers,
-  http.get("/api/v1/cloud-access/requests", () =>
-    HttpResponse.json({ requests: [], rights: rightsMock.proposal() }),
-  ),
+  http.get("/api/v1/cloud-access/requests", () => {
+    const requests = needsMock.rows.flatMap((row) => {
+      if (row.kind !== "signin" || needsMock.gone.has(row.key)) return [];
+      const value = row.values as NonNullable<components["schemas"]["NeedValues"]["signin"]>;
+      return [
+        {
+          id: value.id,
+          client_name: row.who?.client,
+          redirect_host: value.host,
+          client_host: null,
+          approved: value.approved,
+          name_unverified: value.unverified,
+          known: true,
+          age_seconds: 10,
+          created_at: row.at,
+          expires_at: value.until,
+        },
+      ];
+    });
+    return HttpResponse.json({ requests, rights: rightsMock.proposal() });
+  }),
+  http.post("/api/v1/cloud-access/requests/:id", async ({ params, request }) => {
+    const row = needsMock.rows.find(
+      (row) => row.kind === "signin" && (row.values as { id?: string }).id === params.id,
+    );
+    if (!row) return problem(404, "gone");
+    const { decision } = (await request.json()) as { decision: string };
+    if (decision === "approve")
+      return HttpResponse.json({ id: params.id, decision: "approved", confirm: "K7M-2QX" });
+    needsMock.gone.add(row.key);
+    return HttpResponse.json({ id: params.id, decision: "denied" });
+  }),
   http.get("/api/v1/base", () => HttpResponse.json(base)),
   http.get("/api/v1/folders", ({ request }) => {
     const url = new URL(request.url);

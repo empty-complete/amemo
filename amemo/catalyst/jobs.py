@@ -485,10 +485,12 @@ def change(conn, job, state, proposal=None):
 
 def action(conn, registry, owner, job, body):
     if set(body) - {"action_key", "expected_version", "action", "proposal_id"} or not {
-            "action_key", "expected_version", "action"} <= body.keys():
+            "action_key", "action"} <= body.keys():
         raise Refused("invalid_action")
     action_key, op = key(body["action_key"]), key(body["action"])
-    if type(body["expected_version"]) is not int:
+    if op != "cancel" and "expected_version" not in body:
+        raise Refused("invalid_action")
+    if "expected_version" in body and type(body["expected_version"]) is not int:
         raise Refused("invalid_version")
     with conn.transaction():
         row = _row(conn, owner, job, True)
@@ -506,7 +508,10 @@ def action(conn, registry, owner, job, body):
                 raise Refused("key_conflict", 409)
             return prior[1]
         state = row["state"]
-        if seen != body["expected_version"] or state in TERMINAL:
+        if op == "cancel":
+            if state in TERMINAL:
+                return receipt(row)
+        elif seen != body["expected_version"] or state in TERMINAL:
             raise Refused("state_conflict", 409)
         proposal = row["proposal"] or {}
         if op in ("pause", "cancel"):
@@ -537,6 +542,8 @@ def action(conn, registry, owner, job, body):
         else:
             raise Refused("invalid_transition", 409)
         out = receipt(_row(conn, owner, job))
+        if op == "cancel" and out["state"] == "partial":
+            out["stopped"] = True          # otherwise indistinguishable from an earlier partial result
         conn.execute("INSERT INTO catalyst_decision VALUES (%s,%s,%s,%s)", (job, action_key, digest(body), Jsonb(out)))
         return out
 

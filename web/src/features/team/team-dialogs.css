@@ -212,6 +212,10 @@
   font-size: var(--t-meta);
   white-space: nowrap;
 }
+.teamrow__meta.teamdlg__id {
+  flex-basis: 100%;
+  white-space: normal;
+}
 .teamsec__invite {
   display: flex;
   flex-wrap: wrap;

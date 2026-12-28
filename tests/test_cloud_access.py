@@ -276,6 +276,7 @@ def test_full_flow_and_no_token_without_the_person(svc):
     grants = svc.get(f"{API}/grants").json()["grants"]
     assert re.fullmatch(r"model:cloud-claude\.ai-[0-9a-f]{4}", grants[0]["agent"]) and grants[0]["write"] is False
     assert grants[0]["redirect_host"] == "claude.ai"
+    assert grants[0]["request_id"] == pending[0]["id"]
     assert grants[0]["last_used_at"] is not None
 
 

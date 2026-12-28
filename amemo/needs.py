@@ -15,6 +15,7 @@ so has each of its rows. The marks are kept without the stamp, row by row."""
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import uuid
 from collections import Counter
@@ -620,7 +621,8 @@ def _ask(call: Call) -> list[Row]:
         return []
     return [Row("ask", a["id"], _at(a["created_at"]),
                 {"uid": a.get("uid"), "name": a["name"], "agent": None, "client": None}, _served(call),
-                values={"note": a["note"], **{k: a.get(k) for k in ("known", "known_name", "records", "proven")}},
+                values={"note": a["note"], **{k: a.get(k) for k in ("known", "known_name", "records", "proven",
+                                                                    "person_id", "accepted_id")}},
                 group=None if a.get("uid") else "asks", held={"known": a.get("uid") is not None})
             for a in asks.listing(call.conn)["asks"]]
 
@@ -685,6 +687,61 @@ def _backup(call: Call) -> list[Row]:
     except OSError:
         return []                           # its state is held by another program: the settings say so
     return [Row("backup", "copy", _at(failed["at"]), values=failed["values"])] if failed else []
+
+
+@dataclass(frozen=True)
+class _WallCount:
+    stamp: tuple
+    writable: frozenset[uuid.UUID]
+    n: int
+
+
+# One number per vault and owner. No text or references to a request connection.
+_wall_counts: dict[tuple, _WallCount] = {}
+
+
+def _wall_stamp(call: Call, *, recount: bool) -> tuple | None:
+    """Only the background count needs the latest revision and status. A read checks rights and switches."""
+    if call.server or not call.agent.startswith("person:"):
+        return None
+    from .maintenance import runner
+    managed = bool(os.environ.get(runner.ENV["linker"], "").strip())
+    latest = (", (SELECT id FROM atom_revision ORDER BY id DESC LIMIT 1), "
+              "(SELECT id FROM status_log ORDER BY id DESC LIMIT 1)") if recount else ""
+    return call.conn.execute(
+        f"SELECT (SELECT epoch + right_edits FROM catalyst_policy_epoch WHERE owner = %s){latest} "
+        "FROM maintenance_state WHERE id = 1 AND enabled AND NOT paused AND run_when <> 'button' "
+        "AND (linker IS NOT NULL OR %s) AND NOT tidies AND NOT EXISTS (SELECT 1 FROM need_mark "
+        "WHERE person = %s AND key = 'tidy:old' AND seen_at IS NOT NULL)",
+        (call.agent, managed, call.person)).fetchone()
+
+
+def warm_tidy(call: Call) -> None:
+    """Keep the last count until the background loop has its replacement, unless rights have changed."""
+    from .maintenance import tidy
+    stamp = _wall_stamp(call, recount=True)
+    key = call.owner, call.person, call.agent
+    previous = _wall_counts.get(key)
+    if stamp is None or (previous and previous.stamp == stamp):
+        return
+    allowed = rights.of(call.conn, call.agent)
+    with rights.using(call.conn, allowed):
+        n = tidy.count(call.conn)
+    if len(_wall_counts) >= 32 and key not in _wall_counts:
+        _wall_counts.pop(next(iter(_wall_counts)), None)
+    _wall_counts[key] = _WallCount(stamp, allowed.writable, n)
+
+
+def _tidy(call: Call) -> list[Row]:
+    """One offer, only on the owner's machine, while the switch is off."""
+    saved = _wall_counts.get((call.owner, call.person, call.agent))
+    if not saved or not saved.n or saved.stamp[:1] != _wall_stamp(call, recount=False):
+        return []
+    # The talk can be narrower than the background work. Never give it a count of the hidden records.
+    visible = visibility.current()
+    if visibility.current_atoms() is not None or (visible is not None and not saved.writable <= visible):
+        return []
+    return [Row("tidy", "old", None, n=saved.n)]
 
 
 def _accepted(call: Call) -> list[Row]:
@@ -1585,7 +1642,9 @@ def not_later(call: Call, key: str) -> None:
 
 def seen(call: Call, key: str) -> None:
     """Opened: news about one's own question or edit is read by that."""
-    marks = _members(call, key)
+    # The person can refuse an offer that has disappeared since the last background count.
+    own_offer = key == "tidy:old" and not call.server and call.agent.startswith("person:")
+    marks = [key] if own_offer else _members(call, key)
     if not CASES[_kind(key)].seen:
         raise NeedError("this question is answered, not read", code="bad_request", status=400)
     with call.conn.transaction():
@@ -1619,4 +1678,5 @@ CASES: dict[str, Case] = {
     "refused": Case(_refused),
     "answered": Case(_answered, "server", seen=True),
     "declined": Case(_declined, "server", seen=True),
+    "tidy": Case(_tidy, later=None, seen=True),
 }

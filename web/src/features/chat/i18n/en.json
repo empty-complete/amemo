@@ -47,13 +47,8 @@
       "objects_hint": "Files are the documents that records come from.",
       "links": "Links",
       "links_hint": "A link joins two records and tells how they relate.",
-      "review_open": "Wait for review",
-      "review_open_hint": "Records and edits that a person must check.",
       "pending_proposals": "Catalyst's proposals",
-      "pending_proposals_hint": "Links and fields from Catalyst, not yet checked.",
-      "open_review": "Open the review",
-      "run_review": "Start a pass",
-      "run_review_hint": "Catalyst compares records with sources."
+      "pending_proposals_hint": "Links and fields from Catalyst, not yet checked."
     },
     "runPass": "Find and check links",
     "greeting": "Hello. I am Catalyst, and I answer from your records.",

@@ -36,15 +36,18 @@ HEAD_MAX = 60            # characters of a head that is not in the text
 REASON = "the same words in parts"
 
 _TEXT = "coalesce(c.payload->>'body', '') || ' ' || coalesce(c.payload->>'description', '')"
-_WAITING = (
-    f"SELECT c.atom_id, c.id, c.payload, c.recorded_at, a.crystal, a.status, md5({_TEXT}), "
-    f"coalesce(t.failed AND t.text_hash = md5({_TEXT}), false) FROM atom_current c "
+_CANDIDATES = (
+    " FROM atom_current c "
     "JOIN atom a ON a.id = c.atom_id LEFT JOIN catalyst_tidy t ON t.atom_id = a.id "
     "WHERE {visible} AND {writable} AND a.status <> ALL(%(inactive)s) "
     f"AND {scan.NOT_CARD} AND amemo_catalyst_public(c.payload) AND length({_TEXT}) > %(least)s "
     f"AND (t.text_hash IS DISTINCT FROM md5({_TEXT}) OR t.failed AND t.tried_at < now() - interval '7 days') "
     "AND NOT EXISTS (SELECT 1 FROM atom_revision p WHERE p.atom_id = a.id AND p.review_state = 'pending' "
-    "AND p.n >= c.n) AND (%(at)s::timestamptz IS NULL OR (c.recorded_at, c.atom_id) < "
+    "AND p.n >= c.n)")
+_WAITING = (
+    f"SELECT c.atom_id, c.id, c.payload, c.recorded_at, a.crystal, a.status, md5({_TEXT}), "
+    f"coalesce(t.failed AND t.text_hash = md5({_TEXT}), false){_CANDIDATES} "
+    "AND (%(at)s::timestamptz IS NULL OR (c.recorded_at, c.atom_id) < "
     "(%(at)s::timestamptz, %(id)s::uuid)) "
     "ORDER BY c.recorded_at DESC, c.atom_id DESC LIMIT %(page)s")
 
@@ -66,6 +69,31 @@ class Wall:
 
 
 # --- what to lay out ---
+
+# A changed stamp requires a new total. Keep one bit per immutable revision, never its words.
+_walls: dict[uuid.UUID, bool] = {}
+
+
+def count(conn: psycopg.Connection) -> int:
+    """Old texts the pass could lay out, before its limit per run. Recheck rights and open questions on each count."""
+    sql = _CANDIDATES.replace("{visible}", visibility.sql("a")).replace("{writable}", access.writable_sql("a"))
+    rows = conn.execute(
+        "SELECT c.id, c.atom_id, a.status, EXISTS (SELECT 1 FROM review_item i WHERE i.record_id = a.id "
+        "AND i.state = ANY(%(open)s))" + sql,
+        {"inactive": list(scan.INACTIVE), "least": writing.DENSE_MAX, "open": list(review.OPEN)}).fetchall()
+    known = {rev: _walls.get(rev) for rev, *_ in rows}
+    missing = [rev for rev, value in known.items() if value is None]
+    for start in range(0, len(missing), PAGE):
+        for rev, atom, payload, crystal in conn.execute(
+                "SELECT c.id, c.atom_id, c.payload, a.crystal FROM atom_current c JOIN atom a ON a.id = c.atom_id "
+                "WHERE c.id = ANY(%s::uuid[])", (missing[start:start + PAGE],)).fetchall():
+            texts = (text for name in textform.FIELDS for _, text in lang.texts(payload.get(name)))
+            wall = _wall(conn, atom, rev, payload, crystal, "", False) if any(map(writing.walls, texts)) else None
+            if len(_walls) >= 50_000:
+                _walls.clear()
+            known[rev] = _walls[rev] = wall is not None and wall.size <= LONGEST
+    return sum(1 for rev, atom, status, asked in rows if known[rev] and not (asked and _persons(conn, atom, status)))
+
 
 def waiting(conn: psycopg.Connection, most: int = MOST) -> list[Wall]:
     """The records with a wall that Catalyst may change, the latest first. A record that already has a question to

@@ -8,7 +8,8 @@ DELETE — «Позже» and «Отменить»; POST /needs/{key}/seen — o
 A person only, also on a team server: there a member gets what is addressed to them.
 
 GET /catalyst/done — the last 30 days of Catalyst, ?day=&group= — one group of a day; POST /catalyst/done/seen;
-POST /catalyst/done/undo {key} or {day, group} → with undo, for the «Отменить» after it. The own amemo only."""
+POST /catalyst/done/undo {key} or {day, group, keys or expected} → with undo, for the «Отменить» after it.
+The own amemo only."""
 from __future__ import annotations
 
 from starlette.requests import Request
@@ -99,8 +100,16 @@ async def done_seen(request: Request) -> Response:
 
 async def done_undo(request: Request) -> Response:
     body = await _body(request)
-    if set(body) not in ({"key"}, {"day", "group"}):
-        raise problems.Problem(400, "bad_request", "key, or day and group, is expected")
+    fields = set(body)
+    if fields == {"day", "group", "keys"}:
+        keys = body["keys"]
+        if not isinstance(keys, list) or not keys or not all(isinstance(k, str) for k in keys):
+            raise problems.Problem(400, "bad_request", "a list of keys is expected")
+    elif fields == {"day", "group", "expected"}:
+        if type(body["expected"]) is not int or body["expected"] < 1:
+            raise problems.Problem(400, "bad_request", "a positive count is expected")
+    elif fields != {"key"}:
+        raise problems.Problem(400, "bad_request", "key, or day and group with keys or expected, is required")
     return await _run(request, lambda call: done.take_back(call, **body))
 
 

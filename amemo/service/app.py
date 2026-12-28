@@ -143,6 +143,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
                     tasks.start_soon(_embeddings, app)
                 if not app.state.team:      # сервер команды не подключает кристаллы: обмен — у участника
                     tasks.start_soon(_sync_loop, app)
+                    tasks.start_soon(_tidy_counts, app)
                     tasks.start_soon(_doc_jobs, app)
                     tasks.start_soon(anyio.to_thread.run_sync, _copies_noted, app)
                     if app.state.tokens is None:
@@ -505,6 +506,27 @@ async def _doc_jobs(app: Starlette) -> None:
             log.warning("a job of documents failed: %s: %s", type(e).__name__, e)
             worked = False
         await anyio.sleep(0.05 if worked else JOBS_IDLE)
+
+
+async def _tidy_counts(app: Starlette) -> None:
+    """Для «Нового» достаточно одного счётчика на службу. Соединение запроса в фоне не используется."""
+    while True:
+        try:
+            await anyio.to_thread.run_sync(_count_walls, app)
+        except Exception as e:                            # noqa: BLE001 — до нового подсчёта строка не появится
+            log.warning("cannot count records for tidying: %s", type(e).__name__)
+        await anyio.sleep(30)
+
+
+def _count_walls(app: Starlette) -> None:
+    from .. import needs
+    agent = app.state.settings.agent
+    if not agent.startswith("person:"):
+        return
+    with app.state.pool.connection() as conn:
+        person = api._reader(conn, agent)
+        if person is not None:
+            needs.warm_tidy(needs.Call(conn, person, agent, owner=app.state.catalyst_owner))
 
 
 async def _sync_loop(app: Starlette) -> None:

@@ -8,7 +8,6 @@ const text = {
     kind: "Вид",
     fact: "Факт",
     decision: "Решение",
-    away: "Отклонено",
     on: "выбрано",
     reset: "Сбросить фильтры",
     empty: "Ничего не нашлось",
@@ -18,7 +17,6 @@ const text = {
     kind: "Kind",
     fact: "Fact",
     decision: "Decision",
-    away: "Rejected",
     on: "on",
     reset: "Clear filters",
     empty: "Nothing found",
@@ -70,19 +68,17 @@ for (const locale of ["ru", "en"] as const) {
     await expect(row).toBeFocused();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
-    // an older address may ask for the records that are put away: their states are chips too
-    await page.goto(`./search?q=${query}&kind=fact&kind=decision&status=rejected&status=deprecated`);
+    // No sample with these words has either kind. Reset keeps the words and Back restores both kinds.
+    await page.goto(`./search?q=${query}&kind=lesson&kind=requirement`);
     await expect(main.getByText(labels.empty, { exact: true })).toBeVisible();
     await expect(rows).toHaveCount(0);
-    await expect(chips).toContainText(labels.away);
     await main.getByRole("button", { name: labels.reset, exact: true }).click();
     await expect(row).toBeVisible();
     expect(Object.fromEntries(new URL(page.url()).searchParams)).toEqual({ q: query });
     await page.goBack();
     await expect(main.getByRole("button", { name: labels.reset, exact: true })).toBeVisible();
     const restored = new URL(page.url()).searchParams;
-    expect(restored.getAll("kind")).toEqual(["fact", "decision"]);
-    expect(restored.getAll("status")).toEqual(["rejected", "deprecated"]);
+    expect(restored.getAll("kind")).toEqual(["lesson", "requirement"]);
   });
 }
 

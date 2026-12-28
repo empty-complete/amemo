@@ -269,3 +269,7 @@ def test_tidying_of_records_is_off_until_the_owner_turns_it_on(client, pg):
     person(client)
     s = contract.check(client.put(f"{V1}/maintenance", headers=SAME, json={"tidies": True}), "/maintenance", "put")
     assert s["tidies"] is True and runs.state(pg)["tidies"] is True
+    assert client.put(f"{V1}/maintenance", headers=SAME, json={"tidies": False}).status_code == 200
+    assert pg.execute("SELECT 1 FROM need_mark m JOIN person p ON p.uid = m.person "
+                      "WHERE m.key = 'tidy:old' AND m.seen_at IS NOT NULL AND p.agent = %s",
+                      (client.app.state.settings.agent,)).fetchone()

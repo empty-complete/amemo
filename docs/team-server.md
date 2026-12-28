@@ -367,9 +367,8 @@ token may sign only `agent` or `sender`. An older server gets no `signature` fie
 Every member's amemo checks each signature again over its own copy (`signatures` of a revision in `GET
 /api/v1/sync/changes`, the keys in the person document). A right signature shows nothing. A text the server changed,
 or one that names another author, says «Подпись не подходит» ("The signature does not match") in the grey line of the
-record and at the row of that version, whatever the reason. In «Проверка» the name of the author carries «Автор не
-подтверждён» ("Author not confirmed") or, for 30 days, «Новый id · 24 декабря»; the page of a record says nothing of a
-new id or of a text without a signature. The page of a person says «С подписью: 40 из 52» ("Signed: 40 of 52"): their
+record and at the row of that version, whatever the reason. New id requests appear in **New**. The settings show the
+full id for comparison before the administrator decides. The page of a person says «С подписью: 40 из 52» ("Signed: 40 of 52"): their
 texts in this computer's cloud crystals since their id is known here. «Один человек с…» between a person and the card
 of another id accepts that id here, so its signatures under that person carry no mark; «Разделить» takes it back. Both
 stay on that computer.

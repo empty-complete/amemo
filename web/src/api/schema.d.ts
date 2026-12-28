@@ -3628,7 +3628,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Вернуть» one thing (key) or a group of a day (day and group). What was changed since stays as it is now. A thing of a cloud crystal whose server does not answer stays: in a group it is named in skipped (needs_connection) and the others go back, one thing alone is 409 needs_connection. 409 already_undone. undo — for undoNeed: links, merges, corrected words and layouts can be put back again */
+        /** «Вернуть» one thing (key) or a group of a day (day, group and either keys or the expected count for a truncated list). 409 group_changed if it differs. What was changed since stays as it is now. A thing of a cloud crystal whose server does not answer stays: in a group it is named in skipped (needs_connection) and the others go back, one thing alone is 409 needs_connection. 409 already_undone. undo — for undoNeed: links, merges, corrected words and layouts can be put back again */
         post: operations["undoCatalystDone"];
         delete?: never;
         options?: never;
@@ -9173,6 +9173,8 @@ export interface components {
             /** @enum {string} */
             state: "queued" | "running" | "completed" | "waiting_user" | "waiting_budget" | "paused" | "interrupted" | "partial" | "failed" | "cancelled";
             version: number;
+            /** @description True when this cancel stopped work with a partial result */
+            stopped?: boolean;
         };
         CatalystConnection: {
             id: string;
@@ -9281,7 +9283,8 @@ export interface components {
         };
         CatalystAction: {
             action_key: string;
-            expected_version: number;
+            /** @description Required except for cancel. Cancel ignores the version and returns the current receipt if the job has ended. */
+            expected_version?: number;
             /** @enum {string} */
             action: "pause" | "resume" | "cancel" | "confirm" | "wait";
             /** Format: uuid */
@@ -9532,6 +9535,8 @@ export interface components {
         };
         CloudGrant: {
             id: string;
+            /** @description The sign-in request while it is still kept, for Undo */
+            request_id?: string;
             /**
              * @description sign_in — the app signed in; key — it uses an access key
              * @enum {string}
@@ -11633,6 +11638,8 @@ export interface components {
                 records: number | null;
                 /** @description Signed by an id that is accepted here */
                 proven: boolean | null;
+                person_id?: string | null;
+                accepted_id?: string | null;
             };
             accepted?: {
                 /**
@@ -11737,6 +11744,7 @@ export interface components {
                 text: string | null;
             };
             declined?: Record<string, never>;
+            tidy?: Record<string, never>;
         };
         Need: {
             /** @description Names the question and what was shown: an answer to a question that changed since is refused */
@@ -11766,7 +11774,7 @@ export interface components {
             place: null | components["schemas"]["NeedPlace"];
             /** @description How many questions the row stands for */
             n: number;
-            /** @description Waits behind «Ещё» and is not in count */
+            /** @description Waits for an earlier answer and is not in count */
             late: boolean;
             /** @description The rows of a group; empty for one question */
             items: components["schemas"]["Need"][];
@@ -12481,6 +12489,11 @@ export interface components {
             cloud?: boolean;
         };
         ChangeEvent: {
+            crystal?: components["schemas"]["CrystalRef"];
+            /** @description All revisions are in the feed and the connected crystal permits a revert by this member */
+            whole_batch?: boolean;
+            /** @description A status change brought the record back into use */
+            returned?: boolean;
             /** @description Text credit on revision events. The agent field identifies the operation actor. */
             credit?: components["schemas"]["RevisionCredit"];
             /** @enum {string} */
@@ -22163,6 +22176,8 @@ export interface operations {
                     day?: string;
                     /** @enum {string} */
                     group?: "compared" | "no_proof" | "linked" | "merged" | "typos" | "tidied";
+                    keys?: string[];
+                    expected?: number;
                 };
             };
         };

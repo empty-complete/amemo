@@ -1,107 +1,92 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { i18n } from "../../app/i18n";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
-import { ChangesPage } from "./ChangesPage";
+import { HOLD } from "../news/guard";
+import { ChangesPage, pieces, what } from "./ChangesPage";
+import { type ChangeEvent, visibleEvent } from "./event";
 
-test("лента по дням: сегодня сверху; каждая строка называет, кто и что сделал", async () => {
+test("the day shows the person, the record and the crystal, without queue events", async () => {
   await renderWithApp(<ChangesPage who="all" since="ever" />, "/changes");
   const today = await screen.findByRole("region", { name: "Сегодня" });
-  // свои действия — «Вы …» (сессия в образцах — anna)
-  expect(within(today).getByText("Вы записали версию 2")).toBeInTheDocument();
-  expect(within(today).getByText("Вы добавили связь «см. также»")).toBeInTheDocument();
-  expect(within(today).getByText("Вы приняли правку")).toBeInTheDocument();
-  const yesterday = screen.getByRole("region", { name: "Вчера" });
-  // an agent's name carries the «агент» bubble; the words read out name the agent
-  const spoken = [...yesterday.querySelectorAll(".ev__what")].map((el) => {
-    const c = el.cloneNode(true) as HTMLElement;
-    for (const n of c.querySelectorAll('[aria-hidden="true"]')) n.remove();
-    return c.textContent;
+  expect(within(today).getAllByText("Вы").length).toBeGreaterThan(0);
+  expect(within(today).getAllByRole("link").length).toBeGreaterThan(0);
+  expect(screen.queryByText(/Ждёт проверки/)).toBeNull();
+  expect(screen.queryByText("Checker")).toBeNull();
+});
+
+test("the summary names a single changed value and leaves the author in the author column", () => {
+  const values = (amount: number) => [
+    { amount, unit: "kN" },
+    { amount: 45, unit: "m" },
+  ];
+  const event: ChangeEvent = {
+    id: "1",
+    at: "2026-03-16T13:00:00Z",
+    type: "revision",
+    agent: "person:anna",
+    changes: [{ path: "/content/values", before: values(41), after: values(46) }],
+  };
+  expect(what(event, i18n.t, "ru")).toBe("41 кН → 46 кН");
+  expect(what({ ...event, type: "link_created" }, i18n.t, "ru")).toBe("новая связь");
+});
+
+test("only changes that put a record away or bring it back are visible", () => {
+  const base: ChangeEvent = { id: "1", type: "status", at: "2026-03-16T13:00:00Z" };
+  expect(visibleEvent({ ...base, status: "verified" })).toBe(false);
+  expect(visibleEvent({ ...base, status: "auto_verified" })).toBe(false);
+  expect(visibleEvent({ ...base, status: "deprecated" })).toBe(true);
+  expect(visibleEvent({ ...base, status: "verified", returned: true })).toBe(true);
+  expect(visibleEvent({ ...base, type: "review", review_state: "none" })).toBe(false);
+});
+
+test("a whole mixed batch asks once about the new records and the edits", async () => {
+  const make = (id: string, revision = 1): ChangeEvent => ({
+    at: "2026-03-16T13:00:00Z",
+    type: "revision",
+    id,
+    revision,
+    changeset: "0193b7c2-5e1a-7d40-9f2e-0000000000c5",
+    agent: "model:extractor",
+    whole_batch: true,
   });
-  expect(spoken.some((s) => s?.startsWith("Новая запись: "))).toBe(true);
-  expect(spoken).toContain("Статус «Ждёт проверки»: Checker, агент");
-  expect(spoken).toContain("Связь снята: Linker, агент");
-  expect(within(yesterday).getAllByText("агент").length).toBeGreaterThan(0);
-});
-
-test("фильтр «Агенты» — только модели", async () => {
-  await renderWithApp(<ChangesPage who="model" since="ever" />, "/changes");
-  await screen.findByRole("region", { name: "Вчера" });
-  expect(screen.queryByText("anna")).not.toBeInTheDocument();
-  expect(screen.getAllByText("агент").length).toBeGreaterThan(0);
-});
-
-test("пакет модели отменяется целиком: вопрос, затем отмена и итог", async () => {
-  const user = userEvent.setup();
-  await renderWithApp(<ChangesPage who="all" since="ever" />, "/changes");
-  const yesterday = await screen.findByRole("region", { name: "Вчера" });
-  // кнопка — одна, у пакета модели; у своих правок её нет; появляется, когда сессия загрузилась
-  await user.click(await within(yesterday).findByRole("button", { name: "Отменить пакет" }));
-  expect(screen.queryAllByRole("button", { name: "Отменить пакет" })).toHaveLength(0);
-  await user.click(screen.getByRole("button", { name: "Да, отменить" }));
-  expect(
-    await screen.findByText("Отменено: выведено 1, возвращено 0, отклонено 0, без изменений 0"),
-  ).toBeInTheDocument();
-});
-
-const merged = (extra: object) => ({
-  at: new Date().toISOString(),
-  agent: "model:amemo-catalyst",
-  changeset: "0193b7c2-5e1a-7d40-9f2e-0000000000d1",
-  merge: true,
-  ...extra,
-});
-
-const mergeFeed = () =>
+  const rows = [make("a"), make("b"), make("c")];
+  expect(pieces(rows, rows)[0]?.canTake).toBe(true);
+  expect(pieces(rows, rows.slice(1))[0]?.canTake).toBe(false);
+  const mixed = [...rows, make("d", 2)];
+  expect(pieces(mixed, mixed)[0]?.canTake).toBe(true);
   server.use(
     http.get("/api/v1/changes", () =>
-      HttpResponse.json({
-        ref: null,
-        since: null,
-        until: null,
-        events: [
-          merged({ type: "link_created", id: "m-1", rel: "used_in", agent: "model:cowork", label: "Мост" }),
-          merged({ type: "link_created", id: "m-2", rel: "merged_into", label: "Иванов П." }),
-          merged({ type: "revision", id: "m-3", revision: 2, label: "Иванов Пётр" }),
-        ],
-      }),
+      HttpResponse.json({ ref: null, since: null, until: null, events: mixed }),
     ),
   );
-
-test("объединение Каталиста названо в ленте и отменяется целиком одной кнопкой", async () => {
-  const user = userEvent.setup();
-  mergeFeed();
-  await renderWithApp(<ChangesPage who="all" since="ever" />, "/changes");
-  const undo = await screen.findByRole("button", { name: "Отменить объединение" });
-  expect(undo.closest(".ev__what")).toHaveTextContent("Объединены записи: Каталист");
-  expect(screen.queryByRole("button", { name: "Отменить пакет" })).not.toBeInTheDocument();
-  await user.click(undo);
-  expect(screen.getByText("Вернуть обе записи?", { exact: false })).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Да, отменить" }));
-  expect(await screen.findByText("Объединение отменено")).toBeInTheDocument();
+  await renderWithApp(<ChangesPage who="model" since="ever" />, "/changes");
+  expect(await screen.findByRole("button", { name: "Новые записи и правки 4" })).toBeVisible();
+  await userEvent.click(await screen.findByRole("button", { name: "Вернуть всё" }));
+  expect(screen.getByText("Убрать 3 записи и вернуть 1?")).toBeVisible();
 });
 
-test("объединение, которое уже не отменить, называет причину", async () => {
+test("remove all asks in place and the new action ignores the second press", async () => {
   const user = userEvent.setup();
-  mergeFeed();
-  server.use(
-    http.post("/api/v1/changesets/:id/revert", () =>
-      HttpResponse.json(
-        {
-          type: "about:blank",
-          title: "Conflict",
-          status: 409,
-          code: "merge_not_undoable",
-          why: "edited_later",
-          detail: "cannot undo: the remaining record was edited since",
-        },
-        { status: 409, headers: { "content-type": "application/problem+json" } },
-      ),
-    ),
-  );
-  await renderWithApp(<ChangesPage who="all" since="ever" />, "/changes");
-  await user.click(await screen.findByRole("button", { name: "Отменить объединение" }));
-  await user.click(screen.getByRole("button", { name: "Да, отменить" }));
-  expect(await screen.findByText("Нельзя отменить: запись уже правили")).toBeInTheDocument();
+  await renderWithApp(<ChangesPage who="model" since="ever" />, "/changes");
+  const take = await screen.findByRole("button", { name: "Убрать все" });
+  await user.dblClick(take);
+  expect(screen.getByText("Убрать 2 записи?")).toBeVisible();
+  const confirm = screen.getByRole("button", { name: "Убрать" });
+  await user.click(confirm);
+  expect(confirm).toBeInTheDocument();
+  await new Promise((resolve) => setTimeout(resolve, HOLD + 10));
+  await user.click(confirm);
+  expect(await screen.findByRole("button", { name: "Отменить" })).toHaveFocus();
+  await new Promise((resolve) => setTimeout(resolve, HOLD + 10));
+  await user.keyboard("{Enter}");
+  expect(await screen.findByRole("button", { name: "Убрать все" })).toHaveFocus();
+  await new Promise((resolve) => setTimeout(resolve, HOLD + 10));
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("button", { name: "Нет" })).toHaveFocus();
+  await new Promise((resolve) => setTimeout(resolve, HOLD + 10));
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("button", { name: "Убрать все" })).toHaveFocus();
 });

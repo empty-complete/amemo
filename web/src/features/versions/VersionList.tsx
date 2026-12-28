@@ -10,7 +10,7 @@ import type { components } from "../../api/schema";
 import { Unfold } from "../../ui/Fold";
 import { Icon } from "../../ui/icons";
 import { type MenuRow, StepMenu } from "../../ui/StepMenu";
-import { type ChangeEvent, eventText, isMerge } from "../changes/event";
+import { type ChangeEvent, eventText, isMerge, visibleEvent } from "../changes/event";
 import { FamilyRows } from "./FamilyRows";
 import { rowsOf, technical } from "./rows";
 import { ownLine, visible } from "./tree";
@@ -226,13 +226,12 @@ export function Others({
       return e.to
         ? t("versions.other.moved", { folder: e.to.split("/").pop() })
         : t("versions.other.unfiled");
-    if (e.type === "status" && e.status === "auto_verified") return t("versions.other.checked");
     return eventText(e, t, lang, me);
   };
   const other = [
     ...technical(graph).map((n) => ({ id: n.id, at: n.at, text: t("versions.other.update") })),
     ...(history?.events ?? [])
-      .filter((e) => e.type !== "revision")
+      .filter((e) => e.type !== "revision" && visibleEvent(e))
       .map((e) => ({ id: `${e.type} ${e.id}`, at: e.at, text: said(e) })),
   ].sort((a, b) => b.at.localeCompare(a.at));
   return (

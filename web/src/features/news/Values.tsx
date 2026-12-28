@@ -1,0 +1,164 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { q } from "../../api/queries";
+import { agentName, dayText, formatValue } from "../../ui/format";
+import { conditionOf, type Value } from "../record/Facts";
+import { decide } from "./actions";
+import { Citation, Document } from "./Document";
+import { useGuard } from "./guard";
+import { type Action, type Place, type Side, together, values } from "./kinds";
+import { Back, Failed, Loading, Word } from "./parts";
+import { flat, needs, useVisit } from "./state";
+
+function Column({
+  side,
+  property,
+  muted,
+  error,
+  button,
+  show,
+}: {
+  side: Side;
+  property: string;
+  muted: boolean;
+  error: string;
+  button: ReactNode;
+  show: (place: Place, button: HTMLElement) => void;
+}) {
+  const { i18n } = useTranslation();
+  const lang = i18n.language;
+  const { data } = useQuery(q.record(side.ref));
+  const source = data?.sources[0];
+  const content = data?.payload.content as { values?: Value[] } | undefined;
+  const v = content?.values?.find((x) => x.property === property);
+  const author = agentName(data?.agent, lang, data?.person);
+  return (
+    <section className="news-value" data-muted={muted || undefined}>
+      <strong>{together(formatValue(side.value, lang))}</strong>
+      <span>{v && conditionOf(v, lang)}</span>
+      <div>
+        {side.place ? (
+          <Citation place={side.place} onOpen={show} />
+        ) : (
+          source?.object_name || source?.identifier || source?.quote
+        )}
+      </div>
+      <span className="news-why">
+        {error && (
+          <span className="need-error" role="alert">
+            {error} ·{" "}
+          </span>
+        )}
+        {[author, dayText(side.at, lang)].filter(Boolean).join(" · ")}
+      </span>
+      {button}
+    </section>
+  );
+}
+
+export function Values({ item, from }: { item: string; from?: string }) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const { visit } = useVisit(from);
+  const list = useQuery(needs);
+  const row = flat(visit.rows).find((r) => r.key === item) ?? list.data?.items.find((r) => r.key === item);
+  const guard = useGuard();
+  const [last, setLast] = useState("");
+  const [doc, set] = useState<{ place: Place; by: HTMLElement; ref: string }>();
+  const root = useRef<HTMLElement>(null);
+  const said = visit.answers[item];
+  useEffect(() => {
+    root.current?.querySelector<HTMLElement>(said ? "[aria-keyshortcuts]" : "h1")?.focus();
+  }, [said, row?.key, list.isSuccess]);
+  if (!row || row.kind !== "two_values") {
+    if (list.isPending) return <Loading />;
+    if (list.isError) return <Failed retry={() => void list.refetch()} />;
+    return (
+      <section className="news-page" ref={root}>
+        <Back from={from} />
+        <h1 tabIndex={-1}>{t("news.answered")}</h1>
+      </section>
+    );
+  }
+  const { property, sides } = values(row, "two_values");
+  const picked = said?.action;
+  const selected = picked === "left" ? sides[0]?.ref : picked === "right" ? sides[1]?.ref : picked;
+  const all = t(sides.length === 2 ? "news.both" : "news.all");
+  const act = (action: Action) =>
+    void guard.run(action, async (signal) => {
+      setLast(action === "undo" ? (selected ?? "") : action);
+      if (!visit.rows.length) visit.rows = [row];
+      await decide(client, visit, row, action, signal);
+      if (!signal.aborted) set(undefined);
+    });
+  const button = (key: string) => {
+    const chosen = said && selected === key;
+    const label = key === "both" ? all : t("news.right");
+    return (
+      <div className="need-actions" data-hidden={(!!said && !chosen) || undefined}>
+        {chosen && said ? (
+          <>
+            {key === "both" ? all : t("news.chosenOne")}
+            {said.who && " · " + said.who}
+            {said.undo && (
+              <Word
+                label={t("news.undo")}
+                keys="Control+Z"
+                busy={!!guard.wheel}
+                onClick={() => act("undo")}
+              />
+            )}
+          </>
+        ) : (
+          <Word
+            label={label}
+            className="news-btn"
+            busy={guard.wheel === key}
+            onClick={() => act(key as Action)}
+          />
+        )}
+      </div>
+    );
+  };
+  return (
+    <section className="news-page" ref={root}>
+      <Back from={from} />
+      <div className="news-pair">
+        <h1 tabIndex={-1}>{property.label || property.code}</h1>
+        {guard.error && last === "both" && (
+          <span role="alert" className="need-error">
+            {t(guard.error)}
+          </span>
+        )}
+        {said && !said.action ? [t("news.answered"), said.who].filter(Boolean).join(" · ") : button("both")}
+      </div>
+      <div className="news-values" data-two={sides.length === 2 || undefined}>
+        {sides.map((side) => (
+          <Column
+            key={side.ref}
+            side={side}
+            property={property.code}
+            muted={!!said && selected !== side.ref && selected !== "both"}
+            error={guard.error && last === side.ref ? t(guard.error) : ""}
+            button={button(side.ref)}
+            show={(place, by) => set({ place, by, ref: side.ref })}
+          />
+        ))}
+      </div>
+      {doc && (
+        <Document
+          key={doc.ref}
+          place={doc.place}
+          close={() => {
+            set(undefined);
+            doc.by.focus();
+          }}
+        >
+          <strong>{property.label}</strong>
+          {button(doc.ref)}
+        </Document>
+      )}
+    </section>
+  );
+}

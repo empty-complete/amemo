@@ -318,7 +318,7 @@ export function MemoryMap(props: MemoryMapProps) {
         kind_or_class: node.kind ?? "",
         family: "source",
         status: node.status,
-        pending: node.status === "needs_review",
+        pending: false,
         depth: 0,
         degree: node.degree,
         ...(node.crystal ? { crystal: node.crystal } : {}),

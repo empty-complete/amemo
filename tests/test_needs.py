@@ -109,7 +109,13 @@ def test_a_day_goes_on_past_a_silent_server_and_a_refusal(monkeypatch):
     records_ = ["silent-1", "own-1", "silent-2", "strict-1", "left-1", "own-2"]
     monkeypatch.setitem(done._BACK, "linked", back)
     monkeypatch.setattr(done, "_things", lambda conn, **kw: [("linked", n, None, r) for n, r in enumerate(records_)])
-    out = done.undo(conn, agent=PERSON, day=date.today().isoformat(), group="linked")
+    group = {"day": date.today().isoformat(), "group": "linked"}
+    keys = [f"linked:{n}" for n in range(len(records_))]
+    for guard in ({"keys": keys[:-1]}, {"keys": keys[:-1] + ["linked:other"]}, {"expected": len(keys) - 1}):
+        with pytest.raises(needs.NeedError) as changed:
+            done.undo(conn, agent=PERSON, **group, **guard)
+        assert changed.value.code == "group_changed" and not asked
+    out = done.undo(conn, agent=PERSON, **group, keys=keys[::-1])
     contract.component("NeedUndone", out)
     assert out["undone"] == 2 and asked == ["silent-1", "own-1", "strict-1", "left-1", "own-2"]
     assert [(s["ref"], s["code"]) for s in out["skipped"]] == [
@@ -366,6 +372,10 @@ def test_every_question_of_the_own_amemo_is_on_the_page(own, store, docs, monkey
     for make in ASKED.values():
         make(kb, store, docs)
     monkeypatch.setattr(needs.keyfile, "view", lambda *_: IDENTITY)
+    write(kb, {**body("Мост"), "body": {"ru": "Длина моста сорок два метра. " * 40}})
+    runs.set_executor(kb, "linker", "claude-code:claude-sonnet-4-5")
+    runs.set_when(kb, "now")
+    needs.warm_tidy(own())
     seen = page(own(backup=lambda: BROKEN))
     assert kinds(seen) == [k for k, case in needs.CASES.items() if case.where != "server"]
     assert seen["count"] == len(seen["items"]) and [c["unread"] for c in seen["crystals"]] == [0]
@@ -386,6 +396,79 @@ def test_every_question_of_the_own_amemo_is_on_the_page(own, store, docs, monkey
         if kind in rows and case.answer is None:
             with pytest.raises(needs.NeedError, match="own place"):
                 needs.answer(own(), rows[kind]["key"], "right")
+
+
+def test_the_offer_to_tidy_counts_the_same_walls_as_the_pass_and_can_be_refused_for_good(own, monkeypatch):
+    from amemo.maintenance import runs, tidy
+    kb = own().conn
+    for name in ("Bridge", "Quay"):
+        write(kb, {**body(name), "body": {"en": "It stands over the canal. " * 40}})
+    write(kb, {**body("Deck"), "body": {"en": "It stands over the canal.\n\n" * 40}})
+    monkeypatch.delenv("AMEMO_MAINTAIN_LINKER", raising=False)
+    runs.set_executor(kb, "linker", "codex:gpt-5.5")
+    runs.set_flags(kb, enabled=True)
+    runs.set_when(kb, "now")
+    assert not page(own())["items"]                   # a cold read does not scan the records
+    needs.warm_tidy(own())
+    runs.set_executor(kb, "linker", None)
+    assert not needs._tidy(own())                     # no agent for background passes
+    runs.set_executor(kb, "linker", "codex:gpt-5.5")
+    runs.set_flags(kb, enabled=False)
+    assert not needs._tidy(own())
+    runs.set_flags(kb, enabled=True, paused=True)
+    assert not needs._tidy(own())
+    runs.set_flags(kb, paused=False)
+    runs.set_when(kb, "button")
+    assert not needs._tidy(own())
+    runs.set_when(kb, "now")
+    [row] = page(own())["items"]
+    assert row["kind"] == "tidy" and row["n"] == len(tidy.waiting(kb)) == 2
+    runs.set_flags(kb, tidies=True)
+    assert page(own())["items"] == []
+    runs.set_flags(kb, tidies=False)
+    write(kb, body("A short note"), agent=PERSON)
+    assert needs._tidy(own())[0].n == 2
+    needs.seen(own(), row["key"])
+    assert kb.execute("SELECT seen_at FROM need_mark WHERE person = %s AND key = 'tidy:old'",
+                      (own().person,)).fetchone()[0] is not None
+    needs.warm_tidy(own())
+    assert page(own())["items"] == [] and len(tidy.waiting(kb)) == 2
+
+
+def test_tidy_counts_only_in_the_background_and_reuses_zero_until_the_stamp_changes(own, monkeypatch):
+    from amemo.maintenance import tidy
+    kb = own().conn
+    runs.set_executor(kb, "linker", "codex:gpt-5.5")
+    runs.set_flags(kb, enabled=True)
+    runs.set_when(kb, "now")
+    calls = []
+
+    def count(conn):
+        calls.append(conn)
+        return len(calls) - 1
+
+    monkeypatch.setattr(tidy, "count", count)
+    assert not needs._tidy(own()) and not calls
+    needs.warm_tidy(own())
+    needs.warm_tidy(own())
+    assert not needs._tidy(own()) and len(calls) == 1
+    record = write(kb, body("Кабина"), agent=PERSON)
+    needs.warm_tidy(own())
+    assert needs._tidy(own())[0].n == 1
+    records.set_status(kb, "atom", record, "deprecated", agent=PERSON)
+    assert needs._tidy(own())[0].n == 1 and len(calls) == 2
+    needs.warm_tidy(own())
+    assert needs._tidy(own())[0].n == 2
+    rights.choose(kb, PERSON, "catalyst", seen=rights.version(kb, PERSON), sort="own", mode="read")
+    assert not needs._tidy(own()) and len(calls) == 3
+    needs.warm_tidy(own())
+    needs.warm_tidy(own())
+    assert needs._tidy(own())[0].n == 3 and len(calls) == 4
+    runs.set_flags(kb, paused=True)
+    needs.seen(own(), "tidy:old")                     # still offered in another window
+    runs.set_flags(kb, paused=False)
+    needs.warm_tidy(own())
+    assert not needs._tidy(own()) and len(calls) == 4
 
 
 def standing(kb, ids) -> list[tuple]:
@@ -618,6 +701,36 @@ def test_one_row_of_a_group_goes_back_and_the_others_stay_answered(own):
     assert refused() == "changed_since"
 
 
+def test_feed_offers_only_batches_the_member_can_revert(own):
+    kb = own().conn
+    record = write(kb, body("Кабина"), agent=PERSON)
+    ref = f"atm:{record}"
+    crystal = cloud(kb, ref)
+    author, = kb.execute("SELECT c.person FROM atom_revision v JOIN changeset c ON c.id = v.changeset_id "
+                         "WHERE v.atom_id = %s", (record,)).fetchone()
+    assert author
+
+    def offered(role, member):
+        kb.execute("UPDATE remote SET role = %s, member = %s WHERE crystal = %s", (role, member, crystal))
+        events = api.changes(kb)["events"]
+        return next(e["whole_batch"] for e in events if e["type"] == "revision" and e["ref"] == ref)
+
+    assert not offered("reader", author)
+    assert not offered("member", uuid7())
+    assert offered("member", author)
+    assert offered("admin", uuid7())
+
+
+def test_a_batch_split_between_own_and_connected_crystals_has_no_whole_revert(own):
+    kb = own().conn
+    made = records.commit(kb, [records.Item("atom", body(name)) for name in ("Cabin", "Deck")], agent=PERSON)
+    crystal = cloud(kb, f"atm:{made.revisions[0].record_id}")
+    kb.execute("UPDATE remote SET role = 'admin' WHERE crystal = %s", (crystal,))
+    rows = [e for e in api.changes(kb)["events"] if e["type"] == "revision"
+            and e.get("changeset") == str(made.changeset_id)]
+    assert [row["whole_batch"] for row in rows] == [False, False]
+
+
 def test_a_record_that_went_into_a_cloud_crystal_since_the_answer_stays(own):
     kb = own().conn
     ids = [changed(kb)[0] for _ in range(4)]
@@ -795,7 +908,13 @@ def test_the_routes_of_the_page_are_for_a_person_only(start, kb):
     assert ask("GET", "/catalyst/done", "/catalyst/done") == {"days": []}
     ask("POST", "/catalyst/done/seen", "/catalyst/done/seen", status=204)
     ask("GET", "/catalyst/done?day=today", "/catalyst/done", status=400)
-    ask("POST", "/catalyst/done/undo", "/catalyst/done/undo", {"key": f"typos:{uuid7()}"}, 409)
+    route = "/catalyst/done/undo"
+    ask("POST", route, route, {"key": f"typos:{uuid7()}"}, 409)
+    group = {"day": date.today().isoformat(), "group": "linked"}
+    for guard in ({}, {"keys": []}, {"keys": [1]}, {"expected": True}):
+        ask("POST", route, route, {**group, **guard}, 400)
+    for guard in ({"keys": [f"linked:{uuid7()}"]}, {"expected": 1}):
+        assert ask("POST", route, route, {**group, **guard}, 409)["code"] == "group_changed"
 
 
 # --- a team server ---
@@ -818,6 +937,19 @@ def correction(record, payload: dict) -> dict:
 
 def text_of(kb, record) -> str:
     return head(kb, record)[2]["label"]["ru"]
+
+
+def test_the_server_offers_a_whole_batch_to_its_member_and_the_admin_only(server_, world, kb):
+    from amemo import team
+    world["other"] = team.join(kb, team.invite(kb, role="member")["code"], name="Nina")
+    client = server_()
+    made = client.post(f"{V1}/submit", json=batch(fact(), fact("@b", label="Шаг анкеров 300 мм")),
+                       headers=auth(world, "member", **{"X-Amemo-Agent": "model:helper"})).json()
+    for role in ("member", "other", "reader", "admin"):
+        events = client.get(f"{V1}/changes", headers=auth(world, role)).json()["events"]
+        offered = [e["whole_batch"] for e in events if e["type"] == "revision"
+                   and e.get("changeset") == made["changeset_id"]]
+        assert offered == [role in ("member", "admin")] * 2, role
 
 
 def test_a_member_sees_only_what_is_addressed_to_them(server_, world, kb):

@@ -106,7 +106,7 @@ other records.
       <b>Checked on every write</b><br>Schema, units, the quote, common sense and duplicates are checked before a record enters the crystal. A rejected batch writes nothing.
     </td>
     <td width="50%" valign="top">
-      <b>The human has the last word</b><br>A model may compare a draft with its source. Contradictions and edits of your records wait for your decision. You can write a thought of your own at once: no queue, no folder and no source needed.
+      <b>The human has the last word</b><br>Catalyst compares records written by agents with their sources. Contradictions and edits of your records wait for your decision. You can write a thought of your own at once: no queue, no folder and no source needed.
     </td>
   </tr>
 </table>
@@ -120,8 +120,8 @@ other records.
       <h3>A claim next to its source</h3> A record reads like a note: properties, a Markdown body and the quote highlighted on the real page of the file. Files stay in their folder: amemo remembers their place and fingerprint and does not copy them.
     </td>
     <td width="50%" valign="top">
-      <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/review-dark.png"><img alt="Review: the queue on the left; the claim, the quote, the records around it and the decision buttons on the right" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/review-light.png"></picture>
-      <h3>Review in one keystroke</h3> Contradictions, edits of your records and claims their source refutes go to a queue. The "You" tab holds your decisions, "Model" holds records to compare with sources. <kbd>Y</kbd> confirms, <kbd>N</kbd> rejects, <kbd>A</kbd> takes the advice of Catalyst, <kbd>S</kbd> skips.
+      <b>New</b><br>
+      Answer access requests, choose between two values and decide whether to accept an edit to your text.
     </td>
   </tr>
   <tr>
@@ -152,13 +152,12 @@ other records.
   of an Obsidian folder stay where they lie.
 - **Tags and links in the text.** Type `#tag` right in the text; tags filter the record list and the map, and Settings
   → Atoms → Tags renames and merges them. `[[Title]]` links the thought to another record, `@Name` marks a person.
-- **Duplicates.** **Find duplicates** in Review says how many similar pairs it found and opens them: **Merge**,
-  **Different** or **Later**. On a record page **More → Merge with a record** does the same. A merge can be undone.
+- **Duplicates.** Choose **More → Merge with a record** on a record page. A merge can be undone.
 - **Search.** Settings → General: search by meaning; Settings → Documents: scans. <kbd>Ctrl</kbd>+<kbd>K</kbd>
   opens the search window: records, documents, people, pages and actions in one list; <kbd>/</kbd> there opens
   the filters.
-- **History.** The **Changes** page shows what people and agents wrote; **Revert the batch** undoes everything an
-  agent wrote in one go. Bundles of records are exported and imported in Settings → Crystals → **Import and export**.
+- **History.** **New → Changes** shows what people and agents wrote. For a group of edits by an agent,
+  choose **Undo all**. For a group of new records, choose **Remove all**. Bundles of records are exported and imported in Settings → Crystals → **Import and export**.
 - **Tabs.** In the app, <kbd>Ctrl</kbd> and a click open a record, a folder or a section in a new tab. The tabs come
   back after a restart. In a browser its own tabs do this.
 
@@ -218,11 +217,8 @@ The recordings below show the real service on a sample crystal: weather stations
 
 <img alt="A search for humidity accuracy, the record about the TH-20 sensor, the quote highlighted on the PDF page, then the dark theme" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/demo-source.gif" width="100%">
 
-**Review from the keyboard.** Open the queue with the keys
-<kbd>G</kbd>, <kbd>R</kbd>. <kbd>J</kbd> and <kbd>K</kbd> move through the queue, <kbd>Y</kbd> confirms, <kbd>N</kbd>
-rejects.
-
-<img alt="The review queue: J moves to the next item, Y confirms, and Confirmed appears" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/demo-review.gif" width="100%">
+**New from the keyboard.** Press <kbd>G</kbd>, <kbd>N</kbd>. Move through questions with
+<kbd>J</kbd> and <kbd>K</kbd>. Press <kbd>1</kbd> or <kbd>2</kbd> to choose the left or right answer.
 
 **The values of an object.** Everything known about an object is on its page; press a value to open the record it came
 from.
@@ -250,7 +246,7 @@ found. From a terminal: `amemo connect`, `amemo connect all`.
 | ChatGPT, claude.ai chat | a public address: Cloud chats |
 | Any other app that takes an MCP address and a key | an access key: Settings → Apps → Another app |
 
-An agent writes as a model, never as you, and its records go through the checks. By default it writes in your own
+An agent writes under its own name. Catalyst compares its records with their sources. By default it writes in your own
 crystals and only reads cloud ones; a project folder that you trusted with a cloud crystal opens it for writing.
 Hooks remind the agent to search amemo first and to record its findings at the end.
 
@@ -320,8 +316,7 @@ request and full draft. Larger jobs start with `/` in the chat field:
   Choosing **Own model** in the panel leaves it unchanged. To turn it off, clear **Work in the background**
   in Settings → Catalyst. Catalyst looks for links between new records and for duplicates. It checks every
   proposal in a separate run; to have another model check, turn on **Check with another model**. By default
-  it also compares records written by programs with their sources and merges clear duplicates; you can take back
-  either and turn it off.
+  it also compares records written by programs with their sources and merges clear duplicates. You can undo a merge.
 
 Larger jobs and background work run while the amemo app for Windows is open. On Linux and macOS larger jobs do not run
 yet, and `amemo maintain now` starts a background pass.
@@ -365,8 +360,8 @@ The server is installed from a ready Docker image. One person with several compu
   or `amemo project bind CRYSTAL_ID`. Commit the `.amemo.toml` that appears. Each member presses **Trust** for this
   project once in their own amemo. After that, agents in the folder write the project's decisions, deviations and
   notes to this crystal, and facts about a person to the personal one.
-- **New.** The **New** section in the left column shows what others did since you last read. `amemo news` gives the
-  same, and an agent in a bound project gets a short summary at the start of a session.
+- **New.** The count in the sidebar tells you how many questions need an answer. Team events remain available
+  through `amemo news`. An agent in a bound project gets a short summary at the start of a session.
 
 A cloud crystal was tried on a real server on the internet, but not yet between computers in two different networks.
 
@@ -400,7 +395,7 @@ flowchart LR
   check -- one transaction --> base[("crystal<br/>PostgreSQL + pgvector")]
   check -. place and fingerprint .-> files[("your files<br/>stay in their folder")]
   base <-. synchronisation .-> cloud[("cloud crystal<br/>on a server")]
-  base --> queue{{"review queue"}}
+  base --> queue{{"questions for you"}}
   queue -- decide --> people
   base -- search --> agents
 ```

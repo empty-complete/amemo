@@ -236,6 +236,6 @@ export const teamQ = {
 /** After an exchange, a resend or a disconnect: lists, counts and record marks can change. */
 export function refreshTeam(qc: QueryClient) {
   refreshCrystals(qc);
-  for (const key of ["sync-records", "review", "review-items", "team"])
+  for (const key of ["sync-records", "review", "review-items", "team", "needs"])
     void qc.invalidateQueries({ queryKey: [key] });
 }

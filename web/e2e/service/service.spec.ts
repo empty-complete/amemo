@@ -112,59 +112,17 @@ test("запись по N: полный редактор, «Отменить» �
   expect(problems).toEqual([]);
 });
 
-test("проверка: Y — решено в службе после окна; второй раз — «Уже решено»", async ({ page }) => {
+test("the old queue opens New and its link opens Changes", async ({ page }) => {
   const problems = watch(page);
-  // черновик образца, у которого есть похожие записи: пункт по ссылке открыт в любой вкладке
-  const queued = (await (await page.request.get("/api/v1/review/items?state=queued&limit=500")).json()) as {
-    id: string;
-    label?: string;
-    reason: string;
-    details?: { candidates?: unknown[] } | null;
-  }[];
-  const draft = queued.find(
-    (i) => i.reason === "semantic" && i.label?.includes("В-2") && i.details?.candidates?.length,
-  );
-  expect(draft, "у черновика образца есть похожие записи").toBeTruthy();
-  const id = draft?.id as string;
-  await page.goto(`./review/${id}`);
-  const issues = page.getByRole("region", { name: "Замечания проверки" });
-  // похожие записи — ссылками на записи, а не @именами пачки (ядро: check._details)
-  await expect(issues.getByRole("link").first()).toBeVisible();
-  await expect(issues).not.toContainText("@");
-  await page.keyboard.press("y");
-  await expect(page.getByText("Подтверждено", { exact: true })).toBeVisible();
-  await page.waitForTimeout(WINDOW);
-  const item = await page.request.get(`/api/v1/review/items/${id}`);
-  expect(((await item.json()) as { item: { state: string } }).item.state).toBe("done");
-  const again = await page.request.post(`/api/v1/review/items/${id}/resolve`, {
-    data: { outcome: "confirmed" },
-    headers: { origin: new URL(page.url()).origin },
-  });
-  expect(again.status()).toBe(409);
+  await page.goto("./review?group=source");
+  await expect(page).toHaveURL(/\/news(?:\?|$)/);
+  await expect(page.locator("#news-head")).toHaveText("Новое");
+  await expect(page.locator(".news-page [role=listbox]")).toHaveCount(0);
   await axe(page);
-  expect(problems).toEqual([]);
-});
-
-test("очередь по документам: пункт знает документ, группа с его именем", async ({ page }) => {
-  const problems = watch(page);
-  const items = (await (await page.request.get("/api/v1/review/items?state=queued&limit=500")).json()) as {
-    id: string;
-    reason: string;
-    source: { object_name: string } | null;
-  }[];
-  const hit = items.find((i) => i.source?.object_name);
-  const named = hit?.source?.object_name;
-  expect(named, "у открытого пункта образца есть документ").toBeTruthy();
-  // вкладку пункта называет служба; пункт, который никого не ждёт, находят по причине
-  const compared = (await (
-    await page.request.get(`/api/v1/review/queue?who=model&reason=${hit?.reason}&limit=500`)
-  ).json()) as { items: { id: string }[] };
-  const tab = compared.items.some((i) => i.id === hit?.id) ? "&who=model" : "";
-  await page.goto(`./review?group=source&reason=${hit?.reason}${tab}`);
-  const list = page.getByRole("listbox", { name: "Очередь проверки" });
-  // заголовок группы называет документ пункта (порядок групп одного размера — по имени)
-  await expect(list.locator(".qhead").filter({ hasText: named as string })).toHaveCount(1);
-  await axe(page);
+  await page.locator(".news-lines").getByRole("link", { name: "Изменения" }).click();
+  await expect(page.locator("#ch-title")).toHaveText("Изменения");
+  await page.goBack();
+  await expect(page.locator("#news-head")).toHaveText("Новое");
   expect(problems).toEqual([]);
 });
 

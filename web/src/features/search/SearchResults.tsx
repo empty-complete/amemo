@@ -242,19 +242,6 @@ function Results({ params }: { params: SearchParams }) {
             {nameOf(chip)}
           </FilterChip>
         ))}
-        {status.map((x) => (
-          <FilterChip
-            key={x}
-            onRemove={() =>
-              drop(
-                chips,
-                status.filter((y) => y !== x),
-              )
-            }
-          >
-            {t(`status.${x}`, { defaultValue: x })}
-          </FilterChip>
-        ))}
       </div>
       {res.isPending ? (
         <RegionState state="loading" />
