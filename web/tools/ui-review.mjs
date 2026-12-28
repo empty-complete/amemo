@@ -4566,13 +4566,8 @@ const scenes = {
         }),
     );
     await open(page, "/ui/changes?since=ever", 800);
-    await page.locator(".ev").first().waitFor();
+    await page.locator(".change").first().waitFor();
     await shot(page, "66-authors-changes");
-    if (!phone) {
-      const bubble = page.locator(".author__ai").first();
-      await bubble.hover().catch(() => {});
-      await shot(page, "66-authors-tooltip");
-    }
     // the versions list: Анна's own revision and one her agent wrote with a known model
     const ref = await find("Проверить крепление мачты");
     await fakeVersions(page, ref, {
