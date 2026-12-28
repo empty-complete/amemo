@@ -8,9 +8,8 @@ import { useConnections } from "../chat/api";
 import { Keeper } from "./Keeper";
 import { useUsage } from "./limits";
 import { NewMember } from "./NewMember";
-import { type Part, toKeeper } from "./SmallWindow";
+import type { Part } from "./SmallWindow";
 import { Trouble } from "./Trouble";
-import { Usage } from "./Usage";
 import "./statusbar.css";
 
 function watchWidth(update: () => void) {
@@ -50,13 +49,8 @@ function Bar({ onChat, local, owner }: { onChat: () => void; local: boolean; own
   useLayoutEffect(() => {
     setSlot(phone ? document.getElementById("status-keeper") : null);
   }, [phone]);
-  useLayoutEffect(() => {
-    if (open !== "usage" || limits.shown.length) return;
-    show(null);
-    toKeeper();
-  }, [limits.shown.length, open]);
   const place = { open, show, phone };
-  const keeper = <Keeper place={place} limits={limits} onChat={onChat} />;
+  const keeper = <Keeper place={place} limits={limits} width={width} onChat={onChat} />;
   const trouble = owner && (
     <>
       <NewMember />
@@ -72,7 +66,6 @@ function Bar({ onChat, local, owner }: { onChat: () => void; local: boolean; own
     );
   return (
     <footer className="keeper-status sbar" data-tiny={width <= 44 || undefined}>
-      {owner && <Usage limits={limits} place={place} width={width} />}
       {keeper}
       {trouble}
     </footer>

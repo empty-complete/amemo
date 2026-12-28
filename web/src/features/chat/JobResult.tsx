@@ -202,9 +202,7 @@ function FindingCard({
             {offer && (
               <div className="cat-finding__offer">
                 <p className="muted">
-                  {[offerKind, offer.author && stepName(t, offer.author), offer.author?.model]
-                    .filter(Boolean)
-                    .join(" · ")}
+                  {[offerKind, offer.author && stepName(t, offer.author)].filter(Boolean).join(" · ")}
                 </p>
                 {offer.kinds && offer.kinds.length > 1 && (
                   <Select

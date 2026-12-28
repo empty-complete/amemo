@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { IconButton } from "../../ui/IconButton";
 import { Bubble, Says } from "./Bubble";
@@ -19,18 +19,25 @@ export function filesOf(row: Row) {
 }
 
 /** My words. A question without an answer says so in place of its time once it is not the last. */
-export function Mine({ row, last, words }: { row: Row; last: boolean; words?: string }) {
+export function Mine({
+  row,
+  last,
+  words,
+  answering,
+}: {
+  row: Row;
+  last: boolean;
+  words?: string;
+  answering: boolean;
+}) {
   const { t, i18n } = useTranslation();
   const tools = useTools();
   const files = filesOf(row);
   const [fresh] = useState(row.kind === "sent");
   const state = stateOf(row);
   const unsent = state.is === "unsent";
-  const thinks = state.is === "thinks";
-  // the room of the clock stays when the time comes in its place: no word goes to another line
-  const timed = useRef(false);
-  timed.current ||= thinks;
-  const lonely = unsent || (!last && state.is !== "done" && !thinks);
+  const thinks = state.is === "thinks" && !answering;
+  const lonely = unsent || (!last && state.is !== "done" && state.is !== "thinks");
   const again = !lostFile(files) && (
     <IconButton
       className="tic"
@@ -45,7 +52,7 @@ export function Mine({ row, last, words }: { row: Row; last: boolean; words?: st
     <Bubble row={row} mine fresh={fresh} menu={row.kind !== "job"}>
       {/* pictures that went once more with it stand at the question before */}
       <SentFiles files={files.filter((file) => !file.repeated)} />
-      <p className="tbub__mine" data-own-line={lonely || undefined} data-timed={timed.current || undefined}>
+      <p className="tbub__mine" data-own-line={lonely || undefined}>
         {words ?? spoken(questionOf(row))}
       </p>
       {lonely ? (

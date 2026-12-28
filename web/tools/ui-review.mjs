@@ -14,7 +14,7 @@ import { chromium } from "@playwright/test";
 import { asPage } from "./as-page.mjs";
 import crystalScenes, { storage as crystalStorage } from "./crystal-scenes.mjs";
 import findScenes from "./find-scenes.mjs";
-import frameScenes, { only as frameOnly } from "./frame-scenes.mjs";
+import frameScenes, { barScenes, only as frameOnly } from "./frame-scenes.mjs";
 import { dictionaries, literatureScenes } from "./literature-scenes/index.mjs";
 import { atWidths, newsScene } from "./news-scenes.mjs";
 import noteScenes from "./note-scenes.mjs";
@@ -4416,6 +4416,9 @@ const scenes = {
     await page.clock.install();
     const at = (minutes) => new Date(Date.now() + minutes * 60_000).toISOString();
     let mode = "usual";
+    const passing = () => mode === "pass" || mode === "full";
+    const available = () => mode === 9 || mode === "several";
+    const cloud = () => mode === 5 || mode === "three" || mode === "several";
     const agents = (state) => ({
       activity: { state, reason: state === "background_error" ? "timeout" : null },
       enabled: true,
@@ -4424,7 +4427,7 @@ const scenes = {
       agents: [
         {
           slot: "linker",
-          connected: true,
+          connected: mode !== "off",
           client: "claude-code",
           model: "claude-opus-5-5",
           source: "keeper",
@@ -4478,7 +4481,16 @@ const scenes = {
     });
     const run = "01938a4c-0000-7000-8000-0000000000f1";
     const crystal = { id: "01938a4c-0000-7000-8000-0000000000c8", name: "Метеостанция" };
-    const modeOf = { 1: "revoked", 2: "history_changed", 4: "offline", 6: "partial", 7: "offline" };
+    const modeOf = {
+      1: "revoked",
+      2: "history_changed",
+      4: "offline",
+      6: "partial",
+      7: "offline",
+      full: "offline",
+      several: "history_changed",
+      three: "revoked",
+    };
     const answer = (path, body) =>
       page.route(
         (url) => url.pathname.endsWith("/api/v1/" + path),
@@ -4493,23 +4505,29 @@ const scenes = {
         },
       );
     await amend("session", (s) => ({ ...s, local: true }));
-    await answer("chat/agents", () =>
-      agents(mode === "failure" ? "background_error" : mode === "pass" ? "organizing" : "idle"),
-    );
-    await answer("chat/usage", () => (mode === "empty" ? { providers: [] } : usage));
+    await answer("chat/agents", () => {
+      const state = { failure: "background_error", think: "working", off: "disconnected" }[mode];
+      return agents(state ?? (passing() ? "organizing" : "idle"));
+    });
+    await answer("chat/usage", () => {
+      if (mode === "empty") return { providers: [] };
+      const [openai, claude] = usage.providers;
+      const third = { ...openai, provider: "opencode", name: "OpenCode", client: "opencode" };
+      return { providers: mode === "full" ? [claude, openai, third] : [claude, openai] };
+    });
     await answer("catalyst/done", () => ({
       days: [{ day: at(0).slice(0, 10), groups: [{ group: "linked", n: 8, rows: null }] }],
     }));
     await amend("crystals", (body) => {
       const crystals = body.crystals.map((c) => ({ ...c, remote: null }));
-      const state = mode === "three" ? "revoked" : modeOf[mode];
+      const state = modeOf[mode];
       if (state)
         crystals.push({
           ...crystal,
           main: false,
           atoms: 12,
           created_at: at(-1440),
-          remote: remote(state, { unsent: mode === 4 ? 12 : 0 }),
+          remote: remote(state, { unsent: mode === 4 || mode === "full" ? 12 : 0 }),
         });
       return { ...body, crystals };
     });
@@ -4517,12 +4535,12 @@ const scenes = {
       ...s,
       rolled_back: null,
       install: "pipx",
-      state: mode === 3 || mode === "three" ? "failed" : mode === 9 ? "available" : "idle",
-      latest: mode === 9 ? { version: "0.1.0a21", url: null } : null,
+      state: mode === 3 || mode === "three" ? "failed" : available() ? "available" : "idle",
+      latest: available() ? { version: "0.1.0a21", url: null } : null,
     }));
     await answer("cloud-access", () => ({
-      enabled: mode === 5 || mode === "three",
-      state: mode === 5 || mode === "three" ? "error" : "off",
+      enabled: cloud(),
+      state: cloud() ? "error" : "off",
       address: null,
       connector_url: null,
       action_url: null,
@@ -4535,9 +4553,9 @@ const scenes = {
     await amend("maintenance", (s) => ({
       ...s,
       paused: false,
-      state: mode === "pass" ? "running" : "idle",
+      state: passing() ? "running" : "idle",
       last_run: { finished_at: at(0), result: "done" },
-      runs: mode === "pass" ? [{ role: "linker", state: "running" }] : [],
+      runs: passing() ? [{ role: "linker", state: "running" }] : [],
     }));
     await answer("maintenance/progress", () => ({
       running: true,
@@ -4560,11 +4578,11 @@ const scenes = {
     const figure = page.locator(".sbar__catalyst");
     const button = page.locator(".sbar__trouble");
     const win = page.locator(".small");
-    const show = async (next) => {
+    const show = async (next, path = "/ui/") => {
       mode = next;
-      await open(page, "/ui/", 0);
+      await open(page, path, 0);
       await figure.waitFor();
-      if (!phone && next !== "empty") await page.locator(".sbar__usage").waitFor();
+      if (!phone && next !== "empty" && next !== "off") await page.locator(".sbar__usage").waitFor();
     };
     const close = async () => {
       await page.keyboard.press("Escape");
@@ -4627,6 +4645,7 @@ const scenes = {
         await page.setViewportSize(device.viewport);
       }
     }
+    await barScenes({ page, show, close, shot, find, phone });
   },
   // 39. черновики в библиотеке: строка «Черновики» под «Все записи», список, пустой список; карточка записи на главной
   // одной высоты с черновиками и без. Черновики браузера кладутся в localStorage, как их пишет поле записи;

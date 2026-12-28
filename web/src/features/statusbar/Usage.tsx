@@ -56,11 +56,17 @@ function Summary({ p, tight }: { p: ProviderUsage; tight: boolean }) {
 
 export function Usage({ limits, place, width }: { limits: Limits; place: Place; width: number }) {
   const { t } = useTranslation();
-  const { shown } = limits;
-  if (!shown.length) return null;
+  const { shown, slots, query, enabled, reading } = limits;
+  if (!enabled) return null;
   const tiny = width <= 44;
-  const tight = width <= 60 || (width < 80 && shown.length >= 3);
-  const few = shown.slice(0, tiny ? 2 : 3);
+  const max = tiny ? 2 : 3;
+  const tight = width < 60 || (width < 80 && slots.length >= 3);
+  if (!shown.length)
+    return query.isPending || reading ? (
+      <span className="sbar__reserve" aria-hidden="true" data-tight={tight || undefined} />
+    ) : null;
+  const few = (slots.length <= max ? slots : shown).slice(0, max);
+  const extra = shown.length - max;
   const name = t("statusbar.limits");
   const words = shown.map((p) => {
     const stale = p.state === "unavailable";
@@ -74,14 +80,17 @@ export function Usage({ limits, place, width }: { limits: Limits; place: Place; 
       part="usage"
       name={name}
       label={[name, ...words].join(". ")}
-      tip={tiny ? name : undefined}
+      tip={name}
       item={
         <>
-          {!tiny && <span>{name}</span>}
-          {few.map((p) => (
-            <Summary p={p} key={p.provider} tight={tight} />
-          ))}
-          {shown.length > few.length && <span>+{shown.length - few.length}</span>}
+          {few.map((p) =>
+            p.windows.length ? (
+              <Summary p={p} key={p.provider} tight={tight} />
+            ) : (
+              <span key={p.provider} className="sbar__reserve" data-tight={tight || undefined} />
+            ),
+          )}
+          {extra > 0 && <span>+{extra}</span>}
         </>
       }
     >

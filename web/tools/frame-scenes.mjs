@@ -23,11 +23,124 @@ const RECORDS = [
   "Проверить крепление мачты после ветра",
 ];
 
-export default ({ t, open, openMenu, shot, box, idle, find, json, phone }) => {
-  const program = (page) =>
-    page.addInitScript(() => {
-      Object.assign(window, { __TAURI__: { window: { getCurrentWindow: () => ({}) } } });
+const program = (page) =>
+  page.addInitScript(() => {
+    Object.assign(window, { __TAURI__: { window: { getCurrentWindow: () => ({}) } } });
+  });
+
+/** A first visit: no suggestions and the same empty library behind the talk. */
+export async function emptyHome(page, json) {
+  const on = (path, body) =>
+    page.route(
+      (url) => url.pathname === `/api/v1/${path}`,
+      (route) => json(route, body),
+    );
+  await on("thought-suggestions", []);
+  await on("records", { items: [], total: 0 });
+  await on("folders", { folders: [], unfiled: 0, total: 0, keeper: 0 });
+  await page.route("**/api/v1/crystals", async (route) => {
+    const body = await (await asPage(route)).json();
+    const main = body.crystals.find((c) => c.main);
+    return json(route, { ...body, crystals: [{ ...main, atoms: 0 }] });
+  });
+}
+
+/** The same states of the service as scene 40, over a record. Each window must reach the whole button. */
+export async function barScenes({ page, show, close, shot, find, phone }) {
+  const record = `/ui/atom/${encodeURIComponent(await find(RECORDS[1]))}`;
+  const figure = page.locator(".sbar__catalyst");
+  const trouble = page.locator(".sbar__trouble");
+  const load = async (mode) => {
+    await show(mode, record);
+    if (mode === 4 || mode === "full") {
+      await page.clock.fastForward(21_000);
+      await trouble.waitFor();
+    }
+    if (mode === "several") await trouble.filter({ hasText: /ещё 2/ }).waitFor();
+  };
+  const capture = async (state) => {
+    const name = `frame-bar-${state}-${page.viewportSize().width}`;
+    const bar = await figure.evaluate((el) => {
+      const count = document.querySelectorAll(".sbar__catalyst [data-catalyst], .small [data-catalyst]");
+      if (count.length !== 1) throw new Error("expected one figure in the bar with its window");
+      const word = el.querySelector(".sbar__shown").textContent;
+      if (word && word !== "Не подключён") throw new Error(`unexpected word beside Catalyst: ${word}`);
+      const pop = document.querySelector(".small-pop");
+      if (!pop) return { word };
+      const box = pop.getBoundingClientRect();
+      const foot = document.querySelector(".sbar__item[data-foot]").getBoundingClientRect();
+      const line = document.querySelector(".sbar").getBoundingClientRect();
+      const path = pop.querySelector(".small__shape path").getBoundingClientRect();
+      const minimum = Math.min(352, innerWidth - 16);
+      if (box.left > foot.left + 1 || box.right < foot.right - 1 || box.width < minimum)
+        throw new Error("the window is narrower than its button");
+      if (Math.abs(box.bottom - line.top) > 1 || path.bottom < foot.bottom - 1 || path.width < foot.width - 1)
+        throw new Error("the window and its button do not share an outline");
+      return { word, width: box.width, button: foot.width, outline: path.width };
     });
+    await shot(page, name, { bar });
+  };
+  const press = async (state, button) => {
+    await button.click();
+    await page.locator(".small").waitFor();
+    if (!phone) await page.locator(".small__shape path[d]").waitFor({ state: "attached" });
+    await capture(state);
+    await close();
+  };
+  await page.evaluate(() => localStorage.removeItem("amemo.migration"));
+  if (phone) {
+    await load(4);
+    await press("sheet", trouble);
+    return;
+  }
+  const limits = page.locator(".sbar__usage");
+  const fold = async (folded) => {
+    await page.locator(".bar__fold").click();
+    await page.locator(folded ? "#sidebar[data-rail]" : "#sidebar:not([data-rail])").waitFor();
+  };
+  for (const width of [1440, 1024]) {
+    await page.setViewportSize({ width, height: width === 1440 ? 900 : 768 });
+    await load("usual");
+    await capture("rest");
+    await press("window-rest", figure);
+    await load("think");
+    await capture("think");
+    await load("pass");
+    await capture("pass");
+    await press("window", figure);
+    await press("limits", limits);
+    await fold(true);
+    await capture("rail");
+    await fold(false);
+    await load("failure");
+    await capture("failed");
+    if (width === 1440) {
+      await fold(true);
+      await press("window-rail", figure);
+      await fold(false);
+    }
+    await load("off");
+    await figure.locator(".sbar__state").waitFor();
+    if (await limits.count()) throw new Error("limits beside a signed-out figure");
+    await capture("off");
+    await load("full");
+    await capture("full");
+    if (width === 1440) await press("limits-three", limits);
+    await load(4);
+    await press("trouble", trouble);
+  }
+  for (const width of [820, 600, 400]) {
+    if (width === 600) await program(page);
+    await page.setViewportSize({ width, height: width === 820 ? 900 : 844 });
+    await load(4);
+    await press("window", figure);
+    await press("limits", limits);
+    await load("several");
+    await press("trouble", trouble);
+  }
+}
+
+export default ({ t, open, openMenu, shot, box, idle, find, json, phone }) => {
   /** The program with these pages in its tabs: [address, name, mark], the last one in front. */
   const withTabs = async (page, pages) => {
     await program(page);
@@ -67,6 +180,48 @@ export default ({ t, open, openMenu, shot, box, idle, find, json, phone }) => {
     );
 
   return {
+    // Recent records, similar thoughts, the chosen crystal and its list, then a base without records.
+    async "frame-pages"(page) {
+      const home = page.locator(".thought-suggestions");
+      const all = home.locator(".thought-suggestions__all");
+      const field = page.locator("textarea[data-home-input]");
+      const capture = async (state) => {
+        const size = page.viewportSize();
+        await shot(page, `frame-page-${state}-${size.width}`);
+        if (phone) return;
+        await page.setViewportSize({ width: 1024, height: 768 });
+        await shot(page, `frame-page-${state}-1024`);
+        await page.setViewportSize(size);
+      };
+      await open(page, "/ui/");
+      await all.waitFor();
+      await capture("write");
+      await field.fill("Проверить крепление мачты");
+      await home.locator('[aria-busy="false"] [data-thought-ref]').first().waitFor();
+      if (await all.count()) throw new Error("all records among similar thoughts");
+      await capture("near");
+      await field.fill("");
+      await all.waitFor();
+      await all.click();
+      await page.locator(".record-list .rowgrid__open").first().waitFor();
+      await capture("all");
+      await open(page, "/ui/");
+      await home.locator(".crysel__btn").click();
+      await page.locator(".crymenu [role=option]").nth(1).click();
+      await page.waitForURL(/\?crystal=/);
+      await all.waitFor();
+      await capture("crystal");
+      const crystal = new URL(page.url()).searchParams.get("crystal");
+      await all.click();
+      await page.locator(".record-list .rowgrid__open").first().waitFor();
+      if (new URL(page.url()).searchParams.get("crystal") !== crystal) throw new Error("lost the crystal");
+      await page.evaluate(() => localStorage.removeItem("amemo.crystal"));
+      await emptyHome(page, json);
+      await open(page, "/ui/");
+      await home.getByText(t("thoughtSuggestions.noRecent")).waitFor();
+      if (await all.count()) throw new Error("all records on an empty page");
+      await capture("empty");
+    },
     async "frame-one"(page) {
       await program(page);
       await open(page, "/ui/");

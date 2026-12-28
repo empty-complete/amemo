@@ -5,6 +5,7 @@ import { Tip } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { useHeld } from "../../ui/motion/useHeld";
 import { Window } from "../../ui/Window";
+import { Outline } from "./Outline";
 
 export type Part = "keeper" | "usage" | "trouble";
 export type Place = {
@@ -173,10 +174,12 @@ export function SmallWindow({
           onOpenChange={(next) => !next && close()}
           shouldCloseOnInteractOutside={(el) => !trigger.current?.contains(el)}
           placement={part === "trouble" ? "top end" : "top start"}
-          offset={8}
+          offset={0}
+          shouldFlip={false}
           containerPadding={8}
-          className="popover small-pop"
+          className="small-pop"
         >
+          <Outline by={trigger} right={part === "trouble"} />
           {content}
         </Popover>
       )}

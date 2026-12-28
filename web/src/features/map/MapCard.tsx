@@ -4,6 +4,7 @@ import { useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import { Unfold } from "../../ui/Fold";
+import { FoldPanel } from "../../ui/FoldPanel";
 import { formatDate, plainPreview } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { KindChip } from "../../ui/KindChip";
@@ -22,20 +23,22 @@ export function MapCard({
   model,
   onFollow,
   onAround,
-  floating = false,
+  onFold,
   authorScope = "all",
 }: {
   node: MapNode;
   model: MapModel;
   onFollow: (id: string) => void;
   onAround?: (id: string) => void;
-  floating?: boolean;
+  /** Only the floating card folds. The point stays selected on the map. */
+  onFold?: () => void;
   /** Author scope of the map (All / Mine / Agents): the role is counted in it. */
   authorScope?: AuthorScope;
 }) {
   const { t, i18n } = useTranslation();
   const [expanded, setExpanded] = useState(false);
   const panelId = useId();
+  const cardId = useId();
   // временный атом (@new-…) ещё не записана — читать нечего
   const rec = useQuery({ ...q.record(node.id), retry: false, enabled: !node.id.startsWith("@") });
   const vocab = useKindVocab(rec.data?.crystal?.id);
@@ -45,7 +48,7 @@ export function MapCard({
     (node.kind === "note" && text) || summaryOf(rec.data?.payload, i18n.language) || text,
   );
   return (
-    <section className={floating ? "mapcard home__card" : "mapcard"} aria-label={t("map.selected")}>
+    <section id={cardId} className={onFold ? "mapcard home__card" : "mapcard"} aria-label={t("map.selected")}>
       <div className="mapcard__top">
         <KindChip kind={node.kind} label={kindLabel(vocab.data, node.kind, i18n.language)} />
         {rec.data?.recorded_at && (
@@ -57,6 +60,7 @@ export function MapCard({
             {formatDate(rec.data.recorded_at, i18n.language)}
           </time>
         )}
+        {onFold && <FoldPanel panel={cardId} name={t("map.selected")} onPress={onFold} />}
       </div>
       <h3>{node.label}</h3>
       {line && line !== plainPreview(node.label) && <p className="mapcard__preview">{line}</p>}

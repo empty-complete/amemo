@@ -2,6 +2,8 @@
 // there. No model runs and the base stays as it is: the scene is the chat of the service, and the records an
 // answer leads to are those of the sample. The ids are hand-made (…-0000-7000-8000-…): tools/time_requests.py
 // takes no 404 for them as a fault. The numbers begin at 210.
+import { emptyHome } from "./frame-scenes.mjs";
+
 const made = (n) => `0193b7c2-0000-7000-8000-0000000f51${String(n).padStart(2, "0")}`;
 const TALK = made(1);
 const CHAT = "/api/v1/chat/conversations/linker";
@@ -87,6 +89,7 @@ export default ({ t, open, openMenu, shot, box, find, json, phone }) => {
   /** The service of the chat: `now` is what it knows, and the scene changes it as it goes. */
   const service = async (page, now) => {
     const on = (path, answer) => page.route((url) => url.pathname === path, answer);
+    if (now.bare) await emptyHome(page, json);
     await on("/api/v1/chat/agents", (route) =>
       json(route, {
         activity: now.activity ?? { state: now.off ? "disconnected" : "idle", reason: null },
@@ -147,18 +150,35 @@ export default ({ t, open, openMenu, shot, box, find, json, phone }) => {
       (route) => json(route, { items: [] }),
     );
   };
-  /** The panel over the first page, with this talk in it. */
+  /** The panel beside a record or over the first page, with this talk in it. */
   const talk = async (page, now) => {
     now.talks ??= [named(TALK, now.name ?? "Датчик В-2", 5)];
     now.turns ??= [];
     await service(page, now);
-    await open(page, "/ui/");
+    await open(page, now.record ? `/ui/atom/${encodeURIComponent(now.record)}` : "/ui/");
     if (phone) await openMenu(page);
     await page.locator(".sidebar__keeper").click();
     const panel = page.locator("#agent-chat-panel .talk");
     await panel.locator(".him").waitFor();
     await page.waitForTimeout(400);
     return panel;
+  };
+  const framing = async (page, panel, scene) => {
+    const head = panel.locator(".talk__top");
+    const check = async (name) => {
+      await head.locator('.brand[aria-hidden="true"]').filter({ hasText: /^catalyst$/ }).waitFor();
+      const figures = await panel.locator("[data-catalyst]").count();
+      if (figures !== 1 || (await head.locator("[data-catalyst]").count()))
+        throw new Error("expected one figure below the conversation header");
+      if (/модель|claude|opus|gpt/i.test(await head.innerText())) throw new Error("model in the header");
+      await shot(page, name, { head: await box(head), him: await box(panel.locator(".him")) });
+    };
+    await check(scene);
+    if (phone) return;
+    const size = page.viewportSize();
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await check(`${scene}-1024`);
+    await page.setViewportSize(size);
   };
   /** A question goes and waits: `reply` lets its answer come. */
   const ask = async (page, panel, now, words) => {
@@ -230,20 +250,20 @@ export default ({ t, open, openMenu, shot, box, find, json, phone }) => {
       await shot(page, "210-talk-first", { head: await box(panel.locator(".talk__top")) });
       const bare = await talk(page, { talks: [], bare: true });
       await bare.getByRole("textbox", { name: t("talk.thought"), exact: true }).waitFor();
-      await shot(page, "210-talk-bare");
+      await framing(page, bare, "210-talk-bare");
     },
 
     // 211. an ordinary talk: the hint of an icon, the menu of a bubble, an answer written down by one press,
     // the list of talks, a new name
     async "211-talk-usual"(page) {
-      const { turns } = await sample();
+      const { turns, sensor } = await sample();
       const talks = [
         named(TALK, "Датчик В-2", 5),
         named(made(2), "Мачта и растяжки", DAY + 90),
         named(made(3), "Как часто снимать показания зимой и кто это делает, пока нет дежурного", 9 * DAY),
       ];
-      const panel = await talk(page, { talks, turns });
-      await shot(page, "211-talk-usual", { him: await box(panel.locator(".him")) });
+      const panel = await talk(page, { talks, turns, record: sensor.ref });
+      await framing(page, panel, "211-talk-usual");
       const copy = panel.locator(".him__act").first();
       if (!phone) {
         await copy.hover();
@@ -277,11 +297,13 @@ export default ({ t, open, openMenu, shot, box, find, json, phone }) => {
       const panel = await talk(page, now);
       await ask(page, panel, now, "Как ухаживать за В-2 зимой?");
       await says(panel, t("talk.think"));
+      await panel.locator(".tbub__hand").waitFor();
       await shot(page, "212-talk-think");
       const log = panel.locator(".talk__log");
       const stood = await log.evaluate((el) => el.scrollTop);
       now.growing = { stage: "answering", text: PIECES.slice(0, 2).join("\n\n") };
       await says(panel, "разница больше 5 %");
+      await panel.locator(".tbub__hand").waitFor({ state: "detached" });
       await shot(page, "212-talk-grow");
       const text = PIECES.join("\n\n");
       now.growing = { stage: "answering", text };

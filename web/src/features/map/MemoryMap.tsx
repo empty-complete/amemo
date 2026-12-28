@@ -177,8 +177,10 @@ export function MemoryMap(props: MemoryMapProps) {
   const setDepth = props.onDepthChange ?? setOwnDepth;
   const [own, setOwn] = useState<string | null>(null);
   const selected = props.selected !== undefined ? props.selected : own;
+  const [folded, fold] = useState<string | null>(null);
   const select = useCallback(
     (id: string | null) => {
+      fold(null);
       setOwn(id);
       props.onSelect?.(id);
     },
@@ -348,6 +350,11 @@ export function MemoryMap(props: MemoryMapProps) {
   }, [selected, hidden, select]);
   const activeModel = isolated ? isolatedModel : shown;
   const node = selected ? activeModel?.byId.get(selected) : undefined;
+  const card = props.card !== "none" && (props.card !== "floating" || folded !== selected);
+  const foldCard = () => {
+    fold(selected);
+    host.current?.focus({ preventScroll: true });
+  };
   // выбранный атом — место для «N»: запись о ней
   useEffect(() => {
     placeStore.setMapNode(node ? { ref: node.id, label: node.label } : null);
@@ -643,12 +650,12 @@ export function MemoryMap(props: MemoryMapProps) {
       <span className="sr-only" aria-live="polite">
         {announce}
       </span>
-      {props.card !== "none" && activeModel && node && (
+      {card && activeModel && node && (
         <MapCard
           key={node.id}
           node={node}
           model={activeModel}
-          floating={props.card === "floating"}
+          onFold={props.card === "floating" ? foldCard : undefined}
           authorScope={props.author}
           onAround={props.onAround}
           onFollow={(id) => {

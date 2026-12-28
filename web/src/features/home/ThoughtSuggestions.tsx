@@ -12,6 +12,20 @@ import { useCrystal } from "../crystals/choice";
 import { publicText } from "../write/quickDrafts";
 import "./thought-suggestions.css";
 
+/** Three recent records may already be the whole list. Count with the destination's filter. */
+function AllRecords({ crystal }: { crystal: string | null }) {
+  const { t } = useTranslation();
+  const filter = crystal ? { crystal } : {};
+  const total = useQuery(q.recordTotal(null, filter));
+  if ((total.data ?? 0) <= 3) return null;
+  return (
+    <Link className="thought-suggestions__all" to="/records" search={filter as never}>
+      {t("folders.all")}
+      <Icon name="chev" />
+    </Link>
+  );
+}
+
 /** scope identifies the open vault and login. A marked draft keeps the recent-notes view. */
 export function ThoughtSuggestions({ text, scope }: { text: string; scope: string }) {
   const { t, i18n } = useTranslation();
@@ -74,6 +88,7 @@ export function ThoughtSuggestions({ text, scope }: { text: string; scope: strin
           </ul>
         )}
       </div>
+      {!query && results.isSuccess && results.data.length === 3 && <AllRecords crystal={crystal} />}
     </section>
   );
 }

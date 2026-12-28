@@ -290,6 +290,7 @@ export function ResourceSettings({ scope, usage }: { scope: unknown[]; usage?: b
             <ResourceDecision
               key={job.id}
               job={job}
+              showModel
               title={[
                 // a command («/deep_revision») is no title: the job's kind names it
                 (job.message && !job.message.startsWith("/") ? job.message : null) ||

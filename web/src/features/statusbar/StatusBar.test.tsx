@@ -14,6 +14,7 @@ import synthetic from "../maintenance/synthetic.json";
 import { settingsWindow, useSettingsWindow } from "../settings/store";
 import type { Remote } from "../team/state";
 import { type ProviderUsage, pollEvery, untilReset, usagePolling } from "./limits";
+import { footprint } from "./Outline";
 import { StatusBar } from "./StatusBar";
 import { type Entry, words } from "./troubleRows";
 import { UsageFigure } from "./UsageFigure";
@@ -152,6 +153,7 @@ test("a verifier run says it checks records against sources, with its batch prog
     name: /^Catalyst: Comparing records, 7 of 25/,
   });
   expect(item.textContent).not.toContain("statusbar.");
+  expect(item.querySelector(".sbar__shown")?.textContent).toBe("");
 });
 
 test("time to reset is short and empty once passed", () => {
@@ -180,7 +182,8 @@ test("a session that cannot be read keeps the bar and is not asked in a circle",
   );
   const { bar: footer } = await bar();
   const before = asked;
-  await within(footer).findByRole("button", { name: /amemo is not answering/ });
+  const figure = await within(footer).findByRole("button", { name: /amemo is not answering/ });
+  expect(figure.querySelector(".sbar__shown")?.textContent).toBe("");
   expect(footer).toBeInTheDocument();
   // the bar asks once more when it appears; the old one left and came back with two questions a second
   expect(asked - before).toBeLessThanOrEqual(1);
@@ -290,11 +293,24 @@ test("the figure opens a window first, even when the agent is not connected", as
   const user = userEvent.setup();
   const { bar: footer } = await bar();
   const button = await within(footer).findByRole("button", { name: "Catalyst: Not connected" });
-  expect(button).toHaveTextContent("Not connected");
+  expect(button.querySelector(".sbar__shown")).toHaveTextContent(/^Not connected$/);
+  expect(footer.querySelector(".sbar__usage")).toBeNull();
   await user.click(button);
   expect(screen.getByTestId("settings")).toBeEmptyDOMElement();
   await user.click(await screen.findByRole("button", { name: "Sign in" }));
   expect(screen.getByTestId("settings")).toHaveTextContent("keeper");
+});
+
+test("a failed answer keeps the reason in the name and window, the limits beside the figure", async () => {
+  const user = userEvent.setup();
+  server.use(keeper("error", "provider_timeout"));
+  const { bar: footer } = await bar();
+  const figure = await within(footer).findByRole("button", { name: /Claude did not answer in time/ });
+  expect(figure.querySelector(".sbar__shown")?.textContent).toBe("");
+  expect(await within(footer).findByRole("button", { name: /^Limits/ })).toBeVisible();
+  await user.click(figure);
+  const win = within(await screen.findByRole("dialog"));
+  expect(win.getByText("Claude did not answer in time")).toBeVisible();
 });
 
 test.each(["signed_in", "api_key"])("a sign-in window can be reopened and refreshed to %s", async (state) => {
@@ -545,7 +561,11 @@ test("one limits button, one fullest window and model, pale figures after a fail
   );
   const { bar: footer } = await bar();
   const limits = await within(footer).findByRole("button", { name: /^Limits\. Claude:.*OpenAI:/ });
+  const figure = within(footer).getByRole("button", { name: "Catalyst" });
+  expect(footer.querySelector(".sbar__item")).toBe(figure);
+  expect(figure.nextElementSibling).toBe(limits);
   const seen = limits.querySelector(".sbar__shown");
+  expect(seen).not.toHaveTextContent("Limits");
   expect(seen).toHaveTextContent(/33 %.*6d.*33 % Fable.*44 %/);
   expect(seen).not.toHaveTextContent("2 %");
   expect(limits).toHaveAccessibleName(/5\s+hours: 2\s+% used, resets in 3h 30m/);
@@ -568,6 +588,26 @@ test("one limits button, one fullest window and model, pale figures after a fail
   expect(limits.querySelectorAll("[data-stale]")).toHaveLength(2);
   await user.click(win.getByRole("button", { name: "Usage" }));
   expect(screen.getByTestId("settings")).toHaveTextContent("keeper/usage");
+});
+
+test("three limits keep the compact layout while one or all are loading", async () => {
+  vi.stubGlobal("innerWidth", 1024);
+  const pending: ProviderUsage = { ...provider(0), state: "reading", windows: [] };
+  const second = { ...pending, provider: "openai", name: "OpenAI" };
+  const third = { ...pending, provider: "opencode", name: "OpenCode" };
+  let providers = [pending, second, third];
+  server.use(
+    keeper("idle"),
+    http.get("/api/v1/chat/usage", () => HttpResponse.json({ providers })),
+  );
+  const { bar: footer, client } = await bar();
+  await waitFor(() => expect(footer.querySelector(".sbar__reserve")).toHaveAttribute("data-tight"));
+  expect(footer.querySelector(".sbar__usage")).toBeNull();
+  providers = [provider(25), second, { ...provider(50), provider: "opencode", name: "OpenCode" }];
+  await act(() => client.invalidateQueries({ queryKey: ["provider-usage"] }));
+  const limits = await within(footer).findByRole("button", { name: /^Limits/ });
+  expect(limits.querySelector(".sbar__reserve")).toHaveAttribute("data-tight");
+  expect(limits).not.toHaveAccessibleName(/OpenAI/);
 });
 
 test.each([89, 90])("the meter, account and figure use the same threshold at %s", async (n) => {
@@ -595,6 +635,7 @@ test.each([89, 90])("the meter, account and figure use the same threshold at %s"
   await screen.findByText(`${n} % used`);
   const limits = await screen.findByRole("button", { name: /^Limits/ });
   expect(limits).not.toHaveAccessibleName(/OpenAI/);
+  expect(limits.querySelector(".sbar__reserve")).toBeInTheDocument();
   const meters = () => document.querySelectorAll(".sbar__meter[data-high]");
   await waitFor(() => expect(meters()).toHaveLength(n === 90 ? 2 : 0));
   const figure = await screen.findByRole("button", { name: /^Catalyst/ });
@@ -605,14 +646,30 @@ test.each([89, 90])("the meter, account and figure use the same threshold at %s"
   else expect(run).toBeEnabled();
 });
 
+test("the outline covers its button, including three limits and a wide trouble", () => {
+  expect(footprint(12, 52, false, 1440, 1)).toEqual({ left: 12, width: 352 });
+  expect(footprint(52, 472, false, 1024, 1)).toEqual({ left: 52, width: 420 });
+  expect(footprint(52, 632, false, 1440, 1)).toEqual({ left: 52, width: 580 });
+  expect(footprint(1046, 1430, true, 1440, 1)).toEqual({ left: 1046, width: 384 });
+  expect(footprint(566, 810, true, 820, 1)).toEqual({ left: 458, width: 352 });
+  const narrow = footprint(48, 177, false, 400, 1);
+  expect(narrow.width).toBe(352);
+  expect(narrow.left + narrow.width).toBeLessThanOrEqual(392);
+});
+
 test("one window at a time, closed by Escape, its item and an outside press", async () => {
   const user = userEvent.setup();
+  server.use(keeper("idle"));
   const { bar: footer } = await bar();
   const limits = await within(footer).findByRole("button", { name: /^Limits/ });
   await user.click(limits);
   await screen.findByRole("dialog", { name: "Limits" });
+  expect(limits).toHaveAttribute("data-foot");
+  expect(document.querySelector(".small__shape")).toHaveAttribute("aria-hidden", "true");
+  expect(document.querySelectorAll("[data-catalyst]")).toHaveLength(1);
   await user.keyboard("{Escape}");
   await waitFor(() => expect(limits).toHaveFocus());
+  await waitFor(() => expect(limits).not.toHaveAttribute("data-foot"));
   await user.click(limits);
   await screen.findByRole("dialog", { name: "Limits" });
   await user.click(limits);
@@ -621,6 +678,7 @@ test("one window at a time, closed by Escape, its item and an outside press", as
   await user.click(within(footer).getByRole("button", { name: /^Catalyst/ }));
   await screen.findByRole("dialog", { name: "Catalyst" });
   await waitFor(() => expect(screen.getAllByRole("dialog")).toHaveLength(1));
+  expect(document.querySelectorAll("[data-catalyst]")).toHaveLength(1);
   await user.click(document.body);
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
@@ -842,7 +900,10 @@ test("phone has the figure in the head and limits in its sheet", async () => {
   const figure = await within(screen.getByRole("banner")).findByRole("button", { name: "Catalyst" });
   expect(screen.queryByRole("contentinfo")).toBeNull();
   await user.click(figure);
-  await user.click(await screen.findByRole("button", { name: /Limits.*33\s+%.*44\s+%/ }));
+  const limits = await screen.findByRole("button", { name: /Limits.*33\s+%.*44\s+%/ });
+  expect(document.querySelectorAll("[data-catalyst]")).toHaveLength(1);
+  expect(document.querySelector(".small__shape")).toBeNull();
+  await user.click(limits);
   const sheet = await screen.findByRole("dialog", { name: "Limits" });
   await user.click(within(sheet).getByRole("button", { name: "Close" }));
   await waitFor(() => expect(figure).toHaveFocus());

@@ -44,7 +44,7 @@ export const Exchange = memo(function Exchange({
   const { statistics, duplicates, grouping } = turn ?? {};
   return (
     <>
-      <Mine row={row} last={last} />
+      <Mine row={row} last={last} answering={!!text} />
       {turn?.withheld ? (
         <Hidden row={row} />
       ) : (

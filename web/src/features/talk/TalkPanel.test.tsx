@@ -115,7 +115,7 @@ async function start(talk?: Talk, ...over: Parameters<typeof server.use>) {
 type Panel = Awaited<ReturnType<typeof inPanel>>;
 const fieldOf = (panel: Panel) => panel.findByRole("textbox", { name: "Ваш вопрос" });
 const him = (panel: Panel) => within(panel.getByRole("group", { name: "Каталист" }));
-const figures = () => [...document.querySelectorAll<HTMLElement>(".cr")];
+const figures = () => [...document.querySelectorAll<HTMLElement>("[data-catalyst]")];
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -127,8 +127,15 @@ afterEach(() => {
 test("an empty talk is he, two lines and three questions; a question stands there before its answer", async () => {
   const late = gate();
   const { panel, user } = await start(usual(), late.post);
+  const brand = panel.getByText("catalyst");
+  expect(brand).toHaveClass("brand");
+  expect(brand).toHaveAttribute("aria-hidden", "true");
+  const head = brand.closest("header");
+  expect(head).toContainElement(panel.getByRole("heading", { name: /Что у меня есть о датчиках/ }));
+  expect(head).not.toHaveTextContent(/модель|model|claude|opus|sonnet|gpt/i);
+  expect(head?.querySelector("[data-catalyst]")).toBeNull();
   await user.click(panel.getByRole("button", { name: "Новый разговор" }));
-  expect(await panel.findByText(/^Я Каталист\.\s*Спросите о своих записях$/)).toBeInTheDocument();
+  expect(await panel.findByText(/^Я Каталист\s*Спросите о своих записях$/)).toBeInTheDocument();
   const first = within(panel.getByRole("list", { name: "Спросите о своих записях" }));
   expect(first.getAllByRole("button")).toHaveLength(3);
   expect(figures().map((el) => el.style.getPropertyValue("--cr-size"))).toEqual(["128px"]);
@@ -145,6 +152,20 @@ test("an empty talk is he, two lines and three questions; a question stands ther
   expect(await panel.findByText(REPLY)).toBeInTheDocument();
   expect(panel.queryByText("Думает…")).toBeNull();
   expect(panel.queryByText(/^0:0\d$/)).toBeNull();
+});
+
+test("the first words of the answer give the clock's place back to the time of sending", async () => {
+  const unanswered = sampleTalk().unanswered.filter((q) => q.state === "working");
+  const { panel } = await start(
+    usual({ unanswered }),
+    http.get(`${TALK}/turns/:id/events`, () =>
+      HttpResponse.json({ stage: "answering", text: "Начало ответа" }),
+    ),
+  );
+  expect(await panel.findByText("Начало ответа")).toBeInTheDocument();
+  const mine = panel.getAllByRole("article", { name: "Вы" }).at(-1);
+  expect(mine?.querySelector(".tbub__hand")).toBeNull();
+  expect(mine?.querySelector("time")).toHaveClass("tbub__time");
 });
 
 test("he answers on while the panel is folded, and the words of the field wait for him", async () => {
@@ -538,7 +559,7 @@ test("a talk is renamed in its place, and a deleted one comes back whole", async
   // the message stands over the field of the talk
   expect((await screen.findByText("Разговор удалён")).closest(".undo-stack__talk")).toBeInTheDocument();
   // it was the only one: no name and nothing to choose, only he, who says who he is
-  expect(await panel.findByText(/^Я Каталист\./)).toBeInTheDocument();
+  expect(await panel.findByText(/^Я Каталист/)).toBeInTheDocument();
   expect(panel.queryByRole("heading")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Отменить" }));
   expect(await named("Датчики")).toBeInTheDocument();

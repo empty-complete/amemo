@@ -20,15 +20,23 @@
   align-items: center;
   gap: var(--s-3xs);
   height: 3rem;
-  padding: 0 var(--s-xs) 0 1rem;
+  padding: 0 var(--s-xs) 0 var(--s-md);
 }
 /* his name and after it, on the same line of letters, the name of the talk, quieter */
 .talk__who {
   display: flex;
   flex: 1;
   align-items: baseline;
-  gap: 6px;
+  gap: var(--s-sm);
   min-width: 0;
+}
+/* Keep the same baseline even before there is a talk to name. */
+.talk__who::before {
+  content: "\200b";
+  width: 0;
+  margin-right: calc(-1 * var(--s-sm));
+  font-size: var(--t-label);
+  line-height: 2rem;
 }
 .talk__who > .brand {
   flex: none;
@@ -251,9 +259,14 @@
   white-space: pre-wrap;
 }
 /* the time stands in the last line, or on one of its own when there is no room */
-.talk:lang(en),
-.tbub__mine[data-timed] {
+.talk:lang(en) {
   --time: 4rem;
+}
+.tbub__mine:not(:lang(en)) {
+  --time: 3rem;
+}
+.tbub__mine:not(:lang(en)):has(+ .tbub__time[data-long]) {
+  --time: 3.625rem;
 }
 .tbub__text[data-stopped] {
   --time: 5.75rem;
@@ -287,7 +300,7 @@
 /* the fonts of the systems that have all four signs of the clock */
 .tbub__hand {
   margin-right: 0.25em;
-  font-family: "Segoe UI Symbol", "Apple Symbols", "Noto Sans Symbols 2", var(--font);
+  font-family: "Segoe UI Symbol", "Apple Symbols", "Noto Sans Symbols 2", "DejaVu Sans", var(--font);
 }
 .tmsg[data-mine] .tbub__time {
   right: 13px;
@@ -1392,7 +1405,11 @@ button.tnote__place:not(:disabled):is(:hover, [aria-expanded="true"]) {
 /* ---- a phone: the whole screen ---- */
 [data-w="slim"] .talk__top {
   height: 3.25rem;
-  padding: 0 4px;
+  padding: 0 var(--s-2xs);
+}
+[data-w="slim"] .talk__who::before {
+  font-size: var(--t-text);
+  line-height: 2.75rem;
 }
 [data-w="slim"] .talk__top .iconbtn {
   width: 2.75rem;

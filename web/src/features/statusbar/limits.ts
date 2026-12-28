@@ -88,10 +88,11 @@ export function useUsage() {
     query.isError ||
     query.fetchStatus === "paused" ||
     refreshError === query.dataUpdatedAt;
-  const shown = (enabled && owner ? (query.data?.providers ?? []) : [])
-    .filter((p) => p.state !== "unsupported" && p.windows.length > 0)
+  const slots = (enabled && owner ? (query.data?.providers ?? []) : [])
+    .filter((p) => p.state !== "unsupported" && (p.windows.length || (!stale && p.state === "reading")))
     .map((p) => (stale ? { ...p, state: "unavailable" as const } : p));
-  return { query, shown, refresh, enabled, reading: !stale && reading(query.data?.providers) };
+  const shown = slots.filter((p) => p.windows.length > 0);
+  return { query, slots, shown, refresh, enabled, reading: reading(slots) };
 }
 
 /** Время до сброса коротко: «4 д 13 ч», «3 ч 30 м», «12 м»; прошло или неизвестно — пусто. */

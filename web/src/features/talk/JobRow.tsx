@@ -37,7 +37,9 @@ export function JobRow({
   const runs = GOING.includes(job.job.state) && !asks(job.job);
   return (
     <>
-      {!told && <Mine row={row} last={last} words={messageTitle(t, job.message)} />}
+      {!told && (
+        <Mine row={row} last={last} words={messageTitle(t, job.message)} answering={!!job.job.report} />
+      )}
       {!runs || job.job.report ? (
         <div className="tdeed">
           <Suspense fallback={null}>

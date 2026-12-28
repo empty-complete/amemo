@@ -321,6 +321,7 @@
   "resource": {
     "cancel": "Stop",
     "interrupted": "You may be charged: the {{model}} answer for «{{step}}» was lost. No retry.",
+    "interrupted_talk": "The answer for “{{step}}” was lost. You may be charged. No retry.",
     "blocked": "No connection for the job",
     "switch_provider_limit": "The subscription limit is used up",
     "switch_provider_timeout": "{{program}} is not answering",
