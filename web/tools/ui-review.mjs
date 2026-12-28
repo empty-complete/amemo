@@ -19,6 +19,7 @@ import { dictionaries, literatureScenes } from "./literature-scenes/index.mjs";
 import { atWidths, newsScene } from "./news-scenes.mjs";
 import noteScenes from "./note-scenes.mjs";
 import recordScenes from "./record-scenes.mjs";
+import settingsScenes from "./settings-scenes.mjs";
 import talkScenes, { only as talkOnly } from "./talk-scenes.mjs";
 import voiceScenes from "./voice-scenes.mjs";
 import windowScenes from "./window-scenes.mjs";
@@ -750,7 +751,7 @@ async function storageShift(page) {
   const body = page.locator(".setwin .setview__body");
   const measure = () =>
     body.evaluate((el) => {
-      const section = el.querySelector("section");
+      const section = el.querySelector(".setview__page");
       return {
         bodyClientWidth: el.clientWidth,
         bodyScrollHeight: el.scrollHeight,
@@ -2868,7 +2869,7 @@ const scenes = {
         await page.waitForTimeout(500);
       }
     };
-    const up = page.locator(".setwin .setview__up");
+    const up = page.locator(".setwin .setpage__back");
     for (const [i, id] of ids.entries()) {
       const nn = String(i + 1).padStart(2, "0");
       if (await up.isVisible()) await up.click();
@@ -5032,7 +5033,7 @@ const scenes = {
     await page.locator(".need code").waitFor();
     await atWidths(page, phone, (s) => shot(page, "49-news-code" + s));
   },
-  // 50. «Настройки → Теги» (спецификация 2026-12-21-amemo-tag-management-design): список, поиск, «такого тега нет»,
+  // 50. «Настройки → Теги» (спецификация 2026-12-21-amemo-tag-management-design): список, поиск, «ничего не нашлось»,
   // правка в строке, неподходящее имя, окно объединения, итог со строками причин, пустой список, подсказка значка.
   async "50-tag-settings"(page) {
     await tagMocks(page, () => TAG_LIST);
@@ -5046,7 +5047,7 @@ const scenes = {
     await search.fill("зим");
     await shot(page, "50-tags-search", { search: await box(search) });
     await search.fill("нет-такого");
-    await region.getByText(t("tags.no_match")).waitFor();
+    await region.getByText(t("settings.none")).waitFor();
     await shot(page, "50-tags-no-match");
     await search.fill("");
     const rename = region.getByRole("button", { name: t("tags.rename").replace("{{tag}}", "yfxer") });
@@ -8122,6 +8123,8 @@ Object.assign(scenes, voiceScenes({ t, open, shot, find, json, fxSpeech, fxCatal
 // the talk with Catalyst in every state (talk-scenes.mjs)
 Object.assign(scenes, talkScenes({ t, open, openMenu, shot, box, find, json, phone }));
 Object.assign(ONLY, talkOnly);
+// the frame of the settings (settings-scenes.mjs)
+Object.assign(scenes, settingsScenes({ t, openPlace, shot, box }));
 // the page of a record in all it may hold, read and written (record-scenes.mjs)
 Object.assign(
   scenes,
