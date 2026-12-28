@@ -29312,6 +29312,7 @@ export interface operations {
                     "application/json": components["schemas"]["PublishPreview"];
                 };
             };
+            409: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

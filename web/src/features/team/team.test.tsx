@@ -18,6 +18,7 @@ const ru = {
 };
 
 import { db } from "../../mocks/db";
+import { problem as problemWithExtra } from "../../mocks/documents";
 import { problem } from "../../mocks/handlers-b";
 import { server } from "../../mocks/node";
 import { connectTeam, remote, TEAM, team } from "../../mocks/team";
@@ -698,10 +699,7 @@ test("publish: a version already there has just one primary action and opens its
   connectTeam();
   server.use(
     http.post("/api/v1/crystals/:id/publish/preview", () =>
-      HttpResponse.json(
-        { code: "version_there", there: [{ ref: A3, label: "Погрешность" }] },
-        { status: 409 },
-      ),
+      problemWithExtra(409, "version_there", { there: [{ ref: A3, label: "Погрешность" }] }),
     ),
   );
   const { router } = await renderWithApp(

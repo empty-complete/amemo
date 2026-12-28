@@ -7378,6 +7378,7 @@ paths:
                 files: { type: object, additionalProperties: { type: boolean }, description: "lit-31: the ticks «Отправить», {sha256 digest: true or false}; a cited document not named stays at home when the server takes a file without bytes (off by default); the preview and the publishing take the same map" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PublishPreview" } } } }
+        "409": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
   /crystals/{id}/team/members:
