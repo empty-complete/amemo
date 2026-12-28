@@ -291,7 +291,10 @@ jobs:
           Get-ChildItem $env:RELEASE | Format-Table Name, Length
           $server = Start-Process python -ArgumentList "-m", "http.server", "8790", "--bind", "127.0.0.1", "--directory", $env:RELEASE -PassThru -WindowStyle Hidden
           "SERVER_PID=$($server.Id)" >> $env:GITHUB_ENV
-          Start-Sleep 2
+          # холодный раннер поднимает сервер дольше двух секунд: ждём ответа, а не времени
+          foreach ($try in 1..30) {
+            try { Invoke-WebRequest "http://127.0.0.1:8790/" -TimeoutSec 5 | Out-Null; break } catch { Start-Sleep 1 }
+          }
           # кириллица вне кодовой страницы ANSI раннера (1252): мастер проверяет путь, amemo setup даёт PostgreSQL
           # короткие имена 8.3
           $data = "$env:USERPROFILE\Проверка приложения\amemo-data"

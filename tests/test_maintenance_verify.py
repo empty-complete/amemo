@@ -288,13 +288,12 @@ def test_the_whole_batch_is_answered_in_one_call(kb, store, docs):
         return {"item": semantic(s), "outcome": outcome, "confidence": 0.9, "reason": "Так в источнике.", **more}
 
     out = verify.portion(kb, principal=p, verdicts=[
-        verdict(ok, "confirmed", place=PLACE), verdict(bad, "refuted"), verdict(unsure, "doubt"),
-        verdict(ok, "doubt")])
+        verdict(ok, "confirmed", place=PLACE), verdict(bad, "refuted"), verdict(unsure, "doubt")])
     assert (out["staged"], out["remaining"]) == (2, 1)
-    assert [(r["item"], r["code"]) for r in out["refused"]] == [
-        (semantic(bad), "place_invalid"), (semantic(ok), "already_answered")]
-    out = verify.portion(kb, principal=p, verdicts=[verdict(bad, "refuted", place=PLACE)])
-    assert (out["staged"], out["refused"], out["remaining"]) == (1, [], 0)
+    assert [(r["item"], r["code"]) for r in out["refused"]] == [(semantic(bad), "place_invalid")]
+    out = verify.portion(kb, principal=p, verdicts=[verdict(bad, "refuted", place=PLACE), verdict(ok, "doubt")])
+    assert (out["staged"], out["remaining"]) == (1, 0)
+    assert [(r["item"], r["code"]) for r in out["refused"]] == [(semantic(ok), "already_answered")]
     assert kb.execute("SELECT scan_seen FROM maintenance_run WHERE id = %s", (p.run_id,)).fetchone()[0] == 3
     assert finish(kb, p) == {"verified": 1, "to_person": 1, "undecided": 1, "void": 0}
 

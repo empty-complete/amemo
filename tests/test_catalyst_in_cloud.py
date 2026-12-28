@@ -17,7 +17,8 @@ KEEPER = "model:keeper.alex"
 
 
 def note(text: str, **extra) -> dict:
-    return {"kind": "note", "label": {"ru": text}, "summary_plain": {"ru": text}, "body": {"ru": text}, **extra}
+    return {"kind": "note", "label": {"ru": text}, "summary_plain": {"ru": text}, "body": {"ru": text},
+            "basis": "author", **extra}
 
 
 def let(member) -> None:
@@ -29,7 +30,7 @@ def let(member) -> None:
 def shared(two) -> tuple:
     """A record of each member, on the server and in both copies. The first one holds its author's own words."""
     a, b = two["a"], two["b"]
-    mine = rid(a.write(note("Вечером ищу место в книге", basis="author")))
+    mine = rid(a.write(note("Вечером ищу место в книге")))
     theirs = rid(b.write(note("Закладка хранит место")))
     for member in (a, b, a):
         member.exchange()
@@ -178,7 +179,7 @@ def test_a_kind_is_changed_there_and_a_text_the_person_typed_waits_for_them(two)
     a, server = two["a"], two["server"]
     mine, theirs = shared(two)
     with identity.using(a.agent):
-        made = rid(by_program(a, note("Как вечером найти место?")))
+        made = rid(by_program(a, note("Как вечером найти место?", basis="assumed")))
     a.exchange()
     let(a)
     home = rid(a.write(note("Где ключ от склада?"), crystal=a.personal))
@@ -205,7 +206,7 @@ def test_what_cannot_be_sent_now_waits_and_is_done_later(two):
     a.conn.execute("UPDATE maintenance_state SET allow_clarity = true")
     let(a)
     with identity.using(a.agent):
-        made = rid(by_program(a, note("Как вечером найти место?")))          # it has not left yet
+        made = rid(by_program(a, note("Как вечером найти место?", basis="assumed")))          # it has not left yet
     lnk, rev = linker(a.conn), reviewer(a.conn)
     kind = classify(a.conn, lnk, (f"atm:{made}", "question"))
     words = enrichment.propose(a.conn, principal=lnk, op="clarify", body={
@@ -233,7 +234,7 @@ def test_an_edit_whose_answer_was_lost_is_found_on_the_server_and_not_sent_again
     a.conn.execute("UPDATE maintenance_state SET allow_clarity = true")
     let(a)
     with identity.using(a.agent):
-        made = rid(by_program(a, note("Как вечером найти место?")))
+        made = rid(by_program(a, note("Как вечером найти место?", basis="assumed")))
     a.exchange()
     lnk, rev = linker(a.conn), reviewer(a.conn)
     kind = classify(a.conn, lnk, (f"atm:{made}", "question"))
