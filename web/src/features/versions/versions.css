@@ -1,213 +1,249 @@
-/* The versions of one record: the strip on the record, the screen «Версии» (list with the picture, the difference
-   on the right; two steps on a phone), the merge step and the summary of a crystal. Tokens of the theme only; the
-   lines use --lane-mine and --lane-1…5. */
+/* The versions of one record (FINAL 6): the rows beside the text or in a card over it, the line of the deeds, then the
+   joining step, sending and the summary of a crystal. Tokens of the theme only. */
 
-/* --- the strip --- */
-.vstrip__top {
+/* --- the rows --- */
+.vs,
+.vs__events {
+  margin: 0 -0.75rem;
+  padding: 0;
+  list-style: none;
+}
+.vs__item {
+  position: relative;
+}
+.vs__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: center;
+  gap: 0 0.75rem;
+  width: 100%;
+  min-height: 3.5rem;
+  /* the place of «⋯» is always free: nothing moves when it comes */
+  padding: 0.5rem 2.5rem 0.5rem 0.75rem;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.vs__item:hover > .vs__row {
+  background: var(--quiet);
+}
+.vs__item > .vs__row[aria-current] {
+  background: var(--select);
+}
+.vs__row:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.vs__who,
+.vs__what {
   display: flex;
-  align-items: flex-start;
-  gap: var(--s-xs);
+  gap: 0 var(--s-xs);
+  min-width: 0;
 }
-.vstrip__text {
-  flex: 1;
-  flex-wrap: nowrap;
-  align-items: flex-start;
+.vs__who > :first-child,
+.vs__what > :last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.vstrip__text svg {
-  margin-top: 2px;
+.vs__now,
+.vs__what,
+.vs__row > time,
+.vs__base,
+.vs__events time {
+  flex-shrink: 0;
   color: var(--muted);
 }
-.vstrip__keep {
-  margin: -4px -6px 0 0;
+.vs__row[aria-current] :is(.vs__now, .vs__what),
+.vs__row[aria-current] > :is(time, .vs__base) {
+  color: var(--ink-2);
 }
-.vstrip__note {
-  color: var(--muted);
+.vs__code {
+  flex-shrink: 0;
+  font-family: var(--mono);
   font-size: var(--t-meta);
 }
-.vstrip__done {
+.vs__what > [data-warn],
+.vs__row[aria-current] .vs__what > [data-warn] {
+  color: var(--warn);
+}
+.vs__base {
+  display: grid;
+  place-items: center end;
+}
+.vs__menu {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.25rem;
+  opacity: 0;
+}
+.vs__item:is(:hover, :focus-within) > .vs__menu,
+.vs__row[aria-current] ~ .vs__menu,
+.vs__menu[aria-expanded="true"],
+.vcard .vs__menu {
+  opacity: 1;
+}
+.vs__fold {
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0 0.75rem;
+  border-radius: 8px;
+}
+.vs__other {
+  margin: 0 -0.75rem;
+}
+.vs + .vs__other {
+  margin-top: 0.5rem;
+}
+.vs__other > .vs__fold {
+  color: var(--muted);
+}
+.vs__other .vs__events {
+  margin: 0;
+}
+.vs__events > li {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-xs);
-  margin: 0 0 var(--s-sm);
+  justify-content: space-between;
+  gap: 0 0.75rem;
+  min-height: 2rem;
+  padding: 0.375rem 2.5rem 0.375rem 0.75rem;
+  overflow-wrap: anywhere;
+}
+.vs__other .vfamily {
+  margin: 0;
+  padding: 0.25rem 0.75rem 0.75rem;
+}
+.vs__note {
+  margin: 0;
+  padding-block: 0.375rem;
+}
+
+/* --- a narrow page: the same rows in a card over the title --- */
+.rec__top {
+  max-width: 42.5rem;
+  margin: 1rem auto 0;
+}
+.rec__top + .rec__bar {
+  margin-top: 0.5rem;
+}
+.vcard {
+  border-radius: 10px;
+  background: var(--sidebar);
+  box-shadow: inset 0 0 0 1px var(--separator);
+}
+.vcard__head {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding-right: 0.25rem;
+}
+.vcard__head > button:first-child {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--s-2xs);
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0 0.5rem 0 1rem;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.vcard__head > button:first-child:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.vcard__head b {
+  color: var(--foreground);
+  font-weight: 600;
+}
+.vcard__head svg {
+  flex-shrink: 0;
+}
+.vcard__head > button:first-child > svg {
+  margin-left: auto;
+}
+.vcard__said {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vcard__said[data-warn] {
+  color: var(--warn);
+}
+.vcard :is(.vs, .vs__other) {
+  margin-inline: 0.25rem;
+}
+.vcard :is(.vs__other, .vs__note):last-child {
+  margin-bottom: 0.25rem;
+}
+.vcard .vs__note {
+  padding-inline: 1rem;
+}
+
+/* --- the line of what can be done --- */
+.vline__deeds {
+  gap: var(--s-2xs) var(--s-xs);
+}
+.vline__since {
+  color: var(--foreground);
+}
+.vcount {
+  color: var(--foreground);
+}
+.rec__bar .vcount {
+  margin-inline: var(--s-xs);
+}
+.rec__tools > .iconbtn[aria-pressed="true"] {
+  background: var(--select);
 }
 .vexpose {
   display: grid;
   gap: var(--s-2xs);
 }
 
-/* --- the screen --- */
-.versions {
-  display: grid;
-  gap: var(--s-xs);
-  min-width: 0;
+/* a phone: the deeds are equal buttons in a row of their own, and an empty line takes no room */
+.rec[data-room="phone"] .vline:empty {
+  display: none;
 }
-.versions__head {
-  display: flex;
-  align-items: center;
-  gap: var(--s-xs);
+.rec[data-room="phone"] .vline__deeds {
+  flex-basis: 100%;
 }
-.versions__title {
-  margin: 0;
-  font-weight: 600;
-  letter-spacing: -0.01em;
+.rec[data-room="phone"] .vline__deeds > .smallbtn {
+  flex: 1 1 0;
+  height: 2.75rem;
+  margin-top: var(--s-2xs);
 }
-.versions__legend {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-2xs) var(--s-md);
-  color: var(--muted);
-  font-size: var(--t-meta);
+.rec[data-room="phone"] :is(.vline__since, .vcount) {
+  flex-basis: 100%;
 }
-.vlegend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-2xs) var(--s-md);
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.rec[data-room="phone"] .vs__fold {
+  min-height: 2.75rem;
 }
-.vlegend li {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2xs);
-  color: var(--ink-2);
+.rec[data-room="phone"] .vs__row {
+  padding-right: 3rem;
 }
-.vlegend__off {
-  color: var(--muted);
+.rec[data-room="phone"] .vs__menu {
+  top: 0.5rem;
+  width: 2.5rem;
+  height: 2.5rem;
 }
-.vlegend__off::before {
-  content: "· ";
+@media (hover: none) {
+  .vs__menu {
+    opacity: 1;
+  }
 }
-.versions__note {
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--t-meta);
-}
-.versions__body {
-  display: grid;
-  grid-template-columns: minmax(16rem, 22rem) minmax(0, 1fr);
-  align-items: start;
-  gap: var(--s-lg);
-}
-.vlist-wrap {
-  display: grid;
-  gap: var(--s-xs);
-  min-width: 0;
-}
-.vlist {
-  display: grid;
-  margin: 0;
-  padding: 0;
-  outline: none;
-}
-.vrow {
-  position: relative;
-  display: flex;
-  align-items: stretch;
-  gap: var(--s-xs);
-  min-height: 44px;
-  /* the ring and the words stand inside the ground of a chosen row, as far from its left side as from its right */
-  padding-inline: var(--s-sm);
-  border-radius: var(--radius);
-  cursor: pointer;
-  outline: none;
-}
-.vrow[data-hovered] {
-  background: var(--surface-secondary);
-}
-.vrow[data-selected] {
-  background: var(--select);
-}
-.vrow[data-focus-visible] {
-  box-shadow: inset 0 0 0 2px var(--focus);
-}
-.vrow--event {
-  min-height: 32px;
-  cursor: default;
-}
-.vrow--event[data-disabled] {
-  opacity: 1;
-}
-.vgraph-box {
-  position: relative;
-  flex-shrink: 0;
-  align-self: stretch;
-}
-.vgraph {
-  position: absolute;
-  inset: 0;
-  height: 100%;
-  overflow: visible;
-}
-.vgraph line,
-.vgraph path {
-  fill: none;
-  stroke-width: 2;
-  stroke-linecap: round;
-}
-.vgraph__ring {
-  fill: var(--background);
-  stroke-width: 2.5;
-}
-.vrow[data-selected] .vgraph__ring {
-  fill: var(--select);
-}
-.vrow__text {
-  display: grid;
-  align-content: start;
-  min-width: 0;
-  padding-block: var(--s-xs);
-}
-.vrow__name {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 var(--s-xs);
-  font-size: var(--t-label);
-  font-weight: 500;
-  line-height: 20px;
-}
-.vrow[data-current] .vrow__name {
-  font-weight: 600;
-}
-.vrow__flag {
-  color: var(--muted);
-  font-size: var(--t-meta);
-  font-weight: 400;
-}
-.vrow__meta,
-.vrow__fold,
-.vrow__event {
-  color: var(--muted);
-  font-size: var(--t-meta);
-  line-height: 20px;
-}
-.vrow__event {
-  color: var(--ink-2);
-}
-.vrow__fold {
-  font-style: italic;
-}
-.vlist__more {
-  justify-self: start;
-}
-.vswatch line {
-  stroke-width: 2.5;
-  stroke-linecap: round;
-}
-/* the text of a version stands on the page as the record does, its first line level with the first row of the list */
-.vpane {
-  display: grid;
-  gap: var(--s-sm);
-  min-width: 0;
-  padding-block: var(--s-xs);
-}
-.vpane__in {
-  display: grid;
-  gap: var(--s-sm);
-  min-width: 0;
-}
+
+/* --- merge --- */
 /* the heading takes focus only to be read out (tabIndex -1): no frame on it */
 .vpane__h {
   margin: 0;
@@ -216,45 +252,6 @@
   line-height: 20px;
   outline: none;
 }
-.vwhole {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--s-md);
-  min-width: 0;
-}
-.vpane__with {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-xs) var(--s-sm);
-}
-.vpane__key,
-.vpane__note,
-.vpane__empty {
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--t-meta);
-}
-.vpane__acts,
-.vmerge__acts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-xs);
-}
-.vpane__back {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2xs);
-  justify-self: start;
-}
-.vpane__done {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-xs);
-  margin: 0;
-}
-
-/* --- merge --- */
 .vmerge {
   display: grid;
   gap: var(--s-sm);
@@ -273,6 +270,13 @@
 }
 .vmerge__own textarea {
   width: 100%;
+}
+.vmerge__acts,
+.vproposal__acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs);
 }
 .vmerge__acts {
   justify-content: flex-end;
@@ -356,48 +360,30 @@
   color: var(--ink-2);
 }
 
+.rec[data-room="phone"] .vmerge__acts {
+  position: sticky;
+  /* above the status bar of the phone, not under it */
+  bottom: var(--status-height, 0px);
+  padding-block: var(--s-xs);
+  background: var(--background);
+}
 @media (max-width: 40rem) {
-  .versions__body {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  /* two steps: the list, then the difference of the chosen dot */
-  .versions[data-step="list"] .vpane,
-  .versions[data-step="pane"] .vlist-wrap,
-  .versions[data-step="pane"] .versions__legend {
-    display: none;
-  }
-  .versions[data-step="pane"] .vpane__acts,
-  .versions[data-step="pane"] .vmerge__acts {
-    position: sticky;
-    /* above the status bar of the phone, not under it */
-    bottom: var(--status-height, 0px);
-    padding-block: var(--s-xs);
-    background: var(--background);
-  }
   /* label, number and its button stay in one line */
   .vsum__rows li {
     grid-template-columns: minmax(0, 1fr) auto auto;
   }
 }
 @media (pointer: coarse) {
-  .vrow,
   .vsum__rows li {
     min-height: 44px;
   }
   /* the small link buttons of the versions screens are fingers wide too */
-  .versions .linkbtn,
-  .vstrip .linkbtn,
   .vsum .linkbtn,
   .vproposal .linkbtn {
     display: inline-flex;
     align-items: center;
     min-height: 44px;
   }
-}
-.vrow--fold .vrow__fold {
-  color: var(--link);
-  font-style: normal;
-  cursor: pointer;
 }
 
 /* --- the send dialog (outside the team dialogs' chunk) --- */

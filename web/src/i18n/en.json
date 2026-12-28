@@ -3092,7 +3092,9 @@
     "exposes": "Also read by those without «{{crystal}}»: {{names}}.",
     "exposes_catalyst": "Catalyst",
     "exposes_ok": "Take",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "you": "you",
+    "others": "others"
   },
   "author": {
     "unconfirmed": "Author not confirmed",

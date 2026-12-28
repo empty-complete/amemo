@@ -4,5 +4,4 @@ export { CrystalSummary } from "./CrystalSummary";
 export { DraftMerge } from "./DraftMerge";
 export { ProposalPane } from "./ProposalPane";
 export { SendVersion } from "./SendVersion";
-export { VersionStrip } from "./VersionStrip";
 export { VersionsView } from "./VersionsView";

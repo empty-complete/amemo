@@ -145,9 +145,7 @@ function Folder({ view, blocked }: { view: View; blocked: boolean }) {
   const none = t("page.folder_none");
   if (blocked) return <>{now}</>;
   const put = (folder: string | null) => async () => {
-    data(
-      await api.PATCH("/records/{ref}/folder", { params: { path: { ref: view.ref } }, body: { folder } }),
-    );
+    data(await api.PATCH("/records/{ref}/folder", { params: { path: { ref: view.ref } }, body: { folder } }));
   };
   const move = (to: string | null) => () =>
     to !== now &&

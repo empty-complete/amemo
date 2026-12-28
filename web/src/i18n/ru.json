@@ -3092,7 +3092,9 @@
     "exposes": "Текст увидят и те, кому «{{crystal}}» закрыт: {{names}}.",
     "exposes_catalyst": "Каталист",
     "exposes_ok": "Взять",
-    "cancel": "Отмена"
+    "cancel": "Отмена",
+    "you": "вы",
+    "others": "другие участники"
   },
   "author": {
     "unconfirmed": "Автор не подтверждён",

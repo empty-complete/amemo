@@ -53,7 +53,8 @@ export function RowVersionMark({ other }: { other?: OtherVersion | null }) {
 function otherText(versions: components["schemas"]["RecordVersions"] | null | undefined) {
   const kin = (versions?.family ?? []).filter((k) => !k.apart && !k.same);
   const one = kin.find((k) => k.folded) ?? kin[0];
-  return one && { word: one.folded ? "version.other_text" : "version.also_in", crystal: one.crystal_name ?? "" };
+  const word = one?.folded ? "version.other_text" : "version.also_in";
+  return one && { word, crystal: one.crystal_name ?? "" };
 }
 
 /** The line of the map card: the record has a version in a cloud crystal, or another text in a second one. */

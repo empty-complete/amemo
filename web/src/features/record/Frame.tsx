@@ -39,6 +39,7 @@ export function Frame({
   tools,
   deeds,
   beside,
+  top,
   gone,
   children,
 }: {
@@ -50,6 +51,8 @@ export function Frame({
   /** The named deeds of the line under the title: they stand in the bar when the title has gone. */
   deeds?: ReactNode;
   beside?: ReactNode;
+  /** Over the title and its tools: the versions of a narrow page. */
+  top?: ReactNode;
   /** Put away, joined into another or replaced: its text is grey. */
   gone?: boolean;
   children: ReactNode;
@@ -66,6 +69,7 @@ export function Frame({
   return (
     <div className="rec" data-room={room} data-beside={open || undefined} data-stuck={stuck || undefined}>
       <article className="rec__page" aria-labelledby={label} data-gone={gone || undefined}>
+        {top && <div className="rec__top">{top}</div>}
         <div ref={bar} className="rec__bar" data-stuck={stuck || undefined}>
           <div className="rec__row">
             <span className="rec__name" aria-hidden="true">

@@ -14,7 +14,7 @@ export type Need =
   | { is: "answer" };
 
 /** A signature that waits for its server, or a new id of the author, needs nothing from the reader. */
-const WRONG = new Set<string>(["bad", "other_id", "revoked", "not_yours"]);
+export const WRONG = new Set<string>(["bad", "other_id", "revoked", "not_yours"]);
 
 export function needOf(
   view: View,

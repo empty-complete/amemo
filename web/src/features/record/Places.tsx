@@ -7,8 +7,8 @@ import { launchContext } from "../chat/context";
 import { Beside } from "./Beside";
 import { Near } from "./Near";
 import { SourcePage, useTakeQuote } from "./SourcePage";
-import { CopySource, SourceText } from "./SourceText";
 import { type Attached, sourceName } from "./Sources";
+import { CopySource, SourceText } from "./SourceText";
 import type { useNoteContext } from "./useNoteContext";
 import "./i18n/load";
 
@@ -37,7 +37,7 @@ export function PlaceBeside({
   saved: View;
   /** This person may change the record now. */
   may: boolean;
-  context: Pick<ReturnType<typeof useNoteContext>, "scope" | "entries">;
+  context?: Pick<ReturnType<typeof useNoteContext>, "scope" | "entries">;
   /** The person of this computer: a file may go to Catalyst's talk. */
   owner: boolean;
   onOpen: (place: Place) => void;
@@ -46,6 +46,7 @@ export function PlaceBeside({
   const { t } = useTranslation();
   const take = useTakeQuote(saved);
   const ask = (file: Attached) => {
+    if (!context) return;
     const { label: name, object_version: version } = file;
     const object = file.object.replace(/^obj:/, "");
     launchContext(context.scope, [...context.entries, { kind: "document", object, version, name }]);
@@ -68,7 +69,7 @@ export function PlaceBeside({
     case "file":
       return (
         <Beside name={place.file.label} onClose={onClose}>
-          <SourcePage file={place.file} onAsk={owner ? ask : undefined} />
+          <SourcePage file={place.file} onAsk={owner && context ? ask : undefined} />
         </Beside>
       );
     case "details":

@@ -2,7 +2,7 @@
 // place beside. Each part is a file of its own; here is only which of them stands and what opens what.
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
@@ -147,7 +147,7 @@ function Note({ view: saved }: { view: View }) {
             linked={!!links?.length || !!view.about?.length}
             onDetails={() => open({ is: "details" })}
             onNear={() => open({ is: "near" })}
-            onMerge={() => openVersions(undefined, { step: "merge", base: "taken" })}
+            onMerge={() => openVersions(view.versions?.other?.head, { step: "merge", base: "taken" })}
           />
         </Tools>
       }
@@ -207,6 +207,9 @@ export function RecordPage({
 }) {
   const { t } = useTranslation();
   const versions = view === "versions" || !!revision;
+  // from here one goes to the versions by a press, and not by an address
+  const read = useRef(false);
+  if (!versions) read.current = true;
   const rec = useQuery({ ...q.record(recordRef), enabled: !versions });
   const session = useQuery(q.session());
   // the lone card screen stays while its form is open, whatever the record gets meanwhile (cards-zotero-0)
@@ -220,7 +223,15 @@ export function RecordPage({
       <Suspense fallback={<Still recordRef={recordRef} />}>
         {/* another record is another screen: nothing of the previous one stays (the revision is not in the key:
             the first choice drops ?revision from the address) */}
-        <VersionsView key={recordRef} recordRef={recordRef} at={at} atN={revision} step={step} base={base} />
+        <VersionsView
+          key={recordRef}
+          recordRef={recordRef}
+          at={at}
+          atN={revision}
+          step={step}
+          base={base}
+          fromPage={read.current}
+        />
       </Suspense>
     );
   if (rec.isPending || session.isPending) return <RegionState state="loading" />;

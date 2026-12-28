@@ -29,6 +29,7 @@ export function StepMenu({
   icon = "more",
   className,
   placement = "bottom end",
+  aside,
   children,
 }: {
   /** The name of the button, and its hint when it is an icon. */
@@ -37,6 +38,8 @@ export function StepMenu({
   icon?: IconName;
   className?: string;
   placement?: PopoverProps["placement"];
+  /** Tab goes past it: its row opens it by the right button and the menu key. */
+  aside?: boolean;
   /** What the button says instead of an icon. */
   children?: ReactNode;
 }) {
@@ -53,6 +56,7 @@ export function StepMenu({
           aria-label={children ? undefined : label}
           aria-haspopup="menu"
           aria-expanded={open}
+          excludeFromTabOrder={aside}
           onPress={() => setOpen(!open)}
         >
           {children ?? <Icon name={icon} />}
