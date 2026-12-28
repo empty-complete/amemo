@@ -2,15 +2,17 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections import Counter
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from itertools import zip_longest
 
-from .. import lang, private, titles
-from ..maintenance import executors
-from . import chat
+from .. import lang, private, records, rights, titles
+from ..catalyst import resources, spending
+from ..maintenance import executors, runs
+from . import accounts, chat, chat_followups, providers
 
 TEXT = 12_000                                   # as for a note read in one turn (catalyst.requests)
 ORDER = 4000                                    # as for a question in the panel
@@ -194,3 +196,72 @@ def suggest(d: Draft, generate) -> dict:
         return empty
     return {"edits": [p[2] for p in places], "numbers": _changes(d.text, result, gaps),
             "negation": _negation(d.text, result)}
+
+
+def _permitted(conn, owner, record):
+    """The person can edit, Catalyst need only read. As in the panel, private or forgotten records stay out."""
+    row = conn.execute("SELECT amemo_right_server(crystal) FROM atom WHERE id = %s", (record,)).fetchone()
+    if not row:
+        raise chat.ChatError(404, "not_found", "no such record")
+    if row[0] != "service":
+        raise chat.ChatError(403, "record_read_only", "this person cannot edit the record")
+    with rights.using(conn, rights.of(conn, owner)):
+        if chat._hidden(conn, owner, {str(record)}):
+            raise chat.ChatError(403, "catalyst_denied", "Catalyst cannot read this record")
+
+
+def _lowest(client, model):
+    if client in ("own", "opencode"):
+        return None                                    # the panel has no effort control for these clients
+    levels = providers.efforts(client, model)
+    if levels is None:
+        return "low"                                   # no model list since startup, as for requests in notes
+    return next((level for level in (*chat_followups.LEVELS, "ultra") if level in levels), None)
+
+
+def turn(conn, ref, body, *, owner, cancel, env=None) -> dict:
+    """One answer of the panel model, including its own address when selected. No chat, memory or saved proposal."""
+    d = draft(body)
+    try:
+        _, record = records.resolve(conn, ref)          # resolve keys as the person, before narrowing the view
+    except records.RecordError:
+        raise chat.ChatError(404, "not_found", "no such record") from None
+    _permitted(conn, owner, record)
+    env = accounts.effective(conn, os.environ if env is None else env)
+    agents, _ = chat._panel_agents(conn, env, runs.state(conn))
+    panel = agents[0]
+    client, model = panel["client"], panel["model"]
+    agent = chat._profile(conn, panel["slot"], f"{client}:{model}", env)
+    if not agent["available"]:
+        raise chat.ChatError(503, "agent_missing", "the selected agent is unavailable")
+    if client in spending.SIGNIN:
+        who = resources.owner_of(conn, owner)
+        # Read the defaults without creating a settings row. A spoken change may use the reserve for questions.
+        row = conn.execute("SELECT policy FROM catalyst_settings WHERE owner = %s", (who,)).fetchone()
+        limit = (row[0] if row else {}).get("runs", resources.DEFAULTS["runs"])
+        if resources.runs_used(conn, who) >= limit:
+            raise chat.ChatError(429, "runs_limit", "no runs left today")
+
+    def generate(prompt):
+        _permitted(conn, owner, record)
+        if cancel.is_set():
+            raise chat.ChatError(409, "stopped", "the person stopped this answer")
+        with spending.journal(conn, asked=True, purpose="spoken"):
+            try:
+                reply = chat.completion(client, model, prompt, env, effort=_lowest(client, model),
+                                        cancel=cancel, own=agent.get("own"))
+            except Exception as exc:
+                # Even a client diagnostic can quote the draft. Keep only known refusal codes.
+                if cancel.is_set():
+                    raise chat.ChatError(409, "stopped", "the person stopped this answer") from None
+                if isinstance(exc, chat.ChatError) and exc.code in (
+                        "usage_limit", "agent_changed", "own_key_refused", "own_no_model", "own_silent",
+                        "address_private"):
+                    raise chat.ChatError(exc.status, exc.code, "the agent did not answer") from None
+                raise chat.ChatError(503, "agent_failed", "the agent did not answer") from None
+        if cancel.is_set():
+            raise chat.ChatError(409, "stopped", "the person stopped this answer")
+        _permitted(conn, owner, record)
+        return reply
+
+    return suggest(d, generate)

@@ -99,6 +99,7 @@
     "resource_mode": "Spending mode",
     "resource_order": "Connection order",
     "resource_order_up": "Move up: {{name}}",
+    "purpose_spoken": "Voice edits",
     "resource_order_info": "A key placed above the subscription, or without one, is spent unasked.",
     "resource_report": "Usage by role over the last 24 hours",
     "resource_trial": "You could try a model in Ollama: this computer has ~{{memory}} GiB.",
