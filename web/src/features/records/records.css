@@ -221,7 +221,6 @@
   flex-wrap: wrap;
   justify-content: flex-start;
   gap: var(--s-xs);
-  padding-block-end: var(--s-xs);
   background: var(--background);
 }
 .record-list > .page-head[data-scrolled] {
@@ -233,13 +232,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  line-height: 3rem;
   outline: none;
 }
 .record-list .page-head .count,
 .record-list .choicebar {
   order: 2;
-  min-height: 2rem;
   display: flex;
   align-items: center;
 }
@@ -358,8 +355,6 @@
   .record-list > :not(.sr-only) {
     --list-inset: var(--s-md);
   }
-  .record-list .record-list__choose,
-  .record-list .record-filter,
   .record-list .choicebar button,
   .record-list .choicebar__deeds {
     min-height: 2.5rem;

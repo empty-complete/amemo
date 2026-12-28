@@ -229,8 +229,8 @@ export function ChangesPage({ who, since, crystal, from }: Filters) {
   const retry = () => void list.refetch();
   return (
     <section className="news-page changes" aria-labelledby="ch-title">
-      <Back from={from} />
-      <div className="news-pair">
+      <div className="news-pair sheet-head">
+        <Back from={from} />
         <h1 id="ch-title">{t("changes.title")}</h1>
         <StepMenu className="change-filter" label={t("news.filters")} rows={() => filters}>
           <Icon name="funnel" /> {t("news.filters")}

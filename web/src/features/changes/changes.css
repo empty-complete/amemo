@@ -9,7 +9,6 @@
 }
 .change-chips {
   flex-wrap: wrap;
-  margin-block: var(--s-sm);
 }
 .change-chip,
 .change-filter {

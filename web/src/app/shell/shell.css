@@ -286,6 +286,59 @@ kbd {
   margin: 0 auto;
   padding: var(--s-lg) var(--s-xl) var(--s-xl);
 }
+/* The first title line and its tools share the centre of the panel head. */
+.main__in:has(.sheet-head) {
+  padding-top: 0;
+  --sheet-line: 2rem;
+  --sheet-inset: var(--s-xs);
+}
+[data-w="slim"] .main__in:has(.sheet-head) {
+  --sheet-line: 2.75rem;
+  --sheet-inset: 0.625rem;
+}
+.main__in .sheet-head {
+  min-height: 0;
+  padding-top: var(--sheet-inset);
+  margin-block: 0;
+}
+.main__in .sheet-head h1 {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--t-title);
+  font-weight: 600;
+  line-height: var(--sheet-line);
+}
+.sheet-head :is(.uifilter__btn, .record-filter, .record-list__choose, .change-filter) {
+  height: var(--sheet-line);
+  min-height: var(--sheet-line);
+}
+.main__in .sheet-head:is(.page-head, .sres__head, .home__head, .news-pair) {
+  align-items: flex-start;
+}
+.main__in .sheet-head.page-head {
+  padding-bottom: var(--s-sm);
+}
+.sheet-head + .sres__sub,
+.sheet-head + .change-chips,
+.sheet-head .home__line {
+  margin-block: var(--s-xs) var(--s-sm);
+}
+.sheet-head :is(.count, .recfilters, .home__line),
+.sheet-head + .sres__sub {
+  min-height: 1.75rem;
+  align-content: center;
+  font-variant-numeric: tabular-nums;
+}
+.sheet-head .news-back {
+  justify-content: center;
+  min-height: var(--sheet-line);
+  min-width: var(--sheet-line);
+  font-size: 0;
+  gap: 0;
+}
+.sheet-head #ch-title {
+  flex: 1;
+}
 /* Catalyst's panel stands on the sheet beside the page; its width is dragged and remembered (--keeper-w) */
 .body[data-chat="side"] > .leaf {
   grid-template-columns: minmax(0, 1fr) min(var(--keeper-w, 400px), 50vw);

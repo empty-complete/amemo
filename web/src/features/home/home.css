@@ -39,7 +39,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--s-2xs) var(--s-sm);
-  padding: var(--s-sm) var(--s-md);
+  padding: 0 var(--s-md) var(--s-xs);
   border-bottom: 1px solid var(--separator);
   background: var(--map-bg-2);
 }
@@ -58,11 +58,6 @@
 }
 .home__chosen {
   flex-basis: 100%;
-}
-.home__head h1 {
-  margin: 0;
-  font-size: var(--t-title);
-  font-weight: 600;
 }
 .home__line {
   margin: 0;

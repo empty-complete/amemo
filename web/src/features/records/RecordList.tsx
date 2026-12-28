@@ -260,7 +260,7 @@ export function RecordList({
         </Suspense>
       )}
       {!bare && (
-        <div className="page-head">
+        <div className="page-head sheet-head">
           <h1 id="records-title" tabIndex={-1}>
             {brief ? t("records.here") : title}
           </h1>

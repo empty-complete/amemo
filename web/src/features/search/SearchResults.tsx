@@ -227,7 +227,7 @@ function Results({ params }: { params: SearchParams }) {
   const counted = count > 0 && count < COUNTED && !res.isPlaceholderData;
   return (
     <section className="sres" aria-labelledby="search-title">
-      <div className="sres__head" ref={filters}>
+      <div className="sres__head sheet-head" ref={filters}>
         <h1 id="search-title" ref={heading} tabIndex={-1}>
           {t("search.title", { q })}
         </h1>

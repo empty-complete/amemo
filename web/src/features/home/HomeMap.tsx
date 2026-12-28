@@ -235,7 +235,7 @@ export function HomeMap({
 
   return (
     <div ref={home} className="home">
-      <header className="home__head">
+      <header className="home__head sheet-head">
         <div className="home__intro">
           <h1>{t("map.name")}</h1>
           {line && (
