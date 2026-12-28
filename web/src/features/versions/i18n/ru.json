@@ -12,6 +12,7 @@
       "restored": "Возврат",
       "restored_to": "Возврат к {{date}}",
       "declined": "Не принято",
+      "kind": "Вид: {{kind}}",
       "by": "{{word}}: {{who}}"
     },
     "list": "Версии, новые сверху",

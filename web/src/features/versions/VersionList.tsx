@@ -14,8 +14,9 @@ import { type ChangeEvent, eventText, isMerge } from "../changes/event";
 import { FamilyRows } from "./FamilyRows";
 import { rowsOf, technical } from "./rows";
 import { ownLine, visible } from "./tree";
+import { useRowWord } from "./useRowWord";
 import { Who } from "./Who";
-import { rowWord, shortDate, wholeDate } from "./words";
+import { shortDate, wholeDate } from "./words";
 import "./i18n/load";
 import "./versions.css";
 
@@ -54,6 +55,7 @@ export function VersionList({
   const lang = i18n.language;
   const list = useRef<HTMLOListElement>(null);
   const rows = useMemo(() => rowsOf(graph, shown), [graph, shown]);
+  const wordOf = useRowWord(graph, recordRef);
   const mine = visible(graph.nodes, ownLine(graph, recordRef)?.head)?.id;
   const seen = rows.flatMap((r) => ("node" in r ? r.node.id : []));
   const first = chosen && seen.includes(chosen) ? chosen : seen[0];
@@ -101,7 +103,7 @@ export function VersionList({
           }
           const { node } = row;
           const code = node.code ?? String(node.n);
-          const word = rowWord(t, lang, graph, recordRef, node);
+          const word = wordOf(node);
           return (
             <li
               key={node.id}

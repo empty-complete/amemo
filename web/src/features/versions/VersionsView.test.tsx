@@ -100,12 +100,19 @@ test("one version: the grey line says nothing of it, and an old address shows it
 
 test("a row says who, when, the code, and one word when there is something to say", async () => {
   Object.assign(versionsMock, { state: "newer", technical: true, connection: "offline" });
+  const change = { action: "set", before: "note", after: "fact", revision: 2, agent: "person:anna" };
+  server.use(
+    http.get("/api/v1/records/:ref/kind", () =>
+      HttpResponse.json({ kind: "fact", pin: null, history: [{ ...change, at: "2026-12-19T09:00:00Z" }] }),
+    ),
+  );
   await open();
   const cloud = await row(R.lab3);
   expect(cloud).toHaveTextContent("Анна");
   expect(cloud).toHaveTextContent(R.lab3.slice(-7));
   expect(cloud).toHaveTextContent(/Лаборатория, данные от 23 дек/);
   expect(await row(R.shared)).toHaveTextContent(V.event.created);
+  expect(await screen.findByText(say(V.event.kind, { kind: "Факт" }))).toBeInTheDocument();
   // the update of amemo is no version: it stands under a line of its own
   expect(document.querySelector(`[data-version="${R.service}"]`)).toBeNull();
   expect(screen.queryByText(V.other.update)).toBeNull();

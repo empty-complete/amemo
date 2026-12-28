@@ -12,6 +12,7 @@
       "restored": "Restored",
       "restored_to": "Back to {{date}}",
       "declined": "Not accepted",
+      "kind": "Kind: {{kind}}",
       "by": "{{word}}: {{who}}"
     },
     "list": "Versions, newest first",

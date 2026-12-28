@@ -32,11 +32,12 @@ import { MergeStep } from "./MergeStep";
 import { baseOf } from "./tree";
 import { useChanges } from "./useChanges";
 import { type Joining, useDeeds, type VersionDeed } from "./useDeeds";
+import { useRowWord } from "./useRowWord";
 import { useVersions, type Versions } from "./useVersions";
 import { chosenRow, VersionCard } from "./VersionCard";
 import { Others, VersionList } from "./VersionList";
 import { Who } from "./Who";
-import { rowWord, shortDate, wholeDate } from "./words";
+import { shortDate, wholeDate } from "./words";
 import "./i18n/load";
 import "./versions.css";
 
@@ -402,8 +403,7 @@ function Shown({
 
 /** Whose version it is or how it came about, as its row says it. */
 function Word({ graph, node, recordRef }: { graph: VersionGraph; node: VersionNode; recordRef: string }) {
-  const { t, i18n } = useTranslation();
-  const word = rowWord(t, i18n.language, graph, recordRef, node);
+  const word = useRowWord(graph, recordRef)(node);
   return word && <span className={`meta__part${word.warn ? " meta__warn" : ""}`}>{word.text}</span>;
 }
 

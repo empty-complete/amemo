@@ -36,20 +36,22 @@ function eventWord(t: T, { event, who }: VersionNode, lang: string): string {
   return by ? tt(t)("versions.event.by", { word, who: by }) : word;
 }
 
-/** The one word of a row after its code (FINAL 6.2), when there is something to say. warn: it needs the person. */
+/** The one word of a row after its code (FINAL 6.2), when there is something to say. warn: it needs the person;
+ * kind: what a version says that changed the kind alone (useRowWord.ts). */
 export function rowWord(
   t: T,
   lang: string,
   graph: VersionGraph,
   ref: string,
   node: VersionNode,
+  kind = "",
 ): { text: string; warn?: boolean } | null {
   if (node.sign && WRONG.has(node.sign.state)) return { text: tt(t)("page.signature"), warn: true };
   if (node.proposal) return { text: tt(t)("versions.proposes"), warn: true };
   if (node.event?.kind === "declined") return { text: tt(t)("versions.event.declined") };
   const line = graph.versions.find((l) => l.id === node.line);
   const other = line && line.id !== ownLine(graph, ref)?.id;
-  const text = (other && placeWord(t, line, lang)) || eventWord(t, node, lang);
+  const text = (other && placeWord(t, line, lang)) || eventWord(t, node, lang) || kind;
   return text ? { text } : null;
 }
 
