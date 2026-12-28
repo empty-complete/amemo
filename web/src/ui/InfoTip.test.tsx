@@ -68,6 +68,32 @@ test("a tip that would lie on the buttons of its window opens above", async () =
   expect(button.parentElement).toHaveAttribute("data-place", "below");
 });
 
+test("why something failed opens below the button that stands under the red words", async () => {
+  const user = userEvent.setup();
+  let button = new DOMRect(16, 232, 350, 44);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    if (this.className === "infotip") return new DOMRect(16, 200, 28, 28);
+    if (this.className === "infotip__text") return new DOMRect(16, 234, 200, 60);
+    return this.className === "button" ? button : new DOMRect(0, 0, 400, 800);
+  });
+  render(
+    <div className="setitem">
+      <InfoTip tone="error">Служба не ответила</InfoTip>
+      <button type="button" className="button">
+        Повторить
+      </button>
+    </div>,
+  );
+  const sign = screen.getByRole("button", { name: "Ошибка" });
+  await user.click(sign);
+  expect(screen.getByRole("tooltip")).toHaveStyle({ top: "82px" });
+  // a wide row has it beside the words: the usual place
+  await user.keyboard("{Escape}");
+  button = new DOMRect(400, 190, 168, 32);
+  await user.click(sign);
+  expect(screen.getByRole("tooltip").style.top).toBe("");
+});
+
 test("a hint, a warning and a fault are three signs with three names, and no letter in the text", () => {
   const { container } = render(
     <>

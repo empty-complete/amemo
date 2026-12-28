@@ -90,6 +90,7 @@ export function InfoTip({
     el.style.maxWidth = "";
     el.style.left = "";
     el.style.right = "";
+    el.style.top = "";
     const margin = 16;
     let lo = margin;
     let hi = document.documentElement.clientWidth - margin;
@@ -113,9 +114,18 @@ export function InfoTip({
     }
     // the buttons of a window stay free: a bubble that would lie on them opens above, when there is room
     const foot = el.closest(".modal")?.querySelector(".modal__foot");
-    if (foot && r.bottom > foot.getBoundingClientRect().top && at.top - r.height > roof)
+    if (foot && r.bottom > foot.getBoundingClientRect().top && at.top - r.height > roof) {
       mark.dataset.place = "above";
-  }, [open, place]);
+      return;
+    }
+    // a narrow row has its button right under the red words: why it failed opens below the button that helps
+    if (tone !== "error") return;
+    const row = mark.closest(".settings__row, .setitem");
+    const help = [...(row?.querySelectorAll(".button") ?? [])]
+      .map((button) => button.getBoundingClientRect())
+      .find((b) => b.height > 0 && b.top >= at.bottom - 8 && b.top < at.bottom + 32);
+    if (help) el.style.top = `${help.bottom - at.top + 6}px`;
+  }, [open, place, tone]);
   // the page moves under it: the words go
   useEffect(() => {
     if (!hover && !pinned) return;
