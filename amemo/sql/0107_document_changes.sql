@@ -5,3 +5,9 @@ CREATE TABLE doc_job_card (
     revision   uuid NOT NULL,
     PRIMARY KEY (job_id, card)
 );
+
+-- A list check may retract its own mark only while that exact revision stands.
+CREATE TABLE doc_list_retraction (
+    card       uuid PRIMARY KEY,
+    revision   uuid NOT NULL
+);
