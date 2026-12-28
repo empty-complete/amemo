@@ -1,6 +1,7 @@
 // The near ones of a record (GET /similar): «Похожие 3 ⌄» on the page of a record without links, and the panel.
 // What a person called «not the same» (the pair in «Проверка» says it too) stands under them, with the way to take the
 // word back.
+import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useRef } from "react";
@@ -100,7 +101,9 @@ export function Near({ view, canTie, onEmpty }: { view: View; canTie: boolean; o
   };
   return (
     <>
-      <NearRows view={view} near={near} canTie={canTie} onTie={last ? onEmpty : undefined} />
+      {(!marks.length || near.rows.length > 0 || near.failed) && (
+        <NearRows view={view} near={near} canTie={canTie} onTie={last ? onEmpty : undefined} />
+      )}
       {marks.length > 0 && (
         <>
           <h3 className="beside__h3">{t("page.not_same")}</h3>
@@ -116,7 +119,9 @@ export function Near({ view, canTie, onEmpty }: { view: View; canTie: boolean; o
                   <span className="near__why">{m.reason}</span>
                 </Link>
                 {canTie && (
-                  <IconButton icon="cross" label={t("page.not_same_off")} onPress={() => void off(m.id)} />
+                  <Button size="sm" variant="ghost" onPress={() => void off(m.id)}>
+                    {t("page.not_same_off")}
+                  </Button>
                 )}
               </li>
             ))}

@@ -78,7 +78,7 @@
     "similar": "Похожие",
     "similar_none": "Похожих нет",
     "not_same": "Не дубликаты",
-    "not_same_off": "Снять отметку",
+    "not_same_off": "Вернуть",
     "find": "Найти",
     "found": "{{n}} из {{total}}",
     "found_none": "Не нашлось",

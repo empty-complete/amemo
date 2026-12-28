@@ -271,6 +271,7 @@ test("отметку «Не дубликаты» снимают в «Похож�
   serve(views[N1], { about: [], distinct: [mark] });
   server.use(
     http.get("/api/v1/records/:ref/links", () => HttpResponse.json([])),
+    http.get("/api/v1/similar", () => HttpResponse.json({ items: [] })),
     http.post("/api/v1/duplicates/distinct/:id/withdraw", ({ params }) => {
       withdrawn.push(params.id);
       serve(views[N1], { about: [] });
@@ -282,7 +283,8 @@ test("отметку «Не дубликаты» снимают в «Похож�
   await user.click(await screen.findByRole("menuitem", { name: "Похожие" }));
   const marks = within(await screen.findByRole("list", { name: "Не дубликаты" }));
   expect(marks.getByRole("link")).toHaveTextContent("разные датчики");
-  await user.click(marks.getByRole("button", { name: "Снять отметку" }));
+  expect(screen.queryByText("Похожих нет")).toBeNull();
+  await user.click(marks.getByRole("button", { name: "Вернуть" }));
   await waitFor(() => expect(screen.queryByRole("list", { name: "Не дубликаты" })).toBeNull());
   expect(withdrawn).toEqual(["mark-1"]);
 });

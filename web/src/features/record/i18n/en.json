@@ -78,7 +78,7 @@
     "similar": "Similar",
     "similar_none": "Nothing similar",
     "not_same": "Not duplicates",
-    "not_same_off": "Remove the mark",
+    "not_same_off": "Put back",
     "find": "Find",
     "found": "{{n}} of {{total}}",
     "found_none": "Nothing found",
