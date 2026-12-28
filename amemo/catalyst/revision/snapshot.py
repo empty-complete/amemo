@@ -59,7 +59,7 @@ def preview(conn, registry, owner, body):
                     parts[str(aid)] = slices
             settings = jobs.resources.settings(conn, owner)
             choices = [asdict(c) for c in tariffs.candidates(conn)]
-            fingerprint = method(registry, settings, choices)
+            fingerprint = method(conn, owner, registry, settings, choices)
             # Revision IDs are inputs, not part of scope identity. A changed
             # paragraph with the same offsets must be checked again.
             key = jobs.digest(

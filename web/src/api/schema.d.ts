@@ -8257,6 +8257,8 @@ export interface components {
             running: boolean;
             available: boolean;
             builtin: boolean;
+            /** @description What the person wrote instead of the task of a built-in helper */
+            task: string | null;
             archive_suggested: boolean;
             read_selected: boolean;
         };
@@ -8277,10 +8279,12 @@ export interface components {
             /** @enum {string} */
             language: "system" | "en" | "ru";
             choices: components["schemas"]["CatalystConnection"][];
+            /** @description The own helpers and the rewritten tasks as one file; the change file takes it back */
+            file: string;
             history: {
                 commit: string;
                 summary: string;
-                /** @description What the change did (role, temporary, local, select, style, reset, restore, import, package, publish); null for an entry of another kind */
+                /** @description What the change did (role, temporary, local, select, style, reset, restore, import, package, publish, task, remove, file); null for an entry of another kind */
                 action?: string | null;
                 /** @description Commit time, Unix seconds; null when the settings store cannot be read */
                 at?: number | null;
@@ -8374,13 +8378,39 @@ export interface components {
                     sha256: string;
                 };
             };
+        } | {
+            /** @enum {string} */
+            action: "task";
+            generation: number;
+            data: {
+                /** @description A built-in helper */
+                id: string;
+                /** @description What it should do, in the words of the person; null returns the task it came with */
+                task: string | null;
+            };
+        } | {
+            /** @enum {string} */
+            action: "remove";
+            generation: number;
+            data: {
+                /** @description One of the own helpers */
+                id: string;
+            };
+        } | {
+            /** @enum {string} */
+            action: "file";
+            generation: number;
+            data: {
+                /** @description A text of TeamState.file: the own helpers and the rewritten tasks become those of the file */
+                file: string;
+            };
         };
         TeamPreview: {
             id: string;
             fingerprint: string;
             generation: number;
             summary: string;
-            /** @description The change: role, temporary, local, select, style, reset, restore, import, package or publish */
+            /** @description The change: role, temporary, local, select, style, reset, restore, import, package, publish, task, remove or file */
             action?: string;
             before: {
                 [key: string]: string;
@@ -8419,10 +8449,10 @@ export interface components {
             to: string;
         };
         TeamComparison: {
-            /** @description Roles, styles and pins by id, then preferences; only changed fields. tools and sources compare as sets */
+            /** @description Roles, rewritten tasks, styles and pins by id, then preferences; only changed fields. tools and sources compare as sets */
             changes: {
                 /** @enum {string} */
-                section: "roles" | "styles" | "pins" | "preferences";
+                section: "roles" | "tasks" | "styles" | "pins" | "preferences";
                 id: string;
                 /** @enum {string} */
                 change: "added" | "removed" | "changed" | "renamed";

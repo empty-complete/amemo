@@ -96,6 +96,42 @@ def test_two_roles_share_model_but_keep_identity_history_and_archive(dialogue_ru
     assert ask("reader-one", "restored").status_code == 200
 
 
+def test_a_rewritten_task_reaches_its_helper_and_an_own_helper_needs_no_model(dialogue_run):
+    client, app, body, _, _ = dialogue_run
+    told, transport = [], app.catalyst_registry.complete
+
+    def complete(choice, keys, instruction, *rest):
+        told.append(instruction)
+        return transport(choice, keys, instruction, *rest)
+
+    def ask(intent, key):
+        mentions = [] if intent == "compare" else [{"kind": "role", "id": intent}]
+        context = {**body["context"], "mentions": mentions, "ui_language": "ru"}
+        return client.post("/api/v1/catalyst/dialogue", json={**body, "intent": intent, "client_key": key,
+                                                              "context": context})
+
+    def tick():
+        assert recovery.tick(app.pool.connection, app.catalyst_registry, app.catalyst_owner, lambda: True)
+
+    app.catalyst_registry.complete = complete
+    state = accept(client, review(client, "task", {"id": "dialectician", "task": "Спорь мягко."}))
+    assert {r["id"]: r["task"] for r in state["roles"] if r["task"]} == {"dialectician": "Спорь мягко."}
+    assert ask("compare", "told").status_code == 200
+    tick()
+    tick()
+    assert ["Спорь мягко." in text for text in told] == [True, False]
+    own = {**registry.factory()["analyst"], "id": "translator", "name": "Переводчик", "instruction": "Переводи."}
+    accept(client, review(client, "role", {"role": own}))
+    reply = ask("translator", "own")
+    assert reply.status_code == 200, reply.text
+    tick()
+    assert told[-1].startswith("Переводи.")
+    accept(client, review(client, "local", {"id": "dialectician", "patch": {"archived": True}}))
+    assert ask("compare", "off").json()["code"] == "role_unavailable"
+    state = accept(client, review(client, "remove", {"id": "translator"}))
+    assert "translator" not in {r["id"] for r in state["roles"]}
+
+
 def test_temporary_role_can_only_be_used_by_its_first_job(dialogue_run):
     client, app, body, _, _ = dialogue_run
     choice = choice_key(client.get(URL).json()["choices"][0])

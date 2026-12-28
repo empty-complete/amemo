@@ -1781,6 +1781,7 @@
       "week_full": "The weekly limit is almost used; the work goes on after the reset.",
       "stopped": "You stopped the pass; the next one goes on.",
       "links_weekly": "Catalyst looks for links once a week.",
+      "linker_off": "The linker is off: no links are looked for.",
       "interrupted": "The run was interrupted before it finished.",
       "text_only": "Search by meaning was unavailable; text search was used.",
       "lease_held": "Another pass was already running; nothing new started.",

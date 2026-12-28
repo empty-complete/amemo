@@ -8640,7 +8640,7 @@ components:
     CatalystTeamRole:
       type: object
       additionalProperties: false
-      required: ["id","name","purpose","instruction","input","output","example_input","example_output","tools","sources","model","effort","alias","archived","connection_id","pinned","temporary","running","available","builtin","archive_suggested","read_selected"]
+      required: ["id","name","purpose","instruction","input","output","example_input","example_output","tools","sources","model","effort","alias","archived","connection_id","pinned","temporary","running","available","builtin","task","archive_suggested","read_selected"]
       properties:
         id: {"type":"string"}
         name: {"type":"string"}
@@ -8662,6 +8662,7 @@ components:
         running: {"type":"boolean"}
         available: {"type":"boolean"}
         builtin: {"type":"boolean"}
+        task: {"type":["string","null"],"description":"What the person wrote instead of the task of a built-in helper"}
         archive_suggested: {"type":"boolean"}
         read_selected: {"type":"boolean"}
     TeamStyle:
@@ -8678,7 +8679,7 @@ components:
     TeamState:
       type: object
       additionalProperties: false
-      required: ["generation","head","roles","styles","style","language","choices","history"]
+      required: ["generation","head","roles","styles","style","language","choices","file","history"]
       properties:
         generation: {"type":"integer"}
         head: {"type":["string","null"]}
@@ -8687,7 +8688,8 @@ components:
         style: {"type":"string"}
         language: {"type":"string","enum":["system","en","ru"]}
         choices: {"type":"array","items":{"$ref":"#/components/schemas/CatalystConnection"}}
-        history: {"type":"array","items":{"type":"object","additionalProperties":false,"required":["commit","summary"],"properties":{"commit":{"type":"string"},"summary":{"type":"string"},"action":{"type":["string","null"],"description":"What the change did (role, temporary, local, select, style, reset, restore, import, package, publish); null for an entry of another kind"},"at":{"type":["integer","null"],"description":"Commit time, Unix seconds; null when the settings store cannot be read"}}}}
+        file: {"type":"string","description":"The own helpers and the rewritten tasks as one file; the change file takes it back"}
+        history: {"type":"array","items":{"type":"object","additionalProperties":false,"required":["commit","summary"],"properties":{"commit":{"type":"string"},"summary":{"type":"string"},"action":{"type":["string","null"],"description":"What the change did (role, temporary, local, select, style, reset, restore, import, package, publish, task, remove, file); null for an entry of another kind"},"at":{"type":["integer","null"],"description":"Commit time, Unix seconds; null when the settings store cannot be read"}}}}
     TeamLocalChange:
       type: object
       additionalProperties: false
@@ -8762,6 +8764,27 @@ components:
             action: {"type":"string","enum":["package"]}
             generation: {type: integer, minimum: 0}
             data: {"type":"object","additionalProperties":false,"required":["pin"],"properties":{"pin":{"type":"object","additionalProperties":false,"required":["url","commit","path","sha256"],"properties":{"url":{"type":"string"},"commit":{"type":"string"},"path":{"type":"string"},"sha256":{"type":"string"}}}}}
+        - type: object
+          additionalProperties: false
+          required: [action, generation, data]
+          properties:
+            action: {"type":"string","enum":["task"]}
+            generation: {type: integer, minimum: 0}
+            data: {"type":"object","additionalProperties":false,"required":["id","task"],"properties":{"id":{"type":"string","description":"A built-in helper"},"task":{"type":["string","null"],"maxLength":600,"description":"What it should do, in the words of the person; null returns the task it came with"}}}
+        - type: object
+          additionalProperties: false
+          required: [action, generation, data]
+          properties:
+            action: {"type":"string","enum":["remove"]}
+            generation: {type: integer, minimum: 0}
+            data: {"type":"object","additionalProperties":false,"required":["id"],"properties":{"id":{"type":"string","description":"One of the own helpers"}}}
+        - type: object
+          additionalProperties: false
+          required: [action, generation, data]
+          properties:
+            action: {"type":"string","enum":["file"]}
+            generation: {type: integer, minimum: 0}
+            data: {"type":"object","additionalProperties":false,"required":["file"],"properties":{"file":{"type":"string","description":"A text of TeamState.file: the own helpers and the rewritten tasks become those of the file"}}}
     TeamPreview:
       type: object
       additionalProperties: false
@@ -8771,7 +8794,7 @@ components:
         fingerprint: {"type":"string"}
         generation: {"type":"integer"}
         summary: {"type":"string"}
-        action: {"type":"string","description":"The change: role, temporary, local, select, style, reset, restore, import, package or publish"}
+        action: {"type":"string","description":"The change: role, temporary, local, select, style, reset, restore, import, package, publish, task, remove or file"}
         before: {"type":"object","additionalProperties":{"type":"string"}}
         files: {"type":"object","additionalProperties":{"type":"string"}}
         matches: {"type":"array","items":{"type":"string"}}
@@ -8800,12 +8823,12 @@ components:
       properties:
         changes:
           type: array
-          description: "Roles, styles and pins by id, then preferences; only changed fields. tools and sources compare as sets"
+          description: "Roles, rewritten tasks, styles and pins by id, then preferences; only changed fields. tools and sources compare as sets"
           items:
             type: object
             required: [section, id, change, previous, fields]
             properties:
-              section: { type: string, enum: [roles, styles, pins, preferences] }
+              section: { type: string, enum: [roles, tasks, styles, pins, preferences] }
               id: { type: string }
               change: { type: string, enum: [added, removed, changed, renamed] }
               previous: { type: [string, "null"], description: "The old id of a renamed entry" }

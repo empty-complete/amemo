@@ -32,7 +32,7 @@ def register(runtime):
     )
 
 
-ROLE_TEXT = 4000    # bytes kept for the own instructions of a role (its prompt) on an API key
+ROLE_TEXT = 5000    # bytes kept for the own instructions of a role (its prompt, 2400 characters) on an API key
 
 # the roles of the comparison answer through compare; these built-in roles are inner steps of research and of the
 # ontology wizard and have no answer of their own to a person: «$» does not offer them
@@ -53,6 +53,16 @@ def filter_inputs(role, inputs):
     return result
 
 
+def told(config, key) -> str:
+    return registry.told(config.get("tasks", {}).get(key))
+
+
+def room(conn, owner) -> str:
+    """As many spaces as the longest rewritten task takes: a question to a key leaves room for it."""
+    tasks = registry.config_for(conn, owner).get("tasks", {}).values()
+    return " " * max((len(registry.told(t).encode()) for t in tasks), default=0)
+
+
 def pin(conn, runtime, owner, context, intent, snap):
     if intent not in runtime.dialogue_intents:
         return
@@ -69,7 +79,7 @@ def pin(conn, runtime, owner, context, intent, snap):
         raise Refused("invalid_language")
     style = styles.prompt({**config, "language": language})
     instructions = {
-        step.kind: runtime.steps[step.kind].instruction
+        step.kind: runtime.steps[step.kind].instruction + told(config, runtime.steps[step.kind].role)
         for step in runtime.intents[intent](snap)
         if step.kind in runtime.steps
     }
@@ -83,6 +93,7 @@ def pin(conn, runtime, owner, context, intent, snap):
             if key in INNER or key not in registry.factory():
                 raise Refused("role_unavailable", 409)
             role = {**registry.factory()[key], "sources": ["selection", "draft", "document"], "tools": []}
+            role["instruction"] += told(config, key)
             snap["team"].update(role=role, binding=None, tools=[])
             snap["team"]["labels"] = {r: v["alias"] for r, v in registry.role_states(conn, owner).items() if v["alias"]}
             return
@@ -91,8 +102,8 @@ def pin(conn, runtime, owner, context, intent, snap):
             "WHERE owner=%s AND role_id=%s FOR UPDATE",
             (owner, key),
         ).fetchone()
-        if not record or record[0] or not record[1] or record[3] or record[4]:
-            raise Refused("local_assignment_required", 403)
+        if not record or record[0] or record[3] or record[4]:
+            raise Refused("role_unavailable", 409)
         role = record[2] or config["roles"].get(key)
         if role is None:
             raise Refused("role_unavailable", 409)
@@ -101,6 +112,7 @@ def pin(conn, runtime, owner, context, intent, snap):
         )
         if role["model"] == "inherit":
             role = {**role, "model": config.get("model_policy", "inherit")}
+        # without a model of its own it answers on the connections of the team, as a built-in one does
         snap["team"].update(role=role, binding=record[1], tools=tools)
     snap["team"]["labels"] = {r: v["alias"] for r, v in registry.role_states(conn, owner).items() if v["alias"]}
 

@@ -441,8 +441,10 @@ def register(registry, *, connections=tariffs.candidates, store=None):
         # whole records cut to the budget as in a question (orchestrator.fitted), after the consent check above, so
         # the consent still names the selection as chosen
         from . import resources
+        from .team import runtime
 
-        instructions = [registry.steps[k].instruction for k in ("dialectician", "research_review")]
+        own = runtime.room(conn, owner)
+        instructions = [registry.steps[k].instruction + own for k in ("dialectician", "research_review")]
         inputs, cut = orchestrator.fit(snap["inputs"], orchestrator.budget(resources.settings(conn, owner), chosen,
                                                                            instructions))
         if cut:

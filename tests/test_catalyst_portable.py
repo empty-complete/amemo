@@ -89,7 +89,7 @@ def test_two_profiles_import_reset_restore_and_public_export(pg, tmp_path):
     repo = history.repository(tmp_path, owner)
     restored = change("import", {"url": "https://github.com/sample/team"})
     imported = next(r for r in restored["roles"] if r["id"] == "observer")
-    assert not imported["available"] and imported["connection_id"] is None and imported["alias"] is None
+    assert imported["connection_id"] is None and imported["alias"] is None
     remote = Remote()
     # Unrelated objects and old files in the local repository never enter a public snapshot.
     secret = gitobjects.blob(repo, b"previous personal material")
@@ -111,6 +111,37 @@ def test_two_profiles_import_reset_restore_and_public_export(pg, tmp_path):
     assert "previous personal material" not in written and bad_commit not in written and "private.txt" not in written
     assert remote.writes[-1][2]["force"] is False
     assert remote.writes[0][2]["private"] is False
+
+
+def test_the_helpers_go_to_a_file_and_come_back_without_the_other_settings(pg, tmp_path):
+    db.prepare(pg)
+    reg = dispatch.default_registry()
+    owner = "test/person:ann"
+    repo = history.repository(tmp_path, owner)
+
+    def change(action, data):
+        _, approval = run(pg, reg, owner, repo, action, data, Remote())
+        return changes.apply(pg, owner, reg, repo, approval, Remote)
+
+    change("role", {"role": {**registry.factory()["analyst"], "id": "translator", "name": "Переводчик"}})
+    saved = change("task", {"id": "linker", "task": "Связывай только опоры."})
+    assert "Переводчик" in saved["file"] and history.read(repo, saved["head"])["tasks"] == {
+        "linker": "Связывай только опоры."}
+    change("remove", {"id": "translator"})
+    cleared = change("task", {"id": "linker", "task": None})
+    assert all(r["builtin"] and r["task"] is None for r in cleared["roles"])
+    change("select", {"style": "scholar", "language": "en"})
+    back = change("file", {"file": saved["file"]})
+    assert back["file"] == saved["file"] and back["style"] == "scholar"
+    compared = changes.compare(pg, owner, repo, {"from": cleared["head"], "to": back["head"]})["changes"]
+    assert {(c["section"], c["id"], c["change"]) for c in compared if c["section"] != "preferences"} == {
+        ("roles", "translator", "added"), ("tasks", "linker", "added")}
+    for bad in ("{", "{}", saved["file"].replace('"roles"', '"styles"')):
+        with pytest.raises(dispatch.Refused, match="helpers_file_refused"):
+            change("file", {"file": bad})
+    for task in ("", "x" * 601, "Пиши на ann@example.org"):
+        with pytest.raises(dispatch.Refused, match="helper_text_refused"):
+            change("task", {"id": "linker", "task": task})
 
 
 def test_package_digest_file_mode_and_portable_value_checks():

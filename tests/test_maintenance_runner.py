@@ -643,6 +643,22 @@ def test_links_once_a_week_hold_only_the_passes_nobody_asked_for(kb, monkeypatch
     assert [c["role"] for c in spawn.seen] == ["linker", "reviewer"]
 
 
+def test_a_switched_off_linker_looks_for_no_links_and_a_rewritten_task_goes_with_its_helper(kb):
+    from amemo.catalyst import resources
+
+    owner = resources.owner_of(kb, runs.owner())
+    kb.execute("INSERT INTO catalyst_team(owner, config) VALUES (%s, %s)",
+               (owner, json.dumps({"tasks": {"linker": "Связывай только опоры."}})))
+    kb.execute("INSERT INTO catalyst_role_state(owner, role_id, archived) VALUES (%s, 'linker', true)", (owner,))
+    out, spawn, _ = go(kb, SAME_CLI)
+    assert out["result"] == "done" and out["linker"]["reason"] == "linker_off"
+    assert [c["role"] for c in spawn.seen] == ["reviewer"]          # the proposals of other agents are still judged
+    assert runs.state(kb)["checkpoint"] is None                     # nothing counts as read
+    kb.execute("UPDATE catalyst_role_state SET archived = false")
+    _, spawn, _ = go(kb, SAME_CLI)
+    assert ["Связывай только опоры." in c["argv"][2] for c in spawn.seen] == [True, False]
+
+
 def test_second_pass_reads_from_checkpoint(kb):
     go(kb, SAME_CLI)
     cp = runs.state(kb)["checkpoint"]
