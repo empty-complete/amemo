@@ -477,8 +477,9 @@ test("a kind without text keeps the sound, closes the strip and lets Done finish
   await screen.findByText("Сохранено");
   expect(document.querySelector(".editor")).toBeNull();
   fireEvent.keyDown(window, { code: "KeyE", ctrlKey: true });
-  await user.click(await screen.findByRole("button", { name: "Все поля" }));
-  await user.click(await screen.findByRole("button", { name: "Исходник" }));
+  await screen.findByRole("button", { name: "Все поля" });
+  expect(screen.queryByRole("button", { name: "Ещё раз" })).toBeNull();
+  fireEvent.keyDown(window, { ctrlKey: true, code: "Backslash" });
   await editor("Исходник записи");
   await screen.findByRole("button", { name: "Ещё раз" });
   expect(recorder).toBe(original);

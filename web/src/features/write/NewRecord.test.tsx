@@ -401,7 +401,7 @@ test("«Исходник» follows the kind until something is typed there", asy
   const seen = service();
   const { router } = await renderWithApp(<Page />, "/new");
   await editor();
-  await userEvent.click(screen.getByRole("button", { name: "Исходник" }));
+  fireEvent.keyDown(window, { ctrlKey: true, code: "Backslash" });
   const view = EditorView.findFromDOM(await screen.findByRole("textbox", { name: "Исходник записи" }));
   if (!view) throw new Error("Missing CodeMirror editor");
   const now = () => view.state.doc.toString();
