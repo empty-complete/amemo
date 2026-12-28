@@ -240,18 +240,17 @@ test("смена вида подставляет форму шаблона; св
   const user = userEvent.setup();
   await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
   await user.click(await screen.findByRole("button", { name: "Править" }));
+  await user.click(await screen.findByRole("button", { name: "Все поля" }));
   await user.click(await screen.findByRole("button", { name: "Вид: Заметка. Сменить" }));
   await user.click(await screen.findByRole("button", { name: "Решение" }));
-  expect(await screen.findByLabelText("Действует с")).toBeInTheDocument();
+  expect(await screen.findByLabelText("Действует")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Свойство" }));
   await user.type(screen.getByRole("textbox", { name: "Имя свойства" }), "Срочность{Enter}");
   await user.type(screen.getByRole("textbox", { name: "Срочность" }), "высокая");
-  const kindRow = () =>
-    screen.getByText("Вид", { selector: ".editor__kind > span" }).parentElement as HTMLElement;
-  await user.click(within(kindRow()).getByRole("button", { name: "Исходник" }));
+  await user.click(screen.getByRole("button", { name: "Исходник" }));
   const src = await screen.findByLabelText("Исходник записи");
   await waitFor(() => expect(src).toHaveTextContent("срочность: высокая"));
-  await user.click(within(kindRow()).getByRole("button", { name: "Исходник" }));
+  await user.click(screen.getByRole("button", { name: "Исходник" }));
   expect(await screen.findByRole("textbox", { name: "Срочность" })).toHaveValue("высокая");
 });
 
@@ -1089,6 +1088,7 @@ async function besideBoris(
   };
   await renderWithApp(<Drawn again={again} editor={editor} />);
   const title = await screen.findByRole("textbox", { name: "Заголовок" });
+  fireEvent.click(await screen.findByRole("button", { name: "Все поля" }));
   const room = (event: string, data: Record<string, unknown>) =>
     act(() => shared.receive(event, { room: "R", ...data }));
   const sets = () => sent.filter((b) => b.type === "room.set").map((b) => [b.key, b.value]);

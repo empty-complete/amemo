@@ -201,18 +201,18 @@ export function useTyped(saved: View | undefined, writing = false): Typed {
   return { ...about, draft, ...standing(draft, saved, around) };
 }
 
-/** The sources of a typed text in the shape of the record's: one that is stored keeps what its check said. */
-function sourcesOf(typed: DraftSource[], stored: View["sources"]): View["sources"] {
+/** A typed source in the shape of the record's: one that is stored keeps what its check said, and one whose words were
+ * changed the name of its file (the draft knows only the id). */
+export function sourceView(typed: DraftSource, stored: View["sources"]): View["sources"][number] {
   const bare = (object: string) => object.replace(/^obj:/, "");
-  return typed.map((x) => {
-    const same = stored.find(
-      (s) =>
-        bare(s.object) === bare(x.object) &&
-        s.object_version === x.object_version &&
-        (s.quote ?? "") === (x.quote ?? ""),
-    );
-    return same ?? ({ ...x, object: bare(x.object), verdict: null } as unknown as View["sources"][number]);
-  });
+  const files = stored.filter((s) => bare(s.object) === bare(typed.object));
+  const same = files.find(
+    (s) => s.object_version === typed.object_version && (s.quote ?? "") === (typed.quote ?? ""),
+  );
+  if (same) return same;
+  const name = typed.object_name ?? files[0]?.object_name;
+  const now = { ...typed, object: bare(typed.object), object_name: name, verdict: null };
+  return now as unknown as View["sources"][number];
 }
 
 const refsIn = (about: unknown): string[] =>
@@ -233,7 +233,7 @@ export function useOverlay(saved: View, { draft, shown }: Typed): View | null {
     const formOf = (kind: string) => forms.data?.find((x) => x.code === kind);
     const payload = packet?.payload ?? (text && typedOver(text, saved.payload, formOf));
     if (!payload) return null;
-    return { payload, sources: text ? sourcesOf(text.sources, saved.sources) : saved.sources };
+    return { payload, sources: text ? text.sources.map((x) => sourceView(x, saved.sources)) : saved.sources };
   }, [draft, shown, packet, forms.data, saved]);
 
   const refs = useMemo(() => refsIn(over?.payload.about), [over]);

@@ -34,7 +34,7 @@ import { takeOwn } from "./arrival";
 import { DraftConflict } from "./DraftConflict";
 import type { Rights } from "./rights";
 import { useTurn } from "./turn";
-import { dropSaid, useOverlay, useTyped } from "./typed";
+import { dropSaid, sourceView, useOverlay, useTyped } from "./typed";
 import { useOwnVersion } from "./useOwnVersion";
 
 type View = components["schemas"]["RecordView"];
@@ -380,7 +380,11 @@ export function useWriting(saved: View, rights: Rights, lang: string) {
   );
 
   /** The text in writing. under: the grey line, which keeps its place under the title. */
-  const editor = (under: ReactNode, onSelection: (value: string, from: number, to: number) => void) =>
+  const editor = (
+    under: ReactNode,
+    onSelection: (value: string, from: number, to: number) => void,
+    onSource: (source: View["sources"][number]) => void,
+  ) =>
     conflict ? (
       <>
         {under}
@@ -439,6 +443,8 @@ export function useWriting(saved: View, rights: Rights, lang: string) {
         // the links may answer after the editor opened (an edit address, a restored draft): saving waits
         waitLabels={async () => knownLabels(await qc.ensureQueryData(q.links(view.ref)))}
         onBodySelection={onSelection}
+        sourceView={(typed) => sourceView(typed, saved.sources)}
+        onSource={onSource}
         recordId={view.ref}
         // the fields the form does not show come from the revision the text began from, as its tags do
         base={(from?.payload ?? saved.payload) as never}

@@ -13,7 +13,13 @@ const near = (m?: string) => m?.match(/«([^»]+)»/)?.[1];
 
 /** Several cards hold the file of a quote (two entries of a list of references with one PDF, literature 5.9 and 6.10):
  * the person says which work it is of. With one card the service takes it itself, and nothing is asked. */
-function WhichDocument({ source, onChange }: { source: DraftSource; onChange: (s: DraftSource) => void }) {
+export function WhichDocument({
+  source,
+  onChange,
+}: {
+  source: DraftSource;
+  onChange: (s: DraftSource) => void;
+}) {
   const { t } = useTranslation();
   const page = source.selectors.find((x) => x.type === "page")?.value;
   // a saved source already names its card; one named in this draft (edition_label) may still be changed
@@ -41,7 +47,23 @@ function WhichDocument({ source, onChange }: { source: DraftSource; onChange: (s
   );
 }
 
-/** Источники в правке: карточки с крестиком; «+ Источник» — Task 7 (SourcePicker). */
+/** What is wrong with a quote, and the words that stand in the file near it: a press takes them. */
+export function SourceIssue({ text, onTake }: { text: string; onTake: (quote: string) => void }) {
+  const { t } = useTranslation();
+  const words = near(text);
+  return (
+    <span className="fielderr" role="alert">
+      {text}
+      {words && (
+        <button type="button" className="addprop" onClick={() => onTake(words)}>
+          {t("pick.take")}
+        </button>
+      )}
+    </span>
+  );
+}
+
+/** Источники новой записи: карточки с крестиком; «+ Источник» — SourcePicker. */
 export function SourcesEditor({
   sources,
   issues,
@@ -81,20 +103,10 @@ export function SourcesEditor({
               {s.object && <DocumentActions id={s.object.replace(/^obj:/, "")} />}
               {s.quote && <q>{s.quote}</q>}
               {issues[i] && (
-                <span className="fielderr" role="alert">
-                  {issues[i]}
-                  {near(issues[i]) && (
-                    <button
-                      type="button"
-                      className="addprop"
-                      onClick={() =>
-                        onChange(sources.map((x, j) => (j === i ? { ...x, quote: near(issues[i]) } : x)))
-                      }
-                    >
-                      {t("pick.take")}
-                    </button>
-                  )}
-                </span>
+                <SourceIssue
+                  text={issues[i]}
+                  onTake={(quote) => onChange(sources.map((x, j) => (j === i ? { ...x, quote } : x)))}
+                />
               )}
             </span>
             <button

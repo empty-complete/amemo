@@ -20,7 +20,7 @@ type Selector = { type: string; value?: unknown; label?: string };
 /** So many lines stand at once, the rest under «Ещё 4 ⌄». */
 const FIRST = 3;
 /** The kinds whose quote is a part of what they say. */
-const QUOTED = new Set(["fact", "parameter", "requirement", "term"]);
+export const QUOTED: ReadonlySet<string> = new Set(["fact", "parameter", "requirement", "term"]);
 const BAD: Record<string, string> = {
   fuzzy: "page.quote_bad",
   not_found: "page.quote_none",
@@ -28,7 +28,10 @@ const BAD: Record<string, string> = {
 };
 
 /** «Паспорт канатной дороги, стр. 3». */
-export function sourceName(s: Source, t: TFunction): string {
+export function sourceName(
+  s: { object: string; object_name?: string | null; selectors?: unknown },
+  t: TFunction,
+): string {
   const places = ((s.selectors ?? []) as Selector[]).map((x) =>
     x.type === "page" ? t("page.page_n", { n: x.label ?? x.value }) : placeText([x], t),
   );
@@ -36,7 +39,7 @@ export function sourceName(s: Source, t: TFunction): string {
 }
 
 /** The words of a record's source: over three lines they are cut. */
-function Quote({ text, was }: { text: string; was?: string }) {
+export function Quote({ text, was }: { text: string; was?: string }) {
   const { t } = useTranslation();
   const [all, setAll] = useState(false);
   const [long, setLong] = useState(false);

@@ -109,32 +109,6 @@
 .rec__done {
   animation: edit-in var(--dur-micro) var(--ease);
 }
-/* Подложка поля выступает за слова на 14 px, не сдвигая их от края строки. */
-.rec .props--edit .v:has(> .fld:only-child) {
-  position: relative;
-  isolation: isolate;
-}
-.rec .props--edit .v:has(> .fld:only-child)::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: 0 calc(-1 * (var(--s-sm) + var(--s-3xs)));
-  border-radius: 6px;
-  background: var(--field-background);
-  box-shadow: inset 0 0 0 1px var(--separator);
-  opacity: 0;
-  transition: opacity var(--dur-micro) var(--ease);
-}
-.rec .props--edit .prop:is(:hover, :focus-within) .v::before {
-  opacity: 1;
-}
-.rec .props--edit .prop .v > .fld:only-child {
-  padding-inline: 0;
-  background: transparent;
-}
-.rec .props--edit .prop:not([data-invalid]) .v > .fld:only-child {
-  border: 0;
-}
 @keyframes edit-in {
   from {
     opacity: 0;
@@ -145,9 +119,6 @@
   .rec .editor__foot,
   .rec__done {
     animation: none;
-  }
-  .rec .props--edit .v:has(> .fld:only-child)::before {
-    transition: none;
   }
 }
 
@@ -248,10 +219,10 @@ textarea.fld {
   line-height: 1.5;
 }
 /* «Суть» — строка свойств: поле растёт по тексту, без рамки, пока не в фокусе */
-.prop--gist {
+.prop:has(.fld--gist) {
   align-items: start;
 }
-.prop--gist .k {
+.prop:has(.fld--gist) .k {
   min-height: 32px;
 }
 .fld.fld--gist {
@@ -266,6 +237,25 @@ textarea.fld {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--s-2xs);
+}
+/* an empty day says what it is for, until one types it */
+.dayfld {
+  position: relative;
+  display: inline-flex;
+}
+.dayfld[data-ph]:not(:focus-within) > .fld::-webkit-datetime-edit {
+  color: transparent;
+}
+.dayfld[data-ph]:not(:focus-within)::after {
+  content: attr(data-ph);
+  position: absolute;
+  inset: 0 2rem 0 0.625rem;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  color: var(--field-placeholder);
+  white-space: nowrap;
+  pointer-events: none;
 }
 /* a long chip shortens inside the row, its cross stays in reach */
 .refs {
@@ -318,6 +308,190 @@ textarea.fld {
 }
 .addprop:focus-visible {
   outline: 2px solid var(--focus);
+}
+
+/* A stored record is written where it is read: the value, the text and each row stand as in reading (record/page.css).
+   The value and the text have no ground of their own; a field in a row is 28 px in a row of 32 */
+.rec .editor {
+  gap: 0;
+}
+.rec .bodyedit {
+  margin-top: calc(1.25rem + var(--turn-lead, 0px));
+}
+.rec .rec__value ~ .bodyedit {
+  margin-top: calc(0.5rem + var(--turn-lead, 0px));
+}
+.rec .editor .rec__lead {
+  margin-top: 1.25rem;
+}
+.rec .cm.cm--edit .cm-content {
+  min-height: var(--t-text-line);
+}
+.rec__value > input,
+.fld.fld--text {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  field-sizing: content;
+}
+.rec__value > input {
+  max-width: 100%;
+  min-width: 6rem;
+}
+.rec__value > input.rec__condition {
+  color: var(--muted);
+  font-size: var(--t-text);
+  line-height: var(--t-text-line);
+}
+.fld.fld--text {
+  display: block;
+  resize: none;
+  font-size: var(--t-text);
+  line-height: var(--t-text-line);
+}
+.rec__value > input:focus-visible,
+.fld.fld--text:focus-visible {
+  outline: 0;
+}
+.facts--edit .facts__row > dd {
+  align-items: center;
+  gap: var(--s-2xs) var(--s-xs);
+  margin-left: -0.625rem;
+  padding-block: 2px;
+}
+.facts--edit .fld:not(.fld--inline, .unit, .num) {
+  flex: 1;
+  width: 100%;
+}
+.facts--edit :is(.fld, .kindbtn),
+.facts--edit .refs {
+  box-sizing: border-box;
+  min-height: 1.75rem;
+  padding: 0 0.5625rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--field-background);
+}
+.facts--edit .fld:not(textarea) {
+  height: 1.75rem;
+}
+.facts--edit .refs {
+  display: flex;
+  flex: 1;
+  gap: 2px var(--s-2xs);
+  padding: 1px 2px;
+}
+.facts--edit .refs:focus-within {
+  outline: 2px solid var(--focus);
+}
+.facts--edit .refs .fld--inline {
+  flex: 1;
+  width: auto;
+  min-width: 5rem;
+  height: 1.5rem;
+  min-height: 0;
+  padding: 0 0.4375rem;
+  border: 0;
+  background: none;
+  outline: 0;
+}
+.facts--edit .dayfld {
+  flex: 1;
+}
+.facts--edit .kindbtn {
+  justify-content: space-between;
+  width: 100%;
+  font: inherit;
+}
+.facts--edit [data-invalid] .fld,
+.facts--edit [data-invalid] .refs {
+  border-color: var(--danger);
+}
+/* the row goes on from the filled ones to «Все поля»: no field moves when it opens */
+.facts--edit + .unfold > .unfold__in > .facts,
+.rec .unfold .facts + .facts {
+  margin-top: 0;
+}
+.rec .unfold .editor__kind {
+  margin-top: var(--s-xs);
+}
+.facts--source {
+  margin-top: 0;
+}
+.rec__quote ~ .facts--source {
+  margin-top: 0.5rem;
+}
+.srcfld {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+.srcfld__go {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  text-align: start;
+  cursor: pointer;
+}
+.facts--edit .srcfld > .srcfld__go {
+  padding-right: 0.375rem;
+}
+.srcfld__go > span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* the cross stands before the arrow */
+.srcfld__go > svg {
+  flex: none;
+  margin-left: 1.5rem;
+  color: var(--muted);
+}
+.srcfld__off {
+  position: absolute;
+  top: 0.125rem;
+  right: 1.625rem;
+  width: 1.5rem;
+  height: 1.5rem;
+}
+.rec[data-room="phone"] .facts--edit :is(.fld:not(textarea, .fld--inline), .kindbtn, .refs) {
+  min-height: 2.5rem;
+}
+.rec[data-room="phone"] .facts--edit .refs {
+  padding: 5px;
+}
+.rec[data-room="phone"] .facts--edit .refs > .pill {
+  min-height: 1.75rem;
+}
+.rec[data-room="phone"] .facts--edit .facts__row > dd {
+  padding-block: 2px;
+}
+.rec[data-room="phone"] .srcfld__off {
+  top: 0.5rem;
+}
+/* on a phone the source has the whole width, and no word before it */
+.rec[data-room="phone"] .facts--source > .facts__row {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.rec[data-room="phone"] .facts--source .facts__row > dt {
+  grid-column: 2;
+}
+.rec[data-room="phone"] .facts--source .facts__row > dt > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.rec[data-room="phone"] .facts--source .facts__row > dd {
+  grid-row: 1;
+  margin-left: 0;
 }
 
 .bodyedit {

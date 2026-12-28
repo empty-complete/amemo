@@ -446,7 +446,8 @@ async function retype(was: string, now: string) {
 }
 async function inSource(user: User, was: string, now: string) {
   await title();
-  await press(user, "Исходник", document.querySelector<HTMLElement>(".editor__kind") ?? undefined);
+  await press(user, "Все поля");
+  await press(user, "Исходник");
   await retype(was, now);
 }
 

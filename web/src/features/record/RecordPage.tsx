@@ -175,7 +175,7 @@ function Note({ view: saved }: { view: View }) {
       }
     >
       {writing.writing ? (
-        writing.editor(meta, context.onTyped)
+        writing.editor(meta, context.onTyped, (source) => open({ is: "source", source }))
       ) : (
         <>
           <RecordTitle view={view} id="rec-title" />

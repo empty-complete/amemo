@@ -92,6 +92,7 @@ for (const ended of [false, true])
 test("правка: «Суть» и текст; правая кнопка на выделении — меню оформления", async ({ page }) => {
   await page.goto(`./atom/${N1}`);
   await pencil(page).click();
+  await page.getByRole("button", { name: "Все поля" }).click();
   await page.getByRole("textbox", { name: "Суть" }).fill("Растяжки проверять после каждого шторма");
   const body = page.getByRole("textbox", { name: "Текст записи" });
   await setEditorText(body, "проверить растяжки");

@@ -56,6 +56,17 @@ export interface DraftSource {
   selectors: { type: string; value: string; label?: string }[];
   quote?: string | null;
 }
+/** A link typed in the session of a text: incoming, when it goes from the other record to this one. */
+export interface Tie {
+  rel: string;
+  incoming?: true;
+  other: { ref: string; label: string; kind: string };
+}
+/** A link of the base that goes with the end of the session (POST /links/{id}/withdraw). */
+export interface Untied {
+  id: string;
+  ref: string;
+}
 export interface Draft {
   kind: string;
   target: "atom" | "entity";
@@ -86,6 +97,10 @@ export interface Draft {
   /** Links the kind asks for (Template.links) and a preset one such as `answers`: rel → the records picked. Only
    * new links are sent; an existing link is withdrawn in link review. */
   links?: Record<string, string[]>;
+  /** A stored record: links added on its page in this session. They go out with the text, or alone. */
+  ties?: Tie[];
+  /** A stored record: links of the base taken away on its page in this session. */
+  untied?: Untied[];
   /** What was pasted into the text (pasted.ts): the places of these pieces go with the save. */
   pasted?: string[];
   /** A new record: the key of the draft this one was put beside (drafts.saveBeside); not sent. */
@@ -145,6 +160,31 @@ export function typedSlots(d: Draft, lang: string = i18n.language): Draft["slots
 export const NEW_REF = "@n0";
 /** The key of a [[label]] in Draft.wiki. */
 export const wikiKey = (label: string) => label.trim().toLowerCase();
+
+/** The rows the page of every record has under its text (record/Facts.tsx). A kind may not ask for them in its form:
+ * they are edited in their places all the same, and the service takes them on any atom. */
+const PAGE: FormField[] = [
+  { key: "valid_from", path: "valid_from", type: "date", label: {} },
+  { key: "aliases", path: "aliases", type: "tags", label: {} },
+  { key: "codes", path: "codes", type: "tags", label: {} },
+  { key: "tags", path: "tags", type: "tags", label: {} },
+];
+/** The kinds that are about one value: it stands large over the text. */
+export const VALUED: ReadonlySet<string> = new Set(["fact", "parameter"]);
+const VALUE: FormField = { key: "value", path: "content.values", type: "quantity", label: {} };
+
+/** The fields of a record of this kind: those of its form, and those of its page the form does not name. */
+export function fieldsOf(t: Template | undefined): FormField[] {
+  if (!t) return [];
+  const paths = new Set(t.form.map((f) => f.path));
+  const valued = t.form.some((f) => f.path.startsWith("content.values"));
+  return [
+    ...t.form,
+    ...(VALUED.has(t.code) && !valued ? [VALUE] : []),
+    ...PAGE.filter((f) => !paths.has(f.path)),
+  ];
+}
+
 const propIn = (path: string) => path.match(/\[property=([^\]]+)\]/)?.[1] ?? null;
 const propOf = (f: FormField) => propIn(f.path) ?? f.key;
 
@@ -288,7 +328,9 @@ export function toProposal(
   if (!textless || base.kind !== d.kind)
     putText(payload, "body", textless ? "" : d.body, lang, d.slots?.body);
   // без шаблона (ещё не загрузился) простые ключи — это и есть пути в теле: about, tags, valid_from
-  const form = t?.form ?? Object.keys(d.values).map((k) => ({ key: k, path: k, type: "text" }) as FormField);
+  const form = t
+    ? fieldsOf(t)
+    : Object.keys(d.values).map((k) => ({ key: k, path: k, type: "text" }) as FormField);
   // a field that stands as the stored record fills it is not touched: the record may have more than the form shows
   const stored = opts.base ? fromPayload(opts.base, t, d.target, lang, d.slots) : null;
   const shown: Draft["values"] = stored?.values ?? {};
@@ -363,6 +405,9 @@ export function toProposal(
     .concat(
       Object.entries(d.links ?? {}).flatMap(([rel, refs]) =>
         refs.filter((dst) => dst !== src).map((dst) => ({ src, dst, rel })),
+      ),
+      (d.ties ?? []).map(({ rel, incoming, other }) =>
+        incoming ? { src: other.ref, dst: src, rel } : { src, dst: other.ref, rel },
       ),
     );
   // record_id в /submit — UUID записи без приставки atm:/ent: (контракт 4a)
@@ -444,7 +489,7 @@ export function issuesToFields(issues: CheckIssue[], t: Template | undefined): F
     const p = i.path ?? "";
     const text = issueText(i);
     const src = p.match(/^sources\[(\d+)\]/);
-    const field = t?.form.find(
+    const field = fieldsOf(t).find(
       (f) =>
         p === f.path ||
         p.startsWith(f.path) ||
@@ -491,7 +536,7 @@ export function fromPayload(
       ] as const
     ).filter(([, v]) => v),
   ) as Draft["slots"];
-  for (const f of t?.form ?? []) {
+  for (const f of fieldsOf(t)) {
     if (f.path.startsWith("content.values")) {
       const vals = ((p.content as { values?: Quantity[] } | undefined)?.values ?? []) as Quantity[];
       const want = f.property ?? propIn(f.path);
