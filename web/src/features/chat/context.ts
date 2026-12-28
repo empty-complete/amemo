@@ -152,6 +152,10 @@ export function selectedOf(owner: string, most: number): string | undefined {
 export function spendSelected(owner: string) {
   for (const entry of visible(owner)) spent.add(entry);
 }
+/** The text has moved under a selection, and `to` is made of it now: what went with a question stays gone. */
+export function moveSelected(from: Entry, to: Entry) {
+  if (spent.has(from)) spent.add(to);
+}
 /** The question that took them is back in the field, and they wait for it again. */
 export function returnSelected(owner: string) {
   for (const entry of visible(owner)) spent.delete(entry);

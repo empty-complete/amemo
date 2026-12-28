@@ -89,7 +89,7 @@ export interface RecordEditorProps {
   initial: Draft;
   /** A stored record. Without it the editor asks «Выйти без записи?», as for a new one. */
   session?: EditorSession;
-  onBodySelection?: (text: string, from: number, to: number) => void;
+  onBodySelection?: (text: string, from: number, to: number, anew: boolean) => void;
   crystal?: string | null;
   /** Новая запись сменила вид: true — вид открыт своей формой (отклонение), черновик не меняется. */
   onKind?: (code: string, draft: Draft) => boolean;

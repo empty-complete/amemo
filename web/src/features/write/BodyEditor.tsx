@@ -157,7 +157,8 @@ const BodyEditor = forwardRef<
     label: string;
     placeholder: string;
     suggest: Suggest;
-    onSelection?: (text: string, from: number, to: number) => void;
+    /** anew: the person selects. Else the text has changed around a selection that stands: another person types. */
+    onSelection?: (text: string, from: number, to: number, anew: boolean) => void;
     onSubmit?: () => void;
     /** Правая кнопка на выделении — меню оформления в точке щелчка; без выделения — меню браузера. */
     onMenu?: (at: { x: number; y: number }) => void;
@@ -263,7 +264,7 @@ const BodyEditor = forwardRef<
           EditorView.updateListener.of((u) => {
             if ((u.selectionSet || u.docChanged) && live.current.onSelection) {
               const { from, to } = u.state.selection.main;
-              live.current.onSelection(u.state.doc.toString(), from, to);
+              live.current.onSelection(u.state.doc.toString(), from, to, u.selectionSet);
             }
             for (const tr of u.transactions) {
               if (tr.isUserEvent("delete.cut")) {

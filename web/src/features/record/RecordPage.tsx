@@ -31,6 +31,7 @@ import { useCopy } from "../../ui/useCopy";
 import {
   type Entry,
   launchContext,
+  moveSelected,
   ownerKey,
   type Source,
   selectionRange,
@@ -802,7 +803,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     [uuid, view.crystal, view.revision, view.revision_id],
   );
   const pick = useCallback(
-    (place: TextPlace | null, unsaved: string) => {
+    (place: TextPlace | null, unsaved: string, anew = true) => {
       const entry: Entry | null = unsaved
         ? { kind: "draft", atom: uuid, quote: unsaved }
         : place && noteSource
@@ -812,7 +813,12 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
               title: label || undefined,
             }
           : null;
-      setPicked(entry ? { key: contextKey, entry } : null);
+      setPicked((was) => {
+        // a letter of another person selects nothing: what was dropped stays so, and what went with a question too
+        if (!entry || (!anew && !was)) return null;
+        if (!anew && was) moveSelected(was.entry, entry);
+        return { key: contextKey, entry };
+      });
     },
     [contextKey, uuid, noteSource, label],
   );
@@ -1179,13 +1185,13 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                 labels={knownLabels(links.data)}
                 // the links may answer after the editor opened (an edit address, a restored draft): saving waits
                 waitLabels={async () => knownLabels(await qc.ensureQueryData(q.links(view.ref)))}
-                onBodySelection={(value, from, to) => {
+                onBodySelection={(value, from, to, anew) => {
                   const range = selectionRange(value, from, to);
                   // the text field holds the whole text; one with a description of its own, the body alone
                   const stored = ownDescription(p) ? { ...p, description: null } : p;
                   const same = value === wholeText(stored, lang);
                   const place = range && same ? placeOf(wholePieces(stored, lang), range) : null;
-                  pick(place, place ? "" : (range?.quote ?? ""));
+                  pick(place, place ? "" : (range?.quote ?? ""), anew);
                 }}
                 recordId={view.ref}
                 // the fields the form does not show come from the revision the text began from, as its tags do
