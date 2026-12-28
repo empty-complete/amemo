@@ -59,7 +59,7 @@ const offGrid = (sheet: Locator, finished: boolean) =>
     const tail = page.querySelector(".setitem:has(.setitem__act > .button) .setitem__menu");
     const beside = tail && box(tail).width > 0 && (box(page).width >= 480 || tail.closest("[data-short]"));
     const controlEdge =
-      beside && tail.parentElement
+      tail && beside && tail.parentElement
         ? box(tail).left - Number.parseFloat(getComputedStyle(tail.parentElement).columnGap)
         : edge;
     for (const row of all(page, ".setgroup__rows > .settings__row, .setlist > li")) {
