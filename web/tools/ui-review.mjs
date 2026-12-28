@@ -20,6 +20,7 @@ import { atWidths, newsScene } from "./news-scenes.mjs";
 import noteScenes from "./note-scenes.mjs";
 import recordScenes from "./record-scenes.mjs";
 import talkScenes, { only as talkOnly } from "./talk-scenes.mjs";
+import voiceScenes from "./voice-scenes.mjs";
 import windowScenes from "./window-scenes.mjs";
 
 const base = (process.argv[2] ?? "http://127.0.0.1:8770").replace(/\/$/, "");
@@ -8098,6 +8099,7 @@ for (const name of Object.keys(windows))
 Object.assign(scenes, windows);
 // what Catalyst does at the words of a note (note-scenes.mjs)
 Object.assign(scenes, noteScenes({ t, open, shot, box, find, json, versionRows }));
+Object.assign(scenes, voiceScenes({ t, open, shot, find, json, fxSpeech, fxCatalyst }));
 // the talk with Catalyst in every state (talk-scenes.mjs)
 Object.assign(scenes, talkScenes({ t, open, openMenu, shot, box, find, json, phone }));
 Object.assign(ONLY, talkOnly);
