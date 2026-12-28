@@ -1116,7 +1116,7 @@ class _Apply:
         page.rev_taken.add(local)
         body = self.ids.body_in(d["payload"])
         if cards.is_card(body.get("kind"), body) and not (page.ok and record_id in page.new_records):
-            body = _with_own_home(self.conn, self.ids, record_id, wire, local, body)
+            body = _with_own_home(self.conn, self.ids, record_id, d, local, body)
         content_hash = d["content_hash"] if body == d["payload"] else canon.content_hash(body)
         parents = d.get("parents")
         parents = [_uuid(p, "revision.parents") for p in parents] if isinstance(parents, list) else None
@@ -3121,7 +3121,8 @@ def _text_there(conn: psycopg.Connection, ids, record, revision, payload: dict, 
     sent = _sent_form(ids, payload, origin_hash)
     if sent is not None:
         return sent
-    return ids.body_out(cards.without(payload, _own_home(conn, ids, record, revision, payload, origin_hash)))
+    own = _own_home(conn, ids, record, revision, payload, origin_hash)
+    return ids.body_out(cards.without(payload, _written_in(own, revision)))
 
 
 def home_there(conn: psycopg.Connection, remote: Remote, record, number: int | None = None) -> list[str]:
@@ -3140,99 +3141,125 @@ def home_there(conn: psycopg.Connection, remote: Remote, record, number: int | N
 
 # An abstract typed in a new card of the cloud crystal never leaves (cards.wire), and every later text of the card comes
 # from the server without it. It stays in the current text of this copy: a received text is written with the fields only
-# this copy has (_with_own_home), and meta card_home:<record> holds their names for each such revision, so that nobody
-# takes them for the fields of the server.
+# this copy has (_with_own_home). meta card_home:<record> names them for each such revision, {name: the revision here
+# that holds the value}: this very one, or an earlier one while the server's own text stands in its place. So nobody
+# takes them for the fields of the server. Under «next» is what the person left of them in an edit on its way there.
 
 def _own_home_key(record) -> str:
     return f"card_home:{record}"
 
 
-def own_home_said(conn: psycopg.Connection, record, revision) -> dict | None:
-    """{names, of} of a revision written with fields only this copy has; of — the revision here they are taken from."""
+def _said_home(conn: psycopg.Connection, record, revision) -> dict[str, str]:
     row = conn.execute("SELECT value -> %s::text FROM meta WHERE key = %s",
                        (str(revision), _own_home_key(record))).fetchone()
-    return row[0] if row is not None else None
+    return (row[0] if row is not None else None) or {}
 
 
-def _say_own_home(conn: psycopg.Connection, record, revision, names: list[str], of) -> None:
+def _say_own_home(conn: psycopg.Connection, record, revision, said: dict) -> None:
     conn.execute("INSERT INTO meta (key, value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE SET value = meta.value || "
-                 "EXCLUDED.value", (_own_home_key(record), Jsonb({str(revision): {"names": names, "of": str(of)}})))
+                 "EXCLUDED.value", (_own_home_key(record), Jsonb({str(revision): said})))
 
 
-def _own_home(conn: psycopg.Connection, ids, record, revision, payload: dict, origin_hash: str | None) -> list[str]:
-    """Names of the fields of a card revision that only this copy has: all of them in a text that left from here, else
-    those named when it was written here. Not the cite key: every server keeps its own (citekeys.fill)."""
+def _written_in(own: dict[str, str], revision) -> list[str]:
+    """Those of the own fields that stand in the text of this very revision."""
+    return [name for name, holder in own.items() if holder == str(revision)]
+
+
+def own_home_said(conn: psycopg.Connection, record, revision) -> list[str]:
+    """Names of the fields this copy wrote into a text it received: the server never had them."""
+    return _written_in(_said_home(conn, record, revision), revision)
+
+
+def _own_home(conn: psycopg.Connection, ids, record, revision, payload: dict,
+              origin_hash: str | None) -> dict[str, str]:
+    """The fields of a card revision that only this copy has, {name: the revision that holds the value}: all of them in
+    a text that left from here, else those said when it was written here. Not the cite key: every server keeps its own
+    (citekeys.fill)."""
     names = [name for name in cards.home(payload) if name != "citation-key"]
-    if not names or _sent_form(ids, payload, origin_hash) is not None:
-        return names
-    said = own_home_said(conn, record, revision)
-    return [name for name in names if name in said["names"]] if said is not None else []
+    if names and _sent_form(ids, payload, origin_hash) is not None:
+        return dict.fromkeys(names, str(revision))
+    return _said_home(conn, record, revision)
 
 
-def _with_own_home(conn: psycopg.Connection, ids, record, wire, local, body: dict) -> dict:
+def _left_in(conn: psycopg.Connection, record, doc: dict) -> dict[str, str] | None:
+    """What the person left of the own fields in the edit this received revision is; None — it is no such edit. Said
+    under its id once the server has answered (own_home_saved); a revision that comes before the answer is known by its
+    writer and by the number the edit went on from (own_home_left)."""
+    row = conn.execute("SELECT value -> %s::text, value -> 'next' FROM meta WHERE key = %s",
+                       (str(_uuid(doc["id"], "revision.id")), _own_home_key(record))).fetchone()
+    said, coming = row if row is not None else (None, None)
+    if said is not None or coming is None or doc["n"] <= coming["n"]:
+        return said
+    writer = conn.execute("SELECT agent FROM changeset WHERE id = %s", (doc["changeset"],)).fetchone()
+    return coming["own"] if writer is not None and writer[0] == coming["agent"] else None
+
+
+def _with_own_home(conn: psycopg.Connection, ids, record, doc: dict, local, body: dict) -> dict:
     """The text of a card that came from the server, with the fields only this copy has: those of the current text, or
-    those the person left in this very edit (own_home_saved)."""
-    said = own_home_said(conn, record, wire)
-    row = conn.execute("SELECT r.id, r.payload, r.origin_hash FROM atom_revision r WHERE r.id = coalesce(%(r)s::uuid, "
-                       "(SELECT c.id FROM atom_current c WHERE c.atom_id = %(a)s))",
-                       {"a": record, "r": said["of"] if said is not None else None}).fetchone()
-    if row is None:
-        return body
-    names = said["names"] if said is not None else _own_home(conn, ids, record, *row)
-    full = cards.with_own(row[1], body, names)
-    kept = sorted(set(cards.home(full)) - set(cards.home(body)))
-    if kept or said is not None:
-        _say_own_home(conn, record, local, kept, row[0])
-    return full
+    those the person left in this very edit. A field the server sends itself is taken as it came, and the own one is
+    back when the server's goes; one the server sends with the same value is the server's from now on."""
+    left = _left_in(conn, record, doc)
+    own = left
+    if own is None:
+        row = conn.execute("SELECT r.id, r.payload, r.origin_hash FROM atom_current c JOIN atom_revision r "
+                           "ON r.id = c.id WHERE c.atom_id = %s", (record,)).fetchone()
+        own = _own_home(conn, ids, record, *row) if row is not None else {}
+    said: dict[str, str] = {}
+    for name, holder in own.items():
+        row = conn.execute("SELECT payload FROM atom_revision WHERE id = %s", (holder,)).fetchone()
+        if row is None or cards.home_same(row[0], body, [name]):
+            continue
+        full = cards.with_own(row[0], body, [name])
+        said[name] = holder if full == body else str(local)
+        body = full
+    if said or left is not None:
+        _say_own_home(conn, record, local, said)
+    return body
 
 
-def own_home_saved(conn: psycopg.Connection, remote: Remote, proposals: list, result) -> None:
-    """The person saved a card the server knows: of the fields only this copy has, the new text keeps those they left
-    in it, or those of the earlier text they brought back. Said for the revision the server made, before it comes; the
-    exchange beside may have brought it already — then the text here is put right."""
-    from . import search
+def own_home_left(conn: psycopg.Connection, remote: Remote, proposals: list, *, agent: str) -> list[str]:
+    """Before the edits of a person leave: of the fields only this copy has, a card keeps those the person left in its
+    text, or those of the earlier text they bring back. Noted before the request, because the exchange beside may
+    bring the new text before the answer is read, and a stored revision never changes. The records noted — for
+    own_home_saved."""
     from .sync_ids import Ids
-    made = {str(r.get("record_id")): r.get("revision_id") for r in (result.get("records") or [])
-            if isinstance(r, dict)} if isinstance(result, dict) else {}
-    if not made:
-        return
-    ids = Ids(conn, remote.id, remote.crystal)
+    noted = []
     for p in proposals:
         record = _safe_uuid(str(p.get("record_id")).split(":")[-1]) if isinstance(p, dict) else None
-        wire = _safe_uuid(made.get(str(record))) if record is not None else None
-        if wire is None:
+        if record is None or type(p.get("base_revision")) is not int:
             continue
-        back = type(p.get("restore_revision")) is int
+        text, back = p.get("payload"), type(p.get("restore_revision")) is int
+        if isinstance(text, dict) and not cards.is_card(text.get("kind"), text):
+            continue
         row = conn.execute("SELECT id, payload, origin_hash FROM atom_revision WHERE atom_id = %s AND n = %s",
-                           (record, p["restore_revision"] if back else p.get("base_revision"))).fetchone()
+                           (record, p["restore_revision"] if back else p["base_revision"])).fetchone()
         if row is None or not cards.is_card(row[1].get("kind"), row[1]):
             continue
-        names = _own_home(conn, ids, record, *row)
-        if not names and not back:
+        own = _own_home(conn, Ids(conn, remote.id, remote.crystal), record, *row)
+        if not own and not back:
             continue
-        gone = cards.home_gone(names, p["payload"]) if isinstance(p.get("payload"), dict) else []
-        left = [name for name in names if name not in gone]
-        with applying(conn, remote.crystal):
-            # the row apply_batch locks: the page with this revision is either written already or comes after
-            conn.execute("SELECT 1 FROM remote WHERE id = %s FOR UPDATE", (remote.id,))
-            local = ids.revision(record, wire)
-            if local is None:
-                _say_own_home(conn, record, wire, left, row[0])
-                continue
-            text, own_hash, origin_hash = conn.execute("SELECT payload, content_hash, origin_hash FROM atom_revision "
-                                                       "WHERE id = %s", (local,)).fetchone()
-            had = _own_home(conn, ids, record, local, text, origin_hash)
-            if had and own_home_said(conn, record, local) is None:
-                continue                     # a text that left from here: the server answered «the same», no new one
-            body = cards.with_own(row[1], cards.without(text, had), left)
-            if body == text:
-                continue
-            there, now = origin_hash or own_hash, canon.content_hash(body)
-            conn.execute("UPDATE atom_revision SET payload = %s, content_hash = %s, origin_hash = %s WHERE id = %s",
-                         (Jsonb(body), now, there if there != now else None, local))
-            _say_own_home(conn, record, local, left, row[0])
-            records._refresh(conn, "atom", record)
-            search.refresh_record(conn, "atom", record)
+        gone = cards.home_gone(own, text) if isinstance(text, dict) else []
+        _say_own_home(conn, record, "next", {
+            "own": {name: holder for name, holder in own.items() if name not in gone},
+            "agent": agent, "n": _server_n(conn, record, p["base_revision"])[0]})
+        noted.append(str(record))
+    return noted
+
+
+def own_home_saved(conn: psycopg.Connection, noted: list[str], result) -> None:
+    """The edit was answered: what own_home_left noted is now said for the revision the server made, unless the
+    exchange has brought it already. An edit that was refused or got no answer (result None) is forgotten, and the
+    fields stay on the page. Never an error of the edit: the server has it already."""
+    made = {str(r.get("record_id")): r.get("revision_id") for r in (result.get("records") or [])
+            if isinstance(r, dict)} if isinstance(result, dict) else {}
+    for record in noted:
+        wire = _safe_uuid(made.get(record))
+        said = "value" if wire is None else "jsonb_build_object(%(w)s::text, value #> '{next,own}') || value"
+        try:
+            conn.execute(f"UPDATE meta SET value = ({said}) - 'next' WHERE key = %(k)s AND value ? 'next'",
+                         {"w": str(wire), "k": _own_home_key(record)})
+        except psycopg.Error:
+            log.warning("the own fields of the card %s are not noted for its new text", record, exc_info=True)
 
 
 def would_lose(names: list[str]) -> bool:

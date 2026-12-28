@@ -444,12 +444,11 @@ def home_stands(conn, revision, base) -> bool | None:
         "JOIN atom a ON a.id = r.atom_id LEFT JOIN remote m ON m.crystal = a.crystal WHERE r.id = %s",
         (revision,)).fetchone()
     names = [name for name in cards.home(payload) if name != "citation-key"]
-    own = sync.own_home_said(conn, atom_id, revision) if names else None
-    if own is not None:
-        names = [name for name in names if name not in own["names"]]
+    own = sync.own_home_said(conn, atom_id, revision) if names else []
+    names = [name for name in names if name not in own]
     if not names:
         return True
-    if own is None and origin_hash is not None \
+    if not own and origin_hash is not None \
             and not Ids(conn, remote, crystal).same_body(payload, content_hash, None, origin_hash):
         return True                                     # текст ушёл отсюда: эти поля написаны здесь, на сервере их нет
     if base is None:

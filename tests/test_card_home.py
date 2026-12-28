@@ -156,6 +156,33 @@ def test_an_abstract_typed_in_a_new_card_stays_on_its_page_until_the_person_take
     assert own not in outgoing(a) and all("home_removed" not in p for p in submitted(a))
 
 
+def test_an_abstract_of_the_server_stands_over_the_own_one_only_while_it_is_there(two):
+    a, own = two["a"], "Аннотация, набранная в копии"
+    card_id = a.write(card_payload(abstract=own))["records"][0]["record_id"]
+    a.exchange()
+
+    def seen() -> str | None:
+        return a.conn.execute("SELECT payload->'bib'->>'abstract' FROM atom_current WHERE atom_id = %s",
+                              (card_id,)).fetchone()[0]
+
+    page(two, card_id, abstract=ABSTRACT)
+    a.exchange()
+    assert seen() == ABSTRACT
+    edit(a, card_id, title="Отчёт о кронштейнах")                   # an edit from here takes neither of them out
+    assert seen() == ABSTRACT and all("home_removed" not in p for p in submitted(a))
+    page(two, card_id, out=("abstract",))
+    a.exchange()
+    assert seen() == own
+
+    a.transport.cut = True                                          # an edit that never arrived leaves no trace
+    with pytest.raises(sync.SyncError):
+        edit(a, card_id, out=("abstract",))
+    a.transport.cut = False
+    assert a.conn.execute("SELECT value ? 'next' FROM meta WHERE key = 'card_home:' || %s::text",
+                          (card_id,)).fetchone() == (False,)
+    assert seen() == own and own not in outgoing(a)
+
+
 # --- a server of 0.1.0a19 would erase them: nothing leaves ---
 
 def test_an_older_server_gets_no_edit_that_would_erase_the_fields(two, held, monkeypatch):
@@ -246,7 +273,7 @@ def test_a_lost_card_text_with_an_abstract_of_this_copy_comes_back_under_its_id(
             agent=a.agent).revisions[0].revision_id
         a.conn.execute("INSERT INTO sync_known (ref, remote, kind, confirmed) SELECT %s, id, 'revision', false "
                        "FROM remote", (lost,))
-        sync._say_own_home(a.conn, card_id, lost, ["abstract"], lost)
+        sync._say_own_home(a.conn, card_id, lost, {"abstract": str(lost)})
     assert sync.resend_lost(a.conn, a.name, agent=a.agent, transport=a.transport)["failed"] == []
     bib = there(two, card_id)[1]["bib"]
     assert (bib["title"], bib["note"]) == ("Потеряно сервером", NOTE) and "abstract" not in bib

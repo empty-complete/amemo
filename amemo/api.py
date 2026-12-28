@@ -4236,13 +4236,17 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
                     **({"client_key": client_key} if client_key else {})}
             sign_as = None if shared_text else \
                 "author" if typed and alone else "agent" if agent.startswith("model:") else "sender"
-            result = sync.forward(conn, remote, "POST", "/api/v1/submit", body, agent=agent, sign_as=sign_as)
+            # before the request: the exchange beside may bring the new text of a card before its answer is read
+            noted = sync.own_home_left(conn, remote, proposals, agent=agent) if agent.startswith("person:") else []
+            result = None
+            try:
+                result = sync.forward(conn, remote, "POST", "/api/v1/submit", body, agent=agent, sign_as=sign_as)
+            finally:
+                sync.own_home_saved(conn, noted, result)
             # sent from here, also a shared text (not signed): the copy that comes back is still this person's
             if isinstance(result, dict) and result.get("changeset_id"):
                 from . import text_signatures
                 text_signatures.written(conn, _state_id(result["changeset_id"]), "sent")
-            if agent.startswith("person:"):
-                sync.own_home_saved(conn, remote, proposals, result)
             _catch_up(conn, remote, store)
             return result
         with sync.local_writes(conn, remote):
