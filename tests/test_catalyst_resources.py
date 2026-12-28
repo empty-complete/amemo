@@ -73,16 +73,19 @@ def test_the_money_alone_holds_a_key_until_another_number_is_set(pg, bounds, sta
 
 def test_the_update_drops_the_numbers_no_page_asks_for_and_turns_the_second_look_on(pg, migrations_before):
     owner = "base/person:ann"
+    key = {"id": "account", "client": "claude-api", "model": "claude-sonnet-5-5", "effort": "low"}
     with migrations_before("0106_catalyst_numbers.sql"):
         db.prepare(pg)
         pg.execute("INSERT INTO catalyst_settings (owner, policy) VALUES (%s, %s)", (owner, Jsonb(
-            {"cost": 500, "runs": 3, "parallel": 1, "tokens": 9, "calls": 2, "chat_reserve": 5, "mode": "economy"})))
+            {"cost": 500, "runs": 3, "parallel": 1, "tokens": 9, "calls": 2, "chat_reserve": 5, "mode": "economy",
+             "roles": dict.fromkeys(("catalyst", "linker", "reviewer", "verifier", "analyst"), key)})))
         pg.execute("INSERT INTO catalyst_team (owner) VALUES (%s)", (owner,))
         for role in ("reviewer", "verifier", "analyst"):
             pg.execute("INSERT INTO catalyst_role_state (owner, role_id, archived) VALUES (%s, %s, true)",
                        (owner, role))
     db.prepare(pg)
-    # the money and the mode were chosen by hand and stay
-    assert resources.settings(pg, owner) == resources.DEFAULTS | {"cost": 500, "mode": "economy"}
+    # the money and the mode were chosen by hand and stay, and so does a model that its helper still shows
+    assert resources.settings(pg, owner) == resources.DEFAULTS | {
+        "cost": 500, "mode": "economy", "roles": {"analyst": key}}
     # so does a helper switched off by hand; the two without a switch of their own work
     assert pg.execute("SELECT role_id FROM catalyst_role_state WHERE archived").fetchall() == [("analyst",)]
