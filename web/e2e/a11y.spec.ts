@@ -12,8 +12,7 @@ const pages = [
   "./search?q=погрешность",
   "./settings",
   `./atom/${A3}`,
-  `./atom/${A3}?view=source`,
-  `./atom/${A3}?view=agent`,
+  `./atom/${A3}?view=versions`,
   `./atom/${N1}`,
   "./atom/atm:0193b7c2-5e1a-7d40-9f2e-000000000021",
   "./atom/atm:0193b7c2-5e1a-7d40-9f2e-000000000022",
@@ -59,10 +58,27 @@ const opened: [string, string, (p: import("@playwright/test").Page) => Promise<v
     "правка записи",
     `./atom/${N1}`,
     async (p) => {
-      await p.getByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }).click();
+      await p.getByRole("button", { name: "Править", exact: true }).click();
       // the marks of the line with the cursor are on the screen: their colours are checked too
       const text = "## Глава\n\n> Цитата\n\n- **важное**, `код` и [карта](https://example.org)";
       await p.getByRole("textbox", { name: "Текст записи" }).fill(text);
+    },
+  ],
+  [
+    "страница источника рядом с записью",
+    `./atom/${A3}`,
+    async (p) => {
+      await p.getByRole("button", { name: "Руководство_МС-1.pdf, стр. 12" }).click();
+      await p.locator(".beside .textLayer mark.q").first().waitFor();
+    },
+  ],
+  [
+    "«Сведения» рядом с записью",
+    `./atom/${N1}`,
+    async (p) => {
+      await p.getByRole("button", { name: "Ещё", exact: true }).click();
+      await p.getByRole("menuitem", { name: "Сведения" }).click();
+      await p.getByRole("complementary", { name: "Сведения" }).waitFor();
     },
   ],
   [
