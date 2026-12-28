@@ -11,6 +11,7 @@ import { renderWithApp } from "../../test/render";
 import { chooseValue } from "../../test/select";
 import { shownId } from "../settings/identity/api";
 import { AskForm, MyAsks, TeamAsks } from "./Asks";
+import { ConnectDialog } from "./ConnectDialog";
 import ru from "./i18n/ru.json";
 
 const A = ru.team.ask;
@@ -46,6 +47,36 @@ test("«Попросить» sends the name and the message; then «Заявка
   await userEvent.click(screen.getByRole("button", { name: A.do }));
   expect(await screen.findByText(A.sent)).toBeInTheDocument();
   expect(sent).toEqual([{ link: LINK, name: "Вера", note: "Я из лаборатории" }]);
+});
+
+test("closing after a sent access request needs no discard confirmation", async () => {
+  const user = userEvent.setup();
+  const close = vi.fn();
+  server.use(
+    http.post("/api/v1/about/look", () =>
+      HttpResponse.json({
+        crystal: { id: TEAM, name: "Кухня" },
+        about: null,
+        topics: [],
+        records: 5,
+        features: ["ask"],
+        link: LINK,
+      }),
+    ),
+    http.post("/api/v1/asks", () =>
+      HttpResponse.json(asked("0193b7c2-0000-7000-8000-00000000f001", "waiting"), { status: 201 }),
+    ),
+  );
+  await renderWithApp(<ConnectDialog onClose={close} />);
+  await user.click(await screen.findByLabelText(ru.team.link));
+  await user.paste(LINK);
+  await user.type(await screen.findByLabelText(A.note), "О погоде");
+  const send = screen.getByRole("button", { name: A.do });
+  await waitFor(() => expect(send).toBeEnabled());
+  await user.click(send);
+  await screen.findByText(A.sent);
+  await user.keyboard("{Escape}");
+  expect(close).toHaveBeenCalledOnce();
 });
 
 test("a server without «ask» — «Сервер старее.», no button", async () => {

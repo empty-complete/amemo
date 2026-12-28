@@ -257,10 +257,13 @@ test.each([
 
 test("уже подключён — «Уже подключён» и «Открыть»", async () => {
   serve({ ...SEEN, connected: true });
-  await renderWithApp(<ConnectDialog onClose={() => {}} />);
+  const closed = vi.fn();
+  await renderWithApp(<ConnectDialog onClose={closed} />);
   await paste(LINK);
   expect(await screen.findByText(ru.team.already)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: ru.team.open })).toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  expect(closed).toHaveBeenCalledOnce();
 });
 
 const problem = (status: number, code: string, extra: Record<string, unknown> = {}) =>

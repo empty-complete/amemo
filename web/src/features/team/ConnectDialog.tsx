@@ -168,6 +168,7 @@ export function ConnectDialog({
   const initial = moved && offered ? offered : "";
   const [text, setText] = useState(initial);
   const [discard, ask] = useState(false);
+  const [sent, setSent] = useState(false);
   const [code, setCode] = useState("");
   const [waiting, setWaiting] = useState(moved ? null : (offered ?? null));
   const [name, setName] = useState<string | null>(null);
@@ -306,6 +307,7 @@ export function ConnectDialog({
     setFailure(null);
     setBusy(false);
     setPage(null);
+    setSent(false);
     setPaired(null);
     if (step.kind === "seen") setStep({ kind: "ask" });
     const link = splitLink(value);
@@ -391,8 +393,8 @@ export function ConnectDialog({
   const close = () => {
     if (busy) return;
     if (step.kind === "done") return onClose(title);
-    if (!paired && !unfinished && ((text && text !== initial) || code || name !== null || card.about))
-      return ask(true);
+    if (paired || unfinished || sent || seen?.connected || here) return onClose();
+    if ((text && text !== initial) || code || name !== null || card.about) return ask(true);
     onClose();
   };
   /** The crystal becomes the chosen one, and its records stand on the page under the closed windows. */
@@ -592,7 +594,16 @@ export function ConnectDialog({
                   ))}
                 </ul>
               )}
-              {!here && <AskForm link={page.link ?? splitAbout(text) ?? ""} features={page.features} />}
+              {!here && (
+                <AskForm
+                  link={page.link ?? splitAbout(text) ?? ""}
+                  features={page.features}
+                  onSent={() => {
+                    setSent(true);
+                    ask(false);
+                  }}
+                />
+              )}
             </section>
           )}
           {seen && (
