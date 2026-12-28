@@ -198,7 +198,7 @@ def exact_pages(doc, cited: list[dict]) -> dict[int, int]:
     return found
 
 
-def _stands(conn, doc, revision_id: uuid.UUID, object_id, n: int, *, remember=False) -> bool:
+def _stands(conn, doc, revision_id: uuid.UUID, object_id, n: int) -> bool:
     """Все цитаты стоят в новом тексте. Новую страницу запоминаем отдельно от исходной версии записи."""
     rows = conn.execute(
         "SELECT id, position, quote, page, selectors FROM source WHERE atom_revision_id = %s AND object_id = %s "
@@ -207,12 +207,11 @@ def _stands(conn, doc, revision_id: uuid.UUID, object_id, n: int, *, remember=Fa
     cited = [{"position": pos, "quote": quote, "page": page, "selectors": selectors}
              for _, pos, quote, page, selectors in rows]
     found = exact_pages(doc, cited)
-    if remember:
-        for key, pos, *_ in rows:
-            if pos in found:
-                conn.execute("INSERT INTO doc_quote_location (source_id, version, page) VALUES (%s, %s, %s) "
-                             "ON CONFLICT (source_id) DO UPDATE SET version = excluded.version, page = excluded.page "
-                             "WHERE doc_quote_location.version <= excluded.version", (key, n, found[pos]))
+    for key, pos, *_ in rows:
+        if pos in found:
+            conn.execute("INSERT INTO doc_quote_location (source_id, version, page) VALUES (%s, %s, %s) "
+                         "ON CONFLICT (source_id) DO UPDATE SET version = excluded.version, page = excluded.page "
+                         "WHERE doc_quote_location.version <= excluded.version", (key, n, found[pos]))
     return len(found) == len(rows)
 
 
@@ -225,7 +224,7 @@ def settle_changed(conn, object_id: uuid.UUID, n: int) -> int:
             "WHERE ri.reason = 'source_changed' AND ri.state = ANY(%s) AND EXISTS (SELECT 1 FROM source s "
             "WHERE s.atom_revision_id = ri.atom_revision_id AND s.object_id = %s AND s.object_version < %s) "
             f"AND {access.own_sql('a')}", (list(OPEN), object_id, n)).fetchall():
-        if not _stale_sources(conn, "atom", revision_id, texts, remember=True):
+        if not _stale_sources(conn, "atom", revision_id, texts):
             closed += conn.execute("UPDATE review_item SET state = 'obsolete', closed_at = now() WHERE id = %s "
                                    "AND state = ANY(%s)", (item_id, list(OPEN))).rowcount
     return closed
@@ -261,7 +260,7 @@ def on_new_version(conn, object_id: uuid.UUID, n: int, *, agent: str, at: dateti
         {"obj": object_id, "n": n, "closing": list(CLOSING_STATUSES)}).fetchall()
     doc = _version_text(conn, object_id, n) if rows else None
     for record_id, revision_id, old in rows:
-        if _stands(conn, doc, revision_id, object_id, n, remember=True):
+        if _stands(conn, doc, revision_id, object_id, n):
             continue
         item = insert_item(conn, "atom", record_id, revision_id, "source_changed", changeset_id=None,
                            details=source_changed_details([(object_id, old, n)]),
@@ -1010,11 +1009,11 @@ def _removes(own: dict, exact: dict) -> list[str]:
     return sorted(k for k in {*own, *exact} if k not in ("ref", *_OWN_FIELDS) and own.get(k) != exact.get(k))
 
 
-def _stale_sources(conn, t: str, revision_id: uuid.UUID, texts: dict | None = None, *, remember=False) -> list[tuple]:
+def _stale_sources(conn, t: str, revision_id: uuid.UUID, texts: dict | None = None) -> list[tuple]:
     """Источники ревизии на устаревших версиях файлов — строки для source_changed_details (и check._reasons).
     Версия с тем же текстом, что у новейшей (object_text_equal, 6.6), не устарела: вопроса нет (moved-select-5). Нет
     его и у файла, в чьём новейшем тексте стоят все цитаты ревизии (_stands). Источники без цитат не
-    спрашиваются. texts — уже прочитанные тексты новейших версий: один документ — одно чтение."""
+    спрашиваются. Новые страницы неизменных цитат сохраняются. texts — уже прочитанные тексты новейших версий: один документ — одно чтение."""
     texts = {} if texts is None else texts
     root = "coalesce((SELECT e.same_as FROM object_text_equal e WHERE e.digest = {v}.digest), {v}.digest)"
     rows = conn.execute(
@@ -1030,7 +1029,7 @@ def _stale_sources(conn, t: str, revision_id: uuid.UUID, texts: dict | None = No
     for object_id, _, n in rows:
         if (object_id, n) not in texts:
             texts[object_id, n] = _version_text(conn, object_id, n)
-    return [r for r in rows if not _stands(conn, texts[r[0], r[2]], revision_id, r[0], r[2], remember=remember)]
+    return [r for r in rows if not _stands(conn, texts[r[0], r[2]], revision_id, r[0], r[2])]
 
 
 def _carry(conn, t: str, record_id: uuid.UUID, main_id, proposal_id, merged_id, *, agent: str, at) -> None:

@@ -824,7 +824,7 @@ def _reasons(conn, plan: _Plan, rev: records.Revision, duplicate: dict | None = 
         out.append(("audit", {}))
     # под разделяемой блокировкой объектов новых версий не появится: что старое сейчас — старое и при фиксации
     # details — в форме review.source_changed_details, общей с пересмотром при новой версии (разд. 8.8)
-    stale = review._stale_sources(conn, rev.target, rev.revision_id, texts, remember=True)
+    stale = review._stale_sources(conn, rev.target, rev.revision_id, texts)
     if stale:
         out.append(("source_changed", review.source_changed_details(stale)))
     return out

@@ -96,7 +96,8 @@ def test_correcting_a_quote_requires_a_fresh_comparison(kb, store, docs, author)
     assert any(q["reason"] == "semantic" for q in result.queued)
 
 
-def test_moved_quote_and_unquoted_source_need_no_question(kb, store, docs, monkeypatch):
+@pytest.mark.parametrize("upgrade", [False, True])
+def test_moved_quote_and_unquoted_source_need_no_question(kb, store, docs, monkeypatch, upgrade):
     from amemo import api, care, document_list, sources, visibility
 
     v1 = new_version(kb, store, docs, V1)
@@ -109,7 +110,15 @@ def test_moved_quote_and_unquoted_source_need_no_question(kb, store, docs, monke
     new_version(kb, store, docs, V2)
     assert changed(kb, bare["revision_id"]) == []
     monkeypatch.setattr(review, "_version_text", lambda *args: sources.DocText.of(["Предисловие", V1]))
-    assert review.settle_changed(kb, v1.object_id, 2) == 1
+    if upgrade:
+        import uuid
+
+        from amemo.maintenance import old_queue
+
+        with visibility.using([r[0] for r in kb.execute("SELECT id FROM crystal")]):
+            assert old_queue._changed(kb, uuid.UUID(int=0))[0] == 1
+    else:
+        assert review.settle_changed(kb, v1.object_id, 2) == 1
     assert changed(kb, rec.revision_id)[0][0] == "obsolete"
     with visibility.using([r[0] for r in kb.execute("SELECT id FROM crystal")]):
         assert not any(line["code"] == "changed" for line in care.lines(kb))
