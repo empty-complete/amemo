@@ -141,10 +141,14 @@ def text_revision_sql(record: str, n: str, *, service: bool = True) -> str:
     return _text_revision(record, n, "t_r.id", service)
 
 
-def text_hash_sql(record: str, n: str) -> str:
-    """SQL expression: the content hash of the text revision (text_revision_sql), or NULL. Two numbers of one record
-    with an equal hash hold one text: an undo writes the former text as a new revision."""
-    return _text_revision(record, n, "t_r.content_hash")
+def same_text_sql(record: str, n: str, other: str) -> str:
+    """SQL condition: the revision n of the record holds the text of its revision other. A tag rename under either of
+    them is not an edit of the text (text_revision_sql), and neither is that text put back word for word, as it was or
+    with the new tag: an undo writes the former text as a new revision."""
+    return (f"EXISTS (SELECT 1 FROM atom_revision s_r WHERE s_r.atom_id = {record} "
+            f"AND s_r.content_hash = {_text_revision(record, n, 't_r.content_hash')} "
+            f"AND (s_r.n = {other} OR s_r.review_state IN ('none', 'accepted')) "
+            f"AND {text_revision_sql('s_r.atom_id', 's_r.n')} = {text_revision_sql(record, other)})")
 
 
 def text_agent_sql(record: str, n: str) -> str:
@@ -185,15 +189,9 @@ def is_persons(conn: psycopg.Connection, record_id, status: str) -> bool:
 
 
 def text_stands(conn: psycopg.Connection, record_id, n: int) -> bool:
-    """Does the record still hold the text it had at its revision n. A tag rename, before that revision or after it, is
-    not an edit of the text (text_revision_sql), and neither is that text put back word for word: an undo writes the
-    former text as a new revision."""
-    head = text_head(conn, record_id)
-    return head is not None and conn.execute(
-        "SELECT 1 FROM atom_revision r JOIN atom_revision h ON h.content_hash = r.content_hash "
-        "WHERE h.id = %(head)s AND r.atom_id = %(id)s AND (r.id = h.id OR r.review_state IN ('none', 'accepted')) "
-        f"AND {text_revision_sql('r.atom_id', 'r.n')} = {text_revision_sql('%(id)s', '%(n)s')} LIMIT 1",
-        {"head": head[0], "id": record_id, "n": n}).fetchone() is not None
+    """Does the record still hold the text it had at its revision n (same_text_sql)."""
+    return conn.execute(f"SELECT {same_text_sql('c.atom_id', 'c.n', '%(n)s')} FROM atom_current c "
+                        "WHERE c.atom_id = %(id)s", {"id": record_id, "n": n}).fetchone() == (True,)
 
 
 def origin_sql(table: str, record: str) -> str:

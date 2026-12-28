@@ -945,8 +945,8 @@ def undo(conn: psycopg.Connection, merge_id, *, agent: str) -> dict:
                 # тексте есть и слова другой карточки или позднейшая правка, переходят все вопросы
                 carried.questions(conn, a, latest, written.revision_id, since=since if stood else None,
                                   skip=("source_changed",))
-                if review.refutations(conn, [latest]) and not review.refutations(conn, [written.revision_id]):
-                    # пометка была о прежних словах: их сравнят заново, как в _follow
+                if review.refutations(conn, [source, latest]) and not review.refutations(conn, [written.revision_id]):
+                    # пометка была о прежних словах и к этим не перешла: их сравнят заново, как в _follow
                     review.insert_item(conn, "atom", a, written.revision_id, "semantic", changeset_id=None,
                                        details={}, agent=agent, at=at)
                 carried.links(conn, a, (latest, n, now), written.revision_id)

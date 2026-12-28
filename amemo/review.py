@@ -386,13 +386,13 @@ def sure_sql(answer: str) -> str:
 def _answer_sql(record: str, n: str, column: str) -> str:
     """SQL-выражение: column последнего ответа (rf) «подтверждено» или «опровергнуто» о самом тексте записи (её ревизия
     с номером n) или NULL. Переименованный тег, новое оформление и текст, возвращённый слово в слово, — тот же текст
-    (authorship.text_hash_sql). Не в счёт неуверенный ответ, ответ о паре повторов и снятый (undo_of; anew_of — список
+    (authorship.same_text_sql). Не в счёт неуверенный ответ, ответ о паре повторов и снятый (undo_of; anew_of — список
     снятых у пункта, по которому запись сравнят заново: maintenance.old_queue)."""
     return (f"(SELECT {column} FROM verification rf "
             "JOIN review_item ro ON ro.id = rf.review_item_id JOIN atom_revision rr ON rr.id = ro.atom_revision_id "
             f"WHERE ro.record_id = {record} AND ro.reason <> '{DOUBLE}' AND rf.outcome IN ('confirmed', 'refuted') "
             f"AND {sure_sql('rf')} "
-            f"AND {authorship.text_hash_sql('rr.atom_id', 'rr.n')} = {authorship.text_hash_sql(record, n)} "
+            f"AND {authorship.same_text_sql(record, n, 'rr.n')} "
             "AND NOT EXISTS (SELECT 1 FROM review_item ru WHERE ru.record_id = ro.record_id "
             "AND (ru.details->>'undo_of' = rf.id::text OR ru.details->'anew_of' ? rf.id::text)) "
             "ORDER BY rf.created_at DESC, rf.id DESC LIMIT 1)")

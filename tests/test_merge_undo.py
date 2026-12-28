@@ -225,6 +225,23 @@ def test_a_question_asked_after_the_merge_outlives_the_undo(kb, later):
     assert (_asked(kb, a), _asked(kb, b)) == ([("semantic", MODEL)], [])
 
 
+def test_what_a_document_says_otherwise_is_not_lost_with_the_undo(kb):
+    """A tag renamed since the answer is no new text: the mark comes back with the words. After a second time the
+    answer is not found any more, and the words are compared anew."""
+    from amemo import tags
+    a = put(kb, {**OWNER, "summary_plain": {"ru": "Главный инженер проекта."}, "tags": ["t"]})
+    b = put(kb, {**OWNER, "summary_plain": {"ru": "Подписал акт приёмки."}})
+    [revision, at] = kb.execute("SELECT id, now() FROM atom_current WHERE atom_id = %s", (a,)).fetchone()
+    item = review.insert_item(kb, "atom", a, revision, "semantic", changeset_id=None, details={}, agent=MODEL, at=at)
+    review.resolve(kb, item["id"], "refuted", confidence=0.9, agent="model:verifier",
+                   place={"source": 0, "quote": "Главный архитектор проекта."})
+    for old, new, marked, asked in (("t", "u", True, []), ("u", "v", False, [("semantic", PERSON)])):
+        assert tags.rename(kb, old, new, agent=PERSON)["changed"] == 1
+        merges.undo(kb, merges.merge(kb, a, b, agent=PERSON)["id"], agent=PERSON)
+        [now] = kb.execute("SELECT id FROM atom_current WHERE atom_id = %s", (a,)).fetchone()
+        assert (now in review.refutations(kb, [now]), _asked(kb, a)) == (marked, asked)
+
+
 def test_undo_looks_at_the_files_of_both_again(kb, store, docs):
     """The file of the second card got a new version while the card was away; the first card has no such source."""
     note = docs / "Заметки" / "акт.md"
