@@ -361,7 +361,7 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
         <nav className="wz__rail" aria-label={t("steps.label")}>
           <div className="wz__brand">
             <img src="./favicon.svg" alt="" width={28} height={28} />
-            <span>amemo</span>
+            <span className="brand">amemo</span>
             <span className="wz__ver">{defaults.version}</span>
           </div>
           <ol>

@@ -210,7 +210,7 @@ export function PassCard(p: PassCardProps) {
                 <circle cx="16" cy="11" r="4" fill="#1baf7a" />
                 <circle cx="23" cy="18" r="3.2" fill="#eb6834" />
               </svg>
-              <b>amemo</b>
+              <b className="brand">amemo</b>
               <span>PASS CARD</span>
             </div>
             <div className="pcard__facts">

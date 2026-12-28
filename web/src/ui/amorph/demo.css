@@ -38,10 +38,6 @@
   height: var(--am-frame-top);
   padding-inline: var(--am-space-20);
 }
-.amd-word {
-  font-weight: 600;
-  font-size: var(--t-section);
-}
 .amd-search {
   display: flex;
   align-items: center;

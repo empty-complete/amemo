@@ -54,3 +54,14 @@ test("the frame takes no border from the status line: on a phone the line of tro
   expect(where(frame.filter((r) => /(^|[\s;])border/.test(r.body)))).toEqual([]);
   expect(rules.find((r) => r.name === ".sbar--line")?.body).toContain("border-top: 1px solid");
 });
+
+test("the name «amemo» is drawn in one way everywhere", () => {
+  const names = files(".tsx")
+    .filter(({ file }) => !file.endsWith(".test.tsx"))
+    .flatMap(({ file, text }) =>
+      [...text.matchAll(/<\w+([^<>]*)>\s*amemo\s*<\//g)].map(([, how]) => ({ file, how: how ?? "" })),
+    );
+  expect(names.length).toBeGreaterThan(4);
+  const other = names.filter(({ how }) => !/className="[^"]*\bbrand\b/.test(how));
+  expect(other.map(({ file }) => file)).toEqual([]);
+});

@@ -115,7 +115,7 @@ export function Keeper({ place, limits, onChat }: { place: Place; limits: Limits
   const agent = keeper ?? query.data?.agents.find((a) => a.slot === "linker");
   const pass = usePass();
   const activity = query.data?.activity;
-  // The own model answers in the panel only: a refusal of the background work belongs to the agent that does it.
+  // The own model answers in the panel only; a refusal of a pass belongs to the agent that does the pass.
   const passes = ["background_error", "organizing", "reviewing", "reading"].includes(activity?.state ?? "");
   const client = (passes && pass.m?.executors.linker.client) || agent?.client || "";
   const providers = useProviders(open && owner).data?.providers;
