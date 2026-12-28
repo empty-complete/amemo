@@ -358,7 +358,8 @@ const sideways = (page) =>
   page.evaluate(() =>
     [...document.querySelectorAll("*")]
       .filter((el) => {
-        if (el.scrollWidth <= el.clientWidth + 1 || el.clientWidth < 100 || el.matches("input, textarea")) return false;
+        if (el.clientWidth < 100 || el.matches("input, textarea")) return false;
+        if (el.scrollWidth <= el.clientWidth + 1) return false;
         const { overflowX, visibility } = getComputedStyle(el);
         return visibility === "visible" && (overflowX === "auto" || overflowX === "scroll");
       })
