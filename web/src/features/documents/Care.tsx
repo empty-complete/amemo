@@ -17,8 +17,8 @@ import { Waiting } from "../settings/Row";
 import { settingsWindow } from "../settings/store";
 import { useDocumentSettings } from "../settings/useDocumentSettings";
 import { failed, remark } from "../write/submitQueue";
-import { type CareJob, type CareLine, look, type useCare } from "./useCare";
 import { ReadFault } from "./ReadFault";
+import { type CareJob, type CareLine, look, type useCare } from "./useCare";
 import { allRows, askRowsAgain, type DocumentFilter } from "./useDocuments";
 
 const focusCancel = (el: HTMLButtonElement | null) => el?.focus();

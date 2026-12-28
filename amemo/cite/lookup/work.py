@@ -345,5 +345,6 @@ def check_retractions(conn, store, state: Path, *, agent: str, get=None, via: st
             proposals += bool(got["proposal"])
         except Refusal:
             log.info("could not write a retraction mark", exc_info=True)
-    return {"checked": len(dois), "retracted": [str(k) for k in [*hits, *sorted(retained)]], "written": written, "proposals": proposals,
+    shown = [str(k) for k in [*hits, *sorted(retained)]]
+    return {"checked": len(dois), "retracted": shown, "written": written, "proposals": proposals,
             "source": meta["source"], "fetched": meta["fetched"]}
