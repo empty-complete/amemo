@@ -134,6 +134,7 @@ export default function CatalystNotes({
           body: { kind: "again" },
         }),
       );
+      leave(box.current);
       await qc.invalidateQueries({ queryKey: q.record(record).queryKey });
     });
   const notNeeded = (mark: string) =>
