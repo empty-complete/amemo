@@ -580,7 +580,8 @@ export default ({ base, t, open, shot, box, find, json, phone, versionRows, vers
         },
       );
       await open(page, "/ui/records");
-      await page.locator(".record-list .rowgrid").getByText(payload.label.ru, { exact: true }).first().click();
+      const rows = page.locator(".record-list .rowgrid");
+      await rows.getByText(payload.label.ru, { exact: true }).first().click();
       await page.locator("main").getByText(t("page.text_failed")).waitFor();
       await page.getByRole("heading", { name: payload.label.ru, level: 1 }).waitFor();
       await shot(page, "189-record-failed");
