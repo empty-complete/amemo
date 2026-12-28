@@ -180,7 +180,9 @@ test("a local copy asks to turn off the named switch after joining", async () =>
   const copy = await screen.findByRole("switch", { name: ru.team.local_copy });
   await userEvent.click(copy);
   await userEvent.click(screen.getByRole("button", { name: ru.team.connect_do }));
-  expect(await screen.findByRole("alert")).toHaveTextContent(ru.team.local_copy);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Копия уже здесь. Подключите с ней, затем выключите её на странице кристалла.",
+  );
   expect(copy).toBeChecked();
 });
 

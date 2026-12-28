@@ -156,7 +156,7 @@ export function ConnectDialog({
   /** «Подключить» by the key was refused: a new link is the next step, and the window says so */
   refused?: boolean;
   login?: { id: string; name: string };
-  /** the crystal is kept in brief here: «Хранить целиком» is off then */
+  /** the crystal is kept in brief here: the local copy is off */
   brief?: boolean;
 }) {
   const { t } = useTranslation();
@@ -360,7 +360,7 @@ export function ConnectDialog({
     } catch (e) {
       const refusal = e instanceof ApiError ? (e.code ?? "") : "";
       if (refusal === "connect_unfinished") setUnfinished(seen?.name ?? null);
-      // a copy is here: «Хранить целиком» first, «Хранить кратко» after it (far-5)
+      // The existing copy has to stay on while joining (far-5).
       if (refusal === "copy_here") setKeep("full");
       if (OTHER_LINK.includes(refusal)) setStep({ kind: "ask" });
       fail(e);
