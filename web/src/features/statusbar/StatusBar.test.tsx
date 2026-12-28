@@ -294,6 +294,8 @@ test.each(["signed_in", "api_key"])("a sign-in window can be reopened and refres
   const button = win.getByRole("button", { name: "Sign in" });
   await user.click(button);
   await win.findByText("Finish signing in in the open window");
+  await waitFor(() => expect(refreshed).toBe(1));
+  await waitFor(() => expect(button).not.toHaveAttribute("data-pending"));
   await user.click(button);
   const code = await win.findByText("claude /login", { selector: "code" });
   expect(code.parentElement).toHaveTextContent("Run in a terminal: claude /login");
