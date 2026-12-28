@@ -112,6 +112,16 @@ test("адрес виден только внутри ссылки, галочк
   v.destroy();
 });
 
+test("перенос строки в адресе остаётся, сам адрес виден только внутри ссылки", () => {
+  const doc = "[сайт](\nhttps://example.org) рядом";
+  const v = editing(doc, 2);
+  expect(lineText(v, 1)).toBe("сайт");
+  expect(lineText(v, 2)).toBe(" рядом");
+  v.dispatch({ selection: EditorSelection.cursor(2) });
+  expect(lineText(v, 2)).toBe("https://example.org) рядом");
+  v.destroy();
+});
+
 test("скобки скрыты только у ссылки с адресом, черты под словами без адреса нет", () => {
   const v = mount('[сайт](https://example.org "6 м") [слова] [^1]\n- [x] снять');
   expect(lineText(v, 1)).toBe("сайт [слова] [^1]");

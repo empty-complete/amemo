@@ -186,9 +186,12 @@ function preview(view: EditorView): { decorations: DecorationSet; atoms: Decorat
           }
           if (editing(n.from, n.to)) return;
           out.push(hide.range(open.from, open.to));
-          // an address on the next line stays: a plugin may not hide a line break
-          if (end.to <= state.doc.lineAt(close.from).to)
-            out.push(hide.range(close.from, end.to));
+          // Скрываем адрес по строкам: плагин не может убрать перевод строки.
+          for (let at = close.from; at < end.to; ) {
+            const stop = Math.min(end.to, state.doc.lineAt(at).to);
+            if (at < stop) out.push(hide.range(at, stop));
+            at = stop + 1;
+          }
           return;
         }
         if (n.name === "QuoteMark") quoted.add(state.doc.lineAt(n.from).number);
