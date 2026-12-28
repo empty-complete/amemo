@@ -110,6 +110,10 @@ test("rows slide, a number and a line with «Отменить» come, and a pres
   // all the rows are on the screen
   await page.setViewportSize({ width: 1280, height: 1600 });
   const row = page.locator(".record-list .rowgrid__open").first();
+  const tops = () =>
+    page
+      .locator(".record-list .rowgrid__row")
+      .evaluateAll((rows) => rows.map((el) => Math.round(el.getBoundingClientRect().top)));
   const drop = async () => {
     await speed(1);
     await page.goto("./records?kind=fact");
@@ -122,6 +126,11 @@ test("rows slide, a number and a line with «Отменить» come, and a pres
   await expect.poll(() => plays(page, ".rowgrid__row")).toEqual(["opacity", "translate"]);
   await expect.poll(() => plays(page, ".record-list .swap__was")).toEqual(["opacity"]);
   expect(await plays(page, ".undo")).toEqual(["opacity", "translate"]);
+  await speed(1);
+  await expect.poll(() => plays(page, ".rowgrid__row")).toEqual([]);
+  const last = await tops();
+  await drop();
+  await expect.poll(() => plays(page, ".rowgrid__row")).not.toEqual([]);
   await row.click({ force: true });
   await expect(page).toHaveURL(/\/atom\//);
 
@@ -129,6 +138,7 @@ test("rows slide, a number and a line with «Отменить» come, and a pres
   await drop();
   await expect.poll(() => plays(page, ".rowgrid__row")).toEqual(["opacity"]);
   expect(await plays(page, ".undo")).toEqual(["opacity"]);
+  await expect.poll(tops).toEqual(last);
 });
 
 test("a tick opens in its box, and the mark of the chosen name slides to lie under it", async ({ page }) => {
