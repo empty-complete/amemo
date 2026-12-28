@@ -4,10 +4,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
-import { ApiError } from "../../api/errors";
+import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { deed } from "../write/deed";
+import { failed } from "../write/submitQueue";
 import { historyKey, type Veto } from "./api";
 
 type LinkView = components["schemas"]["LinkView"];
@@ -87,6 +88,7 @@ export function useUnlink(ref: string): (link: LinkView | undefined) => (() => v
 
 /** The links the owner took away («Сведения»), and the way back for each. */
 export function useGoneLinks(ref: string) {
+  const { t } = useTranslation();
   const owner = useIsOwner();
   const refresh = useRefresh(ref);
   const vetoes = useQuery({
@@ -97,6 +99,14 @@ export function useGoneLinks(ref: string) {
     retry: (n, err) => !(err instanceof ApiError && err.status >= 400 && err.status < 500) && n < 2,
     enabled: owner,
   });
-  const back = (v: Veto) => restore(v.veto_id, { rel: v.rel, src: v.src, dst: v.dst }).finally(refresh);
+  const back = async (v: Veto) => {
+    try {
+      await restore(v.veto_id, { rel: v.rel, src: v.src, dst: v.dst });
+    } catch (e) {
+      failed(errorText(e, t("region.offline")));
+    } finally {
+      refresh();
+    }
+  };
   return { items: vetoes.data?.items ?? [], back };
 }

@@ -92,6 +92,23 @@ test("закрытая линия ничего не спрашивает и не
   expect(await screen.findByText("Не нашлось")).toBeInTheDocument();
 });
 
+test("вещь из серой строки, которая сама называет эту запись, не стоит второй раз и не считается", async () => {
+  const user = userEvent.setup();
+  const items = Array.from({ length: 7 }, (_, i) => fact(i + 1));
+  // the station the sensor is a part of
+  items.push({ ...fact(8), ref: "atm:0193b7c2-5e1a-7d40-9f2e-000000000001" });
+  const kinds = [{ kind: "fact", count: items.length, tags: [] }];
+  server.use(
+    http.get("/api/v1/records", () =>
+      HttpResponse.json({ items, total: items.length, next_cursor: null, kinds }),
+    ),
+  );
+  await page(SENSOR);
+  await user.click(await screen.findByRole("button", { name: /^Факты 8/ }));
+  expect(await screen.findByRole("button", { name: /^Факты 7/ })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^Ещё/ })).toBeNull();
+});
+
 test("«Открыть списком» — та же линия в списке записей", async () => {
   const user = userEvent.setup();
   manyFacts();

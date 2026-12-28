@@ -56,7 +56,9 @@ function useRows(ref: string, line: Line, links: Links, wanted: { on: boolean; a
   useEffect(() => {
     if (next) void fetchNextPage();
   }, [next, fetchNextPage]);
-  return { rows, waits: ask && (pages.isFetching || next), failed: ask && pages.isError, refetch };
+  // every row is here: one that stands in the grey line or as a value is not among them, whatever the service counted
+  const total = wanted.on && !more && !(ask && !pages.data) ? rows.length : line.count;
+  return { rows, total, waits: ask && (pages.isFetching || next), failed: ask && pages.isError, refetch };
 }
 
 /** «⋯» of a row: the same for the rows of a line and for the few links of a small record. */
@@ -195,7 +197,7 @@ function ClosedLine({
   const kinds = useKindVocab(view.crystal?.id);
   const rowMenu = useRowMenu(view.ref);
   const needle = open ? words.trim() : "";
-  const { rows, waits, failed, refetch } = useRows(view.ref, line, links, {
+  const { rows, total, waits, failed, refetch } = useRows(view.ref, line, links, {
     on: open,
     all: !!needle,
     upto: shown,
@@ -205,7 +207,7 @@ function ClosedLine({
     return low ? rows.filter((r) => r.label.toLocaleLowerCase(lang).includes(low)) : rows;
   }, [rows, needle, lang]);
   const seen = hits.slice(0, shown);
-  const left = (needle ? hits.length : line.count) - seen.length;
+  const left = (needle ? hits.length : total) - seen.length;
   const list = useRef<HTMLDivElement>(null);
   const focus = useRef<number | null>(null);
   useEffect(() => {
@@ -220,7 +222,7 @@ function ClosedLine({
           <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
             <span className="line__word">{line.word}</span>{" "}
             <span className="line__n">
-              {needle ? t("page.found", { n: hits.length, total: line.count }) : line.count}
+              {needle ? t("page.found", { n: hits.length, total }) : total}
             </span>
             {line.tags.length > 0 && <span className="line__tags">{line.tags.join(", ")}</span>}
             <Icon name="down" size={14} className="turns" />
