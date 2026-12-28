@@ -809,16 +809,18 @@ def connect_claude_code(env: Mapping[str, str], *, dry_run: bool = False, replac
     claude = _which("claude", env)
     if claude is None:
         plugin = code_plugin_by_files(env)
-        if plugin and plugin.get("source") == "rpm":
-            if install.own_server(env):
-                return Result("claude-code", True, notes=[install.OWN_ENTRY])
-            return Result("claude-code", True)
-        there = plugin is not None
-        report = install.uninstall("claude-code", env, dry_run=dry_run, replace=replace) if there else \
-            install.install("claude-code", env, dry_run=dry_run, replace=replace)
-        return Result("claude-code", True, bool(report.changes or report.commands),
-                      notes=["Claude Code already has the amemo plugin: a direct installation is unnecessary." if there
-                             else "claude is missing from PATH: amemo used the direct installation."])
+        if plugin and plugin.get("source") != "rpm":
+            report = install.uninstall("claude-code", env, dry_run=dry_run, replace=replace)
+            note = "Claude Code already has the amemo plugin: a direct installation is unnecessary."
+        else:
+            if plugin:                         # Только вкладка Code. Для редактора заменяем лишь по просьбе.
+                if not install.own_server(env):
+                    return Result("claude-code", True)
+                if not replace:
+                    return Result("claude-code", True, notes=[install.OWN_ENTRY])
+            report = install.install("claude-code", env, dry_run=dry_run, replace=replace)
+            note = "claude is missing from PATH: amemo used the direct installation."
+        return Result("claude-code", True, bool(report.changes or report.commands), notes=[note])
     path = _claude_settings(env)
     plugins = claude_plugins(env)
     own = _own(plugins)

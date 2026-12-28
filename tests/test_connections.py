@@ -376,6 +376,26 @@ def test_an_app_only_plugin_preserves_the_direct_install_on_reconcile_and_connec
     assert install.prefer_plugin(env)[1] and install.inspect("claude-code", env) is None
 
 
+def test_replace_saves_the_persons_entry_beside_an_app_only_plugin(env, home, claude_data, capsys):
+    rpm_plugin(claude_data)
+    config = home / ".claude.json"
+    mine = {"mcpServers": {"amemo": {"type": "http", "url": "https://example.org/mcp"}}, "theme": "dark"}
+    config.write_text(json.dumps(mine))
+    result = connections.connect("claude-code", env)
+    assert result.ok and not result.changed and result.notes == [install.OWN_ENTRY]
+    command = ["connect", "claude-code", "--replace"]
+    assert cli.main([*command, "--dry-run"], env=env) == 0
+    assert "would connect" in capsys.readouterr().out
+    assert json.loads(config.read_text()) == mine and not list(home.glob(".claude.json.amemo-2*"))
+    assert cli.main(command, env=env) == 0
+    assert "claude-code: connected" in capsys.readouterr().out
+    copy, = home.glob(".claude.json.amemo-2*")
+    assert json.loads(copy.read_text()) == mine
+    saved = json.loads(config.read_text())
+    assert saved["theme"] == "dark"
+    assert saved["mcpServers"]["amemo"] == install.mcp_entry(install.amemo_command(env)[0], "claude-code")
+
+
 def test_the_claude_command_uses_its_own_list_even_with_an_app_plugin(env, claude_data, claude):
     rpm_plugin(claude_data)
     rows = by_id(connections.rows(env))

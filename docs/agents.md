@@ -202,7 +202,8 @@ computers, and an old plugin keeps working with a new amemo.
   direct installation when Claude Code can load the plugin outside the app and restores it when the plugin goes away.
   With only the app’s plugin and no `claude` command, the direct installation can serve an editor. **Connect all**
   and the wizard leave it in place. To remove it, choose **Disconnect** in the Claude Code menu.
-  An amemo entry you wrote yourself stays.
+  In this case, `amemo connect claude-code --replace` replaces an entry you wrote yourself with the direct
+  connection and keeps a dated copy of the file.
 - **Updates and removal.** Moving amemo does not need a new plugin. To replace an old plugin of your Claude account,
   delete it in **Customize → Plugins** first: amemo cannot change your account, and a new file beside the old one makes
   two plugins. Then run `amemo install cowork` and upload the file.
