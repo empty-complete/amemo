@@ -300,7 +300,7 @@ class _Level2:
         self.add("violation", "add_in_amemo", where,
                  "The file is not in amemo: the person answered No to this file — do not ask for it again"
                  if refused else
-                 "The file is not in amemo: the person is asked to add it in Documents — repeat after their answer"
+                 "The file is not in amemo: the request is in New — repeat after the person answers"
                  if asked else "The file is not in amemo: a path from the root of the documents folder or obj: is "
                  "required; the person adds other files in Documents", path=path)
         return None

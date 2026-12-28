@@ -253,15 +253,6 @@
       "pages": "{{n}} pp.",
       "differ": "They differ from p. {{n}}"
     },
-    "request": {
-      "title": "File requests",
-      "named": "{{client}} asks for: {{name}}",
-      "unnamed": "Agent asks for: {{name}}",
-      "do": {
-        "add": "Add",
-        "no": "No"
-      }
-    },
     "selected_one": "{{count}} selected",
     "selected_other": "{{count}} selected",
     "at_most": "At most {{most}}.",

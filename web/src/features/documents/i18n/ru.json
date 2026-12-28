@@ -253,15 +253,6 @@
       "pages": "{{n}} с.",
       "differ": "Отличие с с. {{n}}"
     },
-    "request": {
-      "title": "Запросы файлов",
-      "named": "{{client}} просит: {{name}}",
-      "unnamed": "Агент просит: {{name}}",
-      "do": {
-        "add": "Добавить",
-        "no": "Нет"
-      }
-    },
     "selected_one": "Выбран {{count}}",
     "selected_few": "Выбрано {{count}}",
     "selected_many": "Выбрано {{count}}",

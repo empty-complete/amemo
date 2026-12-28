@@ -48,6 +48,8 @@ def test_p6_26_a_program_asks_the_person_adds_and_the_path_then_resolves(start, 
     paper.write_bytes(PDF)
     first = _cite(kb, store, docs, paper)
     assert first.state == "rejected" and "add_in_amemo" in _codes(first)
+    [issue] = [i for i in first.report["issues"] if i["code"] == "add_in_amemo"]
+    assert "request is in New" in issue["message"]
     again = _cite(kb, store, docs, paper)                   # a repeat folds into the same request
     assert "add_in_amemo" in _codes(again)
     assert kb.execute("SELECT count(*) FROM file_request WHERE state = 'open'").fetchone()[0] == 1
