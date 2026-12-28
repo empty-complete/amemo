@@ -213,6 +213,12 @@ def _legacy_import(table: str, *, cs="o_cs", revision="o_r1") -> str:
             f"AND l_h.changeset_id = {cs}.id)")
 
 
+def keeper_sql(agent: str) -> str:
+    """SQL condition: agent is Catalyst, at home or of a member of a server. The expression is written once, so it may
+    be a query of its own; no agent — NULL."""
+    return f"({agent} ~ '^{KEEPER_AGENT}([.]|$)')"
+
+
 def _revision_one(table: str, record: str) -> str:
     """FROM of the origin expressions: revision 1 of the record, its changeset and the changeset's task."""
     return (f"FROM {table}_revision o_r1 JOIN changeset o_cs ON o_cs.id = o_r1.changeset_id "
@@ -271,8 +277,7 @@ def memory_sql(record: str, *, owner, active: bool, params: dict) -> str:
 # the author (AUTHORS) of the text w: as AUTHOR_OF of classify. A specialist can write through the keeper account, so
 # the account name decides only for an unsigned text, which has no role
 _AUTHOR_SQL = ("CASE WHEN w.writer = %(author_owner)s::text THEN 'mine' WHEN left(w.writer, 6) = 'model:' THEN "
-               f"CASE WHEN coalesce(w.role = 'catalyst', w.writer = '{KEEPER_AGENT}' OR starts_with(w.writer, "
-               f"'{KEEPER_THERE}')) THEN 'keeper' ELSE 'agents' END "
+               f"CASE WHEN coalesce(w.role = 'catalyst', {keeper_sql('w.writer')}) THEN 'keeper' ELSE 'agents' END "
                "ELSE 'others' END")
 # the program of the text w without the member its name carries on a server (identity.at_home): one choice in a filter
 # a site has a dot of its own, in its address (oauth.agent_for)
