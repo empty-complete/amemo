@@ -6,7 +6,7 @@ import templates from "../../mocks/fixtures/templates.json";
 import { connectTeam, TEAM, TEAM_NAME } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
 import { ID, N1, typedService, watchWords } from "../../test/typedService";
-import { draftKey, loadDraft, saveDraft } from "./drafts";
+import { draftKey, holdKey, loadDraft, saveDraft } from "./drafts";
 import { type Draft, fromPayload, type Template } from "./proposal";
 import Sessions from "./Sessions";
 import { asideOf, type Session, type SessionState, touch } from "./session";
@@ -103,8 +103,13 @@ test("the texts of 0.1.0a19 are told of once; they are neither sent nor dropped"
   const seen = typedService();
   const keys = [KEY, draftKey("new", null), draftKey("new", "quote:1a2b")];
   for (const key of keys) saveDraft(key, typed);
+  // the person types already while the service is asked
+  const now = draftKey("new", "quote:now");
+  const free = holdKey(now);
+  saveDraft(now, typed);
   const { router } = await start();
   await userEvent.click(await button("Нашлись несохранённые тексты: 3", "Показать"));
+  free();
   await waitFor(() => expect(router.state.location.pathname).toBe("/drafts"));
   cleanup();
   // the next start, seen by a text put aside long ago
