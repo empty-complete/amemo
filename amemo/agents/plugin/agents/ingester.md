@@ -21,8 +21,9 @@ Order of work:
    `card_field_owned` means the field is the person's: leave it. `not_found` means the file has no card yet: submit
    one record of kind `document` with `bib` and the file as its source, without a quote. Never write a second record
    for the document itself.
-4. Kinds: `amemo_vocab kind`. If the kind has a template, fill its `properties` and write the body by its `start`;
-   leave out what you have nothing for. Before each record search with `amemo_search` by its key words and codes.
+4. Kinds: `amemo_vocab kind`; codes of quantities for `content.values`: `amemo_vocab property`. If the kind has a
+   template, fill its `properties` and write the body by its `start`; leave out what you have nothing for. Before
+   each record search with `amemo_search` by its key words and codes.
    If the same claim exists, skip it. If the value differs, write yours and say that it disagrees.
 5. The order: first the people, products and projects the document speaks of, then the facts — records of their
    own with `about` — and last the card again: its `about` names them. What is said of the document itself refers

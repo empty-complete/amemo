@@ -9,6 +9,7 @@ import pytest
 from amemo import anthology, bundle, check, db, records, review
 from amemo.check import Proposal
 from check_support import atom, entity, source_md, value
+from versions_support import cloud_crystal, twin
 
 PACKS = Path(__file__).with_name("packs")
 PERSON = "person:alice"
@@ -101,6 +102,19 @@ def test_the_report_takes_records_compared_with_a_source(world, store, docs, tmp
         records.commit(pg, [records.Item("atom", edited, record)], agent=agent)
         assert (told in anthology.select(pg)) is stays
     assert pg.execute("SELECT status FROM atom WHERE id = %s", (record,)).fetchone()[0] == "auto_verified"
+
+
+def test_two_versions_of_one_record_stand_once_in_the_report(world, tmp_path):
+    """Своя и облачная версии одной записи: в отчёте одна, как в подборке и в числе."""
+    pg, refs = world
+    mine = uuid.UUID(refs["@s"][4:])
+    cloud = twin(pg, mine, cloud_crystal(pg))
+    assert {refs["@s"], f"atm:{cloud}"} <= set(anthology.select(pg))
+    made = anthology.export(pg, store=None, folder=tmp_path / "anthology.zip", agent=PERSON)
+    assert refs["@s"] in made["refs"] and f"atm:{cloud}" not in made["refs"]
+    records_n = anthology.count(pg, bundle.Selection())["records"]
+    assert len(made["refs"]) == made["manifest"]["counts"]["atoms"] == records_n
+    assert made["report"].count("<article") == records_n
 
 
 def test_empty_anthology_refuses(world, tmp_path):

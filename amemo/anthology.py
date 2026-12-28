@@ -200,11 +200,13 @@ def export(conn: psycopg.Connection, *, store, folder: Path, agent: str, selecti
     if not refs:
         raise BundleError("the anthology is empty: the selection has no records of yours and none compared with a "
                           "source", code="bundle_empty")
-    ids = [ref.split(":", 1)[1] for ref in refs]
+    ids = [uuid.UUID(ref.split(":", 1)[1]) for ref in refs]
     found = {r[0] for r in conn.execute("SELECT DISTINCT status FROM atom WHERE id = ANY(%s::uuid[])", (ids,))}
     manifest = bundle.export(conn, store=store, folder=folder, agent=agent, with_files=with_files, leave_out=leave_out,
                              selection=Selection(refs=tuple(refs), include_private=selection.include_private,
                                                  statuses=tuple(s for s in ANTHOLOGY_STATUSES if s in found)))
+    # своя и облачная версии одной записи: в отчёт идёт та же одна, что и в подборку
+    one, _, _ = bundle._one_version(conn, dict.fromkeys(ids))  # noqa: SLF001 — отбор подборки
     left = {item["ref"] for item in manifest.get("left") or ()}
-    refs = [ref for ref in refs if ref not in left]
+    refs = [ref for aid, ref in zip(ids, refs, strict=True) if aid in one and ref not in left]
     return {"manifest": manifest, "refs": refs, "report": report(conn, refs, title=title)}
