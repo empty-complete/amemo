@@ -677,7 +677,7 @@ def _apply(conn, item: dict, outcome: str, method: str, *, agent: str, confidenc
     def set_status(value: str) -> None:
         records.set_status_locked(conn, t, record_id, value, agent=agent, reason=f"review:{reason}", at=at)
 
-    final, joins = False, None
+    final, joins = False, None                       # joins — (номер прежнего текста, вопросы об обеих карточках)
     if method == "llm_judge":
         # программа сравнила запись с источником: «сравнено» — подтверждённой, «спорно» — опровергнутой, остальное
         # остаётся черновиком. Об опровергнутом спрашивают, только если это слова человека или статус поставил он (на
@@ -715,8 +715,10 @@ def _apply(conn, item: dict, outcome: str, method: str, *, agent: str, confidenc
         # ревизии) решается так же: подтверждение делает чужую ревизию текущей
         if _review_state(conn, t, revision_id) == "pending":
             # records.decide — в нашей транзакции: его transaction() становится точкой сохранения
-            if outcome == "confirmed" and _double(item["details"]):
-                joins = conn.execute("SELECT n FROM atom_current WHERE atom_id = %s", (record_id,)).fetchone()
+            if outcome == "confirmed" and (double := _double(item["details"])):
+                from . import merges
+                [was] = conn.execute("SELECT n FROM atom_current WHERE atom_id = %s", (record_id,)).fetchone()
+                joins = was, merges._open_items(conn, record_id, double)
             records.decide(conn, t, revision_id, outcome == "confirmed", agent=agent)
             final = True
     elif _review_state(conn, t, revision_id) == "pending":
@@ -740,7 +742,7 @@ def _apply(conn, item: dict, outcome: str, method: str, *, agent: str, confidenc
                      f"AND {t}_revision_id = %s AND id <> %s AND reason <> 'source_changed' AND NOT %s",
                      (at, list(OPEN), revision_id, item["id"], "tidied" in item["details"]))
         close_stale(conn, t, record_id, at=at)
-    merged = _join(conn, item, joins[0], agent=agent) if joins else None
+    merged = _join(conn, item, *joins, agent=agent) if joins else None
     status = conn.execute(f"SELECT status FROM {t} WHERE id = %s", (record_id,)).fetchone()[0]
     return {"verification_id": verification_id, "status": status, "queued": new,
             **({"merge": merged} if merged else {})}
@@ -754,14 +756,14 @@ def _double(details: dict | None) -> uuid.UUID | None:
         return None
 
 
-def _join(conn, item: dict, was: int, *, agent: str) -> str | None:
+def _join(conn, item: dict, was: int, asked: list[dict], *, agent: str) -> str | None:
     """Человек принял общий текст двух карточек: они объединяются в этой же транзакции, и отмена объединения вернёт и
-    текст с номером was, и вторую карточку. Если с тех пор этому что-то помешало, принята только правка. Ответ — id
-    объединения."""
+    текст с номером was, и вторую карточку, и вопросы об обеих, что были до ответа (asked). Если с тех пор этому что-то
+    помешало, принята только правка. Ответ — id объединения."""
     from . import merges
     try:
         return merges.merge(conn, item["record_id"], _double(item["details"]), agent=agent,
-                            rule=item["details"].get("rule"), accepted=was)["id"]
+                            rule=item["details"].get("rule"), accepted=was, asked=asked)["id"]
     except merges.MergeError:
         return None
 

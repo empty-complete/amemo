@@ -582,7 +582,7 @@ def _quotes_follow(conn, new_id, *olds) -> None:
 def merge(conn: psycopg.Connection, survivor, retired, *, agent: str, text: dict | None = None, auto: bool = False,
           rule: str = "chosen", review_item=None, choices: dict | None = None, files: bool = True,
           editions: list | None = None, again: dict | None = None, judged: bool = False,
-          accepted: int | None = None) -> dict:
+          accepted: int | None = None, asked: list[dict] | None = None) -> dict:
     """Объединить retired с survivor одним пакетом (решение 5). text — правка человека (EDITABLE) поверх proposal;
     auto — автоматическое объединение Каталиста (пометка в пакете и в record_merge). Ответ: id объединения,
     changeset_id, survivor, retired, revision (номер текущей ревизии A после), moved. files=False — остающаяся
@@ -593,7 +593,8 @@ def merge(conn: psycopg.Connection, survivor, retired, *, agent: str, text: dict
     условие пары проверяется под блокировкой ещё раз (duplicates.judge_blocker), какая остаётся — решает
     duplicates.stays, а словам человека объединение ничего не добавляет (иначе отказ, why = person_text).
     accepted — человек только что принял предложенный Каталистом общий текст остающейся (offer), номер её текста до
-    этого: условия те же, что у judged, объединяет человек, а отмена возвращает прежний текст."""
+    этого: условия те же, что у judged, объединяет человек, а отмена возвращает прежний текст. asked — вопросы, что были
+    у обеих до его ответа (_open_items): отмена вернёт и их."""
     records._require_autocommit(conn)
     auto = auto or judged
     by_model = auto and again is None and not judged      # повторить решил человек: проверки и очередь — его
@@ -661,7 +662,7 @@ def merge(conn: psycopg.Connection, survivor, retired, *, agent: str, text: dict
         body = legacy_entities.as_atom_payload(body)
         planned = records._Planned(records.Item("atom", body, a), a, f"atm:{a}", new=False, crystal=rows[a][2])
         records._prepare_body(conn, planned, {})
-        open_before = [] if by_model else _open_items(conn, a, b)
+        open_before = [] if by_model else asked or _open_items(conn, a, b)
         rev = records._write_revision(conn, planned, cs, agent, reason, at, links=not follow)
         if not by_model:                      # модель пункты очереди не закрывает и не решает
             _close_items(conn, a, b, review_item, at, leaving=follow or read)
@@ -735,6 +736,9 @@ def offer(conn: psycopg.Connection, older, newer, *, rule: str) -> uuid.UUID | N
     _quotes_follow(conn, rev.revision_id, cur[a][1], cur[b][1])
     review.insert_item(conn, "atom", a, rev.revision_id, "edit", changeset_id=made.changeset_id,
                        details={"double": f"atm:{b}", "rule": rule}, agent=CATALYST, at=records._now())
+    if stale := review._stale_sources(conn, "atom", rev.revision_id):         # «файл изменился» идёт и за общим текстом
+        review.insert_item(conn, "atom", a, rev.revision_id, "source_changed", changeset_id=None,
+                           details=review.source_changed_details(stale), agent=CATALYST, at=records._now())
     return rev.revision_id
 
 

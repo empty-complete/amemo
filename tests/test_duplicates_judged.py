@@ -446,6 +446,39 @@ def test_a_person_is_asked_once_before_a_join_adds_to_their_words(kb, monkeypatc
     assert duplicates.judge_blocker(kb, mine, theirs, "same_name") == "person"
 
 
+def test_the_marks_of_both_cards_come_back_after_an_accepted_text(kb, store, docs):
+    """The common text says that a file of one of the two has changed; one step back asks about each what was asked."""
+    note = docs / "Заметки" / "акт.md"
+    note.write_text("# Акт\n\nПодписал акт приёмки.\n", encoding="utf-8")
+    file = objects.ingest(kb, store, docs, "Заметки/акт.md", agent=PERSON)
+    about = {"about": [f"atm:{named(kb, 'Мост', 'project')}"]}
+    mine = put(kb, {**OWNER, "summary_plain": {"ru": "Главный инженер."}, **about}, agent=PERSON)
+    theirs = put(kb, {**OWNER, "summary_plain": {"ru": "Подписал акт."}, **about, "sources": [
+        {"object": file.ref, "object_version": 1, "quote": "Подписал акт приёмки."}]})
+    note.write_text("# Акт\n\nАкт отозван.\n", encoding="utf-8")
+    objects.ingest(kb, store, docs, "Заметки/акт.md", agent=PERSON)
+    with kb.transaction():
+        for card in (mine, theirs):
+            review.insert_item(kb, "atom", card, head(kb, card)[0], "semantic", changeset_id=None, details={},
+                               agent=MODEL, at=records._now())
+
+    def marks():
+        return [[r[0] for r in kb.execute("SELECT i.reason FROM review_item i JOIN atom_current c ON "
+                                          "c.id = i.atom_revision_id WHERE i.record_id = %s AND i.state = 'queued' "
+                                          "ORDER BY i.reason", (card,))] for card in (mine, theirs)]
+
+    before = marks()
+    assert before == [["semantic"], ["semantic", "source_changed"]]
+    with kb.transaction():
+        assert merges.offer(kb, mine, theirs, rule="same_name")
+    uid = identity.ensure(kb, PERSON)
+    [row] = needs._rows(needs.Call(kb, uid, PERSON), "edit")
+    undo = needs.answer(needs.Call(kb, uid, PERSON), row.key, "right")["undo"]
+    assert status(kb, theirs) == "superseded" and marks() == [["source_changed"], []]
+    assert needs.undo(needs.Call(kb, uid, PERSON), uuid.UUID(undo)) == {"undone": 1, "skipped": []}
+    assert marks() == before
+
+
 def test_only_the_text_is_taken_when_a_bar_has_come(kb):
     uid = identity.ensure(kb, PERSON)
     mine = put(kb, {**OWNER, "summary_plain": {"ru": "Главный инженер."}}, agent=PERSON)
