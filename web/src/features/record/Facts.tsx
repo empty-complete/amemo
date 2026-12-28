@@ -54,8 +54,8 @@ const cap = (s: string, lang: string) => s.charAt(0).toLocaleUpperCase(lang) + s
 
 type Row = { key: string; name: string; value: string; ref?: string };
 
-/** The values of a record in rows, and the records they stand in: those are not named a second time among the links.
- * refs is absent while they are asked. now: the record of today; an older version has only its own. */
+/** The values of a record in rows, and the records about it they stand in: those are not named a second time among the
+ * links. refs is absent while they are asked. now: the record of today; an older version has only its own. */
 export function useValues(view: View, now: boolean) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
@@ -89,7 +89,10 @@ export function useValues(view: View, now: boolean) {
     for (const x of (card.data?.extra ?? []) as { atom: string; property: string; value?: unknown }[])
       add(x.property, undefined, x.value, x.atom);
   }
-  const refs = now && card.isPending ? undefined : rows.flatMap((r) => (r.ref ? [r.ref] : []));
+  // a value of the thing over this one is not said in a record about this one
+  const over = new Set((card.data?.fields ?? []).flatMap((f) => (f.inherited_from ? (f.atoms ?? []) : [])));
+  const refs =
+    now && card.isPending ? undefined : rows.flatMap((r) => (r.ref && !over.has(r.ref) ? [r.ref] : []));
   return { rows: rows.filter((r) => r.value), refs, valid: validText(p, t, lang) };
 }
 
