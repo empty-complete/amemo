@@ -233,10 +233,14 @@ test("неверная цитата — замечание уровня 2 у и�
   await dlg.getByRole("textbox", { name: /Цитата/ }).fill("Погрешность ±2 % во всём диапазоне");
   await dlg.getByRole("button", { name: "Добавить", exact: true }).click();
   await ready(page).click();
-  const alert = page.getByRole("alert").filter({ hasText: "Цитаты на странице нет" });
-  await expect(alert).toBeVisible();
+  // the text goes out when the time to undo is over; what is wrong with it is one line with the way back
+  const fix = page.getByRole("button", { name: "Исправить" });
+  await expect(fix).toBeVisible({ timeout: 2 * WINDOW });
+  await fix.click();
+  const sources = page.getByRole("region", { name: "Источники" });
+  const alert = sources.getByRole("alert").filter({ hasText: "Цитаты на странице нет" });
   await alert.getByRole("button", { name: "Взять это" }).click();
-  await expect(page.getByRole("region", { name: "Источники" })).toContainText("Погрешность ±2 % в диапазоне");
+  await expect(sources).toContainText("Погрешность ±2 % в диапазоне");
 });
 
 test("свой вид из конструктора — сразу в /new", async ({ page }) => {

@@ -33,7 +33,7 @@ test("a moved file: «Указать» refuses another file, «Найти» bind
   // the card is named by the largest text of its first page (lit-20)
   await openDocument(page, `Survey ${name}`);
   // the line of the file on the page of its document says it, and its own page has the ways to find it
-  await expect(page.getByText("Не найден", { exact: true })).toBeVisible();
+  await expect(page.locator(".rec__sources").getByText("Не найден", { exact: true })).toBeVisible();
   await openFile(page, `${name}.pdf`);
   const block = page.getByRole("region", { name: "Файл" });
   await expect(block.getByText("Не найден", { exact: true })).toBeVisible();
