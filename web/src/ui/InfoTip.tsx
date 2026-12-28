@@ -17,6 +17,7 @@ export function InfoTip({
   align = "start",
   place = "below",
   inside,
+  named,
   id: given,
 }: {
   children: ReactNode;
@@ -29,6 +30,8 @@ export function InfoTip({
   /** The mark stands inside of a button or a link (a row of a list): it is no button of its own and answers a mouse
    * and a finger only. The row says the words to a reader itself. */
   inside?: boolean;
+  /** The text itself is the name of the button: a reader hears it once (Why.tsx). */
+  named?: string;
   /** id of the text, for aria-describedby elsewhere (the capture field) */
   id?: string;
 }) {
@@ -73,8 +76,10 @@ export function InfoTip({
     const r = el.getBoundingClientRect();
     const shift = r.right > hi ? Math.max(lo - r.left, hi - r.right) : r.left < lo ? lo - r.left : 0;
     const at = mark.getBoundingClientRect();
+    // the bubble may begin at the words before the mark (Why.tsx)
+    const from = (el.offsetParent ?? mark).getBoundingClientRect();
     if (shift) {
-      el.style.left = `${r.left + shift - at.left}px`;
+      el.style.left = `${r.left + shift - from.left}px`;
       el.style.right = "auto";
     }
     // the buttons of a window stay free: a bubble that would lie on them opens above, when there is room
@@ -128,8 +133,8 @@ export function InfoTip({
         <button
           type="button"
           className="infotip__btn"
-          aria-label={label ?? t("ui.info")}
-          aria-describedby={id}
+          aria-label={named ?? label ?? t("ui.info")}
+          aria-describedby={named ? undefined : id}
           aria-expanded={open}
           onClick={() => setPinned((v) => !v)}
           onFocus={(e) => setFocus(e.currentTarget.matches(":focus-visible"))}

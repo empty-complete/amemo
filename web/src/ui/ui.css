@@ -232,6 +232,51 @@
   opacity: 0;
   pointer-events: none;
 }
+/* the words of a state and their small mark (Why.tsx): the sentences begin where the words do, in one line where the
+   window has room for it */
+.why {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+.why__words {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.why > .infotip {
+  position: static;
+  flex-shrink: 0;
+}
+.why .infotip__btn {
+  position: relative;
+  width: 1.5rem;
+  height: 1.5rem;
+}
+.why .infotip__btn > svg {
+  width: 1rem;
+  height: 1rem;
+}
+.why[data-warn] .infotip__btn {
+  color: var(--warn);
+}
+.why .infotip__text {
+  top: calc(100% + 4px);
+  max-width: calc(100vw - 1rem);
+}
+@media (max-width: 44rem) {
+  /* a finger needs more than one sees; each sentence has a line of its own */
+  .why .infotip__btn::after {
+    content: "";
+    position: absolute;
+    inset: -0.5rem;
+  }
+  .why .infotip__text {
+    white-space: pre-line;
+  }
+}
 
 .iconbtn[data-focus-visible] {
   outline: 2px solid var(--focus);
