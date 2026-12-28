@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Button } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { Icon } from "../../ui/icons";
+import { Swap } from "../../ui/motion/Swap";
 import { ProviderMark } from "../../ui/ProviderMark";
 import { settingsWindow } from "../settings/store";
 import {
@@ -40,7 +41,9 @@ function Summary({ p, tight }: { p: ProviderUsage; tight: boolean }) {
     <span className="sbar__provider" data-stale={stale || undefined}>
       <Mark provider={p} />
       <Meter percent={top.percent} high={high} />
-      <span data-high={high || undefined}>{percent(top.percent)}</span>
+      <span data-high={high || undefined}>
+        <Swap>{percent(top.percent)}</Swap>
+      </span>
       {!tight && left && <span>{left}</span>}
       {!tight && model && (
         <>
@@ -143,7 +146,9 @@ export function UsageDetails({ limits, close }: { limits: Limits; close: () => v
                 <div key={`${w.kind}:${w.scope}:${w.minutes}`} className="small-limit__window">
                   <span>{windowName(t, w)}</span>
                   <Meter percent={w.percent} high={high} />
-                  <span data-high={high || undefined}>{percent(w.percent)}</span>
+                  <span data-high={high || undefined}>
+                    <Swap>{percent(w.percent)}</Swap>
+                  </span>
                   {time && <small>{t("statusbar.resets_in", { time })}</small>}
                 </div>
               );

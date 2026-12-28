@@ -174,11 +174,13 @@
 /* ---- what comes where nothing stood: a refusal, a toast, a message, a receipt, the next step. It has its place at
    once and rises into it. Without a weight of its own: a part with its own transition keeps that one. ---- */
 :where(
-  [role="alert"],
+  [role="alert"]:not(.sessline),
   .comes,
   .undo,
   .tmsg[data-new],
   .tcloud,
+  .tfiles,
+  .asks,
   .capture-receipt,
   .first__side,
   .wz__content,
@@ -190,11 +192,13 @@
 }
 @starting-style {
   :where(
-    [role="alert"],
+    [role="alert"]:not(.sessline),
     .comes,
     .undo,
     .tmsg[data-new],
     .tcloud,
+    .tfiles,
+    .asks,
     .capture-receipt,
     .first__side,
     .wz__content,
@@ -212,6 +216,8 @@
 .rec .editor__kind,
 .need[data-done] > .need-actions,
 .fwin__rows[data-soft],
+.talk__down,
+.small-sheet .small,
 .car__img {
   animation: shows var(--dur-micro) ease-out;
 }
@@ -232,7 +238,7 @@
 }
 
 /* ---- ticks (ui/Check.tsx, ui/Radios.tsx, ui/RowGrid.tsx): the box goes in under the press, the tick opens in it.
-   Only by the hand of a person: what the page opens with, and a hundred rows chosen at once, are just there. ---- */
+   Only by a person's hand: what the page opens with, and a hundred rows chosen at once, are just there. ---- */
 .uicheck__box {
   transition:
     background-color var(--dur-micro) var(--ease),

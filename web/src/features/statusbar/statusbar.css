@@ -267,47 +267,45 @@
 .small-pop[data-exiting] {
   pointer-events: none;
 }
-@media (prefers-reduced-motion: no-preference) {
-  /* Переход на самом окне оставляет его на месте до конца движения контура. */
-  .small-pop {
-    --rise: 300ms var(--sp-size);
-    clip-path: inset(-4rem -4rem -2rem);
-    transition: clip-path var(--rise);
-  }
-  .small-pop[data-exiting] {
-    --rise: 200ms var(--mv-out);
-  }
-  /* До первого кадра React Aria измеряет окно. Контур в это время уже свёрнут. */
-  .small-pop:not([data-placement]),
-  .small-pop[data-entering] {
-    --rise: 0ms linear;
-  }
-  .small__shape path {
-    transition: d var(--rise);
-  }
-  .small-pop .small,
-  .small__cast::after {
-    translate: 0 var(--small-shift, 0%);
-    clip-path: var(--small-cut, inset(0));
-    transition:
-      translate var(--rise),
-      clip-path var(--rise);
-  }
-  .small__cast::after {
-    clip-path: var(--small-cut, inset(-4rem));
-  }
-  :root[data-move="spring"] .small-pop:is(:not([data-placement]), [data-entering], [data-exiting]) {
-    --small-path: var(--small-shut);
-    --small-shift: 100%;
-    --small-cut: var(--small-from);
-    clip-path: inset(100% 0 -2rem);
-  }
-  :root[data-move="calm"] .small-pop {
-    transition: opacity var(--dur-micro);
-  }
-  :root[data-move="calm"] .small-pop:is([data-entering], [data-exiting]) {
-    opacity: 0;
-  }
+/* Переход на самом окне оставляет его на месте до конца движения контура. */
+.small-pop {
+  --rise: 300ms var(--sp-size);
+  clip-path: inset(-4rem -4rem -2rem);
+  transition: clip-path var(--rise);
+}
+.small-pop[data-exiting] {
+  --rise: 200ms var(--mv-out);
+}
+/* До первого кадра React Aria измеряет окно. Контур в это время уже свёрнут. */
+.small-pop:not([data-placement]),
+.small-pop[data-entering] {
+  --rise: 0ms linear;
+}
+.small__shape path {
+  transition: d var(--rise);
+}
+.small-pop .small,
+.small__cast::after {
+  translate: 0 var(--small-shift, 0%);
+  clip-path: var(--small-cut, inset(0));
+  transition:
+    translate var(--rise),
+    clip-path var(--rise);
+}
+.small__cast::after {
+  clip-path: var(--small-cut, inset(-4rem));
+}
+:root[data-move="spring"] .small-pop:is(:not([data-placement]), [data-entering], [data-exiting]) {
+  --small-path: var(--small-shut);
+  --small-shift: 100%;
+  --small-cut: var(--small-from);
+  clip-path: inset(100% 0 -2rem);
+}
+:root[data-move="calm"] .small-pop {
+  transition: opacity var(--dur-micro);
+}
+:root[data-move="calm"] .small-pop:is([data-entering], [data-exiting]) {
+  opacity: 0;
 }
 .small {
   padding: var(--s-sm);
@@ -423,10 +421,8 @@
 .small-trouble .sbar__meter {
   margin-top: var(--s-xs);
 }
-@media (prefers-reduced-motion: no-preference) {
-  .sbar__spin[data-busy] svg {
-    animation: sbar-spin 1s linear infinite;
-  }
+.sbar__spin[data-busy] svg {
+  animation: sbar-spin 1s linear infinite;
 }
 @keyframes sbar-spin {
   to {
