@@ -50,11 +50,7 @@ const TOGETHER = [
  * 45-crystal and others only read them), the Obsidian vault moved into «Заметки Obsidian» (74-migration-again moves
  * the same vault into it again). A part, or the scenes run alone, that begin after one of
  * these first run it on their base into a folder whose pictures are thrown away; its failures are kept. */
-const PRELUDE = [
-  "00-connection-wizard-quiet",
-  "30-crystal-search",
-  "36-crystal-migration",
-];
+const PRELUDE = ["00-connection-wizard-quiet", "30-crystal-search", "36-crystal-migration"];
 /** Seconds of a scene on CI (light, desktop); a scene not listed counts as DEFAULT. Only the sizes of the parts
  * depend on them. */
 const SECONDS = {

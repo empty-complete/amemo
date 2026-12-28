@@ -191,10 +191,12 @@ function agentHtml(t, theme) {
               return `<div class="row"><span class="k2">${W.source}</span><span>${esc(s.object_name ?? s.object)}${page ? ` · ${W.page} ${esc(page.label ?? page.value)}` : ""} · ${W.version} ${esc(s.object_version)} · <span class="ok">${esc(W.verdict[s.verdict] ?? String(s.verdict ?? "").replace("_", " "))}</span></span></div>${s.quote ? `<div class="row"><span class="k2"></span><mark>“${esc(s.quote)}”</mark></div>` : ""}`;
             })
             .join("");
-          return `<div class="res"><b>${esc(text(p.label))}</b> ` +
+          return (
+            `<div class="res"><b>${esc(text(p.label))}</b> ` +
             `<span class="meta">${esc(p.kind)}</span></div>${value}` +
             `<div class="row"><span class="k2">${W.summary}</span>` +
-            `<span>${esc(text(p.summary_plain))}</span></div>${sources}`;
+            `<span>${esc(text(p.summary_plain))}</span></div>${sources}`
+          );
         })
         .join("");
     } else if (tool === "amemo_helpful") {

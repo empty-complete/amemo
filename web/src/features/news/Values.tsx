@@ -87,7 +87,7 @@ export function Values({ item, from }: { item: string; from?: string }) {
   const all = t(sides.length === 2 ? "news.both" : "news.all");
   const act = (action: Action) =>
     void guard.run(action, async (signal) => {
-      setLast(action === "undo" ? selected ?? "" : action);
+      setLast(action === "undo" ? (selected ?? "") : action);
       if (!visit.rows.length) visit.rows = [row];
       await decide(client, visit, row, action, signal);
       if (!signal.aborted) set(undefined);
@@ -131,9 +131,7 @@ export function Values({ item, from }: { item: string; from?: string }) {
             {t(guard.error)}
           </span>
         )}
-        {said && !said.action
-          ? [t("news.answered"), said.who].filter(Boolean).join(" · ")
-          : button("both")}
+        {said && !said.action ? [t("news.answered"), said.who].filter(Boolean).join(" · ") : button("both")}
       </div>
       <div className="news-values" data-two={sides.length === 2 || undefined}>
         {sides.map((side) => (

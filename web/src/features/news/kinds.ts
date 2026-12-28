@@ -42,8 +42,9 @@ export function when(at: string | null, t: TFunction, lang: string) {
 export function changeText(row: Need, t: TFunction, lang: string) {
   const { fields, value } = values(row, "edit");
   if (value) return `${formatValue(value.before, lang)} → ${formatValue(value.after, lang)}`;
-  return [...new Set((fields ?? []).map((name) => t(`news.${name}`, { defaultValue: t("news.body") })))]
-    .join(", ");
+  return [
+    ...new Set((fields ?? []).map((name) => t(`news.${name}`, { defaultValue: t("news.body") }))),
+  ].join(", ");
 }
 
 export function minutes(until: string) {

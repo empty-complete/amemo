@@ -168,9 +168,7 @@ export function Sidebar({ chatOpen, onChat }: { chatOpen: boolean; onChat: () =>
               className="sidebar__news"
               aria-current={location.pathname === "/changes" ? "page" : undefined}
               {...label(t("nav.news"))}
-              aria-label={
-                unread ? `${t("nav.news")}, ${t("news.wait", { n: unread })}` : t("nav.news")
-              }
+              aria-label={unread ? `${t("nav.news")}, ${t("news.wait", { n: unread })}` : t("nav.news")}
             >
               <Icon name="bell" />
               {word(t("nav.news"))}

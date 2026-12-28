@@ -18,7 +18,10 @@ test("the day shows the person, the record and the crystal, without queue events
 });
 
 test("the summary names a single changed value and leaves the author in the author column", () => {
-  const values = (amount: number) => [{ amount, unit: "kN" }, { amount: 45, unit: "m" }];
+  const values = (amount: number) => [
+    { amount, unit: "kN" },
+    { amount: 45, unit: "m" },
+  ];
   const event: ChangeEvent = {
     id: "1",
     at: "2026-03-16T13:00:00Z",

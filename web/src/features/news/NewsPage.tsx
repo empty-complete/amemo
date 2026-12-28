@@ -76,7 +76,7 @@ function useKeys(visit: Visit) {
       const title = row.querySelector<HTMLElement>(":scope > .need-text h2 :is(button,a)");
       const target = two
         ? buttons[buttons.length === 1 || e.code.endsWith("1") ? 0 : 1]
-        : title ?? (buttons.length === 1 ? buttons[0] : null);
+        : (title ?? (buttons.length === 1 ? buttons[0] : null));
       if (target) {
         e.preventDefault();
         target.click();
