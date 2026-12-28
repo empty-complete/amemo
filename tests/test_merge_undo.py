@@ -82,7 +82,8 @@ def test_what_two_cards_brought_goes_with_the_last_of_them(kb, store, docs, orde
     is joined, and leaves the first card with the last of them."""
     file = objects.ingest(kb, store, docs, MD, agent=PERSON)
     shared = {"about": [f"atm:{put(kb, {'kind': 'project', 'label': {'ru': 'Мост'}})}"], "tags": ["надзор"],
-              "aliases": ["Пальчиковский Владимир"], "sources": [{"object": file.ref, "object_version": file.n}]}
+              "aliases": ["Пальчиковский Владимир"],
+              "sources": [{"object": file.ref, "object_version": file.n, "digest": file.digest}]}
     a, _ = owner_pair(kb)
     b = put(kb, {**OWNER, **shared, "codes": ["К-1"], "summary_plain": {"ru": "Подписал акт.\n\nВедёт надзор."}})
     d = put(kb, {**OWNER, **shared, "summary_plain": {"ru": f"Ведёт надзор.{more}"}})
@@ -251,7 +252,7 @@ def test_undo_looks_at_the_files_of_both_again(kb, store, docs):
     first = objects.ingest(kb, store, docs, "Заметки/акт.md", agent=PERSON)
     a, _ = owner_pair(kb)
     b = put(kb, {**OWNER, "summary_plain": {"ru": "Подписал акт."}, "sources": [
-        {"object": first.ref, "object_version": 1, "quote": "Подписал акт приёмки."}]})
+        {"object": first.ref, "object_version": 1, "digest": first.digest, "quote": "Подписал акт приёмки."}]})
     done = merges.merge(kb, a, b, agent=PERSON)
     note.write_text("# Акт\n\nАкт отозван.\n", encoding="utf-8")
     objects.ingest(kb, store, docs, "Заметки/акт.md", agent=PERSON)
