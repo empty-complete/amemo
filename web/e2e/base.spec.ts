@@ -10,7 +10,7 @@ const labels = {
     packs: "Пакеты",
     profile: /Профиль$/,
     storage: "Кристаллы",
-    main: "основной",
+    main: "Основной",
   },
   en: {
     title: "About this crystal",
@@ -19,14 +19,19 @@ const labels = {
     packs: "Packs",
     profile: /Profile$/,
     storage: "Crystals",
-    main: "main",
+    main: "Main",
   },
 };
 
 for (const locale of ["ru", "en"] as const) {
   const copy = labels[locale];
   test(`crystals in settings, vault composition via the search in ${locale}`, async ({ page, isMobile }) => {
-    await page.addInitScript((lang) => localStorage.setItem("amemo.locale", lang), locale);
+    await page.addInitScript((lang) => {
+      localStorage.setItem("amemo.locale", lang);
+      // Only a local person's app requests default crystal names in the chosen language.
+      if (!sessionStorage.getItem("amemo.mock.db"))
+        sessionStorage.setItem("amemo.mock.db", JSON.stringify({ session: { local: true } }));
+    }, locale);
     if (isMobile) await page.setViewportSize({ width: 320, height: 640 });
     await page.goto("./");
     await openColumn(page);
@@ -35,9 +40,9 @@ for (const locale of ["ru", "en"] as const) {
     const settings = page.getByRole("dialog");
     await settings.getByRole("button", { name: copy.storage, exact: true }).click();
     const crystals = settings.getByRole("region", { name: copy.storage });
-    await expect(crystals.getByRole("list", { name: copy.storage })).toContainText(copy.main, {
-      ignoreCase: true,
-    });
+    const list = crystals.getByRole("list", { name: copy.storage });
+    const crystal = list.getByRole("button", { name: copy.main, exact: true });
+    await expect(crystal).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       await page.evaluate(() => innerWidth),
     );
