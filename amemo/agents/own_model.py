@@ -43,7 +43,7 @@ class Model:
             raise chat.ChatError(400, "own_name_invalid", "enter the model name")
         if (not isinstance(self.address, str) or len(self.address) > 2048 or not self.address.isprintable()
                 or any(c in self.address for c in ("?", "#", "\\", " "))
-                or (self.key and self.key in self.address)):
+                or _contains_key(self.address, self.key)):
             raise chat.ChatError(400, "bad_address", "enter the model address")
         try:
             parts = urlsplit(self.address)
@@ -68,9 +68,14 @@ class Model:
         return HERE if self.host in remote.LOOPBACK else OUTSIDE
 
 
+def _contains_key(value, key):
+    # Short placeholders such as "ollama" can also be the host, a model name or an ordinary word.
+    return len(key) >= accounts.KEY_MIN and key in value
+
+
 def _name(value, key):
     return (isinstance(value, str) and 0 < len(value) <= 156 and value.isprintable()
-            and value == value.strip() and not (key and key in value))
+            and value == value.strip() and not _contains_key(value, key))
 
 
 def _request(model, end, *, prompt=None, cancel=None):
@@ -132,9 +137,9 @@ def _text(data, key):
             return ""
         start = end + len("</think>")
     text = text[start:].rstrip()
-    if not text or len(text) > chat.ANSWER_LIMIT or chat._broken(text) or (key and key in text):
+    if not text or len(text) > chat.ANSWER_LIMIT or chat._broken(text):
         return ""
-    return text
+    return text.replace(key, accounts.hint(key)) if _contains_key(text, key) else text
 
 
 def _usage(data):

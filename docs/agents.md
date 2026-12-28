@@ -362,7 +362,8 @@ When you ask a question, that address receives it, recent messages, text from at
 Catalyst notes and record excerpts. A model that fails the search check answers without looking up records.
 Pictures are unavailable. amemo records reported tokens, but cannot calculate the price or enforce a spending limit
 at that address. Like other provider keys, this key is stored unencrypted in the amemo database on this computer,
-excluded from backups and sync, and shown only by its last four characters.
+excluded from backups and sync, and shown in settings only by its last four characters. If an answer repeats
+a key of eight or more characters, amemo masks it. Short placeholders such as `ollama` remain visible.
 
 Settings → Catalyst lists each provider's accounts. **Claude Code sign-in** is the program's own sign-in on this
 computer, that is, your subscription. amemo removes `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` from every Claude

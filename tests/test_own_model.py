@@ -98,7 +98,7 @@ def test_check_asks_only_for_search_and_never_relies_on_the_list(site, caplog, m
     assert [c[1] for c in s.calls[-2:]] == [None, None]
     for status, text, code in ((200, "I do not know", "no_search"), (200, '{"search":""}', "no_search"),
                                (502, KEY, "silent"), (401, KEY, "key_refused"), (403, KEY, "key_refused"),
-                               (404, KEY, "no_model"), (200, KEY, "silent")):
+                               (404, KEY, "no_model"), (200, KEY, "no_search")):
         s.status, s.reply = status, reply(text)
         assert own_model.check(url, KEY, NAME) == {"result": code, "models": []}
     assert KEY not in caplog.text
@@ -148,11 +148,29 @@ def test_refused_or_unreachable_checks_leave_weekly_totals_complete(site, pg):
     assert report["runs"] == 0 and report["partial"] is False and report["money"] is None
 
 
+def test_answers_mask_echoed_keys_but_keep_short_placeholders(site, caplog):
+    s = site()
+    assert own_model.Model("https://ollama.example/v1", "ollama", NAME).host == "ollama.example"
+    s.models = {"data": [{"id": NAME}]}
+    assert own_model.check(s.url, "local", NAME)["models"] == [NAME]
+    for key in ("ollama", "EMPTY"):
+        s.reply = reply(f"Use {key} here.")
+        assert own_model.answer(own_model.Model(s.url, key, NAME), "hello") == f"Use {key} here."
+    for key in ("12347263", KEY):
+        s.reply = reply(f"Use {key} here, or remove {key}.")
+        assert own_model.answer(own_model.Model(s.url, key, NAME), "hello") == "Use …7263 here, or remove …7263."
+        assert key not in caplog.text
+        with pytest.raises(chat.ChatError):
+            own_model.Model(s.url, key, "local/" + key)
+        with pytest.raises(chat.ChatError):
+            own_model.Model(s.url + "/" + key, key, NAME)
+
+
 def test_broken_empty_oversized_and_redirected_answers_never_repeat_the_key(site, monkeypatch, caplog):
     s, other = site(), site()
     model = own_model.Model(s.url, KEY, NAME)
     monkeypatch.setattr(own_model, "ANSWER_BYTES", 512)
-    for data, missing in ((b"{", 0), (reply("abc"), 7), (reply("x" * 513), 0), (reply(KEY), 0),
+    for data, missing in ((b"{", 0), (reply("abc"), 7), (reply("x" * 513), 0),
                           (reply("<think>finished</think> <think>unfinished"), 0), ({"choices": []}, 0)):
         s.reply, s.missing = data, missing
         with pytest.raises(chat.ChatError) as err:
