@@ -219,7 +219,6 @@ export function RecordList({
       }
     }
     if (added.current !== null && links[added.current]) {
-      for (const link of [...links].slice(added.current)) link.classList.add("record-list__added");
       links[added.current]?.focus();
       added.current = null;
     }

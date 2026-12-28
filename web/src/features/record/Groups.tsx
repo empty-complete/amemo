@@ -234,9 +234,7 @@ function ClosedLine({
   useEffect(() => {
     if (focus.current === null || seen.length <= focus.current) return;
     const drawn = [...(list.current?.querySelectorAll<HTMLElement>(".rowgrid__row") ?? [])];
-    const more = drawn.slice(focus.current);
-    more[0]?.querySelector<HTMLElement>(".rowgrid__open")?.focus();
-    for (const row of more) fadeIn(row, 220);
+    drawn[focus.current]?.querySelector<HTMLElement>(".rowgrid__open")?.focus();
     focus.current = null;
   }, [seen.length]);
   return (
@@ -287,6 +285,7 @@ function ClosedLine({
               row,
             }))}
             wait={waits && !seen.length ? Math.min(FIRST, line.count) : 0}
+            typed={!!needle}
             open={({ row }, props) => <Link {...recordPath(row.ref)} {...props} />}
             menu={
               edit ? undefined : ({ row }) => <StepMenu label={t("page.menu")} rows={() => rowMenu(row)} />

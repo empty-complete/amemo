@@ -1,0 +1,62 @@
+// Rows of a list come, go and change place. The one that goes is gone at once; what stood under it slides from where it
+// was seen, and a new row rises where it stands. Put it into the list, with what tells the order of the rows:
+//   <ul ref={list}><RowsMove list={list} order={rows.map((r) => r.id).join(" ")} />…</ul>
+// Other rows altogether, or an order of another kind, come as one list. At most ten rows move: the places are read
+// once before the change and once after it. Not for a list that follows every typed letter.
+import { Component, type RefObject } from "react";
+import { motion, play } from "./chips";
+import { fadeIn, riseIn, travels } from "./slide";
+
+const MANY = 10;
+
+interface Props {
+  list: RefObject<HTMLElement | null>;
+  order: string;
+}
+/** How far each row stood from the top of its list. */
+type Places = Map<Element, number>;
+
+function look(list: HTMLElement | null): Places | null {
+  if (!list || motion() === "still" || document.hidden) return null;
+  const { top } = list.getBoundingClientRect();
+  return new Map([...list.children].map((row) => [row, row.getBoundingClientRect().top - top]));
+}
+
+function settle(list: HTMLElement, before: Places) {
+  const { top } = list.getBoundingClientRect();
+  const came: HTMLElement[] = [];
+  const moved: { row: HTMLElement; way: number }[] = [];
+  let stays = false;
+  for (const row of [...list.children] as HTMLElement[]) {
+    const at = row.getBoundingClientRect();
+    if (at.bottom <= 0 || at.top >= window.innerHeight) continue;
+    const old = before.get(row);
+    if (old === undefined) {
+      came.push(row);
+      continue;
+    }
+    stays = true;
+    const way = old - (at.top - top);
+    if (Math.abs(way) >= 1) moved.push({ row, way });
+  }
+  if (!came.length && !moved.length) return;
+  const together = moved.every(({ way }) => Math.abs(way - (moved[0]?.way ?? 0)) < 1);
+  if (!stays || (!together && moved.length > MANY)) return void fadeIn(list);
+  if (travels())
+    for (const { row, way } of moved.slice(0, MANY))
+      play(row, [{ translate: `0 ${way}px` }, { translate: "0px 0" }], 300, "--sp-size", true);
+  for (const row of came.slice(0, Math.max(0, MANY - moved.length))) riseIn(row, 6, 220);
+}
+
+/** Draws nothing. A class: only here React gives the page as it was right before it changes. */
+export class RowsMove extends Component<Props> {
+  getSnapshotBeforeUpdate(was: Props) {
+    return was.order === this.props.order ? null : look(this.props.list.current);
+  }
+  componentDidUpdate(_: Props, _state: unknown, before: Places | null) {
+    if (before && this.props.list.current) settle(this.props.list.current, before);
+  }
+  render() {
+    return null;
+  }
+}

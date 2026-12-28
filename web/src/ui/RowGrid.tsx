@@ -15,6 +15,7 @@ import type { components } from "../api/schema";
 import { recordMark } from "../app/tabs/names";
 import { dayText } from "./format";
 import { Icon, type IconName } from "./icons";
+import { RowsMove } from "./motion/RowsMove";
 import { useFamily } from "./useFamily";
 import "./i18n/load";
 import "./ui.css";
@@ -81,6 +82,7 @@ export function RowGrid<R extends GridRow>({
   drag,
   after,
   wait = 0,
+  typed,
   "aria-label": label,
   "aria-labelledby": labelledBy,
 }: Common<R> & {
@@ -91,6 +93,8 @@ export function RowGrid<R extends GridRow>({
   choosing?: boolean;
   links?: boolean;
   wait?: number;
+  /** The rows follow a word being typed: they change without a motion. */
+  typed?: boolean;
   "aria-label"?: string;
   "aria-labelledby"?: string;
 }) {
@@ -98,6 +102,7 @@ export function RowGrid<R extends GridRow>({
   const [active, setActive] = useState("");
   const here = rows.some((r) => r.id === active) ? active : rows[0]?.id;
   const anchor = useRef<string | null>(null);
+  const list = useRef<HTMLUListElement>(null);
   if (!choosing) anchor.current = null;
   const pick = (id: string, range: boolean) => {
     const next = new Set(selected);
@@ -111,6 +116,7 @@ export function RowGrid<R extends GridRow>({
   };
   return (
     <ul
+      ref={list}
       id={id}
       className="rowgrid"
       aria-label={label}
@@ -125,6 +131,7 @@ export function RowGrid<R extends GridRow>({
       data-menu={menu ? "" : undefined}
       data-lead={rows.some((r) => r.lead) || undefined}
     >
+      {!typed && <RowsMove list={list} order={rows.map((r) => r.id).join(" ")} />}
       {rows.map((row, i) => (
         <Row
           key={row.id}
