@@ -2,10 +2,10 @@
 and asks about the rest (amemo/catalyst/again.py)."""
 import pytest
 
-from amemo import api, db
+from amemo import api, db, records
 from amemo.catalyst import marks, who
-from requests_support import (OWNER, Model, head, links, make, named, open_marks, package, read, say, settle_time, text,
-                              write)
+from requests_support import (OWNER, Model, body, head, links, make, named, open_marks, package, read, say,
+                              settle_time, text, write)
 
 CALL = "Анна прислала смету."
 TAG = "Менять трос весной. Поставь тег опоры."
@@ -108,6 +108,16 @@ def test_what_the_person_took_back_stays_away(kb, store):
     assert read(kb, tagger()) == 1
     assert "tags" not in head(kb, note)[1] and text(kb, note) == TAG
     assert view(kb, note)["marks"][0]["state"] == "same"
+
+
+def test_a_former_text_that_was_private_is_not_told(kb):
+    one = records.commit(kb, [records.Item("atom", body("Купили сейф."))], agent=OWNER).revisions[0].record_id
+    for later in ("Код от сейфа <private>1234</private>.", "Код от сейфа сменили."):
+        records.commit(kb, [records.Item("atom", body(later), one)], agent=OWNER)
+    marks.again(kb, one)
+    model = Model()
+    assert read(kb, model) == 1 and "1234" not in repr(model.seen)
+    assert model.seen[0]["notes"][0]["former"] == "Купили сейф."
 
 
 def test_after_two_looks_without_an_answer_the_person_decides(kb, store, two):

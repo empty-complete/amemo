@@ -157,9 +157,11 @@ def _picker(conn, look: Look, people: list[who.Person]):
 
 def _more(conn, look: Look) -> dict:
     record, text = look.reading.record, look.reading.note.text
+    # an earlier version may be private where the present one is not
     former = next((t for rev, payload in conn.execute(
-        "SELECT id, payload FROM atom_revision WHERE atom_id = %s AND n < %s AND review_state IN ('none', 'accepted') "
-        "ORDER BY n DESC LIMIT 5", (record, look.reading.read)).fetchall()
+        "SELECT r.id, r.payload FROM atom_revision r WHERE r.atom_id = %s AND r.n < %s "
+        f"AND r.review_state IN ('none', 'accepted') AND {visibility.revision_sql('r')} ORDER BY r.n DESC LIMIT 5",
+        (record, look.reading.read)).fetchall()
         if (t := _body(conn, rev, payload).get(look.reading.slot)) and t != text), "")
     linked = [row[0] for row in conn.execute(
         "SELECT CASE WHEN l.src_atom = %(id)s THEN l.dst_atom ELSE l.src_atom END FROM link l "
