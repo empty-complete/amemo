@@ -429,6 +429,7 @@ function Opened({
         {compared && (
           <IconButton
             icon="changes"
+            className="vs__changes"
             label={t("versions.changed")}
             aria-pressed={marks}
             onPress={() => setMarks(!marks)}

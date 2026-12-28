@@ -260,6 +260,9 @@
 .rec__bar .vcount {
   margin-inline: var(--s-xs);
 }
+.rec__tools .vs__changes {
+  margin-left: var(--s-2xs);
+}
 .rec__tools .iconbtn[aria-pressed="true"] {
   background: var(--select);
 }
