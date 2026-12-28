@@ -158,7 +158,7 @@ function FolderField({
   }
   return (
     <input
-      className="fname"
+      className="fld fname"
       // biome-ignore lint/a11y/noAutofocus: the field came by «Новая папка» or «Переименовать»
       autoFocus
       onFocus={(e) => e.currentTarget.select()}

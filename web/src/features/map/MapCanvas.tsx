@@ -463,7 +463,7 @@ function drawLabels(
   }
   if (!visible.size) return;
   const size = 12 / scale;
-  ctx.font = `500 ${size}px ${p.colors.font}`;
+  ctx.font = `600 ${size}px ${p.colors.font}`;
   ctx.textBaseline = "middle";
   const order = labelOrder(p.labelModel, p.selected, visible);
   const pad = 3 / scale;

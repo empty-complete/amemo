@@ -164,7 +164,7 @@
 }
 .chipfield__more {
   color: var(--ink-2);
-  font-weight: 500;
+  font-weight: 600;
 }
 .chipfield__state {
   display: block;

@@ -24,7 +24,7 @@
 .cloud-set__name {
   margin: 0;
   font-size: var(--t-label);
-  font-weight: 500;
+  font-weight: 600;
   line-height: 20px;
 }
 .cloud-set__state {
@@ -138,7 +138,7 @@
 .cloud-item__warn {
   color: var(--danger);
   font-size: var(--t-label);
-  font-weight: 500;
+  font-weight: 400;
 }
 .cloud-item__secret {
   flex-basis: 100%;

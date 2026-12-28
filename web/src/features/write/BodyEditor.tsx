@@ -1,10 +1,22 @@
 // Редактор тела: CodeMirror 6 с подсветкой Markdown, панелью, меню по правой кнопке и клавишами; подсказки [[ @ #.
 // Лениво.
-import { autocompletion, type Completion, type CompletionContext } from "@codemirror/autocomplete";
+import {
+  autocompletion,
+  type Completion,
+  type CompletionContext,
+  closeCompletion,
+} from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, isolateHistory } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { syntaxHighlighting } from "@codemirror/language";
-import { Compartment, EditorSelection, EditorState, type Extension, Transaction } from "@codemirror/state";
+import {
+  Compartment,
+  EditorSelection,
+  EditorState,
+  type Extension,
+  Prec,
+  Transaction,
+} from "@codemirror/state";
 import { EditorView, keymap, placeholder as ph } from "@codemirror/view";
 import {
   forwardRef,
@@ -255,6 +267,18 @@ const BodyEditor = forwardRef<
           p.live ? livePreview : [],
           p.record ? blockPreview(readingRows(box.current)) : [],
           hint.of(ph(p.placeholder)),
+          // after a letter a list is asked for: while nothing of it is on the screen, Esc is not kept for it
+          Prec.highest(
+            keymap.of([
+              {
+                key: "Escape",
+                run: (v) => {
+                  const shown = !!v.dom.querySelector(".cm-tooltip-autocomplete");
+                  return closeCompletion(v) && shown;
+                },
+              },
+            ]),
+          ),
           autocompletion({ override: [source], icons: false }),
           keymap.of([
             { key: "Mod-b", run: (v) => wrap(v, "**") },

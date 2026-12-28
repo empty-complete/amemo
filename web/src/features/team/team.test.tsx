@@ -381,8 +381,12 @@ test("removing the copy: every number in a row, records not sent can be sent or 
   await user.click(await screen.findByRole("menuitem", { name: "Хранить кратко" }));
   const dialog = await screen.findByRole("dialog", { name: OFF });
   await within(dialog).findByText(ru.team.off_removed);
-  expect(line(dialog, ru.team.off_removed)).toHaveTextContent(`${ru.team.off_anchors}10`);
-  expect(line(dialog, ru.team.off_unsent)).toHaveTextContent("Замер ветра, Отчёт за ноябрь2");
+  expect(line(dialog, ru.team.off_removed)).toHaveTextContent(
+    `${ru.team.off_removed}10${ru.team.off_anchors}`,
+  );
+  expect(line(dialog, ru.team.off_unsent)).toHaveTextContent(
+    /^Не отправлены2.*Замер ветра, Отчёт за ноябрь$/,
+  );
   expect(within(dialog).getByText(ru.team.off_seen)).toBeInTheDocument();
   expect(dialog.querySelector(".infotip")).toBeNull();
   // the server took none of them: said, not left as it was

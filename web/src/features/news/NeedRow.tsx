@@ -376,6 +376,7 @@ export function NeedRow({ row, visit, id, inside, atRecord }: RowProps) {
   const heading = (children: ReactNode) => {
     const attrs = {
       className: "need-title",
+      "data-lines": "2",
       "data-tip": full || "",
       "data-whole": full || question,
       "data-both": both || undefined,

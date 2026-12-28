@@ -30,7 +30,7 @@
   font-size: var(--t-label);
 }
 .srcpanel__name strong {
-  font-weight: 500;
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -99,7 +99,7 @@
   color: var(--foreground);
   text-decoration: none;
   font-size: var(--t-label);
-  font-weight: 500;
+  font-weight: 400;
 }
 .srcpanel__foot > :is(a:not(.navlink), button:not([class])):hover {
   background: var(--surface-tertiary);
@@ -211,7 +211,7 @@
 }
 .fld.pdf__goto {
   width: 4.5rem;
-  height: 28px;
+  height: var(--field-height, 28px);
 }
 .pdf__tools .spacer {
   flex: 1;

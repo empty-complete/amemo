@@ -167,7 +167,6 @@ export function CardWindow({
   const field = (line: CardLine, note = "", bad = false) => {
     const common = {
       id: `${ids}-${line}-field`,
-      className: "fld",
       value: words[line],
       "aria-describedby": note ? `${ids}-${line}` : undefined,
       onChange: (e: { target: { value: string } }) => write(line, e.target.value),
@@ -177,10 +176,11 @@ export function CardWindow({
         <label className="people__label" htmlFor={common.id}>
           <span>{t(`pcard.${line}`)}</span>
           {line === "about" && long ? (
-            <textarea {...common} rows={4} maxLength={ABOUT_MAX} />
+            <textarea className="fld" {...common} rows={4} maxLength={ABOUT_MAX} />
           ) : (
             <input
               {...common}
+              className="fld"
               maxLength={LINE_MAX}
               autoComplete={line === "name" ? "name" : "off"}
               onBlur={() => setLeft({ site: words.site, link: words.link })}

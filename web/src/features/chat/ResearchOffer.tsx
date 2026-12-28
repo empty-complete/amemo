@@ -147,6 +147,7 @@ export function ResearchOffer({
         <label>
           {t("research.topic")}
           <input
+            className="fld"
             value={topic}
             maxLength={QUESTION.max}
             aria-invalid={(pressed && !!unasked) || undefined}
@@ -157,6 +158,7 @@ export function ResearchOffer({
         <label>
           {t("research.words")}
           <textarea
+            className="fld"
             ref={field}
             rows={1}
             value={words}
@@ -175,7 +177,7 @@ export function ResearchOffer({
         <Fold summary={t("research.more")} level={4} defaultOpen={!!again?.url}>
           <label>
             {t("research.url")}
-            <input value={url} type="url" onChange={(e) => setUrl(e.target.value)} />
+            <input className="fld" value={url} type="url" onChange={(e) => setUrl(e.target.value)} />
           </label>
           {url &&
             (known === false ? (
@@ -190,6 +192,7 @@ export function ResearchOffer({
           <label>
             {t("research.cost")}
             <input
+              className="fld"
               type="number"
               min={0}
               step={0.01}

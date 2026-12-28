@@ -101,7 +101,7 @@ describe("the words of a shared text", () => {
   it("no network is one wording: in the room, and for a question that did not go out", async () => {
     const offline = {
       ...plain("Нет сети"),
-      why: "Текст сохранён на этом устройстве.\nКогда появится сеть, он отправится сам.",
+      why: "Текст сохранён на этом устройстве. Когда появится сеть, он отправится сам.",
     };
     expect(await line({ failed: "offline", ask: vi.fn() })).toEqual(offline);
     expect(await line(showing({ state: "offline" }))).toEqual(offline);

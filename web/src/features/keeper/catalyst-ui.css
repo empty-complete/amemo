@@ -95,33 +95,16 @@
   gap: var(--s-xs);
   color: var(--foreground);
 }
-.cat-ui :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
-  box-sizing: border-box;
+.cat-ui .fld {
   width: 100%;
-  min-width: 0;
-  height: 30px;
-  padding: 0 var(--s-xs);
-  border: 1px solid var(--separator);
-  border-radius: 6px;
-  background: var(--field-background);
-  color: var(--field-foreground);
-  font: inherit;
 }
-/* сильнее общего правила полей (:is берёт специфичность input:not(…)) — иначе высота 30px и без отступов */
-.cat-ui textarea:not([type]) {
-  height: auto;
+.cat-ui textarea.fld:not([rows="1"]) {
   min-height: 4.5rem;
-  padding: var(--s-xs);
 }
 .cat-ui > select,
 .cat-ui :is(fieldset, form, div) > select {
   flex: 1 1 10rem;
   width: auto;
-}
-.cat-ui :is(input, select, textarea):focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 0;
-  border-color: transparent;
 }
 .cat-ui button:not([class]) {
   padding: var(--s-3xs) var(--s-sm);

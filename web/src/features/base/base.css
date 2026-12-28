@@ -89,7 +89,7 @@
 }
 .vault-details caption {
   margin-bottom: var(--s-xs);
-  font-weight: 500;
+  font-weight: 600;
   text-align: left;
 }
 .vault-details th,

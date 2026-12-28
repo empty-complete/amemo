@@ -65,7 +65,7 @@ export function BrowserSettings({ scope }: { scope: unknown[] }) {
           </table>
           <label>
             {t("research.domain")}
-            <input value={host} onChange={(e) => setHost(e.target.value)} />
+            <input className="fld" value={host} onChange={(e) => setHost(e.target.value)} />
           </label>
           <Select
             label={t("research.rule")}

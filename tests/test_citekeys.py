@@ -38,6 +38,19 @@ def test_a_new_label_is_ascii_family_and_year_with_a_tail_when_taken():
     assert citekeys.make({"type": "standard", "number": "СП 20.13330.2016"}, set()) == "sp20133302016"
 
 
+def test_the_free_tail_of_a_long_row_is_found_in_a_few_questions():
+    taken, asked = set(), []
+
+    def busy(key):
+        asked.append(key)
+        return key in taken
+    for n in range(2000):
+        asked.clear()
+        key = citekeys.make({"title": f"Отчёт {n}"}, busy)
+        assert key == "otchet" + citekeys._tail(n) and len(asked) < 60
+        taken.add(key)
+
+
 def test_p8_10_from_text_takes_pandoc_and_cite_labels_and_not_a_bare_name():
     text = (r"As shown [@watson1953; see @kolmogorov1941, p. 3] and \citep[ch.~2]{gelman2013, cormen2009}. "
             r"@ann wrote it; mail ann@example.org; \textcite{watson1953} again; [-@shannon1948]. "

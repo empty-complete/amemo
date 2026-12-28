@@ -469,7 +469,7 @@ textarea.join__own {
   margin: 0;
   color: var(--muted);
   font-size: var(--t-meta);
-  font-weight: 500;
+  font-weight: 600;
 }
 
 /* --- summary of a crystal --- */

@@ -245,6 +245,7 @@ function Actions({ doc, owner, citedVersion }: { doc: Doc; owner: string } & Doc
             <label>
               {t("documents.remoteUrl")}
               <input
+                className="fld"
                 value={url}
                 onChange={(e) => {
                   setUrl(e.target.value);

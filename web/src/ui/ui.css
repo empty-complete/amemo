@@ -8,7 +8,7 @@
   background: var(--press);
   color: var(--press-ink);
   font-size: var(--t-label);
-  font-weight: 500;
+  font-weight: 600;
   text-decoration: none;
 }
 .pillbtn:hover {
@@ -32,7 +32,7 @@
   padding: 0 var(--s-xs);
   border-radius: 6px;
   font-size: var(--t-meta);
-  font-weight: 500;
+  font-weight: 400;
   color: var(--foreground);
   white-space: nowrap;
 }
@@ -168,7 +168,9 @@
 }
 .roundsign::before {
   content: "i";
-  font: 400 1.25rem / 1 "amemo Marks";
+  font:
+    400 1.25rem / 1 "amemo Marks",
+    sans-serif;
 }
 .roundsign[data-tone="info"] {
   box-shadow: inset 0 0 0 1.5px currentColor;
@@ -478,7 +480,7 @@
 .crysel__btn[data-active] {
   background: var(--select);
   color: var(--foreground);
-  font-weight: 500;
+  font-weight: 600;
 }
 /* the icon form: a square icon button with the same states */
 .crysel__btn.crysel__btn--icon {
@@ -559,9 +561,6 @@
 }
 .dayfld > .fld {
   width: 9.5rem;
-}
-.dayfld[data-invalid] > .fld {
-  border-color: var(--danger);
 }
 
 /* Select (ui/Select.tsx): the face of a button, or a filter pill like .crysel__btn; the menu is .crymenu */
@@ -647,6 +646,7 @@
   color: var(--muted);
   font-size: var(--t-meta);
   line-height: 1.125rem;
+  font-weight: 600;
 }
 
 /* Check (ui/Check.tsx): a drawn box; the ring only for the keyboard */
@@ -761,7 +761,7 @@ input[type="number"]::-webkit-outer-spin-button {
   color: var(--muted);
   font: inherit;
   font-size: var(--t-label);
-  font-weight: 500;
+  font-weight: 600;
   text-align: start;
   cursor: pointer;
   outline: none;
@@ -811,7 +811,7 @@ input[type="number"]::-webkit-outer-spin-button {
 .uicheck--chip[data-selected] {
   background: var(--select);
   color: var(--foreground);
-  font-weight: 500;
+  font-weight: 600;
 }
 .uicheck--chip[data-focus-visible] {
   box-shadow: inset 0 0 0 2px var(--focus);
@@ -934,7 +934,7 @@ input[type="number"]::-webkit-outer-spin-button {
   left: auto;
 }
 @media (max-width: 40rem) {
-  .modal__in .uifilter__row :is(.uisel__field, .fld, .chipbtn) {
+  .modal__in .uifilter__row :is(.uisel__field, .chipbtn) {
     height: 2.75rem;
   }
 }
@@ -984,7 +984,9 @@ input[type="number"]::-webkit-outer-spin-button {
   border-radius: 50%;
   background: var(--bad);
   color: var(--bad-ink);
-  font: 400 1.25rem / 1 "amemo Marks";
+  font:
+    400 1.25rem / 1 "amemo Marks",
+    sans-serif;
   text-align: start;
 }
 
@@ -1018,7 +1020,7 @@ input[type="number"]::-webkit-outer-spin-button {
 .choicebar__n {
   flex: none;
   font-size: var(--t-label);
-  font-weight: 500;
+  font-weight: 600;
 }
 .choicebar__deeds {
   flex: 1;

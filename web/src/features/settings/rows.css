@@ -101,6 +101,7 @@
   white-space: nowrap;
 }
 .settings__ctl {
+  --field-height: var(--set-h);
   display: flex;
   flex: 0 1 var(--ctl);
   flex-wrap: wrap;
@@ -140,9 +141,6 @@
 }
 .settings__ctl > :is(.uisel, .agentsel, .settings__name, .react-aria-ComboBox) .fld {
   width: 100%;
-}
-.settings__ctl .fld {
-  height: var(--set-h);
 }
 .settings__ctl > .uisel:not(.uisel--line) {
   width: var(--set-btn);

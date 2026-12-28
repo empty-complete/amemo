@@ -18,6 +18,16 @@ const rules = files(".css").flatMap(({ file, text }) =>
 );
 const where = (bad: typeof rules) => bad.map((r) => `${r.file}: ${r.name}`);
 
+test("type has only two weights, including classes, SVG and canvas labels", () => {
+  const weight = /font-weight:\s*(?![46]00\b)\S|font:\s*(?![46]00\b)(?:\d{3}\b|bold)/;
+  expect(where(rules.filter((r) => weight.test(r.body) || r.body.includes("antialiased")))).toEqual([]);
+  const utility = /\bfont-(?:thin|extralight|light|medium|bold|extrabold|black)\b|font-\[(?![46]00\])\d/;
+  const inline = /(?:fontWeight|font-weight)\s*[:=]\s*[{'" ]*(?![46]00\b)(?:\d|bold)/;
+  const canvas = /\.font\s*=\s*['"`](?![46]00\b)(?:\d{3}\b|bold)/;
+  const bad = files(".tsx").filter(({ text: t }) => utility.test(t) || inline.test(t) || canvas.test(t));
+  expect(bad.map(({ file }) => file)).toEqual([]);
+});
+
 test("the app draws its own hints, including on links and buttons", () => {
   const native = /<(?:[a-z][\w-]*|Link|Button)\b(?:[^<>]|=>)*?\stitle\s*=|<title>/;
   const bad = files(".tsx").filter(({ text }) => native.test(text));
@@ -68,6 +78,75 @@ test("a field of several lines has no corner to pull: it grows with its text", (
   // the large value of a record is a field of one line, as wide as what stands in it
   const own = resized.filter((r) => r.name !== ".rec__value > input");
   expect(where(own)).toEqual(["styles/app.css: :where(textarea)"]);
+});
+
+test("the field and its states are shared by setup and the app, before any lazy page opens", () => {
+  const app = readFileSync(resolve(src, "styles/app.css"), "utf8");
+  expect(app).toContain('@import "../ui/field.css"');
+  const field = rules.filter((r) => r.file === "ui/field.css");
+  expect(where(rules.filter((r) => r.name === ".fld"))).toEqual(["ui/field.css: .fld"]);
+  for (const state of [":hover", ":focus-visible", "aria-invalid", ":disabled", "[readonly]"])
+    expect(
+      field.some((r) => r.name.includes(state)),
+      state,
+    ).toBe(true);
+  expect(field.find((r) => r.name === ".fld")?.body).toContain("height: var(--field-height, 30px)");
+  const one = field.find((r) => r.name.includes('[rows="1"]'));
+  expect(one?.body).toContain("min-height: var(--field-height, 30px)");
+});
+
+test("inputs and button fields share a touch height, including the narrower row of a stored record", () => {
+  const touch = rules.filter((r) => r.file === "ui/field.css" && r.body.includes("--field-height: 2.75rem"));
+  expect(touch.map((r) => r.name)).toEqual([':where([data-w="slim"], [data-room="phone"])', ":root"]);
+  const phone = rules.find((r) => r.name === '.rec[data-room="phone"] .facts--edit');
+  expect(phone?.body).toContain("--field-height: 2.5rem");
+  const cross = rules.find((r) => r.name === ".srcfld > .srcfld__off");
+  expect(cross?.body).toContain("top: calc(50% - 0.75rem)");
+  expect(cross?.body).toContain("height: 1.5rem");
+});
+
+test("the field, including a one-line summary, lines up with its value in reading", () => {
+  expect(rules.find((r) => r.name === ".facts--edit")?.body).toContain("--field-height: 1.75rem");
+  const field = rules.find((r) => r.name.includes(".facts--edit .fld:not(.fld--inline)"));
+  expect(field?.body).toContain("min-height: var(--field-height)");
+  expect(field?.body).toContain("padding: 0 0.5625rem");
+  const line = rules.find((r) => r.name === ".facts--edit textarea.fld:not(.fld--inline)");
+  expect(line?.body).toContain("padding-block: calc((var(--field-height) - 1lh) / 2 - 1px)");
+  const cell = rules.find((r) => r.name === ".facts--edit .facts__row > dd");
+  expect(cell?.body).toContain("margin-left: -0.625rem");
+  expect(cell?.body).toContain("padding-block: 2px");
+});
+
+test("property names and values share a quiet field only while the row is idle and valid", () => {
+  const quiet = rules.find((r) => r.file === "ui/field.css" && r.name.includes(".props--edit, .kindpage"));
+  expect(quiet?.name).toContain(".prop:not(:hover, :focus-within, [data-invalid])");
+  expect(quiet?.name).toContain('.fld:not([aria-invalid="true"])');
+  expect(quiet?.body).toContain("border-color: transparent");
+  expect(quiet?.body).toContain("background: transparent");
+});
+
+test("renaming a folder keeps the row height and the focus ring inside the tree", () => {
+  const tree = (name: string) => rules.find((r) => r.file === "app/shell/sidebar.css" && r.name === name);
+  expect(tree(".fname")?.body).toContain("--field-height: 2.25rem");
+  expect(tree('[data-w="slim"] .fname')?.body).toContain("--field-height: 2.75rem");
+  expect(tree(".sidebar .fname:focus-visible")?.body).toContain("outline-offset: -2px");
+});
+
+test("short fields keep their toolbar or dialog height and take the touch height when set", () => {
+  const body = (name: string) => rules.find((r) => r.name === name)?.body;
+  expect(body(".signin__box .fld")).toContain("height: var(--field-height, 2rem)");
+  expect(body(".fld.pdf__goto")).toContain("height: var(--field-height, 28px)");
+  expect(body(".mv__find .fld")).toContain("height: var(--field-height, 2.25rem)");
+  expect(body(".talk__who")).toContain("--field-height: 2rem");
+  expect(body('[data-w="slim"] .talk__who')).toContain("--field-height: 2.75rem");
+});
+
+test("multiline fields keep the space reserved by their form", () => {
+  const height = (name: string) => rules.find((r) => r.name === name)?.body;
+  expect(height('.cat-ui textarea.fld:not([rows="1"])')).toContain("min-height: 4.5rem");
+  expect(height(".refs__text-field")).toContain("min-height: 80px");
+  expect(height(".tw-form textarea.fld")).toContain("min-height: 5.5rem");
+  expect(height(".st__drafts .fld")).toContain("min-height: 7rem");
 });
 
 test("the frame takes no border from the status line: on a phone the line of trouble has one", () => {

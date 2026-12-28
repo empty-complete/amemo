@@ -51,7 +51,9 @@ export function PickRecord({
       >
         {rows.map((r) => (
           <MenuItem key={r.ref} id={r.ref} textValue={r.label} className="palette__opt stepmenu__row">
-            <span className="palette__label">{r.label}</span>
+            <span className="palette__label" data-lines="2">
+              {r.label}
+            </span>
           </MenuItem>
         ))}
       </Menu>

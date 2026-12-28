@@ -22,7 +22,7 @@
   padding: 0;
   list-style: none;
 }
-.sidebar :is(a, button, input):focus-visible {
+.sidebar :is(a, button):focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
@@ -331,18 +331,14 @@
 }
 /* the name of a folder is typed where it will stand */
 .fname {
+  --field-height: 2.25rem;
+  display: block;
   width: 100%;
-  height: 2.25rem;
-  padding: 0 var(--s-sm) 0 calc(var(--in2) + 1.5625rem);
-  border: 1px solid var(--focus);
-  border-radius: var(--radius);
-  background: var(--field-background);
-  color: var(--foreground);
-  font: inherit;
-  font-size: var(--t-label);
+  padding-inline-start: calc(var(--in2) + 1.5625rem);
+  padding-inline-end: var(--s-sm);
 }
 .sidebar .fname:focus-visible {
-  outline: none;
+  outline-offset: -2px;
 }
 /* the first answer is not here yet: pale rows, and only when it takes more than a moment */
 .fgrey > i {
@@ -547,8 +543,11 @@ html:where([data-w="slim"]) .sidebar {
   width: 100%;
   border-right: 0;
 }
-[data-w="slim"] .sidebar :is(a, .frow-btn, .sidebar__find, .sidebar__theme, .fname, .profile-link) {
+[data-w="slim"] .sidebar :is(a, .frow-btn, .sidebar__find, .sidebar__theme, .profile-link) {
   min-height: 2.75rem;
+}
+[data-w="slim"] .fname {
+  --field-height: 2.75rem;
 }
 [data-w="slim"] .sidebar :is(ul, .library) {
   gap: 0;

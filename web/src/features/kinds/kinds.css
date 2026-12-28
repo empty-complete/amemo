@@ -5,9 +5,6 @@
   font-size: var(--t-label);
   color: var(--muted);
 }
-.fl .fld {
-  color: var(--field-foreground);
-}
 .fl--row {
   display: flex;
   flex-wrap: wrap;

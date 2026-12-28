@@ -385,6 +385,8 @@ export default ({ base, t, shot, box, json, phone, open, versionRows, versions, 
         await page.locator(".rec__blank").getByText(t("versions.not_here")).waitFor();
         await shot(page, `193-versions-none${word}`);
         if (phone) return;
+        // a proposal stands in the place of «9 версий»
+        now.state = "apart_same";
         await fresh(page, evac);
         await history(page);
         await write(page);

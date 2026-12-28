@@ -22,6 +22,7 @@ import recordScenes from "./record-scenes.mjs";
 import settingsScenes from "./settings-scenes.mjs";
 import documentScenes from "./ui-review-documents.mjs";
 import talkScenes, { only as talkOnly } from "./talk-scenes.mjs";
+import { brokenLines } from "./ui-review-lines.ts";
 import voiceScenes from "./voice-scenes.mjs";
 import windowScenes from "./window-scenes.mjs";
 
@@ -179,6 +180,7 @@ function track(page) {
     if (r.method() === "GET" && url.pathname.startsWith("/api/v1/")) gets.add(url.pathname + url.search);
   });
   for (const end of ["requestfinished", "requestfailed"]) page.on(end, (r) => requests.delete(r));
+  page.on("pageerror", (e) => console.error(`ошибка страницы: ${String(e.stack ?? e).slice(0, 600)}`));
   // versions of a record: the sample service does not build them (501 not_ready, the contract's answer), and the
   // scenes answer them with fakes; neither is the service's timing, so they are not asked again
   page.on("response", (r) => {
@@ -598,6 +600,7 @@ async function shot(page, scene, extra = {}) {
   const measured = await probe(page);
   for (const words of await squeezed(page))
     report.failed.push({ scene, error: `слова сжаты в столбик: ${words}` });
+  const broken = await page.evaluate(brokenLines, { scene, theme });
   const { backgrounds: bgs, ...layout } = measured;
   const past = await sideways(page);
   const unseen = await bare(page);
@@ -608,6 +611,7 @@ async function shot(page, scene, extra = {}) {
     ...layout,
     ...(past.length ? { sideways: past } : {}),
     ...(unseen.length ? { bare: unseen } : {}),
+    ...(broken.length ? { broken } : {}),
     ...extra,
   });
   backgrounds.push({ scene, ...bgs });
@@ -653,7 +657,8 @@ async function openSettings(page) {
 /** Настройки сразу на месте по его адресу (src/features/settings/places.ts), как в web/e2e/settings.ts. */
 async function openPlace(page, id) {
   await open(page, `/ui/?settings=${id}`);
-  await page.locator(".setwin .setview__page").waitFor();
+  // on a phone «menu» is the list of places alone, the page beside it is hidden
+  await page.locator(id === "menu" ? ".setwin .setview__nav" : ".setwin .setview__page").waitFor();
   // the window took the focus by itself, so a first hover counts as no pointer and shows no hint: a person's mouse moves
   await page.mouse.move(2, 2);
   await page.mouse.move(3, 3);
@@ -2248,7 +2253,10 @@ async function fakeVersions(page, ref, st) {
       // asked again with the choices: the result of those choices and its digest
       const body = route.request().postDataJSON() ?? {};
       const chosen = Array.isArray(body.choices) ? body.choices.length : 0;
-      return json(route, { ...preview(chosen), take_whole: V_CHANGES.slice(0, 1) });
+      const said = { ...preview(chosen), take_whole: V_CHANGES.slice(0, 1) };
+      // a typed text is joined over the revision it was begun at: «Черновики» knows the joining by it
+      if (body.base_revision) said.heads = { ...said.heads, mine: body.base_revision };
+      return json(route, said);
     },
   );
   await page.route(
@@ -4193,10 +4201,14 @@ const scenes = {
     await step.waitFor({ state: "detached" });
     await page.locator(".undo").getByText(t("versions.merge.kept"), { exact: true }).waitFor();
     await shot(page, "116-typed-join-left");
+    // the text «Отменить» took back would stand beside it under the same words
+    await page.evaluate(() => {
+      for (const key of Object.keys(localStorage))
+        if (key.startsWith("amemo.aside:")) localStorage.removeItem(key);
+    });
     await open(page, "/ui/drafts", 600);
-    // beside it lies the text «Отменить» took back
-    const row = page.locator('.drafts .rowgrid__row[data-row^="typed:amemo.draft:edit:"]');
-    await row.getByText(t("drafts.state.half"), { exact: true }).waitFor();
+    const row = page.locator(".drafts .rowgrid__row").filter({ hasText: t("drafts.state.half") });
+    await row.waitFor();
     await shot(page, "116-typed-join-draft", { row: await row.textContent() });
     await row.locator(".rowgrid__open").click();
     await step.getByRole("radio", { checked: true }).first().waitFor();
@@ -4231,6 +4243,8 @@ const scenes = {
     await shot(page, "117-typed-offline-why", { why: await line.locator(".infotip__text").textContent() });
     await page.getByRole("button", { name: t("page.edit"), exact: true }).click();
     await page.locator(".rec__done").waitFor();
+    // the page turns from reading to writing, and for a moment the line stands in both
+    await line.nth(1).waitFor({ state: "detached" });
     await line.getByText(t("session.offline"), { exact: true }).waitFor();
     await page.waitForTimeout(400);
     await shot(page, "117-typed-offline-edit", { line: await box(line) });
@@ -8251,6 +8265,18 @@ for (const [name, scene] of Object.entries(scenes)) {
   } catch (e) {
     await page.screenshot({ path: join(out, `failed-${name}.png`) }).catch(() => {});
     console.error(`сцена ${name}: ${e.message}`);
+    // where the page stood: its address, the element with the focus, what lies over it
+    const at = await page
+      .evaluate(() => ({
+        url: location.pathname + location.search,
+        focus: document.activeElement?.outerHTML.slice(0, 200),
+        over: Array.from(
+          document.querySelectorAll('[role="dialog"], [role="menu"], [role="tooltip"][data-rac]'),
+          (x) => x.outerHTML.slice(0, 160),
+        ),
+      }))
+      .catch(() => null);
+    console.error(`сцена ${name}, страница: ${JSON.stringify(at)}`);
     report.failed.push({ scene: name, error: String(e.message).split("\n")[0] });
   }
   // an answer still on its way when the scene ends is nobody's; a scene may have closed its page itself
