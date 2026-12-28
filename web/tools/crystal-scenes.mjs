@@ -377,7 +377,7 @@ export default ({
         await page.goto(`${base}/join#${LINK}`);
         if (name === "device") {
           await page.getByRole("button", { name: t("join.here") }).click();
-          await page.getByText(t("join.you", { name: "Анна Смирнова" })).waitFor();
+          await page.getByText("Анна Смирнова", { exact: true }).waitFor();
         } else await page.getByRole("alert").waitFor();
         await shot(page, `join-${name}`);
       }

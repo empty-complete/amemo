@@ -11530,7 +11530,7 @@ components:
         member:
           type: object
           required: [uid, name]
-          description: "A device invitation: the member it is for («Вы там: Анна»), seen only by the holder of the code"
+          description: "A device invitation: the member it is for («Ваше имя · Анна»), seen only by the holder of the code"
           properties:
             uid: { type: string, format: uuid }
             name: { type: [string, "null"] }

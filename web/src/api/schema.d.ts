@@ -11374,7 +11374,7 @@ export interface components {
                 /** @description Records of this uid on the server */
                 author: number;
             };
-            /** @description A device invitation: the member it is for («Вы там: Анна»), seen only by the holder of the code */
+            /** @description A device invitation: the member it is for («Ваше имя · Анна»), seen only by the holder of the code */
             member?: {
                 /** Format: uuid */
                 uid: string;
