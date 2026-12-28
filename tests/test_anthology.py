@@ -1,10 +1,11 @@
-"""Антология: отбор verified + preferred, подборка amem.bundle/1 и HTML-отчёт (подпроект 5, часть F)."""
+"""Антология: отбор verified и сравнённого с источником + preferred, подборка amem.bundle/1 и HTML-отчёт (подпроект 5,
+часть F)."""
 import os
 from pathlib import Path
 
 import pytest
 
-from amemo import anthology, bundle, check, db
+from amemo import anthology, bundle, check, db, records, review
 from amemo.check import Proposal
 from check_support import atom, entity, source_md, value
 
@@ -71,10 +72,29 @@ def test_export_writes_bundle_and_report(world, tmp_path):
     assert "Документ s" in html                      # группа по объекту about
 
 
+def test_the_report_takes_records_compared_with_a_source(world, store, docs, tmp_path):
+    """Запись программы входит, когда её сравнили с источником; прошедшая только автопроверку — нет."""
+    pg, refs = world
+    made = check.submit(pg, store, docs, [
+        Proposal("atom", atom("@told", label={"ru": "Вес датчика"}, summary_plain={"ru": "Датчик весит три кило."},
+                              sources=[source_md("заметка.md", "Масса 3 кг")]))], agent=MODEL)
+    assert made.state == "approved", made.report
+    told = f"atm:{made.records[0]['record_id']}"
+    assert told not in anthology.select(pg)
+    [item] = [q["id"] for q in made.queued if q["reason"] == "semantic"]
+    review.resolve(pg, item, "confirmed", confidence=0.9, agent="model:verifier")
+    records.set_status(pg, "atom", refs["@guess"][4:], "auto_verified", agent=MODEL)
+    got = anthology.select(pg)
+    assert told in got and refs["@guess"] not in got
+    assert anthology.count(pg, bundle.Selection())["records"] == len(got)
+    made = anthology.export(pg, store=None, folder=tmp_path / "anthology.zip", agent=PERSON)
+    assert made["manifest"]["selection"]["statuses"] == ["verified", "auto_verified"] and told in made["refs"]
+
+
 def test_empty_anthology_refuses(world, tmp_path):
     pg, _ = world
     nothing = bundle.Selection(tags=("нет",))
-    with pytest.raises(bundle.BundleError, match="the anthology is empty") as e:
+    with pytest.raises(bundle.BundleError, match="no records of yours and none compared with a source") as e:
         anthology.export(pg, store=None, folder=tmp_path / "x", agent=PERSON, selection=nothing)
     assert e.value.code == "bundle_empty" and anthology.count(pg, nothing)["records"] == 0
 
