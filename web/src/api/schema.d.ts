@@ -6294,7 +6294,7 @@ export interface paths {
         /** The crystals kept in brief a search in others would ask («Запрос увидят: …»), with their kept topics; no request. Only a person */
         get: operations["farSearchNames"];
         put?: never;
-        /** «Искать в других»: the query without its <private> parts to every crystal kept in brief (quiet=1, at most four at once, 10 s each); groups by crystal, a record that is here already is not repeated. Only a person */
+        /** «Искать в чужих кристаллах»: the query without its <private> parts to every crystal kept in brief (quiet=1, at most four at once, 10 s each); groups by crystal, a record that is here already is not repeated. Only a person */
         post: operations["farSearch"];
         delete?: never;
         options?: never;

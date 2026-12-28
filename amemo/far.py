@@ -395,7 +395,7 @@ def own(conn: psycopg.Connection, crystal_id, wire, *, agent: str, target=None, 
     return actions.own_far(conn, remote.crystal, wire, body, page, agent=agent, target=target, objects=objects)
 
 
-# --- «Искать в других» ---
+# --- «Искать в чужих кристаллах» ---
 
 def search(conn: psycopg.Connection, q, *, agent: str, crystals=None) -> dict:
     """The query, without its <private> parts, to every crystal in brief at once (at most FAR_SEARCH_AT_ONCE

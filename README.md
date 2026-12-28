@@ -327,8 +327,9 @@ The server is installed from a ready Docker image. One person with several compu
 - **Network of crystals.** Crystals live on several servers; a record two servers hold is one row while the texts are
   equal. The icon at the crystal switcher opens **About**: topics and neighbours. An administrator can make a link to
   the crystal: with it a person from outside presses **Ask**, and the request waits for an administrator.
-- **In brief.** **Keep in brief** keeps the connection without a copy here: a topic, a record and **Search in others**
-  ask the server only when pressed. When the server moves, the owner signs a **New address**, and amemo finds it.
+- **In brief.** **Keep in brief** keeps the connection without a copy here: a topic, a record and
+  **Search other people's crystals** ask the server only when pressed. When the server moves, the owner signs a
+  **New address**, and amemo finds it.
 - **Projects and Trust.** Bind a repository folder to a crystal: Settings → Crystals → Projects → **Bind a folder**,
   or `amemo project bind CRYSTAL_ID`. Commit the `.amemo.toml` that appears. Each member presses **Trust** for this
   project once in their own amemo. After that, agents in the folder write the project's decisions, deviations and
@@ -348,10 +349,10 @@ A cloud crystal was tried on a real server on the internet, but not yet between 
   larger job or background work; after **Catalyst** → **Ask** on a card, the first two pages and the last page of its
   file. A connected agent gives its model what it reads from amemo, and the records that match your prompt.
 - To the internet: a DOI, arXiv number, ISBN or title after **Look up**; the DOIs of your cards to Crossref, if the
-  list of retracted works does not come and you press **Check** again; a **Search in others** query to the crystals you
-  keep in brief; the search words you type in `/research` and `/literature_review` to Europe PMC, and a request for
-  the page whose address you give there. By itself amemo asks GitHub and PyPI for a new version; nothing of yours goes
-  with it.
+  list of retracted works does not come and you press **Check** again; a **Search other people's crystals**
+  query to the crystals you keep in brief; the search words you type in `/research` and `/literature_review` to Europe
+  PMC, and a request for the page whose address you give there. By itself amemo asks GitHub and PyPI for a new version;
+  nothing of yours goes with it.
 - To Zotero on this computer: cards and files after **Send to Zotero**; Zotero may upload the files to its server.
 - Your private key: only as a file or the words.
 
