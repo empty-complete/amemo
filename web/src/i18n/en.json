@@ -2670,13 +2670,6 @@
     }
   },
   "version": {
-    "mark": {
-      "newer": "newer",
-      "mine_newer": "yours newer",
-      "apart": "apart",
-      "retired": "retired"
-    },
-    "mark_tip": "There is a version in “{{crystal}}”",
     "map_line": "There is a version in “{{crystal}}”",
     "other_text": "Different text in crystal “{{crystal}}”",
     "also_in": "Also in crystal “{{crystal}}”",
