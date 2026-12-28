@@ -2286,8 +2286,10 @@ def _unit_body(conn, remote: Remote, unit: dict, *, signing: dict | None = None
                 hashes[rev_id] = wire_hash
         record_out = {"id": str(ids.record_wire(atom_id)), "revision": str(ids.revision_wire(rev_id)), "n": n,
                       "payload": on_wire, **({"same": list(marks[atom_id])} if atom_id in marks else {}),
-                      # the person marked the card as right (literature 5.7): the server gives it verified
-                      **({"checked": True} if cards.is_card(kind, payload) and status == "verified" else {})}
+                      # the person marked the card as right (literature 5.7): the server gives it verified. It takes
+                      # the mark only from a person and refuses the whole unit of a program that brings one
+                      **({"checked": True} if cards.is_card(kind, payload) and status == "verified"
+                         and unit.get("agent", identity.PERSON_PREFIX).startswith(identity.PERSON_PREFIX) else {})}
         if signing is not None:
             from . import person_keys, text_signatures
             signature = text_signatures.sign_revision(
@@ -2571,7 +2573,7 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
             conn.execute("UPDATE sync_outbox SET state = 'accepted', answered_at = now() WHERE id = %s", (unit_id,))
             _retry_after_answer(conn, remote)
             continue
-        unit = {"id": unit_id, "revisions": list(revs), "links": list(links), "witnesses": list(wits)}
+        unit = {"id": unit_id, "agent": agent, "revisions": list(revs), "links": list(links), "witnesses": list(wits)}
         body, files, problem = _unit_body(conn, remote, unit, signing=state)
         if problem is None and wits and not recs and not links and not body.get("witnesses"):
             # witnesses alone that cannot leave (an older server, nothing of mine left): nothing to send

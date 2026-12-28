@@ -167,8 +167,9 @@ def leaves_as_sql(record: str, n: str, payload: str) -> str:
     """SQL expression: the agent a record the server does not know leaves as, or NULL: who wrote its text
     (text_agent_sql). A server takes the basis «author» only from a person (check.level1, basis_author_model), and no
     program sets it here either: under a letter that Catalyst corrected, a kind he changed and a part he cut out of a
-    note stands the word of a person, so the record leaves as theirs. Its signature still says that a program wrote
-    the text (text_signatures.role)."""
+    note stands the word of a person, so the record leaves as theirs. So does a document card a person marked as right
+    here (literature 5.7) before it went into the cloud crystal: only a person's request may bring that mark. The
+    signature of both still says that a program wrote the text (text_signatures.role)."""
     def person(record: str, n: str) -> str:
         return ("(SELECT w_cs.agent FROM atom_revision w_r JOIN changeset w_cs ON w_cs.id = w_r.changeset_id "
                 f"WHERE w_r.atom_id = {record} AND w_r.n <= {n} AND w_r.review_state IN ('none', 'accepted') "
@@ -176,8 +177,12 @@ def leaves_as_sql(record: str, n: str, payload: str) -> str:
                 "ORDER BY w_r.n DESC LIMIT 1)")
     whole = (f"(SELECT {person('w_op.parent_atom', 'w_op.parent_revision')} FROM derived_part w_p "
              f"JOIN derived_op w_op ON w_op.id = w_p.op_id WHERE w_p.atom_id = {record})")
+    marked = ("(SELECT m_s.agent FROM status_log m_s JOIN atom m_a ON m_a.id = m_s.record_id AND m_a.status = "
+              f"'verified' WHERE m_s.record_id = {record} AND m_s.status = 'verified' "
+              "AND starts_with(m_s.agent, 'person:') ORDER BY m_s.changed_at DESC, m_s.id DESC LIMIT 1)")
     return (f"coalesce(CASE WHEN {payload}->>'basis' = 'author' THEN coalesce({person(record, n)}, {whole}) END, "
-            f"{text_agent_sql(record, n)})")
+            f"CASE WHEN {payload}->>'kind' = 'document' AND jsonb_typeof({payload}->'bib') = 'object' "
+            f"THEN {marked} END, {text_agent_sql(record, n)})")
 
 
 def text_head(conn: psycopg.Connection, record_id) -> tuple | None:
