@@ -40,12 +40,12 @@ function report(
         kind: "contradiction",
         claim: "Две записи называют разную высоту мачты.",
         status: "needs_context",
-        alternative: "",
-        limitations: "",
-        action: "",
+        alternative: "Мачту переносили.",
+        limitations: "Нет паспорта.",
+        action: "verify",
         evidence: [],
         unverified: false,
-        primary_count: 0,
+        primary_count: 3,
         edges: [],
         documents: [],
       },
@@ -68,10 +68,14 @@ async function show(independent: boolean, stopped: string | null = null) {
   return renderWithApp(<RevisionReport id={ID} owner={`owner-${independent}-${stopped}`} />);
 }
 
-test("находка: вид и состояние словами, без кодов", async () => {
+test("находка: утверждение и одна причина", async () => {
   await show(true);
-  expect(await screen.findByText(/Противоречие · нужен контекст/)).toBeInTheDocument();
-  expect(screen.queryByText(/contradiction|needs_context/)).toBeNull();
+  const claim = await screen.findByText("Две записи называют разную высоту мачты.");
+  expect(claim).toHaveClass("cat-finding__claim");
+  const lines = claim.parentElement?.querySelectorAll("p");
+  expect(lines).toHaveLength(2);
+  expect(lines?.[1]).toHaveTextContent("Нет паспорта.");
+  expect(lines?.[1]).toHaveClass("muted");
 });
 
 test("отчёт: дата, одна строка о прочитанном и находки; способ и счётчики — под «Подробнее»", async () => {
@@ -91,7 +95,7 @@ test("отчёт: дата, одна строка о прочитанном и �
 
 test("ревизия остановилась: отчёт говорит почему", async () => {
   await show(true, "provider_limit");
-  expect(await screen.findByText(/Лимит Claude Code или Codex исчерпан/)).toBeInTheDocument();
+  expect(await screen.findByText("Лимит Claude Code или Codex исчерпан.")).toBeInTheDocument();
 });
 
 test("отклонённая находка остаётся свёрнутой после перезагрузки", async () => {
@@ -128,12 +132,19 @@ test("структурная находка: без пустых строк мо
     http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: true })),
     http.get(`*/api/v1/catalyst/reports/${ID}`, () => {
       const value = report(true);
-      const item = { ...value.findings[0], kind: "duplicate", status: "structural", structural: true };
+      const item = {
+        ...value.findings[0],
+        kind: "duplicate",
+        status: "structural",
+        structural: true,
+        limitations: "",
+        alternative: "",
+      };
       return HttpResponse.json({ ...value, findings: [item] });
     }),
   );
   renderWithApp(<RevisionReport id={ID} owner="owner-structural" />);
-  expect(await screen.findByText(/Дубль · без модели/)).toBeInTheDocument();
+  expect(await screen.findByText("Дубль")).toBeInTheDocument();
   // no model looked for primary sources
   expect(screen.queryByText(/Проверенные первоисточники/)).toBeNull();
 });

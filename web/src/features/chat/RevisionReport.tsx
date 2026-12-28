@@ -51,27 +51,21 @@ function RevisionFinding({
         {t("dialogue.revision_show")}
       </Button>
     );
-  // kind and state in one line, in words; a code without a word is not shown
-  const kind = codeWord(t, "finding_kind", item.kind);
-  const status = codeWord(t, "finding_status", item.status);
-  const action = codeWord(t, "finding_action", item.action);
+  // A structural finding carries the reason in its kind. A newer document takes precedence.
+  const reason = item.unverified
+    ? t("dialogue.finding_kind.insufficient_evidence")
+    : item.limitations || item.alternative || codeWord(t, "finding_kind", item.kind);
   const atoms = [...new Set(item.evidence.map((s) => "atm:" + s.atom))];
   return (
     <section className="cat-finding">
       <p className="cat-finding__claim">{item.claim}</p>
-      {(kind || status) && <p className="cat-finding__state">{[kind, status].filter(Boolean).join(" · ")}</p>}
-      {/* a structural finding names its kind only */}
-      {item.alternative && <p className="muted">{item.alternative}</p>}
-      {item.limitations && <p className="muted">{item.limitations}</p>}
-      {action && <p className="muted">{t("dialogue.finding_next", { action })}</p>}
-      {item.document_changed && (
+      {item.document_changed ? (
         <p className="muted">
           <Icon name="refresh" aria-hidden style={{ display: "inline", verticalAlign: "-3px" }} />{" "}
           {t("dialogue.revision_document_changed")}
         </p>
-      )}
-      {!item.structural && item.primary_count > 0 && (
-        <p className="muted">{t("dialogue.revision_primary", { count: item.primary_count })}</p>
+      ) : (
+        reason && <p className="muted">{reason}</p>
       )}
       {(item.evidence.length > 0 || item.documents.length > 0) && (
         <ul className="cat-finding__sources">
