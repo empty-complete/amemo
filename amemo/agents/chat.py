@@ -1489,7 +1489,8 @@ def _work(conn, row, asking, activity, *, login, owner, slot, agent, env, config
                "talk_theme": talk_theme, "question": question,
                # the keeper's own notes, by this question and the newest (agents.memory)
                "keeper_memory": [] if without_search else memory.recall(
-                   conn, question, owner=owner, partition=slot, provider=search_provider() if search_provider else None)}
+                   conn, question, owner=owner, partition=slot,
+                   provider=search_provider() if search_provider else None)}
     if attached.documents:
         payload["attached_files"] = attached.documents
     pictures = {"pictures": attached.pictures, "root": root} if attached.pictures else None

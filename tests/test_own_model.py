@@ -238,6 +238,28 @@ def test_a_turn_without_search_stays_marked_after_the_model_changes(site, pg, mo
     assert history["turns"] == [turn]
 
 
+def test_a_search_cannot_send_the_second_question_to_a_new_address(site, pg, monkeypatch):
+    db.prepare(pg)
+    first, second, checks = site(), site(), own_model.Checks()
+
+    def choose(server):
+        body = {"address": server.url, "name": NAME}
+        checks.test(pg, body)
+        checks.save(pg, body)
+
+    def change_during_search(*_):
+        choose(second)
+        return []
+
+    choose(first)
+    monkeypatch.setattr(chat, "_search", change_during_search)
+    with pytest.raises(chat.ChatError) as err:
+        chat.respond(pg, owner="person:ann", login="ann", slot="linker", profile="own:" + NAME,
+                     key=uuid.uuid4(), question="Where did I mention rain?", env={})
+    assert err.value.code == "agent_changed"
+    assert len(first.calls) == 3 and len(second.calls) == 2  # only the check reached the new address
+
+
 def test_only_the_local_person_can_check_save_read_or_remove_the_exact_model(site, serve, caplog):
     s, other, client = site(), site(), serve()
     body = {"address": s.url, "key": KEY, "name": NAME}
