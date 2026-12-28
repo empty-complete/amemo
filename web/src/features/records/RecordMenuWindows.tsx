@@ -1,8 +1,7 @@
 import { Button } from "@heroui/react";
 import { useState } from "react";
 import { Window, WindowFoot } from "../../ui/Window";
-import { MoveDialog } from "../write/MoveDialog";
-import { useMoveRecords } from "../write/move";
+import { MoveDialog, useMoveRecords } from "../write/move";
 import { addTags } from "./addTags";
 import type { Action } from "./listActions";
 import { TagFilter } from "./RecordFilters";
@@ -10,14 +9,12 @@ import type { WindowChoice } from "./RecordMenu";
 
 export default function RecordMenuWindows({
   dialog,
-  crystal,
   busy,
   action,
   run,
   close,
 }: {
   dialog: WindowChoice;
-  crystal?: string;
   busy: boolean;
   action: Action;
   run: (work: () => Promise<void>) => Promise<void>;
@@ -31,11 +28,10 @@ export default function RecordMenuWindows({
     const refs = rows.map((r) => r.ref);
     return (
       <MoveDialog
-        current={rows.length === 1 ? (rows[0]?.folder ?? null) : null}
-        crystal={rows.length === 1 ? rows[0]?.crystal?.id : crystal}
-        open
+        of={{ records: rows }}
         onClose={close}
-        onMove={(to, name) => {
+        onMove={(to) => {
+          const name = to ?? t("folders.unfiled");
           moveMany(refs, to, t("recordList.moved", { name, count: refs.length }), action.restore);
           action.finish();
         }}

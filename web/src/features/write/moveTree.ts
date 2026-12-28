@@ -14,7 +14,8 @@ export type MoveRecord = {
   folder?: string | null;
   crystal?: components["schemas"]["CrystalRef"];
 };
-export type Moving = { folder: FolderAt } | { records: MoveRecord[] } | { place: FolderAt };
+export type Move = { folder: FolderAt } | { records: MoveRecord[] };
+export type Moving = Move | { place: FolderAt };
 
 export const pathsOf = (folders: Folder[]): string[] =>
   folders.flatMap((f) => [f.path, ...pathsOf(f.children)]);

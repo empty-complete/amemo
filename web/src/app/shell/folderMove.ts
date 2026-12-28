@@ -12,7 +12,6 @@ import { lightUp } from "../../ui/motion/light";
 import { inFolder, moveFolderPreferences, remapFolderPath, setFolderOpen } from "./folderTree";
 
 type Folder = components["schemas"]["Folder"];
-export { type FolderAt, fits, leafOf, pathsOf };
 
 export const wordsOf = (e: unknown) =>
   (e instanceof ApiError ? problemText(e) : String(e)).replace(/\.$/, "");

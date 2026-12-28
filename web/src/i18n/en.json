@@ -1477,7 +1477,6 @@
     "share_hint": "One file with the notes and their documents. Others open it in «Import».",
     "move": "Move",
     "clear": "Clear selection",
-    "move_to": "Move to",
     "full": "not empty",
     "taken": "There is a folder “{{name}}” already",
     "more": "{{n}} more",

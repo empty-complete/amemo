@@ -1,7 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback } from "react";
+import { lazy, useCallback } from "react";
 import { api, data } from "../../api/client";
 import { enqueue } from "./submitQueue";
+
+export const MoveDialog = lazy(() => import("./MoveDialog").then((m) => ({ default: m.MoveDialog })));
 
 const KEYS = ["records", "records-about", "record", "folders", "changes"];
 

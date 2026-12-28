@@ -1,7 +1,6 @@
 // Every menu of the frame: «…», a folder, records, the library, whose records, the tabs. A list of rows that grows out
 // of its button, or stands under the row it speaks of, where the pointer was. The rows are our own inside the popover
-// of React Aria, because its menu knows no grey row that can be focused, no row that leaves the menu open or turns it
-// into the next one, and no × on a row.
+// of React Aria, for focusable grey rows, rows that leave the menu open and a × on a row.
 import { type KeyboardEvent, type MouseEvent, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { Popover, type PopoverProps } from "react-aria-components";
 import { flushSync } from "react-dom";
@@ -26,13 +25,11 @@ export interface MenuRow {
   off?: boolean;
   /** The menu stays open after the press. */
   stays?: boolean;
-  /** The press turns the menu into the next one: the caller gives other rows and another view. */
-  into?: boolean;
   /** × at the end of the row and Delete on it. Given as undefined: a row of the same list that cannot be closed now. */
   close?: () => void;
   run: () => void;
 }
-export type MenuRows = (MenuRow | "-" | { head: string })[];
+export type MenuRows = (MenuRow | "-")[];
 
 /** Where a menu stands and who gets the focus back. */
 export interface MenuPlace {
@@ -67,7 +64,6 @@ export function FrameMenu({
   place,
   label,
   rows,
-  view = "",
   onClose,
   placement = "bottom start",
   className,
@@ -76,20 +72,14 @@ export function FrameMenu({
   place: MenuPlace | null;
   label: string;
   rows: MenuRows;
-  /** The name of the list shown now: another name is the next menu in the same place. */
-  view?: string;
   onClose: () => void;
   placement?: PopoverProps["placement"];
   className?: string;
 }) {
-  const shown = useHeld({ place, label, rows, view }, !!place);
+  const shown = useHeld({ place, label, rows }, !!place);
   const el = shown.place?.el ?? null;
   const trigger = useMemo(() => ({ current: el }), [el]);
-  // how the list came: by a key it lights its first row
-  const byKey = useRef(false);
-  const opened = useRef<MenuPlace | null>(null);
-  if (place && opened.current !== place) byKey.current = place.byKey;
-  opened.current = place;
+  const byKey = !!shown.place?.byKey;
   // the row a menu speaks of stays lit while it is open
   const spoken = place?.x === undefined ? null : place.el;
   useEffect(() => {
@@ -101,10 +91,9 @@ export function FrameMenu({
     flushSync(onClose);
     el?.focus({ preventScroll: true });
   };
-  const press = (row: MenuRow, key: boolean) => {
-    byKey.current = key;
+  const press = (row: MenuRow) => {
     if (row.off) return;
-    if (!row.stays && !row.into) leave();
+    if (!row.stays) leave();
     row.run();
   };
   return (
@@ -119,14 +108,7 @@ export function FrameMenu({
       aria-label={shown.label}
       className={className ? `crymenu fmenu ${className}` : "crymenu fmenu"}
     >
-      <Rows
-        key={shown.view}
-        label={shown.label}
-        rows={shown.rows}
-        byKey={byKey.current}
-        onPress={press}
-        onLeave={leave}
-      />
+      <Rows label={shown.label} rows={shown.rows} byKey={byKey} onPress={press} onLeave={leave} />
     </Popover>
   );
 }
@@ -150,7 +132,7 @@ function Rows({
   label: string;
   rows: MenuRows;
   byKey: boolean;
-  onPress: (row: MenuRow, byKey: boolean) => void;
+  onPress: (row: MenuRow) => void;
   onLeave: () => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -179,7 +161,7 @@ function Rows({
     else if (e.key === "End") to(-1);
     else if (e.key === "Delete") {
       const id = items[at]?.dataset.row;
-      const row = rows.find((r): r is MenuRow => typeof r === "object" && "id" in r && r.id === id);
+      const row = rows.find((r): r is MenuRow => r !== "-" && r.id === id);
       if (!row?.close) return;
       closeRow(row);
     } else if (plain && e.key.length === 1 && e.key !== " ") {
@@ -207,12 +189,6 @@ function Rows({
       {rows.map((row, i) => {
         // biome-ignore lint/suspicious/noArrayIndexKey: a line has no name of its own, and the lines keep their order
         if (row === "-") return <hr key={`line${i}`} className="fmenu__line" />;
-        if ("head" in row)
-          return (
-            <p key="head" className="fmenu__head" aria-hidden="true">
-              {row.head}
-            </p>
-          );
         const button = (
           <button
             key={row.id}
@@ -220,7 +196,6 @@ function Rows({
             {...roleOf(row)}
             tabIndex={-1}
             aria-disabled={row.off || undefined}
-            aria-haspopup={row.into ? "menu" : undefined}
             aria-keyshortcuts={row.shortcut}
             data-row={row.id}
             data-current={row.current || undefined}
@@ -229,13 +204,12 @@ function Rows({
               if (e.pointerType !== "touch" && document.activeElement !== e.currentTarget)
                 e.currentTarget.focus({ preventScroll: true });
             }}
-            onClick={(e) => onPress(row, e.detail === 0)}
+            onClick={() => onPress(row)}
           >
             {row.mark && <Icon name={row.mark} className="fmenu__mark" />}
             <span className="fmenu__name">{row.label}</span> {row.meta && <small>{row.meta}</small>}
             {row.keys && <small aria-hidden="true">{row.meta ? ` · ${row.keys}` : row.keys}</small>}
             {(row.current ?? row.checked) && <Icon name="tick" className="fmenu__tick" />}
-            {row.into && <Icon name="chev" className="fmenu__into" />}
           </button>
         );
         if (!("close" in row)) return button;
