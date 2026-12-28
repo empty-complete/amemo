@@ -87,6 +87,38 @@
 .thought-suggestions .crysel .crysel__chev {
   color: var(--muted);
 }
+.thought-suggestions__all {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3xs);
+  width: max-content;
+  height: 2rem;
+  margin: var(--s-2xs) 0 0 calc(var(--s-md) + var(--s-2xs));
+  padding: 0 calc(var(--s-xs) - var(--s-3xs)) 0 var(--s-xs);
+  border-radius: var(--radius);
+  color: inherit;
+  font-size: var(--t-label);
+  line-height: 1.25rem;
+  text-decoration: none;
+}
+.thought-suggestions__all svg {
+  color: var(--muted);
+}
+.thought-suggestions__all:focus-visible {
+  outline-offset: -2px;
+}
+@media (hover: hover) {
+  .thought-suggestions__all:hover {
+    background: var(--quiet);
+    color: var(--foreground);
+  }
+  .thought-suggestions__all:hover svg {
+    color: inherit;
+  }
+}
+[data-w="slim"] .thought-suggestions__all {
+  height: 2.75rem;
+}
 @media (max-width: 40rem) {
   .thought-suggestions__title {
     display: -webkit-box;

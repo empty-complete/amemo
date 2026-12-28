@@ -3,6 +3,7 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { useState } from "react";
+import { MAIN_CRYSTAL } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { CaptureHome } from "./CaptureHome";
@@ -25,6 +26,42 @@ function Composer() {
     </>
   );
 }
+
+const three = ["Ясень", "Дуб", "Клён"].map((title, i) => ({
+  ...row(title),
+  ref: row("").ref.slice(0, -1) + (i + 1),
+}));
+
+test.each(["", `?crystal=${MAIN_CRYSTAL}`])("all records opens the same recent list for %j", async (s) => {
+  const user = userEvent.setup();
+  server.use(
+    http.post(endpoint, () => HttpResponse.json(three)),
+    http.get("/api/v1/records", ({ request }) => {
+      const crystal = new URL(request.url).searchParams.get("crystal");
+      return HttpResponse.json({ total: crystal === (s ? MAIN_CRYSTAL : null) ? 4 : 3, items: [] });
+    }),
+  );
+  const { router } = await renderWithApp(<Composer />, `/${s}`);
+  const all = await screen.findByRole("link", { name: "Все записи" });
+  expect(screen.getAllByRole("link").at(-1)).toBe(all);
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "orchard" } });
+  await screen.findByRole("link", { name: /Ясень/ });
+  expect(screen.queryByRole("link", { name: "Все записи" })).toBeNull();
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "" } });
+  await user.click(await screen.findByRole("link", { name: "Все записи" }));
+  await waitFor(() => expect(router.state.location.href).toBe(`/records${s}`));
+});
+
+test("three recent records are all there is", async () => {
+  server.use(
+    http.post(endpoint, () => HttpResponse.json(three)),
+    http.get("/api/v1/records", () => HttpResponse.json({ total: 3, items: [] })),
+  );
+  const { client } = await renderWithApp(<Composer />);
+  await screen.findByRole("link", { name: /Ясень/ });
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  expect(screen.queryByRole("link", { name: "Все записи" })).toBeNull();
+});
 
 test("recent links become ranked results after a pause and stale answers cannot replace them", async () => {
   const sent: string[] = [];
@@ -71,6 +108,7 @@ test("a private draft stays in the recent view and never sends its text", async 
   await renderWithApp(<Composer />);
   const field = screen.getByRole("textbox");
   await screen.findByText("Здесь появятся ваши сохранённые записи.");
+  expect(screen.queryByRole("link", { name: "Все записи" })).toBeNull();
   fireEvent.change(field, { target: { value: "public < PRİVATE > секрет" } });
   expect(screen.getByRole("heading", { name: "Недавние записи" })).toBeVisible();
   // Wait beyond the debounce, then exercise a real request and the empty-related state.
