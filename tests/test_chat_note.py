@@ -162,7 +162,10 @@ def test_a_written_note_is_taken_back_into_its_open_card(connected, pg):  # noqa
     turn = connected.post(SLOT, json=body("Запиши: трос смазать до мая")).json()
     note, count = f"{SLOT}/turns/{turn['id']}/note", "SELECT count(*) FROM atom"
     first = turn["offer"]["record"]
-    given = {k: turn["offer"][k] for k in ("title", "text", "crystal", "folder")}
+    # it was told no place: the card names the usual crystal, and the page sends that one with the words
+    usual, = pg.execute("SELECT crystal::text FROM atom WHERE id=%s", (first[4:],)).fetchone()
+    given = {"title": turn["offer"]["title"], "text": turn["offer"]["text"], "crystal": usual}
+    assert turn["offer"]["crystal"] == usual
     back = connected.patch(note, json={"left": False}).json()["offer"]
     assert (back["state"], back["text"]) == ("offered", "трос смазать до мая")
     assert api.record(pg, first, agent=OWNER)["status"] == "deprecated"

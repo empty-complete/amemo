@@ -208,7 +208,8 @@ def write(conn, store, docs, *, login, owner, slot, turn, body, provider=None) -
     said_in = {ref for *_, ref, _ in textform.link_spans(note["text"]) if REF.fullmatch(ref)}
     there = grouping.visible_pins(conn, {link["ref"] for link in note["links"]} | said_in)
     note["links"] = [link for link in note["links"] if link["ref"] in there]        # the card shows what was linked
-    if record is not None and all(note[k] == before[k] for k in ("title", "text", "links", "crystal", "folder")):
+    if (record is not None and note["crystal"] in (None, before["crystal"])
+            and all(note[k] == before[k] for k in ("title", "text", "links", "folder"))):
         if api.records_back(conn, [before["record"]], agent=owner, store=store)["done"]:
             _keep(conn, login, slot, row[0], {k: v for k, v in offer.items() if k not in ("open", "left")}, record)
             return _now(conn, login, slot, turn, owner)
@@ -235,7 +236,9 @@ def write(conn, store, docs, *, login, owner, slot, turn, body, provider=None) -
             log.warning("a note of the talk is not in its folder: %s", type(exc).__name__)
             note["folder"] = None                       # the card says where the record really is
     # a record of a cloud crystal that has not come back yet leaves the card as it was: a second press asks again
-    new = conn.execute("SELECT id FROM atom WHERE id=%s", (uuid.UUID(made["record_id"]),)).fetchone()
+    new = conn.execute("SELECT id, crystal FROM atom WHERE id=%s", (uuid.UUID(made["record_id"]),)).fetchone()
+    if new:
+        note["crystal"] = str(new[1])                   # also of a note that was told no place: the card names it
     _keep(conn, login, slot, row[0], {**note, "times": times + 1 if new else times}, new and new[0])
     return _now(conn, login, slot, turn, owner)
 
