@@ -260,6 +260,38 @@ def test_own_answers_do_not_change_the_saved_background_or_reviewer(site, pg, mo
     assert chat.connections(pg, {})["agents"][0]["client"] == "codex"
 
 
+def test_panel_activity_tracks_the_own_conversation_and_the_background_client(site, pg, monkeypatch):
+    db.prepare(pg)
+    monkeypatch.setattr(executors, "available", lambda *_, **kw: None)
+    chat.configure(pg, "linker", "codex:gpt-5.4", {})
+    checks, body = own_model.Checks(), {"address": site().url, "name": NAME}
+    checks.test(pg, body)
+    checks.save(pg, body)
+    activity = chat.Activity()
+
+    def status():
+        return chat.connections(pg, {}, login="ann", activity=activity)["activity"]
+
+    with runs.lease(pg, holder="test-panel") as held:
+        assert held
+        run = runs.start(pg, role="linker", client="codex", requested="gpt-5.4", interval_end=None)
+        assert status()["state"] == "organizing"
+        asking = chat.Asking("a", "t", "Hello", "ask", "own:" + NAME, "", stage="answering")
+        activity.begin("ann", "linker", asking)
+        assert status()["state"] == "answering"
+        activity.end("ann", "linker", asking)
+        runs.finish(pg, run, state="done")
+        review = runs.start(pg, role="reviewer", client="codex", requested="gpt-5.4", interval_end=None)
+        assert status()["state"] == "reviewing"
+        runs.finish(pg, review, state="done")
+    run = runs.start(pg, role="linker", client="codex", requested="gpt-5.4", interval_end=None)
+    runs.finish(pg, run, state="failed", reason="auth_required")
+    runs.set_result(pg, "failed", ["auth_required"])
+    assert status() == {"state": "background_error", "reason": "auth_required"}
+    runs.set_executor(pg, "linker", "codex:gpt-5.5-codex")
+    assert status()["state"] == "idle"
+
+
 def test_a_turn_without_search_stays_marked_after_the_model_changes(site, pg, monkeypatch):
     db.prepare(pg)
     s, checks = site(), own_model.Checks()

@@ -340,23 +340,25 @@ def _agents(conn, env, state):
 
 
 def _panel_agents(conn, env, state):
-    """Keep the saved address out of the pass, the reviewer and other work such as filling cards."""
+    """The panel roles and the original linker, whose pass may be running alongside the conversation."""
     agents = _agents(conn, env, state)
+    background = agents[0]
     selected = conn.execute("SELECT name FROM own_model WHERE active").fetchone()
     if selected:
-        agents[0] = dict(slot="linker", client="own", model=selected[0], effort=None, source="settings",
-                         connected=True, available=True, reason=None, pictures=providers.pictures("own", selected[0]))
-    return agents
+        panel = dict(slot="linker", client="own", model=selected[0], effort=None, source="settings",
+                     connected=True, available=True, reason=None, pictures=providers.pictures("own", selected[0]))
+        agents = [panel, *agents[1:]]
+    return agents, background
 
 
-def _activity(conn, keeper, state, interactive):
+def _activity(conn, keeper, background, state, interactive):
     if not keeper["connected"]:
         return {"state": "disconnected", "reason": None}
     if not keeper["available"]:
         return {"state": "offline", "reason": keeper["reason"]}
     if interactive and interactive["state"] != "error":
         return interactive
-    profile = (keeper["client"], keeper["model"])
+    profile = (background["client"], background["model"])
     if state["holder"] and state["held_until"] > datetime.now(timezone.utc):
         latest = conn.execute("SELECT state, client, requested_model FROM maintenance_run WHERE role='linker' "
                               "ORDER BY started_at DESC, id DESC LIMIT 1").fetchone()
@@ -377,13 +379,13 @@ def _activity(conn, keeper, state, interactive):
 def connections(conn, env, *, login=None, activity=None):
     env = accounts.effective(conn, env)
     state = runs.state(conn)
-    agents = _panel_agents(conn, env, state)
+    agents, background = _panel_agents(conn, env, state)
     keeper = agents[0]
     profile = keeper["client"] + ":" + keeper["model"]
     interactive = activity.get((login, "linker", profile)) if activity else None
     asking = activity.now(login, "linker") if activity else None
     return {
-        "activity": _activity(conn, keeper, state, interactive),
+        "activity": _activity(conn, keeper, background, state, interactive),
         "asking": _question(asking, "working", stage=asking.stage) if asking else None,
         "enabled": state["enabled"], "paused": state["paused"],
         "independent_review": state["independent_review"],
@@ -441,7 +443,7 @@ def configure(conn, slot, spec, env, effort=None):
 
 
 def _profile(conn, slot, expected, env):
-    agents = _panel_agents(conn, env, runs.state(conn))
+    agents, _ = _panel_agents(conn, env, runs.state(conn))
     current = next((a for a in agents if a["slot"] == slot and a["connected"]), None)
     if current is None:
         raise ChatError(409, "agent_not_connected", "connect an agent in Settings")

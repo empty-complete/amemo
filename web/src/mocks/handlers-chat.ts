@@ -20,6 +20,7 @@ export interface OwnModelScene {
   model?: Own;
   result?: Check["result"];
   models?: string[];
+  pass?: { profile: string; state: "organizing" | "reviewing" | "background_error"; reason?: string };
 }
 
 /** sample — a talk that is there already (sampleTalk), Catalyst connected; without it the chats are empty. */
@@ -167,6 +168,16 @@ export function chatHandlers(sample?: Talk, scene: OwnModelScene = {}) {
     const asking = rows[0]?.connected ? inWork() : null;
     let activity = state.activity;
     if (own) activity = { state: "idle", reason: null };
+    const background = state.agents[0];
+    const pass = scene.pass;
+    if (
+      pass &&
+      background &&
+      pass.profile === `${background.client}:${background.model}` &&
+      (activity.state === "idle" || (activity.state === "error" && pass.state !== "background_error"))
+    ) {
+      activity = { state: pass.state, reason: pass.reason ?? null };
+    }
     if (asking?.stage) activity = { state: asking.stage, reason: null };
     return { ...state, agents: rows, asking, activity };
   };

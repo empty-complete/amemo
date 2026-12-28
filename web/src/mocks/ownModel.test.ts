@@ -19,6 +19,14 @@ test("the scene chooses a checked panel model and keeps the background client", 
   expect(saved).toMatchObject({ hint: "…1234", active: true, result: "no_search" });
   expect(saved).not.toHaveProperty("key");
   expect(await agent()).toMatchObject({ client: "own", model: body.name, pictures: false });
+  const activity = async () => (await api.GET("/chat/agents")).data?.activity;
+  const profile = "codex:gpt-5.4";
+  scene.pass = { profile, state: "background_error", reason: "auth_required" };
+  expect(await activity()).toEqual({ state: "background_error", reason: "auth_required" });
+  scene.pass = { profile, state: "organizing" };
+  expect((await activity())?.state).toBe("organizing");
+  scene.pass = { profile: "own:local:8b", state: "reviewing" };
+  expect((await activity())?.state).toBe("idle");
   const ask = await api.POST("/chat/conversations/{slot}", {
     params: { path: { slot: "linker" } },
     body: { profile: "own:local:8b", client_key: crypto.randomUUID(), message: "Hello" },
