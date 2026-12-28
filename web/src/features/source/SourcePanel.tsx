@@ -40,12 +40,12 @@ const VERDICT: Record<Verdict, [IconName, "ok" | "wait" | "bad" | "quiet"]> = {
   moved: ["check", "ok"],
   fuzzy: ["warn", "wait"],
   by_locator: ["warn", "wait"],
-  unresolved: ["cross", "bad"],
-  not_found: ["cross", "bad"],
+  unresolved: ["fault", "bad"],
+  not_found: ["fault", "bad"],
   no_file: ["dash", "quiet"],
   no_text: ["dash", "quiet"],
   external: ["dash", "quiet"],
-  error: ["cross", "bad"],
+  error: ["fault", "bad"],
   none: ["dash", "quiet"],
 };
 

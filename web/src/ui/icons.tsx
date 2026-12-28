@@ -1,5 +1,7 @@
 import type { SVGProps } from "react";
 
+const cross = <path d="m4.2 4.2 7.6 7.6M11.8 4.2l-7.6 7.6" />;
+
 const paths = {
   mapNodes: (
     <>
@@ -101,7 +103,8 @@ const paths = {
       <path d="M8 4.8V8l2.2 1.4" />
     </>
   ),
-  cross: (
+  cross,
+  fault: (
     <>
       <circle cx="8" cy="8" r="6" />
       <path d="m5.9 5.9 4.2 4.2M10.1 5.9l-4.2 4.2" />
@@ -273,7 +276,7 @@ const paths = {
   /** «Назад» в шапке; вперёд — он же, повёрнутый. */
   arrow: <path d="M13.2 8H2.8M7 3.8 2.8 8 7 12.2" />,
   /** Закрыть вкладку: крестик без круга. */
-  close: <path d="m4.2 4.2 7.6 7.6M11.8 4.2l-7.6 7.6" />,
+  close: cross,
 } as const;
 
 export type IconName = keyof typeof paths;

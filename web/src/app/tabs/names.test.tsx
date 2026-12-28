@@ -14,7 +14,7 @@ test("a thing that is gone, or closed to this person, is «Не найдено»
   onTestFinished(() => tell.mockRestore());
   const told = () => tell.mock.lastCall?.slice(1);
   const lost = await renderWithApp(<Page asked={new ApiError(404, "")} />);
-  expect(told()).toEqual(["Не найдено", "cross"]);
+  expect(told()).toEqual(["Не найдено", "fault"]);
   expect(document.title).toBe("Не найдено · amemo");
   lost.unmount();
   expect(document.title).toBe("amemo");

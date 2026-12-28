@@ -14,7 +14,7 @@ export function usePageName(title: string | undefined, sign: IconName, asked?: u
   const { __TSR_key: key } = usePagePlace();
   const gone = asked instanceof ApiError && [403, 404, 410].includes(asked.status);
   const name = gone ? t("page.not_found") : title;
-  const mark = gone ? "cross" : sign;
+  const mark = gone ? "fault" : sign;
   useEffect(() => {
     if (name) tabs.tell(key, name, mark);
   }, [key, name, mark]);

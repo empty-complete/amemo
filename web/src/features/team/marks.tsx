@@ -52,7 +52,7 @@ export function TeamMark({ url }: { url: string }) {
 const RECORD: Record<SyncRecord["state"], [IconName, "wait" | "bad" | "quiet"]> = {
   unsent: ["upload", "wait"],
   sent: ["clock", "wait"],
-  rejected: ["cross", "bad"],
+  rejected: ["fault", "bad"],
   diverged: ["merge", "bad"],
   lost: ["warn", "bad"],
   file_left: ["file", "wait"],
