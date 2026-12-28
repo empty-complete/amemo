@@ -533,9 +533,11 @@ const mapFilters = (page) => page.getByRole("dialog", { name: t("filters.title")
 async function mapRests(page) {
   const map = page.locator(".memory-map");
   await map.waitFor();
+  const clip = await map.boundingBox();
   let before = null;
   for (let i = 0; i < 40; i++) {
-    const now = await map.screenshot();
+    // not a picture of the element: that one waits for frames, which are slow in 3D without a video card
+    const now = await page.screenshot({ clip });
     if (before?.equals(now)) return;
     before = now;
     await page.waitForTimeout(250);
@@ -2979,7 +2981,7 @@ const scenes = {
     state.activity = { state: "searching", reason: null };
     const field = panel.getByRole("textbox");
     await field.fill("Что у меня записано о датчиках влажности?");
-    await field.press("Enter");
+    await field.press("Control+Enter"); // on a touch screen Enter is a new line
     await panel.locator(".chat-waiting").waitFor();
     await page.waitForTimeout(1800);
     await shot(page, "14b-catalyst-working");
@@ -4250,10 +4252,13 @@ const scenes = {
     await rows.nth(1).waitFor();
     await shot(page, "116-typed-drafts", { rows: await rows.allTextContents() });
     // the row itself opens the text; what else can be done with it stands under ⋯
-    await rows
-      .first()
-      .getByRole("button", { name: t("record.more"), exact: true })
-      .click();
+    // on a touch screen a long press opens it
+    if (phone) await rows.first().locator(".rowgrid__open").dispatchEvent("contextmenu");
+    else
+      await rows
+        .first()
+        .getByRole("button", { name: t("record.more"), exact: true })
+        .click();
     await page.getByRole("menuitem", { name: t("session.copy") }).waitFor();
     await shot(page, "116-typed-drafts-menu");
     // a window was closed over the text, and the service did not take it: the red line leads to its record
@@ -5692,7 +5697,7 @@ const scenes = {
     const panel = await catalystChat(page);
     const field = panel.getByRole("textbox").last();
     await field.fill("/team");
-    await field.press("Enter");
+    await field.press("Control+Enter"); // on a touch screen Enter is a new line
     const builder = page.locator(".setwin .team-builder");
     await builder.getByRole("tab").first().waitFor();
     await idle(page);
@@ -6078,7 +6083,7 @@ const scenes = {
     );
     const field = panel.getByRole("textbox").last();
     await field.fill("/deep_revision");
-    await field.press("Enter");
+    await field.press("Control+Enter"); // on a touch screen Enter is a new line
     const ask = panel.getByRole("region", { name: t("dialogue.revision_ask", { name: "Образец" }) });
     await ask.waitFor();
     await ask.scrollIntoViewIfNeeded();
