@@ -395,12 +395,24 @@ def test_every_question_of_the_own_amemo_is_on_the_page(own, store, docs, monkey
                 needs.answer(own(), rows[kind]["key"], "right")
 
 
-def test_the_offer_to_tidy_counts_the_same_walls_as_the_pass_and_can_be_refused_for_good(own):
+def test_the_offer_to_tidy_counts_the_same_walls_as_the_pass_and_can_be_refused_for_good(own, monkeypatch):
     from amemo.maintenance import runs, tidy
     kb = own().conn
     for name in ("Bridge", "Quay"):
         write(kb, {**body(name), "body": {"en": "It stands over the canal. " * 40}})
     write(kb, {**body("Deck"), "body": {"en": "It stands over the canal.\n\n" * 40}})
+    monkeypatch.delenv("AMEMO_MAINTAIN_LINKER", raising=False)
+    runs.set_flags(kb, enabled=True)
+    assert not needs._tidy(own())                     # no agent for background passes
+    runs.set_executor(kb, "linker", "codex:gpt-5.5")
+    runs.set_flags(kb, enabled=False)
+    assert not needs._tidy(own())
+    runs.set_flags(kb, enabled=True, paused=True)
+    assert not needs._tidy(own())
+    runs.set_flags(kb, paused=False)
+    runs.set_when(kb, "button")
+    assert not needs._tidy(own())
+    runs.set_when(kb, "now")
     [row] = page(own())["items"]
     assert row["kind"] == "tidy" and row["n"] == len(tidy.waiting(kb)) == 2
     runs.set_flags(kb, tidies=True)

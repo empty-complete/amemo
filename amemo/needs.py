@@ -15,6 +15,7 @@ so has each of its rows. The marks are kept without the stamp, row by row."""
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import uuid
 from collections import Counter
@@ -690,10 +691,12 @@ def _backup(call: Call) -> list[Row]:
 
 def _tidy(call: Call) -> list[Row]:
     """One offer, only on the owner's machine, while the switch is off."""
-    from .maintenance import tidy
-    if not call.agent.startswith("person:") or call.conn.execute(
-            "SELECT tidies OR EXISTS (SELECT 1 FROM need_mark WHERE person = %s AND key = 'tidy:old' "
-            "AND seen_at IS NOT NULL) FROM maintenance_state WHERE id = 1", (call.person,)).fetchone()[0]:
+    from .maintenance import runner, tidy
+    managed = bool(os.environ.get(runner.ENV["linker"], "").strip())
+    if not call.agent.startswith("person:") or not call.conn.execute(
+            "SELECT 1 FROM maintenance_state WHERE id = 1 AND enabled AND NOT paused AND run_when <> 'button' "
+            "AND (linker IS NOT NULL OR %s) AND NOT tidies AND NOT EXISTS (SELECT 1 FROM need_mark "
+            "WHERE person = %s AND key = 'tidy:old' AND seen_at IS NOT NULL)", (managed, call.person)).fetchone():
         return []
     with rights.using(call.conn, rights.of(call.conn, call.agent)):
         n = tidy.count(call.conn)
