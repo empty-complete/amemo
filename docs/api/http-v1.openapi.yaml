@@ -9308,6 +9308,9 @@ components:
           - cancelled
         version:
           type: integer
+        stopped:
+          type: boolean
+          description: "True when this cancel stopped work with a partial result"
     CatalystConnection:
       type: object
       additionalProperties: false
@@ -9537,12 +9540,14 @@ components:
       additionalProperties: false
       required:
       - action_key
-      - expected_version
       - action
+      if: {properties: {action: {not: {const: cancel}}}, additionalProperties: true}
+      then: {required: [expected_version]}
       properties:
         action_key:
           type: string
         expected_version:
+          description: "Required except for cancel. Cancel ignores the version and returns the current receipt if the job has ended."
           type: integer
           minimum: 0
           maximum: 1000000000000

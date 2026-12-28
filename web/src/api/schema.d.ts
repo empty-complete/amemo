@@ -9173,6 +9173,8 @@ export interface components {
             /** @enum {string} */
             state: "queued" | "running" | "completed" | "waiting_user" | "waiting_budget" | "paused" | "interrupted" | "partial" | "failed" | "cancelled";
             version: number;
+            /** @description True when this cancel stopped work with a partial result */
+            stopped?: boolean;
         };
         CatalystConnection: {
             id: string;
@@ -9281,7 +9283,8 @@ export interface components {
         };
         CatalystAction: {
             action_key: string;
-            expected_version: number;
+            /** @description Required except for cancel. Cancel ignores the version and returns the current receipt if the job has ended. */
+            expected_version?: number;
             /** @enum {string} */
             action: "pause" | "resume" | "cancel" | "confirm" | "wait";
             /** Format: uuid */

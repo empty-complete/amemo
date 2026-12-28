@@ -25,7 +25,7 @@ export const refresh = (qc: QueryClient) => {
 const seen = (key: string, signal: AbortSignal) =>
   api.POST("/needs/{key}/seen", { params: { path: { key } }, signal });
 
-async function job(row: Need, action: "confirm" | "cancel" | "wait", signal: AbortSignal, version?: number) {
+async function job(row: Need, action: "confirm" | "cancel" | "wait", signal: AbortSignal) {
   const v = values(row, "paid");
   return data(
     await api.POST("/catalyst/jobs/{id}/actions", {
@@ -33,8 +33,7 @@ async function job(row: Need, action: "confirm" | "cancel" | "wait", signal: Abo
       body: {
         action,
         action_key: crypto.randomUUID(),
-        expected_version: version ?? v.version,
-        ...(action === "cancel" ? {} : { proposal_id: v.proposal }),
+        ...(action === "cancel" ? {} : { expected_version: v.version, proposal_id: v.proposal }),
       },
       signal,
     }),
@@ -44,23 +43,9 @@ async function job(row: Need, action: "confirm" | "cancel" | "wait", signal: Abo
 const currentJob = async (row: Need, signal: AbortSignal) =>
   data(await api.GET("/catalyst/jobs/{id}", { params: { path: { id: values(row, "paid").id } }, signal }));
 
-const finished = (state: string) => ["completed", "partial", "failed", "cancelled"].includes(state);
-
 async function stop(row: Need, signal: AbortSignal) {
-  for (let attempt = 0; ; attempt++) {
-    const current = await currentJob(row, signal);
-    if (finished(current.state)) return "finished";
-    try {
-      await job(row, "cancel", signal, current.version);
-      return "stopped";
-    } catch (e) {
-      if (!(e instanceof ApiError && e.code === "state_conflict")) throw e;
-      if (attempt) {
-        if (finished((await currentJob(row, signal)).state)) return "finished";
-        throw e;
-      }
-    }
-  }
+  const receipt = await job(row, "cancel", signal);
+  return receipt.state === "cancelled" || receipt.stopped ? "stopped" : "finished";
 }
 
 async function answer(row: Need, action: Action, signal: AbortSignal): Promise<Answer> {

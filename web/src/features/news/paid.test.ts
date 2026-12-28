@@ -19,35 +19,40 @@ function paid() {
   return { act, row, visit, id: values(row, "paid").id };
 }
 
-test.each(["running", "completed", "finishing"])("stop reads the current job (%s)", async (mode) => {
+test.each([
+  ["cancelled", false, "stopped"],
+  ["completed", false, "finished"],
+  ["partial", false, "finished"],
+  ["partial", true, "stopped"],
+] as const)("stop uses the receipt even without read access (%s, %s)", async (state, stopped, action) => {
   const { act, row, visit, id } = paid();
-  let state = mode === "completed" ? "completed" : "running";
-  let version = 7;
-  const sent: number[] = [];
+  let reads = 0;
+  const sent: unknown[] = [];
   server.use(
-    http.get("*/api/v1/catalyst/jobs/:id", () =>
-      HttpResponse.json({ id, state, version, steps: [], proposal: null }),
-    ),
+    http.get("*/api/v1/catalyst/jobs/:id", () => {
+      reads++;
+      return problem(403, "scope_changed");
+    }),
     http.post("*/api/v1/catalyst/jobs/:id/actions", async ({ request }) => {
-      const body = (await request.json()) as { action: string; expected_version: number };
-      sent.push(body.expected_version);
+      const body = (await request.json()) as { action: string };
+      sent.push(body);
       if (body.action === "confirm") return HttpResponse.json({ id, state: "queued", version: 5 });
-      if (version === 7) {
-        version = 9;
-        return problem(409, "state_conflict");
-      }
-      if (mode === "finishing") {
-        version = 10;
-        state = "completed";
-        return problem(409, "state_conflict");
-      }
-      return HttpResponse.json({ id, state: "cancelled", version: 10 });
+      return HttpResponse.json({ id, state, version: 10, stopped });
     }),
   );
   await act("right");
   await act("undo");
-  expect(sent).toEqual(mode === "completed" ? [4] : [4, 7, 9]);
-  expect(visit.answers[row.key]).toEqual({ action: state === "running" ? "stopped" : "finished" });
+  expect(reads).toBe(0);
+  expect(sent).toEqual([
+    {
+      action: "confirm",
+      action_key: expect.any(String),
+      expected_version: 4,
+      proposal_id: values(row, "paid").proposal,
+    },
+    { action: "cancel", action_key: expect.any(String) },
+  ]);
+  expect(visit.answers[row.key]).toEqual({ action });
 });
 
 test("waiting for a subscription shows the next try in local time", async () => {
