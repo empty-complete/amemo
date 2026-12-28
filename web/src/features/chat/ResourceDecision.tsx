@@ -1,11 +1,12 @@
 import { Button } from "@heroui/react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import { CRYSTAL_JOBS } from "../../ui/crystal/jobs";
 import { dayText, usd } from "../../ui/format";
+import { PROVIDERS_KEY } from "../keeper/api";
 import { settingsWindow } from "../settings/store";
 import { Acts } from "./Card";
 import "./file-i18n/FileTexts";
@@ -123,8 +124,18 @@ export function ResourceDecision({
     },
     [],
   );
-  if (!asks(job)) return null;
   const p = job.proposal;
+  const signIn = p?.switch === "provider_refused" && p.waiting !== "retry" && !p.late;
+  // A login opens outside amemo. Read its result on return, even if the settings are already closed.
+  const providers = useQuery({
+    queryKey: PROVIDERS_KEY,
+    enabled: signIn && asks(job),
+    queryFn: async () => data(await api.GET("/chat/providers", { params: { query: { refresh: true } } })),
+    refetchOnWindowFocus: "always",
+    refetchInterval: signIn && p?.waiting ? 30_000 : false,
+    retry: false,
+  });
+  if (!asks(job)) return null;
   const waiting = p?.waiting && job.state === "waiting_budget" ? p.waiting : null;
   const held = p ? null : (job.held ?? null);
   const records = [
@@ -139,11 +150,21 @@ export function ResourceDecision({
   const interrupted = p ? [] : job.steps.filter((step) => step.reason === "unconfirmed_dispatch");
   const refused = job.steps.filter((step) => step.reason && step.reason === p?.switch).at(-1);
   const program = PROGRAMS[refused?.connection.client ?? ""] ?? t("dialogue.resource.programs");
-  const signIn = p?.switch === "provider_refused" && waiting !== "retry" && !p.late;
+  const clients = p?.signin_clients ?? [refused?.connection.client];
+  const connected =
+    signIn &&
+    providers.data?.providers.some(
+      (v) =>
+        clients.includes(v.client) &&
+        v.installed &&
+        v.account.state === "signed_in" &&
+        v.accounts.some((a) => a.active && a.kind === "system"),
+    );
   const noModel =
     held === "connection_required" || (!p && !held && !interrupted.length && job.state === "waiting_user");
   const said = () => {
     if (!p) return null;
+    if (connected) return t("dialogue.resource.waiting_soon");
     if (waiting && p.late)
       return p.retry
         ? t("dialogue.resource.switch_late", { date: dayText(p.retry * 1000, i18n.language) })
@@ -205,7 +226,7 @@ export function ResourceDecision({
         <Button {...outlined} onPress={() => send("cancel")}>
           {t("dialogue.resource.cancel")}
         </Button>
-        {(signIn || noModel) && (
+        {((signIn && !connected) || noModel) && (
           <Button
             {...outlined}
             onPress={() => {
@@ -226,7 +247,7 @@ export function ResourceDecision({
                 : t("dialogue.resource.pay_unknown")}
           </Button>
         )}
-        {(canResume || retry) && (
+        {(canResume || retry || connected) && (
           <Button {...outlined} onPress={() => send("resume")}>
             {t("dialogue.resource.resume")}
           </Button>

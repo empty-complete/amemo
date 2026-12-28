@@ -118,6 +118,7 @@ test("нет входа: «Войти» открывает настройки К
       });
     }),
   );
+  server.use(http.get("*/api/v1/chat/providers", () => HttpResponse.json({ providers: [] })));
   const open = vi.spyOn(settingsWindow, "open").mockImplementation(() => {});
   await renderWithApp(
     <ResourceDecision
@@ -259,6 +260,39 @@ test("ждёт, потому что нет входа: только вход и 
     "Войти",
   ]);
   expect(document.body.textContent).not.toMatch(/Продолжится/);
+});
+
+test("после входа в свою программу можно сразу продолжить проверку без второго входа", async () => {
+  const sent: string[] = [];
+  server.use(
+    http.get("*/api/v1/chat/providers", () =>
+      HttpResponse.json({
+        providers: [
+          {
+            client: "claude-code",
+            installed: true,
+            account: { state: "signed_in" },
+            accounts: [{ active: true, kind: "system" }],
+          },
+        ],
+      }),
+    ),
+    http.post("*/api/v1/catalyst/jobs/:id/actions", async ({ request }) => {
+      sent.push(((await request.json()) as { action: string }).action);
+      return HttpResponse.json({ id: job(null).id, state: "queued", version: 5 });
+    }),
+  );
+  const proposal = { ...question, switch: "provider_refused" as const, signin_clients: ["claude-code"] };
+  await renderWithApp(
+    <ResourceDecision
+      job={job({ ...proposal, waiting: "subscription" }, "waiting_budget")}
+      refresh={() => {}}
+    />,
+  );
+  await userEvent.click(await screen.findByRole("button", { name: "Продолжить" }));
+  expect(screen.queryByText("Войти")).toBeNull();
+  expect(screen.queryByRole("button", { name: PAY })).toBeNull();
+  await waitFor(() => expect(sent).toEqual(["resume"]));
 });
 
 test("после трёх сбоев ожидание говорит, что программа не отвечает", async () => {

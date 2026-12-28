@@ -9443,6 +9443,11 @@ components:
           items:
             type: string
             enum: [claude-api, codex-api]
+        signin_clients:
+          type: array
+          description: Programs whose own sign-in was refused
+          items:
+            type: string
         cost:
           type:
           - integer

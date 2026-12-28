@@ -491,6 +491,39 @@ def test_a_limit_with_no_paid_budget_still_waits_for_the_subscription(compare, p
     assert calls == [("claude-code", "claude-opus-5-5", {})]
 
 
+def test_a_fresh_signin_wakes_only_the_wait_for_that_program(compare, pg, monkeypatch):
+    from amemo.agents import providers
+
+    client, body, calls = compare
+    signin(monkeypatch)
+    keyed(client, pg)
+    limit = limited(client, calls, "provider_refused")
+    client.post(URL, json=body).raise_for_status()
+    run(client)
+    job, row = the_job(client, pg)
+    assert row["proposal"]["signin_clients"] == ["claude-code"]
+    state = client.app.state
+    with pg.transaction(force_rollback=True):
+        # A change in the accounts renews the plan and clears the question during the person's resume.
+        accounts.add(pg, "openai", "Second key", "second-fixture-key")
+        pg.execute("UPDATE catalyst_job SET replans=%s WHERE id=%s", (jobs.MAX_REPLANS, job))
+        resumed = jobs.action(pg, state.catalyst_registry, state.catalyst_owner, job,
+                              {"action_key": "resume", "action": "resume", "expected_version": row["version"]})
+        assert resumed["state"] == "queued"
+        assert pg.execute("SELECT replans FROM catalyst_job WHERE id=%s", (job,)).fetchone() == (0,)
+    answer_offer(client, pg, "wait")
+    jobs.signed_in(pg, "other", ["claude-code"])
+    jobs.signed_in(pg, state.catalyst_owner, ["codex"])
+    assert pg.execute("SELECT retry_at>now() FROM catalyst_job").fetchone() == (True,)
+    limit["limited"] = False
+    monkeypatch.setattr(providers, "listing", lambda env, refresh: {"providers": [
+        {"id": "claude", "name": "Claude", "installed": True, "account": {"state": "signed_in", "label": None}}]})
+    client.get("/api/v1/chat/providers?refresh=true").raise_for_status()
+    assert pg.execute("SELECT retry_at<=now() FROM catalyst_job").fetchone() == (True,)
+    run(client, rounds=4)
+    assert [c for c, _, _ in calls] == ["claude-code"] * 3
+
+
 def test_a_client_without_a_login_is_tried_once_per_job(compare, pg, monkeypatch):
     """Claude Code has no login: it is remembered for the whole job, not tried again on the reviewer step."""
     client, body, calls = compare

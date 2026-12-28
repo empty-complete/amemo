@@ -9263,6 +9263,8 @@ export interface components {
             switch: "provider_refused" | "provider_limit" | "provider_timeout" | "provider_failed" | "runs_limit" | "independent_review" | "key_changed";
             /** @description The paid connections the remaining steps may use, in the owner's order (empty while a temporary failure is retried) */
             clients: ("claude-api" | "codex-api")[];
+            /** @description Programs whose own sign-in was refused */
+            signin_clients?: string[];
             /** @description The highest price of one remaining step on those connections, in US cents (null when unknown) */
             cost: number | null;
             /** @description The upper bound for all remaining steps in US cents, if known */
