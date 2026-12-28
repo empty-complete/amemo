@@ -76,10 +76,11 @@ afterEach(() => {
   document.getElementById("main")?.remove();
 });
 
-test("«5 версий» opens my present text, «есть другой текст» opens the other one; nothing is written", async () => {
+test("V opens my present text, «Есть другой текст» opens the other one; nothing is written", async () => {
   versionsMock.state = "newer";
   const { router } = await open("");
-  await press(/^5 версий/);
+  await screen.findByRole("button", { name: P.other_text });
+  await userEvent.keyboard("[KeyV]");
   await chosen(R.mine3);
   // the text of today needs no address of its own, and its deeds are those of the record
   expect(router.state.location.search).toEqual({});
@@ -89,6 +90,7 @@ test("«5 версий» opens my present text, «есть другой текс
   // what the rows say is not said again over them
   expect(screen.queryByRole("button", { name: P.other_text })).toBeNull();
   await userEvent.keyboard("{Escape}");
+  expect(screen.queryByRole("button", { name: /^5 версий/ })).toBeNull();
   await press(P.other_text);
   await chosen(R.lab3);
   expect(router.state.location.search).toEqual({ view: "versions", at: R.lab3 });
@@ -358,7 +360,8 @@ test("«Отмена» of a joining goes back to the version, «Вернутьс
 test("«Отмена» of a joining from the history gives the page back: the pencil opens its editor", async () => {
   versionsMock.state = "newer";
   await open("");
-  await press(/^5 версий/);
+  await screen.findByRole("button", { name: P.other_text });
+  await userEvent.keyboard("[KeyV]");
   await press(say(V.menu_of, { code: R.lab3.slice(-7) }));
   await pick(merge_mine);
   await press(mainRu.versions.cancel);
@@ -396,7 +399,8 @@ test.each<[string, string, () => Promise<unknown>]>([
     }),
   );
   await open("");
-  await press(/^5 версий/);
+  await screen.findByRole("button", { name: P.other_text });
+  await userEvent.keyboard("[KeyV]");
   await press(P.edit);
   await userEvent.type(await screen.findByRole("textbox", { name: mainRu.edit.title }), "!");
   await press(say(V.menu_of, { code: R.lab3.slice(-7) }));
@@ -497,7 +501,8 @@ test("one stop of Tab: the arrows choose at once; V, D, N work by the place of t
   versionsMock.state = "newer";
   const { router } = await open("");
   const keys = userEvent.setup();
-  await press(/^5 версий/);
+  await screen.findByRole("button", { name: P.other_text });
+  await userEvent.keyboard("[KeyV]");
   const mine = await row(R.mine3);
   await waitFor(() => expect(mine).toHaveFocus());
   expect(document.querySelectorAll('.vs [data-row][tabindex="0"]')).toHaveLength(1);
@@ -518,7 +523,7 @@ test("one stop of Tab: the arrows choose at once; V, D, N work by the place of t
   await keys.keyboard("[KeyD]");
   await waitFor(() => expect(marks()).toEqual([]));
   await keys.keyboard("{Escape}");
-  await waitFor(() => expect(screen.getByRole("button", { name: /^5 версий/ })).toHaveFocus());
+  await waitFor(() => expect(screen.getByRole("button", { name: P.other_text })).toHaveFocus());
   // the same key opens it and, at the present text, folds it
   await keys.keyboard("[KeyV]");
   await chosen(R.mine3);

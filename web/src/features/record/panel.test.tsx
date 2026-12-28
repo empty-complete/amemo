@@ -166,9 +166,8 @@ test("by memory the text stands clean until the first step, and writing takes th
 
 test("Ctrl+\\ over an old version shows the plain text of that version", async () => {
   await open();
-  await press(/^5 версий/);
-  await waitFor(() => expect(chosen()).toBe(R.mine3));
-  await userEvent.click(part(`.vs [data-version="${R.lab3}"]`));
+  await press(P.other_text);
+  await waitFor(() => expect(chosen()).toBe(R.lab3));
   await waitFor(() => expect(part(".rec__col > .vline")).toBeInTheDocument());
   fireEvent.keyDown(window, { ctrlKey: true, code: "Backslash" });
   const text = await panel(P.source_text);
@@ -227,9 +226,8 @@ test("one place for two: the talk comes and the panel folds; it is not forgotten
 
 test("Catalyst comes over an old version: only the address is rewritten, the page is the same", async () => {
   const { router } = await open();
-  await press(/^5 версий/);
-  await waitFor(() => expect(chosen()).toBe(R.mine3));
-  await userEvent.click(part(`.vs [data-version="${R.lab3}"]`));
+  await press(P.other_text);
+  await waitFor(() => expect(chosen()).toBe(R.lab3));
   await waitFor(() => expect(router.state.location.search).toEqual({ view: "versions", at: R.lab3 }));
   const steps: boolean[] = [];
   router.subscribe("onBeforeNavigate", ({ fromLocation, toLocation }) => {
