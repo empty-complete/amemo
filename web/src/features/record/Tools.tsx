@@ -3,8 +3,8 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 import { Button } from "react-aria-components";
 import { useTranslation } from "react-i18next";
+import { shortcuts } from "../../app/shortcuts";
 import { IconButton, Tip } from "../../ui/IconButton";
-import { MOD } from "../../ui/platform";
 import { preloadEditor } from "./turn";
 import "./i18n/load";
 
@@ -80,7 +80,7 @@ export function Tools({
   }
   if (finishing)
     return (
-      <Tip text={`${MOD}Enter`}>
+      <Tip text={shortcuts.save.keys}>
         <Button className="pillbtn rec__done" onPress={onToggle}>
           {t("page.done")}
         </Button>

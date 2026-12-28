@@ -14,6 +14,7 @@ const LAZY = new RegExp(
     "DictationSceneLive|voice-ring|Versions-|yaml-",
     "PassCard|CardStep|CardWindow|KeyWindows|FindWindow|SearchResults",
     "RecordMenu|RecordListWindow|TreeDialogs|ExportForm|MoveDialog|FileTexts",
+    "AppsList|AppsStep|RightsList",
     "(?:^|[/_])needs-",
     "features/find/(?:options|chips|recent|known|answer|people|actions|filters|i18n)",
   ].join("|"),

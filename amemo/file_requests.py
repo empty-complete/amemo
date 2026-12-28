@@ -93,7 +93,7 @@ CLIENTS = {"claude-code": "Claude Code", "claude-ai": "Claude", "codex": "Codex"
 
 
 def client_of(state, agent: str | None) -> str | None:
-    """Имя программы, которой последней пользовался агент (журнал «Подключений», ключ — seen.parts); нет — None."""
+    """Имя программы, которой последней пользовался агент (журнал «Приложений», ключ — seen.parts); нет — None."""
     from .agents import seen
 
     if not agent or state is None:

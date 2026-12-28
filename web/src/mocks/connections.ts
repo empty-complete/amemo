@@ -1,5 +1,6 @@
 import { delay, HttpResponse, http } from "msw";
 import type { components, operations } from "../api/schema";
+import { cloudMock } from "./access";
 import { db } from "./db";
 
 type Connections = components["schemas"]["Connections"];
@@ -273,16 +274,28 @@ const unknown = (): Place[] =>
       return place({ ...own, state: "unchecked", does: "look", action: "look", reason });
     });
 
-/** Accesses of the sample; its internet address is closed (GET /cloud-access answers 404 here). */
+/** Accesses of the sample while its internet address is what GET /cloud-access says (families._given, _site). */
 function given(own: Place, grants: Grant[], restored: Grant[]): Place {
   const list = grants.length ? grants : restored;
-  if (!list.length) return { ...own, action: "connect" };
+  const { state, detail } = cloudMock.now();
+  const waits = state === "starting" || state === "needs_sign_in" || state === "needs_approval";
+  if (!list.length) {
+    if (waits) return { ...own, state: "connecting", reason: "address_wait" };
+    if (state !== "error") return { ...own, action: "connect" };
+    return { ...own, state: "failed", action: "retry", reason: "address_down", detail };
+  }
   const all = { ...own, grants: list.map((g) => g.id), write: list.some((g) => g.write) };
   if (!grants.length) return { ...all, state: "restored", action: "renew", menu: ["disconnect"] };
   const used = grants.map((g) => g.last_used_at ?? "").sort();
   const last_seen = used.at(-1) || null;
   const live = { ...all, menu: ["crystals", "disconnect"] as Place["menu"], last_seen };
-  if (own.outside) return { ...live, action: "connect", reason: "address_closed", does: "address" };
+  if (grants.every((g) => g.outdated))
+    return { ...live, state: "failed", action: "renew", reason: "address_changed" };
+  if (own.outside && state === "off")
+    return { ...live, action: "connect", reason: "address_closed", does: "address" };
+  if (own.outside && state === "error")
+    return { ...live, state: "failed", action: "retry", reason: "address_down", does: "address", detail };
+  if (own.outside && waits) return { ...live, state: "connecting", reason: "address_wait" };
   return { ...live, state: last_seen ? "connected" : "waiting" };
 }
 
@@ -427,7 +440,7 @@ const badRequest = () =>
     { status: 400, headers: { "content-type": "application/problem+json" } },
   );
 
-/** «Подключения»: состояние в памяти мока; «Подключить всё» подключает найденные программы. */
+/** «Приложения»: состояние в памяти мока; «Подключить всё» подключает найденные программы. */
 export const handlersConnections = [
   http.get("/api/v1/connections", () => HttpResponse.json(answer())),
   http.post("/api/v1/connections/connect", async ({ request }) => {
@@ -532,8 +545,6 @@ export const handlersConnections = [
     const ok = st.programs.find((r) => r.id === program)?.state === "connected";
     return HttpResponse.json({ program, ok, reason: ok ? "ok" : "service_down", detail: null });
   }),
-  // доступа из облака в этом контракте нет: служба без него отвечает 404, и шаг мастера скрыт
-  http.get("/api/v1/cloud-access", () => new HttpResponse(null, { status: 404 })),
   http.post("/api/v1/connections/wizard", () => {
     st = { ...st, wizard_due: false };
     return HttpResponse.json({ wizard_due: false });

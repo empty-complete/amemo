@@ -85,15 +85,15 @@ from 5436). It writes `amemo.toml` with the connection string, the file store, t
   other program. While a crystal is closed to it, requests that do not tell the crystals apart (maintenance,
   statistics of the whole base) answer `403 forbidden`. This is a rule for honest programs, not a lock: a program
   under your account can still ask for the cookie or read the database.
-- **Cloud chats.** While access for cloud chats is open, the service also listens on `127.0.0.1:8768`.
-  `AMEMO_CLOUD_PORT` changes the port, and `off` disables it.
+- **Sites.** While the address on the internet is open for Claude Cloud, ChatGPT Cloud and keys made for the internet,
+  the service also listens on `127.0.0.1:8768`. `AMEMO_CLOUD_PORT` changes the port, and `off` disables it.
 - **Access key.** An app with an access key (`Authorization: Bearer amk_…`) reaches only `/mcp`, with the right the
   person gave the key in each crystal. A wrong or deleted key, or any other `Authorization` at `/mcp`, answers `401`:
   such a request never passes as a program of this computer. A key made for this computer does not work from the
   internet. A key limits the app that uses it; it does not lock amemo from other programs on this computer.
 - **No proxy.** A personal service on `127.0.0.1` cannot be opened through your own proxy: requests with
-  proxy headers (`X-Forwarded-For` and others) get `403 forwarded_request`. For chats there is Settings → Apps →
-  Cloud chats, for several people a [server](team-server.md).
+  proxy headers (`X-Forwarded-For` and others) get `403 forwarded_request`. For sites there is Settings → Apps, for
+  several people a [server](team-server.md).
 - **Access by tokens.** With `AMEMO_TOKENS` (a `0600` file with token hashes) every API request needs
   `Authorization: Bearer <token>`. `amemo token create person:NAME` issues a token. A token made with `--read-only`
   only reads: writes answer `403 read_only`. `/health` and the UI's static files stay public. A `--host` other than
@@ -133,7 +133,8 @@ Installed with pipx, `uv tool install` or pip in a venv, amemo updates itself by
 installed into a temporary venv and checked against your database (migrations run in a transaction that is rolled
 back). If there are new migrations but no PostgreSQL 18 client for a backup, the update is not installed. Then the
 exact version is installed in place. After 2 minutes without requests the service makes a backup, if migrations are
-needed, and restarts.
+needed, and restarts. **Restart** in Settings → General skips the two-minute wait. The service still waits for
+requests and backups to finish.
 
 The service does not retry a version that failed. The reason and the **Retry** button are in Settings → General →
 Version. A running `amemo mcp` process answers the next call, adds "amemo was updated … — restart the
@@ -142,7 +143,7 @@ agent" to the answer and exits. Restart the agent after that.
 ```bash
 amemo update             # check now: current version, latest release, what happens next (--json)
 amemo update install     # install the available version now (a person only)
-amemo update auto off    # stop updating by itself; the same in the web: Settings → General → Update automatically
+amemo update auto off    # stop updating by itself; the same in the web: Settings → General → Update by itself
 ```
 
 - **The Windows app** updates itself and the service: it checks releases at start and every 6 hours. The switch is
@@ -182,8 +183,8 @@ amemo update auto off    # stop updating by itself; the same in the web: Setting
   change of it, works at once in all crystals of this computer that belong to no server. A crystal where the same code
   is another kind stays as it is, and so does one whose kinds come from Git, unless it is the main one. The kinds of a
   cloud crystal are the ones of its server. On a team server your own kinds stay in the library: a crystal takes them in
-  Settings → Crystals → Add kinds, **My own set**. Your kinds are stored in the database as the `mine` pack, one for
-  all its crystals, and pass the same checks as a pack from files. A kind can be deleted only while it has no records
+  Settings → Crystals → the crystal → Kinds file → Ready-made kinds → Add → My own set. Your kinds are stored in the database
+  as the `mine` pack, one for all its crystals, and pass the same checks as a pack from files. A kind can be deleted only while it has no records
   (`409 template_in_use`); a taken code is refused (`409 template_exists`). If the kind was changed in another window
   meanwhile, the save answers `409 kind_changed`. Only a person creates, edits and deletes kinds.
 - **Text of a new record.** A kind can have a starting text (`start`): a new record begins with it. A pack sets it as
@@ -195,7 +196,7 @@ amemo update auto off    # stop updating by itself; the same in the web: Setting
 - **Kinds in bundles.** A bundle made with `with_packs` carries your kinds and the crystal's schema. If the target
   crystal lacks a kind of that schema or asks something else of its records (other names and texts do not count), the
   import answers `bundle_ontology_mismatch`: first apply the schema from the bundle in
-  Settings → Crystals → Add kinds. The same kind code with other content is a `bundle_pack_conflict`.
+  Settings → Crystals → the crystal → Kinds file. The same kind code with other content is a `bundle_pack_conflict`.
 - **Files.** The **Add a file** button on the Capture screen does not copy a PDF or another document: amemo finds the
   file on the disk or holds it until you name its place. Any other file goes into the documents folder, by default as
   `Загрузки/<file name>`. Set the folder in Settings → Documents → Documents folder or in `AMEMO_DOCS`. If
@@ -216,9 +217,9 @@ amemo update auto off    # stop updating by itself; the same in the web: Setting
 ## Dictation
 
 On the Capture screen, select the microphone beside the thought field. If there is no model yet, **Settings →
-General → Dictation** opens. Download one of the Whisper models: Base (148 MB), Small (486 MB) or Large v3 Turbo
-(1.6 GB). A model you downloaded before, such as Tiny, stays in the list and keeps working. Choose the spoken
-language: automatic, Russian or English. Select the microphone again, dictate the thought and finish the recording.
+General → Dictation** opens. Download **Fast** (148 MB), **Normal** (486 MB) or **Exact** (1.6 GB).
+A model you downloaded before, such as Tiny, stays in the list and keeps working. Choose automatic language
+detection, Russian or English. Select the microphone again, dictate the thought and finish the recording.
 The text appears at the cursor, and you can edit it before saving. One recording lasts up to three minutes. If the
 speech was not recognised, **Again** retries with the same sound. **Cancel** drops it.
 
@@ -235,11 +236,14 @@ to finish speaking, review the marks, then press **Enter** to accept. If recordi
 order waits in the strip for **Enter** before it goes to the agent. **Escape** cancels. In the editor,
 **Tab** switches between dictation and a change while recording. Source mode only takes dictation.
 
-The field under **Another model** takes a public multilingual model in the faster-whisper (CTranslate2) format: a
-Hugging Face link or its short form, for example `Systran/faster-whisper-medium`, or a link to a GitHub project whose
-release has the model in a zip archive. Before the download amemo asks the site about the model and refuses one that
-does not fit or has no room on the disk. It takes only the files of the model, compares them with the checksums of the
-site if there are any, and starts the model once. A download that fails leaves nothing on the disk.
+Beside **Another model**, select **Add**. Enter a link to a public multilingual faster-whisper (CTranslate2)
+model on Hugging Face, or its short name, such as `Systran/faster-whisper-medium`. A GitHub project with a
+model zip in a release also works. Select **Check** to see the size and whether the model fits. Select
+**Download** to get the model files. amemo verifies any checksums the site supplies and runs the model once.
+A failed download leaves nothing on the disk.
+
+To remove a model, open **⋯ → Remove from this computer** and, if it is in use, choose a replacement or
+**No dictation** before you select **Delete**.
 
 The speech engine is part of the Windows app and of `amemo[web]`. amemo asks these sites only about a model you name
 and downloads it only when you select **Download**; the files are in `AMEMO_STATE/speech`. Audio is processed in the
@@ -273,7 +277,7 @@ docker compose --profile web up -d --wait amemo-web   # the same with the web UI
 - **Volumes.** `amemo-pg` (database), `amemo-objects` (file store), `amemo-state` (bundles, query log, tokens, models),
   `amemo-backups` (`docker compose exec amemo amemo backup create`; the image has the PostgreSQL 18 client).
 - **Auto backup** sees only what is mounted into the container. Mount a folder of the host: `/mnt/nas/amemo:/backup` in
-  `volumes` of the service. Then choose `/backup` in Settings → Crystals. To restore, empty the database as in
+  `volumes` of the service. Then choose `/backup` in Settings → General → Backup. To restore, empty the database as in
   **Rollback**, connect an empty volume in place of `amemo-objects` and run
   `docker compose run --rm amemo amemo backup restore /backup`.
 - **Documents.** `AMEMO_DOCS_DIR` mounts your documents folder read-only. So files cannot be added through the web UI

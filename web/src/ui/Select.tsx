@@ -22,7 +22,7 @@ const EMPTY = "__empty__";
 const toKey = (value: string) => (value === "" ? EMPTY : value);
 const fromKey = (key: string) => (key === EMPTY ? "" : key);
 
-type Option = { id: string; text: string; disabled: boolean };
+type Option = { id: string; text: string; disabled: boolean; className?: string };
 type Group = { label: string | null; options: Option[] };
 
 const text = (node: ReactNode): string =>
@@ -46,6 +46,7 @@ export function readOptions(children: ReactNode): Group[] {
         value?: string | number;
         children?: ReactNode;
         disabled?: boolean;
+        className?: string;
         label?: string;
       }>;
       if (el.type === "option") {
@@ -54,6 +55,7 @@ export function readOptions(children: ReactNode): Group[] {
           id: toKey(String(el.props.value ?? label)),
           text: label,
           disabled: !!el.props.disabled,
+          className: el.props.className,
         });
       } else if (el.type === "optgroup") {
         const group: Group = { label: el.props.label ?? "", options: [] };
@@ -82,6 +84,7 @@ export function Select({
   placement = "bottom start",
   defaultOpen,
   onOpenChange,
+  around,
   "aria-describedby": describedBy,
 }: {
   /** The accessible name (there is no visible label inside the control). */
@@ -102,21 +105,43 @@ export function Select({
   defaultOpen?: boolean;
   /** A chosen entry closes the menu too; onChange comes first. */
   onOpenChange?: (open: boolean) => void;
+  /** What stands around the entries of a long list: the search of ui/SelectFind.tsx. */
+  around?: (list: ReactNode) => ReactNode;
   "aria-describedby"?: string;
 }) {
   const groups = readOptions(children);
-  const disabledKeys = groups.flatMap((g) => g.options.filter((o) => o.disabled).map((o) => o.id));
+  const options = groups.flatMap((g) => g.options);
+  const selected = options.find((o) => o.id === toKey(value));
+  const disabledKeys = options.filter((o) => o.disabled).map((o) => o.id);
   const item = (o: Option) => (
     <ListBoxItem key={o.id} id={o.id} textValue={o.text} className="crymenu__item">
       {({ isSelected }) => (
         <>
-          <span className="crymenu__name" data-value={fromKey(o.id)} data-tip="">
+          <span
+            className={["crymenu__name", o.className].filter(Boolean).join(" ")}
+            data-value={fromKey(o.id)}
+            data-tip=""
+          >
             {o.text}
           </span>
           {isSelected && <Icon name="tick" />}
         </>
       )}
     </ListBoxItem>
+  );
+  const list = (
+    <ListBox className="crymenu__list">
+      {groups.map((g) =>
+        g.label === null ? (
+          g.options.map(item)
+        ) : (
+          <ListBoxSection key={`g:${g.label}`} className="uisel__group">
+            <Header className="uisel__header">{g.label}</Header>
+            {g.options.map(item)}
+          </ListBoxSection>
+        ),
+      )}
+    </ListBox>
   );
   const base = look === "pill" ? "crysel__btn uisel__pill" : "fld uisel__field";
   return (
@@ -136,22 +161,11 @@ export function Select({
       }}
     >
       <Button className={base} data-active={(look === "pill" && value !== "") || undefined}>
-        <SelectValue className="uisel__value" />
+        <SelectValue className={["uisel__value", selected?.className].filter(Boolean).join(" ")} />
         <Icon name="down" size={look === "pill" ? 14 : 16} className="uisel__chev" />
       </Button>
       <Popover className="crymenu uisel__menu" placement={placement} offset={4}>
-        <ListBox className="crymenu__list">
-          {groups.map((g) =>
-            g.label === null ? (
-              g.options.map(item)
-            ) : (
-              <ListBoxSection key={`g:${g.label}`} className="uisel__group">
-                <Header className="uisel__header">{g.label}</Header>
-                {g.options.map(item)}
-              </ListBoxSection>
-            ),
-          )}
-        </ListBox>
+        {around ? around(list) : list}
       </Popover>
     </AriaSelect>
   );

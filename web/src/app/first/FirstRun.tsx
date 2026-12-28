@@ -1,14 +1,19 @@
-// The first launch of the own amemo: «Ваша Pass Card», then the step of programs (ConnectionWizardGate) as before.
-// Small and in the main chunk; the card step loads lazily. GET /identity says whether the card is due: a new person,
-// or one who worked with 0.1.0a19 and has no key yet, sees it once. A person with a key, a member in the browser of
-// a team server and a service that does not answer go straight on.
+// The first launch of the own amemo: «Ваша Pass Card», then «Где пользоваться amemo». Small and in the main chunk; the
+// steps load lazily. GET /identity says whether the card is due: a new person, or one who worked with 0.1.0a19 and has
+// no key yet, sees it once. A person with a key, a member in the browser of a team server and a service that does not
+// answer go straight on. GET /connections says the same of the apps (wizard_due).
 import { useQuery } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
-import { type ComponentType, lazy, Suspense, useEffect, useLayoutEffect, useState } from "react";
+import { type ComponentType, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { useAuthNeeded } from "../../api/auth";
 import { api, data } from "../../api/client";
 import { q } from "../../api/queries";
-import { ConnectionWizardGate } from "../../features/connections/WizardGate";
+import {
+  placesOf,
+  useCanConnect,
+  useConnectionCalls,
+  useConnections,
+} from "../../features/connections/connections";
 import { editorUnsaved } from "../../features/write/drafts";
 import { Leaving } from "../../ui/Leaving";
 import { setFirstShown } from "./shown";
@@ -25,9 +30,15 @@ const CardStep = lazy<ComponentType<StepProps>>(() =>
     () => ({ default: Skip }),
   ),
 );
+const AppsStep = lazy<ComponentType<StepProps>>(() =>
+  import("./AppsStep").then(
+    (m) => ({ default: m.AppsStep }),
+    () => ({ default: Skip }),
+  ),
+);
 
 export function FirstRun() {
-  // like the gate behind it: reads the session others loaded and never asks for it itself
+  // it reads the session others loaded and never asks for it itself
   const { data: session } = useQuery({ ...q.session(), enabled: false });
   const own = !!session?.local && session.agent.startsWith("person:") && !!session.owner && !session.role;
   const [stage, setStage] = useState<"ask" | "card" | "done">("ask");
@@ -48,12 +59,14 @@ export function FirstRun() {
     else if (due && !signIn && !editorUnsaved()) setStage("card");
   }
   const passed = !own || stage === "done";
+  const apps = useApps(passed);
 
   // before the paint: a window that opens by itself in the same moment is never seen
+  const waits = !passed || apps.waits;
   useLayoutEffect(() => {
-    setFirstShown(!passed);
+    setFirstShown(waits);
     return () => setFirstShown(false);
-  }, [passed]);
+  }, [waits]);
 
   return (
     <>
@@ -64,7 +77,32 @@ export function FirstRun() {
           </Suspense>
         )}
       </Leaving>
-      {passed && <ConnectionWizardGate />}
+      <Leaving>
+        {apps.open && (
+          <Suspense fallback={null}>
+            <AppsStep onDone={apps.done} />
+          </Suspense>
+        )}
+      </Leaving>
     </>
   );
+}
+
+/** The step of the apps opens by itself only when there is something to connect. Otherwise it counts as seen for this
+ * version, so an update that brings something new opens it once more. */
+function useApps(passed: boolean) {
+  const can = useCanConnect(true) && passed;
+  const list = useConnections(can);
+  const calls = useConnectionCalls();
+  const [stage, setStage] = useState<"ask" | "open" | "done">("ask");
+  const due = !!list.data?.wizard_due;
+  const some = placesOf(list.data).some((p) => p.state !== "connected" && p.state !== "waiting");
+  // decided once: what is connected in the window does not close it
+  if (can && stage === "ask" && (list.data || list.isError)) setStage(due && some ? "open" : "done");
+  const nothing = can && stage === "done" && due && !some;
+  useEffect(() => {
+    if (nothing) void calls.seen().catch(() => undefined);
+  }, [nothing, calls]);
+  const done = useCallback(() => setStage("done"), []);
+  return { open: stage === "open", waits: can && stage !== "done", done };
 }

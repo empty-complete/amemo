@@ -6,16 +6,13 @@ import { useUpdates } from "../../features/updates/updates";
 import { placeStore } from "../../features/write/place";
 import { Icon } from "../../ui/icons";
 import { useDarkTheme } from "../../ui/motion/effects";
-import { MOD_KEY } from "../../ui/platform";
 import { quit } from "../quit";
+import { shortcuts as k } from "../shortcuts";
 import { useTabRows } from "../tabs/TabList";
 import { toggleTheme } from "../theme";
 import { useZoom, zoom } from "../zoom";
 import { atButton, FrameMenu, type MenuPlace, type MenuRow, type MenuRows } from "./FrameMenu";
 import { inApp } from "./WindowControls";
-
-/** The key of a row as a reader is told of it: Ctrl or ⌘. */
-const both = (key: string) => `Control+${key} Meta+${key}`;
 
 /** «…» of the head: what belongs to the whole program. A browser has its own tabs, zoom and way out. */
 export function ProgramMenu() {
@@ -32,8 +29,8 @@ export function ProgramMenu() {
         {
           id: "record",
           label: t("menu.new_record"),
-          keys: "N",
-          shortcut: "N",
+          keys: k.full.menu,
+          shortcut: k.full.aria,
           run: () => placeStore.openQuick(),
         },
       ]
@@ -43,16 +40,16 @@ export function ProgramMenu() {
     {
       id: "bigger",
       label: t("menu.bigger"),
-      keys: `${MOD_KEY} +`,
-      shortcut: both("Plus"),
+      keys: k.larger.menu,
+      shortcut: k.larger.aria,
       stays: true,
       run: () => zoom.step(1),
     },
     {
       id: "smaller",
       label: t("menu.smaller"),
-      keys: `${MOD_KEY} −`,
-      shortcut: both("Minus"),
+      keys: k.smaller.menu,
+      shortcut: k.smaller.aria,
       stays: true,
       run: () => zoom.step(-1),
     },
@@ -60,8 +57,8 @@ export function ProgramMenu() {
       id: "actual",
       label: t("menu.actual"),
       meta: size === 100 ? undefined : (size / 100).toLocaleString(i18n.language, { style: "percent" }),
-      keys: `${MOD_KEY} 0`,
-      shortcut: both("0"),
+      keys: k.reset.menu,
+      shortcut: k.reset.aria,
       off: size === 100,
       stays: true,
       run: zoom.reset,
@@ -71,8 +68,8 @@ export function ProgramMenu() {
     {
       id: "settings",
       label: t("menu.settings"),
-      keys: `${MOD_KEY} ,`,
-      shortcut: both("Comma"),
+      keys: k.settings.menu,
+      shortcut: k.settings.aria,
       run: () => settingsWindow.open(),
     },
     { id: "keys", label: t("menu.keys"), run: () => settingsWindow.open("general/keys") },
@@ -100,7 +97,7 @@ export function ProgramMenu() {
         data-tip={t("nav.menu")}
         aria-haspopup="menu"
         aria-expanded={!!place}
-        aria-keyshortcuts={inApp ? "F10" : undefined}
+        aria-keyshortcuts={inApp ? k.menu.aria : undefined}
         // F10 presses it too, also while its menu is open (keys.ts)
         onClick={(e) => {
           const at = atButton(e);

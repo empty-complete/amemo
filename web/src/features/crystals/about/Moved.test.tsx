@@ -31,6 +31,7 @@ test("the owner signs a new address: the statement is shown for «Скопиро
   );
   await renderWithApp(<MovedSign crystal={ID} owner={SAMPLE_IDS.made} />);
   await userEvent.click(await screen.findByRole("button", { name: A.new_address }));
+  expect(screen.getByLabelText(A.address).closest(".settings__row")).toBeInTheDocument();
   await userEvent.type(screen.getByLabelText(A.address), "https://new.example.org");
   await userEvent.click(screen.getByRole("button", { name: A.sign }));
   await waitFor(() => expect(sent).toHaveLength(1));

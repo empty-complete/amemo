@@ -5,8 +5,8 @@
 request.state.cloud_request; иначе 404): описание ресурса и сервера авторизации по известным адресам, регистрация
 клиента, вход со страницей ожидания, точка токенов, отзыв, метка службы для проверки адреса.
 
-Сторона приложения (/api/v1/cloud-access…, только с этой машины): состояние по договорённому с мастером
-«Подключения» виду (status_body), включение и выключение, адрес и его проверка, ожидающие запросы входа и их
+Сторона приложения (/api/v1/cloud-access…, только с этой машины): состояние по договорённому с экраном
+«Приложения» виду (status_body), включение и выключение, адрес и его проверка, ожидающие запросы входа и их
 решение, выданный доступ и его отзыв, ключи доступа для приложений без входа (create_key). Права выданного доступа
 меняет PUT /api/v1/rights (http_rights). Всё, что меняет доступ, — только человек (session.person_only).
 
@@ -110,7 +110,7 @@ async def register(request: Request) -> JSONResponse:
     uris = body.get("redirect_uris")
     first = uris[0] if isinstance(uris, list) and uris and isinstance(uris[0], str) else ""
     # порог — только по адресу возврата. Общего потолка нет: его выбирал бы чужой поток регистраций, и ответ
-    # выдавал бы, открыто ли окно «Подключить чат». Число строк держит чистка: клиент без запроса входа и без
+    # выдавал бы, ждёт ли кто-то сайт. Число строк держит чистка: клиент без запроса входа и без
     # доступа удаляется через CLIENT_TTL (oauth.prune, раз в CLOUD_SWEEP) (повтор ревью NEW-7)
     refused = limited(request, "register", urllib.parse.urlsplit(first).hostname or "-")
     if refused is not None:
@@ -154,8 +154,8 @@ async def authorize(request: Request) -> Response:
                 found = await _db(request, lambda conn: oauth.store_client(conn, client_id, document))
         started = await _db(request, lambda conn: oauth.authorize(conn, params, cloud, found=found))
     except oauth.NoRedirect:
-        # закрытое окно, незнакомый клиент, чужой адрес возврата — одна страница: снаружи не узнать, открыто ли
-        # окно «Подключить чат» (повтор ревью NEW-6)
+        # закрытое окно, незнакомый клиент, чужой адрес возврата — одна страница: снаружи не узнать, ждёт ли
+        # кто-то сайт (повтор ревью NEW-6)
         return _page(language, "refused", status=400)
     except oauth.RedirectError as e:
         return RedirectResponse(oauth.redirect(e.redirect_uri, {"error": e.error, "error_description": e.description,
@@ -356,7 +356,7 @@ def available(request: Request) -> oauth.Cloud:
 
 
 def status_body(request: Request, cloud: oauth.Cloud, grants: int) -> dict:
-    """Состояние по договорённости с мастером «Подключения»: off | starting | needs_sign_in | needs_approval | on |
+    """Состояние по договорённости с экраном «Приложения»: off | starting | needs_sign_in | needs_approval | on |
     error. starting, needs_sign_in и needs_approval даёт помощник публичного адреса (gate.py), action_url — его
     ссылка для человека, detail — что держит ожидание. Выключено после отказа — detail: причина одной фразой (откат,
     аудит G4)."""
@@ -364,7 +364,7 @@ def status_body(request: Request, cloud: oauth.Cloud, grants: int) -> dict:
 
 
 def state_of(app, cloud: oauth.Cloud, grants: int = 0) -> dict:
-    """То же состояние без запроса: по нему и строки облачных чатов в «Подключениях» (http_connections)."""
+    """То же состояние без запроса: по нему и строки сайтов в «Приложениях» (http_connections)."""
     listener = getattr(app.state, "cloud_listener", None)
     listening = listener.listening if listener is not None else None
     helper = getattr(app.state, "gate", None)
@@ -475,7 +475,7 @@ def _serialised(handler):
 
 @_serialised
 async def start(request: Request) -> JSONResponse | object:
-    """«Открыть доступ облачным чатам». Свой адрес человека — включить и проверить его. Иначе — запустить помощник
+    """Открыть адрес в интернете. Свой адрес человека — включить и проверить его. Иначе — запустить помощник
     публичного адреса; не вышло — доступ остаётся выключенным, причина в detail (не включено без адреса, G4)."""
     cloud = available(request)
     session.person_only(request, "opening amemo to apps on the internet")
@@ -856,7 +856,7 @@ async def watch(app) -> None:
 
 
 async def open_window(request: Request) -> JSONResponse:
-    """«Подключить чат»: WINDOW минут входы чатов попадают в список ожидания; первое одобрение окно закрывает."""
+    """Человек пошёл подключать сайт: WINDOW минут входы попадают в список ожидания; первое одобрение окно закрывает."""
     available(request)
     session.person_only(request, "letting an app start a sign-in")
     return await _status(request, oauth.open_window)

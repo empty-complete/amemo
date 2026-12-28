@@ -20,6 +20,7 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
+import { shortcuts } from "../../app/shortcuts";
 import { Icon } from "../../ui/icons";
 import { langOf } from "../../ui/lang";
 import { useReducedMotion } from "../../ui/motion/effects";
@@ -439,13 +440,13 @@ export function MemoryMap(props: MemoryMapProps) {
     } else if (e.key === "Escape") {
       if (full) setFull(false);
       else select(null);
-    } else if (e.code === "Digit1" || e.code === "Digit2" || e.code === "Digit3") {
+    } else if (shortcuts.depth.some((key) => key.code === e.code)) {
       setDepth(Number(e.code.slice(-1)));
-    } else if (e.code === "KeyN" && selected) {
+    } else if (e.code === shortcuts.record.code && selected) {
       e.preventDefault();
       e.stopPropagation();
       placeStore.openQuick(true);
-    } else if (e.code === "KeyF") {
+    } else if (e.code === shortcuts.screen.code) {
       setFull((f) => !f);
     }
   };

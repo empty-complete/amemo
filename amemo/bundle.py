@@ -746,9 +746,11 @@ def gather(conn: psycopg.Connection, selection: Selection, *, owner: str | None 
 
 def export(conn: psycopg.Connection, *, store, folder: Path, selection: Selection, agent: str,
            with_files: bool = False, with_history: bool = False, with_packs: bool = False, crystal=None,
-           owner: str | None = None, leave_out: bool = False) -> dict:
+           owner: str | None = None, leave_out: bool = False,
+           reading: Callable[[set[uuid.UUID]], str] | None = None) -> dict:
     options = dict(store=store, folder=folder, selection=selection, agent=agent, with_files=with_files,
-                   with_history=with_history, with_packs=with_packs, crystal=crystal, owner=owner, leave_out=leave_out)
+                   with_history=with_history, with_packs=with_packs, crystal=crystal, owner=owner,
+                   leave_out=leave_out, reading=reading)
     if crystal is None:
         return _export(conn, **options)
     with conn.transaction():
@@ -759,7 +761,8 @@ def export(conn: psycopg.Connection, *, store, folder: Path, selection: Selectio
 
 def _export(conn: psycopg.Connection, *, store, folder: Path, selection: Selection, agent: str,
             with_files: bool = False, with_history: bool = False, with_packs: bool = False, crystal=None,
-            owner: str | None = None, leave_out: bool = False) -> dict:
+            owner: str | None = None, leave_out: bool = False,
+            reading: Callable[[set[uuid.UUID]], str] | None = None) -> dict:
     """Записать подборку в папку folder (или zip, если имя кончается на .zip) и вернуть манифест.
 
     Подборка собирается во временной папке рядом и появляется под своим именем только целиком: при ошибке
@@ -864,6 +867,10 @@ def _export(conn: psycopg.Connection, *, store, folder: Path, selection: Selecti
         missing = _copy_files(conn, store, object_rows, work / "objects" / "sha256") if with_files else []
         if with_packs:
             _copy_packs(conn, pack_rows, work / "packs")
+        if reading:
+            html = reading(set(atoms))
+            if with_files:
+                (work / "report.html").write_text(html, encoding="utf-8")
         manifest = {"format": FORMAT_CARDS if with_cards else FORMAT, "created_at": datetime.now(timezone.utc).isoformat(),
                     "base_id": base_id[0],
                     "agent": agent, "amem_version": __version__, "selection": selection.as_json(),

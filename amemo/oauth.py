@@ -473,16 +473,16 @@ def scope_of(text) -> str:
     return f"{READ} {WRITE}" if WRITE in words else READ
 
 
-WINDOW = timedelta(minutes=10)    # окно «Подключить чат»
+WINDOW = timedelta(minutes=10)    # сколько ждём сайт
 APPROVE_WITHIN = timedelta(minutes=2)   # пустить можно только свежий запрос: старый мог начать не человек
 
 
 class WindowClosed(NoRedirect):
-    """Запрос входа пришёл, когда окно «Подключить чат» закрыто."""
+    """Запрос входа пришёл, когда сайта никто не ждёт."""
 
 
 def open_window(conn: psycopg.Connection) -> Cloud:
-    """Человек нажал «Подключить чат»: входы принимаются WINDOW минут или до первого одобрения."""
+    """Человек пошёл подключать сайт: входы принимаются WINDOW минут или до первого одобрения."""
     conn.execute("UPDATE cloud_access SET window_until = now() + %s", (WINDOW,))
     return state(conn)
 
@@ -492,8 +492,8 @@ def close_window(conn: psycopg.Connection) -> None:
 
 
 def room(conn: psycopg.Connection) -> None:
-    """Можно ли принять новый запрос входа — до того, как читать документ клиента (NoRedirect, если нет): окно
-    «Подключить чат» открыто человеком в приложении и в списке ожидания есть место."""
+    """Можно ли принять новый запрос входа — до того, как читать документ клиента (NoRedirect, если нет): человек
+    пошёл подключать сайт (open_window) и в списке ожидания есть место."""
     open_until = conn.execute("SELECT window_until FROM cloud_access").fetchone()
     if open_until is None or open_until[0] is None or open_until[0] <= _now():
         raise WindowClosed("window_closed", "start the sign-in in amemo on your computer: Settings → Apps")
@@ -662,7 +662,7 @@ def _same_code(typed, confirm: str) -> bool:
 def decide(conn: psycopg.Connection, request_id, *, approve: bool, own: str = rights.RULE["own"],
            cloud: str = rights.RULE["cloud"], crystals=None) -> dict:
     """Решение человека в приложении. Отказ — сразу. «Разрешить» — только свежий запрос (APPROVE_WITHIN): выбор
-    (given: право в каждом кристалле, как оно стояло на экране) запоминается, окно «Подключить чат» закрывается, а
+    (given: право в каждом кристалле, как оно стояло на экране) запоминается, новых входов amemo не ждёт, а
     ответ несёт код сверки — приложение показывает его человеку («никому не сообщайте»), и человек вводит его на
     странице входа (confirm). Доступ появляется только после верного кода на той странице, что держит ручку запроса."""
     try:
@@ -1045,7 +1045,8 @@ def known_token(conn: psycopg.Connection, value) -> bool:
 
 _GRANT = ("SELECT id, kind, client_name, client_host, agent, scope, created_at, last_used_at, crystals, key_tail, "
           "outside, coalesce(resource <> (SELECT public_url || '/mcp' FROM cloud_access), false), "
-          "(SELECT r.id FROM oauth_request r WHERE r.grant_id = oauth_grant.id) FROM oauth_grant ")
+          "(SELECT r.id FROM oauth_request r WHERE r.grant_id = oauth_grant.id), own_mode, cloud_mode, "
+          "write_crystals, named_crystals FROM oauth_grant ")
 
 
 def _grant_view(r) -> dict:
@@ -1060,6 +1061,19 @@ def _grant_view(r) -> dict:
             **({"request_id": str(r[12])} if r[12] else {})}
 
 
+def _had(r, sorts: dict) -> dict:
+    """Права выключенного доступа (строка _GRANT), как их показывали «Кристаллы»: amemo_right_chosen (0099) о нём уже не
+    отвечает. Правило то же: не шире права всех своих или всех облачных, если кристалл не выбран отдельно. sorts —
+    действующие кристаллы; не назван — закрыт."""
+    own, cloud, write, named = r[13:]
+    group, modes = {"own": own, "cloud": cloud}, {}
+    for cid in r[8]:
+        if cid in sorts:
+            mode = "service" if cid in write else "read"
+            modes[str(cid)] = mode if cid in named else min(mode, group[sorts[cid]])     # deny < read < service
+    return {"own": own, "cloud": cloud, "crystals": modes}
+
+
 def grants(conn: psycopg.Connection) -> list[dict]:
     """Действующие доступы: входы приложений и ключи, новые первыми."""
     return [_grant_view(r) for r in conn.execute(_GRANT + "WHERE revoked_at IS NULL ORDER BY created_at DESC")]
@@ -1067,8 +1081,10 @@ def grants(conn: psycopg.Connection) -> list[dict]:
 
 def switched_off(conn: psycopg.Connection) -> list[dict]:
     """Доступы, которые выключило восстановление копии (amemo/backup.py): человек видит, почему приложение молчит,
-    и делает ключ заново (create_key, replaces) или убирает строку (dismiss)."""
-    return [_grant_view(r) for r in conn.execute(_GRANT + "WHERE revoked_why = 'restored' ORDER BY created_at DESC")]
+    и делает ключ заново (create_key, replaces) или убирает строку (dismiss). rights — что ему было открыто."""
+    sorts = dict(conn.execute("SELECT id, amemo_crystal_sort(id) FROM crystal WHERE retired_at IS NULL").fetchall())
+    rows = conn.execute(_GRANT + "WHERE revoked_why = 'restored' ORDER BY created_at DESC")
+    return [{**_grant_view(r), "rights": _had(r, sorts)} for r in rows]
 
 
 def dismiss(conn: psycopg.Connection, grant_id) -> bool:

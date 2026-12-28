@@ -13,6 +13,8 @@ import { refreshMemory } from "../keeper/profile";
 import SettingsWindow from "../settings/SettingsWindow";
 import { settingsWindow } from "../settings/store";
 import TalkPanel from "../talk/TalkPanel";
+import { resetQueue } from "../write/submitQueue";
+import { UndoToasts } from "../write/UndoToast";
 import { RightsList } from "./RightsList";
 
 const { state } = rightsMock;
@@ -23,12 +25,20 @@ function crystal(n: number, name: string, more: Partial<(typeof db.crystals)[num
   db.crystals.push({ id: id(n), name, main: false, created_at: "2026-01-10T09:00:00Z", ...more });
 }
 const list = async (who = "catalyst") => {
-  await renderWithApp(<RightsList who={who} />);
+  await renderWithApp(
+    <>
+      <RightsList who={who} />
+      <UndoToasts />
+    </>,
+  );
   await screen.findByRole("button", { name: /Свои$/ });
 };
 
 afterEach(() => {
-  act(() => settingsWindow.close());
+  act(() => {
+    settingsWindow.close();
+    resetQueue();
+  });
 });
 
 test("one crystal: one row and nothing apart", async () => {
@@ -36,7 +46,7 @@ test("one crystal: one row and nothing apart", async () => {
   expect(selectTrigger("Свои")).toHaveTextContent("Читать и писать");
   expect(screen.getByText("Основной")).toBeInTheDocument();
   expect(screen.queryByText("Облачные")).toBeNull();
-  expect(screen.queryByText("Отдельно")).toBeNull();
+  expect(screen.queryByText("Отдельный кристалл")).toBeNull();
 });
 
 test("a crystal is set apart, keeps its right when its group changes, and goes back with a way to return", async () => {
@@ -47,14 +57,14 @@ test("a crystal is set apart, keeps its right when its group changes, and goes b
   expect(selectTrigger("Облачные")).toHaveTextContent("Читать");
 
   // the picked crystal stands with its menu open; closed without a choice it goes again
-  await choose(user, "Ещё кристалл", "Дневник");
+  await choose(user, "Отдельный кристалл", "Дневник");
   expect(await screen.findByRole("option", { name: "Нет" })).toBeInTheDocument();
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("button", { name: /Дневник$/ })).toBeNull());
-  await waitFor(() => expect(selectTrigger("Ещё кристалл")).toHaveFocus());
+  await waitFor(() => expect(selectTrigger("Отдельный кристалл")).toHaveFocus());
   expect(state.puts).toEqual([]);
 
-  await choose(user, "Ещё кристалл", "Дневник");
+  await choose(user, "Отдельный кристалл", "Дневник");
   await user.click(await screen.findByRole("option", { name: "Нет" }));
   await waitFor(() =>
     expect(state.puts).toEqual([{ version: 0, who: "catalyst", crystal: id(201), mode: "deny" }]),
@@ -64,26 +74,29 @@ test("a crystal is set apart, keeps its right when its group changes, and goes b
   expect(selectTrigger("Дневник")).toHaveTextContent("Нет");
 
   await choose(user, "Дневник", "Читать");
-  expect(await screen.findByRole("button", { name: "Вернуть: Дневник" })).toBeInTheDocument();
-  expect(screen.getByRole("status")).toHaveTextContent("Как все свои");
+  expect(await screen.findByText("Как все свои")).toBeInTheDocument();
   expect(screen.getByText("Основной, Дневник")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Дневник$/ })).toBeNull();
   // the next choice takes the way back away
   await choose(user, "Свои", "Читать и писать");
-  await waitFor(() => expect(screen.queryByRole("button", { name: /Дневник$/ })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Вернуть" })).toBeNull());
 });
 
-test("in the settings window the way back has the focus and can be pressed", async () => {
+test("the way back stands over the settings window and can be pressed there", async () => {
   const user = userEvent.setup();
   crystal(201, "Дневник");
   state.chosen.set(`catalyst ${id(201)}`, "deny");
-  await renderWithApp(<SettingsWindow />);
+  await renderWithApp(
+    <>
+      <SettingsWindow />
+      <UndoToasts />
+    </>,
+  );
   act(() => settingsWindow.open("keeper/crystals"));
   const settings = await screen.findByRole("dialog", { name: "Настройки" });
   await within(settings).findByRole("button", { name: /Дневник$/ });
   await choose(user, "Дневник", "Читать и писать", settings);
-  const back = await within(settings).findByRole("button", { name: "Вернуть: Дневник" });
-  await waitFor(() => expect(back).toHaveFocus());
-  await user.click(back);
+  await user.click(await screen.findByRole("button", { name: "Вернуть" }));
   await waitFor(() => expect(selectTrigger("Дневник", settings)).toHaveTextContent("Нет"));
   expect(state.puts.map((p) => p.mode)).toEqual(["service", "deny"]);
 });
@@ -97,7 +110,8 @@ test("a server that gives less stands apart, and the wider right cannot be chose
   state.server.set(id(204), "read");
   state.server.set(id(205), "deny");
   await list("codex");
-  expect(screen.getByText("Изменения сразу увидят остальные участники.")).toBeInTheDocument();
+  expect(screen.getByRole("tooltip", { name: /amemo просит об этом/ })).toBeInTheDocument();
+  expect(screen.getByRole("tooltip", { name: /Изменения сразу увидят/ })).toBeInTheDocument();
   expect(screen.getByText("Нет доступа на сервере")).toBeInTheDocument();
   expect(selectTrigger("Архив")).toBeDisabled();
   expect(screen.getByText("Сервер даёт только читать")).toBeInTheDocument();
@@ -116,9 +130,9 @@ test("Catalyst reads cloud crystals until he is let write there; his own memory 
   await list();
   expect(screen.getByText("Здесь его память")).toBeInTheDocument();
   expect(selectTrigger("Облачные")).toHaveTextContent(/^Читать$/);
-  expect(screen.queryByText("Изменения сразу увидят остальные участники.")).toBeNull();
+  expect(screen.queryByText("Изменения сразу увидят")).toBeNull();
   await choose(user, "Облачные", "Читать и писать");
-  expect(await screen.findByText("Изменения сразу увидят остальные участники.")).toBeInTheDocument();
+  expect(await screen.findByText("Изменения сразу увидят")).toBeInTheDocument();
   expect(state.puts.at(-1)).toMatchObject({ who: "catalyst", sort: "cloud", mode: "service" });
 });
 
@@ -170,4 +184,10 @@ test("forty crystals: still the group, the exceptions and a search over them", a
   await user.type(screen.getByRole("searchbox", { name: "Найти кристалл" }), "7");
   expect(selectTrigger("Кристалл 7")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /Кристалл 8$/ })).toBeNull();
+  // the list of those left is long too: it has a search of its own
+  await user.click(selectTrigger("Отдельный кристалл"));
+  await user.keyboard("39");
+  await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1));
+  await user.click(screen.getByRole("option", { name: "Кристалл 39" }));
+  expect(await screen.findByRole("option", { name: "Нет" })).toBeInTheDocument();
 });

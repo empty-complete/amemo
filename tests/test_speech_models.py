@@ -496,6 +496,9 @@ def test_a_model_is_removed_but_never_the_chosen_or_a_working_one(service):
         assert refused(service.remove, one).code == 'speech_busy'
     assert one not in [m['id'] for m in service.remove(one)['models']]
     assert not folder.exists() and service._ready(two) and not left(service)
+    assert service.configure({'model': None})['model'] is None
+    assert service._ready(two)                       # «Без диктовки» alone deletes nothing
+    assert two not in [m['id'] for m in service.remove(two)['models']]
 
 
 def test_what_a_stopped_service_left_is_cleared_at_the_first_request(service):

@@ -43,7 +43,7 @@ without a clear leader comes back as `ambiguous: true` with candidates, not as t
 - **Rights per crystal.** An agent on this computer reads and writes in your own crystals and only reads cloud ones.
   A folder bound to a cloud crystal (`.amemo.toml`) and trusted in the app opens that crystal for writing, unless you
   chose another right for it. A write into a crystal it only reads answers `crystal_read_only`; a crystal closed to it
-  is not shown at all, and nothing says that it exists. A key and a cloud chat have a right of their own in every
+  is not shown at all, and nothing says that it exists. A key and a site have a right of their own in every
   crystal: the one the window showed when you allowed them, changed only by you, and none in a crystal made later. Your
   own windows and commands are never held by these rights.
 - **Shared service.** With `AMEMO_TOKENS`, `/mcp` needs `Authorization: Bearer <token>` like the API; a read-only token
@@ -53,7 +53,7 @@ without a clear leader comes back as `ambiguous: true` with candidates, not as t
 - **Documents.** A source cites a file by its path from the root of the documents folder or by `obj:`. An absolute
   path works only for a place a person added to a document ticked **For agents**. Any other absolute path is refused with
   `add_in_amemo`. A local agent’s request for a document appears in **New**. The file stays unread until the person
-  presses **Give**. `amemo_references` and `amemo_document` are closed to cloud chats.
+  presses **Give**. `amemo_references` and `amemo_document` are closed to sites and keys.
 - **Query log.** Explicit searches (`amemo search`, `amemo_search`, `amemo_similar`) add a line to
   `AMEMO_STATE/queries.jsonl`; reading steps do not.
 
@@ -122,36 +122,46 @@ VS Code names the group `servers` instead of `mcpServers`. In Claude Code the sa
 claude mcp add --transport http --scope user amemo http://127.0.0.1:8767/mcp --header "Authorization: Bearer amk_…"
 ```
 
-amemo shows the key once, with these texts filled in. A key that writes in no crystal gets search and reading; writing
-tools answer `insufficient_scope`. With a key the app has the same tools as a cloud chat: no tasks, no review queue, no
-documents. Its records are signed `model:cloud-key-<name>-…`: leave out `X-Amemo-Agent`, another name there is
-refused. A wrong key answers `401`. A key works on this computer only, unless it was made for the internet: then the
-address is the public one. Restoring a backup switches off every key and every sign-in; make a key again from the same
-row.
+amemo shows the key once: the address, the key and these texts filled in, each with its own copy sign. A key that writes
+in no crystal gets search and reading; writing tools answer `insufficient_scope`. With a key the app has the same tools
+as a site: no tasks, no review queue, no documents. Its records are signed `model:cloud-key-<name>-…`: leave out
+`X-Amemo-Agent`, another name there is refused. A wrong key answers `401`. A key works on this computer only, unless it
+was made for the internet: then the address is the public one. Restoring a backup switches off every key and every
+sign-in; make a key again from the same row.
 
 ## Programs and how amemo connects them
 
 | Program | How amemo connects it |
 |---|---|
 | Claude Code | the `amemo@amemo` plugin from the marketplace in this repository, with auto-update; without the `claude` command, a direct installation, unless a plugin of your account already works there |
-| Claude app (Claude Desktop) | an existing account plugin or a command in `claude_desktop_config.json`. After adding the command, quit Claude fully and open it again |
-| Codex | a command in `~/.codex/config.toml`, `startup_timeout_sec = 60` |
+| Claude on the computer (Claude Desktop) | an existing account plugin or a command in `claude_desktop_config.json`. After adding the command, quit Claude fully and open it again |
+| ChatGPT and Codex | a command in `~/.codex/config.toml`, `startup_timeout_sec = 60`; the ChatGPT app reads the same file |
 | OpenCode | a command in `~/.config/opencode/opencode.json` and the skills |
 | Gemini CLI, Cursor, Kimi Code | the address of the amemo service on this computer |
 | VS Code | the same address, added by VS Code itself (`code --add-mcp`); it asks you before it starts the server. Without the `code` command amemo gives a link that VS Code opens |
-| Claude Code, Codex inside WSL | the program’s own `mcp add` command in the distribution |
+| Claude Code, Codex inside WSL | the program’s own `mcp add` command, run in the distribution |
 | Orca IDE | its own plugin `amemo-orca-plugin.zip` from the releases page: memory search and the review queue in the right sidebar; on Windows the setup wizard offers it |
-| ChatGPT, claude.ai chat | a public address: Settings → Apps → Cloud chats |
+| Claude Cloud, ChatGPT Cloud: the site and the phone | an address on the internet, see below |
 | Any other app | an access key: Settings → Apps → Another app |
 
-**Connect all** connects the programs found and puts back the parts of amemo that are missing or old in their
-settings. An amemo entry you wrote yourself stays. The **Check** button or `amemo connect codex --check` makes a real
-call. A program usually counts as connected after it has called amemo itself.
+**Connect all** stands at the head of Claude and of ChatGPT while two or more of their places are not connected. It
+connects the programs of that family, on this computer and inside WSL, puts back the parts of amemo that are missing or
+old in their settings, and opens the window of the site last. An amemo entry you wrote yourself stays: the row says
+**amemo is already here**, and **Replace…** shows both entries first. **Check** in the «…» menu or
+`amemo connect codex --check` makes a real call. A program usually counts as connected after it has called amemo itself.
+
+**Claude Cloud and ChatGPT Cloud.** The steps are in the [README](../README.md#agents). A request that waits stands at
+the top of the page until you decide; one that came more than two minutes ago says so, start the sign-in again then. Two
+sign-ins of one site stand in one row, and its «…» menu tells their crystals apart by the day. When the address changes,
+the row says **The address changed**: press **Connect** and go through the steps once more.
+
+**Claude on the computer.** If the amemo plugin is already in your Claude account, the mark in this row says so before
+you press **Connect**: Claude would have amemo twice.
 
 **Claude from the Microsoft Store.** After Claude moves its settings to `%LOCALAPPDATA%\Claude-Data\claude_pzs8sxrjxfjjc`,
 amemo uses the file there. **Disconnect** also removes entries amemo wrote in the old copies. A compatible plugin
 in the most recently updated `rpm` manifest counts as connected immediately. If only an older account’s copy
-remains, **Connect all**, the installer and the first-run wizard can add the command to the app’s settings.
+remains, **Connect all**, the installer and the first launch can add the command to the app’s settings.
 A compatible synced copy needs the app’s first call. Until then only **Connect** in the app’s row adds a command.
 
 **WSL.** Each distribution has its own settings. Opening Apps reads the names from the Windows registry and leaves
@@ -162,7 +172,8 @@ For agents and shared services it skips WSL and connects local programs only.
 For example, `amemo connect claude-code@wsl:Debian` asks Claude Code in Debian to add the Windows launcher.
 Restart the program there. Its first call (`amemo mcp --place wsl:Debian`) marks only that place as connected.
 Use `amemo disconnect claude-code@wsl:Debian` to remove it. Add `--dry-run` to either command to preview it
-without waking Debian. If the command fails, amemo shows the command for the distribution’s terminal.
+without waking Debian. If that fails, the row says **One step left**, and **Show** gives one command to copy into the
+distribution’s terminal; the reason is under the mark.
 amemo recognises its entry by the agent and distribution in the arguments. **Connect** updates a moved launcher,
 asking first if you added settings. **Disconnect** removes that entry, including additions. Other entries stay
 until you explicitly choose to replace them. For one WSL place,
@@ -194,20 +205,23 @@ computers, and an old plugin keeps working with a new amemo.
   Claude app or on claude.ai: **Customize → Plugins → Add → Upload plugin**. Claude cannot add a plugin to your account
   from the command line.
 - **Where it works.** In Cowork sessions on your computer in the Claude app, and in Claude Code. amemo must be running.
-  Cloud sessions and chat on claude.ai cannot reach this computer; for them there are cloud chats.
+  Cloud sessions and chat on claude.ai cannot reach this computer: for them connect Claude Cloud in Settings →
+  Apps.
 - **Claude Code.** The app’s `rpm` plugin works in the app, including Cowork and the Code tab. The `claude` command
   has its own list. A copy synced to it appears as `amemo@synced` in `claude plugin list`.
   The amemo app for Windows runs `amemo install claude-code --unless-synced` at startup and hourly. It removes the
   direct installation when Claude Code can load the plugin outside the app and restores it when the plugin goes away.
   With only the app’s plugin and no `claude` command, the direct installation can serve an editor. **Connect all**
-  and the wizard leave it in place. To remove it, choose **Disconnect** in the Claude Code menu.
+  leaves it in place. To remove it, choose **Disconnect** in the Claude Code menu.
   In this case, `amemo connect claude-code --replace` replaces an entry you wrote yourself with the direct
   connection and keeps a dated copy of the file.
 - **Updates and removal.** Moving amemo does not need a new plugin. To replace an old plugin of your Claude account,
   delete it in **Customize → Plugins** first: amemo cannot change your account, and a new file beside the old one makes
   two plugins. Then run `amemo install cowork` and upload the file.
   `amemo uninstall cowork` deletes only the zip. An old copy of the account does not disturb Claude Code when
-  `amemo@amemo` is there: Claude Code does not load it. **Update the plugin** updates `amemo@amemo`.
+  `amemo@amemo` is there: Claude Code does not load it. When the plugin is older than amemo, the row says **Needs an
+  update**, and **Update** updates `amemo@amemo`. A plugin that came with your Claude account is updated there: the row
+  has no button for it.
 
 ## Direct installation
 
@@ -290,7 +304,8 @@ the call.
   the Claude app. Open a session on this computer while amemo is running. The client decides whether to show the
   panel. [Interactive connectors in Claude](https://support.claude.com/en/articles/13454812-use-interactive-connectors-in-claude)
 - **ChatGPT Work.** If the workspace permits custom MCP servers, connect amemo under Plugins → Add custom MCP server.
-  Use the address from **Cloud chats** (OAuth sign-in). Select amemo in a conversation and ask to explore.
+  Copy the address from the row **MCP address** in Settings → Apps: amemo then waits for the sign-in (OAuth) for ten
+  minutes. Select amemo in a conversation and ask to explore.
   [OpenAI connection guide](https://developers.openai.com/plugins/deploy/connect-chatgpt)
 - **What is shared.** Successful opens with `amemo_browse(ref=…)` and `amemo_get` enter the list. Search hits and
   neighbours enter it when opened. The visible panel asks amemo for updates through the host, and the server checks

@@ -1,5 +1,5 @@
 // Заявки (net-14): «Попросить» sends name and message, then «Заявка отправлена»; a server without `ask` — «Сервер
-// старее.»; the own requests with their buttons; «Заявки: N» of an administrator, «Принять» with the chosen role.
+// старее.»; the own requests with their buttons; «Заявки: N» of an administrator, «Впустить» with the chosen role.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
@@ -11,6 +11,7 @@ import { renderWithApp } from "../../test/render";
 import { chooseValue } from "../../test/select";
 import { shownId } from "../settings/identity/api";
 import { AskForm, MyAsks, TeamAsks } from "./Asks";
+import { ConnectDialog } from "./ConnectDialog";
 import ru from "./i18n/ru.json";
 
 const A = ru.team.ask;
@@ -46,6 +47,36 @@ test("«Попросить» sends the name and the message; then «Заявка
   await userEvent.click(screen.getByRole("button", { name: A.do }));
   expect(await screen.findByText(A.sent)).toBeInTheDocument();
   expect(sent).toEqual([{ link: LINK, name: "Вера", note: "Я из лаборатории" }]);
+});
+
+test("closing after a sent access request needs no discard confirmation", async () => {
+  const user = userEvent.setup();
+  const close = vi.fn();
+  server.use(
+    http.post("/api/v1/about/look", () =>
+      HttpResponse.json({
+        crystal: { id: TEAM, name: "Кухня" },
+        about: null,
+        topics: [],
+        records: 5,
+        features: ["ask"],
+        link: LINK,
+      }),
+    ),
+    http.post("/api/v1/asks", () =>
+      HttpResponse.json(asked("0193b7c2-0000-7000-8000-00000000f001", "waiting"), { status: 201 }),
+    ),
+  );
+  await renderWithApp(<ConnectDialog onClose={close} />);
+  await user.click(await screen.findByLabelText(ru.team.link));
+  await user.paste(LINK);
+  await user.type(await screen.findByLabelText(A.note), "О погоде");
+  const send = screen.getByRole("button", { name: A.do });
+  await waitFor(() => expect(send).toBeEnabled());
+  await user.click(send);
+  await screen.findByText(A.sent);
+  await user.keyboard("{Escape}");
+  expect(close).toHaveBeenCalledOnce();
 });
 
 test("a server without «ask» — «Сервер старее.», no button", async () => {
@@ -160,7 +191,7 @@ test("«Подключить» after the key changed: the row is over, and the l
   expect(screen.queryByRole("button", { name: ru.team.connect_do })).not.toBeInTheDocument();
 });
 
-test("«Заявки: 1»: who and by which link; «Принять» sends the role", async () => {
+test("«Заявки: 1»: who and by which link; «Впустить» sends the role", async () => {
   const answered: unknown[] = [];
   server.use(
     http.get(`/api/v1/crystals/${TEAM}/team/asks`, () =>
@@ -184,7 +215,8 @@ test("«Заявки: 1»: who and by which link; «Принять» sends the r
   );
   connectTeam({ role: "admin" });
   await renderWithApp(<TeamAsks place={{ kind: "remote", crystal: TEAM }} />);
-  expect(await screen.findByRole("heading", { name: "Заявки: 1" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Ждёт вас" })).toBeInTheDocument();
+  expect(screen.getByText(S.waits)).toBeInTheDocument();
   expect(screen.getByText("Называет себя: Вера")).toBeInTheDocument();
   expect(screen.getByText("по ссылке «для лаборатории»")).toBeInTheDocument();
   // the message is plain text: an address in it is no link
@@ -243,7 +275,7 @@ test("a refused join of a known id: «по приглашению от …», «
   expect(screen.getByText("Автор 128 записей · " + shownId(known))).toBeInTheDocument();
   expect(screen.getAllByText(`по приглашению от ${dayOf("2026-12-21T10:00:00Z")}`)).toHaveLength(2);
   expect(screen.getByText(`Называет себя: Ольга · доступ закрыт ${REMOVED}`)).toBeInTheDocument();
-  // no «Принять» and no role for a known id: only the separate answers
+  // no «Впустить» and no role for a known id: only the separate answers
   expect(screen.queryByRole("button", { name: S.accept })).not.toBeInTheDocument();
   // the first press sends nothing: a window shows the full id to check by voice, and only its button answers
   await userEvent.click(screen.getByRole("button", { name: S.is_author }));

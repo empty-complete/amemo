@@ -33,7 +33,7 @@ log = logging.getLogger("amemo.service")
 HOSTNAME = "amemo"                       # имя узла в сети человека: нейтральное, без имени человека
 STOP_WAIT = 5.0                          # с на чистую остановку после закрытия stdin; затем terminate, kill
 LINE_LIMIT = 4096
-# причины отказа — короткие фразы; интерфейс переводит их по началу (CloudSection, detailKey)
+# причины отказа — короткие фразы; интерфейс переводит их по словам (features/cloud/api.ts, detailKey)
 NOT_SHIPPED = "the public address helper is not installed with this amemo"
 DAMAGED = "the public address helper is damaged: reinstall amemo"
 STOPPED = "the public address helper stopped"

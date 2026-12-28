@@ -8,6 +8,7 @@ import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { peopleMock } from "../../mocks/people";
 import { renderWithApp } from "../../test/render";
+import { DisplayName } from "./pages/ProfilePage";
 import { SettingsView } from "./SettingsView";
 
 const LEGACY = `amemo.profile.name:${JSON.stringify([session.base, session.agent])}`;
@@ -19,36 +20,24 @@ const asLocal = () =>
 afterEach(() => localStorage.clear());
 
 async function profile() {
-  await renderWithApp(<SettingsView />);
-  return screen.getByRole("region", { name: "Профиль" });
+  const { container } = await renderWithApp(<DisplayName />);
+  return container;
 }
 
-test("on the local service the name is the service's: saved on Enter, «Вы вошли как» shows it", async () => {
+test("the own name is edited on the card, with no second field in the Profile", async () => {
   asLocal();
   const user = userEvent.setup();
-  const region = await profile();
-  const field = within(region).getByRole("textbox", { name: "Имя" });
-  await vi.waitFor(() => expect(field).toHaveValue("anna"));
+  await renderWithApp(<SettingsView />);
+  const region = screen.getByRole("region", { name: "Профиль" });
+  await user.click(await within(region).findByRole("button", { name: "Изменить" }));
+  expect(within(region).queryByRole("textbox", { name: "Имя" })).toBeNull();
+  const dialog = await screen.findByRole("dialog", { name: "Pass Card" });
+  const field = within(dialog).getByRole("textbox", { name: "Имя" });
   await user.clear(field);
-  await user.type(field, "  Анна Петрова {Enter}");
+  await user.type(field, "  Анна Петрова ");
+  await user.click(within(dialog).getByRole("button", { name: "Подписать заново" }));
   await vi.waitFor(() => expect(db.person.name).toBe("Анна Петрова"));
-  expect(field).toHaveValue("Анна Петрова");
-  expect(await within(region).findByText("Анна Петрова", { selector: ".setvalue" })).toBeInTheDocument();
-});
-
-test("a saved name is compared with the one on the Pass Card at once: «Имя изменилось» needs no reload", async () => {
-  asLocal();
-  server.use(
-    http.get("*/api/v1/people/me", () =>
-      HttpResponse.json({ ...peopleMock.own, name_changed: db.person.name !== "anna" }),
-    ),
-  );
-  const user = userEvent.setup();
-  const region = await profile();
-  const field = within(region).getByRole("textbox", { name: "Имя" });
-  await vi.waitFor(() => expect(field).toHaveValue("anna"));
-  await user.type(field, " П.{Enter}");
-  expect(await within(region).findByText("Имя изменилось")).toBeInTheDocument();
+  await vi.waitFor(() => expect(peopleMock.own.card?.name).toBe("Анна Петрова"));
 });
 
 test("a name kept in this browser is never sent by itself: it waits in the field until Enter", async () => {
@@ -78,7 +67,7 @@ test("Esc cancels an edit of the name and leaves the field as it was", async () 
   await user.type(field, "x");
   await user.keyboard("{Escape}");
   expect(field).toHaveValue("anna");
-  expect(screen.getByRole("region", { name: "Профиль" })).toBeInTheDocument();
+  expect(field).toHaveFocus();
 });
 
 test("a name the service refuses says «Это имя не подходит.» under the field (F11)", async () => {

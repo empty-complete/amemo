@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { columnButton } from "../frame";
 
@@ -111,12 +113,30 @@ test("the profile personalizes the greeting and related thoughts lead to a real 
   await page.goto("./");
   await page.getByRole("button", { name: /Профиль$/u }).click();
   const settings = page.getByRole("dialog");
-  // the name is the service's: saved on Enter (PATCH /identity), then the window closes
-  const name = settings.getByRole("textbox", { name: "Имя", exact: true });
-  await name.fill("Саша");
-  const saved = page.waitForResponse((r) => r.url().endsWith("/api/v1/identity") && r.ok());
-  await name.press("Enter");
+  await settings.getByRole("button", { name: /^(Изменить|Подписать|Сделать)$/ }).click();
+  const card = page.getByRole("dialog", { name: "Pass Card" });
+  await card.getByRole("textbox", { name: "Имя", exact: true }).fill("Саша");
+  const state = process.env.AMEMO_E2E_STATE;
+  if (!state) throw new Error("Missing test state");
+  const door = join(state, "keys", "door");
+  const origin = new URL(page.url()).origin;
+  await page.route(
+    (url) =>
+      url.origin === origin && ["/api/v1/identity/window", "/api/v1/people/me/sign"].includes(url.pathname),
+    async (route) => {
+      if (!existsSync(door)) await route.fetch(); // The first refusal creates the test service's door.
+      const headers = { ...route.request().headers(), "x-amemo-door": readFileSync(door, "ascii").trim() };
+      await route.continue({ headers });
+    },
+  );
+  const saved = page.waitForResponse(
+    (r) => r.request().method() === "PATCH" && r.url().endsWith("/api/v1/identity") && r.ok(),
+  );
+  await card.getByRole("button", { name: /^Подписать/ }).click();
   await saved;
+  await expect(card.getByRole("status")).toHaveText("Подписана");
+  await card.getByRole("button", { name: "Готово" }).click();
+  await card.waitFor({ state: "hidden" });
   await page.keyboard.press("Escape");
   await page.reload();
   await expect(page.getByRole("heading", { name: /, Саша$/ })).toBeVisible();

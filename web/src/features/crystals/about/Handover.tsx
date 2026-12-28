@@ -89,6 +89,7 @@ export function MakeOwner({
       extra={fresh ? t("about.unsigned_id") : undefined}
       action={t("about.appoint")}
       ready={key !== undefined}
+      dirty={!!password}
       onClose={onClose}
       run={async () => {
         try {

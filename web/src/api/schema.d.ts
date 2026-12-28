@@ -1781,7 +1781,7 @@ export interface paths {
         };
         /** Local dictation models, active language and current download (owner) */
         get: operations["getSpeechSettings"];
-        /** Select an installed transcription model or spoken language (owner) */
+        /** Select an installed transcription model (null turns dictation off) or spoken language (owner) */
         put: operations["setSpeechSettings"];
         post?: never;
         delete?: never;
@@ -2175,7 +2175,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** The connection wizard is done; it no longer opens by itself (person in the app) */
+        /** The apps step of the first launch is done; it no longer opens by itself (person in the app) */
         post: operations["finishConnectionWizard"];
         delete?: never;
         options?: never;
@@ -4812,6 +4812,23 @@ export interface paths {
          * @description Установка идёт в фоне: ответ 202 — статус с state installing, дальше — GET /updates. Отказы, известные заранее, — 409: update_unsupported (docker, исходники, pipx run — в detail команда словами), backup_required (у версии новые миграции, а бэкап невозможен — причина в detail), no_update (ставить нечего), update_busy (уже ставится).
          */
         post: operations["installUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/updates/restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Перезапустить после обновления, когда служба освободится (без тела). Только человек с правом записи */
+        post: operations["restartUpdate"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7643,7 +7660,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Connect a chat»: for 10 minutes a chat's sign-in reaches the waiting list; the first approval closes the window. Outside it the sign-in page tells the person to start the sign-in in amemo, Settings → Apps. Only the person */
+        /** The person went to connect a site: for 10 minutes its sign-in reaches the waiting list; the first approval ends them. At other times the sign-in page tells the person to start the sign-in in amemo, Settings → Apps. Only the person */
         post: operations["openCloudConnectWindow"];
         delete?: never;
         options?: never;
@@ -9571,7 +9588,7 @@ export interface components {
             grants: number;
             /**
              * Format: date-time
-             * @description The «Connect a chat» window is open until then; null — closed
+             * @description The sign-in of a site is waited for until then; null — it is not
              */
             window_until: string | null;
             /** @description This installation has the public address helper: start gives an address with no setup */
@@ -10203,7 +10220,7 @@ export interface components {
             amemo_version: string;
             plugin_api: number;
             min_plugin_api: number;
-            /** @description the connection wizard opens by itself: first run, or once after an update that brought it */
+            /** @description the apps step of the first launch opens by itself: first run, or once after an update that brought it */
             wizard_due: boolean;
             checked_at: string;
             programs: components["schemas"]["ConnectionRow"][];
@@ -10964,6 +10981,7 @@ export interface components {
         PersonRow: {
             who: string;
             portrait?: string | null;
+            about?: string | null;
             name: string | null;
             num: number | null;
             label: string | null;
@@ -11329,6 +11347,8 @@ export interface components {
             } | null;
         };
         TeamInvitationPreview: {
+            /** @description Records in the crystal as shown in the library, absent on older servers */
+            record_count?: number;
             crystal: {
                 /** Format: uuid */
                 id: string | null;
@@ -11362,6 +11382,8 @@ export interface components {
             };
         };
         RemotePreview: {
+            /** @description Records in the crystal as shown in the library, absent on older servers */
+            record_count?: number;
             /** @description The server keeps Pass Cards: «Show Pass Card» in the connect dialog */
             people?: boolean;
             /** @description The address as it will be stored: https://host[:port] */
@@ -14154,6 +14176,8 @@ export interface components {
             auto: boolean;
             /** @description auto_update = false в настройках службы: переключатель здесь не действует — обновления ставит тот, кто ставил amemo (приложение для Windows — пункт значка «Обновлять автоматически») */
             auto_locked?: boolean;
+            /** @description Можно попросить о перезапуске после обновления. Служба дождётся конца запросов и бэкапа. */
+            can_restart?: boolean;
             /** @enum {string} */
             state: "idle" | "checking" | "available" | "installing" | "ready" | "restarting" | "failed";
             /**
@@ -18651,7 +18675,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    model?: string;
+                    model?: string | null;
                     /** @enum {string} */
                     language?: "auto" | "ru" | "en";
                 };
@@ -24841,6 +24865,29 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    restartUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateStatus"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     retryUpdate: {
         parameters: {
             query?: never;
@@ -30458,7 +30505,17 @@ export interface operations {
                 content: {
                     "application/json": {
                         grants: components["schemas"]["CloudGrant"][];
-                        restored: components["schemas"]["CloudGrant"][];
+                        restored: (components["schemas"]["CloudGrant"] & {
+                            /** @description What it was allowed: GET /rights says nothing of an access that is switched off */
+                            rights: {
+                                own: components["schemas"]["CatalystPolicyMode"];
+                                cloud: components["schemas"]["CatalystPolicyMode"];
+                                /** @description The right in each crystal id; one that is not named was closed */
+                                crystals: {
+                                    [key: string]: components["schemas"]["CatalystPolicyMode"];
+                                };
+                            };
+                        })[];
                     };
                 };
             };

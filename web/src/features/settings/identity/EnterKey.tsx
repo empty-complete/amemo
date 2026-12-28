@@ -41,6 +41,7 @@ export function EnterKey({
   link = false,
   personal,
   hasKey,
+  unsaved = false,
   onClose,
   onDone,
 }: {
@@ -50,6 +51,7 @@ export function EnterKey({
   personal: number;
   /** a key of this person is here: «Без пароля» can put the id of a file into «Раньше» */
   hasKey: boolean;
+  unsaved?: boolean;
   onClose: () => void;
   /** null — the Profile was out of date (a key made or changed elsewhere): read it again */
   onDone: (next: Identity | null, line: string) => void;
@@ -221,6 +223,7 @@ export function EnterKey({
     );
   }
   const line = found ? foundLine(found, t) : "";
+  const losing = unsaved && !!found && found.case !== "before";
   // the link was taken: what it brought is read even when the window is closed by «Отмена» or a press outside
   const close = joining.taken ? () => onDone(null, "") : onClose;
   const tabs = link ? (["link", "file", "words"] as const) : (["file", "words"] as const);
@@ -228,22 +231,28 @@ export function EnterKey({
     <KeyDialog
       title={t(link ? "identity.enter_have" : "identity.enter_key")}
       busy={busy || joining.busy}
+      guard={password || own || words ? t("identity.lose_text") : undefined}
       onClose={close}
-      actions={
+      actions={(cancel) =>
         mode === "link" ? (
-          joining.actions(close)
+          joining.actions(cancel)
         ) : found?.case === "is_you" ? (
           <>
-            <Button size="sm" variant="ghost" onPress={close} isDisabled={busy}>
+            <Button size="sm" variant="ghost" onPress={cancel} isDisabled={busy}>
               {t("identity.no")}
             </Button>
-            <Button size="sm" isPending={busy} onPress={() => void ask({ yes: true })}>
+            <Button
+              size="sm"
+              variant={losing ? "danger" : "primary"}
+              isPending={busy}
+              onPress={() => void ask({ yes: true })}
+            >
               {t("identity.yes")}
             </Button>
           </>
         ) : (
           <>
-            <Button size="sm" variant="ghost" onPress={close} isDisabled={busy}>
+            <Button size="sm" variant="ghost" onPress={cancel} isDisabled={busy}>
               {t("identity.cancel")}
             </Button>
             {wrong && hasKey && (
@@ -259,6 +268,7 @@ export function EnterKey({
             <Button
               size="sm"
               isPending={busy}
+              variant={losing ? "danger" : "primary"}
               isDisabled={!found || (!!found.own?.needed && !own)}
               onPress={() => void ask({ yes: true })}
             >
@@ -360,6 +370,7 @@ export function EnterKey({
         </label>
       )}
       {line && <p role="status">{line}</p>}
+      {losing && <p>{t("identity.unsaved")}</p>}
       {found?.own?.needed && (
         <label>
           {t("identity.password_of", { id: (found.own.shown ?? "").slice(0, 4) })}

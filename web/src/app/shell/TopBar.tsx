@@ -9,6 +9,7 @@ import { Icon, type IconName } from "../../ui/icons";
 import { covered } from "../covered";
 import { FirstRun } from "../first/FirstRun";
 import { useHotkeys } from "../keys";
+import { shortcuts as k } from "../shortcuts";
 import { useTabs } from "../tabs/store";
 import { TabStrip } from "../tabs/TabStrip";
 import { findWindow } from "./find";
@@ -108,7 +109,7 @@ export function TopBar() {
       data-tip={fold}
       aria-expanded={shown}
       aria-controls="sidebar"
-      aria-keyshortcuts="Control+B Meta+B"
+      aria-keyshortcuts={k.fold.aria}
       data-dot={(width !== "wide" && !menuOpen && news > 0) || undefined}
       onClick={foldColumn}
     >
@@ -128,7 +129,7 @@ export function TopBar() {
         <HeadButton
           icon="search"
           label={t("nav.find")}
-          keys="Control+K Meta+K"
+          keys={k.find.aria}
           className="bar__find"
           onPress={findWindow.open}
         />
@@ -137,7 +138,7 @@ export function TopBar() {
         <HeadButton
           icon="note"
           label={t("nav.quick")}
-          keys="Control+N Meta+N"
+          keys={k.capture.aria}
           className="bar__write"
           // its place stays: on «Запись» and beside the open column nothing in the head moves
           hidden={capturing || over}
@@ -203,10 +204,10 @@ function Steps() {
   );
   return (
     <>
-      {step(t("nav.back"), "Alt+ArrowLeft", at > 0, () => router.history.back())}
+      {step(t("nav.back"), k.back.aria, at > 0, () => router.history.back())}
       {step(
         t("nav.forward"),
-        "Alt+ArrowRight",
+        k.forward.aria,
         at < (tab?.entries.length ?? 1) - 1,
         () => router.history.forward(),
         "180deg",

@@ -2,7 +2,6 @@ import { api, data } from "../api/client";
 import { personPage } from "../features/people/store";
 import { settingsWindow } from "../features/settings/store";
 import { placeStore } from "../features/write/place";
-import { MOD } from "../ui/platform";
 import type { Plugin } from "./plugin";
 import { quit } from "./quit";
 import { foldColumn } from "./shell/fold";
@@ -10,6 +9,7 @@ import { collapseAll, folderMaker } from "./shell/folderTree";
 import { sidebarStore } from "./shell/sidebarRail";
 import { inApp } from "./shell/WindowControls";
 import { widthNow } from "./shell/width";
+import { shortcuts as k } from "./shortcuts";
 import { newTab, reopenTab } from "./tabs/deeds";
 import { tabs } from "./tabs/store";
 import { isDark, toggleTheme } from "./theme";
@@ -36,7 +36,7 @@ export const corePlugin: Plugin = {
       title: { ru: "Быстрая запись", en: "Quick note" },
       icon: "note",
       words: "запомнить мысль remember capture",
-      keys: `${MOD}N`,
+      keys: k.capture.keys,
       run: placeStore.openCapture,
     },
     {
@@ -44,7 +44,7 @@ export const corePlugin: Plugin = {
       title: { ru: "Новая запись", en: "New record" },
       icon: "pencil",
       words: "создать добавить написать редактор create add write editor",
-      keys: "N",
+      keys: k.full.keys,
       run: () => placeStore.openQuick(),
     },
     {
@@ -52,7 +52,7 @@ export const corePlugin: Plugin = {
       title: { ru: "Новая вкладка", en: "New tab" },
       icon: "plus",
       words: "открыть страница open page",
-      keys: `${MOD}T`,
+      keys: k.fresh.keys,
       when: () => inApp,
       run: newTab,
     },
@@ -61,7 +61,7 @@ export const corePlugin: Plugin = {
       title: { ru: "Вернуть вкладку", en: "Reopen closed tab" },
       icon: "history",
       words: "закрытая страница открыть снова closed page again",
-      keys: `${MOD}Shift+T`,
+      keys: k.reopen.keys,
       when: () => inApp && !!tabs.get().closed.length,
       run: reopenTab,
     },
@@ -86,7 +86,7 @@ export const corePlugin: Plugin = {
       title: { ru: "Свернуть панель", en: "Collapse sidebar" },
       icon: "sidebar",
       words: "развернуть боковая колонка expand column",
-      keys: `${MOD}B`,
+      keys: k.fold.keys,
       on: () => widthNow() === "wide" && sidebarStore.get(),
       run: foldColumn,
     },
@@ -95,7 +95,7 @@ export const corePlugin: Plugin = {
       title: { ru: "Свернуть все папки", en: "Collapse all folders" },
       icon: "folder",
       words: "дерево библиотека tree library fold",
-      keys: "Shift+C",
+      keys: k.folders.keys,
       run: collapseAll,
     },
     {
@@ -127,7 +127,7 @@ export const corePlugin: Plugin = {
       title: { ru: "Новое", en: "New" },
       icon: "bell",
       words: "уведомления вопросы news",
-      keys: "G N",
+      keys: k.news.keys,
       run: ({ navigate }) => navigate("/news"),
     },
     {
@@ -142,7 +142,7 @@ export const corePlugin: Plugin = {
       title: { ru: "Изменения", en: "Changes" },
       icon: "history",
       words: "история history",
-      keys: "G C",
+      keys: k.changes.keys,
       run: ({ navigate }) => navigate("/changes"),
     },
     {
@@ -171,7 +171,7 @@ export const corePlugin: Plugin = {
       title: { ru: "Настройки", en: "Settings" },
       icon: "sliders",
       words: "параметры options preferences",
-      keys: `${MOD},`,
+      keys: k.settings.keys,
       run: () => settingsWindow.open(),
     },
   ],

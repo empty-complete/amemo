@@ -62,7 +62,7 @@ function fadeCopy(el: HTMLElement, at: DOMRect, ms: number) {
   Object.assign(copy.style, {
     position: "fixed",
     inset: `${at.top}px auto auto ${at.left}px`,
-    zIndex: "500",
+    zIndex: "650", // as the lines of messages (features/write/write.css)
     width: `${at.width}px`,
     height: `${at.height}px`,
     maxWidth: "none",

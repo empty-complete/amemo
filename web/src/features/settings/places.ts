@@ -4,7 +4,7 @@
 // means, so every link of an older version keeps working.
 import type { components } from "../../api/schema";
 import type { IconName } from "../../ui/icons";
-import { CLOUD_CHATS, MENU, ONTOLOGY_LIBRARY, refusedOf, teamOf } from "./store";
+import { MCP_ADDRESS, MENU, ONTOLOGY_LIBRARY, refusedOf, teamOf } from "./store";
 
 export type SectionId =
   | "profile"
@@ -27,6 +27,7 @@ export type Need =
   | "home"
   | "connect"
   | "writes"
+  | "import"
   | "kinds"
   | "documents"
   | "speech"
@@ -61,7 +62,16 @@ export const PLACES: readonly Place[] = [
     aliases: [MENU, "person-key"],
     pages: [{ id: "people", title: "settings.s_people", needs: ["own"], aliases: ["people"] }],
   },
-  { id: "storage", icon: "crystal", title: "settings.s_storage", aliases: [ONTOLOGY_LIBRARY], pages: [] },
+  {
+    id: "storage",
+    icon: "crystal",
+    title: "settings.s_storage",
+    aliases: [ONTOLOGY_LIBRARY],
+    pages: [
+      { id: "export", title: "settings.to_file" },
+      { id: "import", title: "settings.from_file", needs: ["import"] },
+    ],
+  },
   { id: "team", icon: "team", title: "team.section.title", needs: ["server"], pages: [] },
   {
     id: "atoms",
@@ -85,7 +95,7 @@ export const PLACES: readonly Place[] = [
     icon: "link",
     title: "settings.s_apps",
     needs: ["connect"],
-    aliases: ["connections", CLOUD_CHATS],
+    aliases: ["connections"],
     pages: [],
   },
   {
@@ -113,10 +123,12 @@ export const PLACES: readonly Place[] = [
 
 /** A row an address names: its place opens and the row is scrolled into view. */
 const ANCHORS: Record<string, Spot> = {
+  [MCP_ADDRESS]: { section: "apps", anchor: "address" },
   "keeper/usage": { section: "keeper", anchor: "usage" },
   "keeper/accounts": { section: "keeper", anchor: "accounts" },
   "keeper/background": { section: "keeper", anchor: "background" },
   updates: { section: "general", anchor: "version" },
+  autobackup: { section: "general", anchor: "autobackup" },
   semantic: { section: "general", anchor: "search" },
 };
 
@@ -130,6 +142,11 @@ export const KIND_NEW = "new";
 export const kindPage = (code: string) => `${KIND}${code}`;
 /** The code in the address of a page of a kind; undefined — another page. */
 export const kindOf = (page?: string) => (page?.startsWith(KIND) ? page.slice(KIND.length) : undefined);
+
+/** Кристалл и его страницы. Старые ссылки из «Новое» ведут сразу к нужному списку. */
+const CRYSTAL = /^c-([0-9a-f-]+)(?:\/(agents|folders|members|scheme))?$/i;
+export const crystalOf = (page?: string) => CRYSTAL.exec(page ?? "")?.[1];
+export const crystalPage = (id: string) => `c-${id}`;
 
 /** What a place gets from the shell: its open page, the row to show, and the ways it may go. */
 export interface PageProps {
@@ -154,13 +171,24 @@ export function resolve(raw: string): Spot {
         return { section: place.id, page: page.id };
   }
   if (/^atoms\/kinds\/[a-z0-9_]+$/.test(raw)) return { section: "atoms", page: raw.slice("atoms/".length) };
-  return raw.startsWith(teamOf("")) || raw.startsWith(refusedOf("")) ? { section: "storage" } : HOME;
+  const page = raw.slice("storage/".length);
+  if (raw.startsWith("storage/") && crystalOf(page)) return { section: "storage", page };
+  for (const prefix of [teamOf(""), refusedOf("")]) {
+    if (!raw.startsWith(prefix)) continue;
+    const id = raw.slice(prefix.length);
+    return { section: "storage", page: crystalPage(id) + (prefix === teamOf("") ? "/members" : "") };
+  }
+  return HOME;
 }
 
 const BY_ID = Object.fromEntries(PLACES.map((x) => [x.id, x])) as Record<SectionId, Place>;
 export const placeOf = (section: SectionId): Place => BY_ID[section];
 /** The page of a spot. That of a kind stands in no table: it has no title, its name is the name of the kind. */
 export function pageOf(spot: Spot): (Omit<Page, "title"> & { title?: string }) | undefined {
+  if (spot.page && crystalOf(spot.page)) {
+    const part = spot.page.split("/")[1];
+    return { id: spot.page, title: part ? `storage.${part}` : undefined };
+  }
   const code = kindOf(spot.page);
   if (spot.page && code) return { id: spot.page, needs: code === KIND_NEW ? ["kinds"] : [] };
   return placeOf(spot.section).pages.find((x) => x.id === spot.page);
@@ -185,9 +213,11 @@ export function metNeeds(session: Session | undefined, connect: boolean): Readon
   if (person && session?.local && !session.role) met.add("own");
   if (session?.owner) met.add("owner");
   if (person && session?.can_write) met.add("writes");
+  if (met.has("writes") && !off.has("bundles_import")) met.add("import");
   if (met.has("writes") && !off.has("kinds_edit")) met.add("kinds");
   if (connect) met.add("connect");
-  for (const feature of ["documents", "speech", "updates", "catalyst"] as const)
+  if (session?.owner && !session.role && !off.has("speech")) met.add("speech");
+  for (const feature of ["documents", "updates", "catalyst"] as const)
     if (!off.has(feature)) met.add(feature);
   return met;
 }
@@ -218,15 +248,14 @@ export const SETTINGS: readonly Setting[] = [
     id: "person-key",
     at: "profile",
     label: "identity.key",
-    words: "мой id my id пароль password",
+    words: "мой id my id пароль password 12 слов файл ключа 12 words key file",
     needs: ["own"],
   },
-  { id: "server-key", at: "profile", label: "identity.key", needs: ["server"] },
   {
     id: "person-card",
     at: "profile",
     label: "settings.card",
-    words: "визитка business card",
+    words: "визитка карточка подпись сайт business card signature website",
     needs: ["own"],
   },
   { id: "computers", at: "profile", label: "identity.computers", words: "devices ноутбук", needs: ["own"] },
@@ -241,29 +270,45 @@ export const SETTINGS: readonly Setting[] = [
     id: "crystals",
     at: "storage",
     words:
-      "хранилище storage создать переименовать влить в другой кристалл удалить облачный " +
-      "create rename merge into another crystal delete cloud " +
+      "хранилище storage создать переименовать влить в другой кристалл удалить облачный подключить " +
+      "create rename merge into another crystal delete cloud connect a crystal " +
       "доступ права агентов access rights of agents",
   },
+  {
+    id: "new-records",
+    at: "storage",
+    label: "storage.new_records",
+    words: "куда писать по умолчанию default destination",
+    needs: ["writes"],
+  },
+  { id: "agent-records", at: "storage", label: "storage.agent_records", needs: ["owner"] },
   {
     id: "projects",
     at: "storage",
     label: "crystals.projects_title",
-    words: "папки проектов привязать project folders bind .amemo.toml git",
+    words: "папки проектов привязать доверять project folders bind trust .amemo.toml git",
   },
   {
     id: "base",
     at: "storage",
-    label: "nav.base",
-    words: "служебные сведения копии technical details backup",
+    label: "settings.storage_about",
+    words: "о кристалле база версии диагностика копии about this crystal technical details database backup",
   },
   {
     id: "bundles",
-    at: "storage",
-    label: "settings.s_bundles",
-    words: "подборки экспорт bundles export obsidian",
+    at: "storage/export",
+    words: "подборки импорт и экспорт выгрузить в файл bundles import and export obsidian",
   },
-  { id: "team", at: "team", words: "участники members" },
+  {
+    id: "import",
+    at: "storage/import",
+    words: "подборки импорт импортировать загрузить из файла import bundles obsidian notion evernote",
+  },
+  {
+    id: "team",
+    at: "team",
+    words: "участники приглашения компьютеры журнал members invitations devices log",
+  },
   {
     id: "tags",
     at: "atoms/tags",
@@ -286,34 +331,89 @@ export const SETTINGS: readonly Setting[] = [
     label: "settings.mention_kind",
     words: "файлы и ссылки упоминание files and links mention",
   },
-  { id: "docs", at: "documents", label: "docset.docs", words: "документы и поиск documents and search" },
+  {
+    id: "docs",
+    at: "documents",
+    label: "docset.docs",
+    words: "документы и поиск файлы путь каталог docs folder documents and search",
+  },
   {
     id: "scans",
     at: "documents",
     label: "docset.ocr",
     words: "ocr pdf языки сканов tesseract scan languages",
   },
+  { id: "scan-languages", at: "documents", label: "docset.ocr_langs", words: "ocr языки распознавания" },
   { id: "page-text", at: "documents", label: "settings.s_page_text", words: "очистить clear size" },
-  { id: "copies", at: "documents", label: "settings.s_copies", words: "убрать копии remove copies" },
+  {
+    id: "copies",
+    at: "documents",
+    label: "settings.s_copies",
+    words: "убрать лишние копии файлов место remove copies extra files",
+  },
   {
     id: "library",
     at: "documents/library",
-    words: "zotero стили styles csl гост список литературы references коллекции collections",
+    words:
+      "zotero mendeley стиль стили styles csl гост apa ieee список литературы " +
+      "references коллекции collections",
   },
   {
     id: "connections",
     at: "apps",
     words:
-      "подключения connections подключить всё connect all облачные чаты cloud chats адрес address " +
-      "mcp плагин plugin коннектор connector токен token claude codex chatgpt cursor gemini kimi " +
-      "доступ к кристаллам права читать писать crystal access rights read write",
+      "подключения connections подключить всё connect all облачные чаты cloud chats плагин plugin " +
+      "коннектор connector доступ к кристаллам права читать писать crystal access rights read write",
+  },
+  {
+    id: "app-claude",
+    at: "apps",
+    label: "settings.app_claude",
+    words: "claude code cloud desktop anthropic сайт site телефон phone wsl подключения connections",
+  },
+  {
+    id: "app-chatgpt",
+    at: "apps",
+    label: "settings.app_chatgpt",
+    words: "codex cloud openai сайт site wsl подключения connections",
+  },
+  {
+    id: "app-other",
+    at: "apps",
+    label: "settings.app_other",
+    words:
+      "подключения токен token ключ доступа access key api key base url baseurl mcp адрес address " +
+      "интеграции integrations чат chat cursor vs code opencode gemini kimi",
+  },
+  {
+    id: "mcp-address",
+    at: MCP_ADDRESS,
+    label: "settings.mcp_address",
+    words: "адрес в интернете address on the internet tailscale url публичный public base url",
   },
   {
     id: "keeper",
     at: "keeper",
     words:
       "провайдер модель усилие проверять другой моделью фоновая работа расходы память вопросы под ответом " +
-      "provider model effort check with another model background work costs memory follow-up questions",
+      "provider model effort check with another model background work costs memory follow-up questions " +
+      "своя модель ollama openrouter lm studio base url свои правила свои заметки длина ответа",
+  },
+  { id: "agent-model", at: "keeper", label: "keeper.model", words: "opus sonnet gpt", needs: ["owner"] },
+  { id: "effort", at: "keeper", label: "keeper.effort", needs: ["owner"] },
+  {
+    id: "accounts",
+    at: "keeper/accounts",
+    label: "settings.accounts",
+    words: "войти вход токен ключ api key token sign in provider",
+    needs: ["owner"],
+  },
+  {
+    id: "background",
+    at: "keeper/background",
+    label: "keeper.background",
+    words: "расписание ночью теперь schedule daily",
+    needs: ["owner"],
   },
   { id: "specialists", at: "keeper/team", words: "специалисты роли стиль specialists roles style git" },
   {
@@ -330,20 +430,38 @@ export const SETTINGS: readonly Setting[] = [
     label: "statusbar.polling",
     words: "обновляется раз в 5 минут every 5 minutes",
   },
-  { id: "language", at: "general", label: "settings.language", words: "русский english" },
-  { id: "theme", at: "general", label: "settings.theme", words: "оформление appearance тёмная dark light" },
-  { id: "effects", at: "general", label: "settings.effects", words: "оформление appearance анимация motion" },
+  { id: "language", at: "general", label: "settings.language", words: "русский английский russian english" },
+  {
+    id: "theme",
+    at: "general",
+    label: "settings.theme",
+    words: "вид оформление светлая тёмная appearance dark light",
+  },
+  {
+    id: "effects",
+    at: "general",
+    label: "settings.effects",
+    words: "оформление эффекты движение effects appearance анимация motion",
+  },
+  {
+    id: "map.record",
+    at: "general",
+    label: "settings.core.map.record",
+    words: "окрестность связи карта links neighbourhood map",
+  },
   {
     id: "map.home",
     at: "general",
     label: "settings.core.map.home",
-    words: "дополнения карта памяти add-ons memory map",
+    words: "вид граф дополнения карта памяти add-ons memory map graph",
   },
   {
     id: "semantic",
     at: "semantic",
     label: "docset.search",
-    words: "документы и поиск смысловой поиск модель поиска documents and search semantic search model",
+    words:
+      "документы и поиск смысловой поиск модель поиска семантический эмбеддинги " +
+      "documents and search semantic search model embeddings",
     needs: ["documents"],
   },
   {
@@ -353,23 +471,37 @@ export const SETTINGS: readonly Setting[] = [
       "голос речь микрофон язык речи модель модели распознавания речи hugging face " +
       "voice speech microphone spoken language transcription models whisper",
   },
-  { id: "keys", at: "general/keys", words: "горячие клавиши hotkeys shortcuts" },
+  {
+    id: "autobackup",
+    at: "autobackup",
+    label: "autoBackup.on",
+    words:
+      "бэкап бекап архив резервная копия копии папка как часто хранить последний бэкап сделать сейчас " +
+      "backup back up archive folder how often keep last backup back up now",
+    needs: ["own"],
+  },
+  {
+    id: "keys",
+    at: "general/keys",
+    words: "горячие клавиши хоткеи клавиатура hotkeys keyboard shortcuts ctrl",
+  },
   {
     id: "version",
     at: "updates",
     label: "updates.row",
     words:
-      "версия и обновления обновить обновлять автоматически релиз " +
+      "версия и обновления обновление обновить обновлять автоматически релиз " +
       "version and updates update automatically release",
   },
 ];
 
+const normal = (text: string) => text.toLowerCase().replaceAll("ё", "е");
+
 /** The rule of the search: every word of the query stands somewhere in the text, in any order. */
 export const answers = (query: string, text: string): boolean =>
-  query
-    .toLowerCase()
+  normal(query)
     .split(/\s+/)
-    .every((word) => text.toLowerCase().includes(word));
+    .every((word) => normal(text).includes(word));
 
 /** A setting is found only where its place is open to the person. */
 export const found = (met: ReadonlySet<Need>, setting: Setting): boolean =>

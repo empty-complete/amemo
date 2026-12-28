@@ -1,4 +1,4 @@
-// The first launch is on the screen, or is being asked about: what opens by itself waits.
+// The first launch (the Pass Card, then the apps) is on the screen, or is being asked about: what opens by itself waits.
 import { useSyncExternalStore } from "react";
 
 let shown = false;

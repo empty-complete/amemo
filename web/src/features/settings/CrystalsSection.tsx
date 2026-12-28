@@ -1,29 +1,36 @@
-// Settings section «Кристаллы» (Figma N-01…N-07): the crystals with their record counts, the main one marked; create
-// and rename right in the row (Enter or the check saves, Esc or the cross cancels), merge with a confirmation.
-// The main crystal can be renamed and cannot be merged away. A taken name is said under the row being edited.
-import { Button } from "@heroui/react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type KeyboardEvent, lazy, Suspense, useEffect, useRef, useState } from "react";
+// The list, its two destinations and the pages behind each crystal.
+import { Button, Dropdown, Label } from "@heroui/react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { lazy, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { crystalApi, refreshCrystals } from "../../api/queries/crystals";
-import { Unfold } from "../../ui/Fold";
-import { IconButton } from "../../ui/IconButton";
+import { refreshTeam, remoteApi } from "../../api/queries/team";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
-import { type Crystal, sortCrystals } from "../crystals/choice";
+import { Select } from "../../ui/Select";
+import { Window, WindowFoot } from "../../ui/Window";
+import { type Crystal, rememberTarget, sortCrystals, useTarget } from "../crystals/choice";
 import { migrationView, useMigrationOpen } from "../crystals/migrationView";
-import { AgentsButton } from "../rights/AgentsButton";
 import { useSetsRights } from "../rights/rights";
-import { ConnectDialog, MyAsks } from "../team/lazy";
-import { RemoteRow } from "../team/RemoteRow";
+import { ConnectDialog, MyAsks, TeamSection } from "../team/lazy";
+import { RemoteRow, SignIn } from "../team/RemoteRow";
+import { linkState, STOPPED, writeGate } from "../team/state";
 import { UnfinishedRow } from "../team/Unfinished";
-import { KindsButton } from "../team-work/KindsButton";
+import { accessKey, loginHint } from "../team/words";
+import { AgentRow, canBind, FolderRow, KindsRow, RecordsRow } from "./CrystalRows";
+import { DiscardText } from "./DiscardText";
 import { MergeDialog } from "./MergeDialog";
+import { PageHead } from "./PageHead";
 import { ProjectsBlock } from "./ProjectsBlock";
+import { crystalOf, crystalPage, type PageProps } from "./places";
+import { GrayRows, Group, Item, None, PageRow, Row } from "./Row";
 import { ONTOLOGY_LIBRARY, useSettingsWindow } from "./store";
 import "../crystals/crystals.css";
+import "../team/i18n/load";
+import "./i18n/load";
 
 const MigrationFlow = lazy(() =>
   import("../crystals/MigrationFlow").then((m) => ({ default: m.MigrationFlow })),
@@ -31,323 +38,420 @@ const MigrationFlow = lazy(() =>
 const OntologyWizard = lazy(() =>
   import("../crystals/OntologyWizard").then((m) => ({ default: m.OntologyWizard })),
 );
+const KindFile = lazy(() => import("../crystals/KindFile"));
+const Agents = lazy(() => import("../rights/CrystalAgents").then((m) => ({ default: m.CrystalAgents })));
+const Copy = lazy(() => import("../bundles/ExportPage").then((m) => ({ default: m.CrystalExport })));
 
-const MAX_NAME = 80;
-type Edit = { id: string; name: string };
-const NEW = "new";
-
-export function CrystalsSection() {
+export function CrystalsSection(props: PageProps) {
   const migrating = useMigrationOpen();
-  if (migrating)
-    return (
-      <Suspense fallback={<RegionState state="loading" />}>
-        <MigrationFlow onExit={() => migrationView.set(false)} />
-      </Suspense>
-    );
-  return <CrystalList />;
+  return (
+    <Suspense fallback={<GrayRows />}>
+      {migrating ? <MigrationFlow onExit={() => migrationView.set(false)} /> : <Crystals {...props} />}
+    </Suspense>
+  );
 }
 
-function CrystalList() {
+function Crystals({ page, go, become }: PageProps) {
   const { t, i18n } = useTranslation();
-  const qc = useQueryClient();
   const list = useQuery(q.crystals());
-  const session = useQuery(q.session());
-  // only a person creates, renames and merges crystals (a model gets 403); on a team server — what the role table
-  // gives this member (Session.off), and nothing of a member's own amemo (connecting other crystals)
-  const off = new Set(session.data?.off ?? []);
-  const person = !!session.data?.agent.startsWith("person:") && session.data?.can_write !== false;
+  const session = useQuery(q.session()).data;
+  const off = new Set(session?.off);
+  const person = !!session?.agent.startsWith("person:") && session.can_write !== false;
   const editable = person && !off.has("crystals_edit");
-  const setsRights = useSetsRights();
-  // The storage/library shortcut opens the main crystal’s wizard on «Свой набор».
-  const asked = useSettingsWindow() === ONTOLOGY_LIBRARY;
-  const [ontologyId, setOntologyId] = useState<string | null>(null);
-  const [library, setLibrary] = useState(asked);
-  const main = list.data?.crystals.find((c) => c.main)?.id ?? null;
-  useEffect(() => {
-    if (library && main && editable) setOntologyId(main);
-  }, [library, main, editable]);
-  const [connecting, setConnecting] = useState(false);
-  const crystals = sortCrystals(list.data?.crystals ?? [], i18n.language);
-  const [edit, setEdit] = useState<Edit | null>(null);
-  const [failure, setFailure] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [merging, setMerging] = useState<Crystal | null>(null);
-  const [status, setStatus] = useState("");
-  const buttons = useRef(new Map<string, HTMLButtonElement | null>());
-  const create = useRef<HTMLButtonElement>(null);
+  const setsRights = useSetsRights() && person;
+  const canJoin = person && !off.has("remotes");
+  const canMove = editable && !off.has("migrations");
+  const [dialog, show] = useState<"new" | "connect" | "merge" | "rename" | null>(null);
+  const [status, say] = useState("");
+  const [library, setLibrary] = useState(useSettingsWindow() === ONTOLOGY_LIBRARY);
+  const { crystal: target } = useTarget();
 
-  const name = edit?.name.trim() ?? "";
-  const taken =
-    edit && name
-      ? crystals.find((c) => c.id !== edit.id && c.name.toLocaleLowerCase() === name.toLocaleLowerCase())
-      : undefined;
-  const error = taken ? t("crystals.taken", { name: taken.name }) : failure;
-  const canSave = !!edit && !!name && name.length <= MAX_NAME && !taken && !busy;
-
-  const close = (id: string | null) => {
-    setEdit(null);
-    setFailure("");
-    requestAnimationFrame(() => (id && id !== NEW ? buttons.current.get(id) : create.current)?.focus());
-  };
-  const save = async () => {
-    if (!edit || !canSave) return;
-    const current = crystals.find((c) => c.id === edit.id);
-    if (current && current.name === name) return close(edit.id);
-    setBusy(true);
-    try {
-      const made = edit.id === NEW ? await crystalApi.create(name) : await crystalApi.rename(edit.id, name);
-      refreshCrystals(qc);
-      setStatus("");
-      close(edit.id === NEW ? made.id : edit.id);
-    } catch (e) {
-      setFailure(
-        e instanceof ApiError && e.code === "crystal_exists"
-          ? t("crystals.taken", { name })
-          : errorText(e, t("region.offline")),
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
-  const onKey = (e: KeyboardEvent) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      void save();
-    } else if (e.key === "Escape") {
-      // the settings window stays open: Esc cancels the edit only
-      e.preventDefault();
-      e.stopPropagation();
-      close(edit?.id ?? null);
-    }
-  };
-
-  const editRow = (id: string) => (
-    <li key={id} className="cryrow__item">
-      <div className="cryrow cryrow--edit">
-        <Icon name="crystal" />
-        <input
-          className="fld cryrow__field"
-          aria-label={t(id === NEW ? "crystals.new_name" : "crystals.rename_name")}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={error ? "crystal-name-error" : undefined}
-          maxLength={MAX_NAME}
-          // biome-ignore lint/a11y/noAutofocus: the field opens on the person's own click on «Создать» or the pencil
-          autoFocus
-          value={edit?.name ?? ""}
-          onChange={(e) => {
-            setFailure("");
-            setEdit((x) => (x ? { ...x, name: e.target.value } : x));
-          }}
-          onKeyDown={onKey}
-        />
-        <IconButton
-          icon="check"
-          tipOnFocus
-          label={t("crystals.save")}
-          isDisabled={!canSave}
-          onPress={() => void save()}
-        />
-        <IconButton icon="cross" tipOnFocus label={t("crystals.cancel")} onPress={() => close(id)} />
-      </div>
-      {error && (
-        <p id="crystal-name-error" ref={bringIntoView} className="cryrow__error" role="alert">
-          {error}
-        </p>
-      )}
-    </li>
+  if (list.isPending) return <GrayRows count={4} />;
+  const failure = list.isError && (
+    <RegionState
+      state="error"
+      message={errorText(list.error, t("region.offline"))}
+      retry={() => list.refetch()}
+    />
   );
+  if (!list.data) return failure;
 
-  if (list.isPending) return <RegionState state="loading" />;
-  if (list.isError)
-    return (
-      <RegionState
-        state="error"
-        message={errorText(list.error, t("region.offline"))}
-        retry={() => list.refetch()}
-      />
-    );
-  const creating = edit?.id === NEW;
+  const crystals = sortCrystals(list.data.crystals, i18n.language);
+  const own = crystals.filter((c) => !c.remote);
+  const cloud = crystals.filter((c) => c.remote);
+  const main = own.find((c) => c.main);
+  const current = crystals.find((c) => c.id === crystalOf(page));
+  const remote = current?.remote;
+  const sub = page?.split("/")[1];
+  const close = () => show(null);
+  const done = (message: string) => {
+    close();
+    say(message);
+    become("");
+  };
+  if (library && main && editable)
+    return <OntologyWizard id={main.id} start="library" close={() => setLibrary(false)} />;
+  if (page && !current) return <None>{t("storage.gone")}</None>;
+  if (current && sub) {
+    if (sub === "members" && remote && remote.state !== "detached")
+      return (
+        <TeamSection
+          place={{ kind: "remote", crystal: current.id }}
+          teamRole={remote.role}
+          me={remote.member ?? null}
+          device={remote.device ?? null}
+        />
+      );
+    if (sub === "agents" && setsRights) return <Agents crystal={current.id} />;
+    if (sub === "folders" && person && !session?.role)
+      return <ProjectsBlock of={current.id} readOnly={!canBind(current)} />;
+    if (sub === "scheme" && editable && !remote) return <KindFile id={current.id} />;
+    return <None>{t("storage.gone")}</None>;
+  }
+  const action = (id: string, label: string) => (
+    <Dropdown.Item id={id} textValue={label}>
+      <Label>{label}</Label>
+    </Dropdown.Item>
+  );
+  const pending = cloud.filter(
+    (c) => c.remote?.unsent && c.remote.sync && !STOPPED.includes(linkState(c.remote)),
+  );
   return (
-    <div className="crystals-set">
-      <ul className="crylist" aria-label={t("crystals.list")}>
-        {crystals.map((c) =>
-          edit?.id === c.id ? (
-            editRow(c.id)
-          ) : c.remote ? (
-            <RemoteRow
-              key={c.id}
-              crystal={c}
-              crystals={crystals}
-              person={person}
-              onStatus={setStatus}
-              // the same inline field as a local row: the name is this app's, the server keeps its own
-              onRename={
-                editable
-                  ? (el) => {
-                      buttons.current.set(c.id, el);
-                      setFailure("");
-                      setEdit({ id: c.id, name: c.name });
-                    }
-                  : undefined
-              }
-            />
-          ) : (
-            <li key={c.id} className="cryrow__item">
-              <div className="cryrow">
-                <span className="cryrow__main">
-                  <Icon name="crystal" />
-                  <span className="cryrow__name" data-tip="">
-                    {c.name}
-                  </span>
-                  {/* a badge goes when the crystal's own name already says it («Основной», «От агентов») */}
-                  {c.main && t("crystals.main_badge").toLocaleLowerCase() !== c.name.toLocaleLowerCase() && (
-                    <span className="cryrow__badge">{t("crystals.main_badge")}</span>
-                  )}
-                  {c.purpose &&
-                    t(`crystals.purpose_${c.purpose}`).toLocaleLowerCase() !== c.name.toLocaleLowerCase() && (
-                      <span className="cryrow__badge">{t(`crystals.purpose_${c.purpose}`)}</span>
-                    )}
-                </span>
-                <span className="cryrow__acts">
-                  <span className="cryrow__count">{t("crystals.atoms", { count: c.atoms })}</span>
-                  <KindsButton crystal={c} person={editable} />
-                  {setsRights && person && <AgentsButton of={c} />}
-                  {editable && (
-                    <>
-                      <IconButton
-                        icon="stack"
-                        label={t("ontology.add")}
-                        aria-expanded={ontologyId === c.id}
-                        onPress={() => setOntologyId(ontologyId === c.id ? null : c.id)}
-                      />
-                      <IconButton
-                        icon="pencil"
-                        label={t("crystals.rename")}
-                        ref={(el) => {
-                          buttons.current.set(c.id, el);
-                        }}
-                        isDisabled={busy}
-                        onPress={() => {
-                          setFailure("");
-                          setEdit({ id: c.id, name: c.name });
-                        }}
-                      />
-                      <IconButton
-                        icon="merge"
-                        label={
-                          c.main
-                            ? t("crystals.merge_main")
-                            : c.purpose
-                              ? t("crystals.merge_purpose")
-                              : t("crystals.merge")
-                        }
-                        isDisabled={c.main || !!c.purpose || busy}
-                        onPress={() => setMerging(c)}
-                      />
-                    </>
-                  )}
-                </span>
-              </div>
-              {/* the block unrolls when its part is loaded */}
-              <Suspense fallback={null}>
-                <Unfold open={ontologyId === c.id}>
-                  <OntologyWizard
-                    id={c.id}
-                    start={library && c.main ? "library" : undefined}
-                    close={() => {
-                      setLibrary(false);
-                      setOntologyId(null);
+    <>
+      {failure}
+      {!current ? (
+        <>
+          <PageHead lead={t("storage.lead")}>
+            {(editable || canJoin) && (
+              <Dropdown>
+                <Button size="sm" variant="outline">
+                  {t("storage.add")} <Icon name="down" />
+                </Button>
+                <Dropdown.Popover>
+                  <Dropdown.Menu
+                    onAction={(key) => {
+                      say("");
+                      if (key === "new") show("new");
+                      if (key === "connect") show("connect");
+                      if (key === "move") migrationView.set(true);
                     }}
+                  >
+                    {editable && action("new", t("storage.new"))}
+                    {canJoin && action("connect", t("storage.connect"))}
+                    {canMove && action("move", t("migrate.entry"))}
+                  </Dropdown.Menu>
+                </Dropdown.Popover>
+              </Dropdown>
+            )}
+          </PageHead>
+          <Group title={t("storage.waiting")}>
+            {canJoin && pending.length > 0 && (
+              <ul className="setlist">
+                {pending.map((c) => (
+                  <WaitingToSend key={c.id} crystal={c} say={say} />
+                ))}
+              </ul>
+            )}
+            {person && !session?.role && <ProjectsBlock />}
+          </Group>
+          {canJoin && <MyAsks />}
+          <Group>
+            <ul className="setlist" aria-label={t("crystals.list")}>
+              {[...own, ...cloud].map((c) => {
+                const r = c.remote;
+                const state = r && linkState(r);
+                const expired = state === "revoked";
+                const count = t("crystals.atoms", { count: c.atoms });
+                const access = r?.role && t(accessKey(r.role));
+                return (
+                  <Item
+                    key={c.id}
+                    mark={<Icon name={r ? "cloud" : "crystal"} />}
+                    name={c.name}
+                    state={
+                      state === "detached"
+                        ? t("team.not_connected")
+                        : state === "exchanging"
+                          ? t("team.state.exchanging")
+                          : access
+                            ? [access, r?.sync || c.atoms ? count : ""].filter(Boolean).join(" · ")
+                            : c.atoms
+                              ? count
+                              : t("storage.empty")
+                    }
+                    why={expired && loginHint(t, r?.key)}
+                    fault={expired ? t("storage.expired") : state === "offline" && t("storage.offline")}
+                    action={
+                      canJoin && (expired || state === "detached") ? (
+                        <SignIn crystal={c} say={say} />
+                      ) : canJoin && state === "offline" ? (
+                        <WaitingToSend crystal={c} say={say} retry />
+                      ) : null
+                    }
+                    to={`storage/${crystalPage(c.id)}`}
+                    onOpen={() => go(crystalPage(c.id))}
                   />
-                </Unfold>
+                );
+              })}
+              {list.data.unfinished?.map((u) => (
+                <UnfinishedRow key={u.name} item={u} person={person} />
+              ))}
+            </ul>
+            {canMove && crystals.length === 1 && !main?.atoms && (
+              <Row label="Obsidian, Notion, Evernote" long>
+                <Button size="sm" variant="outline" onPress={() => migrationView.set(true)}>
+                  {t("migrate.entry")}
+                </Button>
+              </Row>
+            )}
+          </Group>
+          {person && crystals.length > 1 && (
+            <Group>
+              <Row label={t("storage.new_records")}>
+                <Select label={t("storage.new_records")} value={target?.id ?? ""} onChange={rememberTarget}>
+                  {[own, cloud].map((group, i) => {
+                    const label = t(i ? "storage.cloud" : "storage.own");
+                    return group.length ? (
+                      <optgroup key={label} label={label}>
+                        {group.map((c) => (
+                          <option
+                            key={c.id}
+                            value={c.id}
+                            disabled={c.purpose === "catalyst" || !!writeGate(c.remote).create}
+                          >
+                            {c.remote?.role === "reader" ? `${c.name} · ${t("storage.reader")}` : c.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ) : null;
+                  })}
+                </Select>
+              </Row>
+              {setsRights && session?.local && own.length > 1 && <AgentTarget own={own} />}
+            </Group>
+          )}
+        </>
+      ) : remote ? (
+        <RemoteRow
+          crystal={current}
+          crystals={crystals}
+          person={person}
+          goPage={go}
+          onStatus={say}
+          onRename={editable ? () => show("rename") : undefined}
+          onDisconnected={(message) => {
+            if (target?.id !== current.id || !main) return done(message);
+            rememberTarget(main.id);
+            done(t("storage.switched", { name: current.name, main: main.name }));
+          }}
+        />
+      ) : (
+        <>
+          {target?.id === current.id && <PageHead lead={t("storage.here")} />}
+          <Group>
+            {editable && <Name crystals={crystals} current={current} />}
+            <RecordsRow crystal={current} />
+            <KindsRow crystal={current} editable={editable} />
+            {person && !session?.role && current.purpose !== "catalyst" && (
+              <FolderRow crystal={current} go={go} />
+            )}
+            {setsRights && <AgentRow crystal={current} go={go} />}
+          </Group>
+          <Group title={t("storage.rare")}>
+            {editable && (
+              <Suspense fallback={null}>
+                <Copy crystal={current} />
               </Suspense>
-            </li>
-          ),
-        )}
-        {(list.data?.unfinished ?? []).map((u) => (
-          <UnfinishedRow key={u.name} item={u} person={person} />
-        ))}
-        {creating && editRow(NEW)}
-      </ul>
-      {status && (
-        <p className="crystals-set__status" role="status">
-          <Icon name="check" />
-          {status}
-        </p>
+            )}
+            {editable && (
+              <PageRow
+                label={t("storage.scheme")}
+                to={`storage/${page}/scheme`}
+                onOpen={() => go(`${page}/scheme`)}
+              />
+            )}
+            {editable && !current.main && !current.purpose && (
+              <Row label={t("storage.merge")}>
+                <Button size="sm" variant="outline" onPress={() => show("merge")}>
+                  {t("storage.choose")}
+                </Button>
+              </Row>
+            )}
+          </Group>
+          {dialog === "merge" && (
+            <MergeDialog from={current} crystals={crystals} onClose={close} onMerged={done} />
+          )}
+        </>
       )}
-      {person && !creating && (editable || !off.has("remotes")) && (
-        <div className="crystals-set__actions">
-          {editable && (
-            <Button
-              ref={create}
-              size="sm"
-              variant="ghost"
-              onPress={() => {
-                setStatus("");
-                setFailure("");
-                setEdit({ id: NEW, name: "" });
-              }}
-            >
-              <Icon name="plus" />
-              {t("crystals.create")}
-            </Button>
-          )}
-          {!off.has("remotes") && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onPress={() => {
-                setStatus("");
-                setConnecting(true);
-              }}
-            >
-              <Icon name="team" />
-              {t("team.connect")}
-            </Button>
-          )}
-          {!off.has("migrations") && editable && (
-            <Button size="sm" variant="ghost" onPress={() => migrationView.set(true)}>
-              <Icon name="moveTo" />
-              {t("migrate.entry")}
-            </Button>
-          )}
-        </div>
+      {status && <None>{status}</None>}
+      {(dialog === "new" || dialog === "rename") && (
+        <Name crystals={crystals} current={current} close={close} />
       )}
-      <Suspense fallback={null}>
-        {connecting && (
+      {dialog === "connect" && (
+        <Suspense fallback={null}>
           <ConnectDialog
-            onClose={(text) => {
-              setConnecting(false);
-              if (text) setStatus(text);
+            onClose={(message) => {
+              close();
+              if (message) say(message);
             }}
           />
-        )}
-      </Suspense>
-      {person && !off.has("remotes") && (
-        <Suspense fallback={null}>
-          <MyAsks />
         </Suspense>
       )}
-      {person && <ProjectsBlock />}
-      {merging && (
-        <MergeDialog
-          from={merging}
-          crystals={crystals}
-          onClose={() => {
-            const id = merging.id;
-            setMerging(null);
-            requestAnimationFrame(() => buttons.current.get(id)?.focus());
-          }}
-          onMerged={(text) => {
-            setMerging(null);
-            setStatus(text);
-            requestAnimationFrame(() => create.current?.focus());
-          }}
-        />
-      )}
-    </div>
+    </>
   );
 }
 
-/** On a phone the reason under the name field lies below the window's edge: bring it into view. */
-const bringIntoView = (el: HTMLElement | null) => el?.scrollIntoView?.({ block: "nearest" });
+function WaitingToSend({
+  crystal,
+  say,
+  retry,
+}: {
+  crystal: Crystal;
+  say: (message: string) => void;
+  retry?: boolean;
+}) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const send = useMutation({
+    mutationFn: () => remoteApi.sync(crystal.id, { action: "now" }),
+    onSuccess: () => say(t("team.synced")),
+    onSettled: () => refreshTeam(qc),
+  });
+  if (retry)
+    return (
+      <Button size="sm" variant="outline" isPending={send.isPending} onPress={() => send.mutate()}>
+        {t("storage.again")}
+      </Button>
+    );
+  return (
+    <Item
+      mark={<Icon name="cloud" />}
+      name={crystal.name}
+      state={t("team.unsent", { count: crystal.remote?.unsent })}
+      fault={send.error && errorText(send.error, t("region.offline"))}
+      action={
+        <Button
+          size="sm"
+          variant="outline"
+          isPending={send.isPending || !!crystal.remote?.busy}
+          onPress={() => send.mutate()}
+        >
+          {t("storage.send")}
+        </Button>
+      }
+    />
+  );
+}
+
+function AgentTarget({ own }: { own: Crystal[] }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const target = own.find((c) => c.purpose === "agent_inbox") ?? own.find((c) => c.main);
+  const save = useMutation({
+    mutationFn: async (crystal: string) =>
+      data(await api.PUT("/catalyst/destinations", { body: { purpose: "agent_inbox", crystal } })),
+    onSuccess: () => {
+      refreshCrystals(qc);
+      void qc.invalidateQueries({ queryKey: ["catalyst-destinations"] });
+    },
+  });
+  if (!target) return null;
+  return (
+    <Row label={t("storage.agent_records")} fault={save.error && errorText(save.error, t("region.offline"))}>
+      <Select
+        label={t("storage.agent_records")}
+        value={target.id}
+        disabled={save.isPending}
+        onChange={(id) => save.mutate(id)}
+      >
+        {own.map((c) => (
+          <option key={c.id} value={c.id} disabled={!!c.purpose && c !== target}>
+            {c.name}
+          </option>
+        ))}
+      </Select>
+    </Row>
+  );
+}
+
+function Name({ crystals, current, close }: { crystals: Crystal[]; current?: Crystal; close?: () => void }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const [draft, setDraft] = useState<string | null>(null);
+  const [discard, ask] = useState(false);
+  const original = current?.name ?? "";
+  const name = (draft ?? original).trim();
+  const same = name.toLocaleLowerCase();
+  const taken = crystals.some((c) => c !== current && c.name.toLocaleLowerCase() === same);
+  const save = useMutation({
+    mutationFn: () => (current ? crystalApi.rename(current.id, name) : crystalApi.create(name)),
+    onSuccess: (saved) => {
+      if (current)
+        qc.setQueryData(q.crystals().queryKey, (old) => {
+          if (!old) return old;
+          const crystals = old.crystals.map((c) => (c.id === saved.id ? { ...c, name: saved.name } : c));
+          return { ...old, crystals };
+        });
+      refreshCrystals(qc);
+      setDraft(null);
+      close?.();
+    },
+  });
+  const problem =
+    taken || (save.error instanceof ApiError && save.error.code === "crystal_exists")
+      ? t("storage.taken")
+      : !name && draft != null
+        ? t("storage.no_name")
+        : save.error && errorText(save.error, t("region.offline"));
+  const valid = !taken && !!name && name !== original && !save.isPending;
+  const field = (
+    <Row label={t("storage.name")} fault={problem}>
+      <input
+        className="fld cryrow__field"
+        aria-label={t("storage.name")}
+        aria-invalid={!!problem}
+        maxLength={80}
+        disabled={save.isPending}
+        value={draft ?? original}
+        onChange={(e) => {
+          save.reset();
+          setDraft(e.target.value);
+        }}
+        onBlur={() => {
+          if (!close && valid) save.mutate();
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.nativeEvent.isComposing && valid) save.mutate();
+          if (e.key !== "Escape" || close || draft === null) return;
+          e.preventDefault();
+          e.stopPropagation();
+          setDraft(null);
+          save.reset();
+        }}
+      />
+    </Row>
+  );
+  if (!close) return field;
+  const cancel = () => (draft !== null && draft !== original ? ask(!discard) : close());
+  const warning = current ? "storage.lose_text" : "storage.discard";
+  return (
+    <Window
+      title={t(current ? "crystals.rename" : "storage.new")}
+      busy={save.isPending}
+      onOpenChange={(open) => !open && cancel()}
+    >
+      {discard && <DiscardText text={t(warning)} back={() => ask(false)} close={close} />}
+      <div className="setdraft" hidden={discard}>
+        <Group>{field}</Group>
+        <WindowFoot>
+          <Button size="sm" variant="ghost" onPress={cancel}>
+            {t("crystals.cancel")}
+          </Button>
+          <Button size="sm" isDisabled={!valid} isPending={save.isPending} onPress={() => save.mutate()}>
+            {t(current ? "crystals.save" : "storage.create")}
+          </Button>
+        </WindowFoot>
+      </div>
+    </Window>
+  );
+}

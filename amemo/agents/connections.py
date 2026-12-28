@@ -640,7 +640,7 @@ def wizard_due(state_dir: Path | None) -> bool:
 
 def wizard_done(state_dir: Path, steps: Mapping[str, str] | None = None) -> None:
     """Мастер пройден (каждый шаг принят или пропущен) или, без шагов, тихо отмечен как увиденный: сам больше не
-    показывается в этой версии amemo; открывается из «Подключений»."""
+    показывается в этой версии amemo; то же самое есть в «Приложениях»."""
     folder = Path(state_dir)
     folder.mkdir(parents=True, exist_ok=True)
     answers = {str(k): str(v) for k, v in (steps or {}).items() if v in ("accepted", "skipped")}
@@ -737,7 +737,7 @@ def release_ref(*, fresh: bool = False) -> bool:
     непонятен — False: переход на плагин не предлагается и не пробуется (иначе каждое нажатие ждало бы неудачного
     клонирования до двух минут).
 
-    Экран «Подключения» не ждёт сети: ответ — из памяти сразу, устаревший (старше часа) обновляется в фоне; памяти
+    Экран «Приложения» не ждёт сети: ответ — из памяти сразу, устаревший (старше часа) обновляется в фоне; памяти
     нет — один вопрос не дольше REF_FIRST_TIMEOUT. fresh — перед самой установкой плагина: спросить сейчас, с
     обычным пределом REF_CHECK_TIMEOUT."""
     import time
@@ -1095,7 +1095,7 @@ def _disconnect_wsl(program: str, distro: str, env: Mapping[str, str], state_dir
 
 
 def disconnect(program: str, env: Mapping[str, str], state_dir: Path | None = None, *, dry_run: bool = False) -> Result:
-    """«Отключить» (строка «Подключений», после подтверждения): убрать у программы только то, что amemo в неё записал
+    """«Отключить» (меню строки «Приложений»): убрать у программы только то, что amemo в неё записал
     (install.uninstall: свой сервер MCP, хуки, навыки; копия .amemo-backup, сделанная при подключении, остаётся), а у
     Claude Code — ещё плагин amemo из каталога amemo и сам каталог, если его добавил amemo. Под тем же замком, что
     подключение. В WSL dry_run только даёт команду; нажатие забывает обращения и при ручном отключении.

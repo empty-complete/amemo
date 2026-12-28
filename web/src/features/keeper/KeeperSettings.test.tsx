@@ -530,7 +530,7 @@ test("«Кристаллы»: строка говорит, сколько он �
   await user.click(await screen.findByRole("button", { name: /^Кристаллы\s*Все 5$/ }));
   const page = within(await screen.findByRole("region", { name: "Кристаллы" }));
   await page.findByRole("button", { name: /Свои$/ });
-  await choose(user, "Ещё кристалл", "Дневник");
+  await choose(user, "Отдельный кристалл", "Дневник");
   await user.click(await screen.findByRole("option", { name: "Нет" }));
   await waitFor(() => expect(rightsMock.state.version).toBe(1));
   first.unmount();

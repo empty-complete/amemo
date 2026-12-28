@@ -1,30 +1,33 @@
-// A connected team crystal in Settings → Кристаллы: a row like the local ones with the team mark, the role, the state
-// of the exchange as one icon, the count of records not sent, and a menu — «О кристалле», «Агенты», exchange now,
-// synchronisation on or off, connect again, disconnect. Under the row: what to do in an abnormal state, and the
-// «Команда» section when opened.
+// The page of one cloud crystal. An exchange that needs help keeps its own recovery actions.
 import { Button, Dropdown, Label } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Suspense, useRef, useState } from "react";
+import { Suspense, useState } from "react";
 import { Link } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
 import { refreshTeam, remoteApi, stayed, teamQ } from "../../api/queries/team";
 import { desktop, openLink } from "../../ui/desktop";
-import { IconButton, Tip } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
+import { RelativeTime } from "../../ui/RelativeTime";
 import { recordPath } from "../records/RecordLinks";
-import { Agents } from "../rights/AgentsButton";
 import { useSetsRights } from "../rights/rights";
-import { KindsButton } from "../team-work/KindsButton";
-import { ConnectDialog, LeaveDialog, MovedLook, TeamSection } from "./lazy";
+import { AgentRow, FolderRow, KindsRow, RecordsRow } from "../settings/CrystalRows";
+import { PageHead } from "../settings/PageHead";
+import { crystalPage, type PageProps } from "../settings/places";
+import { Fault, Group, PageRow, Row, Switch } from "../settings/Row";
+import { refusedOf, settingsWindow, useSettingsWindow } from "../settings/store";
+import { CrystalSummary } from "../versions/lazy";
+import { ConnectDialog, LeaveDialog, MovedLook } from "./lazy";
 import { StateIcon, TeamMark } from "./marks";
 import { RawDetails } from "./RawDetails";
 import { type Crystal, linkState, STOPPED } from "./state";
-import { nextStep, roleName, teamError } from "./words";
+import { accessKey, loginHint, nextStep, teamError } from "./words";
+import "../settings/i18n/load";
+import "./i18n/load";
 import "./team.css";
-import { refusedOf, settingsWindow, teamOf, useSettingsWindow } from "../settings/store";
-import { CrystalSummary } from "../versions/lazy";
+
+const MORE = ["conflict", "partial", "ontology_changed", "other_server", "history_changed", "format_newer"];
 
 /** The team server's own interface: the service serves it under /ui/ next to the API. */
 export const serverPage = (url: string) => new URL("ui/", url.endsWith("/") ? url : `${url}/`).href;
@@ -38,16 +41,63 @@ const wantsLink = (e: unknown) =>
     ? e.extra.reason !== "clock"
     : ["key_refused", "address_unknown", "no_key"].includes(e.code ?? ""));
 
+/** Both entry points try the key at the known address before asking for another invitation. */
+export function SignIn({ crystal, say }: { crystal: Crystal; say: (text: string) => void }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const [dialog, show] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, fail] = useState("");
+  const login = async () => {
+    if (crystal.remote?.key === "closed") return show(true);
+    setBusy(true);
+    fail("");
+    try {
+      await remoteApi.key(crystal.id);
+      say(t("team.synced"));
+    } catch (e) {
+      if (wantsLink(e)) show(true);
+      else fail(errorText(e, t("region.offline")));
+    } finally {
+      setBusy(false);
+      refreshTeam(qc);
+    }
+  };
+  return (
+    <>
+      {error && <Fault role="alert">{error}</Fault>}
+      <Button size="sm" variant="outline" isPending={busy} onPress={() => void login()}>
+        {t("storage.login")}
+      </Button>
+      {dialog && (
+        <Suspense fallback={null}>
+          <ConnectDialog
+            login={crystal}
+            refused
+            onClose={(message) => {
+              show(false);
+              if (message) say(message);
+            }}
+          />
+        </Suspense>
+      )}
+    </>
+  );
+}
+
 export function RemoteRow({
   crystal,
   crystals,
   person,
   onStatus,
   onRename,
+  goPage,
+  onDisconnected,
 }: {
   crystal: Crystal;
-  /** Open the inline name field (the same as a local row's); the menu's button gets the focus back after it. */
-  onRename?: (menu: HTMLButtonElement | null) => void;
+  onRename?: () => void;
+  goPage: PageProps["go"];
+  onDisconnected: (message: string) => void;
   crystals: Crystal[];
   /** Only a person changes synchronisation and disconnects (a model gets 403). */
   person: boolean;
@@ -57,43 +107,21 @@ export function RemoteRow({
   const qc = useQueryClient();
   const navigate = useNavigate();
   const remote = crystal.remote;
-  // «Тот же id» on the page of a person leads straight to «Команда» of this crystal
   const place = useSettingsWindow();
-  const asked = place === teamOf(crystal.id);
   const refused = place === refusedOf(crystal.id);
   const records = useQuery({ ...teamQ.records(crystal.id), enabled: refused });
-  const [open, setOpen] = useState(asked);
   const setsRights = useSetsRights();
-  const [agents, setAgents] = useState(false);
   const [leaving, setLeaving] = useState<"disable" | "disconnect" | null>(null);
-  // the connect window: opened from the row or the menu, or by a refusal of the key («Попросите новую ссылку»)
-  const [reconnecting, setReconnecting] = useState<"asked" | "refused" | null>(null);
+  const [reconnecting, setReconnecting] = useState(false);
   // «Перейти» (net-17): the connect window on the address of the owner's checked statement
   const [going, setGoing] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
-  const menu = useRef<HTMLButtonElement>(null);
   if (!remote) return null;
   const state = linkState(remote);
   const stopped = STOPPED.includes(state);
   const steps = nextStep(t, state, remote);
 
-  // «Подключить» (net-10): the login by key at the remembered address; a refusal opens the connect window — a link
-  // from the administrator is needed then
-  const byKey = async () => {
-    setBusy(true);
-    setFailure("");
-    try {
-      await remoteApi.key(crystal.id);
-      onStatus(t("team.synced"));
-    } catch (e) {
-      if (wantsLink(e)) setReconnecting("refused");
-      else setFailure(errorText(e, t("region.offline")));
-    } finally {
-      setBusy(false);
-      refreshTeam(qc);
-    }
-  };
   // «Перейти» (net-17): a person whose key the new server knows goes with one press; otherwise (no key, a server
   // without the login by key, any refusal) the connect window asks for an invitation code, as before. Only no
   // connection and a connection kept unfinished stay a line: the window is the one road to the new address
@@ -118,15 +146,8 @@ export function RemoteRow({
       refreshTeam(qc);
     }
   };
-  const keyed = person && (state === "detached" || state === "revoked") && remote.key !== "closed";
-  const line =
-    remote.key === "restored" && state === "revoked"
-      ? t("team.restored")
-      : remote.key === "closed" && state === "revoked"
-        ? t("team.access_closed")
-        : state === "detached"
-          ? t("team.not_connected")
-          : [t(`team.state.${state}`), ...steps].join(" ");
+  const needsLogin = state === "revoked" || state === "detached";
+  const line = [t(`team.state.${state}`), ...steps].join(" ");
 
   const run = async (body: Parameters<typeof remoteApi.sync>[1], done: string) => {
     setBusy(true);
@@ -145,140 +166,104 @@ export function RemoteRow({
     }
   };
 
+  const members = `${crystalPage(crystal.id)}/members`;
+  const lead =
+    remote.role && t("storage.cloud_lead", { access: t(accessKey(remote.role)).toLocaleLowerCase() });
+  const attention = [
+    remote.unsent > 0 && t("team.unsent", { count: remote.unsent }),
+    remote.rejected > 0 && t("team.rejected", { count: remote.rejected }),
+    remote.reading &&
+      t("team.reading", { percent: Math.floor((100 * remote.reading.done) / remote.reading.of) }),
+  ].filter(Boolean);
   return (
-    <li className="cryrow__item" data-team-crystal={crystal.id}>
-      <div className="cryrow">
-        <span className="cryrow__main">
-          <Icon name="crystal" />
-          <span className="cryrow__name" data-tip="">
-            {crystal.name}
-          </span>
-          <TeamMark url={remote.url} />
-          {remote.role && <span className="cryrow__badge">{roleName(t, remote.role)}</span>}
-        </span>
-        <span className="cryrow__acts">
-          {remote.unsent > 0 && (
-            <span className="cryrow__count teamrow__unsent">
-              {t("team.unsent", { count: remote.unsent })}
-            </span>
-          )}
-          {remote.rejected > 0 && (
-            // the server refused records: attention, the records page lists them with the server's reason
-            <span className="cryrow__count teamrow__rejected" data-attention>
-              <Icon name="warn" />
-              {t("team.rejected", { count: remote.rejected })}
-            </span>
-          )}
-          {/* in brief nothing is copied here: no «0 записей» next to «Кратко» */}
-          {(state !== "off" || crystal.atoms > 0) && (
-            <span className="cryrow__count">{t("crystals.atoms", { count: crystal.atoms })}</span>
-          )}
-          {remote.reading && (
-            <span className="cryrow__count">
-              {t("team.reading", { percent: Math.floor((100 * remote.reading.done) / remote.reading.of) })}
-            </span>
-          )}
-          <StateIcon state={state} />
-          {desktop() ? (
-            // the desktop app's webview keeps target=_blank links: the app opens the page in the browser
-            <IconButton
-              icon="external"
-              label={t("team.open_server")}
-              onPress={() => {
-                const url = serverPage(remote.url);
-                setFailure("");
-                // a failed open says so and shows the address to copy
-                void openLink(url).catch(() => setFailure(t("team.open_server_failed", { url })));
-              }}
-            />
-          ) : (
-            <Tip text={t("team.open_server")}>
-              <Link
-                className="iconbtn"
-                href={serverPage(remote.url)}
-                target="_blank"
-                rel="noreferrer"
-                aria-label={t("team.open_server")}
+    <div data-team-crystal={crystal.id}>
+      <PageHead lead={lead}>
+        {person && (
+          <Dropdown>
+            <Button isIconOnly size="sm" variant="ghost" aria-label={t("team.menu", { name: crystal.name })}>
+              <Icon name="more" />
+            </Button>
+            <Dropdown.Popover>
+              <Dropdown.Menu
+                onAction={(key) => {
+                  if (key === "rename") onRename?.();
+                  if (key === "reconnect") setReconnecting(true);
+                }}
               >
-                <Icon name="external" />
-              </Link>
-            </Tip>
-          )}
-          <KindsButton crystal={crystal} person={person} />
-          {state !== "detached" && (
-            <IconButton
-              icon="team"
-              label={t("team.team_open")}
-              aria-expanded={open}
-              onPress={() => setOpen((x) => !x)}
-            />
-          )}
-          {person && (
-            <Dropdown>
-              <Button
-                ref={menu}
-                isIconOnly
-                size="sm"
-                variant="ghost"
-                aria-label={t("team.menu", { name: crystal.name })}
-              >
-                <Icon name="more" />
-              </Button>
-              <Dropdown.Popover>
-                <Dropdown.Menu
-                  disabledKeys={[
-                    ...(stopped || !remote.sync || busy || remote.busy ? ["now"] : []),
-                    ...(state === "detached" ? ["sync", "disconnect"] : []),
-                  ]}
-                  onAction={(key) => {
-                    if (key === "about") {
-                      void navigate({ to: "/crystal/$id", params: { id: crystal.id } });
-                      settingsWindow.close();
-                    }
-                    if (key === "agents") setAgents(true);
-                    if (key === "now") void run({ action: "now" }, t("team.synced"));
-                    if (key === "sync") {
-                      if (remote.sync) setLeaving("disable");
-                      else void run({ action: "enable" }, t("team.synced"));
-                    }
-                    if (key === "reconnect") setReconnecting("asked");
-                    if (key === "disconnect") setLeaving("disconnect");
-                    if (key === "rename") onRename?.(menu.current);
-                  }}
-                >
-                  <Dropdown.Item id="about" textValue={t("crystals.about_page")}>
-                    <Label>{t("crystals.about_page")}</Label>
+                {onRename && (
+                  <Dropdown.Item id="rename" textValue={t("crystals.rename")}>
+                    <Label>{t("crystals.rename")}</Label>
                   </Dropdown.Item>
-                  {setsRights && (
-                    <Dropdown.Item id="agents" textValue={t("rights.agents")}>
-                      <Label>{t("rights.agents")}</Label>
-                    </Dropdown.Item>
-                  )}
-                  {remote.sync ? (
-                    <Dropdown.Item id="now" textValue={t("team.now")}>
-                      <Label>{t("team.now")}</Label>
-                    </Dropdown.Item>
-                  ) : null}
-                  <Dropdown.Item id="sync" textValue={remote.sync ? t("team.sync_off") : t("team.sync_on")}>
-                    <Label>{remote.sync ? t("team.sync_off") : t("team.sync_on")}</Label>
-                  </Dropdown.Item>
-                  {onRename && (
-                    <Dropdown.Item id="rename" textValue={t("crystals.rename")}>
-                      <Label>{t("crystals.rename")}</Label>
-                    </Dropdown.Item>
-                  )}
+                )}
+                {!needsLogin && (
                   <Dropdown.Item id="reconnect" textValue={t("team.reconnect")}>
                     <Label>{t("team.reconnect")}</Label>
                   </Dropdown.Item>
-                  <Dropdown.Item id="disconnect" textValue={t("team.disconnect")}>
-                    <Label>{t("team.disconnect")}</Label>
-                  </Dropdown.Item>
-                </Dropdown.Menu>
-              </Dropdown.Popover>
-            </Dropdown>
+                )}
+              </Dropdown.Menu>
+            </Dropdown.Popover>
+          </Dropdown>
+        )}
+      </PageHead>
+      <Group>
+        <Row
+          label={t("storage.exchange")}
+          why={state === "revoked" && loginHint(t, remote.key)}
+          fault={state === "offline" ? t("storage.offline") : state === "revoked" && t("storage.expired")}
+          hint={
+            attention.length > 0 && (
+              <span
+                className={remote.rejected ? "teamrow__rejected" : undefined}
+                data-attention={remote.rejected || undefined}
+              >
+                {attention.join(" · ")}
+              </span>
+            )
+          }
+          value={
+            <>
+              <StateIcon state={state} />
+              {state === "detached"
+                ? t("team.not_connected")
+                : state === "exchanging"
+                  ? t("team.state.exchanging")
+                  : remote.synced_at && <RelativeTime at={remote.synced_at} />}
+            </>
+          }
+        >
+          {person && needsLogin && <SignIn crystal={crystal} say={onStatus} />}
+          {person && remote.sync && !stopped && (
+            <Button
+              size="sm"
+              variant="outline"
+              isPending={busy || !!remote.busy}
+              onPress={() => void run({ action: "now" }, t("team.synced"))}
+            >
+              {t(state === "offline" ? "storage.again" : "storage.now")}
+            </Button>
           )}
-        </span>
-      </div>
+        </Row>
+        <RecordsRow crystal={crystal} />
+        {state !== "detached" && (
+          <PageRow label={t("storage.members")} to={`storage/${members}`} onOpen={() => goPage(members)} />
+        )}
+        {person && <FolderRow crystal={crystal} go={goPage} />}
+        {setsRights && person && <AgentRow crystal={crystal} go={goPage} />}
+        {state !== "detached" && <KindsRow crystal={crystal} editable={person && remote.role === "admin"} />}
+        {person && state !== "detached" && (
+          <Row label={t("team.local_copy")} info={t("team.copy_info")}>
+            <Switch
+              label={t("team.local_copy")}
+              checked={remote.sync}
+              disabled={busy || !!remote.busy}
+              onChange={(on) => {
+                if (on) void run({ action: "enable" }, t("team.synced"));
+                else setLeaving("disable");
+              }}
+            />
+          </Row>
+        )}
+      </Group>
       {/* the versions of this crystal against my records: one line, «Открыть» shows the rows */}
       {person && remote.state && (
         <Suspense fallback={null}>
@@ -326,8 +311,7 @@ export function RemoteRow({
             ))}
         </div>
       )}
-      {/* «pending»: the row already says «N записей не отправлены» */}
-      {(steps.length > 0 || (state !== "in_sync" && state !== "pending")) && (
+      {MORE.includes(state) && (
         <div className="teamrow__do" data-state={state}>
           <p>{line}</p>
           {state === "conflict" && <RawDetails text={remote.error} />}
@@ -353,52 +337,68 @@ export function RemoteRow({
               {t("team.do.adopt_ontology")}
             </Button>
           )}
-          {keyed && (
-            <Button size="sm" variant="ghost" isPending={busy} onPress={() => void byKey()}>
-              <Icon name="link" />
-              {t("team.connect_do")}
-            </Button>
-          )}
-          {person && !keyed && ["other_server", "history_changed", "revoked", "detached"].includes(state) && (
-            <Button size="sm" variant="ghost" onPress={() => setReconnecting("asked")}>
+          {person && ["other_server", "history_changed"].includes(state) && (
+            <Button size="sm" variant="ghost" onPress={() => setReconnecting(true)}>
               <Icon name="link" />
               {t("team.reconnect")}
             </Button>
           )}
-          {person && state === "off" && (
-            <Button
-              size="sm"
-              variant="ghost"
-              isPending={busy}
-              onPress={() => void run({ action: "enable" }, t("team.synced"))}
-            >
-              {t("team.sync_on")}
-            </Button>
-          )}
-          {/* in brief no exchange would say «no connection»: the address is offered at once. An address that did not
-              answer «Перейти» can be a mistyped one: the next statement goes into the same field */}
-          {person && (state === "offline" || state === "off") && (!remote.moved || failure) && (
-            <Suspense fallback={null}>
-              <MovedLook crystal={crystal.id} onFound={(url) => void go(url)} />
-            </Suspense>
-          )}
         </div>
+      )}
+      {person && (state === "offline" || state === "off") && (!remote.moved || failure) && (
+        <Suspense fallback={null}>
+          <MovedLook crystal={crystal.id} onFound={(url) => void go(url)} />
+        </Suspense>
       )}
       {failure && (
         <p className="cryrow__error" role="alert">
           {failure}
         </p>
       )}
-      <Agents of={crystal} open={agents} onClose={() => setAgents(false)} />
-      <Suspense fallback={null}>
-        {open && (
-          <TeamSection
-            place={{ kind: "remote", crystal: crystal.id }}
-            teamRole={remote.role as "reader" | "member" | "admin" | null}
-            me={remote.member ?? null}
-            device={remote.device ?? null}
-          />
+      <Group title={t("storage.rare")}>
+        <PageRow
+          label={t("crystals.about_page")}
+          onOpen={() => {
+            void navigate({ to: "/crystal/$id", params: { id: crystal.id } });
+            settingsWindow.close();
+          }}
+        />
+        <Row label={t("team.open_server")} value={<TeamMark url={remote.url} />}>
+          {desktop() ? (
+            <Button
+              isIconOnly
+              size="sm"
+              variant="ghost"
+              aria-label={t("team.open_server")}
+              onPress={() => {
+                const url = serverPage(remote.url);
+                setFailure("");
+                void openLink(url).catch(() => setFailure(t("team.open_server_failed", { url })));
+              }}
+            >
+              <Icon name="external" />
+            </Button>
+          ) : (
+            <Link
+              className="iconbtn"
+              href={serverPage(remote.url)}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={t("team.open_server")}
+            >
+              <Icon name="external" />
+            </Link>
+          )}
+        </Row>
+        {person && state !== "detached" && (
+          <Row label={t("storage.disconnect")}>
+            <Button size="sm" variant="danger" isDisabled={busy} onPress={() => setLeaving("disconnect")}>
+              {t("team.disconnect")}
+            </Button>
+          </Row>
         )}
+      </Group>
+      <Suspense fallback={null}>
         {leaving && (
           <LeaveDialog
             crystal={crystal}
@@ -407,7 +407,8 @@ export function RemoteRow({
             onClose={() => setLeaving(null)}
             onDone={(text) => {
               setLeaving(null);
-              onStatus(text);
+              if (leaving === "disconnect") onDisconnected(text);
+              else onStatus(text);
             }}
           />
         )}
@@ -427,14 +428,14 @@ export function RemoteRow({
         )}
         {reconnecting && (
           <ConnectDialog
-            refused={reconnecting === "refused"}
+            login={crystal}
             onClose={(text) => {
-              setReconnecting(null);
+              setReconnecting(false);
               if (text) onStatus(text);
             }}
           />
         )}
       </Suspense>
-    </li>
+    </div>
   );
 }

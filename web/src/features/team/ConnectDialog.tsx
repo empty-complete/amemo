@@ -15,13 +15,15 @@ import type { components } from "../../api/schema";
 import { Field } from "../../ui/Field";
 import { Icon } from "../../ui/icons";
 import { rememberCrystal } from "../crystals/choice";
+import { DiscardText } from "../settings/DiscardText";
 import { useProfileName } from "../settings/profile";
 import { Row, Switch } from "../settings/Row";
 import { settingsWindow } from "../settings/store";
 import { AskForm } from "./Asks";
 import { afterPair, readPair } from "./pairLink";
 import { LOOK, linkState } from "./state";
-import { roleName } from "./words";
+import { accessKey, roleName } from "./words";
+import "../settings/i18n/load";
 import "./i18n/load";
 import "../crystals/about/i18n/load";
 import "./team-dialogs.css";
@@ -143,6 +145,7 @@ export function ConnectDialog({
   offered,
   moved = false,
   refused = false,
+  login,
   brief = false,
 }: {
   onClose: (status?: string) => void;
@@ -152,7 +155,8 @@ export function ConnectDialog({
   moved?: boolean;
   /** «Подключить» by the key was refused: a new link is the next step, and the window says so */
   refused?: boolean;
-  /** the crystal is kept in brief here: «Хранить целиком» is off then */
+  login?: { id: string; name: string };
+  /** the crystal is kept in brief here: the local copy is off */
   brief?: boolean;
 }) {
   const { t } = useTranslation();
@@ -161,7 +165,10 @@ export function ConnectDialog({
   const ids = useId();
   const profile = useProfileName();
   // «Перейти» (net-17): the new address stands in the field; the invitation code is the person's
-  const [text, setText] = useState(moved && offered ? offered : "");
+  const initial = moved && offered ? offered : "";
+  const [text, setText] = useState(initial);
+  const [discard, ask] = useState(false);
+  const [sent, setSent] = useState(false);
   const [code, setCode] = useState("");
   const [waiting, setWaiting] = useState(moved ? null : (offered ?? null));
   const [name, setName] = useState<string | null>(null);
@@ -243,6 +250,8 @@ export function ConnectDialog({
     try {
       const got = await remoteApi.preview(url, invitation, moved);
       if (mine !== turn.current) return;
+      if (login && got.crystal.id !== login.id && got.rebuilt?.crystal !== login.id)
+        return setFailure({ text: t("team.wrong_crystal") });
       setRebuilt(null);
       setName(null);
       setStep({ kind: "seen", seen: got });
@@ -298,6 +307,7 @@ export function ConnectDialog({
     setFailure(null);
     setBusy(false);
     setPage(null);
+    setSent(false);
     setPaired(null);
     if (step.kind === "seen") setStep({ kind: "ask" });
     const link = splitLink(value);
@@ -352,7 +362,7 @@ export function ConnectDialog({
     } catch (e) {
       const refusal = e instanceof ApiError ? (e.code ?? "") : "";
       if (refusal === "connect_unfinished") setUnfinished(seen?.name ?? null);
-      // a copy is here: «Хранить целиком» first, «Хранить кратко» after it (far-5)
+      // The existing copy has to stay on while joining (far-5).
       if (refusal === "copy_here") setKeep("full");
       if (OTHER_LINK.includes(refusal)) setStep({ kind: "ask" });
       fail(e);
@@ -374,9 +384,22 @@ export function ConnectDialog({
       setBusy(false);
     }
   };
-  const title = step.kind === "done" ? t("team.connected", { name: step.name }) : t("team.connect_title");
+  const title =
+    step.kind === "done"
+      ? t("team.connected", { name: step.name })
+      : login
+        ? t("team.login_title", { name: login.name })
+        : t("team.connect_title");
   const close = () => {
-    if (!busy) onClose(step.kind === "done" ? title : undefined);
+    if (busy) return;
+    if (discard) return ask(false);
+    if (step.kind === "done") return onClose(title);
+    if (paired || unfinished || sent || seen?.connected || here) return onClose();
+    if ((text && text !== initial) || code || name !== null || card.about) {
+      later();
+      return ask(true);
+    }
+    onClose();
   };
   /** The crystal becomes the chosen one, and its records stand on the page under the closed windows. */
   const open = (id: string) => {
@@ -396,6 +419,7 @@ export function ConnectDialog({
     else explain(text);
   };
 
+  const submitLabel = login ? "storage.login" : "team.connect_do";
   const where = seen && [hostOf(seen.url), seen.role && roleName(t, seen.role)].filter(Boolean).join(" · ");
   const line = !seen
     ? null
@@ -411,6 +435,7 @@ export function ConnectDialog({
 
   return (
     <Window title={title} busy={busy} onOpenChange={(o) => !o && close()}>
+      {discard && <DiscardText back={() => ask(false)} close={() => onClose()} />}
       {step.kind === "done" ? (
         <>
           {/* in brief nothing is received: there is nothing to say under the title */}
@@ -486,7 +511,8 @@ export function ConnectDialog({
         </>
       ) : (
         <form
-          className="teamdlg__form"
+          hidden={discard}
+          className={discard ? undefined : "teamdlg__form"}
           onSubmit={(e) => {
             e.preventDefault();
             submit();
@@ -573,12 +599,27 @@ export function ConnectDialog({
                   ))}
                 </ul>
               )}
-              {!here && <AskForm link={page.link ?? splitAbout(text) ?? ""} features={page.features} />}
+              {!here && (
+                <AskForm
+                  link={page.link ?? splitAbout(text) ?? ""}
+                  features={page.features}
+                  onSent={() => {
+                    setSent(true);
+                    ask(false);
+                  }}
+                />
+              )}
             </section>
           )}
           {seen && (
             <div className="teamdlg__found">
               <strong>{seen.crystal.name ?? seen.label}</strong>
+              {seen.role && (
+                <span>
+                  {t(accessKey(seen.role))}
+                  {seen.record_count != null && <> · {t("crystals.atoms", { count: seen.record_count })}</>}
+                </span>
+              )}
               <span>{where}</span>
               {line && <span>{line}</span>}
             </div>
@@ -631,9 +672,9 @@ export function ConnectDialog({
             <ConnectCard value={card} name={shownName} onChange={setCard} />
           )}
           {seen && !seen.connected && (
-            <Row label={t("team.sync_on")}>
+            <Row label={t("team.local_copy")} info={t("team.copy_info")}>
               <Switch
-                label={t("team.sync_on")}
+                label={t("team.local_copy")}
                 checked={keep === "full"}
                 onChange={(on) => setKeep(on ? "full" : "brief")}
               />
@@ -672,7 +713,7 @@ export function ConnectDialog({
               </Button>
             ) : paired && !again ? null : (
               <Button size="sm" type="submit" isPending={busy}>
-                {t(again || RETRY(failure?.code) ? "team.retry" : "team.connect_do")}
+                {t(again || RETRY(failure?.code) ? "team.retry" : submitLabel)}
               </Button>
             )}
           </WindowFoot>

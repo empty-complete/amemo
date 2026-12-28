@@ -3,6 +3,7 @@ import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import KindFile from "./KindFile";
 import { OntologyWizard } from "./OntologyWizard";
 
 const more = async (user: UserEvent) =>
@@ -155,6 +156,7 @@ test("one archive is uploaded and read by the service; definitions are rows, not
   const user = userEvent.setup();
   await renderWithApp(<OntologyWizard id="one" close={() => {}} />);
   await more(user);
+  expect(screen.queryByRole("radio", { name: /GitHub/ })).toBeNull();
   await user.click(screen.getByRole("radio", { name: "Из файла" }));
   // the button is not dead without a file: it says what it needs
   await user.click(screen.getByRole("button", { name: "Посмотреть изменения" }));
@@ -176,32 +178,94 @@ test("one archive is uploaded and read by the service; definitions are rows, not
   expect(sent).toEqual([{ upload: "u1", renames: {} }]);
 });
 
-test("a Git branch is sent as a ref and the preview names the pinned commit", async () => {
-  let sent: unknown;
+test("a previous version needs its preview and an explicit press to replace the current kinds", async () => {
+  const user = userEvent.setup();
+  const applied: unknown[] = [];
+  const preview = "01a292a2-77b1-7888-8989-000000000001";
+  const previous = { generation: 1, digest: "a".repeat(64), version: "1" };
+  const now = { generation: 2, digest: "b".repeat(64), version: "2" };
+  const state = { ...now, lock: {}, history: [now, previous] };
   server.use(
-    http.get("*/api/v1/crystals/:id/ontology", state),
+    http.get("*/api/v1/crystals/:id/ontology", () => HttpResponse.json(state)),
     http.post("*/api/v1/crystals/:id/ontology/preview", async ({ request }) => {
-      sent = await request.json();
-      return answer({ kind: "git", commit: "c".repeat(40) });
+      expect(await request.json()).toEqual({ rollback: previous.digest });
+      return HttpResponse.json({
+        preview,
+        generation: 2,
+        digest: previous.digest,
+        source: {},
+        diff: { added: [], removed: ["concept.kind.trial"], changed: [] },
+        conflicts: [],
+        records: 0,
+        links: 0,
+        move: 0,
+        definitions: {},
+      });
+    }),
+    http.post("*/api/v1/crystals/:id/ontology/apply", async ({ request }) => {
+      applied.push(await request.json());
+      return HttpResponse.json({ ...previous, lock: {} });
     }),
   );
+  await renderWithApp(<KindFile id="one" />);
+  await screen.findByText("Версия 2");
+  await user.click(screen.getByRole("button", { name: "Добавить" }));
+  const ready = await screen.findByRole("dialog", { name: "Готовые виды" });
+  expect(within(ready).getByRole("radio", { name: "Исследования" })).toBeVisible();
+  expect(within(ready).queryByText("Дополнительно")).toBeNull();
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("button", { name: "Вернуть" }));
+  const dialog = await screen.findByRole("dialog", { name: "Заменить виды?" });
+  expect(applied).toEqual([]);
+  await user.click(within(dialog).getByRole("button", { name: "Заменить" }));
+  await screen.findByText("Виды заменены");
+  expect(applied).toEqual([{ preview }]);
+});
+
+test("Undo after a file and ready-made kinds previews the version from the file", async () => {
   const user = userEvent.setup();
-  await renderWithApp(<OntologyWizard id="one" close={() => {}} />);
-  await more(user);
-  await user.click(screen.getByRole("radio", { name: "Из GitHub" }));
-  await user.type(
-    screen.getByRole("textbox", { name: "Репозиторий GitHub" }),
-    "https://github.com/owner/schema",
+  const previews: unknown[] = [];
+  let generation = 1;
+  const current = () => HttpResponse.json({ generation, digest: String(generation).repeat(64), lock: {} });
+  server.use(
+    http.post("*/api/v1/bundles/inspect", () =>
+      HttpResponse.json({ upload_id: "uploaded", report: { format: "ontology" } }),
+    ),
+    http.get("*/api/v1/crystals/:id/ontology", current),
+    http.post("*/api/v1/crystals/:id/ontology/preview", async ({ request }) => {
+      previews.push(await request.json());
+      const body = (await answer({}).json()) as Record<string, unknown>;
+      return HttpResponse.json({
+        ...body,
+        preview: `01a292a2-77b1-7888-8989-00000000000${generation}`,
+        generation,
+        digest: String(generation + 1).repeat(64),
+      });
+    }),
+    http.post("*/api/v1/crystals/:id/ontology/apply", () => {
+      generation++;
+      return current();
+    }),
   );
-  await user.clear(screen.getByLabelText("Ветка, тег или коммит"));
-  await user.type(screen.getByLabelText("Ветка, тег или коммит"), "v1.2");
-  await user.click(screen.getByRole("button", { name: "Посмотреть изменения" }));
-  // the commit, under «Подробно» of the preview, is shortened to 8 characters; the copy icon takes the whole value
-  await user.click(await screen.findByRole("button", { name: "Подробно" }));
-  expect(await screen.findByText("c".repeat(8))).toBeVisible();
-  expect(screen.queryByText("c".repeat(40))).toBeNull();
-  expect(sent).toEqual({
-    git: { url: "https://github.com/owner/schema", ref: "v1.2", path: "ontology.json" },
-    renames: {},
-  });
+  await renderWithApp(<KindFile id="one" />);
+  const pick = await screen.findByLabelText("Выбрать", { selector: "input" });
+  await user.upload(pick, new File(["zip"], "kinds.zip", { type: "application/zip" }));
+  await user.click(await screen.findByRole("button", { name: "Заменить" }));
+  await screen.findByText("Версия 2");
+  const add = screen.getByRole("button", { name: "Добавить" });
+  await waitFor(() => expect(add).toBeEnabled());
+  await user.click(add);
+  await user.click(await screen.findByRole("button", { name: "Посмотреть изменения" }));
+  await user.click(await screen.findByRole("button", { name: "Добавить в кристалл" }));
+  await screen.findByText("Версия 3");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.getByText("Виды заменены")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Вернуть" }));
+  await screen.findByRole("dialog", { name: "Заменить виды?" });
+  expect(previews).toEqual([
+    { upload: "uploaded" },
+    { builtin: "research", renames: {} },
+    { rollback: "2".repeat(64) },
+  ]);
+  expect(generation).toBe(3);
 });

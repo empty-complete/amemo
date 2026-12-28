@@ -72,6 +72,10 @@ export function useUpdateActions() {
       mutationFn: async () => data(await api.POST("/updates/install")),
       onSuccess: put,
     }),
+    restart: useMutation({
+      mutationFn: async () => data(await api.POST("/updates/restart")),
+      onSuccess: put,
+    }),
     retry: useMutation({
       mutationFn: async () => data(await api.POST("/updates/retry")),
       onSuccess: put,
@@ -79,10 +83,10 @@ export function useUpdateActions() {
   };
 }
 
-// Known lines of the service's English status message (amemo/updates.py) → i18n keys; "" — the row «Версия» says it by
-// its state and its button. Any other line stays as is, behind «!» of the row, for the one who repairs the service.
-const KNOWN: [RegExp, string][] = [
-  [/^No updates available\.$/, "updates.msg.none"],
+// The row uses these marks to choose its state. An empty mark needs no other words.
+export type UpdateMark = "none" | "installed_restart" | "check_limited" | "check_failed";
+const KNOWN: [RegExp, UpdateMark | ""][] = [
+  [/^No updates available\.$/, "none"],
   [/^Updates have not been checked yet\.$/, ""],
   [
     /^(Checking for releases|Installing the update|Update installed|Restarting the service|Update failed)\.$/,
@@ -91,21 +95,30 @@ const KNOWN: [RegExp, string][] = [
   // shown from the status field rolled_back, with the button to try again
   [/^The update to (\S+) failed: .+$/, ""],
   [/^Installing (\S+)\.$/, ""],
-  [/^Another amemo process is installing the update\.$/, "updates.msg.installing_other"],
+  [/^Another amemo process is installing the update\.$/, ""],
   [/^Version (\S+) is available and the service will install it automatically\.$/, ""],
   [/^Version (\S+) is available\. Select Update(?: now)? or run amemo update install\.$/, ""],
-  [/^Update (\S+) installed\. The service will restart when idle\.$/, "updates.msg.installed"],
-  [/^Update (\S+) installed\. Restart the service\.$/, "updates.msg.installed_restart"],
-  [/^amemo was updated to (\S+)$/, "updates.msg.updated"],
+  [/^Update (\S+) installed\. The service will restart when idle\.$/, ""],
+  [/^Update (\S+) installed\. Restart the service\.$/, "installed_restart"],
+  [/^amemo was updated to (\S+)$/, ""],
   [/^Restarting into (\S+)\.$/, ""],
-  // the reason after the colon (HTTP status, network error) is for the log of the service and for amemo update check
-  [/^Update check failed: GitHub: HTTP (?:403|429)\b.*$/, "updates.msg.check_limited"],
-  [/^Update check failed: .+$/, "updates.msg.check_failed"],
+  // The HTTP status or network error stays in the service log and amemo update check.
+  [/^Update check failed: GitHub: HTTP (?:403|429)\b.*$/, "check_limited"],
+  [/^Update check failed: .+$/, "check_failed"],
 ];
 
-/** Splits the service message into translatable lines ({key, v}) and the rest, shown raw. */
+/** _install leaves the release available. Keep the raw reason for the row and the status bar. */
+export function postponed(raw: string, version: string) {
+  return (
+    raw.startsWith(`Update to ${version} postponed:`) ||
+    raw.startsWith(`Check of ${version} postponed:`) ||
+    raw.startsWith(`Update to ${version} was not installed:`)
+  );
+}
+
+/** Split the service message into marks and diagnostics, shown raw. */
 export function readMessage(message: string | null | undefined) {
-  const known: { key: string; v?: string }[] = [];
+  const known: { key: UpdateMark; v?: string }[] = [];
   const raw: string[] = [];
   for (const line of (message ?? "").split("\n")) {
     const text = line.trim();

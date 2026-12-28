@@ -1,6 +1,6 @@
 import type { components } from "../../api/schema";
 import { answers, found, HOME, KIND_NEW, metNeeds, opens, PLACES, resolve, SETTINGS } from "./places";
-import { CATALYST_TEAM, CLOUD_CHATS, kindPlace, MENU, ONTOLOGY_LIBRARY, teamOf } from "./store";
+import { CATALYST_TEAM, kindPlace, MCP_ADDRESS, MENU, ONTOLOGY_LIBRARY, teamOf } from "./store";
 
 type Session = components["schemas"]["Session"];
 const person: Session = {
@@ -36,10 +36,13 @@ const OLD: Record<string, string> = {
   zotero: "documents/library",
   styles: "documents/library",
   storage: "storage",
+  "storage/export": "storage/export",
+  "storage/import": "storage/import",
   [ONTOLOGY_LIBRARY]: "storage",
-  [teamOf("0190a000-0000-7000-8000-00000000c0de")]: "storage",
+  [teamOf("0190a000-0000-7000-8000-00000000c0de")]: "storage/c-0190a000-0000-7000-8000-00000000c0de/members",
+  "storage/c-f00d/agents": "storage/c-f00d/agents",
   connections: "apps",
-  [CLOUD_CHATS]: "apps",
+  [MCP_ADDRESS]: "apps#address",
   keeper: "keeper",
   "keeper/usage": "keeper#usage",
   "keeper/accounts": "keeper#accounts",
@@ -84,6 +87,7 @@ test.each([
   ["crystals", "Права агентов", "Rights of agents"],
   ["connections", "Подключить всё", "Connect all"],
   ["connections", "Доступ к кристаллам", "Crystal access"],
+  ["app-other", "Ключ доступа", "Access key"],
   ["keeper", "Проверять другой моделью", "Check with another model"],
   ["keeper-crystals", "Доступ к кристаллам", "Crystal access"],
   ["semantic", "Модель поиска", "Search model"],
@@ -117,8 +121,8 @@ test("the page of a new kind opens for who may change kinds, that of a kind for 
 test("what a team server refuses is not found either", () => {
   const met = metNeeds({ ...person, owner: false, role: "reader", off: ["documents", "updates"] }, false);
   const ids = SETTINGS.filter((x) => found(met, x)).map((x) => x.id);
-  for (const gone of ["people", "person-key", "docs", "library", "semantic", "connections"])
-    expect(ids).not.toContain(gone);
+  const none = ["people", "person-key", "server-key", "docs", "library", "semantic", "dictation"];
+  for (const gone of [...none, "connections", "mcp-address"]) expect(ids).not.toContain(gone);
   // the version stays: without /updates it is a plain row
-  expect(ids).toEqual(expect.arrayContaining(["team", "server-key", "language", "version", "dictation"]));
+  expect(ids).toEqual(expect.arrayContaining(["team", "language", "version"]));
 });

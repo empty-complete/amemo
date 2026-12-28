@@ -27,8 +27,8 @@ export function teamApi(place: TeamPlace) {
       }) => data(await api.POST("/team/invitations", { body })),
       /** «Кто»: authors the server knows who are not members, with their record counts. */
       authors: async () => data(await api.GET("/team/authors")).authors,
-      cancel: async (id: string) => {
-        await api.DELETE("/team/invitations/{id}", { params: { path: { id } } });
+      cancel: async (id: string, keepalive = false) => {
+        await api.DELETE("/team/invitations/{id}", { params: { path: { id } }, keepalive });
       },
       tokens: async (all: boolean) =>
         data(await api.GET("/team/tokens", { params: { query: all ? { all } : {} } })),
@@ -68,8 +68,8 @@ export function teamApi(place: TeamPlace) {
           authors: { uid: string; name: string | null; records: number }[];
         }
       ).authors,
-    cancel: async (iid: string) => {
-      await api.DELETE("/crystals/{id}/team/invitations/{iid}", { params: { path: { id, iid } } });
+    cancel: async (iid: string, keepalive = false) => {
+      await api.DELETE("/crystals/{id}/team/invitations/{iid}", { params: { path: { id, iid } }, keepalive });
     },
     tokens: async (all: boolean) =>
       data(

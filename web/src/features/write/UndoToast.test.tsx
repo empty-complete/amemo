@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { watchPlays } from "../../test/played";
-import { enqueue, failed, notice, resetQueue, UNDO_MS } from "./submitQueue";
+import { Window } from "../../ui/Window";
+import { enqueue, failed, notice, resetQueue, say, UNDO_MS } from "./submitQueue";
 import { UndoToasts } from "./UndoToast";
 
 afterEach(() => {
@@ -72,4 +73,25 @@ test("a line that leads somewhere has one button, and one that stays can be clos
   await user.click(screen.getByRole("button", { name: "Закрыть" }));
   expect(open).toHaveBeenCalledTimes(1);
   expect(screen.queryByText(/Нашлись/)).toBeNull();
+});
+
+test("over a window the line is read, reached by Tab and pressed, and the window stays", async () => {
+  const user = userEvent.setup();
+  const close = vi.fn();
+  const back = vi.fn();
+  render(
+    <>
+      <UndoToasts />
+      <Window title="Приложения" onOpenChange={close}>
+        <button type="button">Отключить</button>
+      </Window>
+    </>,
+  );
+  act(() => screen.getByRole("button", { name: "Отключить" }).focus());
+  act(() => say("cursor", "Отключено: Cursor", "Вернуть", back));
+  await user.tab();
+  expect(screen.getByRole("button", { name: "Вернуть" })).toHaveFocus();
+  await user.keyboard("{Enter}");
+  expect(back).toHaveBeenCalledTimes(1);
+  expect(close).not.toHaveBeenCalled();
 });

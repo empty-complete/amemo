@@ -4,14 +4,15 @@
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
-import { lazy, Suspense, useState } from "react";
+import { lazy, type ReactNode, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError } from "../../api/errors";
+import { Icon } from "../../ui/icons";
 import { Leaving } from "../../ui/Leaving";
 import { IDENTITY } from "../settings/identity/api";
 import { EnterKey } from "../settings/identity/lazy";
-import { Group, Row } from "../settings/Row";
+import { Fault, Group, Row } from "../settings/Row";
 import { ConnectDialog } from "../team/lazy";
 import {
   denyClaims,
@@ -107,11 +108,7 @@ function Alone({ place }: { place: Place }) {
       >
         {t("people.card.remove")}
       </Button>
-      {kept && (
-        <span className="fielderr" role="alert">
-          {t("people.failed")}
-        </span>
-      )}
+      {kept && <Fault role="alert">{t("people.failed")}</Fault>}
     </Row>
   );
 }
@@ -161,7 +158,13 @@ function Claims({ shown, onMe }: { shown: boolean; onMe: () => void }) {
   );
 }
 
-export default function Card({ name }: { name: string }) {
+export default function Card({
+  name,
+  children,
+}: {
+  name: string;
+  children?: (edit: () => void) => ReactNode;
+}) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const card = useQuery({
@@ -170,13 +173,23 @@ export default function Card({ name }: { name: string }) {
   });
   const me = useQuery(identity);
   const [open, setOpen] = useState<null | "edit" | "show" | "remove" | "enter" | "connect">(null);
+  const [receipt, setReceipt] = useState("");
   const own = card.data;
   if (!own)
     return card.isPending ? (
       <div className="people__own">
         <CardPlace />
       </div>
-    ) : null;
+    ) : (
+      <Group>
+        <Row label={t("people.card.title")} fault={t("people.failed")}>
+          <Button size="sm" variant="outline" onPress={() => void card.refetch()}>
+            {t("region.retry")}
+          </Button>
+        </Row>
+        {children?.(() => void card.refetch())}
+      </Group>
+    );
 
   const close = () => setOpen(null);
   const refresh = () => qc.invalidateQueries({ queryKey: PEOPLE });
@@ -208,32 +221,6 @@ export default function Card({ name }: { name: string }) {
         <PassCard {...ownFace(own, name)} />
       </div>
       <Group>
-        <Row
-          label={t("people.card.title")}
-          info={t("people.card.tip")}
-          value={value.map((line) => (
-            <span key={line} className="people__place" data-part>
-              {line}
-            </span>
-          ))}
-        >
-          {signed ? (
-            <Button size="sm" variant="outline" onPress={() => setOpen("edit")}>
-              {t("people.card.edit")}
-            </Button>
-          ) : (
-            state !== "no_work" && (
-              <Button size="sm" onPress={() => setOpen("edit")}>
-                {t("people.card.sign")}
-              </Button>
-            )
-          )}
-          {signed && !shown && own.crystals.some((c) => !c.older) && (
-            <Button size="sm" variant="outline" onPress={() => setOpen("show")}>
-              {t("people.card.show")}
-            </Button>
-          )}
-        </Row>
         {old && (
           <Row
             long
@@ -282,6 +269,40 @@ export default function Card({ name }: { name: string }) {
         {alone.map((c) => (
           <Alone key={c.remote} place={c} />
         ))}
+        {(!children || (state && state !== "none")) && (
+          <Row
+            label={t("people.card.title")}
+            info={t("people.card.tip")}
+            hint={!open && signed && receipt}
+            value={value.map((line) => (
+              <span key={line} className="people__place" data-part>
+                {line}
+              </span>
+            ))}
+          >
+            {signed ? (
+              <Button size="sm" variant="outline" onPress={() => setOpen("edit")}>
+                <Icon name="pencil" />
+                {t("people.card.edit")}
+              </Button>
+            ) : (
+              <Button size="sm" variant="outline" onPress={() => setOpen("edit")}>
+                {t(state === "no_work" ? "people.card.edit" : "people.card.sign")}
+              </Button>
+            )}
+            {shown && (
+              <Button size="sm" variant="outline" onPress={() => setOpen("remove")}>
+                {t("people.card.take_back")}
+              </Button>
+            )}
+            {signed && !shown && own.crystals.some((c) => !c.older) && (
+              <Button size="sm" variant="outline" onPress={() => setOpen("show")}>
+                {t("people.card.show")}
+              </Button>
+            )}
+          </Row>
+        )}
+        {children?.(() => setOpen("edit"))}
       </Group>
       <Suspense fallback={null}>
         <Leaving>
@@ -289,8 +310,13 @@ export default function Card({ name }: { name: string }) {
           {open === "edit" || open === "show" ? (
             <CardWindow
               own={own}
+              keyState={state}
               start={open}
               old={old}
+              onDone={(message) => {
+                setReceipt(message);
+                close();
+              }}
               onClose={close}
               onRemove={() => setOpen("remove")}
               onEnter={() => setOpen("enter")}
@@ -302,6 +328,7 @@ export default function Card({ name }: { name: string }) {
             <EnterKey
               personal={me.data.personal ?? 0}
               hasKey={!!me.data.shown}
+              unsaved={state === "open"}
               onClose={close}
               onDone={() => {
                 void qc.invalidateQueries({ queryKey: IDENTITY });

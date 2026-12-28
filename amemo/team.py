@@ -659,7 +659,9 @@ def preview(conn: psycopg.Connection, code, *, uid=None, device=None) -> dict:
     if row is not None and hmac.compare_digest(row[0], wanted) and not row[5] and row[8]:
         held = _repeatable(conn, row[6], row[7], uid, device)
         if held is not None:
-            return {"crystal": crystal(conn), "role": held[1][0], "device": row[2] is not None,
+            seen = crystal(conn)
+            return {"crystal": seen, "role": held[1][0], "device": row[2] is not None,
+                    "record_count": crystals.get(conn, seen["id"])["atoms"] if seen["id"] else 0,
                     "expires_at": row[4].isoformat(), "format": "amem.sync/1", "repeat": True}
     if row is None or not hmac.compare_digest(row[0], wanted) or not row[5] or not _issuer_may(conn, row[3], row[1],
                                                                                                     row[2]):
@@ -681,6 +683,7 @@ def preview(conn: psycopg.Connection, code, *, uid=None, device=None) -> dict:
         "SELECT id FROM atom WHERE crystal = %s ORDER BY md5(id::text) LIMIT %s",
         (seen["id"], PREVIEW_RECORDS)).fetchall()] if seen["id"] else []
     answer = {"crystal": seen, "role": role, "device": member is not None,
+              "record_count": crystals.get(conn, seen["id"])["atoms"] if seen["id"] else 0,
               "expires_at": expires_at.isoformat(), "format": "amem.sync/1", "records": sample}
     if member is not None:                    # «Вы там: Анна» — видит только держатель кода
         name = conn.execute("SELECT name FROM person WHERE uid = %s", (member,)).fetchone()

@@ -4,6 +4,7 @@ import { type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { Window, WindowFoot } from "../../ui/Window";
+import { DiscardText } from "../settings/DiscardText";
 import { teamError } from "./words";
 import "./i18n/load";
 import "./team-dialogs.css";
@@ -17,6 +18,7 @@ export function Confirm({
   run,
   children,
   ready = true,
+  dirty = false,
 }: {
   title: string;
   text: string;
@@ -29,11 +31,14 @@ export function Confirm({
   run: () => Promise<unknown>;
   /** false — the action waits (fresh data for the dialog is on its way). */
   ready?: boolean;
+  dirty?: boolean;
 }) {
   const { t } = useTranslation();
   const ids = useId();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
+  const [discard, ask] = useState(false);
+  const close = () => (dirty ? ask(!discard) : onClose());
   const go = async () => {
     setBusy(true);
     setFailure("");
@@ -49,34 +54,37 @@ export function Confirm({
     <Window
       title={title}
       role="alertdialog"
-      describedBy={`${ids}-text`}
+      describedBy={discard ? undefined : `${ids}-text`}
       busy={busy}
-      onOpenChange={(open) => !open && onClose()}
+      onOpenChange={(open) => !open && close()}
     >
-      <p id={`${ids}-text`} className="teamdlg__muted">
-        {text}
-      </p>
-      {extra && <p className="teamdlg__note">{extra}</p>}
-      {children}
-      {failure && (
-        <p className="crymerge__error" role="alert">
-          {failure}
+      {discard && <DiscardText back={() => ask(false)} close={onClose} />}
+      <div className="setdraft" hidden={discard}>
+        <p id={`${ids}-text`} className="teamdlg__muted">
+          {text}
         </p>
-      )}
-      <WindowFoot>
-        <Button size="sm" variant="ghost" onPress={onClose} isDisabled={busy}>
-          {t("team.cancel")}
-        </Button>
-        <Button
-          size="sm"
-          variant="danger"
-          isPending={busy || !ready}
-          isDisabled={!ready}
-          onPress={() => void go()}
-        >
-          {action}
-        </Button>
-      </WindowFoot>
+        {extra && <p className="teamdlg__note">{extra}</p>}
+        {children}
+        {failure && (
+          <p className="crymerge__error" role="alert">
+            {failure}
+          </p>
+        )}
+        <WindowFoot>
+          <Button size="sm" variant="ghost" onPress={close} isDisabled={busy}>
+            {t("team.cancel")}
+          </Button>
+          <Button
+            size="sm"
+            variant="danger"
+            isPending={busy || !ready}
+            isDisabled={!ready}
+            onPress={() => void go()}
+          >
+            {action}
+          </Button>
+        </WindowFoot>
+      </div>
     </Window>
   );
 }

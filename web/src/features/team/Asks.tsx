@@ -2,7 +2,7 @@
 // pasted crystal link in «Подключить кристалл». MyAsks — the own requests in Settings, Crystals: «ждёт ответа» ·
 // «Отозвать», «вас приняли» · «Подключить», «отказ» and «заявка закрыта» · «Убрать». TeamAsks — «Заявки: N» of an
 // administrator in «Команда»: who, by which link, the message as plain text (addresses in it are not links), the role,
-// «Принять» · «Отклонить».
+// «Впустить» · «Отклонить».
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -17,9 +17,11 @@ import { Select } from "../../ui/Select";
 import { told } from "../news/state";
 import { shownId } from "../settings/identity/api";
 import { useProfileName } from "../settings/profile";
+import { Fault, Group, Item, Row } from "../settings/Row";
 import { Confirm } from "./Confirm";
 import { roleName, teamError } from "./words";
 import "../news/i18n/load";
+import "../settings/i18n/load";
 import "./i18n/load";
 import "./team-dialogs.css";
 
@@ -42,10 +44,12 @@ export function AskForm({
   link,
   features,
   via,
+  onSent,
 }: {
   link: string;
   features: string[] | undefined | null;
   via?: string;
+  onSent?: () => void;
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
@@ -75,6 +79,7 @@ export function AskForm({
         }),
       );
       setSent(true);
+      onSent?.();
       void qc.invalidateQueries({ queryKey: ["asks"] });
     } catch (e) {
       const code = e instanceof ApiError ? e.code : undefined;
@@ -386,13 +391,24 @@ export function TeamAsks({ place }: { place: TeamPlace }) {
     ask.known === "removed" ? t("team.asks.readmit") : t("team.asks.is_author");
   return (
     <section className="teamsec__part" aria-label={t("team.asks.title", { count: list.data.length })}>
-      <h4 className="teamsec__head">{t("team.asks.title", { count: list.data.length })}</h4>
-      <ul className="teamsec__list">
+      <Group title={t("storage.waiting")}>
         {list.data.map((ask) => (
-          <li key={ask.id} className="teamsec__item" data-need={ask.id} tabIndex={-1}>
-            <div className="teamrow">
-              <span className="teamrow__main">
-                <span className="teamrow__name">{who(ask)}</span>
+          <ul key={ask.id} className="setlist teamsec__item" data-need={ask.id} tabIndex={-1}>
+            <Item
+              name={who(ask)}
+              state={t("team.asks.waits")}
+              action={
+                <>
+                  <Button size="sm" variant="ghost" onPress={() => void answer(ask, false)}>
+                    {t("team.asks.decline")}
+                  </Button>
+                  <Button size="sm" onPress={() => (direct(ask) ? void answer(ask, true) : setSure(ask))}>
+                    {direct(ask) ? t("team.asks.accept") : asWord(ask)}
+                  </Button>
+                </>
+              }
+            >
+              <div className="teamrow__main">
                 <span className="teamrow__meta">
                   {ask.link
                     ? t("team.asks.by_link", { label: ask.link })
@@ -420,11 +436,10 @@ export function TeamAsks({ place }: { place: TeamPlace }) {
                   </span>
                 )}
                 {ask.note && <span className="teamrow__meta">{ask.note}</span>}
-              </span>
-              <span className="cryrow__acts">
-                {!ask.role && (
+              </div>
+              {!ask.role && (
+                <Row label={t("team.section.invite_role")}>
                   <Select
-                    look="pill"
                     label={t("team.asks.role", { role: roleName(t, chosen(ask)) })}
                     value={chosen(ask)}
                     onChange={(v) => setRoles((r) => ({ ...r, [ask.id]: v }))}
@@ -435,23 +450,13 @@ export function TeamAsks({ place }: { place: TeamPlace }) {
                       </option>
                     ))}
                   </Select>
-                )}
-                <Button size="sm" onPress={() => (direct(ask) ? void answer(ask, true) : setSure(ask))}>
-                  {direct(ask) ? t("team.asks.accept") : asWord(ask)}
-                </Button>
-                <Button size="sm" variant="ghost" onPress={() => void answer(ask, false)}>
-                  {t("team.asks.decline")}
-                </Button>
-              </span>
-            </div>
-          </li>
+                </Row>
+              )}
+            </Item>
+          </ul>
         ))}
-      </ul>
-      {failure && (
-        <p className="crymerge__error" role="alert">
-          {failure}
-        </p>
-      )}
+        {failure && <Fault role="alert">{failure}</Fault>}
+      </Group>
       {sure && (
         <Confirm
           title={asWord(sure)}

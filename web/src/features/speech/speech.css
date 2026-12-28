@@ -51,3 +51,45 @@
   position: relative;
   display: inline-grid;
 }
+
+.speech-facts {
+  display: grid;
+  gap: var(--s-xs);
+  padding-block: var(--s-sm);
+  color: var(--ink-2);
+  font-size: var(--t-label);
+  overflow-wrap: anywhere;
+}
+.speech-facts strong {
+  color: var(--foreground);
+  font-weight: 600;
+}
+.speech-facts .infotip {
+  margin-inline-start: var(--s-2xs);
+}
+.speech-progress {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s-xs);
+  font-variant-numeric: tabular-nums;
+}
+.speech-progress progress {
+  width: 100%;
+  height: var(--s-xs);
+  accent-color: var(--accent);
+}
+@container settings (max-width: 29.99rem) {
+  .setitem:has(.speech-progress) :is(.setitem__text, .setitem__sub) {
+    display: contents;
+  }
+  .setitem:has(.speech-progress) .setitem__name {
+    flex: 1;
+  }
+  .setitem .speech-progress {
+    order: 2;
+    flex-basis: 100%;
+    grid-template-columns: 1fr;
+    gap: var(--s-2xs);
+  }
+}

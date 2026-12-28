@@ -1,6 +1,7 @@
 .undo-stack {
   position: fixed;
-  z-index: 500;
+  /* over a window (ui/window.css), under a menu */
+  z-index: 650;
   /* above the status bar, not over it */
   inset: auto 0 calc(var(--status-height, 32px) + var(--s-sm)) 0;
   display: flex;

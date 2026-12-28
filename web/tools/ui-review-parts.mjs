@@ -48,11 +48,11 @@ const TOGETHER = [
   ["80-key-profile", "83-key-enter"],
 ];
 /** Scenes whose changes to the base the later scenes show: the first start (the signed Pass Card with the name and the
- * key of the sample's person, the wizard), the crystals of the sample (ensureCrystals moves records into them;
- * 45-crystal and others only read them), the Obsidian vault moved into «Заметки Obsidian» (74-migration-again moves
- * the same vault into it again). A part, or the scenes run alone, that begin after one of
- * these first run it on their base into a folder whose pictures are thrown away; its failures are kept. */
-const PRELUDE = ["00-connection-wizard-quiet", "30-crystal-search", "36-crystal-migration"];
+ * key of the sample's person, the step of the apps), the crystals of the sample (ensureCrystals moves records into
+ * them; 45-crystal and others only read them), the Obsidian vault moved into «Заметки Obsidian» (74-migration-again
+ * moves the same vault into it again). A part, or the scenes run alone, that begin after one of these first run it on
+ * their base into a folder whose pictures are thrown away; its failures are kept. */
+const PRELUDE = ["00-first-launch", "30-crystal-search", "36-crystal-migration"];
 /** Seconds of a scene on CI (light, desktop); a scene not listed counts as DEFAULT. Only the sizes of the parts
  * depend on them. */
 const SECONDS = {
@@ -65,14 +65,10 @@ const SECONDS = {
   "117-typed-cloud": 14,
   "118-owner-hand-over": 11,
   "119-rights-crystals": 13,
-  "119-rights-windows": 8,
+  "119-rights-agents": 5,
   "120-rights-many": 5,
   "121-rights-notice": 4,
-  "00-connection-wizard-quiet": 13,
-  "39-connections": 6,
-  "39-connection-wizard": 9,
-  "40-connections-cloud": 7,
-  "50-cloud-one-button": 50,
+  "00-first-launch": 14,
   "01-capture-empty": 3,
   "02-capture-typing": 10,
   "02-field-home": 3,
@@ -175,12 +171,32 @@ const SECONDS = {
   "69-kinds-personal": 5,
   "70-profile-name": 9,
   "75-bundle-import-crystal": 6,
+  "75-bundle-export": 6,
   "74-migration-again": 8,
   "73-projects-bind": 8,
   "72-migration-folder-dialog": 7,
   "41-fx-dictation-voice-silent": 5,
   "41-fx-dictation-voice-quiet": 4,
   "41-fx-dictation-voice-loud": 7,
+  "apps-page": 16,
+  "apps-search": 4,
+  "apps-few-and-all": 10,
+  "apps-many": 14,
+  "apps-wsl": 13,
+  "apps-connect-all-site": 5,
+  "apps-asks": 15,
+  "apps-asks-other": 7,
+  "apps-waiting": 8,
+  "apps-troubles": 11,
+  "apps-no-list": 10,
+  "apps-site": 36,
+  "apps-site-other": 11,
+  "apps-address": 12,
+  "apps-crystals": 9,
+  "apps-other": 20,
+  "apps-other-net": 13,
+  "apps-other-limit": 4,
+  "apps-first": 5,
   "far-topic": 5,
   "far-search": 5,
   "server-leave": 6,

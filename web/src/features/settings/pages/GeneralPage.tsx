@@ -2,10 +2,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ApiError } from "../../../api/errors";
 import { q } from "../../../api/queries";
 import { changeLocale, type Locale } from "../../../app/i18n";
-import { registry } from "../../../app/registry-instance";
 import { inApp } from "../../../app/shell/WindowControls";
+import { groups } from "../../../app/shortcuts";
 import { applyTheme, readTheme, type Theme } from "../../../app/theme";
 import {
   EFFECTS_LEVELS,
@@ -13,14 +14,16 @@ import {
   setEffectsChoice,
   useEffectsLevel,
 } from "../../../ui/motion/effects";
-import { MOD } from "../../../ui/platform";
+import { RegionState } from "../../../ui/RegionState";
 import { Select } from "../../../ui/Select";
-import { hasSpeech, speechSettings } from "../../speech/api";
-import { SpeechSection } from "../../speech/SpeechSection";
+import { byTouch } from "../../field/keys";
+import { speechSettings } from "../../speech/api";
+import { SpeechSection, speechSummary } from "../../speech/SpeechSection";
 import { UpdatesSection, VersionRow } from "../../updates/UpdatesSection";
+import { Backup } from "../backup/Backup";
 import { useNeeds } from "../needs";
 import type { PageProps } from "../places";
-import { Group, PageRow, Row, Switch } from "../Row";
+import { Gray, Group, PageRow, Row, Switch } from "../Row";
 import { SearchRows } from "../SearchRows";
 import { CORE_PLUGINS, type CorePlugin, setCorePlugin, useCorePlugin } from "../store";
 
@@ -34,45 +37,83 @@ function Rows({ anchor, go }: Pick<PageProps, "anchor" | "go">) {
   const { t } = useTranslation();
   const { met } = useNeeds();
   const shown = anchor === "version";
+  const session = useQuery(q.session());
+  const waiting = session.isPending;
+  if (!session.data && session.isError) {
+    const offline = session.error instanceof ApiError && session.error.status === 0;
+    return (
+      <RegionState
+        state="error"
+        message={t(offline ? "region.offline" : "autoBackup.unread")}
+        retry={offline ? undefined : () => void session.refetch()}
+      />
+    );
+  }
   return (
     <>
       <Group title={t("settings.g_look")}>
-        <Row label={t("settings.language")}>
-          <Language />
-        </Row>
-        <Row label={t("settings.theme")}>
-          <ThemeSelect />
-        </Row>
-        <Row label={t("settings.effects")}>
-          <EffectsSelect />
-        </Row>
+        <Row label={t("settings.language")}>{waiting ? <Gray /> : <Language />}</Row>
+        <Row label={t("settings.theme")}>{waiting ? <Gray /> : <ThemeSelect />}</Row>
+        <Row label={t("settings.effects")}>{waiting ? <Gray /> : <EffectsSelect />}</Row>
         {CORE_PLUGINS.map((id) => (
-          <Row key={id} label={t(`settings.core.${id}`)}>
-            <CoreToggle id={id} />
+          <Row key={id} label={t(`settings.core.${id}`)} info={id === "map.home" && t("settings.map_hint")}>
+            {waiting ? <Gray of="switch" /> : <CoreToggle id={id} />}
           </Row>
         ))}
       </Group>
       <Group title={t("settings.g_search")}>
-        {met.has("documents") && <SearchRows shown={anchor === "search"} />}
-        {met.has("speech") && <DictationRow go={go} />}
+        {waiting ? (
+          <Row label={t("docset.search")}>
+            <Gray of="switch" />
+          </Row>
+        ) : (
+          met.has("documents") && <SearchRows shown={anchor === "search"} />
+        )}
+        {waiting ? (
+          <Row label={t("speech.title")}>
+            <Gray />
+          </Row>
+        ) : (
+          met.has("speech") && <DictationRow go={go} />
+        )}
       </Group>
+      {waiting ? (
+        <Group title={t("autoBackup.title")}>
+          <Row label={t("autoBackup.on")}>
+            <Gray of="switch" />
+          </Row>
+        </Group>
+      ) : (
+        met.has("own") && <Backup shown={anchor === "autobackup"} />
+      )}
       <Group title={t("settings.g_program")}>
-        <PageRow label={t("settings.s_keys")} to="general/keys" onOpen={() => go("keys")} />
-        {met.has("updates") ? <UpdatesSection shown={shown} /> : <VersionRow shown={shown} />}
+        {!byTouch() && <PageRow label={t("settings.s_keys")} to="general/keys" onOpen={() => go("keys")} />}
+        {waiting ? (
+          <>
+            <Row label={t("updates.row")}>
+              <Gray />
+            </Row>
+            <Row label={t("updates.auto")}>
+              <Gray of="switch" />
+            </Row>
+          </>
+        ) : met.has("updates") ? (
+          <UpdatesSection shown={shown} />
+        ) : (
+          <VersionRow shown={shown} />
+        )}
       </Group>
     </>
   );
 }
 
-const SPOKEN = { ru: "Русский", en: "English" } as const;
-
 function DictationRow({ go }: Pick<PageProps, "go">) {
   const { t } = useTranslation();
-  const language = useQuery(speechSettings).data?.language;
+  const state = useQuery(speechSettings).data;
   return (
     <PageRow
       label={t("speech.title")}
-      value={language && (language === "auto" ? t("speech.auto") : SPOKEN[language])}
+      value={state && speechSummary(state)}
       to="general/dictation"
       onOpen={() => go("dictation")}
     />
@@ -108,14 +149,14 @@ export function ThemeSelect() {
     >
       {(["system", "light", "dark"] as const).map((v) => (
         <option key={v} value={v}>
-          {t(`theme.${v}`)}
+          {v === "system" ? t("settings.system") : t(`theme.${v}`)}
         </option>
       ))}
     </Select>
   );
 }
 
-/** «Эффекты»: все, спокойные (без волны и стекла), выключены. Без выбора — по системному «уменьшить движение». */
+/** Если выбор не сделан, действует системное «уменьшить движение». */
 export function EffectsSelect() {
   const { t } = useTranslation();
   const level = useEffectsLevel();
@@ -123,7 +164,7 @@ export function EffectsSelect() {
     <Select label={t("settings.effects")} value={level} onChange={(v) => setEffectsChoice(v as EffectsLevel)}>
       {EFFECTS_LEVELS.map((v) => (
         <option key={v} value={v}>
-          {t(`effects.${v}`)}
+          {t(`settings.animation.${v}`)}
         </option>
       ))}
     </Select>
@@ -137,6 +178,7 @@ function CoreToggle({ id }: { id: CorePlugin }) {
 }
 
 export const MapHome = () => <CoreToggle id="map.home" />;
+export const MapRecord = () => <CoreToggle id="map.record" />;
 
 /** «Ctrl+Shift+K», «⌘K», «G R» → шаги последовательности, в каждом — клавиши сочетания. */
 export function keyChords(keys: string): string[][] {
@@ -160,80 +202,31 @@ export function keyChords(keys: string): string[][] {
 /** Сочетание и то, что оно делает. */
 type KeyRow = [keys: string, what: string];
 
-/** «Клавиши»: команды плагинов и клавиши редактора — справкой. */
+/** Обозначения те же, что в меню и в обработчиках клавиатуры. */
 function Keys() {
-  const { t, i18n } = useTranslation();
-  const speech = hasSpeech(useQuery(q.session()).data);
-  const lang = i18n.language.startsWith("en") ? "en" : "ru";
-  // у браузера свои вкладки
-  const pages: KeyRow[] = [
-    [`${MOD}T`, t("menu.new_tab")],
-    [`${MOD}W`, t("tabs.close")],
-    [`${MOD}Shift+T`, t("settings.key_tab_back")],
-    [`${MOD}Tab`, t("settings.key_tab_next")],
-    [`${MOD}Shift+Tab`, t("settings.key_tab_previous")],
-    [`${MOD}1–9`, t("settings.key_tab_number")],
-    ["Alt+← →", t("settings.key_walk")],
-  ];
-  const groups: [string, KeyRow[]][] = [
-    ...(inApp ? ([[t("tabs.title"), pages]] as [string, KeyRow[]][]) : []),
-    [
-      t("settings.keys_everywhere"),
-      [
-        [`${MOD}K`, t("nav.find")],
-        // размер и меню окна есть только у программы: у браузера свои
-        ...(inApp
-          ? ([
-              ["F10", t("nav.menu")],
-              [`${MOD}+ − 0`, t("settings.key_sizes")],
-            ] as KeyRow[])
-          : []),
-        ...[...registry.commands.values()].flatMap((c): KeyRow[] =>
-          c.keys && !c.id.startsWith("amemo.tab") ? [[c.keys, c.title[lang]]] : [],
-        ),
-      ],
-    ],
-    [
-      t("nav.quick"),
-      [
-        ["Enter", t("settings.key_send")],
-        ["Shift+Enter", t("settings.key_line")],
-        ["@", t("settings.key_mention")],
-        ["#", t("settings.key_tag")],
-        ["[[", t("settings.key_link")],
-      ],
-    ],
-    [
-      t("settings.keys_record"),
-      [
-        [`${MOD}E`, t("settings.key_edit")],
-        ...(speech ? ([[`${MOD}R`, t("settings.key_voice")]] as KeyRow[]) : []),
-        [`${MOD}Enter`, t("settings.key_save")],
-        [`${MOD}\\`, t("settings.key_source")],
-      ],
-    ],
-    [
-      t("nav.news"),
-      [
-        ["J K", t("settings.key_news_rows")],
-        ["Enter", t("settings.key_news_open")],
-        ["1 2", t("settings.key_news_pair")],
-        [`${MOD}Z`, t("settings.key_news_undo")],
-      ],
-    ],
-  ];
+  const { t } = useTranslation();
+  const { met } = useNeeds();
   return (
     <>
-      {groups.map(([title, rows]) => (
-        <Group key={title} title={title}>
-          <KeyTable rows={rows} />
-        </Group>
-      ))}
+      {Object.entries(groups).map(([group, entries]) => {
+        if (group === "catalyst" && !met.has("catalyst")) return null;
+        const rows = Object.entries(entries).flatMap(([id, entry]): KeyRow[] => {
+          if ((entry.appOnly && !inApp) || (id === "voice" && !met.has("speech"))) return [];
+          return [[entry.keys, t(`shortcut.${id}`)]];
+        });
+        if (!rows.length) return null;
+        return (
+          <Group key={group} title={t(`shortcut.group.${group}`)} dense>
+            <KeyTable rows={rows} />
+          </Group>
+        );
+      })}
     </>
   );
 }
 
 function KeyTable({ rows }: { rows: KeyRow[] }) {
+  const { t } = useTranslation();
   return (
     <table className="settings__keys">
       <tbody>
@@ -245,6 +238,7 @@ function KeyTable({ rows }: { rows: KeyRow[] }) {
                 {keyChords(keys).map((chord, i) => (
                   // biome-ignore lint/suspicious/noArrayIndexKey: a fixed sequence of steps
                   <span key={i} className="settings__chord">
+                    {i > 0 && keys.startsWith("G ") && <span>{t("shortcut.then")}</span>}
                     {chord.map((k, j) => (
                       // biome-ignore lint/suspicious/noArrayIndexKey: keys of one chord, in order
                       <kbd key={j}>{k}</kbd>

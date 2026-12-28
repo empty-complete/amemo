@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { shortcuts } from "../../app/shortcuts";
 
 export const ENTER_SENDS = true;
 
@@ -19,7 +20,7 @@ export function useEnterKey() {
 
 export function sends(e: KeyboardEvent, hint: "send" | "enter") {
   return (
-    e.key === "Enter" &&
+    e.key === shortcuts.line.code &&
     !e.shiftKey &&
     !e.altKey &&
     !e.isComposing &&

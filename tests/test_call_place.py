@@ -1,5 +1,5 @@
 """Место в обращении программы (amemo/agents/seen.py, X-Amemo-Place, amemo mcp --place): вызов из WSL не отмечает
-программу Windows, проверка «Подключений» не отмечает никого. Без базы, без WSL и без реестра Windows."""
+программу Windows, проверка «Приложений» не отмечает никого. Без базы, без WSL и без реестра Windows."""
 import io
 import json
 from types import SimpleNamespace

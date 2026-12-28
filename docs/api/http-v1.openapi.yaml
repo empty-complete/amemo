@@ -1506,12 +1506,12 @@ paths:
     put:
       tags: [speech]
       operationId: setSpeechSettings
-      summary: Select an installed transcription model or spoken language (owner)
+      summary: Select an installed transcription model (null turns dictation off) or spoken language (owner)
       requestBody:
         required: true
         content:
           application/json:
-            schema: { type: object, minProperties: 1, additionalProperties: false, properties: { model: { type: string }, language: { type: string, enum: [auto, ru, en] } } }
+            schema: { type: object, minProperties: 1, additionalProperties: false, properties: { model: { type: [string, 'null'] }, language: { type: string, enum: [auto, ru, en] } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SpeechSettings" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -1833,7 +1833,7 @@ paths:
     post:
       tags: [connections]
       operationId: finishConnectionWizard
-      summary: The connection wizard is done; it no longer opens by itself (person in the app)
+      summary: The apps step of the first launch is done; it no longer opens by itself (person in the app)
       requestBody:
         required: true
         content:
@@ -5071,6 +5071,17 @@ paths:
         "409": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /updates/restart:
+    post:
+      tags: [updates]
+      operationId: restartUpdate
+      summary: "Перезапустить после обновления, когда служба освободится (без тела). Только человек с правом записи"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/UpdateStatus" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /updates/retry:
     post:
       tags: [updates]
@@ -7891,7 +7902,7 @@ paths:
     post:
       tags: [cloud]
       operationId: openCloudConnectWindow
-      summary: "«Connect a chat»: for 10 minutes a chat's sign-in reaches the waiting list; the first approval closes the window. Outside it the sign-in page tells the person to start the sign-in in amemo, Settings → Apps. Only the person"
+      summary: "The person went to connect a site: for 10 minutes its sign-in reaches the waiting list; the first approval ends them. At other times the sign-in page tells the person to start the sign-in in amemo, Settings → Apps. Only the person"
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CloudAccess" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -7976,7 +7987,22 @@ paths:
                 required: [grants, restored]
                 properties:
                   grants: { type: array, items: { $ref: "#/components/schemas/CloudGrant" } }
-                  restored: { type: array, items: { $ref: "#/components/schemas/CloudGrant" } }
+                  restored:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: "#/components/schemas/CloudGrant"
+                        - type: object
+                          required: [rights]
+                          properties:
+                            rights:
+                              type: object
+                              description: "What it was allowed: GET /rights says nothing of an access that is switched off"
+                              required: [own, cloud, crystals]
+                              properties:
+                                own: { $ref: "#/components/schemas/CatalystPolicyMode" }
+                                cloud: { $ref: "#/components/schemas/CatalystPolicyMode" }
+                                crystals: { type: object, additionalProperties: { $ref: "#/components/schemas/CatalystPolicyMode" }, description: "The right in each crystal id; one that is not named was closed" }
         default: { $ref: "#/components/responses/Problem" }
 
   /cloud-access/grants/{id}:
@@ -9957,7 +9983,7 @@ components:
         action_url: { type: [string, "null"], description: "A page to open in the browser (needs_sign_in, needs_approval)" }
         detail: { type: [string, "null"], description: "error or off: why, in one phrase. starting, needs_sign_in, needs_approval: what holds the wait, if it is known. on: a neutral note (the address could not be checked from this computer); the helper's ready decides on" }
         grants: { type: integer, description: "Apps that signed in and have access; access keys are not counted" }
-        window_until: { type: [string, "null"], format: date-time, description: "The «Connect a chat» window is open until then; null — closed" }
+        window_until: { type: [string, "null"], format: date-time, description: "The sign-in of a site is waited for until then; null — it is not" }
         one_button: { type: boolean, description: "This installation has the public address helper: start gives an address with no setup" }
         own_address: { type: boolean, description: "address is the person's own (their tunnel), not one the helper gave" }
         cloud_port: { type: [integer, "null"], description: "The cloud port on 127.0.0.1 that the tunnel must lead to (AMEMO_CLOUD_PORT); null — not listened" }
@@ -10476,7 +10502,7 @@ components:
         amemo_version: { type: string }
         plugin_api: { type: integer }
         min_plugin_api: { type: integer }
-        wizard_due: { type: boolean, description: "the connection wizard opens by itself: first run, or once after an update that brought it" }
+        wizard_due: { type: boolean, description: "the apps step of the first launch opens by itself: first run, or once after an update that brought it" }
         checked_at: { type: string }
         programs: { type: array, items: { $ref: "#/components/schemas/ConnectionRow" } }
         families: { type: array, items: { $ref: "#/components/schemas/ConnectionFamily" }, description: "The page «Приложения»: places grouped by family, only what is found; a family without places is left out" }
@@ -11163,6 +11189,7 @@ components:
       properties:
         who: { type: string }
         portrait: { type: [string, "null"] }
+        about: { type: [string, "null"] }
         name: { type: [string, "null"] }
         num: { type: [integer, "null"] }
         label: { type: [string, "null"] }
@@ -11479,6 +11506,7 @@ components:
       type: object
       required: [crystal, role, device, expires_at, format]
       properties:
+        record_count: { type: integer, minimum: 0, description: "Records in the crystal as shown in the library, absent on older servers" }
         crystal:
           type: object
           required: [id, name]
@@ -11511,6 +11539,7 @@ components:
       type: object
       required: [url, crystal, role, label, device, expires_at, name, connected, detached]
       properties:
+        record_count: { type: integer, minimum: 0, description: "Records in the crystal as shown in the library, absent on older servers" }
         people: { type: boolean, description: "The server keeps Pass Cards: «Show Pass Card» in the connect dialog" }
         url: { type: string, description: "The address as it will be stored: https://host[:port]" }
         crystal:
@@ -13720,6 +13749,7 @@ components:
         install: { type: string, enum: [pipx, pip, uv, docker, source], description: "Вид установки; docker и source сами не обновляются" }
         auto: { type: boolean, description: "Автообновление включено" }
         auto_locked: { type: boolean, description: "auto_update = false в настройках службы: переключатель здесь не действует — обновления ставит тот, кто ставил amemo (приложение для Windows — пункт значка «Обновлять автоматически»)" }
+        can_restart: { type: boolean, description: "Можно попросить о перезапуске после обновления. Служба дождётся конца запросов и бэкапа." }
         state: { type: string, enum: [idle, checking, available, installing, ready, restarting, failed] }
         checked_at: { type: [string, "null"], format: date-time, description: "Последняя проверка релизов; null — ещё не было" }
         message: { type: string, description: "Словами: что произошло и что делать" }

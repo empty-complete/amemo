@@ -23,6 +23,7 @@ export default ({ open, shot, team }) => ({
     );
     await open(page, "/ui/");
     await team.storage(page);
+    await page.locator(`[data-to="storage/c-${team.crystal.id}"]`).click();
     const row = page.locator("[data-team-crystal]").first();
     await row.locator('[data-testid="document-lines"]').waitFor();
     await shot(page, "lit32-summary");

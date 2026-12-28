@@ -87,11 +87,18 @@ const IMPORT_HELP = "https://github.com/empty-complete/amemo/blob/main/docs/impo
 const importHelp = (lang: string, app: MigrationKind) =>
   `${IMPORT_HELP}${lang.startsWith("ru") ? ".ru" : ""}.md#${app}`;
 
-export function MigrationFlow({ onExit }: { onExit: () => void }) {
+export function MigrationFlow({
+  onExit,
+  initial,
+}: {
+  onExit: () => void;
+  initial?: { picked: Picked; preview: MigrationPreview };
+}) {
   const { t } = useTranslation();
   const session = useQuery(q.session());
   const local = !!session.data?.local;
   const [step, setStep] = useState<Step>(() => {
+    if (initial) return { kind: "preview", ...initial };
     const run = savedRun();
     return run ? { kind: "run", picked: run.picked, id: run.id } : { kind: "source" };
   });

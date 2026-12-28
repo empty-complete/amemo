@@ -14,3 +14,7 @@
 .rights-window .setgroup + .setgroup {
   margin-top: var(--s-lg);
 }
+.rights__find {
+  width: 100%;
+  margin-top: var(--s-xs);
+}

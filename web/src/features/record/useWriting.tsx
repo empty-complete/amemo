@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import { refreshTeam } from "../../api/queries/team";
 import type { components } from "../../api/schema";
+import { shortcuts } from "../../app/shortcuts";
 import { usePagePlace } from "../../app/tabs/memory";
 import { type Lang, type LangLike, langOf, slotOf } from "../../ui/lang";
 import { oneText } from "../../ui/textOf";
@@ -495,7 +496,7 @@ export function useWriting(
   useEffect(() => {
     if (!person) return;
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.code === "KeyE") {
+      if ((e.metaKey || e.ctrlKey) && e.code === shortcuts.edit.code) {
         e.preventDefault();
         // an open editor closes also when the record cannot be changed any more
         if (!shut && !editing) byKey();

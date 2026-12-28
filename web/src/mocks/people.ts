@@ -181,6 +181,7 @@ const view = (r: Row) => ({
   met: r.met,
   removed: r.removed,
   portrait: r.card?.id ?? null,
+  about: r.about ?? r.card?.about ?? null,
   also: peopleMock.rows
     .filter((x) => x.one && x.one === r.one && x.who !== r.who)
     .map((x) => ({ who: x.who, name: x.name, num: x.num, label: x.label })),

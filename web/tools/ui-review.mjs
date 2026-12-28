@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
+import appScenes from "./app-scenes.mjs";
 import { asPage } from "./as-page.mjs";
 import crystalScenes, { storage as crystalStorage } from "./crystal-scenes.mjs";
 import findScenes from "./find-scenes.mjs";
@@ -21,6 +22,7 @@ import noteScenes from "./note-scenes.mjs";
 import recordScenes from "./record-scenes.mjs";
 import settingsScenes from "./settings-scenes.mjs";
 import talkScenes, { only as talkOnly } from "./talk-scenes.mjs";
+import generalScenes from "./ui-review-general.mjs";
 import { brokenLines } from "./ui-review-lines.ts";
 import voiceScenes from "./voice-scenes.mjs";
 import windowScenes from "./window-scenes.mjs";
@@ -55,16 +57,20 @@ for (const feature of [
   "chat",
   "talk",
   "crystals",
+  "bundles",
   "crystals/about",
   "crystals/far",
   "settings",
+  "settings/backup",
+  "speech",
+  "updates",
   "record",
   "news",
   "records",
   "documents",
   "versions",
   "live",
-  "cloud",
+  "connections",
   "rights",
   "find",
   "kinds",
@@ -222,7 +228,7 @@ async function open(page, path, settle = 1200) {
   await idle(page);
   await page.waitForTimeout(settle);
   if (await firstCard(page)) await page.waitForTimeout(settle);
-  await skipWizard(page);
+  await skipApps(page);
 }
 
 /** The addresses that want the door, as DOORS of src/api/client.ts. */
@@ -277,24 +283,15 @@ async function firstCard(page, shoot = false) {
   return true;
 }
 
-/** The connection wizard opens by itself on a fresh service: scene 00 shoots it; any scene that still meets it
- * skips every step, which never changes the runner's programs. */
-async function skipWizard(page, shots = null) {
-  const wizard = page.getByRole("dialog", { name: t("connections.wizard.title") });
-  if (!(await wizard.isVisible().catch(() => false))) return false;
-  for (let step = 1; step <= 4; step++) {
-    await page.waitForTimeout(500);
-    if (shots) await shot(page, `${shots}-${step}`);
-    for (const name of ["connections.wizard.skip", "connections.wizard.next", "connections.wizard.close"]) {
-      const button = wizard.getByRole("button", { name: t(name), exact: true });
-      if (await button.isVisible().catch(() => false)) {
-        await button.click();
-        break;
-      }
-    }
-    if (!(await wizard.isVisible().catch(() => false))) return true;
-  }
-  throw new Error("the connection wizard did not close");
+/** «Где пользоваться amemo» opens by itself on a fresh service: scene 00 shoots it. Any scene that still meets it
+ * leaves it for later, which never changes the programs of the runner. */
+async function skipApps(page, scene = null) {
+  const step = page.getByRole("dialog", { name: t("apps.first.title"), exact: true });
+  if (!(await step.isVisible().catch(() => false))) return false;
+  if (scene) await shot(page, scene);
+  await step.locator(".modal__foot button").click();
+  await step.waitFor({ state: "detached" });
+  return true;
 }
 
 const anchor = (b, p) =>
@@ -766,19 +763,20 @@ async function storageShift(page) {
         sectionWidth: section?.getBoundingClientRect().width ?? null,
       };
     });
-  // «О кристалле» leads to the crystal's details, packs and backups (the page /base): without the line the step fails
-  const about = body.getByRole("link", { name: t("nav.base"), exact: true });
-  if (!(await about.count())) throw new Error("Настройки → Кристаллы: нет строки «О кристалле»");
-  const summary = body.locator("details > summary, .uifold__trigger").first();
+  // «Служебные сведения» leads to the page of the base. The first crystal opens another settings page.
+  const about = body.getByRole("link", { name: t("settings.storage_about"), exact: true });
+  if (!(await about.count())) throw new Error("Настройки → Кристаллы: нет строки «Служебные сведения»");
+  const summary = body.locator('[data-to^="storage/c-"]').first();
   if (!(await summary.count())) throw new Error("Настройки → Кристаллы: нет раскрываемого раздела");
   const before = await measure();
+  const label = (await summary.textContent())?.trim();
   await summary.click();
   await idle(page);
   await page.waitForTimeout(1000);
   const after = await measure();
   layoutShift.push({
     control: "settings-storage-details",
-    label: ((await summary.textContent()) ?? "").trim(),
+    label,
     before,
     after,
     sectionLeftShift: (after.sectionLeft ?? 0) - (before.sectionLeft ?? 0),
@@ -788,7 +786,7 @@ async function storageShift(page) {
   sameWidth("settings-storage-details", "bodyClientWidth", before.bodyClientWidth, after.bodyClientWidth);
   sameWidth("settings-storage-details", "sectionWidth", before.sectionWidth, after.sectionWidth);
   await shot(page, "12-settings-storage-details");
-  await summary.click();
+  await page.locator(".setpage__back").click();
   await page.waitForTimeout(300);
 }
 
@@ -1242,6 +1240,7 @@ async function fakeTeam(
     return json(route, {
       url: TEAM_URL,
       crystal: { id: teamId(20), name: "Метеостанция" },
+      record_count: 27,
       role: "member",
       label: "Метеостанция",
       device: false,
@@ -1603,8 +1602,24 @@ async function fakeTeam(
 
 async function openStorage(page) {
   await openPlace(page, "storage");
-  await page.locator(".crylist").first().waitFor(); // the projects below have a list of the same look
+  await page.locator('.setwin [data-to^="storage/c-"]').first().waitFor();
   await page.waitForTimeout(400);
+}
+
+async function addCrystal(page, key) {
+  await page
+    .locator(".setpage__acts")
+    .getByRole("button", { name: t("storage.add") })
+    .click();
+  await page.getByRole("menuitem", { name: t(key), exact: true }).click();
+}
+
+async function openCloud(page) {
+  await openStorage(page);
+  await page.locator(`[data-to="storage/c-${teamId(0)}"]`).click();
+  const row = page.locator("[data-team-crystal]");
+  await row.waitFor();
+  return row;
 }
 
 /** The crystal switcher of the page: by its accessible name inside `main` (the first `.crysel__btn` is the author filter
@@ -1622,297 +1637,6 @@ async function openCrystalMenu(page) {
   await page.locator(".crymenu").waitFor();
   await page.waitForTimeout(300);
   return trigger;
-}
-
-/** «Подключения» на образце: строка в каждом состоянии (CI-машина ничего не находит, поэтому строки — подмена
- * GET /connections по контракту Connections). due — мастер открывается сам. */
-function connectionRows() {
-  const base = {
-    problems: [],
-    detail: null,
-    plugin_version: null,
-    plugin_api: null,
-    amemo_version: "0.1.0a19",
-    last_seen: null,
-    actions: [],
-    reason: null,
-    way: null,
-    conflict: null,
-    paste: null,
-    write: null,
-  };
-  const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
-  return [
-    {
-      ...base,
-      id: "claude-code",
-      name: "Claude Code",
-      kind: "agent",
-      installed: true,
-      state: "connected",
-      way: "plugin",
-      plugin_version: "0.1.0a19",
-      plugin_api: 2,
-      last_seen: ago(12),
-      actions: ["check", "disconnect"],
-    },
-    {
-      ...base,
-      id: "cursor",
-      name: "Cursor",
-      kind: "agent",
-      installed: true,
-      state: "not_connected",
-      actions: ["connect"],
-    },
-    {
-      ...base,
-      id: "codex",
-      name: "Codex",
-      kind: "agent",
-      installed: true,
-      state: "broken",
-      way: "command",
-      problems: ["two_servers"],
-      actions: ["fix"],
-      detail: "config.toml: the table mcp_servers.amemo is defined twice (line 41)",
-      conflict: {
-        theirs: '[mcp_servers.amemo]\ncommand = "C:\\\\Tools\\\\amemo\\\\amemo.exe"\nargs = ["mcp"]',
-        ours: '[mcp_servers.amemo]\ncommand = "amemo"\nargs = ["mcp", "--agent", "model:codex"]',
-        hash: "sha256:shown",
-      },
-    },
-    {
-      ...base,
-      id: "claude-desktop",
-      name: "Claude Desktop",
-      kind: "agent",
-      installed: true,
-      state: "never_called",
-      way: "command",
-      actions: ["check"],
-    },
-    { ...base, id: "gemini", name: "Gemini CLI", kind: "agent", installed: false, state: "not_installed" },
-    {
-      ...base,
-      id: "kimi",
-      name: "Kimi Code",
-      kind: "agent",
-      installed: true,
-      state: "manual_entry",
-      detail: "mcp.json: the file has comments — amemo does not edit it; add the amemo entry by hand",
-      paste:
-        '"amemo": {\n  "url": "http://127.0.0.1:8767/mcp",\n  "headers": {\n    "X-Amemo-Agent": "model:kimi"\n  }\n}',
-    },
-    { ...base, id: "opencode", name: "OpenCode", kind: "agent", installed: false, state: "not_installed" },
-    {
-      ...base,
-      id: "chatgpt",
-      name: "ChatGPT",
-      kind: "cloud",
-      installed: true,
-      state: "unavailable",
-      reason: "needs_cloud",
-    },
-    {
-      ...base,
-      id: "claude-web",
-      name: "Claude (claude.ai)",
-      kind: "cloud",
-      installed: true,
-      state: "unavailable",
-      reason: "needs_cloud",
-    },
-  ];
-}
-
-// as the service (connections.with_cloud): the cloud chat rows follow cloud access — off: «needs cloud»; not ready: the
-// address waits; on: not connected until a grant for that chat's host exists, then connected with its right and last use
-const CLOUD_HOSTS = {
-  chatgpt: ["chatgpt.com", "openai.com"],
-  "claude-web": ["claude.ai", "claude.com"],
-};
-function withCloud(programs, cloud, grants) {
-  if (!cloud?.enabled) return programs;
-  return programs.map((p) => {
-    const hosts = CLOUD_HOSTS[p.id];
-    if (!hosts) return p;
-    if (cloud.state !== "on") return { ...p, reason: "address_wait" };
-    const mine = grants.filter((g) => hosts.some((h) => g.host === h || g.host.endsWith(`.${h}`)));
-    const used = mine
-      .map((g) => g.last_used_at)
-      .filter(Boolean)
-      .sort();
-    return {
-      ...p,
-      state: mine.length ? "connected" : "not_connected",
-      reason: null,
-      way: "address",
-      last_seen: used.at(-1) ?? null,
-      write: mine.length ? mine.some((g) => g.write) : null,
-    };
-  });
-}
-
-// as the service (amemo/agents/families.py): places grouped by family, only what is found; two WSL distributions —
-// Claude Code called from «work» and timed out during connection in «Debian»
-const FAMILIES = [
-  ["claude", ["claude-code", "claude-desktop", "claude-web"]],
-  ["chatgpt", ["codex", "chatgpt"]],
-  ["others", ["cursor", "vscode", "opencode", "gemini", "kimi"]],
-];
-const PLACE = {
-  program: null,
-  kind: "local",
-  where: null,
-  outside: false,
-  does: "settings",
-  action: null,
-  menu: [],
-  reason: null,
-  detail: null,
-  last_seen: null,
-  write: null,
-  grants: [],
-  conflict: null,
-  step: null,
-  note: null,
-};
-function placeOf(r) {
-  const at = { ...PLACE, id: r.id, program: r.id, name: r.name, last_seen: r.last_seen };
-  if (r.id === "claude-code") Object.assign(at, { does: "plugin", where: "Windows" });
-  if (r.kind === "cloud") {
-    Object.assign(at, { kind: "site", outside: true, does: "address", write: r.write });
-    if (r.state === "connected")
-      return { ...at, state: r.last_seen ? "connected" : "waiting", menu: ["crystals", "disconnect"] };
-    if (r.reason === "address_wait") return { ...at, state: "connecting", reason: r.reason };
-    return { ...at, state: "not_connected", action: "connect" };
-  }
-  if (r.conflict)
-    return { ...at, state: "choose", action: "choose", reason: "two_servers", conflict: r.conflict };
-  if (r.state === "manual_entry") {
-    const step = { kind: "paste", text: r.paste, file: "C:\\Users\\me\\.kimi-code\\mcp.json" };
-    return { ...at, state: "step", action: "show", reason: "by_hand", step };
-  }
-  if (r.state === "not_connected") return { ...at, state: "not_connected", action: "connect" };
-  const menu = ["check", "crystals", "disconnect"].filter((x) => x === "crystals" || r.actions.includes(x));
-  if (r.state === "old_version" && r.way === "upload")
-    return { ...at, state: "failed", reason: "old_plugin", menu };
-  return { ...at, state: r.state === "connected" || r.last_seen ? "connected" : "waiting", menu };
-}
-function wslPlaces() {
-  const at = { ...PLACE, program: "claude-code", kind: "wsl", name: "Claude Code" };
-  const exe = "C:\\Program Files\\amemo\\amemo.exe";
-  const run = `"$(wslpath '${exe}')" mcp --agent model:claude-code --place wsl:Debian`;
-  const text = `claude mcp add --transport stdio --scope user amemo -- ${run}`;
-  const step = { kind: "command", text, file: null };
-  const left = { state: "step", action: "show", menu: ["look"], does: "command", step, reason: "timeout" };
-  const called = { state: "connected", last_seen: new Date(Date.now() - 60 * 60_000).toISOString() };
-  return [
-    { ...at, id: "claude-code@wsl:Debian", where: "Debian", ...left, detail: "WSL timed out" },
-    { ...at, id: "claude-code@wsl:work", where: "work", ...called, menu: ["look", "crystals", "disconnect"] },
-  ];
-}
-function familiesOf(programs) {
-  const found = programs.filter((p) => p.installed);
-  const places = (id) => [
-    ...found.filter((p) => p.id === id).map(placeOf),
-    ...(id === "claude-code" && found.some((p) => p.id === id) ? wslPlaces() : []),
-  ];
-  return FAMILIES.map(([id, ids]) => ({ id, places: ids.flatMap(places) }))
-    .filter((f) => f.places.length > 0)
-    .map((f) => ({
-      ...f,
-      connected: f.places.filter((p) => p.state === "connected").length,
-      total: f.places.length,
-    }));
-}
-
-async function connectionMocks(
-  page,
-  { due = false, programs = connectionRows(), cloud = null, grants = [] } = {},
-) {
-  const json = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
-  const state = { programs, due, cloud, grants };
-  const summary = () => {
-    const rows = withCloud(state.programs, state.cloud, state.grants);
-    const families = familiesOf(rows);
-    return {
-      amemo_version: "0.1.0a19",
-      plugin_api: 2,
-      min_plugin_api: 2,
-      wizard_due: state.due,
-      autostart: false,
-      checked_at: new Date().toISOString(),
-      programs: rows,
-      families,
-      connect_all: families.flatMap((f) =>
-        f.places
-          .filter((p) => (p.kind === "local" && p.action === "connect") || (p.kind === "wsl" && p.step))
-          .map((p) => p.id),
-      ),
-    };
-  };
-  await page.route(
-    (url) => url.pathname.endsWith("/api/v1/connections"),
-    (route) => route.fulfill(json(summary())),
-  );
-  await page.route(
-    (url) => url.pathname.endsWith("/api/v1/connections/connect"),
-    (route) => {
-      const results = state.programs
-        // as the service does: only rows with something a press can do (connect, fix)
-        .filter(
-          (r) =>
-            r.kind === "agent" &&
-            r.installed &&
-            !r.conflict &&
-            r.actions.some((a) => a === "connect" || a === "fix"),
-        )
-        .map((r) => ({
-          program: r.id,
-          ok: true,
-          changed: true,
-          left: null,
-          error: null,
-          notes: [],
-          code: null,
-          command: null,
-        }));
-      state.programs = state.programs.map((r) =>
-        results.some((x) => x.program === r.id)
-          ? { ...r, state: "never_called", problems: [], detail: null, actions: ["check"] }
-          : r,
-      );
-      return route.fulfill(json({ results, ...summary() }));
-    },
-  );
-  await page.route(
-    (url) => url.pathname.endsWith("/api/v1/connections/wizard"),
-    (route) => {
-      state.due = false;
-      return route.fulfill(json({ wizard_due: false }));
-    },
-  );
-  // доступ из облака (ветка feat/cloud-access): null — 404, шага нет
-  await page.route(
-    (url) => url.pathname.endsWith("/api/v1/cloud-access"),
-    (route) => (state.cloud ? route.fulfill(json(state.cloud)) : route.fulfill({ status: 404, body: "" })),
-  );
-  await page.route(
-    (url) => url.pathname.endsWith("/api/v1/cloud-access/start"),
-    (route) => {
-      state.cloud = {
-        ...state.cloud,
-        enabled: true,
-        state: "needs_sign_in",
-        action_url: "https://login.tailscale.com/a/example",
-        detail: null,
-      };
-      return route.fulfill(json(state.cloud));
-    },
-  );
-  return state;
 }
 
 // --- versions of one record (part 5): the service of the sample does not serve them yet (501), so every route of
@@ -2347,312 +2071,17 @@ const oneText = () => ({
 const VOICE = { silent: "0", quiet: "0.3", loud: "0.85" };
 const scenes = {
   // 00. первый запуск на свежей службе CI: «Ваша Pass Card» до подписи и после (имя и ключ образца — отсюда), потом
-  // мастер подключения: программ нет, доступа из облака нет — он не открывается сам
-  async "00-connection-wizard-quiet"(page) {
+  // «Где пользоваться amemo» с тем, что есть на машине CI; закрыт, шаг больше не открывается сам. Его состояния —
+  // в app-scenes.mjs
+  async "00-first-launch"(page) {
     await page.goto(`${base}/ui/`);
     await page.locator(".shell").waitFor();
     await idle(page);
     await page.waitForTimeout(1500);
     const asked = await firstCard(page, true);
     await page.waitForTimeout(3000);
-    const opened = await page.getByRole("dialog", { name: t("connections.wizard.title") }).count();
-    await shot(page, "00-connection-wizard-quiet", { cardAsked: asked, wizardOpened: opened > 0 });
-    if (opened) await skipWizard(page);
-  },
-  // 39. «Приложения»: строки в каждом состоянии, не найденные раскрыты
-  async "39-connections"(page) {
-    await connectionMocks(page);
-    await openPlace(page, "apps");
-    await page.getByRole("button", { name: t("connections.connect_all") }).waitFor();
-    await page.getByRole("button", { name: /Не найдены/ }).click();
-    await page.waitForTimeout(600);
-    await shot(page, "39-connections");
-    await page.locator(".setview__body").evaluate((el) => {
-      el.scrollTop = el.scrollHeight;
-    });
-    await page.waitForTimeout(400);
-    await shot(page, "39-connections-end");
-    // «Отключить» from the row menu asks first: the row of a connected program has the menu, the dialog says
-    // that only amemo's own entries go and the file copy stays
-    const more = page.getByRole("button", { name: `${t("record.more")}: Claude Code` });
-    await more.scrollIntoViewIfNeeded();
-    await more.click();
-    await page.getByRole("menuitem", { name: t("connections.disconnect.menu") }).click();
-    const leave = page.getByRole("dialog", {
-      name: t("connections.disconnect.title").replace("{{name}}", "Claude Code"),
-    });
-    await leave.waitFor();
-    await page.waitForTimeout(400);
-    await shot(page, "39-connections-disconnect");
-    await leave.getByRole("button", { name: t("connections.disconnect.cancel") }).click();
-    await leave.waitFor({ state: "detached" });
-  },
-  // 39. мастер: найденные программы → облако «выключено» → «войдите в браузере» → «разрешите» → адрес готов и
-  // «Подключить чат» → итог «облачным чатам открыт доступ»
-  async "39-connection-wizard"(page) {
-    const state = await connectionMocks(page, {
-      due: true,
-      cloud: {
-        enabled: false,
-        state: "off",
-        address: null,
-        connector_url: null,
-        action_url: null,
-        detail: null,
-        grants: 0,
-        window_until: null,
-        one_button: true,
-        own_address: false,
-        cloud_port: 8768,
-      },
-    });
-    await page.goto(`${base}/ui/`);
-    await page.locator(".shell").waitFor();
-    const wizard = page.getByRole("dialog", { name: t("connections.wizard.title") });
-    await wizard.waitFor();
-    await page.waitForTimeout(500);
-    await shot(page, "39-connection-wizard-1-programs");
-    await wizard.getByRole("button", { name: t("connections.wizard.accept"), exact: true }).click();
-    await wizard.getByText(t("connections.wizard.cloud")).waitFor();
-    await page.waitForTimeout(400);
-    await shot(page, "39-connection-wizard-2-cloud-off");
-    await wizard.getByRole("button", { name: t("connections.wizard.accept"), exact: true }).click();
-    await wizard.getByText(t("connections.wizard.cloud_needs_sign_in")).waitFor();
-    await page.waitForTimeout(400);
-    await shot(page, "39-connection-wizard-3-cloud-sign-in");
-    state.cloud = {
-      ...state.cloud,
-      state: "needs_approval",
-      action_url: "https://login.tailscale.com/f/funnel",
-    };
-    await wizard.getByText(t("connections.wizard.cloud_needs_approval")).waitFor();
-    await page.waitForTimeout(400);
-    await shot(page, "39-connection-wizard-4-cloud-approve");
-    state.cloud = {
-      ...state.cloud,
-      detail: "the permission has not reached this computer: the Tailscale policy may not cover it",
-    };
-    await wizard.getByRole("button", { name: t("cloud.policy"), exact: true }).waitFor();
-    await page.waitForTimeout(400);
-    await shot(page, "39-connection-wizard-4-not-covered");
-    const ready = "https://amemo.tail0c0ffee.ts.net";
-    state.cloud = {
-      ...state.cloud,
-      state: "on",
-      action_url: null,
-      detail: null,
-      address: ready,
-      connector_url: `${ready}/mcp`,
-    };
-    await wizard.getByText(t("connections.wizard.cloud_on")).waitFor();
-    await page.waitForTimeout(400);
-    await shot(page, "39-connection-wizard-5-cloud-ready");
-    await wizard.getByRole("button", { name: t("connections.wizard.next"), exact: true }).click();
-    await wizard.getByRole("button", { name: t("connections.wizard.close"), exact: true }).waitFor();
-    await page.waitForTimeout(400);
-    await shot(page, "39-connection-wizard-6-summary");
-    await wizard.getByRole("button", { name: t("connections.wizard.close"), exact: true }).click();
-    await wizard.waitFor({ state: "detached" });
-  },
-  // 40. «Подключения», доступ включён: первым — «Claude просит доступ»; блок «Облачные чаты» с приложением, которое
-  // видит не всё и только читает; окно «Доступ для Claude» с правами до нажатия; затем код для страницы входа
-  async "40-connections-cloud"(page) {
-    const soon = new Date(Date.now() + 8 * 60_000).toISOString();
-    const now = new Date().toISOString();
-    const main = "01900000-0000-7000-8000-0000000000aa";
-    await connectionMocks(page, {
-      cloud: {
-        enabled: true,
-        state: "on",
-        address: "https://amemo.example.ts.net",
-        connector_url: "https://amemo.example.ts.net/mcp",
-        action_url: null,
-        detail: null,
-        grants: 1,
-        window_until: soon,
-        one_button: true,
-        own_address: false,
-        cloud_port: 8768,
-      },
-      grants: [{ host: "chatgpt.com", write: false, last_used_at: now }],
-    });
-    await page.route(
-      (url) => url.pathname.endsWith("/api/v1/cloud-access/requests"),
-      (route) =>
-        json(route, {
-          requests: [
-            {
-              id: "01900000-0000-7000-8000-0000000000bb",
-              redirect_host: "claude.ai",
-              client_name: "Claude",
-              known: true,
-              name_unverified: false,
-              client_host: null,
-              created_at: now,
-              expires_at: soon,
-              age_seconds: 20,
-              approved: false,
-            },
-          ],
-          rights: rightsPage(SOME_CRYSTALS, "grant:new"),
-        }),
-    );
-    await page.route(
-      (url) => url.pathname.endsWith("/api/v1/cloud-access/grants"),
-      (route) =>
-        json(route, {
-          grants: [
-            {
-              id: "01900000-0000-7000-8000-0000000000dd",
-              kind: "sign_in",
-              client_name: "ChatGPT",
-              redirect_host: "chatgpt.com",
-              known: true,
-              name_unverified: false,
-              agent: "model:cloud-chatgpt.com-00dd",
-              write: false,
-              crystals: [main],
-              key_tail: null,
-              outside: true,
-              outdated: false,
-              created_at: now,
-              last_used_at: now,
-            },
-          ],
-          restored: [],
-        }),
-    );
-    await page.route(
-      (url) => url.pathname.includes("/api/v1/cloud-access/requests/"),
-      (route) =>
-        json(route, {
-          id: "01900000-0000-7000-8000-0000000000bb",
-          decision: "approved",
-          confirm: "K7M-2QX",
-          scope: "amemo.read amemo.write",
-          crystals: [main, "01900000-0000-7000-8000-0000000000cc"],
-        }),
-    );
-    await fakeAgents(page);
-    await openPlace(page, "apps");
-    const ask = page.locator(".cloud-asks");
-    const look = ask.getByRole("button", { name: `${t("cloud.look")}: Claude`, exact: true });
-    await look.waitFor();
-    await page.waitForTimeout(500);
-    await shot(page, "40-connections-cloud-ask");
-    const block = page.locator(".cloud-set");
-    await block.waitFor();
-    await block.scrollIntoViewIfNeeded();
-    await page.waitForTimeout(500);
-    await shot(page, "40-connections-cloud");
-    await look.click();
-    const dialog = page.getByRole("dialog", { name: t("cloud.access_for", { name: "Claude" }), exact: true });
-    await dialog.waitFor();
-    await page.waitForTimeout(400);
-    await shot(page, "40-connections-cloud-window", { dialog: await box(dialog) });
-    await dialog.getByRole("button", { name: t("cloud.allow"), exact: true }).click();
-    await ask.getByText(t("cloud.never_share")).waitFor();
-    await ask.scrollIntoViewIfNeeded();
-    await page.waitForTimeout(400);
-    await shot(page, "40-connections-cloud-code");
-  },
-  // 50. «Облачные чаты» по шагам одной кнопки: выключено (одна кнопка и фраза о Tailscale) → получаем адрес → вход
-  // → разрешение → проверка из интернета → готово (адрес, «Подключить чат», адрес) →
-  // отказ одной фразой → без помощника: «Свой адрес» раскрыт → разрешение не дошло до этого компьютера
-  async "50-cloud-one-button"(page) {
-    const off = {
-      enabled: false,
-      state: "off",
-      address: null,
-      connector_url: null,
-      action_url: null,
-      detail: null,
-      grants: 0,
-      window_until: null,
-      one_button: true,
-      own_address: false,
-      cloud_port: 8768,
-    };
-    const ready = "https://amemo.tail0c0ffee.ts.net";
-    const steps = [
-      ["1-off", off],
-      ["2-starting", { ...off, enabled: true, state: "starting" }],
-      [
-        "3-sign-in",
-        {
-          ...off,
-          enabled: true,
-          state: "needs_sign_in",
-          action_url: "https://login.tailscale.com/a/example",
-        },
-      ],
-      [
-        "4-approve",
-        {
-          ...off,
-          enabled: true,
-          state: "needs_approval",
-          action_url: "https://login.tailscale.com/f/funnel",
-        },
-      ],
-      [
-        "5-checking",
-        {
-          ...off,
-          enabled: true,
-          state: "starting",
-          address: ready,
-          connector_url: `${ready}/mcp`,
-          detail: "checking the address from the internet",
-        },
-      ],
-      ["6-on", { ...off, enabled: true, state: "on", address: ready, connector_url: `${ready}/mcp` }],
-      [
-        "7-failed",
-        { ...off, detail: "this tailnet does not allow public addresses: its admin must turn on Funnel" },
-      ],
-      ["8-no-helper", { ...off, one_button: false }],
-      [
-        "10-on-error",
-        {
-          ...off,
-          enabled: true,
-          state: "error",
-          address: ready,
-          connector_url: `${ready}/mcp`,
-          detail: "the public address stopped working: amemo is trying again",
-        },
-      ],
-      [
-        "11-own-address-saved",
-        {
-          ...off,
-          address: "https://amemo.example.org",
-          connector_url: "https://amemo.example.org/mcp",
-          own_address: true,
-        },
-      ],
-      [
-        "13-not-covered",
-        {
-          ...off,
-          enabled: true,
-          state: "needs_approval",
-          action_url: "https://login.tailscale.com/f/funnel",
-          detail: "the permission has not reached this computer: the Tailscale policy may not cover it",
-        },
-      ],
-    ];
-    const state = await connectionMocks(page, { cloud: off });
-    for (const [name, cloud] of steps) {
-      state.cloud = cloud;
-      await openPlace(page, "apps");
-      const block = page.locator(".cloud-set");
-      await block.waitFor();
-      await block.scrollIntoViewIfNeeded();
-      await page.waitForTimeout(400);
-      await shot(page, `50-cloud-${name}`);
-    }
+    const opened = await skipApps(page, "00-first-apps");
+    await shot(page, "00-first-launch", { cardAsked: asked, appsOpened: opened });
   },
   // 1. главная — пустое поле записи
   async "01-capture-empty"(page) {
@@ -3463,35 +2892,30 @@ const scenes = {
   async "34-crystal-settings"(page) {
     await ensureCrystals(page);
     await openStorage(page);
-    const list = page.locator(".crylist").first();
-    await list.waitFor();
-    await page.waitForTimeout(400);
     await shot(page, "34-crystals-list");
-    const obsidian = page.locator(".cryrow__item").filter({ hasText: "Obsidian" });
-    if (!phone) {
-      await obsidian.getByRole("button", { name: t("crystals.merge") }).hover();
-      await page.locator(".icontip").waitFor();
-      await shot(page, "34-crystals-merge-tip", { tip: await box(page.locator(".icontip")) });
-      await page.mouse.move(0, 0);
-    }
-    await page.getByRole("button", { name: t("crystals.create") }).click();
-    // the pointer leaves the row: an open tooltip would take the first Escape for itself
-    await page.mouse.move(0, 0);
+    await addCrystal(page, "storage.new");
     const field = page.locator(".cryrow__field");
     await field.fill("Чтение");
     await shot(page, "34-crystals-create");
     await field.fill("obsidian");
-    await page.locator(".cryrow__error").waitFor();
-    await shot(page, "34-crystals-taken", { error: await box(page.locator(".cryrow__error")) });
+    const fault = page.locator(".setfault").first();
+    await fault.waitFor();
+    await shot(page, "34-crystals-taken", { error: await box(fault) });
     await field.press("Escape");
-    await field.waitFor({ state: "detached" });
-    await obsidian.getByRole("button", { name: t("crystals.rename") }).click();
-    await page.mouse.move(0, 0);
-    await page.locator(".cryrow__field").fill("Obsidian · заметки");
+    const discard = page.getByRole("dialog", { name: t("storage.new") });
+    await discard.getByText(t("storage.discard"), { exact: true }).waitFor();
+    await shot(page, "34-crystals-discard");
+    await discard
+      .getByRole("button", { name: t("storage.close"), exact: true })
+      .last()
+      .click();
+    await page.locator(".setwin").getByRole("button", { name: "Obsidian", exact: true }).click();
+    await field.waitFor();
+    await shot(page, "34-crystals-own");
+    await field.fill("Obsidian · заметки");
     await shot(page, "34-crystals-rename");
-    await page.locator(".cryrow__field").press("Escape");
-    await page.locator(".cryrow__field").waitFor({ state: "detached" });
-    await obsidian.getByRole("button", { name: t("crystals.merge") }).click();
+    await field.press("Escape");
+    await page.getByRole("button", { name: t("storage.choose"), exact: true }).click();
     await page.locator(".crymerge").waitFor();
     await page.waitForTimeout(300);
     await shot(page, "34-crystals-merge-dialog", { dialog: await box(page.locator(".crymerge")) });
@@ -3539,7 +2963,7 @@ const scenes = {
   async "36-crystal-migration-sources"(page) {
     await ensureCrystals(page);
     await openStorage(page);
-    await page.getByRole("button", { name: t("migrate.entry") }).click();
+    await addCrystal(page, "migrate.entry");
     const apps = page.getByRole("radiogroup", { name: t("migrate.app_label") });
     await apps.waitFor();
     await apps.locator(".uiradio", { hasText: "Notion" }).click();
@@ -3569,7 +2993,7 @@ const scenes = {
   async "36-crystal-migration"(page) {
     await ensureCrystals(page);
     await openStorage(page);
-    await page.getByRole("button", { name: t("migrate.entry") }).click();
+    await addCrystal(page, "migrate.entry");
     await page.locator(".migr").waitFor();
     await page.waitForTimeout(300);
     await shot(page, "36-migration-source");
@@ -3693,7 +3117,7 @@ const scenes = {
     await fakeTeam(page, { states: [] });
     await openStorage(page);
     await shot(page, "40-team-entry");
-    await page.getByRole("button", { name: t("team.connect"), exact: true }).click();
+    await addCrystal(page, "storage.connect");
     const dialog = page.getByRole("dialog", { name: t("team.connect_title") });
     await dialog.waitFor();
     await shot(page, "40-team-connect-empty");
@@ -3767,11 +3191,14 @@ const scenes = {
     const dialog = page.getByRole("dialog", { name: t("team.connect_title") });
     const press = (key) => dialog.getByRole("button", { name: t(key), exact: true });
     const follow = async (link) => {
-      await page.getByRole("button", { name: t("team.connect"), exact: true }).click();
+      await addCrystal(page, "storage.connect");
       await dialog.getByLabel(t("team.link")).fill(link);
     };
     const leave = async () => {
       await page.keyboard.press("Escape");
+      const guard = dialog.getByText(t("storage.lose_text"), { exact: true });
+      await Promise.race([dialog.waitFor({ state: "detached" }), guard.waitFor()]);
+      if (await guard.isVisible()) await dialog.getByText(t("storage.close"), { exact: true }).click();
       await dialog.waitFor({ state: "detached" });
     };
     const second = { v: 1, uid: "u", name: "Анна", crystals: [{}, {}] };
@@ -3825,23 +3252,16 @@ const scenes = {
   async "41-team-states"(page) {
     await fakeTeam(page, { states: STATES });
     await openStorage(page);
-    await page.locator("[data-team-crystal]").first().waitFor();
-    await shot(page, "41-team-list", {
-      rows: await page.locator("[data-team-crystal]").count(),
-      states: await page
-        .locator(".teamstate")
-        .evaluateAll((els) => els.map((e) => e.getAttribute("data-state"))),
-    });
+    await shot(page, "41-team-list");
+    await page.locator(`[data-to="storage/c-${teamId(0)}"]`).click();
+    await page.locator("[data-team-crystal]").waitFor();
+    await shot(page, "41-team-crystal");
     if (!phone) {
-      await page.locator("[data-team-crystal] .teamstate").nth(2).hover();
+      await page.locator("[data-team-crystal] .teamstate").first().hover();
       await page.locator(".icontip").waitFor();
       await shot(page, "41-team-list-tip", { tip: await page.locator(".icontip").textContent() });
     }
-    await page
-      .locator("[data-team-crystal]")
-      .first()
-      .getByRole("button", { name: /Действия с кристаллом/ })
-      .click();
+    await page.getByRole("button", { name: /Действия с кристаллом/ }).click();
     await page.getByRole("menuitem").first().waitFor();
     await shot(page, "41-team-menu");
     await page.keyboard.press("Escape");
@@ -3866,11 +3286,9 @@ const scenes = {
       (u) => /\/api\/v1\/crystals\/[^/]+\/sync$/.test(u.pathname),
       (route) => json(route, { name: "team", state: "pending" }),
     );
-    await openStorage(page);
-    const row = page.locator("[data-team-crystal]").first();
+    const row = await openCloud(page);
     await row.waitFor();
-    await row.getByRole("button", { name: /Действия с кристаллом/ }).click();
-    await page.getByRole("menuitem", { name: t("team.sync_off") }).click();
+    await row.getByRole("switch", { name: t("team.local_copy") }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByText(t("team.off_removed")).waitFor();
     await shot(page, "42-team-off-confirm");
@@ -3879,9 +3297,8 @@ const scenes = {
     await dialog.getByRole("alert").waitFor();
     await shot(page, "42-team-off-not-sent");
     await dialog.getByRole("button", { name: t("team.cancel") }).click();
-    await row.getByRole("button", { name: /Действия с кристаллом/ }).click();
     // own records go home first: a question of its own, then the one of disconnecting
-    await page.getByRole("menuitem", { name: t("team.disconnect"), exact: true }).click();
+    await row.getByRole("button", { name: t("team.disconnect"), exact: true }).click();
     await dialog.getByText(t("team.off_removed")).waitFor();
     await shot(page, "42-team-home-first");
     await dialog.getByRole("button", { name: t("team.home_stay") }).click();
@@ -4253,16 +3670,12 @@ const scenes = {
   async "53-cloud-actions"(page) {
     const ref = await find("Проверить крепление мачты");
     await fakeTeam(page, { states: [{ state: "in_sync", rejected: 2 }, { state: "waiting" }] });
-    await openStorage(page);
+    await openCloud(page);
     await page.locator(".teamrow__rejected").first().waitFor();
     await shot(page, "53-cloud-rejected", {
       rejected: await page.locator(".teamrow__rejected").first().textContent(),
     });
-    await page
-      .locator("[data-team-crystal]")
-      .first()
-      .getByRole("button", { name: /Действия с кристаллом/ })
-      .click();
+    await page.getByRole("button", { name: /Действия с кристаллом/ }).click();
     const rename = page.getByRole("menuitem", { name: t("crystals.rename") });
     await rename.waitFor();
     await shot(page, "53-cloud-menu");
@@ -4455,8 +3868,7 @@ const scenes = {
         });
       },
     );
-    await openStorage(page);
-    const row = page.locator("[data-team-crystal]").first();
+    const row = await openCloud(page);
     await row.locator(".vsum").waitFor();
     await shot(page, "65-versions-summary-line");
     await row.getByRole("button", { name: t("versions.summary.open") }).click();
@@ -4516,10 +3928,8 @@ const scenes = {
   },
   async "46-team-section"(page) {
     await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }] });
-    await openStorage(page);
-    const row = page.locator("[data-team-crystal]").first();
-    await row.waitFor();
-    await row.getByRole("button", { name: t("team.team_open") }).click();
+    const row = await openCloud(page);
+    await row.getByRole("button", { name: t("storage.members") }).click();
     await page.locator(".teamsec").getByText(t("team.section.log")).waitFor();
     await page.waitForTimeout(500);
     await shot(page, "46-team-section");
@@ -4527,24 +3937,26 @@ const scenes = {
       .locator(".teamsec")
       .getByRole("button", { name: t("team.section.invite"), exact: true })
       .click();
-    await page.locator(".teammade").first().waitFor();
-    await page.locator(".teammade").first().scrollIntoViewIfNeeded();
-    await page.waitForTimeout(300);
+    const invite = page.getByRole("dialog", { name: t("team.section.invite") });
+    await shot(page, "46-team-invite");
+    await invite.getByRole("button", { name: t("team.section.create_link") }).click();
+    await invite.locator(".teammade__value").waitFor();
     await shot(page, "46-team-invite-made");
-    await page
-      .locator(".teamsec")
-      .getByRole("button", { name: t("team.section.remove") })
-      .first()
+    await invite.getByRole("button", { name: t("team.section.finish") }).click();
+    await shot(page, "46-team-invite-close");
+    await invite
+      .getByRole("button", { name: t("window.close") })
+      .last()
       .click();
+    await page.getByRole("button", { name: t("team.section.member_menu", { name: "Борис Ким" }) }).click();
+    await page.getByRole("menuitem", { name: t("team.section.remove"), exact: true }).click();
     await page.getByRole("alertdialog").waitFor();
     await shot(page, "46-team-remove-confirm");
   },
   async "47-team-member"(page) {
     await fakeTeam(page, { states: [{ state: "in_sync", role: "member" }] });
-    await openStorage(page);
-    const row = page.locator("[data-team-crystal]").first();
-    await row.waitFor();
-    await row.getByRole("button", { name: t("team.team_open") }).click();
+    const row = await openCloud(page);
+    await row.getByRole("button", { name: t("storage.members") }).click();
     await page
       .locator(".teamsec")
       .getByRole("button", { name: t("team.section.computers_there") })
@@ -4597,7 +4009,7 @@ const scenes = {
       sections: await page.locator(".setview__sec").allTextContents(),
     });
   },
-  // 90. «Кто приглашает»: «Приглашают: все», «приглашение: Борис» у каждого, «Токен для агента» показан один раз
+  // 90. «Кто приглашает»: «Приглашают: все», «приглашение: Борис» у каждого, ключ агента виден один раз
   async "90-team-invites"(page) {
     await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }], passOn: true, chain: true });
     await page.route(
@@ -4616,42 +4028,34 @@ const scenes = {
             )
           : route.fallback(),
     );
-    await openStorage(page);
-    const row = page.locator("[data-team-crystal]").first();
-    await row.waitFor();
-    await row.getByRole("button", { name: t("team.team_open") }).click();
+    const row = await openCloud(page);
+    await row.getByRole("button", { name: t("storage.members") }).click();
     await page
       .locator(".teamsec")
-      .getByRole("button", { name: new RegExp(`${t("team.section.who_invites")}$`) })
+      .getByRole("switch", { name: t("team.section.who_invites") })
       .waitFor();
     await page.waitForTimeout(500);
     await shot(page, "90-team-invites");
-    await page
-      .locator(".teamsec")
-      .getByRole("button", { name: new RegExp(t("team.section.ai_token")) })
-      .click();
-    await page.getByRole("option", { name: "Claude" }).click();
-    await page.locator(".teammade").first().waitFor();
-    await page.locator(".teammade").first().scrollIntoViewIfNeeded();
+    const agents = page.getByRole("group", { name: t("team.section.agents") });
+    await agents.getByRole("button", { name: t("team.section.create") }).click();
+    const access = page.getByRole("dialog", { name: t("team.section.agent_access") });
+    await access.getByRole("textbox", { name: t("team.section.agent_name") }).fill("Claude");
+    await access.getByRole("button", { name: t("team.section.create_key") }).click();
+    await access.locator(".teammade__value").waitFor();
     await page.waitForTimeout(300);
     await shot(page, "90-team-ai-token");
   },
   // 91. «Исключить Бориса?» с галочкой «Вошли за 7 дней: 2» и именами под ней
   async "91-team-remove"(page) {
     await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }], passOn: true, chain: true });
-    await openStorage(page);
-    const row = page.locator("[data-team-crystal]").first();
-    await row.waitFor();
-    await row.getByRole("button", { name: t("team.team_open") }).click();
+    const row = await openCloud(page);
+    await row.getByRole("button", { name: t("storage.members") }).click();
     await page
       .locator(".teamsec")
-      .getByRole("button", { name: new RegExp(`${t("team.section.who_invites")}$`) })
+      .getByRole("switch", { name: t("team.section.who_invites") })
       .waitFor();
-    await page
-      .locator(".teamsec")
-      .getByRole("button", { name: t("team.section.remove"), exact: true })
-      .first()
-      .click();
+    await page.getByRole("button", { name: t("team.section.member_menu", { name: "Борис Ким" }) }).click();
+    await page.getByRole("menuitem", { name: t("team.section.remove"), exact: true }).click();
     const dialog = page.getByRole("alertdialog");
     await dialog.waitFor();
     await dialog.getByText(t("team.section.chain").replace("{{count}}", "2")).waitFor();
@@ -4926,7 +4330,7 @@ const scenes = {
         route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ projects }) }),
     );
     await openStorage(page);
-    const block = page.locator(".crystals-set__projects");
+    const block = page.getByRole("list", { name: t("crystals.projects_title") });
     await block.waitFor();
     await block.scrollIntoViewIfNeeded();
     await page.waitForTimeout(400);
@@ -5687,19 +5091,14 @@ const scenes = {
   },
   async "78-ontology-wizard"(page) {
     await openStorage(page);
-    await page
-      .locator(".cryrow__item")
-      .first()
-      .getByRole("button", { name: t("ontology.add") })
-      .click();
+    await page.locator('[data-to^="storage/c-"]').first().click();
+    await page.getByRole("button", { name: t("storage.scheme") }).click();
+    await page.getByText(t("storage.now_kinds"), { exact: true }).waitFor();
+    await shot(page, "78-kinds-file");
+    await page.getByRole("button", { name: t("storage.add"), exact: true }).click();
     const wizard = page.getByRole("region", { name: t("ontology.title") });
     await wizard.getByRole("radio", { name: t("ontology.library") }).waitFor();
     await shot(page, "78-ontology-wizard");
-    await wizard.getByRole("button", { name: t("ontology.advanced") }).click();
-    await wizard.getByText(t("ontology.import"), { exact: true }).click();
-    await wizard.getByRole("button", { name: t("ontology.file") }).waitFor();
-    await wizard.getByText(t("ontology.question")).scrollIntoViewIfNeeded();
-    await shot(page, "78-ontology-wizard-more");
   },
   // 79b. виды записей словами: карточка перед работой, предложение онтолога — превью мастера с одной кнопкой; ответ,
   // который не похож на схему, — «Не получилось» и «Изменить описание».
@@ -6277,7 +5676,11 @@ const scenes = {
     await openKinds(page, NAMES[0]);
     await shot(page, "69-kinds-admin");
     // вид с записями: подтверждение; «Отмена» — список не меняется
-    await page.getByRole("switch", { name: /^Решение:/ }).click({ force: true });
+    await page.getByRole("combobox", { name: t("storage.kinds") }).fill("Решение");
+    await page
+      .getByRole("option", { name: /Решение/ })
+      .first()
+      .click();
     await page.getByRole("alertdialog").waitFor();
     await shot(page, "69-kinds-confirm");
     await page
@@ -6295,31 +5698,25 @@ const scenes = {
     await openKinds(page, null);
     await shot(page, "69-kinds-personal");
   },
-  // 70. «Имя» в профиле пишет имя человека в службу (PATCH /identity): им подписана история его записи; в конце
-  // сцены имя возвращается прежним, чтобы другие сцены видели образец как есть
+  // 70. Имя меняется прямо на карточке. До подписи её не получает ни один кристалл.
   async "70-profile-name"(page) {
     await openPlace(page, "profile");
-    const field = page
+    await page
       .locator(".setwin")
-      .getByRole("textbox", { name: t("settings.displayName"), exact: true });
-    await field.waitFor();
-    const before = await field.inputValue();
+      .getByRole("button", { name: t("people.card.edit"), exact: true })
+      .click();
+    const card = page.getByRole("dialog", { name: t("people.card.title"), exact: true });
+    const field = card.getByRole("textbox", { name: t("settings.displayName"), exact: true });
     await field.fill("Анна Белова");
-    await field.press("Enter");
-    await page.locator(".setwin .setvalue").getByText("Анна Белова").waitFor();
     await shot(page, "70-profile-name");
-    // a record of the person: the grey line under its title shows the new name
-    const { items } = await (await page.request.get(`${base}/api/v1/records?author=mine&limit=1`)).json();
-    if (items?.[0]) {
-      await open(page, `/ui/atom/${encodeURIComponent(items[0].ref)}`, 2000);
-      const line = page.locator(".rec__meta").getByText("Анна Белова").first();
-      await line.waitFor();
-      await shot(page, "70-profile-name-record", { line: await box(line) });
-      await openPlace(page, "profile");
-    }
-    await field.fill(before);
-    await field.press("Enter");
-    await page.locator(".setwin .setvalue").getByText(before).waitFor();
+  },
+  async "75-bundle-export"(page) {
+    await page.route("**/api/v1/bundles/count", (route) =>
+      json(route, { records: 155, private: 2, outdated: 14 }),
+    );
+    await openPlace(page, "storage/export");
+    await page.getByRole("button", { name: t("transfer.include") }).waitFor();
+    await shot(page, "75-bundle-export");
   },
   // 75. импорт в выбранный кристалл (POST /bundles/import с crystal): заметка Markdown, выбор кристалла, пробный
   // импорт и итог с именем кристалла
@@ -6329,20 +5726,17 @@ const scenes = {
     const note = join(mkdtempSync(join(tmpdir(), "amemo-import-")), "Обход мачты.md");
     writeFileSync(note, "# Обход мачты\n\nРастяжки подтянуты после ветра, крепления целы.\n");
     await openStorage(page);
-    // «Импорт и экспорт» opens under one line of the crystals section
-    await page.getByRole("button", { name: t("settings.s_bundles") }).click();
-    await page.getByRole("tab", { name: t("bundles.tab_import") }).click();
-    const flow = page.locator(".bimport");
+    await page.getByRole("button", { name: t("settings.from_file") }).click();
+    const flow = page.locator(".transfer, .transfer__drop");
     await flow.locator("input[type=file]").setInputFiles(note);
     // the app's select: a button named «<value> <label>», its entries in the .crymenu list
-    const select = flow.getByRole("button", { name: new RegExp(`${t("bundles.crystal")}$`) });
+    const select = flow.getByRole("button", { name: new RegExp(`${t("transfer.into")}$`) });
     await select.waitFor();
     await select.click();
     await page.locator(".crymenu").getByRole("option", { name: target, exact: true }).click();
     await select.scrollIntoViewIfNeeded();
     await shot(page, "75-bundle-import-crystal", { flow: await box(flow) });
-    await flow.getByRole("button", { name: t("bundles.dry") }).click();
-    await flow.getByRole("button", { name: t("bundles.import") }).click();
+    await flow.getByRole("button", { name: t("transfer.add").replace("{{n}}", "1") }).click();
     const done = flow.locator(".bdone");
     await done.waitFor();
     await done.scrollIntoViewIfNeeded();
@@ -6371,7 +5765,7 @@ const scenes = {
       },
     );
     await openStorage(page);
-    await page.getByRole("button", { name: t("migrate.entry") }).click();
+    await addCrystal(page, "migrate.entry");
     const path = page.getByLabel(t("migrate.folder"), { exact: true });
     await path.fill(vault);
     await path.press("Enter");
@@ -6393,40 +5787,39 @@ const scenes = {
   async "73-projects-bind"(page) {
     const folder = mkdtempSync(join(tmpdir(), "amemo-project-"));
     mkdirSync(join(folder, ".git"));
-    const made = await ensureCrystals(page);
-    await openStorage(page);
+    const [first, second] = Object.values(await ensureCrystals(page));
+    const folders = (id) => openPlace(page, `storage/c-${id}/folders`);
     const block = page.locator(".crystals-set__projects");
-    await block.waitFor();
-    await block.getByRole("button", { name: t("crystals.project_bind") }).click();
-    const form = block.getByRole("form", { name: t("crystals.project_bind") });
-    await form.waitFor();
-    await form.scrollIntoViewIfNeeded();
+    const form = page.getByRole("form", { name: t("storage.folder_window") });
+    const add = async (id) => {
+      await folders(id);
+      await page
+        .locator(".setwin")
+        .getByRole("button", { name: /^Добавить/ })
+        .click();
+      await form.getByRole("textbox", { name: t("storage.folder_label") }).fill(folder);
+    };
+    await add(first.id);
     await shot(page, "73-projects-bind-form", { form: await box(form) });
-    await form.getByRole("textbox", { name: t("crystals.project_folder") }).fill(folder);
-    const [first, second] = Object.values(made);
-    await form.getByRole("button", { name: new RegExp(`${t("crystals.project_crystal")}$`) }).click();
-    await page.locator(`.crymenu [role="option"]:has([data-value="${first.id}"])`).click();
     await form.getByRole("button", { name: t("crystals.project_bind_do") }).click();
-    const row = block.locator(".cryrow__item", { hasText: folder });
+    const row = block.locator(".setitem", { hasText: folder });
     await row.waitFor();
-    await page.waitForTimeout(300);
     await shot(page, "73-projects-bound", { block: await box(block) });
-    await block.getByRole("button", { name: t("crystals.project_bind") }).click();
-    await form.getByRole("textbox", { name: t("crystals.project_folder") }).fill(folder);
-    await form.getByRole("button", { name: new RegExp(`${t("crystals.project_crystal")}$`) }).click();
-    await page.locator(`.crymenu [role="option"]:has([data-value="${second.id}"])`).click();
+    await add(second.id);
     await form.getByRole("button", { name: t("crystals.project_bind_do") }).click();
-    await form.locator(".projbind__confirm").waitFor();
+    await form.locator(".setfault").waitFor();
     await shot(page, "73-projects-bind-replace", { form: await box(form) });
     await form.getByRole("button", { name: t("crystals.project_cancel") }).click();
-    await row.getByRole("button", { name: t("crystals.project_unbind") }).click();
-    await row.getByText(t("crystals.project_unbind_confirm")).waitFor();
-    await shot(page, "73-projects-unbind-confirm", { row: await box(row) });
-    await row
-      .getByRole("alert")
-      .getByRole("button", { name: t("crystals.project_unbind") })
+    const guard = page.getByRole("dialog", { name: t("storage.folder_window") });
+    await guard.getByText(t("storage.lose_text"), { exact: true }).waitFor();
+    await shot(page, "73-projects-discard-path", { guard: await box(guard) });
+    await guard
+      .getByRole("button", { name: t("storage.close"), exact: true })
+      .last()
       .click();
-    await block.getByText(t("crystals.project_unbound")).waitFor();
+    await folders(first.id);
+    await row.getByRole("button", { name: t("crystals.project_unbind") }).click();
+    await block.getByRole("button", { name: t("storage.undo") }).waitFor();
     await shot(page, "73-projects-unbound", { block: await box(block) });
   },
   // 72. переезд в приложении для компьютера: рядом с путём — системное окно выбора папки (pick_folder). Окна здесь
@@ -6440,7 +5833,7 @@ const scenes = {
     }, vault);
     await ensureCrystals(page);
     await openStorage(page);
-    await page.getByRole("button", { name: t("migrate.entry") }).click();
+    await addCrystal(page, "migrate.entry");
     const browse = page.getByRole("button", { name: t("migrate.folder_pick") });
     await browse.waitFor();
     await page.waitForTimeout(300);
@@ -6451,7 +5844,7 @@ const scenes = {
     await shot(page, "72-migration-folder-picked");
     await page.locator(".migr__back").click();
   },
-  // 105–106. «Люди» (net-4): раздел настроек со своей строкой и «Знакомы», страница человека по нажатию на строку
+  // 105–106. «Люди» (net-4): раздел настроек со списком людей, страница человека по нажатию на строку
   async "105-people"(page) {
     await openPlace(page, "profile/people");
     const win = page.locator(".setwin");
@@ -6459,7 +5852,7 @@ const scenes = {
     await people.waitFor();
     await page.waitForTimeout(300);
     await shot(page, "105-people", { list: await box(people) });
-    await people.locator(".people__row").last().click();
+    await people.locator(".setitem__name button").last().click();
     await page.locator(".people__page").waitFor();
     await page.waitForTimeout(300);
     await shot(page, "106-person");
@@ -6483,7 +5876,7 @@ const scenes = {
       }),
     );
     await openStorage(page);
-    await page.getByRole("button", { name: t("team.connect"), exact: true }).click();
+    await addCrystal(page, "storage.connect");
     const dialog = page.getByRole("dialog", { name: t("team.connect_title") });
     await dialog
       .getByLabel(t("team.link"))
@@ -6576,10 +5969,8 @@ const scenes = {
         return json(route, { brought, count: 1240 });
       },
     );
-    await openStorage(page);
-    const row = page.locator("[data-team-crystal]").first();
-    await row.waitFor();
-    await row.getByRole("button", { name: t("team.team_open") }).click();
+    const row = await openCloud(page);
+    await row.getByRole("button", { name: t("storage.members") }).click();
     const sw = page.locator(".teamsec").getByRole("switch", { name: /^Чужие Pass Card: / });
     await sw.waitFor();
     await sw.scrollIntoViewIfNeeded();
@@ -6644,17 +6035,16 @@ const scenes = {
         });
       },
     );
-    await openStorage(page);
-    const row = page.locator("[data-team-crystal]").first();
-    await row.waitFor();
-    await row.getByRole("button", { name: t("team.team_open") }).click();
-    const appoint = page.locator(".teamsec").getByRole("button", { name: t("about.make_owner") });
+    const row = await openCloud(page);
+    await row.getByRole("button", { name: t("storage.members") }).click();
+    const appoint = page.getByRole("menuitem", { name: t("about.make_owner") });
     const dialog = page.getByRole("alertdialog", { name: t("about.make_owner") });
     for (const [scene, answer] of [
       ["118-owner-hand-over", to],
       ["118-owner-new-id", { to: null, new: id }],
     ]) {
       to = answer;
+      await page.getByRole("button", { name: t("team.section.member_menu", { name: boris.name }) }).click();
       await appoint.click();
       await dialog.waitFor();
       await page.waitForTimeout(300);
@@ -6673,8 +6063,8 @@ const scenes = {
     await shot(page, "118-owner-signs-elsewhere");
   },
   // 119–121. Права агентов (a20): «Каталист › Кристаллы» с исключениями, открытое меню выбранного кристалла, «Вернуть»
-  // в строке ушедшего к своей группе, строка памяти, которой некуда писать; окно прав программы и окно «Агенты»
-  // кристалла; сорок кристаллов с поиском; сообщение обновления в «Новом»
+  // над окном, когда он ушёл к своей группе, строка памяти, которой некуда писать; окно «Агенты» кристалла;
+  // сорок кристаллов с поиском; сообщение обновления в «Новом». Окно прав программы — в app-scenes.mjs
   async "119-rights-crystals"(page) {
     await fakeRights(page, [
       ["Метеоплощадка", "own"],
@@ -6695,7 +6085,7 @@ const scenes = {
     await page.keyboard.press("Escape");
     await body.getByRole("button", { name: /Дневник$/ }).click();
     await page.getByRole("option", { name: t("rights.service"), exact: true }).click();
-    const back = body.getByRole("button", { name: `${t("rights.undo")}: Дневник` });
+    const back = page.locator(".undo-stack").getByRole("button", { name: t("rights.undo"), exact: true });
     await back.waitFor();
     await shot(page, "119-rights-back", { back: await box(back) });
     await openKeeper(page);
@@ -6703,25 +6093,12 @@ const scenes = {
     await memory.scrollIntoViewIfNeeded();
     await shot(page, "119-rights-memory", { line: await box(memory) });
   },
-  async "119-rights-windows"(page) {
-    await connectionMocks(page);
-    await fakeRights(page, SOME_CRYSTALS, "claude-code");
+  async "119-rights-agents"(page) {
     await fakeAgents(page);
-    await openPlace(page, "apps");
-    const more = page.getByRole("button", { name: `${t("record.more")}: Claude Code`, exact: true });
-    await more.click();
-    await page.getByRole("menuitem", { name: t("settings.s_storage"), exact: true }).click();
-    const name = t("rights.title", { name: "Claude Code" });
-    const rights = page.getByRole("dialog", { name, exact: true });
-    await rights.getByText(t("rights.apart")).first().waitFor();
-    await page.waitForTimeout(300);
-    await shot(page, "119-rights-app", { dialog: await box(rights) });
-    await rights.getByRole("button", { name: t("rights.done"), exact: true }).click();
-    await rights.waitFor({ state: "detached" });
     await openStorage(page);
-    const row = page.locator(".cryrow__item").first();
-    await row.getByRole("button", { name: t("rights.agents"), exact: true }).click();
-    const agents = page.getByRole("dialog", { name: new RegExp(`^${t("rights.agents")} · `) });
+    await page.locator('[data-to^="storage/c-"]').first().click();
+    await page.getByRole("button", { name: t("storage.agents"), exact: true }).click();
+    const agents = page.getByRole("region", { name: t("storage.agents"), exact: true });
     await agents.getByText(t("rights.others")).first().waitFor();
     await page.waitForTimeout(300);
     await shot(page, "119-rights-agents", { dialog: await box(agents) });
@@ -6774,11 +6151,18 @@ const scenes = {
     await withDoor(page);
     await openPlace(page, "profile");
     const win = page.locator(".setwin");
+    const make = win.getByRole("button", { name: t("identity.make"), exact: true });
     const row = win.locator(".settings__row", { hasText: t("identity.key") });
-    await row.waitFor();
-    const make = row.getByRole("button", { name: t("identity.make"), exact: true });
+    await row.or(make).first().waitFor();
     if (await make.isVisible()) {
+      await shot(page, "80-profile-none");
       await make.click();
+      const card = page.getByRole("dialog", { name: t("people.card.title"), exact: true });
+      await card.getByRole("button", { name: t("people.card.sign"), exact: true }).click();
+      const done = card.getByRole("button", { name: t("people.card.done"), exact: true });
+      await done.waitFor({ timeout: 60_000 });
+      await shot(page, "80-profile-signed");
+      await done.click();
       await make.waitFor({ state: "detached", timeout: 60_000 });
     }
     await row.scrollIntoViewIfNeeded();
@@ -6816,13 +6200,13 @@ const scenes = {
     await openPlace(page, "profile");
     const row = page.locator(".setwin .settings__row", { hasText: t("identity.key") });
     await row.getByRole("button", { name: t("identity.menu"), exact: true }).click();
-    await page.getByRole("menuitem", { name: t("identity.words"), exact: true }).click();
+    await page.getByRole("menuitem", { name: t("identity.words_menu"), exact: true }).click();
     const dialog = page.locator(".modal__in");
     await dialog.getByLabel(t("identity.password"), { exact: true }).fill(KEY_PASSWORD);
     await dialog.getByRole("button", { name: t("identity.next"), exact: true }).click();
-    await dialog.getByText(t("identity.words_write")).waitFor({ timeout: 60_000 });
+    await dialog.getByText(t("identity.words_number"), { exact: true }).waitFor({ timeout: 60_000 });
     await shot(page, "82-key-words", { dialog: await box(dialog) });
-    await dialog.getByRole("button", { name: t("identity.next"), exact: true }).click();
+    await dialog.getByRole("button", { name: t("identity.written"), exact: true }).click();
     await dialog.locator("input").first().waitFor();
     await shot(page, "82-key-words-check", { dialog: await box(dialog) });
     await dialog.getByRole("button", { name: t("identity.cancel"), exact: true }).click();
@@ -6898,8 +6282,9 @@ const scenes = {
     await open(page, "/ui/");
     await labCrystal(page);
     await openStorage(page);
-    const row = page.locator(".cryrow__item").filter({ hasText: LAB });
-    await row.getByRole("button", { name: t("ontology.add") }).click();
+    await page.locator(".setwin").getByRole("button", { name: LAB, exact: true }).click();
+    await page.getByRole("button", { name: t("storage.scheme") }).click();
+    await page.getByRole("button", { name: t("storage.add"), exact: true }).click();
     const wizard = page.getByRole("region", { name: t("ontology.title") });
     await wizard.waitFor();
     await wizard.getByText(t("ontology.project"), { exact: true }).click();
@@ -7388,7 +6773,6 @@ async function openReport(panel) {
   return report;
 }
 
-const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
 /** Свои и облачные кристаллы, один не как все: для окна входа и для окна программы. */
 const SOME_CRYSTALS = [
   ["Метеоплощадка", "own"],
@@ -7439,7 +6823,7 @@ async function fakeRights(page, rows, who) {
   );
 }
 
-/** Агенты образца: программа, приложение, которое вошло (сцена 40), и ключ — у «Приложений» и у строки кристалла. */
+/** Агенты образца: программа, приложение, которое вошло, и ключ — у строки кристалла. */
 async function fakeAgents(page) {
   const since = "2026-12-20T10:00:00Z";
   const agents = [
@@ -7696,11 +7080,13 @@ async function labCrystal(page) {
 /** Open the kinds of the named crystal, or the first one when no name is given. */
 async function openKinds(page, name) {
   await openStorage(page);
-  const row = name
-    ? page.locator(".cryrow__item").filter({ hasText: name })
-    : page.locator(".cryrow__item").first();
-  await row.getByRole("button", { name: t("teamwork.kinds.title") }).click();
-  await page.locator(".tw-kinds").waitFor();
+  const rows = page.locator('.setwin [data-to^="storage/c-"]');
+  await (name ? rows.filter({ hasText: name }) : rows.first()).click();
+  await page.getByText(t("storage.kinds"), { exact: true }).waitFor();
+  if (name === LAB) {
+    await page.getByRole("combobox", { name: t("storage.kinds") }).fill("Гипотеза");
+    await page.getByRole("option", { name: /Гипотеза/ }).waitFor();
+  }
   await page.waitForTimeout(400);
 }
 
@@ -8171,6 +7557,22 @@ const STORAGE = {
   ),
 };
 
+// «Приложения», its windows and the step of the first launch (app-scenes.mjs)
+Object.assign(
+  scenes,
+  appScenes({
+    base,
+    t,
+    open,
+    openPlace,
+    shot,
+    box,
+    json,
+    problemJson,
+    phone,
+    rights: { page: rightsPage, fake: fakeRights, rows: SOME_CRYSTALS },
+  }),
+);
 // crystals that are not here, requests for access, computers and keys, after the others (crystal-scenes.mjs)
 Object.assign(
   scenes,
@@ -8253,6 +7655,8 @@ Object.assign(scenes, talkScenes({ t, open, openMenu, shot, box, find, json, pho
 Object.assign(ONLY, talkOnly);
 // the frame of the settings (settings-scenes.mjs)
 Object.assign(scenes, settingsScenes({ t, openPlace, shot, box }));
+Object.assign(scenes, generalScenes({ t, open, openPlace, shot, phone, base }));
+ONLY["settings-menu"] = "phone";
 // the page of a record in all it may hold, read and written (record-scenes.mjs)
 Object.assign(
   scenes,
@@ -8351,8 +7755,9 @@ if (slow.size) {
   console.error(`без ответа дольше 4 с: ${JSON.stringify(report.slow)}`);
   process.exitCode = 1;
 }
-// parts that are meant to go sideways: the strip of tabs, the sections of the search on a phone, a sheet of a table
-const RUNS_SIDEWAYS = ["div.strip ", "div.fwin__tabs ", "section.sheet__scroll "];
+// parts that are meant to go sideways: the strip of tabs, the sections of the search on a phone, a sheet of a table,
+// the lines of a settings file (connections/Copy.tsx)
+const RUNS_SIDEWAYS = ["div.strip ", "div.fwin__tabs ", "section.sheet__scroll ", "code "];
 const cutOff = report.scenes.flatMap((s) =>
   (s.sideways ?? []).filter((x) => !RUNS_SIDEWAYS.some((r) => x.startsWith(r))).map((x) => `${s.scene} ${x}`),
 );

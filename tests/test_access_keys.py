@@ -277,6 +277,9 @@ def test_after_a_restore_the_person_sees_why_and_makes_the_key_anew(svc, kb):
     listed = _grants(svc)
     rows = {g["kind"]: g for g in listed["restored"]}
     assert listed["grants"] == [] and rows["key"]["client_name"] == "Курсор" and rows["sign_in"]["known"] is True
+    shown = _shown(had)                                              # the form of the new key starts with these
+    opened = {crystal: mode for crystal, mode in shown["crystals"].items() if mode != "deny"}
+    assert rows["key"]["rights"] == {**shown, "crystals": opened}
     assert _mcp(svc, INIT, was["key"], url=LOCAL_MCP).status_code == 401
     assert rights(rows["key"]["id"]).status_code == 404
 
@@ -301,6 +304,15 @@ def test_after_a_restore_the_person_sees_why_and_makes_the_key_anew(svc, kb):
     assert len(rows) == 2 and all(svc.delete(f"{API}/grants/{g['id']}").status_code == 204 for g in rows)
     assert _grants(svc) == {"grants": [], "restored": []}
     assert svc.delete(f"{API}/grants/{rows[0]['id']}").status_code == 404
+
+
+def test_a_key_off_after_a_restore_shows_the_rights_the_base_gave_it():
+    """The rule of amemo_right_chosen (0099): a crystal has no more than its group, unless it was chosen by name."""
+    own, cloud, named, gone = (uuid.uuid4() for _ in range(4))
+    row = [None] * 8 + [[own, cloud, named, gone]] + [None] * 4 + ["service", "read", [own, cloud, named], [named]]
+    assert oauth._had(row, {own: "own", cloud: "cloud", named: "cloud", uuid.uuid4(): "own"}) == {
+        "own": "service", "cloud": "read",
+        "crystals": {str(own): "service", str(cloud): "read", str(named): "service"}}
 
 
 def test_an_app_that_signs_in_again_does_not_hide_another_one_of_this_computer(svc, kb):

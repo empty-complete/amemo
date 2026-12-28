@@ -44,7 +44,7 @@ export function Row({
   children,
 }: {
   ref?: Ref<HTMLDivElement>;
-  label: string;
+  label: ReactNode;
   info?: ReactNode;
   tone?: InfoTone;
   /** Shortened when it has no room; the whole of it comes in the hint of the program. */
@@ -87,6 +87,7 @@ export function Row({
 /** Строки одного рода; группа без строк не рисует и заголовка. */
 export function Group({
   title,
+  label,
   info,
   tone,
   action,
@@ -95,6 +96,8 @@ export function Group({
   children,
 }: {
   title?: string;
+  /** the name for a reader where the first row is the title itself */
+  label?: string;
   info?: ReactNode;
   tone?: InfoTone;
   /** the button of the group, at the right end of its title */
@@ -108,7 +111,7 @@ export function Group({
   const id = useId();
   return (
     // biome-ignore lint/a11y/useSemanticElements: rows of settings, not fields of one form
-    <div className="setgroup" role="group" aria-labelledby={title ? id : undefined}>
+    <div className="setgroup" role="group" aria-label={label} aria-labelledby={title ? id : undefined}>
       {(title || action) && (
         <div className="setgroup__head">
           {title && (
@@ -197,6 +200,7 @@ export function PageRow({
 /** Строка списка (ul.setlist): знак, имя и одна строка под ним, одна кнопка, «…». Клетка «…» есть у всех строк
  * страницы, как только она есть у одной. */
 export function Item({
+  place,
   mark,
   name,
   note,
@@ -210,9 +214,12 @@ export function Item({
   done,
   menu,
   to,
+  open,
   onOpen,
   children,
 }: {
+  /** the id of what the row is about: by it a window that closes finds its row (data-place) */
+  place?: string;
   mark?: ReactNode;
   name: ReactNode;
   /** a quiet word after the name */
@@ -231,13 +238,15 @@ export function Item({
   menu?: ReactNode;
   /** the row opens a page: its address and the way there; «›» stands in the last cell */
   to?: string;
+  /** the row does not lead on: it folds and unfolds what stands under it, and its «›» turns */
+  open?: boolean;
   onOpen?: () => void;
   /** a block under the row: a question, an outcome */
   children?: ReactNode;
 }) {
   const id = useId();
   return (
-    <li className={onOpen ? "setitem setitem--page" : "setitem"}>
+    <li className={onOpen ? "setitem setitem--page" : "setitem"} data-place={place}>
       {mark && <span className="setitem__mark">{mark}</span>}
       <span className="setitem__text">
         <span className="setitem__name">
@@ -247,6 +256,7 @@ export function Item({
               className="setreach"
               data-tip=""
               data-to={to}
+              aria-expanded={open}
               aria-describedby={state && !fault ? id : undefined}
               onClick={onOpen}
             >

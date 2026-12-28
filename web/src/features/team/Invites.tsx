@@ -5,31 +5,21 @@
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
-import type { TeamInvitationMade, TeamMember, TeamRole, TeamToken } from "../../api/queries/team";
-import {
-  serverOlder,
-  type TeamAgentToken,
-  type TeamInvitesApi,
-  teamInvitesApi,
-} from "../../api/queries/teamInvites";
+import type { TeamMember, TeamRole, TeamToken } from "../../api/queries/team";
+import { serverOlder, type TeamInvitesApi, teamInvitesApi } from "../../api/queries/teamInvites";
 import type { TeamPlace } from "../../api/queries/teamSection";
 import { Check } from "../../ui/Check";
 import { Cure } from "../../ui/Cure";
 import { formatDate } from "../../ui/format";
-import { IconButton } from "../../ui/IconButton";
-import { Icon } from "../../ui/icons";
-import { PillMenu } from "../../ui/PillMenu";
-import { Select } from "../../ui/Select";
-import { useCopy } from "../../ui/useCopy";
+import { PassFace } from "../people/lazy";
+import { Fault, Group, Item, Row, Switch } from "../settings/Row";
 import { Confirm } from "./Confirm";
 import { CHAIN_NAMES, chainOf } from "./chain";
 import { roleName, teamError } from "./words";
-
-/** The clients a token for an agent is named after: «Агент · Claude» in the list. Product names, not words. */
-const CLIENTS = ["Claude", "Codex", "OpenCode", "Antigravity"];
+import "./i18n/load";
 
 const settingsKey = (place: TeamPlace) => [
   "team",
@@ -93,19 +83,16 @@ export function CopyOf({
     }
   };
   return (
-    <div className="teamsec__invite" data-held>
-      <p className="teamsec__note">
-        {t("team.section.copy_of", { date: when ? formatDate(when, i18n.language) : "" })}
-      </p>
-      <Button size="sm" variant="primary" isPending={busy} onPress={() => void admit()}>
-        {t("team.section.let_in")}
-      </Button>
-      {failure && (
-        <p className="crymerge__error" role="alert">
-          {failure}
-        </p>
-      )}
-    </div>
+    <Group>
+      <Row
+        label={t("team.section.copy_of", { date: when ? formatDate(when, i18n.language) : "" })}
+        fault={failure}
+      >
+        <Button size="sm" isPending={busy} onPress={() => void admit()}>
+          {t("team.section.let_in")}
+        </Button>
+      </Row>
+    </Group>
   );
 }
 
@@ -122,35 +109,25 @@ export function WhoInvites({
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [failure, setFailure] = useState("");
-  const change = async (v: string) => {
+  const [busy, setBusy] = useState(false);
+  const label = t("team.section.who_invites");
+  const change = async (on: boolean) => {
     setFailure("");
+    setBusy(true);
     try {
-      await api.setPassOn(v === "everyone");
-      void qc.invalidateQueries({ queryKey: settingsKey(place) });
+      await api.setPassOn(on);
+      await qc.invalidateQueries({ queryKey: settingsKey(place) });
+      await qc.invalidateQueries({ queryKey: ["team"] });
     } catch (e) {
       setFailure(teamError(e, t) || errorText(e, t("region.offline")));
+    } finally {
+      setBusy(false);
     }
   };
   return (
-    <div className="teamsec__invite">
-      <span className="teamsec__note" aria-hidden="true">
-        {t("team.section.who_invites")}
-      </span>
-      <Select
-        look="pill"
-        label={t("team.section.who_invites")}
-        value={passOn ? "everyone" : "admins"}
-        onChange={(v) => void change(v)}
-      >
-        <option value="admins">{t("team.section.admins")}</option>
-        <option value="everyone">{t("team.section.everyone")}</option>
-      </Select>
-      {failure && (
-        <p className="crymerge__error" role="alert">
-          {failure}
-        </p>
-      )}
-    </div>
+    <Row label={label} info={t("team.section.invite_tip")} fault={failure}>
+      <Switch label={label} checked={passOn} disabled={busy} onChange={(on) => void change(on)} />
+    </Row>
   );
 }
 
@@ -160,71 +137,6 @@ export function rolesUpTo(role: TeamRole | null): TeamRole[] {
   return role ? all.slice(0, all.indexOf(role) + 1) : [];
 }
 
-/** «Токен для агента»: a token of one's agent, shown once with «Скопировать». */
-export function AiToken({ api, onMade }: { api: TeamInvitesApi; onMade: () => void }) {
-  const { t } = useTranslation();
-  const { copy, message } = useCopy(t("record.copy_failed"));
-  const [made, setMade] = useState<TeamAgentToken | null>(null);
-  const [failure, setFailure] = useState("");
-  // one choice — one token: a second choice while the first request runs is dropped (a ref, so two quick ones too)
-  const running = useRef(false);
-  const [busy, setBusy] = useState(false);
-  const make = async (client: string) => {
-    if (running.current) return;
-    running.current = true;
-    setBusy(true);
-    setFailure("");
-    try {
-      setMade(await api.agentToken(client));
-      onMade();
-    } catch (e) {
-      setFailure(
-        limitError(e, t, "team.section.ai_too_many") || teamError(e, t) || errorText(e, t("region.offline")),
-      );
-    } finally {
-      running.current = false;
-      setBusy(false);
-    }
-  };
-  return (
-    <div className="teamsec__add">
-      {made ? (
-        <div className="teammade" role="status">
-          <span className="teammade__label">{t("team.section.agent_device", { client: made.name })}</span>
-          <span className="teammade__row">
-            <code className="teammade__value">{made.token}</code>
-            <IconButton
-              icon="copy"
-              label={t("team.section.copy")}
-              onPress={() => void copy(made.token, t("team.section.copied"))}
-            />
-          </span>
-          <span className="muted">{t("team.section.token_once")}</span>
-          <span className="sr-only" aria-live="polite">
-            {message}
-          </span>
-        </div>
-      ) : (
-        <PillMenu
-          label={t("team.section.ai_token")}
-          items={CLIENTS.map((c) => ({ id: c, name: c }))}
-          selectedKey=""
-          onSelect={(c) => void make(c)}
-          buttonClassName={busy ? "is-pending" : undefined}
-        >
-          <Icon name={busy ? "refresh" : "plus"} />
-          <span>{t("team.section.ai_token")}</span>
-        </PillMenu>
-      )}
-      {failure && (
-        <p className="crymerge__error" role="alert">
-          {failure}
-        </p>
-      )}
-    </div>
-  );
-}
-
 /** «Мои приглашённые»: a member who is not an administrator sees the people they invited (GET /team/members). */
 export function MyInvited({ members, me }: { members: TeamMember[]; me: string | null }) {
   const { t, i18n } = useTranslation();
@@ -232,26 +144,26 @@ export function MyInvited({ members, me }: { members: TeamMember[]; me: string |
   if (mine.length === 0) return null;
   return (
     <section className="teamsec__part" aria-label={t("team.section.my_invited")}>
-      <h4 className="teamsec__head">{t("team.section.my_invited")}</h4>
-      <ul className="teamsec__list">
-        {mine.map((m) => (
-          <li key={m.uid} className="teamrow">
-            <span className="teamrow__main">
-              <span className="teamrow__who">
-                <Icon name="user" />
-                <span className="teamrow__name">{m.name ?? m.agent}</span>
-              </span>
-              <span className="teamrow__meta">
-                {roleName(t, m.role)} ·{" "}
-                {t("team.section.joined", { date: formatDate(m.joined_at, i18n.language) })}
-                {m.removed_at && (
-                  <> · {t("team.section.removed", { date: formatDate(m.removed_at, i18n.language) })}</>
-                )}
-              </span>
-            </span>
-          </li>
-        ))}
-      </ul>
+      <Group title={t("team.section.my_invited")}>
+        <ul className="setlist">
+          {mine.map((m) => (
+            <Item
+              key={m.uid}
+              mark={<PassFace id={m.id} />}
+              name={m.name ?? m.agent}
+              state={
+                <>
+                  {roleName(t, m.role)} ·{" "}
+                  {t("team.section.joined", { date: formatDate(m.joined_at, i18n.language) })}
+                  {m.removed_at && (
+                    <> · {t("team.section.removed", { date: formatDate(m.removed_at, i18n.language) })}</>
+                  )}
+                </>
+              }
+            />
+          ))}
+        </ul>
+      </Group>
     </section>
   );
 }
@@ -316,9 +228,9 @@ export function RemoveMember({
       }}
     >
       {fresh && unheard && (
-        <p className="crymerge__error" role="alert">
+        <Fault role="alert">
           {unheard} <Cure text={unheard} retry={() => void invites.retry()} />
-        </p>
+        </Fault>
       )}
       {chain.length > 0 && (
         <div className="teamdlg__lines">
@@ -371,87 +283,6 @@ export function CloseEarlier({
         </Check>
       ))}
     </fieldset>
-  );
-}
-
-/** An administrator's «add a device» for another member, with «Закрыть прежние». */
-export function DeviceFor({
-  api,
-  member,
-  tokens,
-  listed,
-  onMade,
-  children,
-}: {
-  api: TeamInvitesApi;
-  member: string;
-  tokens: TeamToken[];
-  /** The query of the token list: the link waits for it, so no lost computer stays open by a late answer. */
-  listed: { isSuccess: boolean; error: unknown; refetch: () => unknown };
-  onMade: () => void;
-  /** Shows the invitation made (the link once). */
-  children: (made: TeamInvitationMade) => ReactNode;
-}) {
-  const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
-  const [off, setOff] = useState<Set<string>>(() => new Set());
-  const closing = tokens.filter((tk) => !off.has(tk.id)).map((tk) => tk.id);
-  const [made, setMade] = useState<TeamInvitationMade | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState("");
-  const go = async () => {
-    setBusy(true);
-    setFailure("");
-    try {
-      setMade(await api.inviteDevice(member, closing));
-      onMade();
-    } catch (e) {
-      setFailure(
-        limitError(e, t, "team.section.invite_too_many") ||
-          teamError(e, t) ||
-          errorText(e, t("region.offline")),
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
-  if (made) return <>{children(made)}</>;
-  const unlisted = listed.error
-    ? teamError(listed.error, t) || errorText(listed.error, t("region.offline"))
-    : "";
-  return (
-    <div className="teamsec__add">
-      {open ? (
-        <>
-          <CloseEarlier tokens={tokens} off={off} onChange={setOff} />
-          {unlisted && (
-            <p className="crymerge__error" role="alert">
-              {unlisted} <Cure text={unlisted} retry={() => void listed.refetch()} />
-            </p>
-          )}
-          <Button
-            size="sm"
-            variant="ghost"
-            isPending={busy || (!listed.isSuccess && !listed.error)}
-            isDisabled={!listed.isSuccess}
-            onPress={() => void go()}
-          >
-            <Icon name="plus" />
-            {t("team.section.add_device")}
-          </Button>
-        </>
-      ) : (
-        <Button size="sm" variant="ghost" onPress={() => setOpen(true)}>
-          <Icon name="plus" />
-          {t("team.section.add_device")}
-        </Button>
-      )}
-      {failure && (
-        <p className="crymerge__error" role="alert">
-          {failure}
-        </p>
-      )}
-    </div>
   );
 }
 
@@ -551,8 +382,12 @@ export const tokenIcon = (tk: TeamToken) => (tk.agent ? "agent" : "device");
 
 /** The name in the list: a token of an agent by its client in the language of the screen (the server writes «Agent ·
  *  Claude», before 0.1.0a20 «AI · Claude»), a computer or a phone as it named itself. */
+export function tokenName(tk: TeamToken) {
+  return tk.agent ? tk.device.replace(/^(AI|Agent) · /, "") : tk.device;
+}
+
 export const deviceName = (tk: TeamToken, t: TFunction) =>
-  tk.agent ? t("team.section.agent_device", { client: tk.device.replace(/^(AI|Agent) · /, "") }) : tk.device;
+  tk.agent ? t("team.section.agent_device", { client: tokenName(tk) }) : tk.device;
 
 /** The token in use in a list: the one the server marks current, else this computer's own; undefined — the page
  *  cannot tell (a server before the mark). */

@@ -45,14 +45,14 @@ export const refusedOf = (crystal: string) => `storage/refused/${crystal}`;
 /** «Каталист › Команда»: settingsWindow.open(CATALYST_TEAM). */
 export const CATALYST_TEAM = "keeper/team";
 
-/** «Приложения» scrolled to the block «Облачные чаты» (the status-bar cloud icon). */
-export const CLOUD_CHATS = "connections/cloud";
+/** «Приложения» scrolled to «Адрес MCP» (the cloud icon of the status bar). */
+export const MCP_ADDRESS = "connections/cloud";
 
 // ?settings=раздел — открыть окно на разделе (ссылка из amemo project trust); параметр не остаётся в адресе
 if (typeof window !== "undefined") {
   const url = new URL(window.location.href);
   const asked = url.searchParams.get("settings");
-  if (asked && /^[a-z0-9_/]{1,80}$/.test(asked)) {
+  if (asked && /^[a-z0-9_/-]{1,80}$/.test(asked)) {
     open = asked;
     url.searchParams.delete("settings");
     window.history.replaceState(window.history.state, "", url);
@@ -63,7 +63,7 @@ export const useSettingsWindow = () => useSyncExternalStore(subscribe, () => ope
 export const useSettingsAsks = () => useSyncExternalStore(subscribe, () => asks);
 
 /** Плагины ядра — части экрана, которые выключаются в настройках; граф («карта») — тоже плагин. */
-export const CORE_PLUGINS = ["map.home"] as const;
+export const CORE_PLUGINS = ["map.home", "map.record"] as const;
 export type CorePlugin = (typeof CORE_PLUGINS)[number];
 
 const KEY = "amemo.core.off";
