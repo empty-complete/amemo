@@ -197,6 +197,39 @@ function failedTalk() {
   return { failed, talk: { thread, turns: [], jobs: [], unanswered: [failed] } };
 }
 
+test.each(["Questions", "Chats"])("a first answer follows the choice made in %s", async (view) => {
+  const { talk } = failedTalk();
+  const user = userEvent.setup();
+  let release = () => {};
+  const wait = new Promise<void>((done) => {
+    release = done;
+  });
+  const posted = vi.fn();
+  server.use(...chatHandlers({ ...talk, unanswered: [] }));
+  server.use(
+    http.post("/api/v1/chat/conversations/linker", async () => {
+      posted();
+      await wait;
+    }),
+  );
+  const { client } = await renderWithApp(<AgentChat />);
+  await user.click(await screen.findByRole("button", { name: "New chat" }));
+  await user.type(await screen.findByRole("textbox"), "New question{Enter}");
+  await waitFor(() => expect(posted).toHaveBeenCalledOnce());
+  await user.click(screen.getByRole("button", { name: view }));
+  if (view === "Chats") await user.click(await screen.findByRole("button", { name: /Previous question/ }));
+  release();
+  await waitFor(() => expect(client.isMutating()).toBe(0));
+  if (view === "Questions") {
+    await user.click(screen.getByRole("button", { name: "Back to the chat" }));
+    expect(await screen.findByText("Sample reply / Ответ на примере")).toBeVisible();
+  } else {
+    await user.click(screen.getByRole("button", { name: "Chats" }));
+    const previous = await screen.findByRole("button", { name: /Previous question/ });
+    expect(previous.closest("li")).toHaveAttribute("aria-current", "true");
+  }
+});
+
 test("repeating a first question from the bar leaves the draft in its saved chat intact", async () => {
   const { failed, talk } = failedTalk();
   const user = userEvent.setup();

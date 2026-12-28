@@ -2,7 +2,7 @@
 // открытого чата, подсказки «что спросить» и поле вопроса. Чаты, вопросы и слова — в той же панели вместо переписки.
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { auth } from "../../api/auth";
 import { api, data } from "../../api/client";
@@ -196,8 +196,6 @@ function Conversation({
   const keyOf = (id: string) => ["owner-chat", ...scope, agent.slot, id];
   const qc = useQueryClient();
   const log = useRef<HTMLDivElement>(null);
-  const shown = useRef(thread);
-  shown.current = thread;
   const composer = useRef<ComposerHandle>(null);
   const [last, setLast] = useState<Ask | null>(null);
   const pending = files.pending;
@@ -250,7 +248,7 @@ function Conversation({
         if (ask.fromField && draft(key).text === ask.text) updateDraft(key, { text: "", entries: null });
         if (!ask.thread) bindNewThread(owner, turn.thread);
       }
-      if (!ask.thread && log.current && shown.current === null) onThread(turn.thread);
+      if (!ask.thread) onThread(turn.thread);
     },
   });
   // ошибка одного чата не видна в другом
@@ -521,33 +519,40 @@ export function AgentChat({
   const selected = keeperOf(query.data);
   const qc = useQueryClient();
   const [view, setView] = useState<View>("chat");
-  const [room, setRoom] = useState(0);
-  // undefined — ещё не выбран: открывается последний чат; null — новый чат
-  const [choice, setChoice] = useState<{ owner: string; id: string | null }>();
-  function setOpen(id: string | null) {
-    selectedThreads.set(ownerId, id);
-    setChoice({ owner: ownerId, id });
-  }
   const ownerId = ownerKey(session.data?.base, session.data?.agent);
   const threads = useThreads("linker", scope, owner);
   const list = threads.query.data?.threads ?? [];
-  const saved = selectedThreads.get(ownerId);
-  const unsent = draft(draftKey(ownerId, null));
-  const open =
-    choice?.owner === ownerId
-      ? choice.id
-      : (saved === null && (!!unsent.text || !!unsent.entries?.length)) || list.some((t) => t.id === saved)
-        ? saved
-        : undefined;
-  const current = open === undefined ? (list[0]?.id ?? null) : open;
-  const automatic = open === undefined ? current : null;
-  const files = useAttachments(!!selected?.pictures, JSON.stringify([ownerId, ...scope, room, automatic]));
-  function openTalk(id: string | null) {
-    if (id === current && id !== null) return;
-    setOpen(id);
-    setRoom((n) => n + 1);
-  }
-  const ready = !!selected && (open !== undefined || !threads.query.isPending);
+  // Первый ответ даёт новому чату имя, но не меняет сам разговор.
+  const [choice, setChoice] = useState<{ owner: string; id: string | null; room: number }>();
+  const openTalk = useCallback(
+    (id: string | null, bind = false) => {
+      selectedThreads.set(ownerId, id);
+      setChoice((old) => {
+        if (old?.owner === ownerId && old.id === id) return old;
+        const room = old?.room ?? 0;
+        return { owner: ownerId, id, room: bind ? room : room + 1 };
+      });
+    },
+    [ownerId],
+  );
+  const ready = choice?.owner === ownerId;
+  const current = ready ? choice.id : null;
+  const shown = useRef(current);
+  shown.current = current;
+  const room = JSON.stringify([ownerId, choice?.room]);
+  const files = useAttachments(!!selected?.pictures, room);
+  const bind = (id: string) => {
+    if (files.isCurrent() && shown.current === null) openTalk(id, true);
+  };
+  const initial = threads.query.data;
+  useEffect(() => {
+    if (!owner || ready || !initial) return;
+    const saved = selectedThreads.get(ownerId);
+    const unsent = draft(draftKey(ownerId, null));
+    const resume = saved === null && (!!unsent.text || !!unsent.entries?.length);
+    const found = initial.threads.find((t) => t.id === saved);
+    openTalk(resume ? null : (found?.id ?? initial.threads[0]?.id ?? null));
+  }, [owner, ownerId, ready, initial, openTalk]);
   const result = useResult(ownerId);
   const request = useRequest(ownerId);
   const panel = useRef<HTMLElement>(null);
@@ -567,8 +572,7 @@ export function AgentChat({
         if (closed) return;
         const id = data?.threads[0]?.id;
         if (id) {
-          selectedThreads.set(ownerId, id);
-          setChoice({ owner: ownerId, id });
+          openTalk(id);
           void qc.invalidateQueries({ queryKey: ["owner-chat", base, generation, "linker", id] });
         }
         takeRequest(request);
@@ -579,11 +583,10 @@ export function AgentChat({
     }
     const id = request.thread;
     if (id) {
-      selectedThreads.set(ownerId, id);
-      setChoice({ owner: ownerId, id });
+      openTalk(id);
       if (retry) void qc.invalidateQueries({ queryKey: ["owner-chat", base, generation, "linker", id] });
       takeRequest(request);
-    } else if (view === "chat" && !threads.query.isPending && !query.isPending) {
+    } else if (view === "chat" && ready && !query.isPending) {
       panel.current?.querySelector<HTMLTextAreaElement>(".chat-compose textarea")?.focus();
       takeRequest(request);
     }
@@ -591,7 +594,8 @@ export function AgentChat({
     request,
     ownerId,
     view,
-    threads.query.isPending,
+    ready,
+    openTalk,
     query.isPending,
     retry,
     refreshThreads,
@@ -740,15 +744,15 @@ export function AgentChat({
             }}
           />
         </div>
+      ) : threads.query.error && !ready ? (
+        <p role="alert">{chatError(threads.query.error)}</p>
       ) : selected && ready ? (
         <Conversation
-          key={JSON.stringify([...scope, selected.slot, profileOf(selected), room, automatic])}
+          key={room}
           agent={selected}
           files={files}
           thread={current}
-          onThread={(id) => {
-            if (files.isCurrent()) setOpen(id);
-          }}
+          onThread={bind}
           threadsKey={threads.key}
           passBlocked={
             !!query.data?.paused ||
@@ -759,14 +763,14 @@ export function AgentChat({
           scope={scope}
           owner={ownerId}
         />
-      ) : query.isPending || selected || threads.query.isPending ? (
+      ) : query.isPending || !ready ? (
         <p role="status">{t("chat.loading")}</p>
       ) : (
         <Disconnected
           owner={ownerId}
           thread={current}
           scope={scope}
-          onThread={setOpen}
+          onThread={bind}
           threadsKey={threads.key}
         />
       )}

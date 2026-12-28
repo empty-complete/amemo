@@ -43,6 +43,61 @@ test("copied cells keep their text and an item-only image becomes one chip", asy
   expect(await screen.findByRole("img", { name: "Picture" })).toBeVisible();
 });
 
+test("a thread refresh keeps the pending picture and a failure returns it", async () => {
+  const user = userEvent.setup();
+  const thread = sampleTalk().thread;
+  let entered = false;
+  let release = () => {};
+  const wait = new Promise<void>((done) => {
+    release = done;
+  });
+  vi.spyOn(auth, "apiFetch").mockImplementation(async () =>
+    HttpResponse.json({ id: crypto.randomUUID(), kind: "image" }),
+  );
+  server.use(
+    http.get("/api/v1/chat/threads/linker", () => HttpResponse.json({ threads: entered ? [thread] : [] })),
+    http.post("/api/v1/chat/conversations/linker", async () => {
+      entered = true;
+      await wait;
+      return HttpResponse.json({ code: "timeout" }, { status: 503 });
+    }),
+  );
+  const { client } = await renderWithApp(<AgentChat />);
+  const field = await screen.findByRole("textbox");
+  fireEvent.paste(field, { clipboardData: { files: [picture()] } });
+  await screen.findByRole("img", { name: "Picture" });
+  await user.type(field, "Check the picture{Enter}");
+  await waitFor(() => expect(entered).toBe(true));
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ["chat-threads"] });
+  });
+  expect(within(screen.getByRole("log")).getByRole("img", { name: "Picture" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Send" })).toHaveAttribute("aria-busy", "true");
+  release();
+  expect(await screen.findByRole("button", { name: "Remove Picture" })).toBeVisible();
+  expect(field).toHaveValue("Check the picture");
+  await user.clear(field);
+});
+
+test("choosing the automatically opened chat pins it without losing a chip", async () => {
+  const user = userEvent.setup();
+  const first = { ...sampleTalk().thread, title: "Initial chat" };
+  const other = { ...first, id: crypto.randomUUID(), title: "Other chat" };
+  const threads = [first];
+  server.use(http.get("/api/v1/chat/threads/linker", () => HttpResponse.json({ threads })));
+  const { client } = await renderWithApp(<AgentChat />);
+  await screen.findByRole("textbox");
+  const file = new File(["draft"], "keep.txt");
+  await user.upload(screen.getByLabelText("Attach a file", { selector: "input" }), file);
+  await user.click(screen.getByRole("button", { name: "Chats" }));
+  await user.click(await screen.findByRole("button", { name: /Initial chat/ }));
+  threads.unshift(other);
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ["chat-threads"] });
+  });
+  expect(screen.getByRole("button", { name: "Remove keep.txt" })).toBeVisible();
+});
+
 test("opening Chats keeps the draft chip and lets an upload finish", async () => {
   const user = userEvent.setup();
   const id = crypto.randomUUID();
