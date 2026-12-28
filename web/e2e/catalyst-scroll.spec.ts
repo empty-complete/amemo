@@ -51,10 +51,10 @@ test("a long answer without a chat model scrolls, its last button takes a click"
       },
     });
     const now = new Date().toISOString();
+    const talk = { id: thread, title: "Мачта", created_at: now, updated_at: now };
     const replies: Record<string, unknown> = {
-      "GET /api/v1/chat/threads/linker": {
-        threads: [{ id: thread, title: "Мачта", created_at: now, updated_at: now }],
-      },
+      "GET /api/v1/chat/threads/linker": { threads: [talk] },
+      "GET /api/v1/chat/conversations/linker": { thread: talk, turns: [], unanswered: [] },
       [`POST /api/v1/catalyst/dialogue/threads/${thread}`]: { items: [1, 2, 3, 4, 5, 6].map(item) },
     };
     window.fetch = (input, init) => {

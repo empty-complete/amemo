@@ -23,8 +23,18 @@ const TALK = "/api/v1/chat/conversations/:slot";
 const REPLY = "Sample reply / Ответ на примере";
 const ASKED = "Сколько датчиков?";
 
-/** The sample talk with an answer to its last question. */
-const usual = (more: Partial<Talk> = {}): Talk => ({ ...sampleTalk(), unanswered: [], jobs: [], ...more });
+/** The sample talk with an answer to its last question. Each test has its own: the window remembers the last pictures
+ * of a talk and sends them once more. */
+function usual(more: Partial<Talk> = {}): Talk {
+  const talk = { ...sampleTalk(), unanswered: [], jobs: [], ...more };
+  const thread = crypto.randomUUID();
+  return {
+    ...talk,
+    thread: { ...talk.thread, id: thread },
+    turns: talk.turns.map((turn) => ({ ...turn, thread })),
+    unanswered: talk.unanswered.map((question) => ({ ...question, thread })),
+  };
+}
 /** An answer the mock of the service does not make by itself. */
 async function reply(request: Request, more: object) {
   const { client_key, message, thread } = (await request.json()) as Record<string, string>;
@@ -53,7 +63,7 @@ function restarted(helps: boolean) {
       return HttpResponse.json({ ...session, base, local: true });
     }),
     http.post(TALK, async ({ request }) => {
-      asked.push(((await request.json()) as { message: string }).message);
+      asked.push(((await request.clone().json()) as { message: string }).message);
       return old ? problem(403, "session_old") : undefined;
     }),
   ];
@@ -330,7 +340,7 @@ test("a question that goes back into the field is about the same records and wor
   );
   const about: unknown[] = [];
   const post = http.post(TALK, async ({ request }) => {
-    const { seen, selected } = (await request.json()) as { seen?: string[]; selected?: string };
+    const { seen, selected } = (await request.clone().json()) as { seen?: string[]; selected?: string };
     about.push([seen, selected]);
     return about.length === 1 ? problem(409, "chat_busy") : undefined;
   });
@@ -389,7 +399,7 @@ test("selected words go with one question, and with it again when it failed", as
 test("a thought put together waits on its card: nothing is written before the arrow, and it can be taken back", async () => {
   const written: { title?: string }[] = [];
   const note = http.post(`${TALK}/turns/:id/note`, async ({ request }) => {
-    written.push((await request.json()) as { title?: string });
+    written.push((await request.clone().json()) as { title?: string });
     return written.length === 1 ? problem(409, "busy") : undefined;
   });
   const { panel, user } = await start(usual(), note);
@@ -475,7 +485,7 @@ test("a check begins with its card, about the crystal the person has called; put
 test("an answer is written down by one press and taken back from the message", async () => {
   const written: { title: string; text: string }[] = [];
   const note = http.post(`${TALK}/turns/:id/note`, async ({ request }) => {
-    written.push((await request.json()) as (typeof written)[number]);
+    written.push((await request.clone().json()) as (typeof written)[number]);
   });
   const { panel, user } = await start(usual(), note);
   await user.click(panel.getByRole("button", { name: "Записать" }));
