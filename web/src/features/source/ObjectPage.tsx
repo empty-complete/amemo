@@ -39,8 +39,11 @@ type Selector = { type: string; value?: string; label?: string };
 const sels = (c: Cite) => c.selectors as unknown as Selector[];
 
 /** Имя файла как заголовок, если нет своей карточки. */
-export const fileTitle = (o: Obj) =>
-  ownCard(o)?.label || fileName(o)?.replace(/_/g, " ").replace(/\.[a-z0-9]+$/i, "") || o.url || "";
+export function fileTitle(o: Obj) {
+  const name = fileName(o);
+  const title = o.kind === "file" ? name?.replace(/_/g, " ").replace(/\.[a-z0-9]+$/i, "") : name;
+  return ownCard(o)?.label || title || o.url || "";
+}
 
 /** Что в файле ещё не разобрано: листы и страницы без цитат, если разбор частичный. */
 export function unparsed(o: Obj, pageWord: (n: number) => string): string[] {

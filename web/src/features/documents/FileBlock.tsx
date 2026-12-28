@@ -29,7 +29,9 @@ import "./documents.css";
 type ObjectView = components["schemas"]["ObjectView"];
 
 export const fileName = (o: ObjectView) =>
-  (o.original_name || o.logical_paths?.[0] || "").split(/[\\/]/).at(-1);
+  o.kind !== "file" && o.original_name
+    ? o.original_name
+    : (o.original_name || o.logical_paths?.[0] || "").split(/[\\/]/).at(-1);
 
 export function ownCard(o: ObjectView) {
   const whole = o.cards?.filter((c) => !c.part && !c.cloud);

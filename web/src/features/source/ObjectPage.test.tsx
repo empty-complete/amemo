@@ -132,6 +132,14 @@ test("PDF: страница с цитатами и бриф из заметки 
   await waitFor(() => expect(brief).toHaveTextContent("раздел 4.2"));
 });
 
+test("в названии письма остаются дробь, подчёркивание и точка", async () => {
+  const title = "Письмо № 12/05 о смете_А.2";
+  const message = { ...objects[MANUAL], kind: "message", original_name: title, versions: [], cited_by: [] };
+  server.use(http.get("/api/v1/objects/:id", () => HttpResponse.json(message)));
+  await renderWithApp(<ObjectPage objectId={MANUAL} />, `/object/${MANUAL}`);
+  expect(await screen.findByRole("heading", { level: 1, name: title })).toBeVisible();
+});
+
 test("нет объекта — ошибка словами", async () => {
   await renderWithApp(<ObjectPage objectId="нет" />, "/object/нет");
   expect(await screen.findByRole("alert")).toHaveTextContent("Объекта нет нет");
