@@ -816,6 +816,18 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     },
     [contextKey, uuid, noteSource, label],
   );
+  // once the selection is dropped, its words go with no question. A press into the field of the talk or on a question
+  // offered there drops it too, but that is how one asks about them
+  const holds = !!picked;
+  useEffect(() => {
+    if (!holds) return;
+    const drop = () => {
+      if (document.getSelection()?.isCollapsed === false) return;
+      if (!document.activeElement?.closest(".chat-compose, .asks")) setPicked(null);
+    };
+    document.addEventListener("selectionchange", drop);
+    return () => document.removeEventListener("selectionchange", drop);
+  }, [holds]);
   // field: the words stand under a name of their own; else they are the text of the record, from its body and its
   // description. What is in no single field of the saved revision goes as a quote without a place
   const onBodySelection = useCallback(

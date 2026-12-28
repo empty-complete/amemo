@@ -16,7 +16,7 @@ import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { FrameMenu, type MenuPlace, type MenuRows } from "../../app/shell/FrameMenu";
 import type { Agent, Connections } from "../chat/api";
-import { draftKey, recordsOf, selectedOf } from "../chat/context";
+import { draftKey, recordsOf, selectedOf, spendSelected } from "../chat/context";
 import { useTarget } from "../crystals/choice";
 import { remark } from "../write/submitQueue";
 import { Asks } from "./Asks";
@@ -191,7 +191,8 @@ export function Talk({
   const press = (words: string) => {
     if (!free) return;
     const seen = recordsOf(person, { text: words, named: [] }, SEEN);
-    go({ text: words, seen, selected: selectedOf(person, LONGEST) });
+    const selected = selectedOf(person, LONGEST);
+    if (go({ text: words, seen, selected }) && selected) spendSelected(person);
     cursor();
   };
   const copy = (words: string) => {

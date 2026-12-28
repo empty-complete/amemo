@@ -11,9 +11,11 @@ import {
   pendingLaunch,
   recordsOf,
   renderedRange,
+  returnSelected,
   selectedOf,
   selectionRange,
   showContext,
+  spendSelected,
   takeLaunch,
   updateDraft,
 } from "./context";
@@ -155,6 +157,22 @@ it("names the open record whatever is selected in it, and the selected words wit
   expect(open({ kind: "draft", atom: "a", quote: "Rime" })).toEqual([["atm:a"], "Rime"]);
   expect(open({ kind: "draft", atom: "a", quote: "Rime", passive: true })).toEqual([["atm:a"], undefined]);
   expect(open({ kind: "draft", atom: "a", quote: "Rime, dew" })).toEqual([["atm:a"], undefined]);
+});
+
+it("gives the selected words to one question, and to the next one only when they are selected anew", () => {
+  const owner = ownerKey("vault", "asker");
+  const about = () => [recordsOf(owner, { text: "Why?", named: [] }, 12), selectedOf(owner, 5)];
+  const hide = showContext(owner, [page("a", "Dew")]);
+  expect(about()).toEqual([["atm:a"], "Dew"]);
+  spendSelected(owner);
+  expect(about()).toEqual([["atm:a"], undefined]);
+  returnSelected(owner);
+  expect(about()).toEqual([["atm:a"], "Dew"]);
+  spendSelected(owner);
+  hide();
+  const close = showContext(owner, [page("a", "Dew")]);
+  expect(about()).toEqual([["atm:a"], "Dew"]);
+  close();
 });
 
 it("puts the words of the search after what already stands in the field, and once", () => {

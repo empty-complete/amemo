@@ -1,4 +1,4 @@
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import * as Y from "yjs";
@@ -912,6 +912,48 @@ test("the chat is offered both texts of a record, each from the field it stands 
       ["description", "Считали по нормам."],
     ]),
   );
+});
+
+test("words selected in the text go with a question until the selection is dropped", async () => {
+  const words = "Замерили в июне.";
+  const payload = { kind: "note", label: { ru: "Отвес мачты" }, body: { ru: words }, basis: "author" };
+  server.use(
+    http.get("/api/v1/records/:ref", () =>
+      HttpResponse.json({ ...views[N1], payload, crystal: { id: MAIN_CRYSTAL, name: "Основной" } }),
+    ),
+  );
+  await renderWithApp(
+    <>
+      <RecordPage recordRef={N1} view="human" />
+      <form className="chat-compose">
+        <textarea aria-label="Ваш вопрос" />
+      </form>
+    </>,
+    `/atom/${N1}`,
+  );
+  await screen.findByText(words, { selector: ".prose p" });
+  const field = screen.getByRole("textbox", { name: "Ваш вопрос" });
+  const offered = () =>
+    visible(ownerKey(session.base, session.agent)).map((e) => e.kind === "source" && !e.passive);
+  await waitFor(() => expect(offered()).toEqual([false]));
+  const changed = (change: () => void) => {
+    act(change);
+    fireEvent(document, new Event("selectionchange"));
+  };
+  await waitFor(() => {
+    changed(() =>
+      document.getSelection()?.selectAllChildren(screen.getByText(words, { selector: ".prose p" })),
+    );
+    expect(offered()).toEqual([true]);
+  });
+  // a press into the field of the talk drops the selection of the page, and one asks about these very words
+  changed(() => {
+    field.focus();
+    document.getSelection()?.removeAllRanges();
+  });
+  expect(offered()).toEqual([true]);
+  changed(() => field.blur());
+  await waitFor(() => expect(offered()).toEqual([false]));
 });
 
 const DRAFT = draftKey("edit", N1);

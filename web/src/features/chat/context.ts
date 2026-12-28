@@ -139,13 +139,22 @@ export function recordsOf(owner: string, { text, named }: Draft, most: number): 
   const open = visible(owner).flatMap((entry) => atomOf(entry) ?? []);
   return [...new Set([...said, ...open])].slice(0, most);
 }
+/** Selected words that have gone with a question: they go with no other one until something is selected anew. */
+const spent = new WeakSet<Entry>();
 /** The words selected in the open record. More than the service takes are the record itself. */
 export function selectedOf(owner: string, most: number): string | undefined {
   const [quote = ""] = visible(owner).flatMap((entry) => {
-    if ((entry.kind !== "source" && entry.kind !== "draft") || entry.passive) return [];
+    if ((entry.kind !== "source" && entry.kind !== "draft") || entry.passive || spent.has(entry)) return [];
     return [entry.kind === "source" ? entry.source.quote : entry.quote];
   });
   return quote.length > most ? undefined : quote || undefined;
+}
+export function spendSelected(owner: string) {
+  for (const entry of visible(owner)) spent.add(entry);
+}
+/** The question that took them is back in the field, and they wait for it again. */
+export function returnSelected(owner: string) {
+  for (const entry of visible(owner)) spent.delete(entry);
 }
 
 // What another page gives to the panel: it waits for the panel, and nothing is sent.

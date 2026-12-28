@@ -292,6 +292,43 @@ test("a question that goes back into the field is about the same records and wor
   close();
 });
 
+test("selected words go with one question, and with it again when it failed", async () => {
+  type Asked = { client_key: string; seen?: string[]; selected?: string };
+  const asks: Asked[] = [];
+  const post = http.post(TALK, async ({ request }) => {
+    asks.push((await request.clone().json()) as Asked);
+    if (asks.length === 1) return problem(503, "timeout");
+    const now = new Date().toISOString();
+    return reply(request, { answer: REPLY, sources: [], followups: ["А ветер?"], created_at: now });
+  });
+  const { panel, user, owner, client } = await start(usual(), post);
+  const atom = crypto.randomUUID();
+  const select = () => showContext(owner, [{ kind: "draft", atom, quote: "запасной трос" }]);
+  const offered = () => panel.findByRole("button", { name: "А ветер?" });
+  let close = select();
+  const field = await fieldOf(panel);
+  await user.type(field, "Что это?{Enter}");
+  await him(panel).findByRole("button", { name: "Повторить" });
+  await waitFor(() => expect(client.isFetching({ queryKey: ["owner-chat"] })).toBe(0));
+  await user.click(him(panel).getByRole("button", { name: "Повторить" }));
+  await user.click(await offered());
+  await waitFor(() => expect(asks).toHaveLength(3));
+  await offered();
+  // selected once more: a question offered under the answer takes the words as a typed one does
+  close();
+  close = select();
+  await user.click(await offered());
+  await waitFor(() => expect(asks).toHaveLength(4));
+  await offered();
+  await user.type(field, "А теперь?{Enter}");
+  await waitFor(() => expect(asks).toHaveLength(5));
+  const words = [undefined, "запасной трос"];
+  expect(asks.map((one) => words.indexOf(one.selected))).toEqual([1, 1, 0, 1, 0]);
+  expect(asks.every((one) => one.seen?.join() === `atm:${atom}`)).toBe(true);
+  expect(asks[1]?.client_key).toBe(asks[0]?.client_key);
+  close();
+});
+
 test("a thought put together waits on its card: nothing is written before the arrow, and it can be taken back", async () => {
   const written: { title?: string }[] = [];
   const note = http.post(`${TALK}/turns/:id/note`, async ({ request }) => {

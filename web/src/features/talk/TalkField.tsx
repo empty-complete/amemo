@@ -14,6 +14,7 @@ import {
   pendingLaunch,
   recordsOf,
   selectedOf,
+  spendSelected,
   subscribe,
   takeLaunch,
   updateDraft,
@@ -127,6 +128,7 @@ export function TalkField({
     const write = first && !text.includes("?");
     const selected = selectedOf(person, LONGEST);
     if (send({ text: text.trim(), files: files.length ? files : undefined, seen, selected, write, named })) {
+      if (selected) spendSelected(person);
       takeFiles(key, files);
       updateDraft(key, { text: "", named: [] });
     } else refuse(key, true);

@@ -7,7 +7,7 @@ import { api, data } from "../../api/client";
 import { ApiError } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { newNoteFolder } from "../../app/shell/folderTree";
-import { bindNewThread, draft, draftKey, type Mention, updateDraft } from "../chat/context";
+import { bindNewThread, draft, draftKey, type Mention, returnSelected, updateDraft } from "../chat/context";
 import { type Chip, discard, FILE_ERRORS, prepare, type Receipt, upload } from "../chat/files";
 import { readyAnswer, rememberRetry } from "../chat/results";
 import { WRITTEN } from "../write/useSubmit";
@@ -483,6 +483,7 @@ function takeBack(id: string, code: string, file: unknown): boolean {
     chip === bad && FILE_ERRORS.has(code) ? { ...chip, uploaded: undefined, problem: code } : chip,
   );
   updateDraft(key, { text: q.text, named: q.named ?? [] });
+  if (q.selected) returnSelected(q.owner);
   if (code === "chat_busy") refused.add(key);
   waiting.set(key, [...(q.repeated ? none : files), ...(waiting.get(key) ?? none)]);
   forget(id);
