@@ -788,6 +788,21 @@ def test_a_lost_text_of_a_program_over_a_persons_leaves_within_the_newest_one(tw
                           "ORDER BY n", (record_id,)).fetchall() == [("Человек", "none"), ("Правка человека", "none")]
 
 
+def test_a_text_written_after_a_lost_one_went_again_is_the_newest_here(two):
+    """Номер снятой потерянной ревизии свободен, но следующая ревизия сервера с этим номером новее уже пришедшей."""
+    a, b = two["a"], two["b"]
+    record_id = rid(a.write(doc("Человек")))
+    a.exchange()
+    _lost_revision(a, record_id, "Текст модели", agent="model:claude")
+    _lost_revision(a, record_id, "Правка человека")
+    sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport)
+    b.exchange()
+    b.write(records=[(record_id, 2, doc("После возврата"))])
+    a.exchange()
+    assert a.conn.execute("SELECT payload->'label'->>'ru' FROM atom_current WHERE atom_id = %s",
+                          (record_id,)).fetchone()[0] == "После возврата"
+
+
 def test_a_waiting_version_the_server_lost_does_not_go_before_an_edit(two):
     """Сервер потерял предложение, которое никто не решил, и текст после него: правка человека не делает предложение
     основным текстом."""

@@ -648,6 +648,7 @@ class _Page:
         self.unknown: set = set()         # local rows with no sync_known row, until written
         self.used_ns: set = set()         # (record, n) of every revision of these records
         self.max_n: dict = {}             # record → its greatest n
+        self.moved: dict = {}             # record → [(the server's number, n)] of its renumbered revisions
         if not self.ok:
             return
         ids = list(recs)
@@ -669,6 +670,8 @@ class _Page:
                 self.new_revs[(atom, wire)] = local
                 self.used_ns.add((atom, n))
                 self.max_n[atom] = max(self.max_n.get(atom, 0), n)
+                if origin_n != n:
+                    self.moved.setdefault(atom, []).append((origin_n, n))
                 if confirmed:
                     self.new_ns.add((atom, origin_n))
             self.scope = set(existing)
@@ -1099,13 +1102,17 @@ class _Apply:
             raise SyncError(f"the record {d['record']} has another revision {d['n']} here: the batch is not applied")
         # the number is used here by a revision the server does not have (lost when it was restored from an older
         # backup, …): the new revision takes the next free number in order of arrival and keeps the server's
-        # number beside it (origin_n), so its text is seen at once; the lost one stays «есть только у вас»
+        # number beside it (origin_n), so its text is seen at once; the lost one stays «есть только у вас». So it is
+        # also when that number is free again (_drop_if_held) and an older revision of the server stands after it here
         n, origin_n = d["n"], None
-        if ((record_id, d["n"]) in page.used_ns) if fast else self.conn.execute(
-                "SELECT 1 FROM atom_revision WHERE atom_id = %s AND n = %s", (record_id, d["n"])).fetchone():
+        if ((record_id, n) in page.used_ns or any(was < n < at for was, at in page.moved.get(record_id, ()))) \
+                if fast else self.conn.execute(
+                    "SELECT 1 FROM atom_revision WHERE atom_id = %(a)s AND (n = %(n)s OR origin_n < %(n)s "
+                    "AND n > %(n)s)", {"a": record_id, "n": n}).fetchone():
             n = page.max_n[record_id] + 1 if fast else self.conn.execute(
                 "SELECT max(n) + 1 FROM atom_revision WHERE atom_id = %s", (record_id,)).fetchone()[0]
             origin_n = d["n"]
+            page.moved.setdefault(record_id, []).append((origin_n, n))
         local, origin = self.ids.fresh("atom_revision", wire,
                                        taken=(wire in page.rev_taken) if fast else None)
         page.new_revs[(record_id, wire)] = local
