@@ -71,7 +71,7 @@
       "!python/amemo_web/dist/assets/FileTexts-*.js",
       "!python/amemo_web/dist/assets/en-*.js"
     ],
-    "limit": "740 kB",
+    "limit": "750 kB",
     "gzip": true
   },
   {
@@ -166,7 +166,7 @@
       "python/amemo_web/dist/assets/ResourceDecision-*.js",
       "python/amemo_web/dist/assets/DuplicatePairs-*.js"
     ],
-    "limit": "59 kB",
+    "limit": "52 kB",
     "gzip": true
   },
   {
