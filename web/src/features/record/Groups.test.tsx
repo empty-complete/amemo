@@ -153,7 +153,7 @@ test("значения вещи — строками с записью кажд�
   // one record is left; the value of the thing over this one (IP65) takes nothing from the count
   expect(await screen.findByRole("link", { name: "Масса В-2" })).toBeInTheDocument();
   expect(screen.getByText("IP65")).toBeInTheDocument();
-  expect(screen.queryByRole("link", { name: "Диапазон влажности В-2: 0…100 %" })).toBeNull();
+  expect(screen.queryByRole("link", { name: /^Диапазон влажности В-2: 0…100\s%$/ })).toBeNull();
 });
 
 test("пять значений вещи на виду, остальные под «Ещё» на том же месте; шифр — под ними", async () => {
