@@ -3,6 +3,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { useState } from "react";
+import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { FilterField } from "./FilterField";
@@ -111,7 +112,9 @@ test("typing in the shared picker searches only groups with more values", async 
       const items = [{ id: "atm:south", name: "Юг", n: 1 }];
       return HttpResponse.json({ tag, project: { items, more: true } });
     }),
-    http.get("*/api/v1/records/:ref", () => HttpResponse.json({ payload: { label: { ru: "Запад" } } })),
+    http.get("*/api/v1/records/:ref", () =>
+      HttpResponse.json({ ...Object.values(db.views)[0], payload: { label: { ru: "Запад" } } }),
+    ),
   );
   await serve({ fields: ["project", "tag"], start }).shown;
   await waitFor(() => expect(chips()).toEqual(["Проект: Запад"]));

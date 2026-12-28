@@ -78,6 +78,14 @@ async function openPage(address = `/atom/${N1}`) {
   return { user, client, away, back, versions };
 }
 const pencil = () => screen.findByRole("button", PENCIL);
+/** The text for reading once it knows its source lines: before that it is drawn anew. */
+const readingText = (words: string) =>
+  waitFor(() => {
+    const body = document.querySelector(".note > .prose[data-body]");
+    expect(body?.querySelector("[data-block]")).not.toBeNull();
+    if (!body?.textContent?.includes(words)) throw new Error("Missing reading text");
+    return body;
+  });
 const title = () => screen.findByRole("textbox", { name: "Заголовок" });
 const noEditor = () => expect(screen.queryByRole("textbox", { name: "Заголовок" })).toBeNull();
 const heading = () => screen.getByRole("heading", { level: 1 });
@@ -320,8 +328,7 @@ test("nested callouts in a single block keep their separate folds in the editor"
   typedService({}, [{ ...views[N1].payload, body: { ru: text } }]);
   await openPage();
   const edit = await pencil();
-  const body = (await screen.findByText("Утро")).closest(".prose");
-  if (!body) throw new Error("Missing reading text");
+  const body = await readingText("Утро");
   Object.defineProperty(body, "clientWidth", { value: 390 });
   const [outer, inner] = body.querySelectorAll("details");
   if (!outer || !inner) throw new Error("Missing callouts");
@@ -379,8 +386,7 @@ test("Ctrl+\\ opens source even while the note waits for the editor", async () =
   typedService();
   await openPage();
   await pencil();
-  const body = (await screen.findByText("верхний и средний")).closest(".prose");
-  if (!body) throw new Error("Missing reading text");
+  const body = await readingText("верхний и средний");
   Object.defineProperty(body, "clientWidth", { value: 390 });
   const frames = vi.spyOn(window, "requestAnimationFrame").mockReturnValue(0);
   try {

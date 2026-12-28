@@ -11,6 +11,7 @@ import { draftKey, updateDraft } from "../../features/chat/context";
 import { DialogueComposer } from "../../features/chat/DialogueComposer";
 import { ResourceDecision } from "../../features/chat/ResourceDecision";
 import { RevisionReport } from "../../features/chat/RevisionReport";
+import { openedJob } from "../../features/chat/results";
 import { CatalystHero } from "../../features/chat/slots";
 import { StatusBar } from "../../features/statusbar/StatusBar";
 import session from "../../mocks/fixtures/session.json";
@@ -22,6 +23,8 @@ import { crystalSignals } from "./signals";
 import { inputFromActivity } from "./useCatalystCrystalState";
 
 type Agents = components["schemas"]["ChatAgents"];
+/** The job of a saved chat. */
+const JOB = "0193b000-0000-7000-8000-0000000000c1";
 
 beforeEach(async () => {
   await i18n.changeLanguage("en");
@@ -30,6 +33,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   crystalSignals.reset();
+  openedJob(JOB); // the talk follows it until it is opened
   await i18n.changeLanguage("ru");
 });
 
@@ -206,7 +210,7 @@ describe("где стоит большой кристалл", () => {
       {
         message: "compare these",
         job: {
-          id: "0193b000-0000-7000-8000-0000000000c1",
+          id: JOB,
           version: 1,
           state: "running",
           proposal: null,

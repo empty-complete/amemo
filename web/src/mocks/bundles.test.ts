@@ -16,12 +16,12 @@ const refusal = (body: { selection: Selection }) =>
 
 test("the sample counts, refuses and leaves out records as the service does", async () => {
   const about = { projects: [SENSOR] };
-  expect(await count(about)).toEqual({ records: 4, outdated: 0, private: 0 });
+  expect(await count(about)).toEqual({ records: 7, outdated: 0, private: 0 });
   const byAgents = await count({ ...about, authors: ["agents"], kinds: ["lesson", "term"] });
-  expect(byAgents?.records).toBe(2);
+  expect(byAgents?.records).toBe(3);
   const sensor = db.views[SENSOR];
   if (sensor) Object.assign(sensor.payload, { scope: { visibility: "private" } });
-  expect(await count(about)).toEqual({ records: 3, outdated: 0, private: 1 });
+  expect(await count(about)).toEqual({ records: 6, outdated: 0, private: 1 });
 
   const body = { selection: { refs: [VALUE, OWN] } };
   const refused = await refusal(body);

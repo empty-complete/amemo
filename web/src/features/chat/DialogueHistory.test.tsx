@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import type { components } from "../../api/schema";
 import { db } from "../../mocks/db";
+import { problem } from "../../mocks/documents";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { draft, draftKey, updateDraft } from "./context";
@@ -147,7 +148,7 @@ test("повтор вопроса с пропавшим файлом объяс�
   saved([{ ...asked(FIRST, "completed"), files }]);
   server.use(
     http.post("/api/v1/catalyst/dialogue/:job/again", () =>
-      HttpResponse.json({ code: "file_gone", detail: "the file is not on this computer" }, { status: 404 }),
+      problem(404, "file_gone", { detail: "the file is not on this computer" }),
     ),
   );
   await renderWithApp(<DialogueHistory owner="base/person:ann" thread={thread} />);

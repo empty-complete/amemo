@@ -4,6 +4,7 @@ import { HttpResponse, http } from "msw";
 import { useState } from "react";
 import type { components } from "../../api/schema";
 import { i18n } from "../../app/i18n";
+import { problem } from "../../mocks/documents";
 import views from "../../mocks/fixtures/records-b.json";
 import session from "../../mocks/fixtures/session.json";
 import { chatHandlers } from "../../mocks/handlers-chat";
@@ -204,7 +205,7 @@ test("Try again reads the chat list after a failed first request", async () => {
   server.use(
     http.get("/api/v1/chat/threads/linker", () => {
       reads++;
-      if (reads === 1) return HttpResponse.json({ code: "timeout" }, { status: 503 });
+      if (reads === 1) return problem(503, "timeout");
       return HttpResponse.json({ threads: [] });
     }),
   );
@@ -260,7 +261,7 @@ test("repeating a first question from the bar leaves the draft in its saved chat
       const first = (await request.json()) as { client_key: string };
       failed.id = first.client_key;
       server.use(...chatHandlers(talk));
-      return HttpResponse.json({ code: "timeout" }, { status: 504 });
+      return problem(504, "timeout");
     }),
   );
   const { client } = await renderWithApp(<ChatFromBar initial />);
@@ -544,10 +545,7 @@ test("the keeper shows the proposed revisions and reports when confirmation find
   server.use(
     http.post(`/api/v1/chat/conversations/linker/turns/${turn.id}/apply`, async ({ request }) => {
       submitted.push(await request.json());
-      return HttpResponse.json(
-        { type: "about:blank", title: "Conflict", status: 409, code: "stale_grouping" },
-        { status: 409, headers: { "content-type": "application/problem+json" } },
-      );
+      return problem(409, "stale_grouping");
     }),
   );
   const applied = vi.fn();

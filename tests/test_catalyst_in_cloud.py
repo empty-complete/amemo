@@ -158,8 +158,9 @@ def test_he_reads_every_text_there_and_only_links_what_is_not_his_persons_alone(
     mine, theirs = shared(two)
 
     def read() -> list:
-        items = {i["ref"]: i.get("links_only", False)
-                 for i in scan.changed(a.conn, reading(a.conn)[1], limit=200)["items"]}
+        with scope.operation(a.conn, runs.owner(), service=True):
+            items = {i["ref"]: i.get("links_only", False)
+                     for i in scan.changed(a.conn, reading(a.conn)[1], limit=200)["items"]}
         return [items.get(f"atm:{record}") for record in (mine, theirs)]
 
     assert read() == [None, None]

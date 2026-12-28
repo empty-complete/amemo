@@ -482,7 +482,7 @@ test("Find keeps the focused subject and its matches while the new counts load",
     }),
     http.get("/api/v1/records/:ref", async () => {
       await gate;
-      return HttpResponse.json({ payload: { label: { ru: "Озеро" } } });
+      return HttpResponse.json({ ...Object.values(db.views)[0], payload: { label: { ru: "Озеро" } } });
     }),
   );
   await renderWithApp(<FilterHarness />);

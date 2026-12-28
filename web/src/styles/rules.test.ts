@@ -29,9 +29,10 @@ test("a button has the corner of a field; a capsule is only a chip", () => {
 test("every window is the one of ui/Window: its frame and its width are written once", () => {
   const own = files(".tsx").filter(({ text }) => /<ModalOverlay\b/.test(text));
   expect(own.map((f) => f.file)).toEqual(["ui/Window.tsx"]);
-  // the settings are a page of places, not a question
+  // the settings are a page of places and the search is a field over its list: neither is a question
   const widths = rules.filter((r) => /\.modal\b/.test(r.name) && /(^|[\s;])width:/.test(r.body));
   expect([...new Set(widths.map((r) => r.file))].sort()).toEqual([
+    "features/find/find.css",
     "features/settings/settings.css",
     "ui/window.css",
   ]);

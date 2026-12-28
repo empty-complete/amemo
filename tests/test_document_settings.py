@@ -155,7 +155,7 @@ def test_the_upload_cleanup_follows_a_changed_folder(monkeypatch, tmp_path):
     from amemo.service import app as service
 
     first = settings.load({"HOME": str(tmp_path), "AMEMO_DOCS": str(tmp_path / "old")})
-    state = types.SimpleNamespace(settings=first)
+    state = types.SimpleNamespace(settings=first, team=True, catalyst_registry=types.SimpleNamespace(chat_files=None))
     seen = []
 
     def sweep(config):

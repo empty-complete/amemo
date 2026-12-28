@@ -6,6 +6,7 @@ import * as auth from "../../api/auth";
 import { ApiError } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { i18n } from "../../app/i18n";
+import { problem } from "../../mocks/documents";
 import session from "../../mocks/fixtures/session.json";
 import { chatHandlers } from "../../mocks/handlers-chat";
 import { server } from "../../mocks/node";
@@ -66,7 +67,7 @@ test("a thread refresh keeps the pending picture and a failure returns it", asyn
     http.post("/api/v1/chat/conversations/linker", async () => {
       entered = true;
       await wait;
-      return HttpResponse.json({ code: "timeout" }, { status: 503 });
+      return problem(503, "timeout");
     }),
   );
   const { client } = await renderWithApp(<AgentChat />);
@@ -166,7 +167,7 @@ test.each(["close", "switch"])("a sent upload finishes in its own chat after %s"
     http.post("/api/v1/chat/conversations/linker", async ({ request }) => {
       const body = (await request.json()) as (typeof posted)[number];
       posted.push(body);
-      if (posted.length === 1) return HttpResponse.json({ code: "timeout" }, { status: 503 });
+      if (posted.length === 1) return problem(503, "timeout");
       return HttpResponse.json({
         id: body.client_key,
         thread: body.thread,
@@ -231,7 +232,7 @@ test.each(["typed", "suggested", "retried"])("reopening finds the first %s text 
     http.post("/api/v1/chat/conversations/linker", async () => {
       if (kind === "retried" && !refused) {
         refused = true;
-        return HttpResponse.json({ code: "timeout" }, { status: 503 });
+        return problem(503, "timeout");
       }
       posted();
       await wait;
@@ -282,7 +283,7 @@ test("a failed first picture follows its assigned chat and can retry from the ba
       pictures.push(files[0]);
       if (keys.length === 1) {
         await wait;
-        return HttpResponse.json({ code: "timeout", question_thread: thread.id }, { status: 503 });
+        return problem(503, "timeout", { question_thread: thread.id });
       }
       return HttpResponse.json({
         id: client_key,
@@ -329,7 +330,7 @@ test("drop, pick and paste stay in the page until Send, then only ids travel wit
   const ids: string[][] = [];
   const repeated: boolean[] = [];
   const upload = vi.spyOn(auth, "apiFetch").mockImplementation(async (_path, init) => {
-    const file = (init?.body as FormData).get("file") as File;
+    const file = (init?.body as FormData | undefined)?.get("file") as File;
     const image = file.name === "picture";
     return HttpResponse.json({
       id: crypto.randomUUID(),
@@ -480,7 +481,7 @@ test("restaging the same picture reuses the question key and restores the origin
       const { client_key, files } = (await request.json()) as { client_key: string; files: string[] };
       keys.push(client_key);
       sentFiles.push(files);
-      if (keys.length === 1) return HttpResponse.json({ code: "timeout" }, { status: 503 });
+      if (keys.length === 1) return problem(503, "timeout");
       return HttpResponse.json({
         id: client_key,
         thread: sampleTalk().thread.id,
@@ -547,7 +548,7 @@ test("a refusal recovers each expired text once without uploading its neighbour 
   const names: string[] = [];
   vi.spyOn(auth, "apiFetch").mockImplementation(async (_path, init) => {
     if (init?.method === "DELETE") return new HttpResponse(null, { status: 204 });
-    const file = (init?.body as FormData).get("file") as File;
+    const file = (init?.body as FormData | undefined)?.get("file") as File;
     names.push(file.name);
     return HttpResponse.json({ id: String(names.length), kind: "text" });
   });
@@ -583,10 +584,7 @@ test("a failed repeat shows the Russian file error and retries the same ids with
   server.use(
     http.post("/api/v1/chat/conversations/linker", async ({ request }) => {
       posted.push(await request.json());
-      return HttpResponse.json(
-        { code: "file_gone", file_id: id, detail: "the file is not on this computer" },
-        { status: 404 },
-      );
+      return problem(404, "file_gone", { file_id: id, detail: "the file is not on this computer" });
     }),
   );
   await renderWithApp(<AgentChat />);
@@ -611,9 +609,9 @@ test.each(["answered", "refused"])("a text question after a failed repeat is %s"
   server.use(
     http.post("/api/v1/chat/conversations/linker", async ({ request }) => {
       posted.push((await request.clone().json()) as (typeof posted)[number]);
-      if (posted.length === 1) return HttpResponse.json({ code: "file_gone" }, { status: 404 });
+      if (posted.length === 1) return problem(404, "file_gone");
       if (outcome === "refused" && posted.length === 2) {
-        return HttpResponse.json({ code: "timeout" }, { status: 503 });
+        return problem(503, "timeout");
       }
     }),
   );

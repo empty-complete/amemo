@@ -91,8 +91,8 @@ test("a failed formula import leaves the words and is retried in the next text",
   });
   try {
     const first = await renderMarkdown("Путь $x$");
-    expect(first.querySelector("p")).toHaveTextContent("Путь x");
-    expect(first.querySelector(".tex")).toHaveTextContent("x");
+    expect(first.querySelector("p")?.textContent).toBe("Путь x");
+    expect(first.querySelector(".tex")?.textContent).toBe("x");
   } finally {
     vi.doUnmock("katex");
   }

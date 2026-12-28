@@ -73,8 +73,10 @@ READ_BY = (
     # CatalystTexts adds these to error.code with the screens of Catalyst
     ("features/chat/dialogue-i18n", "codes", {
         "attachment_unavailable", "finding_unavailable", "invalid_key", "invalid_team_request", "note_limit",
-        "note_rules", "remote_unavailable", "source_step_unavailable", "unsupported_document", "use_save_copy",
-        "write_validation_failed"}),
+        "note_rules", "remote_unavailable", "source_step_unavailable", "source_unavailable", "unsupported_document",
+        "use_save_copy", "write_validation_failed"}),
+    ("features/chat/i18n", "chat.file", {
+        "file_gone", "file_no_images", "file_scoped", "no_text", "page_too_long", "private_only"}),
     ("features/chat/i18n", "chat.errors", {"no_grouping", "no_thread", "private_message"}),
     ("features/people/i18n", "people.card", {"about_too_long", "site_too_long", "link_too_long", "shown"}),
     ("features/settings/identity/i18n", "identity", {
