@@ -210,13 +210,19 @@ def _only_here() -> str:
             f"AND h.status <> ALL(%(retired)s) AND {visibility.sql('h')}))")
 
 
-def _sources(removed: bool = False) -> dict:
-    """The two kinds of rows for ROWS and COUNTS, as this call may read them; removed — «Убранные»."""
+def _sources(removed: bool = False, asked: bool = False) -> dict:
+    """The two kinds of rows for ROWS and COUNTS, as this call may read them; removed — «Убранные». asked — the rows go
+    under a query (_matches): a file without a card has only its name to match, so the files are chosen by it first.
+    OFFSET 0 keeps the costly questions, who holds a file and who may see it, to the files chosen."""
     atoms, objects = visibility.sql("a"), visibility.object_sql("o.id")
-    if removed:
-        return {"card_rows": REMOVED_CARDS.format(atoms=atoms), "file_rows": REMOVED_FILES.format(objects=objects)}
-    return {"card_rows": SHOWN_CARDS.format(atoms=atoms, shown=shown(), only_here=_only_here()),
-            "file_rows": SHOWN_FILES.format(objects=objects)}
+    cards_, files = ((REMOVED_CARDS.format(atoms=atoms), REMOVED_FILES) if removed else
+                     (SHOWN_CARDS.format(atoms=atoms, shown=shown(), only_here=_only_here()), SHOWN_FILES))
+    files = files.format(objects=objects)
+    if asked:
+        name, like = lang_.unicode_lower("coalesce(n.original_name, n.url)"), lang_.unicode_lower("%(like)s")
+        named = f"SELECT n.* FROM object n WHERE {name} LIKE {like} OFFSET 0"
+        files = files.replace("FROM object o ", f"FROM ({named}) o ", 1)
+    return {"card_rows": cards_, "file_rows": files}
 
 
 def counts(conn) -> dict:
@@ -373,7 +379,8 @@ def rows(conn, store, *, filter_: str = "all", q: str = "", cursor: str | None =
                   "proposals": "x.proposals > 0", "no_place": "x.state = 'no_place'", "removed": "true"}[filter_])
     if q:
         where.append(_matches(q, args))
-    sql = ROWS.format(**_sources(removed=filter_ == "removed"), cited=visibility.sql("ca"), where=" AND ".join(where))
+    sql = ROWS.format(**_sources(removed=filter_ == "removed", asked=bool(q)), cited=visibility.sql("ca"),
+                      where=" AND ".join(where))
     if lost:
         found, after = _lost(conn, sql, {**args, "limit": SCAN}, n)
     else:
@@ -412,8 +419,8 @@ def found(conn, q: str, *, limit: int, offset: int = 0, crystal=None, tags=None,
                      "UNION ALL SELECT m.id FROM version_pair vp JOIN chosen ON chosen.id = vp.cloud "
                      f"JOIN atom m ON m.id = {cards.MINE} WHERE vp.different IS NULL AND {view._home('m')})")
     low = {name: lang_.unicode_lower(f"%({name})s") for name in ("text", "begins", "like")}
-    sql = FOUND.format(**_sources(), **low, title=lang_.unicode_lower("coalesce(nullif(x.label, ''), x.name)"),
-                       where=" AND ".join(where))
+    title = lang_.unicode_lower("coalesce(nullif(x.label, ''), x.name)")
+    sql = FOUND.format(**_sources(asked=True), **low, title=title, where=" AND ".join(where))
     out = []
     for rec in _records(conn, sql, args):
         ext = PurePosixPath(rec["name"] or "").suffix if rec["kind"] == "file" else ""

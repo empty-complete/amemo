@@ -290,6 +290,28 @@ def test_a_text_saved_while_he_answers_costs_no_answer(connected, pg):  # noqa: 
     assert refused.value.code == "context_changed"
 
 
+def test_a_record_of_an_earlier_answer_saved_meanwhile_costs_no_answer(connected, pg):  # noqa: F811
+    ref, other, key, heard = put(pg, "Трос", "Менять в мае."), put(pg, "Лебёдка", "Одна."), uuid.uuid4(), []
+    thread = respond(pg, "[В мае](1).", "Когда менять?", [ref], [])["thread"]
+
+    def saved():
+        save(pg, "Менять в июне.", ref)
+        return "Точно."
+    turn = talk(pg, saved, "Точно?", key=key, seen=heard, thread=thread)    # nothing is open, only the talk names it
+    assert len(heard[0][1]["history"]) == 1 and turn["answer"] == "Точно."
+    # the same question sent again finds its answer, though the record has a newer text by now
+    assert talk(pg, "Другое.", "Точно?", key=key, thread=thread) == turn == opened(pg, thread)["turns"][-1]
+
+    thread = respond(pg, "[Одна](1).", "Сколько их?", [other], [])["thread"]
+
+    def closed():
+        pg.execute("INSERT INTO catalyst_exclusion (owner, source_atom) VALUES (%s, %s)", (OWNER, other[4:]))
+        return "Точно."
+    with pytest.raises(chat.ChatError) as refused:
+        talk(pg, closed, "Точно?", thread=thread)
+    assert refused.value.code == "context_changed"
+
+
 def test_what_he_was_told_to_remember_outlives_the_texts_of_the_open_record(connected, pg, monkeypatch):  # noqa: F811
     ref, seen, path = put(pg, "Трос", "Менять в мае."), [], V1 + "/catalyst/memory"
     memory_policy.set_consent(pg, OWNER, True, 0)

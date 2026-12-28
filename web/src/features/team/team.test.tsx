@@ -200,6 +200,26 @@ test("records not sent are counted on the row; partial offers to send lost revis
   expect(await screen.findByText("Версии отправлены снова.")).toBeInTheDocument();
 });
 
+test("«Отправить снова» says that some versions stay here, on the row and on the record", async () => {
+  const user = userEvent.setup();
+  connectTeam({ state: "partial", lost: 2 });
+  db.placement[A3] = TEAM;
+  team.records = [{ ref: A3, label: "x", state: "lost", reason: null, item: null }];
+  server.use(
+    http.post("/api/v1/crystals/:id/sync", () =>
+      HttpResponse.json({ name: "meteo", resent: [OTHER], skipped: [A3], failed: [] }),
+    ),
+  );
+  const { unmount } = await renderWithApp(<CrystalsSection />);
+  await user.click(within(await teamRow()).getByRole("button", { name: "Отправить снова" }));
+  expect(await screen.findByText(ru.team.do.stayed)).toBeInTheDocument();
+  expect(screen.queryByText(ru.team.do.resent)).toBeNull();
+  unmount();
+  await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
+  await user.click(await screen.findByRole("button", { name: "Отправить снова" }));
+  expect(await screen.findByText(ru.team.do.stayed)).toBeInTheDocument();
+});
+
 test("a stop on a changed server schema offers to take it", async () => {
   const user = userEvent.setup();
   connectTeam({ state: "ontology_changed", unsent: 2 });

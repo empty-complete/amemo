@@ -6,7 +6,7 @@ import { Suspense, useState } from "react";
 import { Link } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
-import { refreshTeam, remoteApi, teamQ } from "../../api/queries/team";
+import { refreshTeam, remoteApi, stayed, teamQ } from "../../api/queries/team";
 import { desktop, openLink } from "../../ui/desktop";
 import { Icon } from "../../ui/icons";
 import { RelativeTime } from "../../ui/RelativeTime";
@@ -153,11 +153,11 @@ export function RemoteRow({
     setBusy(true);
     setFailure("");
     try {
-      await remoteApi.sync(crystal.id, body);
+      const answer = await remoteApi.sync(crystal.id, body);
       if (body.action === "adopt_ontology")
         // the crystal's kinds and forms come from the schema just taken
         for (const key of ["ontology", "templates", "vocab"]) void qc.invalidateQueries({ queryKey: [key] });
-      onStatus(done);
+      onStatus(body.action === "resend_lost" && stayed(answer).length > 0 ? t("team.do.stayed") : done);
     } catch (e) {
       setFailure(teamError(e, t) || errorText(e, t("region.offline")));
     } finally {

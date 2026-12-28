@@ -151,7 +151,8 @@ def run_sync(ctx, args) -> int:
             raise CliError("name the crystal whose lost revisions to send again", exit=USAGE, code="usage")
         done = sync.resend_lost(conn, args.name, agent=ctx.settings.agent, store=ctx.store())
         ctx.emit(done, lambda d: f"{d['name']}: sent again {', '.join(d['resent']) or 'nothing'}" + "".join(
-            f"\n{f['ref']}: not sent — {f['message']}" for f in d.get("failed") or []))
+            [f"\n{f['ref']}: not sent — {f['message']}" for f in d["failed"]]
+            + [f"\n{ref}: a version of it stays only on this computer" for ref in d["skipped"]]))
         return 0
     if args.on or args.off:
         _person(ctx)

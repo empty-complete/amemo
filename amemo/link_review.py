@@ -1096,6 +1096,26 @@ def carry(conn, atom_id, *, old_n: int, old_texts: list[str], new_n: int, new_te
     return moved
 
 
+def repin(conn, atom_id, old_n: int, new_n: int) -> None:
+    """Revision old_n of a locked atom is about to go, and new_n has the very same text: every proposal pinned to it, a
+    closed one too, is pinned to new_n, its quotes where they stood. The same relation may stand on new_n already: one
+    of the two stays, the published or else the newer, with the verdicts of both."""
+    for side, end in (("src", "dst"), ("dst", "src")):
+        for old, new, holds in conn.execute(
+                "SELECT o.id, n.id, o.state = 'published' AND n.state <> 'published' FROM link_proposal o "
+                f"JOIN link_proposal n ON n.rel = o.rel AND n.{side}_atom = o.{side}_atom AND n.{side}_revision = %s "
+                f"AND n.{end}_atom = o.{end}_atom AND n.{end}_revision = o.{end}_revision "
+                f"WHERE o.{side}_atom = %s AND o.{side}_revision = %s ORDER BY o.id FOR UPDATE",
+                (new_n, atom_id, old_n)).fetchall():
+            kept, gone = (old, new) if holds else (new, old)
+            for table, column in (("link_review", "proposal_id"), ("link_review", "counter_id"),
+                                  ("link_proposal", "parent_id")):
+                conn.execute(f"UPDATE {table} SET {column} = %s WHERE {column} = %s", (kept, gone))
+            conn.execute("DELETE FROM link_proposal WHERE id = %s", (gone,))
+        conn.execute(f"UPDATE link_proposal SET {side}_revision = %s WHERE {side}_atom = %s AND {side}_revision = %s",
+                     (new_n, atom_id, old_n))
+
+
 def mark_waiting(conn, *, reason: str) -> int:
     """Record why pending proposals wait (no claim, no staged verdict). Creates no owner review item."""
     if reason not in WAITING_REASONS:

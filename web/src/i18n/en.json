@@ -2174,6 +2174,7 @@
       "lost_other": "{{count}} versions are not on the server. They are kept here.",
       "resend_lost": "Send again",
       "resent": "The versions are sent again.",
+      "stayed": "Some versions stayed on this computer.",
       "revoked": "Ask for a new invitation.",
       "reconnect": "Connect again with a new invitation. The copy is kept.",
       "format_newer": "Update amemo: Settings → General → Version.",

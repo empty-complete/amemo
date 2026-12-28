@@ -194,16 +194,6 @@ TEXTS = ("label", "summary_plain", "body", "description")
 SINGLE = ("edition_of", "valid_from", "valid_to")
 
 
-def naming_kinds(conn: psycopg.Connection) -> dict[str, str]:
-    """Виды, которые называют вещь: {код: thing | person}."""
-    out = {}
-    for (code,) in conn.execute("SELECT code FROM concept WHERE scheme = 'kind' ORDER BY code"):
-        naming = vocab.naming(conn, code)
-        if naming != "none":
-            out[code] = naming
-    return out
-
-
 PAIRS_MAX = 2000         # пар за один обход, не больше; дальше — следующим обходом, и обход об этом говорит
 
 
