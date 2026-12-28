@@ -1,14 +1,16 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { useState } from "react";
 import { i18n } from "../../app/i18n";
 import { resetDerived } from "../../mocks/handlers-derived";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { resetQueue } from "../write/submitQueue";
+import { UndoToasts } from "../write/UndoToast";
+import { type DerivedDialog, DerivedWindows } from "./Derived";
 import { RecordPage } from "./RecordPage";
 import { parts, requestKey, segments } from "./segments";
-
-vi.mock("../source/PdfPage", () => ({ default: () => <div>PDF</div> }));
 
 const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
 const problem = (status: number, code: string) =>
@@ -19,13 +21,24 @@ const problem = (status: number, code: string) =>
 
 beforeEach(() => resetDerived());
 afterEach(async () => {
+  resetQueue();
   await i18n.changeLanguage("ru");
 });
 
-async function openMenu(item: string) {
-  await screen.findByRole("heading", { level: 1 });
-  await userEvent.click(await screen.findByRole("button", { name: "Ещё" }));
-  await userEvent.click(await screen.findByRole("menuitem", { name: item }));
+/** The page of a record, and a window of its parts as their line opens it: the line is there once it has parts. */
+function Page({ first }: { first: DerivedDialog }) {
+  const [dialog, setDialog] = useState(first);
+  return (
+    <>
+      <RecordPage recordRef={A3} />
+      <DerivedWindows recordRef={A3} dialog={dialog} onDialog={setDialog} />
+      <UndoToasts />
+    </>
+  );
+}
+
+async function opened(first: DerivedDialog) {
+  await renderWithApp(<Page first={first} />, `/atom/${A3}`);
   return screen.findByRole("dialog");
 }
 
@@ -46,15 +59,11 @@ test("fragments are code-point offsets and parts follow the cuts", () => {
   expect(requestKey("split", { a: 2 }, "1234abcd-xx")).not.toBe(k);
 });
 
-test("reading stays uncluttered: no section until something is split or grouped", async () => {
-  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
-  await screen.findByRole("region", { name: "Связи" });
-  expect(screen.queryByRole("region", { name: "Части и группы" })).not.toBeInTheDocument();
-});
-
-test("split: exact fragments, qualifier in the part text, preview, apply, parent and child links, undo", async () => {
-  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
-  const dialog = await openMenu("Разделить на части…");
+test("split: exact fragments, a qualifier in a part, preview; the parts are links of the page, and undo", async () => {
+  server.use(http.get("/api/v1/records/:ref/links", () => HttpResponse.json([])));
+  const dialog = await opened("split");
+  // a record that is not cut says nothing about parts
+  expect(screen.queryByText("Состоит из")).toBeNull();
   const fragments = within(dialog).getByRole("list", { name: "Фрагменты исходного текста" });
   expect(within(fragments).getByText("Проверить крепление.")).toBeInTheDocument();
   const second = within(dialog).getByRole("textbox", { name: "Часть 2" });
@@ -71,17 +80,21 @@ test("split: exact fragments, qualifier in the part text, preview, apply, parent
     expect.stringMatching(/\/atom\/atm/),
   );
   await userEvent.click(within(dialog).getByRole("button", { name: "Закрыть" }));
-  const section = await screen.findByRole("region", { name: "Части и группы" });
-  expect(section).toHaveTextContent(/Разделена на 2 части из версии 1/);
-  await userEvent.click(within(section).getByRole("button", { name: "Отменить разделение" }));
-  expect(await within(section).findByText(/Разделение отменено: 2 части/)).toBeInTheDocument();
-  await waitFor(() => expect(section).toHaveTextContent(/Разделение версии 1 отменено/));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const line = (await screen.findByText("Состоит из")).closest(".facts__row") as HTMLElement;
+  expect(within(line).getAllByRole("link").map((a) => a.textContent)).toEqual([
+    "После испытания крепления сравнить два покрытия.",
+    "Проверить крепление.",
+  ]);
+  await userEvent.click(within(line).getAllByRole("button", { name: "Меню" })[0] as HTMLElement);
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Отменить разделение" }));
+  expect(await screen.findByText(/^Разделение отменено: 2 части/)).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByText("Состоит из")).toBeNull());
 });
 
 test("split refused: 403 for a non-owner and 409 for a stale revision are explained", async () => {
   server.use(http.post("/api/v1/records/:ref/split", () => problem(403, "forbidden")));
-  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
-  const dialog = await openMenu("Разделить на части…");
+  const dialog = await opened("split");
   await userEvent.click(within(dialog).getByRole("button", { name: "Проверить" }));
   await userEvent.click(await within(dialog).findByRole("button", { name: "Разделить" }));
   expect(
@@ -95,8 +108,7 @@ test("split refused: 403 for a non-owner and 409 for a stale revision are explai
 });
 
 test("group: create from linked records, membership and reasoning, map link, stale version, dissolve", async () => {
-  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
-  const dialog = await openMenu("Собрать группу…");
+  const dialog = await opened("group");
   await userEvent.type(within(dialog).getByRole("textbox", { name: "Название" }), "Обогрев");
   await userEvent.type(within(dialog).getByRole("textbox", { name: "Почему вместе" }), "Вопрос и ответ");
   await userEvent.click(within(dialog).getByRole("checkbox", { name: "Нужен ли обогрев В-2 зимой?" }));
@@ -120,10 +132,7 @@ test("group: create from linked records, membership and reasoning, map link, sta
 
 test("English labels", async () => {
   await i18n.changeLanguage("en");
-  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
-  await screen.findByRole("heading", { level: 1 });
-  await userEvent.click(await screen.findByRole("button", { name: "More" }));
-  await userEvent.click(await screen.findByRole("menuitem", { name: "Split into parts…" }));
+  await renderWithApp(<Page first="split" />, `/atom/${A3}`);
   const dialog = await screen.findByRole("dialog", { name: "Split into parts" });
   expect(within(dialog).getByText(/The original stays whole/)).toBeInTheDocument();
   expect(within(dialog).getByRole("button", { name: "Check" })).toBeInTheDocument();

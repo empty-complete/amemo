@@ -5,6 +5,7 @@ import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
+import { ApiError, LocalError } from "../../api/errors";
 import { issueText } from "../../api/issues";
 import { q } from "../../api/queries";
 import { versionsQ } from "../../api/queries/versions";
@@ -22,7 +23,6 @@ import { ownLine } from "../versions/tree";
 import { shortDate } from "../versions/words";
 import { afterOwnSaves } from "../write/afterOwnSaves";
 import { deed } from "../write/deed";
-import { failed } from "../write/submitQueue";
 import { WRITTEN } from "../write/useSubmit";
 import type { Value } from "./Facts";
 import { kindQuery } from "./kindQuery";
@@ -83,15 +83,14 @@ function Kind({ view, blocked }: { view: View; blocked: boolean }) {
   const read = () => {
     for (const key of ["kind", ...WRITTEN]) void qc.invalidateQueries({ queryKey: [key] });
   };
-  const change = (run: () => Promise<void>, back: () => Promise<void>) =>
-    deed({
-      ref,
-      toast: t("page.changed"),
-      run,
-      back,
-      onDone: read,
-      onFail: (issues, why) => failed([why, ...issues.map(issueText)].join(" ")),
+  // a refusal says why in the words of a kind, and what the record lacks for it
+  const worded = (act: () => Promise<void>) => () =>
+    act().catch((e: unknown) => {
+      if (!(e instanceof ApiError) || !e.code || !i18n.exists(`kind.err.${e.code}`)) throw e;
+      throw new LocalError([t(`kind.err.${e.code}`), ...e.issues.map(issueText)].join(" "));
     });
+  const change = (run: () => Promise<void>, back: () => Promise<void>) =>
+    deed({ ref, toast: t("page.changed"), run: worded(run), back: worded(back), onDone: read });
   // over the revision of now: one's own text may have been saved a moment ago
   const put = (kind: string) => async () => {
     const { revision } = await afterOwnSaves(qc, ref);
@@ -102,12 +101,17 @@ function Kind({ view, blocked }: { view: View; blocked: boolean }) {
     if (on) data(await api.POST("/records/{ref}/kind/pin", to));
     else data(await api.POST("/records/{ref}/kind/unpin", to));
   };
+  // a chosen kind is pinned by the service: the way back leaves it as it was, pinned or not
+  const back = async () => {
+    await put(now)();
+    if (!state.pin) await pin(false)();
+  };
   const rows = (): MenuRow[] => [
     ...(kinds.data ?? []).map((k) => ({
       id: k.code,
       label: name(k.code),
       checked: k.code === now,
-      run: () => k.code !== now && change(put(k.code), put(now)),
+      run: () => k.code !== now && change(put(k.code), back),
     })),
     {
       id: "@pin",

@@ -245,3 +245,15 @@ test("«Отменить» tells the one who sent, and the line with «Верн�
   lines.rerender();
   expect(lines.result.current).toEqual([]);
 });
+
+test("a deed refused by the page itself says why in its own words, and is not offered again as if offline", async () => {
+  const { LocalError } = await import("../../api/errors");
+  const { renderHook } = await import("@testing-library/react");
+  const { useFailures } = await import("./submitQueue");
+  const failures = renderHook(() => useFailures());
+  const revert = () => Promise.reject(new LocalError("Не записалось, текст у вас"));
+  undo(enqueue({ ...meta, label: "Вид", body: { proposals: [], links: [] }, apply: async () => {}, revert }));
+  await vi.waitFor(() => expect(failures.result.current).toHaveLength(1));
+  expect(failures.result.current[0]?.text).toBe("Не отменено. Не записалось, текст у вас");
+  expect(failures.result.current[0]?.again).toBeUndefined();
+});

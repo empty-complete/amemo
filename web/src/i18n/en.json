@@ -2051,7 +2051,7 @@
     "apply": "Split",
     "split_done_one": "Done: {{count}} new part",
     "split_done_other": "Done: {{count}} new parts",
-    "split_keeps": "Links are not copied to parts. Undo from the original's card.",
+    "split_keeps": "Links are not copied to parts. Undo on the original's page.",
     "group_title": "Make a group",
     "group_hint": "A name for records already linked. It adds no links.",
     "name": "Name",
