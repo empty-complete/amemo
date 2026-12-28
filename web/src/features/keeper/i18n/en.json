@@ -56,7 +56,7 @@
       "name": "Name",
       "name_hint": "For example, work",
       "value": "Model key",
-      "info": "**A key is paid separately.**\nHow much a day is set\nin “Usage”.",
+      "info": "**A key is paid separately.**\nAnswers and background work too.\nSee the costs in “Usage”.",
       "untitled": "Untitled",
       "answers": "Now answers with the key"
     },
@@ -247,9 +247,10 @@
       "cap_none": "No cap",
       "cap_unknown": "Share not known yet",
       "cap_waits": "Background work waits until {{day}}",
-      "money": "Spend by keys a day",
+      "money": "Jobs by key per day",
+      "money_info": "**Checks, reviews, web searches.**\nAnswers and background work\nhave no such limit.",
       "money_to": "Up to {{sum}}",
-      "money_none": "Do not spend",
+      "money_none": "Nothing",
       "advise": "Suggest how to spend less"
     },
     "more": {

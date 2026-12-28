@@ -1,11 +1,12 @@
-// «Тратить по ключам в сутки»: on «Расходы» of a person who works by a key, and among the connections.
+// «Задачам по ключу в сутки»: on «Расходы» of a person who works by a key, and among the connections. The answers and
+// the background work are not held by it.
 import { useTranslation } from "react-i18next";
 import { useDeed } from "./deed";
 import { OneOf } from "./parts";
 import { useSpending } from "./state";
 import { moneyText } from "./usage";
 
-/** Cents a day; the last one – a key is never paid for, as at first. */
+/** Cents a day; the last one – no job is paid for by a key, as at first. */
 const SUMS = [100, 200, 500, 1000, 0];
 
 export function Money() {
@@ -22,6 +23,7 @@ export function Money() {
   return (
     <OneOf
       label={t("keeper.usage.money")}
+      info={t("keeper.usage.money_info")}
       value={cost === undefined ? undefined : String(cost)}
       options={[...other, ...SUMS].map((cents) => [String(cents), words(cents)])}
       fault={faultOf("money")}

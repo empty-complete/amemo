@@ -303,11 +303,12 @@ that works on request can have a model of its own.
   from the memory of the open page. After a reload **The picture was not kept** stands in its place.
   A question goes on its way with the panel closed too. If it did not leave, **Try again** stands beside it.
 - **Connections and spending.** You set the order of the connections in Settings → Catalyst → **Usage** →
-  **Connections and spending**. Jobs spend no money by an API key until you choose a sum there in **Spend by keys a
-  day**. When a subscription reaches its limit, Catalyst asks whether to wait or to go on with the key, and names the
-  price of a step. Without a subscription, or when the key comes first in the order, the key is used without a
-  question, within this sum. A check of a crystal and a search on the web start only from your button: the spending
-  limit stands in the button, and the words that will leave are in sight before you press it.
+  **Connections and spending**. Jobs spend no money by an API key until you choose a sum there in **Jobs by key
+  per day**. This sum does not hold answers and background work: when Catalyst answers with a key, they are paid. When
+  a subscription reaches its limit, it asks whether to wait or to go on with the key, and names the price of a step.
+  Without a subscription, or when the key comes first in the order, jobs use the key without a question, within this
+  sum. A check of a crystal and a search on the web start only from your button: the spending limit stands in the
+  button, and the words that will leave are in sight before you press it.
 - **What it may do.** Settings → Catalyst → **Crystals** gives every crystal **Read and write**, **Read** or **No
   access**. By default Catalyst writes in your own crystals and only reads cloud ones. Only you can delete or
   publish. It remembers conclusions about you only if you turned on **Remember me** in **Memory**. By default what you

@@ -122,11 +122,13 @@ test("by a key: the tokens and the money of the week, and how much a day may tak
   expect(row).toHaveTextContent("По ценам от 21.12.2026.");
   expect(screen.queryByRole("meter")).toBeNull();
   expect(screen.queryByText("Каталисту в неделю")).toBeNull();
-  await choose(user, "Тратить по ключам в сутки", "До $2");
+  await choose(user, "Задачам по ключу в сутки", "До $2");
   await waitFor(() => expect(sent).toEqual([["PUT /catalyst/settings", { cost: 200 }]]));
-  // and he can be told to stop spending without losing the key
-  await waitFor(() => expect(selectTrigger("Тратить по ключам в сутки")).toHaveTextContent("До $2"));
-  await choose(user, "Тратить по ключам в сутки", "Не тратить");
+  // the answers and the background work go on by the key: the row does not promise to hold them
+  expect(rowOf(selectTrigger("Задачам по ключу в сутки"))).toHaveTextContent("идут без этого предела");
+  // and his jobs can be told to spend nothing without losing the key
+  await waitFor(() => expect(selectTrigger("Задачам по ключу в сутки")).toHaveTextContent("До $2"));
+  await choose(user, "Задачам по ключу в сутки", "Ничего");
   await waitFor(() => expect(sent.at(-1)).toEqual(["PUT /catalyst/settings", { cost: 0 }]));
 });
 
@@ -149,5 +151,5 @@ test("«Подключения и траты»: the order, the mode, and the num
     ["DELETE /catalyst/usage", null],
   ]);
   // no key: there is nothing that is paid by the day
-  expect(screen.queryByText("Тратить по ключам в сутки")).toBeNull();
+  expect(screen.queryByText("Задачам по ключу в сутки")).toBeNull();
 });

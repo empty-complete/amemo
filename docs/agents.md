@@ -402,8 +402,8 @@ program's own sign-in on this computer, that is, your subscription. amemo remove
 Catalyst to API billing. If you are signed out, **Sign in** opens `claude /login` in a terminal (Windows) or shows the
 command. For Claude and OpenAI you can add an API key: **Account** → **Add a key…**; it needs no sign-in. amemo first
 asks the provider about the key and does not keep one that it refused. The key is stored in the amemo database, shown only by its last
-four characters and left out of backups. Work with a key is billed to the API; **Spend by keys a day** in **Usage**
-sets how much jobs may spend, at first nothing.
+four characters and left out of backups. Work with a key is billed to the API; **Jobs by key per day** in **Usage**
+sets how much jobs may spend, at first nothing. Answers and background work are not held by this sum.
 
 Catalyst keeps its own notes in its own crystal. The entry **Catalyst** under the folders of the library shows them,
 and the author filter **Catalyst** of the library shows its other records. The switch **Remember while working** in
