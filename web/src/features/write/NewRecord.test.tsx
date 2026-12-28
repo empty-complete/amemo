@@ -318,10 +318,13 @@ test("«Исходник» follows the kind until something is typed there", asy
   await waitFor(() => expect(seen.sent[0]?.proposals[0]?.payload).toMatchObject({ kind: "decision" }));
 });
 
-test("«Отклонение» takes no starting text for «Что не так»", async () => {
+test.each(["", "&draft=a1"])("«Отклонение» takes no starting text for «Что не так»: %s", async (draft) => {
   kindTexts();
-  await renderWithApp(<Page />, "/new?kind=decision");
+  await renderWithApp(<Page />, `/new?kind=decision${draft}`);
   await editor();
+  // a letter typed and taken back leaves a draft with that text alone
+  await type("А");
+  await type("");
   await kind("Решение", "Отклонение");
   expect(await screen.findByLabelText("Что не так")).toHaveValue("");
 });

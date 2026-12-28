@@ -411,8 +411,11 @@ export function NewRecord({
               session: loadDraft(key)?.session,
               wanted: draft.wanted,
             };
-            if (!own) dropDraft(key);
-            if (hasText(text)) saveDraft(ownDraftKey(id), text);
+            // a field may wait for it, also while it is empty
+            const kept = hasText(text) || !!text.wanted;
+            // nothing of before stays under the address, or the starting text would be «Что не так» all the same
+            if (!own || !kept) dropDraft(key);
+            if (kept) saveDraft(ownDraftKey(id), text);
             const search = { kind: "deviation", was: related, about, draft: id };
             void navigate({ to: "/new", search: writeTo ? { ...search, crystal: writeTo } : search });
             return true;
