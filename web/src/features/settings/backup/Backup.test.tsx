@@ -5,7 +5,7 @@ import { autobackupMock } from "../../../mocks/autobackup";
 import { db } from "../../../mocks/db";
 import { needsMock } from "../../../mocks/needs";
 import { renderWithApp } from "../../../test/render";
-import { choose } from "../../../test/select";
+import { choose, selectTrigger } from "../../../test/select";
 import type { Need } from "../../news/kinds";
 import { openSettings } from "../../news/NeedRow";
 import { SettingsView } from "../SettingsView";
@@ -63,14 +63,31 @@ test("cancel stays off, Enter tries the folder, manual copies work with the swit
   expect(await group.findByText("Делаем…")).toBeVisible();
   expect(button).toBeChecked();
   await choose(user, "Как часто", "Раз в месяц");
-  await waitFor(() => expect(autobackupMock.view.every).toBe("month"));
+  await waitFor(() => expect(selectTrigger("Как часто")).toHaveTextContent("Раз в месяц"));
   await choose(user, "Хранить бэкапов", "5");
-  await waitFor(() => expect(autobackupMock.view.keep).toBe(5));
+  await waitFor(() => expect(selectTrigger("Хранить бэкапов")).toHaveTextContent("5"));
   await user.click(button);
   await waitFor(() => expect(button).not.toBeChecked());
   await user.click(group.getByRole("button", { name: "Сделать сейчас" }));
   expect(await group.findByText("Только что", {}, { timeout: 4000 })).toBeVisible();
   expect(button).not.toBeChecked();
+});
+
+test("a new folder gets a first copy even while the schedule stays off", async () => {
+  db.session.local = true;
+  autobackupMock.show("paused");
+  await renderWithApp(<SettingsView initial="general" />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Выбрать" }));
+  const path = screen.getByRole("textbox", { name: "Путь к папке" });
+  await user.clear(path);
+  await user.type(path, "/another");
+  await user.tab();
+  expect(autobackupMock.view.folder).not.toBe("/another");
+  await user.click(path);
+  await user.keyboard("{Enter}");
+  expect(await screen.findByText("Делаем…")).toBeVisible();
+  expect(screen.getByRole("switch", { name: "Автобэкап" })).not.toBeChecked();
 });
 
 test("News opens General at the failure and a change of folder keeps the last good time", async () => {

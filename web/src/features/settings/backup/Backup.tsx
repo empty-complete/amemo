@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../../api/client";
 import { ApiError } from "../../../api/errors";
 import type { operations } from "../../../api/schema";
-import { useFolderPicker } from "../../../ui/pickFolder";
+import { canPickFolder, useFolderPicker } from "../../../ui/pickFolder";
 import { Select } from "../../../ui/Select";
 import { Gray, Group, Row, Switch } from "../Row";
 import { intoView } from "../turn";
@@ -83,17 +83,23 @@ export function Backup({ shown }: { shown: boolean }) {
   const take = (path: string) => {
     if (busy) return;
     if (!path || path === folder) return cancel();
-    save.mutate(folder ? { folder: path } : { folder: path, on: true });
+    save.mutate(
+      folder ? { folder: path } : { folder: path, on: true },
+      {
+        // The service starts the first copy itself only while the schedule is on.
+        onSuccess: (next) => {
+          if (!next.on && next.state !== "running") save.mutate("run");
+        },
+      },
+    );
   };
   const choose = async () => {
     save.reset();
     if (!picker.available) return type(folder ?? "");
     const path = await picker.pick(folder);
     if (path) take(path);
+    else if (!canPickFolder()) type(folder ?? "");
   };
-  useEffect(() => {
-    if (picker.failed) type(folder ?? "");
-  }, [picker.failed, folder]);
   const label = t("autoBackup.on");
   const failed = view.isError && !s;
   return (
@@ -148,7 +154,6 @@ export function Backup({ shown }: { shown: boolean }) {
                     else take(typed.trim());
                   }
                 }}
-                onBlur={() => !error && take(typed.trim())}
               />
             ) : (
               <Button size="sm" variant="outline" isPending={busy} onPress={() => void choose()}>
@@ -194,7 +199,7 @@ export function Backup({ shown }: { shown: boolean }) {
                   {running ? t("autoBackup.busy") : lastCopy(s.last, t, i18n.language)}
                 </span>
               }
-              fault={fault("run") || (s.reason && !save.isPending && backupFault(t, s.reason, s.name))}
+              fault={fault("run") || (s.reason && backupFault(t, s.reason, s.name))}
             >
               <Button
                 size="sm"
