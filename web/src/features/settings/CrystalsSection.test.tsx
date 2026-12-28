@@ -70,6 +70,7 @@ test("a name is kept on blur and Escape in a clean field goes back", async () =>
 
 test("merge asks once, names the count and the target, and reports the result", async () => {
   db.crystals.push({ id: WORK, name: "Работа", main: false, created_at: "2026-12-01T10:00:00Z" });
+  rememberTarget(WORK);
   db.placement[STATION] = WORK;
   db.placement[SENSOR] = WORK;
   const user = userEvent.setup();
@@ -79,11 +80,13 @@ test("merge asks once, names the count and the target, and reports the result", 
   expect(work).toHaveTextContent("2 записи");
   await user.click(within(work).getByRole("button", { name: "Работа" }));
   await user.click(await screen.findByRole("button", { name: "Выбрать" }));
-  const dialog = await screen.findByRole("dialog", { name: "Влить «Работа» в другой кристалл" });
-  expect(dialog).toHaveTextContent("Все 2 записи со связями перейдут в выбранный");
-  expect(selectTrigger("Влить в", dialog)).toHaveTextContent("Основной");
-  await user.click(within(dialog).getByRole("button", { name: "Влить 2 записи в «Основной»" }));
-  expect(await screen.findByText("«Работа» влит в «Основной»: перенесено 2 записи.")).toBeVisible();
+  const dialog = await screen.findByRole("dialog", { name: "Влить «Работа» в другой" });
+  expect(dialog).toHaveTextContent(
+    "2 записи: все перейдут в кристалл «Основной», а «Работа» закроется. Отменить нельзя.",
+  );
+  expect(selectTrigger("Куда", dialog)).toHaveTextContent("Основной");
+  await user.click(within(dialog).getByRole("button", { name: "Влить" }));
+  expect(await screen.findByText("2 записи теперь в кристалле «Основной», новые тоже")).toBeVisible();
   await waitFor(() => expect(rows()).toHaveLength(1));
 });
 
@@ -108,9 +111,9 @@ test("merge counts the records that were put away too: they move with the rest",
   expect(work).toHaveTextContent("2 записи");
   await user.click(within(work).getByRole("button", { name: "Работа" }));
   await user.click(await screen.findByRole("button", { name: "Выбрать" }));
-  const dialog = await screen.findByRole("dialog", { name: "Влить «Работа» в другой кристалл" });
-  expect(dialog).toHaveTextContent("Все 5 записей со связями перейдут в выбранный");
-  expect(within(dialog).getByRole("button", { name: "Влить 5 записей в «Основной»" })).toBeEnabled();
+  const dialog = await screen.findByRole("dialog", { name: "Влить «Работа» в другой" });
+  expect(dialog).toHaveTextContent("5 записей: все перейдут в кристалл «Основной»");
+  expect(within(dialog).getByRole("button", { name: "Влить" })).toBeEnabled();
 });
 
 test("projects: only pending folders ask for trust on the list", async () => {
