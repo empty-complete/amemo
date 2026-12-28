@@ -306,6 +306,21 @@ def check_retractions(conn, store, state: Path, *, agent: str, get=None, via: st
         meta = rw.save(state, rows)
         hits = list(rw.retracted({k: v[0] for k, v in dois.items()}, rows))
     written = proposals = 0
+    if via != "crossref":
+        # Только полный список может снять прежнюю отметку службы. Проверенные карточки не меняем.
+        missing = {key for key, (_, status, remote) in dois.items() if not remote and status == "retracted"} - set(hits)
+        for key in missing:
+            n, payload, state_now, remote = _cards(conn, [key])[key]
+            bib = payload.get("bib") or {}
+            if remote or state_now == "verified" or (payload.get("bib_by") or {}).get("status") != "service" \
+                    or bib.get("status") != "retracted" or bib.get("DOI") != dois[key][0]:
+                continue
+            body = {k: v for k, v in payload.items() if k != "bib_by"}
+            body["bib"] = {k: v for k, v in bib.items() if k != "status"}
+            result = check.submit(conn, store, None, [Proposal("atom", body, key, base_revision=n)], agent=agent)
+            if result.state != "approved":
+                raise Refusal("card_rejected")
+            written += 1
     for atom_id in hits:
         _, status, remote = dois[atom_id]
         if remote or status == "retracted":
