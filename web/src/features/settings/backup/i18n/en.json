@@ -19,6 +19,7 @@
     "yesterday": "Yesterday",
     "now": "Just now",
     "failed": "Not saved: no connection",
+    "state_unavailable": "Could not write the backup settings",
     "unread": "Could not load",
     "path": "Enter the full path",
     "no_folder": "No such folder",

@@ -20,5 +20,5 @@ export function lastCopy(at: string | null, t: TFunction, lang: string) {
   return `${day}, ${date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}`;
 }
 
-export const backupFault = (t: TFunction, code: string, name?: string | null) =>
-  t(`autoBackup.${code}`, { name: name ?? "", defaultValue: t("autoBackup.failed") });
+export const backupFault = (t: TFunction, code: string, name?: string | null, fallback?: string) =>
+  t(`autoBackup.${code}`, { name: name ?? "", defaultValue: fallback ?? t("autoBackup.not_written") });

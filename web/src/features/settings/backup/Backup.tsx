@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../../api/client";
-import { ApiError } from "../../../api/errors";
+import { ApiError, errorText } from "../../../api/errors";
 import type { operations } from "../../../api/schema";
 import { canPickFolder, useFolderPicker } from "../../../ui/pickFolder";
 import { Select } from "../../../ui/Select";
@@ -68,8 +68,9 @@ export function Backup({ shown }: { shown: boolean }) {
   const row = change === "run" ? "run" : change && Object.keys(change)[0];
   const fault = (id: string) => {
     if (row !== id || !save.error) return "";
-    const code = save.error instanceof ApiError && save.error.code;
-    return code ? backupFault(t, code) : t("autoBackup.failed");
+    const fallback = errorText(save.error, t("autoBackup.failed"));
+    const code = save.error instanceof ApiError && save.error.status && save.error.code;
+    return code ? backupFault(t, code, null, fallback) : fallback;
   };
   const error = fault("folder");
   useEffect(() => {

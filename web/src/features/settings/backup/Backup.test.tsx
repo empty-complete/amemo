@@ -1,9 +1,12 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { http } from "msw";
 import { i18n } from "../../../app/i18n";
 import { autobackupMock } from "../../../mocks/autobackup";
 import { db } from "../../../mocks/db";
+import { problem } from "../../../mocks/documents";
 import { needsMock } from "../../../mocks/needs";
+import { server } from "../../../mocks/node";
 import { renderWithApp } from "../../../test/render";
 import { choose, selectTrigger } from "../../../test/select";
 import type { Need } from "../../news/kinds";
@@ -31,6 +34,7 @@ test("every folder refusal and every failed copy has its own words in both langu
       "database",
       "no_tool",
       "not_written",
+      "state_unavailable",
     ];
     const words = reasons.map((code) => backupFault(t, code, "sample.pdf"));
     expect(new Set(words).size).toBe(reasons.length);
@@ -38,6 +42,17 @@ test("every folder refusal and every failed copy has its own words in both langu
     expect(words.join(" ")).toContain("sample.pdf");
     for (const text of words) expect(/[а-яё]/i.test(text)).toBe(lang === "ru");
   }
+});
+
+test.each([
+  [503, "state_unavailable", "Не удалось записать настройки бэкапа"],
+  [403, "person_required", "Это делают в amemo на своём компьютере."],
+] as const)("a refused manual copy reports the reason for %s", async (status, code, words) => {
+  autobackupMock.show("paused");
+  server.use(http.post("*/api/v1/autobackup/run", () => problem(status, code)));
+  await renderWithApp(<Backup shown={false} />);
+  await userEvent.click(await screen.findByRole("button", { name: "Сделать сейчас" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(words);
 });
 
 test("cancel stays off, Enter tries the folder, manual copies work with the switch off", async () => {
