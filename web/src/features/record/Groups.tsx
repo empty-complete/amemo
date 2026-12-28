@@ -94,9 +94,7 @@ export function useRowMenu(view: View) {
               id: "why",
               label: t("page.why"),
               apart: true,
-              step: () => (
-                <LinkEvidence recordRef={ref} name={titleOf(view, i18n.language)} link={link} />
-              ),
+              step: () => <LinkEvidence recordRef={ref} name={titleOf(view, i18n.language)} link={link} />,
             },
           ]
         : []),

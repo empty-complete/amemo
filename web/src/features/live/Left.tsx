@@ -35,7 +35,8 @@ export function Left({ shared, names = {} }: { shared: SharedText; names?: Recor
         const places = left.filter((p) => p.field === field);
         const values = places.filter((p) => "value" in p);
         const n = places.find((p) => p.revision)?.revision;
-        const name = field === "label" ? t("live.title") : t(`review.field.${field}`, { defaultValue: field });
+        const name =
+          field === "label" ? t("live.title") : t(`review.field.${field}`, { defaultValue: field });
         const inside = shared.state === "open";
         const sets = inside && canSet(field);
         // «Сейчас» in place of an own value alone sets nothing: it can be pressed where no press can set too

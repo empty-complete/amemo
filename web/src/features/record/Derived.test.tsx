@@ -60,7 +60,7 @@ test("fragments are code-point offsets and parts follow the cuts", () => {
   expect(requestKey("split", { a: 2 }, "1234abcd-xx")).not.toBe(k);
 });
 
-test("split: exact fragments, a qualifier in a part, one press; the parts are links of the page, and undo", async () => {
+test("split in one press: exact fragments, a qualifier, links on the page and undo", async () => {
   server.use(http.get("/api/v1/records/:ref/links", () => HttpResponse.json([])));
   const dialog = await opened("split");
   // a record that is not cut says nothing about parts

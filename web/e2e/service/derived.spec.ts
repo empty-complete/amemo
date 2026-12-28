@@ -188,9 +188,7 @@ test("server refuses: the model gets 403 and a stale revision gets 409 in the ca
 });
 
 for (const lang of ["ru", "en"] as const) {
-  test(`group (${lang}${lang === "en" ? ", narrow" : ""}): create from linked records, map link and Back, stale version, dissolve and restore`, async ({
-    page,
-  }, info) => {
+  test(`group (${lang}): creation, stale version, dissolve, restore and map`, async ({ page }, info) => {
     const en = lang === "en";
     await page.addInitScript((l) => localStorage.setItem("amemo.locale", l), lang);
     if (en) await page.setViewportSize({ width: 390, height: 844 });

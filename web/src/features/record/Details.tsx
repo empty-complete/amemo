@@ -144,7 +144,8 @@ function Folder({ view, blocked }: { view: View; blocked: boolean }) {
   if (blocked) return <>{now}</>;
   const put = (folder: string | null) => async () => {
     try {
-      data(await api.PATCH("/records/{ref}/folder", { params: { path: { ref: view.ref } }, body: { folder } }));
+      const params = { path: { ref: view.ref } };
+      data(await api.PATCH("/records/{ref}/folder", { params, body: { folder } }));
     } catch (e) {
       if (e instanceof ApiError && (e.code === "needs_connection" || e.status === 0))
         throw new LocalError(t("page.move_offline"));

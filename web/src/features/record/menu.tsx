@@ -91,10 +91,8 @@ export function RecordMenu({
   const near = linked || !!view.distinct?.length;
   const other = versions?.other;
   // the crystal that holds an older text of this record takes mine as its new version
-  const newer =
-    other && !other.mine && other.state === "mine_newer" && versions.can.send && versions.send_off !== "reader"
-      ? other.crystal
-      : null;
+  const maySend = versions?.can.send && versions.send_off !== "reader";
+  const newer = other && !other.mine && other.state === "mine_newer" && maySend ? other.crystal : null;
 
   const separate = async () => {
     try {

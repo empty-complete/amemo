@@ -164,7 +164,7 @@ test("вид закрепляют и открепляют; кому менять
 });
 
 test("без связи запись остаётся на месте и причина видна в сообщении", async () => {
-  server.use(http.patch("/api/v1/records/:ref/folder", () => problem(409, "offline", "", "needs_connection")));
+  server.use(http.patch("/api/v1/records/:ref/folder", () => problem(409, "Move", "", "needs_connection")));
   const user = userEvent.setup();
   const beside = await details(user);
   await user.click(await beside.findByRole("button", { name: "Области/Приборы" }));

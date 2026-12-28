@@ -93,6 +93,7 @@ export function MergeDialog({
   const ids = useId();
   const [keep, setKeep] = useState<string | null>(null);
   const pair = [current, other].sort((a, b) => (older(a.ref, b.ref) === a.ref ? -1 : 1));
+  const twins = current.label === other.label;
   const dates = pair.map((r) => shortDate(createdAt(r.ref), i18n.language));
   const showDates = dates.every(Boolean) && dates[0] !== dates[1];
   const survivor = keep ?? pair[0]?.ref ?? "";
@@ -198,7 +199,7 @@ export function MergeDialog({
             label: r.label,
             detail: (
               <>
-                <FirstLine recordRef={r.ref} fallback={current.label === other.label ? r.ref.slice(-7) : ""} />
+                <FirstLine recordRef={r.ref} fallback={twins ? r.ref.slice(-7) : ""} />
                 {showDates && <span className="muted merge__when">{dates[i]}</span>}
               </>
             ),
