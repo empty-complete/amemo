@@ -1,4 +1,4 @@
-import { type Found, groups, type LinkView, mentionRows, sorted, standing, type Words } from "./groups";
+import { type Found, groups, type LinkView, mentionRows, sorted, standing, type Words } from "./grouping";
 
 const rels = (many?: boolean): Record<string, string> => ({
   "part_of:in": "Состоит из",
