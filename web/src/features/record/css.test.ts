@@ -71,3 +71,9 @@ test("короткое сообщение без кнопки и названи�
   expect(css).toContain(".undo:not(:has(button)) {\n  padding: var(--s-sm) var(--s-md);");
   expect(css).toMatch(/\.samename a \{[^}]*padding-block: var\(--s-md\);[^}]*color: var\(--foreground\)/);
 });
+
+test("у ответа на голосовую правку две одинаковые кнопки, у правки нет рамки", () => {
+  const css = src("record/voice/voice.css");
+  expect(css).toContain(".voice > :is(.smallbtn, .pillbtn) {\n  height: 2rem;\n  padding-inline: var(--s-md);");
+  expect(css).toContain(".voice-preview [data-at] {\n  outline: none;");
+});

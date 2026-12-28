@@ -29,7 +29,7 @@
   justify-content: flex-start;
   gap: var(--s-xs);
   min-height: 4rem;
-  padding-inline: var(--s-sm);
+  padding-inline: var(--s-md);
   color: var(--foreground);
   background: var(--surface);
   border: 1px solid var(--border);
@@ -38,6 +38,13 @@
 }
 /* it takes the keys when it opens, and nothing in it is chosen by that */
 .voice:focus {
+  outline: none;
+}
+.voice > :is(.smallbtn, .pillbtn) {
+  height: 2rem;
+  padding-inline: var(--s-md);
+}
+.rec__col .voice-preview [data-at] {
   outline: none;
 }
 .voice .dictation__mic {
@@ -87,8 +94,10 @@
   width: min(calc(100vw - 2 * var(--s-sm)), calc(var(--column) + 2 * var(--s-2xs)));
 }
 .rec[data-room="phone"] .voice {
-  padding-inline: var(--s-xs);
   gap: var(--s-2xs);
+}
+.rec[data-room="phone"] .voice > :is(.smallbtn, .pillbtn) {
+  height: 2.75rem;
 }
 .rec[data-room="phone"] .voice .iconbtn {
   height: 2.5rem;
