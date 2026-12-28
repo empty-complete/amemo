@@ -721,6 +721,16 @@ def test_feed_offers_only_batches_the_member_can_revert(own):
     assert offered("admin", uuid7())
 
 
+def test_a_batch_split_between_own_and_connected_crystals_has_no_whole_revert(own):
+    kb = own().conn
+    made = records.commit(kb, [records.Item("atom", body(name)) for name in ("Cabin", "Deck")], agent=PERSON)
+    crystal = cloud(kb, f"atm:{made.revisions[0].record_id}")
+    kb.execute("UPDATE remote SET role = 'admin' WHERE crystal = %s", (crystal,))
+    rows = [e for e in api.changes(kb)["events"] if e["type"] == "revision"
+            and e.get("changeset") == str(made.changeset_id)]
+    assert [row["whole_batch"] for row in rows] == [False, False]
+
+
 def test_a_record_that_went_into_a_cloud_crystal_since_the_answer_stays(own):
     kb = own().conn
     ids = [changed(kb)[0] for _ in range(4)]
@@ -927,6 +937,19 @@ def correction(record, payload: dict) -> dict:
 
 def text_of(kb, record) -> str:
     return head(kb, record)[2]["label"]["ru"]
+
+
+def test_the_server_offers_a_whole_batch_to_its_member_and_the_admin_only(server_, world, kb):
+    from amemo import team
+    world["other"] = team.join(kb, team.invite(kb, role="member")["code"], name="Nina")
+    client = server_()
+    made = client.post(f"{V1}/submit", json=batch(fact(), fact("@b", label="Шаг анкеров 300 мм")),
+                       headers=auth(world, "member", **{"X-Amemo-Agent": "model:helper"})).json()
+    for role in ("member", "other", "reader", "admin"):
+        events = client.get(f"{V1}/changes", headers=auth(world, role)).json()["events"]
+        offered = [e["whole_batch"] for e in events if e["type"] == "revision"
+                   and e.get("changeset") == made["changeset_id"]]
+        assert offered == [role in ("member", "admin")] * 2, role
 
 
 def test_a_member_sees_only_what_is_addressed_to_them(server_, world, kb):
