@@ -23,12 +23,16 @@ export function fadeIn(el: HTMLElement | null | undefined, ms = 120): Animation 
   return play(el, [{ opacity: 0 }, { opacity: 1 }], motion() === "fade" ? 120 : ms, "--ease");
 }
 
-/** It comes from so many pixels beside its place. */
-export function comeFrom(el: HTMLElement, way: number, ms: number): Animation | null {
+function come(el: HTMLElement, from: string, ms: number): Animation | null {
   if (!travels()) return fadeIn(el);
-  const from = { opacity: 0, translate: `${way}px 0` };
-  return play(el, [from, { opacity: 1, translate: "0px 0" }], ms, "--sp-size");
+  return play(el, [{ opacity: 0, translate: from }, { opacity: 1, translate: "0px 0" }], ms, "--sp-size");
 }
+
+/** It comes from so many pixels beside its place. */
+export const comeFrom = (el: HTMLElement, way: number, ms: number) => come(el, `${way}px 0`, ms);
+
+/** It rises to its place: a page, a row, a line where nothing stood. */
+export const riseIn = (el: HTMLElement, way = 8, ms = 300) => come(el, `0 ${way}px`, ms);
 
 /** It has gone from the page: a copy of it fades where it stood. Nobody presses the copy, no reader says it. */
 export function fadeBehind(el: HTMLElement, ms: number) {

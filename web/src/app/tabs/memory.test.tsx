@@ -157,14 +157,30 @@ test("a place that is still looked for gives way to the hand", async () => {
   await waitFor(() => expect(main.scrollTop).toBe(40));
 });
 
-test("a record comes from the side it lies on; the first page and a list after a list just stand", async () => {
+test("a record comes from the side it lies on, any other page rises; the first one just stands", async () => {
   const played = watchPlays();
-  const { go, back } = await start();
-  await go("/ui/news");
+  const { router, go, back } = await start();
   expect(played).toEqual([]);
+  await go("/ui/news");
   await go("/ui/atom/1");
   await back("/news");
-  await waitFor(() => expect(played.map((p) => p.from.translate)).toEqual(["14px 0", "-14px 0"]));
+  const ways = ["0 8px", "14px 0", "-14px 0"];
+  await waitFor(() => expect(played.map((p) => p.from.translate)).toEqual(ways));
+  // the page rewrites its own address
+  await act(() => router.history.replace("/ui/news?sort=name"));
+  await waitFor(() => expect(router.state.location.search).toEqual({ sort: "name" }));
+  expect(played).toHaveLength(3);
+});
+
+test("the map comes by its opacity alone, also at the address of the field before it", async () => {
+  const played = watchPlays();
+  const { router, main } = await start();
+  // the page of the map in place of the one with the field
+  const map = document.createElement("div");
+  map.innerHTML = '<div class="home"></div>';
+  main.prepend(map);
+  await act(() => router.history.push("/ui/?view=map"));
+  await waitFor(() => expect(played.map((p) => [p.el, p.from])).toEqual([[map, { opacity: 0 }]]));
 });
 
 test("closing the window keeps the scroll of the open page", async () => {
