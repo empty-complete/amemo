@@ -27,7 +27,7 @@ import { crossRef, PublishOffer } from "../team/PublishOffer";
 import { useAllowedKinds, useKindsOf } from "../team-work/allowed";
 import { type TextStyle, textAttributes } from "../text/textStyle";
 import { cardBegan, goesAlone, overShared } from "./afterShared";
-import type { BodyEditorApi, Hit, Suggest } from "./BodyEditor";
+import type { BodyEditorApi, Hit, Suggest, VoiceField } from "./BodyEditor";
 import { putCard } from "./card";
 import {
   draftMark,
@@ -135,6 +135,7 @@ export interface RecordEditorProps {
   initial: Draft;
   session: EditorSession;
   onBodySelection?: (text: string, from: number, to: number, anew: boolean) => void;
+  voice?: { onEditor: (field: VoiceField | "none" | null) => void; preview: ReactNode; wait: () => boolean };
   /** What keeps its place under the title: the grey line of the record. */
   under?: ReactNode;
   crystal?: string | null;
@@ -368,6 +369,14 @@ export function RecordEditor(p: RecordEditorProps) {
   const allowed = p.writeTo ? writeKinds : chosenKinds;
   const formOf = (kind: string) => templates.data?.find((x) => x.code === kind);
   const tpl = formOf(d.kind);
+  // A missing field can also mean the editor is still loading. Only this form knows the difference.
+  const noBody = !source && tpl?.body === "none";
+  const onEditor = p.voice?.onEditor;
+  useEffect(() => {
+    if (!noBody || !onEditor) return;
+    onEditor("none");
+    return () => onEditor(null);
+  }, [noBody, onEditor]);
 
   // the shared editor only once its room opened and holds what was typed here: until then the ordinary editor stays,
   // and nothing typed is lost to an empty shared text (read-11 live-documents-2)
@@ -767,6 +776,7 @@ export function RecordEditor(p: RecordEditorProps) {
    * after it. */
   const end = (how: Ending): boolean => {
     const { session, draftKey: key } = p;
+    if (how === "press" && p.voice?.wait()) return true;
     if (sharedText && how !== "taken") {
       if (how === "press") void finish(sharedText);
       else leaveRoom(sharedText);
@@ -818,7 +828,8 @@ export function RecordEditor(p: RecordEditorProps) {
       return close();
     }
     const held = how === "leave" && session.seen;
-    keep(text, { state: held ? "held" : "ended" });
+    const voice = letters.current ? undefined : typing.current?.voice;
+    keep(text, { state: held ? "held" : "ended", voice });
     close();
     const known = { start, name, forms: templates.data, labels: { ...labels, ...p.labels } };
     if (!held) void landText(qc, key, { ...known, waitLabels: p.waitLabels });
@@ -969,6 +980,7 @@ export function RecordEditor(p: RecordEditorProps) {
             />
           )}
           {sharedNote && !idle() && <p className="muted">{sharedNote}</p>}
+          {p.voice?.preview}
           {decided && (
             <div className="prose">
               <h2>{t("teamwork.deviation.failed")}</h2>
@@ -984,6 +996,7 @@ export function RecordEditor(p: RecordEditorProps) {
             onSelection={p.onBodySelection}
             onPasted={notePasted}
             onReady={ready}
+            onVoice={p.voice?.onEditor}
             onChange={(v) =>
               sharedText ? follow(v, sharedText.mine) : change({ ...latest.current, body: v })
             }
@@ -1123,6 +1136,7 @@ export function RecordEditor(p: RecordEditorProps) {
             <Suspense fallback={<RegionState state="loading" />}>
               <BodyEditor
                 value={sourceText}
+                onVoice={(field) => p.voice?.onEditor(field && { ...field, source: true })}
                 onChange={typeSource}
                 onPasted={notePasted}
                 label={t("record.source_view")}

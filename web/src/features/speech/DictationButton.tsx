@@ -20,24 +20,31 @@ export type DictationHandle = { finish: (send: boolean) => void; cancel: () => v
 type Sound = { blob: Blob; broken: boolean };
 
 // A field can leave while recording (another page or conversation). Its sound stays in memory for «Again».
-const interrupted = new Map<string, Sound>();
-const returning = new Map<string, (sound: Sound) => void>();
+// The final chunk can arrive after the next page opens. Reserve the key until the recorder hands it over.
+const stopping = new Map<AbortController, string>();
+const interrupted = new Map<string, Sound[]>();
+const returning = new Map<string, () => void>();
 
-export function DictationButton({
-  ref,
-  resumeKey,
-  onPhaseChange,
-  onTranscript,
-  onBusyChange,
-  disabled = false,
-}: {
+type Options = {
   ref?: Ref<DictationHandle>;
   resumeKey?: string;
   onPhaseChange?: (phase: Phase) => void;
   onTranscript: (text: string, send?: boolean) => void;
   onBusyChange?: (busy: boolean) => void;
   disabled?: boolean;
-}) {
+  /** A record offers the settings in a toast. Only an explicit finish may send an order. */
+  record?: { off: () => void; insert: boolean; resume?: () => boolean };
+};
+
+export function useDictation({
+  ref,
+  resumeKey,
+  onPhaseChange,
+  onTranscript,
+  onBusyChange,
+  record,
+  disabled = false,
+}: Options) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const [phase, changePhase] = useState<Phase>("idle");
@@ -72,11 +79,10 @@ export function DictationButton({
   const session = useRef<AbortController | null>(null);
   const recorder = useRef<MediaRecorder | null>(null);
   const again = useRef<() => void>(() => {});
-  const callbacks = useRef({ onTranscript, onBusyChange, onPhaseChange });
-  callbacks.current = { onTranscript, onBusyChange, onPhaseChange };
+  const callbacks = useRef({ onTranscript, onBusyChange, onPhaseChange, record });
+  callbacks.current = { onTranscript, onBusyChange, onPhaseChange, record };
   const submit = useRef(false);
   const kept = useRef<Sound | null>(null);
-  const interruptedSession = useRef<AbortController | null>(null);
   function setPhase(next: Phase) {
     changePhase(next);
     callbacks.current.onPhaseChange?.(next);
@@ -84,9 +90,15 @@ export function DictationButton({
 
   function save(sound: Sound) {
     if (!resumeKey || !sound.blob.size) return;
-    const restore = returning.get(resumeKey);
-    if (restore) restore(sound);
-    else interrupted.set(resumeKey, sound);
+    interrupted.set(resumeKey, [...(interrupted.get(resumeKey) ?? []), sound]);
+    returning.get(resumeKey)?.();
+  }
+
+  function resumePending() {
+    if (!resumeKey) return false;
+    if (!interrupted.has(resumeKey)) return [...stopping.values()].includes(resumeKey);
+    returning.get(resumeKey)?.();
+    return true;
   }
 
   function stop(send = false) {
@@ -103,28 +115,43 @@ export function DictationButton({
     if (!session.current) setPhase("idle");
     setNotice("");
   }
+  function keepSound() {
+    if (kept.current) save(kept.current);
+    else if (resumeKey && session.current && recorder.current) stopping.set(session.current, resumeKey);
+  }
   useImperativeHandle(ref, () => ({ finish: stop, cancel }));
+  // Offer on opening the editor. Ending a turn during a shared save is not another opening.
+  const ready = record ? !!record.resume : phase === "idle";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: restore reads the current callbacks through refs
+  useLayoutEffect(() => {
+    if (!resumeKey || !ready) return;
+    const restore = () => {
+      const waiting = interrupted.get(resumeKey) ?? [];
+      const sound = waiting[0];
+      if (!sound || session.current || kept.current) return;
+      const { record } = callbacks.current;
+      if (record && !record.resume?.()) return;
+      waiting.shift();
+      if (!waiting.length) interrupted.delete(resumeKey);
+      kept.current = sound;
+      setNotice("speech_recording_failed");
+      setPhase("failed");
+      again.current = () => void begin(sound);
+    };
+    returning.set(resumeKey, restore);
+    restore();
+    return () => {
+      returning.delete(resumeKey);
+    };
+  }, [resumeKey, ready]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: one lifetime per draft, callbacks read through refs
   useLayoutEffect(() => {
-    if (resumeKey) {
-      const restore = (sound: Sound) => {
-        kept.current = sound;
-        setNotice("speech_recording_failed");
-        setPhase("failed");
-        again.current = () => void begin(sound);
-      };
-      returning.set(resumeKey, restore);
-      const sound = interrupted.get(resumeKey);
-      if (sound) restore(sound);
-      interrupted.delete(resumeKey);
-    }
     return () => {
-      if (resumeKey) returning.delete(resumeKey);
       const pending = session.current;
-      interruptedSession.current = pending;
+      const { record } = callbacks.current;
+      if (!record || record.insert) keepSound();
       session.current = null;
       pending?.abort();
-      if (kept.current) save(kept.current);
       if (pending) callbacks.current.onBusyChange?.(false);
       callbacks.current.onPhaseChange?.("idle");
     };
@@ -136,11 +163,11 @@ export function DictationButton({
     session.current = controller;
     const { signal } = controller;
     callbacks.current.onBusyChange?.(true);
-    const finish = () => {
+    const finish = (waitForEditor = false) => {
       if (session.current === controller) {
         session.current = null;
         recorder.current = null;
-        kept.current = null;
+        if (!waitForEditor) kept.current = null;
         again.current = () => {};
         submit.current = false;
         setPhase("idle");
@@ -149,7 +176,7 @@ export function DictationButton({
         callbacks.current.onBusyChange?.(false);
       }
     };
-    signal.addEventListener("abort", finish, { once: true });
+    signal.addEventListener("abort", () => finish(), { once: true });
     // the sound lives until its text stands in the draft: a failure keeps it, and the field is free meanwhile
     // broken: the recording ended by itself, so the person hears that the words after it are not there
     const recognise = async (sound: Blob, broken: boolean) => {
@@ -165,10 +192,10 @@ export function DictationButton({
         }
         if (broken) setNotice("speech_recording_failed");
         else if (!text.trim()) setNotice("speech_no_words");
-        finish();
+        finish(!!text.trim() && callbacks.current.record?.insert);
       } catch (error) {
         if (signal.aborted) return;
-        submit.current = false;
+        if (!record) submit.current = false;
         const code = errorCode(error);
         setNotice(code);
         if (!sound.size) {
@@ -199,7 +226,8 @@ export function DictationButton({
       if (signal.aborted) return;
       if (!settings.model || !settings.runtime) {
         finish();
-        settingsWindow.open("speech");
+        if (record) record.off();
+        else settingsWindow.open("speech");
         return;
       }
       if (
@@ -226,7 +254,7 @@ export function DictationButton({
       };
       // while the scene is up, the recording so far is transcribed every few seconds (first minute only) for
       // the line under the ring; one request at a time, dropped when dictation stops
-      const interimOn = effectsLevel() !== "off";
+      const interimOn = !!record || effectsLevel() !== "off";
       let interimRun: AbortController | null = null;
       const interimTimer = interimOn
         ? window.setInterval(() => {
@@ -274,7 +302,7 @@ export function DictationButton({
         release();
         const sound = new Blob(chunks, { type: rec.mimeType });
         if (signal.aborted) {
-          if (interruptedSession.current === controller) save({ blob: sound, broken });
+          if (stopping.delete(controller)) save({ blob: sound, broken });
           return;
         }
         if (broken && !sound.size) {
@@ -306,54 +334,69 @@ export function DictationButton({
     }
   }
   const label = t(`speech.${phase === "failed" ? "idle" : phase}`);
+  const microphone = (
+    <span className="dictation__micwrap">
+      <Tip text={label} placement="top">
+        <Focusable>
+          <button
+            type="button"
+            ref={mic}
+            className="iconbtn dictation__mic"
+            aria-label={label}
+            aria-pressed={recording}
+            disabled={!recording && (phase !== "idle" || disabled)}
+            onClick={() => (recording ? stop(!!record) : void begin())}
+          >
+            {recording ? (
+              <span className="dictation__stop" aria-hidden="true" />
+            ) : (
+              <Icon name="mic" size={20} />
+            )}
+          </button>
+        </Focusable>
+      </Tip>
+      {(phase === "recording" || phase === "transcribing" || closing) && (
+        // decorative: whatever happens to the ring, dictation goes on
+        <EffectBoundary fallback={null}>
+          <DictationEffect
+            phase={phase === "recording" ? "recording" : "transcribing"}
+            closing={closing && resting}
+            stream={stream}
+            text={interim}
+            anchor={mic.current}
+            onStop={() => stop()}
+          />
+        </EffectBoundary>
+      )}
+    </span>
+  );
+  return {
+    phase,
+    notice,
+    interim,
+    microphone,
+    begin,
+    stop,
+    cancel,
+    keepSound,
+    resumePending,
+    retry: () => again.current(),
+  };
+}
+
+export function DictationButton(options: Options) {
+  const { t } = useTranslation();
+  const { phase, notice, microphone, cancel, retry } = useDictation(options);
   return (
-    <span className="dictation" data-busy={!resting || undefined}>
-      <span className="dictation__micwrap">
-        <Tip text={label} placement="top">
-          <Focusable>
-            <button
-              type="button"
-              ref={mic}
-              className="iconbtn dictation__mic"
-              aria-label={label}
-              aria-pressed={recording}
-              disabled={!recording && (phase !== "idle" || disabled)}
-              onClick={() => (recording ? stop() : void begin())}
-            >
-              {recording ? (
-                <span className="dictation__stop" aria-hidden="true" />
-              ) : (
-                <Icon name="mic" size={20} />
-              )}
-            </button>
-          </Focusable>
-        </Tip>
-        {(phase === "recording" || phase === "transcribing" || closing) && (
-          // decorative: whatever happens to the ring, dictation goes on
-          <EffectBoundary fallback={null}>
-            <DictationEffect
-              phase={phase === "recording" ? "recording" : "transcribing"}
-              closing={closing && resting}
-              stream={stream}
-              text={interim}
-              anchor={mic.current}
-              onStop={() => stop()}
-            />
-          </EffectBoundary>
-        )}
-      </span>
+    <span className="dictation" data-busy={(phase !== "idle" && phase !== "failed") || undefined}>
+      {microphone}
       {phase !== "idle" && (
         <span className="dictation__status">
           <span role="status" data-tip={phase === "failed" ? t(`speech.errors.${notice}`) : undefined}>
             {t(`speech.status_${phase}`)}
           </span>
           {phase === "failed" && (
-            <button
-              type="button"
-              className="dictation__cancel"
-              disabled={disabled}
-              onClick={() => again.current()}
-            >
+            <button type="button" className="dictation__cancel" disabled={options.disabled} onClick={retry}>
               {t("speech.retry")}
             </button>
           )}

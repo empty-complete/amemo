@@ -1,4 +1,26 @@
 {
+  "voice": {
+    "insert": "Insert",
+    "change": "Change",
+    "insert_prompt": "Speak",
+    "change_prompt": "What should change?",
+    "recognising": "Recognising…",
+    "broken": "The recording broke off. Its end is missing.",
+    "editing": "Editing…",
+    "stop": "Stop",
+    "accept": "Accept",
+    "changed_one": "Changed: {{count}} place",
+    "changed_few": "Changed: {{count}} places",
+    "changed_many": "Changed: {{count}} places",
+    "changed_other": "Changed: {{count}} places",
+    "lost": "removed “not”",
+    "added": "added “not”",
+    "unclear": "Not clear what to change",
+    "failed": "It did not work",
+    "off": "Dictation is off",
+    "enable": "Turn on",
+    "replaced": "Text replaced"
+  },
   "page": {
     "edit": "Edit",
     "done": "Done",

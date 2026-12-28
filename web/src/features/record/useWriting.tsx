@@ -25,7 +25,7 @@ import {
   loadDraft,
   saveDraft,
 } from "../write/drafts";
-import { endText, type From, type Page, showPage } from "../write/land";
+import { endText, type From, landText, type Page, showPage } from "../write/land";
 import {
   type Draft,
   type FieldIssues,
@@ -103,6 +103,7 @@ export function useWriting(saved: View, rights: Rights, lang: string) {
       ...(l ?? []).map((x) => [x.other.ref, x.other.label]),
       ...(view.about ?? []).map((a) => [a.ref, a.label]),
     ]);
+  const waitLabels = async () => knownLabels(await qc.ensureQueryData(q.links(view.ref)));
   const own = useOwnVersion(view, editing, () => {
     // everything typed here is in the own record: neither copy of it is offered again, nor sent by leaving
     ending.current?.("taken");
@@ -478,9 +479,11 @@ export function useWriting(saved: View, rights: Rights, lang: string) {
     onSelection: RecordEditorProps["onBodySelection"],
     onSource: (source: View["sources"][number]) => void,
     parts: (typed: Writing) => Parts,
+    voice?: RecordEditorProps["voice"],
   ) => (
     <RecordEditor
       under={under}
+      voice={voice}
       crystal={view.crystal?.id}
       // not the revision: a save of another meanwhile does not close the editor («Сейчас»)
       key={`${view.ref}-${editorGen}`}
@@ -493,7 +496,7 @@ export function useWriting(saved: View, rights: Rights, lang: string) {
       // «About» and the linked records: a [[label]] of a later edit keeps the record it links to now
       labels={knownLabels(links.data)}
       // the links may answer after the editor opened (an edit address, a restored draft): saving waits
-      waitLabels={async () => knownLabels(await qc.ensureQueryData(q.links(view.ref)))}
+      waitLabels={waitLabels}
       onBodySelection={onSelection}
       parts={(typed, change) => parts({ draft: typed, change })}
       sourceView={(typed) => sourceView(typed, saved.sources)}
@@ -555,6 +558,37 @@ export function useWriting(saved: View, rights: Rights, lang: string) {
     openEditor: write,
     waiting,
     editKey,
+    tpl,
+    sharedUndo: together.showing ? together.shared?.undo : undefined,
+    /** Access ended before the editor arrived, or while it was shared. Without the form we cannot
+     * carry over tags and links, so the caller keeps the sound instead. */
+    keepDictation: (words: string) => {
+      if (!tpl) return false;
+      const text = fromPayload(saved.payload as never, tpl, saved.target);
+      const session = touch(undefined, typist(fromOf(saved)), "held");
+      const body = [text.body, words].filter(Boolean).join(" ");
+      const copy = { ...text, body, session, revision: saved.revision };
+      if (writing || loadDraft(editKey))
+        saveDraft(asideOf(editKey, session.id), { ...copy, kept: { as: "other", at: Date.now() } });
+      else saveDraft(editKey, copy);
+      return true;
+    },
+    /** From reading, over the stored record alone. An existing draft always takes the editor's way. */
+    saveVoice: (body: string) => {
+      const start = fromOf(saved);
+      saveDraft(editKey, {
+        ...fromPayload(saved.payload as never, tpl, saved.target),
+        body,
+        revision: saved.revision,
+        session: { ...touch(undefined, typist(start), "ended"), voice: true },
+      });
+      void landText(qc, editKey, {
+        start,
+        forms: templates.data,
+        labels: knownLabels(links.data),
+        waitLabels,
+      });
+    },
     /** Nothing typed waits here: a deed over the stored text may be offered. */
     idle: () => !(editing || opening || joining || landing(uuid) || loadDraft(editKey)),
     /** The waiting text goes on in its room without this person: no word of it. */

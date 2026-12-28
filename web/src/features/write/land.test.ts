@@ -91,6 +91,24 @@ test.each<[Service["answers"], Fate, SessionState]>([
   expect(lost()).toBe(0);
 });
 
+test("a voice replacement keeps its reason when packed anew until someone types", async () => {
+  const seen = typedService();
+  lay({ voice: true });
+  const qc = known();
+  seen.answers = "away";
+  await unanswered(qc);
+  seen.answers = "refused";
+  expect(await landText(qc, KEY, {}, true)).toBe("kept");
+  expect(seen.packets).toHaveLength(3);
+  expect(seen.packets[2]).toMatchObject({ reason: "voice" });
+  expect(seen.packets[2]?.client_key).not.toBe(seen.packets[0]?.client_key);
+  typeOn({ label: TYPED + " М-2" });
+  seen.answers = "ok";
+  expect(await landText(qc, KEY, {}, true)).toBe("written");
+  await gone();
+  expect(seen.packets.at(-1)).not.toHaveProperty("reason");
+});
+
 const LOST: Service["answers"][] = ["lost", "unlinked"];
 test.each(LOST)("no answer (%s): the very same goes again under its key, and is written once", async (no) => {
   const seen = typedService();

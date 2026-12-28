@@ -61,6 +61,7 @@ export function RecordBody({
   card,
   target,
   pictures,
+  preview,
   onSelection,
   onSource,
   onFile,
@@ -76,6 +77,7 @@ export function RecordBody({
   target?: Parameters<typeof RecordText>[0]["target"];
   /** Where the pictures of the text are kept. */
   pictures?: Parameters<typeof RecordText>[0]["pictures"];
+  preview?: ReactNode;
   onSelection?: Parameters<typeof RecordText>[0]["onSelection"];
   onSource: Parameters<typeof Sources>[0]["onSource"];
   onFile: (file: Attached) => void;
@@ -99,16 +101,17 @@ export function RecordBody({
             </p>
           </div>
         )}
-        {text && (
-          <RecordText
-            payload={payload}
-            base={base?.payload}
-            target={target}
-            pictures={pictures}
-            onSelection={onSelection}
-          />
-        )}
-        {bare && empty}
+        {preview ||
+          (text && (
+            <RecordText
+              payload={payload}
+              base={base?.payload}
+              target={target}
+              pictures={pictures}
+              onSelection={onSelection}
+            />
+          ))}
+        {!preview && bare && empty}
         <RecordContent content={content} />
       </div>
       <Sources view={view} base={base} about={card?.about} onSource={onSource} onFile={onFile} />

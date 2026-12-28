@@ -2,6 +2,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { q } from "../../../api/queries";
 import { changeLocale, type Locale } from "../../../app/i18n";
 import { registry } from "../../../app/registry-instance";
 import { inApp } from "../../../app/shell/WindowControls";
@@ -14,7 +15,7 @@ import {
 } from "../../../ui/motion/effects";
 import { MOD } from "../../../ui/platform";
 import { Select } from "../../../ui/Select";
-import { speechSettings } from "../../speech/api";
+import { hasSpeech, speechSettings } from "../../speech/api";
 import { SpeechSection } from "../../speech/SpeechSection";
 import { UpdatesSection, VersionRow } from "../../updates/UpdatesSection";
 import { useNeeds } from "../needs";
@@ -162,6 +163,7 @@ type KeyRow = [keys: string, what: string];
 /** «Клавиши»: команды плагинов и клавиши редактора — справкой. */
 function Keys() {
   const { t, i18n } = useTranslation();
+  const speech = hasSpeech(useQuery(q.session()).data);
   const lang = i18n.language.startsWith("en") ? "en" : "ru";
   // у браузера свои вкладки
   const pages: KeyRow[] = [
@@ -205,6 +207,7 @@ function Keys() {
       t("settings.keys_record"),
       [
         [`${MOD}E`, t("settings.key_edit")],
+        ...(speech ? ([[`${MOD}R`, t("settings.key_voice")]] as KeyRow[]) : []),
         [`${MOD}Enter`, t("settings.key_save")],
       ],
     ],

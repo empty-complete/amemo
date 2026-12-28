@@ -274,4 +274,6 @@ test("Hotkeys: «Сохранить запись» for Ctrl+Enter, no «++»", a
   expect(within(region).getByRole("group", { name: "Везде" })).toHaveTextContent("Свернуть панель");
   const save = within(region).getByText("Сохранить запись").closest("tr");
   expect(save?.querySelectorAll("kbd")).toHaveLength(2);
+  const voice = (await within(region).findByText("Сказать правку")).closest("tr");
+  expect(voice?.querySelector("kbd:last-child")).toHaveTextContent("R");
 });

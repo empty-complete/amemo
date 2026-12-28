@@ -512,20 +512,21 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
         return end("gone");
       }
       const name = known.name ?? (othersSee(qc, was.crystal) || undefined);
+      const toast = known.joined?.toast ?? savedWords(text.label, { seen: name, here: pages.has(ref) });
       const common = {
         key: keyOf(was),
         now,
-        toast: known.joined?.toast ?? savedWords(text.label, { seen: name, here: pages.has(ref) }),
+        toast: was.voice ? i18n.t("voice.replaced", { defaultValue: toast }) : toast,
         taken,
       };
-      /** «Отменить»: the text lies aside, and «Вернуть» sends it as before. Where others read, only the sending is
-       * taken back: the page shows the text on, and «Отправить» stands in its line. Of a joined text it is the
+      /** «Отменить»: the text lies aside, and «Вернуть» sends it as before. Where others read, a typed text
+       * stays on the page with «Отправить», a voice replacement goes aside. Of a joined text it is the
        * joining: the text of before waits for it again. */
       const undone = (send: () => void) => () => {
         const other = loadDraft(key)?.session;
         const its = !!other && sameText(other, was);
         const former = known.joined?.former;
-        const stays = its && !former && othersSee(qc, was.crystal) !== null;
+        const stays = its && !former && !was.voice && othersSee(qc, was.crystal) !== null;
         if (stays) keep({ state: "held", sent: undefined, silent: undefined });
         else if (its && former) {
           saveDraft(key, former);
@@ -606,6 +607,7 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
           null,
           {
             proposals: [going, ...facts],
+            ...(was.voice ? { reason: "voice" } : {}),
             links: sent,
             ...pastedIn(going.payload, draft),
             ...(facts.length && home ? { crystal: home } : {}),

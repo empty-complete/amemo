@@ -553,7 +553,7 @@ textarea.fld {
   gap: var(--s-2xs);
 }
 /* the two named texts of a deviation stand as they are read: .prose h2 (features/record/record.css) */
-.bodyedit > div.prose {
+.bodyedit > div.prose:not(.voice-preview) {
   margin-bottom: calc(var(--text-after-head) - var(--s-2xs));
 }
 .bodyedit > section.prose {

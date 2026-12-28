@@ -20,6 +20,16 @@ export function primaryModifier(e: KeyboardEvent) {
 
 const bare = (e: KeyboardEvent) => !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
 
+/** Только пока открыта запись на компьютере с диктовкой. */
+type Voice = { start: () => void; press: (key: string) => (() => void) | undefined };
+let voice: Voice | undefined;
+export function bindVoice(keys: Voice) {
+  voice = keys;
+  return () => {
+    if (voice === keys) voice = undefined;
+  };
+}
+
 /** Что окно программы (WebView2) сделало бы само: на F10 — своё меню, на Ctrl+P — печать. */
 const ofWebView = (e: KeyboardEvent) =>
   (e.code === "F10" && bare(e)) || (e.code === "KeyP" && primaryModifier(e));
@@ -69,7 +79,16 @@ export function useHotkeys({ focusSearch }: { focusSearch: () => void }) {
     function onCapture(e: KeyboardEvent) {
       // окно над страницей может не выпускать клавиш (быстрая запись): эти держим до него, делать им нечего
       if (inApp && ofWebView(e) && covered()) return e.preventDefault();
-      if (e.isComposing || e.keyCode === 229 || !primaryModifier(e) || e.code !== "KeyN") return;
+      if (e.isComposing || e.keyCode === 229) return;
+      const say = primaryModifier(e) && e.code === "KeyR";
+      const act = say ? voice?.start : voice && bare(e) && voice.press(e.key);
+      if (act && (say || !covered())) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat && (!say || !covered())) act();
+        return;
+      }
+      if (!primaryModifier(e) || e.code !== "KeyN") return;
       e.preventDefault();
       e.stopPropagation();
       if (!e.repeat) findWindow.close(placeStore.openCapture);

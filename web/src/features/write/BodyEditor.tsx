@@ -1,7 +1,7 @@
 // Редактор тела: CodeMirror 6 с подсветкой Markdown, панелью, меню по правой кнопке и клавишами; подсказки [[ @ #.
 // Лениво.
 import { autocompletion, type Completion, type CompletionContext } from "@codemirror/autocomplete";
-import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import { defaultKeymap, history, historyKeymap, isolateHistory } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { syntaxHighlighting } from "@codemirror/language";
 import { Compartment, EditorSelection, EditorState, type Extension } from "@codemirror/state";
@@ -31,6 +31,13 @@ export interface BodyEditorApi {
   /** The text with the cursor as they are now: the shared editor takes both over (live/Together.tsx). */
   state: () => { text: string; anchor: number; head: number; focused: boolean } | null;
 }
+
+/** One press in the voice strip is one step back, even between two typed letters. */
+export type VoiceField = {
+  view: EditorView;
+  source?: true;
+  apply: (changes: { from: number; to: number; insert: string }[], anchor?: number) => void;
+};
 
 /** Подсказка-запись: ссылка и подпись; выбор вставляет [[подпись]] и сообщает ссылку (onPick). */
 export type Hit = { ref: string; label: string };
@@ -174,6 +181,7 @@ const BodyEditor = forwardRef<
     };
     /** The editor is on the screen. */
     onReady?: () => void;
+    onVoice?: (field: VoiceField | null) => void;
   }
 >(function BodyEditor(p, ref) {
   const box = useRef<HTMLDivElement>(null);
@@ -298,9 +306,21 @@ const BodyEditor = forwardRef<
     }
     const first = p.shared ? undefined : (line: number) => paragraphEnd(v, line);
     const leave = p.live ? editorReady(v, first) : undefined;
+    p.onVoice?.({
+      view: v,
+      apply: (changes, anchor) => {
+        v.dispatch({
+          changes,
+          selection: anchor === undefined ? undefined : { anchor },
+          annotations: isolateHistory.of("full"),
+          scrollIntoView: true,
+        });
+      },
+    });
     if (landed?.focused) v.focus();
     live.current.onReady?.();
     return () => {
+      p.onVoice?.(null);
       leave?.();
       seen.disconnect();
       view.current = null;
