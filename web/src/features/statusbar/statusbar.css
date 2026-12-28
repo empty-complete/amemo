@@ -2,9 +2,8 @@
 .sbar {
   display: flex;
   align-items: center;
-  gap: var(--s-sm);
   height: 1.875rem;
-  padding-inline: var(--s-sm);
+  padding-inline: var(--s-sm) calc(var(--s-xs) + var(--s-3xs));
   background: var(--sidebar);
   color: var(--muted);
   font-size: var(--t-meta);
@@ -47,7 +46,26 @@
 }
 .sbar__usage {
   gap: var(--s-sm);
-  padding-left: var(--s-sm);
+  padding-inline: var(--s-xs);
+}
+/* Пока клиент отвечает, его место остаётся пустым. */
+.sbar__reserve {
+  width: 10rem;
+}
+.sbar__reserve[data-tight] {
+  width: 6.5rem;
+}
+.sbar[data-tiny] .sbar__reserve {
+  width: 3.25rem;
+}
+.sbar > .sbar__reserve {
+  flex-basis: 26.25rem;
+}
+.sbar > .sbar__reserve[data-tight] {
+  flex-basis: 14.75rem;
+}
+.sbar[data-tiny] > .sbar__reserve {
+  flex-basis: 7.875rem;
 }
 .sbar__provider,
 .usagefig__line {
@@ -106,12 +124,8 @@
 .sbar__catalyst {
   justify-content: center;
   height: 1.625rem;
-  min-width: 2rem;
-  padding-inline: var(--s-2xs);
+  padding-inline: var(--s-xs);
   color: var(--ink-2);
-}
-.sbar__catalyst:first-child {
-  margin-left: var(--s-xs);
 }
 .sbar__figure {
   position: relative;
@@ -125,9 +139,6 @@
 .small-limit[data-stale] .small-limit__window,
 .small-limit[data-stale] .small-limit__window > span {
   color: var(--muted);
-}
-.shell:has(.main [data-offline]) .sbar__figure[data-problem="offline"] + .sbar__state {
-  display: none;
 }
 [data-stale] :is(.sbar__mark, .sbar__letter) {
   opacity: 0.6;
@@ -149,7 +160,7 @@
   display: flex;
   margin-left: auto;
   min-width: 0;
-  max-width: 22.5rem;
+  max-width: 24rem;
   transition: opacity var(--dur-micro);
   @starting-style {
     opacity: 0;
@@ -189,14 +200,12 @@
   color: var(--warning);
 }
 .sbar[data-tiny] {
-  gap: var(--s-2xs);
   padding-inline: var(--s-xs);
 }
 .sbar[data-tiny] .sbar__usage {
   gap: var(--s-xs);
-  padding-left: var(--s-2xs);
 }
-.sbar[data-tiny] :is(.sbar__state, .sbar__meter) {
+.sbar[data-tiny] .sbar__meter {
   display: none;
 }
 

@@ -152,6 +152,7 @@ test("a verifier run says it checks records against sources, with its batch prog
     name: /^Catalyst: Comparing records, 7 of 25/,
   });
   expect(item.textContent).not.toContain("statusbar.");
+  expect(item.querySelector(".sbar__shown")?.textContent).toBe("");
 });
 
 test("time to reset is short and empty once passed", () => {
@@ -180,7 +181,8 @@ test("a session that cannot be read keeps the bar and is not asked in a circle",
   );
   const { bar: footer } = await bar();
   const before = asked;
-  await within(footer).findByRole("button", { name: /amemo is not answering/ });
+  const figure = await within(footer).findByRole("button", { name: /amemo is not answering/ });
+  expect(figure.querySelector(".sbar__shown")?.textContent).toBe("");
   expect(footer).toBeInTheDocument();
   // the bar asks once more when it appears; the old one left and came back with two questions a second
   expect(asked - before).toBeLessThanOrEqual(1);
@@ -290,11 +292,24 @@ test("the figure opens a window first, even when the agent is not connected", as
   const user = userEvent.setup();
   const { bar: footer } = await bar();
   const button = await within(footer).findByRole("button", { name: "Catalyst: Not connected" });
-  expect(button).toHaveTextContent("Not connected");
+  expect(button.querySelector(".sbar__shown")).toHaveTextContent(/^Not connected$/);
+  expect(footer.querySelector(".sbar__usage")).toBeNull();
   await user.click(button);
   expect(screen.getByTestId("settings")).toBeEmptyDOMElement();
   await user.click(await screen.findByRole("button", { name: "Sign in" }));
   expect(screen.getByTestId("settings")).toHaveTextContent("keeper");
+});
+
+test("a failed answer keeps the reason in the name and window, the limits beside the figure", async () => {
+  const user = userEvent.setup();
+  server.use(keeper("error", "provider_timeout"));
+  const { bar: footer } = await bar();
+  const figure = await within(footer).findByRole("button", { name: /Claude did not answer in time/ });
+  expect(figure.querySelector(".sbar__shown")?.textContent).toBe("");
+  expect(await within(footer).findByRole("button", { name: /^Limits/ })).toBeVisible();
+  await user.click(figure);
+  const win = within(await screen.findByRole("dialog"));
+  expect(win.getByText("Claude did not answer in time")).toBeVisible();
 });
 
 test.each(["signed_in", "api_key"])("a sign-in window can be reopened and refreshed to %s", async (state) => {
@@ -545,7 +560,11 @@ test("one limits button, one fullest window and model, pale figures after a fail
   );
   const { bar: footer } = await bar();
   const limits = await within(footer).findByRole("button", { name: /^Limits\. Claude:.*OpenAI:/ });
+  const figure = within(footer).getByRole("button", { name: "Catalyst" });
+  expect(footer.querySelector(".sbar__item")).toBe(figure);
+  expect(figure.nextElementSibling).toBe(limits);
   const seen = limits.querySelector(".sbar__shown");
+  expect(seen).not.toHaveTextContent("Limits");
   expect(seen).toHaveTextContent(/33 %.*6d.*33 % Fable.*44 %/);
   expect(seen).not.toHaveTextContent("2 %");
   expect(limits).toHaveAccessibleName(/5\s+hours: 2\s+% used, resets in 3h 30m/);
@@ -595,6 +614,7 @@ test.each([89, 90])("the meter, account and figure use the same threshold at %s"
   await screen.findByText(`${n} % used`);
   const limits = await screen.findByRole("button", { name: /^Limits/ });
   expect(limits).not.toHaveAccessibleName(/OpenAI/);
+  expect(limits.querySelector(".sbar__reserve")).toBeInTheDocument();
   const meters = () => document.querySelectorAll(".sbar__meter[data-high]");
   await waitFor(() => expect(meters()).toHaveLength(n === 90 ? 2 : 0));
   const figure = await screen.findByRole("button", { name: /^Catalyst/ });
@@ -607,6 +627,7 @@ test.each([89, 90])("the meter, account and figure use the same threshold at %s"
 
 test("one window at a time, closed by Escape, its item and an outside press", async () => {
   const user = userEvent.setup();
+  server.use(keeper("idle"));
   const { bar: footer } = await bar();
   const limits = await within(footer).findByRole("button", { name: /^Limits/ });
   await user.click(limits);

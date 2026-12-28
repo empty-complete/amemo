@@ -1,12 +1,11 @@
 import { Button } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError } from "../../api/errors";
 import { q } from "../../api/queries";
 import { CatalystCrystal } from "../../ui/crystal/CatalystCrystal";
-import { useCrystalMotion } from "../../ui/crystal/effects";
 import type { CrystalState } from "../../ui/crystal/state";
 import { useCatalystCrystalState } from "../../ui/crystal/useCatalystCrystalState";
 import { dayText, modelTitle } from "../../ui/format";
@@ -23,8 +22,8 @@ import {
 } from "../maintenance/api";
 import { settingsWindow } from "../settings/store";
 import { fullest, LIMIT_WARNING, percent, timeOf } from "./limits";
-import { type Place, Row, SmallWindow } from "./SmallWindow";
-import { type Limits, UsageDetails } from "./Usage";
+import { type Place, Row, SmallWindow, toKeeper } from "./SmallWindow";
+import { type Limits, Usage, UsageDetails } from "./Usage";
 
 function usePass() {
   const { t } = useTranslation();
@@ -105,7 +104,17 @@ function keeperProblem(input: {
   return input.disconnected ? "disconnected" : null;
 }
 
-export function Keeper({ place, limits, onChat }: { place: Place; limits: Limits; onChat: () => void }) {
+export function Keeper({
+  place,
+  limits,
+  width,
+  onChat,
+}: {
+  place: Place;
+  limits: Limits;
+  width: number;
+  onChat: () => void;
+}) {
   const { t } = useTranslation();
   const { query, session, owner, busy: asking } = useConnections();
   const person = ownerKey(session.data?.base, session.data?.agent);
@@ -131,7 +140,6 @@ export function Keeper({ place, limits, onChat }: { place: Place; limits: Limits
   const paused = pass.m?.paused ?? query.data?.paused;
   const running = pass.running && !paused;
   const crystal = useCatalystCrystalState({ attention: false });
-  const motion = useCrystalMotion();
   const error = query.error ?? session.error;
   const offline =
     session.fetchStatus === "paused" ||
@@ -263,17 +271,21 @@ export function Keeper({ place, limits, onChat }: { place: Place; limits: Limits
       setPending(false);
     }
   };
-  const word = problem
-    ? t(`statusbar.${problem === "signin" ? "disconnected" : problem}`)
-    : working && motion !== "all"
-      ? t("statusbar.working")
-      : "";
+  const signedOut = problem === "signin" || problem === "disconnected";
+  const showLimits = owner && !signedOut && !query.isPending;
+  const available = showLimits && limits.shown.length > 0;
+  const { open: part, show } = place;
+  useLayoutEffect(() => {
+    if (part !== "usage" || available) return;
+    show(null);
+    toKeeper();
+  }, [part, show, available]);
   const text = line();
   const title = t("statusbar.catalyst");
   const hint = problem || working || result || paused || high || pass.line ? text : "";
   const label = hint ? t("statusbar.catalyst_tip", { state: hint }) : title;
-  const usage = place.phone && place.open === "usage";
-  const deed = problem === "signin" || problem === "disconnected" ? "sign_in" : "retry";
+  const usage = place.phone && available && part === "usage";
+  const deed = signedOut ? "sign_in" : "retry";
   const dot = !problem && (result && !result.seen ? "ready" : high ? "high" : null);
   return (
     <>
@@ -289,7 +301,7 @@ export function Keeper({ place, limits, onChat }: { place: Place; limits: Limits
             <span className="sbar__figure" data-dot={dot || undefined} data-problem={problem ?? undefined}>
               <CatalystCrystal state={state()} level={crystal.level} size={24} decorative />
             </span>
-            {word && !place.phone && <span className="sbar__state">{word}</span>}
+            {signedOut && !place.phone && <span className="sbar__state">{t("statusbar.disconnected")}</span>}
           </>
         }
       >
@@ -329,7 +341,7 @@ export function Keeper({ place, limits, onChat }: { place: Place; limits: Limits
             </div>
             <hr />
             {keeper && model && <Row name={t("statusbar.model")} value={model} go={() => go("keeper")} />}
-            {place.phone && !!limits.shown.length && (
+            {place.phone && available && (
               <Row
                 name={t("statusbar.limits")}
                 value={limits.shown.map((p) => percent(fullest(p).percent)).join(" · ")}
@@ -340,6 +352,7 @@ export function Keeper({ place, limits, onChat }: { place: Place; limits: Limits
           </>
         )}
       </SmallWindow>
+      {!place.phone && showLimits && <Usage limits={limits} place={place} width={width} />}
       <span role="status" className="sr-only">
         {hint}
       </span>
