@@ -6,7 +6,7 @@ import uuid
 import pytest
 
 import contract
-from amemo import crystals, db, identity, needs, records, review, rights
+from amemo import authorship, crystals, db, identity, needs, records, review, rights
 from amemo.agents import chat
 from amemo.catalyst import credits, done
 from amemo.ids import uuid7
@@ -238,6 +238,8 @@ def test_a_layout_goes_back_with_what_rests_on_the_words(kb, tmp_path):
     assert body(kb, mine) == parts and rests() == (None, 2, True)
     assert needs.undo(call(), undo) == {"undone": 1, "skipped": []}
     assert body(kb, mine) == whole and rests() == (None, 3, True)
+    agree()                                                  # asked again it is the same layout, not a new text
+    assert rests() == (None, 4, True) and authorship.text_head(kb, mine)[1] == 1
 
 
 def test_only_the_crystals_he_may_write_are_tidied(kb, model):

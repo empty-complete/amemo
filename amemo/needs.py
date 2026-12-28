@@ -1295,7 +1295,8 @@ def _record_back(call: Call, record: uuid.UUID, step: dict, at: datetime) -> Non
     records.set_status_locked(conn, "atom", record, step["status"][0], agent=call.agent, reason="review:undo", at=at)
     review.close_stale(conn, "atom", record, at=at)      # what was asked about the text that is not there any more
     now, n = conn.execute("SELECT id, n FROM atom_current WHERE atom_id = %s", (record,)).fetchone()
-    changeset, anew = None, {}
+    packages: dict[bool, uuid.UUID] = {}
+    anew: dict[uuid.UUID, uuid.UUID | None] = {}
     for about, number, why, details, asked, state, verdict in conn.execute(
             "SELECT r.id, r.n, i.reason, i.details, i.changeset_id, r.review_state, (SELECT v.id FROM verification v "
             "WHERE v.review_item_id = i.id LIMIT 1) FROM review_item i JOIN atom_revision r "
@@ -1306,9 +1307,13 @@ def _record_back(call: Call, record: uuid.UUID, step: dict, at: datetime) -> Non
             {"closed": step["closed"], "open": open_, "laid": laid, "old": old}).fetchall():
         over = state == "pending" and why != "divergence" and number < n
         if why in ("edit", "imported", "divergence") and (over or state in ("accepted", "declined")):
-            changeset = changeset or records.new_changeset(conn, agent=call.agent, reason=reason, at=at)
+            form = "tidied" in (details or {})           # its words and their author are of the text under it
+            if form not in packages:
+                packages[form] = records._new_changeset(
+                    conn, agent=call.agent, activity=None, reason=reason, state="approved",
+                    check_report=authorship.form_report() if form else None, at=at)
             anew[about] = review.reopen(conn, "atom", record, review._wire(conn, "atom", about), agent=call.agent,
-                                        at=at, changeset_id=changeset, question=why)
+                                        at=at, changeset_id=packages[form], question=why)
         else:
             text = anew.get(about) or (about if state == "pending" else now)
             review.insert_item(conn, "atom", record, text, why, changeset_id=asked,
