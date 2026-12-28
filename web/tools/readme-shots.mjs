@@ -260,9 +260,9 @@ for (const theme of ["light", "dark"]) {
   );
   const page = await ctx.newPage();
   // The first step «Ваша Pass Card» is marked as passed in the state folder (readme-shots.yml).
-  // On a fresh service the connection wizard opens by itself: a modal, and the page under it is inert (the click
+  // On a fresh service «Где пользоваться amemo» opens by itself: a modal, and the page under it is inert (the click
   // on «Хранилище» waited for it in vain). README pictures show the program after it: mark it seen without steps,
-  // as its gate does when there is nothing to offer (ui-review.mjs presses through it instead, scene 00 shoots it).
+  // as the first launch does when there is nothing to connect (ui-review.mjs presses it through, scene 00 shoots it).
   // the call goes from the page, as the app makes it: GET /api/v1/session from its own page grants the person's cookie
   await page.goto(`${base}/ui/`);
   const seen = await page.evaluate(async () => {
@@ -275,7 +275,7 @@ for (const theme of ["light", "dark"]) {
     });
     return { ok: r.ok, status: r.status, text: r.ok ? "" : await r.text() };
   });
-  if (!seen.ok) throw new Error(`connection wizard: ${seen.status} ${seen.text}`);
+  if (!seen.ok) throw new Error(`the apps of the first launch: ${seen.status} ${seen.text}`);
   for (const [name, path, settle, open, before] of screens) {
     if (before) await before(page);
     // the panel of a record goes along to the next one: each picture begins with it folded

@@ -95,7 +95,7 @@ async function ready(page, onMap = false) {
   if (onMap) await expect(page).toHaveURL(/[?&]view=map/);
   else await expect(page.locator("textarea[data-home-input]")).toBeVisible();
   await passCard(page);
-  await passWizard(page);
+  await passApps(page);
 }
 
 /** The first run asks for the Pass Card before anything else: «Готово» makes the key of this system user and signs the
@@ -118,27 +118,18 @@ async function passCard(page) {
   await step.getByRole("button", { name: "Дальше", exact: true }).click();
 }
 
-/** The connection wizard opens by itself on the first run of the installed app: its picture goes into the report,
- * and every step is skipped («Пропустить» changes nothing on the runner). Later runs do not show it. */
-async function passWizard(page) {
-  const wizard = page.getByRole("dialog", { name: "Подключение amemo" });
-  const shown = await wizard
+/** «Где пользоваться amemo» opens by itself on the first run of the installed app: its picture goes into the report,
+ * and nothing is connected on the runner. Later runs do not show it. */
+async function passApps(page) {
+  const apps = page.getByRole("dialog", { name: "Где пользоваться amemo" });
+  const shown = await apps
     .waitFor({ timeout: 10_000 })
     .then(() => true)
     .catch(() => false);
   if (!shown) return;
-  await page.screenshot({ path: join(report, "connection-wizard.png") });
-  for (let step = 0; step < 4 && (await wizard.isVisible()); step++) {
-    for (const name of ["Пропустить", "Дальше", "Готово"]) {
-      const button = wizard.getByRole("button", { name, exact: true });
-      if (await button.isVisible()) {
-        await button.click();
-        break;
-      }
-    }
-    await page.waitForTimeout(300);
-  }
-  await expect(wizard).toHaveCount(0);
+  await page.screenshot({ path: join(report, "first-apps.png") });
+  await apps.getByRole("button", { name: /^(Позже|Готово)$/ }).click();
+  await expect(apps).toHaveCount(0);
 }
 
 async function get(page, path) {
