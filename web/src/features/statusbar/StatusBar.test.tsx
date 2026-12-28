@@ -383,6 +383,12 @@ test("a running pass names its step until it ends", async () => {
   await within(footer).findByRole("button", { name: /^Catalyst: Finding links/ });
 });
 
+test("a turn over the notes says that he reads them, without a pass", async () => {
+  server.use(keeper("reading"), maintenance(synthetic.idle));
+  const { bar: footer } = await bar();
+  await within(footer).findByRole("button", { name: /^Catalyst: Reading notes/ });
+});
+
 test("a reviewer run is named as checking links; a running pass clears the request", async () => {
   const running = structuredClone(synthetic.running);
   running.runs = running.runs.map((r, i) => ({
