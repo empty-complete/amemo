@@ -1,6 +1,6 @@
 // Живой предпросмотр, как в Obsidian: разметка Markdown скрыта везде, кроме строк с курсором; заголовки крупнее,
 // [[ссылки]], выноски и формулы $…$ отрисованы. Текст остаётся исходным Markdown — меняется только вид. Без фокуса
-// отрисовано всё. Адрес записи внутри [[…]] скрыт всегда: человек видит и правит слова.
+// отрисовано всё. Адрес ссылки виден только при правке самой ссылки.
 import { syntaxTree } from "@codemirror/language";
 import type { EditorState, Range } from "@codemirror/state";
 import {
@@ -11,7 +11,7 @@ import {
   type ViewUpdate,
   WidgetType,
 } from "@codemirror/view";
-import { type CalloutLook, MEASURE, parseCallout, WIKI, wikiParts, wikiRef } from "../../ui/textMarks";
+import { type CalloutLook, MEASURE, parseCallout, WIKI, wikiParts } from "../../ui/textMarks";
 import { renderMath } from "../record/markdown";
 import { sharedSource } from "./blockPreview";
 
@@ -57,6 +57,7 @@ class Words extends WidgetType {
 }
 
 const BULLET = new Words("•", "cm-lp-bullet");
+const CHECKED = new Words("✓", "cm-lp-bullet");
 
 class Formula extends WidgetType {
   constructor(readonly tex: string) {
@@ -113,6 +114,8 @@ function preview(view: EditorView): { decorations: DecorationSet; atoms: Decorat
   const { state } = view;
   const active = sharedSource(state) ?? activeLines(state, view.hasFocus);
   const raw = (pos: number) => active.has(state.doc.lineAt(pos).number);
+  const editing = (a: number, b: number) =>
+    view.hasFocus && state.selection.ranges.some((r) => r.from < b && r.to > a);
   const out: Range<Decoration>[] = [];
   const atoms: Range<Decoration>[] = [];
   const taken: [number, number][] = [];
@@ -128,11 +131,11 @@ function preview(view: EditorView): { decorations: DecorationSet; atoms: Decorat
       if (!link.words || inside(state, a, IN_CODE)) continue;
       taken.push([a, b]);
       const [start, end] = [a + 2 + link.from, a + 2 + link.till];
-      const address = link.from > 0 && wikiRef(link.to);
-      // the caret and Backspace take the address together with its brackets: what is deleted is seen
-      if (address) atoms.push(hide.range(a, start));
-      if (!raw(a)) out.push(hide.range(a, start), LINK.range(start, end), hide.range(end, b));
-      else out.push(LINK.range(a, b), ...(address ? [hide.range(a + 2, start)] : []));
+      if (link.from ? editing(a, b) : raw(a)) out.push(LINK.range(a, b));
+      else {
+        out.push(hide.range(a, start), LINK.range(start, end), hide.range(end, b));
+        if (link.from) atoms.push(hide.range(a, start));
+      }
     }
     for (const m of text.matchAll(/(?<![\\$])\$([^$\n]+?)\$(?!\$)/g)) {
       const a = from + m.index;
@@ -181,9 +184,10 @@ function preview(view: EditorView): { decorations: DecorationSet; atoms: Decorat
             out.push(PLAIN.range(n.from, n.to));
             return;
           }
-          if (!raw(open.from)) out.push(hide.range(open.from, open.to));
+          if (editing(n.from, n.to)) return;
+          out.push(hide.range(open.from, open.to));
           // an address on the next line stays: a plugin may not hide a line break
-          if (!raw(close.from) && end.to <= state.doc.lineAt(close.from).to)
+          if (end.to <= state.doc.lineAt(close.from).to)
             out.push(hide.range(close.from, end.to));
           return;
         }
@@ -196,7 +200,17 @@ function preview(view: EditorView): { decorations: DecorationSet; atoms: Decorat
           const indent = /[ \t]*$/.exec(state.sliceDoc(line, n.from))?.[0].length ?? 0;
           let level = 0;
           for (let p = n.node.parent; p; p = p.parent) if (p.name === "ListItem") level++;
-          out.push(item(level).range(line), MARK.range(n.from - indent, withSpace()));
+          const after = withSpace();
+          const task = state.sliceDoc(after, state.doc.lineAt(n.from).to);
+          const bullet = n.node.parent?.parent?.name === "BulletList";
+          if (!raw(n.from) && bullet && /^\[[xX]\](?:\s|$)/.test(task)) {
+            const end = after + 3;
+            taken.push([after, end]);
+            out.push(item(level).range(line), MARK.range(n.from - indent, end));
+            out.push(Decoration.replace({ widget: CHECKED }).range(n.from, end));
+            return;
+          }
+          out.push(item(level).range(line), MARK.range(n.from - indent, after));
         }
         if (raw(n.from)) return;
         if (n.name === "HeaderMark" && parent.startsWith("ATXHeading"))
@@ -227,7 +241,8 @@ export const livePreview = ViewPlugin.fromClass(
         u.docChanged ||
         u.viewportChanged ||
         sharedSource(u.state) !== sharedSource(u.startState) ||
-        (!sharedSource(u.state) && (u.selectionSet || u.focusChanged)) ||
+        u.selectionSet ||
+        u.focusChanged ||
         syntaxTree(u.startState) !== syntaxTree(u.state)
       )
         this.drawn = preview(u.view);

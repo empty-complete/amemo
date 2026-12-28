@@ -85,14 +85,29 @@ function editing(doc: string, n: number) {
 test("адрес записи скрыт и на строке с курсором, а курсор берёт его целиком со скобками", () => {
   const doc = "трос [[atm:0193|С-1]] и [[Мачта|верх]]";
   const v = editing(doc, 1);
-  expect(lineText(v, 1)).toBe("трос [[С-1]] и [[Мачта|верх]]");
+  expect(lineText(v, 1)).toBe("трос С-1 и верх");
   const [open, words] = [doc.indexOf("[["), doc.indexOf("С-1")];
   const whole: [number, number][] = [];
   for (const ranges of v.state.facet(EditorView.atomicRanges))
     ranges(v).between(0, doc.length, (from, to) => {
       whole.push([from, to]);
     });
-  expect(whole).toEqual([[open, words]]);
+  expect(whole).toContainEqual([open, words]);
+  v.dispatch({ selection: EditorSelection.cursor(words + 1) });
+  expect(lineText(v, 1)).toBe("трос [[atm:0193|С-1]] и верх");
+  expect(v.state.doc.toString()).toBe(doc);
+  v.destroy();
+});
+
+test("адрес виден только внутри ссылки, галочка меняется на исходник на строке курсора", () => {
+  const doc = "[сайт](https://example.org) и [[Другая|текст]]\n- [x] готово";
+  const v = editing(doc, 1);
+  expect(lineText(v, 1)).toBe("сайт и текст");
+  expect(lineText(v, 2)).toBe("✓ готово");
+  v.dispatch({ selection: EditorSelection.cursor(3) });
+  expect(lineText(v, 1)).toBe("[сайт](https://example.org) и текст");
+  v.dispatch({ selection: EditorSelection.cursor(doc.length) });
+  expect(lineText(v, 2)).toBe("- [x] готово");
   expect(v.state.doc.toString()).toBe(doc);
   v.destroy();
 });
@@ -102,7 +117,7 @@ test("скобки скрыты только у ссылки с адресом, 
   expect(lineText(v, 1)).toBe("сайт [слова] [^1]");
   const plain = [...v.contentDOM.querySelectorAll(".cm-lp-plain")].map((x) => x.textContent);
   expect(plain).toEqual(["[слова]", "[^1]"]);
-  expect(lineText(v, 2)).toBe("• [x] снять");
+  expect(lineText(v, 2)).toBe("✓ снять");
   v.destroy();
 });
 
