@@ -112,7 +112,9 @@ export function TopBar({ onMenu }: { onMenu?: () => void } = {}) {
       >
         <Icon name="search" />
         <span>{t("nav.find")}</span>
+        {/* biome-ignore lint/a11y/noAriaHiddenOnFocusable: a drawn key takes no focus */}
         <kbd aria-hidden="true">{MOD_KEY}</kbd>
+        {/* biome-ignore lint/a11y/noAriaHiddenOnFocusable: a drawn key takes no focus */}
         <kbd aria-hidden="true">K</kbd>
       </button>
       <div className="bar__end">

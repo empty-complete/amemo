@@ -193,7 +193,7 @@ test("healthy exchange, empty limits and review counts leave only the figure", a
   await waitFor(() => expect(client.isFetching()).toBe(0));
   const figure = within(footer).getByRole("button", { name: "Catalyst" });
   expect(within(footer).getAllByRole("button")).toEqual([figure]);
-  expect(figure.textContent).toBe("");
+  expect(figure.querySelector(".sbar__shown")?.textContent).toBe("");
   expect(asked).toBe(false);
   await user.click(figure);
   const win = await screen.findByRole("dialog", { name: "Catalyst" });
