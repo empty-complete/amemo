@@ -32,11 +32,8 @@
     "new_edit": "New edit: {{name}}",
     "rebuilt": "The text was put together again",
     "variants": "Two variants: {{count}}",
-    "left_out": "Left out: {{count}}",
     "left_version": "version {{n}}",
-    "show": "Show",
-    "hide": "Hide",
-    "choose": "Choose: {{field}}",
+    "title": "Title",
     "now": "Now",
     "yours": "Mine"
   }

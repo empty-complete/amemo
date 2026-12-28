@@ -4017,16 +4017,13 @@ const scenes = {
     if (!at || at.y < 0 || at.y + at.height > 430) throw new Error("113: «Готово» is under the keyboard");
     await shot(page, "113-together-keyboard", { done: at });
   },
-  // 114. «Не вошло: 1» · «Показать»: the value in the room, marked, and under it the one of a revision saved outside
+  // 114. The value in the room, marked, and under it the one of a revision saved outside
   async "114-left-out"(page) {
     const value = { ru: "Проверить растяжки мачты" };
     const { line } = await sharedRoom(page, {
       left: [{ field: "label", revision: 7, by: "u-vera", name: "Вера", value }],
     });
-    await page
-      .locator(".together-left")
-      .getByRole("button", { name: t("live.show") })
-      .click();
+    await page.locator(".together-left").getByRole("radiogroup", { name: t("live.title") }).waitFor();
     await page.waitForTimeout(200);
     await shot(page, "114-left-out", { line: await box(line) });
   },

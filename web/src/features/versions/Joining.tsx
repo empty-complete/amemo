@@ -31,6 +31,7 @@ import { fragment, laidOut } from "./laid";
 import { type JoinAim, type OnJoined, useJoin } from "./useJoin";
 import "../documents/i18n/load";
 import "./i18n/load";
+import "../record/choice.css";
 import "./versions.css";
 
 type Join = ReturnType<typeof useJoin>;

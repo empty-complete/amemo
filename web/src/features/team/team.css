@@ -101,40 +101,6 @@
 [data-theme="light"] :is(.recsync, .backup-files__notice) {
   --default: var(--surface);
 }
-/* «Не вошло: 2» · «Показать» in one row; the opened list takes the next one */
-.recsync.together-left {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-2xs) var(--s-sm);
-  min-height: 44px;
-  padding-block: var(--s-2xs);
-  font-size: var(--t-label);
-}
-.together-left > .muted {
-  flex: 1 1 10rem;
-}
-.together-left > .unfold {
-  flex: 1 0 100%;
-}
-.together-left ul {
-  display: grid;
-  gap: var(--s-xs);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-/* a field of «Не вошло»: the question, then its values as rows */
-.together-left li {
-  display: grid;
-  gap: var(--s-2xs);
-}
-.together-left .uiradios {
-  background: var(--surface);
-}
-.together-value {
-  white-space: pre-line;
-}
 .recsync__line {
   display: flex;
   flex-wrap: wrap;
