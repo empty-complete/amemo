@@ -192,6 +192,8 @@ amemo update auto off    # stop updating by itself; the same in the web: Setting
 - **Cards in a cloud crystal.** The abstract, the note and other fields of a card that never leave a computer stay as
   they are on the server when a member edits the card from their own amemo: `home_removed` names the ones that person
   took out, and if the server is older and would erase them, the answer is `409 card_home_old` and nothing is sent.
+  Such a field typed in a new card here stays in the text of this copy whatever text comes from the server, until the
+  person takes it out; the server and the other members never have it.
 - **Tasks for agents.** On the page of a file select **Ask an agent**: this creates a task to parse the file. A
   connected agent takes it when it asks for tasks over MCP (`amemo_tasks`); no agent starts by itself. An agent holds a
   task for 30 minutes, then another one can take it. `amemo tasks list` shows the tasks, `amemo tasks cancel ID`

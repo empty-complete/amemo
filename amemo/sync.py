@@ -1115,6 +1115,8 @@ class _Apply:
         page.rev_crystal.add(wire)
         page.rev_taken.add(local)
         body = self.ids.body_in(d["payload"])
+        if cards.is_card(body.get("kind"), body) and not (page.ok and record_id in page.new_records):
+            body = _with_own_home(self.conn, self.ids, record_id, wire, local, body)
         content_hash = d["content_hash"] if body == d["payload"] else canon.content_hash(body)
         parents = d.get("parents")
         parents = [_uuid(p, "revision.parents") for p in parents] if isinstance(parents, list) else None
@@ -3099,23 +3101,138 @@ def keeps_home(conn: psycopg.Connection, remote: Remote, *, agent: str) -> bool:
     return "card_home" in (state.get("features") or [])
 
 
+def _sent_form(ids, payload: dict, origin_hash: str | None) -> dict | None:
+    """The text of a revision that left from here, as the server got it (its origin_hash is the hash of that form);
+    None — the revision came from the server."""
+    from . import outgoing
+    if origin_hash is None:
+        return None
+    wired = outgoing.wire(payload)[0]
+    sent = ids.body_out(wired)
+    # the hash of then: a pair made since names a record of the text otherwise (Ids.same_body)
+    if canon.content_hash(sent) == origin_hash \
+            or ids.same_body(wired, canon.content_hash(wired), None, origin_hash):
+        return sent
+    return None
+
+
+def _text_there(conn: psycopg.Connection, ids, record, revision, payload: dict, origin_hash: str | None) -> dict:
+    """The text of a local revision as the server has it, with its ids: without the fields only this copy has."""
+    sent = _sent_form(ids, payload, origin_hash)
+    if sent is not None:
+        return sent
+    return ids.body_out(cards.without(payload, _own_home(conn, ids, record, revision, payload, origin_hash)))
+
+
 def home_there(conn: psycopg.Connection, remote: Remote, record, number: int | None = None) -> list[str]:
     """Names of the fields a card never sends that the server holds in its revision `number` of the record (its number
-    there), or in the current text. A revision that left from here is there without them: its origin_hash is the hash
-    of the sent form."""
-    from . import outgoing
+    there), or in the current text. Those only this copy has (_own_home) are not among them."""
     from .sync_ids import Ids
     which = "(SELECT c.id FROM atom_current c WHERE c.atom_id = %(a)s)" if number is None else \
         "(SELECT x.id FROM atom_revision x WHERE x.atom_id = %(a)s AND coalesce(x.origin_n, x.n) = %(n)s ORDER BY " \
         "EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = x.id AND k.confirmed) DESC LIMIT 1)"
-    row = conn.execute(f"SELECT r.payload, r.origin_hash FROM atom_revision r WHERE r.id = {which}",
+    row = conn.execute(f"SELECT r.id, r.payload, r.origin_hash FROM atom_revision r WHERE r.id = {which}",
                        {"a": record, "n": number}).fetchone()
-    names = cards.home(row[0]) if row is not None else []
-    if names and row[1] is not None:
-        sent = Ids(conn, remote.id, remote.crystal).body_out(outgoing.wire(row[0])[0])
-        if canon.content_hash(sent) == row[1]:
-            return []
-    return names
+    if row is None or not cards.home(row[1]):
+        return []
+    return cards.home(_text_there(conn, Ids(conn, remote.id, remote.crystal), record, *row))
+
+
+# An abstract typed in a new card of the cloud crystal never leaves (cards.wire), and every later text of the card comes
+# from the server without it. It stays in the current text of this copy: a received text is written with the fields only
+# this copy has (_with_own_home), and meta card_home:<record> holds their names for each such revision, so that nobody
+# takes them for the fields of the server.
+
+def _own_home_key(record) -> str:
+    return f"card_home:{record}"
+
+
+def own_home_said(conn: psycopg.Connection, record, revision) -> dict | None:
+    """{names, of} of a revision written with fields only this copy has; of — the revision here they are taken from."""
+    row = conn.execute("SELECT value -> %s::text FROM meta WHERE key = %s",
+                       (str(revision), _own_home_key(record))).fetchone()
+    return row[0] if row is not None else None
+
+
+def _say_own_home(conn: psycopg.Connection, record, revision, names: list[str], of) -> None:
+    conn.execute("INSERT INTO meta (key, value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE SET value = meta.value || "
+                 "EXCLUDED.value", (_own_home_key(record), Jsonb({str(revision): {"names": names, "of": str(of)}})))
+
+
+def _own_home(conn: psycopg.Connection, ids, record, revision, payload: dict, origin_hash: str | None) -> list[str]:
+    """Names of the fields of a card revision that only this copy has: all of them in a text that left from here, else
+    those named when it was written here. Not the cite key: every server keeps its own (citekeys.fill)."""
+    names = [name for name in cards.home(payload) if name != "citation-key"]
+    if not names or _sent_form(ids, payload, origin_hash) is not None:
+        return names
+    said = own_home_said(conn, record, revision)
+    return [name for name in names if name in said["names"]] if said is not None else []
+
+
+def _with_own_home(conn: psycopg.Connection, ids, record, wire, local, body: dict) -> dict:
+    """The text of a card that came from the server, with the fields only this copy has: those of the current text, or
+    those the person left in this very edit (own_home_saved)."""
+    said = own_home_said(conn, record, wire)
+    row = conn.execute("SELECT r.id, r.payload, r.origin_hash FROM atom_revision r WHERE r.id = coalesce(%(r)s::uuid, "
+                       "(SELECT c.id FROM atom_current c WHERE c.atom_id = %(a)s))",
+                       {"a": record, "r": said["of"] if said is not None else None}).fetchone()
+    if row is None:
+        return body
+    names = said["names"] if said is not None else _own_home(conn, ids, record, *row)
+    full = cards.with_own(row[1], body, names)
+    kept = sorted(set(cards.home(full)) - set(cards.home(body)))
+    if kept or said is not None:
+        _say_own_home(conn, record, local, kept, row[0])
+    return full
+
+
+def own_home_saved(conn: psycopg.Connection, remote: Remote, proposals: list, result) -> None:
+    """The person saved a card the server knows: of the fields only this copy has, the new text keeps those they left
+    in it, or those of the earlier text they brought back. Said for the revision the server made, before it comes; the
+    exchange beside may have brought it already — then the text here is put right."""
+    from . import search
+    from .sync_ids import Ids
+    made = {str(r.get("record_id")): r.get("revision_id") for r in (result.get("records") or [])
+            if isinstance(r, dict)} if isinstance(result, dict) else {}
+    if not made:
+        return
+    ids = Ids(conn, remote.id, remote.crystal)
+    for p in proposals:
+        record = _safe_uuid(str(p.get("record_id")).split(":")[-1]) if isinstance(p, dict) else None
+        wire = _safe_uuid(made.get(str(record))) if record is not None else None
+        if wire is None:
+            continue
+        back = type(p.get("restore_revision")) is int
+        row = conn.execute("SELECT id, payload, origin_hash FROM atom_revision WHERE atom_id = %s AND n = %s",
+                           (record, p["restore_revision"] if back else p.get("base_revision"))).fetchone()
+        if row is None or not cards.is_card(row[1].get("kind"), row[1]):
+            continue
+        names = _own_home(conn, ids, record, *row)
+        if not names and not back:
+            continue
+        gone = cards.home_gone(names, p["payload"]) if isinstance(p.get("payload"), dict) else []
+        left = [name for name in names if name not in gone]
+        with applying(conn, remote.crystal):
+            # the row apply_batch locks: the page with this revision is either written already or comes after
+            conn.execute("SELECT 1 FROM remote WHERE id = %s FOR UPDATE", (remote.id,))
+            local = ids.revision(record, wire)
+            if local is None:
+                _say_own_home(conn, record, wire, left, row[0])
+                continue
+            text, own_hash, origin_hash = conn.execute("SELECT payload, content_hash, origin_hash FROM atom_revision "
+                                                       "WHERE id = %s", (local,)).fetchone()
+            had = _own_home(conn, ids, record, local, text, origin_hash)
+            if had and own_home_said(conn, record, local) is None:
+                continue                     # a text that left from here: the server answered «the same», no new one
+            body = cards.with_own(row[1], cards.without(text, had), left)
+            if body == text:
+                continue
+            there, now = origin_hash or own_hash, canon.content_hash(body)
+            conn.execute("UPDATE atom_revision SET payload = %s, content_hash = %s, origin_hash = %s WHERE id = %s",
+                         (Jsonb(body), now, there if there != now else None, local))
+            _say_own_home(conn, record, local, left, row[0])
+            records._refresh(conn, "atom", record)
+            search.refresh_record(conn, "atom", record)
 
 
 def would_lose(names: list[str]) -> bool:
@@ -3523,24 +3640,16 @@ def _expect_filled(conn, remote: Remote, hashes: dict, rev_id, atom_id, base: in
     never sends (cards.filled, as sync_docs._with_home writes it). Without it the revision that comes back would
     look like another one (_Apply.revision)."""
     from .sync_ids import Ids
-    text, own = conn.execute(
-        "SELECT b.payload, r.content_hash FROM atom_revision r JOIN atom_revision b ON b.atom_id = r.atom_id "
-        "JOIN sync_known k ON k.ref = b.id AND k.confirmed WHERE r.id = %s AND b.atom_id = %s "
+    own, *text = conn.execute(
+        "SELECT r.content_hash, b.id, b.payload, b.origin_hash FROM atom_revision r JOIN atom_revision b "
+        "ON b.atom_id = r.atom_id JOIN sync_known k ON k.ref = b.id AND k.confirmed WHERE r.id = %s AND b.atom_id = %s "
         "AND coalesce(b.origin_n, b.n) = %s LIMIT 1", (rev_id, atom_id, base)).fetchone()
-    there = canon.content_hash(cards.filled(Ids(conn, remote.id, remote.crystal).body_out(text),
+    there = canon.content_hash(cards.filled(_text_there(conn, Ids(conn, remote.id, remote.crystal), atom_id, *text),
                                             record_out["payload"], record_out["home_removed"]))
     if there == own:
         hashes.pop(rev_id, None)
     else:
         hashes[rev_id] = there
-
-
-def _text_there(ids, payload: dict, origin_hash: str | None) -> dict:
-    """The text of a local revision as the server has it, with its ids: a text that left from here is there in the
-    sent form (origin_hash is the hash of that form), a received one as it came."""
-    from . import outgoing
-    sent = ids.body_out(outgoing.wire(payload)[0])
-    return sent if origin_hash is not None and canon.content_hash(sent) == origin_hash else ids.body_out(payload)
 
 
 def _sign_forwarded(conn, remote: Remote, transport, ids, body: dict, sign_as: str, *, agent: str) -> dict:
@@ -3569,7 +3678,7 @@ def _sign_forwarded(conn, remote: Remote, transport, ids, body: dict, sign_as: s
             if row and agent.startswith(identity.PERSON_PREFIX) and cards.is_card(payload.get("kind"), payload):
                 member = member_there(conn, remote, transport)
                 if member is not None:
-                    payload = cards.as_saved(payload, _text_there(ids, row[1], row[2]), member,
+                    payload = cards.as_saved(payload, _text_there(conn, ids, local or p["record_id"], *row), member,
                                              cards.own_file(conn, ids.body_in(payload)))
             envelope = text_signatures.sign(
                 conn, person_keys.HOME[0], record=p["record_id"],
@@ -4043,6 +4152,7 @@ def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None
                         conn.execute("DELETE FROM status_log WHERE record_id = %s", (atom_id,))
                         conn.execute("DELETE FROM folder_log WHERE record_id = %s", (atom_id,))
                         conn.execute("DELETE FROM crystal_log WHERE atom_id = %s", (atom_id,))
+                        conn.execute("DELETE FROM meta WHERE key = %s", (_own_home_key(atom_id),))
                         conn.execute("DELETE FROM atom_revision WHERE atom_id = %s", (atom_id,))
                         conn.execute("DELETE FROM atom WHERE id = %s", (atom_id,))
                 except psycopg.errors.IntegrityError:

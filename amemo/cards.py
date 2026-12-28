@@ -456,6 +456,43 @@ def filled(base: dict | None, sent: dict, removed=()) -> dict:
     return out
 
 
+def with_own(base: dict, body: dict, names) -> dict:
+    """Тело body, пришедшее с сервера, с полями дома names текста base, которые есть только в этой копии: сервер о них
+    не знает. Поле, которое body несёт, берётся как есть. Отправляемая часть не меняется, как у filled."""
+    out = dict(body)
+    by = dict(body["bib_by"]) if isinstance(body.get("bib_by"), dict) else {}
+    own_by = base.get("bib_by") if isinstance(base.get("bib_by"), dict) else {}
+    for name in names:
+        block, field = "bib_en" if name.startswith(_EN) else "bib", name.removeprefix(_EN)
+        theirs = out.get(block) if isinstance(out.get(block), dict) else {}
+        value = _value(base, name)
+        if field in theirs or value in (None, "", [], {}):
+            continue
+        out[block] = {**theirs, field: value}
+        if field in own_by:
+            by.setdefault(field, own_by[field])
+    return {**out, "bib_by": by} if by else out
+
+
+def without(payload: dict, names) -> dict:
+    """Обратное with_own: тело без полей дома names и без записей об их происхождении."""
+    out = dict(payload)
+    fields = {name.removeprefix(_EN) for name in names}
+    for name in names:
+        block, field = "bib_en" if name.startswith(_EN) else "bib", name.removeprefix(_EN)
+        if isinstance(out.get(block), dict) and field in out[block]:
+            out[block] = {k: v for k, v in out[block].items() if k != field}
+            if block == "bib_en" and not out[block]:
+                out.pop(block)
+    if fields and isinstance(out.get("bib_by"), dict):
+        left = {k: v for k, v in out["bib_by"].items() if k not in fields or k in (out.get("bib") or {})
+                or k in (out.get("bib_en") or {})}
+        out.pop("bib_by")
+        if left:
+            out["bib_by"] = left
+    return out
+
+
 def keep_home(own: dict, taken: dict) -> dict:
     """Тело taken (облачная карточка, взятая в свою) с полями своей карточки, которых wire не отправляет: аннотация,
     заметка, ключевые слова, дата визита, ключ цитаты, закрытый URL (export-lists-0). Поля из WIRE_FIELDS и

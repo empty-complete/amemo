@@ -831,7 +831,8 @@ A published record takes along the cards of the documents it cites, as copies; t
 fields never leave: the abstract, the note, the keywords, the date of access, the cite label, the address and the call
 number («Остаются дома: …», Stay at home, in the window «Что уйдёт»). One of them written on the server's own page stays
 there when a member edits the card from their own amemo, and goes only when that member takes it out: only its name
-travels. A document file goes only with its «Отправить»
+travels. One typed in a new card of a copy stays in that copy only, also under the later texts of the server. A
+document file goes only with its «Отправить»
 tick (Send), off by default; pictures of notes go as before. The text of pages and the places of files
 never leave. The sender or an administrator takes a file back with `DELETE /api/v1/sync/objects/{digest}` (others get
 `403 not_yours`; the person's own amemo asks it with `DELETE /api/v1/crystals/{id}/files/{digest}`): the records stay,

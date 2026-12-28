@@ -435,17 +435,22 @@ NEW_ID_DAYS = 30                                        # id принят вза
 def home_stands(conn, revision, base) -> bool | None:
     """Поля карточки, которых копия не шлёт, подпись не покрывает: сервер берёт их из текста основы (cards.filled).
     Другое значение приписало бы автору то, чего он не писал, и такой текст не подтверждён (False). base — id основы
-    из утверждения; None — основы здесь ещё нет. Ключ цитаты ставит служба, он не сверяется."""
-    from . import cards
+    из утверждения; None — основы здесь ещё нет. Ключ цитаты ставит служба, он не сверяется; поля, которые есть только
+    в этой копии, вписала она сама (sync.own_home_said), остальные поля такого текста сверяются как всегда."""
+    from . import cards, sync
     from .sync_ids import Ids
     atom_id, payload, content_hash, origin_hash, crystal, remote = conn.execute(
         "SELECT r.atom_id, r.payload, r.content_hash, r.origin_hash, a.crystal, m.id FROM atom_revision r "
         "JOIN atom a ON a.id = r.atom_id LEFT JOIN remote m ON m.crystal = a.crystal WHERE r.id = %s",
         (revision,)).fetchone()
     names = [name for name in cards.home(payload) if name != "citation-key"]
+    own = sync.own_home_said(conn, atom_id, revision) if names else None
+    if own is not None:
+        names = [name for name in names if name not in own["names"]]
     if not names:
         return True
-    if origin_hash is not None and not Ids(conn, remote, crystal).same_body(payload, content_hash, None, origin_hash):
+    if own is None and origin_hash is not None \
+            and not Ids(conn, remote, crystal).same_body(payload, content_hash, None, origin_hash):
         return True                                     # текст ушёл отсюда: эти поля написаны здесь, на сервере их нет
     if base is None:
         return False

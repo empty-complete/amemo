@@ -112,6 +112,50 @@ def test_a_text_brought_back_from_a_copy_is_the_one_it_was(two, held):
     assert there(two, held) == (4, there(two, held, 2)[1])
 
 
+# --- typed in a new card here: the server never has them, the page of this copy does ---
+
+def test_an_abstract_typed_in_a_new_card_stays_on_its_page_until_the_person_takes_it_out(two, monkeypatch):
+    a, own = two["a"], "Аннотация, набранная в копии"
+    card_id = a.write(card_payload(abstract=own))["records"][0]["record_id"]
+    a.exchange()
+    assert "abstract" not in there(two, card_id)[1]["bib"]
+
+    def seen() -> dict:
+        bib = a.conn.execute("SELECT payload->'bib' FROM atom_current WHERE atom_id = %s", (card_id,)).fetchone()[0]
+        return {name: bib.get(name) for name in ("title", "abstract", "note")}
+
+    page(two, card_id, title="Отчёт о кронштейнах", note=NOTE)      # n = 2: a text that knows nothing of it
+    a.exchange()
+    assert seen() == {"title": "Отчёт о кронштейнах", "abstract": own, "note": NOTE}
+    edit(a, card_id, title="Отчёт")                                 # n = 3, from this copy
+    assert seen() == {"title": "Отчёт", "abstract": own, "note": NOTE}
+    page(two, card_id, out=("note",))                               # n = 4: what the server had goes here as well
+    a.exchange()
+    assert seen() == {"title": "Отчёт", "abstract": own, "note": None}
+
+    # n = 5: taken out here, and the exchange beside brings the new text before the answer to the edit is read
+    real = sync.forward
+
+    def beside(conn, remote, method, path, *args, **more):
+        done = real(conn, remote, method, path, *args, **more)
+        if path.endswith("/submit"):
+            a.exchange()
+        return done
+    with monkeypatch.context() as patched:
+        patched.setattr(sync, "forward", beside)
+        edit(a, card_id, out=("abstract",))
+    assert there(two, card_id)[0] == 5 and seen()["abstract"] is None
+    page(two, card_id, title="Отчёт, часть 2")
+    a.exchange()
+    assert seen() == {"title": "Отчёт, часть 2", "abstract": None, "note": None}
+
+    was = a.conn.execute("SELECT payload FROM atom_revision WHERE atom_id = %s AND n = 2", (card_id,)).fetchone()[0]
+    api.submit(a.conn, a.store, a.docs, agent=a.agent, crystal=str(a.crystal),
+               proposals=[proposal(card_id, 6, was, restore_revision=2)])
+    assert seen() == {"title": "Отчёт о кронштейнах", "abstract": own, "note": NOTE}
+    assert own not in outgoing(a) and all("home_removed" not in p for p in submitted(a))
+
+
 # --- a server of 0.1.0a19 would erase them: nothing leaves ---
 
 def test_an_older_server_gets_no_edit_that_would_erase_the_fields(two, held, monkeypatch):
@@ -189,6 +233,28 @@ def test_a_card_text_the_server_lost_comes_back_whole(two, held):
     assert ABSTRACT not in outgoing(a)
 
 
+def test_a_lost_card_text_with_an_abstract_of_this_copy_comes_back_under_its_id(two):
+    a, own = two["a"], "Аннотация, набранная в копии"
+    card_id = uuid.UUID(a.write(card_payload(abstract=own))["records"][0]["record_id"])
+    a.exchange()
+    page(two, card_id, note=NOTE)
+    a.exchange()
+    body = a.conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (card_id,)).fetchone()[0]
+    with sync.applying(a.conn, a.crystal):
+        lost = records.commit(a.conn, [records.Item(
+            "atom", {**body, "bib": {**body["bib"], "title": "Потеряно сервером"}}, card_id, checkpoint=True)],
+            agent=a.agent).revisions[0].revision_id
+        a.conn.execute("INSERT INTO sync_known (ref, remote, kind, confirmed) SELECT %s, id, 'revision', false "
+                       "FROM remote", (lost,))
+        sync._say_own_home(a.conn, card_id, lost, ["abstract"], lost)
+    assert sync.resend_lost(a.conn, a.name, agent=a.agent, transport=a.transport)["failed"] == []
+    bib = there(two, card_id)[1]["bib"]
+    assert (bib["title"], bib["note"]) == ("Потеряно сервером", NOTE) and "abstract" not in bib
+    here = a.conn.execute("SELECT id, payload->'bib'->>'abstract' FROM atom_current WHERE atom_id = %s",
+                          (card_id,)).fetchone()
+    assert here == (lost, own) and sync.get(a.conn, a.name).state == "in_sync"
+
+
 def test_own_cards_leave_the_fields_of_the_cloud_card_and_wait_for_an_older_server(two, monkeypatch):
     a, server = two["a"], two["server"]
     mine, note = _card_and_note(a)
@@ -252,22 +318,39 @@ def test_a_signature_stands_beside_filled_fields_and_not_beside_words_nobody_wro
     assert fits is False and mark["why"] == "bad"
 
 
-def test_a_card_edit_the_person_typed_is_signed_as_the_server_stores_it(signing):
+def test_a_card_edit_the_person_typed_is_signed_as_the_server_stores_it(signing, monkeypatch):
     two = signing
     a, b = two["a"], two["b"]
-    card_id = a.write(card_payload())["records"][0]["record_id"]
+    card_id = a.write(card_payload(abstract="Аннотация, набранная в копии"))["records"][0]["record_id"]
     a.exchange()
-    for n, title in ((2, "Отчёт о кронштейнах"), (3, "Отчёт о кронштейнах, часть 2")):
-        base, body = a.conn.execute("SELECT n, payload FROM atom_current WHERE atom_id = %s", (card_id,)).fetchone()
+
+    def typed(title: str) -> dict:
+        """Alex types a new title in the window: the text on the server, its signature there is of an author."""
+        n, body = a.conn.execute("SELECT n, payload FROM atom_current WHERE atom_id = %s", (card_id,)).fetchone()
         api.submit(a.conn, a.store, a.docs, agent=a.agent, crystal=str(a.crystal), typed=True,
-                   proposals=[proposal(card_id, base, written(body, title=title))])
-        # the name and the origins the server writes are in the version key: they left with the edit, and were signed
+                   proposals=[proposal(card_id, n, written(body, title=title))])
         now, stored = there(two, card_id)
-        assert now == n and stored["bib_by"]["title"] == a.agent and title in stored["label"]["ru"]
-        assert two["server"].execute("SELECT s.role FROM revision_signature s JOIN atom_current c ON c.id = s.revision "
-                                     "WHERE c.atom_id = %s", (card_id,)).fetchall() == [("author",)]
-    b.exchange()
-    seen = b.conn.execute("SELECT r.id, s.role, s.fits FROM atom_revision r JOIN revision_signature s "
-                          "ON s.revision = r.id WHERE r.atom_id = %s AND r.n > 1 ORDER BY r.n", (card_id,)).fetchall()
-    assert [row[1:] for row in seen] == [("author", True)] * 2
-    assert [text_signatures.check(b.conn, row[0]) for row in seen] == [None, None]
+        assert now == n + 1 and two["server"].execute(
+            "SELECT s.role FROM revision_signature s JOIN atom_current c ON c.id = s.revision WHERE c.atom_id = %s",
+            (card_id,)).fetchall() == [("author",)]
+        return stored
+
+    def read(member) -> tuple[bool | None, dict | None]:
+        """How the copy of this member reads the signature of the current text."""
+        member.exchange()
+        [(revision, fits)] = member.conn.execute(
+            "SELECT s.revision, s.fits FROM revision_signature s JOIN atom_current c ON c.id = s.revision "
+            "WHERE c.atom_id = %s AND s.role <> 'none'", (card_id,)).fetchall()
+        return fits, text_signatures.check(member.conn, revision)
+
+    # the name and the origins the server writes are in the version key: they left with the edit, and were signed
+    stored = typed("Отчёт о кронштейнах")
+    assert stored["bib_by"]["title"] == a.agent and "Отчёт о кронштейнах" in stored["label"]["ru"]
+    typed("Отчёт о кронштейнах, часть 2")
+    assert read(b) == (True, None) and read(a) == (True, None)
+
+    real = cards.filled                                   # the abstract of this copy hides no word the server adds
+    monkeypatch.setattr(cards, "filled", lambda *x: {
+        **(whole := real(*x)), "bib": {**whole["bib"], "note": "Этого Алекс не писал"}})
+    typed("Отчёт о кронштейнах, часть 3")
+    assert read(a)[0] is False and read(b)[0] is False

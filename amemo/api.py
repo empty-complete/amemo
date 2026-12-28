@@ -4241,6 +4241,8 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
             if isinstance(result, dict) and result.get("changeset_id"):
                 from . import text_signatures
                 text_signatures.written(conn, _state_id(result["changeset_id"]), "sent")
+            if agent.startswith("person:"):
+                sync.own_home_saved(conn, remote, proposals, result)
             _catch_up(conn, remote, store)
             return result
         with sync.local_writes(conn, remote):

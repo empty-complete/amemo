@@ -135,6 +135,18 @@ def test_an_older_server_would_lose_every_home_field_but_the_cite_key():
     assert cards.home_lost(card(**{"citation-key": "sp20"}), sent) == [] and cards.home_lost(None, sent) == []
 
 
+def test_a_copy_writes_its_own_fields_into_a_text_of_the_server_and_can_take_them_off():
+    base, sent = edited(title="Новое название")
+    there = {**sent, "bib": {**sent["bib"], "citation-key": "sp20", "note": "заметка сервера"}}
+    names = [n for n in cards.home(base) if n != "citation-key"]
+    here = cards.with_own(base, there, names)
+    assert here["bib"] == {**base["bib"], "title": "Новое название", "note": "заметка сервера"}
+    assert here["bib_en"] == base["bib_en"] and here["bib_by"] == {**sent["bib_by"], "abstract": PERSON}
+    assert outgoing.wire(here)[0] == outgoing.wire(there)[0]
+    assert cards.without(here, [n for n in names if n != "note"]) == there
+    assert cards.with_own(base, there, []) == there == cards.without(there, [])
+
+
 # --- П4.7: название полученной карточки ---
 
 def test_p4_7_a_received_card_with_a_label_against_its_rule_gets_an_info_and_is_not_changed(kb, store, docs):
