@@ -143,6 +143,11 @@
   transition-duration: 0s !important;
   transition-delay: 0s !important;
 }
+/* HeroUI takes the page out of such fades for its own messages, which the app does not use: without the name the fade
+   begins and ends at once with nothing seen */
+:root {
+  view-transition-name: root;
+}
 ::view-transition-group(root),
 ::view-transition-old(root),
 ::view-transition-new(root) {
