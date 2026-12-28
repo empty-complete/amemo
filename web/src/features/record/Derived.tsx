@@ -9,7 +9,7 @@ import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { formatDate } from "../../ui/format";
 import { recordPath } from "../records/RecordLinks";
-import { failed, remark } from "../write/submitQueue";
+import { failed, remark, say } from "../write/submitQueue";
 import { parts as makeParts, type Part, requestKey, segments } from "./segments";
 import "./derived.css";
 import { Check } from "../../ui/Check";
@@ -436,35 +436,41 @@ function MoleculeDialog({ id, recordRef, onClose }: { id: string; recordRef: str
   const m = useQuery(q.molecule(id));
   const fail = useFail();
   const refresh = useRefresh();
-  const [why, setWhy] = useState("");
-  const [add, setAdd] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [salt] = useState(() => crypto.randomUUID());
   const v = m.data;
   const candidates = useCandidates(recordRef, v?.members.map((x) => x.ref) ?? []);
   const canAdd = v?.state === "active" && candidates.length > 0;
-  const name = (r: string) => {
-    const rec = v?.members.find((x) => x.ref === r);
-    return rec?.hidden ? t("derived.hidden") : (rec?.label ?? r);
-  };
   const change = async (action: "add" | "remove" | "dissolve" | "restore", ref?: string) => {
-    if (!v) return;
+    if (!v || busy) return;
     setBusy(true);
     setError("");
-    const client_key = requestKey(`group-${action}`, { id, v: v.version, why: why.trim(), ref }, salt);
+    const client_key = requestKey(`group-${action}`, { id, v: v.version, ref }, salt);
+    const params = { path: { id } };
+    const state = { version: v.version, client_key };
+    const member = { ...state, ref: ref as string };
     try {
-      const params = { path: { id } };
-      const member = { ref: ref as string, version: v.version, reason: why.trim(), client_key };
-      const state = { version: v.version, reason: why.trim(), client_key };
       if (action === "add") data(await api.POST("/molecules/{id}/members/add", { params, body: member }));
       else if (action === "remove")
         data(await api.POST("/molecules/{id}/members/remove", { params, body: member }));
-      else if (action === "dissolve")
-        data(await api.POST("/molecules/{id}/dissolve", { params, body: state }));
-      else data(await api.POST("/molecules/{id}/restore", { params, body: state }));
-      setWhy("");
-      setAdd("");
+      else if (action === "restore") data(await api.POST("/molecules/{id}/restore", { params, body: state }));
+      else {
+        const gone = data(await api.POST("/molecules/{id}/dissolve", { params, body: state }));
+        if (gone.state === "dissolved" && gone.version === v.version + 1) {
+          const version = gone.version;
+          onClose();
+          say(recordRef, t("page.dissolved"), t("write.undo"), async () => {
+            try {
+              const body = { version, client_key: requestKey("group-restore", { id, version }, salt) };
+              data(await api.POST("/molecules/{id}/restore", { params, body }));
+              refresh(recordRef);
+            } catch (e) {
+              failed(fail(e));
+            }
+          });
+        }
+      }
       refresh(recordRef, ...(ref ? [ref] : []));
     } catch (e) {
       setError(fail(e));
@@ -486,8 +492,6 @@ function MoleculeDialog({ id, recordRef, onClose }: { id: string; recordRef: str
               ? t("derived.dissolved")
               : t("derived.members", { count: v.members.length })}
           </p>
-          <h3 className="derived__h3">{t("derived.rationale")}</h3>
-          <p>{v.rationale}</p>
           <h3 className="derived__h3">{t("derived.member_list")}</h3>
           <ul className="derived__parts">
             {v.members.map((x) => (
@@ -497,8 +501,10 @@ function MoleculeDialog({ id, recordRef, onClose }: { id: string; recordRef: str
                   <Button
                     size="sm"
                     variant="ghost"
-                    isDisabled={busy || !why.trim()}
-                    aria-label={t("derived.remove_named", { name: name(x.ref) })}
+                    isDisabled={busy}
+                    aria-label={t("derived.remove_named", {
+                      name: x.hidden ? t("derived.hidden") : (x.label ?? x.ref),
+                    })}
                     onPress={() => change("remove", x.ref)}
                   >
                     {t("derived.remove")}
@@ -507,20 +513,11 @@ function MoleculeDialog({ id, recordRef, onClose }: { id: string; recordRef: str
               </li>
             ))}
           </ul>
-          <h3 className="derived__h3">{t("derived.why_connected")}</h3>
-          <ul className="derived__links">
-            {[...v.links, ...v.provenance].map((l) => (
-              <li key={`${l.src}-${l.rel}-${l.dst}`}>
-                {name(l.src)}{" "}
-                <span className="muted">→ {t(`derived.rel.${l.rel}`, { defaultValue: l.rel })} →</span>{" "}
-                {name(l.dst)}
-              </li>
-            ))}
-          </ul>
           <Link className="derived__map" {...mapLink(recordRef, v.id)} onClick={onClose}>
             {t("derived.on_map")}
           </Link>
           <Fold className="derived__history" summary={t("derived.history")}>
+            {v.rationale && v.rationale !== v.name && <p>{v.rationale}</p>}
             <ol>
               {v.history.map((h) => (
                 <li key={h.version}>
@@ -531,23 +528,20 @@ function MoleculeDialog({ id, recordRef, onClose }: { id: string; recordRef: str
               ))}
             </ol>
           </Fold>
-          {v.can_edit && (
-            <>
-              {canAdd && (
-                <Select label={t("derived.add_pick")} value={add} onChange={setAdd}>
-                  <option value="">{t("derived.add_pick")}</option>
-                  {candidates.map((c) => (
-                    <option key={c.ref} value={c.ref}>
-                      {c.label}
-                    </option>
-                  ))}
-                </Select>
-              )}
-              <label className="derived__field">
-                <span>{t("derived.reason")}</span>
-                <input className="fld" value={why} onChange={(e) => setWhy(e.target.value)} />
-              </label>
-            </>
+          {v.can_edit && canAdd && (
+            <Select
+              label={t("derived.add_pick")}
+              value=""
+              disabled={busy}
+              onChange={(ref) => ref && change("add", ref)}
+            >
+              <option value="">{t("derived.add_pick")}</option>
+              {candidates.map((c) => (
+                <option key={c.ref} value={c.ref}>
+                  {c.label}
+                </option>
+              ))}
+            </Select>
           )}
           <span role="status" aria-live="polite" className={error ? "derived__error" : "sr-only"}>
             {error}
@@ -556,20 +550,11 @@ function MoleculeDialog({ id, recordRef, onClose }: { id: string; recordRef: str
             <WindowFoot>
               <Button
                 variant="ghost"
-                isDisabled={busy || !why.trim()}
+                isDisabled={busy}
                 onPress={() => change(v.state === "active" ? "dissolve" : "restore")}
               >
                 {v.state === "active" ? t("derived.dissolve") : t("derived.restore")}
               </Button>
-              {canAdd && (
-                <Button
-                  className="pillbtn"
-                  isDisabled={busy || !add || !why.trim()}
-                  onPress={() => change("add", add)}
-                >
-                  {t("derived.add")}
-                </Button>
-              )}
             </WindowFoot>
           )}
         </>

@@ -17,7 +17,6 @@
   font-size: var(--t-meta);
 }
 .derived__parts,
-.derived__links,
 .derived__segs,
 .derived__edit {
   display: grid;
@@ -27,6 +26,7 @@
   overflow-wrap: anywhere;
 }
 .derived__map {
+  color: var(--muted);
   font-size: var(--t-label);
 }
 .derived__cut {

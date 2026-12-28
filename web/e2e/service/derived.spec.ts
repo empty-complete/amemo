@@ -206,8 +206,7 @@ for (const lang of ["ru", "en"] as const) {
     await tick(dialog.getByRole("checkbox", { name: /Второе покрытие/ }));
     await dialog.getByRole("button", { name: en ? "Create group" : "Создать группу" }).click();
     const group = page.getByRole("dialog", { name: en ? "Coating" : "Покрытие" });
-    await expect(group).toContainText("Q + A");
-    await expect(group).toContainText(en ? "answers" : "отвечает на");
+    await expect(group.getByRole("textbox")).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.screenshot({ path: info.outputPath(`group-${lang}.png`) });
     // a stale version from another tab: the dialog explains and shows the new state
@@ -222,17 +221,13 @@ for (const lang of ["ru", "en"] as const) {
       data: { ref: made.note, version: 1, reason: "other tab" },
     });
     expect(bumped.status(), await bumped.text()).toBe(200);
-    await group.getByRole("textbox", { name: en ? /Reason/ : /Причина/ }).fill("done");
     await group.getByRole("button", { name: en ? "Dissolve group" : "Распустить группу" }).click();
     await expect(group).toContainText(en ? /The group changed/ : /Группа изменилась/);
     await group.getByRole("button", { name: en ? "Dissolve group" : "Распустить группу" }).click();
-    await expect(group).toContainText(en ? /dissolved/ : /распущена/);
-    await group.getByRole("textbox", { name: en ? /Reason/ : /Причина/ }).fill("needed again");
-    await group.getByRole("button", { name: en ? "Restore group" : "Восстановить группу" }).click();
-    await expect(
-      group.getByRole("button", { name: en ? "Dissolve group" : "Распустить группу" }),
-    ).toBeVisible();
-    await group.getByRole("button", { name: en ? "Close" : "Закрыть" }).click();
+    await expect(group).toBeHidden();
+    const restored = page.waitForResponse((response) => response.url().endsWith("/restore"));
+    await page.getByRole("button", { name: en ? "Undo" : "Отменить", exact: true }).click();
+    expect((await restored).ok()).toBe(true);
     // the group has its row in the same menu
     await ofParts(page, en ? /^Coating$/ : /^Покрытие$/);
     await expect(group).toContainText(en ? "3 records" : "3 записи");

@@ -125,26 +125,31 @@ test("group: create from linked records, membership and reasoning, map link, sta
   await userEvent.click(within(dialog).getByRole("checkbox", { name: "Нужен ли обогрев В-2 зимой?" }));
   await userEvent.click(within(dialog).getByRole("button", { name: "Создать группу" }));
   const group = await screen.findByRole("dialog", { name: "Обогрев" });
-  expect(group).toHaveTextContent("Вопрос и ответ");
-  expect(within(group).getByText(/см\. также/)).toBeInTheDocument();
+  expect(within(group).queryByRole("textbox")).toBeNull();
   expect(within(group).getByRole("link", { name: "Показать на карте" })).toHaveAttribute(
     "href",
     expect.stringContaining("molecule=0193b7c2"),
   );
   server.use(http.post("/api/v1/molecules/:id/dissolve", () => problem(409, "version_conflict")));
   const pick = await within(group).findByRole("button", { name: /Добавить связанную запись/ });
-  const reason = within(group).getByRole("textbox", { name: /Причина/ });
-  expect(reason).toHaveClass("fld");
-  expect(pick.compareDocumentPosition(reason) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  const foot = group.querySelectorAll(".modal__foot button");
-  expect(Array.from(foot, (b) => b.textContent)).toEqual(["Распустить группу", "Добавить"]);
-  await userEvent.type(reason, "не нужна");
+  await userEvent.click(pick);
+  const options = await screen.findAllByRole("option");
+  await userEvent.click(options.at(-1) as HTMLElement);
+  expect(await within(group).findByText("3 записи")).toBeInTheDocument();
   await userEvent.click(within(group).getByRole("button", { name: "Распустить группу" }));
   expect(await within(group).findByText(/Группа изменилась/)).toBeInTheDocument();
   server.resetHandlers();
   await userEvent.click(within(group).getByRole("button", { name: "Распустить группу" }));
-  expect(await within(group).findByText(/Группа распущена/)).toBeInTheDocument();
-  expect(within(group).getByRole("button", { name: "Восстановить группу" })).toBeInTheDocument();
+  expect(await screen.findByText("Группа распущена")).toBeInTheDocument();
+  const restored = vi.fn();
+  server.use(
+    http.post("/api/v1/molecules/:id/restore", async ({ request }) => {
+      restored(await request.json());
+      return HttpResponse.json({});
+    }),
+  );
+  await userEvent.click(await screen.findByRole("button", { name: "Отменить" }));
+  await waitFor(() => expect(restored).toHaveBeenCalledWith(expect.objectContaining({ version: 3 })));
 });
 
 test("English labels", async () => {

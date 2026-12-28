@@ -15504,7 +15504,7 @@ export interface components {
                     ref: string;
                     /** @description The group version shown */
                     version: number;
-                    reason: string;
+                    reason?: string;
                     client_key?: components["schemas"]["ClientKey"];
                 };
             };
@@ -15513,7 +15513,7 @@ export interface components {
             content: {
                 "application/json": {
                     version: number;
-                    reason: string;
+                    reason?: string;
                     client_key?: components["schemas"]["ClientKey"];
                 };
             };

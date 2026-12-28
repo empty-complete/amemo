@@ -8456,7 +8456,7 @@ components:
         application/json:
           schema:
             type: object
-            required: [ref, version, reason]
+            required: [ref, version]
             properties:
               ref: { type: string, pattern: "^atm:" }
               version: { type: integer, minimum: 1, description: "The group version shown" }
@@ -8468,7 +8468,7 @@ components:
         application/json:
           schema:
             type: object
-            required: [version, reason]
+            required: [version]
             properties:
               version: { type: integer, minimum: 1 }
               reason: { type: string, minLength: 1 }

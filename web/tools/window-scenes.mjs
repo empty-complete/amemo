@@ -423,7 +423,7 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
       await menuOf(parts);
       await row(page, group.name).click();
       const card = page.getByRole("dialog", { name: group.name });
-      await card.locator(".derived__links li").first().waitFor();
+      await card.locator(".derived__parts li").first().waitFor();
       await shot(page, "144-group-card", { dialog: await box(card) });
     },
 

@@ -139,15 +139,18 @@ def test_molecule_journey_and_versions(serve, kb, pg):
                         json={"ref": kb["b"], "version": v, "reason": "лишнее"})
     problem(stale, 409, "version_conflict")
     removed = contract.check(client.post(f"{V1}/molecules/{mid}/members/remove",
-                                         json={"ref": kb["b"], "version": v + 1, "reason": "лишнее"}),
+                                         json={"ref": kb["b"], "version": v + 1}),
                              "/molecules/{id}/members/remove", "post")
-    dissolved = client.post(f"{V1}/molecules/{mid}/dissolve", json={"version": removed["version"], "reason": "x"})
+    dissolved = client.post(f"{V1}/molecules/{mid}/dissolve", json={"version": removed["version"]})
     assert contract.check(dissolved, "/molecules/{id}/dissolve", "post")["state"] == "dissolved"
     card = client.get(f"{V1}/records/{kb['a']}/derived").json()
     assert card["molecules"] == []
     restored = client.post(f"{V1}/molecules/{mid}/restore",
-                           json={"version": dissolved.json()["version"], "reason": "вернуть"})
-    assert contract.check(restored, "/molecules/{id}/restore", "post")["state"] == "active"
+                           json={"version": dissolved.json()["version"]})
+    back = contract.check(restored, "/molecules/{id}/restore", "post")
+    assert back["state"] == "active" and back["members"] == group["members"]
+    assert back["history"][1]["detail"]["reason"] == add["reason"]
+    assert back["history"][-1]["detail"]["reason"] is None
     renamed = client.patch(f"{V1}/molecules/{mid}", json={"version": restored.json()["version"], "name": "Покрытие 2"})
     assert contract.check(renamed, "/molecules/{id}", "patch")["name"] == "Покрытие 2"
     view = contract.check(client.get(f"{V1}/molecules/{mid}"), "/molecules/{id}")
