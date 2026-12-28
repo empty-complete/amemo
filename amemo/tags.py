@@ -21,7 +21,7 @@ revision waiting for a decision (pending) and records of a connected team crysta
 
 tidy() writes the same way (_relabel) one record whose layout a person asked to tidy (amemo/textform.py): the words
 stay, so everything that rests on them stays too. Its changeset is marked authorship.form_report. lay_out() is the same
-for a text that Catalyst cut into parts (maintenance.tidy)."""
+for a text that Catalyst cut into parts (maintenance.tidy), put_layout() for the former layout that comes back."""
 from __future__ import annotations
 
 import collections
@@ -372,7 +372,7 @@ def lay_out(conn: psycopg.Connection, atom_id: uuid.UUID, change, *, agent: str,
     row = _current(conn, atom_id)
     if row is None or row[4] or row[5]:
         return None
-    old_id, old_n, payload, crystal, *_ = row
+    old_id, old_n, payload, *_ = row
     found = change(old_id, legacy_entities.as_atom_payload(verbatim.overlay(conn, "atom", old_id, payload)))
     if found is None:
         return None
@@ -389,16 +389,29 @@ def lay_out(conn: psycopg.Connection, atom_id: uuid.UUID, change, *, agent: str,
         review.insert_item(conn, "atom", atom_id, rev.revision_id, "edit", changeset_id=made.changeset_id,
                            details={"tidied": old}, agent=agent, at=at)
         return rev.revision_id, True
+    written = put_layout(conn, atom_id, body, agent=agent, reason=reason, at=at)
+    return None if written is None else (written, False)
+
+
+def put_layout(conn, atom_id, body: dict, *, agent: str, reason: str, at) -> uuid.UUID | None:
+    """Write body, the words of the current revision of a locked record in another layout, as its new revision, also
+    over a version that waits for a decision: needs.undo asks about that one anew. The id of the new revision; None —
+    the record has this body already."""
+    row = _current(conn, atom_id)
+    if row is None:
+        return None
+    old_id, old_n, payload, crystal, *_ = row
 
     def changeset():
         return records._new_changeset(conn, agent=agent, activity=None, reason=reason, state="approved",
                                       check_report=authorship.form_report(), at=at)
 
     try:
-        _relabel(conn, atom_id, old_id, old_n, payload, body, crystal, changeset, agent, reason, at)
+        with conn.transaction():                    # an unchanged record leaves no changeset
+            _relabel(conn, atom_id, old_id, old_n, payload, body, crystal, changeset, agent, reason, at)
     except _Unchanged:
         return None
-    return conn.execute("SELECT id FROM atom_current WHERE atom_id = %s", (atom_id,)).fetchone()[0], False
+    return conn.execute("SELECT id FROM atom_current WHERE atom_id = %s", (atom_id,)).fetchone()[0]
 
 
 def _relabel(conn, atom_id, old_id, old_n, payload, body, crystal, changeset, agent, reason, at) -> tuple[int, int]:

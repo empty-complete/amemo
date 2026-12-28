@@ -28,8 +28,8 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from . import (asks, authorship, binding, canon, cards, crystals, file_requests, keyfile, keys, lang, legacy_entities,
-               lookup, news, oauth, person_keys, private, records, review, review_batch, sync, team_kinds, verbatim,
-               vocab)
+               lookup, news, oauth, person_keys, private, records, review, review_batch, sync, tags, team_kinds,
+               verbatim, vocab)
 from .catalyst import credits
 from .catalyst.dispatch import Refused
 from .check import level3
@@ -1272,17 +1272,26 @@ def _records_back(call: Call, steps: list[dict]) -> str | None:
 def _record_back(call: Call, record: uuid.UUID, step: dict, at: datetime) -> None:
     """The status and the text from before the answer, and its questions asked again. The former text comes back as a
     new revision, and an edit that waits under it is over (review.close_stale): each of them waits anew above it, no
-    matter whether the answer closed its question or this does."""
+    matter whether the answer closed its question or this does. An accepted layout (tags.lay_out) goes back with all
+    that rests on the words, as it came: what was asked about the former text is on this one already."""
     conn, reason = call.conn, "an answer is taken back"
     old, new = (uuid.UUID(t) for t in step["text"])
     open_ = _standing(conn, [record])[record][3]
+    laid = old != new and conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM review_item i JOIN atom_revision o ON o.id = %s "
+        "AND o.content_hash = i.details->>'tidied' WHERE i.id = ANY(%s::uuid[]) AND i.atom_revision_id = %s)",
+        (old, step["closed"], new)).fetchone()[0]
     if old != new:
         payload = conn.execute("SELECT payload FROM atom_revision WHERE id = %s", (old,)).fetchone()[0]
         body = legacy_entities.as_atom_payload(verbatim.overlay(conn, "atom", old, payload))
-        made = records.commit(conn, [records.Item("atom", body, record, checkpoint=True)], agent=call.agent,
-                              reason=reason)
-        if made.revisions[0].created:
-            credits.copy(conn, made.revisions[0].revision_id, old, restored=True)
+        if laid:
+            back = tags.put_layout(conn, record, body, agent=call.agent, reason=reason, at=at)
+        else:
+            [made] = records.commit(conn, [records.Item("atom", body, record, checkpoint=True)], agent=call.agent,
+                                    reason=reason).revisions
+            back = made.revision_id if made.created else None
+        if back is not None:
+            credits.copy(conn, back, old, restored=True)
     records.set_status_locked(conn, "atom", record, step["status"][0], agent=call.agent, reason="review:undo", at=at)
     review.close_stale(conn, "atom", record, at=at)      # what was asked about the text that is not there any more
     now, n = conn.execute("SELECT id, n FROM atom_current WHERE atom_id = %s", (record,)).fetchone()
@@ -1290,11 +1299,11 @@ def _record_back(call: Call, record: uuid.UUID, step: dict, at: datetime) -> Non
     for about, number, why, details, asked, state, verdict in conn.execute(
             "SELECT r.id, r.n, i.reason, i.details, i.changeset_id, r.review_state, (SELECT v.id FROM verification v "
             "WHERE v.review_item_id = i.id LIMIT 1) FROM review_item i JOIN atom_revision r "
-            "ON r.id = i.atom_revision_id WHERE i.id = ANY(%(closed)s::uuid[]) OR (i.id = ANY(%(open)s::uuid[]) "
-            "AND i.state = 'obsolete' AND r.review_state = 'pending') "
+            "ON r.id = i.atom_revision_id WHERE (i.id = ANY(%(closed)s::uuid[]) AND NOT (%(laid)s AND r.id = %(old)s)) "
+            "OR (i.id = ANY(%(open)s::uuid[]) AND i.state = 'obsolete' AND r.review_state = 'pending') "
             # an edit first, then the other questions about it
             "ORDER BY r.n, i.reason NOT IN ('edit', 'imported', 'divergence'), i.created_at, i.id",
-            {"closed": step["closed"], "open": open_}).fetchall():
+            {"closed": step["closed"], "open": open_, "laid": laid, "old": old}).fetchall():
         over = state == "pending" and why != "divergence" and number < n
         if why in ("edit", "imported", "divergence") and (over or state in ("accepted", "declined")):
             changeset = changeset or records.new_changeset(conn, agent=call.agent, reason=reason, at=at)

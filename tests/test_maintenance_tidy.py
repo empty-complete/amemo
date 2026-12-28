@@ -13,8 +13,10 @@ from amemo.ids import uuid7
 from amemo.maintenance import runner, runs, tidy
 from check_support import CHECK_PACK
 from maintenance_support import cloud
+from test_link_review import QUESTION
 from test_maintenance_runner import FakeExecutors, go
 from test_service_write import BOT, PERSON
+from test_tags_links import pins, publish, retired, tagged
 from versions_support import head, write
 
 SPAN = "0194a3c0-0000-7000-8000-000000000001"
@@ -204,6 +206,38 @@ def test_the_text_of_a_person_is_only_proposed_in_one_row(kb, model, tmp_path):
                       "WHERE i.record_id = %s AND i.state = 'queued'", (mine[0],)).fetchall() == [("semantic", 2)]
     assert needs.undo(call(), uuid.UUID(undo)) == {"undone": 3, "skipped": []}
     assert [body(kb, r) for r in mine] == [whole] * 3 and needs.page(call())["items"][0]["n"] == 3
+
+
+def test_a_layout_goes_back_with_what_rests_on_the_words(kb, tmp_path):
+    """A link of Catalyst and an exchange of the chat about the text of a person."""
+    whole, parts = texts(kb)
+    mine, thread = put(kb, "Footbridge", whole, agent=PERSON), uuid7()
+    pid, link = publish(kb, tagged(kb, "question", QUESTION, ()), f"atm:{mine}", "The gap between them is 8 mm.")
+    kb.execute("INSERT INTO agent_chat_thread (id, login, slot, title) VALUES (%s, 'ann', 'linker', 'Bridge')",
+               (thread,))
+    kb.execute("INSERT INTO agent_chat_turn (thread, login, slot, profile, client_key, question, answer, sources, "
+               "memory_context) VALUES (%s, 'ann', 'linker', 'one', %s, 'How wide?', '8 mm', '[]', %s)",
+               (thread, uuid7(), [head(kb, mine)[0]]))
+    [found] = tidy.waiting(kb)
+    with kb.transaction():
+        assert tidy.settle(kb, found, [parts])
+    uid = identity.ensure(kb, PERSON)
+
+    def call() -> needs.Call:
+        return needs.Call(kb, uid, PERSON, state=tmp_path, owner="ann")
+
+    def agree() -> uuid.UUID:
+        [row] = [i for i in needs.page(call())["items"] if i["kind"] == "edit"]
+        return uuid.UUID(needs.answer(call(), row["key"], "right")["undo"])
+
+    def rests() -> tuple:
+        [recalled] = kb.execute("SELECT memory_context FROM agent_chat_turn").fetchone()
+        return retired(kb, link), pins(kb, pid)[0], recalled == [head(kb, mine)[0]]
+
+    undo = agree()
+    assert body(kb, mine) == parts and rests() == (None, 2, True)
+    assert needs.undo(call(), undo) == {"undone": 1, "skipped": []}
+    assert body(kb, mine) == whole and rests() == (None, 3, True)
 
 
 def test_only_the_crystals_he_may_write_are_tidied(kb, model):
