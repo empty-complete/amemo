@@ -1,21 +1,21 @@
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { CommandField } from "../../features/palette/CommandField";
 import { UpdateBadge } from "../../features/updates/UpdateBadge";
 import { placeStore, useWritePlace } from "../../features/write/place";
 import { type CaptureCommands, QuickWrite } from "../../features/write/QuickWrite";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
+import { MOD_KEY } from "../../ui/platform";
 import { FirstRun } from "../first/FirstRun";
 import { useHotkeys } from "../keys";
 import { applyTheme, readTheme, resolveTheme } from "../theme";
+import { findWindow } from "./find";
 import { menuStore, useMenuOpen } from "./menu";
 import { dragRegion, inApp, WindowControls } from "./WindowControls";
 
 export function TopBar({ onMenu }: { onMenu?: () => void } = {}) {
   const { t } = useTranslation();
-  const input = useRef<HTMLInputElement>(null);
   const capture = useRef<CaptureCommands>(null);
   const navigate = useNavigate();
   const router = useRouter();
@@ -55,8 +55,7 @@ export function TopBar({ onMenu }: { onMenu?: () => void } = {}) {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [menuOpen]);
-  const focusSearch = () => input.current?.focus();
-  useHotkeys({ focusSearch });
+  useHotkeys({ focusSearch: findWindow.open });
 
   const toggleTheme = () => applyTheme(resolveTheme(readTheme()) === "dark" ? "light" : "dark");
 
@@ -104,10 +103,19 @@ export function TopBar({ onMenu }: { onMenu?: () => void } = {}) {
       <Link to="/" search={{}} className="wordmark" aria-label={t("app.home")}>
         amemo
       </Link>
-      {/* biome-ignore lint/a11y/useSemanticElements: role=search — стандартный ориентир; <search> ещё не во всех чтецах */}
-      <div role="search" className="bar__searchwrap">
-        <CommandField ref={input} />
-      </div>
+      <button
+        type="button"
+        className="bar__search"
+        aria-haspopup="dialog"
+        aria-keyshortcuts="Control+K Meta+K"
+        aria-label={t("nav.find")}
+        onClick={findWindow.open}
+      >
+        <Icon name="search" />
+        <span>{t("nav.find")}</span>
+        <kbd>{MOD_KEY}</kbd>
+        <kbd>K</kbd>
+      </button>
       <div className="bar__end">
         <IconButton
           icon="remember"
@@ -122,7 +130,7 @@ export function TopBar({ onMenu }: { onMenu?: () => void } = {}) {
         <UpdateBadge />
         <WindowControls />
       </div>
-      <QuickWrite ref={capture} about={about} focusSearch={focusSearch} />
+      <QuickWrite ref={capture} about={about} focusSearch={findWindow.open} />
       <FirstRun />
     </header>
   );

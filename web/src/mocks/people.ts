@@ -18,6 +18,8 @@ type Row = {
   about?: string;
   /** the Pass Card of the person that lies here */
   card?: CardText & { id: string };
+  /** the names under which the person wrote here */
+  writers?: string[];
 };
 
 const LAB = { crystal: "Лаборатория", host: null };
@@ -55,6 +57,7 @@ function sample(): Row[] {
       met: [KITCHEN, LAB],
       removed: false,
       card: { id: "MIWk068p_wGd5qA0PBueQGrRQOAKsOmCIFXuZpIT9LY", about: "Печёт хлеб" },
+      writers: ["person:boris"],
     },
     {
       who: "0193b000-0000-7000-8000-0000000000b3",
@@ -331,7 +334,7 @@ export const peopleHandlers = [
     const strangers = peopleMock.strangers.filter(hit);
     return HttpResponse.json({
       me: me(),
-      met: shown.slice(0, limit).map(view),
+      met: shown.slice(0, limit).map((r) => ({ ...view(r), writers: r.writers ?? [] })),
       met_count: shown.length,
       removed: removed.length,
       removed_rows: removed.slice(0, limit).map(view),

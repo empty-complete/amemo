@@ -2,6 +2,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { settingsWindow } from "../features/settings/store";
 import { placeStore } from "../features/write/place";
+import { findWindow } from "./shell/find";
 import { collapseAll, treePick } from "./shell/folderTree";
 
 function inField(el: Element | null) {
@@ -22,14 +23,14 @@ export function useHotkeys(h: { focusSearch: () => void }) {
       if (e.isComposing || e.keyCode === 229 || !primaryModifier(e) || e.code !== "KeyN") return;
       e.preventDefault();
       e.stopPropagation();
-      if (!e.repeat) placeStore.openCapture();
+      if (!e.repeat) findWindow.close(placeStore.openCapture);
     }
     function onKey(e: KeyboardEvent) {
       if (e.isComposing || e.keyCode === 229 || e.repeat || e.defaultPrevented) return;
       const mod = e.metaKey || e.ctrlKey;
       if (primaryModifier(e) && e.code === "KeyK") {
         e.preventDefault();
-        h.focusSearch();
+        findWindow.key();
         return;
       }
       if (primaryModifier(e) && e.code === "Comma") {

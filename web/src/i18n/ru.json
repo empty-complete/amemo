@@ -204,7 +204,6 @@
     "sample": "Образец данных"
   },
   "nav": {
-    "search": "Найти в памяти",
     "review": "Проверка",
     "changes": "Изменения",
     "write": "Запомнить",
@@ -221,7 +220,8 @@
     "collapse": "Свернуть колонку",
     "expand": "Развернуть колонку",
     "news": "Новое",
-    "documents": "Документы"
+    "documents": "Документы",
+    "find": "Найти"
   },
   "folders": {
     "expand_folder": "Раскрыть «{{name}}»",
@@ -303,28 +303,14 @@
     "expand": "Развернуть панель: источник и окрестность"
   },
   "search": {
-    "title": "Результаты по запросу «{{q}}»",
-    "prompt": "Введите запрос в поле поиска сверху.",
+    "title": "Поиск: {{q}}",
     "found_one": "{{count}} запись",
     "found_few": "{{count}} записи",
     "found_many": "{{count}} записей",
     "found_other": "{{count}} записи",
-    "semanticOff": "Поиск по смыслу недоступен: ищем по словам и кодам.",
-    "exactCode": "Точное совпадение кода",
     "more": "Показать ещё",
-    "nothing": "По «{{q}}» ничего. Попробуйте другие слова или код.",
-    "kind": "Вид",
-    "status": "Статус",
-    "any": "Любой",
     "scope": "Чьи записи",
-    "recentMine": "Недавние мои записи",
-    "recentEmpty": "Своих записей пока нет.",
-    "wholeBase": "Искать во всём кристалле",
-    "nothingMine": "Среди ваших записей по запросу «{{q}}» ничего нет.",
-    "nothingAi": "Среди записей агентов по запросу «{{q}}» ничего нет.",
-    "authorOwner": "Моя",
     "authorAgent": "Агент",
-    "authorPerson": "Другой человек",
     "writerRole": {
       "catalyst": "Каталист",
       "archivist": "Архивариус",
@@ -339,23 +325,11 @@
       "ontologist": "Онтолог"
     },
     "authorUnknown": "Автор неизвестен",
-    "scopeHint": "! в начале запроса — только мои",
-    "partsShow_one": "Показать {{count}} часть",
-    "partsShow_few": "Показать {{count}} части",
-    "partsShow_many": "Показать {{count}} частей",
-    "partsShow_other": "Показать {{count}} части",
-    "partsHide_one": "Скрыть {{count}} часть",
-    "partsHide_few": "Скрыть {{count}} части",
-    "partsHide_many": "Скрыть {{count}} частей",
-    "partsHide_other": "Скрыть {{count}} части",
-    "partsOf": "Части записи «{{label}}»",
-    "part": "Часть записи выше",
     "scope_all": "Все",
     "scope_mine": "Я",
     "scope_agents": "Агенты",
     "scope_keeper": "Каталист",
-    "scope_ai": "Агенты и Каталист",
-    "authorKeeper": "Каталист"
+    "scope_ai": "Агенты и Каталист"
   },
   "status": {
     "draft": "Черновик",
@@ -736,12 +710,7 @@
     "unmerged": "Объединение отменено"
   },
   "palette": {
-    "records": "Записи",
-    "commands": "Команды",
-    "all": "Все результаты по «{{q}}»",
-    "none": "Ничего не нашлось",
-    "mineRemove": "Мои: убрать",
-    "clear": "Очистить"
+    "none": "Ничего не нашлось"
   },
   "map": {
     "record_links": "Связи · всего {{total}}",

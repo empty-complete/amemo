@@ -14,6 +14,7 @@ import vocabRel from "./fixtures/vocab-rel.json";
 import { keyHandlers } from "./keys";
 import { isObjectKind } from "./objects";
 import { peopleHandlers } from "./people";
+import { placeOf, wordsOf } from "./place";
 import { tagCounts } from "./tags";
 import { inVersionsRow, otherVersion } from "./versions";
 
@@ -269,7 +270,7 @@ export const handlers = [
       .map((r) => ({ ref: r.ref, target: r.target, kind_or_class: r.kind_or_class, label: r.label }));
     return HttpResponse.json(rows);
   }),
-  // «Искать в других» (net-9): no crystal is kept in brief in the mocks unless a test says so
+  // «Искать в чужих кристаллах» (net-9): no crystal is kept in brief in the mocks unless a test says so
   http.get("/api/v1/search/far", () => HttpResponse.json({ crystals: [] })),
   http.get("/api/v1/search", async ({ request }) => {
     await delay(150);
@@ -297,13 +298,22 @@ export const handlers = [
       return HttpResponse.json({ ...search, items: hits, candidate_count: hits.length });
     }
     const result = q === "без смысла" ? searchSemanticOff : search;
-    const author = (ref: string) =>
-      mockAuthor(db.records.find((r) => r.ref === ref)?.agent ?? "person:sample");
+    const words = wordsOf(q.toLowerCase());
     let items = byCrystal(
       byScope(
-        (q ? result.items : []).map((i) => {
+        // every question finds the same sample, only this one nothing
+        (q && q !== "нет такого" ? result.items : []).map((i) => {
           const other = otherVersion(i.ref);
-          return { ...i, author: author(i.ref), ...(other ? { other_version: other } : {}) };
+          const own = db.records.find((r) => r.ref === i.ref);
+          const place = placeOf(i.ref, i.label, words);
+          return {
+            ...i,
+            author: mockAuthor(own?.agent ?? "person:sample"),
+            ...(own ? { recorded_at: own.recorded_at } : {}),
+            ...(own?.value ? { value: own.value } : {}),
+            ...(place ? { place } : {}),
+            ...(other ? { other_version: other } : {}),
+          };
         }),
         url,
       ),

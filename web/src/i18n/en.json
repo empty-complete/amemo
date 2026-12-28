@@ -204,7 +204,6 @@
     "sample": "Sample data"
   },
   "nav": {
-    "search": "Find in memory",
     "review": "Review",
     "changes": "Changes",
     "write": "Remember",
@@ -221,7 +220,8 @@
     "collapse": "Collapse the column",
     "expand": "Expand the column",
     "news": "New",
-    "documents": "Documents"
+    "documents": "Documents",
+    "find": "Find"
   },
   "folders": {
     "expand_folder": "Expand {{name}}",
@@ -303,28 +303,14 @@
     "expand": "Expand the panel: source and neighbourhood"
   },
   "search": {
-    "title": "Results for “{{q}}”",
-    "prompt": "Type a query in the search field above.",
+    "title": "Search: {{q}}",
     "found_one": "{{count}} record",
     "found_few": "{{count}} records",
     "found_many": "{{count}} records",
     "found_other": "{{count}} records",
-    "semanticOff": "Search by meaning is unavailable: matching words and codes only.",
-    "exactCode": "Exact code match",
     "more": "Show more",
-    "nothing": "Nothing for “{{q}}”. Try other words or a code.",
-    "kind": "Kind",
-    "status": "Status",
-    "any": "Any",
     "scope": "Whose records",
-    "recentMine": "My recent records",
-    "recentEmpty": "No records of your own yet.",
-    "wholeBase": "Search the whole crystal",
-    "nothingMine": "Nothing of yours matches “{{q}}”.",
-    "nothingAi": "No records of agents match “{{q}}”.",
-    "authorOwner": "Mine",
     "authorAgent": "Agent",
-    "authorPerson": "Another person",
     "writerRole": {
       "catalyst": "Catalyst",
       "archivist": "Archivist",
@@ -339,23 +325,11 @@
       "ontologist": "Ontologist"
     },
     "authorUnknown": "Unknown author",
-    "scopeHint": "Start with ! to search only yours",
-    "partsShow_one": "Show {{count}} part",
-    "partsShow_few": "Show {{count}} parts",
-    "partsShow_many": "Show {{count}} parts",
-    "partsShow_other": "Show {{count}} parts",
-    "partsHide_one": "Hide {{count}} part",
-    "partsHide_few": "Hide {{count}} parts",
-    "partsHide_many": "Hide {{count}} parts",
-    "partsHide_other": "Hide {{count}} parts",
-    "partsOf": "Parts of “{{label}}”",
-    "part": "Part of the original above",
     "scope_all": "All",
     "scope_mine": "Me",
     "scope_agents": "Agents",
     "scope_keeper": "Catalyst",
-    "scope_ai": "Agents and Catalyst",
-    "authorKeeper": "Catalyst"
+    "scope_ai": "Agents and Catalyst"
   },
   "status": {
     "draft": "Draft",
@@ -736,12 +710,7 @@
     "unmerged": "The merge is undone"
   },
   "palette": {
-    "records": "Records",
-    "commands": "Commands",
-    "all": "All results for “{{q}}”",
-    "none": "Nothing found",
-    "mineRemove": "Mine: remove",
-    "clear": "Clear"
+    "none": "Nothing found"
   },
   "map": {
     "record_links": "Links · {{total}} total",

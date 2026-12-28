@@ -60,8 +60,6 @@
   color: var(--foreground);
   text-decoration: none;
 }
-.bar__searchwrap,
-.bar__combo,
 .bar__system {
   display: contents;
 }
@@ -79,33 +77,16 @@
   background: var(--surface-secondary);
   color: var(--muted);
   font-size: var(--t-label);
+  cursor: pointer;
   transition: background-color var(--dur-micro) var(--ease);
 }
 .bar__search:hover {
   background: var(--surface-tertiary);
 }
-.bar__search:focus-within {
-  outline: 2px solid var(--focus);
-  outline-offset: 0;
-  background: var(--surface);
-}
-/* open: the field and its list are one frame; the field's lower corners give way to the list */
-.bar .bar__combo[data-open] .bar__search,
-.bar .bar__combo[data-open] .bar__search:hover {
-  outline: 0;
-  border-color: var(--border);
-  border-bottom-color: var(--separator);
-  border-radius: var(--radius) var(--radius) 0 0;
-  background: var(--overlay);
-}
-.bar__search input {
-  all: unset;
+.bar__search > span {
   flex: 1;
   min-width: 0;
-  color: var(--foreground);
-}
-.bar__search input::placeholder {
-  color: var(--muted);
+  text-align: start;
 }
 .bar__end {
   display: flex;
@@ -639,26 +620,6 @@ kbd {
 .bar__nav {
   display: inline-flex;
   gap: var(--s-3xs);
-}
-
-/* Mine mark of the search field (leading !): removable, also by Backspace on an empty field. */
-.bar__scope {
-  flex-shrink: 0;
-  min-height: 24px;
-  padding: 0 var(--s-xs);
-  border: 1px solid var(--border);
-  border-radius: calc(var(--radius) - 2px);
-  background: var(--select);
-  color: var(--foreground);
-  font: inherit;
-  font-size: var(--t-meta);
-  font-weight: 650;
-  cursor: pointer;
-}
-
-.bar__scope:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 1px;
 }
 
 /* Keeper panel: pinned to the right edge for the full height under the bar; its width is dragged and remembered

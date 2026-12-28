@@ -6,41 +6,12 @@ import { byCrystal, unknownCrystal } from "./crystals";
 import { db } from "./db";
 import { documentRows, problem } from "./documents";
 import { filterSummaries, ofAuthors, writtenSince } from "./handlers";
+import { placeOf, textOf, wordsOf } from "./place";
 import { tagCounts } from "./tags";
 
 type S = components["schemas"];
 
 const OUT = ["rejected", "deprecated", "superseded"];
-const AROUND = 45;
-
-/** The words of a text as expressions: a word of the record that begins like the typed one, without its ending. */
-const wordsOf = (text: string) =>
-  (text.match(/[\p{L}\p{N}]+(?:[-./:][\p{L}\p{N}]+)*/gu) ?? []).map((word) => {
-    const start = word.slice(0, Math.max(4, word.length - 3)).replaceAll(".", "\\.");
-    return new RegExp(`(?<![\\p{L}\\p{N}])${start}[\\p{L}\\p{N}]*`, "giu");
-  });
-
-/** The text of a sample record; only some of them have one. */
-function textOf(ref: string): string {
-  type Text = { ru?: string };
-  const payload = db.views[ref]?.payload as { summary_plain?: Text; body?: Text } | undefined;
-  return [payload?.summary_plain?.ru, payload?.body?.ru].filter(Boolean).join(" ").replace(/\s+/g, " ");
-}
-
-/** The piece of the text around a word that the title lacks. */
-function placeOf(ref: string, label: string, words: RegExp[]): S["FoundRecord"]["place"] {
-  const text = textOf(ref);
-  const at = words.filter((word) => label.search(word) < 0).map((word) => text.search(word));
-  const found = at.find((index) => index >= 0);
-  if (found === undefined) return undefined;
-  const from = text.lastIndexOf(" ", found - AROUND) + 1;
-  const end = text.indexOf(" ", found + AROUND);
-  const cut = `${from ? "…" : ""}${text.slice(from, end < 0 ? undefined : end)}${end < 0 ? "" : "…"}`;
-  const marks = words
-    .flatMap((word) => [...cut.matchAll(word)])
-    .map((match) => [match.index, match.index + match[0].length] as const);
-  return { text: cut, marks: marks.sort((a, b) => a[0] - b[0]).map((mark) => [...mark]) };
-}
 
 function records(q: string, url: URL): S["FoundRecord"][] {
   const text = q.toLowerCase();
@@ -65,6 +36,7 @@ function records(q: string, url: URL): S["FoundRecord"][] {
       label: r.label,
       kind: r.kind_or_class,
       crystal: r.crystal,
+      ...(r.value ? { value: r.value } : {}),
       ...(place ? { place } : {}),
     };
   });
@@ -102,7 +74,11 @@ export const handlersFind = [
     const groups = all("in");
     const limit = Number(url.searchParams.get("limit") ?? 5);
     const offset = Number(url.searchParams.get("offset") ?? 0);
-    if ((!q && !kind && !narrowed) || (offset > 0 && groups.length !== 1)) return problem(400, "bad_request");
+    // one group without a question and a filter: its newest rows
+    const only = (name: string) => groups.length === 1 && groups[0] === name;
+    const newest = only("records") || only("documents");
+    if ((!q && !kind && !narrowed && !newest) || (offset > 0 && groups.length !== 1))
+      return problem(400, "bad_request");
     const asked = (name: string) => !groups.length || groups.includes(name);
     const page = <T>(rows: T[]) => ({
       items: rows.slice(offset, offset + limit),
@@ -115,7 +91,8 @@ export const handlersFind = [
       if (q && first?.label.toLowerCase() === q.toLowerCase()) out.exact = first.ref;
       out.records = page(rows);
     }
-    if (asked("documents") && q && !kind) out.documents = page(documents(q, url, narrowed));
+    if (asked("documents") && (q || only("documents")) && !kind)
+      out.documents = page(documents(q, url, narrowed));
     if (asked("tags") && q && !kind && !narrowed) {
       const start = q.replace(/^#+/, "").toLowerCase();
       const tags = [...tagCounts()].filter(([tag]) => tag.toLowerCase().startsWith(start));

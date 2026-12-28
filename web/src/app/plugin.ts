@@ -1,4 +1,5 @@
 import type { ComponentType } from "react";
+import type { IconName } from "../ui/icons";
 
 export type Lang = "ru" | "en";
 export type Text = Record<Lang, string>;
@@ -32,8 +33,16 @@ export interface Command {
   id: string;
   title: Text;
   keys?: string;
+  /** Знак строки в окне поиска; catalyst — рисунок Каталиста. */
+  icon?: IconName | "catalyst";
+  /** Другие слова, по которым команду находят, на обоих языках: «тема ночь dark night». */
+  words?: string;
   /** Есть ли команда здесь и сейчас; без него — есть всегда. */
   when?: () => boolean;
+  /** Можно ли нажать сейчас: нельзя — строка бледная; без него — можно. */
+  enabled?: () => boolean;
+  /** Команда-переключатель: включено ли сейчас то, что она меняет. */
+  on?: () => boolean;
   run: (ctx: CommandContext) => void | Promise<void>;
 }
 

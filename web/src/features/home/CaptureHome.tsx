@@ -3,6 +3,7 @@ import { Link, useRouter } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
+import { findWindow } from "../../app/shell/find";
 import { tabs } from "../../app/tabs/store";
 import { Icon } from "../../ui/icons";
 import { playSaveWave, stopSaveWave, warmSaveWave } from "../../ui/motion/saveWave";
@@ -12,7 +13,6 @@ import { QuickWrite } from "../write/QuickWrite";
 import { ThoughtSuggestions } from "./ThoughtSuggestions";
 import "./capture.css";
 
-const searchInput = '[role="search"] input';
 // where the focus stood, by the key of the history entry
 const returnFocus = new Map<string, { selector: string; noteRef?: string }>();
 
@@ -40,7 +40,10 @@ export function CaptureHome() {
   }, [canWrite]);
   const saved = receipt?.scope === scope ? receipt.ref : undefined;
   useEffect(() => {
-    if (canWrite && window.matchMedia("(pointer: fine)").matches && document.activeElement === document.body)
+    const at = document.activeElement;
+    // nobody has the focus yet; after the search window the page itself has it
+    const free = at === document.body || at?.id === "main";
+    if (canWrite && free && window.matchMedia("(pointer: fine)").matches)
       document
         .querySelector<HTMLTextAreaElement>("textarea[data-home-input]")
         ?.focus({ preventScroll: true });
@@ -61,8 +64,7 @@ export function CaptureHome() {
       if (!state?.__TSR_key || tabs.stays(state, toLocation.state)) return;
       const active = document.activeElement;
       const noteRef = active instanceof HTMLElement ? active.dataset.thoughtRef : undefined;
-      const selector = noteRef ? ".thought-suggestions h2" : active?.closest(searchInput) && searchInput;
-      if (selector) returnFocus.set(state.__TSR_key, { selector, noteRef });
+      if (noteRef) returnFocus.set(state.__TSR_key, { selector: ".thought-suggestions h2", noteRef });
       else returnFocus.delete(state.__TSR_key);
     });
   }, [router]);
@@ -78,7 +80,7 @@ export function CaptureHome() {
           <QuickWrite
             key={scope}
             about={null}
-            focusSearch={() => document.querySelector<HTMLInputElement>(searchInput)?.focus()}
+            focusSearch={findWindow.open}
             home={{
               scope,
               belowComposer: (text) => (
