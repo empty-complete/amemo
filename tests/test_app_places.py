@@ -534,7 +534,14 @@ def test_wsl_reports_bounded_errors_without_settings_headers_or_tokens(env, prog
             return subprocess.CompletedProcess(argv, 1, stdout, stderr)
         return wsl.connect("codex", "Debian", env, run=run)
 
+    for reason in ("/usr/bin/env: 'node': No such file or directory", "env: 'node': No such file or directory",
+                   "env: can't execute 'node': No such file or directory", "exec: node: not found",
+                   "/home/u/.local/bin/claude: 3: exec: node: not found", r"wslpath: C:\…: Invalid argument",
+                   r"wslpath: C:\some-folder: Invalid argument"):
+        assert failed(b"amemo:command\n", reason.encode()).error == f"the command failed: {reason}"
+        assert failed(reason.encode()).error == reason
     for secret in ("Authorization: Bearer private", "Custom-Header: private", 'http_headers = {"A": "private"}',
+                   "X-Trace-Id: private", "client_secret: private", '{"account": "private"}', 'ACCOUNT = "private"',
                    "API_KEY=private", "--token private", "Bearer private", "amk_private", "sk-private",
                    "https://private@server.test/mcp", "https://server.test/mcp?key=private"):
         result = failed(b"amemo:command\nignored", f"node missing\n{secret}".encode())

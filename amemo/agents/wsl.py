@@ -125,11 +125,13 @@ def _said(raw: bytes) -> str:
 
 
 # В ошибке бывает строка настроек или целая команда. После начала секрета не угадываем, где он кончается.
+# Перед двоеточием ищем имя заголовка или секрета: «env: 'node': …» — обычная ошибка запуска.
 _PRIVATE = re.compile(
     r"""(?ix)amemo:settings|https?://\S*[@?#]|(?:amemo|amk|amr|amo[rcw]?)_|sk-|gh[pousr]_|eyJ[\w-]+\."""
     r"""|(?:^|\s)(?:-H|-e|--env)\b"""
     r"""|\b(?:bearer|basic|authorization|cookie|headers?|api[ _-]?key|[\w-]*token|key|password|secret)\b"""
-    r"""|(?:^|[\s"'{,])(?!(?:error|warning|fatal|wsl|sh|node|claude|codex):)[a-z][\w-]*["']?\s*[:=]""")
+    r"""|(?:^|[\s"'{,])(?:[a-z]\w*-[\w-]+|host|origin|referer|accept|[\w-]+_(?:key|password|secret|headers?))\s*:"""
+    r"""|\{\s*["']|"[^"\n]+"\s*:\s*["{\[]|(?:^|[\s"'{,])[\w.-]+["']?\s*=""")
 
 
 def _detail(text: str) -> str:
