@@ -61,7 +61,7 @@ import { useTurn } from "./turn";
 import { dropSaid, sourceView, useOverlay, useTyped } from "./typed";
 import { useKept } from "./useKept";
 import { useOwnVersion } from "./useOwnVersion";
-import { STANDS, type Stood, useWritingSaid } from "./useWritingSaid";
+import { type Stood, stoodOf, useWritingSaid } from "./useWritingSaid";
 
 type View = components["schemas"]["RecordView"];
 type Payload = Record<string, unknown>;
@@ -553,7 +553,7 @@ export function useWriting(
   const { waits } = waiting;
   const said = useTextSaid(waiting, { onOpen: write, onJoin: () => void openJoin(), atTitle: true });
   const stood = useRef<Stood | null>(null);
-  if (!editing) stood.current = waits && STANDS.includes(waits) ? { waits, why: left?.why } : null;
+  if (!editing) stood.current = stoodOf(waits, waiting.draft);
   // a kind without a text has nothing to write together
   const shares = SHOWN && tpl?.body !== "none";
   const who = useEditedBy(liveCrystal, view.ref, editing);

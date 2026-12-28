@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import type { Ended } from "../live/collab";
 import { offlineSaid, useSharedSaid } from "../live/said";
 import type { Together } from "../live/Together";
+import type { Draft } from "../write/proposal";
 import type { NotWritten } from "../write/RecordEditor";
 import { lostWords, type Waits } from "../write/session";
 import { useTextWords } from "./SessionLine";
@@ -18,7 +19,14 @@ export interface Stood {
   why?: string;
 }
 /** The states that stand on in writing: the rest is told anew by what is so now. */
-export const STANDS: Waits[] = ["failed", "typed", "held", "refused"];
+const STANDS: Waits[] = ["failed", "typed", "held", "refused"];
+
+/** What stands on of a text that is opened. A reason that stands at its field there is not said twice. */
+export function stoodOf(waits: Waits | null | undefined, draft: Draft | null): Stood | null {
+  if (!waits || !STANDS.includes(waits)) return null;
+  const { why, issues } = draft?.session ?? {};
+  return { waits, why: issues || draft?.deviation ? undefined : why };
+}
 
 /** One may write there no more, or this browser has no place for the text: over everything else. */
 export function firstSaid(t: TFunction, { lost, name, waits }: Typed, full = false): Said | null {
@@ -57,7 +65,9 @@ export function useWritingSaid(now: WritingNow): Said | null {
   if (together.showing && shared) return shared;
   if (offline) return offlineSaid(t);
   if (shared) return shared;
-  const text = moved ? words("changed", typed) : stood && words(stood.waits, typed, stood.why);
+  const text = moved
+    ? words("changed", typed)
+    : stood && { ...words(stood.waits, typed, stood.why), stands: true };
   if (text?.warn || !who) return text;
   const { ask } = together;
   return { words: who, presses: ask ? [{ word: t("live.together"), run: ask }] : undefined };

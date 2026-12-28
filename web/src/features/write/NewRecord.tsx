@@ -27,7 +27,7 @@ import { TypedText } from "../record/TypedText";
 import { textRows } from "../record/textRows";
 import { useTurn } from "../record/turn";
 import { useFresh } from "../record/typed";
-import { firstSaid, type Stood } from "../record/useWritingSaid";
+import { firstSaid, type Stood, stoodOf } from "../record/useWritingSaid";
 import { recordPath } from "../records/RecordLinks";
 import { usePlaceAbout } from "../team-work/allowed";
 import { isFile, toDeviation } from "../team-work/deviation";
@@ -55,7 +55,7 @@ import { backToAsking } from "./openText";
 import { emptyDraft } from "./proposal";
 import { type EditorSession, type Ending, RecordEditor } from "./RecordEditor";
 import { rest, rouse } from "./rest";
-import { asideOf, asRead, type Session, sessionLine, setAside, takeUp } from "./session";
+import { asideOf, asRead, sessionLine, setAside, takeUp } from "./session";
 import { say, takeBack, wayOf } from "./submitQueue";
 import "../record/record.css";
 
@@ -69,8 +69,11 @@ const DeviationForm = lazy(() =>
 const READ: ReadonlySet<string> = new Set(["ended", "held", "written"]);
 const stageOf = (key: string) => loadDraft(key)?.session?.state ?? "";
 /** What is said of a text before its editor opens, and stands on in it. */
-const stoodOf = (s: Session | undefined): Stood | null =>
-  s?.state === "refused" || s?.state === "held" ? { waits: s.state, why: s.why } : null;
+function stoodAt(key: string): Stood | null {
+  const draft = loadDraft(key);
+  const state = draft?.session?.state;
+  return stoodOf(state === "refused" || state === "held" ? state : null, draft);
+}
 
 /** Куда ляжет запись, серой строкой под названием: кристалл и папка. */
 function NewPlace({
@@ -297,7 +300,7 @@ export function NewRecord({
   const inReading = useTextSaid(waiting, { onOpen: write, atTitle: true });
   // what stood in the line when the editor opened stands on in it
   const stood = useRef<{ key: string; was: Stood | null } | null>(null);
-  if (reads || stood.current?.key !== key) stood.current = { key, was: stoodOf(loadDraft(key)?.session) };
+  if (reads || stood.current?.key !== key) stood.current = { key, was: stoodAt(key) };
 
   // once answered it stays so: the form asks for the same record, and after a refusal that is a question anew
   const asks = (x: typeof begun) => x.isPending && !x.isFetched;
@@ -351,11 +354,12 @@ export function NewRecord({
     firstSaid(t, departs ? { ...waiting, lost: null } : waiting) ??
     // on a page of a server nothing goes out before the network is back
     (waiting.server && !online ? offlineSaid(t) : null) ??
-    (before && words(before.waits, waiting, before.why));
+    (before && { ...words(before.waits, waiting, before.why), stands: true });
   const said = reads ? inReading : inWriting;
   const { waits, draft: read, seen, server } = waiting;
   const drops = !!waits && sessionLine(waits, read?.session?.why, { seen, server }).drop;
-  const home = { word: t("session.own"), hint: main && t("session.own_hint", { crystal: main.name }) };
+  const hint = main ? t("session.own_hint", { crystal: main.name }) : undefined;
+  const home = { word: t("session.own"), hint };
   // on a page of a server nobody has a crystal of their own
   const way = server ? { word: t("session.copy"), run: copy } : { ...home, run: takeHome };
   const rows = () => textRows(t, { lost: shutOut, drops, copy, download, discard });

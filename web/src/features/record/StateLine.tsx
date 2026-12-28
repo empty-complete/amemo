@@ -10,16 +10,18 @@ export interface Said {
   /** Yellow: something is not as the person left it. */
   warn?: boolean;
   presses?: { word: string; run: () => void }[];
+  /** It was said before the editor opened: nobody hears it once more. */
+  stands?: boolean;
 }
 
 /** again: said once more, in the bar. */
 export function StateLine({ said, again }: { said: Said; again?: boolean }) {
-  const { words, why, warn, presses } = said;
+  const { words, why, warn, presses, stands } = said;
   return (
     <span
       className="sessline"
       data-warn={warn || undefined}
-      role={again ? undefined : warn ? "alert" : "status"}
+      role={again || stands ? undefined : warn ? "alert" : "status"}
     >
       {why ? (
         <Why words={words} text={why} warn={warn} />
