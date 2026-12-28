@@ -3,10 +3,11 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { useState } from "react";
 import { type RecordFilter, recordQuery } from "../../api/queries";
-import { newId } from "../../mocks/db";
+import { db, newId } from "../../mocks/db";
 import { problem } from "../../mocks/documents";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { dayText } from "../../ui/format";
 import type { Summary } from "./listRows";
 import { RecordFilters } from "./RecordFilters";
 
@@ -192,6 +193,23 @@ test("writer choices name each client and group Catalyst's specialists and merge
   expect(screen.getByRole("option", { name: "Codex ✓" })).toBeVisible();
   expect(screen.getByRole("option", { name: "Вера ✓" })).toBeVisible();
   expect(screen.getAllByRole("option")).toHaveLength(4);
+});
+
+test("two sign-ins to the same site keep their days on the author chip and in the menu", async () => {
+  db.session.local = true;
+  const user = userEvent.setup();
+  const writers = ["model:cloud-claude.ai-00dd", "model:cloud-claude.ai-00ee"];
+  const days = ["2026-01-03T10:00:00Z", "2026-01-05T10:00:00Z"];
+  const grants = writers.map((agent, i) => ({ agent, kind: "sign_in", created_at: days[i] }));
+  const items = writers.map((id) => ({ id, n: 1 }));
+  server.use(
+    http.get("/api/v1/cloud-access/grants", () => HttpResponse.json({ grants, restored: [] })),
+    http.get("/api/v1/records/counts", () => HttpResponse.json({ author: { items, more: false } })),
+  );
+  await renderWithApp(<RecordFilters value={{ writers }} onChange={() => {}} />);
+  const names = days.map((at) => `Claude · ${dayText(at, "ru")}`);
+  await user.click(await screen.findByRole("button", { name: `Автор: ${names.join(", ")}` }));
+  for (const name of names) expect(await screen.findByRole("option", { name: `${name} ✓` })).toBeVisible();
 });
 
 test("every author of the column has a chip, and its cross takes off that author alone", async () => {

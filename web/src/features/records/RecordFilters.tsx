@@ -8,6 +8,7 @@ import { FilterChip } from "../../ui/FilterPill";
 import { agentName } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
+import { siteNames, useSiteGrants } from "../cloud/siteNames";
 import { rememberCrystal, useCrystal } from "../crystals/choice";
 import { useKindVocab } from "../crystals/kindVocab";
 import { useDebounced, useSuggest } from "../write/Suggest";
@@ -215,6 +216,9 @@ export function RecordFilters({
     return agentName(id, i18n.language, id.startsWith("person:") ? person : undefined);
   };
   const authors = new Map(rows.map((r) => [writer(r), who(r)] as const));
+  const writers = [...picked.writers, ...menuCounts.items("author").map((r) => writerChoice(r.id))];
+  const grants = useSiteGrants(writers.some((id) => id.startsWith("model:cloud-")));
+  const sites = siteNames(writers, grants, i18n.language);
   const { status } = recordQuery(folder, value);
   const others = useQueries({
     queries: picked.writers.map((id) => ({
@@ -242,7 +246,7 @@ export function RecordFilters({
         id = group(id);
       } else if (name === "writers") {
         id = writerChoice(id);
-        text = id === "unknown" ? t("search.authorUnknown") : agentName(id, i18n.language);
+        text = id === "unknown" ? t("search.authorUnknown") : (sites.get(id) ?? agentName(id, i18n.language));
         if (id.startsWith("person:")) text = r.name ?? authors.get(id) ?? text;
       }
       const count = (options.get(id)?.count ?? 0) + r.n;
@@ -307,7 +311,7 @@ export function RecordFilters({
         if (key === "mine" || key === "agents" || key === "keeper") return t(`search.scope_${key}`);
         if (key === "unknown") return t("search.authorUnknown");
         const row = others[index]?.data;
-        return authors.get(key) ?? (row ? who(row) : agentName(key, i18n.language));
+        return sites.get(key) ?? authors.get(key) ?? (row ? who(row) : agentName(key, i18n.language));
       }
       case "period":
         return t(`recordList.${key}`);

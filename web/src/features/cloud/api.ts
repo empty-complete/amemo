@@ -6,6 +6,7 @@ import { api, data } from "../../api/client";
 import { ApiError } from "../../api/errors";
 import { q } from "../../api/queries";
 import type { components, operations } from "../../api/schema";
+import { chatName } from "../../ui/format";
 import type { Rights } from "../rights/rights";
 
 export type CloudAccess = components["schemas"]["CloudAccess"];
@@ -13,13 +14,7 @@ export type CloudSignIn = components["schemas"]["CloudSignIn"];
 export type CloudGrant = components["schemas"]["CloudGrant"];
 type Decision = operations["decideCloudSignIn"]["requestBody"]["content"]["application/json"];
 
-/** Имя чата по адресу, куда уходит вход (как oauth.KNOWN_HOSTS): имени, которым чат назвал себя, не верим. */
-const CHATS: Record<string, string> = {
-  "claude.ai": "Claude",
-  "claude.com": "Claude",
-  "chatgpt.com": "ChatGPT",
-};
-export const chatName = (host: string): string => CHATS[host] ?? host;
+export { chatName };
 /** Имя в строке доступа; у ключа адреса возврата нет, его назвал сам человек. */
 export const appName = (who: Pick<CloudGrant, "redirect_host" | "client_name">): string =>
   who.redirect_host === null ? who.client_name : chatName(who.redirect_host);
