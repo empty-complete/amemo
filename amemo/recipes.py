@@ -317,12 +317,17 @@ def what_changed(conn: psycopg.Connection, *, ref: str | None = None,
         changed_at = _history_interval("changed_at", since, until)
         scope = "AND record_id = %(record_id)s" if target is not None else ""
         rows = cur.execute(
-            f"SELECT id, target, record_id, status, agent, reason, changed_at FROM status_log "
+            "SELECT id, target, record_id, status, agent, reason, changed_at, "
+            "(SELECT p.status FROM status_log p WHERE p.record_id = status_log.record_id "
+            "AND (p.changed_at, p.id) < (status_log.changed_at, status_log.id) "
+            "ORDER BY p.changed_at DESC, p.id DESC LIMIT 1) AS previous FROM status_log "
             f"WHERE {changed_at} AND {_history_who('agent', who)} {scope} {in_crystal('status_log.record_id')}"
             "ORDER BY changed_at DESC, id DESC LIMIT %(limit)s", params).fetchall()
         for row in rows:
             add("status", row["id"], row["changed_at"],
                 ref=f"atm:{row['record_id']}", status=row["status"],
+                **({"returned": True} if row["previous"] in ("deprecated", "rejected", "superseded")
+                   and row["status"] not in ("deprecated", "rejected", "superseded") else {}),
                 changed_at=row["changed_at"].isoformat(), agent=row["agent"], reason=_status_reason(row["reason"]))
 
         # переносы по папкам (amemo/folders.py): from / to — путь или None («без папки»)

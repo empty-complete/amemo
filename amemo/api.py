@@ -1064,6 +1064,27 @@ def changes(conn: psycopg.Connection, *, since=None, until=None, who=None, limit
 HIDDEN_EVENT_FIELDS = ("content_hash", "previous_content_hash")      # служебные хэши тела — не для экрана
 
 
+def _feed_places(conn: psycopg.Connection, events: list[dict]) -> None:
+    """Подпись кристалла у видимой записи. Возврат пакета целиком предлагаем лишь там, где он показан целиком."""
+    refs = {e["ref"][4:] for e in events if e.get("ref", "").startswith(("atm:", "ent:"))}
+    if not refs:
+        return
+    places = {record: {"id": crystal, "name": name} for record, crystal, name in conn.execute(
+        "SELECT a.id::text, c.id::text, c.name FROM atom a JOIN crystal c ON c.id = a.crystal "
+        f"WHERE a.id = ANY(%s::uuid[]) AND {visibility.sql('a')}", (list(refs),))}
+    seen = {e["id"] for e in events if e["type"] == "revision"}
+    batches = {e["changeset"] for e in events if e["type"] == "revision" and e.get("changeset")}
+    # Лимит, срок или права могли отсечь часть записей. Не выдаём ни их число, ни ссылки.
+    whole = {str(cs) for cs, in conn.execute(
+        "SELECT changeset_id FROM atom_revision WHERE changeset_id = ANY(%s::uuid[]) "
+        "GROUP BY changeset_id HAVING bool_and(id = ANY(%s::uuid[]))", (list(batches), list(seen)))} if batches else set()
+    for event in events:
+        if place := places.get(event.get("ref", "")[4:]):
+            event["crystal"] = place
+        if event["type"] == "revision" and event.get("changeset"):
+            event["whole_batch"] = event["changeset"] in whole
+
+
 def _changes(conn: psycopg.Connection, result: dict) -> dict:
     """События what_changed с подписью записи. У событий связи ref — запись истории (по базе — начало связи)."""
     events = []
@@ -1072,6 +1093,8 @@ def _changes(conn: psycopg.Connection, result: dict) -> dict:
         if "ref" not in event and "src" in event:
             event["ref"] = result["ref"] or event["src"]
         events.append(event)
+    if result["ref"] is None:
+        _feed_places(conn, events)
     labels = _labels(conn, [event["ref"] for event in events if "ref" in event])
     signatures = credits.revisions(conn, [e["id"] for e in events if e["type"] == "revision"])
     # a revision of a shared text: «Борис, вместе: Анна» (atom_revision.together, 0065); names as the server set them.

@@ -7,13 +7,14 @@ import { ChangesPage } from "../features/changes/ChangesPage";
 export const Route = createFileRoute("/changes")({
   validateSearch: z.object({
     fromNews: z.string().optional().catch(undefined),
-    who: z.enum(["all", "person", "model"]).optional().catch(undefined),
+    who: z.string().optional().catch(undefined),
+    crystal: z.string().optional().catch(undefined),
     since: z.enum(["7", "30", "ever"]).optional().catch(undefined),
   }),
   component: function ChangesRoute() {
     const { t } = useTranslation();
-    const { who, since } = Route.useSearch();
+    const { who, since, crystal, fromNews } = Route.useSearch();
     usePageName(t("changes.title"), "history");
-    return <ChangesPage who={who ?? "all"} since={since ?? "7"} />;
+    return <ChangesPage who={who ?? "all"} since={since ?? "7"} crystal={crystal} from={fromNews} />;
   },
 });

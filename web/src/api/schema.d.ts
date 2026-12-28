@@ -12464,6 +12464,11 @@ export interface components {
             cloud?: boolean;
         };
         ChangeEvent: {
+            crystal?: components["schemas"]["CrystalRef"];
+            /** @description All revisions of this changeset are in the feed */
+            whole_batch?: boolean;
+            /** @description A status change brought the record back into use */
+            returned?: boolean;
             /** @description Text credit on revision events. The agent field identifies the operation actor. */
             credit?: components["schemas"]["RevisionCredit"];
             /** @enum {string} */

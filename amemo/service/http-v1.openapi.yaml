@@ -12201,6 +12201,9 @@ components:
       type: object
       required: [type, id, at]
       properties:
+        crystal: { $ref: "#/components/schemas/CrystalRef" }
+        whole_batch: { type: boolean, description: "All revisions of this changeset are in the feed" }
+        returned: { type: boolean, description: "A status change brought the record back into use" }
         credit: { $ref: "#/components/schemas/RevisionCredit", description: "Text credit on revision events. The agent field identifies the operation actor." }
         type: { type: string, enum: [revision, review, status, folder, link_created, link_retired] }
         id: { type: string }

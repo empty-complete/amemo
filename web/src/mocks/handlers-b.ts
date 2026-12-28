@@ -42,10 +42,10 @@ function freshEvents() {
     const daysFromLast = Math.floor(time.getTime() / dayMs) - lastDay;
     const local = new Date(today.getFullYear(), today.getMonth(), today.getDate() + daysFromLast);
     local.setHours(time.getUTCHours(), time.getUTCMinutes(), time.getUTCSeconds(), time.getUTCMilliseconds());
-    return { ...e, at: local.toISOString() };
+    return { ...e, at: local.toISOString(), crystal: crystalOf(e.ref), whole_batch: true };
   });
   // записанное в этой сессии — с настоящим временем
-  return [...shifted, ...db.events] as typeof shifted;
+  return [...shifted, ...db.events] as components["schemas"]["ChangeEvent"][];
 }
 
 /** Сводка записи из её полного вида — для списков «о чём» (бриф источника, атомы объекта). */
@@ -358,7 +358,7 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
     return HttpResponse.json({
       changeset_id: "0193b7c2-5e1a-7d40-9f2e-0000000000c5",
       reverted: String(params.id),
-      retired: ["atm:0193b7c2-5e1a-7d40-9f2e-000000000018"],
+      retired: ["atm:0193b7c2-5e1a-7d40-9f2e-000000000018", "atm:0193b7c2-5e1a-7d40-9f2e-000000000010"],
       restored: [],
       declined: [],
       skipped: [],
@@ -368,7 +368,7 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
   }),
   http.post("/api/v1/changesets/:id/revert/undo", async () => {
     await delay(50);
-    return HttpResponse.json({ undone: 1, links: 0, skipped: [] });
+    return HttpResponse.json({ undone: 2, links: 0, skipped: [] });
   }),
   http.get("/api/v1/changes", async ({ request }) => {
     await delay(100);
