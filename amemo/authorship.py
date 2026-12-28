@@ -163,6 +163,21 @@ def text_head(conn: psycopg.Connection, record_id) -> tuple | None:
         f"WHERE r.id = {text_revision_sql('%(id)s', '%(n)s')}", {"id": record_id, "n": current[0]}).fetchone()
 
 
+def text_owner(conn: psycopg.Connection, record_id) -> str | None:
+    """The agent whose text the record holds now; a tag rename is looked through (text_agent_sql). None — no current
+    revision. Under the lock of the record no newer one appears."""
+    row = conn.execute(f"SELECT coalesce({text_agent_sql('r.atom_id', 'r.n')}, c.agent) FROM atom_current r "
+                       "JOIN changeset c ON c.id = r.changeset_id WHERE r.atom_id = %s", (record_id,)).fetchone()
+    return None if row is None else row[0]
+
+
+def is_persons(conn: psycopg.Connection, record_id, status: str) -> bool:
+    """The text belongs to a person, or a person checked it: a program does not write into it and does not mark it in
+    silence, it asks (check._decide, maintenance.tidy, review._apply)."""
+    owner = text_owner(conn, record_id)
+    return status == "verified" or owner is None or owner.startswith("person:")
+
+
 def text_stands(conn: psycopg.Connection, record_id, n: int) -> bool:
     """Does the record still hold the text it had at its revision n. A tag rename, before that revision or after it, is
     not an edit of the text (text_revision_sql), and neither is that text put back word for word: an undo writes the

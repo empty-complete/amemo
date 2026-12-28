@@ -317,12 +317,13 @@ def visible_item(alias="ri") -> str:
 def lane_sql(ri: str = "ri", *, copies: bool = False) -> str:
     """SQL-выражение: дорожка открытого пункта ri (строка review_item) — person, catalyst или quiet.
 
-    person — открытый вопрос человеку: чужая правка, расхождение, ждущая загрузка, опровергнутое, противоречие,
-    отклонение от записи человека, «всегда» его собственного шаблона и то, что он отложил себе сам (enqueue; выборка
-    аудита из пакета или от модели и пункт, который программа поставила за него, — quiet). catalyst — чужую запись
-    можно сравнить: у неё есть цитата, которую нашли в файле (сверка или свидетель), а у source_changed — ещё и текст
-    новейшей версии файла. Остальное — quiet: своё Каталист не проверяет, закрытое владельцем и карточки не трогает, а
-    пока открыт source_changed, подтвердить запись по прежней версии файла нельзя (verify.unverifiable).
+    person — открытый вопрос человеку: чужая правка, расхождение, ждущая загрузка, противоречие, опровергнутый текст
+    человека (чужой помечается молча: refutation_sql), отклонение от записи человека, «всегда» его собственного шаблона,
+    отложенное себе им самим (enqueue; выборка аудита из пакета или от модели и пункт, который программа поставила за
+    него, — quiet). catalyst — чужую запись можно сравнить: у неё есть цитата, которую нашли в файле (сверка или
+    свидетель), а у source_changed — ещё и текст новейшей версии файла. Остальное — quiet: своё Каталист не проверяет,
+    закрытое владельцем и карточки не трогает, а пока открыт source_changed, подтвердить запись по прежней версии файла
+    нельзя (verify.unverifiable).
 
     О копии облачного кристалла спрашивает его сервер, поэтому здесь она quiet; copies — считать вопросами и их
     (экран очереди, где такой пункт решают). Кристалл, который программе только читать (rights), вопросов человека не
@@ -372,6 +373,27 @@ def lane_sql(ri: str = "ri", *, copies: bool = False) -> str:
         f"WHERE la.id = {ri}.record_id AND rv.id = {ri}.atom_revision_id)")
 
 
+def refutation_sql(record: str, n: str) -> str:
+    """SQL-выражение: пометка «документ говорит другое» у текста записи (её ревизия с номером n) — место источника
+    {source, quote} — или NULL. Стоит, пока последний ответ «подтверждено» или «опровергнуто» об этом тексте —
+    опровержение с найденной цитатой, и его не сняли (undo_of). Новый текст её снимает, переименование тега и новое
+    оформление — нет (authorship.text_revision_sql). record и n — выражения из кода."""
+    return ("(SELECT CASE WHEN rf.outcome = 'refuted' AND coalesce(rf.place->>'quote', '') <> '' "
+            "AND NOT rf.place ? 'unverified' THEN rf.place END FROM verification rf "
+            "JOIN review_item ro ON ro.id = rf.review_item_id JOIN atom_revision rr ON rr.id = ro.atom_revision_id "
+            f"WHERE ro.record_id = {record} AND rf.outcome IN ('confirmed', 'refuted') "
+            f"AND {authorship.text_revision_sql('rr.atom_id', 'rr.n')} = {authorship.text_revision_sql(record, n)} "
+            "AND NOT EXISTS (SELECT 1 FROM review_item ru WHERE ru.record_id = ro.record_id "
+            "AND ru.details->>'undo_of' = rf.id::text) ORDER BY rf.created_at DESC, rf.id DESC LIMIT 1)")
+
+
+def refutations(conn, revisions: Sequence) -> dict[uuid.UUID, tuple[int, str]]:
+    """Помеченные из этих ревизий (refutation_sql): ревизия → (номер источника, слова документа, что говорят другое)."""
+    return {revision: (place.get("source"), place["quote"]) for revision, place in conn.execute(
+        f"SELECT v.id, {refutation_sql('v.atom_id', 'v.n')} FROM atom_revision v WHERE v.id = ANY(%s::uuid[])",
+        (list(revisions),)).fetchall() if place is not None}
+
+
 def lane(conn, item_id: uuid.UUID) -> str | None:
     """Дорожка одного пункта (lane_sql)."""
     row = conn.execute(f"SELECT {lane_sql()} FROM review_item ri WHERE ri.id = %s", (item_id,)).fetchone()
@@ -386,8 +408,8 @@ def claim(conn: psycopg.Connection, *, agent: str, reasons: Sequence[str] | None
     Модель получает только semantic и не свой: модель не подтверждает свой же текст — ни пакет, который написала, ни
     запись, исходный автор которой она сама (Каталист не проверяет свои заметки, даже правленные потом другими);
     человек свои пункты получает (разд. 8.2). На сервере команды модель не получает и текст другой программы того же
-    человека (_person_here). reasons — список причин из ReviewReason; недоступные агенту просто не выдаются.
-    FOR UPDATE SKIP LOCKED: параллельные проверяющие не берут один пункт и не ждут друг друга. Записи не блокируются. Устаревший
+    человека (_person_here). reasons — список причин из ReviewReason; недоступные агенту просто не выдаются. FOR UPDATE
+    SKIP LOCKED: параллельные проверяющие не берут один пункт и не ждут друг друга. Записи не блокируются. Устаревший
     пункт закрывается obsolete и не выдаётся — вместо него берётся следующий. Пункт подключённого облачного кристалла
     не выдаётся никому: захват меняет строку, а её меняет только сервер; человек решает такой пункт на своём экране.
 
@@ -511,7 +533,8 @@ def resolve(conn: psycopg.Connection, item_id: uuid.UUID | str, outcome: str, *,
 
     run_id, model, place — кто проверял и по какому месту источника (проход Каталиста, maintenance.verify):
     запуск, модель и {source, quote} пишутся в verification и видны в истории записи. Модель записи не отклоняет и не
-    проверяет за человека (_apply): её опровержение уходит человеку пунктом semantic_doubt, сомнение — никуда.
+    проверяет за человека (_apply): опровергнутый текст человека (на сервере команды — любой) уходит ему пунктом
+    semantic_doubt, текст программы помечается молча (refutation_sql), сомнение не спрашивает никого.
 
     Принять расхождение (divergence, confirmed) — объединить, а не заменить (_take_divergent): choices — выбор в
     спорных местах ({путь места: own | cloud | both | {"write": значение}}), whole — «Взять целиком»: текст
@@ -644,16 +667,22 @@ def _apply(conn, item: dict, outcome: str, method: str, *, agent: str, confidenc
 
     final = False
     if method == "llm_judge":
-        # программа сравнила запись с источником: «сравнено» — подтверждённой, вопрос человеку — об опровергнутой,
-        # остальное остаётся черновиком и никого не спрашивает. «Проверено» и «отклонено» ставит только человек, и
-        # статус, который поставил он, программа не меняет
+        # программа сравнила запись с источником: «сравнено» — подтверждённой, «спорно» — опровергнутой, остальное
+        # остаётся черновиком. Об опровергнутом спрашивают, только если это слова человека или статус поставил он (на
+        # сервере команды — всегда); чужая запись остаётся, как есть, с пометкой (refutation_sql), и сомнение её не
+        # снимает. «Проверено» и «отклонено» ставит только человек, и статус, который поставил он, программа не меняет
+        by_hand = _persons_status(conn, item, status)
         if _review_state(conn, t, revision_id) != "pending":
             if outcome == "refuted":
+                from . import team
+                asks = by_hand or authorship.is_persons(conn, record_id, status) or team.initialised(conn)
                 if status != "verified":
                     set_status("needs_review")
-                put("semantic_doubt", {**item["details"], "verification": str(verification_id),
-                                       "outcome": outcome, "confidence": confidence, "note": note})
-            elif status != "verified" and not _persons_status(conn, item, status) and not _asked(conn, record_id):
+                if asks:
+                    put("semantic_doubt", {**item["details"], "verification": str(verification_id),
+                                           "outcome": outcome, "confidence": confidence, "note": note})
+            elif (status != "verified" and not by_hand and not _asked(conn, record_id)
+                    and (outcome == "confirmed" or not refutations(conn, [revision_id]))):
                 set_status("auto_verified" if outcome == "confirmed" else "draft")
                 if outcome == "confirmed" and status != "auto_verified" and audited(conn, revision_id):
                     put("audit", {"verification": str(verification_id)})

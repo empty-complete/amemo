@@ -243,10 +243,12 @@ def question(kb, record, reason: str, *, text: dict | None = None, details: dict
 
 
 def refuted(kb, store, docs):
+    """The record of a program in which the person wrote a line: only about such words Catalyst asks."""
     made = written(kb, store, docs, distinct(0, content={"values": [value("pressure", 0.3, "kPa")]}))
-    review.resolve(kb, queued(made, "semantic"), "refuted", agent=KEEPER, confidence=0.9,
-                   place={"source": 0, "quote": "w0 = 0,30 кПа"})
-    return [made.records[0]["record_id"]]
+    record = made.records[0]["record_id"]
+    my_edit(kb, record, {"body": {"ru": "Проверить по расчёту."}})
+    contradicted(kb, record, "w0 = 0,30 кПа")
+    return [record]
 
 
 def contradicted(kb, record, quote: str) -> None:

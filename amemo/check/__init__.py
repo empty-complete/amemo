@@ -561,7 +561,7 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
                 if on_stale != "diverge" or now is None:
                     raise _Stale(p.item, p.item.base_revision, None if now is None else now[0])
                 p.diverged = (p.item.base_revision, now[0])
-        p.owner = _owner(conn, t, p.item.record_id)
+        p.owner = authorship.text_owner(conn, p.item.record_id)
         if p.card:
             now_body = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s",
                                     (p.item.record_id,)).fetchone()
@@ -736,15 +736,6 @@ def validate(conn, target: str, record_id: uuid.UUID, payload: dict, *, agent: s
                          crystal=crystal)
     team_kinds.check(conn, batch, report, crystal=crystal, agent=agent)
     return [{"code": i.code, "where": i.where, "message": i.message} for i in report.violations()]
-
-
-def _owner(conn, target: str, record_id: uuid.UUID) -> str | None:
-    """Агент текущей ревизии записи (под блокировкой записи: новой ревизии не появится); ревизию переименования тега
-    он не видит — агент ревизии текста (authorship.text_agent_sql)."""
-    row = conn.execute(f"SELECT coalesce({authorship.text_agent_sql(f'r.{target}_id', 'r.n')}, c.agent) "
-                       f"FROM {target}_current r JOIN changeset c ON c.id = r.changeset_id "
-                       f"WHERE r.{target}_id = %s", (record_id,)).fetchone()
-    return None if row is None else row[0]
 
 
 def _verdicts(conn, target: str, revision_id: uuid.UUID, checks: list[SourceCheck], at) -> None:

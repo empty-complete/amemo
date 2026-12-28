@@ -1,6 +1,7 @@
 """Стадия проверки обхода (спецификация 2026-12-15, раздел 1; план, Р1–Р4): Каталист берёт порцию чужих записей,
-которые есть с чем сравнить, и ставит вердикты, а применяет их сервер только после конца запуска; спрашивают человека
-только об опровергнутой; своя запись и вопросы человека Каталисту не выдаются."""
+которые есть с чем сравнить, и ставит вердикты, а применяет их сервер только после конца запуска; опровергнутая
+запись программы помечается, спрашивают только о словах человека; своя запись и вопросы человека Каталисту не
+выдаются."""
 from datetime import datetime, timezone
 
 import pytest
@@ -59,6 +60,12 @@ def verifier(conn, items=5, stage=None, item=None):
                              model_source="unknown")
 
 
+def mark(conn, result):
+    """Пометка записи: (номер источника, что говорит документ) или None."""
+    revision = result.records[0]["revision_id"]
+    return review.refutations(conn, [revision]).get(revision)
+
+
 def finish(conn, p, state="done"):
     conn.execute("UPDATE maintenance_run SET observed_model = 'claude-opus-5-5', model_source = 'observed' "
                  "WHERE id = %s", (p.run_id,))
@@ -70,6 +77,11 @@ def status(conn, result) -> str:
     return conn.execute("SELECT status FROM atom WHERE id = %s", (result.records[0]["record_id"],)).fetchone()[0]
 
 
+def by_hand(conn, result) -> None:
+    """Статус записи поставил человек: о её опровержении спрашивают его."""
+    records.set_status(conn, "atom", result.records[0]["record_id"], "needs_review", agent="person:ann")
+
+
 def item_state(conn, item) -> str:
     return conn.execute("SELECT state FROM review_item WHERE id = %s", (item,)).fetchone()[0]
 
@@ -77,6 +89,7 @@ def item_state(conn, item) -> str:
 def test_stage_text_is_english_and_exact():
     assert verify.STAGE.startswith("Review stage. You are Catalyst, comparing records with their sources.")
     assert "Never guess: not sure is a fine answer." in verify.STAGE
+    assert "marked as disputed with your quote; the owner is asked only about words of their own" in verify.STAGE
     assert not any("Ѐ" <= c <= "ӿ" for c in verify.STAGE)
     assert verify.prompt(15).endswith("This batch: up to 15 items.")
 
@@ -108,15 +121,15 @@ def test_verdicts_wait_for_the_run_and_then_apply(kb, store, docs):
                   reason="Файл источника не читается.")
     assert status(kb, ok) == "draft" and item_state(kb, semantic(ok)) == "claimed"     # пока ничего не решено
     counts = finish(kb, p)
-    assert counts == {"verified": 1, "to_person": 1, "undecided": 2, "void": 0}
+    assert counts == {"verified": 1, "to_person": 0, "undecided": 3, "void": 0}
     assert (status(kb, ok), status(kb, bad), status(kb, unsure), status(kb, none)) == (
         "auto_verified", "needs_review", "draft", "draft")
     row = kb.execute("SELECT agent, run_id, model, place->>'quote', place->>'model_source' FROM verification "
                      "WHERE review_item_id = %s", (semantic(ok),)).fetchone()
     assert row == (KEEPER, p.run_id, "claude-opus-5-5", "w0 = 0,30 кПа", "observed")
-    # спрашивают только об опровергнутой; «не решено» остаётся в истории записи
-    asked = kb.execute("SELECT record_id, details->>'note' FROM review_item WHERE reason = 'semantic_doubt'").fetchall()
-    assert asked == [(bad.records[0]["record_id"], "В источнике другое значение.")]
+    # опровергнутая помечена словами документа, «не решено» остаётся в истории записи; не спрашивают ни о чём
+    assert mark(kb, bad) == (0, PLACE["quote"]) and mark(kb, ok) is mark(kb, unsure) is None
+    assert kb.execute("SELECT count(*) FROM review_item WHERE state = 'queued'").fetchone() == (0,)
     assert kb.execute("SELECT outcome, note FROM verification WHERE review_item_id = %s",
                       (semantic(unsure),)).fetchone() == (
         "uncertain", "Это значение для района II или для всех районов?")
@@ -144,7 +157,8 @@ def test_a_portion_is_taken_back_and_a_record_changed_since_is_left_and_named(kb
                                "code": "changed_since"}]
     assert {i["item"] for i in out["undone"]} == {semantic(ok), semantic(bad), semantic(unsure)}
     assert [status(kb, s) for s in (ok, bad, unsure, mine)] == ["draft", "draft", "draft", "verified"]
-    # вопрос об опровергнутой снят, а сами записи спрошены заново молча: сами собой они снова не сравниваются
+    # пометка опровергнутой снята, а сами записи спрошены заново молча: сами собой они снова не сравниваются
+    assert mark(kb, bad) is None
     assert kb.execute("SELECT reason, count(*) FROM review_item WHERE state = 'queued' GROUP BY 1").fetchall() == [
         ("semantic", 3)]
     assert verify.open_count(kb) == 0
@@ -267,11 +281,12 @@ def test_the_verify_progress_counts_the_whole_stage_not_one_chunk(kb, store, doc
 
 def test_a_refuted_record_counts_once_after_its_chunk_is_sealed(kb, store, docs):
     a, _b = (send(kb, store, docs, n) for n in (1, 2))
+    by_hand(kb, a)
     first = verifier(kb, 1, stage=2)
     verify.queue(kb, principal=first)
     verify.record(kb, principal=first, item=semantic(a), outcome="refuted", confidence=0.9,
                   reason="В источнике другое значение.", place=PLACE)
-    finish(kb, first)                      # the seal adds a recommendation on the new semantic_doubt item
+    assert finish(kb, first)["to_person"] == 1  # the seal adds a recommendation on the new semantic_doubt item
     verifier(kb, 1, stage=2)
     out = progress.progress(kb)
     assert (out["total"], out["seen"]) == (2, 1)
@@ -295,7 +310,7 @@ def test_the_whole_batch_is_answered_in_one_call(kb, store, docs):
     assert (out["staged"], out["remaining"]) == (1, 0)
     assert [(r["item"], r["code"]) for r in out["refused"]] == [(semantic(ok), "already_answered")]
     assert kb.execute("SELECT scan_seen FROM maintenance_run WHERE id = %s", (p.run_id,)).fetchone()[0] == 3
-    assert finish(kb, p) == {"verified": 1, "to_person": 1, "undecided": 1, "void": 0}
+    assert finish(kb, p) == {"verified": 1, "to_person": 0, "undecided": 2, "void": 0}
 
 
 def test_an_item_of_another_batch_is_refused(kb, store, docs):
@@ -475,7 +490,8 @@ def test_the_text_around_a_quote_is_given_and_may_prove_a_verdict(kb, store, doc
     assert 0 < len(source["around"]["before"] + source["around"]["after"]) <= 60
     verify.record(kb, principal=p, item=semantic(s), outcome="refuted", confidence=0.95,
                   reason="Дальше сказано про шайбу.", place={"source": 0, "quote": "Шайба под гайкой нужна всегда"})
-    assert finish(kb, p)["to_person"] == 1
+    finish(kb, p)
+    assert mark(kb, s) == (0, "Шайба под гайкой нужна всегда")
 
 
 def test_a_matched_fragment_with_its_words_is_applied(kb, store, docs):
@@ -517,11 +533,13 @@ def test_audit_of_catalysts_own_verdict_is_never_given_nor_batch_accepted(kb, st
 # --- M1: отклонение Каталиста — не итоговое решение человека ---
 
 def test_a_refutation_never_rejects_it_goes_to_the_person_as_advice(kb, store, docs):
-    """N1: Каталист записи не отклоняет. «Опровергнуто» — пункт-сомнение человеку с советом «отклонить» (не уверен,
-    группой не принимается), причиной, местом и цитатой; другие пункты записи остаются открытыми."""
+    """N1: Каталист записи не отклоняет. «Опровергнуто» о записи, статус которой поставил человек, — пункт-сомнение ему
+    с советом «отклонить» (не уверен, группой не принимается), причиной, местом и цитатой; другие пункты записи
+    остаются открытыми."""
     from amemo import review_batch
 
     s = send(kb, store, docs, 1)
+    by_hand(kb, s)
     calibration = person_item(kb, s, reason="calibration")
     assert one_verdict(kb, s, "refuted", PLACE) == ("refuted", None)
     assert status(kb, s) == "needs_review"
@@ -532,7 +550,6 @@ def test_a_refutation_never_rejects_it_goes_to_the_person_as_advice(kb, store, d
     assert (rec["recommend"], rec["sure"], rec["quote"]) == ("reject", False, PLACE["quote"])
     assert rec["reason"] == "Значение совпадает с источником."
     assert review_batch.preview(kb)["items"] == []
-    assert "it never changes the record, it asks the owner, with your reason" in verify.STAGE
 
 
 # --- N1: подтверждение — только по цитате, которая что-то доказывает ---

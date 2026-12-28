@@ -22,8 +22,8 @@ from typing import NamedTuple
 
 import psycopg
 
-from .. import (authorship, check, lang, legacy_entities, link_review, records, review, tags, textform, verbatim,
-               visibility, vocab)
+from .. import (authorship, lang, legacy_entities, link_review, records, review, tags, textform, verbatim, visibility,
+               vocab)
 from ..check import templates, writing
 from . import access, scan
 
@@ -85,7 +85,7 @@ def waiting(conn: psycopg.Connection, most: int = MOST) -> list[Wall]:
             wall = _wall(conn, atom, revision, payload, crystal, digest, again)
             if wall is None or wall.size > LONGEST:
                 continue
-            if _persons(conn, atom, status):
+            if authorship.is_persons(conn, atom, status):
                 if room <= 0 or _asked(conn, atom):
                     continue
                 room -= 1
@@ -106,12 +106,6 @@ def _wall(conn, atom, revision, payload: dict, crystal, digest: str, again: bool
     body, _ = textform.tidied(body)
     texts = {slot: text for slot, text in lang.texts(body.get("body")) if writing.walls(text)}
     return Wall(atom, revision, digest, body, texts, again) if texts else None
-
-
-def _persons(conn, atom, status: str) -> bool:
-    """The text belongs to a person, or a person checked it (check._decide)."""
-    owner = check._owner(conn, "atom", atom)
-    return status == "verified" or owner is None or owner.startswith("person:")
 
 
 def _asked(conn, atom) -> bool:
@@ -318,7 +312,7 @@ def settle(conn: psycopg.Connection, wall: Wall, answers: Sequence[str | None]) 
 
     def change(revision, _body) -> tuple[dict, bool] | None:
         status = conn.execute("SELECT status FROM atom WHERE id = %s", (wall.atom,)).fetchone()[0]
-        persons = _persons(conn, wall.atom, status)
+        persons = authorship.is_persons(conn, wall.atom, status)
         if revision != wall.revision or status in scan.INACTIVE or not access.writable(conn, [wall.atom]) \
                 or persons and _asked(conn, wall.atom):
             return None
