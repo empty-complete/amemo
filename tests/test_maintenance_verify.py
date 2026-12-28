@@ -14,6 +14,7 @@ from amemo.maintenance import old_queue, progress, runs, verify
 from catalyst_support import distinct
 from check_support import CHECK_PACK, PDF, atom, source_md, source_pdf
 from maintenance_support import cloud
+from versions_support import my_edit
 
 AUTHOR = "model:writer"
 KEEPER = authorship.KEEPER_AGENT
@@ -445,9 +446,10 @@ def test_an_open_source_changed_item_holds_the_other_items_of_the_record(kb, sto
 
 def test_what_the_old_rules_left_is_tidied_once_and_without_a_model(kb, store, docs, monkeypatch):
     """Старое сомнение и вопрос о файле, где цитаты на месте, закрыты; запись, о которой никого не спрашивают, — снова
-    черновик. Опровергнутое, ушедшая цитата и статус, поставленный рукой человека, остаются."""
+    черновик. Опровергнутые слова человека, ушедшая цитата и статус, поставленный его рукой, остаются."""
     monkeypatch.setattr(old_queue, "PORTION", 1)
-    doubt, refuted, mine, standing = (send(kb, store, docs, n) for n in range(4))
+    doubt, mine, standing = (send(kb, store, docs, n) for n in range(3))
+    refuted = send(kb, store, docs, 3, agent="person:ann")
     changed, gone = changed_note(kb, store, docs)
     old = person_item(kb, doubt, "semantic_doubt", outcome="uncertain")
     asked = person_item(kb, refuted, "semantic_doubt", outcome="refuted")
@@ -455,13 +457,33 @@ def test_what_the_old_rules_left_is_tidied_once_and_without_a_model(kb, store, d
     for s, agent in ((doubt, KEEPER), (refuted, KEEPER), (mine, "person:ann"), (changed, AUTHOR)):
         records.set_status(kb, "atom", s.records[0]["record_id"], "needs_review", agent=agent)
     with scope.operation(kb, runs.owner(), service=True):
-        assert old_queue.once(kb) == {"doubts": 1, "changed": 1, "drafts": 2}
+        assert old_queue.once(kb) == {"doubts": 1, "changed": 1, "refuted": 0, "drafts": 2}
         assert old_queue.once(kb) is None
     assert [item_state(kb, i) for i in (old, stands, asked, gone)] == ["obsolete", "obsolete", "queued", "queued"]
     assert [status(kb, s) for s in (doubt, changed)] == ["draft", "draft"]
     assert [status(kb, s) for s in (refuted, mine)] == ["needs_review", "needs_review"]
     assert kb.execute("SELECT agent, reason FROM status_log WHERE record_id = %s ORDER BY id DESC LIMIT 1",
                       (doubt.records[0]["record_id"],)).fetchone() == (KEEPER, old_queue.REASON)
+
+
+def test_old_refutations_of_programs_are_closed_without_a_model(kb, store, docs, monkeypatch):
+    """Вопрос прежних правил о записи программы закрыт. Цитата на месте — запись помечена; цитаты в документе нет —
+    снова черновик, и её сравнят заново. Вопрос о словах человека остаётся."""
+    monkeypatch.setattr(old_queue, "PORTION", 1)
+    stands, gone, mine = made = [send(kb, store, docs, n) for n in range(3)]
+    answers = [review.resolve(kb, semantic(s), "refuted", confidence=0.9, agent=KEEPER, place={"source": 0, "quote": q})
+               for s, q in zip(made, (PLACE["quote"], "w0 = 0,38 кПа", PLACE["quote"]))]
+    my_edit(kb, mine.records[0]["record_id"], {"body": {"ru": "Проверить по расчёту."}})
+    asked = [person_item(kb, s, "semantic_doubt", outcome="refuted", verification=str(out["verification_id"]))
+             for s, out in zip(made, answers)]
+    with scope.operation(kb, runs.owner(), service=True):
+        assert old_queue.once(kb) == {"doubts": 0, "changed": 0, "refuted": 2, "drafts": 1}
+    assert [item_state(kb, i) for i in asked] == ["obsolete", "obsolete", "queued"]
+    assert [status(kb, s) for s in made] == ["needs_review", "draft", "needs_review"]
+    assert mark(kb, stands) == (0, PLACE["quote"]) and mark(kb, gone) is None
+    assert verify.open_count(kb) == 1
+    [again] = verify.queue(kb, principal=verifier(kb))["items"]
+    assert again["ref"] == f"atm:{gone.records[0]['record_id']}"
 
 
 @pytest.mark.parametrize("quote, verdict, after", [

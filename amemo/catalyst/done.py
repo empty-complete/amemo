@@ -31,7 +31,7 @@ SMALL = 160                                 # characters of a corrected passage
 
 _OWN = "NOT EXISTS (SELECT 1 FROM remote r WHERE r.crystal = a.crystal)"
 # a verdict that left the record compared; a doubt, and a confirmation he is not sure of, is no proof. What he refuted
-# is a question to the person (needs.py), not a thing done
+# is marked on the page of the record, or a question to the person (needs.py), not a thing done
 _VERDICTS = (
     "SELECT CASE WHEN v.outcome = 'confirmed' AND v.confidence >= %(sure)s THEN 'compared' ELSE 'no_proof' END AS grp, "
     "v.id, v.created_at AS at, a.id AS record FROM verification v JOIN review_item ri ON ri.id = v.review_item_id "

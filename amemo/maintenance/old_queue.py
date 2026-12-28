@@ -1,6 +1,7 @@
 """Once after the update to a20, without a model: what the rules of 0.1.0a19 left in the queue. A doubt asks nobody now
-(review.lane_sql), so the old ones are closed. So is «the file changed» about quotes that stand in its newest text. A
-record that waits for an answer to no question is a draft again.
+(review.lane_sql), so the old ones are closed. So is «the file changed» about quotes that stand in its newest text, and
+«refuted» about the text of a program: its record is marked (review.refutation_sql) or, where the place proves nothing
+any more, compared anew. A record that waits for an answer to no question is a draft again.
 
 Python and not SQL: a status has its line in the log. Only what Catalyst may change is touched, and a status the person
 set by hand stays."""
@@ -11,13 +12,14 @@ import uuid
 import psycopg
 from psycopg.types.json import Jsonb
 
-from .. import records, review, team, visibility
+from .. import authorship, records, review, review_batch, team, visibility
 from ..authorship import KEEPER_AGENT
-from . import access, runs
+from . import access, runs, verify
 
 DONE = "compare_tidied"                      # the key in meta: the step is over in this base
 PORTION = 200
 REASON = "tidy: no open question"            # in status_log
+_MARK = review.refutation_sql("a.id", "(SELECT c.n FROM atom_current c WHERE c.atom_id = a.id)")
 
 
 def once(conn: psycopg.Connection) -> dict | None:
@@ -26,7 +28,8 @@ def once(conn: psycopg.Connection) -> dict | None:
     if team.initialised(conn) or conn.execute("SELECT 1 FROM meta WHERE key = %s", (DONE,)).fetchone():
         return None
     out = {}
-    for name, step in (("doubts", _doubts), ("changed", _changed), ("drafts", _drafts)):
+    # «changed» first: a refutation stands only beside a file that did not change (verify.unverifiable)
+    for name, step in (("doubts", _doubts), ("changed", _changed), ("refuted", _refuted), ("drafts", _drafts)):
         out[name], after = 0, uuid.UUID(int=0)
         while after is not None:
             with runs.publication(conn):
@@ -65,14 +68,47 @@ def _changed(conn, after) -> tuple[int, uuid.UUID | None]:
     return _close(conn, stands), _next([i for i, _ in found])
 
 
+def _refuted(conn, after) -> tuple[int, uuid.UUID | None]:
+    """The person answers only for their own words and for a status they set by hand. The record of a program stays
+    marked while the quote is found in the document; else the answer is lifted (anew_of) and Catalyst compares it
+    again."""
+    found, done = _open(conn, "semantic_doubt", after, "ri.details->>'outcome' = 'refuted'"), 0
+    if found:
+        records._ensure_agent(conn, KEEPER_AGENT)
+    for item, revision in found:
+        record, changeset = conn.execute("SELECT record_id, changeset_id FROM review_item WHERE id = %s",
+                                         (item,)).fetchone()
+        at = max(records._now(), records._lock(conn, "atom", record))
+        state, status = conn.execute("SELECT ri.state, a.status FROM review_item ri JOIN atom a ON a.id = ri.record_id "
+                                     "WHERE ri.id = %s", (item,)).fetchone()
+        if state not in review.OPEN or authorship.is_persons(conn, record, status) or review._persons_status(
+                conn, {"record_id": record, "reason": "semantic_doubt"}, status):
+            continue
+        review._close(conn, item, "obsolete", at)
+        done += 1
+        answers = conn.execute(
+            "SELECT v.id, v.review_item_id, v.place FROM verification v JOIN review_item ri "
+            "ON ri.id = v.review_item_id WHERE ri.atom_revision_id = %s AND v.outcome = 'refuted'",
+            (revision,)).fetchall()
+        if review.refutations(conn, [revision]) and not any(
+                verify.unverifiable(conn, judged, place, claim=False) for _, judged, place in answers):
+            continue
+        text = conn.execute("SELECT id FROM atom_current WHERE atom_id = %s", (record,)).fetchone()[0]
+        review_batch._make_room(conn, text, "semantic", at)
+        review.insert_item(conn, "atom", record, text, "semantic", changeset_id=changeset,
+                           details={"anew_of": [str(answer) for answer, _, _ in answers]}, agent=KEEPER_AGENT, at=at)
+    return done, _next([i for i, _ in found])
+
+
 def _unasked(conn, after, *, only=None) -> list[uuid.UUID]:
-    """Records that wait for the person though nothing is asked. The last word of a person about the status holds."""
+    """Records that wait for the person though nothing is asked and no document disputes them. The last word of a person
+    about the status holds."""
     return [i for i, in conn.execute(
         "SELECT a.id FROM atom a WHERE a.status = 'needs_review' AND a.id > %(after)s "
         "AND (%(only)s::uuid IS NULL OR a.id = %(only)s) "
         f"AND {visibility.sql('a')} AND {access.writable_sql('a')} "
         "AND NOT EXISTS (SELECT 1 FROM review_item ri WHERE ri.record_id = a.id AND ri.state = ANY(%(open)s) "
-        f"AND {review.lane_sql()} = 'person') "
+        f"AND {review.lane_sql()} = 'person') AND {_MARK} IS NULL "
         "AND NOT starts_with(coalesce((SELECT s.agent FROM status_log s WHERE s.record_id = a.id "
         "ORDER BY s.changed_at DESC, s.id DESC LIMIT 1), ''), 'person:') ORDER BY a.id LIMIT %(portion)s",
         {"after": after, "only": only, "open": list(review.OPEN), "portion": PORTION}).fetchall()]
