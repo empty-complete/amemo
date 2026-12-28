@@ -202,6 +202,16 @@ export function BackgroundRows() {
             onChange={(v) => act.change.mutate({ allow_clarity: v })}
           />
         </Row>
+        {s.executors.linker.available && (
+          <Row label={t("keeper.tidies")} info={t("keeper.tidies_info")}>
+            <Switch
+              label={t("keeper.tidies")}
+              checked={s.tidies ?? false}
+              disabled={!owner || busy}
+              onChange={(v) => act.change.mutate({ tidies: v })}
+            />
+          </Row>
+        )}
         {waiting > 0 && (
           <Row label={t("keeper.waiting")}>
             <span>{waiting}</span>

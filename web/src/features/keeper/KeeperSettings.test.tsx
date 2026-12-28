@@ -34,7 +34,7 @@ function serve() {
       return undefined; // the default chat handler answers
     }),
   );
-  return { calls };
+  return { calls, status };
 }
 
 async function chooseProvider(user: ReturnType<typeof userEvent.setup>, name: string) {
@@ -261,6 +261,21 @@ test("«Каталист объединяет явные дубликаты» в
   expect(merges).not.toBeChecked();
   await user.click(merges);
   await waitFor(() => expect(calls).toContainEqual({ path: "/maintenance", body: { auto_merge: true } }));
+});
+
+test("«Прибирать записи» выключено по умолчанию и включается переключателем; без модели его нет", async () => {
+  const user = userEvent.setup();
+  const { calls, status } = serve();
+  const { unmount } = await renderWithApp(<KeeperSettings />);
+  const tidies = await screen.findByRole("switch", { name: "Прибирать записи" });
+  expect(tidies).not.toBeChecked();
+  await user.click(tidies);
+  await waitFor(() => expect(calls).toContainEqual({ path: "/maintenance", body: { tidies: true } }));
+  unmount();
+  status.executors.linker.available = false;
+  await renderWithApp(<KeeperSettings />);
+  expect(await screen.findByRole("switch", { name: "Исправлять опечатки" })).toBeInTheDocument();
+  expect(screen.queryByRole("switch", { name: "Прибирать записи" })).toBeNull();
 });
 
 test("проверка другой моделью выключена по умолчанию; включение открывает выбор второй модели", async () => {
