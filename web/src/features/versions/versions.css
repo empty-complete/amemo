@@ -339,7 +339,7 @@
 .join__body > * + * {
   margin-top: 1.25rem;
 }
-.join > :is(.join__choice, .diff) {
+.join > .join__choice {
   margin-top: 1.25rem;
 }
 .join__text {

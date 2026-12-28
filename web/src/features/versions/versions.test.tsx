@@ -773,7 +773,12 @@ test("a server of 0.1.0a19: the places stand by their names, a text of one's own
             both_allowed: false,
           },
         ],
-        result: { payload: {}, changes: [], digest: "sha256:r", open: 3 },
+        result: {
+          payload: {},
+          changes: [{ field: "tags", from: null, to: "повторный разбор" }],
+          digest: "sha256:r",
+          open: 3,
+        },
         status: "draft",
         exposes: { chats: [], catalyst: false },
       }),
@@ -782,7 +787,10 @@ test("a server of 0.1.0a19: the places stand by their names, a text of one's own
   await renderWithApp(merge());
   const group = (name: RegExp) => within(screen.getByRole("radiogroup", { name }));
   await screen.findAllByRole("radiogroup");
-  expect(group(/RU · строка 2$/).getByRole("radio", { name: V.merge.text })).toBeInTheDocument();
+  const body = within(screen.getByRole("radiogroup", { name: V.merge.what }));
+  expect(body.getByRole("radio", { name: V.merge.text })).toBeInTheDocument();
+  expect(screen.queryByText(/RU · строка/)).toBeNull();
+  expect(screen.queryByText("повторный разбор")).toBeNull();
   expect(group(/Цена$/).queryByRole("radio", { name: V.merge.text })).toBeNull();
   // a value of the bibliography is read as words, not as it lies in the record
   const year = screen.getByRole("radio", { name: /^Анна\. 2022/ });

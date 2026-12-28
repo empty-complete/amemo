@@ -5,7 +5,6 @@ import { Button } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import type { VersionPlace } from "../../api/queries/versions";
 import { Tip } from "../../ui/IconButton";
-import { Icon } from "../../ui/icons";
 import { type LangString, pickText, slotOf } from "../../ui/lang";
 import { moveMode } from "../../ui/motion/effects";
 import { MOD } from "../../ui/platform";
@@ -21,8 +20,7 @@ import { Failed } from "../record/Failed";
 import { Frame } from "../record/Frame";
 import { wikiTarget } from "../record/ref";
 import { kindLabel } from "../records/RecordLinks";
-import { DiffFields, Words } from "../review/DiffFields";
-import { fromServiceChanges } from "../review/diff";
+import { Words } from "../review/DiffFields";
 import { say } from "../write/submitQueue";
 import { longTitle } from "../write/title";
 import { Exposure } from "./Exposure";
@@ -204,12 +202,12 @@ function Taken({
 function useCaption() {
   const { t } = useTranslation();
   return (x: VersionPlace) => {
+    if (x.field === "body" || x.field === "description") return undefined;
     const field =
       x.field === "bib"
         ? t(`docs.field.${fieldKey(x.slot ?? "", "")}`, { defaultValue: x.slot ?? "" })
         : t(`review.field.${x.field}`, { defaultValue: x.field });
-    const line = x.part != null ? t("versions.merge.line", { part: x.part }) : null;
-    return [field, x.name, x.lang?.toUpperCase(), line].filter(Boolean).join(" · ");
+    return [field, x.name, x.lang?.toUpperCase()].filter(Boolean).join(" · ");
   };
 }
 
@@ -244,16 +242,11 @@ function Rows({
       onPick={(take, text) => pick(x, take, text)}
     />
   );
-  // a server of 0.1.0a19 does not lay the texts out: their places stand under one another, and what changed with the rest
+  // a server of 0.1.0a19 does not lay the texts out: their places stand under one another
   const texts = p.texts ? laidOut(p, lang) : [];
   const drawn = new Set(texts.flatMap((x) => x.pieces.map((y) => y.place?.id)));
   const rest = p.places.filter((x) => !drawn.has(x.id));
   const above = (x: VersionPlace) => ABOVE.includes(x.field);
-  const slot = slotOf(p.result.payload.label as LangString | undefined, lang);
-  const changes = p.result.changes.filter((c) => {
-    if (p.texts && (c.field === "body" || c.field === "description")) return false;
-    return !(c.field === "label" && c.slot === slot);
-  });
   const two = ownDescription(p.result.payload);
   return (
     <>
@@ -288,7 +281,6 @@ function Rows({
         </div>
       ))}
       {rest.filter((x) => !above(x)).map((x) => choice(x, captionOf(x)))}
-      {changes.length > 0 && <DiffFields changes={fromServiceChanges(changes)} />}
     </>
   );
 }
@@ -305,7 +297,7 @@ function Line({ join, words, onNext }: { join: Join; words?: string; onNext: () 
         <span className="meta__part">
           <Button className="smallbtn" onPress={onNext}>
             <span>{t("versions.merge.left", { count: left })}</span>
-            <Icon name="down" size={14} />
+            <span aria-hidden="true">↓</span>
           </Button>
         </span>
       )}
