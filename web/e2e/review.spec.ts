@@ -109,6 +109,24 @@ test("the long name of one document cuts neither value on the line", async ({ pa
   expect(Math.max(...beyond)).toBeLessThanOrEqual(1);
 });
 
+test("a long title gives way to the value and the document beside it", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("./news?needs=two_values");
+  const title = page.locator(".need-fact:not([data-as]) > [data-name]");
+  await expect(title).toHaveCount(1);
+  await title.evaluate((el) => {
+    el.textContent = `15 м/с – ${"Когда останавливать кабины ".repeat(6)}`;
+  });
+  const fact = page.locator('.need-fact[data-as="value"]');
+  const beyond = await fact.evaluate((el) => {
+    const value = el.querySelector(":scope > [data-name]");
+    return (value?.getBoundingClientRect().right ?? 0) - el.getBoundingClientRect().right;
+  });
+  expect(beyond).toBeLessThanOrEqual(1);
+  expect((await fact.locator(".news-cite").boundingBox())?.width).toBeGreaterThanOrEqual(44);
+  expect(await title.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+});
+
 test("a long quote is read whole, and the link to its document stands whole under it", async ({ page }) => {
   const words = "Кабины моет щёточная установка нижней станции. ".repeat(6).trim();
   for (const width of [390, 1024, 1440]) {

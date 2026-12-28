@@ -468,6 +468,11 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   .need-facts:has(:nth-last-child(2) > .news-cite):has(:last-child > .news-cite) > .need-fact {
     max-width: 50%;
   }
+  /* beside a value with its document the plain title gives way */
+  .need-facts:has(> .need-fact:not([data-as])) > .need-fact[data-as="value"]:has(.news-cite) {
+    flex-shrink: 0;
+    max-width: 50%;
+  }
 }
 @container news (width < 60rem) {
   .need-facts {
