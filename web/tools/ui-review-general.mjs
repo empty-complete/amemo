@@ -241,7 +241,7 @@ export default ({ t, open, openPlace, shot, phone, base }) => {
       if (name.endsWith("-ask")) await page.getByRole("menuitem").click();
     }
     if (!name.startsWith("general-model")) return;
-    await button(rows, "speech.add").click();
+    await button(page.locator(".setwin"), "speech.add").click();
     const modal = page.getByRole("dialog", { name: t("speech.custom"), exact: true });
     const field = modal.getByRole("textbox");
     await field.waitFor();

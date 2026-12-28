@@ -55,6 +55,13 @@ const offGrid = (sheet: Locator, finished: boolean) =>
       if (lines(x) > 1) say(x, `${lines(x)} lines`);
 
     const edge = box(page).right;
+    // On a page with «…» the buttons and fields end one cell before the edge, beside the menu column.
+    const tail = page.querySelector(".setitem:has(.setitem__act > .button) .setitem__menu");
+    const beside = tail && box(tail).width > 0 && (box(page).width >= 480 || tail.closest("[data-short]"));
+    const controlEdge =
+      beside && tail.parentElement
+        ? box(tail).left - Number.parseFloat(getComputedStyle(tail.parentElement).columnGap)
+        : edge;
     for (const row of all(page, ".setgroup__rows > .settings__row, .setlist > li")) {
       if (!near(box(row).right, edge)) say(row, `the row ends at ${box(row).right}, not ${edge}`);
       if (!strict) continue;
@@ -67,7 +74,8 @@ const offGrid = (sheet: Locator, finished: boolean) =>
         if (box(cell).width && !near(box(cell).right, edge))
           say(row, `the last cell ends at ${box(cell).right}, not ${edge}`);
       for (const last of all(row, ".settings__ctl > :last-child:not([aria-haspopup])"))
-        if (!near(box(last).right, edge)) say(row, `the control ends at ${box(last).right}, not ${edge}`);
+        if (!near(box(last).right, controlEdge))
+          say(row, `the control ends at ${box(last).right}, not ${controlEdge}`);
       for (const x of all(row, ".infotip__btn")) {
         const ring = box(x.querySelector(".roundsign") ?? x);
         const target = box(x);
@@ -137,7 +145,7 @@ test("a column stays where it is when a row, a button or the last «…» goes",
     await page.setViewportSize(size);
     const sheet = await openPlace(page, "general");
     await loaded(sheet);
-    // a list as Row.tsx draws it: the present pages of the sample have none with both buttons and «…»
+    // a list as Row.tsx draws it on a page that did not have «…»
     const list = await sheet.locator(".setview__rows").evaluateHandle((rows) => {
       const ul = document.createElement("ul");
       ul.className = "setlist";

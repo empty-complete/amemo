@@ -259,15 +259,12 @@ function Models({ state: s }: { state: SpeechSettings }) {
             />
           );
         })}
-        <Item
-          name={t("speech.custom")}
-          action={
-            <Button size="sm" variant="outline" isDisabled={blocked} onPress={() => setCustom(true)}>
-              {t("speech.add")}
-            </Button>
-          }
-        />
       </ul>
+      <Row label={t("speech.custom")}>
+        <Button size="sm" variant="outline" isDisabled={blocked} onPress={() => setCustom(true)}>
+          {t("speech.add")}
+        </Button>
+      </Row>
       <Leaving>
         {ask && (
           <RemoveWindow
