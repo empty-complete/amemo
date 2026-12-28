@@ -273,6 +273,8 @@ _AUTHOR_SQL = ("CASE WHEN w.writer = %(author_owner)s::text THEN 'mine' WHEN lef
                f"CASE WHEN coalesce(w.role = 'catalyst', w.writer = '{KEEPER_AGENT}' OR starts_with(w.writer, "
                f"'{KEEPER_THERE}')) THEN 'keeper' ELSE 'agents' END "
                "ELSE 'others' END")
+# the program of the text w without the member its name carries on a server (identity.at_home): one choice in a filter
+_PROGRAM_SQL = "substring(w.writer from '^(model:.*?)[.][a-z]')"
 
 
 def scope_condition(conn, table: str, record: str, scope, owner: str | None,
@@ -296,7 +298,7 @@ def scope_condition(conn, table: str, record: str, scope, owner: str | None,
         chosen.append(f"{_AUTHOR_SQL} = ANY(%(author_who)s::text[])")
     if names:
         params["author_names"] = names
-        chosen.append("w.writer = ANY(%(author_names)s::text[])")
+        chosen.append(f"w.writer = ANY(%(author_names)s::text[]) OR {_PROGRAM_SQL} = ANY(%(author_names)s::text[])")
     if chosen:
         from .catalyst import credits
         conditions.append(credits.text_sql(record, " OR ".join(chosen)))
