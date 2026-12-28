@@ -22,3 +22,11 @@ test("вся цитата через границу слова, начертан
   expect(root.querySelector("b mark")?.textContent).toBe("тем");
   expect(root.lastElementChild?.querySelector("mark")?.textContent).toBe("меняют трос.");
 });
+
+test("в строке таблицы подсвечиваются только слова в ячейках", () => {
+  const root = document.createElement("div");
+  root.innerHTML = "<table><tbody><tr>\n<td>Первое</td>\n<td>Второе</td>\n</tr></tbody></table>";
+  expect(markQuote(root, "Первое Второе")).not.toBeNull();
+  expect(root.querySelectorAll("td > mark")).toHaveLength(2);
+  expect(root.querySelector("tr > mark")).toBeNull();
+});

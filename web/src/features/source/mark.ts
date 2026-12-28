@@ -61,7 +61,7 @@ export function markQuote(root: HTMLElement, quote: string): HTMLElement | null 
   let first: HTMLElement | null = null;
   for (let i = start.span; i <= end.span; i++) {
     const node = nodes[i];
-    if (!node) continue;
+    if (!node?.data.trim()) continue;
     const range = document.createRange();
     range.setStart(node, i === start.span ? start.offset : 0);
     range.setEnd(node, i === end.span ? end.offset : node.length);
