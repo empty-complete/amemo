@@ -11633,6 +11633,10 @@ export interface components {
             key?: Record<string, never>;
             refuted?: {
                 value: null | components["schemas"]["NeedValue"];
+                /** @description The value of the document, only where it is certain: right writes a new version of the record with it. null — right puts the record away */
+                says: null | components["schemas"]["NeedValue"];
+                /** @description Without says: the sentence of the record that the document contradicts, as it is written there; null — it cannot be told which */
+                claim: string | null;
             };
             two_values?: {
                 property: components["schemas"]["NeedNamed"];

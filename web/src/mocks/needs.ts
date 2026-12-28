@@ -101,7 +101,7 @@ const CASES: { [K in NeedKind]: Sample<K> } = {
     crystal: MAIN,
     refs: [record("Высота опоры", 201)],
     place: place(3, "высота опоры 4 от плиты до башмака составляет 14 м"),
-    values: { value: measure(12, "m") },
+    values: { value: measure(12, "m"), says: measure(14, "m"), claim: null },
   },
   two_values: {
     crystal: MAIN,
@@ -260,9 +260,9 @@ function crowd(): Need[] {
     group(files.map((file, n) => ({ ...need("file", n), values: { file, path: `D:\\Загрузки\\${file}` } }))),
     need("refuted"),
     {
-      ...need("refuted", 1, "Диаметр каната"),
-      place: place(7, "несущий канат диаметром 48 мм"),
-      values: { value: measure(42, "mm") },
+      ...need("refuted", 1, "Уход за кабинами"),
+      place: place(33, "кабины моет щёточная установка нижней станции"),
+      values: { value: null, says: null, claim: "Кабины моют вручную раз в неделю." },
     },
     pair("Ветер для остановки", [12, 15], "m/s", 0),
     pair("Длина пролёта", [186, 188], "m", 1),

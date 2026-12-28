@@ -28,11 +28,11 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from . import (asks, authorship, autobackup, binding, canon, cards, crystals, file_requests, identity, keyfile, keys,
-               lang, legacy_entities, lookup, news, oauth, person_keys, private, records, review, review_batch, sync,
-               tags, team_kinds, verbatim, visibility, vocab)
+               lang, legacy_entities, lookup, news, oauth, person_keys, private, records, review, review_batch, rights,
+               sync, tags, team_kinds, verbatim, visibility, vocab)
 from .catalyst import credits
 from .catalyst.dispatch import Refused
-from .check import level3
+from .check import level3, said
 from .ids import uuid7
 
 GROUP = 4                                   # so many rows of one group and more are one row
@@ -390,17 +390,28 @@ def _named(call: Call, scheme: str, code: str, crystal: uuid.UUID) -> dict:
 
 
 def _refuted(call: Call) -> list[Row]:
+    """A record its document contradicts. says — the value of the document, only where it is certain (check.said) and
+    the record may be written: the right answer writes it. Else null, and claim is the sentence of the record that is
+    contradicted: the right answer puts the record away. An edit that waits would be lost under a new text."""
     items = [i for i, _ in _own_texts(call, _asked(call, "refuted"))]
+    waits = {i.record for kind in ("edit", "import", "versions") for i, _ in _asked(call, kind)}
+    writable = rights.writable()                # None — the person, who writes everywhere here
     proofs = dict(call.conn.execute("SELECT id::text, place FROM verification WHERE id::text = ANY(%s)",
                                     ([str(i.details.get("verification")) for i in items],)).fetchall())
     sources = lookup.revisions_sources(call.conn, "atom", [i.revision for i in items])
     out = []
     for i in items:
         proof, values = proofs.get(str(i.details.get("verification"))) or {}, _values(i.payload)
+        quote, may = proof.get("quote"), i.record not in waits and (writable is None or i.crystal in writable)
+        found = said.correction(i.payload, quote) if may else None
         out.append(Row("refuted", str(i.id), i.at, crystal=_crystal(call, i.crystal), refs=[_ref(i.record, i.payload)],
-                       values={"value": _value(values[0]) if len(values) == 1 else None},
-                       place=_place(call, sources[i.revision], proof.get("source"), proof.get("quote")),
-                       held={"items": [i.id], "records": [i.record]}))
+                       values={"value": _value(values[0]) if len(values) == 1 else None,
+                               "says": _value(found.value) if found else None,
+                               "claim": None if found else _cut(said.claim(i.payload, quote), QUOTE)},
+                       place=_place(call, sources[i.revision], proof.get("source"), quote),
+                       stamp=_stamp(found.value["amount"]) if found else None,
+                       held={"items": [i.id], "records": [i.record], "revision": i.revision,
+                             "text": found.payload if found else None}))
     return out
 
 
@@ -1115,6 +1126,27 @@ def _resolve(call: Call, rows: list[Row], choice: str) -> list[dict]:
     return _decide(call, rows, act)
 
 
+def _correct(call: Call, rows: list[Row], choice: str) -> list[dict]:
+    """The document contradicts a record. With its value known the right answer writes a new version of the record with
+    it, checked by the person; the value and the text are those of the row that was shown."""
+    if not _two(choice) or rows[0].held["text"] is None:
+        return _resolve(call, rows, choice)
+
+    def act(row: Row, _when) -> None:
+        conn, [item], [record], shown = call.conn, row.held["items"], row.held["records"], row.held["revision"]
+        if conn.execute("SELECT 1 FROM review_item i JOIN atom_current c ON c.atom_id = i.record_id WHERE i.id = %s "
+                        "AND i.state = ANY(%s) AND c.id = %s", (item, list(review.OPEN), shown)).fetchone() is None:
+            raise review.ReviewError("the record changed since", code="stale")
+        body = legacy_entities.as_atom_payload(verbatim.overlay(conn, "atom", shown, row.held["text"]))
+        records.commit(conn, [records.Item("atom", body, record, checkpoint=True)], agent=call.agent,
+                       reason="the value of its document")
+        at = max(datetime.now(timezone.utc), records._lock(conn, "atom", record))
+        records.set_status_locked(conn, "atom", record, "verified", agent=call.agent, reason="review:semantic_doubt",
+                                  at=at)
+        review.close_stale(conn, "atom", record, at=at)
+    return _decide(call, rows, act)
+
+
 def _depart(call: Call, rows: list[Row], choice: str) -> list[dict]:
     """A deviation: «Согласиться» replaces the decision. team_kinds.supersede leaves out a decision it has replaced
     once before (after «Вернуть»), and here the person says it again: such a one is replaced here."""
@@ -1527,7 +1559,7 @@ CASES: dict[str, Case] = {
     "folder": Case(_folder, answer=_trust),
     "file": Case(_file, answer=_give),
     "key": Case(_key, later=MONTH, for_good=True),
-    "refuted": Case(_refuted, "both", _resolve),
+    "refuted": Case(_refuted, "both", _correct),
     "two_values": Case(_two_values, "both", _choose),
     "edit": Case(_edit, "both", _resolve),
     "deviation": Case(_deviation, "both", _depart),

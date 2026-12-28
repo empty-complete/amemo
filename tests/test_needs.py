@@ -12,9 +12,9 @@ from psycopg.types.json import Jsonb
 
 import contract
 from amemo import (about, api, asks, authorship, autobackup, away, bundle, db, identity, merges, needs, records, review,
-                   sync)
+                   rights, sync)
 from amemo.agents import seen
-from amemo.catalyst import done
+from amemo.catalyst import credits, done
 from amemo.ids import uuid7
 from amemo.maintenance import runs
 from amemo.versions import actions
@@ -212,6 +212,20 @@ def refuted(kb, store, docs):
     return [made.records[0]["record_id"]]
 
 
+def contradicted(kb, record, quote: str) -> None:
+    """Catalyst found another value in the document of the record."""
+    review.resolve(kb, question(kb, record, "semantic"), "refuted", agent=KEEPER, confidence=0.9,
+                   place={"source": 0, "quote": quote})
+
+
+def corrected(kb, *_):
+    """The document names the value of the record, and nothing about it is open (check.said)."""
+    record = write(kb, body("Высота опоры", value("length", 12, "m"), body={"ru": "От плиты до башмака 12 м."}),
+                   status="verified")
+    contradicted(kb, record, "высота опоры 4 от плиты до башмака составляет 14 м")
+    return [record]
+
+
 def two_values(kb, *_):
     first = write(kb, body("Давление на стекло", value("pressure", 12, "kPa")), status="verified")
     second = write(kb, body("Давление по расчёту", value("pressure", 15, "kPa")), agent=BOT, status="needs_review")
@@ -320,6 +334,7 @@ def test_every_question_of_the_own_amemo_is_on_the_page(own, store, docs, monkey
     assert seen["count"] == len(seen["items"]) and [c["unread"] for c in seen["crystals"]] == [0]
     rows = {row["kind"]: row for row in seen["items"]}
     assert (rows["refuted"]["place"]["quote"], rows["refuted"]["values"]["value"]["amount"]) == ("w0 = 0,30 кПа", 0.3)
+    assert rows["refuted"]["values"]["says"] is None and rows["refuted"]["values"]["claim"]      # the same number
     assert [s["value"]["amount"] for s in rows["two_values"]["values"]["sides"]] == [12, 15]     # the older one first
     change = rows["edit"]["values"]
     assert (change["fields"], change["value"]["before"]["amount"], change["value"]["after"]["amount"]) == ([], 186, 188)
@@ -345,6 +360,8 @@ def standing(kb, ids) -> list[tuple]:
     ("folder", "right", [], False),
     ("refuted", "left", ["verified"], False),
     ("refuted", "right", ["rejected"], False),
+    ("corrected", "left", ["verified"], False),
+    ("corrected", "right", ["verified"], True),
     ("two_values", "right", ["deprecated", "verified"], False),
     ("two_values", "both", ["verified", "verified"], False),
     ("edit", "left", ["verified"], False),
@@ -356,7 +373,7 @@ def standing(kb, ids) -> list[tuple]:
     ("rule", "right", ["verified"], False)])
 def test_an_answer_does_what_it_says_and_comes_back_whole(own, store, docs, kind, choice, statuses, taken):
     kb = own().conn
-    ids = ASKED[kind](kb, store, docs)
+    ids = {**ASKED, "corrected": corrected}[kind](kb, store, docs)
     before, [row] = standing(kb, ids), page(own())["items"]
     undo = uuid.UUID(needs.answer(own(), row["key"], choice)["undo"])
     after = standing(kb, ids)
@@ -379,6 +396,41 @@ def test_an_answer_does_what_it_says_and_comes_back_whole(own, store, docs, kind
         assert old.value.code == "changed"
     assert needs.answer(own(), again["key"], choice)["undo"]                  # and it can be answered anew
     assert [s for s, _ in standing(kb, ids)] == statuses
+
+
+def test_the_value_of_the_document_is_written_into_a_text_of_the_person(own):
+    """A new version by the one who answers, in the words too; the former text and its writer come back whole."""
+    kb = own().conn
+    [record] = corrected(kb)
+    [row] = page(own())["items"]
+    values = row["values"]
+    assert (values["value"]["amount"], values["says"]["amount"], values["claim"]) == (12, 14, None)
+    undo = uuid.UUID(needs.answer(own(), row["key"], "right")["undo"])
+    revision, n, payload, _ = head(kb, record)
+    assert (n, payload["body"]["ru"], payload["label"]["ru"]) == (2, "От плиты до башмака 14 м.", "Высота опоры")
+    assert payload["content"]["values"] == [value("length", 14, "m")]
+    assert credits.revisions(kb, [revision])[str(revision)]["writer"] == PERSON
+    assert needs.undo(own(), undo) == {"undone": 1, "skipped": []}
+    assert head(kb, record)[2]["body"]["ru"] == "От плиты до башмака 12 м."
+
+
+def test_a_value_is_not_offered_where_it_would_not_be_written_or_would_hide_an_edit(own):
+    kb = own().conn
+    [record] = corrected(kb)
+    [row] = page(own())["items"]
+    main = uuid.UUID(row["crystal"]["id"])
+    with rights.using(kb, rights.Rights(("codex",), frozenset({main}), frozenset())):       # it only reads here
+        [narrow] = needs._rows(own(), "refuted")
+        with pytest.raises(needs.NeedError) as e:
+            needs.answer(own(), row["key"], "right")
+    assert (narrow.values["says"], narrow.values["claim"]) == (None, "От плиты до башмака 12 м.")
+    assert (e.value.code, head(kb, record)[1]) == ("changed", 1)
+    question(kb, record, "edit", text={"label": {"ru": "Высота опоры 4"}})
+    [again] = [r for r in page(own())["items"] if r["kind"] == "refuted"]
+    assert (again["values"]["says"], again["key"]) == (None, narrow.key)
+    with pytest.raises(needs.NeedError) as e:                # a window that still shows two values
+        needs.answer(own(), row["key"], "right")
+    assert (e.value.code, head(kb, record)[3]) == ("changed", "verified")
 
 
 def test_a_record_put_into_the_queue_by_hand_is_a_question_and_a_sample_is_not(own):
