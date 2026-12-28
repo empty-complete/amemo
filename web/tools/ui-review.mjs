@@ -5106,6 +5106,32 @@ const scenes = {
     await recordRow(page, t("page.separate"));
     await shot(page, "47-merged-retired", { word: await box(word) });
   },
+  async "49-news-known"(page) {
+    await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }] });
+    const { rows } = await newsScene(page, "known");
+    const row = rows[0];
+    const id = row.key.split(":").at(-1);
+    row.crystal = { id: teamId(0), name: NAMES[0] };
+    const ask = {
+      ...row.values,
+      id,
+      name: row.who.name,
+      uid: "0193b7c2-0000-7000-8000-00000000a002",
+      created_at: row.at,
+      link: null,
+      no_address: false,
+      role: "reader",
+    };
+    await page.route("**/api/v1/crystals/*/team/asks", (route) => json(route, { asks: [ask] }));
+    await open(page, "/ui/news");
+    await page.locator(".need-actions button").click();
+    const ids = page.locator(".teamsec__item[data-need] .teamdlg__id");
+    await ids.nth(1).waitFor();
+    await atWidths(page, phone, async (s) => {
+      await ids.first().scrollIntoViewIfNeeded();
+      await shot(page, "49-news-known" + s);
+    });
+  },
   async "49-news-access"(page) {
     const { rows } = await newsScene(page, "signin");
     const { id, host } = rows[0].values;

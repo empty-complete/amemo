@@ -15,6 +15,7 @@ import type { components } from "../../api/schema";
 import { dayText } from "../../ui/format";
 import { Select } from "../../ui/Select";
 import { told } from "../news/state";
+import { shownId } from "../settings/identity/api";
 import { useProfileName } from "../settings/profile";
 import { Confirm } from "./Confirm";
 import { roleName, teamError } from "./words";
@@ -406,16 +407,16 @@ export function TeamAsks({ place }: { place: TeamPlace }) {
                 {ask.known === "author" && !ask.proven && (
                   <span className="teamrow__meta">{t("team.asks.claims", { count: ask.records ?? 0 })}</span>
                 )}
-                {ask.known && (
-                  <span className="teamrow__meta">
-                    {t("news.author", { records: t("news.records", { count: ask.records ?? 0 }) })}
-                    {" · "}
-                    {ask.accepted_id || t("news.noId")}
+                {ask.person_id && (
+                  <span className="teamrow__meta teamdlg__id">
+                    {t("news.asks")} · {shownId(ask.person_id) || ask.person_id}
                   </span>
                 )}
-                {ask.person_id && (
-                  <span className="teamrow__meta">
-                    {t("news.asks")} · {ask.person_id}
+                {ask.known && (
+                  <span className="teamrow__meta teamdlg__id">
+                    {t("news.author", { records: t("news.records", { count: ask.records ?? 0 }) })}
+                    {" · "}
+                    {shownId(ask.accepted_id) || ask.accepted_id || t("news.noId")}
                   </span>
                 )}
                 {ask.note && <span className="teamrow__meta">{ask.note}</span>}

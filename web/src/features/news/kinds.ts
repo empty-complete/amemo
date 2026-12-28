@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 import type { components } from "../../api/schema";
 import { agentName, dayText, formatTime, formatValue, usd } from "../../ui/format";
+import { shownId } from "../settings/identity/api";
 import "./i18n/load";
 
 export type S = components["schemas"];
@@ -18,7 +19,11 @@ export const titleOf = (row: Need, n = 0) => row.refs[n]?.title || row.refs[n]?.
 export const groupOf = (row: Need) => row.items.length > 0;
 export const whoOf = (row: Need, lang: string) =>
   row.who?.name || row.who?.client || agentName(row.who?.agent, lang);
-export const shortId = (id?: string | null) => (id ? `${id.slice(0, 4)} ${id.slice(4, 8)}`.trim() : "");
+export const shortId = (id?: string | null) => {
+  const name = shownId(id) || id || "";
+  const chars = name.replaceAll("-", "");
+  return (chars.slice(0, 4) + " " + chars.slice(4, 8)).trim();
+};
 export const cut = (text: string) =>
   text.length <= 60 ? text : `${text.slice(0, 60).replace(/\s+\S*$/, "")}…`;
 export const together = (text: string) =>

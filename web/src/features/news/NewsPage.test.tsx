@@ -5,8 +5,9 @@ import { autobackupMock } from "../../mocks/autobackup";
 import { NEED_KINDS, needsMock } from "../../mocks/needs";
 import { rightsMock } from "../../mocks/rights";
 import { renderWithApp } from "../../test/render";
+import { Done } from "./Done";
 import { HOLD, useGuard } from "./guard";
-import { choice, describe, type Need } from "./kinds";
+import { choice, describe, type Need, shortId } from "./kinds";
 import { NewsPage } from "./NewsPage";
 import { openItems, reconcile, Visit } from "./state";
 
@@ -22,6 +23,20 @@ test.each(NEED_KINDS)("%s has a question and only the intended links", (kind) =>
   expect(view.buttons.length).toBeGreaterThan(0);
   if (kind === "rule") expect(choice(row, "left")).toBe("right");
   if (kind === "tidy") expect(view.question).toBe("12 записей сплошным текстом");
+});
+
+test("the two short groups match the id in settings", () => {
+  expect(shortId("A".repeat(43))).toBe("2222 2222");
+});
+
+test("a document without a certain value quotes the claim and never invents a second number", () => {
+  needsMock.show("refuted");
+  const row = needsMock.rows[0] as Need;
+  const claim = "Начало смены в семь";
+  const view = describe({ ...row, values: { ...row.values, says: null, claim } }, i18n.t, "ru");
+  expect(view.question).toContain(claim);
+  expect(view.buttons.map((b) => b.label)).toEqual(["Оставить", "Убрать запись"]);
+  expect(view.facts[0]?.place).toEqual(row.place);
 });
 
 test("questions answered together can be undone separately, an earlier choice stands", () => {
@@ -162,6 +177,32 @@ test.each(["Прибрать", "Не надо"])("the offer about old walls leav
   await renderWithApp(<NewsPage />);
   await user.click(await screen.findByRole("button", { name: new RegExp("^" + label + ",") }));
   await waitFor(() => expect(needsMock.gone.size).toBe(1));
+  expect(screen.queryByRole("button", { name: "Отменить" })).toBeNull();
+});
+
+test("tidied records have a way back and the comparison groups stay out", async () => {
+  needsMock.show("usual");
+  const user = userEvent.setup();
+  const visit = new Visit();
+  const day = needsMock.done.find((item) => item.group === "tidied")?.day;
+  visit.open.add("done");
+  visit.open.add(day + "/tidied");
+  await renderWithApp(<Done visit={visit} fresh={1} />);
+  const name = await screen.findByText("Порядок осмотра дороги весной");
+  const row = within(name.closest("li") as HTMLElement);
+  expect(screen.getAllByRole("button", { name: /^Прибрал записи/ })).toHaveLength(1);
+  expect(screen.queryByText(/Сравнил с документами|Не нашёл подтверждения/)).toBeNull();
+  await user.click(row.getByRole("button", { name: "Вернуть" }));
+  expect(await row.findByRole("button", { name: "Отменить" })).toBeVisible();
+  expect(needsMock.doneSeen).toBe(true);
+});
+
+test("a successful backup replaces the question with the time and needs no undo", async () => {
+  needsMock.show("backup");
+  const user = userEvent.setup();
+  await renderWithApp(<NewsPage />);
+  await user.click(await screen.findByRole("button", { name: /^Повторить,/ }));
+  expect(await screen.findByText("Бэкап сделан", {}, { timeout: 4000 })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Отменить" })).toBeNull();
 });
 

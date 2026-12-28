@@ -131,6 +131,7 @@ const SECONDS = {
   "46-record-merge": 5,
   "47-merged-bar": 4,
   "49-news-access": 3,
+  "49-news-known": 3,
   "50-tag-settings": 15,
   "48-capture-same-name": 4,
   "50-news-record": 4,
