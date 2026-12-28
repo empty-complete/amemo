@@ -49,7 +49,8 @@ type Meta = {
   family?: Family;
   /** Папка новой записи («» — корень); без неё — «куда класть новые записи» из настроек. */
   folder?: string;
-} & Pick<Pending, "key" | "now" | "taken" | "toast" | "onSend" | "onDone" | "onIssues" | "onUndo">;
+} & Pick<Pending, "record" | "key" | "now" | "taken" | "toast"> &
+  Pick<Pending, "run" | "onSend" | "onDone" | "onIssues" | "onUndo">;
 
 /** Записать пакет с окном отмены; по успеху — перечитать всё, что могло измениться, и заменить временный атом. crystal:
  * where new records go (useCrystal, writeId). */

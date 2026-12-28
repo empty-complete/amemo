@@ -18,7 +18,17 @@ import { readRecord } from "./afterOwnSaves";
 import { authorOf, draftMark, dropDraft, EDIT, keysOf, loadDraft, refOf, saveDraft } from "./drafts";
 import { HAND } from "./hands";
 import { pack, pastedIn, storedTags } from "./pack";
-import { type Draft, type FieldIssues, issuesToFields, type Proposal, type Template } from "./proposal";
+import {
+  type Draft,
+  type FieldIssues,
+  issuesToFields,
+  type Proposal,
+  type Template,
+  tieLinks,
+  typedBeside,
+  withoutBeside,
+  withSummary,
+} from "./proposal";
 import {
   asRead,
   differs,
@@ -35,7 +45,9 @@ import {
   whyNot,
 } from "./session";
 import { failed, lands, noAnswer, post, say, wayOf } from "./submitQueue";
+import { settleLinks, untie } from "./ties";
 import { submitBatch, WRITTEN } from "./useSubmit";
+import { factProposals } from "./valueText";
 import { within } from "./within";
 
 type CheckIssue = components["schemas"]["CheckIssue"];
@@ -243,17 +255,18 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
       if (!pages.has(ref)) failed(notSaved(text.label, why ?? message), leadTo(ref));
       return end("kept");
     };
-    const written = (answer: Submitted, over?: number) => {
-      const made = madeOf(answer);
+    const written = (answer: Submitted, over?: number, alone = false) => {
+      const made = alone ? undefined : madeOf(answer);
       const hid = answer.warnings?.some((w) => w.code === "private_removed") || undefined;
       const gone = { sent: undefined, silent: undefined };
       note(key, was, { state: "written", written: made?.revision_id, over, hid, ...gone });
       tell("written");
+      const links = typedBeside(text) ? settleLinks(qc, ref, text, alone) : undefined;
       // kept beside another's text («Ждёт решения»): the record will not have it, and says so by itself
       if (made?.review_state === "pending") return settle(key, ANY);
       // the text goes once the record that has it is here, not with the answer: the page shows no older one
-      void readRecord(qc, ref).then(
-        (saved) => settle(key, made?.same ? ANY : saved),
+      void Promise.all([readRecord(qc, ref), links]).then(
+        ([saved]) => settle(key, made?.same || alone ? ANY : saved),
         () => undefined,
       );
     };
@@ -323,16 +336,60 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
       const { forms, labels } = found;
       const base = found.start.payload;
       const formOf = (kind: string) => forms.find((x) => x.code === kind);
-      if (!differs(text, base, formOf, (to) => to in labels)) {
+      const named = (to: string) => to in labels;
+      if (!differs(text, base, formOf, named)) {
         dropDraft(key, draftMark(key));
         return end("gone");
       }
-      const around = { forms, recordId: ref, base, stored: storedTags(base), labels };
-      const packed = await within(
-        pack(qc, text, () => text, around),
-        ASK_MS,
-        null,
-      );
+      const name = known.name ?? (othersSee(qc, was.crystal) || undefined);
+      const common = {
+        key: keyOf(was),
+        now,
+        toast: savedWords(text.label, { seen: name, here: pages.has(ref) }),
+        taken,
+      };
+      /** «Отменить»: the text lies aside, and «Вернуть» sends it as before. */
+      const undone = (send: () => void) => () => {
+        const other = loadDraft(key)?.session;
+        const back = other && sameText(other, was) ? setAside(key, draftMark(key), "undone") : null;
+        tell("undone");
+        if (!back) return;
+        say(ref, i18n.t("session.undone"), i18n.t("session.back"), () => {
+          if (back()) send();
+        });
+      };
+      const home = homeOf(qc, ref, was.crystal);
+      const facts = factProposals(ref, text.facts, i18n.language);
+      if (!differs(withoutBeside(text), base, formOf, named)) {
+        // links and values of the thing make no version of the record
+        const links = tieLinks(ref, text.ties);
+        const send = (): string =>
+          submitBatch(
+            qc,
+            null,
+            { proposals: facts, links },
+            {
+              ...common,
+              label: text.label,
+              what: text.kind,
+              kind: text.kind,
+              about: [],
+              record: id,
+              run: async (keepalive) => {
+                const batch = { proposals: facts, links, ...(home ? { crystal: home } : {}) };
+                if (links.length || facts.length) await post(withSummary(batch), keyOf(was), keepalive);
+                await untie(text, keepalive);
+              },
+              onDone: (answer) => written(answer, found.start.n, true),
+              onIssues: (_, message, e) =>
+                mute(e) ? unanswered(e) : refused(e instanceof ApiError ? e.issues : [], message),
+              onUndo: undone(send),
+            },
+          );
+        return taken() ? end("gone") : send();
+      }
+      const place = { forms, recordId: ref, base, stored: storedTags(base), labels };
+      const packed = await within(pack(qc, text, () => text, place), ASK_MS, null);
       if (!there()) return end("gone");
       if (!packed) return unanswered();
       const { draft, form, proposal, sent, meta } = packed;
@@ -348,30 +405,23 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
       if (published()) return end("kept"); // the record was read just now
       if ("ask" in joined) return apart(joined.ask, null);
       const going: Proposal = { ...proposal, ...joined.go };
-      const name = known.name ?? (othersSee(qc, was.crystal) || undefined);
       const send = (): string =>
         submitBatch(
           qc,
           null,
-          { proposals: [going], links: sent, ...pastedIn(going.payload, draft) },
+          {
+            proposals: [going, ...facts],
+            links: sent,
+            ...pastedIn(going.payload, draft),
+            ...(facts.length && home ? { crystal: home } : {}),
+          },
           {
             ...meta,
-            key: keyOf(was),
-            now,
-            toast: savedWords(draft.label, { seen: name, here: pages.has(ref) }),
-            taken,
+            ...common,
             onSend: (body) => keep({ sent: { key: keyOf(was), body } }),
             onDone: (answer) => written(answer, going.base_revision),
             onIssues: (list, message, e) => (mute(e) ? unanswered(e) : refused(list, message, form)),
-            onUndo: () => {
-              const other = loadDraft(key)?.session;
-              const back = other && sameText(other, was) ? setAside(key, draftMark(key), "undone") : null;
-              tell("undone");
-              if (!back) return;
-              say(ref, i18n.t("session.undone"), i18n.t("session.back"), () => {
-                if (back()) send();
-              });
-            },
+            onUndo: undone(send),
           },
         );
       return taken() ? end("gone") : send();

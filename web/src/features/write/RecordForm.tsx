@@ -147,12 +147,21 @@ function SourceField({
   );
 }
 
+/** What a record has on its page besides its own fields. */
+export interface Parts {
+  /** The values of a thing: each is a record of its own. */
+  values?: ReactNode;
+  /** The ones no record says yet, under «Все поля». */
+  blanks?: ReactNode;
+  links?: ReactNode;
+}
+
 export function RecordForm({
   issues,
   body,
   kind,
   source,
-  links,
+  parts = {},
   wide,
   onWide,
   sourceView = (source) => source as unknown as SourceView,
@@ -167,7 +176,7 @@ export function RecordForm({
   kind: ReactNode;
   /** «Исходник». */
   source: ReactNode;
-  links?: ReactNode;
+  parts?: Parts;
   /** «Все поля» as the person left it; null: not pressed yet. A look at «Исходник» does not shut it. */
   wide: boolean | null;
   onWide: (open: boolean) => void;
@@ -200,7 +209,7 @@ export function RecordForm({
   const amiss =
     [...empty.map((r) => r.f), ...rest].some((f) => p.issues[f.key]) ||
     (!draft.sources.length && Object.keys(issues?.sources ?? {}).length > 0);
-  const open = wide ?? amiss;
+  const open = wide ?? (amiss || !!draft.facts?.length);
   const quoted = QUOTED.has(draft.kind);
   const setSources = (sources: DraftSource[]) => onChange({ ...draft, sources });
   const sourceWord = t("edit.add_source");
@@ -257,6 +266,7 @@ export function RecordForm({
           ))}
         </div>
       )}
+      {parts.values}
       {here.length > 0 && (
         <dl className="facts facts--edit">
           {here.map(({ f, name }) => (
@@ -266,6 +276,7 @@ export function RecordForm({
       )}
       <Unfold open={open} id={id}>
         <dl className="facts facts--edit facts--all">
+          {parts.blanks}
           {empty.map(({ f, name }) => (
             <FormRow key={f.key} p={p} f={f} name={name} />
           ))}
@@ -306,7 +317,7 @@ export function RecordForm({
         {open ? t("page.less") : t("page.all_fields")}
         <Icon name="down" size={14} className="turns" />
       </button>
-      {links}
+      {parts.links}
     </RowLook.Provider>
   );
 }

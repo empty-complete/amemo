@@ -1,7 +1,8 @@
 // The large value of a fact or a parameter is written as it is read, in one line: «6,5 м/с», «0…100 %», «не более
 // 0,5 м/с». What formatValue would say the same way is a number with its unit; anything else stays the words typed.
 import { formatValue, UNIT_CODES, unitLabel } from "../../ui/format";
-import type { Quantity } from "./proposal";
+import { langString } from "../../ui/lang";
+import type { Proposal, Quantity, TypedFact } from "./proposal";
 
 /** What a value says in words; all the rest of it (the property, its label, the condition) stays. */
 const SAID = ["amount", "lower_bound", "upper_bound", "value_text", "value_state", "unit"];
@@ -59,6 +60,20 @@ export function typedValue(text: string, was: Quantity, lang: string): Quantity 
   const own = !!unit && (unit === was.unit || /\d$/.test(words));
   return own ? { ...rest, value_text: words, unit } : { ...rest, value_text: typed };
 }
+
+/** The values typed on the page of a thing, each as a record of its own about it. */
+export const factProposals = (thing: string, facts: TypedFact[] = [], lang: string): Proposal[] =>
+  facts.map(({ property, label, value }) => ({
+    target: "atom",
+    record_id: null,
+    payload: {
+      kind: "parameter",
+      label: langString(`${label}: ${formatValue(value, lang)}`, lang),
+      about: [thing],
+      basis: "author",
+      content: { values: [{ ...value, property }] },
+    },
+  }));
 
 type Condition = { property: string; label?: unknown; value_text?: string | null };
 /** The condition one can type: the one a value has, when it is words and not a number. */

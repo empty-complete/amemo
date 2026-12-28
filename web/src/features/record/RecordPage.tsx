@@ -11,12 +11,15 @@ import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { wholeText } from "../../ui/textOf";
 import { RecordSyncBanner } from "../team/RecordSync";
+import { usePlaceAbout } from "../team-work/allowed";
 import { answerOf } from "../team-work/answer";
 import { VersionsView } from "../versions/lazy";
+import { Blanks } from "../write/Blanks";
 import { authorOf, editKeyOf, useWaiting } from "../write/drafts";
+import { arriveOwn } from "./arrival";
 import { useBeside } from "./Beside";
 import { cardOnly, ownService } from "./cardOnly";
-import { useValues } from "./Facts";
+import { useValues, ValueRows } from "./Facts";
 import { Failed } from "./Failed";
 import { Frame } from "./Frame";
 import { Groups } from "./Groups";
@@ -59,7 +62,8 @@ function Note({ view: saved }: { view: View }) {
   const writing = useWriting(saved, rights, lang);
   const { view, waiting, links, own } = writing;
   const context = useNoteContext(view, { lang, editing: writing.editing, over: writing.over });
-  const values = useValues(view, true);
+  const values = useValues(view, true, waiting.shown ? waiting.draft?.facts : undefined);
+  const takesValues = usePlaceAbout(view.crystal?.id)("parameter")?.id === view.crystal?.id;
   const target = useWikiTarget(wholeText(view.payload, lang), links, view.about);
   const { place, open, close } = useBeside<Place>();
   const { ref } = view;
@@ -175,7 +179,28 @@ function Note({ view: saved }: { view: View }) {
       }
     >
       {writing.writing ? (
-        writing.editor(meta, context.onTyped, (source) => open({ is: "source", source }))
+        writing.editor(
+          meta,
+          context.onTyped,
+          (source) => open({ is: "source", source }),
+          (typed) => ({
+            values: (
+              <ValueRows rows={values.rows.filter((r) => r.ref)} onOpen={(to) => arriveOwn(to, "value")} />
+            ),
+            blanks: takesValues && (
+              <Blanks blanks={values.blanks} draft={typed.draft} onChange={typed.change} />
+            ),
+            links: (
+              <Groups
+                view={view}
+                place={thing?.ref}
+                values={values.refs}
+                canTie={rights.writes && !out}
+                writing={typed}
+              />
+            ),
+          }),
+        )
       ) : (
         <>
           <RecordTitle view={view} id="rec-title" />
@@ -209,7 +234,13 @@ function Note({ view: saved }: { view: View }) {
               <CardPage view={saved} inNote onEditing={writing.onCardForm} />
             </Suspense>
           )}
-          <Groups view={view} place={thing?.ref} values={values.refs} canTie={may} />
+          <Groups
+            view={view}
+            place={thing?.ref}
+            values={values.refs}
+            canTie={may}
+            typed={waiting.shown ? waiting.draft : null}
+          />
         </>
       )}
     </Frame>

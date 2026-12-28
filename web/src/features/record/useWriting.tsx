@@ -26,6 +26,7 @@ import {
 import { type From, type Page, showPage } from "../write/land";
 import { type Draft, type FieldIssues, fromPayload, typedSlots, upgraded } from "../write/proposal";
 import { type Ending, RecordEditor } from "../write/RecordEditor";
+import type { Parts } from "../write/RecordForm";
 import { rest, rested, rouse, wake } from "../write/rest";
 import { asRead, setAside, takeUp, touch, typedOver } from "../write/session";
 import { failed, hush, landing, landSaves, packetOf, takeBack } from "../write/submitQueue";
@@ -33,6 +34,7 @@ import { within } from "../write/within";
 import { takeOwn } from "./arrival";
 import { DraftConflict } from "./DraftConflict";
 import type { Rights } from "./rights";
+import type { Writing } from "./Ties";
 import { useTurn } from "./turn";
 import { dropSaid, sourceView, useOverlay, useTyped } from "./typed";
 import { useOwnVersion } from "./useOwnVersion";
@@ -51,9 +53,10 @@ export function useWriting(saved: View, rights: Rights, lang: string) {
   const { team, person, shut, writer, serverPage } = rights;
   // «Своя версия» leads here with the editor open
   const [arrival] = useState(() => takeOwn(saved.ref));
+  const came = useRef(arrival);
   const place = usePagePlace().__TSR_key;
   // the tab was behind another one with its editor open (write/rest.ts)
-  const [editing, changeEditing] = useState(() => arrival || rested(place));
+  const [editing, changeEditing] = useState(() => !!arrival || rested(place));
   const templates = useQuery({ ...q.templates("atom", saved.crystal?.id), enabled: person });
   // what was typed is what one reads, from the first letter until the record has it: an old text without a word looked
   // as if nothing was saved. The open editor holds its text itself, and is counted from the stored one
@@ -157,7 +160,10 @@ export function useWriting(saved: View, rights: Rights, lang: string) {
     setMergeNow(false);
     setMends(!!draft && !asRead(draft));
     setFaults(draft?.session?.issues ?? null);
-    if (!editing) return;
+    if (!editing) {
+      came.current = null;
+      return;
+    }
     // it is typed here from now on, wherever it was before
     takeUp(editKey);
     rouse(editKey);
@@ -384,6 +390,7 @@ export function useWriting(saved: View, rights: Rights, lang: string) {
     under: ReactNode,
     onSelection: (value: string, from: number, to: number) => void,
     onSource: (source: View["sources"][number]) => void,
+    parts: (typed: Writing) => Parts,
   ) =>
     conflict ? (
       <>
@@ -407,6 +414,9 @@ export function useWriting(saved: View, rights: Rights, lang: string) {
                   ),
                   wiki: conflict.wiki,
                   links: conflict.links,
+                  ties: conflict.ties,
+                  untied: conflict.untied,
+                  facts: conflict.facts,
                   revision: saved.revision,
                 }
               : { ...conflict, revision: saved.revision };
@@ -443,6 +453,7 @@ export function useWriting(saved: View, rights: Rights, lang: string) {
         // the links may answer after the editor opened (an edit address, a restored draft): saving waits
         waitLabels={async () => knownLabels(await qc.ensureQueryData(q.links(view.ref)))}
         onBodySelection={onSelection}
+        parts={(typed, change) => parts({ draft: typed, change })}
         sourceView={(typed) => sourceView(typed, saved.sources)}
         onSource={onSource}
         recordId={view.ref}
@@ -452,6 +463,7 @@ export function useWriting(saved: View, rights: Rights, lang: string) {
         session={{
           of: typist(),
           start: from ?? undefined,
+          first: came.current ?? undefined,
           seen: waiting.seen,
           name: waiting.name,
           end: ending,

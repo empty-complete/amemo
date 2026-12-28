@@ -759,6 +759,8 @@
     "undone": "Undone",
     "removed": "Discarded",
     "back": "Bring back",
+    "unlinked": "Link removed",
+    "not_unlinked": "Link not removed",
     "failed_title": "Not saved: “{{title}}”. {{why}}",
     "kept_title": "What you typed is saved: “{{title}}”",
     "kept": "What you typed is saved: {{n}}",

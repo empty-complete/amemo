@@ -67,6 +67,14 @@ export interface Untied {
   id: string;
   ref: string;
 }
+/** A value of the thing typed on its page: it becomes a parameter, a record of its own about the thing. */
+export interface TypedFact {
+  property: string;
+  /** The name of the property. */
+  label: string;
+  raw: string;
+  value: Quantity;
+}
 export interface Draft {
   kind: string;
   target: "atom" | "entity";
@@ -101,6 +109,8 @@ export interface Draft {
   ties?: Tie[];
   /** A stored record: links of the base taken away on its page in this session. */
   untied?: Untied[];
+  /** Values of the thing that go with it as records of their own. */
+  facts?: TypedFact[];
   /** What was pasted into the text (pasted.ts): the places of these pieces go with the save. */
   pasted?: string[];
   /** A new record: the key of the draft this one was put beside (drafts.saveBeside); not sent. */
@@ -406,15 +416,29 @@ export function toProposal(
       Object.entries(d.links ?? {}).flatMap(([rel, refs]) =>
         refs.filter((dst) => dst !== src).map((dst) => ({ src, dst, rel })),
       ),
-      (d.ties ?? []).map(({ rel, incoming, other }) =>
-        incoming ? { src: other.ref, dst: src, rel } : { src, dst: other.ref, rel },
-      ),
+      tieLinks(src, d.ties),
     );
   // record_id в /submit — UUID записи без приставки atm:/ent: (контракт 4a)
   const recordId = opts.recordId ? opts.recordId.replace(/^(atm|ent):/, "") : null;
   const over = recordId && d.revision ? { base_revision: d.revision } : {};
   return { proposal: { target: "atom", payload, record_id: recordId, ...over }, links };
 }
+
+/** Something was typed on the page of a record that is no part of the record itself: a link, a value of the thing. */
+export const typedBeside = ({ ties, untied, facts }: Pick<Draft, "ties" | "untied" | "facts">) =>
+  !!ties?.length || !!untied?.length || !!facts?.length;
+export const withoutBeside = (d: Draft): Draft => ({
+  ...d,
+  ties: undefined,
+  untied: undefined,
+  facts: undefined,
+});
+
+/** The typed links of a record as the service takes them. */
+export const tieLinks = (src: string, ties: Tie[] = []): LinkProposal[] =>
+  ties.map(({ rel, incoming, other }) =>
+    incoming ? { src: other.ref, dst: src, rel } : { src, dst: other.ref, rel },
+  );
 
 /** Пояснение «простыми словами» ядро требует у каждого атома (шаблон has_label). Где человек его не дал —
  * заметка одной строкой, значение из карточки, — им становится заголовок: это и есть его слова.
@@ -455,6 +479,7 @@ export function saysNothingNew(
   const named = new Set(namedLinks(d.body).flatMap(wikiTitles).map(wikiKey));
   const picks = Object.entries(d.wiki ?? {}).filter(([label]) => named.has(label));
   const links = Object.entries(d.links ?? {}).flatMap(([rel, refs]) => refs.map((ref) => ({ rel, ref })));
+  if (typedBeside(d)) return false;
   if (!picks.every(([, ref]) => linked(ref)) || !links.every((l) => linked(l.ref, l.rel))) return false;
   const field = (d.values.tags as string[] | undefined) ?? [];
   const before = new Set([...field, ...storedBodies(was).flatMap(bodyTags)].map((x) => x.toLowerCase()));

@@ -22,6 +22,7 @@ import { MOD } from "../../ui/platform";
 import { RegionState } from "../../ui/RegionState";
 import { ownDescription, wholePieces, wholeText } from "../../ui/textOf";
 import { Window, WindowFoot } from "../../ui/Window";
+import type { Arrival } from "../record/arrival";
 import { afterTurn, sourceOpened } from "../record/turn";
 import { crossRef, PublishOffer } from "../team/PublishOffer";
 import { useAllowedKinds, useKindsOf } from "../team-work/allowed";
@@ -51,9 +52,10 @@ import {
   fieldsOf,
   issuesToFields,
   type Template,
+  typedBeside,
   wikiKey,
 } from "./proposal";
-import { RecordForm } from "./RecordForm";
+import { type Parts, RecordForm } from "./RecordForm";
 import { SameNameHint } from "./SameNameHint";
 import { SourcePicker } from "./SourcePicker";
 import { SourcesEditor } from "./SourcesEditor";
@@ -62,6 +64,7 @@ import { overlay, useSharedFields, withField } from "./sharedFields";
 import { sourceOf, withSource } from "./source";
 import { landsTogether } from "./submitQueue";
 import { poolSpelling, typedFirst } from "./tagPool";
+import { settleLinks } from "./ties";
 import { longTitle } from "./title";
 import { bodyTags } from "./tokens";
 import { useSubmit, WRITTEN } from "./useSubmit";
@@ -103,6 +106,8 @@ export interface EditorSession {
   of: SessionOf;
   /** The revision the text began from. */
   start?: From;
+  /** Where the caret begins. */
+  first?: Arrival;
   /** Others see the crystal, or it is not known yet: a press sends the text, leaving keeps it on this computer. */
   seen: boolean;
   /** The name of a crystal others see, for the toast of a press. */
@@ -143,8 +148,8 @@ export interface RecordEditorProps {
   /** Отказ проверки после окна отмены — вернуть человека в правку с замечаниями. newer: под тем же ключом черновика
    * лежит уже другой, более новый текст. */
   onRejected?: (d: Draft, issues: FieldIssues, newer: boolean) => void;
-  /** The links of a stored record, written in the same session. */
-  links?: (draft: Draft, change: (next: Draft) => void) => ReactNode;
+  /** What the page of a stored record has besides its fields, written in the same session. */
+  parts?: (draft: Draft, change: (next: Draft) => void) => Parts;
   /** A typed source with what the page knows of its file; onSource opens it beside the text. */
   sourceView?: (source: DraftSource) => components["schemas"]["SourceView"];
   onSource?: (source: components["schemas"]["SourceView"]) => void;
@@ -451,6 +456,7 @@ export function RecordEditor(p: RecordEditorProps) {
   /** Links picked in the form go with this person's own save alone: a shared text does not hold them. */
   const linksWait = () => {
     const { links } = latest.current;
+    if (typedBeside(latest.current)) return true;
     return links !== sentLinks.current && Object.values(links ?? {}).some((refs) => refs.length > 0);
   };
   // the same of the records picked for a [[Name]] of the text: another's save links it by the name alone
@@ -694,7 +700,20 @@ export function RecordEditor(p: RecordEditorProps) {
         dirty.current = text.mine;
         sentLinks.current = draft.links;
         sentPicks.current = draft.wiki;
-        settleDraft(text, false, mark);
+        if (p.recordId && typedBeside(draft)) {
+          // the ones added went with the text; what was done with them meanwhile stays for the next save
+          void settleLinks(qc, p.recordId, draft);
+          const { ties, untied } = latest.current;
+          const next = {
+            ...latest.current,
+            ties: ties === draft.ties ? undefined : ties,
+            untied: untied === draft.untied ? undefined : untied,
+          };
+          plain.current = overlay(plain.current, latest.current, next);
+          latest.current = next;
+          setD(next);
+        }
+        settleDraft(text, linksWait(), mark);
         setSharedNote(null);
         if (inText) requestAnimationFrame(() => editor.current?.focus());
       } else setSharedNote(t(NOT_WRITTEN[done]));
@@ -836,6 +855,18 @@ export function RecordEditor(p: RecordEditorProps) {
   useEffect(() => holdSignIn(() => dirty.current), []);
   // it is typed here: «Черновики» does not call the text unsaved meanwhile
   useEffect(() => holdKey(p.draftKey), [p.draftKey]);
+
+  // a value of a thing was pressed in writing: here is its record, and the caret stands in the value
+  const first = p.session?.first === "value" && !!templates.data;
+  useEffect(() => {
+    const form = root.current;
+    if (!first || !form) return;
+    return afterTurn(form, () => {
+      const at = form.querySelector<HTMLInputElement>(".rec__value input");
+      at?.focus();
+      at?.setSelectionRange(at.value.length, at.value.length);
+    });
+  }, [first]);
 
   // «Исправить»: straight to what the service did not take
   const faulty = p.session && templates.data ? issues : null;
@@ -992,6 +1023,10 @@ export function RecordEditor(p: RecordEditorProps) {
     shut: fields.shut,
   };
 
+  // a value of the thing is a record of its own: the room of a shared text does not hold it
+  const { blanks, ...others } = p.parts?.(d, change) ?? {};
+  const parts = sharedText ? others : { ...others, blanks };
+
   // the text of a stored record is kept by leaving it: there is nothing to cancel, and nothing to ask
   const asks = !p.session || !!sharedText;
   const over = sharedText?.state === "closed";
@@ -1080,7 +1115,7 @@ export function RecordEditor(p: RecordEditorProps) {
                 body={text}
                 kind={kindField}
                 source={sourceButton && <div className="editor__kind">{sourceButton}</div>}
-                links={p.links?.(d, change)}
+                parts={parts}
                 wide={wide}
                 onWide={setWide}
                 sourceView={p.sourceView}

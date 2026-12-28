@@ -1,11 +1,13 @@
 // The way of a typed text to the service without its page (land.ts): at every moment the words are in this browser or
 // in the record, and the record gets them once.
 import { QueryClient } from "@tanstack/react-query";
+import { HttpResponse, http } from "msw";
 import { auth } from "../../api/auth";
 import { q } from "../../api/queries";
 import views from "../../mocks/fixtures/records-b.json";
 import me from "../../mocks/fixtures/session.json";
 import templates from "../../mocks/fixtures/templates.json";
+import { server } from "../../mocks/node";
 import { connectTeam, remote, TEAM, TEAM_NAME } from "../../mocks/team";
 import { ID, N1, revisionId, type Service, typedService, watchWords } from "../../test/typedService";
 import { authorOf, draftKey, loadDraft, saveDraft } from "./drafts";
@@ -136,6 +138,32 @@ test("typed while the record was one's own and published since: it waits there f
   // the press is for those who see it there
   expect(await endText(qc, KEY, "press", {}, true)).toBe("written");
   expect(seen.sent).toHaveLength(1);
+});
+
+test("links alone wait as a text does when nobody answers, and go again as they were", async () => {
+  const seen = typedService();
+  seen.answers = "away";
+  const taken: string[] = [];
+  server.use(
+    http.post("/api/v1/links/:id/withdraw", ({ params }) => {
+      taken.push(String(params.id));
+      return HttpResponse.json({ veto_id: "v-1", retired_link_id: String(params.id), withdrawn: 1 });
+    }),
+  );
+  const other = { ref: "atm:0193b7c2-5e1a-7d40-9f2e-000000000014", label: "Точка росы", kind: "term" };
+  const text: Draft = { ...fromPayload(views[N1].payload, note, "atom"), revision: 1 };
+  const links = { ties: [{ rel: "see_also", other }], untied: [{ id: "l-1", ref: other.ref }] };
+  saveDraft(KEY, { ...text, ...links, session: touch(undefined, of, "ended") });
+  const qc = known();
+  await unanswered(qc);
+  expect(loadDraft(KEY)).toMatchObject({ ...links, session: { state: "ended" } });
+  expect(taken).toEqual([]);
+  seen.answers = "ok";
+  expect(await landText(qc, KEY, {}, true)).toBe("written");
+  expect(seen.packets[1]).toEqual(seen.packets[0]);
+  expect(seen.packets[1]).toMatchObject({ proposals: [], links: [{ src: N1, dst: other.ref }] });
+  expect(taken).toEqual(["l-1"]);
+  await gone();
 });
 
 test.each<[string, boolean]>([
