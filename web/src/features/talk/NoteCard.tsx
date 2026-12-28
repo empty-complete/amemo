@@ -18,7 +18,7 @@ import { TITLE_MAX } from "../write/title";
 import { useAutoGrow } from "../write/useAutoGrow";
 import { leaveNote, writeNote } from "./api";
 import { changeCard, comes, dropCard, type Words as Edited } from "./cards";
-import { useArrival, useEdge } from "./edge";
+import { useArrival, useEdge, useSaid } from "./edge";
 import { pathsOf, shortOf } from "./names";
 import { Place } from "./Place";
 import type { Offer, Turn } from "./rows";
@@ -184,6 +184,7 @@ function Frame({ turn, card }: { turn: Turn; card: Offer }) {
   const id = turn.id;
   const born = useArrival(id, box, yes);
   useEdge(box, `${card.state} ${!!error}`);
+  useSaid(box, error);
 
   const open = card.state === "offered";
   // a crystal that is no more has no name to say where the record is

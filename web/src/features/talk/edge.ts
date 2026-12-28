@@ -1,11 +1,13 @@
 // The two moves of a card: it comes from a little below, and when it becomes shorter or longer only its lower edge goes.
-import { type RefObject, useLayoutEffect, useRef } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
 import { motion, play } from "../../ui/motion/chips";
 import { takeFresh } from "./cards";
 import { coarse, useTools } from "./tools";
 
 /** The words of a card come a moment after it. */
 const SETTLES = 1200;
+/** How long its lower edge goes. */
+const GROWS = 300;
 
 const able = (el: HTMLElement | null): el is HTMLElement => typeof el?.animate === "function";
 
@@ -50,6 +52,22 @@ export function useArrival(
   return born;
 }
 
+/** What went wrong is said at the foot of a card, over its buttons: once the card has grown for these words, it is
+ * brought into view whole. One that came with them stays where it is. */
+export function useSaid(box: RefObject<HTMLElement | null>, words: string) {
+  const { reveal } = useTools();
+  const show = useRef(reveal);
+  show.current = reveal;
+  const said = useRef(words);
+  useEffect(() => {
+    if (said.current === words) return;
+    said.current = words;
+    if (!words) return;
+    const grown = setTimeout(() => box.current && show.current(box.current), GROWS + 20);
+    return () => clearTimeout(grown);
+  }, [box, words]);
+}
+
 /** look: what the card shows; the edge goes from where it stood when this becomes another one. */
 export function useEdge(ref: RefObject<HTMLElement | null>, look: string) {
   const height = useRef(0);
@@ -64,7 +82,7 @@ export function useEdge(ref: RefObject<HTMLElement | null>, look: string) {
     shown.current = look;
     if (!was || Math.abs(was - height.current) < 1 || motion() !== "move" || !able(el)) return;
     const edge = (px: number) => ({ height: `${px}px`, overflow: "clip" });
-    running.current = play(el, [edge(was), edge(height.current)], 300, "--sp-size");
+    running.current = play(el, [edge(was), edge(height.current)], GROWS, "--sp-size");
   }, [ref, look]);
   useLayoutEffect(() => {
     const el = ref.current;

@@ -200,7 +200,7 @@
 .tbub:focus-visible .tbub__tail {
   visibility: hidden;
 }
-.tbub p {
+.tbub p:not(:where(.prose *)) {
   margin: 0;
 }
 .tbub[data-muted] {
