@@ -266,7 +266,8 @@ def test_repeated_ingest_and_third_version_do_not_duplicate(kb, store, docs):
     assert st == "queued" and details == {"objects": [{"object": v2.ref, "from": [1], "to": 2}]}
 
 
-def test_answered_file_stays_answered_when_another_changes(kb, store, docs):
+@pytest.mark.parametrize("both", [False, True])
+def test_answered_file_stays_answered_when_another_changes(kb, store, docs, both):
     from amemo import api, care, document_list, visibility
 
     other = "Заметки/вторая.md"
@@ -276,8 +277,13 @@ def test_answered_file_stays_answered_when_another_changes(kb, store, docs):
     body = atom("@a", sources=[source_md(NOTE, quote), source_md(other, quote)])
     rec = send(kb, store, docs, body, agent=PERSON).records[0]
     first = new_version(kb, store, docs, V2)
+    if both:
+        (docs / other).write_text(V2 + "\nSecond", encoding="utf-8")
+        objects.ingest(kb, store, docs, other, agent=PERSON)
     review.resolve(kb, review.items(kb, reason="source_changed")[0]["id"], "confirmed", agent=PERSON)
-    (docs / other).write_text(V2 + "\nSecond", encoding="utf-8")
+    if both:
+        assert not review._stale_sources(kb, "atom", rec["revision_id"])
+    (docs / other).write_text((V3 if both else V2) + "\nSecond", encoding="utf-8")
     second = objects.ingest(kb, store, docs, other, agent=PERSON)
     with visibility.using([r[0] for r in kb.execute("SELECT id FROM crystal")]):
         [item] = review.items(kb, state="queued", reason="source_changed")

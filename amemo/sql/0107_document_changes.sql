@@ -26,3 +26,11 @@ CREATE TABLE bib_import_place (
     place_id   uuid NOT NULL REFERENCES object_place (id) ON DELETE CASCADE,
     PRIMARY KEY (import_id, place_id)
 );
+
+-- A second file can change while the original question stays open.
+CREATE TABLE doc_quote_answer (
+    answer     uuid NOT NULL REFERENCES verification (id) ON DELETE CASCADE,
+    object_id  uuid NOT NULL,
+    version    integer NOT NULL,
+    PRIMARY KEY (answer, object_id)
+);

@@ -141,14 +141,16 @@ def close_stale(conn, target: str, record_id: uuid.UUID, *, at: datetime) -> int
 _UNANSWERED = (
     "NOT EXISTS (SELECT 1 FROM review_item past JOIN verification answer ON answer.review_item_id = past.id "
     "WHERE past.record_id = {record} AND past.reason = 'source_changed' AND past.state = 'done' "
-    "AND answer.method = 'human' AND past.details->'objects' @> "
-    "jsonb_build_array(jsonb_build_object('object', 'obj:' || s.object_id::text, 'to', {version})) "
+    "AND answer.method = 'human' AND (EXISTS (SELECT 1 FROM doc_quote_answer aq "
+    "WHERE aq.answer = answer.id AND aq.object_id = s.object_id AND aq.version = {version}) "
+    "OR past.details->'objects' @> "
+    "jsonb_build_array(jsonb_build_object('object', 'obj:' || s.object_id::text, 'to', {version}))) "
     "AND NOT EXISTS (SELECT 1 FROM review_item again WHERE again.record_id = past.record_id "
     "AND again.details->>'undo_of' = answer.id::text))")
 
 # One revision can cite several files, including one that changed after the question was opened.
-CHANGED_FILES = (
-    "SELECT DISTINCT s.object_id FROM source s "
+_CHANGED = (
+    "FROM source s "
     "JOIN LATERAL (SELECT n, digest FROM object_version v WHERE v.object_id = s.object_id "
     "ORDER BY v.n DESC LIMIT 1) newest ON true "
     "JOIN object_version cited ON cited.object_id = s.object_id AND cited.n = s.object_version "
@@ -159,6 +161,7 @@ CHANGED_FILES = (
     "AND coalesce(a.same_as, cited.digest) IS DISTINCT FROM coalesce(b.same_as, newest.digest) "
     "AND nullif(btrim(s.quote), '') IS NOT NULL AND l.source_id IS NULL AND "
     + _UNANSWERED.format(record="ri.record_id", version="newest.n"))
+CHANGED_FILES = "SELECT DISTINCT s.object_id " + _CHANGED
 
 
 def source_changed_details(rows) -> dict:
@@ -792,6 +795,12 @@ def _apply(conn, item: dict, outcome: str, method: str, *, agent: str, confidenc
                  "run_id, model, place) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                  (verification_id, item["id"], method, outcome, confidence, agent, note, at, run_id, model,
                   Jsonb(place) if place is not None else None))
+    if method == "human" and reason == "source_changed":
+        # The immutable item names only the files that had changed when it was queued.
+        conn.execute("INSERT INTO doc_quote_answer (answer, object_id, version) "
+                     "SELECT %s, x.object_id, x.n FROM review_item ri CROSS JOIN LATERAL "
+                     "(SELECT DISTINCT s.object_id, newest.n " + _CHANGED + ") x WHERE ri.id = %s",
+                     (verification_id, item["id"]))
     _close(conn, item["id"], "done", at)
     status = conn.execute(f"SELECT status FROM {t} WHERE id = %s", (record_id,)).fetchone()[0]
     new: list[dict] = []
