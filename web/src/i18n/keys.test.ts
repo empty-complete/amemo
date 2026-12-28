@@ -147,9 +147,7 @@ test.each([
 test("no record status or retired queue in screen text", () => {
   const bundles = import.meta.glob<{ default: object }>("../**/*i18n/{ru,en}.json", { eager: true });
   const allowed = new Set([
-    "docs.card.draft",
-    "docs.card.checked",
-    "refs.draft", // document card
+    "refs.draft", // a card in a list of references
     "finding_status.verified", // a finding in a dialogue
   ]);
   const status = /^(черновик|проверено( автоматически)?|draft|verified|automatically verified)$/i;

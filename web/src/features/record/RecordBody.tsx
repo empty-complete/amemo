@@ -7,6 +7,7 @@ import type { components } from "../../api/schema";
 import { formatValue } from "../../ui/format";
 import { type LangString, pickText } from "../../ui/lang";
 import { leadOf, textOf } from "../../ui/textOf";
+import { longTitle } from "../write/title";
 import { type Content, RecordContent } from "./Content";
 import { Change, conditionOf, Facts, mainValue, type useValues } from "./Facts";
 import { RecordText } from "./RecordText";
@@ -15,9 +16,6 @@ import "./record.css";
 
 type View = components["schemas"]["RecordView"];
 
-/** A longer title is smaller on a phone. */
-const LONG = 90;
-
 export const titleOf = (view: View, lang: string) =>
   pickText((view.payload as { label?: LangString }).label, lang);
 
@@ -25,7 +23,7 @@ export function RecordTitle({ view, base, id }: { view: View; base?: View; id: s
   const { i18n } = useTranslation();
   const title = titleOf(view, i18n.language);
   return (
-    <h1 id={id} className="rec__title" tabIndex={-1} data-long={title.length > LONG || undefined}>
+    <h1 id={id} className="rec__title" tabIndex={-1} data-long={longTitle(title)}>
       <Change was={base && titleOf(base, i18n.language)} now={title} />
     </h1>
   );
@@ -60,6 +58,7 @@ export function RecordBody({
   base,
   values,
   empty,
+  card,
   target,
   pictures,
   onSelection,
@@ -72,6 +71,8 @@ export function RecordBody({
   values: ReturnType<typeof useValues>;
   /** In the place of the text, when the record has none. */
   empty?: ReactNode;
+  /** A document of today: what its files say of themselves, and the lines under them. */
+  card?: { about: Parameters<typeof Sources>[0]["about"]; lines: ReactNode } | null;
   target?: Parameters<typeof RecordText>[0]["target"];
   /** Where the pictures of the text are kept. */
   pictures?: Parameters<typeof RecordText>[0]["pictures"];
@@ -110,7 +111,8 @@ export function RecordBody({
         {bare && empty}
         <RecordContent content={content} />
       </div>
-      <Sources view={view} base={base} onSource={onSource} onFile={onFile} />
+      <Sources view={view} base={base} about={card?.about} onSource={onSource} onFile={onFile} />
+      {card?.lines}
       <Facts view={view} base={base} values={values} />
     </>
   );

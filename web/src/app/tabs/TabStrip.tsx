@@ -12,6 +12,7 @@ import { keepFocusHere } from "./memory";
 import { useSaid } from "./said";
 import { isHome, type Tab, tabs, useTabs } from "./store";
 import { TabList } from "./TabList";
+import { useTroubled } from "./troubled";
 import { share, wanted } from "./widths";
 import "./tabs.css";
 
@@ -27,6 +28,7 @@ const SLIVER = 32;
 const EDGE = 20;
 
 const rem = (px: number) => `${px / 16}rem`;
+const said = (...words: (string | false)[]) => words.filter(Boolean).join(". ") || undefined;
 const unit = () => (Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16;
 
 const measured = new Map<string, number>();
@@ -51,19 +53,20 @@ function widthOf(name: string): number {
 export function TabStrip() {
   const width = useWidth();
   const several = useTabs().tabs.length > 1;
-  const said = useSaid();
+  const heard = useSaid();
   return (
     <>
       {width === "wide" ? <Strip /> : (width === "mid" || several) && <OneTab slim={width === "slim"} />}
       <p className="sr-only" role="status">
-        {said}
+        {heard}
       </p>
     </>
   );
 }
 
-/** Mark and name of a tab; three grey blocks while a page was never asked for its name. */
-function Name({ tab }: { tab: Tab }) {
+/** Mark and name of a tab; three grey blocks while a page was never asked for its name. bad: its text needs the person,
+ * and the round «!» stands for the mark of the page. */
+function Name({ tab, bad }: { tab: Tab; bad: boolean }) {
   if (!tab.name)
     return (
       <span className="ftab__wait" aria-hidden="true">
@@ -74,7 +77,7 @@ function Name({ tab }: { tab: Tab }) {
     );
   return (
     <>
-      <Icon name={tab.mark ?? "file"} />
+      <Icon name={bad ? "alert" : (tab.mark ?? "file")} className={bad ? "ftab__bad" : undefined} />
       <span className="ftab__name" data-name>
         {tab.name}
       </span>
@@ -85,13 +88,14 @@ function Name({ tab }: { tab: Tab }) {
 function OneTab({ slim }: { slim: boolean }) {
   const { t } = useTranslation();
   const { tabs: all, front } = useTabs();
+  const troubled = useTroubled();
   const tab = all.find((other) => other.id === front);
   const name = tab?.name ?? t("region.loading");
   const count = all.length;
   return (
     <div className="bar__tabs" {...dragRegion}>
       <TabList className="bar__one" label={count > 1 ? t("tabs.one_of", { name, n: count }) : name} tip="">
-        {!slim && tab && <Name tab={tab} />}
+        {!slim && tab && <Name tab={tab} bad={troubled(tab)} />}
         {count > 1 && <small>{slim ? count : `· ${count}`}</small>}
         <Icon name="down" />
       </TabList>
@@ -102,6 +106,7 @@ function OneTab({ slim }: { slim: boolean }) {
 function Strip() {
   const { t } = useTranslation();
   const { tabs: all, front } = useTabs();
+  const troubled = useTroubled();
   const wide = useRem() * 16;
   const at = Math.max(
     0,
@@ -243,7 +248,7 @@ function Strip() {
               aria-selected={i === at}
               aria-controls={i === at ? "page" : undefined}
               aria-label={tab.name ?? t("region.loading")}
-              aria-description={alone ? undefined : t("tabs.delete_hint")}
+              aria-description={said(troubled(tab) && t("tabs.waits"), !alone && t("tabs.delete_hint"))}
               data-tip=""
               data-alone={alone || undefined}
               style={{ width: rem(widths[i] ?? 0), translate: rem(lefts[i] ?? 0) }}
@@ -255,7 +260,7 @@ function Strip() {
               }}
               onKeyDown={(e) => onKeyDown(e, i)}
             >
-              <Name tab={tab} />
+              <Name tab={tab} bad={troubled(tab)} />
               {!alone && (
                 <span className="ftab__x" aria-hidden="true">
                   <Icon name="close" />

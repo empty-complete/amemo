@@ -395,7 +395,8 @@ def _meet_cards(conn, batch: Batch, written: Submitted, *, agent: str) -> None:
 def _card_body(conn, plan: _Plan, agent: str, origins: dict[str, str] | None = None,
                reserved: set[str] | None = None) -> None:
     """Тело карточки, где начинается ревизия (4.6): bib_by пишет служба — изменённое поле человека, прежнее со своим
-    происхождением; label ставит правило cards.label; метку — citekeys.fill."""
+    происхождением; label ставит правило cards.label, а имя, набранное человеком, сперва уходит в title
+    (cards.titled); метку — citekeys.fill."""
     payload = dict(plan.item.payload)
     old = None
     if plan.item.restore_revision is not None:
@@ -416,6 +417,8 @@ def _card_body(conn, plan: _Plan, agent: str, origins: dict[str, str] | None = N
         old = row[0] if row else None
     old = old if isinstance(old, dict) else {}
     old_bib = old.get("bib") if isinstance(old.get("bib"), dict) else None
+    if plan.person:
+        payload = cards.titled(payload, old)
     payload["bib_by"] = cards.written_by(old_bib, old.get("bib_by"), payload["bib"], agent)
     for name, origin in (origins or {}).items():
         if name in payload["bib_by"] and (old_bib or {}).get(name) != payload["bib"].get(name):

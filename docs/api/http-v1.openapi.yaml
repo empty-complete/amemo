@@ -14598,6 +14598,7 @@ components:
         mine: { type: [string, "null"] }
         other: { type: [string, "null"] }
         both_allowed: { type: boolean, description: "«Оба по порядку» — text only" }
+        side: { type: string, enum: [mine, other], description: "Only in VersionMergePreview.taken: whose text it is" }
 
     VersionMergePreview:
       type: object
@@ -14608,6 +14609,11 @@ components:
         heads: { $ref: "#/components/schemas/VersionHeads" }
         joined: { type: integer, minimum: 0, description: "Places joined by themselves" }
         places: { type: array, items: { $ref: "#/components/schemas/VersionPlace" } }
+        taken: { type: array, items: { $ref: "#/components/schemas/VersionPlace" }, description: "The pieces of the texts one side alone changed: they are taken without a question; the choice of the other side at such an id leaves the piece out. Absent from a server that does not name them" }
+        texts:
+          type: object
+          description: "For every text that differs, by field and language (body.ru), its pieces in their order: text — what stands in it, id — a place or a taken piece"
+          additionalProperties: { type: array, items: { type: object, properties: { text: { type: string }, id: { type: string } } } }
         result:
           type: object
           required: [payload, changes, digest, open]

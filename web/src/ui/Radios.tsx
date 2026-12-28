@@ -10,6 +10,8 @@ export interface RadioOption<T extends string> {
   label: ReactNode;
   /** The second line: what tells this one from the others. */
   detail?: ReactNode;
+  /** What a reader hears in place of both lines. */
+  said?: string;
   disabled?: boolean;
   /** The depth in a tree (folders): the row stands further right. */
   depth?: number;
@@ -50,6 +52,7 @@ export function Radios<T extends string>({
           key={o.value}
           value={o.value}
           isDisabled={o.disabled}
+          aria-label={o.said}
           // Space comes twice: as a key and as the click the browser makes of it
           onPress={atOnce ? (e) => e.pointerType !== "keyboard" && onChange(o.value) : undefined}
           className={row ? "uicheck" : "uicheck uiradio"}

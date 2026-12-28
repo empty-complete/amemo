@@ -36,13 +36,11 @@
         "keep": "Хранить копию",
         "drop": "Убрать копию",
         "another_document": "Ещё документ",
-        "another_file": "Ещё файл",
-        "read": "Читать"
+        "another_file": "Ещё файл"
       },
       "fingerprint": "Отпечаток",
       "other": "Это другой файл.",
-      "kept": "Копия сохранена.",
-      "nowhere": "Больше нигде нет."
+      "kept": "Копия сохранена."
     },
     "jobs": {
       "read": "Прочитано {{done}} из {{total}}",
@@ -82,9 +80,7 @@
       "waiting_other": "Ждут места: {{count}} файла, {{size}}"
     },
     "records": "Записи: {{count}}",
-    "role": {
-      "source": "Источник"
-    },
+    "quoted": "Записи отсюда",
     "lookup": {
       "do": {
         "look": "В сети",
@@ -128,25 +124,16 @@
       }
     },
     "card": {
-      "draft": "Черновик",
-      "checked": "Проверено",
-      "incomplete": "Неполная: нет года",
       "do": {
-        "correct": "Верно",
-        "edit": "Править",
-        "fields": "Ещё поля",
         "save": "Сохранить",
-        "cancel": "Отмена",
         "add_name": "Добавить",
         "drop_name": "Убрать"
       },
-      "reference": "Ссылка",
       "type": "Тип",
       "label": "Метка",
       "latin": "{{field}} латиницей",
-      "name_only": "Известно только имя файла.",
-      "file_away": "Файла здесь нет",
-      "retracted": "Отозвана"
+      "retracted": "Отозвана",
+      "no_file": "Файла нет"
     },
     "retract": {
       "do": {
@@ -163,7 +150,7 @@
     },
     "proposal": {
       "title": "Предложение",
-      "tags": "Теги: {{count}}",
+      "tags": "Теги",
       "do": {
         "accept": "Принять",
         "no": "Нет",
@@ -260,7 +247,8 @@
     "highlights": {
       "count": "Выделения: {{count}}",
       "failed": "Zotero не отдал выделения.",
-      "record": "Запись"
+      "record": "Запись",
+      "word": "Выделения"
     },
     "parts": {
       "pages": "Страницы"

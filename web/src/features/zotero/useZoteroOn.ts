@@ -4,13 +4,14 @@ import { useQuery } from "@tanstack/react-query";
 import { api, data } from "../../api/client";
 import { SETTINGS } from "./view";
 
-export function useZoteroOn(): boolean {
+export function useZoteroOn(asked = true): boolean {
   const view = useQuery({
     // the copy of the section: turning the switch in the settings shows here at once
     queryKey: SETTINGS,
+    enabled: asked,
     queryFn: async () => data(await api.GET("/zotero")),
     staleTime: 60_000,
     retry: false,
   });
-  return !!view.data?.enabled;
+  return asked && !!view.data?.enabled;
 }

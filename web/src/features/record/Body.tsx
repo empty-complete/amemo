@@ -23,6 +23,7 @@ export function Body({
   textStyle,
   firstLine,
   was,
+  own = false,
   target,
   onSelection,
   pictures,
@@ -32,6 +33,8 @@ export function Body({
   firstLine?: number;
   /** С чем текст сравнен: убранное и добавленное стоят в нём размеченными. */
   was?: string;
+  /** Видны только слова самого текста, которых нет в was: два текста стоят друг под другом (объединение). */
+  own?: boolean;
   target: (to: string) => WikiTarget;
   onSelection?: (value: ReturnType<typeof renderedRange>, ambiguous: string) => void;
   pictures?: PicturePlace;
@@ -51,7 +54,7 @@ export function Body({
     // адрес, каким его видит окно: по нему нажатие с Ctrl открывает вкладку рядом
     const resolve = (to: string) => router.buildLocation(target(to) as never).publicHref;
     const marks = was !== undefined && was !== text;
-    renderMarkdown(marks ? markedText(was, text) : text, resolve, true, firstLine, marks)
+    renderMarkdown(marks ? markedText(was, text, own) : text, resolve, true, firstLine, marks)
       .catch(() => null)
       .then((frag) => {
         if (!live || !ref.current) return;
@@ -66,7 +69,7 @@ export function Body({
       live = false;
       end();
     };
-  }, [text, was, router, target, firstLine, i18n.language]);
+  }, [text, was, own, router, target, firstLine, i18n.language]);
 
   useEffect(() => {
     if (!onSelection) return;

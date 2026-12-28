@@ -23,8 +23,8 @@ import { RecordPage } from "./RecordPage";
 import { OPEN_MS } from "./useWriting";
 
 vi.mock("../source/PdfPage", () => ({
-  default: ({ page, url }: { page: number; url: string }) => (
-    <div>
+  default: ({ page, url, quotes }: { page: number; url: string; quotes: string[] }) => (
+    <div data-marked={quotes.join()}>
       PDF, страница {page} {url}
     </div>
   ),
@@ -47,6 +47,9 @@ afterEach(async () => {
 const serve = (record: object, changed: Record<string, unknown>) =>
   server.use(http.get("/api/v1/records/:ref", () => HttpResponse.json({ ...record, ...changed })));
 const place = (name: string) => screen.findByRole("complementary", { name });
+/** The line of a typed text over a record that is another by now. */
+const anotherEdit = async () => (await screen.findByText(/^Есть правка/)).closest(".sessline") as HTMLElement;
+const JOIN = { name: "Объединить…" };
 
 test("запись: название, серая строка, значение, текст, цитата с источником, свойства, связи", async () => {
   await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
@@ -173,6 +176,26 @@ test("плохая цитата говорит о себе; «Взять эту 
   act(flushAll);
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]?.sources?.map((x) => x.quote)).toEqual([near]);
+});
+
+test("«В документе другое»: the words of the document under the mark, a press shows them on its page", async () => {
+  const user = userEvent.setup();
+  const said = "Погрешность ±3 % в диапазоне от 10 до 90 %";
+  const [source] = views[A3].sources;
+  serve(views[A3], { sources: [{ ...source, refuted: said }] });
+  await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
+  const line = await screen.findByRole("button", { name: "В документе другое" });
+  expect(line.closest(".rec__source")).toHaveTextContent(source?.quote ?? "");
+  expect(within(line.parentElement as HTMLElement).getByRole("tooltip")).toHaveTextContent(`«${said}»`);
+  const marked = async () => {
+    const beside = await place("Руководство_МС-1.pdf, стр. 12");
+    return (await within(beside).findByText(/^PDF, страница/)).dataset.marked;
+  };
+  await user.click(screen.getByRole("button", { name: "Руководство_МС-1.pdf, стр. 12" }));
+  expect(await marked()).toBe(source?.quote);
+  // the same page is drawn anew for the other words
+  await user.click(line);
+  await waitFor(async () => expect(await marked()).toBe(said));
 });
 
 test("[[ссылка]] в теле ведёт на запись из связей", async () => {
@@ -323,32 +346,12 @@ test("источник — диапазон листа: рядом таблиц�
   expect(within(beside).queryByText(/превью нет/)).not.toBeInTheDocument();
 });
 
-test("a record of kind document with a text of its own keeps the text, and its card is drawn under it", async () => {
-  const record = views[A3];
-  server.use(
-    http.get("/api/v1/records/:ref", () =>
-      HttpResponse.json({
-        ...record,
-        payload: {
-          kind: "document",
-          label: { ru: "Отчёт об обследовании" },
-          body: { ru: "Две страницы текста обследования." },
-        },
-      }),
-    ),
-  );
-  await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
-  expect(await screen.findByRole("heading", { level: 1, name: "Отчёт об обследовании" })).toBeInTheDocument();
-  expect(screen.getByText("Две страницы текста обследования.")).toBeInTheDocument();
-  expect(await screen.findByRole("region", { name: "Ссылка" })).toBeInTheDocument();
-});
-
-test("on the page of a team server a record of kind document opens as a note: the card addresses are off there", async () => {
+test("on the page of a team server a document shows its bibliography, and asks nothing that is off there", async () => {
   const record = views[A3];
   let asked = false;
   server.use(
     http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: false, role: "member" })),
-    http.get("*/api/v1/documents/types", () => {
+    http.get("*/api/v1/documents/:what", () => {
       asked = true;
       return problem(403, "off_in_team");
     }),
@@ -356,67 +359,29 @@ test("on the page of a team server a record of kind document opens as a note: th
       HttpResponse.json({
         ...record,
         sources: [],
-        payload: { kind: "document", label: { ru: "Отчёт об испытаниях" } },
+        payload: {
+          kind: "document",
+          label: { ru: "Отчёт об испытаниях" },
+          bib: { type: "report", publisher: "Наука" },
+        },
       }),
     ),
   );
   await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
   expect(await screen.findByRole("heading", { level: 1, name: "Отчёт об испытаниях" })).toBeInTheDocument();
+  expect(await screen.findByText("Наука")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Повторить" })).not.toBeInTheDocument();
   expect(asked).toBe(false);
 });
 
-test("what is typed in the form of a card stays when the card gets a new revision", async () => {
-  const user = userEvent.setup();
-  const CARD = "atm:0190f0a0-0000-7000-8000-000000000001";
-  let revision = 1;
-  server.use(
-    http.get("/api/v1/records/:ref", () =>
-      HttpResponse.json({
-        ...views[A3],
-        ref: CARD,
-        revision,
-        sources: [],
-        payload: { kind: "document", label: { ru: "Ветер" }, bib: { type: "document", title: "Ветер" } },
-      }),
-    ),
-  );
-  const { client } = await renderWithApp(<RecordPage recordRef={CARD} />, `/atom/${CARD}`);
-  await user.click(await screen.findByRole("button", { name: "Править" }));
-  await user.clear(screen.getByLabelText("Название"));
-  await user.type(screen.getByLabelText("Название"), "Ветер и снег");
-  revision = 2;
-  await client.invalidateQueries({ queryKey: ["record", CARD] });
-  await waitFor(() => expect(client.getQueryData<{ revision: number }>(["record", CARD])?.revision).toBe(2));
-  expect(screen.getByLabelText("Название")).toHaveValue("Ветер и снег");
-});
-
-test("an old document record without bib opens its form with the title from label and offers no «Верно»", async () => {
-  const user = userEvent.setup();
-  server.use(
-    http.get("/api/v1/records/:ref", () =>
-      HttpResponse.json({
-        ...views[A3],
-        status: "verified",
-        sources: [],
-        payload: { kind: "document", label: { ru: "Отчёт об испытаниях кронштейнов" } },
-      }),
-    ),
-  );
-  await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
-  await user.click(await screen.findByRole("button", { name: "Править" }));
-  expect(screen.getByLabelText("Название")).toHaveValue("Отчёт об испытаниях кронштейнов");
-  expect(screen.queryByRole("button", { name: "Верно" })).not.toBeInTheDocument();
-});
-
-test("a save refused for a stale revision shows the draft against the saved record", async () => {
+test("a save refused for a stale revision stays on the page, with a way to join it", async () => {
   const user = userEvent.setup();
   const note = views[N1];
   let saved = false;
   server.use(
-    http.get("/api/v1/records/:ref", () =>
+    http.get("/api/v1/records/:ref", ({ request }) =>
       HttpResponse.json(
-        saved
+        saved && !new URL(request.url).searchParams.has("revision")
           ? {
               ...note,
               revision: 2,
@@ -447,10 +412,9 @@ test("a save refused for a stale revision shows the draft against the saved reco
   await user.type(title, "Крепление мачты после ливня");
   await user.click(screen.getByRole("button", { name: "Готово" }));
   flushAll();
-  // the editor opens again on the refusal; the record is read again only after that, and the conflict still shows
-  const conflict = await screen.findByRole("region", { name: "Сверьте черновик с записью" });
-  expect(within(conflict).getAllByText(/бури/, { selector: "del" }).length).toBeGreaterThan(0);
-  expect(within(conflict).getAllByText(/ливня/, { selector: "ins" }).length).toBeGreaterThan(0);
+  expect(within(await anotherEdit()).getByRole("button", JOIN)).toBeInTheDocument();
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Крепление мачты после ливня");
+  expect(loadDraft(DRAFT)?.label).toBe("Крепление мачты после ливня");
 });
 
 const REV1 = "0193b7c2-5e1a-7d40-9f2e-0000000f0001";
@@ -472,7 +436,8 @@ const PLACE = {
 };
 
 /** The title is changed in the open editor, another writes revision 2 with a new body, «Готово» is pressed.
- * places, head: what the preview of the merge answers; theirs: what else the other one changed. */
+ * places, head: what the preview of the merge answers, until the choices come; theirs: what else the other one
+ * changed. */
 async function saveBesideAnother({
   places = [],
   head = REV2,
@@ -486,23 +451,27 @@ async function saveBesideAnother({
   const note = { ...views[N1], revision_id: REV1 };
   const body = { ru: THEIRS };
   const other = { ...note, revision: 2, revision_id: REV2, payload: { ...note.payload, body, ...theirs } };
-  const seen = { moved: false, previews: [] as unknown[], sent: [] as unknown[] };
+  const seen = { user, moved: false, previews: [] as unknown[], sent: [] as unknown[] };
   server.use(
-    http.get("/api/v1/records/:ref", () => HttpResponse.json(seen.moved ? other : note)),
+    http.get("/api/v1/records/:ref", ({ request }) => {
+      const first = new URL(request.url).searchParams.get("revision") === "1";
+      return HttpResponse.json(seen.moved && !first ? other : note);
+    }),
     http.post("/api/v1/records/:ref/versions/draft/preview", async ({ request }) => {
-      const asked = (await request.json()) as { payload: Record<string, unknown> };
+      const asked = (await request.json()) as { payload: Record<string, unknown>; choices?: unknown[] };
       seen.previews.push(asked);
+      const open = asked.choices?.length ? [] : places;
       return HttpResponse.json({
         base: null,
         digest: "sha256:draft",
         heads: { mine: REV1, other: head },
         joined: 1,
-        places,
+        places: open,
         result: {
           payload: { ...asked.payload, body },
           changes: [],
           digest: "sha256:joined",
-          open: places.length,
+          open: open.length,
         },
         status: "draft",
         exposes: { chats: [], catalyst: false },
@@ -537,8 +506,6 @@ async function saveBesideAnother({
   flushAll(); // past the time to undo
   return seen;
 }
-const CONFLICT = { name: "Сверьте черновик с записью" };
-
 test("«Готово» joins changes that do not clash in the same press (spec-27 live-5)", async () => {
   const seen = await saveBesideAnother();
   await waitFor(() => expect(seen.sent).toHaveLength(1));
@@ -553,28 +520,49 @@ test("«Готово» joins changes that do not clash in the same press (spec-2
     base_revision: 2,
     payload: { label: { ru: PLACE.mine }, body: { ru: THEIRS } },
   });
-  expect(screen.queryByRole("region", CONFLICT)).toBeNull();
+  expect(screen.queryByText(/^Есть правка/)).toBeNull();
 });
 
-test("«Готово» shows a disputed place without sending anything (spec-27 live-5)", async () => {
+test("a disputed place is not sent: «Объединить…» lays both texts out, and the chosen one is saved", async () => {
   const seen = await saveBesideAnother({ places: [PLACE] });
-  const conflict = await screen.findByRole("region", CONFLICT);
-  expect(within(conflict).getAllByText(/ливня/, { selector: "ins" }).length).toBeGreaterThan(0);
+  const { user } = seen;
+  const line = await anotherEdit();
   expect(seen.sent).toEqual([]);
+  await user.click(within(line).getByRole("button", JOIN));
+  const mine = await screen.findByRole("radio", { name: /^Моё\. .*ливня/ });
+  expect(screen.getByRole("radio", { name: /после бури/ })).toBeInTheDocument();
+  // «Отмена» loses neither the text nor what was chosen
+  await user.click(mine);
+  await user.click(screen.getByRole("button", { name: "Отмена" }));
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(PLACE.mine);
+  await user.click(within(await anotherEdit()).getByRole("button", JOIN));
+  expect(await screen.findByRole("radio", { name: /^Моё/ })).toBeChecked();
+  await user.click(screen.getByRole("button", { name: "Сохранить" }));
+  // the page is back at once, with the joined text on it
+  await screen.findByRole("button", { name: "Править" });
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(PLACE.mine);
+  expect(await screen.findByText(THEIRS)).toBeInTheDocument();
+  flushAll();
+  await waitFor(() => expect(seen.sent).toHaveLength(1));
+  expect(seen.previews.at(-1)).toMatchObject({ choices: [{ id: PLACE.id, take: "mine" }] });
+  expect(seen.sent[0]).toMatchObject({
+    base_revision: 2,
+    payload: { label: { ru: PLACE.mine }, body: { ru: THEIRS } },
+  });
 });
 
 test("«Готово» checks the revision when the record moves again (spec-27 live-5)", async () => {
   const seen = await saveBesideAnother({ head: REV3 });
   await waitFor(() => expect(seen.sent).toHaveLength(1));
   expect(seen.sent[0]).toMatchObject({ base_revision: 1 }); // refused as stale: nothing is written over
-  expect(await screen.findByRole("region", CONFLICT)).toBeInTheDocument();
+  expect(await anotherEdit()).toBeInTheDocument();
 });
 
 test("«Готово» after another hid the record does not overwrite that part (spec-27 live-5)", async () => {
   const seen = await saveBesideAnother({ theirs: { scope: { visibility: "private" } } });
   await waitFor(() => expect(seen.sent).toHaveLength(1));
   expect(seen.sent[0]).toMatchObject({ base_revision: 1 });
-  expect(await screen.findByRole("region", CONFLICT)).toBeInTheDocument();
+  expect(await anotherEdit()).toBeInTheDocument();
 });
 
 /** The title is changed and saved, and the pencil is pressed again once the first save went out: the second text is
@@ -654,7 +642,7 @@ test("a second edit begun from one's own save goes over it, joined with nothing 
 test("another's save after one's own is joined from one's own (read-20 live-0)", async () => {
   const seen = await editTwice("Крепление мачты");
   // one's own save is no news in the open editor
-  expect(screen.queryByText(/^Запись изменилась/)).toBeNull();
+  expect(screen.queryByText(/^Есть правк/)).toBeNull();
   seen.revisions.push({ ...seen.revisions[1], body: { ru: THEIRS } });
   await seen.press();
   await waitFor(() => expect(seen.previews).toHaveLength(1));
@@ -1032,7 +1020,6 @@ test("a letter of another person in the open text selects nothing", async () => 
 });
 
 const DRAFT = draftKey("edit", N1);
-const COMPARED = { name: "Сверьте черновик с записью" };
 
 /** The window was closed after «Готово»: the draft of revision 1 is still in the browser, and the record is of
  * revision 2 with the text sent, the title as its summary and the #tag of the text. The pencil is pressed. */
@@ -1064,21 +1051,18 @@ async function leftBehind(changed: Partial<Draft> = {}) {
   await user.click(await screen.findByRole("button", { name: "Править" }));
 }
 
-test("a draft the record already says all of is not compared: the editor opens on the record", async () => {
+test("a draft the record already says all of is not kept: the editor opens on the record", async () => {
   await leftBehind();
   expect(await screen.findByRole("textbox", { name: "Заголовок" })).toHaveValue("Крепление мачты");
-  expect(screen.queryByRole("region", COMPARED)).toBeNull();
   expect(loadDraft(DRAFT)).toBeNull();
 });
 
-test("a draft with one more letter or a link not written yet is compared as before", async () => {
-  await leftBehind({ label: "Крепление мачты 2" });
-  expect(await screen.findByRole("region", COMPARED)).toBeInTheDocument();
-  expect(loadDraft(DRAFT)?.label).toBe("Крепление мачты 2");
-  cleanup();
-  await leftBehind({ links: { answers: [A16] } });
-  expect(await screen.findByRole("region", COMPARED)).toBeInTheDocument();
-  expect(loadDraft(DRAFT)?.links).toEqual({ answers: [A16] });
+const MORE: Partial<Draft>[] = [{ label: "Крепление мачты 2" }, { links: { answers: [A16] } }];
+test.each(MORE)("a draft that says more than the record goes on over its revision: %j", async (more) => {
+  await leftBehind(more);
+  const title = await screen.findByRole("textbox", { name: "Заголовок" });
+  expect(title).toHaveValue(more.label ?? "Крепление мачты");
+  expect(loadDraft(DRAFT)).toMatchObject({ ...more, revision: 1 });
 });
 
 /** N1 is a record of a cloud crystal whose server offers «Вместе», and Борис edits it; copy: a text left here.
@@ -1112,7 +1096,7 @@ function cloudNote(copy: Record<string, unknown> | null) {
   return posted;
 }
 
-test("a shared text left here is said in reading, and «Продолжить» opens the editor in it (spec-27 live-1)", async () => {
+test("a shared text left here is read on the page, and the pencil goes back into its room (spec-27 live-1)", async () => {
   const user = userEvent.setup();
   const doc = new Y.Doc();
   doc.getText("body").insert(0, "Хомуты и отвес");
@@ -1128,11 +1112,13 @@ test("a shared text left here is said in reading, and «Продолжить» o
     dirty: false,
   });
   await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
-  const line = (await screen.findByText("Есть незаписанный текст")).closest(".recsync") as HTMLElement;
-  expect(within(line).getByRole("button", { name: "Удалить" })).toBeInTheDocument();
+  expect(await screen.findByText("Хомуты и отвес")).toBeInTheDocument();
+  const held = await screen.findByText("Правки видны только вам");
+  const line = held.closest(".sessline") as HTMLElement;
+  expect(within(line).getByRole("button", { name: "Отправить" })).toBeInTheDocument();
   expect(posted).toEqual([]); // nothing goes out before the press
-  await user.click(within(line).getByRole("button", { name: "Продолжить" }));
-  expect(await screen.findByRole("textbox", { name: "Заголовок" })).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Править" }));
+  expect(await screen.findByRole("textbox", { name: "Текст записи" })).toHaveTextContent("Хомуты и отвес");
   const resumed = expect.objectContaining({ crystal: TEAM, type: "room.resume", key: "K" });
   await waitFor(() => expect(posted).toContainEqual(resumed));
 });
@@ -1168,7 +1154,8 @@ test("«Сохранить своей версией» takes the typed text and 
     }),
   );
   const { router } = await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
-  await user.click(await screen.findByRole("button", { name: "Продолжить" }));
+  await screen.findByText("Правки видны только вам");
+  await user.click(screen.getByRole("button", { name: "Править" }));
   await waitFor(() => expect(posted.some((x) => x.type === "room.resume")).toBe(true));
   const stream = liveStream as unknown as { handle: (event: string, data: string) => void };
   const say = (event: string, data: Record<string, unknown>) =>
@@ -1188,7 +1175,9 @@ test("«Сохранить своей версией» takes the typed text and 
     people: [{ ...you, n: 1, color: 0 }],
     try: posted.find((x) => x.type === "room.resume")?.try,
   });
-  expect(await screen.findByRole("button", { name: "Выйти" })).toBeInTheDocument(); // the shared text is on
+  // the shared text is on: «Исходник» goes, since what is typed there would not reach the others
+  await user.click(await screen.findByRole("button", { name: "Все поля" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Исходник" })).toBeNull());
   await user.type(screen.getByRole("textbox", { name: "Заголовок" }), " М-2");
   // the access ends: the server refuses this person's return
   server.use(http.post("/api/v1/live", () => problem(403, "нет")));
@@ -1218,104 +1207,4 @@ test("«Вместе» at «Борис правит» opens the editor and asks 
   expect(await screen.findByText("Ждём ответа: Борис")).toBeInTheDocument();
   const question = expect.objectContaining({ crystal: TEAM, type: "ask", record: N1.slice(4) });
   await waitFor(() => expect(posted).toContainEqual(question));
-});
-
-test("what is typed in the form of a card stays when accepted tags make the record a note", async () => {
-  const user = userEvent.setup();
-  const CARD = "atm:0190f0a0-0000-7000-8000-000000000001";
-  let tags: string[] = [];
-  server.use(
-    http.get("/api/v1/records/:ref", () =>
-      HttpResponse.json({
-        ...views[A3],
-        ref: CARD,
-        revision: tags.length ? 2 : 1,
-        sources: [],
-        payload: {
-          kind: "document",
-          label: { ru: "Ветер" },
-          bib: { type: "document", title: "Ветер" },
-          tags,
-        },
-      }),
-    ),
-  );
-  const { client } = await renderWithApp(<RecordPage recordRef={CARD} />, `/atom/${CARD}`);
-  await user.click(await screen.findByRole("button", { name: "Править" }));
-  await user.clear(screen.getByLabelText("Название"));
-  await user.type(screen.getByLabelText("Название"), "Ветер и снег");
-  tags = ["фасады"];
-  await client.invalidateQueries({ queryKey: ["record", CARD] });
-  await waitFor(() => expect(client.getQueryData<{ revision: number }>(["record", CARD])?.revision).toBe(2));
-  expect(screen.getByLabelText("Название")).toHaveValue("Ветер и снег");
-});
-
-test("the first card save of an old record with a title in two languages keeps both", async () => {
-  const user = userEvent.setup();
-  const sent: { payload?: Record<string, unknown> } = {};
-  server.use(
-    http.get("/api/v1/records/:ref", () =>
-      HttpResponse.json({
-        ...views[A3],
-        sources: [],
-        payload: { kind: "document", label: { ru: "Отчёт", en: "Report" } },
-      }),
-    ),
-    http.post("/api/v1/submit", async ({ request }) => {
-      const body = (await request.clone().json()) as { proposals: { payload: Record<string, unknown> }[] };
-      sent.payload = body.proposals[0]?.payload;
-      return undefined;
-    }),
-  );
-  await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
-  await user.click(await screen.findByRole("button", { name: "Править" }));
-  await user.click(screen.getByRole("button", { name: "Сохранить" }));
-  await waitFor(() => expect(sent.payload).toBeDefined());
-  expect(sent.payload?.bib).toMatchObject({ title: "Отчёт", language: "ru" });
-  expect(sent.payload?.bib_en).toEqual({ title: "Report" });
-});
-
-test.each([
-  ["Wind loads", { title: "Wind loads" }],
-  ["", undefined],
-])("the Latin title %j goes with the save of the card", async (title, expected) => {
-  const user = userEvent.setup();
-  const CARD = "atm:0190f0a0-0000-7000-8000-000000000001";
-  const sent: { payload?: Record<string, unknown> } = {};
-  server.use(
-    http.get("/api/v1/records/:ref", () =>
-      HttpResponse.json({
-        ...views[A3],
-        ref: CARD,
-        sources: [],
-        payload: {
-          kind: "document",
-          label: { ru: "Ветер", en: "Wind of change" },
-          bib: { type: "article-journal", title: "Ветер", language: "ru" },
-          bib_en: { title: "Wind of change" },
-        },
-      }),
-    ),
-    http.post("/api/v1/submit", async ({ request }) => {
-      const body = (await request.clone().json()) as { proposals: { payload: Record<string, unknown> }[] };
-      sent.payload = body.proposals[0]?.payload;
-      return HttpResponse.json({
-        changeset_id: "0190f0a0-0000-7000-8000-0000000000c1",
-        complete: true,
-        records: [{ ref: CARD, record_id: CARD.slice(4) }],
-        queued: [],
-        report: {},
-      });
-    }),
-  );
-  await renderWithApp(<RecordPage recordRef={CARD} />, `/atom/${CARD}`);
-  await user.click(await screen.findByRole("button", { name: "Править" }));
-  await user.click(screen.getByRole("button", { name: "Ещё поля" }));
-  const field = screen.getByLabelText("Название латиницей");
-  expect(field).toHaveValue("Wind of change");
-  await user.clear(field);
-  if (title) await user.type(field, title);
-  await user.click(screen.getByRole("button", { name: "Сохранить" }));
-  await waitFor(() => expect(sent.payload).toBeDefined());
-  expect(sent.payload?.bib_en).toEqual(expected);
 });

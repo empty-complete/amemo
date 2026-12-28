@@ -2,9 +2,11 @@
 // program is given here.
 import { act, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { ownDraftKey } from "../../features/write/drafts";
 import { findWindow, useFindWindow } from "../shell/find";
 import { tabs } from "./store";
 import { TabStrip } from "./TabStrip";
+import { tellTroubled } from "./troubled";
 
 vi.mock("../shell/WindowControls", async (original) => ({ ...(await original<object>()), inApp: true }));
 
@@ -75,6 +77,18 @@ test("×, the middle button and Delete close without a question; «Запись�
   expect(row()).toEqual(["Запись", "Все записи*"]);
   await user.click(cross() as Element);
   expect(row()).toEqual(["Все записи*"]);
+});
+
+test("the tab of a page whose text waits for the person has the round «!», and says it to a reader", () => {
+  onTestFinished(() => tellTroubled([]));
+  tabs.open("/ui/atom/atm%3A7", { name: "Мачта", mark: "text" });
+  tabs.open("/ui/new?draft=1a2b", { name: "Обход", mark: "note" });
+  render(<TabStrip />);
+  const marked = () => row().filter((name) => tab(name.replace("*", "")).querySelector(".ftab__bad"));
+  expect(marked()).toEqual([]);
+  act(() => tellTroubled(["atm:7", ownDraftKey("1a2b")]));
+  expect(marked()).toEqual(["Мачта", "Обход"]);
+  expect(tab("Мачта")).toHaveAccessibleDescription("Ваш текст не сохранён. Delete закрывает");
 });
 
 test("the next tab comes under the pointer after ×, until it leaves the strip", async () => {

@@ -478,6 +478,29 @@ const nothingNew = (draft: Draft, now: Record<string, unknown> = NOW, there: str
   return saysNothingNew(draft, T("note") as Template, WAS, now, linked);
 };
 
+test("the bibliography of a document goes as one block, the first one with the title of the page", () => {
+  const send = (d: Draft, base: Record<string, unknown>) =>
+    toProposal(d, T("document"), { recordId: E3, base }).proposal.payload;
+  const book = { type: "book", title: "Ветер" };
+  const base = { kind: "document", label: { ru: "Ветер" }, bib: book, basis: "author" };
+  const card = { bib: { ...book, number: "14" }, en: {} };
+  const typed = { ...fromPayload(base, T("document"), "atom"), card };
+  expect(send(typed, base).bib).toEqual({ type: "book", title: "Ветер", number: "14" });
+  expect(send({ ...typed, kind: "note" }, base).bib).toEqual(book);
+  // an old document without one: its names in both languages, as they stand on the page now
+  const old = { kind: "document", label: { ru: "Акт", en: "Act" }, basis: "author" };
+  const first = { ...fromPayload(old, T("document"), "atom"), card: { bib: { type: "report" }, en: {} } };
+  expect(send({ ...first, label: "Акт 14" }, old)).toMatchObject({
+    label: { ru: "Акт 14", en: "Act" },
+    bib: { type: "report", title: "Акт 14", language: "ru" },
+    bib_en: { title: "Act" },
+  });
+  // joined with what another typed there; the same one is not named
+  const joined = { ...base, bib: { ...book, volume: "2" } };
+  expect(fromPayload(joined, T("document"), "atom", "ru", {}, base).card?.bib).toEqual(joined.bib);
+  expect(fromPayload(base, T("document"), "atom", "ru", {}, base).card).toBeUndefined();
+});
+
 test("a draft left behind says nothing new when the record has each of its changes", () => {
   expect(nothingNew(left())).toBe(true); // with the summary and the #tag a save adds
   // what another changed since, and the draft did not touch, is no news of the draft

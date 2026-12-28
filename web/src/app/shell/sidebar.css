@@ -267,7 +267,7 @@
   width: 0.8125rem;
   height: 0.8125rem;
   color: inherit;
-  transition: rotate 320ms var(--sp-pop);
+  transition: rotate 300ms var(--sp-pop);
 }
 .sidebar .ftoggle[aria-expanded="true"] > svg {
   rotate: 90deg;
@@ -455,7 +455,7 @@
   height: 1rem;
   border-radius: 50%;
   background: var(--background);
-  transition: translate 340ms var(--sp-press);
+  transition: translate 300ms var(--sp-press);
 }
 .sidebar__theme[data-selected] > i {
   background: var(--press);

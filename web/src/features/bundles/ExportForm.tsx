@@ -6,6 +6,8 @@ import { apiFetch } from "../../api/auth";
 import { api } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
 import { LIVE, q } from "../../api/queries";
+import { DayField } from "../../ui/DayField";
+import { isDay } from "../../ui/day";
 import { FileLink } from "../../ui/FileLink";
 import { Icon } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
@@ -120,6 +122,8 @@ export function ExportForm({
   const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 
   const build = async () => {
+    // without its day the bundle would take every record
+    if (since && !isDay(since)) return setErr(t("edit.day_wrong"));
     setBusy(true);
     setErr(null);
     try {
@@ -261,10 +265,15 @@ export function ExportForm({
               </Check>
             ))}
           </fieldset>
-          <label className="fl">
-            {t("bundles.since")}
-            <input className="fld" type="date" value={since} onChange={(e) => setSince(e.target.value)} />
-          </label>
+          <div className="fl">
+            <span aria-hidden="true">{t("bundles.since")}</span>
+            <DayField
+              label={t("bundles.since")}
+              hint={t("edit.from_day")}
+              value={since}
+              onChange={setSince}
+            />
+          </div>
         </fieldset>
       )}
       <Check className="chk bpreset" checked={withFiles} onChange={(on) => setWithFiles(on)}>

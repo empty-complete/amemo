@@ -58,7 +58,7 @@
     opacity 120ms ease-out,
     background-color 240ms ease-out,
     translate 300ms var(--sp-size),
-    scale 320ms var(--sp-pop);
+    scale 300ms var(--sp-pop);
 }
 @starting-style {
   .strip__row[data-live] > .ftab {
@@ -98,6 +98,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* its text waits for the person: the round «!» in the place of the mark */
+.ftab__bad,
+.fmenu__mark[data-mark="alert"] {
+  color: var(--warn);
 }
 .ftab__x {
   display: grid;

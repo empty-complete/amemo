@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { chooseValue, selectButton, selectValue } from "../select";
+import { openFile } from "./documents";
 
 async function selectFiles(
   page: Page,
@@ -62,8 +63,7 @@ test("a source and an attachment survive a reload and open their own pinned file
   expect(record.payload.sources[0].quote).toBe("Датчик подняли на два метра.");
   /** The line of a file on the page of the record → the file beside it → its own page → the bytes behind «Открыть». */
   const opened = async (name: RegExp) => {
-    await page.getByRole("button", { name }).click();
-    await page.getByRole("complementary", { name }).getByRole("link", { name }).click();
+    await openFile(page, name);
     const file = page
       .getByRole("region", { name: "Файл", exact: true })
       .getByRole("link", { name: "Открыть" });

@@ -1,6 +1,6 @@
 // What several scenes of the literature share: the place beside a record with its source, a source whose file is away,
-// and the page of a document card for the scenes that need a state no document of the sample has: the record, the card
-// and its one file are answered here, as lit-18 does it. The ids are hand-made (…-0000-7000-8000-…): tools/time_requests.py
+// and the page of a document for the scenes that need a state no document of the sample has: the record, the card and
+// its one file are answered here, as lit-18 does it. The ids are hand-made (…-0000-7000-8000-…): tools/time_requests.py
 // takes no 404 for them as a fault. Not a scene file: index.mjs reads only lit-NN.mjs.
 export const CARD = "0193b7c2-0000-7000-8000-0000000f2901";
 export const FILE = "0193b7c2-0000-7000-8000-0000000f2902";
@@ -73,7 +73,7 @@ export async function fakeCard(page, { state = "in_place", cloud } = {}) {
     review_state: "none",
     recorded_at: "2026-12-26T10:00:00Z",
     agent: "person:owner",
-    sources: [],
+    sources: [{ object: FILE, object_name: NAME, object_kind: "file", object_version: 1, selectors: [] }],
     open_items: [],
   });
   await answer((url) => url.pathname.endsWith(`/api/v1/documents/${CARD}`), {
@@ -110,9 +110,26 @@ export async function fakeCard(page, { state = "in_place", cloud } = {}) {
   });
 }
 
-/** Opens the page of the card; the block «Файл» stands on it when all the answers have come. */
+/** Opens the page of the document; its answer has come when the line of its file says the size or the state. */
 export async function openCard(page, open) {
   await open(page, `/ui/atom/atm:${CARD}`);
-  await page.locator(".card-page .file-block").waitFor();
-  return page.locator(".card-page");
+  await page.locator(".rec__sources .rec__from .muted").waitFor();
+  return page.locator(".rec__page");
+}
+
+/** A row of «⋯» of the page. */
+export async function chooseRow(page, t, name) {
+  await page
+    .locator(".rec__tools")
+    .getByRole("button", { name: t("page.more"), exact: true })
+    .click();
+  await page.getByRole("menuitem", { name, exact: true }).click();
+}
+
+/** Opens the page of its file: the block «Файл» with all that is done with a file. */
+export async function openFile(page, open) {
+  await open(page, `/ui/object/${FILE}`);
+  const block = page.locator(".file-block");
+  await block.waitFor();
+  return block;
 }

@@ -122,35 +122,8 @@ body:has(.talk) .undo-stack__talk {
 }
 
 .rec .editor__kind,
-.rec .editor__foot,
 .rec__done {
   animation: edit-in var(--dur-micro) var(--ease);
-}
-/* Подложка поля выступает за слова на 14 px, не сдвигая их от края строки. */
-.rec .props--edit .v:has(> .fld:only-child) {
-  position: relative;
-  isolation: isolate;
-}
-.rec .props--edit .v:has(> .fld:only-child)::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: 0 calc(-1 * (var(--s-sm) + var(--s-3xs)));
-  border-radius: 6px;
-  background: var(--field-background);
-  box-shadow: inset 0 0 0 1px var(--separator);
-  opacity: 0;
-  transition: opacity var(--dur-micro) var(--ease);
-}
-.rec .props--edit .prop:is(:hover, :focus-within) .v::before {
-  opacity: 1;
-}
-.rec .props--edit .prop .v > .fld:only-child {
-  padding-inline: 0;
-  background: transparent;
-}
-.rec .props--edit .prop:not([data-invalid]) .v > .fld:only-child {
-  border: 0;
 }
 @keyframes edit-in {
   from {
@@ -159,12 +132,8 @@ body:has(.talk) .undo-stack__talk {
 }
 @media (prefers-reduced-motion: reduce) {
   .rec .editor__kind,
-  .rec .editor__foot,
   .rec__done {
     animation: none;
-  }
-  .rec .props--edit .v:has(> .fld:only-child)::before {
-    transition: none;
   }
 }
 
@@ -273,10 +242,10 @@ textarea.fld {
   line-height: 1.5;
 }
 /* «Суть» — строка свойств: поле растёт по тексту, без рамки, пока не в фокусе */
-.prop--gist {
+.prop:has(.fld--gist) {
   align-items: start;
 }
-.prop--gist .k {
+.prop:has(.fld--gist) .k {
   min-height: 32px;
 }
 .fld.fld--gist {
@@ -345,22 +314,243 @@ textarea.fld {
   outline: 2px solid var(--focus);
 }
 
+/* A stored record is written where it is read: the value, the text and each row stand as in reading (record/page.css).
+   The value and the text have no ground of their own; a field in a row is 28 px in a row of 32 */
+.rec .editor {
+  gap: 0;
+}
+.rec .bodyedit {
+  margin-top: calc(1.25rem + var(--turn-lead, 0px));
+}
+.rec .rec__value ~ .bodyedit {
+  margin-top: calc(0.5rem + var(--turn-lead, 0px));
+}
+.rec .editor .rec__lead {
+  margin-top: 1.25rem;
+}
+.rec .cm.cm--edit .cm-content {
+  min-height: var(--t-text-line);
+}
+.rec__value > input,
+.fld.fld--text {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+}
+.rec__value > input {
+  max-width: 100%;
+  min-width: 6rem;
+  field-sizing: content;
+}
+.rec__value > input.rec__condition {
+  color: var(--muted);
+  font-size: var(--t-text);
+  line-height: var(--t-text-line);
+}
+.fld.fld--text {
+  display: block;
+  font-size: var(--t-text);
+  line-height: var(--t-text-line);
+}
+.rec__value > input:focus-visible,
+.fld.fld--text:focus-visible {
+  outline: 0;
+}
+.facts--edit .facts__row > dd {
+  align-items: center;
+  gap: var(--s-2xs) var(--s-xs);
+  margin-left: -0.625rem;
+  padding-block: 2px;
+}
+.facts--edit .fld:not(.fld--inline, .unit, .num) {
+  flex: 1;
+  width: 100%;
+}
+.facts--edit :is(.fld, .kindbtn),
+.facts--edit .refs {
+  box-sizing: border-box;
+  min-height: 1.75rem;
+  padding: 0 0.5625rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--field-background);
+}
+.facts--edit .fld:not(textarea) {
+  height: 1.75rem;
+}
+.facts--edit .refs {
+  display: flex;
+  flex: 1;
+  gap: 2px var(--s-2xs);
+  padding: 1px 2px;
+}
+.facts--edit .refs:focus-within {
+  outline: 2px solid var(--focus);
+}
+.facts--edit .refs .fld--inline {
+  flex: 1;
+  width: auto;
+  min-width: 5rem;
+  height: 1.5rem;
+  min-height: 0;
+  padding: 0 0.4375rem;
+  border: 0;
+  background: none;
+  outline: 0;
+}
+.facts--edit .dayfld {
+  flex: 1;
+}
+.facts--edit .kindbtn {
+  justify-content: space-between;
+  width: 100%;
+  font: inherit;
+}
+.facts--edit [data-invalid] .fld,
+.facts--edit [data-invalid] .refs {
+  border-color: var(--danger);
+}
+/* the row goes on from the filled ones to «Все поля»: no field moves when it opens */
+.facts--edit + .unfold > .unfold__in > .facts,
+.rec .unfold .facts + .facts {
+  margin-top: 0;
+}
+.rec .unfold .editor__kind {
+  margin-top: var(--s-xs);
+}
+.facts--source {
+  margin-top: 0;
+}
+.rec__quote ~ .facts--source {
+  margin-top: 0.5rem;
+}
+.srcfld {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+.srcfld__go {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  text-align: start;
+  cursor: pointer;
+}
+.facts--edit .srcfld > .srcfld__go {
+  padding-right: 0.375rem;
+}
+.srcfld__go > span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* the cross stands before the arrow */
+.srcfld__go > svg {
+  flex: none;
+  margin-left: 1.5rem;
+  color: var(--muted);
+}
+.srcfld__off {
+  position: absolute;
+  top: 0.125rem;
+  right: 1.625rem;
+  width: 1.5rem;
+  height: 1.5rem;
+}
+.rec[data-room="phone"] .facts--edit :is(.fld:not(textarea, .fld--inline), .kindbtn, .refs) {
+  min-height: 2.5rem;
+}
+.rec[data-room="phone"] .facts--edit .refs {
+  padding: 5px;
+}
+.rec[data-room="phone"] .facts--edit .refs > .pill {
+  min-height: 1.75rem;
+}
+.rec[data-room="phone"] .facts--edit .facts__row > dd {
+  padding-block: 2px;
+}
+.rec[data-room="phone"] .srcfld__off {
+  top: 0.5rem;
+}
+/* on a phone the source has the whole width, and no word before it */
+.rec[data-room="phone"] .facts--source > .facts__row {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.rec[data-room="phone"] .facts--source .facts__row > dt {
+  grid-column: 2;
+}
+.rec[data-room="phone"] .facts--source .facts__row > dt > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.rec[data-room="phone"] .facts--source .facts__row > dd {
+  grid-row: 1;
+  margin-left: 0;
+}
+
+/* links in writing: ✕ in the place of the menu, always in view; what was taken away stays struck until the end */
+.rec .links del {
+  background: none;
+  color: var(--muted);
+}
+.links[data-writing] .rowgrid {
+  --rg-gutter: calc(var(--s-lg) + var(--s-sm));
+}
+.tie {
+  width: 1.5rem;
+  height: 1.5rem;
+  color: var(--muted);
+}
+.rowgrid__row > .tie {
+  position: absolute;
+  top: calc(50% - 0.75rem);
+  right: calc((var(--rg-gutter) - 1.5rem) / 2);
+  z-index: 1;
+}
+.facts__row--links > dd > .tie {
+  grid-column: 3;
+}
+.facts__row--links > dd[data-lit] {
+  animation: row-lit 700ms var(--ease);
+}
+.links__add {
+  margin-top: var(--s-xs);
+}
+.rec[data-room="phone"] .tie {
+  width: 2.5rem;
+  height: 2.5rem;
+}
+.rec[data-room="phone"] .links[data-writing] .rowgrid__open {
+  padding-inline-end: 2.75rem;
+}
+.rec[data-room="phone"] .rowgrid__row > .tie {
+  top: calc(50% - 1.25rem);
+  right: 0;
+}
+/* the ✕ stands right after the words of its row */
+.rec[data-room="phone"] .links[data-writing] .facts__row--links > dd {
+  grid-template-columns: minmax(0, max-content) auto 2.5rem;
+  justify-content: start;
+  column-gap: var(--s-2xs);
+}
+.rec[data-room="phone"] .links__add {
+  height: 2.5rem;
+}
+
 .bodyedit {
   margin-top: var(--turn-lead, 0px);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--s-2xs);
-}
-/* The text may have a wider column. The title and properties keep their places. */
-.main__in:has(> .note--new .cm--edit[data-width="wide"]),
-.note--new:has(.cm--edit[data-width="wide"]) {
-  max-width: none;
-}
-.note--new:has(.cm--edit[data-width="wide"]) > .note__bar {
-  max-width: var(--text-width);
-}
-.note > .editor:has(.cm--edit[data-width="wide"]) {
-  max-width: var(--text-wide);
 }
 .editor:has(.cm--edit[data-width="wide"]) .editor__fields > :not(.bodyedit) {
   align-self: center;
@@ -559,54 +749,16 @@ textarea.fld {
   gap: var(--s-sm);
   margin-top: var(--s-sm);
 }
-/* «Записать» and the question of another person stay in view however long the text is. The foot has its own place in
-   the page, so at the end of the text it covers nothing */
-.editor__foot--stick {
+/* the question of another person is in view however far one has scrolled: under the bar with «Готово» */
+.recsync.together__ask {
   position: sticky;
-  /* above the status bar of the phone, not under it */
-  bottom: var(--status-height, 0px);
-  z-index: 2;
-  padding-block: var(--s-xs);
-  border-top: 1px solid var(--separator);
+  z-index: 3;
+  top: calc(var(--page-top, 0px) + var(--view-top, 0px) + 3rem);
   background: var(--background);
 }
-/* the text of a stored record: only the question of another comes here */
-.editor__foot:empty {
-  display: none;
-}
-/* on a wide window the note scrolls inside its padding, and the foot would stop above it, with the text showing
-   through below: the same space stands after the text instead */
-.note:has(.editor__foot--stick),
-.rec__page:has(> .rec__col .editor__foot--stick:not(:empty)) {
-  padding-bottom: 0;
-}
-.note:has(.editor__foot--stick)::after,
-.rec__page:not([data-tail]):has(> .rec__col .editor__foot--stick:not(:empty))::after {
-  display: block;
-  height: var(--s-xl);
-  content: "";
-}
-/* the question takes a line of its own over the buttons: they do not move when it comes */
-.editor__foot > .recsync.together {
-  flex: 1 0 100%;
-  margin: 0;
-}
-/* «Записано · Отменить» of the save before stands above the foot, not over its buttons */
-body:has(.editor__foot--stick:not(:empty)) .undo-stack {
-  bottom: calc(var(--status-height, 32px) + 4.5rem);
-}
-/* a field reached with Tab stops above the foot; the text does it itself (BodyEditor) */
-.editor:has(> .editor__foot--stick) :is(a, button, input, select, textarea) {
-  scroll-margin-bottom: 8rem;
-}
-/* a low window (a phone on its side, a keyboard that takes a part of the page): the foot would take the text's place */
-@media (max-height: 26rem) {
-  .editor__foot--stick {
-    position: static;
-  }
-}
-.editor__keys {
-  font-size: var(--t-meta);
+/* a field reached with Tab stops under the bar; the text does it itself (BodyEditor) */
+.rec .editor :is(a, button, input, select, textarea) {
+  scroll-margin-block: 7rem 3rem;
 }
 
 .object-field {
@@ -741,7 +893,6 @@ body:has(.editor__foot--stick:not(:empty)) .undo-stack {
   max-width: 760px;
   margin-inline: auto;
 }
-/* the page scrolls, not the note: the foot of the editor sticks to the window here too */
 .note.note--new {
   overflow: visible;
 }
@@ -871,33 +1022,6 @@ body:has(.editor__foot--stick:not(:empty)) .undo-stack {
 }
 .editor .cm.cm--edit .cm-editor.cm-focused {
   outline: 0;
-}
-
-/* подсказки клавиш под правкой — клавишами, как в Obsidian */
-.editor__keys {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-2xs);
-  color: var(--muted);
-  font-size: var(--t-meta);
-}
-/* a phone has no such keys */
-@media (max-width: 40rem) {
-  .editor__keys {
-    display: none;
-  }
-}
-.editor__keys kbd {
-  padding: 1px 6px;
-  border: 1px solid var(--separator);
-  border-bottom-width: 2px;
-  border-radius: 4px;
-  background: var(--surface);
-  color: var(--ink-2);
-  font: inherit;
-  font-family: var(--mono);
-  font-size: 0.92em;
 }
 
 /* правка свойств — как в Obsidian: значение выглядит текстом, рамка поля проступает при наведении и фокусе;

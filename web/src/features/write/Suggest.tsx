@@ -85,6 +85,8 @@ export function useSuggest(
   }, [open, at, id]);
   return {
     open,
+    /** The row Enter would take. */
+    lit: open ? options[at] : undefined,
     /** true — the arrows moved the highlight since the last input: Enter picks it, not the text typed in full. */
     moved: open && moved,
     /** Новый ввод снова открывает закрытый по Esc список. */

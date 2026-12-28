@@ -1,5 +1,6 @@
-// No new native control in the application screens: a select, a disclosure, a checkbox, a radio and a file input are
-// the shared ones of ui/ (Select, Fold, Check, Radios, FileButton). A file that still has one is listed below with its reason.
+// No new native control in the application screens: a select, a disclosure, a checkbox, a radio, a day and a file
+// input are the shared ones of ui/ (Select, Fold, Check, Radios, DayField, FileButton). A file that still has one is
+// listed below with its reason.
 const found = import.meta.glob<string>(["../**/*.tsx", "!../**/*.test.tsx", "!../test/**"], {
   eager: true,
   query: "?raw",
@@ -26,12 +27,13 @@ const NATIVE: [string, RegExp][] = [
   ["checkbox", /type="checkbox"/],
   ["radio", /type="radio"/],
   ["datalist", /<datalist\b/],
+  ["date", /type="date"/],
 ];
 /** A file input is ours when it is hidden under the app's own button. */
 const visibleFile = (text: string) =>
   [...text.matchAll(/<input\b[^>]*?type="file"[^>]*?>/gs)].some((m) => !/\bhidden\b/.test(m[0]));
 
-test("no native select, disclosure, checkbox, radio, datalist or visible file input outside the shared controls", () => {
+test("no native select, disclosure, checkbox, radio, datalist, date or visible file input outside the shared controls", () => {
   const files = Object.keys(sources);
   expect(files.length).toBeGreaterThan(100);
   const hits = files

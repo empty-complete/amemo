@@ -26,7 +26,7 @@ test("write a linked note from an atom and return to the same map selection", as
   await page.getByRole("textbox", { name: "Заголовок" }).fill("Связанная мысль о точности");
   await page.getByRole("textbox", { name: "Текст записи" }).fill("Сравнить показания при той же влажности.");
   const submitted = page.waitForResponse((response) => response.url().endsWith("/api/v1/submit"));
-  await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
+  await page.getByRole("main").getByRole("button", { name: "Готово" }).click();
   await expect(page).toHaveURL(mapUrl);
   await expect(action).toBeFocused();
   const response = await submitted;
@@ -64,7 +64,7 @@ test("an object remains a subject and an atom is a subject too", async ({ page }
   await expect(page).toHaveURL(
     (url) => url.searchParams.get("about") === object && !url.searchParams.has("related"),
   );
-  await page.getByRole("button", { name: "Отмена", exact: true }).click();
+  await page.getByRole("textbox", { name: "Заголовок" }).press("Escape");
   await expect(action).toBeFocused();
 
   await page.evaluate(
@@ -88,7 +88,7 @@ test("an object remains a subject and an atom is a subject too", async ({ page }
   await page.goto(`./new?about=${encodeURIComponent(source)}`);
   await expect(page.getByRole("textbox", { name: "Текст записи" })).toHaveText("Моя прежняя запись");
   const submitted = page.waitForResponse((response) => response.url().endsWith("/api/v1/submit"));
-  await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
+  await page.getByRole("main").getByRole("button", { name: "Готово" }).click();
   const response = await submitted;
   expect(response.status()).toBe(200);
   const [{ ref: note }] = (await response.json()).records;

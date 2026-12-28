@@ -5,7 +5,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { addByPath, filesFolder, openDocument } from "./documents";
+import { addByPath, filesFolder, openDocument, openFile } from "./documents";
 
 // a path pasted on «Документы» takes documents only (spec 6.2): a PDF whose first page names it
 const pdf = (text: string) =>
@@ -29,7 +29,7 @@ const cloud = (extra: Record<string, unknown>) => ({
   ...extra,
 });
 
-async function documentPage(page: Page, name: string, extra: Record<string, unknown>, state?: string) {
+async function filePage(page: Page, name: string, extra: Record<string, unknown>, state?: string) {
   // the title of the card is the text of the first page; the tag keeps a retry from meeting the same file
   const title = `${name} ${Date.now().toString(36)}`;
   const file = join(filesFolder("cloud"), `${name}.pdf`);
@@ -46,6 +46,7 @@ async function documentPage(page: Page, name: string, extra: Record<string, unkn
   await page.goto("./documents");
   await addByPath(page, file);
   await openDocument(page, title);
+  await openFile(page, `${name}.pdf`);
   return page.getByRole("region", { name: "Файл", exact: true });
 }
 
@@ -53,7 +54,7 @@ async function documentPage(page: Page, name: string, extra: Record<string, unkn
 test.afterEach(async ({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
 
 test("the sender takes a file back after the line about copies", async ({ page }) => {
-  const block = await documentPage(page, "cloud-sent", { mine: true, sender: null, may_take_back: true });
+  const block = await filePage(page, "cloud-sent", { mine: true, sender: null, may_take_back: true });
   let taken = 0;
   await page.route(/\/api\/v1\/crystals\/[0-9a-f-]+\/files\/sha256(:|%3A)[0-9a-f]+$/, async (route) => {
     taken += 1;
@@ -67,7 +68,7 @@ test("the sender takes a file back after the line about copies", async ({ page }
 });
 
 test("a member sees who sent the file and decides about a copy the author took back", async ({ page }) => {
-  const block = await documentPage(page, "cloud-taken", { stored: false, taken: 1 }, "copy");
+  const block = await filePage(page, "cloud-taken", { stored: false, taken: 1 }, "copy");
   const asked: unknown[] = [];
   await page.route(/\/api\/v1\/objects\/[0-9a-f-]+\/taken$/, async (route) => {
     asked.push(route.request().postDataJSON());
@@ -84,7 +85,7 @@ test("a member sees who sent the file and decides about a copy the author took b
 test("«Открыть» of a file that is not here brings it first; a taken file says so plainly", async ({
   page,
 }) => {
-  const block = await documentPage(page, "cloud-away", {}, "in_cloud");
+  const block = await filePage(page, "cloud-away", {}, "in_cloud");
   await expect(block.getByText("В облачном кристалле")).toBeVisible();
   await page.route(/\/versions\/\d+\/view$/, (route) =>
     route.fulfill({ status: 404, json: { code: "file_taken", detail: "taken" } }),

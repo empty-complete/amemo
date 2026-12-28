@@ -7,6 +7,7 @@ import {
   draftMark,
   dropDraft,
   EDIT,
+  idOf,
   keyInUse,
   keysOf,
   loadDraft,
@@ -49,14 +50,15 @@ const LAID: Record<NonNullable<Draft["kept"]>["as"], string> = {
   other: NOT_SAVED,
 };
 
-const titleOf = (d: Draft) =>
-  [d.label, d.summary, d.body].map((x) => (x ?? "").trim().split("\n")[0] ?? "").find(Boolean) ?? "";
+const firstLine = (text?: string) => (text ?? "").trim().split("\n")[0] ?? "";
+const titleOf = ({ label, summary, body, deviation: d }: Draft) =>
+  [label, summary, body, d?.decided, d?.wasText].map(firstLine).find(Boolean) ?? "";
 
 /** Why the text of a record waits for the person; null: it does not. */
 function reasonOf(key: string, s: Session, lives: Lives): string | null {
   if (s.state === "written" || s.state === "shared" || keyInUse(key)) return null;
-  if (wayOf(refOf(key).replace(/^(atm|ent):/, ""))) return null;
-  const waits = SAYS[s.state];
+  if (wayOf(idOf(key))) return null;
+  const waits = s.state === "held" && key.startsWith(NEW) ? "session.held_new" : SAYS[s.state];
   if (waits) return s.state === "refused" && !s.why ? "session.failed" : waits;
   if (s.hand === HAND ? rests(key) : lives(s)) return null;
   if (s.state === "ended") return s.silent ? "session.offline" : null;
@@ -69,10 +71,11 @@ function waitingTexts(by: string, writes: boolean, lives: Lives): WaitingText[] 
     const d = loadDraft(key);
     return { key, title: d ? titleOf(d) : "", at: null, says: NOT_SAVED, ...more };
   };
-  const typed = keysOf(EDIT).flatMap((key) => {
+  const typed = [...keysOf(EDIT), ...keysOf(NEW)].flatMap((key) => {
     const s = loadDraft(key)?.session;
     const says = s && s.by === by ? reasonOf(key, s, lives) : null;
-    return s && says ? [row(key, { at: s.at, crystal: s.crystal, says, why: s.why })] : [];
+    const crystal = s?.crystal ?? (key.startsWith(NEW) ? undefined : null);
+    return s && says ? [row(key, { at: s.at, crystal, says, why: s.why })] : [];
   });
   const old = writes ? oldTexts().filter((key) => !keyInUse(key)) : [];
   const aside = keysOf(ASIDE).flatMap((key) => {
@@ -104,12 +107,23 @@ export function useWaitingTexts(by: string | null, writes: boolean): WaitingText
   return useMemo(() => JSON.parse(now) as WaitingText[], [now]);
 }
 
-/** The page of a new record: its own draft, and the record it was begun at. */
-type Begun = { draft?: string; answers?: string; about?: string; related?: string };
+/** The page of a new record: its own draft, the record it was begun at, and where it goes. */
+type Begun = {
+  kind?: "deviation";
+  was?: string;
+  draft?: string;
+  answers?: string;
+  about?: string;
+  related?: string;
+  folder?: string;
+  crystal?: string;
+};
 type Place = { ref: string; own: boolean } | { search: Begun };
 
 /** What a new text was begun at, by the key of that place. */
 function begunAt(place: string | undefined, d: Draft | null): Begun {
+  // it has a form of its own, which finds the rest in the draft
+  if (d?.deviation) return { kind: "deviation", was: d.deviation.was?.ref };
   const from = place?.slice(NEW.length) ?? "none";
   if (from === "none" || !d) return {};
   if (d.links?.answers?.includes(from)) return { answers: from };
@@ -121,7 +135,7 @@ function begunAt(place: string | undefined, d: Draft | null): Begun {
 
 /** Where the text goes on: its record, or the page of a new one. One put aside lies over its record again, unless
  * another text lies there by now; own: the editor is to open with it. */
-export function goOn({ key }: WaitingText): Place {
+export function goOn({ key }: Pick<WaitingText, "key">): Place {
   const d = loadDraft(key);
   if (key.startsWith(ASIDE)) {
     const place = EDIT + key.slice(ASIDE.length).replace(/:[^:]+$/, "");
@@ -136,6 +150,14 @@ export function goOn({ key }: WaitingText): Place {
   if (key.startsWith(EDIT)) return { ref: refOf(key), own: false };
   const prefix = ownDraftKey("");
   if (!key.startsWith(prefix)) return { search: begunAt(key, d) };
+  const { begun, crystal } = d?.session ?? {};
   // a draft of its own: the place stands in the text, not in the key
-  return { search: { draft: key.slice(prefix.length), ...begunAt(d?.beside, d) } };
+  return {
+    search: {
+      draft: key.slice(prefix.length),
+      ...begunAt(d?.beside, d),
+      ...(begun?.folder === undefined ? {} : { folder: begun.folder || "-" }),
+      ...(crystal ? { crystal } : {}),
+    },
+  };
 }

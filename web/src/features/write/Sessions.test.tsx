@@ -1,6 +1,8 @@
 // Typed texts whose page or window is gone (Sessions.tsx): what goes by itself, what waits, and what the person is told.
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { Tab } from "../../app/tabs/store";
+import { useTroubled } from "../../app/tabs/troubled";
 import views from "../../mocks/fixtures/records-b.json";
 import templates from "../../mocks/fixtures/templates.json";
 import { connectTeam, TEAM, TEAM_NAME } from "../../mocks/team";
@@ -81,6 +83,10 @@ test("a left text that is refused stays, and the red line leads to its record", 
   const { router } = await start();
   const open = await button(`Не сохранилось: «${TYPED}». Укажите единицу измерения`, "Открыть");
   expect(loadDraft(KEY)).toMatchObject({ label: TYPED, session: { state: "refused" } });
+  // the tab of the record says it too
+  const troubled = renderHook(useTroubled).result.current;
+  const tab = (ref: string) => ({ entries: [{ href: `/ui/atom/${ref}` }], index: 0 }) as unknown as Tab;
+  expect([N1, "atm:7"].map((ref) => troubled(tab(ref)))).toEqual([true, false]);
   await userEvent.click(open);
   await waitFor(() => expect(decodeURIComponent(router.state.location.pathname)).toBe(`/atom/${N1}`));
 });

@@ -12,7 +12,7 @@ const NOTHING = () => {};
 function Drawn({ view }: { view: components["schemas"]["RecordView"] }) {
   const values = useValues(view, false);
   return (
-    <Frame label="rec-title">
+    <Frame of={view.ref} label="rec-title">
       <RecordTitle view={view} id="rec-title" />
       <div className="rec__meta" />
       <RecordBody view={view} values={values} onSource={NOTHING} onFile={NOTHING} />

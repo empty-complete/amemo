@@ -70,7 +70,7 @@ test("по умолчанию — подборка amemo без файлов («
   expect(await screen.findByText("5 записей · 0 файлов")).toBeInTheDocument();
 });
 
-test("без статусов сказано, что войдёт; «Изменённые с» — с полуночи этого места", async () => {
+test("без статусов сказано, что войдёт; «Изменённые с» — день по языку программы, с полуночи этого места", async () => {
   const user = userEvent.setup();
   let sent: { selection?: { statuses?: string[]; since?: string } } = {};
   server.use(
@@ -81,9 +81,17 @@ test("без статусов сказано, что войдёт; «Измен�
   );
   await renderWithApp(<ExportForm />, "/bundles");
   expect(screen.queryByRole("group", { name: "Статусы" })).toBeNull();
-  await user.type(screen.getByLabelText("Изменённые с"), "2026-12-05");
-  await user.click(screen.getByRole("button", { name: "Собрать подборку" }));
-  await screen.findByRole("alert");
+  const since = screen.getByRole("textbox", { name: "Изменённые с" });
+  const build = screen.getByRole("button", { name: "Собрать подборку" });
+  await user.type(since, "31.02.2026");
+  await user.click(build);
+  expect(screen.getByRole("alert")).toHaveTextContent(/^Такой даты нет/);
+  expect(since).toBeInvalid();
+  expect(sent).toEqual({}); // без дня в подборку вошли бы все записи
+  await user.clear(since);
+  await user.type(since, "05.12.2026");
+  await user.click(build);
+  await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("amemo не отвечает"));
   expect(sent.selection).toMatchObject({
     statuses: ["draft", "needs_review", "auto_verified", "verified"],
     since: new Date(2026, 11, 5).toISOString(),

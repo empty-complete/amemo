@@ -1,11 +1,11 @@
-// lit-10a: a copy only by a press. On the page of a document «Ещё» → «Хранить копию» keeps the file in amemo («Копия
+// lit-10a: a copy only by a press. On the page of a file «Ещё» → «Хранить копию» keeps the file in amemo («Копия
 // сохранена.», the state reads «Копия»); the settings count it and «Убрать копии» shows its count first (lit-10b);
 // «Убрать копию» takes it away again when the file still lies at a place that counts.
 import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { addByPath, filesFolder, openDocument } from "./documents";
+import { addByPath, filesFolder, openDocument, openFile } from "./documents";
 
 const pdf = (text: string) =>
   Buffer.from(
@@ -15,7 +15,7 @@ const pdf = (text: string) =>
       "5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n",
   );
 
-test("«Хранить копию» and «Убрать копию» on the page of a document", async ({ page }) => {
+test("«Хранить копию» and «Убрать копию» on the page of a file", async ({ page }) => {
   // a folder that counts: «Убрать копию» takes the copy away only while the file lies at such a place
   const file = join(filesFolder("copy"), "glazing-test.pdf");
   // a title of its own on each run: the row shows the card, named by the largest text of page 1 (lit-20)
@@ -24,6 +24,7 @@ test("«Хранить копию» and «Убрать копию» on the page 
   await page.goto("./documents");
   await addByPath(page, file);
   await openDocument(page, title);
+  await openFile(page, "glazing-test.pdf");
   const block = page.getByRole("region", { name: "Файл" });
   await block.getByRole("button", { name: "Ещё", exact: true }).click();
   const kept = page.waitForResponse(

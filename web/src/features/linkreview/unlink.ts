@@ -32,6 +32,12 @@ export function useIsOwner(): boolean {
   return session.data?.owner === true;
 }
 
+/** May this person take the link away here. */
+export function useMayUnlink(): (link: LinkView) => boolean {
+  const owner = useIsOwner();
+  return (link) => owner && !link.cloud && SEMANTIC_RELS.has(link.rel);
+}
+
 function useRefresh(ref: string) {
   const qc = useQueryClient();
   return () => {
@@ -57,16 +63,16 @@ async function restore(veto: string, link: { rel: string; src: string; dst: stri
 /** «Убрать связь»; undefined: this link is not theirs to take away here. */
 export function useUnlink(ref: string): (link: LinkView | undefined) => (() => void) | undefined {
   const { t } = useTranslation();
-  const owner = useIsOwner();
+  const may = useMayUnlink();
   const refresh = useRefresh(ref);
   return (link) => {
-    if (!owner || !link || link.cloud || !SEMANTIC_RELS.has(link.rel)) return undefined;
+    if (!link || !may(link)) return undefined;
     const [src, dst] = link.direction === "out" ? [ref, link.other.ref] : [link.other.ref, ref];
     const note = link.note && typeof link.note === "object" ? { note: link.note as LangString } : {};
     return () => {
       let id = link.id;
       let veto = "";
-      const words = t("page.unlinked");
+      const words = t("session.unlinked");
       const run = async () => {
         try {
           const path = { params: { path: { id } }, body: { reason: words } };

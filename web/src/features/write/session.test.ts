@@ -91,8 +91,8 @@ test("each line has one button, and ✕ only where the text does not go by itsel
   // what others will see is sent, and not saved
   expect(line("held", cloud)).toEqual(["session.send", "go", false, true]);
   expect(line("refused")).toEqual(["session.fix", "open", true, true]);
-  expect(line("changed")).toEqual(["session.compare", "open", true, true]);
-  expect(line("old")).toEqual(["session.compare", "open", false, true]);
+  expect(line("changed")).toEqual(["session.compare", "join", true, true]);
+  expect(line("old")).toEqual(["session.compare", "join", false, true]);
   expect(line("closed", cloud)).toEqual(["session.own", "own", true, true]);
   // on a page of a server nobody has a crystal of their own
   expect(line("closed", { seen: true, server: true })).toEqual(["session.copy", "copy", true, true]);

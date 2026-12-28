@@ -358,8 +358,8 @@ function whole(op: "del" | "add", block: Block): string {
 }
 
 /** The words of two lines or paragraphs with their marks; a mark never goes over the end of a line. */
-const inline = (a: string, b: string) =>
-  drawn(words(a, b))
+const inline = (a: string, b: string, own: boolean) =>
+  drawn(words(a, b).filter((p) => !own || p.op !== "del"))
     .map(({ text, op }) => {
       if (op === "same") return text;
       const [open, close] = MARKS[op];
@@ -378,8 +378,8 @@ function itemsOf(src: string): string[] {
 }
 const boxOf = (s: string) => /\[([ xX])\]\s+$/.exec(lead(s))?.[1]?.toLowerCase() ?? "";
 
-function changedBlock(a: Block, b: Block): string {
-  const both = () => [whole("del", a), whole("add", b)].filter(Boolean).join("\n\n");
+function changedBlock(a: Block, b: Block, own: boolean): string {
+  const both = () => [own ? "" : whole("del", a), whole("add", b)].filter(Boolean).join("\n\n");
   if (a.kind !== b.kind) return both();
   if (a.kind === "code") {
     const [x, y] = [a.src.split("\n"), b.src.split("\n")];
@@ -387,51 +387,55 @@ function changedBlock(a: Block, b: Block): string {
     const rows = paired(x.slice(1, -1), y.slice(1, -1), (line) => line.trim());
     const lines = rows.flatMap(([p, r]) => {
       if (p === r) return r === null ? [] : [r];
-      return [...(p === null ? [] : [codeLine("del", p)]), ...(r === null ? [] : [codeLine("add", r)])];
+      const old = p === null || own ? [] : [codeLine("del", p)];
+      return [...old, ...(r === null ? [] : [codeLine("add", r)])];
     });
     return [y[0], ...lines, y[y.length - 1]].join("\n");
   }
   if (a.kind === "list")
     return paired(itemsOf(a.src), itemsOf(b.src), (x) => x.trim())
-      .map(([x, y]) => {
-        if (x === null) return wrap("add", y ?? "");
+      .flatMap(([x, y]) => {
+        if (x === null) return [wrap("add", y ?? "")];
         if (y === null || boxOf(x) !== boxOf(y))
-          return [wrap("del", x), ...(y === null ? [] : [wrap("add", y)])].join("\n");
-        return lead(y) + inline(x.slice(lead(x).length), y.slice(lead(y).length));
+          return [...(own ? [] : [wrap("del", x)]), ...(y === null ? [] : [wrap("add", y)])];
+        return [lead(y) + inline(x.slice(lead(x).length), y.slice(lead(y).length), own)];
       })
       .join("\n");
   if (a.kind === "quote") {
     const inner = (s: string) => s.replace(/^ {0,3}> ?/gm, "");
     const [x, y] = [inner(a.src), inner(b.src)];
     if (/^\[![^\]]*\][+-]?/.exec(x)?.[0] !== /^\[![^\]]*\][+-]?/.exec(y)?.[0]) return both();
-    return markedText(x, y).replace(/^/gm, "> ");
+    return markedText(x, y, own).replace(/^/gm, "> ");
   }
   if (a.kind === "table") {
     const [x, y] = [a.src.split("\n"), b.src.split("\n")];
     if (cellsOf(x[0] ?? "").length !== cellsOf(y[0] ?? "").length) return both();
     const row = (p: string, r: string) => {
       const old = cellsOf(p);
-      return rowOf(cellsOf(r).map((c, i) => inline(old[i] ?? "", c)));
+      return rowOf(cellsOf(r).map((c, i) => inline(old[i] ?? "", c, own)));
     };
-    const rows = paired(x.slice(2), y.slice(2), (s) => cellsOf(s).join(" | ")).map(([p, r]) => {
-      if (p !== null && r !== null) return row(p, r);
-      return rowOf(cellsOf(p ?? r ?? "").map((c) => c && wrap(p === null ? "add" : "del", c)));
+    const rows = paired(x.slice(2), y.slice(2), (s) => cellsOf(s).join(" | ")).flatMap(([p, r]) => {
+      if (p !== null && r !== null) return [row(p, r)];
+      if (r === null && own) return [];
+      return [rowOf(cellsOf(p ?? r ?? "").map((c) => c && wrap(p === null ? "add" : "del", c)))];
     });
     return [row(x[0] ?? "", y[0] ?? ""), y[1] ?? "", ...rows].join("\n");
   }
-  return lead(b.src) + inline(a.src.slice(lead(a.src).length), b.src.slice(lead(b.src).length));
+  return lead(b.src) + inline(a.src.slice(lead(a.src).length), b.src.slice(lead(b.src).length), own);
 }
 
 /**
  * The second text as Markdown with the change from the first one in it: paragraphs in pairs, lists by items, tables by
  * rows and cells. Signs of ours that a text happens to hold are left out of the picture, never out of the record.
+ * own: the second text alone, with the words the first one does not have marked in it.
  */
-export function markedText(a: string, b: string): string {
+export function markedText(a: string, b: string, own = false): string {
   const [old, now] = [a, b].map((s) => blocks(s.replace(SIGNS, "")));
   return paired(old ?? [], now ?? [], (x) => x.src.trim())
     .map(([x, y]) => {
-      if (x && y) return x.src === y.src ? y.src : changedBlock(x, y);
-      return x ? whole("del", x) : y ? whole("add", y) : "";
+      if (x && y) return x.src === y.src ? y.src : changedBlock(x, y, own);
+      if (x) return own ? "" : whole("del", x);
+      return y ? whole("add", y) : "";
     })
     .filter(Boolean)
     .join("\n\n");

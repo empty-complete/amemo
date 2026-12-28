@@ -9,6 +9,8 @@ import { server } from "../mocks/node";
 
 export const N1 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000001e";
 export const ID = N1.slice(4);
+/** The record made of a value. */
+export const VALUE = "atm:0193b7c2-5e1a-7d40-9f2e-0000000000b1";
 export const REASON = "Укажите единицу измерения";
 export const revisionId = (n: number) => `0193b7c2-5e1a-7d40-9f2e-0000000f000${n}`;
 
@@ -17,7 +19,9 @@ export interface Service {
   revisions: Record<string, unknown>[];
   /** What came, in order: whole, and its proposals. */
   packets: { client_key: string }[];
-  sent: { base_revision?: number; payload: Record<string, unknown> }[];
+  sent: { base_revision?: number; record_id?: string | null; payload: Record<string, unknown> }[];
+  /** The records made beside it, in all their revisions: the values of the thing. */
+  beside: Service["sent"];
   /** What it answers. lost: it writes, and the answer does not come; unlinked: the same between the own service and
    * the server of a crystal; away: nothing gets to it; old: the window is out of date. */
   answers: "ok" | "refused" | "lost" | "unlinked" | "away" | "signin" | "old";
@@ -33,7 +37,7 @@ export function typedService(
   first: Record<string, unknown>[] = [views[N1].payload],
 ): Service {
   const revisions = [...first];
-  const seen: Service = { revisions, packets: [], sent: [], answers: "ok", slow: null, read: 0 };
+  const seen: Service = { revisions, packets: [], sent: [], beside: [], answers: "ok", slow: null, read: 0 };
   const written = new Map<string, number>();
   const at = (n: number) => ({
     ...views[N1],
@@ -65,20 +69,46 @@ export function typedService(
           { status: 422, headers: { "Content-Type": "application/problem+json" } },
         );
       }
-      const n = written.get(client_key) ?? revisions.push(...proposals.map((x) => x.payload));
+      const texts = proposals.filter((x) => x.record_id === ID);
+      const values = proposals.filter((x) => x.record_id !== ID);
+      if (!written.has(client_key)) seen.beside.push(...values);
+      const n = written.get(client_key) ?? revisions.push(...texts.map((x) => x.payload));
       written.set(client_key, n);
       if (seen.answers === "lost") return problem(504, "late");
       if (seen.answers === "unlinked") return problem(409, "x", "no connection", "needs_connection");
       return HttpResponse.json({
         changeset_id: "01a2a2af-ae78-7294-96cc-f3458fa7c64b",
         complete: true,
-        records: [{ ref: N1, record_id: ID, revision_id: revisionId(n), review_state: "none" }],
+        records: [
+          ...texts.map(() => ({ ref: N1, record_id: ID, revision_id: revisionId(n), review_state: "none" })),
+          ...values.map((x) => ({ ref: VALUE, record_id: VALUE.slice(4), created: !x.record_id })),
+        ],
         queued: [],
         report: {},
       });
     }),
   );
   return seen;
+}
+
+/** What another wrote as the second revision is joined with the typed text, and no place is disputed. As the service
+ * does it, what stands in <private>…</private> is taken out without a word. */
+export function noDispute() {
+  server.use(
+    http.post("/api/v1/records/:ref/versions/draft/preview", async ({ request }) => {
+      const asked = JSON.stringify(await request.json()).replace(/<private>.*?<\/private>/g, "");
+      return HttpResponse.json({
+        base: null,
+        digest: "sha256:draft",
+        heads: { mine: revisionId(1), other: revisionId(2) },
+        joined: 1,
+        places: [],
+        result: { payload: JSON.parse(asked).payload, changes: [], digest: "sha256:joined", open: 0 },
+        status: "draft",
+        exposes: { chats: [], catalyst: false },
+      });
+    }),
+  );
 }
 
 /** The answer: how often a title typed over a record was neither in this browser nor in the record, from now on. */

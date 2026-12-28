@@ -8,6 +8,7 @@ import mainRu from "../../i18n/ru.json";
 import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { CLOUD_REF, ITEM, LAB, R, VERSIONED, versionsMock } from "../../mocks/versions";
+import { watchPlays } from "../../test/played";
 import { renderWithApp } from "../../test/render";
 import { type Sent, waitingSave } from "../../test/waitingSave";
 import pageRu from "../record/i18n/ru.json";
@@ -65,6 +66,7 @@ const back = async (toast: string, button: string) => {
 
 afterEach(() => {
   resetQueue();
+  window.localStorage.clear();
   document.getElementById("main")?.remove();
 });
 
@@ -298,16 +300,41 @@ test("others wrote after a proposal: the line says to which text it is, and «О
 test("the joined text can be taken back and brought again", async () => {
   Object.assign(versionsMock, { state: "apart_same", places: 1 });
   await open(`?view=versions&at=${R.lab3}&step=merge`);
-  await userEvent.click(await screen.findByRole("radio", { name: /^Лаборатория/ }));
-  const save = screen.getByRole("button", { name: V.merge.save });
-  await waitFor(() => expect(save).toBeEnabled());
-  await userEvent.click(save);
+  await userEvent.click(await screen.findByRole("radio", { name: /^Анна/ }));
+  await press(V.merge.save);
   await back(V.done.merge, mainRu.write.undo);
   await waitFor(() => expect(calls("undo")).toHaveLength(1));
   await back(mainRu.session.undone, mainRu.session.back);
   // the choices are not asked twice: the joined text itself is taken
   await waitFor(() => expect(calls("take")).toHaveLength(1));
   expect(calls("merge")).toHaveLength(1);
+});
+
+test("«Отмена» of a joining goes back to the version, «Вернуться» opens it with what was chosen", async () => {
+  Object.assign(versionsMock, { state: "apart_same", places: 1 });
+  await open(`?view=versions&at=${R.lab3}&step=merge`);
+  await userEvent.click(await screen.findByRole("radio", { name: /^Анна/ }));
+  await press(mainRu.versions.cancel);
+  await chosen(R.lab3);
+  await back(V.merge.kept, V.merge.back);
+  expect(await screen.findByRole("radio", { name: /^Анна/ })).toBeChecked();
+  expect(writes()).toEqual([]);
+});
+
+test("«Вернуться» after one has left opens the joining in the versions open now, from the same text", async () => {
+  Object.assign(versionsMock, { state: "apart_same", places: 1 });
+  const { router } = await open(`?view=versions&at=${R.lab3}&step=merge&base=taken`);
+  await userEvent.click(await screen.findByRole("radio", { name: /^Анна/ }));
+  await press(mainRu.versions.cancel);
+  const go = (search: object) =>
+    act(() => router.navigate({ to: "/atom/$ref", params: { ref: VERSIONED }, search: search as never }));
+  await go({});
+  await go({ view: "versions" });
+  await chosen(R.mine3);
+  await back(V.merge.kept, V.merge.back);
+  expect(await screen.findByRole("radio", { name: /^Анна/ })).toBeChecked();
+  const bases = calls("merge/preview").map((c) => (c.body as { base?: string }).base);
+  expect(new Set(bases)).toEqual(new Set(["taken"]));
 });
 
 const CHAT = { chats: [{ id: "c1", name: "Рабочий чат" }], catalyst: false };
@@ -408,6 +435,24 @@ test("one stop of Tab: the arrows choose at once; V, D, N work by the place of t
   await keys.keyboard("{Escape}");
   await waitFor(() => expect(router.state.location.search).toEqual({}));
   await waitFor(() => expect(screen.getByRole("button", { name: /^5 версий/ })).toHaveFocus());
+});
+
+test("another version comes by its text alone, the title and the line stand; the arrows bring it at once", async () => {
+  versionsMock.state = "newer";
+  await open();
+  await chosen(R.mine3);
+  const played = watchPlays();
+  await userEvent.click(await row(R.lab3));
+  await chosen(R.lab3);
+  await waitFor(() => expect(played.length).toBeGreaterThan(0));
+  for (const { el, from, ms } of played) {
+    expect([from, ms]).toEqual([{ opacity: 0 }, 120]);
+    expect(el.closest(".rec__title, .rec__meta")).toBeNull();
+  }
+  played.length = 0;
+  await userEvent.keyboard("{End}");
+  await waitFor(() => expect(document.querySelector(".rec__col")).toHaveTextContent("иногда выше 80 %"));
+  expect(played).toEqual([]);
 });
 
 test("a narrow page: the rows stand in a card over the title; a choice shuts it, the arrows do not", async () => {

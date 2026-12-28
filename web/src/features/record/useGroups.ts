@@ -5,6 +5,8 @@ import type { components } from "../../api/schema";
 import { pickText } from "../../ui/lang";
 import { useKindVocab } from "../crystals/kindVocab";
 import { kindLabel } from "../records/RecordLinks";
+import type { Draft } from "../write/proposal";
+import { linksOver } from "../write/ties";
 import { splitLinks } from "./Derived";
 import { type Found, groups, type Shape, standing, type Words } from "./grouping";
 
@@ -49,11 +51,14 @@ export interface Links {
 const NONE: Shape = { total: 0, few: true, lines: [], rest: [] };
 
 /** The links and the mentions of a record in lines. values: the records its values stand in (absent: not known yet);
- * place: the thing of the grey line. */
+ * place: the thing of the grey line; typed: the text over the record with its links, writing: its editor is open, and
+ * what was taken away stays to be struck. */
 export function useGroups(
   view: View,
   place: string | undefined,
   values: readonly string[] | undefined,
+  typed: Draft | null = null,
+  writing = false,
 ): Links {
   const words = useWords(view);
   const links = useQuery(q.links(view.ref));
@@ -72,11 +77,17 @@ export function useGroups(
     self: view.ref,
     place,
     values,
-    links: [...links.data, ...splitLinks(split.data)],
+    links: [...linksOver(links.data, typed, writing), ...splitLinks(split.data)],
     about: view.about ?? [],
     kinds: mentions.data.kinds ?? [],
     tags: (view.payload as { tags?: string[] }).tags ?? [],
   };
-  const shape = groups(found, words);
+  let shape = groups(found, words);
+  // a link added while one writes does not turn the few rows into closed lines under the hand
+  if (writing && typed?.ties?.length && !shape.few) {
+    const before = linksOver(links.data, { untied: typed.untied }, true);
+    const { few } = groups({ ...found, links: [...before, ...splitLinks(split.data)] }, words);
+    if (few) shape = { ...shape, few, lines: [...shape.lines, ...shape.rest], rest: [] };
+  }
   return { state: "ready", shape, first: mentions.data.items, stands: standing(found), words, retry };
 }

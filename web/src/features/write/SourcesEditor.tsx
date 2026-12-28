@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import { Icon } from "../../ui/icons";
@@ -11,9 +11,31 @@ import type { DraftSource } from "./proposal";
 /** «Ближайшее в файле: «…»» из замечания уровня 2 — то, что можно взять цитатой одним нажатием. */
 const near = (m?: string) => m?.match(/«([^»]+)»/)?.[1];
 
+/** The names of the documents of typed sources: a text may bring a source with nothing but the id of its file. */
+export function useDocumentNames(sources: DraftSource[]): string[] {
+  const { t } = useTranslation();
+  const known = (s: DraftSource) => s.edition_label ?? s.object_name;
+  const files = useQueries({
+    queries: sources.map((s) => ({
+      ...q.object(s.object.replace(/^obj:/, "")),
+      enabled: !!s.object && !known(s),
+    })),
+  });
+  return sources.map((s, i) => {
+    const file = files[i]?.data;
+    return known(s) ?? file?.original_name ?? file?.url ?? s.identifier ?? t("edit.source_card");
+  });
+}
+
 /** Several cards hold the file of a quote (two entries of a list of references with one PDF, literature 5.9 and 6.10):
  * the person says which work it is of. With one card the service takes it itself, and nothing is asked. */
-function WhichDocument({ source, onChange }: { source: DraftSource; onChange: (s: DraftSource) => void }) {
+export function WhichDocument({
+  source,
+  onChange,
+}: {
+  source: DraftSource;
+  onChange: (s: DraftSource) => void;
+}) {
   const { t } = useTranslation();
   const page = source.selectors.find((x) => x.type === "page")?.value;
   // a saved source already names its card; one named in this draft (edition_label) may still be changed
@@ -41,7 +63,23 @@ function WhichDocument({ source, onChange }: { source: DraftSource; onChange: (s
   );
 }
 
-/** Источники в правке: карточки с крестиком; «+ Источник» — Task 7 (SourcePicker). */
+/** What is wrong with a quote, and the words that stand in the file near it: a press takes them. */
+export function SourceIssue({ text, onTake }: { text: string; onTake: (quote: string) => void }) {
+  const { t } = useTranslation();
+  const words = near(text);
+  return (
+    <span className="fielderr" role="alert">
+      {text}
+      {words && (
+        <button type="button" className="addprop" onClick={() => onTake(words)}>
+          {t("pick.take")}
+        </button>
+      )}
+    </span>
+  );
+}
+
+/** Источники новой записи: карточки с крестиком; «+ Источник» — SourcePicker. */
 export function SourcesEditor({
   sources,
   issues,
@@ -54,6 +92,7 @@ export function SourcesEditor({
   onAdd?: () => void;
 }) {
   const { t, i18n } = useTranslation();
+  const names = useDocumentNames(sources);
   return (
     <section className="widget" aria-label={t("record.sources")}>
       <h2>{t("record.sources")}</h2>
@@ -65,10 +104,13 @@ export function SourcesEditor({
             data-invalid={issues[i] ? true : undefined}
           >
             <span className="ft" aria-hidden="true">
-              {fileType({ object_name: s.object_name, media_type: s.media_type ?? undefined }, i18n.language)}
+              {fileType(
+                { object_name: s.object_name ?? names[i], media_type: s.media_type ?? undefined },
+                i18n.language,
+              )}
             </span>
             <span className="src__main">
-              <span className="name">{s.edition_label ?? s.object_name ?? s.object}</span>
+              <span className="name">{names[i]}</span>
               <span className="place">
                 {[placeText(s.selectors, t), t("source.version", { n: s.object_version })]
                   .filter(Boolean)
@@ -81,26 +123,16 @@ export function SourcesEditor({
               {s.object && <DocumentActions id={s.object.replace(/^obj:/, "")} />}
               {s.quote && <q>{s.quote}</q>}
               {issues[i] && (
-                <span className="fielderr" role="alert">
-                  {issues[i]}
-                  {near(issues[i]) && (
-                    <button
-                      type="button"
-                      className="addprop"
-                      onClick={() =>
-                        onChange(sources.map((x, j) => (j === i ? { ...x, quote: near(issues[i]) } : x)))
-                      }
-                    >
-                      {t("pick.take")}
-                    </button>
-                  )}
-                </span>
+                <SourceIssue
+                  text={issues[i]}
+                  onTake={(quote) => onChange(sources.map((x, j) => (j === i ? { ...x, quote } : x)))}
+                />
               )}
             </span>
             <button
               type="button"
               className="iconbtn"
-              aria-label={t("edit.remove", { what: s.object_name ?? s.object })}
+              aria-label={t("edit.remove", { what: names[i] })}
               onClick={() => onChange(sources.filter((_, j) => j !== i))}
             >
               <Icon name="cross" size={12} />

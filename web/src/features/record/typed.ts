@@ -7,6 +7,7 @@ import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { type LangString, pickText } from "../../ui/lang";
 import { useRecordTeam } from "../team/RecordSync";
+import { linkState, writeGate } from "../team/state";
 import { readRecord } from "../write/afterOwnSaves";
 import { authorOf, draftMark, dropDraft, editKeyOf, loadDraft, useDraft, useInWindow } from "../write/drafts";
 import { HAND, livingHands } from "../write/hands";
@@ -25,6 +26,7 @@ import {
 } from "../write/session";
 import { packetOf, usePending, wayOf } from "../write/submitQueue";
 import { within } from "../write/within";
+import { useSince } from "./since";
 
 type View = components["schemas"]["RecordView"];
 type LinkView = { direction: string; rel: string; other: { ref: string } };
@@ -120,6 +122,8 @@ export interface Typed {
   name?: string;
   /** A page of a server. */
   server: boolean;
+  /** Who has written the record since the text was begun. */
+  since: string[];
 }
 
 /** The text that waits over a record. writing: its editor is open, which holds the text itself. */
@@ -188,7 +192,8 @@ export function useTyped(saved: View | undefined, writing = false): Typed {
     else if (!says && !draft.session?.sent && waitsHere) dropDraft(key, mark);
   }, [key, saved, draft, state, says, waitsHere, mark]);
 
-  const about = { key, mark, can, seen, name, server };
+  const since = useSince(saved, draft?.revision);
+  const about = { key, mark, can, seen, name, server, since };
   // the open editor holds the text itself, and the browser does not
   const alone = writing && full ? "full" : null;
   if (!draft || !saved) return { ...about, draft: null, shown: false, waits: alone };
@@ -201,18 +206,44 @@ export function useTyped(saved: View | undefined, writing = false): Typed {
   return { ...about, draft, ...standing(draft, saved, around) };
 }
 
-/** The sources of a typed text in the shape of the record's: one that is stored keeps what its check said. */
-function sourcesOf(typed: DraftSource[], stored: View["sources"]): View["sources"] {
+/** The text of a new record that is not typed any more and has no record yet. key: null while its editor is open. */
+export function useFresh(key: string | null, crystal: string | null): Typed {
+  const { draft, mark } = useDraft(key);
+  const full = useInWindow(key);
+  const signin = useAuthNeeded();
+  const who = useQuery(q.session()).data;
+  const list = useQuery(q.crystals()).data?.crystals;
+  usePending();
+  const way = key ? wayOf(key) : null;
+  const slow = useSlow(way === "going");
+  const home = list?.find((c) => c.id === crystal);
+  const server = !!who?.role;
+  const seen = server || !!home?.remote || !list;
+  const name = server || home?.remote ? home?.name : undefined;
+  const about = { key, mark, can: !!who?.can_write, seen, name, server, since: [] };
+  if (!draft) return { ...about, draft: null, shown: false, waits: null };
+  const away =
+    !!draft.session?.silent?.away ||
+    (server && !navigator.onLine) ||
+    (!!home?.remote && linkState(home.remote) === "offline");
+  const lost: Around["lost"] = signin ? "signin" : away ? "offline" : null;
+  const closed = !!writeGate(home?.remote).create;
+  const around = { way, slow, news: true, closed, lives: false, lost, full };
+  return { ...about, draft, ...standing(draft, { revision: 0 }, around) };
+}
+
+/** A typed source in the shape of the record's: one that is stored keeps what its check said, and one whose words were
+ * changed the name of its file (the draft knows only the id). */
+export function sourceView(typed: DraftSource, stored: View["sources"]): View["sources"][number] {
   const bare = (object: string) => object.replace(/^obj:/, "");
-  return typed.map((x) => {
-    const same = stored.find(
-      (s) =>
-        bare(s.object) === bare(x.object) &&
-        s.object_version === x.object_version &&
-        (s.quote ?? "") === (x.quote ?? ""),
-    );
-    return same ?? ({ ...x, object: bare(x.object), verdict: null } as unknown as View["sources"][number]);
-  });
+  const files = stored.filter((s) => bare(s.object) === bare(typed.object));
+  const same = files.find(
+    (s) => s.object_version === typed.object_version && (s.quote ?? "") === (typed.quote ?? ""),
+  );
+  if (same) return same;
+  const name = typed.object_name ?? files[0]?.object_name;
+  const now = { ...typed, object: bare(typed.object), object_name: name, verdict: null };
+  return now as unknown as View["sources"][number];
 }
 
 const refsIn = (about: unknown): string[] =>
@@ -233,7 +264,7 @@ export function useOverlay(saved: View, { draft, shown }: Typed): View | null {
     const formOf = (kind: string) => forms.data?.find((x) => x.code === kind);
     const payload = packet?.payload ?? (text && typedOver(text, saved.payload, formOf));
     if (!payload) return null;
-    return { payload, sources: text ? sourcesOf(text.sources, saved.sources) : saved.sources };
+    return { payload, sources: text ? text.sources.map((x) => sourceView(x, saved.sources)) : saved.sources };
   }, [draft, shown, packet, forms.data, saved]);
 
   const refs = useMemo(() => refsIn(over?.payload.about), [over]);

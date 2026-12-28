@@ -54,9 +54,8 @@ export function useOwnVersion(
         made.created === false
           ? t("version.own_existing")
           : t(apart ? "version.own_apart" : "version.own_made"),
-        // a deviation cannot keep its «было» in a personal crystal: say what it became and that it waits
+        // a deviation cannot keep its «было» in a personal crystal: say what it became
         made.kind_changed ? t("version.own_note") : "",
-        made.status === "needs_review" ? t("version.own_review") : "",
       ];
       arriveOwn(made.ref);
       remark(words.filter(Boolean).join(" "));

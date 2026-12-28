@@ -2,10 +2,11 @@
 // and a term, then «Документ, стр. 3 ›», which opens the page beside. Only a bad verdict speaks. Attached files are the
 // same lines.
 import type { TFunction } from "i18next";
-import { useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { components } from "../../api/schema";
 import { usePageMemory } from "../../app/tabs/memory";
+import { InfoTip } from "../../ui/InfoTip";
 import { Icon } from "../../ui/icons";
 import { Words } from "../review/DiffFields";
 import { placeText } from "../source/SourcePanel";
@@ -20,23 +21,35 @@ type Selector = { type: string; value?: unknown; label?: string };
 /** So many lines stand at once, the rest under «Ещё 4 ⌄». */
 const FIRST = 3;
 /** The kinds whose quote is a part of what they say. */
-const QUOTED = new Set(["fact", "parameter", "requirement", "term"]);
+export const QUOTED: ReadonlySet<string> = new Set(["fact", "parameter", "requirement", "term"]);
 const BAD: Record<string, string> = {
   fuzzy: "page.quote_bad",
   not_found: "page.quote_none",
   unresolved: "source.verdict.unresolved",
 };
 
+/** The same place with the words of the document that say otherwise: the page beside marks them, not the quote. */
+const otherwise = (s: Source): Source => ({
+  ...s,
+  quote: s.refuted,
+  verdict: null,
+  prefix: undefined,
+  suffix: undefined,
+});
+
 /** «Паспорт канатной дороги, стр. 3». */
-export function sourceName(s: Source, t: TFunction): string {
-  const places = ((s.selectors ?? []) as unknown as Selector[]).map((x) =>
+export function sourceName(
+  s: { object: string; object_name?: string | null; selectors?: unknown },
+  t: TFunction,
+): string {
+  const places = ((s.selectors ?? []) as Selector[]).map((x) =>
     x.type === "page" ? t("page.page_n", { n: x.label ?? x.value }) : placeText([x], t),
   );
   return [s.object_name ?? s.object, ...places].filter(Boolean).join(", ");
 }
 
 /** The words of a record's source: over three lines they are cut. */
-function Quote({ text, was }: { text: string; was?: string }) {
+export function Quote({ text, was }: { text: string; was?: string }) {
   const { t } = useTranslation();
   const [all, setAll] = useState(false);
   const [long, setLong] = useState(false);
@@ -62,17 +75,30 @@ function Quote({ text, was }: { text: string; was?: string }) {
   );
 }
 
-type Line = { key: string; name: string; quote: string; was?: string; bad?: string; open?: () => void };
+type Line = {
+  key: string;
+  name: string;
+  quote: string;
+  was?: string;
+  bad?: string;
+  /** What the document says instead of the record. */
+  says?: Source;
+  note?: ReactNode;
+  open?: () => void;
+};
 
 export function Sources({
   view,
   base,
+  about,
   onSource,
   onFile,
 }: {
   view: View;
   /** The version the shown one is compared with. */
   base?: View;
+  /** What stands in grey after the name of a file. */
+  about?: (source: Source) => ReactNode;
   onSource: (source: Source) => void;
   onFile: (file: Attached) => void;
 }) {
@@ -91,6 +117,8 @@ export function Sources({
         quote: quoted ? (s.quote ?? "") : "",
         was: base && (old?.quote ?? ""),
         bad: BAD[s.verdict ?? ""],
+        says: s.refuted ? otherwise(s) : undefined,
+        note: about?.(s),
         open: () => onSource(s),
       };
     }),
@@ -104,7 +132,7 @@ export function Sources({
   const seen = all ? lines : lines.slice(0, FIRST);
   return (
     <div className="rec__sources">
-      {seen.map(({ key, name, quote, was, bad, open }) => (
+      {seen.map(({ key, name, quote, was, bad, says, note, open }) => (
         <div key={key} className="rec__source">
           {quote && <Quote text={quote} was={was} />}
           <div className="rec__from">
@@ -115,11 +143,21 @@ export function Sources({
               </span>
               <Icon name="chev" size={14} />
             </button>
+            {note && <span className="muted">{note}</span>}
             {bad && (
               <button type="button" className="golink rec__bad" onClick={open}>
                 <span>{t(bad)}</span>
                 <Icon name="chev" size={14} />
               </button>
+            )}
+            {says && (
+              <span className="rec__says">
+                <button type="button" className="golink rec__bad" onClick={() => onSource(says)}>
+                  <span>{t("page.source_other")}</span>
+                  <Icon name="chev" size={14} />
+                </button>
+                <InfoTip>«{says.quote}»</InfoTip>
+              </span>
             )}
           </div>
         </div>

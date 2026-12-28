@@ -1,11 +1,11 @@
-// lit-11: the text of pages. «Забыть текст» on the page of a document takes its text away for good (the box asks
+// lit-11: the text of pages. «Забыть текст» on the page of a file takes its text away for good (the box asks
 // first); in the settings «Текст документов: …» shows the stored text and «Очистить» forgets the text of versions no record
 // cites that are not the newest.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { openPlace } from "../settings";
-import { addByPath, filesFolder, openDocument } from "./documents";
+import { addByPath, filesFolder, openDocument, openFile } from "./documents";
 
 const pdf = (text: string) =>
   Buffer.from(
@@ -15,7 +15,7 @@ const pdf = (text: string) =>
       "5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n",
   );
 
-test("«Забыть текст» on a document and «Очистить» in the settings", async ({ page }) => {
+test("«Забыть текст» on a file and «Очистить» in the settings", async ({ page }) => {
   const folder = filesFolder("text");
   const file = join(folder, "wind-survey.pdf");
   writeFileSync(file, pdf("Wind survey of the site, three winter months"));
@@ -23,6 +23,7 @@ test("«Забыть текст» on a document and «Очистить» in the 
   await addByPath(page, file);
   // the card is named by the largest text of its first page (lit-20)
   await openDocument(page, "Wind survey of the site, three winter months");
+  await openFile(page, "wind-survey.pdf");
   const block = page.getByRole("region", { name: "Файл" });
   await block.getByRole("button", { name: "Ещё", exact: true }).click();
   await block.getByRole("button", { name: "Забыть текст" }).click();

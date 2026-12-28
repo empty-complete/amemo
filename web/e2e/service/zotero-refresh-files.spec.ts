@@ -33,13 +33,14 @@ test("the files of Zotero are read by one press and the file block opens the ite
   const report = list.items.find((r) => r.label.startsWith("Отчёт об испытаниях"));
   expect(report).toBeTruthy();
 
-  // the file of one card, before the files of the library: the press reads it, then the usual block has its link
+  // the file of one document, before the files of the library: the press reads it, and the usual line takes its place
   await page.goto(`./atom/${report?.ref ?? ""}`);
-  const unread = page.locator(".file-block");
-  await expect(unread.getByRole("link", { name: "В Zotero" })).toBeVisible();
+  const unread = page.locator(".card-line").filter({ hasText: "В Zotero" });
+  await expect(unread).toBeVisible();
   const popup = page.waitForEvent("popup");
   await unread.getByRole("button", { name: "Открыть", exact: true }).click();
-  await expect(unread.getByRole("link", { name: "Открыть", exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(unread).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.locator(".rec__sources .rec__from").first()).toBeVisible();
   await (await popup).close();
 
   await (await section(page)).getByRole("button", { name: "Прочитать файлы", exact: true }).click();

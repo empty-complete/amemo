@@ -17,7 +17,7 @@ import { server } from "../../mocks/node";
 import { picturesMock } from "../../mocks/pictures";
 import { connectTeam, TEAM, TEAM_NAME } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
-import { ID, N1, REASON, revisionId, typedService, watchWords } from "../../test/typedService";
+import { ID, N1, noDispute, REASON, revisionId, typedService, watchWords } from "../../test/typedService";
 import { ownerKey, visible } from "../chat/context";
 import {
   ASIDE,
@@ -29,6 +29,7 @@ import {
   loadDraft,
   saveDraft,
 } from "../write/drafts";
+import { openWith } from "../write/land";
 import { type Draft, fromPayload, type Template } from "../write/proposal";
 import { asideOf, type Session, touch } from "../write/session";
 import { sourceOf } from "../write/source";
@@ -36,6 +37,8 @@ import { flushAll, landing, resetQueue, say } from "../write/submitQueue";
 import { UndoToasts } from "../write/UndoToast";
 import * as markdown from "./markdown";
 import { RecordPage } from "./RecordPage";
+import { Tools } from "./Tools";
+import { forgetPlaces } from "./turn";
 
 const KEY = draftKey("edit", N1);
 const OLD = "Проверить крепление мачты после ветра";
@@ -71,12 +74,13 @@ function Site() {
 type User = ReturnType<typeof userEvent.setup>;
 async function openPage(address = `/atom/${N1}`) {
   const user = userEvent.setup();
-  const { router, client } = await renderWithApp(<Site />, address);
+  const { router } = await renderWithApp(<Site />, address);
   const away = () => act(() => router.navigate({ to: "/records" }));
   const back = () => act(() => router.navigate({ to: "/atom/$ref", params: { ref: N1 } }));
   const search = { view: "versions" } as never;
   const versions = () => act(() => router.navigate({ to: "/atom/$ref", params: { ref: N1 }, search }));
-  return { user, client, away, back, versions };
+  const previous = () => act(() => router.history.back());
+  return { user, away, back, versions, previous };
 }
 /** The first of them: the card under a note has «Править» too. */
 const pencil = async () => (await screen.findAllByRole("button", PENCIL))[0] as HTMLElement;
@@ -123,7 +127,10 @@ test.each(Object.keys(WAYS))("leaving the editor saves what is typed: %s", async
   const lost = watchWords(seen, TYPED);
   await WAYS[way]?.(at);
   noEditor();
-  if (way !== "another page") expect(heading()).toHaveTextContent(TYPED); // at once, not after the time to undo
+  if (way !== "another page") {
+    expect(heading()).toHaveTextContent(TYPED); // at once, not after the time to undo
+    expect(await pencil()).toHaveFocus();
+  }
   const toast = way === "another page" ? `Сохранено: «${TYPED}»` : "Сохранено";
   expect(await screen.findByText(toast)).toBeInTheDocument();
   expect(seen.sent).toEqual([]);
@@ -131,6 +138,29 @@ test.each(Object.keys(WAYS))("leaving the editor saves what is typed: %s", async
   await waitFor(() => expect(loadDraft(KEY)).toBeNull());
   expect(seen.sent).toEqual([expect.objectContaining({ base_revision: 1 })]);
   expect(seen.sent[0]?.payload.label).toEqual({ ru: TYPED });
+  expect(lost()).toBe(0);
+});
+
+test("the hint of «Готово» names the key that saves", async () => {
+  const user = userEvent.setup();
+  await renderWithApp(<Tools writes shut={false} editing finishing opening={false} onToggle={() => {}} />);
+  await user.tab();
+  expect(await screen.findByRole("button", { name: "Готово" })).toHaveFocus();
+  expect(await screen.findByRole("tooltip")).toHaveTextContent("Ctrl+Enter");
+});
+
+test("«Назад» saves what is typed, and the page has it when one comes again", async () => {
+  const seen = typedService();
+  const { user, back, previous } = await openPage("/records");
+  await back();
+  await user.click(await pencil());
+  await user.clear(await title());
+  await user.type(await title(), TYPED);
+  const lost = watchWords(seen, TYPED);
+  await previous();
+  expect(await screen.findByText(`Сохранено: «${TYPED}»`)).toBeInTheDocument();
+  await back();
+  expect(await screen.findByRole("heading", { level: 1, name: TYPED })).toBeInTheDocument();
   expect(lost()).toBe(0);
 });
 
@@ -309,7 +339,11 @@ test("a refused text: elsewhere a line names it, and the page of its record has 
   flushAll();
   expect(await screen.findByText(`Не сохранилось: «${TYPED}». ${REASON}`)).toBeInTheDocument();
   await back();
-  const why = await line("Не сохранилось: укажите единицу измерения");
+  const why = await line("Не сохранилось");
+  expect(why).toHaveTextContent("Не сохранилось: укажите единицу измерения");
+  // the reason stands under the one mark of the line, after the words
+  expect(why.querySelectorAll("svg")).toHaveLength(1);
+  expect(within(why).getByRole("button", { name: "Подсказка" })).toHaveAccessibleDescription(REASON);
   expect(heading()).toHaveTextContent(TYPED);
   await press(user, "Исправить", why);
   expect(await title()).toHaveValue(TYPED);
@@ -330,26 +364,69 @@ test("a refused text: elsewhere a line names it, and the page of its record has 
   expect(lost()).toBe(0);
 });
 
-test("where others see the crystal Esc keeps the text here, and a press sends it", async () => {
+const HIDDEN = "Правки видны только вам";
+/** N1 lies in a crystal others see. */
+function sharedNote() {
   connectTeam();
   server.use(
     http.get("/api/v1/live/drafts/:ref", () => problem(404, "нет")),
     http.post("/api/v1/live", () => new HttpResponse(null, { status: 204 })),
   );
-  const seen = typedService({ crystal: { id: TEAM, name: TEAM_NAME } });
+  return typedService({ crystal: { id: TEAM, name: TEAM_NAME } });
+}
+
+test("where others see the crystal Esc keeps the text here, and a press sends it", async () => {
+  const seen = sharedNote();
   const { user } = await typing();
   await user.keyboard("{Escape}");
   noEditor();
-  const held = await line("Видно только вам");
+  const held = await line(HIDDEN);
   expect(heading()).toHaveTextContent(TYPED);
   expect(landing(ID)).toBe(false);
   // one press, and no editor in between
   await press(user, "Отправить", held);
   noEditor();
-  expect(await screen.findByText(`Сохранено, увидят в «${TEAM_NAME}»`)).toBeInTheDocument();
+  const toast = `Сохранено, увидят в «${TEAM_NAME}»`;
+  expect(await screen.findByText(toast)).toBeInTheDocument();
   expect(seen.sent).toEqual([]); // with the same time to undo
+  // taken back is only the sending
+  await press(user, "Отменить");
+  const again = await line(HIDDEN);
+  expect(heading()).toHaveTextContent(TYPED);
+  await press(user, "Отправить", again);
+  await screen.findByText(toast);
   flushAll();
   await waitFor(() => expect(seen.sent).toHaveLength(1));
+});
+
+test("a window closed over a text that waits: the next one has it, and the caret where it was", async () => {
+  sharedNote();
+  const { user } = await typing();
+  const body = async () =>
+    EditorView.findFromDOM(await screen.findByRole("textbox", { name: "Текст записи" }));
+  const view = await body();
+  act(() => view?.dispatch({ selection: { anchor: 7 } }));
+  fireEvent(window, new Event("pagehide"));
+  cleanup();
+  forgetPlaces();
+  await openPage();
+  await line(HIDDEN);
+  await user.click(await pencil());
+  expect(await title()).toHaveValue(TYPED);
+  expect((await body())?.state.selection.main.head).toBe(7);
+});
+
+test("a text kept back by another page is named in a toast, which leads to it", async () => {
+  const seen = sharedNote();
+  const opened = vi.fn();
+  onTestFinished(openWith(opened));
+  const { user, away } = await typing();
+  await away();
+  await screen.findByText(`${HIDDEN}: «${TYPED}»`);
+  await press(user, "Открыть");
+  expect(opened).toHaveBeenCalledWith(N1);
+  expect(seen.sent).toEqual([]);
+  expect(loadDraft(KEY)).toMatchObject({ label: TYPED, session: { state: "held" } });
 });
 
 test("nested callouts in a single block keep their separate folds in the editor", async () => {
@@ -442,7 +519,8 @@ async function retype(was: string, now: string) {
 }
 async function inSource(user: User, was: string, now: string) {
   await title();
-  await press(user, "Исходник", document.querySelector<HTMLElement>(".editor__kind") ?? undefined);
+  await press(user, "Все поля");
+  await press(user, "Исходник");
   await retype(was, now);
 }
 
@@ -461,7 +539,8 @@ test("what is typed in «Исходник» is saved by the pencil too; one that
   await user.click(await pencil());
   await inSource(user, "kind: note", "kind: [");
   await user.click(await pencil());
-  const why = await line("Не сохранилось: исходник не читается");
+  const why = await line("Не сохранилось");
+  expect(why).toHaveTextContent(": исходник не читается");
   expect(landing(ID)).toBe(false);
   await press(user, "Исправить", why);
   expect(await source()).toHaveTextContent("kind: [");
@@ -501,6 +580,18 @@ test("two windows over a record: a text put aside by the other goes once it is t
   expect(aside()).toEqual(["Растяжки"]);
 });
 
+test("without a connection there is one line: what became of the text, else how old the record is", async () => {
+  sharedNote();
+  connectTeam({ state: "offline" });
+  leave({ session: { ...HELD.session, state: "ended", silent: { times: 1, at: Date.now(), away: true } } });
+  await openPage();
+  const left = await line("Нет сети, не отправлено");
+  expect(left.closest(".rec__meta")).not.toHaveTextContent(/данные от/);
+  act(() => dropDraft(KEY));
+  expect(await screen.findByText(/^Нет сети, данные от/)).toBeInTheDocument();
+  expect(document.querySelector(".sessline")).toBeNull();
+});
+
 /** N1 in a crystal where the person may write no more. made: the own records asked for; ill: none is made. */
 function noAccess() {
   connectTeam({ state: "revoked" });
@@ -519,15 +610,16 @@ function noAccess() {
         revision_id: revisionId(2),
         changeset_id: null,
         answer: null,
-        status: "draft",
+        status: "needs_review",
       });
     }),
   );
   return seen;
 }
-const takeOwn = async (user: User) => press(user, "Взять себе", await line("Здесь больше нельзя писать"));
+const OWN = "Сохранить у себя";
+const takeOwn = async (user: User) => press(user, OWN, await line("Здесь больше нельзя писать"));
 
-test("where one may write no more, «Взять себе» makes an own record of the text", async () => {
+test("where one may write no more, «Сохранить у себя» makes an own record of the text", async () => {
   const seen = noAccess();
   seen.ill = true;
   leave(HELD);
@@ -542,6 +634,8 @@ test("where one may write no more, «Взять себе» makes an own record o
   const payload = expect.objectContaining({ label: { ru: TYPED } });
   expect(seen.made).toEqual([{ payload, base: revisionId(1) }]);
   expect(keysOf(ASIDE)).toEqual([]);
+  // nobody asks about such a record, and nothing is promised
+  expect(await screen.findByText("Это отдельная запись. Другие её не увидят.")).toBeInTheDocument();
 });
 
 /** The window was closed over «Исходник», where one part was replaced; the fields are those of before. */
@@ -551,14 +645,16 @@ function leaveSource(was: string, now: string, more: Partial<Session> = {}) {
 }
 const BROKEN = "kind: [";
 const THEIRS = { ...views[N1].payload, label: { ru: "Мачта и растяжки" } };
-/** The comparison, with the typed title in it. */
-async function compared() {
-  const region = await screen.findByRole("region", { name: "Сверьте черновик с записью" });
-  expect(within(region).getAllByText(/Крепление/, { selector: "ins" }).length).toBeGreaterThan(0);
-  return region;
+const JOIN = "Объединить…";
+/** «Сохранить» of the joining, once the two texts are laid out. */
+async function saveJoined(user: User) {
+  const button = () => screen.findByRole("button", { name: "Сохранить" });
+  await waitFor(async () => expect(await button()).not.toHaveAttribute("aria-disabled"));
+  await user.click(await button());
+  await screen.findByText("Версии объединены");
 }
 
-test("«Взять себе» leaves an «Исходник» that cannot be read in «Черновики»", async () => {
+test("«Сохранить у себя» leaves an «Исходник» that cannot be read in «Черновики»", async () => {
   const seen = noAccess();
   leaveSource("kind: note", BROKEN);
   const { user } = await openPage();
@@ -604,15 +700,15 @@ test("a picture typed over the record is named to the service, one that was in i
   );
 });
 
-test("over a newer record such a draft hides nothing: its line opens the comparison", async () => {
-  typedService({}, [views[N1].payload, { ...views[N1].payload, label: { ru: "Мачта и растяжки" } }]);
+test("over a newer record such a draft hides nothing: a line joins it, and «⋯» puts it away", async () => {
+  typedService({}, [views[N1].payload, THEIRS]);
   leave();
   const { user } = await openPage();
   const left = await line("Есть набранный текст");
   expect(heading()).toHaveTextContent("Мачта и растяжки");
-  await press(user, "Сверить", left);
+  expect(within(left).getByRole("button", { name: JOIN })).toBeInTheDocument();
   // the record stays as it is, and the text goes to «Черновики», not away
-  await press(user, "Удалить черновик и оставить запись", await compared());
+  await choose(user, "Убрать мой текст");
   expect(heading()).toHaveTextContent("Мачта и растяжки");
   expect(loadDraft(KEY)).toBeNull();
   expect(keysOf(ASIDE).map((key) => loadDraft(key))).toEqual([
@@ -620,21 +716,44 @@ test("over a newer record such a draft hides nothing: its line opens the compari
   ]);
 });
 
-test("a text left in «Исходник» is compared with a newer record, and is there after it", async () => {
-  typedService({}, [views[N1].payload, views[N1].payload]);
+test("a text left in «Исходник» is joined with the text of another, who is named", async () => {
+  const person = { uid: ID, name: "Анна Белова" };
+  const credit = { writer: "person:ann", person };
+  const seen = typedService({ credit }, [views[N1].payload, THEIRS]);
+  noDispute();
   leaveSource(`# ${OLD}`, `# ${TYPED}`);
   const { user } = await openPage();
-  await press(user, "Сверить", await line("Запись изменилась"));
-  await press(user, "Продолжить", await compared());
-  expect(await title()).toHaveValue(TYPED);
-  expect(loadDraft(KEY)).toMatchObject({ label: TYPED, revision: 2 });
+  await press(user, JOIN, await line("Есть правка: Анна Белова"));
+  await saveJoined(user);
+  // «Отменить» takes back the joining, not the text
+  await press(user, "Отменить");
+  expect(loadDraft(KEY)).toMatchObject({ label: TYPED, revision: 1 });
+  await press(user, JOIN, await line("Есть правка: Анна Белова"));
+  await saveJoined(user);
+  flushAll();
+  await waitFor(() => expect(loadDraft(KEY)).toBeNull());
+  expect(seen.sent).toMatchObject([{ base_revision: 2, payload: { label: { ru: TYPED } } }]);
 });
 
-test("an «Исходник» that cannot be read is mended, then compared with the newer record", async () => {
+test("what stands in <private>…</private> is kept aside when the text is joined without it", async () => {
+  typedService({}, [views[N1].payload, THEIRS]);
+  noDispute();
+  const body = "Хомуты <private>у Бориса</private> затянуты.";
+  leave({ ...HELD, body });
+  const { user } = await openPage();
+  await press(user, JOIN, await line("Есть правка"));
+  await saveJoined(user);
+  flushAll();
+  await waitFor(() => expect(loadDraft(KEY)).toBeNull());
+  expect(keysOf(ASIDE).map((key) => loadDraft(key))).toMatchObject([{ body, kept: { as: "private" } }]);
+});
+
+test("an «Исходник» that cannot be read is mended first, and joined after it", async () => {
   const seen = typedService({}, [views[N1].payload, THEIRS]);
+  noDispute();
   leaveSource("kind: note", BROKEN, { state: "refused", why: "исходник не читается" });
   const { user } = await openPage();
-  await press(user, "Исправить", await line("Не сохранилось: исходник не читается"));
+  await press(user, "Исправить", await line("Не сохранилось"));
   expect(await source()).toHaveTextContent(BROKEN);
   await retype(BROKEN, "kind: note");
   await retype(`# ${OLD}`, `# ${TYPED}`);
@@ -642,73 +761,17 @@ test("an «Исходник» that cannot be read is mended, then compared with 
   await act(async () => say("atm:other", "Готово", "Вернуть", () => {}));
   expect(await source()).toBeInTheDocument();
   await user.click(await pencil());
-  await compared();
-  expect(seen.sent).toEqual([]);
-});
-
-test("«Объединить» over an open «Исходник» takes what is typed there, once it can be read", async () => {
-  const seen = typedService();
-  const { user, client } = await openPage();
-  await user.click(await pencil());
-  await inSource(user, "kind: note", BROKEN);
-  seen.revisions.push(THEIRS);
-  await act(() => client.invalidateQueries({ queryKey: ["record", N1] }));
-  await press(user, "Объединить");
-  expect(await screen.findByText(/^Шапка не читается/)).toBeInTheDocument();
-  expect(await source()).toHaveTextContent(BROKEN);
-  await retype(BROKEN, "kind: note");
-  await retype(`# ${OLD}`, `# ${TYPED}`);
-  await press(user, "Объединить");
-  await compared();
-});
-
-test("a place in dispute does not close the form of a card opened meanwhile", async () => {
-  const card = { kind: "document", label: { ru: "Отчёт" }, body: { ru: "Текст отчёта." } };
-  const seen = typedService({ sources: [], about: [] }, [card]);
-  let answer: () => void = () => {};
-  const asked = new Promise<void>((done) => {
-    answer = done;
-  });
-  server.use(
-    http.post("/api/v1/records/:ref/versions/draft/preview", async () => {
-      await asked;
-      const place = { id: "label.ru", field: "label", slot: "ru", name: null, lang: "ru", part: null };
-      const texts = { base: "Отчёт", mine: TYPED, other: "Отчёт об осмотре" };
-      return HttpResponse.json({
-        base: null,
-        heads: { mine: revisionId(1), other: revisionId(2) },
-        joined: 0,
-        places: [{ ...place, ...texts, own_text: true, both_allowed: false }],
-        result: { payload: card, changes: [], digest: "sha256:r", open: 1 },
-        status: "draft",
-        exposes: { chats: [], catalyst: false },
-        digest: "sha256:mock",
-      });
-    }),
-  );
-  const { user } = await openPage();
-  const form = () => screen.findByRole("region", { name: "Ссылка" });
-  await form();
-  await user.click(await pencil());
-  await user.clear(await title());
-  await user.type(await title(), TYPED);
-  seen.revisions.push({ ...card, label: { ru: "Отчёт об осмотре" } });
-  await user.click(await pencil());
-  await press(user, "Править", await form());
-  await user.clear(within(await form()).getByLabelText("Название"));
-  await user.type(within(await form()).getByLabelText("Название"), "Осмотр");
-  await act(async () => answer());
-  await line("Запись изменилась");
-  expect(within(await form()).getByLabelText("Название")).toHaveValue("Осмотр");
-  await press(user, "Отмена", await form());
-  await compared();
+  await screen.findByText("Сохранено");
+  flushAll();
+  await waitFor(() => expect(loadDraft(KEY)).toBeNull());
+  expect(seen.sent).toMatchObject([{ base_revision: 2, payload: { label: { ru: TYPED } } }]);
 });
 
 test("a copy and the talk take the typed text, as words that no revision holds yet", async () => {
   typedService({ crystal: { id: MAIN_CRYSTAL, name: "Основной" } });
   leave({ ...HELD, body: "Хомуты затянуты." });
   const { user } = await openPage();
-  await line("Видно только вам");
+  await line(HIDDEN);
   const offered = () => visible(ownerKey(session.base, session.agent));
   await waitFor(() => expect(offered()).toEqual([expect.objectContaining({ kind: "draft" })]));
   expect(offered()[0]).toMatchObject({ atom: ID, passive: true, quote: "Хомуты затянуты." });
@@ -723,27 +786,10 @@ test("the versions say that a text is not saved: they save it, or lead back to i
   seen.answers = "refused";
   leave(HELD);
   const { user } = await openPage(`/atom/${N1}?view=versions`);
-  await press(user, "Сохранить", await line("Видно только вам"));
+  await press(user, "Сохранить", await line(HIDDEN));
   await screen.findByText("Сохранено");
   flushAll();
-  await press(user, "Исправить", await line("Не сохранилось: укажите единицу измерения"));
+  await press(user, "Исправить", await line("Не сохранилось"));
   expect(await title()).toHaveValue(TYPED);
   expect(seen.sent).toHaveLength(1);
-});
-
-test("a card opens as a note while a text typed over it waits", async () => {
-  const card = { kind: "document", label: { ru: "Отчёт" }, bib: { type: "report", title: "Отчёт" } };
-  typedService({ sources: [], about: [] }, [card]);
-  const paper = { id: ID, card: ID, label: "Отчёт", type: "report", status: "checked", bib: card.bib };
-  const none = { bib_en: null, bib_by: {}, records: 0, proposals: 0, files: [] };
-  const shown = { ...paper, ...none, revision: revisionId(1) };
-  server.use(http.get(`/api/v1/documents/${ID}`, () => HttpResponse.json(shown)));
-  leave({ ...HELD, kind: "document", label: "Отчёт", body: "Текст отчёта.", values: {}, summary: "" });
-  const { user } = await openPage();
-  await line("Видно только вам");
-  expect(await screen.findByText("Текст отчёта.")).toBeInTheDocument();
-  await choose(user, "Убрать мой текст");
-  // the card has a screen of its own
-  await waitFor(() => expect(document.querySelector(".rec__meta")).toBeNull());
-  expect(await screen.findByRole("heading", { level: 1, name: "Отчёт" })).toBeInTheDocument();
 });

@@ -18,6 +18,8 @@ import {
 import { namedLinks, wikiTitles } from "../../ui/textMarks";
 import { oneText, sameText, wholeText } from "../../ui/textOf";
 import { same } from "../live/fields";
+import type { Deviation } from "../team-work/deviation";
+import { type Bib, putCard, type TypedCard } from "./card";
 import type { Session } from "./session";
 import { bodyTags } from "./tokens";
 
@@ -56,6 +58,27 @@ export interface DraftSource {
   selectors: { type: string; value: string; label?: string }[];
   quote?: string | null;
 }
+/** A link typed in the session of a text: incoming, when it goes from the other record to this one. */
+export interface Tie {
+  rel: string;
+  incoming?: true;
+  other: { ref: string; label: string; kind: string };
+}
+/** A link of the base that goes with the end of the session (POST /links/{id}/withdraw). */
+export interface Untied {
+  id: string;
+  ref: string;
+}
+/** A value of the thing typed on its page: it becomes a parameter, a record of its own about the thing. */
+export interface TypedFact {
+  property: string;
+  /** The name of the property. */
+  label: string;
+  raw: string;
+  value: Quantity;
+  /** The record already made of it, and its revision: a value typed over since changes that one. */
+  made?: { id: string; n: number };
+}
 export interface Draft {
   kind: string;
   target: "atom" | "entity";
@@ -86,9 +109,19 @@ export interface Draft {
   /** Links the kind asks for (Template.links) and a preset one such as `answers`: rel → the records picked. Only
    * new links are sent; an existing link is withdrawn in link review. */
   links?: Record<string, string[]>;
+  /** A stored record: links added on its page in this session. They go out with the text, or alone. */
+  ties?: Tie[];
+  /** A stored record: links of the base taken away on its page in this session. */
+  untied?: Untied[];
+  /** Values of the thing that go with it as records of their own. */
+  facts?: TypedFact[];
+  /** The bibliography of a document, typed on its page: the whole block. */
+  card?: TypedCard;
+  /** What a deviation says besides its text: it has a form of its own (team-work/DeviationForm.tsx). */
+  deviation?: Deviation;
   /** What was pasted into the text (pasted.ts): the places of these pieces go with the save. */
   pasted?: string[];
-  /** A new record: the key of the draft this one was put beside (drafts.saveBeside); not sent. */
+  /** A new record with a key of its own: the key of the place it was begun at; not sent. */
   beside?: string;
   /** A stored record: who types, over what, and what became of the text. Absent in drafts of 0.1.0a19; not sent. */
   session?: Session;
@@ -101,6 +134,8 @@ export interface Proposal {
   record_id: string | null;
   base_revision?: number;
   restore_revision?: number;
+  /** A text once written together, now saved alone: it goes without a signature. */
+  room?: string;
 }
 export interface LinkProposal {
   src: string;
@@ -145,6 +180,31 @@ export function typedSlots(d: Draft, lang: string = i18n.language): Draft["slots
 export const NEW_REF = "@n0";
 /** The key of a [[label]] in Draft.wiki. */
 export const wikiKey = (label: string) => label.trim().toLowerCase();
+
+/** The rows the page of every record has under its text (record/Facts.tsx). A kind may not ask for them in its form:
+ * they are edited in their places all the same, and the service takes them on any atom. */
+const PAGE: FormField[] = [
+  { key: "valid_from", path: "valid_from", type: "date", label: {} },
+  { key: "aliases", path: "aliases", type: "tags", label: {} },
+  { key: "codes", path: "codes", type: "tags", label: {} },
+  { key: "tags", path: "tags", type: "tags", label: {} },
+];
+/** The kinds that are about one value: it stands large over the text. */
+export const VALUED: ReadonlySet<string> = new Set(["fact", "parameter"]);
+const VALUE: FormField = { key: "value", path: "content.values", type: "quantity", label: {} };
+
+/** The fields of a record of this kind: those of its form, and those of its page the form does not name. */
+export function fieldsOf(t: Template | undefined): FormField[] {
+  if (!t) return [];
+  const paths = new Set(t.form.map((f) => f.path));
+  const valued = t.form.some((f) => f.path.startsWith("content.values"));
+  return [
+    ...t.form,
+    ...(VALUED.has(t.code) && !valued ? [VALUE] : []),
+    ...PAGE.filter((f) => !paths.has(f.path)),
+  ];
+}
+
 const propIn = (path: string) => path.match(/\[property=([^\]]+)\]/)?.[1] ?? null;
 const propOf = (f: FormField) => propIn(f.path) ?? f.key;
 
@@ -288,7 +348,9 @@ export function toProposal(
   if (!textless || base.kind !== d.kind)
     putText(payload, "body", textless ? "" : d.body, lang, d.slots?.body);
   // без шаблона (ещё не загрузился) простые ключи — это и есть пути в теле: about, tags, valid_from
-  const form = t?.form ?? Object.keys(d.values).map((k) => ({ key: k, path: k, type: "text" }) as FormField);
+  const form = t
+    ? fieldsOf(t)
+    : Object.keys(d.values).map((k) => ({ key: k, path: k, type: "text" }) as FormField);
   // a field that stands as the stored record fills it is not touched: the record may have more than the form shows
   const stored = opts.base ? fromPayload(opts.base, t, d.target, lang, d.slots) : null;
   const shown: Draft["values"] = stored?.values ?? {};
@@ -352,6 +414,7 @@ export function toProposal(
     payload.basis = d.basis ?? (payload.basis as string | undefined) ?? "author";
   }
   if (d.derived_from?.length) payload.derived_from = d.derived_from;
+  if (d.card && d.kind === "document") putCard(payload, d.card);
   // новой записи — имя в пакете: связи ссылаются на него, проверка ищет его в payload.ref
   if (!opts.recordId) payload.ref = NEW_REF;
   else delete payload.ref;
@@ -364,12 +427,29 @@ export function toProposal(
       Object.entries(d.links ?? {}).flatMap(([rel, refs]) =>
         refs.filter((dst) => dst !== src).map((dst) => ({ src, dst, rel })),
       ),
+      tieLinks(src, d.ties),
     );
   // record_id в /submit — UUID записи без приставки atm:/ent: (контракт 4a)
   const recordId = opts.recordId ? opts.recordId.replace(/^(atm|ent):/, "") : null;
   const over = recordId && d.revision ? { base_revision: d.revision } : {};
   return { proposal: { target: "atom", payload, record_id: recordId, ...over }, links };
 }
+
+/** Something was typed on the page of a record that is no part of the record itself: a link, a value of the thing. */
+export const typedBeside = ({ ties, untied, facts }: Pick<Draft, "ties" | "untied" | "facts">) =>
+  !!ties?.length || !!untied?.length || !!facts?.length;
+export const withoutBeside = (d: Draft): Draft => ({
+  ...d,
+  ties: undefined,
+  untied: undefined,
+  facts: undefined,
+});
+
+/** The typed links of a record as the service takes them. */
+export const tieLinks = (src: string, ties: Tie[] = []): LinkProposal[] =>
+  ties.map(({ rel, incoming, other }) =>
+    incoming ? { src: other.ref, dst: src, rel } : { src, dst: other.ref, rel },
+  );
 
 /** Пояснение «простыми словами» ядро требует у каждого атома (шаблон has_label). Где человек его не дал —
  * заметка одной строкой, значение из карточки, — им становится заголовок: это и есть его слова.
@@ -378,9 +458,10 @@ export function withSummary<T extends { proposals: Proposal[] }>(body: T): T {
   return {
     ...body,
     proposals: body.proposals.map((p) => {
-      const pl = p.payload as { label?: LangString; summary_plain?: LangString };
+      const pl = p.payload as { label?: LangString; summary_plain?: LangString; bib?: unknown };
       if (p.restore_revision || p.target !== "atom" || hasText(pl.summary_plain) || !hasText(pl.label))
         return p;
+      if (pl.bib) return p; // a card of a document says what it is by its bibliography
       return { ...p, payload: { ...p.payload, summary_plain: { ...pl.label } } };
     }),
   };
@@ -394,7 +475,7 @@ export function storedBodies(base: Record<string, unknown> | undefined): string[
   return [];
 }
 
-/** A draft left behind (the window was closed after «Записать», or others wrote the shared text since) over the record
+/** A draft left behind (the window was closed after «Готово», or others wrote the shared text since) over the record
  * as it is now. True: each field it changed since its own revision (begun) stands in the record so, with what a save
  * adds (a summary, the #tags of the text), and each link picked in it is there (linked). Strict: another order,
  * language or letter is news. */
@@ -410,6 +491,7 @@ export function saysNothingNew(
   const named = new Set(namedLinks(d.body).flatMap(wikiTitles).map(wikiKey));
   const picks = Object.entries(d.wiki ?? {}).filter(([label]) => named.has(label));
   const links = Object.entries(d.links ?? {}).flatMap(([rel, refs]) => refs.map((ref) => ({ rel, ref })));
+  if (typedBeside(d)) return false;
   if (!picks.every(([, ref]) => linked(ref)) || !links.every((l) => linked(l.ref, l.rel))) return false;
   const field = (d.values.tags as string[] | undefined) ?? [];
   const before = new Set([...field, ...storedBodies(was).flatMap(bodyTags)].map((x) => x.toLowerCase()));
@@ -424,7 +506,10 @@ export function saysNothingNew(
   const sent = withSummary({ proposals: [proposal] }).proposals[0]?.payload ?? mine;
   const keys = new Set([...Object.keys(was), ...Object.keys(mine)]);
   keys.delete("ref");
-  return [...keys].every((k) => same(mine[k], was[k]) || same(sent[k], now[k]));
+  // the service gives every card a key of its own
+  const cite = { "citation-key": (now.bib as Bib | undefined)?.["citation-key"] };
+  const kept = (k: string) => (k === "bib" && sent.bib ? { ...cite, ...(sent.bib as Bib) } : sent[k]);
+  return [...keys].every((k) => same(mine[k], was[k]) || same(kept(k), now[k]));
 }
 
 export interface FieldIssues {
@@ -444,7 +529,7 @@ export function issuesToFields(issues: CheckIssue[], t: Template | undefined): F
     const p = i.path ?? "";
     const text = issueText(i);
     const src = p.match(/^sources\[(\d+)\]/);
-    const field = t?.form.find(
+    const field = fieldsOf(t).find(
       (f) =>
         p === f.path ||
         p.startsWith(f.path) ||
@@ -491,7 +576,7 @@ export function fromPayload(
       ] as const
     ).filter(([, v]) => v),
   ) as Draft["slots"];
-  for (const f of t?.form ?? []) {
+  for (const f of fieldsOf(t)) {
     if (f.path.startsWith("content.values")) {
       const vals = ((p.content as { values?: Quantity[] } | undefined)?.values ?? []) as Quantity[];
       const want = f.property ?? propIn(f.path);
@@ -522,6 +607,8 @@ export function fromPayload(
     for (const key of Object.keys(was.values)) if (!(key in d.values)) d.values[key] = null;
     const there = new Set(own.map((q) => q.property));
     d.removed = was.extra.map((x) => x.property).filter((x) => !there.has(x));
+    if (p.bib && !(same(p.bib, stored.bib) && same(p.bib_en, stored.bib_en)))
+      d.card = { bib: p.bib as Bib, en: (p.bib_en as Bib | null | undefined) ?? {} };
   }
   return d;
 }

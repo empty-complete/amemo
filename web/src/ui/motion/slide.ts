@@ -6,10 +6,57 @@ import { motion, play } from "./chips";
 export const travels = () =>
   motion() === "move" && !document.hidden && typeof document.body.animate === "function";
 
+/** Whether anything is seen to change at all: reduced motion leaves the opacity. */
+const plays = () => motion() !== "still" && !document.hidden && typeof document.body.animate === "function";
+
 /** The left edge of el stood at `before`; from there it slides to its place. */
 export function slideFrom(el: HTMLElement, before: number, ms = 420, spring = "--sp-move"): Animation | null {
   if (!travels()) return null;
   const way = before - el.getBoundingClientRect().left;
   if (Math.abs(way) < 1) return null;
   return play(el, [{ translate: `${way}px 0` }, { translate: "0px 0" }], ms, spring);
+}
+
+/** It comes where it stands, by its opacity alone. */
+export function fadeIn(el: HTMLElement | null | undefined, ms = 120): Animation | null {
+  if (!el || !plays()) return null;
+  return play(el, [{ opacity: 0 }, { opacity: 1 }], motion() === "fade" ? 120 : ms, "--ease");
+}
+
+/** It comes from so many pixels beside its place. */
+export function comeFrom(el: HTMLElement, way: number, ms: number): Animation | null {
+  if (!travels()) return fadeIn(el);
+  const from = { opacity: 0, translate: `${way}px 0` };
+  return play(el, [from, { opacity: 1, translate: "0px 0" }], ms, "--sp-size");
+}
+
+/** It has gone from the page: a copy of it fades where it stood. Nobody presses the copy, no reader says it. */
+export function fadeBehind(el: HTMLElement, ms: number) {
+  if (!plays()) return;
+  const at = el.getBoundingClientRect();
+  // called before it goes; what stays after all (the strict mode of React only tries it) leaves no copy
+  queueMicrotask(() => !el.isConnected && fadeCopy(el, at, ms));
+}
+
+function fadeCopy(el: HTMLElement, at: DOMRect, ms: number) {
+  const copy = el.cloneNode(true) as HTMLElement;
+  for (const x of [copy, ...copy.querySelectorAll("[id], [role]")]) {
+    x.removeAttribute("id");
+    x.removeAttribute("role");
+  }
+  copy.inert = true;
+  copy.setAttribute("aria-hidden", "true");
+  Object.assign(copy.style, {
+    position: "fixed",
+    inset: `${at.top}px auto auto ${at.left}px`,
+    zIndex: "500",
+    width: `${at.width}px`,
+    maxWidth: "none",
+    margin: "0",
+    animation: "none",
+  });
+  document.body.append(copy);
+  const run = play(copy, [{ opacity: 1 }, { opacity: 0 }], motion() === "fade" ? 120 : ms, "--mv-out");
+  run.onfinish = () => copy.remove();
+  run.oncancel = () => copy.remove();
 }
