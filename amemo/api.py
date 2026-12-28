@@ -4291,7 +4291,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
             # sent from here, also a shared text (not signed): the copy that comes back is still this person's
             if isinstance(result, dict) and result.get("changeset_id"):
                 from . import text_signatures
-                text_signatures.written(conn, _state_id(result["changeset_id"]), "sent")
+                text_signatures.written(conn, _state_id(result["changeset_id"]), "sent", pasted if typed else None)
             _catch_up(conn, remote, store)
             return result
         with sync.local_writes(conn, remote):

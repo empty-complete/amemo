@@ -28,6 +28,8 @@ export type PicturePlace = {
   own?: boolean;
   /** The stored record, when the text is newer than it: what is not in there the person has just typed. */
   stored?: unknown;
+  /** What was pasted into that newer text, not typed: a picture in it waits for a press. */
+  pasted?: readonly string[];
   /** Another version of the record: a picture is drawn when it is here already, and nothing is offered. */
   kept?: boolean;
 };
@@ -95,9 +97,14 @@ async function ask(urls: readonly string[], how: How) {
 
 /** `spots`: the .pic elements of a drawn text (markdownRenderer.ts). */
 export function Pictures({ spots, place }: { spots: readonly HTMLElement[]; place: PicturePlace }) {
-  const { id, own = false, stored, kept = false } = place;
+  const { id, own = false, stored, pasted, kept = false } = place;
   const sites = useMemo(() => bySite(spots, own || kept), [spots, own, kept]);
-  const known = useMemo(() => (stored === undefined ? null : addressesOf(stored)), [stored]);
+  const known = useMemo(() => {
+    if (stored === undefined) return null;
+    const found = addressesOf(stored);
+    for (const piece of pasted ?? []) for (const url of pictureAddresses(piece)) found.add(url);
+    return found;
+  }, [stored, pasted]);
   return (
     <>
       {sites.map(([site, at]) => (

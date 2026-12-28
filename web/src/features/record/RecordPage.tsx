@@ -1246,7 +1246,12 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                     payload={p}
                     target={target}
                     onSelection={onBodySelection}
-                    pictures={{ id: view.ref, own: true, stored: over ? saved.payload : undefined }}
+                    pictures={{
+                      id: view.ref,
+                      own: true,
+                      stored: over ? saved.payload : undefined,
+                      pasted: waiting.draft?.pasted,
+                    }}
                   />
                 ) : (
                   !summary && !wholeText(p, lang) && <p className="muted">{t("record.no_body")}</p>

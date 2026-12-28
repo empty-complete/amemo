@@ -2,8 +2,9 @@
 
 Сайт узнаёт адрес этой машины один раз, а не при каждом чтении, без cookie, Referer и имени человека. Опасен не сайт,
 а тот, кто написал адрес: программа, прочитавшая чужую страницу, может дописать к нему слова записи («?q=…»), и сама
-картинка их унесёт. Поэтому без нажатия берётся только адрес, который человек набрал своей рукой (by_hand); остальные
-ждут «Показать». Картинка уже здесь — рисуется всем и всегда: разрешением служит сама копия.
+картинка их унесёт. Поэтому без нажатия берётся только адрес, который человек набрал своей рукой (by_hand); остальные,
+и пришедшие со вставленным куском текста, ждут «Показать». Картинка уже здесь — рисуется всем и всегда: разрешением
+служит сама копия.
 
   configure(state) — папка состояния службы. Картинки лежат в pictures/<sha256 адреса>, всего не больше
     limits.PICTURES_KEPT; первыми уходят те, что дольше всех не читали. Это не документы: ни бэкап, ни обмен их не
@@ -28,6 +29,7 @@ import re
 import tempfile
 import threading
 import time
+from collections.abc import Iterable
 from pathlib import Path
 from urllib.parse import quote, urljoin, urlsplit
 
@@ -278,12 +280,26 @@ def _strings(value) -> list[str]:
     return [x for x in (value.values() if isinstance(value, dict) else [value]) if isinstance(x, str)]
 
 
+def _found(texts: Iterable[str]) -> set[str]:
+    return {url for text in texts for url in addresses(text)}
+
+
+def _typed(text: str, pasted: Iterable) -> str:
+    """Текст без вставленных кусков [[от, до], …]."""
+    left, at = [], 0
+    for start, end in sorted(pasted):
+        left.append(text[at:start])
+        at = max(at, end)
+    return " ".join([*left, text[at:]])
+
+
 def by_hand(conn: psycopg.Connection, atom, urls, *, agent: str) -> dict[str, bool]:
     """{адрес: набран рукой человека agent} для адресов, которые стоят хоть в одной версии записи. Решает первая
     версия, где адрес есть. Своя рука — пакет, который человек набрал в редакторе (written_here author), и его же
     текст с другого компьютера со своей подписью автора; «Принять» под текстом программы, объединение, импорт — нет.
-    Нет и тогда, когда версии, из которой эта сделана, здесь нет: обмен приносит не все, и адрес мог прийти оттуда —
-    подпись автора стоит под всей правкой, а не под каждым её словом."""
+    Нет и у адреса, который хотя бы частью стоит только во вставленном куске (written_here.pasted): его писал кто-то
+    другой. Нет и тогда, когда версии, из которой эта сделана, здесь нет: обмен приносит не все, и адрес мог прийти
+    оттуда — подпись автора стоит под всей правкой, а не под каждым её словом."""
     left, first = set(urls), {}
     if not left:
         return {}
@@ -292,17 +308,22 @@ def by_hand(conn: psycopg.Connection, atom, urls, *, agent: str) -> dict[str, bo
         "EXISTS (SELECT 1 FROM written_here w WHERE w.changeset = r.changeset_id AND w.how = 'author'), "
         "EXISTS (SELECT 1 FROM revision_signature s JOIN person p ON p.uid = s.person WHERE s.revision = r.id "
         "AND s.role = 'author' AND s.fits AND p.agent = %s), "
-        "coalesce(r.origin_n, r.n), coalesce(r.origin, r.id), r.parents "
+        "coalesce(r.origin_n, r.n), coalesce(r.origin, r.id), r.parents, "
+        "(SELECT w.pasted FROM written_here w WHERE w.changeset = r.changeset_id) "
         "FROM atom_revision r WHERE r.atom_id = %s ORDER BY r.n", (agent, atom)).fetchall()
     exact = verbatim.load(conn, "atom", [row[0] for row in rows])
     numbers, wires = {row[4] for row in rows}, {row[5] for row in rows}     # как их знает сервер (0059)
-    for revision, payload, typed, signed, n, _, parents in rows:
+    for revision, payload, typed, signed, n, _, parents, pasted in rows:
         if not left:
             break
-        fields = verbatim.apply(payload, exact.get(revision)).values()
-        here = left & {url for value in fields for text in _strings(value) for url in addresses(text)}
+        shown = verbatim.apply(payload, exact.get(revision))
+        body, about = _strings(shown["body"]), _strings(shown["description"])
+        here = left & _found([*body, *about])
+        own = _found([*(_typed(text, pasted) for text in body), *about]) if pasted else here
         known = wires.issuperset(parents) if parents else n == 1 or n - 1 in numbers
-        first.update(dict.fromkeys(here, (revision, known and typed, known and signed)))
+        for url in here:
+            mine = known and url in own
+            first[url] = (revision, mine and typed, mine and signed)
         left -= here
     writers = credits.revisions(conn, {revision for revision, typed, _ in first.values() if typed})
     return {url: signed or typed and (writers.get(str(revision)) or {}).get("writer") == agent
