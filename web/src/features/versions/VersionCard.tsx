@@ -1,6 +1,6 @@
-// The versions in a narrow page (FINAL 14): a closed card over the title that says which one stands under it. Its rows
-// open in place; a choice closes them, the arrow keys leave them open.
-import { type ReactNode, useEffect, useId, useRef } from "react";
+// The history on a phone (FINAL 14): a line over the title that says which version stands under it, and stays while the
+// text goes. Its rows lie over the page; a choice or a press beside them closes them, the arrow keys do not.
+import { type ReactNode, type RefObject, useEffect, useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { VersionNode } from "../../api/queries/versions";
 import { Unfold } from "../../ui/Fold";
@@ -16,44 +16,56 @@ export const chosenRow = (box: HTMLElement | null) =>
   box?.querySelector<HTMLElement>('[data-row][tabindex="0"]');
 
 export function VersionCard({
-  count,
   node,
+  present,
   open,
-  focused,
+  head,
   onOpen,
-  onClose,
+  onBack,
   children,
 }: {
-  count: number;
   /** The chosen version. */
   node: VersionNode | undefined;
+  /** It is the text of today. */
+  present: boolean;
   open: boolean;
-  /** The versions were opened from the page of the record: the head takes the focus. */
-  focused: boolean;
+  /** The button of its line. */
+  head: RefObject<HTMLButtonElement | null>;
   onOpen: (open: boolean) => void;
-  onClose: () => void;
+  onBack: () => void;
+  /** The rows. */
   children: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
   const id = useId();
-  const head = useRef<HTMLButtonElement>(null);
   const rows = useRef<HTMLDivElement>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the versions open
-  useEffect(() => {
-    if (focused) head.current?.focus({ preventScroll: true });
-  }, []);
   useEffect(() => {
     if (!open && rows.current?.contains(document.activeElement)) head.current?.focus({ preventScroll: true });
-  }, [open]);
-  const said = node && (
-    <>
-      <span aria-hidden="true">· </span>
-      <Who node={node} />, {shortDate(node.at, i18n.language)}
-    </>
-  );
+  }, [open, head]);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => {
+      const at = e.target instanceof Element ? e.target : null;
+      // the menu of a row stands elsewhere, and belongs to it
+      if (!at?.closest(".vcard, .palette")) onOpen(false);
+    };
+    document.addEventListener("pointerdown", away, true);
+    return () => document.removeEventListener("pointerdown", away, true);
+  }, [open, onOpen]);
+  const said = () => {
+    if (!node) return null;
+    if (node.proposal) return t("page.proposes", { name: personName(t, node.who) });
+    if (present) return t("versions.now");
+    return (
+      <>
+        <Who node={node} />, {shortDate(node.at, i18n.language)}
+      </>
+    );
+  };
   return (
-    <section className="vcard" aria-label={t("page.versions")}>
+    <section className="vcard" aria-label={t("page.panel.versions")}>
       <div className="vcard__head">
+        <IconButton icon="back" label={t("nav.back")} onPress={() => onBack()} />
         <button
           ref={head}
           type="button"
@@ -64,21 +76,17 @@ export function VersionCard({
             if (e.key !== "ArrowDown") return;
             e.preventDefault();
             onOpen(true);
-            requestAnimationFrame(() => chosenRow(rows.current)?.focus());
+            requestAnimationFrame(() => chosenRow(rows.current)?.focus({ preventScroll: true }));
           }}
         >
-          <b>{t("page.versions")}</b>
-          <span>{count}</span>
-          <span className="vcard__said" data-warn={!!node?.proposal || undefined}>
-            {node?.proposal ? t("page.proposes", { name: personName(t, node.who) }) : said}
-          </span>
+          <b>{t("page.panel.versions")}</b>
+          <span data-warn={!!node?.proposal || undefined}>{said()}</span>
           <Icon name="down" size={14} className="turns" />
         </button>
-        <IconButton icon="cross" label={t("page.close")} onPress={onClose} />
       </div>
-      <div ref={rows}>
+      <div ref={rows} className="vcard__rows">
         <Unfold open={open} id={id}>
-          {children}
+          <div className="vcard__in">{children}</div>
         </Unfold>
       </div>
     </section>

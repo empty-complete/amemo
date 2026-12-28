@@ -16,7 +16,7 @@
     "title": "Versions",
     "list": "Versions, newest first",
     "menu_of": "More: {{code}}",
-    "compared": "Compared with this one",
+    "compared": "Compared with this",
     "did": {
       "link": "link",
       "tag": "tags",
@@ -61,7 +61,7 @@
     "next_change": "Next change",
     "said": "Changes: {{count}}",
     "said_at": "Change {{n}} of {{total}}",
-    "change_of": "Change to the text of {{date}}",
+    "change_of": "The text has changed since {{date}}",
     "act": {
       "one": "One record",
       "compare_with": "Compare with this",
