@@ -318,7 +318,8 @@ test("where others see the crystal Esc keeps the text here, and a press sends it
 test("nested callouts in a single block keep their separate folds in the editor", async () => {
   const text = "> [!note]+ Утро\n>\n> > [!tip]- Тропа\n> > К реке";
   typedService({}, [{ ...views[N1].payload, body: { ru: text } }]);
-  const { user } = await openPage();
+  await openPage();
+  const edit = await pencil();
   const body = (await screen.findByText("Утро")).closest(".prose");
   if (!body) throw new Error("Missing reading text");
   Object.defineProperty(body, "clientWidth", { value: 390 });
@@ -326,7 +327,7 @@ test("nested callouts in a single block keep their separate folds in the editor"
   if (!outer || !inner) throw new Error("Missing callouts");
   inner.open = true;
   outer.open = false;
-  await user.click(await pencil());
+  fireEvent.click(edit);
   const editor = await screen.findByRole("textbox", { name: "Текст записи" });
   const folds = () => [...editor.querySelectorAll("details")].map((el) => el.open);
   await waitFor(() => expect(folds()).toEqual([false, true]));
@@ -385,6 +386,7 @@ test("Ctrl+\\ opens source even while the note waits for the editor", async () =
   try {
     fireEvent.keyDown(window, { ctrlKey: true, code: "KeyE" });
     await waitFor(() => expect(document.querySelector(".note[data-turn] .bodyedit")).not.toBeNull());
+    await act(async () => {});
     expect(document.querySelector(".note--still")).not.toBeNull();
     fireEvent.keyDown(window, { ctrlKey: true, code: "Backslash" });
     expect(document.querySelector(".note--still")).toBeNull();
