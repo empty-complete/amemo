@@ -55,6 +55,27 @@ test("PDF: найти файл, выделить цитату на страни�
   );
 });
 
+test.each([true, false])("подсказка о выделении есть только с текстом страницы (%s)", async (ready) => {
+  const file = {
+    ...objects["0193b7c2-5e1a-7d40-9f2e-0000000000a1"],
+    original_name: "Фрагмент.md",
+    media_type: "text/markdown",
+  };
+  server.use(
+    http.get("/api/v1/objects", () => HttpResponse.json({ items: [file], next_cursor: null })),
+    http.get("/api/v1/objects/:id", () => HttpResponse.json(file)),
+    http.get("/api/v1/objects/:id/versions/:n/text", () =>
+      HttpResponse.json({ pages: ready ? ["Верхняя опора"] : [] }),
+    ),
+  );
+  await renderWithApp(<SourcePicker open onClose={() => {}} onPick={() => {}} />);
+  await userEvent.click(await screen.findByRole("button", { name: /Фрагмент.md/ }));
+  await screen.findByText(ready ? "Верхняя опора" : "Превью нет");
+  if (ready) expect(await screen.findByText(/^Выделите цитату на странице/)).toBeVisible();
+  else expect(screen.queryByText(/^Выделите цитату на странице/)).toBeNull();
+  expect(screen.getByRole("textbox", { name: /Цитата/ })).toBeVisible();
+});
+
 test("таблица: протяжка по ячейкам — лист и диапазон", async () => {
   const user = userEvent.setup();
   const pick = vi.fn();

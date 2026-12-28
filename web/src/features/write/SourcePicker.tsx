@@ -137,6 +137,7 @@ export function SourcePicker({
     kind === "sheet" ? version?.n : undefined,
     version === latest ? obj?.sheets : undefined,
   );
+  const hint = <p className="muted pick__hint">{t("pick.select_hint")}</p>;
   const done = () => {
     if (!obj || !version) return;
     const selectors =
@@ -304,11 +305,11 @@ export function SourcePicker({
                 >
                   →
                 </Button>
-                <span className="muted">{t("pick.select_hint")}</span>
               </div>
               <Suspense fallback={<RegionState state="loading" />}>
                 <div className="pick__preview">
                   <PdfPage
+                    hint={hint}
                     url={contentUrl(obj.id, version.n)}
                     page={page}
                     quotes={quote ? [quote] : []}
@@ -364,63 +365,59 @@ export function SourcePicker({
             </>
           )}
           {kind === "text" && version && (
-            <>
-              <p className="muted">{t("pick.select_hint")}</p>
-              <div className="pick__preview">
-                <TextFragment
-                  id={obj.id}
-                  version={version.n}
-                  quotes={quote ? [quote] : []}
-                  onSelectText={(s, [a, b]) => {
-                    setQuote(s);
-                    setPlace([{ type: "lines", value: a === b ? String(a) : `${a}-${b}` }]);
-                  }}
-                />
-              </div>
-            </>
+            <div className="pick__preview">
+              <TextFragment
+                hint={hint}
+                id={obj.id}
+                version={version.n}
+                quotes={quote ? [quote] : []}
+                onSelectText={(s, [a, b]) => {
+                  setQuote(s);
+                  setPlace([{ type: "lines", value: a === b ? String(a) : `${a}-${b}` }]);
+                }}
+              />
+            </div>
           )}
           {kind === "docx" && version && (
-            <>
-              <p className="muted">{t("pick.select_hint")}</p>
-              <div className="pick__preview">
-                <SelectQuote onQuote={setQuote}>
-                  <Suspense fallback={<RegionState state="loading" />}>
-                    <DocxView
-                      url={contentUrl(obj.id, version.n)}
-                      quotes={quote ? [quote] : []}
-                      fallback={
-                        <TextFragment id={obj.id} version={version.n} quotes={quote ? [quote] : []} />
-                      }
-                    />
-                  </Suspense>
-                </SelectQuote>
-              </div>
-            </>
+            <div className="pick__preview">
+              <SelectQuote onQuote={setQuote}>
+                <Suspense fallback={<RegionState state="loading" />}>
+                  <DocxView
+                    hint={hint}
+                    url={contentUrl(obj.id, version.n)}
+                    quotes={quote ? [quote] : []}
+                    fallback={
+                      <TextFragment
+                        hint={hint}
+                        id={obj.id}
+                        version={version.n}
+                        quotes={quote ? [quote] : []}
+                      />
+                    }
+                  />
+                </Suspense>
+              </SelectQuote>
+            </div>
           )}
           {kind === "md" && version && (
-            <>
-              <p className="muted">{t("pick.select_hint")}</p>
-              <div className="pick__preview">
-                <SelectQuote onQuote={setQuote}>
-                  <MarkdownView id={obj.id} version={version.n} quotes={quote ? [quote] : []} />
-                </SelectQuote>
-              </div>
-            </>
+            <div className="pick__preview">
+              <SelectQuote onQuote={setQuote}>
+                <MarkdownView hint={hint} id={obj.id} version={version.n} quotes={quote ? [quote] : []} />
+              </SelectQuote>
+            </div>
           )}
           {kind === "slides" && version && (
-            <>
-              <p className="muted">{t("pick.select_hint")}</p>
-              <div className="pick__preview">
-                <SlidesView
-                  id={obj.id}
-                  version={version.n}
-                  slide={slide}
-                  onSlide={setSlide}
-                  quotes={quote ? [quote] : []}
-                  onSelectText={setQuote}
-                />
-              </div>
-            </>
+            <div className="pick__preview">
+              <SlidesView
+                hint={hint}
+                id={obj.id}
+                version={version.n}
+                slide={slide}
+                onSlide={setSlide}
+                quotes={quote ? [quote] : []}
+                onSelectText={setQuote}
+              />
+            </div>
           )}
           {quote && (
             <Fold summary={t("documents.context")}>
