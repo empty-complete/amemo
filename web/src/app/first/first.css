@@ -49,6 +49,11 @@
   align-items: center;
   gap: 10px;
 }
+/* the list of the settings in a window: it folds by the room it has here */
+.first__apps {
+  container: settings / inline-size;
+  min-width: 0;
+}
 @keyframes first-side {
   from {
     opacity: 0;
