@@ -652,7 +652,7 @@ function Devices({
           ) : devices.length ? (
             rows(devices.slice(0, 5))
           ) : (
-            <None>{t("team.section.devices_empty")}</None>
+            !profile && <None>{t("team.section.devices_empty")}</None>
           )}
           {devices.length > 5 && (
             <PageRow

@@ -120,6 +120,17 @@ test("at «Приглашают: администраторы» a member sees wh
   expect(await screen.findByRole("region", { name: W.my_devices })).toBeInTheDocument();
 });
 
+test("a member with a keyed computer sees the Profile link without an empty device notice", async () => {
+  connectTeam();
+  team.tokens = [{ ...team.tokens[0], key: SAMPLE_IDS.made }];
+  await renderWithApp(<TeamSection place={{ kind: "remote", crystal: TEAM }} teamRole="member" me={ME} />);
+  await screen.findByText(W.agents_empty);
+  const mine = within(screen.getByRole("region", { name: W.my_devices }));
+  expect(mine.getByRole("button", { name: W.computers_there })).toBeVisible();
+  expect(mine.queryByText(W.devices_empty)).toBeNull();
+  expect(mine.queryByText("ноутбук")).toBeNull();
+});
+
 test("removal: the box «Вошли за 7 дней» is on and takes those people too", async () => {
   const user = userEvent.setup();
   gleb(day(1));
