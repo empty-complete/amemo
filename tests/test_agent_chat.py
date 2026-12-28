@@ -714,7 +714,7 @@ def test_the_talk_has_words_for_every_kind_of_question_and_of_work():
     from amemo import needs
     from amemo.catalyst import done
 
-    assert set(chat.NEWS_WAITING) == set(needs.CASES) - {"mine", "made_on", "key"}
+    assert set(chat.NEWS_WAITING) == set(needs.CASES) - {"mine", "made_on", "key", "backup"}
     assert set(chat.NEWS_DONE) == set(done.GROUPS)
 
 

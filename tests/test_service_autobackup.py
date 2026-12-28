@@ -1,8 +1,10 @@
 """The routes of the autobackup (amemo/service/http_autobackup.py): the contract, the refusals and the rights. A run
 itself is in tests/test_autobackup.py; here its near half is false (Source)."""
 import time
+from datetime import datetime, timezone
 
 import contract
+from amemo.autobackup import failure
 from amemo.service import access
 from test_autobackup import Source
 from test_service_write import V1, problem
@@ -45,6 +47,22 @@ def test_the_person_turns_the_backup_on_and_makes_a_copy(start, tmp_path):
     assert pressed.status_code == 202 and contract.check(pressed, RUN, "post")["folder"] == str(folder)
     ended()
     assert len(list(folder.glob("amemo-*/*.json"))) == 2
+
+
+def test_a_copy_that_failed_is_a_question_that_cannot_be_put_off(start):
+    person, now = start(person=True), datetime.now(timezone.utc)
+    state = person.app.state.autobackup.state
+
+    def rows() -> list[dict]:
+        return contract.check(person.get(V1 + "/needs"), "/needs", "get")["items"]
+
+    state.change(lambda d: d.update(on=True, folder="/b", path="/b",
+                                    fail=failure(d, "full", None, now, pressed=False)))
+    [row] = rows()
+    assert (row["kind"], row["values"]) == ("backup", {"reason": "full", "name": None, "last": None})
+    assert person.post(f"{V1}/needs/{row['key']}/later").status_code == 400
+    state.change(lambda d: d.update(fail=None, last={"at": now.isoformat(), "name": "x", "size": 1}))
+    assert rows() == []
 
 
 def test_a_state_that_is_held_is_an_error_and_not_an_answer(start, monkeypatch):

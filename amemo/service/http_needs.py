@@ -38,7 +38,8 @@ async def _run(request: Request, operation, *, status: int = 200) -> Response:
         agent = request.state.agent
         return operation(needs.Call(conn, api._reader(conn, agent) or identity.ensure(conn, agent), agent,
                                     state=state.settings.state, settings=state.settings, store=state.store,
-                                    owner=state.catalyst_owner))
+                                    owner=state.catalyst_owner,
+                                    backup=state.autobackup and state.autobackup.state.read))
     try:
         out = await _call(request, run)
     except needs.NeedError as e:

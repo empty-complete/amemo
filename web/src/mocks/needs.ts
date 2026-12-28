@@ -67,6 +67,7 @@ const CASES: { [K in NeedKind]: Sample<K> } = {
       cost: 0.4,
     },
   },
+  backup: { values: { reason: "away", name: null, last: ago(45) } },
   ask: {
     cloud: true,
     who: { uid: null, name: "Тимур Ким", agent: null, client: null },
@@ -170,6 +171,7 @@ const ELSEWHERE: NeedKind[] = [
   "signin",
   "login",
   "paid",
+  "backup",
   "accepted",
   "mine",
   "made_on",
@@ -480,7 +482,7 @@ export const handlersNeeds = [
   http.post("*/api/v1/needs/:key/later", ({ params }) => {
     const row = asked(params.key);
     if (!row) return settled();
-    if (row.kind === "signin") return problem(400, "bad_request");
+    if (["signin", "backup"].includes(row.kind)) return problem(400, "bad_request");
     needsMock.gone.add(row.key);
     return HttpResponse.json({ until: ago(-24 * (row.kind === "key" ? 30 : 7)) });
   }),

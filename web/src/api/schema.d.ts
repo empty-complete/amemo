@@ -3457,7 +3457,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** The answer. left and right are the pair of the row, right is the one that changes things; editor (ask), both and atm:<uuid> (two_values) are the further ones. The questions signin, login, paid, accepted, mine, made_on, key, refused, answered, declined, and an ask that names a known id, are answered by the calls of their own places: 400. The question of a cloud crystal is answered on its server. 409 already (with who) — settled elsewhere; changed — it is not the one that was shown. undo: for undoNeed, null — there is no way back */
+        /** The answer. left and right are the pair of the row, right is the one that changes things; editor (ask), both and atm:<uuid> (two_values) are the further ones. The questions signin, login, paid, backup, accepted, mine, made_on, key, refused, answered, declined, and an ask that names a known id, are answered by the calls of their own places: 400. The question of a cloud crystal is answered on its server. 409 already (with who) — settled elsewhere; changed — it is not the one that was shown. undo: for undoNeed, null — there is no way back */
         post: operations["answerNeed"];
         delete?: never;
         options?: never;
@@ -3474,7 +3474,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Позже»: the question is asked again after a week, key after a month. until: null — after the third time key is not asked again. 400 for signin, which ends by itself */
+        /** «Позже»: the question is asked again after a week, key after a month. until: null — after the third time key is not asked again. 400 for signin and backup, which end by themselves */
         post: operations["putOffNeed"];
         /** «Отменить» after «Позже» */
         delete: operations["bringBackNeed"];
@@ -11565,6 +11565,21 @@ export interface components {
                 text: string | null;
                 clients: string[];
                 cost: number | null;
+            };
+            /** @description Goes by itself after a good copy: POST /autobackup/run */
+            backup?: {
+                /**
+                 * @description As in Autobackup
+                 * @enum {string}
+                 */
+                reason: "away" | "full" | "no_right" | "check" | "full_here" | "store" | "database" | "no_tool" | "not_written";
+                /** @description The damaged document, only with store */
+                name: string | null;
+                /**
+                 * Format: date-time
+                 * @description The last copy that is whole
+                 */
+                last: string | null;
             };
             ask?: {
                 note: string | null;

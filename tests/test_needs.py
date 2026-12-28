@@ -11,7 +11,8 @@ import pytest
 from psycopg.types.json import Jsonb
 
 import contract
-from amemo import about, api, asks, authorship, away, bundle, db, identity, merges, needs, records, review, sync
+from amemo import (about, api, asks, authorship, autobackup, away, bundle, db, identity, merges, needs, records, review,
+                   sync)
 from amemo.agents import seen
 from amemo.catalyst import done
 from amemo.ids import uuid7
@@ -37,6 +38,8 @@ IDENTITY = {"id": ID, "key": {"state": "open", "saved": False, "made": YESTERDAY
             "computers": [{"key": KEY, "since": YESTERDAY, "label": "Ноутбук", "state": "ask"},
                           {"key": ID, "since": YESTERDAY, "label": "Рабочий", "state": "here"}],
             "asks": [{"kind": "made_on", "crystal": str(uuid7()), "id": None, "name": "Рабочий"}]}
+BROKEN = {**autobackup.sound({}, str(uuid7())), "on": True, "folder": "/b", "path": "/b", "last": {"at": YESTERDAY},
+          "fail": {"reason": "store", "name": "Паспорт.pdf", "since": YESTERDAY}}
 
 
 def body(text: str, *values, kind="note", **extra) -> dict:
@@ -119,6 +122,19 @@ def test_the_key_is_asked_about_from_the_second_day(key, asked):
     assert needs._key(call) == []
 
 
+def test_a_backup_that_failed_is_one_row_until_a_copy_is_made():
+    def rows(read) -> list:
+        return needs._backup(needs.Call(None, uuid7(), PERSON, backup=read))
+
+    def held():
+        raise PermissionError(13, "held")
+    [row] = rows(lambda: BROKEN)
+    assert row.values == {"reason": "store", "name": "Паспорт.pdf", "last": YESTERDAY}
+    assert rows(lambda: {**BROKEN, "fail": {**BROKEN["fail"], "tries": 9}})[0].key == row.key     # however often
+    assert rows(lambda: {**BROKEN, "fail": None}) == rows(lambda: {**BROKEN, "on": False}) == []
+    assert rows(held) == rows(None) == []                    # the other questions are shown all the same
+
+
 def test_a_row_of_a_server_names_the_site_that_made_the_change(monkeypatch, tmp_path):
     """Two accesses of one address stay apart, and each is found in the log of the programs."""
     crystal = uuid7()
@@ -143,7 +159,7 @@ def own(pg, monkeypatch, tmp_path):
     monkeypatch.setattr(review, "AUDIT_RATE", 0.0)
     db.prepare(pg)
     uid = identity.ensure(pg, PERSON)
-    return lambda: needs.Call(pg, uid, PERSON, state=tmp_path, owner="ann")
+    return lambda **kw: needs.Call(pg, uid, PERSON, state=tmp_path, owner="ann", **kw)
 
 
 def question(kb, record, reason: str, *, text: dict | None = None, details: dict | None = None):
@@ -269,7 +285,7 @@ def test_every_question_of_the_own_amemo_is_on_the_page(own, store, docs, monkey
     for make in ASKED.values():
         make(kb, store, docs)
     monkeypatch.setattr(needs.keyfile, "view", lambda *_: IDENTITY)
-    seen = page(own())
+    seen = page(own(backup=lambda: BROKEN))
     assert kinds(seen) == [k for k, case in needs.CASES.items() if case.where != "server"]
     assert seen["count"] == len(seen["items"]) and [c["unread"] for c in seen["crystals"]] == [0]
     rows = {row["kind"]: row for row in seen["items"]}

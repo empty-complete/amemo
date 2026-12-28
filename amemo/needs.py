@@ -27,9 +27,9 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import (asks, authorship, binding, canon, cards, crystals, file_requests, identity, keyfile, keys, lang,
-               legacy_entities, lookup, news, oauth, person_keys, private, records, review, review_batch, sync, tags,
-               team_kinds, verbatim, visibility, vocab)
+from . import (asks, authorship, autobackup, binding, canon, cards, crystals, file_requests, identity, keyfile, keys,
+               lang, legacy_entities, lookup, news, oauth, person_keys, private, records, review, review_batch, sync,
+               tags, team_kinds, verbatim, visibility, vocab)
 from .catalyst import credits
 from .catalyst.dispatch import Refused
 from .check import level3
@@ -70,6 +70,7 @@ class Call:
     settings: Any = None
     store: Any = None
     owner: str | None = None                # own: whose jobs of Catalyst
+    backup: Callable[[], dict] | None = None      # own: the state of the autobackup
     memo: dict = field(default_factory=dict)
 
     @property
@@ -662,6 +663,16 @@ def _paid(call: Call) -> list[Row]:
                 "text": None if (message or "/").startswith("/") else _cut(message, WORDS),
                 "clients": proposal["clients"], "cost": proposal.get("cost")}))
     return out
+
+
+def _backup(call: Call) -> list[Row]:
+    """The autobackup fails: one row, however often it did, until a copy is made, it is switched off or another folder
+    is chosen. It cannot be put off: that would hide that there is no copy."""
+    try:
+        failed = autobackup.need(call.backup()) if call.backup else None
+    except OSError:
+        return []                           # its state is held by another program: the settings say so
+    return [Row("backup", "copy", _at(failed["at"]), values=failed["values"])] if failed else []
 
 
 def _accepted(call: Call) -> list[Row]:
@@ -1402,6 +1413,7 @@ CASES: dict[str, Case] = {
     "signin": Case(_signin, later=None),
     "login": Case(_login),
     "paid": Case(_paid),
+    "backup": Case(_backup, later=None),
     "ask": Case(_ask, "server", _let_in),
     "accepted": Case(_accepted),
     "new_id": Case(_new_id, "server", _take_id),
