@@ -7,7 +7,6 @@ import { saveFile } from "../../api/auth";
 import { errorText } from "../../api/errors";
 import { ontology } from "../../api/queries/ontology";
 import { FileButton } from "../../ui/FileButton";
-import { Fold } from "../../ui/Fold";
 import { Window, WindowFoot } from "../../ui/Window";
 import { Fault, GrayRows, Group, None, Row } from "../settings/Row";
 import { OntologyImpact, verdict } from "./OntologyImpact";
@@ -16,10 +15,11 @@ import "../settings/i18n/load";
 
 type Source = { file: File } | { rollback: string };
 
-export default function KindFile({ id, close }: { id: string; close: () => void }) {
+export default function KindFile({ id }: { id: string }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const state = useQuery({ queryKey: ["ontology", id], queryFn: () => ontology.state(id) });
+  const [ready, setReady] = useState(false);
   const [undo, setUndo] = useState("");
   const [note, say] = useState("");
   const download = useMutation({
@@ -83,6 +83,11 @@ export default function KindFile({ id, close }: { id: string; close: () => void 
             {t("storage.choose")}
           </FileButton>
         </Row>
+        <Row label={t("storage.ready_kinds")}>
+          <Button size="sm" variant="outline" isDisabled={busy} onPress={() => setReady(true)}>
+            {t("storage.add")}
+          </Button>
+        </Row>
         {(plan.error || download.error) && (
           <Fault role="alert">{errorText(plan.error ?? download.error, t("region.offline"))}</Fault>
         )}
@@ -112,9 +117,7 @@ export default function KindFile({ id, close }: { id: string; close: () => void 
           ))}
         </Group>
       )}
-      <Fold summary={t("ontology.add")}>
-        <OntologyWizard id={id} close={close} />
-      </Fold>
+      {ready && <OntologyWizard id={id} readyOnly close={() => setReady(false)} />}
       {proposal && (
         <Window
           title={t("storage.confirm_kinds")}

@@ -206,8 +206,13 @@ test("a previous version needs its preview and an explicit press to replace the 
       return HttpResponse.json({ ...previous, lock: {} });
     }),
   );
-  await renderWithApp(<KindFile id="one" close={() => {}} />);
+  await renderWithApp(<KindFile id="one" />);
   await screen.findByText("Версия 2");
+  await user.click(screen.getByRole("button", { name: "Добавить" }));
+  const ready = await screen.findByRole("dialog", { name: "Готовые виды" });
+  expect(within(ready).getByRole("radio", { name: "Исследования" })).toBeVisible();
+  expect(within(ready).queryByText("Дополнительно")).toBeNull();
+  await user.keyboard("{Escape}");
   await user.click(screen.getByRole("button", { name: "Вернуть" }));
   const dialog = await screen.findByRole("dialog", { name: "Заменить виды?" });
   expect(applied).toEqual([]);

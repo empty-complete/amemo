@@ -5,7 +5,6 @@
   "ontology": {
     "renames": "Kind renames: old and new code per line, with a space.",
     "title": "Kinds of records",
-    "add": "Add kinds",
     "question": "What do you keep here?",
     "library": "My own set",
     "core": "Basic kinds only",
@@ -1086,7 +1085,7 @@
       "other_versions": "Other versions of records left out: {{n}}",
       "no_files": "Not here, left out: {{list}}"
     },
-    "ontology_template": "This is a file with kinds of records. Open “Settings → Crystals → Add kinds”."
+    "ontology_template": "This is a file with kinds of records. Open “Crystals → crystal → Kinds file”."
   },
   "content": {
     "formula": "Formula",
@@ -2534,15 +2533,6 @@
       }
     },
     "kinds": {
-      "title": "Kinds in this crystal",
-      "allowed": "Allowed in this crystal",
-      "count_one": "{{count}} record",
-      "count_few": "{{count}} records",
-      "count_many": "{{count}} records",
-      "count_other": "{{count}} records",
-      "admin_only": "An administrator changes the kinds.",
-      "on": "Allowed",
-      "off": "Off",
       "confirm_title": "Turn off the kind «{{kind}}»?",
       "confirm_text": "Records of this kind stay; no new ones.",
       "confirm_yes": "Turn off",

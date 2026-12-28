@@ -12,6 +12,7 @@ import { FileButton } from "../../ui/FileButton";
 import { Fold } from "../../ui/Fold";
 import { Radios } from "../../ui/Radios";
 import { Select } from "../../ui/Select";
+import { Window } from "../../ui/Window";
 import { Row } from "../settings/Row";
 import { Fingerprint, OntologyImpact, verdict } from "./OntologyImpact";
 import "../chat/dialogue-i18n/CatalystTexts";
@@ -25,11 +26,13 @@ export function OntologyWizard({
   id,
   close,
   start = "research",
+  readyOnly = false,
 }: {
   id: string;
   close: () => void;
   /** The answer chosen first: «Свой набор» when the kinds page sends the person here. */
   start?: Choice;
+  readyOnly?: boolean;
 }) {
   const { t } = useTranslation();
   const ids = useId();
@@ -126,109 +129,116 @@ export function OntologyWizard({
     setChoice(value);
     setError("");
   };
-  return (
+  const content = (
     <section className="crykinds" aria-label={t("ontology.title")}>
-      <h3>{t("ontology.title")}</h3>
+      {!readyOnly && <h3>{t("ontology.title")}</h3>}
       {preview ? (
         <OntologyImpact preview={preview} />
       ) : (
         <div className="crykinds__in">
           <p id={`${ids}-q`}>{t("ontology.question")}</p>
-          <Radios labelledBy={`${ids}-q`} value={choice} onChange={choose} options={answers(KEPT)} />
-          <Fold summary={t("ontology.advanced")} level={4}>
-            <div className="crykinds__in">
-              <Radios
-                label={t("ontology.advanced")}
-                value={choice}
-                onChange={choose}
-                options={answers(RARE.filter((value) => value !== "rollback" || versions.length > 0))}
-              />
-              <fieldset disabled={busy}>
-                {choice === "import" && (
-                  <>
-                    <FileButton
-                      accept={[".zip", ".lock"]}
-                      chosen={lock?.name}
-                      disabled={busy}
-                      onFiles={([file]) => setLock(file)}
-                    >
-                      {t("ontology.file")}
-                    </FileButton>
-                    {lock && !archive && (
+          <Radios
+            labelledBy={`${ids}-q`}
+            value={choice}
+            onChange={choose}
+            options={answers(readyOnly ? [...KEPT, "core"] : KEPT)}
+          />
+          {!readyOnly && (
+            <Fold summary={t("ontology.advanced")} level={4}>
+              <div className="crykinds__in">
+                <Radios
+                  label={t("ontology.advanced")}
+                  value={choice}
+                  onChange={choose}
+                  options={answers(RARE.filter((value) => value !== "rollback" || versions.length > 0))}
+                />
+                <fieldset disabled={busy}>
+                  {choice === "import" && (
+                    <>
                       <FileButton
-                        accept={[".json"]}
-                        chosen={artifact?.name}
+                        accept={[".zip", ".lock"]}
+                        chosen={lock?.name}
                         disabled={busy}
-                        onFiles={([file]) => setArtifact(file)}
+                        onFiles={([file]) => setLock(file)}
                       >
-                        {t("storage.artifact")}
+                        {t("ontology.file")}
                       </FileButton>
-                    )}
-                    {versions.length > 0 && (
-                      <Row label={t("ontology.ancestor")}>
-                        <Select
-                          label={t("ontology.ancestor")}
-                          value={ancestor}
+                      {lock && !archive && (
+                        <FileButton
+                          accept={[".json"]}
+                          chosen={artifact?.name}
                           disabled={busy}
-                          onChange={setAncestor}
+                          onFiles={([file]) => setArtifact(file)}
                         >
-                          <option value="">{t("ontology.replace")}</option>
-                          {versions.map((h) => (
-                            <option key={h.generation} value={h.digest}>
-                              {h.generation} · {h.version}
-                            </option>
-                          ))}
-                        </Select>
-                      </Row>
+                          {t("storage.artifact")}
+                        </FileButton>
+                      )}
+                      {versions.length > 0 && (
+                        <Row label={t("ontology.ancestor")}>
+                          <Select
+                            label={t("ontology.ancestor")}
+                            value={ancestor}
+                            disabled={busy}
+                            onChange={setAncestor}
+                          >
+                            <option value="">{t("ontology.replace")}</option>
+                            {versions.map((h) => (
+                              <option key={h.generation} value={h.digest}>
+                                {h.generation} · {h.version}
+                              </option>
+                            ))}
+                          </Select>
+                        </Row>
+                      )}
+                    </>
+                  )}
+                  {choice === "rollback" && (
+                    <Row label={t("ontology.version")}>
+                      <Select
+                        label={t("ontology.version")}
+                        value={rollback}
+                        disabled={busy}
+                        onChange={setRollback}
+                      >
+                        <option value="">{t("ontology.pick_version")}</option>
+                        {versions.map((h) => (
+                          <option key={h.generation} value={h.digest}>
+                            {h.generation} · {h.version}
+                          </option>
+                        ))}
+                      </Select>
+                    </Row>
+                  )}
+                  <Field label={t("ontology.renames")}>
+                    {(input) => (
+                      <textarea
+                        {...input}
+                        className="fld"
+                        rows={2}
+                        value={renames}
+                        onChange={(e) => setRenames(e.target.value)}
+                      />
                     )}
-                  </>
+                  </Field>
+                  <Field label={t("ontology.folder")}>
+                    {(input) => (
+                      <input
+                        {...input}
+                        className="fld"
+                        value={folder}
+                        onChange={(e) => setFolder(e.target.value)}
+                      />
+                    )}
+                  </Field>
+                </fieldset>
+                {state.data && (
+                  <p>
+                    {t("ontology.fingerprint")} <Fingerprint value={state.data.digest} />
+                  </p>
                 )}
-                {choice === "rollback" && (
-                  <Row label={t("ontology.version")}>
-                    <Select
-                      label={t("ontology.version")}
-                      value={rollback}
-                      disabled={busy}
-                      onChange={setRollback}
-                    >
-                      <option value="">{t("ontology.pick_version")}</option>
-                      {versions.map((h) => (
-                        <option key={h.generation} value={h.digest}>
-                          {h.generation} · {h.version}
-                        </option>
-                      ))}
-                    </Select>
-                  </Row>
-                )}
-                <Field label={t("ontology.renames")}>
-                  {(input) => (
-                    <textarea
-                      {...input}
-                      className="fld"
-                      rows={2}
-                      value={renames}
-                      onChange={(e) => setRenames(e.target.value)}
-                    />
-                  )}
-                </Field>
-                <Field label={t("ontology.folder")}>
-                  {(input) => (
-                    <input
-                      {...input}
-                      className="fld"
-                      value={folder}
-                      onChange={(e) => setFolder(e.target.value)}
-                    />
-                  )}
-                </Field>
-              </fieldset>
-              {state.data && (
-                <p>
-                  {t("ontology.fingerprint")} <Fingerprint value={state.data.digest} />
-                </p>
-              )}
-            </div>
-          </Fold>
+              </div>
+            </Fold>
+          )}
         </div>
       )}
       {(error || state.isError) && (
@@ -247,5 +257,11 @@ export function OntologyWizard({
         </Button>
       </div>
     </section>
+  );
+  if (!readyOnly) return content;
+  return (
+    <Window title={t("storage.ready_kinds")} busy={busy} onOpenChange={(open) => !open && close()}>
+      {content}
+    </Window>
   );
 }

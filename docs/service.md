@@ -182,7 +182,7 @@ amemo update auto off    # stop updating by itself; the same in the web: Setting
   change of it, works at once in all crystals of this computer that belong to no server. A crystal where the same code
   is another kind stays as it is, and so does one whose kinds come from Git, unless it is the main one. The kinds of a
   cloud crystal are the ones of its server. On a team server your own kinds stay in the library: a crystal takes them in
-  Settings → Crystals → the crystal → Kinds file → Add kinds → My own set. Your kinds are stored in the database
+  Settings → Crystals → the crystal → Kinds file → Ready-made kinds → Add → My own set. Your kinds are stored in the database
   as the `mine` pack, one for all its crystals, and pass the same checks as a pack from files. A kind can be deleted only while it has no records
   (`409 template_in_use`); a taken code is refused (`409 template_exists`). If the kind was changed in another window
   meanwhile, the save answers `409 kind_changed`. Only a person creates, edits and deletes kinds.

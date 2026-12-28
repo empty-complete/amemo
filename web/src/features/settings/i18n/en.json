@@ -165,6 +165,7 @@
     "replace": "Replace",
     "changed_kinds": "Kinds replaced",
     "saved_kinds": "Saved: {{name}}",
-    "lose_text": "Your changes will be lost."
+    "lose_text": "Your changes will be lost.",
+    "ready_kinds": "Ready-made kinds"
   }
 }

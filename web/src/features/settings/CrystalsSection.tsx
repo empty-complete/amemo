@@ -20,7 +20,6 @@ import { RemoteRow } from "../team/RemoteRow";
 import { linkState, STOPPED, writeGate } from "../team/state";
 import { UnfinishedRow } from "../team/Unfinished";
 import { accessKey } from "../team/words";
-import { KindsButton } from "../team-work/KindsButton";
 import { AgentRow, canBind, FolderRow, KindsRow, RecordsRow } from "./CrystalRows";
 import { MergeDialog } from "./MergeDialog";
 import { PageHead } from "./PageHead";
@@ -50,7 +49,7 @@ export function CrystalsSection(props: PageProps) {
   );
 }
 
-function Crystals({ page, go, back, become }: PageProps) {
+function Crystals({ page, go, become }: PageProps) {
   const { t, i18n } = useTranslation();
   const list = useQuery(q.crystals());
   const session = useQuery(q.session()).data;
@@ -104,15 +103,7 @@ function Crystals({ page, go, back, become }: PageProps) {
     if (sub === "agents" && setsRights) return <Agents crystal={current.id} />;
     if (sub === "folders" && person && !session?.role)
       return <ProjectsBlock of={current.id} readOnly={!canBind(current)} />;
-    if (sub === "scheme" && editable && !remote)
-      return (
-        <>
-          <PageHead>
-            <KindsButton crystal={current} person={editable} />
-          </PageHead>
-          <KindFile id={current.id} close={back} />
-        </>
-      );
+    if (sub === "scheme" && editable && !remote) return <KindFile id={current.id} />;
     return <None>{t("storage.gone")}</None>;
   }
   const action = (id: string, label: string) => (

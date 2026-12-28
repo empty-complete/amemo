@@ -1,5 +1,4 @@
-// «Виды в этом кристалле» (спецификация 2026-12-14-amemo-team-screens-design, раздел 3): переключатели у
-// администратора, список без них у участника, подтверждение при выключении вида с записями, отбор видов в поле записи.
+// Не принимать виды: исключения, подтверждение и отбор в поле записи.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
@@ -10,8 +9,7 @@ import { teamWorkMock } from "../../mocks/teamWork";
 import { renderWithApp } from "../../test/render";
 import type { Crystal } from "../crystals/choice";
 import { mayDeviate, useAllowedKinds, useKindsOf } from "./allowed";
-import { mayEditKinds } from "./KindsButton";
-import { KindsDialog } from "./KindsDialog";
+import { KindsRow } from "./KindsDialog";
 
 const TEAM = "0193b7c2-0000-7000-8000-0000000000d1";
 const crystal = (role: "admin" | "member" | null): Crystal =>
@@ -24,28 +22,24 @@ const crystal = (role: "admin" | "member" | null): Crystal =>
     remote: role ? { role } : null,
   }) as unknown as Crystal;
 
-test("кто меняет: человек в своём кристалле и администратор командного", () => {
-  expect(mayEditKinds(crystal(null), true)).toBe(true);
-  expect(mayEditKinds(crystal("admin"), true)).toBe(true);
-  expect(mayEditKinds(crystal("member"), true)).toBe(false);
-  expect(mayEditKinds(crystal(null), false)).toBe(false);
-});
+async function exclude(user: ReturnType<typeof userEvent.setup>, name: string) {
+  const box = await screen.findByRole("combobox", { name: "Не принимать виды" });
+  await waitFor(() => expect(box).toBeEnabled());
+  await user.clear(box);
+  await user.type(box, name);
+  await user.click(await screen.findByRole("option", { name }));
+}
 
-test("администратор: переключатели; выключить вид с записями — после подтверждения", async () => {
+test("администратор: выключить вид с записями — после подтверждения", async () => {
   const user = userEvent.setup();
   teamWorkMock.state.kinds.set(TEAM, { allowed: ["decision", "deviation", "question", "note"], team: true });
   teamWorkMock.state.counts = { decision: 2, note: 0 };
-  await renderWithApp(<KindsDialog crystal={crystal("admin")} editable onClose={() => {}} />, "/");
-  const list = await screen.findByRole("list", { name: "Виды в этом кристалле" });
-  const decision = within(list).getByRole("switch", { name: /Решение: Разрешён в этом кристалле/ });
-  expect(decision).toBeChecked();
-  expect(within(list).getByText(/2 записи/)).toBeInTheDocument();
-  // вид без записей выключается сразу
-  await user.click(within(list).getByRole("switch", { name: /Вопрос: Разрешён/ }));
+  await renderWithApp(<KindsRow crystal={crystal("admin")} editable />, "/");
+  await exclude(user, "Вопрос");
   await waitFor(() => expect(teamWorkMock.state.puts).toHaveLength(1));
   expect(teamWorkMock.state.puts[0]?.allowed).not.toContain("question");
   // вид с записями — подтверждение
-  await user.click(decision);
+  await exclude(user, "Решение");
   const ask = await screen.findByRole("alertdialog");
   expect(ask).toHaveTextContent("Записи вида останутся, новых не будет.");
   await user.click(within(ask).getByRole("button", { name: "Выключить" }));
@@ -53,43 +47,29 @@ test("администратор: переключатели; выключить
   expect(teamWorkMock.state.puts[1]?.allowed).not.toContain("decision");
 });
 
-test("a person, a place and a document stand in the same list, allowed without a switch", async () => {
-  teamWorkMock.state.kinds.set(TEAM, { allowed: ["decision", "deviation", "question", "note"], team: true });
-  await renderWithApp(<KindsDialog crystal={crystal("admin")} editable onClose={() => {}} />, "/");
-  const list = within(await screen.findByRole("list", { name: "Виды в этом кристалле" }));
-  expect(list.getByRole("switch", { name: /^Решение: Разрешён/ })).toBeInTheDocument();
-  for (const name of ["Человек", "Место", "Документ"]) {
-    expect(list.getByText(name).closest("li")).toHaveTextContent(/Разрешён$/);
-    expect(list.queryByRole("switch", { name: new RegExp(`^${name}:`) })).toBeNull();
-  }
+test("the always allowed kinds have an explanation under the mark", async () => {
+  await renderWithApp(<KindsRow crystal={crystal("admin")} editable />, "/");
   expect(screen.queryByText("Люди, места и документы разрешены всегда.")).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Подсказка" }));
   expect(await screen.findByText("Люди, места и документы разрешены всегда.")).toBeInTheDocument();
-  // allowed ones first, as the kinds with a switch that is on
-  const rows = list.getAllByRole("listitem").map((x) => x.dataset.kind ?? "");
-  expect(rows.indexOf("person")).toBeLessThan(rows.indexOf("fact"));
 });
 
 test("the first list of a crystal names no kind of the family object: they need no leave", async () => {
   const user = userEvent.setup();
   teamWorkMock.state.counts = {};
-  await renderWithApp(<KindsDialog crystal={crystal(null)} editable onClose={() => {}} />, "/");
-  await user.click(await screen.findByRole("switch", { name: /^Урок: Разрешён/ }));
+  await renderWithApp(<KindsRow crystal={crystal(null)} editable />, "/");
+  await exclude(user, "Урок");
   await waitFor(() => expect(teamWorkMock.state.puts).toHaveLength(1));
   const others = vocabKind.filter((k) => k.family !== "object" && k.code !== "lesson").map((k) => k.code);
   // with the kind this person has made
   expect(teamWorkMock.state.puts[0]?.allowed.toSorted()).toEqual([...others, "sensor_reading"].toSorted());
 });
 
-test("участник: список без переключателей и фраза, кто меняет", async () => {
+test("участник видит исключения и не может менять их", async () => {
   teamWorkMock.state.kinds.set(TEAM, { allowed: ["decision", "note"], team: true });
-  await renderWithApp(<KindsDialog crystal={crystal("member")} editable={false} onClose={() => {}} />, "/");
-  const list = await screen.findByRole("list", { name: "Виды в этом кристалле" });
-  expect(within(list).queryAllByRole("switch")).toHaveLength(0);
-  expect(screen.getByText("Виды меняет администратор.")).toBeInTheDocument();
-  for (const name of ["Решение", "Заметка", "Человек"])
-    expect(within(list).getByText(name).closest("li")).toHaveTextContent(/Разрешён$/);
-  expect(within(list).getByText("Факт").closest("li")).toHaveTextContent(/Выключен$/);
+  await renderWithApp(<KindsRow crystal={crystal("member")} editable={false} />, "/");
+  expect(await screen.findByText(/Факт/, { selector: ".setvalue" })).toBeVisible();
+  expect(screen.queryByRole("combobox")).toBeNull();
 });
 
 function Allowed() {
@@ -170,9 +150,8 @@ test("«Записать отклонение» — только когда в �
 test("выключение одного вида: список службы с её версией, вид, неизвестный устройству, остаётся", async () => {
   const user = userEvent.setup();
   teamWorkMock.state.kinds.set(TEAM, { allowed: ["decision", "inspection", "note"], team: true });
-  await renderWithApp(<KindsDialog crystal={crystal("admin")} editable onClose={() => {}} />, "/");
-  const list = await screen.findByRole("list", { name: "Виды в этом кристалле" });
-  await user.click(within(list).getByRole("switch", { name: /Решение: Разрешён/ }));
+  await renderWithApp(<KindsRow crystal={crystal("admin")} editable />, "/");
+  await exclude(user, "Решение");
   await waitFor(() => expect(teamWorkMock.state.puts).toHaveLength(1));
   expect(teamWorkMock.state.puts[0]).toMatchObject({ allowed: ["inspection", "note"], changed_at: null });
 });
@@ -180,9 +159,8 @@ test("выключение одного вида: список службы с �
 test("выключить заметку: подтверждение называет зависимость отклонения", async () => {
   const user = userEvent.setup();
   teamWorkMock.state.kinds.set(TEAM, { allowed: ["decision", "deviation", "note"], team: true });
-  await renderWithApp(<KindsDialog crystal={crystal("admin")} editable onClose={() => {}} />, "/");
-  const list = await screen.findByRole("list", { name: "Виды в этом кристалле" });
-  await user.click(within(list).getByRole("switch", { name: /Заметка: Разрешён/ }));
+  await renderWithApp(<KindsRow crystal={crystal("admin")} editable />, "/");
+  await exclude(user, "Заметка");
   const ask = await screen.findByRole("alertdialog");
   expect(ask).toHaveTextContent("Без вида «Заметка» нельзя вписать «Было» текстом");
   expect(teamWorkMock.state.puts).toHaveLength(0);

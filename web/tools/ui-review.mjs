@@ -5678,15 +5678,10 @@ const scenes = {
     await page.getByRole("button", { name: t("storage.scheme") }).click();
     await page.getByText(t("storage.now_kinds"), { exact: true }).waitFor();
     await shot(page, "78-kinds-file");
-    await page.getByRole("button", { name: t("ontology.add") }).click();
+    await page.getByRole("button", { name: t("storage.add"), exact: true }).click();
     const wizard = page.getByRole("region", { name: t("ontology.title") });
     await wizard.getByRole("radio", { name: t("ontology.library") }).waitFor();
     await shot(page, "78-ontology-wizard");
-    await wizard.getByRole("button", { name: t("ontology.advanced") }).click();
-    await wizard.getByText(t("ontology.import"), { exact: true }).click();
-    await wizard.getByRole("button", { name: t("ontology.file") }).waitFor();
-    await wizard.getByText(t("ontology.question")).scrollIntoViewIfNeeded();
-    await shot(page, "78-ontology-wizard-more");
   },
   // 79b. виды записей словами: карточка перед работой, предложение онтолога — превью мастера с одной кнопкой; ответ,
   // который не похож на схему, — «Не получилось» и «Изменить описание».
@@ -6871,7 +6866,7 @@ const scenes = {
     await openStorage(page);
     await page.locator(".setwin").getByRole("button", { name: LAB, exact: true }).click();
     await page.getByRole("button", { name: t("storage.scheme") }).click();
-    await page.getByRole("button", { name: t("ontology.add") }).click();
+    await page.getByRole("button", { name: t("storage.add"), exact: true }).click();
     const wizard = page.getByRole("region", { name: t("ontology.title") });
     await wizard.waitFor();
     await wizard.getByText(t("ontology.project"), { exact: true }).click();
@@ -7670,13 +7665,11 @@ async function openKinds(page, name) {
   await openStorage(page);
   const rows = page.locator('.setwin [data-to^="storage/c-"]');
   await (name ? rows.filter({ hasText: name }) : rows.first()).click();
-  if (name === NAMES[0]) {
-    await page.getByText(t("storage.kinds"), { exact: true }).waitFor();
-    return;
+  await page.getByText(t("storage.kinds"), { exact: true }).waitFor();
+  if (name === LAB) {
+    await page.getByRole("combobox", { name: t("storage.kinds") }).fill("Гипотеза");
+    await page.getByRole("option", { name: /Гипотеза/ }).waitFor();
   }
-  await page.getByRole("button", { name: t("storage.scheme") }).click();
-  await page.getByRole("button", { name: t("teamwork.kinds.title") }).click();
-  await page.locator(".tw-kinds").waitFor();
   await page.waitForTimeout(400);
 }
 
