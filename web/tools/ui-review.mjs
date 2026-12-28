@@ -7478,7 +7478,6 @@ const MARKED_TEXT = `## Что проверить
 - [x] северная растяжка
 - [ ] ==южная== растяжка: [[Норма натяжения|по норме]]`;
 
-/** Настройки → «Кристаллы» → значок «Виды записей» у кристалла name (null — у первого). */
 /** One open question of its own (no answer yet), made once per run. */
 let questionMade = null;
 async function openQuestion(page) {
@@ -7553,12 +7552,13 @@ async function labCrystal(page) {
   return labMade;
 }
 
+/** Open the kinds of the named crystal, or the first one when no name is given. */
 async function openKinds(page, name) {
   await openStorage(page);
   const row = name
     ? page.locator(".cryrow__item").filter({ hasText: name })
     : page.locator(".cryrow__item").first();
-  await row.getByRole("button", { name: t("teamwork.kinds.button") }).click();
+  await row.getByRole("button", { name: t("teamwork.kinds.title") }).click();
   await page.locator(".tw-kinds").waitFor();
   await page.waitForTimeout(400);
 }

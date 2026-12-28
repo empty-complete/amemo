@@ -58,7 +58,7 @@ function CrystalList() {
   const person = !!session.data?.agent.startsWith("person:") && session.data?.can_write !== false;
   const editable = person && !off.has("crystals_edit");
   const setsRights = useSetsRights();
-  // «Добавить в кристалл» on the page of own kinds opens the wizard of the main crystal on «Мои виды»
+  // The link from the kinds page opens the main crystal’s wizard on «Свой набор».
   const asked = useSettingsWindow() === ONTOLOGY_LIBRARY;
   const [ontologyId, setOntologyId] = useState<string | null>(null);
   const [library, setLibrary] = useState(asked);

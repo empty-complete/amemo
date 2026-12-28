@@ -1,4 +1,4 @@
-// Значок «Виды записей» в строке кристалла: окно грузится отдельным куском, когда его открыли.
+// The button and the window share a name. The window loads when opened.
 import { lazy, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { IconButton } from "../../ui/IconButton";
@@ -15,7 +15,7 @@ export function KindsButton({ crystal, person }: { crystal: Crystal; person: boo
   const [open, setOpen] = useState(false);
   return (
     <>
-      <IconButton icon="tag" label={t("teamwork.kinds.button")} onPress={() => setOpen(true)} />
+      <IconButton icon="tag" label={t("teamwork.kinds.title")} onPress={() => setOpen(true)} />
       {open && (
         <Suspense fallback={null}>
           <KindsDialog
