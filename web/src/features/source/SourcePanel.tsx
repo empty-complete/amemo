@@ -135,7 +135,7 @@ function Viewer({
   const url = at ?? contentUrl(s.object, s.object_version);
   const sheet = (
     <Suspense fallback={<RegionState state="loading" />}>
-      <PdfPage url={url} page={page ?? 1} quotes={quotes} onOpen={onOpen} whenMarked={whenMarked} />
+      <PdfPage panel url={url} page={page ?? 1} quotes={quotes} onOpen={onOpen} whenMarked={whenMarked} />
     </Suspense>
   );
   if (kind === "image" && !away)
@@ -200,7 +200,7 @@ function SheetSource({ s }: { s: Source }) {
 
 /** The card that holds the cited file (lit-19): the source reads «Иванов, 2020, с. 12»; when the file is not here,
  * the DOI or address of the work is a link that opens only on a press, nothing is asked before (П6.32). */
-function CardLine({ s }: { s: Source }) {
+function CardLine({ s, paged }: { s: Source; paged: boolean }) {
   const { t } = useTranslation();
   const ref = s.edition?.startsWith("atm:") || s.edition?.startsWith("ent:") ? s.edition : "";
   const card = useQuery({ ...q.record(ref), enabled: !!ref });
@@ -208,7 +208,7 @@ function CardLine({ s }: { s: Source }) {
   if (!bib || typeof bib !== "object") return null;
   const who = names(bib.author ?? bib.editor)[0];
   const head = (who && (who.family || who.literal)) || plainText(bib["title-short"] ?? bib.title);
-  const pageSel = sel(s, "page");
+  const pageSel = !paged && sel(s, "page");
   const page = pageSel
     ? pageSel.label
       ? t("source.page_printed", { n: pageSel.label })
@@ -266,11 +266,10 @@ function OtherFile({ other, quote }: { other: NonNullable<Around["other"]>; quot
         <Link to="/object/$id" params={{ id: other.object }}>
           {other.name}
         </Link>
-        {pdf && <span className="muted">{t("source.page_file", { n: other.page })}</span>}
       </p>
       {pdf ? (
         <Suspense fallback={<RegionState state="loading" />}>
-          <PdfPage url={contentUrl(other.object, other.version)} page={other.page} quotes={quotes} />
+          <PdfPage panel url={contentUrl(other.object, other.version)} page={other.page} quotes={quotes} />
         </Suspense>
       ) : (
         <TextFragment id={other.object} version={other.version} page={other.page} quotes={quotes} />
@@ -391,7 +390,7 @@ export function SourceState({ s, now, quiet }: { s: Source; now: Now; quiet?: bo
       ) : (
         s.verdict === "no_file" && <span className="muted">{t("source.check.unchecked")}</span>
       )}
-      <CardLine s={s} />
+      <CardLine s={s} paged={here && !now.away && fileKind(s) === "pdf"} />
     </>
   );
 }
@@ -472,7 +471,8 @@ export function SourcePanel({
     );
   }
   const s = sources[Math.min(active, sources.length - 1)] as Source;
-  const place = placeText(s.selectors, t);
+  const paged = now.here && !now.away && fileKind(s) === "pdf";
+  const place = paged ? "" : placeText(s.selectors, t);
   return (
     <aside className="srcpanel" aria-label={t("source.panel")}>
       <header className="srcpanel__head">

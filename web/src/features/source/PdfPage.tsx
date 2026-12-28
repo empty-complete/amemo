@@ -19,6 +19,7 @@ import { authHeaders } from "../../api/auth";
 import { IconButton } from "../../ui/IconButton";
 
 import { markRange, scrollWithin } from "./mark";
+import { pdfFit } from "./pdfFit";
 import { findQuote } from "./quote";
 import { type Picked, Selection } from "./Selection";
 import "../record/i18n/load";
@@ -162,6 +163,7 @@ export default function PdfPage({
   onQuote,
   tools,
   onOpen,
+  panel,
   whenMarked,
 }: {
   url: string;
@@ -178,13 +180,15 @@ export default function PdfPage({
   /** Страница рядом с записью: только «Стр. 14 из 62» и ‹ ›, нажатие на страницу открывает сам документ (behind —
    * вкладкой позади). */
   onOpen?: (behind: boolean) => void;
+  panel?: boolean;
   whenMarked?: ReactNode;
 }) {
   const { t } = useTranslation();
   const view = useRef<HTMLElement>(null);
   const [root, setRoot] = useState<HTMLElement | null>(null);
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
-  const [base, setBase] = useState<{ w: number; h: number } | null>(null);
+  const [base, setBase] = useState<{ w: number; h: number; read: number; left: number } | null>(null);
+  const compact = !!onOpen || !!panel;
   const [width, setWidth] = useState(0);
   const [state, setState] = useState<"loading" | "ok" | "missing" | "error">("loading");
   const [selectable, setSelectable] = useState(0);
@@ -216,16 +220,23 @@ export default function PdfPage({
     setDoc(null);
     open(url)
       .then(async (d) => {
-        const v = (await d.getPage(1)).getViewport({ scale: 1 });
+        const p = await d.getPage(Math.min(Math.max(page, 1), d.numPages));
+        const v = p.getViewport({ scale: 1 });
+        let area = { read: v.width, left: 0 };
+        if (compact && !v.rotation) {
+          const content = await p.getTextContent();
+          area = pdfFit(v.width, content.items, v.viewBox[0], v.userUnit);
+        }
         if (!alive) return;
-        setBase({ w: v.width, h: v.height });
+        setCurrent(Math.min(Math.max(page, 1), d.numPages));
+        setBase({ w: v.width, h: v.height, ...area });
         setDoc(d);
       })
       .catch(() => alive && setState("error"));
     return () => {
       alive = false;
     };
-  }, [url]);
+  }, [url, page, compact]);
 
   // ширина панели — под неё масштаб страницы
   useEffect(() => {
@@ -240,7 +251,7 @@ export default function PdfPage({
 
   const pages = doc?.numPages ?? 0;
   const target = Math.min(Math.max(page, 1), Math.max(pages, 1));
-  const fit = base && width ? Math.max(0.2, (width - 16) / base.w) : 1;
+  const fit = base && width ? Math.max(0.2, (width - 16) / base.read) : 1;
   const scale = zoom ? fit * 1.5 : fit;
   const est = base ? { w: base.w * scale, h: base.h * scale } : { w: 0, h: 0 };
 
@@ -248,11 +259,14 @@ export default function PdfPage({
     const el = view.current?.querySelector<HTMLElement>(`[data-page="${n}"]`);
     if (el && view.current) view.current.scrollTop = el.offsetTop - 8;
   }, []);
-  // открываем на странице цитаты
-  // biome-ignore lint/correctness/useExhaustiveDependencies: один раз на документ и страницу цитаты
   useEffect(() => {
-    if (doc && base) requestAnimationFrame(() => toPage(target));
-  }, [doc, base, target]);
+    if (!doc || !base) return;
+    const frame = requestAnimationFrame(() => toPage(target));
+    return () => cancelAnimationFrame(frame);
+  }, [doc, base, target, toPage]);
+  useEffect(() => {
+    if (view.current && base && !zoom) view.current.scrollLeft = Math.max(0, base.left * scale - 4);
+  }, [base, scale, zoom]);
 
   const onMarked = useCallback(
     (found: HTMLElement | null | undefined, text: boolean) => {
@@ -324,15 +338,15 @@ export default function PdfPage({
           {t("source.no_preview")}
         </p>
       )}
-      {onOpen && pages > 0 && (
+      {compact && pages > 0 && (
         <div className="pdf__leaf">
-          <span aria-live="polite">{t("source.page_of", { n: current, total: pages })}</span>
           <IconButton
             icon="back"
             label={t("source.page_prev")}
             isDisabled={current <= 1}
             onPress={() => leaf(current - 1)}
           />
+          <span aria-live="polite">{t("source.page_of", { n: current, total: pages })}</span>
           <IconButton
             icon="chev"
             label={t("source.page_next")}
@@ -343,7 +357,7 @@ export default function PdfPage({
       )}
       {!onOpen && (
         <div className="pdf__tools">
-          {pages > 0 && (
+          {!compact && pages > 0 && (
             <span className="pdf__pages">
               <span aria-live="polite">{t("source.page_of", { n: current, total: pages })}</span>
               <input

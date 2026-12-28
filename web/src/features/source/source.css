@@ -146,6 +146,7 @@
 /* «Стр. 14 из 62» и ‹ › над страницей рядом с записью */
 .pdf__leaf {
   display: flex;
+  justify-content: center;
   align-items: center;
   gap: var(--s-2xs);
   color: var(--muted);
@@ -196,6 +197,8 @@
 }
 .pdf__doc .pdf__page {
   display: grid;
+  width: max-content;
+  min-width: 100%;
   justify-items: center;
   gap: var(--s-sm);
   padding: var(--s-2xs);

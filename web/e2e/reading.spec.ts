@@ -168,6 +168,8 @@ test("beside a record a PDF scrolls inside its place, also in a low window; a pr
   await page.getByRole("button", { name: MANUAL }).click();
   const beside = sourceBeside(page, isMobile);
   await expect(beside.locator(".textLayer mark.q").first()).toBeInViewport({ timeout: 15_000 });
+  await expect(beside.getByText(/^Стр\. \d+ из 2$/)).toHaveCount(1);
+  await expect(beside.getByRole("textbox", { name: "Перейти к странице" })).toHaveCount(0);
   const place = await beside.boundingBox();
   const doc = await beside.locator(".pdf__doc").boundingBox();
   expect(doc?.height ?? 0).toBeGreaterThan(150);

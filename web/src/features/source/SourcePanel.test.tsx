@@ -62,6 +62,7 @@ test("a file that came after the check is opened and downloaded, whatever that c
   );
   expect(await screen.findByText("Скачать")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Текст страницы" })).toBeInTheDocument();
+  expect(screen.queryByText(/стр\. файла 2/)).toBeNull();
   // the page below shows the file; the quote waits for its check
   expect(screen.queryByText("Файла здесь нет")).toBeNull();
   expect(screen.getByText("Не сверено")).toBeInTheDocument();
@@ -185,7 +186,7 @@ test("6.5: a quote of a lost file shows its page in another file of the same wor
   await renderWithApp(<SourcePanel sources={[source({})]} active={0} onActive={() => {}} />);
   const there = within(await screen.findByRole("region", { name: "Другой файл той же работы" }));
   expect(there.getByRole("link", { name: "Скан.pdf" })).toHaveAttribute("href", `/object/${other.object}`);
-  expect(there.getByText("стр. файла 4")).toBeInTheDocument();
+  expect(there.queryByText("стр. файла 4")).toBeNull();
   expect(await there.findByText("Страница PDF")).toBeInTheDocument();
   // the file of the source is still lost, and the verdict is still about it
   expect(screen.getByText("Файл не найден")).toBeInTheDocument();
