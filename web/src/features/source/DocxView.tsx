@@ -14,12 +14,14 @@ export default function DocxView({
   quotes,
   fallback,
   hint,
+  whenMarked,
 }: {
   url: string;
   quotes: string[];
   /** Что показать, если файл не отрисовался: извлечённый текст. */
   fallback: ReactNode;
   hint?: ReactNode;
+  whenMarked?: ReactNode;
 }) {
   const { t } = useTranslation();
   const box = useRef<HTMLDivElement>(null);
@@ -46,8 +48,8 @@ export default function DocxView({
         });
         if (!alive || !box.current) return;
         const first = quotes.map((q) => (box.current ? markQuote(box.current, q) : null)).find(Boolean);
-        const state = box.current.innerText?.trim() ? "ok" : "image";
-        setState(quotes.length && !first ? "missing" : state);
+        const plain = box.current.innerText?.trim() ? "ok" : "image";
+        setState(first ? "ok" : quotes.length ? "missing" : plain);
         scrollWithin(first ?? null);
       } catch {
         if (alive) setState("failed");
@@ -64,6 +66,7 @@ export default function DocxView({
       {state === "missing" && <p className="muted">{t("page.quote_none")}</p>}
       {state === "loading" && <RegionState state="loading" />}
       <div ref={box} className="docxview__doc" aria-label={t("source.docx")} role="document" />
+      {state === "ok" && quotes.length > 0 && whenMarked}
     </div>
   );
 }

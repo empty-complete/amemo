@@ -2,7 +2,7 @@ import { Button, ToggleButton, ToggleButtonGroup } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, type ReactNode, Suspense, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { contentUrl, q } from "../../api/queries";
@@ -109,6 +109,7 @@ function Viewer({
   looking,
   at,
   onOpen,
+  whenMarked,
 }: {
   s: Source;
   here: boolean;
@@ -116,6 +117,7 @@ function Viewer({
   looking: boolean;
   at?: string;
   onOpen?: OpenDocument;
+  whenMarked?: ReactNode;
 }) {
   const { t } = useTranslation();
   // слайд презентации — её страница (так же считает проверка службы)
@@ -133,7 +135,7 @@ function Viewer({
   const url = at ?? contentUrl(s.object, s.object_version);
   const sheet = (
     <Suspense fallback={<RegionState state="loading" />}>
-      <PdfPage url={url} page={page ?? 1} quotes={quotes} onOpen={onOpen} />
+      <PdfPage url={url} page={page ?? 1} quotes={quotes} onOpen={onOpen} whenMarked={whenMarked} />
     </Suspense>
   );
   if (kind === "image" && !away)
@@ -168,13 +170,14 @@ function Viewer({
     if (away) return null;
     return looking ? <RegionState state="loading" /> : <SheetSource s={s} />;
   }
-  if (kind === "md") return <MarkdownView id={s.object} version={s.object_version} quotes={quotes} />;
-  const text = <TextFragment id={s.object} version={s.object_version} page={page} quotes={quotes} />;
+  const props = { id: s.object, version: s.object_version, quotes, whenMarked };
+  if (kind === "md") return <MarkdownView {...props} />;
+  const text = <TextFragment {...props} page={page} />;
   if (kind === "docx" && !away) {
     if (looking) return <RegionState state="loading" />;
     return (
       <Suspense fallback={<RegionState state="loading" />}>
-        <DocxView url={url} quotes={quotes} fallback={text} />
+        <DocxView url={url} quotes={quotes} fallback={text} whenMarked={whenMarked} />
       </Suspense>
     );
   }
@@ -400,6 +403,7 @@ export function SourceSight({
   name,
   at,
   onOpen,
+  whenMarked,
 }: {
   s: Source;
   now: Now;
@@ -407,8 +411,10 @@ export function SourceSight({
   /** The address of the file, when it is not that of the cited version. */
   at?: string;
   onOpen?: OpenDocument;
+  whenMarked?: ReactNode;
 }) {
   const { here, away, looking, around } = now;
+  const near = onOpen && here && !away && s.verdict === "fuzzy" && s.anchor;
   const file = s.object_kind !== "web" && s.object_kind !== "message";
   // the quote with the text around it; with no page to look at it takes the place of the page, not a second one
   const quote = !!s.quote && (!!s.prefix || !!s.suffix || file) && <Quote s={s} around={around?.around} />;
@@ -421,7 +427,8 @@ export function SourceSight({
         {(!here && quote) || (
           <Viewer
             key={name ?? s.object}
-            s={s}
+            s={near ? { ...s, quote: near } : s}
+            whenMarked={near && whenMarked}
             here={here}
             away={away}
             looking={looking}

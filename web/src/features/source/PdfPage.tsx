@@ -41,7 +41,7 @@ const open = (url: string) => {
 /** Сколько страниц вокруг видимой держать нарисованными; дальше — только место под страницу. */
 const KEEP = 1600;
 
-type Mark = (found: HTMLElement | null, selectable: boolean) => void;
+type Mark = (found: HTMLElement | null | undefined, selectable: boolean) => void;
 
 /** Одна страница: место нужной высоты сразу, холст и слой текста — когда страница рядом с видимой областью. */
 function Sheet({
@@ -137,6 +137,7 @@ function Sheet({
     return () => {
       cancelled = true;
       task?.cancel();
+      if (el.querySelector("mark.q")) live.current.onMarked?.(undefined, false);
       // далеко от видимой области холст освобождается, место под страницу остаётся
       el.replaceChildren();
     };
@@ -161,6 +162,7 @@ export default function PdfPage({
   onQuote,
   tools,
   onOpen,
+  whenMarked,
 }: {
   url: string;
   /** Страница цитаты: с неё документ открывается. */
@@ -176,6 +178,7 @@ export default function PdfPage({
   /** Страница рядом с записью: только «Стр. 14 из 62» и ‹ ›, нажатие на страницу открывает сам документ (behind —
    * вкладкой позади). */
   onOpen?: (behind: boolean) => void;
+  whenMarked?: ReactNode;
 }) {
   const { t } = useTranslation();
   const view = useRef<HTMLElement>(null);
@@ -252,7 +255,8 @@ export default function PdfPage({
   }, [doc, base, target]);
 
   const onMarked = useCallback(
-    (found: HTMLElement | null, text: boolean) => {
+    (found: HTMLElement | null | undefined, text: boolean) => {
+      if (found === undefined) return setState("loading");
       setSelectable(text ? target : 0);
       setState(quotes.length && !found ? "missing" : "ok");
       scrollWithin(found);
@@ -414,6 +418,7 @@ export default function PdfPage({
         </div>
         {onQuote && <Selection root={view} onPick={onQuote} />}
       </section>
+      {state === "ok" && current === target && quotes.length > 0 && whenMarked}
     </div>
   );
 }

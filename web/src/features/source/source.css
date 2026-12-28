@@ -106,8 +106,10 @@
 }
 
 .pdf {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
   gap: var(--s-xs);
 }
 .pdf__note {
@@ -181,6 +183,7 @@
 }
 /* весь документ: страницы друг под другом, прокрутка внутри панели */
 .pdf__doc {
+  flex: 1;
   position: relative;
   min-height: 0;
   overflow: auto;
@@ -216,10 +219,15 @@
 .pdf__tools .spacer {
   flex: 1;
 }
-.pdf {
-  min-height: 0;
-  grid-template-rows: auto auto minmax(0, 1fr);
-  height: 100%;
+.srcpage__take {
+  max-height: 35%;
+  flex: none;
+  overflow: auto;
+}
+.srcpage__take blockquote {
+  margin: var(--s-xs) 0;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
 }
 .pdf[data-full] {
   position: fixed;

@@ -151,11 +151,23 @@ test("источник открывается рядом, вложение — �
   await waitFor(() => expect(screen.getByRole("button", { name: "Схема щита.pdf" })).toHaveFocus());
 });
 
+test("без отметки на открытой странице заменить цитату нельзя", async () => {
+  const [source] = views[A3].sources;
+  const text = { ...source, verdict: "fuzzy", anchor: "Слова из другого файла" };
+  serve(views[A3], { review_state: "none", sources: [text] });
+  await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
+  await userEvent.click(await screen.findByRole("button", { name: "Цитата не совпадает" }));
+  expect(await screen.findByText(/^PDF, страница/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Взять эту цитату" })).toBeNull();
+});
+
 test("плохая цитата говорит о себе; «Взять эту цитату» ставит слова со страницы, и это отменяется", async () => {
   const user = userEvent.setup();
   const near = "Погрешность ±2 % при влажности от 10 до 90 %";
   const [source] = views[A3].sources;
-  serve(views[A3], { review_state: "none", sources: [{ ...source, verdict: "fuzzy", anchor: near }] });
+  const text = { ...source, object_name: "Прибор.txt", media_type: "text/plain", verdict: "fuzzy" };
+  serve(views[A3], { review_state: "none", sources: [{ ...text, anchor: near }] });
+  server.use(http.get("/api/v1/objects/:id/versions/:n/text", () => HttpResponse.json({ pages: [near] })));
   const sent: { sources?: { quote?: string }[] }[] = [];
   server.use(
     http.post("/api/v1/submit", async ({ request }) => {
@@ -178,7 +190,10 @@ test("плохая цитата говорит о себе; «Взять эту 
     `/atom/${A3}`,
   );
   await user.click(await screen.findByRole("button", { name: "Цитата не совпадает" }));
-  await user.click(await screen.findByRole("button", { name: "Взять эту цитату" }));
+  const take = await screen.findByRole("button", { name: "Взять эту цитату" });
+  expect(document.querySelector(".textfrag mark")).toHaveTextContent(near);
+  expect(take.previousElementSibling).toHaveTextContent(near);
+  await user.click(take);
   const quote = () => document.querySelector(".rec__quote");
   expect(quote()).toHaveTextContent(near);
   expect(screen.queryByRole("button", { name: "Цитата не совпадает" })).toBeNull();

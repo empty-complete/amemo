@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useMemo, useRef } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
@@ -14,6 +14,7 @@ export function TextFragment({
   page,
   quotes,
   hint,
+  whenMarked,
   onSelectText,
 }: {
   id: string;
@@ -21,12 +22,14 @@ export function TextFragment({
   page?: number;
   quotes: string[];
   hint?: ReactNode;
+  whenMarked?: ReactNode;
   /** Выделение абзацев — цитата и строки для «+ Источник». */
   onSelectText?: (text: string, lines: [number, number]) => void;
 }) {
   const { t } = useTranslation();
   const text = useQuery(q.objectText(id, version, page));
   const box = useRef<HTMLDivElement>(null);
+  const [marked, setMarked] = useState(false);
   const paras = useMemo(
     () => (text.data?.pages ?? []).flatMap((p) => p.split(/\n+/)).filter(Boolean),
     [text.data],
@@ -43,6 +46,7 @@ export function TextFragment({
       const r = findQuote(paras, quote);
       if (r) first ??= markRange(els, r.start, r.end);
     }
+    setMarked(!!first);
     scrollWithin(first);
   }, [paras, quotes]);
 
@@ -73,6 +77,7 @@ export function TextFragment({
           <p key={i}>{p}</p>
         ))}
       </div>
+      {marked && whenMarked}
     </>
   );
 }

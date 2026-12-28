@@ -433,13 +433,23 @@ export default ({ base, t, open, shot, box, find, json, phone, versionRows, vers
         },
       };
       let doubt = { anchor: near, verdict: "fuzzy" };
+      await page.route(
+        (url) => /\/api\/v1\/objects\/[^/]+\/versions\/\d+\/text$/.test(url.pathname),
+        (route) => route.fulfill({ json: { pages: [near] } }),
+      );
       await serve(page, ref, {
-        // a file of the sample with another quote
+        // The text of the invented file contains the proposed replacement.
         like: "Ниже −40 °C показания Т-1",
         payload,
         view: (real) => ({
           payload: { ...payload, sources: real.payload.sources?.slice(0, 1).map((s) => ({ ...s, quote })) },
-          sources: real.sources.slice(0, 1).map((s) => ({ ...s, quote, ...doubt })),
+          sources: real.sources.slice(0, 1).map((s) => ({
+            ...s,
+            object_name: "Правила.txt",
+            media_type: "text/plain",
+            quote,
+            ...doubt,
+          })),
         }),
       });
       await show(page, ref);
@@ -447,8 +457,8 @@ export default ({ base, t, open, shot, box, find, json, phone, versionRows, vers
       await bad.waitFor();
       await shot(page, "184-record-value", { bad: await box(bad) });
       await bad.click();
+      await page.locator(".beside .srcpage mark.q").first().waitFor();
       await page.locator(".beside .srcpage").getByText(t("page.quote_take")).waitFor();
-      await page.waitForTimeout(600);
       await shot(page, "184-record-value-quote");
       await page.keyboard.press("Escape");
       await page.locator(".beside").waitFor({ state: "detached" });

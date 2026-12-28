@@ -69,17 +69,22 @@ export function SourcePage({
       {lead}
       <SourceState s={s} now={now} quiet={QUIET.has(s.verdict)} />
       <SourceSight
-        s={near ? { ...s, quote: near } : s}
+        s={s}
         now={now}
-        name={`${s.object} ${JSON.stringify(s.selectors)}`}
+        name={JSON.stringify([s.object, s.object_version, s.selectors, near])}
+        whenMarked={
+          near && onTake && (
+            <div className="srcpage__take">
+              <blockquote>{near}</blockquote>
+              <button type="button" className="smallbtn" onClick={() => onTake(s)}>
+                {t("page.quote_take")}
+              </button>
+            </div>
+          )
+        }
         at={file && attachmentUrl(s.object, file.object_version)}
         onOpen={open}
       />
-      {near && onTake && (
-        <button type="button" className="smallbtn" onClick={() => onTake(s)}>
-          {t("page.quote_take")}
-        </button>
-      )}
       {file && onAsk && (
         <button type="button" className="smallbtn" onClick={() => onAsk(file)}>
           {t("dialogue.ask")}

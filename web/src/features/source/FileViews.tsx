@@ -46,16 +46,19 @@ export function MarkdownView({
   version,
   quotes,
   hint,
+  whenMarked,
 }: {
   id: string;
   version: number;
   quotes: string[];
   hint?: ReactNode;
+  whenMarked?: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
   const text = useQuery(q.objectText(id, version));
   const box = useRef<HTMLDivElement>(null);
   const src = (text.data?.pages ?? []).join("\n\n");
+  const [marked, setMarked] = useState(false);
   const [selectable, setSelectable] = useState("");
   const key = quotes.join("\n");
   // biome-ignore lint/correctness/useExhaustiveDependencies: quotes — по содержимому (key), язык — слова выносок
@@ -72,6 +75,7 @@ export function MarkdownView({
       // цитата в свёрнутой выноске раскрывает её
       for (const fold of box.current.querySelectorAll("details"))
         if (fold.querySelector(".docx__quote")) fold.open = true;
+      setMarked(!!first);
       scrollWithin(first ?? null);
     });
     return () => {
@@ -86,6 +90,7 @@ export function MarkdownView({
     <>
       {selectable === src && hint}
       <div ref={box} className="prose mdfile" />
+      {marked && whenMarked}
     </>
   );
 }
