@@ -391,6 +391,40 @@ test("while the service applies a filter the previous list and menu stay in plac
   expect(screen.queryByText(b.label, { selector: ".rowgrid__title" })).toBeNull();
 });
 
+test("a click on a waiting row keeps the ticks and never opens a record while choosing", async () => {
+  const user = userEvent.setup();
+  const [a, b] = db.records;
+  if (!a || !b) throw new Error("нет образцов");
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const started = vi.fn();
+  server.use(
+    http.get("/api/v1/records", async ({ request }) => {
+      if (!new URL(request.url).searchParams.has("tag")) {
+        started();
+        await gate;
+      }
+      return HttpResponse.json({ items: [a, b], total: 2 });
+    }),
+  );
+  const { router } = await renderWithApp(<FilterHarness initial={{ tag: ["выбор"] }} />, "/records");
+  await user.click(await screen.findByRole("checkbox", { name: `Выбрать «${a.label}»` }));
+  try {
+    await user.click(screen.getByRole("button", { name: /Убрать фильтр «#выбор/ }));
+    await waitFor(() => expect(started).toHaveBeenCalled());
+    expect(screen.getAllByRole("checkbox")).toHaveLength(2);
+    await user.click(screen.getByText(b.label, { selector: ".rowgrid__title" }));
+    expect(router.state.location.pathname).toBe("/records");
+    expect(screen.getByRole("checkbox", { name: `Выбрать «${a.label}»` })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: `Выбрать «${b.label}»` })).not.toBeChecked();
+  } finally {
+    release();
+  }
+  await waitFor(() => expect(screen.getByRole("button", { name: "В папку" })).toBeEnabled());
+});
+
 test("an unknown writer and the person who imported the record are separate choices", async () => {
   const user = userEvent.setup();
   const [a, b] = db.records;

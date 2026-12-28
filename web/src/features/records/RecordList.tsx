@@ -59,12 +59,12 @@ export function SummaryRows({ items, vocab }: { items: Summary[]; vocab?: Vocab 
   );
 }
 
-function RowMenu({ deeds }: { deeds: Deed[] }) {
+function RowMenu({ deeds, disabled }: { deeds: Deed[]; disabled: boolean }) {
   const { t } = useTranslation();
   return (
     <Dropdown>
       <Tip text={t("record.more")}>
-        <Button isIconOnly size="sm" variant="ghost" aria-label={t("record.more")}>
+        <Button isIconOnly isDisabled={disabled} size="sm" variant="ghost" aria-label={t("record.more")}>
           <Icon name="more" />
         </Button>
       </Tip>
@@ -457,7 +457,7 @@ export function RecordList({
             }))}
             selected={selected}
             choosing={choosing}
-            onSelect={list.isPlaceholderData ? undefined : onFilter && pickRow}
+            onSelect={onFilter && pickRow}
             drag={
               person && ready && !onlyAway && !session?.off?.includes("folders_move")
                 ? (r) => [{ [RECORD_MIME]: r.id, "text/plain": r.title }]
@@ -473,9 +473,7 @@ export function RecordList({
                 }}
               />
             )}
-            menu={
-              list.isPlaceholderData ? undefined : onFilter && ((r) => <RowMenu deeds={forRow(r.source)} />)
-            }
+            menu={onFilter && ((r) => <RowMenu deeds={forRow(r.source)} disabled={list.isPlaceholderData} />)}
           />
           {total > rows.length && (
             <div className="rows__more">
