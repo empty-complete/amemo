@@ -37,6 +37,7 @@ const MigrationFlow = lazy(() =>
 const OntologyWizard = lazy(() =>
   import("../crystals/OntologyWizard").then((m) => ({ default: m.OntologyWizard })),
 );
+const KindFile = lazy(() => import("../crystals/KindFile"));
 const Agents = lazy(() => import("../rights/CrystalAgents").then((m) => ({ default: m.CrystalAgents })));
 const Copy = lazy(() => import("../bundles/ExportPage").then((m) => ({ default: m.CrystalExport })));
 
@@ -109,7 +110,7 @@ function Crystals({ page, go, back, become }: PageProps) {
           <PageHead>
             <KindsButton crystal={current} person={editable} />
           </PageHead>
-          <OntologyWizard id={current.id} close={back} />
+          <KindFile id={current.id} close={back} />
         </>
       );
     return <None>{t("storage.gone")}</None>;

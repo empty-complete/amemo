@@ -100,6 +100,7 @@ test("a crystal with «Исследование» shows its own kinds and asks f
   await settings.getByRole("button", { name: "Кристаллы", exact: true }).click();
   await settings.getByRole("button", { name: LAB, exact: true }).click();
   await settings.getByRole("button", { name: "Файл видов" }).click();
+  await settings.getByRole("button", { name: "Добавить виды" }).click();
   const wizard = settings.getByRole("region", { name: "Виды записей кристалла" });
   await wizard.getByText("Исследования", { exact: true }).click();
   await wizard.getByRole("button", { name: "Посмотреть изменения" }).click();
@@ -210,7 +211,8 @@ test("own kinds go into a crystal from its row: «Добавить виды» ha
   const place = await openPlace(page, "storage");
   await place.locator('[data-to^="storage/c-"]').first().click();
   await page.getByRole("button", { name: "Файл видов" }).click();
-  const wizard = place.getByRole("region", { name: "Виды записей кристалла" });
+  await page.getByRole("button", { name: "Добавить виды" }).click();
+  const wizard = page.getByRole("region", { name: "Виды записей кристалла" });
   await wizard.getByText("Свой набор", { exact: true }).click();
   await expect(wizard.getByRole("radio", { name: "Свой набор" })).toBeChecked();
 });

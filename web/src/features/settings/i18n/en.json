@@ -153,6 +153,17 @@
     "bind": "Add folder",
     "trusted": "{{folder}} writes to “{{name}}”",
     "switched": "“{{name}}” disconnected, new records go to “{{main}}”",
-    "moved": "Records moved to “{{name}}”, new ones go there too"
+    "moved": "Records moved to “{{name}}”, new ones go there too",
+    "artifact": "Kinds file",
+    "now_kinds": "Current",
+    "kind_version": "Version {{n}}",
+    "kind_file": "Kinds.zip",
+    "kind_export": "Export",
+    "take_file": "Import from file",
+    "earlier": "Earlier versions",
+    "confirm_kinds": "Replace kinds?",
+    "replace": "Replace",
+    "changed_kinds": "Kinds replaced",
+    "saved_kinds": "Saved: {{name}}"
   }
 }

@@ -5663,6 +5663,9 @@ const scenes = {
     await openStorage(page);
     await page.locator('[data-to^="storage/c-"]').first().click();
     await page.getByRole("button", { name: t("storage.scheme") }).click();
+    await page.getByText(t("storage.now_kinds"), { exact: true }).waitFor();
+    await shot(page, "78-kinds-file");
+    await page.getByRole("button", { name: t("ontology.add") }).click();
     const wizard = page.getByRole("region", { name: t("ontology.title") });
     await wizard.getByRole("radio", { name: t("ontology.library") }).waitFor();
     await shot(page, "78-ontology-wizard");
@@ -6854,6 +6857,7 @@ const scenes = {
     await openStorage(page);
     await page.locator(".setwin").getByRole("button", { name: LAB, exact: true }).click();
     await page.getByRole("button", { name: t("storage.scheme") }).click();
+    await page.getByRole("button", { name: t("ontology.add") }).click();
     const wizard = page.getByRole("region", { name: t("ontology.title") });
     await wizard.waitFor();
     await wizard.getByText(t("ontology.project"), { exact: true }).click();
