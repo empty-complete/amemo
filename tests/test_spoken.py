@@ -156,6 +156,15 @@ def test_added_or_lost_numbers_are_named_without_shifting_the_next_one():
     assert change("5 m", ("5", "-5"))["numbers"] == ["5 → -5"]
 
 
+def test_repeated_table_values_do_not_hide_a_number_or_produce_spurious_changes():
+    values = ["0,5", "1,0", "1,5"] * 67
+    table = " / ".join(values)
+    shorter = " / ".join(values[:1] + values[2:])
+    assert change(table, (table, shorter))["numbers"] == ["1,0 →"]
+    old, new = f"10 / {table} / 20", f"11 / 12 / {table} / 21"
+    assert change(old, (old, new))["numbers"] == ["10 → 11", "→ 12", "20 → 21"]
+
+
 @pytest.mark.parametrize("word", ["НЕ", "нет", "ни", "без", "not", "NO", "never", "without", "can't", "isn’t"])
 def test_negation_uses_whole_words_and_contractions(word):
     assert change("node none снег", ("none", word))["negations"] == ["added"]

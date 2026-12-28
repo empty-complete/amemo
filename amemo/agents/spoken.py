@@ -141,12 +141,19 @@ _NEGATIVE = re.compile(r"\b(?:не|нет|ни|без|not|no|never|without)\b|n[
 
 def _numbers(a, b):
     """Keep the original signs and separators, even for an addition or removal."""
+    start, left, right = 0, len(a), len(b)
+    while start < min(left, right) and a[start] == b[start]:
+        start += 1
+    while start < min(left, right) and a[left - 1] == b[right - 1]:
+        left -= 1
+        right -= 1
+    a, b = a[start:left], b[start:right]
     if len(a) == len(b):
         return [f"{x} → {y}" for x, y in zip(a, b) if x != y]
     out = []
-    for how, i, j, k, end in SequenceMatcher(None, a, b).get_opcodes():
+    for how, i, j, k, end in SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
         if how != "equal":
-            out.extend(f"{x} → {y}".strip() for x, y in zip_longest(a[i:j], b[k:end], fillvalue=""))
+            out.extend(f"{x} → {y}".strip() for x, y in zip_longest(a[i:j], b[k:end], fillvalue="") if x != y)
     return out
 
 
