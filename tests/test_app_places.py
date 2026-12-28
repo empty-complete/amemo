@@ -424,11 +424,13 @@ def test_wsl_replaces_only_the_entry_shown_and_reports_a_partial_change(env, dis
     folder, calls = distribution
     state, here = Path(env["AMEMO_STATE"]), "claude-code@wsl:Debian"
     file = folder / ".claude.json"
-    old = '{"mcpServers":{"amemo":{"command":"other","env":{"SECRET":"private"}}}}'
+    entry = {"command": "other", "args": ["run", "--header", "Custom: private"], "env": {"SECRET": "private"}}
+    old = json.dumps({"mcpServers": {"amemo": entry}})
     file.write_text(old)
     assert connections.connect(here, env, state_dir=state).left == "decide"
     conflict = shown(env, state)[here]["conflict"]
     assert "other" in conflict["theirs"] and "private" not in str(conflict) and "mcp add" in conflict["ours"]
+    assert json.loads(conflict["theirs"]) == {"command": "other", "args": ["run", "…"], "env": ["SECRET"]}
     other = connections.disconnect(here, env, state)
     assert (other.code, other.left) == ("other_entry", "command")
     assert other.command == wsl.disconnect_command("claude-code")
@@ -444,12 +446,12 @@ def test_wsl_replaces_only_the_entry_shown_and_reports_a_partial_change(env, dis
     assert shown(env, state)[here]["state"] == "step"
 
 
-@pytest.mark.parametrize("program, headers", [("claude-code", "headers"), ("codex", "http_headers")])
-def test_wsl_http_confirmation_shows_only_the_address_and_names(env, distribution, program, headers):
+@pytest.mark.parametrize("agent, headers", [("claude-code", "headers"), ("codex", "http_headers")])
+def test_wsl_http_confirmation_shows_only_the_address_and_names(env, distribution, agent, headers):
     folder, calls = distribution
-    state, here = Path(env["AMEMO_STATE"]), f"{program}@wsl:Debian"
+    state, here = Path(env["AMEMO_STATE"]), f"{agent}@wsl:Debian"
     url = "https://private:private@server.test:8443/mcp?token=private#private"
-    if program == "claude-code":
+    if agent == "claude-code":
         file = folder / ".claude.json"
         entry = {"type": "http", "url": url, "env": {"ACCOUNT": "private"}, headers: {"Authorization": "private"}}
         text = json.dumps({"mcpServers": {"amemo": entry}})
@@ -464,7 +466,7 @@ def test_wsl_http_confirmation_shows_only_the_address_and_names(env, distributio
     shown_entry = json.loads(conflict["theirs"])
     assert shown_entry["url"] == "https://server.test:8443/mcp" and "private" not in str(conflict)
     assert shown_entry["env"] == ["ACCOUNT"] and shown_entry[headers] == ["Authorization"]
-    if program == "codex":
+    if agent == "codex":
         assert shown_entry["env_http_headers"] == ["Scope"]
     file.write_text(text.replace('"private"', '"changed"'))
     answer = connections.connect(here, env, state_dir=state, replace=True, shown=conflict["hash"])

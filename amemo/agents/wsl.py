@@ -127,6 +127,7 @@ def _said(raw: bytes) -> str:
 # В ошибке бывает строка настроек или целая команда. После начала секрета не угадываем, где он кончается.
 _PRIVATE = re.compile(
     r"""(?ix)amemo:settings|https?://\S*[@?#]|(?:amemo|amk|amr|amo[rcw]?)_|sk-|gh[pousr]_|eyJ[\w-]+\."""
+    r"""|(?:^|\s)(?:-H|-e|--env)\b"""
     r"""|\b(?:bearer|basic|authorization|cookie|headers?|api[ _-]?key|[\w-]*token|key|password|secret)\b"""
     r"""|(?:^|[\s"'{,])(?!(?:error|warning|fatal|wsl|sh|node|claude|codex):)[a-z][\w-]*["']?\s*[:=]""")
 
@@ -298,17 +299,33 @@ def _address(url: str) -> str:
     return parts._replace(netloc=parts.netloc.rpartition("@")[2], query="", fragment="").geturl()
 
 
+def _private_argument(value: object) -> bool:
+    if not isinstance(value, str) or len(value) > 1024:
+        return True
+    return value not in ("model:codex", "model:claude-code") and _PRIVATE.search(value) is not None
+
+
 def _conflict(entry: dict, command: str) -> dict:
     from .connections import shown_hash
 
     # Сравниваем всю запись, но у переменных и заголовков показываем только имена.
-    theirs = {k: entry[k] for k in ("type", "command", "args") if k in entry}
+    theirs = {}
     for key, value in entry.items():
         if key == "url" and isinstance(value, str):
             theirs[key] = _address(value)
         elif key in ("env", "headers", "http_headers", "env_http_headers") and isinstance(value, dict):
             theirs[key] = sorted(value)
-        elif key not in theirs:
+        elif key in ("command", "type") and isinstance(value, str):
+            theirs[key] = "…" if _private_argument(value) else value
+        elif key == "args" and isinstance(value, list):
+            args = []
+            for arg in value:
+                if _private_argument(arg):
+                    args.append("…")
+                    break
+                args.append(arg)
+            theirs[key] = args
+        else:
             theirs[key] = "…"
     return {"theirs": json.dumps(theirs, ensure_ascii=False, default=str), "ours": command,
             "hash": shown_hash(json.dumps(entry, sort_keys=True, default=str))}
