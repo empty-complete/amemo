@@ -1108,10 +1108,11 @@ async function sharedRoom(page, { left = [], revoked = false } = {}) {
   // drafts would hold it
   await page.route(
     (url) => url.pathname.includes("/api/v1/live/drafts/"),
-    (route) =>
-      route.request().method() === "GET"
-        ? route.fulfill({ status: 404, json: { title: "no draft", status: 404, code: "not_found" } })
-        : route.fulfill({ status: 204 }),
+    (route) => {
+      if (route.request().method() !== "GET") return route.fulfill({ status: 204 });
+      notTimed.add(new URL(route.request().url()).pathname);
+      return route.fulfill({ status: 404, json: { title: "no draft", status: 404, code: "not_found" } });
+    },
   );
   await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
   await page.locator("h1").first().waitFor();

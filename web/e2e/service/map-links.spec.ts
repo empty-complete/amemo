@@ -45,7 +45,8 @@ for (const mode of ["2D", "3D"]) {
     await expect(card.getByRole("heading")).toHaveText(hub.label);
     await expect(card.locator("time")).toBeVisible();
     await expect(card.getByRole("listitem")).toHaveCount(0);
-    await expect(card.getByRole("button")).toHaveCount(2);
+    // fold the card, its surroundings, its links: none of the seven links has a button of its own yet
+    await expect(card.getByRole("button")).toHaveCount(3);
     expect(requests.some((path) => path.endsWith("/links") || path.includes("limit=all"))).toBe(false);
     const before = requests.length;
     await toggle.press("Space");
