@@ -283,8 +283,7 @@ test("several author groups from search keep their names and matching records", 
   expect(await screen.findByText(a.label, { selector: ".rowgrid__title" })).toBeVisible();
   expect(screen.getByText(b.label, { selector: ".rowgrid__title" })).toBeVisible();
   expect(screen.queryByText(c.label, { selector: ".rowgrid__title" })).toBeNull();
-  expect(screen.getByText("Агенты")).toBeVisible();
-  expect(screen.getByText("Другие")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Автор: Агенты, Другие" })).toBeVisible();
 });
 
 test("filters count matches, stay open, keep only visible choices and undo a chip removal", async () => {
