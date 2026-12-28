@@ -2134,12 +2134,6 @@
   "statusbar": {
     "point": {
       "new_member": "Новый участник: {{name}}",
-      "new_id": "Новый id: {{name}}",
-      "save_key": "Сохраните личный ключ",
-      "later": "Потом",
-      "mine": "{{name}} ваш?",
-      "accepted": "Вас приняли: {{crystal}}",
-      "asks": "Заявки: {{count}}",
       "made_on": "Ваш id сделан на «{{name}}». Это вы?"
     },
     "catalyst_tip": "Каталист: {{state}}",

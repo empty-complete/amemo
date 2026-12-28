@@ -2134,12 +2134,6 @@
   "statusbar": {
     "point": {
       "new_member": "New member: {{name}}",
-      "new_id": "New id: {{name}}",
-      "save_key": "Save your private key",
-      "later": "Later",
-      "mine": "Is “{{name}}” yours?",
-      "accepted": "Accepted: {{crystal}}",
-      "asks": "Requests: {{count}}",
       "made_on": "Your id was made on “{{name}}”. Is this you?"
     },
     "catalyst_tip": "Catalyst: {{state}}",
