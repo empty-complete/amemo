@@ -169,18 +169,19 @@ test("a move by the keyboard rewrites the selected folder and leaves the focus o
   const trigger = columnButton(page);
   await trigger.click();
   const source = row(page, branch.name);
+  const target = page.getByRole("treegrid", { name: "Where to" }).getByRole("row", { name: "Архив" });
   const choose = async () => {
     await source.press("Shift+F10");
     await page.getByRole("menuitem", { name: "Move", exact: true }).press("Enter");
-    // the places come in the same menu
-    await expect(page.getByRole("menuitem", { name: "Архив", exact: true })).toBeVisible();
+    await expect(target).toBeVisible();
   };
   await choose();
   await page.keyboard.press("Escape");
   await expect(source).toBeFocused();
   await expect(trigger).toHaveAttribute("aria-expanded", "true");
   await choose();
-  await page.getByRole("menuitem", { name: "Архив", exact: true }).press("Enter");
+  await target.press("Space");
+  await target.press("Enter");
   await expect.poll(() => new URL(page.url()).searchParams.get("folder")).toBe(`${branch.moved}/Pages`);
   await expect(page.locator(`[data-folder-path="${branch.moved}"]`)).toBeFocused();
   await expect(trigger).toHaveAttribute("aria-expanded", "true");

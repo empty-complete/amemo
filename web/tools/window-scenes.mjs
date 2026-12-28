@@ -66,8 +66,7 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
     );
 
   return {
-    // 140. a folder of the library: its menu, «Перенести» turned into the places, a name that is taken there, the
-    // name in its row
+    // 140. A folder of the library, a name already taken, a free place, and the name in its row.
     async "140-folder-move"(page) {
       const twin = { path: "Проекты/Области", name: "Области", count: 0, children: [] };
       await change(
@@ -95,13 +94,15 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
       await entry(t("tree.move")).waitFor();
       await shot(page, "140-folder-menu", { menu: await box(menu) });
       await entry(t("tree.move")).click();
-      await entry("Проекты").waitFor();
-      await shot(page, "140-folder-move", { menu: await box(menu) });
-      // the tree itself sees that the name is taken: nothing is sent
-      await entry("Проекты").click();
-      const refusal = page.locator(".undo-failed");
-      await refusal.waitFor();
-      await shot(page, "140-folder-move-taken", { refusal: await box(refusal) });
+      const dialog = page.locator(".move-window");
+      const tree = page.getByRole("treegrid", { name: t("folders.to") });
+      const reason = t("folders.has_name", { name: "Области" });
+      await tree.getByRole("row", { name: `Проекты, ${reason}` }).waitFor();
+      await shot(page, "140-folder-move-taken", { dialog: await box(dialog) });
+      await tree.getByRole("row", { name: "Ресурсы", exact: true }).click();
+      await shot(page, "140-folder-move", { dialog: await box(dialog) });
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
       await row.press("Shift+F10");
       await entry(t("folders.rename")).click();
       const field = page.getByRole("textbox", { name: t("folders.rename"), exact: true });
@@ -119,13 +120,59 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
       await recordPage(page, ref);
       const folder = (await details(page)).locator(".details__row").filter({ hasText: t("page.folder") });
       await folder.getByRole("button").click();
-      const none = row(page, t("page.folder_none"));
-      await none.waitFor();
-      await shot(page, "141-record-folder", { menu: await box(page.locator(".stepmenu")) });
-      await none.click();
+      const dialog = page.locator(".move-window");
+      const top = dialog.getByRole("row").first();
+      await top.waitFor();
+      await shot(page, "141-record-folder", { dialog: await box(dialog) });
+      await top.click();
+      await dialog.getByRole("button", { name: t("tree.move"), exact: true }).click();
       const toast = page.locator(".undo").filter({ hasText: t("write.undo") });
       await toast.waitFor();
       await shot(page, "141-undo-toast", { toast: await box(toast) });
+    },
+
+    async "141-record-folder-many"(page) {
+      // Enough places to search, including several names beginning with the same word.
+      const folders = ["Площадка", "Склад", "Станция", "Мастерская", "Лаборатория"].map((name) => ({
+        path: name,
+        name,
+        count: 0,
+        children: ["Осмотры", "Планы"].map((leaf) => ({
+          path: `${name}/${leaf}`,
+          name: leaf,
+          count: 0,
+          children: [],
+        })),
+      }));
+      await change(
+        page,
+        (u) => u.pathname === "/api/v1/folders",
+        (tree) => ({ ...tree, folders: [...tree.folders, ...folders] }),
+      );
+      await recordPage(page, await find("Проверить крепление мачты"));
+      const folder = (await details(page)).locator(".details__row").filter({ hasText: t("page.folder") });
+      await folder.getByRole("button").click();
+      const dialog = page.locator(".move-window");
+      await dialog.getByRole("searchbox", { name: t("folders.find") }).fill("осм");
+      await dialog.getByRole("row", { name: "Осмотры", exact: true }).first().waitFor();
+      await shot(page, "141-record-folder-many", { dialog: await box(dialog) });
+    },
+
+    async "141-record-folder-several"(page) {
+      await open(page, `/ui/records?folder=${encodeURIComponent("Проекты/Метеоплощадка")}`);
+      await page.locator(".record-list__choose").click();
+      const boxes = page.locator(".record-list .rowgrid__chk");
+      for (const i of [0, 1, 2]) await boxes.nth(i).check();
+      const bar = page.getByRole("toolbar", { name: t("select.bar") });
+      const move = bar.getByRole("button", { name: t("select.move") });
+      if (await move.isVisible()) await move.click();
+      else {
+        await bar.getByRole("button", { name: t("record.more") }).click();
+        await row(page, t("select.move")).click();
+      }
+      const dialog = page.locator(".move-window");
+      await dialog.getByRole("row", { name: "Архив", exact: true }).click();
+      await shot(page, "141-record-folder-several", { dialog: await box(dialog) });
     },
 
     // 142. «⋯» of a link; why the two are linked: who proposed it, who checked it; the links taken away, in «Сведения»

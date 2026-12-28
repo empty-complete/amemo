@@ -143,8 +143,8 @@ test("все отобранные — в папку одним запросом,
     if (r.url().endsWith("/records/move")) moves.push(r.postData() ?? "");
   });
   await deed(bar, "В папку");
-  await page.getByRole("radio", { name: "Архив" }).check({ force: true });
-  await page.getByRole("dialog").getByRole("button", { name: "Перенести в папку" }).click();
+  await page.getByRole("treegrid").getByRole("row", { name: "Архив", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Перенести", exact: true }).click();
   await expect(page.getByRole("button", { name: "Отменить" })).toHaveCount(1);
   await expect(bar).toBeHidden();
   await expect.poll(() => moves.length).toBe(1);

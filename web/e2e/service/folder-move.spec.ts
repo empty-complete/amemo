@@ -22,6 +22,7 @@ test("перенос ветки мышью и с клавиатуры сохра
   const [record] = (await listing.json()).items as { ref: string; label: string; folder: string | null }[];
   if (!record) throw new Error("нет записи в образце");
   const recordUrl = `${base}/records/${record.ref}`;
+  const crystalName: string = (await (await page.request.get(recordUrl)).json()).crystal.name;
   const setRecordFolder = (folder: string | null) =>
     page.request.patch(`${recordUrl}/folder`, { headers, data: { folder } });
   const source = "Ресурсы/Астралит";
@@ -69,20 +70,23 @@ test("перенос ветки мышью и с клавиатуры сохра
     await expect.poll(readFolder).toBe("Астралит/Листы");
     await expect(row("Астралит")).toBeFocused();
 
-    // the same from the keyboard: «Перенести» turns the menu into the list of the places
+    // The same from the keyboard. Space chooses and Enter moves.
     const menu = page.getByRole("menu");
     const move = async (to: string) => {
       await row("Астралит").press("Shift+F10");
       await expect(menu.getByRole("menuitem").first()).toBeFocused();
       await menu.getByRole("menuitem", { name: "Перенести", exact: true }).press("Enter");
-      await expect(menu.getByRole("menuitem").first()).toBeFocused();
-      await menu.getByRole("menuitem", { name: to, exact: true }).press("Enter");
-      await expect(menu).toHaveCount(0);
+      const tree = page.getByRole("treegrid", { name: "Куда" });
+      const target = tree.getByRole("row", { name: to, exact: true });
+      await target.press("Space");
+      await expect(target).toHaveAttribute("aria-selected", "true");
+      await target.press("Enter");
+      await expect(tree).toHaveCount(0);
     };
     await move("Ресурсы");
     await expect.poll(readFolder).toBe(`${source}/Листы`);
     await expect(row("Астралит")).toBeFocused();
-    await move("Верхний уровень");
+    await move(crystalName);
     await expect.poll(readFolder).toBe("Астралит/Листы");
     expect(requests).toEqual(["Архив/Астралит", "Астралит", source, "Астралит"]);
     await page.reload();

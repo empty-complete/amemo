@@ -111,6 +111,7 @@ test("a folder goes only to the folders of its own crystal", async () => {
   threeCrystals();
   const [, other] = db.records;
   if (!other) throw new Error("no sample record");
+  db.folders.push("Проекты/Области"); // empty and seen in the main crystal only
   other.folder = "Области";
   db.placement[other.ref] = WORK;
   const user = userEvent.setup();
@@ -118,13 +119,14 @@ test("a folder goes only to the folders of its own crystal", async () => {
   await user.click(await within(nav()).findByRole("button", { name: "Раскрыть «Работа»" }));
   fireEvent.contextMenu(await link(/^Области 1$/));
   await user.click(await screen.findByRole("menuitem", { name: "Перенести" }));
-  // it stands at the top already; «Ресурсы» and «Архив» belong to the main crystal
-  await waitFor(() =>
-    expect(screen.getAllByRole("menuitem").map((row) => row.textContent?.trim())).toEqual([
-      "Проекты",
-      "Проекты › Метеоплощадка",
-    ]),
+  const tree = within(await screen.findByRole("treegrid", { name: "Куда" }));
+  expect(await tree.findByRole("row", { name: "Работа, здесь" })).toHaveFocus();
+  expect(tree.getByRole("row", { name: "Проекты, «Области» уже есть" })).toHaveAttribute(
+    "aria-disabled",
+    "true",
   );
+  expect(tree.getByRole("row", { name: "Метеоплощадка" })).not.toHaveAttribute("aria-disabled");
+  expect(tree.getAllByRole("row")).toHaveLength(3);
 });
 
 test("creating a root folder reveals its main crystal without opening unrelated branches", async () => {

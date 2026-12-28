@@ -281,8 +281,9 @@ test("другая папка сохраняется, даже если сраз
     const details = await openDetails(page);
     await details.getByRole("button", { name: from }).click();
     const done = page.waitForResponse((r) => r.request().method() === "PATCH" && r.url().endsWith("/folder"));
-    await page.getByRole("menuitem", { name: to, exact: true }).click();
-    await expect(page.getByText("Изменено", { exact: true })).toBeVisible();
+    await page.getByRole("treegrid").getByRole("row", { name: to, exact: true }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Перенести", exact: true }).click();
+    await expect(page.getByText(`Перенесено в «${to}»`, { exact: true })).toBeVisible();
     await done;
   };
   const inArchive = () => page.getByRole("main").getByRole("link", { name: /Проверить крепление мачты/ });
@@ -290,7 +291,7 @@ test("другая папка сохраняется, даже если сраз
   // не ждём окна отмены: перенос уже у службы
   await page.goto(`./records?folder=${encodeURIComponent("Архив")}`);
   await expect(inArchive()).toBeVisible();
-  await move("Архив", "Без папки");
+  await move("Архив", "Основной");
   const back = page.waitForResponse(
     (r) => r.request().method() === "PATCH" && r.request().postData()?.includes("Архив") === true,
   );

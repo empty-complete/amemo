@@ -4313,7 +4313,9 @@ const scenes = {
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
     const folder = (await details(page)).locator(".details__row").filter({ hasText: t("page.folder") });
     await folder.getByRole("button").click();
-    await page.getByRole("menuitem", { name: t("page.folder_none"), exact: true }).click();
+    const dialog = page.locator(".move-window");
+    await dialog.getByRole("row").first().click();
+    await dialog.getByRole("button", { name: t("tree.move"), exact: true }).click();
     await page.locator(".undo-failed").waitFor();
     await shot(page, "53-cloud-move-refused", { text: await page.locator(".undo-failed").textContent() });
   },
