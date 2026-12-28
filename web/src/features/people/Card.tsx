@@ -285,6 +285,7 @@ export default function Card({ name }: { name: string }) {
       </Group>
       <Suspense fallback={null}>
         <Leaving>
+          {/* enter: «Это я» and a key that is on another computer, the window of the key as in the row below */}
           {open === "edit" || open === "show" ? (
             <CardWindow
               own={own}
@@ -297,22 +298,21 @@ export default function Card({ name }: { name: string }) {
             />
           ) : open === "remove" ? (
             <RemoveCard own={own} locked={state === "locked"} onClose={close} />
-          ) : null}
+          ) : open === "enter" && me.data ? (
+            <EnterKey
+              personal={me.data.personal ?? 0}
+              hasKey={!!me.data.shown}
+              onClose={close}
+              onDone={() => {
+                void qc.invalidateQueries({ queryKey: IDENTITY });
+                void refresh();
+                close();
+              }}
+            />
+          ) : (
+            open === "connect" && <ConnectDialog onClose={close} />
+          )}
         </Leaving>
-        {/* «Это я» and a key that is on another computer: the window of the key, as in the row below */}
-        {open === "enter" && me.data && (
-          <EnterKey
-            personal={me.data.personal ?? 0}
-            hasKey={!!me.data.shown}
-            onClose={close}
-            onDone={() => {
-              void qc.invalidateQueries({ queryKey: IDENTITY });
-              void refresh();
-              close();
-            }}
-          />
-        )}
-        {open === "connect" && <ConnectDialog onClose={close} />}
       </Suspense>
     </>
   );
