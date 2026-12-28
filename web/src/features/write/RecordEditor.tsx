@@ -26,7 +26,9 @@ import { afterTurn, sourceOpened } from "../record/turn";
 import { crossRef, PublishOffer } from "../team/PublishOffer";
 import { useAllowedKinds, useKindsOf } from "../team-work/allowed";
 import { type TextStyle, textAttributes } from "../text/textStyle";
+import { cardBegan, goesAlone, overShared } from "./afterShared";
 import type { BodyEditorApi, Hit, Suggest } from "./BodyEditor";
+import { putCard } from "./card";
 import {
   draftMark,
   dropDraft,
@@ -436,7 +438,7 @@ export function RecordEditor(p: RecordEditorProps) {
     if (!sharedText || !chosen.length) return;
     // what was chosen is so in the ordinary draft too
     for (const key of chosen) plain.current = withField(plain.current, key, sharedText.fields, tpl);
-    settleDraft(sharedText, dirty.current || sharedText.wrote);
+    settleDraft(sharedText, dirty.current || sharedText.wrote || goesAlone(latest.current));
   });
   /** A field waits while another person is in it, and without a connection. */
   const fieldWaits = (key: string) => fields.shut || !!fields.holder(key);
@@ -451,8 +453,8 @@ export function RecordEditor(p: RecordEditorProps) {
   const sentLinks = useRef<Draft["links"]>(undefined);
   /** Links picked in the form go with this person's own save alone: a shared text does not hold them. */
   const linksWait = () => {
-    const { links } = latest.current;
-    if (typedBeside(latest.current)) return true;
+    const { links, ties, untied } = latest.current;
+    if (typedBeside({ ties, untied })) return true;
     return links !== sentLinks.current && Object.values(links ?? {}).some((refs) => refs.length > 0);
   };
   // the same of the records picked for a [[Name]] of the text: another's save links it by the name alone
@@ -468,7 +470,7 @@ export function RecordEditor(p: RecordEditorProps) {
   settled.current = () => {
     if (!sharedText || saving.current || sharedText.wrote || fields.rest() || linksWait() || picksWait())
       return;
-    settleDraft(sharedText, false);
+    settleDraft(sharedText, goesAlone(latest.current));
     dirty.current = sharedText.mine; // what is in no record
   };
   useEffect(() => {
@@ -632,7 +634,9 @@ export function RecordEditor(p: RecordEditorProps) {
     const now = latest.current;
     const typedTags = tagsOf(now, openedTags);
     const tags = await poolSpelling(qc, typedTags).catch(() => typedTags);
-    return together?.ownText(fields.own({ ...now, values: { ...now.values, tags } })) ?? null;
+    const text = together?.ownText(fields.own({ ...now, values: { ...now.values, tags } })) ?? null;
+    if (text && now.card) putCard(text.payload, now.card);
+    return text;
   };
   /** The shared text is written: true, once it is. */
   const save = async (text: SharedText, room: Together): Promise<boolean> => {
@@ -699,7 +703,7 @@ export function RecordEditor(p: RecordEditorProps) {
       latest.current = next;
       setD(next);
     }
-    settleDraft(text, linksWait(), mark);
+    settleDraft(text, linksWait() || goesAlone(latest.current), mark);
     setSharedNote(null);
     return true;
   };
@@ -712,9 +716,10 @@ export function RecordEditor(p: RecordEditorProps) {
     ended.current = true;
     const waits = dirty.current || text.wrote || Object.keys(text.aside).length > 0;
     dirty.current = false;
-    if (waits || fields.rest() || linksWait()) {
-      const { base, o, people, you } = text;
+    if (waits || fields.rest() || linksWait() || goesAlone(latest.current)) {
+      const { o, people, you } = text;
       let left: Draft = latest.current;
+      const base = cardBegan(left, p.session.start, text.fields) ?? text.base;
       for (const key of Object.keys(text.aside)) left = withField(left, key, text.aside, tpl);
       if (base?.n) left = { ...left, revision: base.n };
       keep(left, {
@@ -726,15 +731,36 @@ export function RecordEditor(p: RecordEditorProps) {
     if (onScreen.current) p.onCancel();
     else tellHeld(p.draftKey);
   };
+  /** «Готово» wrote the text: what no save of it takes goes out after it. false: there is none, or it waits here with
+   * something that is not written. */
+  const landAlone = async (text: SharedText): Promise<boolean> => {
+    const left = latest.current;
+    const waits = (text.mine && !text.nothing) || fields.rest() || linksWait() || picksWait();
+    if (!p.recordId || !goesAlone(left) || waits || Object.keys(text.aside).length) return false;
+    saving.current = true;
+    setBusy(true);
+    const over = await overShared(qc, p.recordId, left, { start: p.session.start, formOf });
+    saving.current = false;
+    setBusy(false);
+    if (!over || ended.current || !onScreen.current) return false;
+    ended.current = true;
+    dirty.current = false;
+    keep(over.draft, { state: "ended", room: undefined, base: over.base });
+    p.together?.dropCopy();
+    p.onQueued();
+    void landText(qc, p.draftKey, { name: p.session.name });
+    return true;
+  };
   /** «Готово» of a shared text writes it, and leaves it. */
   const finish = async (text: SharedText) => {
     if (saving.current) return;
-    if (text.state !== "closed" && !idle()) {
-      if (!p.together || !(await save(text, p.together))) return;
-      if (p.session.name) remark(savedWords(d.label, { seen: p.session.name, here: true }));
-      // «Не вошло» is still to be chosen above the text
-      if (Object.keys(text.aside).length) return;
-    }
+    const open = text.state !== "closed";
+    const writes = open && !idle();
+    if (writes && !(p.together && (await save(text, p.together)))) return;
+    if (open && (await landAlone(text))) return;
+    if (writes && p.session.name) remark(savedWords(d.label, { seen: p.session.name, here: true }));
+    // «Не вошло» is still to be chosen above the text
+    if (writes && Object.keys(text.aside).length) return;
     if (onScreen.current) leaveNow.current();
   };
   /** The text ends, by any way out of its editor and once. The editor goes first; what the text still needs is asked

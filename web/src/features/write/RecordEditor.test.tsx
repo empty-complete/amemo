@@ -16,13 +16,14 @@ import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { onPage } from "../../test/onPage";
 import { renderWithApp } from "../../test/render";
+import { typedService } from "../../test/typedService";
 import { rememberTarget } from "../crystals/choice";
 import { SharedText } from "../live/collab";
 import type { Together } from "../live/Together";
 import { RecordPage } from "../record/RecordPage";
 import { draftKey, loadDraft, saveDraft } from "./drafts";
 import { setMentionKind } from "./mentionKind";
-import { emptyDraft } from "./proposal";
+import { emptyDraft, fromPayload } from "./proposal";
 import { RecordEditor, type RecordEditorProps } from "./RecordEditor";
 import { flushAll, landing, resetQueue, UNDO_MS, wayOf } from "./submitQueue";
 
@@ -1073,11 +1074,12 @@ async function besideBoris(
     ask: null,
     save: vi.fn().mockResolvedValue("saved"),
     keep: () => true,
+    dropCopy: vi.fn(),
     refused: null,
     unsaved: null,
     ...over,
   } as unknown as Together;
-  const { session, done } = onPage();
+  const { session, done } = onPage(props.base ?? base);
   const editor = {
     initial: { ...emptyDraft(), label: "Мачта", body: "до общего" },
     draftKey: "beside-boris",
@@ -1095,7 +1097,8 @@ async function besideBoris(
   const room = (event: string, data: Record<string, unknown>) =>
     act(() => shared.receive(event, { room: "R", ...data }));
   const sets = () => sent.filter((b) => b.type === "room.set").map((b) => [b.key, b.value]);
-  return { shared, together, title, room, sets, sent, done, onCancel: vi.mocked(editor.onCancel) };
+  const [onCancel, onQueued] = [vi.mocked(editor.onCancel), vi.mocked(editor.onQueued)];
+  return { shared, together, title, room, sets, sent, done, onCancel, onQueued };
 }
 
 /** An editor drawn again with every change of its shared text, as useTogether does it. */
@@ -1216,6 +1219,47 @@ test("a record picked for a [[Name]] here is not in another's save: «Готов
   room("room.saved", { revision: 6, base_id: "rev6", version: 3, written: 3 });
   done();
   await waitFor(() => expect(together.save).toHaveBeenCalledTimes(1));
+  shared.leave();
+});
+
+/** A document with a bibliography typed on its page before «Вместе»: the abstract never leaves this computer. */
+async function besideCard(over: Partial<Together> = {}, props: Partial<RecordEditorProps> = {}) {
+  const bib = { type: "report", title: "Мачта" };
+  const base = { kind: "document", label: { ru: "Мачта" }, basis: "author", body: { ru: "до общего" }, bib };
+  const card = { bib: { ...bib, publisher: "Наука", abstract: "Свои слова" }, en: {} };
+  const key = draftKey("edit", N1);
+  const initial = { ...fromPayload(base, undefined, "atom"), revision: 1, card };
+  const all = { initial, base, draftKey: key, ...props };
+  const boris = await besideBoris(over, all, { kind: "document", bib });
+  return { ...boris, base, bib, card, key };
+}
+
+test("a bibliography typed before «Вместе» goes after the shared text, as an edit of its own", async () => {
+  const { shared, together, room, sets, done, onQueued, base, bib, card, key } = await besideCard();
+  const written = { ...base, body: { ru: "общий #отвес" }, tags: ["отвес"] };
+  const seen = typedService({}, [base, written]);
+  room("room.set", { key: "tags", value: ["отвес"], version: 2, from: 2 });
+  done();
+  await waitFor(() => expect(onQueued).toHaveBeenCalledTimes(1));
+  expect(vi.mocked(together.save).mock.calls[0]?.[0]?.bib).toEqual(bib);
+  expect(sets()).toEqual([]);
+  const session = { state: "ended", base: { n: 2 } };
+  expect(loadDraft(key)).toMatchObject({ body: "общий #отвес", card, revision: 2, session });
+  await waitFor(() => expect(wayOf(N1.slice(4))).toBe("waits"));
+  await act(async () => flushAll());
+  await waitFor(() => expect(seen.sent).toHaveLength(1));
+  expect(seen.sent[0]).toMatchObject({ base_revision: 2, payload: { ...written, bib: card.bib } });
+  shared.leave();
+});
+
+test("left beside another's bibliography, the typed one waits over the text it began from", async () => {
+  const { shared, room, sets, onCancel, bib, card, key } = await besideCard();
+  room("room.saved", { revision: 6, base_id: "rev6", version: 1, written: 1, by: "Борис" });
+  room("room.set", { key: "bib", value: { ...bib, publisher: "Мир" }, version: 2, from: 2 });
+  await userEvent.setup().keyboard("{Escape}");
+  await waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
+  expect(loadDraft(key)).toMatchObject({ card, revision: 1, session: { state: "held", base: { n: 1 } } });
+  expect(sets()).toEqual([]);
   shared.leave();
 });
 
@@ -1344,6 +1388,17 @@ test("«Сохранить своей версией» takes the text on the scr
     payload: { kind: "note", label: { ru: "Мачта" }, tags: ["отвес"] },
     base: "rev5",
   });
+  shared.leave();
+});
+
+test("«Сохранить своей версией» takes the bibliography typed before «Вместе» too", async () => {
+  const make = vi.fn();
+  const ownText = (payload: Record<string, unknown>) => ({ payload, base: "rev5" });
+  const { shared, card } = await besideCard({ ownText }, { own: { make, busy: false } });
+  act(() => shared.end("closed"));
+  await userEvent.setup().click(await screen.findByRole("button", { name: "Сохранить своей версией" }));
+  await waitFor(() => expect(make).toHaveBeenCalledTimes(1));
+  expect(await make.mock.calls[0]?.[0]()).toMatchObject({ payload: { bib: card.bib }, base: "rev5" });
   shared.leave();
 });
 

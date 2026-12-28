@@ -7,8 +7,10 @@ import views from "../../mocks/fixtures/records-b.json";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import ru from "../documents/i18n/ru.json";
+import { emptyDraft } from "../write/proposal";
 import { flushAll, resetQueue } from "../write/submitQueue";
 import { RecordPage } from "./RecordPage";
+import { useCard } from "./useCard";
 
 const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
 const B = "atm:0193b7c2-5e1a-7d40-9f2e-0000000000b1";
@@ -332,4 +334,19 @@ test("what is typed over a bibliography stays while the document gets a new revi
   await waitFor(() => expect(client.getQueryData<{ revision: number }>(["record", B])?.revision).toBe(2));
   expect(publisher).toBeInTheDocument();
   expect(publisher).toHaveValue("Наука и техника");
+});
+
+/** The bibliography beside a shared text («Вместе»). */
+function Beside({ typed }: { typed: string }) {
+  const bib = { type: "report", publisher: "Наука" };
+  const view = { ...views[A3], ref: B, payload: { kind: "document", bib } };
+  const card = useCard(view as never, { kind: "document", team: {} } as never, true);
+  const draft = { ...emptyDraft("document"), card: { bib: { ...bib, publisher: typed }, en: {} } };
+  return <>{card?.fields({ draft, change: () => {} }).read}</>;
+}
+
+test("beside a shared text the bibliography is read as it was typed", async () => {
+  await renderWithApp(<Beside typed="Мир" />);
+  expect(await screen.findByText("Мир")).toBeInTheDocument();
+  expect(screen.queryByText("Наука")).toBeNull();
 });

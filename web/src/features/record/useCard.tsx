@@ -8,7 +8,7 @@ import { formatSize } from "../../ui/format";
 import type { Began } from "../documents/card/CardFields";
 import { useDocument } from "../documents/card/query";
 import { FileState } from "../source/FileState";
-import { cardOf } from "../write/card";
+import { cardOf, putCard } from "../write/card";
 import type { Parts } from "../write/RecordForm";
 import { ownService, type Rights } from "./rights";
 import { bare } from "./SourcePage";
@@ -58,8 +58,11 @@ export function useCard(saved: View, rights: Rights, writing: boolean) {
       began.current = { n: draft.revision, stored, card: draft.card ?? stored };
     }
     const part = { typed, began: began.current, cloud, focus: field };
+    // beside a shared text it is only read, as it was typed
+    const shown = { ...payload };
+    if (draft.card) putCard(shown, draft.card);
     return {
-      read: late(<CardRows payload={payload} />),
+      read: late(<CardRows payload={shown} />),
       here: late(<CardFields {...part} place="here" />),
       all: late(<CardFields {...part} place="all" />),
       open: !!field,

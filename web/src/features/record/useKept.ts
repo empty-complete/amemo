@@ -23,12 +23,14 @@ export interface KeptPlace {
   reopen: () => void;
 }
 
-/** The copy as a typed text. The picks and the links typed beside the shared text are in no copy of it: they lie in the
- * draft that stood beside it. */
+/** The copy as a typed text. What was typed beside the shared text (the picks, the links, the values, the bibliography)
+ * is in no copy of it: it lies in the draft that stood there. */
 function textOfCopy(copy: Kept, beside: Draft | null, { target, formOf, typist }: KeptPlace): Draft {
   const slot = copy.slot ? ({ body: copy.slot } as Draft["slots"]) : undefined;
   const form = formOf?.(String(copy.payload.kind ?? copy.payload.entity_class ?? "note"));
-  const base = copy.base?.n ? { id: copy.base.id, n: copy.base.n } : null;
+  // a bibliography is joined with another's from the revision it was typed over
+  const began = beside?.card && beside.session?.base;
+  const base = began || (copy.base?.n ? { id: copy.base.id, n: copy.base.n } : null);
   return {
     ...fromPayload(copy.payload, form, target, undefined, slot),
     wiki: beside?.wiki,
@@ -36,6 +38,7 @@ function textOfCopy(copy: Kept, beside: Draft | null, { target, formOf, typist }
     ties: beside?.ties,
     untied: beside?.untied,
     facts: beside?.facts,
+    card: beside?.card,
     revision: base?.n,
     session: { ...touch(undefined, typist(base), "held"), room: { id: copy.room } },
   };

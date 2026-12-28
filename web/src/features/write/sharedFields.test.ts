@@ -182,6 +182,20 @@ describe("useSharedFields (spec-28 live-4)", () => {
     expect(sets()).toEqual([["summary_plain", { ru: "своё" }]]);
   });
 
+  it("a typed bibliography never goes into the room, and another's takes nothing from it", async () => {
+    const bib = { type: "report", title: "Мачта" };
+    const card = { bib: { ...bib, publisher: "Наука", abstract: "Свои слова" }, en: {} };
+    const stored = { ...NOTE, kind: "document", bib };
+    const { result, text, latest, room, type, wait, sets } = form({ card }, stored);
+    const theirs = { ...bib, publisher: "Мир" };
+    room("room.set", { key: "bib", value: theirs, version: 2, from: 2 });
+    type({ summary: "своё" });
+    await wait(2000);
+    expect(sets()).toEqual([["summary_plain", { ru: "своё" }]]);
+    expect([result.current.rest(), text.aside, text.start.bib]).toEqual([false, {}, theirs]);
+    expect(latest.current.card).toEqual(card);
+  });
+
   it("both changed the title: the form shows the other's, the own one is kept to choose", async () => {
     const { text, latest, chosen, room, type, wait, sets, rerender } = form();
     type({ label: "Аннино" });

@@ -31,7 +31,8 @@ export function storedKeys(f: FormField): string[] {
 }
 
 /** What this person changed in the form, over the fields it was filled from (start). A field the form only spells
- * another way is not a change. gone: emptied fields whose value start has no longer (toProposal). */
+ * another way is not a change. gone: emptied fields whose value start has no longer (toProposal). A typed bibliography
+ * is none of them: it goes by itself after the text (afterShared.ts). */
 export function ownFields(
   d: Draft,
   t: Template | undefined,
@@ -39,7 +40,10 @@ export function ownFields(
   gone?: ReadonlySet<string>,
 ): Payload {
   const made = (x: Draft) => toProposal(x, t, { recordId: "form", base: start, gone }).proposal.payload;
-  const [typed, untouched] = [made(d), made(fromPayload(start, t, d.target, undefined, d.slots))];
+  const [typed, untouched] = [
+    made({ ...d, card: undefined }),
+    made(fromPayload(start, t, d.target, undefined, d.slots)),
+  ];
   const out = { ...start };
   for (const key of new Set([...Object.keys(typed), ...Object.keys(untouched)])) {
     if (key === "body" || same(typed[key], untouched[key])) continue;
