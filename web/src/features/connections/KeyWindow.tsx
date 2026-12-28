@@ -331,7 +331,9 @@ function Made({ made, onClose }: { made: NewKey; onClose: () => void }) {
     retry: false,
     refetchOnWindowFocus: false,
   });
-  const silent = !came && !check.isFetching && check.data?.ok === false;
+  const { ok, reason } = check.data ?? {};
+  // not_from_here: only this computer cannot see the address, apps still reach it
+  const silent = !came && !check.isFetching && ok === false && reason !== "not_from_here";
   const leave = () => {
     onClose();
     // the new row is shown, not left under the edge

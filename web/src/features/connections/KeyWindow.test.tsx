@@ -162,6 +162,27 @@ test("an address that is silent is said, and nothing is waited for", async () =>
   expect(within(made).queryByText("Ждём, когда приложение подключится…")).toBeNull();
 });
 
+test("an address only this computer cannot see is no fault: the app is waited for", async () => {
+  const user = userEvent.setup();
+  cloudMock.open();
+  server.use(
+    http.post("/api/v1/cloud-access/keys/check", () =>
+      HttpResponse.json({ ok: false, reason: "not_from_here", detail: null }),
+    ),
+  );
+  const { client } = await appsPage();
+  const typed = await form(user, "Заметки");
+  await choose(user, "Где", "В интернете", typed);
+  await user.click(within(typed).getByRole("button", { name: "Создать ключ" }));
+  const made = await dialog("Заметки");
+  const checked = () => client.getQueriesData({ queryKey: ["key-check"] })[0]?.[1];
+  await waitFor(() => expect(checked()).toMatchObject({ reason: "not_from_here" }));
+  // the answer is on the screen too
+  await act(() => new Promise<void>((done) => setTimeout(done, 0)));
+  expect(within(made).getByText("Ждём, когда приложение подключится…")).toBeInTheDocument();
+  expect(within(made).queryByText("Адрес не отвечает")).toBeNull();
+});
+
 test("a key that a restored copy switched off is made anew with the rights it had", async () => {
   const user = userEvent.setup();
   const old = accessKey(1, "Zed", { write: false });
