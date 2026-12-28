@@ -116,6 +116,29 @@ a.need-title {
 html:not([data-w="wide"]) .news-back {
   display: flex;
 }
+/* above a record the question stands over its column, its sign left of it; the record has the rest of the window */
+.main__in:has(> .news-over + .rec) {
+  display: flex;
+  flex-direction: column;
+}
+.news-over + .rec {
+  flex: 1;
+}
+.news-over:has(+ .rec) {
+  --hang: calc(2rem + var(--s-sm));
+  padding: var(--s-md) 3rem 0;
+}
+html[data-w="slim"] .news-over:has(+ .rec) {
+  padding-inline: 1rem;
+}
+.news-over:has(+ .rec) > .news-record {
+  max-width: calc(42.5rem + var(--hang));
+  margin-inline-start: max(0px, (100% - 42.5rem) / 2 - var(--hang));
+}
+.news-over:has(+ .rec) .ritem {
+  margin: var(--s-xs) 0 0;
+  padding-inline-start: var(--hang);
+}
 .need {
   --facts: initial;
   --question: initial;

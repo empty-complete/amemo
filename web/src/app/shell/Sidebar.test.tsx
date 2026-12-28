@@ -51,6 +51,30 @@ test("one group counts as a single unanswered question", async () => {
   expect(await column().findByRole("link", { name: "Новое, Ждут ответа: 1" })).toBeInTheDocument();
 });
 
+test("the questions are asked for after the service knows whose window this is", async () => {
+  const asked: string[] = [];
+  let known = () => {};
+  const wait = new Promise<void>((resolve) => {
+    known = resolve;
+  });
+  needsMock.show("import");
+  server.use(
+    http.get("/api/v1/session", async () => {
+      await wait;
+      asked.push("session");
+      return HttpResponse.json(session);
+    }),
+    http.get("*/api/v1/needs", () => {
+      asked.push("needs");
+    }),
+  );
+  await renderWithApp(<Sidebar chatOpen={false} onChat={noop} />);
+  expect(asked).toEqual([]);
+  known();
+  expect(await column().findByRole("link", { name: "Новое, Ждут ответа: 1" })).toBeInTheDocument();
+  expect(asked.slice(0, 2)).toEqual(["session", "needs"]);
+});
+
 /** Как оболочка: кнопка колонки открывает и закрывает панель хранителя. */
 function KeeperHarness({ onChat }: { onChat: () => void }) {
   const [open, setOpen] = useState(false);

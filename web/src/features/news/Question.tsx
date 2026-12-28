@@ -29,7 +29,7 @@ export default function Question({ from, name, record }: { from: string; name: s
   }, [visit, row, rows]);
   const show = row && ["edit", "import", "deviation", "versions", "file"].includes(row.kind);
   return (
-    <>
+    <div className="news-over">
       <Back from={from} />
       {show && (
         <div className="news-record">
@@ -39,6 +39,6 @@ export default function Question({ from, name, record }: { from: string; name: s
           {(row.kind === "edit" || row.kind === "import") && <Proposal name={name} />}
         </div>
       )}
-    </>
+    </div>
   );
 }

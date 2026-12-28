@@ -2,16 +2,21 @@ import { type QueryClient, queryOptions, useQueryClient } from "@tanstack/react-
 import { useSyncExternalStore } from "react";
 import { auth } from "../../api/auth";
 import { api, data } from "../../api/client";
+import { q } from "../../api/queries";
 import { usePagePlace } from "../../app/tabs/memory";
 import type { Need, S, Wait } from "./kinds";
 
 export const needs = queryOptions({
   queryKey: ["needs"],
-  queryFn: async ({ signal }) => data(await api.GET("/needs", { signal })),
+  queryFn: async ({ client, signal }) => {
+    // the first answer about the session makes this window the person's: a question asked before it is refused
+    await client.ensureQueryData(q.session());
+    return data(await api.GET("/needs", { signal }));
+  },
   retry: false,
   staleTime: 5_000,
   refetchOnWindowFocus: true,
-  refetchInterval: (q) => (q.state.data?.items.some((r) => r.kind === "signin") ? 3_000 : 30_000),
+  refetchInterval: (query) => (query.state.data?.items.some((r) => r.kind === "signin") ? 3_000 : 30_000),
 });
 
 export type DoneGroup = S["CatalystDone"]["days"][number]["groups"][number];
