@@ -646,9 +646,8 @@ class _Page:
         self.local: dict = {}             # wire id → local row of the crystal, for every record the page names
         self.known_seq: dict = {}         # local row → its sync_known seq (None: a row without seq), until written
         self.unknown: set = set()         # local rows with no sync_known row, until written
-        self.used_ns: set = set()         # (record, n) of every revision of these records
-        self.max_n: dict = {}             # record → its greatest n
-        self.moved: dict = {}             # record → [(the server's number, n)] of its renumbered revisions
+        self.last: dict = {}              # record → its greatest n here
+        self.top: dict = {}               # record → the greatest number of a confirmed revision on the server
         if not self.ok:
             return
         ids = list(recs)
@@ -668,12 +667,9 @@ class _Page:
                     "EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = r.id AND k.confirmed) "
                     "FROM atom_revision r WHERE r.atom_id = ANY(%s)", (existing,)).fetchall():
                 self.new_revs[(atom, wire)] = local
-                self.used_ns.add((atom, n))
-                self.max_n[atom] = max(self.max_n.get(atom, 0), n)
-                if origin_n != n:
-                    self.moved.setdefault(atom, []).append((origin_n, n))
+                self.last[atom] = max(self.last.get(atom, 0), n)
                 if confirmed:
-                    self.new_ns.add((atom, origin_n))
+                    self.confirm(atom, origin_n)
             self.scope = set(existing)
         self.atom_taken = {r[0] for r in conn.execute("SELECT id FROM atom WHERE id = ANY(%s)", (ids,)).fetchall()}
         from .versions.store import PERSONAL_CRYSTAL
@@ -703,6 +699,10 @@ class _Page:
         self.local[wire] = local
         self.absent.discard(wire)
         self.atom_taken.add(local)
+
+    def confirm(self, record, number: int) -> None:
+        self.new_ns.add((record, number))
+        self.top[record] = max(self.top.get(record, 0), number)
 
     def drop(self) -> None:
         self.ok = False
@@ -1093,32 +1093,20 @@ class _Apply:
             self._witnesses(d, local)                   # lit-30a: also to a revision that is already here
             self._credit(d, local)
             self.known(local, "revision")
-            page.new_ns.add((record_id, have[0]))       # now confirmed: what the page read of its numbers stays true
+            page.confirm(record_id, have[0])            # now confirmed: what the page read of its numbers stays true
             return
         # the server's number held by another revision the server confirmed: two histories — not applied
         if ((record_id, d["n"]) in page.new_ns) if fast else self.conn.execute(
                 "SELECT 1 FROM atom_revision r JOIN sync_known k ON k.ref = r.id AND k.confirmed "
                 "WHERE r.atom_id = %s AND coalesce(r.origin_n, r.n) = %s", (record_id, d["n"])).fetchone():
             raise SyncError(f"the record {d['record']} has another revision {d['n']} here: the batch is not applied")
-        # the number is used here by a revision the server does not have (lost when it was restored from an older
-        # backup, …): the new revision takes the next free number in order of arrival and keeps the server's
-        # number beside it (origin_n), so its text is seen at once; the lost one stays «есть только у вас». So it is
-        # also when that number is free again (_drop_if_held) and an older revision of the server stands after it here
-        n, origin_n = d["n"], None
-        if ((record_id, n) in page.used_ns or any(was < n < at for was, at in page.moved.get(record_id, ()))) \
-                if fast else self.conn.execute(
-                    "SELECT 1 FROM atom_revision WHERE atom_id = %(a)s AND (n = %(n)s OR origin_n < %(n)s "
-                    "AND n > %(n)s)", {"a": record_id, "n": n}).fetchone():
-            n = page.max_n[record_id] + 1 if fast else self.conn.execute(
-                "SELECT max(n) + 1 FROM atom_revision WHERE atom_id = %s", (record_id,)).fetchone()[0]
-            origin_n = d["n"]
-            page.moved.setdefault(record_id, []).append((origin_n, n))
+        n = self._number(record_id, d["n"], fast)
+        origin_n = d["n"] if n != d["n"] else None       # the server's number is kept beside another one here
         local, origin = self.ids.fresh("atom_revision", wire,
                                        taken=(wire in page.rev_taken) if fast else None)
         page.new_revs[(record_id, wire)] = local
-        page.new_ns.add((record_id, d["n"]))             # coalesce(origin_n, n) of the revision written below
-        page.used_ns.add((record_id, n))
-        page.max_n[record_id] = max(page.max_n.get(record_id, 0), n)
+        page.confirm(record_id, d["n"])                  # coalesce(origin_n, n) of the revision written below
+        page.last[record_id] = max(page.last.get(record_id, 0), n)
         page.rev_crystal.add(wire)
         page.rev_taken.add(local)
         body = self.ids.body_in(d["payload"])
@@ -1168,6 +1156,38 @@ class _Apply:
         self._witnesses(d, local)
         self.project(record_id)
         self.known(local, "revision")
+
+    def _number(self, record_id, number: int, fast: bool) -> int:
+        """The number here of a new revision that is `number` on the server: the same one, until a revision the server
+        does not have (lost when it was restored from an older backup, …) stands here after its newest one. Then the
+        new revision goes after all of them, so its text is seen at once and the lost one stays «есть только у вас»;
+        numbers are left free for older revisions of the server that are not here yet (sync_parked). Such an older one
+        always goes before the newer ones: it never becomes the main text over them."""
+        if fast:
+            last, top = self.page.last.get(record_id, 0), self.page.top.get(record_id, 0)
+        else:
+            last, top = self.conn.execute(
+                "SELECT coalesce(max(r.n), 0), coalesce(max(coalesce(r.origin_n, r.n)) FILTER (WHERE k.ref IS NOT "
+                "NULL), 0) FROM atom_revision r LEFT JOIN sync_known k ON k.ref = r.id AND k.confirmed "
+                "WHERE r.atom_id = %s", (record_id,)).fetchone()
+        if top < number:
+            return number if last <= top else last + number - top
+        at, newer = self.conn.execute(
+            "SELECT r.n, coalesce(r.origin_n, r.n) FROM atom_revision r JOIN sync_known k ON k.ref = r.id "
+            "AND k.confirmed WHERE r.atom_id = %s AND coalesce(r.origin_n, r.n) > %s ORDER BY r.n LIMIT 1",
+            (record_id, number)).fetchone()
+        n = at - (newer - number)
+        if n < 1 or self.conn.execute("SELECT 1 FROM atom_revision WHERE atom_id = %s AND n = %s",
+                                      (record_id, n)).fetchone():
+            # 0.1.0a19 left no numbers free for it: the greatest free one before the newer revision
+            n = self.conn.execute(
+                "SELECT max(r.n) - 1 FROM atom_revision r WHERE r.atom_id = %(a)s AND r.n BETWEEN 2 AND %(at)s "
+                "AND NOT EXISTS (SELECT 1 FROM atom_revision p WHERE p.atom_id = r.atom_id AND p.n = r.n - 1)",
+                {"a": record_id, "at": at}).fetchone()[0]
+        if n is None:
+            raise SyncError(f"revision {number} of atm:{record_id} is older than the text here and has no free number "
+                            "before it: it stays set aside")
+        return n
 
     def project_all(self, record_ids: list) -> None:
         """project(quick=True) of every record of a page at once: the same rows, read for all of them together

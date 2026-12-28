@@ -807,6 +807,74 @@ def test_a_text_written_after_a_lost_one_went_again_is_the_newest_here(two):
                           (record_id,)).fetchone()[0] == "После возврата"
 
 
+def _later(member, label):
+    """Приходит всё новое сервера, кроме ревизии label. Ответ приносит и её: одну или на порции с документами beside."""
+    batch = _page(member)
+    late = next(d for d in batch["documents"] if d["type"] == "revision" and d["payload"]["label"]["ru"] == label)
+
+    def arrive(documents):
+        remote = sync.get(member.conn, "team")
+        sync.apply_batch(member.conn, remote, {**batch, "after": remote.cursor, "documents": documents})
+
+    arrive([d for d in batch["documents"] if d is not late])
+    return lambda *beside: arrive([*beside, late])
+
+
+@pytest.mark.parametrize("page", (False, True))
+def test_a_late_text_of_the_server_takes_its_place_before_the_newer_one(two, page):
+    """Ревизия сервера, которую копия отложила, применяется после более новой: основной текст — та, новая."""
+    a, b = two["a"], two["b"]
+    record_id = rid(a.write(doc("Человек")))
+    a.exchange()
+    _lost_revision(a, record_id, "Текст модели", agent="model:claude")
+    _lost_revision(a, record_id, "Правка человека")
+    sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport)
+    b.exchange()
+    b.write(records=[(record_id, 2, doc("Третья"))])
+    b.write(records=[(record_id, 3, doc("Четвёртая"))])
+    late = _later(a, "Третья")
+    late(*[d for d in _page_from(a, 0)["documents"]           # с документом записи порция читает номера сразу все
+           if page and d["type"] == "record" and d["id"] == str(record_id)])
+    assert [label for label, _ in _texts(a.conn, record_id)] == ["Человек", "Текст модели", "Правка человека",
+                                                                 "Третья", "Четвёртая"]
+    summary = sync.summary(a.conn, a.crystal)
+    assert summary["parked"] == 0 and summary["lost"] == 1     # «Текст модели» — по-прежнему «есть только у вас»
+
+
+def test_a_late_text_never_stands_over_the_newer_one_in_a_copy_an_older_amemo_numbered(two, monkeypatch):
+    """0.1.0a19 не оставлял места отложенной ревизии: она берёт свободный номер раньше новой, а без него ждёт."""
+    a, b = two["a"], two["b"]
+    first, second = rid(a.write(doc("Первая"))), rid(a.write(doc("Вторая")))
+    a.exchange()
+    b.exchange()
+    _lost_revision(a, first, "Первая, текст модели", agent="model:claude")
+    _lost_revision(a, first, "Первая, правка")
+    _lost_revision(a, second, "Вторая, потерянная правка")
+    _lost_revision(a, second, "Вторая, ещё одна потерянная")
+
+    def later(label):
+        with monkeypatch.context() as patched:
+            patched.setattr(sync._Apply, "_number", lambda self, record_id, number, fast: self.conn.execute(
+                "SELECT max(n) + 1 FROM atom_revision WHERE atom_id = %s", (record_id,)).fetchone()[0])
+            return _later(a, label)
+
+    def seen(record_id):
+        return (a.conn.execute("SELECT payload->'label'->>'ru' FROM atom_current WHERE atom_id = %s",
+                               (record_id,)).fetchone()[0], sync.summary(a.conn, a.crystal)["parked"])
+
+    b.write(records=[(second, 1, doc("Вторая, старая"))])
+    b.write(records=[(second, 2, doc("Вторая, новая"))])
+    later("Вторая, старая")()
+    assert seen(second) == ("Вторая, новая", 1)                # свободного номера нет
+    sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport)
+    assert seen(second) == ("Вторая, новая", 0)                # номер освободила ушедшая потерянная ревизия
+    b.exchange()
+    b.write(records=[(first, 2, doc("Первая, старая"))])
+    b.write(records=[(first, 3, doc("Первая, новая"))])
+    later("Первая, старая")()
+    assert seen(first) == ("Первая, новая", 0)
+
+
 def test_a_waiting_version_the_server_lost_does_not_go_before_an_edit(two):
     """Сервер потерял предложение, которое никто не решил, и текст после него: правка человека не делает предложение
     основным текстом."""
