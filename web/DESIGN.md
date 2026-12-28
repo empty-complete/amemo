@@ -29,39 +29,39 @@ colors:
   map-ink: "oklch(92% 0.01 265)"
 typography:
   title:
-    fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, Noto Sans, sans-serif"
+    fontFamily: "Segoe UI, system-ui, -apple-system, Roboto, Noto Sans, sans-serif"
     fontSize: "1.625rem"
     fontWeight: 400
     lineHeight: 1.2
     letterSpacing: "-0.015em"
   section:
-    fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, Noto Sans, sans-serif"
+    fontFamily: "Segoe UI, system-ui, -apple-system, Roboto, Noto Sans, sans-serif"
     fontSize: "1.125rem"
     fontWeight: 500
     lineHeight: 1.4
   body:
-    fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, Noto Sans, sans-serif"
+    fontFamily: "Segoe UI, system-ui, -apple-system, Roboto, Noto Sans, sans-serif"
     fontSize: "1rem"
     fontWeight: 400
     lineHeight: 1.6
   text:
-    fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, Noto Sans, sans-serif"
+    fontFamily: "Segoe UI, system-ui, -apple-system, Roboto, Noto Sans, sans-serif"
     fontSize: "1.0625rem"
     fontWeight: 400
     lineHeight: "1.6875rem"
   label:
-    fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, Noto Sans, sans-serif"
+    fontFamily: "Segoe UI, system-ui, -apple-system, Roboto, Noto Sans, sans-serif"
     fontSize: "0.875rem"
     fontWeight: 500
     lineHeight: 1.4
   meta:
-    fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, Noto Sans, sans-serif"
+    fontFamily: "Segoe UI, system-ui, -apple-system, Roboto, Noto Sans, sans-serif"
     fontSize: "0.8125rem"
     fontWeight: 400
     lineHeight: 1.4
     fontFeature: "tnum"
   mono:
-    fontFamily: "ui-monospace, SF Mono, Cascadia Mono, Roboto Mono, Menlo, monospace"
+    fontFamily: "Cascadia Mono, ui-monospace, SF Mono, Roboto Mono, Menlo, monospace"
     fontSize: "0.875em"
 rounded:
   pill: "6px"
@@ -135,7 +135,7 @@ components:
 - Одно действие на экране — тёмная «нажимная» кнопка (`press`); остальное — текстовые и контурные.
 - Карта памяти — единственная тёмная выразительная поверхность; в ней живут цвета семей.
 - Маркер цитаты и подсветка выбора — тёплый жёлтый и холодный голубой, больше акцентов нет.
-- Системный шрифт, без загрузки веб-шрифтов; моноширинный только для кода и идентификаторов.
+- Системный шрифт, без загрузки веб-шрифтов; моноширинный только для кода и идентификаторов. Свой шрифт один, из двух букв: «i» и «!» в кружке (`tools/marks_font.py`), ровно посередине в любой системе.
 
 ## Colors
 
@@ -175,8 +175,8 @@ components:
 ## Typography
 
 **Display Font:** нет — заголовки набраны тем же системным шрифтом.
-**Body Font:** `system-ui` (с -apple-system, Segoe UI, Roboto, Noto Sans).
-**Label/Mono Font:** `ui-monospace` — для кода, digest и идентификаторов.
+**Body Font:** `Segoe UI` по имени (в Windows `system-ui` в некоторых языках — другой шрифт), дальше `system-ui`, Roboto, Noto Sans.
+**Label/Mono Font:** `Cascadia Mono`, `ui-monospace` — для кода, digest и идентификаторов.
 
 **Character:** родной шрифт платформы: быстро, привычно, без характера поверх содержимого.
 
@@ -227,7 +227,7 @@ components:
 - **Primary:** заливка `press`, текст `press-ink`, вес 500 — одна на экран.
 - **Nav / Ghost:** прозрачная, при наведении и в активном разделе — `surface-secondary`; переход фона 120 ms.
 - **Icon:** 32 × 32 px, угол 8 px, с подписью `aria-label` и одной короткой подсказкой `data-tip` («Быстрая запись»; `app/shell/Hint.tsx`), без `title`; клавиша стоит в `aria-keyshortcuts` и в таблице клавиш настроек.
-- **Hint:** «i» (`ui/InfoTip.tsx`) и подсказка значка не шире 320 px и не ложатся на кнопки окна. То, без чего не решить, написано в самом окне, а не в подсказке.
+- **Hint:** знак один (`ui/InfoTip.tsx`): кольцо 20 px с «i» — пояснение, жёлтый круг с «!» — «посмотрите сюда», красный — «не вышло»; цель 28 px, на телефоне 44. Слова — 14/20, не шире 320 px, в цвете темы, приходят через 150 ms, от фокуса и от нажатия, уходят от Esc, прокрутки и нажатия рядом, не ложатся на кнопки окна. Перед словами о неудаче стоит тот же красный знак без кнопки (`Sign`). То, без чего не решить, написано в самом окне, а не в подсказке.
 - **Focus:** кольцо 2 px `focus` со смещением 2 px — у всех интерактивных элементов.
 
 ### Chips
@@ -283,6 +283,6 @@ components:
 ### Don't:
 - **Don't** красить фон, заголовки или кнопки цветами семей.
 - **Don't** добавлять графики и диаграммы на рабочие экраны — карта памяти единственная визуализация.
-- **Don't** подключать веб-шрифты и вводить размеры текста вне пяти ступеней.
+- **Don't** подключать веб-шрифты (кроме двух букв знака) и вводить размеры текста вне пяти ступеней.
 - **Don't** давать тени поверхностям в покое.
 - **Don't** прятать решение за подтверждающим диалогом — вместо него окно отмены 8 с.

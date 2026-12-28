@@ -353,8 +353,8 @@ test("a refused text: elsewhere a line names it, and the page of its record has 
   const why = await line("Не сохранилось");
   expect(why).toHaveTextContent("Не сохранилось: укажите единицу измерения");
   // the reason stands under the one mark of the line, after the words
-  expect(why.querySelectorAll("svg")).toHaveLength(1);
-  expect(within(why).getByRole("button", { name: "Подсказка" })).toHaveAccessibleDescription(REASON);
+  expect(why.querySelectorAll("svg, .roundsign")).toHaveLength(1);
+  expect(within(why).getByRole("button", { name: "Внимание" })).toHaveAccessibleDescription(REASON);
   expect(heading()).toHaveTextContent(TYPED);
   await press(user, "Исправить", why);
   expect(await title()).toHaveValue(TYPED);

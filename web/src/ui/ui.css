@@ -151,37 +151,71 @@
   left: -6px;
 }
 
-/* кружок «i» с пояснением (InfoTip): всплывает по наведению, фокусу и нажатию */
+/* The round sign (ui/InfoTip.tsx): «i» of a hint in a ring, «!» of a warning and of a fault on a filled one. The
+   letter is text, of a font of two letters drawn exactly in the middle of their square (tools/marks_font.py), so
+   it stands the same in every system and theme. The setup window takes fonts only as files, hence no-inline */
+@font-face {
+  font-family: "amemo Marks";
+  src: url("./marks.woff2?no-inline") format("woff2");
+}
+.roundsign {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 50%;
+}
+.roundsign::before {
+  content: "i";
+  font: 400 1.25rem / 1 "amemo Marks";
+}
+.roundsign[data-tone="info"] {
+  box-shadow: inset 0 0 0 1.5px currentColor;
+}
+.roundsign[data-tone="warning"] {
+  background: var(--warn);
+  color: var(--warn-ink);
+}
+.roundsign[data-tone="error"] {
+  background: var(--bad);
+  color: var(--bad-ink);
+}
+.roundsign:is([data-tone="warning"], [data-tone="error"])::before {
+  content: "!";
+}
+
+/* the sign as a button with its words (InfoTip): they come on hover, on focus and on a press */
 .infotip {
   position: relative;
   display: inline-flex;
   vertical-align: middle;
 }
 .infotip__btn {
+  position: relative;
   display: inline-grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 1.75rem;
+  height: 1.75rem;
   padding: 0;
   border: 0;
-  border-radius: 999px;
-  background: transparent;
+  border-radius: 50%;
+  background: none;
   color: var(--muted);
   cursor: help;
-  transition:
-    background-color var(--dur-micro) var(--ease),
-    color var(--dur-micro) var(--ease);
+  transition: color var(--dur-micro) var(--ease);
 }
 .infotip__btn:hover,
 .infotip[data-open] .infotip__btn {
-  background: var(--surface-secondary);
   color: var(--foreground);
 }
-.infotip[data-tone="warning"] .infotip__btn {
-  color: var(--warning);
-}
-.infotip[data-tone="ok"] .infotip__btn {
-  color: var(--success);
+@media (max-width: 40rem) {
+  /* a finger gets 44 px, the sign keeps its size */
+  .infotip__btn::after {
+    content: "";
+    position: absolute;
+    inset: -0.5rem;
+  }
 }
 /* closed, the bubble takes no room at all (a hidden absolute box would still widen a scrolling sheet); the text
    stays in the DOM for aria-describedby */
@@ -193,21 +227,29 @@
   display: none;
   width: max-content;
   max-width: min(20rem, calc(100vw - 2 * var(--s-md)));
-  padding: var(--s-xs) var(--s-sm);
-  border-radius: var(--radius);
+  padding: 0.75rem 0.875rem;
+  border-radius: 0.625rem;
   background: var(--overlay);
   color: var(--overlay-foreground);
   box-shadow: var(--overlay-shadow);
-  font-size: var(--t-meta);
+  font-size: var(--t-label);
   font-weight: 400;
-  line-height: 1.45;
+  line-height: 1.25rem;
   text-align: start;
+  /* no last line of one short word */
+  text-wrap: pretty;
   white-space: normal;
   /* it slides, and does not grow: InfoTip measures its width as it opens */
   --from: calc(var(--mv-shift) / -2);
   transition:
     opacity var(--dur-micro) ease-out,
     translate 300ms var(--sp-pop);
+}
+.infotip__line {
+  display: block;
+}
+.infotip__text b {
+  font-weight: 600;
 }
 .infotip[data-place="above"] .infotip__text {
   --from: calc(var(--mv-shift) / 2);
