@@ -24,6 +24,7 @@
 }
 /* his name and after it, on the same line of letters, the name of the talk, quieter */
 .talk__who {
+  --field-height: 2rem;
   display: flex;
   flex: 1;
   align-items: baseline;
@@ -36,7 +37,7 @@
   width: 0;
   margin-right: calc(-1 * var(--s-sm));
   font-size: var(--t-label);
-  line-height: 2rem;
+  line-height: var(--field-height);
 }
 .talk__who > .brand {
   flex: none;
@@ -53,7 +54,7 @@
   align-items: center;
   gap: var(--s-2xs);
   min-width: 0;
-  height: 2rem;
+  height: var(--field-height);
   padding: 0 var(--s-xs);
   border: 0;
   border-radius: var(--radius);
@@ -79,17 +80,8 @@
 }
 .talk__rename {
   flex: 1;
-  min-width: 0;
-  height: 2rem;
   margin-right: 6px;
-  padding: 0 7px;
-  border: 1px solid var(--focus);
-  border-radius: var(--radius);
-  outline: none;
-  background: var(--surface);
-  color: inherit;
-  font: inherit;
-  font-size: var(--t-label);
+  padding-inline: 7px;
 }
 .talk__mid {
   position: relative;
@@ -1408,16 +1400,15 @@ button.tnote__place:not(:disabled):is(:hover, [aria-expanded="true"]) {
   height: 3.25rem;
   padding: 0 var(--s-2xs);
 }
-[data-w="slim"] .talk__who::before {
-  font-size: var(--t-text);
-  line-height: 2.75rem;
+[data-w="slim"] .talk__who {
+  --field-height: 2.75rem;
 }
 [data-w="slim"] .talk__top .iconbtn {
   width: 2.75rem;
   height: 2.75rem;
 }
+[data-w="slim"] .talk__who::before,
 [data-w="slim"] :is(.talk__name, .talk__rename) {
-  height: 2.75rem;
   font-size: var(--t-text);
 }
 [data-w="slim"] .talk .field-card {

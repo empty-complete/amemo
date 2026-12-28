@@ -46,7 +46,11 @@ export function Line({
         {[name, line?.text, side, row.on && t("find.on")].filter(Boolean).join(", ")}
       </span>
       <Sign icon={row.icon} />
-      <span className="frow__name" aria-hidden="true">
+      <span
+        className="frow__name"
+        aria-hidden="true"
+        data-lines={row.page?.to === "/atom/$ref" || row.page?.to === "/object/$id" ? "2" : undefined}
+      >
         <span>{letters ? <Lit text={name} marks={marksOf(name, letters)} /> : name}</span>
         {line && (
           <span>

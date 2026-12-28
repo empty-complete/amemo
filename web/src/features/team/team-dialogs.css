@@ -36,7 +36,6 @@
 }
 .teamdlg__field .fld {
   width: 100%;
-  font-size: var(--t-label);
 }
 /* what a link leads to: the name, and under it the server, the role and the line of this person there */
 .teamdlg__found {
@@ -138,7 +137,7 @@
   margin: var(--s-xs) 0 0;
   color: var(--muted);
   font-size: var(--t-meta);
-  font-weight: 500;
+  font-weight: 400;
 }
 .teamsec__note {
   margin: 0;

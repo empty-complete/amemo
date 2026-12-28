@@ -51,7 +51,6 @@ export function ConnectCard({
   const renamed = { ...face, name, issued: null, verified: false, draft: true };
   const field = {
     id: ids,
-    className: "fld",
     value: about,
     onChange: (e: { target: { value: string } }) =>
       onChange({ ...value, about: e.target.value, touched: true }),
@@ -69,9 +68,9 @@ export function ConnectCard({
         <label className="people__label" htmlFor={ids}>
           <span>{t("pcard.about")}</span>
           {isLong(kept) ? (
-            <textarea {...field} rows={3} maxLength={ABOUT_MAX} />
+            <textarea className="fld" {...field} rows={3} maxLength={ABOUT_MAX} />
           ) : (
-            <input {...field} maxLength={LINE_MAX} autoComplete="off" />
+            <input className="fld" {...field} maxLength={LINE_MAX} autoComplete="off" />
           )}
         </label>
       )}

@@ -177,11 +177,11 @@ export function SourcePicker({
           <Fold summary={t("documents.identifier")}>
             <label>
               {t("documents.identifier")}
-              <input value={identifier} onChange={(e) => setIdentifier(e.target.value)} />
+              <input className="fld" value={identifier} onChange={(e) => setIdentifier(e.target.value)} />
             </label>
             <label>
               {t("pick.quote")}
-              <textarea value={quote} onChange={(e) => setQuote(e.target.value)} />
+              <textarea className="fld" value={quote} onChange={(e) => setQuote(e.target.value)} />
             </label>
             <button
               type="button"
@@ -423,11 +423,11 @@ export function SourcePicker({
             <Fold summary={t("documents.context")}>
               <label>
                 {t("documents.prefix")}
-                <input value={prefix} onChange={(e) => setPrefix(e.target.value)} />
+                <input className="fld" value={prefix} onChange={(e) => setPrefix(e.target.value)} />
               </label>
               <label>
                 {t("documents.suffix")}
-                <input value={suffix} onChange={(e) => setSuffix(e.target.value)} />
+                <input className="fld" value={suffix} onChange={(e) => setSuffix(e.target.value)} />
               </label>
             </Fold>
           )}

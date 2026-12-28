@@ -92,17 +92,7 @@
 }
 .cryrow__field {
   flex: 1;
-  min-width: 0;
-  height: 30px;
-  padding: 0 var(--s-xs);
-  border: 2px solid var(--focus);
-  border-radius: 6px;
-  background: var(--field-background);
-  color: var(--field-foreground);
-  font: inherit;
-  font-size: var(--t-label);
   line-height: 20px;
-  outline: none;
 }
 .cryrow__error {
   margin: var(--s-xs) 0 0;

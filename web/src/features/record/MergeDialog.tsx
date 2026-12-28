@@ -132,7 +132,6 @@ export function MergeDialog({
   };
   const has = (part: Part) => typed[part] !== undefined || !!proposed[part];
   const input = (part: Part) => ({
-    className: "fld",
     value: text(part),
     // nothing is typed over a proposal that is not on the screen yet
     readOnly: !body,
@@ -212,30 +211,30 @@ export function MergeDialog({
       {failed}
       <label className="merge__field">
         <span className="merge__lbl">{t("merge.name")}</span>
-        <input {...input("label")} />
+        <input className="fld" {...input("label")} />
       </label>
       {has("aliases") && (
         <label className="merge__field">
           <span className="merge__lbl">{t("merge.aliases")}</span>
-          <textarea rows={2} {...input("aliases")} />
+          <textarea className="fld" rows={2} {...input("aliases")} />
         </label>
       )}
       <label className="merge__field">
         <span className="merge__lbl">{t("merge.text")}</span>
-        <textarea rows={4} {...input("summary")} />
+        <textarea className="fld" rows={4} {...input("summary")} />
       </label>
       {has("long") && (
         <label className="merge__field">
           <span className="merge__lbl">
             {t(kind === "deviation" ? "teamwork.deviation.failed" : "merge.body")}
           </span>
-          <textarea rows={6} {...input("long")} />
+          <textarea className="fld" rows={6} {...input("long")} />
         </label>
       )}
       {(body?.description || has("decided")) && (
         <label className="merge__field">
           <span className="merge__lbl">{t("teamwork.deviation.decided")}</span>
-          <textarea rows={4} {...input("decided")} />
+          <textarea className="fld" rows={4} {...input("decided")} />
         </label>
       )}
       {!!preview.data?.left?.length && (

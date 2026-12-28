@@ -101,7 +101,13 @@ export function FindFiles({ id, version, card }: { id: string; version: number; 
         <form className="docs-add__path" onSubmit={submit}>
           <label>
             <span>{t("docs.path")}</span>
-            <input type="text" value={path} onChange={(e) => setPath(e.target.value)} spellCheck={false} />
+            <input
+              className="fld"
+              type="text"
+              value={path}
+              onChange={(e) => setPath(e.target.value)}
+              spellCheck={false}
+            />
           </label>
           <Button size="sm" type="submit" isDisabled={!path.trim() || locate.isPending || find.isPending}>
             {t(asking === "locate" ? "docs.file.do.locate" : "docs.file.do.find")}

@@ -149,7 +149,7 @@ a.pill:hover {
   background: var(--surface-tertiary);
 }
 .pill.kind {
-  font-weight: 500;
+  font-weight: 400;
 }
 .pill.kind::before {
   content: "";
@@ -583,7 +583,7 @@ summary.callout__head::after {
   gap: var(--s-xs);
   margin: 0 0 var(--s-xs);
   font-size: var(--t-label);
-  font-weight: 500;
+  font-weight: 600;
   color: var(--muted);
 }
 /* «Версии и история · 5»: one row that opens the screen «Версии» (it replaces the history fold) */
@@ -594,7 +594,7 @@ summary.callout__head::after {
   min-height: 32px;
   color: var(--muted);
   font-size: var(--t-label);
-  font-weight: 500;
+  font-weight: 600;
   text-decoration: none;
 }
 .widget__row:hover {
@@ -627,7 +627,7 @@ summary.callout__head::after {
   min-width: 0;
 }
 .src .name {
-  font-weight: 500;
+  font-weight: 600;
 }
 .src .place {
   color: var(--muted);
@@ -759,7 +759,7 @@ summary.callout__head::after {
   position: sticky;
   top: 0;
   background: var(--surface-secondary);
-  font-weight: 500;
+  font-weight: 600;
 }
 .ctab td[data-num] {
   text-align: right;

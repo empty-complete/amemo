@@ -52,7 +52,7 @@ function Area({
     <textarea
       ref={area}
       {...input}
-      className="fld tw-form__area"
+      className="fld"
       value={value}
       placeholder={placeholder}
       onChange={(e) => onChange(e.target.value)}

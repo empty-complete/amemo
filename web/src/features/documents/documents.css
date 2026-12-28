@@ -93,13 +93,6 @@
 }
 .docs-add__path input {
   width: 100%;
-  min-width: 0;
-  padding: 4px var(--s-xs);
-  border: 1px solid var(--separator);
-  border-radius: var(--radius);
-  background: var(--background);
-  color: inherit;
-  font: inherit;
 }
 .docs-add__status:empty {
   display: none;

@@ -322,7 +322,7 @@
   color: inherit;
   font: inherit;
   font-size: var(--t-label);
-  font-weight: 500;
+  font-weight: 400;
   cursor: pointer;
 }
 .record-filter__back:hover {
@@ -384,11 +384,11 @@
   }
 }
 @media (width < 40rem), (pointer: coarse) {
+  .record-filter__inside {
+    --field-height: 2.5rem;
+  }
   .record-filter__inside :is(.palette__opt, .record-filter__back) {
     min-height: 2.75rem;
-  }
-  .record-filter__inside .fld {
-    min-height: 2.5rem;
   }
 }
 @keyframes record-return {

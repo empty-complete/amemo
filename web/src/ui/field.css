@@ -1,0 +1,71 @@
+/* Inputs, button fields and growing single lines take the height of the same row. */
+:where([data-w="slim"], [data-room="phone"]) {
+  --field-height: 2.75rem;
+}
+@media (max-width: 40rem), (pointer: coarse) {
+  :root {
+    --field-height: 2.75rem;
+  }
+}
+.fld {
+  min-width: 0;
+  height: var(--field-height, 30px);
+  padding: 0 var(--s-xs);
+  border: 1px solid var(--separator);
+  border-radius: 6px;
+  background: var(--field-background);
+  color: var(--field-foreground);
+  font: inherit;
+  font-size: var(--t-label);
+  font-weight: 400;
+}
+.fld::placeholder {
+  color: var(--field-placeholder);
+}
+.fld:where(:not(:disabled, [readonly])):hover {
+  border-color: var(--muted);
+}
+.fld:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 0;
+  border-color: transparent;
+}
+.fld[aria-invalid="true"],
+[data-invalid="true"] .fld {
+  border-color: var(--danger);
+}
+.fld:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.fld[readonly] {
+  color: var(--ink-2);
+  background: var(--quiet);
+}
+/* A search among chips shares their frame. */
+.fld--inline {
+  width: 9rem;
+}
+/* A property reads like a value until the row is pointed at, edited or in error. */
+.fld--inline:where(:not(.props--edit *)),
+:is(.props--edit, .kindpage)
+  .prop:not(:hover, :focus-within, [data-invalid])
+  .fld:not([aria-invalid="true"]) {
+  border-color: transparent;
+  background: transparent;
+}
+.fld.num {
+  width: 6rem;
+  font-variant-numeric: tabular-nums;
+}
+textarea.fld {
+  height: auto;
+  padding: var(--s-xs);
+  line-height: 1.5;
+}
+/* A growing single line starts at the height of an input, below the usual 3lh. */
+textarea.fld:where([rows="1"]) {
+  min-height: var(--field-height, 30px);
+  /* its line stands in the middle, as in an input */
+  padding-block: max(var(--s-2xs), calc((var(--field-height, 30px) - 1lh) / 2 - 1px));
+}
