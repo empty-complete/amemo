@@ -27,9 +27,9 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import (asks, authorship, binding, canon, cards, crystals, file_requests, keyfile, keys, lang, legacy_entities,
-               lookup, news, oauth, person_keys, private, records, review, review_batch, sync, team_kinds, verbatim,
-               vocab)
+from . import (asks, authorship, binding, canon, cards, crystals, file_requests, identity, keyfile, keys, lang,
+               legacy_entities, lookup, news, oauth, person_keys, private, records, review, review_batch, sync,
+               team_kinds, verbatim, vocab)
 from .catalyst import credits
 from .catalyst.dispatch import Refused
 from .check import level3
@@ -769,7 +769,9 @@ def _from_server(call: Call, r: Connected, item) -> Row | None:
         return item[name] if isinstance(item.get(name), dict) else None
     who = part("who")
     if who is not None and isinstance(who.get("agent"), str):
-        who = _program(call, who["agent"])  # a program of this person: this computer knows its name
+        # a program of this person: this computer knows its name, without the member the server puts at its end
+        member = call.once(f"member {r.crystal}", lambda: sync.known_member(call.conn, r.crystal))
+        who = _program(call, identity.at_home(who["agent"], member))
     return Row(kind, id_, _at(item.get("at")), who, {"id": str(r.crystal), "name": r.title},
                [{"ref": f["ref"], "title": f.get("title")} for f in parts("refs")
                 if isinstance(f, dict) and isinstance(f.get("ref"), str)], part("values") or {}, part("place"),

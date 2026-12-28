@@ -617,6 +617,8 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
         _verdicts(conn, t, rev.revision_id, checks.get(label, []), at)
         if rev.created and t == "atom":
             page_text.remember_quotes(conn, rev.revision_id, agent)   # новая цитата человека снимает «Забыть текст»
+            if p.item.base_revision is not None:
+                _keep_author(conn, rev, p.item.base_revision, agent)
         if rev.created:
             reasons = _reasons(conn, p, rev, _same_thing(report, p.item.label, named), texts)
             if p.item.record_id is not None:
@@ -647,6 +649,17 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
     compared = any(q["reason"] in ("semantic", "warning", "high_risk") and q["record_id"] in drafts for q in queued)
     return Submitted("approved", cs, body, out, queued,
                      {**levels, "5": "queued" if compared else "not_applicable"}, not queued)
+
+
+def _keep_author(conn, rev, base: int, agent: str) -> None:
+    """Каталист участника сменил на сервере только вид или теги записи: автор текста прежний, как и в своём кристалле
+    (enrichment._apply_classify)."""
+    if (agent == authorship.KEEPER_AGENT or agent.startswith(authorship.KEEPER_THERE)) and conn.execute(
+            "SELECT 1 FROM atom_revision now JOIN atom_revision was ON was.atom_id = now.atom_id AND was.n = %s "
+            "WHERE now.id = %s AND was.payload - '{kind,tags}'::text[] = now.payload - '{kind,tags}'::text[]",
+            (base, rev.revision_id)).fetchone():
+        from ..catalyst import credits
+        credits.keep_text(conn, rev, base)
 
 
 def _proposal(conn, p: _Plan, *, agent: str, status: str | None = None) -> None:

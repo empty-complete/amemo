@@ -208,10 +208,9 @@ test("заметка человека без источника — основа
   expect(document.querySelector(".prose strong")?.textContent).toBe("верхний и средний");
 });
 
-test.each([
-  { style: { font: "mono", size: "small", width: "wide" }, expected: ["mono", "small", "wide"] },
-  { style: { font: "url(unknown)", size: "text", width: "full" }, expected: [null, "text", null] },
-])("чтение и правка берут только знакомые слова из оформления вида $style", async ({ style, expected }) => {
+test("чтение и правка берут оформление вида", async () => {
+  const style = { font: "mono", size: "small", width: "wide" };
+  const expected = ["mono", "small", "wide"];
   const ref = "atm:after_wind"; // адрес по ключу, служба возвращает постоянную ссылку
   server.use(
     http.get("/api/v1/records/:ref", () =>

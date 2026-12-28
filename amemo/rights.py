@@ -399,7 +399,9 @@ def choose(conn, owner, who: str, *, seen: int, sort: str | None = None, crystal
     choice equal to what would hold without it is not kept: the crystal follows its group again. seen — the version
     the page was read with. The row of the owner is held FOR UPDATE and every writing call of an agent holds it FOR
     SHARE, so after the answer no older call writes. Narrowing Catalyst raises the epoch and stops his run; widening
-    him, and any choice for a program, a site or a key, does not."""
+    him, and any choice for a program, a site or a key, does not. What the person themself may not do on the server of a
+    crystal stays out of reach whatever they choose: amemo_right takes the lower of the two, and the server asks
+    again."""
     from . import api
     from .catalyst import scope
 
@@ -413,10 +415,6 @@ def choose(conn, owner, who: str, *, seen: int, sort: str | None = None, crystal
         if crystal is not None and not conn.execute(
                 "SELECT 1 FROM crystal WHERE id = %s AND retired_at IS NULL FOR SHARE", (crystal,)).fetchone():
             raise api.Missing("no such crystal")
-        cloud = sort == "cloud" if crystal is None else \
-            conn.execute("SELECT amemo_crystal_sort(%s)", (crystal,)).fetchone()[0] == "cloud"
-        if who == CATALYST and cloud and mode == "service":
-            raise api.Rejected("Catalyst only reads cloud crystals", code="catalyst_reads_cloud")
         if who.startswith(GRANT):
             _choose_given(conn, owner, who, sort=sort, crystal=crystal, mode=mode)
             conn.execute("UPDATE catalyst_policy_epoch SET right_edits = right_edits + 1 WHERE owner = %s", (owner,))

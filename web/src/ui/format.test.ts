@@ -1,11 +1,13 @@
 import {
   agentName,
+  creditName,
   dayText,
   effortTitle,
   formatSize,
   formatValue,
   modelTitle,
   plainPreview,
+  programOf,
   unitLabel,
 } from "./format";
 
@@ -35,6 +37,10 @@ test("размер и агент", () => {
   expect(agentName("model:extractor")).toBe("Extractor");
   expect(agentName("model:keeper")).toBe("Каталист");
   expect(agentName("model:keeper", "en")).toBe("Catalyst");
+  // on a server a program carries its member; the address of a site has a dot of its own
+  expect(programOf("model:claude-code.anna")).toBe("model:claude-code");
+  expect(programOf("model:cloud-claude.ai-00dd")).toBe("model:cloud-claude.ai-00dd");
+  expect(programOf("model:cloud-claude.ai-00dd.anna-k.2")).toBe("model:cloud-claude.ai-00dd");
   expect(agentName("model:keeper", "ru", { uid: "u", name: "Анна" })).toBe("Каталист");
   expect(agentName("person:anna")).toBe("anna");
 });
@@ -47,6 +53,17 @@ test("агент и человек ревизии", () => {
   expect(agentName("model:codex", "en", anna, "gpt-5.2-codex")).toBe("Анна, GPT-5.2 Codex");
   expect(agentName("model:claude", "ru", null)).toBe("Claude");
   expect(agentName("person:anna", "ru", { uid: anna.uid, name: null })).toBe("anna");
+});
+
+test("a program of a server is named without the member at its end", () => {
+  expect(agentName("model:claude-code.anna")).toBe("Claude Code");
+  expect(agentName("model:gpt-5.2-codex.anna-k.2")).toBe("GPT 5.2 Codex");
+  expect(agentName("model:gpt-5.2")).toBe("GPT 5.2");
+  expect(agentName("model:keeper.anna")).toBe("Каталист");
+  expect(agentName("person:anna.k")).toBe("anna.k");
+  expect(creditName({ writer: "model:keeper.anna" } as never, ((key: string) => key) as never)).toBe(
+    "search.writerRole.catalyst",
+  );
 });
 
 test("model ids and efforts as people say them", () => {

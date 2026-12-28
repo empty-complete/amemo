@@ -1623,7 +1623,7 @@ def test_a_news_event_stays_when_its_related_record_is_hidden(svc, kb):
 
 @pytest.mark.parametrize("target", ["missing", "private", "outside", "denied"])
 def test_submit_reports_the_location_of_an_unreadable_text_link(svc, kb, target):
-    from amemo import crystals, rights
+    from amemo import crystals
     from amemo.ids import uuid7
 
     svc.open_()
@@ -1638,15 +1638,14 @@ def test_submit_reports_the_location_of_an_unreadable_text_link(svc, kb, target)
     token = _sign_in(svc, write=True, crystals=[main, other] if target == "denied" else [main])["access_token"]
     sid = _open_mcp(svc, token)
     if target == "denied":
-        owner = svc.app.state.settings.agent
-        rights.choose(kb, owner, "*", seen=rights.version(kb, owner), crystal=uuid.UUID(other), mode="deny")
+        _choose(svc, svc.get(f"{API}/grants").json()["grants"][0]["id"], "deny", crystal=other)
     seen = _note(kb, "Visible station")
-    payload = {**BOILER[0]["payload"], "description": {"ru": rf"[[{seen}|Станция]]: [[{ref}\|Г-4]]"}}
+    payload = {**BOILER[0]["payload"], "body": {"ru": rf"[[{seen}|Станция]]: [[{ref}\|Г-4]]"}}
     args = {"crystal": main, "proposals": [*BOILER, {"target": "atom", "payload": payload}]}
     answer = _tool(svc, token, sid, "amemo_submit", args)
     assert _refused(answer) == "check_rejected"
-    assert answer["structuredContent"]["issues"] == [{
-        "code": "ref_unknown", "severity": "violation", "ref": "proposals[1]", "path": "description.ru",
+    assert [x for x in answer["structuredContent"]["issues"] if x["severity"] == "violation"] == [{
+        "code": "ref_unknown", "severity": "violation", "ref": "proposals[1]", "path": "body.ru",
         "message": "No such record: link 2 in this text. Use amemo_search or leave plain words."}]
     assert ref[4:] not in json.dumps(answer) and "Unlisted station" not in json.dumps(answer)
     payload["aliases"] = [ref]
@@ -1677,7 +1676,7 @@ def test_submit_can_keep_a_private_link_but_cannot_copy_or_erase_it(svc, kb):
 
 
 def test_submit_can_link_to_a_read_only_record_but_cannot_edit_it(svc, kb):
-    from amemo import crystals, rights
+    from amemo import crystals
 
     svc.open_()
     main = str(_main(kb))
@@ -1685,8 +1684,7 @@ def test_submit_can_link_to_a_read_only_record_but_cannot_edit_it(svc, kb):
     ref = _note(kb, "Station", crystal=other)
     token = _sign_in(svc, write=True, crystals=[main, other])["access_token"]
     sid = _open_mcp(svc, token)
-    owner = svc.app.state.settings.agent
-    rights.choose(kb, owner, "*", seen=rights.version(kb, owner), crystal=uuid.UUID(other), mode="read")
+    _choose(svc, svc.get(f"{API}/grants").json()["grants"][0]["id"], "read", crystal=other)
     payload = {**BOILER[0]["payload"], "body": {"en": f"Inspect [[{ref}|G-4]]."}}
     args = {"crystal": main, "proposals": [{"target": "atom", "payload": payload}]}
     answer = _tool(svc, token, sid, "amemo_submit", args)

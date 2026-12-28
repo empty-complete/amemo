@@ -47,7 +47,7 @@ test("«Агенты» of a crystal: every agent stands there, and the right of 
   expect(selectTrigger("Claude", dialog)).toHaveTextContent("Читать и писать");
 });
 
-test("a cloud crystal: Catalyst only reads it, and what its server gives is said once", async () => {
+test("a cloud crystal: Catalyst writes where he is let, and what its server gives is said once", async () => {
   connectTeam({});
   const user = userEvent.setup();
   await renderWithApp(<CrystalsSection />);
@@ -58,14 +58,16 @@ test("a cloud crystal: Catalyst only reads it, and what its server gives is said
     await within(dialog).findByRole("button", { name: /Каталист$/ });
     return dialog;
   };
-  const writes = () => screen.findByRole("option", { name: "Читать и писать" });
   const dialog = await open();
-  await user.click(selectTrigger("Каталист", dialog));
-  expect(await writes()).toHaveAttribute("aria-disabled", "true");
-  await user.keyboard("{Escape}");
-  await waitFor(() => expect(screen.queryByRole("option")).toBeNull());
+  expect(selectTrigger("Каталист", dialog)).toHaveTextContent(/^Читать$/);
+  await choose(user, "Каталист", "Читать и писать", dialog);
+  await waitFor(() =>
+    expect(state.puts).toEqual([{ version: 0, who: "catalyst", crystal: TEAM, mode: "service" }]),
+  );
+  await waitFor(() => expect(selectTrigger("Каталист", dialog)).toHaveTextContent("Читать и писать"));
+  expect(selectTrigger("Codex", dialog)).toHaveTextContent(/^Читать$/);
   await choose(user, "Codex", "Читать и писать", dialog);
-  await waitFor(() => expect(state.puts).toHaveLength(1));
+  await waitFor(() => expect(state.puts).toHaveLength(2));
   await user.click(within(dialog).getByRole("button", { name: "Готово" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
@@ -73,4 +75,5 @@ test("a cloud crystal: Catalyst only reads it, and what its server gives is said
   const again = await open();
   expect(await within(again).findByText("Сервер даёт только читать")).toBeInTheDocument();
   await waitFor(() => expect(selectTrigger("Codex", again)).toHaveTextContent(/^Читать$/));
+  expect(selectTrigger("Каталист", again)).toHaveTextContent(/^Читать$/);
 });

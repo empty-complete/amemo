@@ -6266,7 +6266,10 @@ const scenes = {
       (u) => u.pathname === "/api/v1/templates",
       async (route) => {
         const forms = await (await route.fetch()).json();
-        return json(route, forms.map((x) => (x.code === "note" ? { ...x, style } : x)));
+        return json(
+          route,
+          forms.map((x) => (x.code === "note" ? { ...x, style } : x)),
+        );
       },
     );
     await open(page, `/ui/atom/${encodeURIComponent(ref)}`);

@@ -16,7 +16,8 @@ import {
   creditName,
   formatDate,
   isCatalyst,
-  KEEPER_AGENT,
+  isKeeper,
+  programOf,
   writerTitle,
 } from "./format";
 import { AuthorMark } from "./ProviderMark";
@@ -87,7 +88,7 @@ export function Author({
         {agentName(agent, lang)}
       </span>
     );
-  const client = agent?.startsWith("model:") ? agent.slice("model:".length) : null;
+  const client = agent?.startsWith("model:") ? programOf(agent).slice("model:".length) : null;
   const shown = name?.trim() || person?.name?.trim() || "";
   if (!client) {
     if (shown)
@@ -149,7 +150,7 @@ export function CreditAuthor({
   if (writer?.startsWith("person:") && credit?.person)
     return <Author agent={writer} person={credit.person} lang={i18n.language} />;
   // an unknown writer and the Catalyst (its specialist and model, no bubble) are plain words
-  if (!writer?.startsWith("model:") || writer === KEEPER_AGENT) return <>{creditName(credit, t)}</>;
+  if (!writer?.startsWith("model:") || isKeeper(writer)) return <>{creditName(credit, t)}</>;
   return (
     <Author
       agent={writer}

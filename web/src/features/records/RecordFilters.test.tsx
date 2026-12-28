@@ -101,13 +101,16 @@ test("writer choices name each client and group Catalyst's specialists and merge
     { ...row("d"), credit: { writer: "model:keeper", observed_model: "sample" } },
     { ...row("e"), credit: { writer: "model:amemo-catalyst" } },
     { ...row("f"), credit: { writer: "person:vera", person } },
+    // of another member, as their server names them
+    { ...row("g"), credit: { writer: "model:claude-code.lev" } },
+    { ...row("h"), credit: { writer: "model:keeper.lev" } },
   ];
   server.use(http.get("/api/v1/records", () => HttpResponse.json({ items: rows })));
   const value = { writers: ["model:claude-code", "model:codex", "model:keeper", "person:vera"] };
   await renderWithApp(<RecordFilters value={value} rows={rows} onChange={() => {}} />);
   await user.click(screen.getByRole("button", { name: "Автор: Claude Code, Codex, Каталист, Вера" }));
-  await waitFor(() => expect(screen.getByRole("option", { name: "Каталист ✓" })).toHaveTextContent("3"));
-  expect(screen.getByRole("option", { name: "Claude Code ✓" })).toBeVisible();
+  await waitFor(() => expect(screen.getByRole("option", { name: "Каталист ✓" })).toHaveTextContent("4"));
+  expect(screen.getByRole("option", { name: "Claude Code ✓" })).toHaveTextContent("2");
   expect(screen.getByRole("option", { name: "Codex ✓" })).toBeVisible();
   expect(screen.getByRole("option", { name: "Вера ✓" })).toBeVisible();
   expect(screen.getAllByRole("option")).toHaveLength(4);

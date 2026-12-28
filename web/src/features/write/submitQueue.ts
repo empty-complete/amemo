@@ -143,7 +143,11 @@ export function dismissFailure(id: string) {
 function addFailure(id: string, text: string, more: Omit<Failure, "id" | "text"> = {}) {
   failures.push({ id, text, ...more });
   emitFailures();
-  if (!more.stays) failClocks.set(id, clock(FAILURE_MS, () => dismissFailure(id)));
+  if (!more.stays)
+    failClocks.set(
+      id,
+      clock(FAILURE_MS, () => dismissFailure(id)),
+    );
 }
 
 const lineId = () => `text-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;

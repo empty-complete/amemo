@@ -78,10 +78,10 @@ def test_a_program_reads_a_cloud_crystal_and_is_told_why_it_may_not_write(env, k
                 assert err and body["code"] == "not_found", (name, body)
                 assert str(shut) not in said and hidden not in said and "закрыта" not in said
 
-            # nothing of the refused batches was written; citing and linking to what is only read is a write of its own
+            # nothing of the refused batches was written; a link to what is only read is a write of its own
             assert count() == before
             err, done = await call(client, "amemo_submit", proposals=[new],
-                                   links=[{"rel": "see_also", "src": "@a", "dst": seen}])
+                                   links=[{"rel": "part_of", "src": "@a", "dst": seen}])
             assert not err, done
             choose(kb, "codex", "service", crystal=lab)
             err, done = await call(client, "amemo_move", ref=seen, folder="Архив")
@@ -427,8 +427,8 @@ def test_the_person_chooses_and_is_never_bound(start, kb):
     page = put(version=page["version"], who="catalyst", crystal=home, mode="deny")
     assert next(c for c in page["crystals"] if c["id"] == home)["effective"] == "deny"
     assert put(409, version=page["version"] - 1, who="catalyst", sort="own", mode="read")["code"] == "policy_changed"
-    refused = put(422, version=page["version"], who="catalyst", crystal=str(lab), mode="service")
-    assert refused["code"] == "catalyst_reads_cloud"
+    page = put(version=page["version"], who="catalyst", crystal=str(lab), mode="service")
+    assert next(c for c in page["crystals"] if c["id"] == str(lab))["effective"] == "service"
     for who in ("claude-web", "someone"):                        # a site has a grant, not a right of a program
         assert client.get(f"{V1}/rights", params={"who": who}).status_code == 400
     choose(kb, "*", "deny", sort="own")

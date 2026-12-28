@@ -29,7 +29,7 @@ from pathlib import Path
 
 import psycopg
 
-from .. import api, settings, visibility
+from .. import api, rights, settings, visibility
 from ..catalyst import ceiling, limits, resources, scope, spending
 from . import access, attest, runs, scan
 from .executors import OBSERVABLE as DEFAULT_OBSERVABLE, SUPPORTED, skill_prompt
@@ -94,7 +94,7 @@ REASONS = {
     "linker_incomplete": "The reviewer did not run because the linker run did not finish.",
     "policy_changed": "The pass stopped because its authorization changed.",
     "runner_error": "The pass stopped on an internal error.",
-    "cloud_record": "A record of a cloud crystal is changed there; Catalyst leaves it as it is.",
+    "cloud_record": "Catalyst may not change this record of a cloud crystal; he leaves it as it is.",
     "not_written": "The database did not take it; it is not tried again.",
 }
 
@@ -470,6 +470,17 @@ def _duplicates(conn) -> dict:
             "clear": found["clear"]}
 
 
+def _catch_up(conn) -> None:
+    """The copies of the cloud crystals Catalyst writes catch up before the window is measured: a record another member
+    has made carries the time of its server, and one that came after the window would never be read. A server that does
+    not answer holds nothing up."""
+    from .. import sync
+    for crystal in sorted(rights.writable() or ()):
+        remote = sync.by_crystal(conn, crystal)
+        if remote is not None:
+            api._catch_up(conn, remote, None)
+
+
 def _finish(conn, out: dict, *, record: bool = True, started_at=None) -> dict:
     out["reasons"] = list(dict.fromkeys(r for r in out.get("reasons", []) if r))
     out["label"] = label(out)
@@ -484,7 +495,7 @@ def _batch_query(conn, checkpoint) -> str:
     from .scan import NOT_CARD, TEXT_JOIN, TEXT_TIME      # the time of the text: a tag rename is not a change
 
     rows = conn.execute(f"SELECT c.payload->'label' FROM atom_current c JOIN atom a ON a.id=c.atom_id {TEXT_JOIN} "
-                        f"WHERE {visibility.sql('a')} AND {access.writable_sql('a')} AND {NOT_CARD} "
+                        f"WHERE {visibility.sql('a')} AND {access.work_sql('a')} AND {NOT_CARD} "
                         "AND (%s::timestamptz IS NULL "
                         f"OR {TEXT_TIME} > %s) ORDER BY {TEXT_TIME} DESC LIMIT 5", (checkpoint, checkpoint)).fetchall()
     from .. import lang, private
@@ -634,10 +645,12 @@ def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, 
             flags.extend(("desktop_session", recovery.holder()))
         from ..agents import lessons
         from .. import enrichment, link_review
+        _catch_up(conn)
         with runs.publication(conn):
             store.reconcile(conn)
             out["flagged_notes"] = lessons.flag_existing(conn)
             out["withdrawn"] = link_review.withdraw_placeholders(conn)
+        out["taken_back"] = link_review.take_back(conn)
         # after the sweep: an own record whose link it closed is read in this pass already (scan.reopened_sql)
         end = scan.window_end(conn, lag=_lag(env))
         # A previous process may have recorded the client's final evidence and revoked its credential,
@@ -678,7 +691,8 @@ def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, 
                 prompt=f"Use the amemo-link skill. Call amemo_link_changes repeatedly, passing each returned cursor, "
                        f"until it answers complete: true; it lists every atom changed since {since}, up to "
                        f"{end.isoformat()}, and an older one whose linked cloud record changed: look for its links "
-                       "again. The pass counts only if you page through all of it. "
+                       "again. An item with links_only: true is another member's: only links start at it. "
+                       "The pass counts only if you page through all of it. "
                        f"rules_version={RULES_VERSION}.")
         if out["linker"]["state"] != "done" and not rests:
             out["result"] = out["linker"]["state"]
