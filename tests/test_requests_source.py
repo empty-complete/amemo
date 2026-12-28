@@ -40,7 +40,7 @@ def test_typed_words_are_a_request(kb, store):
 
 
 def test_a_draft_from_another_window_is_typed_too(kb, store, tmp_path):
-    key = "0b9f6a52-3f0e-4a86-9a52-0d8f3a1c1111"
+    key = "0b9f6a523f0e4a869a520d8f3a1c1111"
     drafts.save(tmp_path, {"id": key, "text": ASK, "state": "pending", "title": "", "kind": "note"}, vault="v")
     report = drafts.deliver(kb, store, None, tmp_path, agent=OWNER, vault="v")
     assert report["delivered"] == [key]
@@ -48,7 +48,8 @@ def test_a_draft_from_another_window_is_typed_too(kb, store, tmp_path):
     assert kb.execute("SELECT payload->'tags' FROM atom_current").fetchone() == (["опоры"],)
 
 
-@pytest.mark.parametrize("more", [{"typed": False}, {"typed": False, "agent": "model:writer"}])
+@pytest.mark.parametrize("more", [{"typed": False},
+                                  {"typed": False, "agent": "model:writer", "basis": "assumed"}])
 def test_a_text_that_came_another_way_commands_nothing(kb, store, more):
     """An import, a document, a program, the exchange: no package of the editor stands behind the words."""
     note, model = write(kb, store, ASK, **more), tagger()

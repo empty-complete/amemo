@@ -44,7 +44,7 @@ async function panel() {
   return within(await screen.findByRole("region", { name: "Catalyst" }));
 }
 
-test("the header has icon buttons with names and no model: that stands in the window of the status bar", async () => {
+test("the header has icon buttons with names and no model: the status bar tells it", async () => {
   const p = await panel();
   await p.findByRole("textbox", { name: "Ask about your records" });
   for (const name of ["New chat", "Chats", "Questions", "Close Catalyst"])

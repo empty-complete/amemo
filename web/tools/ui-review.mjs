@@ -557,8 +557,7 @@ async function openMenu(page) {
 }
 
 /** The small window of a new thought: by its button where the column is closed, by its key where it stands. */
-const openQuick = (page) =>
-  phone ? page.locator(".bar__write").click() : page.keyboard.press("Control+n");
+const openQuick = (page) => (phone ? page.locator(".bar__write").click() : page.keyboard.press("Control+n"));
 
 /** «Фильтры» of the map: a panel under the button, on the phone a sheet. */
 const mapFilters = (page) => page.getByRole("dialog", { name: t("filters.title") });
@@ -6225,9 +6224,18 @@ const scenes = {
     await page.locator(".prose .task").last().scrollIntoViewIfNeeded();
     await shot(page, "68-text-look-callouts");
     await page.keyboard.press("ControlOrMeta+e");
-    const code = page.locator(".cm--edit .cm-block pre").last();
-    await code.waitFor();
+    await page.locator(".note:not([data-turn]) .cm--edit .cm-block").last().waitFor();
     await shot(page, "68-text-look-editor");
+    // the editor draws only what is near the window: the way up goes until the code is there
+    const code = page.locator(".cm--edit .cm-block pre").last();
+    for (let i = 0; i < 20 && !(await code.isVisible()); i++) {
+      await page.evaluate(() => {
+        const note = document.querySelector(".note");
+        const pane = getComputedStyle(note).overflowY === "visible" ? document.body : note;
+        pane.scrollTop -= 200;
+      });
+      await page.waitForTimeout(100);
+    }
     await code.scrollIntoViewIfNeeded();
     await shot(page, "68-text-look-editor-end");
     await page.locator(".cm--edit .cm-block .callout__head").last().scrollIntoViewIfNeeded();

@@ -21,13 +21,7 @@ export interface Said {
 const NEAR = 2;
 const PICK = { who: "notes.choose", which: "notes.other", link: "notes.find" };
 
-export function RecordQuestion({
-  mark,
-  onAnswer,
-}: {
-  mark: Question;
-  onAnswer: (said: Said) => void;
-}) {
+export function RecordQuestion({ mark, onAnswer }: { mark: Question; onAnswer: (said: Said) => void }) {
   const { t } = useTranslation();
   const id = useId();
   const [picking, setPicking] = useState(false);

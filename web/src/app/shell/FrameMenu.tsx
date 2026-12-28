@@ -116,6 +116,7 @@ export function FrameMenu({
       crossOffset={shown.place?.x ?? 0}
       offset={6}
       containerPadding={8}
+      aria-label={shown.label}
       className={className ? `crymenu fmenu ${className}` : "crymenu fmenu"}
     >
       <Rows

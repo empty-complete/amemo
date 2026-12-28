@@ -187,8 +187,8 @@ function Keys() {
               [`${MOD}+ − 0`, t("settings.key_sizes")],
             ] as KeyRow[])
           : []),
-        ...[...registry.commands.values()].flatMap(
-          (c): KeyRow[] => (c.keys && !c.id.startsWith("amemo.tab") ? [[c.keys, c.title[lang]]] : []),
+        ...[...registry.commands.values()].flatMap((c): KeyRow[] =>
+          c.keys && !c.id.startsWith("amemo.tab") ? [[c.keys, c.title[lang]]] : [],
         ),
       ],
     ],

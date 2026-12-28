@@ -39,14 +39,14 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
     // 140. a folder of the library: its menu, «Перенести» turned into the places, a name that is taken there, the
     // name in its row
     async "140-folder-move"(page) {
-      const twin = { path: "Ресурсы/Области", name: "Области", count: 0, children: [] };
+      const twin = { path: "Проекты/Области", name: "Области", count: 0, children: [] };
       await change(
         page,
         (u) => u.pathname === "/api/v1/folders",
         (tree) => ({
           ...tree,
           folders: tree.folders.map((f) =>
-            f.path === "Ресурсы" ? { ...f, children: [...f.children, twin] } : f,
+            f.path === "Проекты" ? { ...f, children: [...f.children, twin] } : f,
           ),
         }),
       );
@@ -65,10 +65,10 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
       await entry(t("tree.move")).waitFor();
       await shot(page, "140-folder-menu", { menu: await box(menu) });
       await entry(t("tree.move")).click();
-      await entry("Ресурсы").waitFor();
+      await entry("Проекты").waitFor();
       await shot(page, "140-folder-move", { menu: await box(menu) });
       // the tree itself sees that the name is taken: nothing is sent
-      await entry("Ресурсы").click();
+      await entry("Проекты").click();
       const refusal = page.locator(".undo-failed");
       await refusal.waitFor();
       await shot(page, "140-folder-move-taken", { refusal: await box(refusal) });

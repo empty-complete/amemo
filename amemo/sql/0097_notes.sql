@@ -14,7 +14,7 @@ CREATE TABLE note_read (
 CREATE INDEX note_read_changeset ON note_read (changeset) WHERE changeset IS NOT NULL;
 
 CREATE TABLE note_mark (
-    id        uuid PRIMARY KEY,
+    id        uuid PRIMARY KEY CHECK (id::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab]'),
     record    uuid NOT NULL REFERENCES atom (id) ON DELETE CASCADE,
     kind      text NOT NULL CHECK (kind IN ('who', 'which', 'link', 'again')),
     word      text NOT NULL DEFAULT '',                      -- as it stands in the text

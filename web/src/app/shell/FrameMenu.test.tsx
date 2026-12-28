@@ -23,6 +23,18 @@ function Menu({ rows, onClosed }: { rows: MenuRows; onClosed?: () => void }) {
   );
 }
 
+function Tabs() {
+  const [names, setNames] = useState(["Мачта", "Зима", "Кабель"]);
+  const rows = names.map((name) => ({
+    id: name,
+    label: name,
+    current: name === "Зима",
+    close: () => setNames(names.filter((n) => n !== name)),
+    run: () => {},
+  }));
+  return <Menu rows={rows} />;
+}
+
 test("a row is run after the menu is gone, a grey one is only reached, one that stays leaves the menu open", async () => {
   const user = userEvent.setup();
   const told: string[] = [];
@@ -57,17 +69,6 @@ test("a row is run after the menu is gone, a grey one is only reached, one that 
 
 test("Delete closes a row and the focus goes to its neighbour", async () => {
   const user = userEvent.setup();
-  function Tabs() {
-    const [names, setNames] = useState(["Мачта", "Зима", "Кабель"]);
-    const rows = names.map((name) => ({
-      id: name,
-      label: name,
-      current: name === "Зима",
-      close: () => setNames(names.filter((n) => n !== name)),
-      run: () => {},
-    }));
-    return <Menu rows={rows} />;
-  }
   render(<Tabs />);
   screen.getByRole("button", { name: "Открыть" }).focus();
   await user.keyboard("{Enter}");
