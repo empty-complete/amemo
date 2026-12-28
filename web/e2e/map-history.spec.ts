@@ -230,8 +230,9 @@ for (const mode of ["2D", "3D"]) {
 for (const mode of ["2D", "3D"]) {
   test(`returning from search restores the ${mode} camera and puts the keys on the map`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    await page.goto("./?f=source");
+    await page.goto("./?tag=метео");
     await expect(page.locator(".home canvas").first()).toBeVisible();
+    const mapUrl = page.url();
     if (mode === "3D") await page.getByRole("button", { name: "3D", exact: true }).click();
     await expect.poll(() => camera(page)).toHaveLength(mode === "3D" ? 6 : 3);
     await page.waitForTimeout(2500); // Sample after the normal-motion initial fit.
@@ -247,7 +248,7 @@ for (const mode of ["2D", "3D"]) {
     await page.locator(".wordmark").focus();
     await revisitBeforePaint(page, mode);
     await page.goBack();
-    await expect(page).toHaveURL(/f=source/);
+    await expect(page).toHaveURL(mapUrl);
     await expect(page.locator(".home canvas").first()).toBeVisible();
     await page.waitForTimeout(2500);
     expectSameCamera(await sample(page, "back-from-search"), before);

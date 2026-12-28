@@ -140,7 +140,7 @@ export default function Map3D(
         return (node as N).r ** 3 / POINT_RADIUS;
       })
       .nodeRelSize(2)
-      .linkOpacity(1) // Alpha comes from the link color, including dimmed and selected states.
+      .linkOpacity(1) // Alpha comes from the link color, including the selected state.
       .nodeOpacity(1)
       .nodeResolution(16)
       .onNodeClick((n: object) => live.current.onSelect((n as N).id))
@@ -254,7 +254,7 @@ export default function Map3D(
     physics.current?.setGraph(nodes.current, links, p.model.neighbours);
   }, [p.model, p.sessionKey]);
 
-  const { dim, selected, hidden, group } = p;
+  const { selected, hidden, group } = p;
   // author scope: hidden nodes stay in the layout (same coordinates as All) but are neither drawn nor picked
   useEffect(() => {
     g.current
@@ -264,22 +264,20 @@ export default function Map3D(
   useEffect(() => {
     g.current?.nodeColor((node) => {
       const { id, family } = node as N;
-      if (dim.has(id)) return colors.dimNode;
       // group member: accent colour (a sphere has no ring); positions and the camera stay as they are
       return group?.members.has(id) ? colors.groupNode : colors.fam[family];
     });
-  }, [dim, group, colors]);
+  }, [group, colors]);
 
   const linkStyle = useCallback(
     (link: LinkObject) => {
       const source = idOf(link.source);
       const target = idOf(link.target);
-      if (dim.has(source) || dim.has(target)) return "dimLink";
       if (group?.links.has(source < target ? `${source}|${target}` : `${target}|${source}`))
         return "groupLink";
       return selected && (source === selected || target === selected) ? "selectedLink" : "link";
     },
-    [dim, selected, group],
+    [selected, group],
   );
   useEffect(() => {
     g.current?.linkColor((link) => colors[linkStyle(link)]);

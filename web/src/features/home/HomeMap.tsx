@@ -14,7 +14,6 @@ import "../records/records.css";
 import { CrystalSelect } from "../crystals/CrystalSelect";
 import { rememberCrystal, sortCrystals, useCrystal } from "../crystals/choice";
 import { type MapSummary, MemoryMap, useMapGraph } from "../map/MemoryMap";
-import type { Family, Filter } from "../map/model";
 import { hasScope, type MapScope, savedScope, saveScope } from "../map/prefs";
 import type { AuthorScope } from "../map/roles";
 import { crystalShapes } from "../map/shapes";
@@ -23,9 +22,8 @@ import { SCOPE_CHOICES } from "../search/scope";
 import { placeStore } from "../write/place";
 import "./home.css";
 import { useKindVocab } from "../crystals/kindVocab";
+import { legacyMap } from "./entry";
 import { useMoleculeHighlight } from "./moleculeHighlight";
-
-const FAM: Family[] = ["source", "work", "object"];
 
 type HomeVisit = {
   key: string;
@@ -44,13 +42,11 @@ const flatFolders = (fs: Folder[], depth = 0): { path: string; name: string; dep
 
 /** Главная (разд. 5.2): всё граф базы — вход; список записей остаётся под «Все записи». */
 export function HomeMap({
-  families,
   center,
   project,
   scope = {},
   exact,
 }: {
-  families?: string;
   center?: string;
   project?: string;
   /** Фильтры обзора из адреса: теги, вид, папка. */
@@ -81,8 +77,6 @@ export function HomeMap({
   );
   // ?molecule=<id>: highlight a named group on the same map (MemoryMap narrows it to visible members)
   const group = useMoleculeHighlight();
-  const fams = useMemo(() => new Set((families?.split(",") ?? []) as Family[]), [families]);
-  const filter: Filter = useMemo(() => ({ families: fams }), [fams]);
   const kinds = useKindVocab();
   const tree = useQuery(q.folders());
   // без фильтров в адресе — последний выбор на этом устройстве
@@ -92,13 +86,13 @@ export function HomeMap({
   const library = useQuery({ ...q.folders({ crystal, author: "library" }), enabled: whole });
   // biome-ignore lint/correctness/useExhaustiveDependencies: один раз при открытии главной
   useEffect(() => {
+    if (legacyMap(router.state.location.search)) return;
     const saved = savedScope();
     if (!visit && !scoped && !center && !exact && hasScope(saved))
       navigate({ to: "/", search: (s: object) => ({ ...s, view: "map", ...saved }) as never, replace: true });
   }, []);
   const set = (
     patch: MapScope & {
-      f?: string;
       center?: string;
       author?: AuthorScope;
       crystal?: undefined;
@@ -171,7 +165,7 @@ export function HomeMap({
     )?.focus({ preventScroll: true });
   }, [graph.data, graph.isFetching, selected, visit]);
 
-  if (graph.data && graph.data.nodes.length === 0 && !center && !scoped && !crystal && !fams.size) {
+  if (graph.data && graph.data.nodes.length === 0 && !center && !scoped && !crystal) {
     return (
       <div ref={home} className="home home--empty">
         <RegionState
@@ -200,8 +194,6 @@ export function HomeMap({
     .join(" · ");
 
   const tags = scope.tag ?? [];
-  const toggleFamily = (f: Family) =>
-    set({ f: FAM.filter((x) => (x === f) !== fams.has(x)).join(",") || undefined });
   const chosen: { key: string; name: string; remove: () => void }[] = [];
   if (!center) {
     for (const tag of tags)
@@ -229,14 +221,11 @@ export function HomeMap({
       name: t(`search.scope_${authorScope}`),
       remove: () => set({ author: undefined }),
     });
-  for (const f of FAM)
-    if (fams.has(f)) chosen.push({ key: f, name: t(`home.f_${f}`), remove: () => toggleFamily(f) });
   const clearFilters = () => {
     // around a record the filters of the overview are not in force: they stay for the whole map
     if (!center) saveScope({});
     set({
       ...(center ? {} : { tag: undefined, kind: undefined, folder: undefined }),
-      f: undefined,
       author: undefined,
     });
   };
@@ -318,23 +307,6 @@ export function HomeMap({
                 {authorScope === "ai" && <option value="ai">{t("search.scope_ai")}</option>}
               </Select>
             </FilterRow>
-            <fieldset className="uifilter__group">
-              <legend>{t("home.filters")}</legend>
-              <div className="filters">
-                {FAM.map((f) => (
-                  <button
-                    key={f}
-                    type="button"
-                    className="chipbtn home__family"
-                    data-family={f}
-                    aria-pressed={fams.has(f)}
-                    onClick={() => toggleFamily(f)}
-                  >
-                    {t(`home.f_${f}`)}
-                  </button>
-                ))}
-              </div>
-            </fieldset>
           </FilterPill>
         </div>
         {chosen.length > 0 && (
@@ -354,7 +326,6 @@ export function HomeMap({
           height="100%"
           centerRef={center}
           project={project}
-          filter={filter}
           card="floating"
           depth={depth}
           onDepthChange={setDepth}

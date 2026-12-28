@@ -51,7 +51,6 @@ const node = (
 const state = (over: Partial<PaintState> = {}): PaintState => ({
   model: { neighbours: new Map() },
   selected: null,
-  dim: new Set(),
   colors: { ink: "ink", focus: "focus", fam: { source: "blue", work: "green", object: "amber" } },
   ...over,
 });

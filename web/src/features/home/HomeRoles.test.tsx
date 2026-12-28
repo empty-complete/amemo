@@ -10,7 +10,6 @@ vi.mock("../map/MapCanvas", async () => {
   return {
     default: forwardRef(function Fake(p: {
       model: MapModel;
-      dim: Set<string>;
       hidden: Set<string>;
       onSelect: (id: string) => void;
     }) {
@@ -23,7 +22,6 @@ vi.mock("../map/MapCanvas", async () => {
               <button
                 key={n.id}
                 type="button"
-                data-dim={p.dim.has(n.id) || undefined}
                 data-author={n.author}
                 onClick={() => p.onSelect(n.id)}
               >

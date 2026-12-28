@@ -3,7 +3,6 @@ import base from "../../mocks/fixtures/graph-base.json";
 import {
   arrowNeighbour,
   buildMap,
-  dimmed,
   labelOrder,
   nodeRadius,
   POINT_RADIUS,
@@ -101,15 +100,6 @@ test("records: objects are marked", () => {
   expect(e3?.r).toBeCloseTo(nodeRadius(s.neighbours.get(E3)?.size ?? 0));
   expect(s.neighbours.get(A3)?.has(E3)).toBe(true);
   expect(s.total).toBe(31);
-});
-
-test("фильтр приглушает, а не убирает", () => {
-  const s = model();
-  const d = dimmed(s, { families: new Set(["object"]) });
-  expect(d.has(A3)).toBe(true);
-  expect(d.has(E3)).toBe(false);
-  expect(s.nodes).toHaveLength(31);
-  expect(dimmed(s, { families: new Set() }).size).toBe(0);
 });
 
 test("the full overview leaves lines clear, selection and zoom reveal record titles", () => {

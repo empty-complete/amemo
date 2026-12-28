@@ -39,11 +39,9 @@ export function mapMaterialColors(colors: MapColors) {
   };
   return {
     link: rgba(colors.muted, 0.55),
-    dimLink: rgba(colors.muted, 0.1),
     selectedLink: rgba(colors.ink, 0.75),
     groupLink: rgba(colors.focus, 0.9),
     groupNode: rgba(colors.focus),
-    dimNode: rgba(colors.muted),
     fam: {
       source: rgba(colors.fam.source),
       work: rgba(colors.fam.work),

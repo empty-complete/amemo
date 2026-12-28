@@ -16,7 +16,6 @@ vi.mock("./MapCanvas", () => ({
   default: forwardRef(function Fake(
     p: {
       model: MapModel;
-      dim: Set<string>;
       selected: string | null;
       onSelect: (id: string | null) => void;
       onOpen: (id: string) => void;
@@ -38,7 +37,6 @@ vi.mock("./MapCanvas", () => ({
           <button
             key={n.id}
             type="button"
-            data-dim={p.dim.has(n.id) || undefined}
             aria-pressed={p.selected === n.id}
             onClick={() => p.onSelect(n.id)}
             onDoubleClick={() => p.onOpen(n.id)}
@@ -150,13 +148,6 @@ test("клавиши: стрелка выбирает, Enter открывает,
   expect(screen.queryByRole("region", { name: "Выбранная запись" })).not.toBeInTheDocument();
   await user.keyboard("{ArrowRight}{Enter}");
   expect(decodeURIComponent(router.state.location.pathname)).toBe(`/atom/${A3}`);
-});
-
-test("фильтр приглушает, а не убирает", async () => {
-  await renderWithApp(<MemoryMap height={440} filter={{ families: new Set(["object"]) }} />, "/");
-  const a3 = await screen.findByRole("button", { name: "Погрешность влажности В-2: ±2 %" });
-  expect(a3).toHaveAttribute("data-dim", "true");
-  expect(screen.getByRole("button", { name: "Датчик влажности В-2" })).not.toHaveAttribute("data-dim");
 });
 
 test("событие «запись создана» добавляет атом и выбирает его", async () => {

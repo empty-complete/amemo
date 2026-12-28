@@ -780,24 +780,6 @@ input[type="number"]::-webkit-outer-spin-button {
   outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
-.uifilter__group {
-  display: grid;
-  gap: var(--s-2xs);
-  margin: 0;
-  padding: 0;
-  border: 0;
-  font-size: var(--t-label);
-}
-.uifilter__group legend {
-  padding: 0;
-  margin-bottom: var(--s-2xs);
-  color: var(--muted);
-}
-.uifilter__group .filters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-2xs);
-}
 .uifilter__row > *,
 .uifilter__row .suggest__wrap,
 .uifilter__row .refs__box {
@@ -812,7 +794,7 @@ input[type="number"]::-webkit-outer-spin-button {
   left: auto;
 }
 @media (max-width: 40rem) {
-  .modal__in :is(.uifilter__row, .uifilter__group) :is(.uisel__field, .fld, .chipbtn) {
+  .modal__in .uifilter__row :is(.uisel__field, .fld, .chipbtn) {
     height: 2.75rem;
   }
 }

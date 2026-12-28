@@ -1,4 +1,4 @@
-// Модель карты: чистые функции без DOM — атомы, соседи, приглушение, подписи без наложений, переход стрелками.
+// Модель карты: чистые функции без DOM — записи, соседи, подписи без наложений, переход стрелками.
 import type { components } from "../../api/schema";
 
 type Graph = components["schemas"]["GraphResult"];
@@ -91,17 +91,6 @@ export function buildMap(g: Graph): MapModel {
     total: g.total ?? nodes.length,
     truncated: g.truncated,
   };
-}
-
-export interface Filter {
-  families: Set<Family>;
-}
-
-/** Какие атомы приглушить: фильтр не убирает, а гасит (разд. 5.2). Пустой набор семей — все. */
-export function dimmed(model: MapModel, f: Filter): Set<string> {
-  const out = new Set<string>();
-  if (f.families.size) for (const s of model.nodes) if (!f.families.has(s.family)) out.add(s.id);
-  return out;
 }
 
 /** At overview scale only the focus is labelled. Close zoom also reveals ordinary notes. */

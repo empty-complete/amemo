@@ -69,23 +69,6 @@
   color: var(--map-muted);
   font-size: var(--t-label);
 }
-/* what to highlight: each family with the colour it has on the map */
-.home__family::before {
-  content: "";
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--dot, transparent);
-}
-[data-family="source"] {
-  --dot: var(--fam-source);
-}
-[data-family="work"] {
-  --dot: var(--fam-work);
-}
-[data-family="object"] {
-  --dot: var(--fam-object);
-}
 .home__card {
   position: absolute;
   top: var(--s-md);
