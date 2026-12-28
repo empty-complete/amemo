@@ -10,7 +10,7 @@ import { KindChip } from "../../ui/KindChip";
 import { pickText } from "../../ui/lang";
 import { summaryOf, textOf } from "../../ui/textOf";
 import { useKindVocab } from "../crystals/kindVocab";
-import { kindLabel, recordPath } from "../records/RecordList";
+import { kindLabel, recordPath } from "../records/RecordLinks";
 import { MapVersionLine } from "../versions/marks";
 import type { MapModel, MapNode } from "./model";
 import { RoleBlock } from "./RoleBlock";
@@ -52,7 +52,7 @@ export function MapCard({
           <time
             className="muted mapcard__meta"
             dateTime={rec.data.recorded_at}
-            title={t("map.revision_date")}
+            data-tip={t("map.revision_date")}
           >
             {formatDate(rec.data.recorded_at, i18n.language)}
           </time>

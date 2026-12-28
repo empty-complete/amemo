@@ -19,7 +19,7 @@ export function RecChip({ rec }: { rec: Rec }) {
       className="recchip"
       data-recommend={rec.recommend}
       data-sure={rec.sure || undefined}
-      title={`${what} · ${sure}: ${rec.reason}`}
+      data-tip={`${what} · ${sure}: ${rec.reason}`}
     >
       <Icon name="crystal" size={12} />
       <span className="sr-only">{t("review.rec_title")}: </span>

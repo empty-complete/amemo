@@ -196,7 +196,7 @@ function CrystalList() {
               <div className="cryrow">
                 <span className="cryrow__main">
                   <Icon name="crystal" />
-                  <span className="cryrow__name" title={c.name}>
+                  <span className="cryrow__name" data-tip="">
                     {c.name}
                   </span>
                   {/* a badge goes when the crystal's own name already says it («Основной», «От агентов») */}

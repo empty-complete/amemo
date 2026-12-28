@@ -214,7 +214,7 @@ export function ChipField({
   };
   const item = (o: ChipOption) => (
     <ListBoxItem key={o.id} id={o.id} textValue={o.text} className="crymenu__item">
-      <span className="crymenu__name" title={o.hint ?? o.text} data-quiet={o.count === 0 || undefined}>
+      <span className="crymenu__name" data-tip={o.hint ?? ""} data-quiet={o.count === 0 || undefined}>
         {o.text}
         {o.note && <span className="chipfield__note"> · {o.note}</span>}
       </span>
@@ -272,7 +272,7 @@ export function ChipField({
             <Tag key={id} id={id} textValue={nameOf(id)} className="chipfield__chip">
               {({ allowsRemoving }) => (
                 <>
-                  <span className="chipfield__text" title={names.get(id)?.hint ?? nameOf(id)}>
+                  <span className="chipfield__text" data-tip={names.get(id)?.hint ?? ""}>
                     {nameOf(id)}
                   </span>
                   {allowsRemoving && (

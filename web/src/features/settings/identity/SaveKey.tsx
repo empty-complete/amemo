@@ -2,7 +2,7 @@
 // password from «Ещё раз». Cancel of the save window changes nothing: the key stays «не сохранён». A saved key has no
 // fields: «Сохранить» gives the same file again (spec 2026-12-24-amemo-person-keys-design, «Окно «Сохранить ключ»»).
 import { Button } from "@heroui/react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../../api/client";
 import { ApiError } from "../../../api/errors";
@@ -31,6 +31,7 @@ export function SaveKey({
   onSaved: (next: Identity | null, line: string) => void;
 }) {
   const { t } = useTranslation();
+  const field = useId();
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
   const [failure, setFailure] = useState("");
@@ -89,12 +90,13 @@ export function SaveKey({
             void save();
           }}
         >
-          <label>
-            <span className="settings__label">
-              {t("identity.password")}
-              <InfoTip>{t("identity.forgotten")}</InfoTip>
-            </span>
+          <div className="keydlg__line">
+            <label htmlFor={field}>{t("identity.password")}</label>
+            <InfoTip>{t("identity.forgotten")}</InfoTip>
+          </div>
+          <div className="keydlg__field">
             <input
+              id={field}
               className="fld"
               type="password"
               autoComplete="new-password"
@@ -112,7 +114,7 @@ export function SaveKey({
                 {tooShort}
               </span>
             )}
-          </label>
+          </div>
           <label>
             {t("identity.again")}
             <input

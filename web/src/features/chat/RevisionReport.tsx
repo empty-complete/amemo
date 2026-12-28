@@ -116,7 +116,7 @@ function RevisionFinding({
             to="/"
             search={{ view: "map", atoms }}
             aria-label={t("dialogue.revision_graph")}
-            title={t("dialogue.revision_graph")}
+            data-tip={t("dialogue.revision_graph")}
           >
             <Icon name="mapNodes" />
           </Link>

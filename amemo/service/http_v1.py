@@ -267,6 +267,16 @@ def _journal(request: Request, result: dict, query: str, started: float) -> None
                    duration_ms=(time.monotonic() - started) * 1000, retrieval_id=result["retrieval_id"])
 
 
+def _row_questions(request: Request, conn, result: dict) -> None:
+    """«Есть вопрос» у записи в списке и в поиске видит только человек."""
+    if not request.state.agent.startswith("person:"):
+        return
+    ids = [uuid.UUID(item["ref"].split(":", 1)[1]) for item in result["items"]]
+    asking = marks.asking(conn, ids)
+    result["items"] = [{**item, "asks": True} if ref in asking else item
+                       for item, ref in zip(result["items"], ids, strict=True)]
+
+
 def search(request: Request) -> JSONResponse:
     started, q = time.monotonic(), _q(request, "q")
     quiet = request.query_params.get("quiet") == "1"
@@ -279,6 +289,7 @@ def search(request: Request) -> JSONResponse:
                             since=_q(request, "since"), quiet=quiet,
                             coverage=request.query_params.get("coverage") == "1")
         _people_names(request, conn, [(hit.get("credit") or {}).get("person") for hit in result["items"]])
+        _row_questions(request, conn, result)
     if not quiet:                       # quiet=1 (net-9): no retrieval row, no line of the query journal
         _journal(request, result, q, started)
     return JSONResponse(result, headers=_deprecated(request))
@@ -342,10 +353,7 @@ def list_records(request: Request) -> JSONResponse:
     with connection(request) as conn:
         result = api.record_list(conn, **_list_filters(request))
         _people_names(request, conn, [(item.get("credit") or {}).get("person") for item in result.get("items") or []])
-        if request.state.agent.startswith("person:"):        # «есть вопрос»: Catalyst asks the person at this record
-            asking = marks.asking(conn, [uuid.UUID(item["ref"].split(":", 1)[1]) for item in result["items"]])
-            result["items"] = [{**item, "asks": True} if uuid.UUID(item["ref"].split(":", 1)[1]) in asking else item
-                               for item in result["items"]]
+        _row_questions(request, conn, result)
         return JSONResponse(result, headers=_deprecated(request))
 
 

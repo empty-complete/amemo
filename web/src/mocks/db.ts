@@ -24,6 +24,7 @@ type Grant = components["schemas"]["CloudGrant"];
 type Row<T> = T extends unknown ? Omit<T, "folder"> & { folder: string | null } : never;
 type Summary = Row<(typeof recordsFx.items)[number]> & {
   merged?: boolean;
+  asks?: boolean;
   credit?: components["schemas"]["RevisionCredit"];
 };
 type View = (typeof viewsFx)[keyof typeof viewsFx];

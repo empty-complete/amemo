@@ -84,7 +84,7 @@ export function AuthorMark({ agent, lang = "ru" }: { agent: string | null | unde
         className="provmark provmark--inline provmark--catalyst"
         data-size="20"
         data-provider="catalyst"
-        title={agentName(agent, lang)}
+        data-tip={agentName(agent, lang)}
         aria-hidden="true"
       >
         <Icon name="crystal" size={14} />

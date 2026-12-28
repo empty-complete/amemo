@@ -120,7 +120,7 @@ test("N where a crystal is only looked at writes where the field says, and the e
   await waitFor(() => expect(router.state.location.search).toMatchObject({ crystal: WORK }));
   await userEvent.keyboard("n");
   const crumbs = within(await screen.findByRole("navigation", { name: "Куда ляжет новая заметка" }));
-  expect(crumbs.getByTitle("Дом")).toBeVisible();
+  expect(crumbs.getByText("Дом")).toBeVisible();
   expect(await written()).toBe(HOME);
 });
 
@@ -152,7 +152,7 @@ test.each([
 ])("a record begun at another one %s", async (_name, home, named, goes) => {
   connectTeam({ role: "reader" });
   const { crumbs } = await besideSensor(home);
-  expect(await crumbs.findByTitle(named)).toBeVisible();
+  expect(await crumbs.findByText(named)).toBeVisible();
   expect(await written()).toBe(goes);
 });
 
@@ -161,7 +161,7 @@ test("the form of a deviation opens for the crystal the editor names", async () 
   if (!form) throw new Error("no sample forms");
   db.templates.push({ ...form, code: "deviation", label: { ru: "отклонение", en: "deviation" } });
   const { router, crumbs } = await besideSensor(WORK);
-  expect(await crumbs.findByTitle("Работа")).toBeVisible();
+  expect(await crumbs.findByText("Работа")).toBeVisible();
   await userEvent.click(await screen.findByRole("button", { name: "Вид: Заметка. Сменить" }));
   await userEvent.click(await screen.findByRole("button", { name: "Отклонение" }));
   await waitFor(() =>

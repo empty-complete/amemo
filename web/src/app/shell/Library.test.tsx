@@ -309,6 +309,12 @@ test("заметки в дереве выбирают отметкой и про
   const dlg = await screen.findByRole("dialog", { name: "Поделиться заметками" });
   expect(within(dlg).getByText(/^В подборке 2 записи/)).toBeInTheDocument();
   expect(within(dlg).getByRole("checkbox", { name: "Приложить файлы" })).not.toBeChecked();
+  const leave = holdLeaving();
+  await user.keyboard("{Escape}");
+  expect(dlg.closest(".modal-overlay")).toHaveAttribute("inert");
+  expect(lb).toHaveFocus();
+  await leave.done();
+  expect(dlg).not.toBeInTheDocument();
 });
 
 test("Shift выбирает диапазон от прошлой выбранной, без Ctrl — заменяет выбор", async () => {

@@ -285,7 +285,7 @@ test("the figure opens a window first, even when the agent is not connected", as
   expect(button).toHaveTextContent("Not connected");
   await user.click(button);
   expect(screen.getByTestId("settings")).toBeEmptyDOMElement();
-  await user.click(await screen.findByRole("button", { name: "Connect" }));
+  await user.click(await screen.findByRole("button", { name: "Sign in" }));
   expect(screen.getByTestId("settings")).toHaveTextContent("keeper");
 });
 
@@ -319,7 +319,7 @@ test.each(["signed_in", "api_key"])("a sign-in window can be reopened and refres
     }),
   );
   const { bar: footer } = await bar();
-  await user.click(await within(footer).findByText("Sign-in needed"));
+  await user.click(await within(footer).findByRole("button", { name: "Catalyst: Not connected" }));
   const win = within(await screen.findByRole("dialog"));
   const button = win.getByRole("button", { name: "Sign in" });
   await user.click(button);
@@ -354,10 +354,10 @@ test("a refused stored login needs a new sign-in, including after a refused retr
   );
   try {
     const { bar: footer } = await bar();
-    await user.click(await within(footer).findByText("Sign-in needed"));
+    await user.click(await within(footer).findByRole("button", { name: "Catalyst: Not connected" }));
     const win = within(await screen.findByRole("dialog"));
     await win.findByRole("button", { name: /Model/ });
-    expect(win.getByText("Claude asks you to sign in")).toBeVisible();
+    expect(win.getByText("Not connected")).toBeVisible();
     const signIn = win.getByRole("button", { name: "Sign in" });
     await user.click(signIn);
     await waitFor(() => expect(refreshed).toHaveBeenCalledOnce());
@@ -433,7 +433,7 @@ test("signing in outside the bar also clears a refusal after a signed-out readin
     ],
   });
   client.setQueryData(["chat-providers"], providers("signed_out"));
-  await user.click(await within(footer).findByText("Sign-in needed"));
+  await user.click(await within(footer).findByRole("button", { name: "Catalyst: Not connected" }));
   const win = within(await screen.findByRole("dialog"));
   await win.findByRole("button", { name: "Sign in" });
   act(() => {
@@ -548,6 +548,7 @@ test("one limits button, one fullest window and model, pale figures after a fail
   await user.click(refresh);
   try {
     expect(refresh).toHaveAttribute("data-busy");
+    expect(win.getByText(/^Loading/, { selector: '[role="status"]' })).toBeInTheDocument();
     expect(win.getAllByText(/resets in/)).not.toHaveLength(0);
   } finally {
     release();
@@ -772,6 +773,7 @@ test("the browser waits for the install result before saying Done", async () => 
   await waitFor(() => expect(client.getQueryData(["updates"])).toMatchObject({ state: "installing" }));
   expect(button).toHaveAttribute("data-busy");
   expect(button).toHaveTextContent("Update");
+  expect(win.getByText("Working", { selector: '[role="status"]' })).toBeInTheDocument();
   await win.findByRole("button", { name: "Done" }, { timeout: 4_000 });
   expect(button).not.toHaveAttribute("data-busy");
   expect(button).toHaveFocus();

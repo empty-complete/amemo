@@ -2,7 +2,7 @@
 // Выделение мышью — цитата для «+ Источник».
 import { Button } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
@@ -41,11 +41,22 @@ export function SelectQuote({
 }
 
 /** Файл Markdown — отрисованным, как тело записи (без HTML, формулы KaTeX); цитата подсвечена. */
-export function MarkdownView({ id, version, quotes }: { id: string; version: number; quotes: string[] }) {
+export function MarkdownView({
+  id,
+  version,
+  quotes,
+  hint,
+}: {
+  id: string;
+  version: number;
+  quotes: string[];
+  hint?: ReactNode;
+}) {
   const { t, i18n } = useTranslation();
   const text = useQuery(q.objectText(id, version));
   const box = useRef<HTMLDivElement>(null);
   const src = (text.data?.pages ?? []).join("\n\n");
+  const [selectable, setSelectable] = useState("");
   const key = quotes.join("\n");
   // biome-ignore lint/correctness/useExhaustiveDependencies: quotes — по содержимому (key), язык — слова выносок
   useEffect(() => {
@@ -55,6 +66,7 @@ export function MarkdownView({ id, version, quotes }: { id: string; version: num
     renderMarkdown(src, () => "#", false).then((frag) => {
       if (!live || !box.current) return;
       box.current.replaceChildren(frag);
+      setSelectable(box.current.textContent?.trim() ? src : "");
       end = reachWide(box.current);
       const first = quotes.map((x) => (box.current ? markQuote(box.current, x) : null)).find(Boolean);
       // цитата в свёрнутой выноске раскрывает её
@@ -70,7 +82,12 @@ export function MarkdownView({ id, version, quotes }: { id: string; version: num
   if (text.isPending) return <RegionState state="loading" />;
   if (text.isError) return <RegionState state="error" message={errorText(text.error, t("region.offline"))} />;
   if (!src.trim()) return <p className="muted">{t("source.no_preview")}</p>;
-  return <div ref={box} className="prose mdfile" />;
+  return (
+    <>
+      {selectable === src && hint}
+      <div ref={box} className="prose mdfile" />
+    </>
+  );
 }
 
 /** Презентация — по слайду: стрелки листают, текст слайда абзацами; выделение — цитата. */
@@ -79,6 +96,7 @@ export function SlidesView({
   version,
   slide,
   onSlide,
+  hint,
   quotes,
   onSelectText,
 }: {
@@ -86,6 +104,7 @@ export function SlidesView({
   version: number;
   slide: number;
   onSlide: (n: number) => void;
+  hint?: ReactNode;
   quotes: string[];
   onSelectText?: (text: string) => void;
 }) {
@@ -124,6 +143,7 @@ export function SlidesView({
           id={id}
           version={version}
           page={n}
+          hint={hint}
           quotes={quotes}
           onSelectText={onSelectText ? (s) => onSelectText(s) : undefined}
         />

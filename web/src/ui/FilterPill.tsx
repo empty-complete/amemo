@@ -108,7 +108,7 @@ export function FilterChip({ children, onRemove }: { children: string; onRemove:
   const { t } = useTranslation();
   return (
     <span className="uifilter__chip">
-      <span title={children}>{children}</span>
+      <span data-tip="">{children}</span>
       <button type="button" aria-label={t("filters.remove", { name: children })} onClick={onRemove}>
         <Icon name="cross" size={12} />
       </button>

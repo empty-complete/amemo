@@ -156,7 +156,7 @@ export function ResourceSettings({ scope, usage }: { scope: unknown[]; usage?: b
                               type="button"
                               className="chat-textbtn"
                               aria-label={t("keeper.resource_order_up", { name })}
-                              title={t("keeper.resource_order_up", { name })}
+                              data-tip={t("keeper.resource_order_up", { name })}
                               aria-disabled={save.isPending}
                               onClick={() => {
                                 if (save.isPending) return;

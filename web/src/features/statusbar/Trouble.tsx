@@ -285,6 +285,9 @@ export function Trouble({ place, local }: { place: Place; local: boolean }) {
                   {(busy || done) && <Icon name={done ? "check" : "refresh"} />}
                   {done ? t("statusbar.done") : row.deed}
                 </Button>
+                <span className="sr-only" role="status">
+                  {busy && t("statusbar.working")}
+                </span>
                 {aside && (
                   <Button size="sm" variant="outline" onPress={aside.onPress}>
                     {aside.label}

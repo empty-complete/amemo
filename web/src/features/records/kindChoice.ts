@@ -1,6 +1,6 @@
 import type { components } from "../../api/schema";
 import { pickText } from "../../ui/lang";
-import { kindLabel } from "./RecordList";
+import { kindLabel } from "./RecordLinks";
 
 type Vocab = components["schemas"]["VocabEntry"][];
 

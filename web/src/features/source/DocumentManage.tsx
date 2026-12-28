@@ -69,9 +69,15 @@ function Connections({ doc, owner }: { doc: Doc; owner: string }) {
             return (
               a &&
               b && (
-                <line key={JSON.stringify(e)} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="currentColor">
-                  <title>{e.rel}</title>
-                </line>
+                <line
+                  key={JSON.stringify(e)}
+                  x1={a.x}
+                  y1={a.y}
+                  x2={b.x}
+                  y2={b.y}
+                  stroke="currentColor"
+                  data-tip={e.rel}
+                />
               )
             );
           })}
@@ -79,9 +85,15 @@ function Connections({ doc, owner }: { doc: Doc; owner: string }) {
             const point = points.get("atm:" + n.id);
             return (
               point && (
-                <circle key={n.id} data-atom={n.id} cx={point.x} cy={point.y} r={8} fill="currentColor">
-                  <title>{n.label}</title>
-                </circle>
+                <circle
+                  key={n.id}
+                  data-atom={n.id}
+                  cx={point.x}
+                  cy={point.y}
+                  r={8}
+                  fill="currentColor"
+                  data-tip={n.label}
+                />
               )
             );
           })}

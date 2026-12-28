@@ -1,5 +1,6 @@
 import { ApiError, errorText } from "../../api/errors";
 import { i18n } from "../../app/i18n";
+import "./file-i18n/FileTexts";
 import "./i18n/load";
 
 export function chatError(error: unknown, size = 20) {

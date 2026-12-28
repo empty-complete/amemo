@@ -19,7 +19,7 @@ test("each number is a link with a glossary word and a hover sentence; the dead 
   await screen.findByText("Records");
   expect(screen.queryByText(/Entities/)).toBeNull();
   const review = screen.getByText("Wait for review").closest("div") as HTMLElement;
-  expect(review).toHaveAttribute("title", "Records and edits that a person must check.");
+  expect(review).toHaveAttribute("data-tip", "Records and edits that a person must check.");
   expect(within(review).getByRole("link", { name: "12" })).toHaveAttribute("href", "/review");
   expect(screen.getByRole("link", { name: "1,155" })).toHaveAttribute("href", "/records");
   expect(screen.getByRole("button", { name: "7" })).toBeInTheDocument();

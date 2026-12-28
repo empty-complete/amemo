@@ -3,7 +3,6 @@ import { createRootRoute, Outlet, useRouter, useRouterState } from "@tanstack/re
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../api/queries";
-import { Hints } from "../app/shell/Hint";
 import { menuStore, useMenuOpen } from "../app/shell/menu";
 import { Sidebar } from "../app/shell/Sidebar";
 import { SignIn } from "../app/shell/SignIn";
@@ -214,7 +213,6 @@ function Shell() {
       </div>
       <StatusBar onChat={openChat} />
       <UndoToasts />
-      <Hints />
       <SettingsLazy />
       <FindLazy />
       {/* inside the router: the summary of the connect dialog holds router links */}

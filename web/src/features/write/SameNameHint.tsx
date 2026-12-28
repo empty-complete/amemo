@@ -9,7 +9,7 @@ import { dup } from "../../api/queries/duplicates";
 import { FirstLine } from "../../ui/FirstLine";
 import { Icon } from "../../ui/icons";
 import { useKindVocab } from "../crystals/kindVocab";
-import { recordPath } from "../records/RecordList";
+import { recordPath } from "../records/RecordLinks";
 
 const WAIT = 300; // мс после ввода: запрос не идёт на каждую букву
 

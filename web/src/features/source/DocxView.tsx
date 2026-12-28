@@ -12,15 +12,17 @@ export default function DocxView({
   url,
   quotes,
   fallback,
+  hint,
 }: {
   url: string;
   quotes: string[];
   /** Что показать, если файл не отрисовался: извлечённый текст. */
   fallback: ReactNode;
+  hint?: ReactNode;
 }) {
   const { t } = useTranslation();
   const box = useRef<HTMLDivElement>(null);
-  const [state, setState] = useState<"loading" | "ok" | "failed">("loading");
+  const [state, setState] = useState<"loading" | "ok" | "image" | "failed">("loading");
   const key = quotes.join("\n");
   // biome-ignore lint/correctness/useExhaustiveDependencies: quotes — по содержимому (key)
   useEffect(() => {
@@ -42,7 +44,7 @@ export default function DocxView({
           experimental: false,
         });
         if (!alive || !box.current) return;
-        setState("ok");
+        setState(box.current.innerText?.trim() ? "ok" : "image");
         const first = quotes.map((q) => (box.current ? markQuote(box.current, q) : null)).find(Boolean);
         scrollWithin(first ?? null);
       } catch {
@@ -56,6 +58,7 @@ export default function DocxView({
   if (state === "failed") return <>{fallback}</>;
   return (
     <div className="docxview">
+      {state === "ok" && hint}
       {state === "loading" && <RegionState state="loading" />}
       <div ref={box} className="docxview__doc" aria-label={t("source.docx")} role="document" />
     </div>

@@ -9,7 +9,7 @@ export function KindChip({ kind, label }: { kind: string; label: string }) {
   const { t } = useTranslation();
   const family: Family = useFamily()(kind);
   return (
-    <span className="kind" data-family={family} title={t(`family.${family}`)}>
+    <span className="kind" data-family={family} data-tip={t(`family.${family}`)}>
       {label}
     </span>
   );

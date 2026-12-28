@@ -11,7 +11,7 @@ import { formatDate } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
 import { NamedText } from "../record/RecordText";
-import { recordPath } from "../records/RecordList";
+import { recordPath } from "../records/RecordLinks";
 import { type TextStyle, textAttributes } from "../text/textStyle";
 import { AnswerQuestion } from "./AnswerQuestion";
 import "./parts.css";

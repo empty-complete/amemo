@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "../styles/app.css";
 import "./setup.css";
+import { Hints } from "../app/shell/Hint";
 import { watchMove } from "../ui/motion/effects";
 import { bridge } from "./bridge";
 import { setupI18n } from "./i18n";
@@ -27,6 +28,7 @@ async function boot() {
             <Wizard bridge={b} defaults={defaults} />
           </UpdateGate>
         )}
+        <Hints />
       </StrictMode>,
     );
 }

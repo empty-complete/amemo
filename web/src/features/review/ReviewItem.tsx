@@ -17,7 +17,7 @@ import { MemoryMap } from "../map/MemoryMap";
 import { type Content, RecordContent } from "../record/Content";
 import { Properties } from "../record/Properties";
 import { RecordText } from "../record/RecordText";
-import { kindLabel, recordPath } from "../records/RecordList";
+import { kindLabel, recordPath } from "../records/RecordLinks";
 import { SourcePanel } from "../source/SourcePanel";
 import { ProposalPane } from "../versions/lazy";
 import { DiffFields } from "./DiffFields";

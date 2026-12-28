@@ -344,7 +344,7 @@ export function DictationButton({
       </span>
       {phase !== "idle" && (
         <span className="dictation__status">
-          <span role="status" title={phase === "failed" ? t(`speech.errors.${notice}`) : undefined}>
+          <span role="status" data-tip={phase === "failed" ? t(`speech.errors.${notice}`) : undefined}>
             {t(`speech.status_${phase}`)}
           </span>
           {phase === "failed" && (

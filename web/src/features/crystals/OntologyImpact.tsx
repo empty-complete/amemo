@@ -13,7 +13,7 @@ export function Fingerprint({ value }: { value: string }) {
   const { copy, message } = useCopy(t("ontology.copy_failed"));
   return (
     <span className="ontology-print">
-      <code title={value}>{value.slice(0, 8)}</code>
+      <code data-tip={value}>{value.slice(0, 8)}</code>
       <IconButton
         icon="copy"
         label={t("ontology.copy")}

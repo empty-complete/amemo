@@ -32,7 +32,7 @@ function RunReview() {
     <button
       type="button"
       className="chat-textbtn"
-      title={t("chat.counts.run_review_hint")}
+      data-tip={t("chat.counts.run_review_hint")}
       disabled={act.run.isPending || s.state === "running" || s.paused}
       onClick={() => act.run.mutate()}
     >
@@ -52,7 +52,7 @@ export function StatsCard({ stats }: { stats: Stats }) {
           const hint = t(`chat.counts.${field}_hint`);
           const target = field === "pending_proposals" ? null : TARGET[field];
           return (
-            <div key={field} title={hint}>
+            <div key={field} data-tip={hint}>
               <dt>
                 {t(`chat.counts.${field}`)}
                 <span className="sr-only"> — {hint}</span>

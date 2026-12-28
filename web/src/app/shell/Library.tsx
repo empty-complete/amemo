@@ -5,8 +5,10 @@ import {
   createContext,
   type HTMLAttributes,
   type KeyboardEvent,
+  lazy,
   type MouseEvent,
   type RefObject,
+  Suspense,
   useContext,
   useEffect,
   useRef,
@@ -18,21 +20,19 @@ import { useAuthNeeded } from "../../api/auth";
 import { folderApi } from "../../api/folders";
 import { q, type TreeAuthor } from "../../api/queries";
 import type { components } from "../../api/schema";
-import { ExportForm } from "../../features/bundles/ExportForm";
 import { type Crystal, rememberCrystal, useCrystal } from "../../features/crystals/choice";
 import { DraftsEntry } from "../../features/drafts/DraftsEntry";
-import { recordPath } from "../../features/records/RecordList";
+import { recordPath } from "../../features/record/ref";
 import { useReferenceWindow } from "../../features/references/open";
 import { useOff } from "../../features/team/off";
 import { type LinkState, LOOK, linkState } from "../../features/team/state";
 import { stateText } from "../../features/team/words";
-import { MoveDialog } from "../../features/write/MoveDialog";
 import { useMoveRecord, useMoveRecords } from "../../features/write/move";
 import { failed } from "../../features/write/submitQueue";
 import { Icon, type IconName } from "../../ui/icons";
+import { Leaving } from "../../ui/Leaving";
 import { MOD_KEY } from "../../ui/platform";
 import { useFamily } from "../../ui/useFamily";
-import { Window } from "../../ui/Window";
 import { recordMark } from "../tabs/names";
 import { linkBeside } from "../tabs/openBeside";
 import { asksMenu, atButton, FrameMenu, type MenuPlace, type MenuRows, underRow } from "./FrameMenu";
@@ -52,6 +52,8 @@ import {
 import { menuStore } from "./menu";
 import { sidebarStore } from "./sidebarRail";
 import { widthNow } from "./width";
+
+const TreeDialogs = lazy(() => import("./TreeDialogs"));
 
 type Folder = components["schemas"]["Folder"];
 type Summary = components["schemas"]["RecordSummary"];
@@ -355,37 +357,6 @@ function TreeRecords({ folder, depth, ask }: { folder: string; depth: number; as
         </li>
       )}
     </ul>
-  );
-}
-
-/** Окна для записей дерева: поделиться (подборка с исходными файлами) и перенести в папку. */
-function TreeDialogs({
-  sharing,
-  moving,
-  onClose,
-}: {
-  sharing: string[] | null;
-  moving: string[] | null;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
-  const moveMany = useMoveRecords();
-  return (
-    <>
-      <Window title={t("tree.share_title")} isOpen={sharing != null} onOpenChange={(o) => !o && onClose()}>
-        <p className="muted">{t("tree.share_hint")}</p>
-        {sharing && <ExportForm refs={sharing} share />}
-      </Window>
-      <MoveDialog
-        current={null}
-        open={moving != null}
-        onClose={onClose}
-        onMove={(to, name) => {
-          if (moving) moveMany(moving, to, t("folders.moved_many", { count: moving.length, to: name }));
-          treePick.clear();
-        }}
-      />
-    </>
   );
 }
 
@@ -921,14 +892,20 @@ export function Library() {
         onClose={() => setMenu(null)}
         className={of?.on === "library" ? "fmenu--rows" : undefined}
       />
-      <TreeDialogs
-        sharing={sharing}
-        moving={moving}
-        onClose={() => {
-          setSharing(null);
-          setMoving(null);
-        }}
-      />
+      <Suspense fallback={null}>
+        <Leaving>
+          {(sharing || moving) && (
+            <TreeDialogs
+              sharing={sharing}
+              moving={moving}
+              onClose={() => {
+                setSharing(null);
+                setMoving(null);
+              }}
+            />
+          )}
+        </Leaving>
+      </Suspense>
       {references.window}
     </section>
   );

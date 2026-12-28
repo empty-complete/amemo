@@ -772,6 +772,9 @@ body:has(.editor__foot--stick) .undo-stack {
   display: grid;
   gap: var(--s-sm);
 }
+.pick__hint {
+  user-select: none;
+}
 .pick__preview {
   max-height: 52dvh;
   overflow: auto;

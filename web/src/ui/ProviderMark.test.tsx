@@ -32,7 +32,7 @@ test("the provider of a model author comes from the agent name; otherwise no mar
   expect(container.querySelector(".provmark[data-provider='claude'][data-size='20']")).not.toBeNull();
   const { container: keeper } = render(<AuthorMark agent="model:keeper" />);
   const mark = keeper.querySelector(".provmark[data-provider='catalyst']");
-  expect(mark?.getAttribute("title")).toBe("Каталист");
+  expect(mark?.getAttribute("data-tip")).toBe("Каталист");
   const { container: none } = render(<AuthorMark agent="person:ann" />);
   expect(none.innerHTML).toBe("");
 });

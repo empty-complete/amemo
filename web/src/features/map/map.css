@@ -52,11 +52,22 @@
   font-size: var(--t-label);
   text-align: center;
 }
-.memory-map__bar {
+.memory-map__tools {
   position: absolute;
-  top: var(--s-xs);
-  right: var(--s-xs);
+  inset: var(--s-xs) var(--s-xs) auto var(--s-md);
   display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+  gap: var(--s-sm);
+  pointer-events: none;
+}
+.memory-map__bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 100%;
+  pointer-events: auto;
   align-items: center;
   gap: var(--s-3xs);
   padding: var(--s-3xs);
@@ -208,15 +219,12 @@
 
 /* legend of crystal shapes (K-09): top left of the map stage; on a phone, bottom left */
 .crylegend {
-  position: absolute;
-  z-index: 2;
-  top: 17px;
-  left: var(--s-md);
   display: flex;
+  flex: 1;
   flex-wrap: wrap;
+  min-width: 0;
   gap: var(--s-2xs) var(--s-md);
-  max-width: calc(100% - 2 * var(--s-md));
-  margin: 0;
+  margin: var(--s-sm) 0 0;
   padding: 0;
   list-style: none;
   color: var(--muted);
@@ -229,9 +237,11 @@
   align-items: center;
   gap: var(--s-2xs);
   min-width: 0;
-  max-width: 200px;
+  max-width: min(100%, 12.5rem);
 }
 .crylegend li span {
+  min-width: 0;
+  pointer-events: auto;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -241,8 +251,16 @@
   fill: var(--muted);
 }
 @media (max-width: 40rem) {
+  .memory-map__tools {
+    display: contents;
+  }
+  .memory-map__bar {
+    position: absolute;
+    top: var(--s-xs);
+    right: var(--s-xs);
+  }
   .crylegend {
-    top: auto;
-    bottom: var(--s-sm);
+    position: absolute;
+    inset: auto var(--s-md) var(--s-sm);
   }
 }

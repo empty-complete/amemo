@@ -30,7 +30,7 @@ const open = (url: string) => {
 /** Сколько страниц вокруг видимой держать нарисованными; дальше — только место под страницу. */
 const KEEP = 1600;
 
-type Mark = (found: HTMLElement | null) => void;
+type Mark = (found: HTMLElement | null, selectable: boolean) => void;
 
 /** Одна страница: место нужной высоты сразу, холст и слой текста — когда страница рядом с видимой областью. */
 function Sheet({
@@ -115,10 +115,10 @@ function Sheet({
         const r = findQuote(strs, q);
         if (r) first ??= markRange(els, r.start, r.end);
       }
-      done(first);
+      done(first, strs.some((s) => !!s.trim()));
     })().catch((e: unknown) => {
       if (cancelled || (e as { name?: string })?.name === "RenderingCancelledException") return;
-      live.current.onMarked?.(null);
+      live.current.onMarked?.(null, false);
     });
     return () => {
       cancelled = true;
@@ -143,6 +143,7 @@ export default function PdfPage({
   page,
   quotes,
   onSelectText,
+  hint,
   onQuote,
   tools,
 }: {
@@ -152,6 +153,7 @@ export default function PdfPage({
   quotes: string[];
   /** Выделение в слое текста — цитата для «+ Источник». */
   onSelectText?: (text: string) => void;
+  hint?: ReactNode;
   /** «В запись» у выделения (lit-19): цитата и страница файла. */
   onQuote?: (p: Picked) => void;
   /** Кнопки у панели страниц: «Ещё документ» (lit-19). */
@@ -164,6 +166,7 @@ export default function PdfPage({
   const [base, setBase] = useState<{ w: number; h: number } | null>(null);
   const [width, setWidth] = useState(0);
   const [state, setState] = useState<"loading" | "ok" | "missing" | "error">("loading");
+  const [selectable, setSelectable] = useState(0);
   const [zoom, setZoom] = useState(false);
   const [full, setFull] = useState(false);
   const [current, setCurrent] = useState(page);
@@ -188,6 +191,7 @@ export default function PdfPage({
   useEffect(() => {
     let alive = true;
     setState("loading");
+    setSelectable(0);
     setDoc(null);
     open(url)
       .then(async (d) => {
@@ -230,14 +234,15 @@ export default function PdfPage({
   }, [doc, base, target]);
 
   const onMarked = useCallback(
-    (found: HTMLElement | null) => {
+    (found: HTMLElement | null, text: boolean) => {
+      setSelectable(text ? target : 0);
       setState(quotes.length && !found ? "missing" : "ok");
       scrollWithin(found);
       if (zoom && found && view.current)
         view.current.scrollLeft +=
           found.getBoundingClientRect().left - view.current.getBoundingClientRect().left - 24;
     },
-    [quotes, zoom],
+    [quotes, zoom, target],
   );
 
   const onScroll = () => {
@@ -299,6 +304,7 @@ export default function PdfPage({
             />
           </span>
         )}
+        {selectable === target && (state === "ok" || state === "missing") && hint}
         <span className="spacer" />
         {tools}
         {/* nothing to enlarge without a preview */}
@@ -343,7 +349,7 @@ export default function PdfPage({
             base &&
             Array.from({ length: pages }, (_, i) => i + 1).map((n) => (
               <Sheet
-                key={`${n}-${scale}`}
+                key={`${n}-${scale}-${!!hint && n === target}`}
                 doc={doc}
                 n={n}
                 scale={scale}

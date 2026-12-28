@@ -73,7 +73,7 @@ function Said({ text }: { text: string }) {
   // the desktop app opens web pages only: a letter there is a text to copy
   if (desktop() && !to.startsWith("https:")) return shown;
   return (
-    <a href={to} title={to} target="_blank" rel="noreferrer noopener">
+    <a href={to} data-tip={to === text ? "" : to} target="_blank" rel="noreferrer noopener">
       {shown}
     </a>
   );

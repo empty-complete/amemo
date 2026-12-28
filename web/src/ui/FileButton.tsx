@@ -53,7 +53,7 @@ export function FileButton({
         }}
       />
       {chosen && (
-        <span className="uifile__name" title={chosen}>
+        <span className="uifile__name" data-tip="">
           {chosen}
         </span>
       )}

@@ -122,9 +122,9 @@ test("a connected team crystal shows its exchange state in the list and on the t
   expect(within(trigger).getByRole("img")).toHaveAttribute("data-state", "offline");
   // the state is part of the trigger's name; one tooltip: the trigger's Tip, no title on its icon
   const said = mark.getAttribute("aria-label") ?? "";
-  expect(mark).toHaveAttribute("title", said);
+  expect(mark).toHaveAttribute("data-tip", said);
   expect(trigger).toHaveAccessibleName(new RegExp(`${TEAM_NAME}.*${said}`));
-  expect(within(trigger).getByRole("img")).not.toHaveAttribute("title");
+  expect(within(trigger).getByRole("img")).not.toHaveAttribute("data-tip");
 });
 
 // --- a crystal kept in brief: its page «О кристалле» stands in place of the list ---

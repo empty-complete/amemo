@@ -71,7 +71,7 @@ export function DocumentRow({
           role="img"
           className="muted docs-row__cloud"
           aria-label={t("source.state.in_cloud")}
-          title={t("source.state.in_cloud")}
+          data-tip={t("source.state.in_cloud")}
         >
           <Icon name="cloud" size={14} />
         </span>
@@ -86,9 +86,12 @@ export function DocumentRow({
         </>
       )}
       {doc.zotero?.trash && <span className="muted docs-row__trash">{t("zotero.trash")}</span>}
-      {doc.state === "no_place" && doc.digest && <RemoveHeld row={doc} />}
-      {doc.records > 0 && (
-        <span className="muted docs-row__records">{t("docs.records", { count: doc.records })}</span>
+      {doc.state === "no_place" && doc.digest ? (
+        <RemoveHeld row={doc} />
+      ) : (
+        doc.records > 0 && (
+          <span className="muted docs-row__records">{t("docs.records", { count: doc.records })}</span>
+        )
       )}
     </li>
   );

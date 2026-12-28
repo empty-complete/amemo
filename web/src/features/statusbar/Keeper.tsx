@@ -196,7 +196,7 @@ export function Keeper({ place, limits, onChat }: { place: Place; limits: Limits
   const line = () => {
     if (problem === "signin") {
       if (command) return `${t("keeper.login_command")} ${command}`;
-      return finish?.opened ? t("statusbar.finish_signin") : t("statusbar.asks_signin", { name });
+      return finish?.opened ? t("statusbar.finish_signin") : t("statusbar.disconnected");
     }
     if (problem === "failed") {
       if (!reason || auth) return t("statusbar.failed");
@@ -263,7 +263,7 @@ export function Keeper({ place, limits, onChat }: { place: Place; limits: Limits
     }
   };
   const word = problem
-    ? t(`statusbar.${problem}`)
+    ? t(`statusbar.${problem === "signin" ? "disconnected" : problem}`)
     : working && motion !== "all"
       ? t("statusbar.working")
       : "";
@@ -272,7 +272,7 @@ export function Keeper({ place, limits, onChat }: { place: Place; limits: Limits
   const hint = problem || working || result || paused || high || pass.line ? text : "";
   const label = hint ? t("statusbar.catalyst_tip", { state: hint }) : title;
   const usage = place.phone && place.open === "usage";
-  const deed = problem === "signin" ? "sign_in" : problem === "disconnected" ? "connect" : "retry";
+  const deed = problem === "signin" || problem === "disconnected" ? "sign_in" : "retry";
   const dot = !problem && (result && !result.seen ? "ready" : high ? "high" : null);
   return (
     <>

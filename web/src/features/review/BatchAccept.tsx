@@ -147,7 +147,7 @@ export function BatchUndo({ done, onClose }: { done: BatchDone; onClose: () => v
         type="button"
         className="iconbtn"
         aria-label={t("review.batch_close")}
-        title={t("review.batch_close")}
+        data-tip={t("review.batch_close")}
         onClick={onClose}
       >
         <Icon name="cross" size={12} />

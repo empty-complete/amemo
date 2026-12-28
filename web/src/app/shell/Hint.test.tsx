@@ -32,6 +32,59 @@ test("a hint comes after a moment of rest, goes with a press and never comes for
   expect(plate()).toBeNull();
 });
 
+test("after a press the hint waits for the pointer to leave the button and come back", () => {
+  render(
+    <>
+      <button type="button" data-tip="Меню">
+        <span>⋯</span>
+      </button>
+      <Hints />
+    </>,
+  );
+  const button = screen.getByRole("button");
+  const icon = screen.getByText("⋯");
+  fireEvent.pointerOver(button, { pointerType: "mouse" });
+  wait(400);
+  expect(plate()).toHaveTextContent("Меню");
+  fireEvent.pointerDown(button);
+  fireEvent.focusOut(button);
+  fireEvent.pointerOver(icon, { pointerType: "mouse" });
+  wait(400);
+  expect(plate()).toBeNull();
+  fireEvent.pointerOver(document.body, { pointerType: "mouse" });
+  fireEvent.pointerOver(icon, { pointerType: "mouse" });
+  wait(400);
+  expect(plate()).toHaveTextContent("Меню");
+});
+
+test("one plate follows keyboard focus to a clipped name in a list and leaves with focus", () => {
+  render(
+    <>
+      {Array.from({ length: 200 }, (_, id) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: fixed sample rows
+        <button key={id} type="button">
+          <span data-tip="">Short</span>
+          <span data-tip="">Name {id}</span>
+        </button>
+      ))}
+      <Hints />
+    </>,
+  );
+  const name = screen.getByText("Name 75");
+  Object.defineProperty(name, "scrollHeight", { value: 80 });
+  const button = name.closest("button") as HTMLElement;
+  fireEvent.focusIn(button);
+  wait(400);
+  expect(document.querySelectorAll(".frametip")).toHaveLength(1);
+  expect(plate()).toHaveTextContent("Name 75");
+  fireEvent.focusOut(button);
+  expect(plate()).toBeNull();
+  fireEvent.pointerDown(button, { pointerType: "touch" });
+  fireEvent.focusIn(button);
+  wait(400);
+  expect(plate()).toBeNull();
+});
+
 test("a name that stands there already is told only when it is cut", () => {
   render(
     <>

@@ -142,9 +142,14 @@ test("«Сохранить»: short and different passwords are refused here, th
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByRole("heading", { name: "Сохранить ключ" })).toBeInTheDocument();
   expect(within(dialog).getByText("Ключ только у вас. Потеряете его, потеряете и имя.")).toBeInTheDocument();
-  const [password, again] = within(dialog).getAllByDisplayValue("") as [HTMLElement, HTMLElement];
+  const password = within(dialog).getByLabelText("Пароль");
+  const again = within(dialog).getByLabelText("Ещё раз");
+  expect(password).toHaveAccessibleName("Пароль");
+  expect(dialog.querySelector("label button")).toBeNull();
   await user.type(password, "липа-Кедр");
-  expect(within(dialog).getByRole("alert")).toHaveTextContent("Ещё 3 знака");
+  const error = within(dialog).getByRole("alert");
+  expect(error).toHaveTextContent("Ещё 3 знака");
+  expect(password.closest(".keydlg__field")).toContainElement(error);
   await user.type(password, "-47-ольха");
   await user.type(again, "другой-пароль-1");
   expect(within(dialog).getByRole("alert")).toHaveTextContent("Пароли разные");

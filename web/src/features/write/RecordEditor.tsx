@@ -865,7 +865,7 @@ export function RecordEditor(p: RecordEditorProps) {
           readOnly={cardTitled(p.base) || fieldWaits("label")}
           aria-label={t("edit.title")}
           placeholder={t("edit.title_ph")}
-          title={CLAIM_KINDS.has(d.kind) ? t("record.hint.label") : undefined}
+          data-tip={CLAIM_KINDS.has(d.kind) ? t("record.hint.label") : undefined}
           value={d.label}
           aria-invalid={issues?.label ? true : undefined}
           onKeyDown={(e) => {

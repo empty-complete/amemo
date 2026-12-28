@@ -24,9 +24,10 @@ import { useReducedMotion } from "../../ui/motion/effects";
 import { RegionState } from "../../ui/RegionState";
 import { launchContext, ownerKey, previewEntries } from "../chat/context";
 import { linkKey, MoleculeBadge, type MoleculeHighlight } from "../home/moleculeHighlight";
-import { kindLabel, recordPath } from "../records/RecordList";
+import { kindLabel, recordPath } from "../records/RecordLinks";
 import { placeStore } from "../write/place";
 import { mapBus } from "./bus";
+import { CrystalLegend } from "./CrystalLegend";
 import { useMapColors } from "./colors";
 import type { MapCanvasApi } from "./MapCanvas";
 import { MapCard } from "./MapCard";
@@ -34,7 +35,7 @@ import { arrowNeighbour, buildMap, dimmed, type Filter } from "./model";
 import { type MapScope, useLabelMax } from "./prefs";
 import { type AuthorScope, authorHidden } from "./roles";
 import { induced } from "./selection";
-import type { Shape } from "./shapes";
+import type { ShapePlan } from "./shapes";
 import type { MapView } from "./view";
 import "./map.css";
 import { useKindVocab } from "../crystals/kindVocab";
@@ -92,7 +93,7 @@ export interface MemoryMapProps {
   /** Only this crystal's records (the crystal switcher); null — every crystal. */
   crystal?: string | null;
   /** Node shape by crystal id when every crystal is shown (shapes.ts). */
-  shapes?: ReadonlyMap<string, Shape>;
+  plan?: ShapePlan | null;
   /** Named group to highlight (?molecule=…): only its members already on this map and visible in the author scope,
    * and only the real links among them; positions, selection and the camera stay as they are. */
   group?: MoleculeHighlight;
@@ -503,7 +504,7 @@ export function MemoryMap(props: MemoryMapProps) {
           onOpen={open}
           labelMax={labelMax}
           sessionKey={sessionKey}
-          shapes={props.shapes}
+          shapes={props.plan?.shapes}
         />
       )}
     </Suspense>
@@ -544,96 +545,101 @@ export function MemoryMap(props: MemoryMapProps) {
             )}
           </p>
         )}
-        <div className="memory-map__bar">
-          {identity.data?.owner && node && (
-            <button
-              type="button"
-              className="chat-textbtn"
-              aria-pressed={picks.includes(node.id)}
-              onClick={() => {
-                const ids = picks.includes(node.id)
-                  ? picks.filter((id) => id !== node.id)
-                  : [...picks, node.id];
-                mapSelections.set(selectionKey, ids);
-                setPicked({ key: selectionKey, ids });
-                if (!ids.length) setIsolated(false);
-              }}
-            >
-              {t("dialogue.select")}
-            </button>
-          )}
-          {identity.data?.owner && (selectedIds.length > 0 || isolated) && (
-            <>
-              <button type="button" aria-pressed={isolated} onClick={() => setIsolated(!isolated)}>
-                {t("map.depth")} 0
+        <div className="memory-map__tools">
+          {props.plan && <CrystalLegend plan={props.plan} />}
+          <div className="memory-map__bar">
+            {identity.data?.owner && node && (
+              <button
+                type="button"
+                className="chat-textbtn"
+                aria-pressed={picks.includes(node.id)}
+                onClick={() => {
+                  const ids = picks.includes(node.id)
+                    ? picks.filter((id) => id !== node.id)
+                    : [...picks, node.id];
+                  mapSelections.set(selectionKey, ids);
+                  setPicked({ key: selectionKey, ids });
+                  if (!ids.length) setIsolated(false);
+                }}
+              >
+                {t("dialogue.select")}
               </button>
-              {asked.length > 0 && (
-                <button
-                  type="button"
-                  disabled={ask.isPending}
-                  onClick={() => ask.mutate(isolated && isolatedModel ? asked : exact.ids)}
-                >
-                  {t("dialogue.ask")} ({asked.length})
+            )}
+            {identity.data?.owner && (selectedIds.length > 0 || isolated) && (
+              <>
+                <button type="button" aria-pressed={isolated} onClick={() => setIsolated(!isolated)}>
+                  {t("map.depth")} 0
                 </button>
-              )}
-            </>
-          )}
-          {isolated && missing > 0 && <span role="status">{t("map.exact_missing", { count: missing })}</span>}
-          {(ask.error || (isolated && exactView.error)) && (
-            <span role="alert">{errorText(ask.error ?? exactView.error, t("chat.offline"))}</span>
-          )}
-          {(props.centerRef || props.showDepth) && (
-            <ToggleButtonGroup
+                {asked.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={ask.isPending}
+                    onClick={() => ask.mutate(isolated && isolatedModel ? asked : exact.ids)}
+                  >
+                    {t("dialogue.ask")} ({asked.length})
+                  </button>
+                )}
+              </>
+            )}
+            {isolated && missing > 0 && (
+              <span role="status">{t("map.exact_missing", { count: missing })}</span>
+            )}
+            {(ask.error || (isolated && exactView.error)) && (
+              <span role="alert">{errorText(ask.error ?? exactView.error, t("chat.offline"))}</span>
+            )}
+            {(props.centerRef || props.showDepth) && (
+              <ToggleButtonGroup
+                size="sm"
+                selectionMode="single"
+                disallowEmptySelection
+                selectedKeys={new Set([String(depth)])}
+                onSelectionChange={(k) => {
+                  setIsolated(false);
+                  setDepth(Number([...k][0] ?? 2));
+                }}
+                aria-label={t("map.depth")}
+                className="memory-map__depth"
+              >
+                {["1", "2", "3"].map((d, i) => (
+                  <ToggleButton key={d} id={d} aria-label={`${t("map.depth")} ${d}`}>
+                    {i > 0 && <ToggleButtonGroup.Separator />}
+                    {d}
+                  </ToggleButton>
+                ))}
+              </ToggleButtonGroup>
+            )}
+            <Button
               size="sm"
-              selectionMode="single"
-              disallowEmptySelection
-              selectedKeys={new Set([String(depth)])}
-              onSelectionChange={(k) => {
-                setIsolated(false);
-                setDepth(Number([...k][0] ?? 2));
-              }}
-              aria-label={t("map.depth")}
-              className="memory-map__depth"
+              variant="ghost"
+              className="memory-map__btn"
+              aria-pressed={three}
+              isDisabled={!three && !webgl()}
+              aria-label={webgl() ? t("map.three") : t("map.three_off")}
+              onPress={() => setView({ mode: three ? "2d" : "3d" })}
             >
-              {["1", "2", "3"].map((d, i) => (
-                <ToggleButton key={d} id={d} aria-label={`${t("map.depth")} ${d}`}>
-                  {i > 0 && <ToggleButtonGroup.Separator />}
-                  {d}
-                </ToggleButton>
-              ))}
-            </ToggleButtonGroup>
-          )}
-          <Button
-            size="sm"
-            variant="ghost"
-            className="memory-map__btn"
-            aria-pressed={three}
-            isDisabled={!three && !webgl()}
-            aria-label={webgl() ? t("map.three") : t("map.three_off")}
-            onPress={() => setView({ mode: three ? "2d" : "3d" })}
-          >
-            3D
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="memory-map__btn"
-            isDisabled={!model?.nodes.length}
-            onPress={() => renderer.current?.fit()}
-            aria-label={t("map.fit")}
-          >
-            <Icon name="search" />
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="memory-map__btn"
-            aria-pressed={full}
-            onPress={() => setFull((f) => !f)}
-            aria-label={full ? t("map.close") : t("map.full")}
-          >
-            <Icon name={full ? "cross" : "external"} />
-          </Button>
+              3D
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="memory-map__btn"
+              isDisabled={!model?.nodes.length}
+              onPress={() => renderer.current?.fit()}
+              aria-label={t("map.fit")}
+            >
+              <Icon name="search" />
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="memory-map__btn"
+              aria-pressed={full}
+              onPress={() => setFull((f) => !f)}
+              aria-label={full ? t("map.close") : t("map.full")}
+            >
+              <Icon name={full ? "cross" : "external"} />
+            </Button>
+          </div>
         </div>
         {props.group && <MoleculeBadge highlight={props.group} shown={group?.members.size ?? 0} />}
         {activeModel?.truncated && (

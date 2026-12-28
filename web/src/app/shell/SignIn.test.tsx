@@ -85,8 +85,12 @@ test("«Скачать» under ⋯ saves the draft as a text file named after it
   });
   const list = open();
   const row = within(list).getAllByRole("listitem")[1] as HTMLElement;
-  await userEvent.click(within(row).getByRole("button", { name: "Ещё" }));
-  await userEvent.click(await screen.findByRole("menuitem", { name: "Скачать" }));
+  const more = within(row).getByRole("button", { name: "Ещё" });
+  more.focus();
+  await userEvent.keyboard("{ArrowDown}");
+  const item = await screen.findByRole("menuitem", { name: "Скачать" });
+  expect(item).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
   expect(url).toHaveBeenCalledTimes(1);
   expect(click).toHaveBeenCalledTimes(1);
   expect(await made[0]?.text()).toBe("# Замер у мачты\n\nКратко\n\nВетер 18 м/с.");

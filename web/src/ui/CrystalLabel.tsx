@@ -1,5 +1,5 @@
 // The crystal of a record (Figma CrystalLabel): inline — in the second line of a list row or a search hit; pill — the
-// value of the property «Кристалл» on the record page. A long name is cut with an ellipsis; the full name is the title.
+// value of the property «Кристалл» on the record page. A long name is cut with an ellipsis; a hint shows it in full.
 import { useTranslation } from "react-i18next";
 import "./ui.css";
 
@@ -33,10 +33,10 @@ export function CrystalLabel({
 }) {
   const { t } = useTranslation();
   return (
-    <span className={`crylabel crylabel--${variant}`} title={title ?? name}>
+    <span className={`crylabel crylabel--${variant}`} data-tip={title ?? ""}>
       <Gem size={variant === "pill" ? 16 : 12} />
-      <span className="crylabel__name">
-        <span className="sr-only">{t("crystals.label")} </span>
+      <span className="sr-only">{t("crystals.label")} </span>
+      <span className="crylabel__name" data-name>
         {name}
       </span>
     </span>

@@ -104,8 +104,10 @@ export function RefField({
   return (
     <span className="refs">
       {value.map((r) => (
-        <span key={r} className={`pill ${f.type === "object" ? "obj" : ""}`} title={labels[r] ?? r}>
-          <span className="pill__t">{labels[r] ?? r}</span>
+        <span key={r} className={`pill ${f.type === "object" ? "obj" : ""}`} data-tip="">
+          <span className="pill__t" data-name>
+            {labels[r] ?? r}
+          </span>
           <button
             type="button"
             aria-label={t("edit.remove", { what: labels[r] ?? r })}

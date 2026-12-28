@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import { agentName, isCatalyst, programOf } from "../../ui/format";
 import type { IconName } from "../../ui/icons";
+import { siteNames, useSiteGrants } from "../cloud/siteNames";
 import { sortCrystals } from "../crystals/choice";
 import { useKindVocab } from "../crystals/kindVocab";
 import { type KindGroup, kindGroupOf, kindGroups } from "../records/kindGroups";
@@ -46,7 +47,7 @@ const SCOPE: Record<(typeof AUTHORS)[number], string> = {
 };
 
 /** Choosing a person never selects everybody who used the same program. */
-function writers(people: readonly Met[], lang: string) {
+function writers(people: readonly Met[], lang: string, sites: ReadonlyMap<string, string>) {
   const programs = new Set<string>();
   const authors: Option[] = [];
   for (const p of people) {
@@ -56,7 +57,7 @@ function writers(people: readonly Met[], lang: string) {
       if (id.startsWith("model:") && !isCatalyst(id)) programs.add(programOf(id));
     }
   }
-  for (const id of programs) authors.push(option("author", id, agentName(id, lang), "user"));
+  for (const id of programs) authors.push(option("author", id, sites.get(id) ?? agentName(id, lang), "user"));
   return authors;
 }
 
@@ -75,6 +76,15 @@ export function useOptions(wanted: boolean, chips: readonly Chip[]): Named {
   const vocab = useKindVocab().data;
   const tags = useQuery({ ...q.tagsAll(), enabled: wanted }).data;
   const { met: people } = usePeople(wanted || chips.some((c) => c.of === "author" && c.value.includes(":")));
+  const ids = useMemo(
+    () => [
+      ...people.flatMap((p) => p.writers.map(programOf)),
+      ...chips.filter((c) => c.of === "author").map((c) => c.value),
+    ],
+    [people, chips],
+  );
+  const grants = useSiteGrants(ids.some((id) => id.startsWith("model:cloud-")));
+  const sites = useMemo(() => siteNames(ids, grants, lang), [ids, grants, lang]);
   const groups = useMemo(() => kindGroups(vocab, lang), [vocab, lang]);
   const options = useMemo(
     (): Options => ({
@@ -83,7 +93,7 @@ export function useOptions(wanted: boolean, chips: readonly Chip[]): Named {
       ),
       author: [
         ...AUTHORS.map((v) => option("author", v, t(SCOPE[v]), v === "keeper" ? "catalyst" : "user")),
-        ...writers(people, lang),
+        ...writers(people, lang, sites),
       ],
       kind: groups.map((g) => option("kind", g.codes.join(","), g.label, "text", g.also)),
       tag: [...(tags ?? [])]
@@ -91,7 +101,7 @@ export function useOptions(wanted: boolean, chips: readonly Chip[]): Named {
         .map(({ tag }) => option("tag", tag, tag, "tag")),
       when: PERIODS.map((v) => option("when", v, t(`picker.${v}`), "calendar")),
     }),
-    [crystals, people, groups, tags, lang, t],
+    [crystals, people, groups, tags, lang, sites, t],
   );
   const nameOf = useCallback(
     (chip: Chip) => {
@@ -99,10 +109,10 @@ export function useOptions(wanted: boolean, chips: readonly Chip[]): Named {
       if (known) return known;
       const [first = ""] = chip.value.split(",", 1);
       if (chip.of === "crystal") return t("find.by.crystal");
-      if (chip.of === "author") return agentName(first, lang);
+      if (chip.of === "author") return sites.get(first) ?? agentName(first, lang);
       return (chip.of === "kind" && kindGroupOf(groups, first)?.label) || chip.value;
     },
-    [options, groups, lang, t],
+    [options, groups, lang, sites, t],
   );
   return { options, nameOf, groups };
 }

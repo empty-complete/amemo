@@ -11966,6 +11966,8 @@ export interface components {
             snippet: string;
             status: components["schemas"]["Status"];
             merged?: boolean;
+            /** @description Catalyst asks something at this record (from 0.1.0a20); absent — no */
+            asks?: boolean;
             review_state: components["schemas"]["ReviewState"];
             kind?: string;
             entity_class?: string;

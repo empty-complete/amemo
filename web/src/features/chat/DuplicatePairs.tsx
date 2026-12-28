@@ -12,7 +12,7 @@ import { FirstLine } from "../../ui/FirstLine";
 import { formatDate } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { MergeDialog } from "../record/MergeDialog";
-import { kindLabel } from "../records/RecordList";
+import { kindLabel } from "../records/RecordLinks";
 import "../review/duplicate.css";
 import "./i18n/load";
 import { useKindVocab } from "../crystals/kindVocab";

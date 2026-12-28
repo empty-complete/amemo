@@ -108,7 +108,7 @@ export function Author({
     <span className={cls}>
       {mark && <AuthorMark agent={agent} lang={lang} />}
       {shown ? <PersonName person={person} name={shown} /> : what || agentTitle(client)}
-      <span className="author__ai" title={what || undefined} aria-hidden="true">
+      <span className="author__ai" data-tip={what || undefined} aria-hidden="true">
         {word}
       </span>
       <span className="sr-only">

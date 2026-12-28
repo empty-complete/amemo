@@ -175,8 +175,24 @@ export const MERGING_AGENT = "model:amemo-catalyst";
 export const isKeeper = (agent: string | null | undefined) => !!agent && programOf(agent) === KEEPER_AGENT;
 export const isCatalyst = (agent: string | null | undefined) => isKeeper(agent) || agent === MERGING_AGENT;
 
+/** Имя чата по адресу, куда уходит вход (как oauth.KNOWN_HOSTS): имени, которым чат назвал себя, не верим. */
+const CHATS: Record<string, string> = {
+  "claude.ai": "Claude",
+  "claude.com": "Claude",
+  "chatgpt.com": "ChatGPT",
+};
+export const chatName = (host: string): string => CHATS[host] ?? host;
+
+/** The address in an OAuth writer, without the suffix of this sign-in (oauth.agent_for). */
+export function siteName(client: string) {
+  const host = /^cloud-(?!key-)(.+)-[0-9a-f]{4}$/.exec(client)?.[1];
+  return host && chatName(host);
+}
+
 /** The name of a client agent as people write it: «claude-code» → «Claude Code», «codex» → «Codex». */
 export function agentTitle(name: string): string {
+  const site = siteName(name);
+  if (site) return site;
   const known: Record<string, string> = {
     opencode: "OpenCode",
     openai: "OpenAI",

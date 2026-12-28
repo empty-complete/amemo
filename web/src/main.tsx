@@ -6,6 +6,7 @@ import "./app/registry-instance";
 import { App } from "./app/App";
 import { setupI18n } from "./app/i18n";
 import { watchScrolling } from "./app/scrollbars";
+import { Hints } from "./app/shell/Hint";
 import { zoom } from "./app/zoom";
 import { watchMove } from "./ui/motion/effects";
 
@@ -28,6 +29,7 @@ async function boot() {
     createRoot(root).render(
       <StrictMode>
         <App />
+        <Hints />
       </StrictMode>,
     );
 }

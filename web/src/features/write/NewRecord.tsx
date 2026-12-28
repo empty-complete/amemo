@@ -7,7 +7,7 @@ import { CrystalLabel } from "../../ui/CrystalLabel";
 import { type LangString, useText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { useCrystal } from "../crystals/choice";
-import { recordPath } from "../records/RecordList";
+import { recordPath } from "../records/RecordLinks";
 import { draftKey, draftsBeside, hasText, loadDraft, ownDraftKey, saveBeside, saveDraft } from "./drafts";
 import type { FieldIssues } from "./proposal";
 

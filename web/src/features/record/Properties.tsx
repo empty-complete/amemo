@@ -12,7 +12,7 @@ import { Icon, type IconName } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
 import { summaryOf } from "../../ui/textOf";
 import { useFamily } from "../../ui/useFamily";
-import { recordPath } from "../records/RecordList";
+import { recordPath } from "../records/RecordLinks";
 
 type View = components["schemas"]["RecordView"];
 type Value = ValueLike & {

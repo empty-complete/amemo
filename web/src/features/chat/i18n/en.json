@@ -1,23 +1,5 @@
 {
   "chat": {
-    "file": {
-      "attach": "Attach a file",
-      "drop": "Drop the file",
-      "picture": "Picture",
-      "pictures_too_large": "Use smaller pictures (7 MB total)",
-      "too_large": "Over {{size}} MB",
-      "unsupported_file": "This file cannot be read",
-      "no_text": "No text",
-      "private_only": "All the text is marked private",
-      "too_many_files": "Five files at most",
-      "file_gone": "The file is not on this computer",
-      "file_scoped": "Send a picture without selected records",
-      "file_no_images": "This model does not read pictures",
-      "file_input_limit": "The first pages do not fit in this request",
-      "page_too_long": "First pages exceed 40,000 characters",
-      "question": "Attach files to a question",
-      "upload_failed": "Could not upload the file"
-    },
     "connect": "Connect a model",
     "owner": "Only the crystal owner can see this.",
     "conversation": "Conversation",

@@ -9,6 +9,7 @@ import { CRYSTAL_JOBS } from "../../ui/crystal/jobs";
 import { dayText, usd } from "../../ui/format";
 import { settingsWindow } from "../settings/store";
 import { Acts } from "./Card";
+import "./file-i18n/FileTexts";
 import "./ResourceDecision.css";
 import { waitKind, when } from "./jobState";
 

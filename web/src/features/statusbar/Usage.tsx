@@ -115,6 +115,9 @@ export function UsageDetails({ limits, close }: { limits: Limits; close: () => v
         >
           <Icon name="refresh" />
         </Button>
+        <span className="sr-only" role="status">
+          {(busy || reading) && t("region.loading")}
+        </span>
       </div>
       {shown.map((p) => {
         const stale = p.state === "unavailable";

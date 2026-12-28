@@ -30,8 +30,8 @@ export function asRow(
     id: r.ref,
     title: r.label,
     kind: { code: r.kind_or_class, word: kind },
-    value: formatValue(r.value, lang),
-    about: hideAbout ? undefined : r.about?.[0]?.label,
+    value: formatValue(r.value, lang).trim(),
+    about: hideAbout ? undefined : r.about?.find((a) => a.label.trim())?.label,
     need,
     at: r.recorded_at,
     state: r.status,
@@ -94,7 +94,7 @@ export function useRowNeeds(
   folder: string | null,
   crystal: string | undefined,
   enabled: boolean,
-  rows: readonly Summary[] = [],
+  rows: readonly Pick<Summary, "ref" | "asks">[],
 ) {
   const questions = useOpenReviews(folder, crystal, enabled);
   // A missing quote can be quiet. Ask for warnings by reason without paging through all semantic checks.

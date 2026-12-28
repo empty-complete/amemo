@@ -25,7 +25,7 @@ function LinkMark({ remote, tip = true }: { remote: Remote; tip?: boolean }) {
     <span
       role="img"
       aria-label={text}
-      title={tip ? text : undefined}
+      data-tip={tip ? text : undefined}
       className="crysel__state"
       data-tone={tone}
       data-state={state}
@@ -80,7 +80,9 @@ export function CrystalPill({
       tipDisabled={!cut && !state}
       renderItem={(item, selected) => (
         <>
-          <span className="crymenu__name">{item.name}</span>
+          <span className="crymenu__name" data-tip="">
+            {item.name}
+          </span>
           {"remote" in item && item.remote && <LinkMark remote={item.remote} />}
           {selected && <Icon name="check" />}
         </>
@@ -122,7 +124,7 @@ export function CrystalSelect({ className }: { className?: string }) {
           params={{ id: crystal.id }}
           className="crysel__about"
           aria-label={t("crystals.about_page")}
-          title={t("crystals.about_page")}
+          data-tip={t("crystals.about_page")}
         >
           <Icon name="info" />
         </Link>

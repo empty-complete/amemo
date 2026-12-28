@@ -661,7 +661,7 @@ test("pictures are refused on the chip and old turns have a word or a muted miss
     </>,
   );
   expect(screen.getByText("Picture")).toBeVisible();
-  expect(screen.getByTitle("The file is not on this computer")).toHaveTextContent("Notes");
+  expect(document.querySelector('[data-tip="The file is not on this computer"]')).toHaveTextContent("Notes");
   expect(screen.queryByRole("link")).toBeNull();
   expect(screen.getByText("Pages read: 1 of 3")).toBeVisible();
 });

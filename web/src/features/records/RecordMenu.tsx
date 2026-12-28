@@ -2,7 +2,7 @@
 import { Button, Dropdown, Label } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
@@ -11,17 +11,16 @@ import { markAt, recordMark } from "../../app/tabs/names";
 import type { Deed } from "../../ui/ChoiceBar";
 import { Tip } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
+import { Leaving } from "../../ui/Leaving";
 import { useFamily } from "../../ui/useFamily";
-import { Window, WindowFoot } from "../../ui/Window";
 import { useCrystal } from "../crystals/choice";
 import { recordPath } from "../record/ref";
 import { writeGate } from "../team/state";
-import { MoveDialog } from "../write/MoveDialog";
-import { useMoveRecords } from "../write/move";
 import { failed, remark } from "../write/submitQueue";
-import { addTags, putAway } from "./listActions";
+import { putAway } from "./listActions";
 import { away, type Summary } from "./listRows";
-import { TagFilter } from "./RecordFilters";
+
+const RecordMenuWindows = lazy(() => import("./RecordMenuWindows"));
 
 function RowMenu({ deeds, disabled }: { deeds: Deed[]; disabled?: boolean }) {
   const { t } = useTranslation();
@@ -46,7 +45,7 @@ function RowMenu({ deeds, disabled }: { deeds: Deed[]; disabled?: boolean }) {
 }
 
 type Target = Pick<Summary, "ref" | "label" | "crystal" | "status" | "folder"> & { kind_or_class?: string };
-type WindowChoice = { mode: "tag" | "folder"; rows: Target[] };
+export type WindowChoice = { mode: "tag" | "folder"; rows: Target[] };
 
 export function useRecordMenu({
   scope,
@@ -71,9 +70,7 @@ export function useRecordMenu({
   const { data: session } = useQuery(q.session());
   const person = !!session?.can_write && session.agent.startsWith("person:");
   const [dialog, open] = useState<WindowChoice | null>(null);
-  const [tags, setTags] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
-  const moveMany = useMoveRecords();
   const current = useRef(scope);
   current.current = scope;
   const action = {
@@ -138,10 +135,7 @@ export function useRecordMenu({
       result.push({
         id: "tag",
         label: t("recordList.tag"),
-        run: () => {
-          setTags([]);
-          open({ mode: "tag", rows: records });
-        },
+        run: () => open({ mode: "tag", rows: records }),
       });
     }
     if (!single && batch) result.push(...batch(records, own));
@@ -181,47 +175,23 @@ export function useRecordMenu({
       ...deeds([r], true),
     ];
   };
-  const targets = dialog?.rows ?? [];
-  const refs = targets.map((r) => r.ref);
   const windows = (
-    <>
-      {dialog?.mode === "folder" && (
-        <MoveDialog
-          current={targets.length === 1 ? (targets[0]?.folder ?? null) : null}
-          crystal={targets.length === 1 ? targets[0]?.crystal?.id : crystal}
-          open
-          onClose={() => open(null)}
-          onMove={(to, name) => {
-            moveMany(refs, to, t("recordList.moved", { name, count: refs.length }), action.restore);
-            action.finish();
-          }}
-        />
-      )}
-      {dialog?.mode === "tag" && (
-        <Window title={t("recordList.tag")} onOpenChange={(o) => !o && open(null)}>
-          <TagFilter value={tags} onChange={setTags} />
-          <WindowFoot>
-            <Button variant="ghost" onPress={() => open(null)}>
-              {t("edit.cancel")}
-            </Button>
-            <Button
-              isDisabled={!tags.length}
-              isPending={busy}
-              onPress={() =>
-                void run(async () => {
-                  await addTags(targets, tags, action);
-                  open((current) => (current === dialog ? null : current));
-                })
-              }
-            >
-              {t("recordList.add")}
-            </Button>
-          </WindowFoot>
-        </Window>
-      )}
-    </>
+    <Suspense fallback={null}>
+      <Leaving>
+        {dialog && (
+          <RecordMenuWindows
+            dialog={dialog}
+            crystal={crystal}
+            busy={busy}
+            action={action}
+            run={run}
+            close={() => open((now) => (now === dialog ? null : now))}
+          />
+        )}
+      </Leaving>
+    </Suspense>
   );
   const review = person && !session?.off?.includes("review");
   const menu = (r: Target, disabled?: boolean) => <RowMenu deeds={forRow(r)} disabled={disabled} />;
-  return { menu, windows, dialog, busy, deeds, writable, review };
+  return { menu, windows, dialog, busy, deeds, writable, review, person };
 }

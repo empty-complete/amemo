@@ -42,7 +42,7 @@ export function CrystalLegend({ plan }: { plan: ShapePlan }) {
       {plan.legend.map((row) => (
         <li key={`${row.shape} ${row.name}`}>
           <ShapeMark shape={row.shape} />
-          <span>{row.others ? t("crystals.others", { count: row.others }) : row.name}</span>
+          <span data-tip="">{row.others ? t("crystals.others", { count: row.others }) : row.name}</span>
         </li>
       ))}
     </ul>

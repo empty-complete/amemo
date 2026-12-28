@@ -85,6 +85,16 @@
   font-size: var(--t-label);
   max-width: 60ch;
 }
+.region-msg[data-inline] {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 0;
+  max-width: none;
+}
+.region-msg[data-inline] p {
+  margin: 0;
+}
 .skeleton-row {
   height: 56px;
   border-radius: 10px;
@@ -223,20 +233,6 @@
   pointer-events: none;
 }
 
-/* подсказка у кнопки-значка: та же поверхность, что у меню и окошек (в тёмной теме тёмная), без стрелки */
-.icontip {
-  max-width: min(20rem, calc(100vw - 16px));
-  padding: var(--s-2xs) var(--s-xs);
-  border-radius: 6px;
-  background: var(--overlay);
-  color: var(--overlay-foreground);
-  box-shadow: var(--overlay-shadow);
-  font-size: var(--t-meta);
-  line-height: 18px;
-  font-weight: 500;
-  overflow-wrap: anywhere;
-  pointer-events: none;
-}
 .iconbtn[data-focus-visible] {
   outline: 2px solid var(--focus);
   outline-offset: 0;

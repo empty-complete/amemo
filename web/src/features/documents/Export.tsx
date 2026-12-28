@@ -103,7 +103,7 @@ function FileRow({ file }: { file: Remembered }) {
   });
   return (
     <li className="docs-export__file">
-      <span className="docs-export__name" title={`${file.folder}/${file.name}`}>
+      <span className="docs-export__name" data-tip={`${file.folder}/${file.name}`}>
         {file.name}
       </span>
       <Button

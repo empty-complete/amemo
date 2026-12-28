@@ -643,7 +643,7 @@ export function ConnectDialog({
             <p className="crymerge__error" role="alert">
               {failure.text}
               {failure.info && (
-                <span className="teamdlg__info" title={t("team.error.taken_info")}>
+                <span className="teamdlg__info" data-tip={t("team.error.taken_info")}>
                   <Icon name="info" size={14} />
                   <span className="sr-only">{t("team.error.taken_info")}</span>
                 </span>
