@@ -36,8 +36,8 @@ export const Exchange = memo(function Exchange({
   if (row.kind === "job") return <JobRow row={row} job={row.job} jobs={jobs} last={last} told={begun} />;
   const turn = row.kind === "turn" ? row.turn : null;
   const card = turn && !turn.withheld ? cardOf(turn, own) : null;
-  // a thought he has put together stands on its card alone
-  const alone = isNote(turn?.offer);
+  // A note and a check each speak for themselves on their card.
+  const alone = isNote(turn?.offer) || turn?.offer?.how === "check";
   const words = turn?.answer ?? text;
   // of the last answer his own icons do the deeds of the menu, unless something stands under it
   const menu = !last || (!!turn && overOf(turn));

@@ -32,18 +32,18 @@ function Check({ offer, thread, onStart, onCancel }: Way) {
   const { t, i18n } = useTranslation();
   const { person } = useTools();
   const crystals = useQuery(q.crystals());
-  const look = async (mode: RevisionOffer["mode"]): Promise<RevisionOffer> => {
+  const look = async (): Promise<RevisionOffer> => {
     const called = calledIn(offer.text, crystals.data?.crystals ?? []).map(({ id }) => id);
     const scope = called.length ? { crystals: called, atoms: null } : null;
     return data(
       await api.POST("/catalyst/revision/preview", {
-        body: { mode, language: langOf(i18n.language), scope, sources: [] },
+        body: { mode: "incremental", language: langOf(i18n.language), scope, sources: [] },
       }),
     );
   };
   const first = useQuery({
     queryKey: ["talk-check", offer.id],
-    queryFn: () => look("incremental"),
+    queryFn: look,
     enabled: crystals.isFetched,
     retry: false,
     staleTime: Number.POSITIVE_INFINITY,
@@ -64,14 +64,7 @@ function Check({ offer, thread, onStart, onCancel }: Way) {
     );
   if (!first.data) return null;
   return (
-    <RevisionStart
-      owner={person}
-      thread={thread}
-      first={first.data}
-      again={look}
-      onStart={onStart}
-      onCancel={onCancel}
-    />
+    <RevisionStart owner={person} thread={thread} first={first.data} onStart={onStart} onCancel={onCancel} />
   );
 }
 

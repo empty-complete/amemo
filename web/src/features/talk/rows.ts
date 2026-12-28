@@ -160,10 +160,11 @@ export function restOf(text: string, sources: readonly Source[]): { rest: Source
 export const spoken = (text: string) => text.replace(WIKI, (_all, inside: string) => wikiParts(inside).words);
 
 /** How many pages of the files of a question were read; null — all of them, or there are none. */
-export function pagesOf(files: Turn["files"]): { read: number; total: number } | null {
+export function pagesOf(files: Turn["files"]) {
   const read = files?.reduce((n, file) => n + (file.read ?? 0), 0) ?? 0;
   const total = files?.reduce((n, file) => n + (file.total ?? 0), 0) ?? 0;
-  return read < total ? { read, total } : null;
+  const file = files?.length === 1 ? files[0] : undefined;
+  return read < total ? { read, total, name: file?.missing ? undefined : file?.name } : null;
 }
 
 /** A list, a table or more than two parts take the whole width at once: a growing answer never becomes wider. */

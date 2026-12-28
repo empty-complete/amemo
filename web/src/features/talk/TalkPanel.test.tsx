@@ -296,7 +296,7 @@ test("a file that cannot go stays in the field with its reason, the others leave
   const asks: unknown[] = [];
   const post = http.post(TALK, async ({ request }) => {
     asks.push(((await request.clone().json()) as { files?: string[] }).files);
-    return reply(request, { files: [file], answer: REPLY, sources: [] });
+    return reply(request, { files: [{ ...file, read: 12, total: 80 }], answer: REPLY, sources: [] });
   });
   const { panel, user } = await start(usual(), post);
   const field = await fieldOf(panel);
@@ -308,6 +308,7 @@ test("a file that cannot go stays in the field with its reason, the others leave
   expect(asked).toHaveTextContent("замеры.txt");
   expect(asked).not.toHaveTextContent("прибор.bin");
   expect(await panel.findByText(REPLY)).toBeInTheDocument();
+  expect(await panel.findByText("замеры.txt · 12 из 80 страниц")).toBeVisible();
   expect(asks).toEqual([[file.id]]);
   expect(panel.getByText("Такой файл не читается")).toBeInTheDocument();
 });
@@ -502,6 +503,8 @@ test("a check begins with its card, about the crystal the person has called; put
   const { panel, user } = await start(talk, look);
   const ask = within(await panel.findByRole("region", { name: "Проверить кристалл «Основной»?" }));
   expect(ask.getByText("25 записей")).toBeInTheDocument();
+  expect(panel.queryByText("Проверить записи?")).toBeNull();
+  expect(ask.queryByRole("checkbox")).toBeNull();
   expect(looked).toEqual([{ crystals: [MAIN_CRYSTAL], atoms: null }]);
   await user.click(ask.getByRole("button", { name: "Отмена" }));
   expect(await panel.findByText("Отменено")).toBeInTheDocument();

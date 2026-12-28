@@ -199,9 +199,11 @@ export function RevisionReport({
     mutationFn: async () => data(await api.DELETE("/catalyst/reports/{id}", { params: { path: { id } } })),
     onSuccess: () => onDeleted?.(),
   });
-  const preview = async (mode: RevisionOffer["mode"]) =>
-    data(await api.POST("/catalyst/revision/preview", { body: { prior: id, mode } }));
-  const repeat = useMutation({ mutationFn: () => preview("incremental"), onSuccess: setOffer });
+  const repeat = useMutation({
+    mutationFn: async () =>
+      data(await api.POST("/catalyst/revision/preview", { body: { prior: id, mode: "incremental" } })),
+    onSuccess: setOffer,
+  });
   // an answer from the keyboard that takes the question away leaves the focus on the report's state line
   const stateLine = useRef<HTMLParagraphElement>(null);
   if (next)
@@ -343,7 +345,6 @@ export function RevisionReport({
             owner={owner}
             thread={null}
             first={offer}
-            again={preview}
             onStart={(_, started) => {
               setNext(started);
               setOffer(null);

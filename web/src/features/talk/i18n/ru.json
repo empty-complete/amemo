@@ -28,7 +28,7 @@
     "records_many": "{{count}} записей",
     "records_other": "{{count}} записи",
     "read_on": "Читать дальше",
-    "pages": "Прочитано страниц: {{read}} из {{total}}",
+    "pages": "{{read}} из {{total}} страниц",
     "hidden": "Ответ скрыт: запись из него закрыта",
     "lost_picture": "Картинка не сохранилась",
     "think": "Думает…",

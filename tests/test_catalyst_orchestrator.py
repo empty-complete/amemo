@@ -692,7 +692,7 @@ def test_one_source_is_answered_by_one_model_that_reads_the_attached_file(one_so
     (src,) = client.post(URL + "/context", json={"atoms": [str(record.record_id)], "language": "en"}).json()["sources"]
     pages = objects.text(pg, store, doc.object_id, 1)
     assert len(pages) == 3
-    # two of the three pages fit: the answer says «Прочитано страниц: 2 из 3»
+    # two of the three pages fit: the answer says «2 из 3 страниц»
     monkeypatch.setattr(orchestrator, "DOCUMENT_TEXT", sum(len(p[:orchestrator.PAGE_TEXT]) for p in pages[:2]))
     seen = []
 

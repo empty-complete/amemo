@@ -348,7 +348,7 @@
     "ontology": "Схема кристалла"
   },
   "finding_sources": "Источники",
-  "pages_read": "Прочитано страниц: {{read}} из {{total}}",
+  "pages_read": "{{read}} из {{total}} страниц",
   "pages_cut": "Страницы прочитаны не целиком",
   "records_cut": "Сокращено записей: {{count}}",
   "revision_details": "Подробнее",
@@ -362,7 +362,6 @@
   "revision_ask": "Проверить кристалл «{{name}}»?",
   "revision_ask_many": "Проверить кристаллы: {{names}}?",
   "revision_ask_records": "Проверить выбранные записи?",
-  "revision_again": "Читать всё заново",
   "revision_repeat": "Проверить снова",
   "begin": "Начать",
   "up_to": "{{act}}, до {{cost}}",

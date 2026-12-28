@@ -1,37 +1,28 @@
 // The question before a check of the base: which records, for how long and — only with a paid key — for how much
 // money at most. In the talk when the person asks for one, and in a finished report after «Проверить снова».
 import { useMutation } from "@tanstack/react-query";
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
-import { Check } from "../../ui/Check";
 import { useCrystalAttention } from "../../ui/crystal/signals";
 import { Card, Choice } from "./Card";
 import type { RevisionOffer } from "./jobState";
 import { followJob } from "./results";
-import { useCatalystSession } from "./session";
 
 export function RevisionStart({
   owner,
   thread,
-  first,
-  again,
+  first: offer,
   onStart,
   onCancel,
 }: {
   owner: string;
   thread: string | null;
   first: RevisionOffer;
-  /** The same records with the other way to read them: everything again, or only what changed. */
-  again: (mode: RevisionOffer["mode"]) => Promise<RevisionOffer>;
   onStart: (thread: string, report: string) => void;
   onCancel: () => void;
 }) {
   const { t } = useTranslation();
-  const session = useCatalystSession();
-  const [offer, setOffer] = useState(first);
-  const read = useMutation({ mutationFn: again, onSuccess: setOffer });
   const start = useMutation({
     // a Catalyst request: the crystal thinks while it is sent, then follows the job it queued
     mutationKey: ["keeper-work", "dialogue", owner],
@@ -65,8 +56,7 @@ export function RevisionStart({
     : names.length === 1
       ? t("dialogue.revision_ask", { name: names[0] })
       : t("dialogue.revision_ask_many", { names: names.join(", ") });
-  const busy = read.isPending || start.isPending;
-  const error = start.error ?? read.error;
+  const { isPending: busy, error } = start;
   return (
     <Card title={title} label={title} busy={busy} onNo={onCancel}>
       <p>
@@ -77,14 +67,6 @@ export function RevisionStart({
           .filter(Boolean)
           .join(", ")}
       </p>
-      {session === false && <p className="muted">{t("dialogue.no_session")}</p>}
-      <Check
-        checked={(read.isPending ? read.variables : offer.mode) === "full"}
-        disabled={busy}
-        onChange={(on) => read.mutate(on ? "full" : "incremental")}
-      >
-        {t("dialogue.revision_again")}
-      </Check>
       {error && <p role="alert">{errorText(error, t("chat.offline"))}</p>}
       <Choice yes={t("dialogue.begin")} cost={offer.max_cost} busy={busy} onYes={() => start.mutate()} />
     </Card>

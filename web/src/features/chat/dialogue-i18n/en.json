@@ -348,7 +348,7 @@
     "ontology": "Crystal schema"
   },
   "finding_sources": "Sources",
-  "pages_read": "Pages read: {{read}} of {{total}}",
+  "pages_read": "{{read}} of {{total}} pages",
   "pages_cut": "Pages not read in full",
   "records_cut": "Records shortened: {{count}}",
   "revision_details": "Details",
@@ -362,7 +362,6 @@
   "revision_ask": "Check the crystal “{{name}}”?",
   "revision_ask_many": "Check the crystals: {{names}}?",
   "revision_ask_records": "Check the chosen records?",
-  "revision_again": "Read everything again",
   "revision_repeat": "Check again",
   "begin": "Start",
   "up_to": "{{act}}, up to {{cost}}",

@@ -316,9 +316,9 @@ test("ответ одной модели называет каждый файл,
   };
   // biome-ignore lint/suspicious/noExplicitAny: the history job is assembled by hand for this test
   await renderWithApp(<Result job={job as any} thread="t" refresh={() => {}} />);
-  expect(await screen.findByText("Отчёт.pdf: Прочитано страниц: 12 из 80")).toBeInTheDocument();
-  expect(screen.getByText("Записка.md: Страницы прочитаны не целиком")).toBeInTheDocument();
-  expect(screen.getByText("Скан.pdf: В файле нет текста")).toBeInTheDocument();
+  expect(await screen.findByText("Отчёт.pdf · 12 из 80 страниц")).toBeInTheDocument();
+  expect(screen.getByText("Записка.md · Страницы прочитаны не целиком")).toBeInTheDocument();
+  expect(screen.getByText("Скан.pdf · В файле нет текста")).toBeInTheDocument();
   expect(screen.queryByText(/Полный\.txt/)).toBeNull();
   expect(screen.getByText("Сокращено записей: 2")).toBeInTheDocument();
   // an answer of one model is not saved: a button asks the two whose answer can be
@@ -330,7 +330,9 @@ test("ответ одной модели называет каждый файл,
       return HttpResponse.json({ thread: JOB, id: JOB, state: "queued", version: 1 });
     }),
   );
-  await userEvent.setup().click(screen.getByRole("button", { name: "Проверить и сохранить" }));
+  const check = screen.getByRole("button", { name: "Проверить и сохранить" });
+  expect(check).toHaveClass("iconbtn");
+  await userEvent.setup().click(check);
   await waitFor(() => expect(body).toEqual({ client_key: expect.any(String), check: true }));
 });
 

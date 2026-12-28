@@ -291,10 +291,10 @@ function Again({
   });
   return (
     <>
-      {icon ? (
+      {icon || check ? (
         <IconButton
-          icon="refresh"
-          label={t("talk.again")}
+          icon={check ? "note" : "refresh"}
+          label={t(check ? "dialogue.check_save" : "talk.again")}
           placement="top"
           isDisabled={ask.isPending}
           onPress={() => ask.mutate()}
@@ -302,7 +302,7 @@ function Again({
       ) : (
         <Acts>
           <Button size="sm" isDisabled={ask.isPending} onPress={() => ask.mutate()}>
-            {t(check ? "dialogue.check_save" : "chat.retry_send")}
+            {t("chat.retry_send")}
           </Button>
         </Acts>
       )}
@@ -418,7 +418,10 @@ export function Result({
           saving={reviewed && over}
           again={
             over && !asked && job.intent !== "research" && i === (result.findings?.length ?? 0) - 1 ? (
-              <Again job={job.id} icon refresh={refresh} />
+              <>
+                {single && <Again job={job.id} check refresh={refresh} />}
+                <Again job={job.id} icon refresh={refresh} />
+              </>
             ) : null
           }
           index={i}
@@ -441,7 +444,7 @@ export function Result({
                     : t("dialogue.pages_cut"),
               ]
                 .filter(Boolean)
-                .join(": ")}
+                .join(" · ")}
             </p>
           ),
       )}
@@ -461,8 +464,6 @@ export function Result({
         ) : (
           <Again job={job.id} refresh={refresh} />
         ))}
-      {/* the answer of one model is not saved: two others check it first */}
-      {single && !asked && !!result?.findings?.length && <Again job={job.id} check refresh={refresh} />}
       <ResourceDecision job={job} refresh={refresh} />
     </>
   );
