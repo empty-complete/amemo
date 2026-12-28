@@ -3,7 +3,7 @@ import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
 import { refresh } from "./actions";
-import { useGuard } from "./guard";
+import { useGuard, useReplacementFocus } from "./guard";
 import { Word } from "./parts";
 import type { Restored, Taken, Visit } from "./state";
 
@@ -44,6 +44,7 @@ export function Batch({
   const saved = visit.receipts.get(receipt);
   const result = saved?.result;
   const { run, wheel, error } = useGuard();
+  const { box, keep } = useReplacementFocus();
   const count = ask?.n ?? n;
   const question =
     remove === "links"
@@ -54,18 +55,23 @@ export function Batch({
           ? t("news.mixedAsk", { records: t("news.records", { count: mixed }), n: count - mixed })
           : t("news.backAsk", { n: count });
   const start = (yes: boolean) =>
-    void run("ask", async () => setAsk(yes ? { take, n, taken } : undefined));
+    void run("ask", async () => {
+      keep();
+      setAsk(yes ? { take, n, taken } : undefined);
+    });
   const perform = () =>
     void run("take", async (signal) => {
       if (!ask) return;
       try {
         const out = await ask.take(signal);
         if (signal.aborted) return;
+        keep();
         setAsk(undefined);
         visit.receipt(receipt, { ...out, total: ask.n }, ask.taken);
         refresh(client);
       } catch (e) {
         if (!(e instanceof ApiError && e.code === "group_changed")) throw e;
+        keep();
         setAsk(undefined);
         await client.invalidateQueries({ queryKey: ["done"] });
       }
@@ -76,6 +82,7 @@ export function Batch({
       if (signal.aborted) return;
       const left = new Set(out.skipped.map((s) => s.key));
       const held = saved?.taken;
+      keep();
       visit.receipt(
         receipt,
         left.size ? { ...out, undone: left.size, total: result?.total } : undefined,
@@ -90,7 +97,7 @@ export function Batch({
   return children(
     show ? <strong>{question}</strong> : heading,
     (open || result) && (
-      <div className="need-actions" role="status">
+      <div ref={box} className="need-actions" role="status">
         {error && (
           <span className="need-error" role="alert">
             {t(error)}

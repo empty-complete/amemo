@@ -76,5 +76,14 @@ test("remove all asks in place and the new action ignores the second press", asy
   expect(confirm).toBeInTheDocument();
   await new Promise((resolve) => setTimeout(resolve, HOLD + 10));
   await user.click(confirm);
-  expect(await screen.findByRole("button", { name: "Отменить" })).toBeVisible();
+  expect(await screen.findByRole("button", { name: "Отменить" })).toHaveFocus();
+  await new Promise((resolve) => setTimeout(resolve, HOLD + 10));
+  await user.keyboard("{Enter}");
+  expect(await screen.findByRole("button", { name: "Убрать все" })).toHaveFocus();
+  await new Promise((resolve) => setTimeout(resolve, HOLD + 10));
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("button", { name: "Нет" })).toHaveFocus();
+  await new Promise((resolve) => setTimeout(resolve, HOLD + 10));
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("button", { name: "Убрать все" })).toHaveFocus();
 });

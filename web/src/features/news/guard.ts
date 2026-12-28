@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ApiError } from "../../api/errors";
 
 export const HOLD = 400;
@@ -59,4 +59,19 @@ export function useGuard() {
     }
   };
   return { run, busy, wheel, error, setError };
+}
+
+/** Follow a pressed button to its replacement unless the person has moved on during the request. */
+export function useReplacementFocus() {
+  const box = useRef<HTMLDivElement>(null);
+  const pending = useRef(false);
+  const keep = () => {
+    pending.current = !!box.current?.contains(document.activeElement);
+  };
+  useLayoutEffect(() => {
+    if (!pending.current) return;
+    pending.current = false;
+    box.current?.querySelector("button")?.focus({ preventScroll: true });
+  });
+  return { box, keep };
 }

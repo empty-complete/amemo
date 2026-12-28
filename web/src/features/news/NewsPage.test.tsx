@@ -195,8 +195,12 @@ test("tidied records have a way back and the comparison groups stay out", async 
   const row = within(name.closest("li") as HTMLElement);
   expect(screen.getAllByRole("button", { name: /^Прибрал записи/ })).toHaveLength(1);
   expect(screen.queryByText(/Сравнил с документами|Не нашёл подтверждения/)).toBeNull();
-  await user.click(row.getByRole("button", { name: "Вернуть" }));
-  expect(await row.findByRole("button", { name: "Отменить" })).toBeVisible();
+  row.getByRole("button", { name: "Вернуть" }).focus();
+  await user.keyboard("{Enter}");
+  expect(await row.findByRole("button", { name: "Отменить" })).toHaveFocus();
+  await ready();
+  await user.keyboard("{Enter}");
+  expect(await row.findByRole("button", { name: "Вернуть" })).toHaveFocus();
   expect(needsMock.doneSeen).toBe(true);
 });
 

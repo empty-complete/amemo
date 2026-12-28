@@ -9,7 +9,7 @@ import { groupByDay } from "../changes/group";
 import { recordPath } from "../records/RecordLinks";
 import { refresh, undoAnswer } from "./actions";
 import { Batch, Skipped } from "./Batch";
-import { useGuard } from "./guard";
+import { useGuard, useReplacementFocus } from "./guard";
 import type { S } from "./kinds";
 import { Failed, Loading, More, Word } from "./parts";
 import { type DoneGroup as Group, needs, type Restored, type Visit } from "./state";
@@ -49,6 +49,7 @@ function Thing({
   const own = visit.receipts.get(row.key)?.result;
   const result = own ?? all;
   const { run, wheel, error } = useGuard();
+  const { box, keep } = useReplacementFocus();
   const [first, other] = row.refs;
   if (!first) return null;
   const skipped = result?.skipped.find((i) => i.key === row.key);
@@ -64,10 +65,14 @@ function Thing({
     void run("one", async (signal) => {
       if (own?.undo) {
         await undo(own.undo, signal);
-        if (!signal.aborted) visit.receipt(row.key);
+        if (signal.aborted) return;
+        keep();
+        visit.receipt(row.key);
       } else {
         const out = await take({ key: row.key }, signal);
-        if (!signal.aborted) visit.receipt(row.key, out, { day, group, rows: [row] });
+        if (signal.aborted) return;
+        keep();
+        visit.receipt(row.key, out, { day, group, rows: [row] });
       }
       refresh(client);
     });
@@ -84,7 +89,7 @@ function Thing({
         )}
         <span data-tip="">{why}</span>
       </span>
-      <div className="need-actions">
+      <div ref={box} className="need-actions">
         {skipped ? (
           <Skipped code={skipped.code} />
         ) : result ? (
