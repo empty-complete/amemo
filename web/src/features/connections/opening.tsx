@@ -98,7 +98,8 @@ export function whyClosed(s: CloudAccess): { key: string; port: number | null } 
   return { key: `apps.why.${KNOWN.includes(key) ? key : "unknown"}`, port: s.cloud_port ?? null };
 }
 
-export const addressReady = (s: CloudAccess | null | undefined): s is CloudAccess =>
+type Ready = CloudAccess & { state: "on"; connector_url: string };
+export const addressReady = (s: CloudAccess | null | undefined): s is Ready =>
   s?.state === "on" && !!s.connector_url;
 
 /** The page the address waits for: 0 — of the sign-in, 1 — of the permission. */
