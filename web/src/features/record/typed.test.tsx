@@ -653,7 +653,12 @@ test("where one may write no more, «Сохранить у себя» makes an o
 function goesAway(status = 404) {
   connectTeam();
   let there = true;
-  const now = { ...views[N1], crystal: { id: TEAM, name: TEAM_NAME }, revision: 2, revision_id: revisionId(2) };
+  const now = {
+    ...views[N1],
+    crystal: { id: TEAM, name: TEAM_NAME },
+    revision: 2,
+    revision_id: revisionId(2),
+  };
   server.use(
     http.get("/api/v1/records/:ref", ({ request }) =>
       there && !new URL(request.url).searchParams.has("revision")
@@ -681,6 +686,45 @@ test("the record is gone, and the text lies over a revision that is not here: al
   await waitFor(() => expect(loadDraft(KEY)).toBeNull());
   const payload = expect.objectContaining({ label: { ru: TYPED }, body: { ru: BODY } });
   expect(seen.made).toEqual([{ payload }]);
+});
+
+test.each([
+  [404, GONE],
+  [403, `Доступ к «${TEAM_NAME}» закрыт. Ваш текст не пропал.`],
+])("a page opened anew over a record that is gone (%s): the text, and its way out", async (status, why) => {
+  const seen = noAccess();
+  goesAway(status)();
+  const away: unknown[] = [];
+  server.use(
+    http.post("/api/v1/records/away", async ({ request }) => {
+      away.push(await request.json());
+      return HttpResponse.json({ done: [], skipped: [] });
+    }),
+  );
+  leave({ body: BODY, session: { ...HELD.session, crystal: TEAM, base: { id: revisionId(1), n: 1 } } });
+  const typed = window.localStorage.getItem(KEY);
+  const { user } = await openPage();
+  const LEFT = "Ваш текст не записан";
+  expect(buttons(await line(LEFT))).toEqual([why]);
+  expect(heading()).toHaveTextContent(TYPED);
+  const text = () => document.querySelector(".rec__text");
+  await waitFor(() => expect(text()).toHaveTextContent("Второй абзац"));
+  expect(text()).toHaveTextContent("Хомуты, «ё» и отвес.");
+  expect(screen.queryByRole("button", PENCIL)).toBeNull();
+  // put away, and brought back
+  await choose(user, "Убрать мой текст");
+  await waitFor(() => expect(text()).toBeNull());
+  await press(user, "Вернуть");
+  await line(LEFT);
+  expect(window.localStorage.getItem(KEY)).toBe(typed);
+  await press(user, OWN);
+  await waitFor(() => expect(loadDraft(KEY)).toBeNull());
+  const payload = expect.objectContaining({ kind: "note", label: { ru: TYPED }, body: { ru: BODY } });
+  expect(seen.made).toEqual([{ payload, base: revisionId(1) }]);
+  await press(user, "Отменить");
+  await line(LEFT);
+  expect(away).toHaveLength(1);
+  expect(loadDraft(KEY)).toMatchObject({ label: TYPED, body: BODY });
 });
 
 /** The window was closed over «Исходник», where one part was replaced; the fields are those of before. */

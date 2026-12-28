@@ -29,7 +29,7 @@ import { RecordMenu } from "./menu";
 import { needOf, otherText } from "./need";
 import { type Place, PlaceBeside } from "./Places";
 import { RecordBody, RecordTitle, titleOf } from "./RecordBody";
-import { recordPath } from "./ref";
+import { atomRef, recordPath } from "./ref";
 import { useRights } from "./rights";
 import { useRoom } from "./room";
 import { StateLine } from "./StateLine";
@@ -45,6 +45,8 @@ import "./record.css";
 
 /** What Catalyst did at a record and what he asks there: only for a person, and only where he said something. */
 const CatalystNotes = lazy(() => import("./CatalystNotes"));
+/** Only the text typed over a record is here, and the record is not. */
+const LeftText = lazy(() => import("./LeftText"));
 
 type View = components["schemas"]["RecordView"];
 
@@ -336,8 +338,10 @@ export function RecordPage({
   if (!versions) read.current = true;
   const rec = useQuery({ ...q.record(recordRef), enabled: !versions });
   const session = useQuery(q.session());
-  const own = rec.data && session.data ? editKeyOf(rec.data.ref, authorOf(session.data) || null) : null;
-  const typed = useWaiting(own) || (!!own && draftMark(own) !== null);
+  const ref = rec.data?.ref ?? atomRef(recordRef);
+  const own = session.data ? editKeyOf(ref, authorOf(session.data) || null) : null;
+  const waits = useWaiting(own);
+  const typed = waits || (!!own && draftMark(own) !== null);
   if (versions)
     return (
       <Suspense fallback={<Still recordRef={recordRef} />}>
@@ -357,9 +361,10 @@ export function RecordPage({
   if (rec.isPending || session.isPending) return <RegionState state="loading" />;
   const record = rec.data;
   const lost = rec.isError && gone(rec.error);
+  const { status, code } = rec.error instanceof ApiError ? rec.error : { status: 0, code: "" };
   // what was typed over it is not lost with it
-  if (!record || (lost && !typed))
-    return (
+  if (!record || (lost && !typed)) {
+    const failed = (
       <Frame>
         <Failed
           text={lost ? errorText(rec.error, t("region.offline")) : t("page.text_failed")}
@@ -367,6 +372,14 @@ export function RecordPage({
         />
       </Frame>
     );
-  const why = rec.error instanceof ApiError && rec.error.status === 403 ? "closed" : "record_closed";
+    // a window out of date says nothing of the record: it opens anew first
+    if (!lost || !own || !waits || code === "session_old") return failed;
+    return (
+      <Suspense fallback={<RegionState state="loading" />}>
+        <LeftText key={own} recordRef={ref} at={own} closed={status === 403} otherwise={failed} />
+      </Suspense>
+    );
+  }
+  const why = status === 403 ? "closed" : "record_closed";
   return <Note key={record.ref} view={record} gone={lost ? why : null} />;
 }

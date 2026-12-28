@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useCanGoBack, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
-import { lazy, type ReactNode, Suspense, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
@@ -15,22 +15,21 @@ import { useCrystal } from "../crystals/choice";
 import { offlineSaid } from "../live/said";
 import { Beside, useBeside } from "../record/Beside";
 import { copyText } from "../record/copyText";
-import { useValues } from "../record/Facts";
 import { Frame } from "../record/Frame";
-import { RecordBody, RecordTitle } from "../record/RecordBody";
 import { useRoom } from "../record/room";
 import { useTextSaid, useTextWords } from "../record/SessionLine";
 import { SourcePage } from "../record/SourcePage";
 import { sourceName } from "../record/Sources";
 import { StateLine } from "../record/StateLine";
 import { Tools } from "../record/Tools";
+import { TypedText } from "../record/TypedText";
 import { textRows } from "../record/textRows";
 import { useTurn } from "../record/turn";
-import { sourceView, useFresh } from "../record/typed";
+import { useFresh } from "../record/typed";
 import { firstSaid, type Stood } from "../record/useWritingSaid";
 import { recordPath } from "../records/RecordLinks";
 import { usePlaceAbout } from "../team-work/allowed";
-import { deviationBatch, inputOf, isFile, nameOf, toDeviation } from "../team-work/deviation";
+import { isFile, toDeviation } from "../team-work/deviation";
 import {
   authorOf,
   draftKey,
@@ -49,7 +48,7 @@ import {
 } from "./drafts";
 import { HAND } from "./hands";
 import { landText, leadTo, showPage } from "./land";
-import { type Draft, emptyDraft, type Template, toProposal } from "./proposal";
+import { emptyDraft } from "./proposal";
 import { type EditorSession, type Ending, RecordEditor } from "./RecordEditor";
 import { rest, rouse } from "./rest";
 import { asideOf, asRead, type Session, sessionLine, setAside, takeUp } from "./session";
@@ -111,38 +110,6 @@ function NewPlace({
 
 /** Reading and writing follow each other by the state of the text. */
 const nothing = () => {};
-
-/** The text of a new record as its record will show it, until there is one. */
-function Fresh({
-  draft,
-  forms,
-  line,
-  onSource,
-}: {
-  draft: Draft;
-  forms: Template[] | undefined;
-  line: ReactNode;
-  onSource: (source: View["sources"][number]) => void;
-}) {
-  const lang = useTranslation().i18n.language;
-  const view = useMemo(() => {
-    const text = { ...draft, label: nameOf(draft) };
-    const form = forms?.find((x) => x.code === draft.kind);
-    const payload = draft.deviation
-      ? deviationBatch(inputOf(text), lang).proposals.at(-1)?.payload
-      : toProposal(text, form).proposal.payload;
-    const sources = draft.sources.map((x) => sourceView(x, []));
-    return { ref: "", revision: 0, status: "draft", payload, sources, about: [] } as unknown as View;
-  }, [draft, forms, lang]);
-  const values = useValues(view, false);
-  return (
-    <>
-      <RecordTitle view={view} id="rec-title" />
-      {line}
-      <RecordBody view={view} values={values} onSource={onSource} onFile={() => {}} />
-    </>
-  );
-}
 
 /** /new — тот же экран записи, открытый в правке: «О чём» из места, вид — из адреса или заметка (разд. 5.9). */
 export function NewRecord({
@@ -424,7 +391,7 @@ export function NewRecord({
     >
       {reads ? (
         waiting.draft && (
-          <Fresh draft={waiting.draft} forms={templates.data} line={line} onSource={beside.open} />
+          <TypedText draft={waiting.draft} forms={templates.data} line={line} onSource={beside.open} />
         )
       ) : departs ? (
         <Suspense fallback={<RegionState state="loading" />}>

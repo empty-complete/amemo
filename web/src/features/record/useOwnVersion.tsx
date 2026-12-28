@@ -20,7 +20,7 @@ import { recordPath } from "./ref";
 type Then = "own" | "publish" | { text: OwnTextNow };
 
 export function useOwnVersion(
-  view: components["schemas"]["RecordView"],
+  view: Pick<components["schemas"]["RecordView"], "ref" | "versions" | "crystal">,
   /** All of the typed text is in the own record now: it goes from its place. The answer puts it back there. */
   onTaken: () => () => void,
 ) {
