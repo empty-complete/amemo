@@ -15,6 +15,7 @@ import type { components } from "../../api/schema";
 import { Field } from "../../ui/Field";
 import { Icon } from "../../ui/icons";
 import { rememberCrystal } from "../crystals/choice";
+import { DiscardText } from "../settings/DiscardText";
 import { useProfileName } from "../settings/profile";
 import { Row, Switch } from "../settings/Row";
 import { settingsWindow } from "../settings/store";
@@ -425,21 +426,9 @@ export function ConnectDialog({
             ? t("team.detached")
             : null;
 
-  if (discard)
-    return (
-      <Window title={t("storage.lose_text")} onOpenChange={() => ask(false)}>
-        <WindowFoot>
-          <Button size="sm" variant="ghost" onPress={() => ask(false)}>
-            {t("storage.back")}
-          </Button>
-          <Button size="sm" variant="danger" onPress={() => onClose()}>
-            {t("storage.close")}
-          </Button>
-        </WindowFoot>
-      </Window>
-    );
   return (
     <Window title={title} busy={busy} onOpenChange={(o) => !o && close()}>
+      {discard && <DiscardText back={() => ask(false)} close={() => onClose()} />}
       {step.kind === "done" ? (
         <>
           {/* in brief nothing is received: there is nothing to say under the title */}

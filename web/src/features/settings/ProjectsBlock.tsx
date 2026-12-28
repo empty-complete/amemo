@@ -13,6 +13,7 @@ import { type ProjectDecision, projectApi } from "../../api/queries/crystals";
 import { Icon } from "../../ui/icons";
 import { useFolderPicker } from "../../ui/pickFolder";
 import { Window, WindowFoot } from "../../ui/Window";
+import { DiscardText } from "./DiscardText";
 import { PageHead } from "./PageHead";
 import { Fault, Group, Item, None, Row } from "./Row";
 import "./i18n/load";
@@ -227,19 +228,7 @@ function BindForm({
   };
   const typed = !picker.available || picker.failed;
   const valid = /^(?:\/|[a-z]:[\\/]|\\\\)/i.test(path.trim());
-  if (discard)
-    return (
-      <Window title={t("storage.lose_text")} onOpenChange={() => ask(false)}>
-        <WindowFoot>
-          <Button size="sm" variant="ghost" onPress={() => ask(false)}>
-            {t("storage.back")}
-          </Button>
-          <Button size="sm" variant="danger" onPress={onCancel}>
-            {t("storage.close")}
-          </Button>
-        </WindowFoot>
-      </Window>
-    );
+  if (discard) return <DiscardText back={() => ask(false)} close={onCancel} />;
   return (
     <Window
       title={t("storage.folder_window")}

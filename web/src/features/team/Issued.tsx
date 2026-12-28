@@ -8,6 +8,7 @@ import type { TeamAgentToken, TeamInvitesApi } from "../../api/queries/teamInvit
 import { formatDate } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
 import { Window, WindowFoot } from "../../ui/Window";
+import { DiscardText } from "../settings/DiscardText";
 import { Fault, Group, Row } from "../settings/Row";
 import { limitError } from "./Invites";
 import { roleName, teamError } from "./words";
@@ -175,19 +176,7 @@ export function AgentWindow({
         onClose={onClose}
       />
     );
-  if (discard)
-    return (
-      <Window title={t("storage.lose_text")} onOpenChange={() => ask(false)}>
-        <WindowFoot>
-          <Button size="sm" variant="ghost" onPress={() => ask(false)}>
-            {t("nav.back")}
-          </Button>
-          <Button size="sm" variant="danger" onPress={onClose}>
-            {t("window.close")}
-          </Button>
-        </WindowFoot>
-      </Window>
-    );
+  if (discard) return <DiscardText back={() => ask(false)} close={onClose} />;
   return (
     <Window title={title} busy={busy} onOpenChange={(open) => !open && close()}>
       <Group>

@@ -476,6 +476,7 @@ test("ссылка на кристалл …/about#… показывает ег
         about: "Ножи и рецепты",
         topics: ["ножи"],
         records: 410,
+        features: ["ask"],
         link: "https://team.example.org/about#abc",
       });
     }),
@@ -485,6 +486,11 @@ test("ссылка на кристалл …/about#… показывает ег
   expect(await screen.findByText("Ножи и рецепты")).toBeInTheDocument();
   expect(screen.getByText("Записей: 410")).toBeInTheDocument();
   expect(looked).toEqual([{ link: "https://team.example.org/about#abc" }]);
+  await userEvent.type(screen.getByLabelText(ru.team.ask.note), "О погоде");
+  await userEvent.keyboard("{Escape}");
+  const guard = await screen.findByRole("dialog", { name: "Набранное пропадёт." });
+  await userEvent.click(within(guard).getByRole("button", { name: "Назад" }));
+  expect(screen.getByDisplayValue("О погоде")).toBeVisible();
   expect(screen.queryByLabelText(ru.team.code)).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: ru.team.connect_do })).not.toBeInTheDocument();
 });

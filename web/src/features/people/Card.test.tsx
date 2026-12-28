@@ -343,6 +343,10 @@ test("no removal signed here: «Убрать» offers the password for the other
   const { client } = await renderWithApp(<Card name="anna" />);
   let ask = await askRemoval(user);
   await user.type(await within(ask).findByLabelText(w.password_others), "не-тот-пароль");
+  await user.keyboard("{Escape}");
+  const guard = await screen.findByRole("dialog", { name: "Набранное пропадёт." });
+  await user.click(within(guard).getByRole("button", { name: "Назад" }));
+  expect(within(ask).getByLabelText(w.password_others)).toHaveValue("не-тот-пароль");
   await user.click(within(ask).getByRole("button", { name: w.remove }));
   expect(await within(ask).findByRole("alert")).toHaveTextContent(w.wrong_password);
   expect(peopleMock.own.card?.gone).toBe(false);

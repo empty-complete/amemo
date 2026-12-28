@@ -7,6 +7,7 @@ import { type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
 import { Window, WindowFoot } from "../../ui/Window";
+import { DiscardText } from "../settings/DiscardText";
 import { IDENTITY, type KeyState } from "../settings/identity/api";
 import { useProfileName } from "../settings/profile";
 import { Fault, Group, Row, Switch } from "../settings/Row";
@@ -374,6 +375,8 @@ export function RemoveCard({
   const qc = useQueryClient();
   const ids = useId();
   const [password, setPassword] = useState("");
+  const [discard, ask] = useState(false);
+  const close = () => (password ? ask(true) : onClose());
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   // a server kept the card: only a removal signed with the password takes it off
@@ -402,8 +405,9 @@ export function RemoveCard({
       role="alertdialog"
       describedBy={`${ids}-text`}
       busy={busy}
-      onOpenChange={(o) => !o && onClose()}
+      onOpenChange={(o) => !o && close()}
     >
+      {discard && <DiscardText back={() => ask(false)} close={onClose} />}
       <p id={`${ids}-text`}>{t("people.card.remove_line")}</p>
       {(held || offered) && (
         <label className="people__label">
@@ -423,7 +427,7 @@ export function RemoveCard({
         </p>
       )}
       <WindowFoot>
-        <Button size="sm" variant="ghost" isDisabled={busy} onPress={onClose}>
+        <Button size="sm" variant="ghost" isDisabled={busy} onPress={close}>
           {t("people.card.cancel")}
         </Button>
         <Button
