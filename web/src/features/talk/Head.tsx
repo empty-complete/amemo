@@ -38,7 +38,7 @@ function Rename({ name, keep, leave }: { name: string; keep: (name: string) => v
   return (
     <input
       ref={field}
-      className="talk__rename"
+      className="fld talk__rename"
       aria-label={t("talk.name")}
       defaultValue={name}
       maxLength={120}

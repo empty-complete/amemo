@@ -50,27 +50,14 @@
   gap: var(--s-3xs);
   font-size: var(--t-label);
 }
-.derived__field input,
-.derived__field textarea,
-.derived__row select {
+.derived__field .fld {
   width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-  border: 1px solid var(--separator);
-  border-radius: var(--r-field, 6px);
-  padding: var(--s-2xs) var(--s-xs);
-  background: var(--field-background, transparent);
-  color: inherit;
-  font: inherit;
 }
 .derived__skip {
   display: flex;
   align-items: center;
   gap: var(--s-2xs);
   font-size: var(--t-label);
-}
-.derived__edit .is-skipped textarea {
-  opacity: 0.5;
 }
 .derived__label {
   display: block;

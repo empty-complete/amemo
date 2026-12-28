@@ -80,6 +80,17 @@ test("a field of several lines has no corner to pull: it grows with its text", (
   expect(where(own)).toEqual(["styles/app.css: :where(textarea)"]);
 });
 
+test("the field and its states are shared by setup and the app, before any lazy page opens", () => {
+  const app = readFileSync(resolve(src, "styles/app.css"), "utf8");
+  expect(app).toContain('@import "../ui/field.css"');
+  const field = rules.filter((r) => r.file === "ui/field.css");
+  expect(where(rules.filter((r) => r.name === ".fld"))).toEqual(["ui/field.css: .fld"]);
+  for (const state of [":hover", ":focus-visible", "aria-invalid", ":disabled", "[readonly]"])
+    expect(field.some((r) => r.name.includes(state)), state).toBe(true);
+  const one = field.find((r) => r.name.includes('[rows="1"]'));
+  expect(one?.body).toContain("min-height: 30px");
+});
+
 test("the frame takes no border from the status line: on a phone the line of trouble has one", () => {
   const frame = rules.filter((r) => /\.keeper-status$/.test(r.name));
   expect(frame.length).toBeGreaterThan(0);

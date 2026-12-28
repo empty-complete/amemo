@@ -202,57 +202,14 @@ body:has(.talk) .undo-stack__talk {
   --dot: var(--fam-object);
 }
 
-.fld {
-  min-width: 0;
-  height: 30px;
-  padding: 0 var(--s-xs);
-  border: 1px solid var(--separator);
-  border-radius: 6px;
-  background: var(--field-background);
-  color: var(--field-foreground);
-  font: inherit;
-  font-size: var(--t-label);
-}
-.fld:hover {
-  border-color: var(--muted);
-}
-.fld:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 0;
-  border-color: transparent;
-}
-.fld::placeholder {
-  color: var(--field-placeholder);
-}
-.fld--inline {
-  width: 9rem;
-  border-color: transparent;
-  background: transparent;
-}
-.fld.num {
-  width: 6rem;
-  font-variant-numeric: tabular-nums;
-}
 .fld.unit {
   width: auto;
 }
-textarea.fld {
-  height: auto;
-  padding: var(--s-xs);
-  line-height: 1.5;
-}
-/* «Суть» — строка свойств: поле растёт по тексту, без рамки, пока не в фокусе */
 .prop:has(.fld--gist) {
   align-items: start;
 }
 .prop:has(.fld--gist) .k {
   min-height: 32px;
-}
-.fld.fld--gist {
-  width: 100%;
-  min-height: 28px;
-  padding: var(--s-3xs) var(--s-xs);
-  line-height: 1.5;
 }
 .refs,
 .qty {
@@ -301,9 +258,6 @@ textarea.fld {
   height: auto;
   color: inherit;
   font: inherit;
-}
-.prop[data-invalid] .fld {
-  border-color: var(--danger);
 }
 .addprop {
   display: inline-flex;
@@ -384,7 +338,7 @@ textarea.fld {
   flex: 1;
   width: 100%;
 }
-.facts--edit :is(.fld, .kindbtn),
+.facts--edit .kindbtn,
 .facts--edit .refs {
   box-sizing: border-box;
   min-height: 1.75rem;
@@ -392,9 +346,6 @@ textarea.fld {
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--field-background);
-}
-.facts--edit .fld:not(textarea) {
-  height: 1.75rem;
 }
 .facts--edit .refs {
   display: flex;
@@ -424,7 +375,6 @@ textarea.fld {
   width: 100%;
   font: inherit;
 }
-.facts--edit [data-invalid] .fld,
 .facts--edit [data-invalid] .refs {
   border-color: var(--danger);
 }
@@ -479,7 +429,7 @@ textarea.fld {
   width: 1.5rem;
   height: 1.5rem;
 }
-.rec[data-room="phone"] .facts--edit :is(.fld:not(textarea, .fld--inline), .kindbtn, .refs) {
+.rec[data-room="phone"] .facts--edit :is(.kindbtn, .refs) {
   min-height: 2.5rem;
 }
 .rec[data-room="phone"] .facts--edit .refs {
@@ -1024,18 +974,6 @@ textarea.fld {
   outline: 0;
 }
 
-/* правка свойств — как в Obsidian: значение выглядит текстом, рамка поля проступает при наведении и фокусе;
-   «Суть» — такая же строка, как остальные */
-.props--edit .prop .v .fld {
-  border-color: transparent;
-  background: transparent;
-}
-.props--edit .prop:hover .v .fld,
-.props--edit .prop .v .fld:focus,
-.props--edit .prop .v .fld:focus-visible {
-  border-color: var(--separator);
-  background: var(--field-background);
-}
 /* Keep the destination between the file and speech controls on a phone. */
 @media (max-width: 40rem) {
   .field-row .crysel.crystal-target {

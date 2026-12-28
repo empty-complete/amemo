@@ -1015,9 +1015,6 @@ dd:is(:hover, :focus-within) > .facts__menu,
 .rec[data-room="phone"] .line__tags {
   display: none;
 }
-.rec[data-room="phone"] .line__find {
-  height: 2.75rem;
-}
 .rec[data-room="phone"] > .beside {
   position: absolute;
   inset: 0;

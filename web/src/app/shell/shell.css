@@ -535,7 +535,6 @@ html:where([data-w="slim"]) .agent-chat-panel {
 }
 .signin__box .fld {
   width: 100%;
-  height: 2rem;
 }
 .signin__foot {
   display: flex;
@@ -576,9 +575,6 @@ html:where([data-w="slim"]) .agent-chat-panel {
 @media (max-width: 40rem) {
   .signin__box {
     --pad: var(--s-md);
-  }
-  .signin__box .fld {
-    height: 2.75rem;
   }
   .signin__box :is(.button, .pillbtn) {
     min-height: 2.75rem;

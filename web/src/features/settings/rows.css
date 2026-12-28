@@ -40,6 +40,7 @@
   gap: var(--s-3xs);
 }
 .settings__ctl {
+  --field-height: var(--set-h);
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
@@ -66,9 +67,6 @@
 }
 .settings__ctl > :is(.uisel, .agentsel, .settings__name, .react-aria-ComboBox) .fld {
   width: 100%;
-}
-.settings__ctl .fld {
-  height: var(--set-h);
 }
 .settings__ctl .fielderr {
   flex-basis: 100%;

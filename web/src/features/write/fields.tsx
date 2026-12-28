@@ -84,6 +84,7 @@ function RefInput(p: ComponentProps<typeof Input>) {
   return (
     <Input
       {...p}
+      className="fld fld--inline"
       onKeyDownCapture={(e) => {
         if (e.key === "Tab" && rows?.focusedKey === NEW_ROW) rows.setFocusedKey(null);
       }}
@@ -220,7 +221,7 @@ export function RefField({
         className="refs__box"
       >
         <CloseOnPick picked={value.length + waits.length} />
-        <RefInput className="fld fld--inline" placeholder={t("edit.add_record")} />
+        <RefInput placeholder={t("edit.add_record")} />
         <Popover className="palette" placement="bottom start">
           <ListBox className="palette__list">
             {(h: (typeof choices)[number]) => (

@@ -1,5 +1,6 @@
 /* «Переезд из …» (M-01…M-07): inline in the settings section; the button of a step stands in a foot that sticks */
 .migr {
+  --field-height: var(--set-h);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--s-xs);
@@ -64,12 +65,6 @@
   flex: none;
   min-width: var(--set-btn);
   height: var(--set-h);
-}
-.migr .fld {
-  height: var(--set-h);
-}
-.migr__pick > [aria-invalid] {
-  border-color: var(--danger);
 }
 .migr__source {
   display: flex;

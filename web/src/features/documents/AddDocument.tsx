@@ -77,6 +77,7 @@ export function AddDocument() {
       {app ? (
         <form className="docs-add__path" onSubmit={submit}>
           <input
+            className="fld"
             type="text"
             aria-label={t("docs.identifier")}
             value={path}
@@ -103,6 +104,7 @@ export function AddDocument() {
       ) : (
         <form className="docs-add__path" onSubmit={submit}>
           <input
+            className="fld"
             type="text"
             aria-label={t("docs.path")}
             value={path}

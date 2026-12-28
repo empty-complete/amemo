@@ -249,10 +249,11 @@ function SplitDialog({ view, onClose, onDone }: { view: Derived; onClose: () => 
           <h3 className="derived__h3">{t("derived.parts_count", { count: chosen.length })}</h3>
           <ol className="derived__edit">
             {all.map((p, i) => (
-              <li key={`${p.start}-${p.end}`} className={skipped.has(i) ? "is-skipped" : undefined}>
+              <li key={`${p.start}-${p.end}`}>
                 <label className="derived__field">
                   <span>{t("derived.part_n", { n: i + 1 })}</span>
                   <textarea
+                    className="fld"
                     rows={2}
                     value={texts[i] ?? p.quote}
                     disabled={skipped.has(i)}
@@ -382,11 +383,11 @@ function GroupDialog({
       <p className="muted">{t("derived.group_hint")}</p>
       <label className="derived__field">
         <span>{t("derived.name")}</span>
-        <input value={name} onChange={(e) => setName(e.target.value)} />
+        <input className="fld" value={name} onChange={(e) => setName(e.target.value)} />
       </label>
       <label className="derived__field">
         <span>{t("derived.rationale")}</span>
-        <textarea rows={2} value={why} onChange={(e) => setWhy(e.target.value)} />
+        <textarea className="fld" rows={2} value={why} onChange={(e) => setWhy(e.target.value)} />
       </label>
       <fieldset className="derived__pick">
         <legend>{t("derived.pick")}</legend>
@@ -516,7 +517,7 @@ function MoleculeDialog({ id, recordRef, onClose }: { id: string; recordRef: str
             <div className="derived__actions">
               <label className="derived__field">
                 <span>{t("derived.reason")}</span>
-                <input value={why} onChange={(e) => setWhy(e.target.value)} />
+                <input className="fld" value={why} onChange={(e) => setWhy(e.target.value)} />
               </label>
               {v.state === "active" && candidates.length > 0 && (
                 <div className="derived__row">

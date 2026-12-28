@@ -51,11 +51,6 @@
   width: 100%;
   margin-inline-start: calc(-1 * var(--s-xs) - 1px);
 }
-/* a name looks like a text until it is pointed at or written in */
-.kindpage .prop:not(:hover, :focus-within, [data-invalid]) > .fld {
-  border-color: transparent;
-  background: transparent;
-}
 .kindpage .prop > .iconbtn {
   color: var(--muted);
 }
@@ -73,7 +68,6 @@
 }
 @media (pointer: coarse), (max-width: 40rem) {
   .kindpage .prop,
-  .kindpage .prop > .fld,
   .kindpage .addprop {
     min-height: 2.75rem;
   }

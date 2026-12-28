@@ -594,19 +594,6 @@ li[data-state="done"] .wz__num-dot {
   margin: 0;
   font-size: 1.1rem;
 }
-.st__draft {
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 7rem;
-  padding: var(--s-sm);
-  /* Tailwind takes the frame of a native field away: without its own it is not seen at all */
-  border: 1px solid var(--separator);
-  border-radius: var(--radius);
-  background: var(--field-background);
-  color: var(--field-foreground);
-  font: inherit;
-  white-space: pre-wrap;
-}
 .st__state {
   color: var(--muted);
   font-size: var(--t-meta);

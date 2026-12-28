@@ -34,11 +34,6 @@
   display: grid;
   gap: var(--s-xs);
 }
-/* words that leave the computer are seen whole: the field follows them (useAutoGrow), one row like its neighbours */
-.cat-card .cat-form textarea:not([type]) {
-  min-height: 30px;
-  padding: var(--s-2xs) var(--s-xs);
-}
 .cat-more .uifold__in {
   display: grid;
   gap: var(--s-2xs);

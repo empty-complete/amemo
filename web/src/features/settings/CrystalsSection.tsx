@@ -126,7 +126,7 @@ function CrystalList() {
       <div className="cryrow cryrow--edit">
         <Icon name="crystal" />
         <input
-          className="cryrow__field"
+          className="fld cryrow__field"
           aria-label={t(id === NEW ? "crystals.new_name" : "crystals.rename_name")}
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? "crystal-name-error" : undefined}

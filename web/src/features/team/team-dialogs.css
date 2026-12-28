@@ -36,7 +36,6 @@
 }
 .teamdlg__field .fld {
   width: 100%;
-  font-size: var(--t-label);
 }
 /* what a link leads to: the name, and under it the server, the role and the line of this person there */
 .teamdlg__found {

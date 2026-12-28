@@ -510,9 +510,6 @@
 .dayfld > .fld {
   width: 9.5rem;
 }
-.dayfld[data-invalid] > .fld {
-  border-color: var(--danger);
-}
 
 /* Select (ui/Select.tsx): a form field like .fld or a filter pill like .crysel__btn; the menu is .crymenu */
 .uisel {
@@ -852,7 +849,7 @@ input[type="number"]::-webkit-outer-spin-button {
   left: auto;
 }
 @media (max-width: 40rem) {
-  .modal__in .uifilter__row :is(.uisel__field, .fld, .chipbtn) {
+  .modal__in .uifilter__row :is(.uisel__field, .chipbtn) {
     height: 2.75rem;
   }
 }
@@ -875,9 +872,6 @@ input[type="number"]::-webkit-outer-spin-button {
 /* the mark does not push the field away from its name */
 .uifield__name > .infotip {
   margin-block: -0.25rem;
-}
-.uifield [aria-invalid] {
-  border-color: var(--danger);
 }
 .fielderr,
 .modal__in .fielderr {

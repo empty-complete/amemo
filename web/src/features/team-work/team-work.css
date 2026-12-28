@@ -17,10 +17,6 @@
   color: var(--muted);
   font-size: var(--t-meta);
 }
-.tw-form__area {
-  width: 100%;
-  min-height: 5.5rem;
-}
 .tw-form__picked {
   display: flex;
   flex-wrap: wrap;

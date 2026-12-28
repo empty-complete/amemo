@@ -387,9 +387,6 @@
   .record-filter__inside :is(.palette__opt, .record-filter__back) {
     min-height: 2.75rem;
   }
-  .record-filter__inside .fld {
-    min-height: 2.5rem;
-  }
 }
 @keyframes record-return {
   from {

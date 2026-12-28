@@ -79,17 +79,7 @@
 }
 .talk__rename {
   flex: 1;
-  min-width: 0;
-  height: 2rem;
   margin-right: 6px;
-  padding: 0 7px;
-  border: 1px solid var(--focus);
-  border-radius: var(--radius);
-  outline: none;
-  background: var(--surface);
-  color: inherit;
-  font: inherit;
-  font-size: var(--t-label);
 }
 .talk__mid {
   position: relative;
@@ -1416,7 +1406,7 @@ button.tnote__place:not(:disabled):is(:hover, [aria-expanded="true"]) {
   width: 2.75rem;
   height: 2.75rem;
 }
-[data-w="slim"] :is(.talk__name, .talk__rename) {
+[data-w="slim"] .talk__name {
   height: 2.75rem;
   font-size: var(--t-text);
 }
