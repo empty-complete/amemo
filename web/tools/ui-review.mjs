@@ -17,6 +17,7 @@ import findScenes from "./find-scenes.mjs";
 import frameScenes, { only as frameOnly } from "./frame-scenes.mjs";
 import { dictionaries, literatureScenes } from "./literature-scenes/index.mjs";
 import noteScenes from "./note-scenes.mjs";
+import recordScenes from "./record-scenes.mjs";
 import windowScenes from "./window-scenes.mjs";
 
 const base = (process.argv[2] ?? "http://127.0.0.1:8770").replace(/\/$/, "");
@@ -1926,6 +1927,19 @@ function versionGraph(kind, ref) {
         vnode(VREV(12), "lab", 1, [], 30, { who: ANNA_V, can: ["take", "merge"] }),
       ],
     }),
+    // Анна's signature does not fit, and an update of amemo stands above her text
+    service: () => ({
+      versions: [own(VREV(3))],
+      nodes: [
+        vnode(VREV(3), "mine", 3, [VREV(2)], 1, {
+          current: true,
+          technical: true,
+          who: { name: null, others: false, agent: "model:amemo-migration" },
+        }),
+        vnode(VREV(2), "mine", 2, [S], 20, { who: ANNA_V, sign: { state: "bad", date: null } }),
+        { ...shared, shared: false, who: ANNA_V, event: { kind: "created" } },
+      ],
+    }),
     servers: () => ({
       versions: [
         own(VREV(3)),
@@ -2021,6 +2035,21 @@ async function fakeVersions(page, ref, st) {
       return json(route, g);
     },
   );
+  // the text in its pieces: what stands in both, what Анна alone wrote (taken, unless left out), and where both did
+  const added = {
+    id: "t1",
+    field: "body",
+    slot: "ru",
+    name: null,
+    lang: "ru",
+    part: 5,
+    own_text: true,
+    base: "",
+    mine: "",
+    other: "Анкеры осмотреть отдельно, после дождя.",
+    both_allowed: true,
+    side: "other",
+  };
   const preview = (chosen = 0) => ({
     digest: "sha256:mock",
     base: st.noBase ? null : { id: VREV(1) },
@@ -2054,8 +2083,21 @@ async function fakeVersions(page, ref, st) {
         both_allowed: false,
       },
     ],
+    ...(st.noBase
+      ? {}
+      : {
+          taken: [added],
+          texts: {
+            "body.ru": [
+              { text: "Мачту осматривают вдвоём, снизу вверх.\n" },
+              { id: "p1" },
+              { text: "\nЧто нашли, записать в журнал.\n" },
+              { id: "t1" },
+            ],
+          },
+        }),
     result: {
-      payload: {},
+      payload: { label: { ru: "Проверить крепление мачты после ветра" }, body: { ru: V_TEXT.mine } },
       changes: V_CHANGES,
       digest: `sha256:result-${chosen}`,
       open: Math.max(0, 2 - chosen),
@@ -2064,7 +2106,10 @@ async function fakeVersions(page, ref, st) {
     exposes: { chats: [], catalyst: false },
   });
   await page.route(
-    (u) => under(u, "/merge/preview") || /\/versions\/proposals\/[^/]+\/preview$/.test(u.pathname),
+    (u) =>
+      under(u, "/merge/preview") ||
+      under(u, "/draft/preview") ||
+      /\/versions\/proposals\/[^/]+\/preview$/.test(u.pathname),
     (route) => {
       // asked again with the choices: the result of those choices and its digest
       const body = route.request().postDataJSON() ?? {};
@@ -2148,6 +2193,14 @@ const anotherText =
     },
     send_off: null,
   });
+/** The same of a record that has one text. */
+const oneText = () => ({
+  total: 1,
+  other: null,
+  dot: false,
+  can: { update: false, merge: false, keep: false, send: false, own: false, compare: false },
+  send_off: null,
+});
 
 // постоянная громкость сцены диктовки (amemo.effects.still.voice)
 const VOICE = { silent: "0", quiet: "0.3", loud: "0.85" };
@@ -4175,10 +4228,19 @@ const scenes = {
     await page.waitForTimeout(300);
     await shot(page, "112-live-strip", { strip: await box(strip) });
   },
-  // 113. the shared text (net-16): Борис asks, «Вместе», the room opens with his name in the line above the editor
+  // 113. the shared text (net-16): Борис asks, «Вместе», the room opens with his name in the line above the editor; on
+  // a phone «Готово» stays over the keyboard
   async "113-together"(page) {
     const { strip } = await sharedRoom(page);
-    await shot(page, "113-together", { strip: await box(strip) });
+    const done = page.locator(".rec__done");
+    await shot(page, "113-together", { strip: await box(strip), done: await box(done) });
+    if (!phone) return;
+    await page.setViewportSize({ width: 390, height: 430 });
+    await page.locator(".cm-content").first().press("ControlOrMeta+End");
+    await page.waitForTimeout(600);
+    const at = await done.boundingBox();
+    if (!at || at.y < 0 || at.y + at.height > 430) throw new Error("113: «Готово» is under the keyboard");
+    await shot(page, "113-together-keyboard", { done: at });
   },
   // 114. «Не вошло: 1» · «Показать»: the value in the room, marked, and under it the one of a revision saved outside
   async "114-left-out"(page) {
@@ -4254,6 +4316,38 @@ const scenes = {
     await open(page, "/ui/records", 600);
     await page.getByText(t("session.found", { n: 1 })).waitFor();
     await shot(page, "116-typed-found");
+  },
+  // 116. Борис saved the record while the text waited: «Объединить…» in the line lays the two along their common text;
+  // Esc leaves the joining with the choice kept
+  async "116-typed-join"(page) {
+    const ref = await find("Проверить крепление мачты");
+    const lay = await typedText(page, ref);
+    await fakeVersions(page, ref, { graph: "one" });
+    await page.route(
+      (u) => decodeURIComponent(u.pathname).endsWith(`/records/${ref}`) && !u.searchParams.has("revision"),
+      async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        const view = await (await route.fetch()).json();
+        const person = { uid: "0193b7c2-0000-7000-8000-0000000b0015", name: "Борис Петров" };
+        const later = { revision: view.revision + 1, revision_id: VREV(13) };
+        return json(route, { ...view, ...later, credit: { writer: "person:boris", person } });
+      },
+    );
+    await lay({ state: "apart" });
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`, 600);
+    await page
+      .locator(".sessline")
+      .getByRole("button", { name: t("session.compare"), exact: true })
+      .click();
+    const step = page.locator(".join");
+    await step.getByRole("radiogroup").first().waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "116-typed-join", { said: await step.locator(".rec__meta").textContent() });
+    await step.getByRole("radiogroup").first().getByRole("radio").first().click({ force: true });
+    await page.keyboard.press("Escape");
+    await step.waitFor({ state: "detached" });
+    await page.locator(".undo").getByText(t("versions.merge.kept"), { exact: true }).waitFor();
+    await shot(page, "116-typed-join-left");
   },
   // 117. the same over a record of a cloud crystal: the text waits for a press before others see it, for the server,
   // or goes into a record of one's own where one may not write any more
@@ -4381,14 +4475,21 @@ const scenes = {
     const ref = await find("Проверить крепление мачты");
     await fakeVersions(page, ref, { record: anotherText("apart_same"), graph: "fork" });
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=versions&at=${VREV(13)}&step=merge`, 600);
-    const step = page.locator(".vmerge");
-    await step.waitFor();
-    await shot(page, "63-versions-merge");
-    const groups = step.getByRole("radiogroup");
-    await groups.nth(0).getByRole("radio").nth(2).click({ force: true });
-    await groups.nth(1).getByRole("radio").nth(0).click({ force: true });
+    const step = page.locator(".join");
+    await step.getByRole("radiogroup").first().waitFor();
+    await shot(page, "63-versions-merge", { save: await box(page.locator(".rec__done")) });
+    // the dimmed «Сохранить» leads to the next place without a choice
+    await page.locator(".rec__done").click({ force: true });
     await page.waitForTimeout(300);
-    await shot(page, "63-versions-merge-chosen");
+    await shot(page, "63-versions-merge-next");
+    // a text of one's own at one place, my side at the other, and what the other wrote alone left out
+    const groups = step.getByRole("radiogroup");
+    await groups.nth(0).getByRole("radio").nth(0).click({ force: true });
+    await groups.nth(1).getByRole("radio").nth(2).click({ force: true });
+    await step.locator(".join__own").waitFor();
+    await step.getByRole("button", { name: t("versions.merge.leave_out"), exact: true }).click();
+    await page.waitForTimeout(300);
+    await shot(page, "63-versions-merge-chosen", { save: await box(page.locator(".rec__done")) });
     // no common text proven: the cloud version offers «Взять этот текст» and «Объединить…», and the joining asks in
     // every place
     const unproven = { record: anotherText("unknown"), graph: "unproven", noBase: true };
@@ -4397,7 +4498,7 @@ const scenes = {
     await page.locator(".vline__deeds .smallbtn").first().waitFor();
     await shot(page, "63-versions-unproven");
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=versions&at=${VREV(13)}&step=merge`, 600);
-    await page.locator(".vmerge").waitFor();
+    await page.locator(".join").getByRole("radiogroup").first().waitFor();
     await shot(page, "63-versions-unproven-merge");
   },
   // 64. sending my version: what goes, new tags, files, a mention of a personal record; then a reader's refusal
@@ -8344,6 +8445,23 @@ for (const name of Object.keys(windows))
 Object.assign(scenes, windows);
 // what Catalyst does at the words of a note (note-scenes.mjs)
 Object.assign(scenes, noteScenes({ t, open, shot, box, find, json, versionRows }));
+// the page of a record in all it may hold, read and written (record-scenes.mjs)
+Object.assign(
+  scenes,
+  recordScenes({
+    base,
+    t,
+    open,
+    shot,
+    box,
+    find,
+    json,
+    phone,
+    versionRows,
+    versions: { fake: fakeVersions, id: VREV, same: oneText },
+    team: { fake: fakeTeam, crystal: V_LAB },
+  }),
+);
 
 // tools/ui-review-parts.mjs runs the scenes in parts: REVIEW_LIST=<file> writes the names of the scenes there and
 // stops; REVIEW_SCENES=a,b runs only these (in their order here) and writes to ran.json the names it ran and the
