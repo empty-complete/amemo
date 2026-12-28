@@ -3,13 +3,15 @@ import http.server
 import json
 import socket
 import threading
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
 from amemo import db
-from amemo.agents import chat, own_model
+from amemo.agents import chat, chat_followups, own_model, providers
 from amemo.catalyst import spending, spending_report
+from amemo.maintenance import executors, runner, runs
 
 KEY = "provider-test-key-7263"
 NAME = "local/qwen3:8b"
@@ -178,3 +180,55 @@ def test_one_private_address_refuses_the_name_and_a_good_one_is_pinned(monkeypat
     with pytest.raises(chat.ChatError) as err:
         own_model.answer(model, "hello")
     assert err.value.code == "own_silent" and tried == [("93.184.216.34", 443)]
+
+
+def test_own_answers_do_not_supply_a_missing_client_or_change_the_background_or_reviewer(site, pg, monkeypatch):
+    db.prepare(pg)
+    monkeypatch.setattr(executors, "available", lambda *_, **kw: None)
+    s, checks = site(), own_model.Checks()
+    body = {"address": s.url, "name": NAME}
+    checks.test(pg, body)
+    checks.save(pg, body)
+    assert runner.configured(pg, {})["linker"].problem == "agent_not_connected"
+    assert not runs.state(pg)["enabled"]
+    assert not providers.pictures("own", NAME)
+    with pytest.raises(chat.ChatError) as err:
+        chat.completion("own", NAME, "question", {}, pictures=[("image/png", b"picture")])
+    assert err.value.code == "file_no_images"
+    chat.configure(pg, "linker", "codex:gpt-5.4", {}, "low")
+    assert not own_model.read(pg)["model"]["active"]
+    before = runner.configured(pg, {})
+    assert before["linker"].client == "codex"
+    chat.configure(pg, "linker", "own:" + NAME, {})
+    with pytest.raises(chat.ChatError):
+        chat.configure(pg, "reviewer", "own:" + NAME, {})
+    assert runner.configured(pg, {}) == before
+    panel, reviewer = chat.connections(pg, {})["agents"]
+    assert (panel["client"], panel["model"], panel["pictures"]) == ("own", NAME, False)
+    assert reviewer["client"] == chat._agents(pg, {}, runs.state(pg))[0]["client"] == "codex"
+    assert not chat_followups._write(pg, "linker", {}, "a question", "answer", {}, pytest.fail)
+    assert len(s.calls) == 2
+    checks.remove(pg)
+    assert chat.connections(pg, {})["agents"][0]["client"] == "codex"
+
+
+def test_a_turn_without_search_stays_marked_after_the_model_changes(site, pg, monkeypatch):
+    db.prepare(pg)
+    s, checks = site(), own_model.Checks()
+    body = {"address": s.url, "name": NAME}
+    s.reply = reply("No JSON")
+    checks.test(pg, body)
+    checks.save(pg, body)
+    monkeypatch.setattr(chat.memory, "recall", lambda *a, **kw: pytest.fail("memory search"))
+    monkeypatch.setattr(chat, "_search", lambda *a, **kw: pytest.fail("record search"))
+    s.reply = reply("<think>hidden</think> From this conversation.")
+    turn = chat.respond(pg, owner="person:ann", login="ann", slot="linker", profile="own:" + NAME,
+                        key=uuid.uuid4(), question="Find duplicates", env={})
+    assert turn["answer"] == "From this conversation." and turn["without_search"]
+    assert not turn["sources"] and not turn["followups_pending"]
+    assert len(s.calls) == 3
+    prompt = s.calls[-1][2]["messages"][0]["content"]
+    assert "without searching" in prompt and '"question": "Find duplicates"' in prompt
+    chat.configure(pg, "linker", "codex:gpt-5.4", {})
+    history = chat.history(pg, "ann", "linker", "codex:gpt-5.4", {}, turn["thread"], owner="person:ann")
+    assert history["turns"] == [turn]

@@ -4762,7 +4762,7 @@ export interface paths {
         get: operations["getChatAgents"];
         /**
          * Choose the keeper or, with checking by another model on, the second model.
-         * @description Only the signed-in vault owner. The model comes from GET /chat/providers/{provider}/models. A Claude alias (claude-code:opus) is stored as the exact ID the client names for it without a model turn; only a client that does not name it runs one minimal turn, and 503 model_unresolved when that run does not name one model. 400 effort_unsupported — the model's list does not have this effort level. When that run fails, 503 with one code per cause — agent_missing (not found on the service PATH), agent_signed_out, agent_key_ignored (only a key amemo does not pass on; extension note, settings_key or env_key), agent_key_refused, agent_model_unavailable, agent_limit, agent_timeout, agent_bad_output, agent_failed — and the extensions client_output (sanitised end of what the client printed, or null) and exit_code (or null).
+         * @description Only the signed-in vault owner. A saved own model answers in the panel only. Other models come from GET /chat/providers/{provider}/models. A Claude alias (claude-code:opus) is stored as the exact ID the client names for it without a model turn; only a client that does not name it runs one minimal turn, and 503 model_unresolved when that run does not name one model. 400 effort_unsupported — the model's list does not have this effort level. When that run fails, 503 with one code per cause — agent_missing (not found on the service PATH), agent_signed_out, agent_key_ignored (only a key amemo does not pass on; extension note, settings_key or env_key), agent_key_refused, agent_model_unavailable, agent_limit, agent_timeout, agent_bad_output, agent_failed — and the extensions client_output (sanitised end of what the client printed, or null) and exit_code (or null).
          */
         put: operations["configureChatAgent"];
         post?: never;
@@ -13014,9 +13014,9 @@ export interface components {
             name: string | null;
         };
         MaintenanceExecutor: {
-            /** @description claude-code | codex | codex-api | opencode */
+            /** @description claude-code | codex | codex-api | opencode | own (panel only) */
             client: string;
-            /** @description Exact model ID passed with --model */
+            /** @description Model ID sent to the client */
             model: string;
             /** @description Effort level passed on every run (Claude Code --effort, Codex model_reasoning_effort); null — the client's default */
             effort?: string | null;
@@ -13361,6 +13361,8 @@ export interface components {
         };
         ChatTurn: {
             files?: components["schemas"]["ChatAttachment"][];
+            /** @description The selected model could not request a search, so this answer skipped record lookup. */
+            without_search?: boolean;
             /** Format: uuid */
             id: string;
             /** @enum {string} */
@@ -24234,7 +24236,7 @@ export interface operations {
             content: {
                 "application/json": {
                     slot: components["schemas"]["ChatSlot"];
-                    /** @description client:model from the provider's list, or null to disconnect */
+                    /** @description client:model from the provider's list, own:name for the saved panel model in the linker slot only, or null to disconnect */
                     profile: string | null;
                     /** @description One level from the model's efforts, or null (omitted) for the client's default */
                     effort?: string | null;

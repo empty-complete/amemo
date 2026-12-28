@@ -4,11 +4,13 @@ Only a check or an answer opens a connection. No program, tool, proxy or redirec
 """
 from __future__ import annotations
 
+import hashlib
 import http.client
 import json
 import re
 import time
 from dataclasses import dataclass, field
+from threading import Lock
 from urllib.parse import urlsplit
 
 from .. import remote
@@ -30,6 +32,7 @@ class Model:
     address: str
     key: str = field(repr=False)
     name: str
+    without_search: bool = False
 
     def __post_init__(self):
         if (not isinstance(self.key, str) or len(self.key) > accounts.KEY_MAX
@@ -178,3 +181,83 @@ def check(address, key, name):
         query = choice.get("search") if isinstance(choice, dict) else None
         result = "answers" if isinstance(query, str) and query.strip() else "no_search"
     return {"result": result, "models": models}
+
+
+def read(conn):
+    row = conn.execute("SELECT address, secret, name, result, checked_at, active FROM own_model").fetchone()
+    if not row:
+        return {"model": None}
+    address, key, name, result, checked, active = row
+    hint = accounts.hint(key) if len(key) > 4 else ("…" if key else None)
+    return {"model": {"address": address, "hint": hint, "name": name, "result": result,
+                      "checked_at": checked.isoformat(), "active": active}}
+
+
+def selected(conn):
+    """One immutable destination for the whole turn, including the request after a search."""
+    row = conn.execute("SELECT address, secret, name, result='no_search' FROM own_model WHERE active").fetchone()
+    return Model(*row) if row else None
+
+
+def choose(conn, name):
+    if not _name(name, ""):
+        raise chat.ChatError(400, "own_name_invalid", "enter the model name")
+    if not conn.execute("UPDATE own_model SET active=true WHERE name=%s RETURNING 1", (name,)).fetchone():
+        raise chat.ChatError(409, "own_not_checked", "check and save this model first")
+    # No previous client: keep the background disconnected instead of falling back to a legacy default.
+    conn.execute("UPDATE maintenance_state SET explicit_agents=true WHERE id=1 AND linker IS NULL")
+
+
+def _submitted(conn, body):
+    if not {"address", "name"} <= body.keys() or body.keys() - {"address", "key", "name"}:
+        raise chat.ChatError(400, "bad_request", "enter the address, model name and optional key")
+    model = Model(body["address"], body.get("key", ""), body["name"])
+    if "key" not in body:
+        row = conn.execute("SELECT secret FROM own_model WHERE address=%s", (model.address,)).fetchone()
+        if row:
+            return Model(model.address, row[0], model.name)
+    return model
+
+
+def _fingerprint(model):
+    return hashlib.sha256(json.dumps([model.address, model.key, model.name]).encode()).digest()
+
+
+class Checks:
+    """One successful check in this service run. A later check or a removal supersedes even a check in flight."""
+
+    def __init__(self):
+        self.lock = Lock()
+        self.pending = self.proof = None
+
+    def test(self, conn, body):
+        with self.lock:
+            self.proof = None
+            self.pending = ticket = object()
+            model = _submitted(conn, body)
+        with spending.journal(conn, asked=True):
+            out = check(model.address, model.key, model.name)
+        when = spending.now()
+        with self.lock:
+            if self.pending is ticket and out["result"] in WORKS:
+                self.proof = (_fingerprint(model), out["result"], when)
+        return {**out, "checked_at": when.isoformat()}
+
+    def save(self, conn, body):
+        with self.lock, conn.transaction():
+            model = _submitted(conn, body)
+            if not self.proof or self.proof[0] != _fingerprint(model):
+                raise chat.ChatError(409, "own_not_checked", "check this address, key and model first")
+            _, result, when = self.proof
+            conn.execute("INSERT INTO own_model (address, secret, name, result, checked_at) VALUES (%s,%s,%s,%s,%s) "
+                         "ON CONFLICT (id) DO UPDATE SET address=excluded.address, secret=excluded.secret, "
+                         "name=excluded.name, result=excluded.result, checked_at=excluded.checked_at",
+                         (model.address, model.key, model.name, result, when))
+            choose(conn, model.name)
+            return read(conn)
+
+    def remove(self, conn):
+        with self.lock:
+            self.pending = self.proof = None
+            conn.execute("DELETE FROM own_model")
+            return {"model": None}
