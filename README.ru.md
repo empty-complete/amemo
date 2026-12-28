@@ -125,8 +125,8 @@ amemo serve                                        # откройте http://127
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/ru/card-dark.png"><img alt="Страница объекта «Датчик влажности В-2»: значения со ссылками на записи и связи" src="docs/assets/readme/ru/card-light.png"></picture>
-      <h3>Свойства объекта</h3> Профиль говорит, какие параметры нужны объекту. На странице объекта стоят его значения: каждое ведёт к записи, из которой взято, а если записи расходятся, видны оба. Чего не хватает, видит агент (<code>amemo_card</code>). Список собирается из записей на лету, поэтому не устаревает.
+      <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/ru/card-dark.png"><img alt="Страница записи «Датчик влажности В-2»: значения со ссылками на записи и связи" src="docs/assets/readme/ru/card-light.png"></picture>
+      <h3>Свойства записи</h3> Профиль вида говорит, какие параметры нужны. На странице записи стоят значения. Каждое ведёт к записи, из которой взято. Если записи расходятся, видны оба значения. Чего не хватает, видит агент (<code>amemo_card</code>). Список собирается из записей на лету, поэтому не устаревает.
     </td>
     <td width="50%" valign="top">
       <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/ru/agent-dark.png"><img alt="Сессия агента по MCP: amemo_search, amemo_get с цитатой источника, amemo_helpful" src="docs/assets/readme/ru/agent-light.png"></picture>
@@ -216,8 +216,7 @@ amemo serve                                        # откройте http://127
 **«Новое» с клавиатуры.** Нажмите <kbd>G</kbd>, <kbd>N</kbd>. Перейдите к вопросу клавишами
 <kbd>J</kbd> и <kbd>K</kbd>. Нажмите <kbd>1</kbd> или <kbd>2</kbd>, чтобы выбрать левый или правый ответ.
 
-**Значения объекта.** Всё, что известно об объекте, — на его странице; нажмите на значение, и откроется запись, из
-которой оно взято.
+**Значения.** Всё, что известно о датчике, — на его странице. Нажмите на значение, и откроется запись, из которой оно взято.
 
 <img alt="Датчик влажности В-2: его значения, нажатие на одно открывает запись, из которой оно взято" src="docs/assets/readme/ru/demo-card.gif" width="100%">
 

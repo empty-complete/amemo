@@ -3384,7 +3384,7 @@ export interface paths {
         };
         /** The kinds a crystal accepts (allowed) and the kinds a model never writes into a team crystal (personal). Without a stored list a team crystal accepts decision, deviation, question and note, and person is personal; a personal crystal accepts every kind (restricted false). On a team server — an administrator; members get the list with synchronisation (GET /sync/state) */
         get: operations["getCrystalKinds"];
-        /** Choose the kinds of a crystal among the installed ones (GET /vocab/kind); personal always keeps person. A record of another kind is refused by the check (422 kind_not_allowed), except object kinds (person, place, document…), which are always allowed; an edit that keeps its kind passes. Only a person; on a team server — an administrator; on a member's own amemo the change of a connected crystal goes to the server */
+        /** Choose the kinds allowed in a crystal from GET /vocab/kind. personal always includes person. The list does not restrict person, place, document, project and similar kinds. Creating a record of a disallowed kind or switching to it returns 422 kind_not_allowed. An edit that keeps the kind passes. Only a person can change the list, on a team server only an administrator. A member's device sends changes for a connected crystal to the server */
         put: operations["setCrystalKinds"];
         post?: never;
         delete?: never;
@@ -3884,7 +3884,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Поиск объектов хранилища по имени и пути — для «+ Источник» */
+        /** Поиск файлов по имени и пути — для «+ Источник» */
         get: operations["listObjects"];
         put?: never;
         /** Загрузить файл: служба кладёт его в папку документов (по path, иначе «Загрузки/<имя>») и разбирает */
@@ -3902,7 +3902,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Активные формы кристалла или библиотека доступных заготовок */
+        /** Шаблоны видов записей в кристалле или в библиотеке */
         get: operations["listTemplates"];
         put?: never;
         post?: never;
@@ -4030,7 +4030,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Забыть текст»: the text of pages of every version of the object goes; the mark object_facts.forgotten_at stays, so opening, checking and finding read the text only into memory until a new quote of the person (lit-11) */
+        /** «Забыть текст»: the text of pages of every version of the file goes; the mark object_facts.forgotten_at stays, so opening, checking and finding read the text only into memory until a new quote of the person (lit-11) */
         post: operations["objectForgetText"];
         delete?: never;
         options?: never;
@@ -4596,7 +4596,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Коды словаря с подписями ru/en (kind, property, rel, …); entity_class — устарело (до 0.3.0): виды семьи object, ответ с заголовками Deprecation и Sunset */
+        /** Коды словаря с подписями ru/en (kind, property, rel, …); entity_class — устарело (до 0.3.0): виды person, project, document и подобные, ответ с заголовками Deprecation и Sunset */
         get: operations["getVocab"];
         put?: never;
         post?: never;
@@ -4613,7 +4613,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Подсказки при наборе (@объект, [[запись, поле «О чём»): часть названия без учёта регистра; пустой q — последние изменённые */
+        /** Подсказки при наборе (@запись, [[запись, поле «О чём»): часть названия без учёта регистра; пустой q — последние изменённые */
         get: operations["getSuggest"];
         put?: never;
         post?: never;
@@ -12409,7 +12409,7 @@ export interface components {
             revision_id?: string;
             credit?: components["schemas"]["RevisionCredit"];
             check?: components["schemas"]["AuthorCheck"];
-            /** @description тело amem.atom/1 или сущности как есть */
+            /** @description Тело записи amem.atom/1 как есть */
             payload: Record<string, never>;
             status: components["schemas"]["Status"];
             review_state: components["schemas"]["ReviewState"];
@@ -12419,9 +12419,9 @@ export interface components {
             person?: components["schemas"]["PersonRef"] | null;
             crystal?: components["schemas"]["CrystalRef"];
             folder?: string | null;
-            /** @description payload.about с подписями и классами — для строки пути и свойств */
+            /** @description Записи из payload.about с подписями и видами — для строки пути и свойств */
             about?: components["schemas"]["RefLabel"][];
-            /** @description Цепочка part_of первой сущности about, от корня */
+            /** @description Цепочка part_of первой записи из about, от корня */
             ancestors?: components["schemas"]["RefLabel"][];
             sources: components["schemas"]["SourceView"][];
             /** @description Дополнительные файлы показанной ревизии */
@@ -12857,6 +12857,7 @@ export interface components {
              */
             state?: "copy" | "in_place" | "not_downloaded" | "not_found" | "no_place" | "in_cloud" | null;
         };
+        /** @description Сведения о файле, странице сайта или сообщении и их версиях */
         ObjectView: {
             id: string;
             /** @enum {string} */
@@ -12975,14 +12976,14 @@ export interface components {
             /** @description До какого времени пункт держит claimed_by */
             claimed_until?: string | null;
             closed_at?: string | null;
-            /** @description У списка очереди: первый источник ревизии пункта (документ); null — источника нет (основание basis или сущность) */
+            /** @description Первый источник версии записи, к которой относится пункт. Если источника нет, возвращается null */
             source?: {
                 /** Format: uuid */
                 object: string;
-                /** @description Имя файла или адрес; нет — UUID объекта */
+                /** @description Имя файла или адрес, при их отсутствии — UUID файла */
                 object_name: string;
             } | null;
-            /** @description У списка очереди: о ком запись (about атома, по порядку тела); у сущности — пусто */
+            /** @description Записи из поля about в порядке упоминания */
             about?: components["schemas"]["RefLabel"][];
             /** @description Catalyst's recommendation for this item (the queue list); it changes nothing, a person decides */
             recommendation?: {
@@ -13020,7 +13021,7 @@ export interface components {
             current?: Record<string, never> | null;
             /** @description для edit и imported — ревизия пункта (те же поля и changes — отличия от текущей, пути RFC 6901) */
             proposed?: Record<string, never> | null;
-            /** @description для source_changed — objects: объект (UUID), его имя, прежние версии (from) и новая (to) */
+            /** @description для source_changed — objects: файл (UUID), его имя, прежние версии (from) и новая (to) */
             versions?: Record<string, never> | null;
             /** @description for duplicate — the other record of the pair and the proposed merged text */
             pair?: components["schemas"]["DuplicatePair"] | null;
@@ -13239,6 +13240,7 @@ export interface components {
             /** @description Records Catalyst can still compare with their sources, the number of verification.open_semantic in GET /maintenance; absent from a service before 0.1.0a20 */
             to_compare?: number;
         };
+        /** @description Поле записи. Тип object означает ссылку в about, record — ссылку в другом поле. Допустимые виды задаёт accepts.kinds (прежнее имя — accepts.entity_classes) */
         FormField: {
             key: string;
             /** @description Путь в теле записи: about, content.values[property=X], valid_from, tags, qualifiers[property=K] */
@@ -13266,6 +13268,7 @@ export interface components {
                 rel?: string;
             } | null;
         };
+        /** @description Шаблон вида записи со свойствами и начальным текстом, если он задан */
         TemplateView: {
             code: string;
             pack: string;
@@ -13313,6 +13316,7 @@ export interface components {
                 required: boolean;
             }[];
         };
+        /** @description Шаблон своего вида записи. При правке сохраняйте family и ограничения ссылок в form */
         TemplateDraft: {
             label: components["schemas"]["LangString"];
             /** @enum {string} */
@@ -20673,7 +20677,7 @@ export interface operations {
                 entity_class?: components["parameters"]["EntityClass"];
                 /**
                  * @deprecated
-                 * @description Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. entity — атомы видов семьи object
+                 * @description Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. entity — только записи видов person, project, document и подобных
                  */
                 target?: "atom" | "entity";
                 limit?: number;
@@ -21053,7 +21057,7 @@ export interface operations {
             query?: {
                 /**
                  * @deprecated
-                 * @description Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. entity — только атомы видов семьи object
+                 * @description Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. entity — только записи видов person, project, document и подобных
                  */
                 target?: "atom" | "entity";
                 /** @description scope.folder или его начало; «-» — без папки; пусто — все */
@@ -21064,9 +21068,9 @@ export interface operations {
                 tag?: string[];
                 /** @description С папкой — и вложенные папки; false — только сама папка */
                 nested?: boolean;
-                /** @description Записи о записи (atm:…, ent: — тот же адрес) или о файле (id объекта) */
+                /** @description Записи с прямой ссылкой в about (atm:… или ent:…) или с файлом в источниках (obj:<UUID> или UUID файла) */
                 about?: string;
-                /** @description Direct mentions of any named record (atm:… or ent:…), in addition to the about filter */
+                /** @description Records whose about field names any of these records (atm:… or ent:…). The about filter also applies */
                 subject?: string[];
                 /** @description Any of these text writers (person:…, model:…, unknown or a group: mine, agents, keeper, others) within the author scope. A program id matches all members unless it includes a member suffix */
                 writer?: string[];
@@ -21114,7 +21118,7 @@ export interface operations {
                 q?: string;
                 /**
                  * @deprecated
-                 * @description Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. entity — только атомы видов семьи object
+                 * @description Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. entity — только записи видов person, project, document и подобных
                  */
                 target?: "atom" | "entity";
                 /** @description scope.folder или его начало; «-» — без папки; пусто — все */
@@ -21125,9 +21129,9 @@ export interface operations {
                 tag?: string[];
                 /** @description С папкой — и вложенные папки; false — только сама папка */
                 nested?: boolean;
-                /** @description Записи о записи (atm:…, ent: — тот же адрес) или о файле (id объекта) */
+                /** @description Записи с прямой ссылкой в about (atm:… или ent:…) или с файлом в источниках (obj:<UUID> или UUID файла) */
                 about?: string;
-                /** @description Direct mentions of any named record (atm:… or ent:…), in addition to the about filter */
+                /** @description Records whose about field names any of these records (atm:… or ent:…). The about filter also applies */
                 subject?: string[];
                 /** @description Any of these text writers (person:…, model:…, unknown or a group: mine, agents, keeper, others) within the author scope. A program id matches all members unless it includes a member suffix */
                 writer?: string[];
@@ -22686,11 +22690,11 @@ export interface operations {
                 depth?: number;
                 /** @description Число ограничивает обзор или окрестность. Только без ref значение all возвращает в одном снимке все узлы обзора под его фильтрами, включая изолированные, и все рёбра между ними с учётом rels. При превышении таймаута ответ — ошибка 503. */
                 limit?: number | "all";
-                /** @description Записи с payload.scope.project; сущность — если связана хотя бы с одной такой записью */
+                /** @description Только обзор: записи с этим payload.scope.project и записи, связанные хотя бы с одной из них */
                 project?: string;
                 rels?: string[];
                 status?: components["parameters"]["StatusFilter"];
-                /** @description Только обзор: записи со всеми этими тегами и связанные с ними объекты */
+                /** @description Только обзор: записи со всеми этими тегами. Для проекта фильтр действует при limit=all */
                 tag?: string[];
                 kind?: components["parameters"]["Kind"];
                 /** @description Whose records, by the writer of the current text: one value or several (the key repeated, or commas inside one value); several add up. mine — the person of the base; agents — a model or agent other than the vault keeper; keeper — text written by Catalyst; others — other people and unknown authors; person:… or model:… — one writer by id; a program named without a member (model:claude-code) is that program of every member. Beside them library leaves out the vault keeper's own notes (the library tree gives them a node of their own). all — every visible record, the same as the four authors together; memory — the memory node; each of the two stands alone (else 400). ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
@@ -22857,7 +22861,7 @@ export interface operations {
                     "application/json": components["schemas"]["ObjectView"];
                 };
             };
-            /** @description Новый объект или новая версия */
+            /** @description Новый файл или новая версия */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -22880,7 +22884,7 @@ export interface operations {
                 crystal?: string;
                 /**
                  * @deprecated
-                 * @description Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. entity — виды семьи object
+                 * @description Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. entity — только виды person, project, document и подобные
                  */
                 target?: "atom" | "entity";
             };

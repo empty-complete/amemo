@@ -109,7 +109,7 @@ test("a crystal with «Исследование» shows its own kinds and asks f
   await expect(settings.getByRole("alert")).toHaveCount(0);
 
   // «Виды в этом кристалле» lists its own kinds, in Russian
-  await row.getByRole("button", { name: "Виды записей" }).click();
+  await row.getByRole("button", { name: "Виды в этом кристалле" }).click();
   const kinds = page.getByRole("dialog", { name: /Виды в этом кристалле/ });
   await expect(kinds.getByText("Гипотеза", { exact: true })).toBeVisible();
   await expect(kinds.getByText("Опыт", { exact: true })).toBeVisible();

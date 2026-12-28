@@ -126,8 +126,8 @@ other records.
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/card-dark.png"><img alt="The page of the object WS-100 automatic weather station: its values with links to their records, and its links" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/card-light.png"></picture>
-      <h3>Properties of an object</h3> A profile says which parameters an object needs. The page of the object shows its values: each leads to the record it came from, and where records disagree both stand. An agent sees what is missing (<code>amemo_card</code>). The list is built from the records on the fly, so it does not go stale.
+      <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/card-dark.png"><img alt="The WS-100 automatic weather station record, with each value linked to the record it came from" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/card-light.png"></picture>
+      <h3>Properties of a record</h3> The kind’s profile lists the parameters a record needs. Each value on the record’s page leads to the record it came from. If records disagree, both values appear. An agent sees what is missing (<code>amemo_card</code>). The list is built from the records on the fly, so it does not go stale.
     </td>
     <td width="50%" valign="top">
       <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/agent-dark.png"><img alt="An agent session over MCP: amemo_search, amemo_get with the source quote, amemo_helpful" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/agent-light.png"></picture>
@@ -220,8 +220,7 @@ The recordings below show the real service on a sample crystal: weather stations
 **New from the keyboard.** Press <kbd>G</kbd>, <kbd>N</kbd>. Move through questions with
 <kbd>J</kbd> and <kbd>K</kbd>. Press <kbd>1</kbd> or <kbd>2</kbd> to choose the left or right answer.
 
-**The values of an object.** Everything known about an object is on its page; press a value to open the record it came
-from.
+**Values.** Everything known about the station is on its page. Press a value to open the record it came from.
 
 <img alt="The WS-100 automatic weather station: its values, a press on one opens the record it came from" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/demo-card.gif" width="100%">
 

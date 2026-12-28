@@ -10,7 +10,7 @@ REFUSED = ("- `same_thing` — the batch was refused: a live record of this kind
            "another crystal\n  of the owner. Add what is new to that record, or refer to it, as the message says. Only "
            "if it is a different thing,\n  submit again with `distinct_from` and a reason that says how they differ.")
 NOTES = "Do not merge notes about the same thing: name a group as a section"
-RECORDS = ("Two records of one named thing (the same person, organization or object) are a duplicate, not a group: "
+RECORDS = ("Two records of one named thing (the same person, organization or product) are a duplicate, not a group: "
            "propose them with `amemo_duplicate_propose` and one sentence why, only when you are sure; the service "
            "itself finds records with the same name, and another run of Catalyst decides.")
 

@@ -83,11 +83,11 @@
       "id": "kind",
       "ru": {
         "term": "вид записи",
-        "what": "Вид записи говорит, что это: факт, параметр, решение, вопрос, урок или заметка."
+        "what": "Вид записи говорит, что это: факт, параметр, решение, человек, проект, документ, вопрос, урок или заметка."
       },
       "en": {
         "term": "record kind",
-        "what": "The record kind tells what a record is: a fact, parameter, decision, question, lesson or note."
+        "what": "The record kind tells what a record is: a fact, parameter, decision, person, project, document, question, lesson or note."
       }
     },
     {

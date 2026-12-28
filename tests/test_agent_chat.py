@@ -288,6 +288,7 @@ def test_keeper_reads_real_counts_and_recent_excerpts_and_preserves_snapshots(cl
         stages.append(chat.connections(pg, env, login="test", activity=progress)["activity"]["state"])
         if "statistics" in payload:
             assert payload["statistics"]["atoms"] == 1
+            assert "objects counts stored files: call them files" in prompt
             return "Counted."
         if "search_results" in payload:
             assert [s["label"] for s in payload["search_results"]] == ["Workshop"]

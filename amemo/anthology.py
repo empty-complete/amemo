@@ -2,11 +2,11 @@
 
 Отбор: действующие записи со статусом verified и те auto_verified, чей нынешний текст сравнили с источником или
 последним писал человек (условия отбора — как у bundle.Selection, статусы заменяются на эти). Атомы с rank deprecated
-не входят. Если у одного объекта одна величина (параметр) записана несколькими атомами и среди них есть preferred, в
+не входят. Если об одной записи есть несколько значений одного параметра и среди них есть preferred, в
 антологию идут только preferred — у получателя не будет двух значений там, где база уже выбрала одно.
 
 Подборка пишется тем же bundle.export (формат amem.bundle/1, импорт — bundle.import_). Отчёт — самодостаточная
-HTML-страница: записи по объектам, значения, суть, источники с местом и цитатой.
+HTML-страница: записи по полю «О чём», значения, суть, источники с местом и цитатой.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from pathlib import Path
 
 import psycopg
 
-from . import bundle, lang, lookup, review, vocab
+from . import bundle, lang, lookup, review
 from .bundle import BundleError, Selection
 
 ANTHOLOGY_STATUSES = ("verified", "auto_verified")
@@ -29,21 +29,20 @@ _STANDS = f"rec.status = 'verified' OR {review.proof_sql('rec.id', 'r.n')} IS NO
 
 
 # что нужно отбору от записи: тел тысяч записей ради ранга он не читает
-_COLUMNS = ("rec.id, coalesce(rec.origin, rec.id), rec.kind, r.payload->>'rank', "
+_COLUMNS = ("rec.id, coalesce(rec.origin, rec.id), r.payload->>'rank', "
             "CASE WHEN rec.kind = 'parameter' THEN r.payload->'about' END, "
             f"CASE WHEN rec.kind = 'parameter' THEN r.payload#>>'{{content,values,0,property}}' END, {_STANDS}")
 
 
 def _chosen(conn: psycopg.Connection, selection: Selection, owner: str | None) -> dict[uuid.UUID, uuid.UUID]:
     """Атомы антологии по отбору selection: id → общий id версий одной записи в разных кристаллах. «Тот же параметр» —
-    те же объекты about и то же свойство первого значения."""
+    те же записи в about и то же свойство первого значения."""
     rows = bundle._select(conn, replace(selection, statuses=ANTHOLOGY_STATUSES), owner,  # noqa: SLF001 — отбор подборки
                           _COLUMNS)
-    objects = set(vocab.object_kinds(conn))         # объекты (виды семьи object) — группы отчёта, а не его записи
     kept: dict[uuid.UUID, uuid.UUID] = {}
     groups: dict[tuple, dict[bool, list[uuid.UUID]]] = defaultdict(lambda: {True: [], False: []})
-    for aid, record, kind, rank, about, prop, stands in rows:
-        if rank == "deprecated" or kind in objects or not stands:
+    for aid, record, rank, about, prop, stands in rows:
+        if rank == "deprecated" or not stands:
             continue
         kept[aid] = record
         if about and prop:
@@ -115,7 +114,7 @@ def _place(selectors: list[dict], english: bool) -> str:
 
 
 def report(conn: psycopg.Connection, refs: list[str], *, title: str | None = None) -> str:
-    """HTML-отчёт по атомам refs: группы по объектам (about), в группе — запись, значения, суть, источники."""
+    """HTML-отчёт по записям refs: группы по полю «О чём» (about), в группе — запись, значения, суть, источники."""
     language = lang.current() or "ru"
     english = language == "en"
     if title is None:
@@ -125,7 +124,7 @@ def report(conn: psycopg.Connection, refs: list[str], *, title: str | None = Non
     ids = {uuid.UUID(r.split(":", 1)[1]) for r in refs}
     atoms = bundle._current(conn, "atom", ids)  # noqa: SLF001
     about_ids = {uuid.UUID(a.split(":", 1)[1]) for r in atoms.values() for a in r["payload"].get("about") or ()}
-    entities = bundle._current(conn, "atom", about_ids)  # noqa: SLF001 — объекты «о чём» — тоже атомы
+    subjects = bundle._current(conn, "atom", about_ids)  # noqa: SLF001
     found = lookup.revisions_sources(conn, "atom", [r["id"] for r in atoms.values()])
     names: dict[str, str] = {}
 
@@ -143,8 +142,8 @@ def report(conn: psycopg.Connection, refs: list[str], *, title: str | None = Non
 
     def group_title(ref: str) -> str:
         if not ref:
-            return "No object" if english else "Без объекта"
-        row = entities.get(uuid.UUID(ref.split(":", 1)[1]))
+            return "Other" if english else "Прочее"
+        row = subjects.get(uuid.UUID(ref.split(":", 1)[1]))
         return _label(row["payload"]) if row else ref
 
     e = html.escape
@@ -201,11 +200,13 @@ def export(conn: psycopg.Connection, *, store, folder: Path, agent: str, selecti
     if not refs:
         raise BundleError("the anthology is empty: the selection has no records of yours and none compared with a "
                           "source", code="bundle_empty")
-    ids = [ref.split(":", 1)[1] for ref in refs]
+    ids = [uuid.UUID(ref.split(":", 1)[1]) for ref in refs]
     found = {r[0] for r in conn.execute("SELECT DISTINCT status FROM atom WHERE id = ANY(%s::uuid[])", (ids,))}
     manifest = bundle.export(conn, store=store, folder=folder, agent=agent, with_files=with_files, leave_out=leave_out,
                              selection=Selection(refs=tuple(refs), include_private=selection.include_private,
                                                  statuses=tuple(s for s in ANTHOLOGY_STATUSES if s in found)))
+    # своя и облачная версии одной записи: в отчёт идёт та же одна, что и в подборку
+    one, _, _ = bundle._one_version(conn, dict.fromkeys(ids))  # noqa: SLF001 — отбор подборки
     left = {item["ref"] for item in manifest.get("left") or ()}
-    refs = [ref for ref in refs if ref not in left]
+    refs = [ref for aid, ref in zip(ids, refs, strict=True) if aid in one and ref not in left]
     return {"manifest": manifest, "refs": refs, "report": report(conn, refs, title=title)}

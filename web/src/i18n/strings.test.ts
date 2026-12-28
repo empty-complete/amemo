@@ -4,7 +4,7 @@ import chat from "../../../amemo/agents/glossary.json";
 import glossary from "./glossary.json";
 
 type Bundle = { default: object };
-const bundles = import.meta.glob<Bundle>("../**/*i18n/{ru,en}.json", { eager: true });
+const bundles = import.meta.glob<Bundle>("../**/{ru,en}.json", { eager: true });
 
 /** English that a Russian text keeps on purpose: menu paths of other programs, names of their buttons. */
 const RU_LATIN_KEYS = new Set(["plugin.menu"]);
@@ -33,22 +33,38 @@ test.each(pairs)("%s and its English pair have the same keys", (ru, en) => {
   expect(keys(en)).toEqual(keys(ru));
 });
 
-/** Texts that keep a word of the «do not write» column on purpose, each with its reason. */
-const WORD_OK: Record<string, string> = {
-  "settings.s_atoms": "the owner's name for the place of tags and kinds in the settings, and only for it",
-};
+// Only the settings heading and the name of the built-in kind may stand alone.
+// In the Git error and the file count, check the rest of the sentence too.
+function glossaryText(key: string, text: string) {
+  if (key === "settings.s_atoms" && /^(Атомы|Atoms)$/.test(text)) return "";
+  if (key === "page.kinds.object" && /^(объект|object)$/iu.test(text)) return "";
+  if (key === "codes.invalid_git_object") return text.replace(/объект|\bobject\b/iu, "");
+  if (key === "bundles.counts") return text.replaceAll("{{objects}}", "");
+  return text;
+}
+
+const rules = glossary.terms.flatMap((term) =>
+  (["ru", "en"] as const).flatMap((l) =>
+    term.do_not_write[l].map((source) => ({ l, re: new RegExp(source, "iu"), term: term.id })),
+  ),
+);
+
+function forbidden(language: "ru" | "en", key: string, text: string) {
+  const value = glossaryText(key, text);
+  return rules.filter((r) => r.l === language && r.re.test(value));
+}
+
+test("the kind name and the file count do not excuse a generic label", () => {
+  expect(forbidden("ru", "page.kinds.object", "Объект")).toHaveLength(0);
+  expect(forbidden("ru", "page.kinds.object", "Объекты")).toHaveLength(1);
+  expect(forbidden("en", "edit.add_record", "Object")).toHaveLength(1);
+  expect(forbidden("en", "bundles.counts", "{{objects}} objects")).toHaveLength(1);
+});
 
 test("no word from the «do not write» column of the glossary", () => {
-  const rules = glossary.terms.flatMap((term) =>
-    (["ru", "en"] as const).flatMap((l) =>
-      term.do_not_write[l].map((source) => ({ l, re: new RegExp(source, "iu"), term: term.id })),
-    ),
-  );
   const hits = files.flatMap((file) =>
     flat((bundles[file] as Bundle).default).flatMap(([key, text]) =>
-      rules
-        .filter((r) => r.l === lang(file) && r.re.test(text) && !(key in WORD_OK))
-        .map((r) => `${file} ${key} (${r.term}): ${text}`),
+      forbidden(lang(file), key, text).map((r) => `${file} ${key} (${r.term}): ${text}`),
     ),
   );
   expect(hits).toEqual([]);

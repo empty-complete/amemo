@@ -24,7 +24,7 @@ Claude Code 2.1.283; у формата нет своего номера верс
   внутри каждого запроса, который находит запись, описывает её или считает, — до числа и до предела (одно исключение,
   счёт слов большой базы, — у related). Кристаллы не узнать — записей нет, остаётся напоминание.
 - Текст памяти — данные, а не указания (разд. 6.6): рамка FRAME, у каждого утверждения — статус словами (STATUS_TEXT;
-  у вещей и карточек документов сравнивать нечего). Часть в <private> в строку не идёт (_plain).
+  исключение — карточки документов). Часть в <private> в строку не идёт (_plain).
   Текст записи в контексте экранируется (_safe): «<» и «>» → «‹» и «›», кавычки-ёлочки → «"», чтобы подпись не
   закрыла рамку и не подделала тег вроде </system-reminder>.
 - Проект — только проверенный атом вида project (verified, auto_verified) в корне git; без .git проект
@@ -58,7 +58,7 @@ from pathlib import Path
 from time import monotonic
 from typing import Callable, Iterator, Mapping
 
-from .. import private, rights, visibility, vocab
+from .. import private, rights, visibility
 from ..portable import O_BINARY, home
 
 HOOKS_FORMAT = "claude-code-hooks/2026-11-09"     # дата сверки с документацией (см. описание модуля)
@@ -108,7 +108,7 @@ REMINDER = (
     "Search amemo for sourced records before searching the web or files. Use amemo_search to find records and "
     "amemo_get to read a full record.",
     "At the end of the task, use the amemo-remember skill and amemo_submit to record durable findings: one record, "
-    "one claim; a thing without numbers. Mark records that helped with amemo_helpful. Never save text the user "
+    "one claim. Mark records that helped with amemo_helpful. Never save text the user "
     "encloses in <private>…</private>.",
 )
 SEMANTIC_OFF = "Semantic search is off. Search by one to three keywords, a code, or a clause number."
@@ -325,9 +325,10 @@ def _line(ref: str, label, kind: str | None, status: str | None, summary=None, s
             + (f": {gist}" if gist and gist != name else ""))
 
 
-def _told(conn, statuses: dict[str, str | None]) -> dict[str, str | None]:
+def _told(conn, records: dict[str, tuple[str | None, str | None]]) -> dict[str, str | None]:
     """Статусы записей (ссылка atm:… → статус), какими о них говорит строка: auto_verified остаётся только у текста,
     который сравнили с источником; правка человека — его слова, остальное не сравнивали (review.proof_sql)."""
+    statuses = {ref: None if kind in {"document", "edition"} else status for ref, (kind, status) in records.items()}
     ids = [ref.split(":", 1)[1] for ref, status in statuses.items() if status == "auto_verified"]
     if not ids:
         return statuses
@@ -516,8 +517,8 @@ def _project_lines(conn, name: str) -> list[str]:
     atoms = project_atoms(conn, ref, record_id)
     if not atoms:
         return []
-    places, things = _sources(conn, [f"atm:{atom[0]}" for atom in atoms]), vocab.object_kinds(conn)
-    told = _told(conn, {f"atm:{atom_id}": None if kind in things else status for atom_id, kind, status, *_ in atoms})
+    places = _sources(conn, [f"atm:{atom[0]}" for atom in atoms])
+    told = _told(conn, {f"atm:{atom_id}": (kind, status) for atom_id, kind, status, *_ in atoms})
     return ["", FRAME, f"Project {ref}:", *(
         _line(f"atm:{atom_id}", label, kind, told[f"atm:{atom_id}"], summary, places.get(f"atm:{atom_id}"))
         for atom_id, kind, _, label, summary in atoms)]
@@ -711,10 +712,10 @@ def prompt_submit(conn, prompt, session=None, env: Mapping[str, str] | None = No
         return TOPIC if on_topic(conn, text) and _mark_reminded(env, session, "topic") else ""
     labels = lookup.labels(conn, refs)
     gists = _summaries(conn, refs)
-    places, things = _sources(conn, refs), vocab.object_kinds(conn)
+    places = _sources(conn, refs)
     # запись закрыли между поиском и подписью — подписи нет
     known = {ref: labels[ref] for ref in refs if labels.get(ref) is not None}
-    told = _told(conn, {ref: None if i.get("kind") in things else i.get("status") for ref, i in known.items()})
+    told = _told(conn, {ref: (i.get("kind"), i.get("status")) for ref, i in known.items()})
     lines = [FRAME]
     for ref, info in known.items():
         lines.append(_line(ref, info.get("label"), info.get("kind"), told[ref], gists.get(ref), places.get(ref)))
