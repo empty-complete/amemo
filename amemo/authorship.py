@@ -39,6 +39,7 @@ SCOPES = ("all", "library", "memory", *AUTHORS, "ai")
 WRITER = re.compile(r"(person|model):[a-z0-9_.-]+")     # a single name in a filter: RevisionCredit.writer
 # The vault keeper's identity: the author of the notes it writes itself (its memory, agents.memory). One place.
 KEEPER_AGENT = "model:keeper"
+KEEPER_THERE = KEEPER_AGENT + "."       # on a server: model:keeper.anna, Catalyst of that member (identity.on_server)
 ORIGIN_FIELDS = ("origin_base", "origin_revision_hash", "origin_agent")
 _PREFIX = {"atom": "atm"}
 _TARGET = {"atm": "atom", "ent": "atom"}     # ent: — permanent alias of atm: (objects-as-atoms design, 2.4)
@@ -225,7 +226,8 @@ def classify(origin: str | None, owner: str | None, *, role: str | None = None) 
     if owner is not None and origin == owner:
         return "owner"
     if origin.startswith("model:"):
-        is_keeper = role == "catalyst" if role is not None else origin == KEEPER_AGENT
+        is_keeper = role == "catalyst" if role is not None else \
+            origin == KEEPER_AGENT or origin.startswith(KEEPER_THERE)
         return "keeper" if is_keeper else "agent"
     if origin.startswith("person:"):
         return "person"
@@ -268,7 +270,8 @@ def memory_sql(record: str, *, owner, active: bool, params: dict) -> str:
 # the author (AUTHORS) of the text w: as AUTHOR_OF of classify. A specialist can write through the keeper account, so
 # the account name decides only for an unsigned text, which has no role
 _AUTHOR_SQL = ("CASE WHEN w.writer = %(author_owner)s::text THEN 'mine' WHEN left(w.writer, 6) = 'model:' THEN "
-               f"CASE WHEN coalesce(w.role = 'catalyst', w.writer = '{KEEPER_AGENT}') THEN 'keeper' ELSE 'agents' END "
+               f"CASE WHEN coalesce(w.role = 'catalyst', w.writer = '{KEEPER_AGENT}' OR starts_with(w.writer, "
+               f"'{KEEPER_THERE}')) THEN 'keeper' ELSE 'agents' END "
                "ELSE 'others' END")
 
 

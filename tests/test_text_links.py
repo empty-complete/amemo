@@ -91,6 +91,16 @@ def test_a_cloud_link_uses_the_visible_cloud_row_and_never_an_unpublished_id(kb,
         assert any(i.code == "ref_unknown" for i in report.violations()) == (rid == there)
 
 
+def test_a_text_of_catalyst_for_a_cloud_crystal_keeps_only_the_links_that_open_there(kb):
+    lab = cloud_crystal(kb)
+    mine, unpublished = thing(kb, "North Hall"), thing(kb, "South Hall")
+    there = twin(kb, mine, lab)
+    kept = f"[[{ref(mine)}|North]], [[{ref(there)}|north]] and "
+    text = f"{kept}[[{ref(unpublished)}|South]]"
+    assert level1.catalyst_text(kb, text) == level1.catalyst_text(kb, text, text, crystal=lab) == text
+    assert level1.catalyst_text(kb, text, crystal=lab) == f"{kept}South"
+
+
 def test_only_new_links_of_a_program_are_checked(kb):
     root = thing(kb, "North Hall")
     missing = f"[[atm:{uuid7()}]]"

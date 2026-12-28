@@ -21,7 +21,7 @@ from test_enrichment import accept, linker, reviewer, seal
 from test_recipes_graph_roles import published
 from test_service_write import BOT, PERSON, V1, batch, fact, queued, written
 from test_team_kinds import deviation
-from test_team_service import auth
+from test_team_service import at_server, auth
 from test_versions_review_259_server import edit
 from versions_support import cloud_crystal, head, my_edit, write
 
@@ -545,7 +545,7 @@ def test_a_member_sees_only_what_is_addressed_to_them(server_, world, kb):
     client.post(f"{V1}/submit", json=correction(record, body("Высота мачты", basis="assumed")),
                 headers=auth(world, "member", **{"X-Amemo-Agent": "model:helper"})).raise_for_status()
     [row] = there(client, world, "member")                   # a program of the member changes the text of the member
-    assert (row["kind"], row["who"]["agent"]) == ("edit", "model:helper")
+    assert (row["kind"], row["who"]["agent"]) == ("edit", at_server("model:helper", world, "member"))
     assert there(client, world, "admin") == there(client, world, "reader") == []
     press(client, world, "admin", row["key"], {"answer": "right"}, 409)
     kb.execute("UPDATE member SET removed_at = now() WHERE person = %s", (world["member"]["uid"],))
@@ -641,6 +641,7 @@ def test_the_question_of_a_server_is_answered_from_the_own_amemo(two, tmp_path):
     a.exchange(), b.exchange()
     [row] = page(of(a))["items"]
     assert row["key"].startswith("cloud.") and (row["kind"], row["crystal"]["id"]) == ("edit", str(a.crystal))
+    assert row["who"]["agent"] == "model:helper"             # at home the program has its own name again
     assert page(of(b))["items"] == []                        # it is addressed to a
     a.transport.rewrite = older                              # a failure keeps what the last exchange brought
     assert sync.refresh_needs(a.conn, sync.get(a.conn, "team")) is False and page(of(a))["items"] == [row]

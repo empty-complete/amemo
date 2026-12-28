@@ -290,9 +290,13 @@ These steps were not tried in a signed-in Claude or ChatGPT account.
 
 **Catalyst's background work (`amemo maintain`).** Catalyst reads new and changed records, proposes links, kinds and
 groups, and looks for duplicates. It works with every crystal where it may **Read and write** (Settings → Catalyst →
-**Crystals**). A cloud crystal it only reads: it can link your record to a record there, and changes nothing in it. It
-checks every proposal in a separate run. To have another model check them, turn on **Check with another model** in
-Settings → Catalyst and choose the model.
+**Crystals**). A cloud crystal it only reads until you choose that for it: it can link your record to a record there,
+and changes nothing in it. Where you let it write, everything goes through the server, which checks it like any edit and
+shows it as Catalyst of yours. There it links records of the same crystal, whoever wrote them, and changes the words,
+the title and the kind only of records that you or your agents wrote; an edit of a text that a person typed or checked
+waits there for a person. It splits and merges records only in your own crystals. A link it made in a cloud crystal you
+can remove, like any of its links. On a server of 0.1.0a19 it only makes links. It checks every proposal in a separate
+run. To have another model check them, turn on **Check with another model** in Settings → Catalyst and choose the model.
 
 The first agent you connect turns this work on; if you turned it off yourself, it stays off. A pass runs by itself once
 a day, in a quiet minute while the amemo app for Windows is open; days on which the computer was off are caught up by

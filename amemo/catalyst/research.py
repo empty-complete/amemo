@@ -289,7 +289,7 @@ def card_for(conn, store, docs, url: str, *, agent: str, crystal) -> str | None:
     body = {"kind": "document", "label": {"ru": value}, "bib": {"type": "document", field: value}}
     try:
         result = api.submit(conn, store, docs, agent=agent, proposals=[{"target": "atom", "payload": body}],
-                            crystal=crystal, reason="A card for a source of a Catalyst research", routed=True)
+                            crystal=crystal, reason="A card for a source of a Catalyst research")
     except api.CheckRejected:
         return None                                # the source stays a plain address, as before
     return f"atm:{result['records'][0]['record_id']}"
