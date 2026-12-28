@@ -278,7 +278,8 @@ function blocks(text: string): Block[] {
     const from = i;
     const kind = kindAt(i);
     const mark = FENCE.exec(lines[i] ?? "")?.[1] ?? "";
-    const shut = (line: string) => (mark === "$$" ? line.trimEnd().endsWith("$$") : line.trim().startsWith(mark));
+    const shut = (line: string) =>
+      mark === "$$" ? line.trimEnd().endsWith("$$") : line.trim().startsWith(mark);
     i++;
     if (kind === "code") {
       const oneLine = mark === "$$" && (lines[from] ?? "").trim().length > 4 && shut(lines[from] ?? "");
