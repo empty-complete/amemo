@@ -5,6 +5,7 @@ import { lazy, type ReactNode, Suspense } from "react";
 import { useTranslation } from "react-i18next";
 import type { components } from "../../api/schema";
 import { launchContext } from "../chat/context";
+import { useDocumentNames } from "../source/documentNames";
 import { Around } from "./Around";
 import { Beside } from "./Beside";
 import { Near } from "./Near";
@@ -29,10 +30,9 @@ export function firstPaper(view: View): Paper | undefined {
 }
 
 /** What its page is opened by, and its name. */
-function fileOf(paper: Paper) {
+function fileOf(paper: Paper, name: ReturnType<typeof useDocumentNames>) {
   if (paper.is === "file") return { id: bare(paper.file.object), name: paper.file.label };
-  const { object, object_name } = paper.source;
-  return { id: object, name: object_name ?? object };
+  return { id: paper.source.object, name: name(paper.source) };
 }
 
 export function PanelBeside({
@@ -73,8 +73,9 @@ export function PanelBeside({
   };
   const { over, name, paper } = panel;
   const what = over ?? name;
+  const documentName = useDocumentNames(what === "source" && paper?.is === "source" ? [paper.source] : []);
   if (!what) return null;
-  const file = paper && fileOf(paper);
+  const file = paper && fileOf(paper, documentName);
   /** The name of the document leads to its page: there it is opened, saved and managed. */
   const toFile = file && (
     <Link to="/object/$id" params={{ id: file.id }}>

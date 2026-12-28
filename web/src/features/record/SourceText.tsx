@@ -2,6 +2,7 @@
 import { useTranslation } from "react-i18next";
 import type { components } from "../../api/schema";
 import { IconButton } from "../../ui/IconButton";
+import { useDocumentNames } from "../source/documentNames";
 import { copyText } from "./copyText";
 import { wholeDocument } from "./doc";
 import { sourceName } from "./Sources";
@@ -11,9 +12,10 @@ type View = components["schemas"]["RecordView"];
 
 function useDocument(view: View): string {
   const { t, i18n } = useTranslation();
+  const name = useDocumentNames(view.sources);
   return wholeDocument(
     view,
-    view.sources.map((s) => sourceName(s, t)),
+    view.sources.map((s) => sourceName({ ...s, object_name: name(s) }, t)),
     i18n.language,
   );
 }

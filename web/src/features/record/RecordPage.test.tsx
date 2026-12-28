@@ -98,6 +98,20 @@ test.each([
   expect(said).not.toHaveTextContent(/importer/);
 });
 
+test("без имени источника видны имя файла или «Документ», в том числе рядом с записью", async () => {
+  const [source] = views[A3].sources;
+  const other = { object: "obj:missing", object_version: 1, selectors: [], verdict: null };
+  serve(views[A3], { sources: [{ ...source, object_name: undefined }, other] });
+  server.use(http.get("/api/v1/objects/missing", () => HttpResponse.json({ versions: [] })));
+  await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
+  const name = "Руководство_МС-1.pdf";
+  const file = await screen.findByRole("button", { name: `${name}, стр. 12` });
+  expect(screen.getByRole("button", { name: "Документ" })).toBeVisible();
+  expect(document.querySelector(".rec__sources")).not.toHaveTextContent(/obj:|0193b7c2/);
+  await userEvent.click(file);
+  expect(await within(await place("Источник")).findByRole("link", { name })).toBeVisible();
+});
+
 test("источник открывается рядом, вложение — в закреплённой версии; закрытие возвращает фокус", async () => {
   const user = userEvent.setup();
   serve(views[A3], {

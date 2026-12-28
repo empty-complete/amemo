@@ -9,6 +9,7 @@ import { usePageMemory } from "../../app/tabs/memory";
 import { InfoTip } from "../../ui/InfoTip";
 import { Icon } from "../../ui/icons";
 import { Words } from "../review/DiffFields";
+import { useDocumentNames } from "../source/documentNames";
 import { placeText } from "../source/SourcePanel";
 import { words } from "../versions/changes";
 import "./i18n/load";
@@ -45,7 +46,7 @@ export function sourceName(
   const places = ((s.selectors ?? []) as Selector[]).map((x) =>
     x.type === "page" ? t("page.page_n", { n: x.label ?? x.value }) : placeText([x], t),
   );
-  return [s.object_name ?? s.object, ...places].filter(Boolean).join(", ");
+  return [s.object_name || t("edit.source_card"), ...places].filter(Boolean).join(", ");
 }
 
 /** The words of a record's source: over three lines they are cut. */
@@ -77,6 +78,7 @@ export function Quote({ text, was }: { text: string; was?: string }) {
 
 type Line = {
   key: string;
+  match: string;
   name: string;
   quote: string;
   was?: string;
@@ -105,15 +107,19 @@ export function Sources({
   const { t } = useTranslation();
   const [all, setAll] = usePageMemory("record.open.sources", false);
   const quoted = QUOTED.has(String((view.payload as { kind?: string }).kind ?? ""));
-  const wasThere = new Map((base?.sources ?? []).map((s) => [sourceName(s, t), s]));
+  const documentName = useDocumentNames([...view.sources, ...(base?.sources ?? [])]);
+  const title = (s: Source) => sourceName({ ...s, object_name: documentName(s) }, t);
+  // Two unnamed files at the same page still have different quotes.
+  const match = (s: Source) => JSON.stringify([s.object, title(s)]);
+  const wasThere = new Map((base?.sources ?? []).map((s) => [match(s), s]));
   const files = view.attachments ?? [];
   const lines: Line[] = [
     ...view.sources.map((s, i) => {
-      const name = sourceName(s, t);
-      const old = wasThere.get(name);
+      const old = wasThere.get(match(s));
       return {
         key: `source ${i}`,
-        name,
+        match: match(s),
+        name: title(s),
         quote: quoted ? (s.quote ?? "") : "",
         was: base && (old?.quote ?? ""),
         bad: BAD[s.verdict ?? ""],
@@ -122,24 +128,33 @@ export function Sources({
         open: () => onSource(s),
       };
     }),
-    ...files.map((f, i) => ({ key: `file ${i}`, name: f.label, quote: "", open: () => onFile(f) })),
+    ...files.map((f, i) => ({
+      key: `file ${i}`,
+      match: f.label,
+      name: f.label,
+      quote: "",
+      open: () => onFile(f),
+    })),
   ];
   // what stood there and went: only its words, struck
-  const now = new Set(lines.map((line) => line.name));
-  const before = base ? [...wasThere.keys(), ...(base.attachments ?? []).map((f) => f.label)] : undefined;
-  const lost = (before ?? []).filter((name) => !now.has(name));
+  const now = new Set(lines.map((line) => line.match));
+  const before = new Map([
+    ...[...wasThere].map(([key, s]) => [key, title(s)] as const),
+    ...(base?.attachments ?? []).map((f) => [f.label, f.label] as const),
+  ]);
+  const lost = [...before].filter(([key]) => !now.has(key));
   if (!lines.length && !lost.length) return null;
   const seen = all ? lines : lines.slice(0, FIRST);
   return (
     <div className="rec__sources">
-      {seen.map(({ key, name, quote, was, bad, says, note, open }) => (
+      {seen.map(({ key, match, name, quote, was, bad, says, note, open }) => (
         <div key={key} className="rec__source">
           {quote && <Quote text={quote} was={was} />}
           <div className="rec__from">
             <button type="button" className="golink" data-opens="source" onClick={open}>
               <Icon name="file" size={14} />
               <span>
-                {before && !before.includes(name) ? <Words pieces={[{ text: name, op: "add" }]} /> : name}
+                {base && !before.has(match) ? <Words pieces={[{ text: name, op: "add" }]} /> : name}
               </span>
               <Icon name="chev" size={14} />
             </button>
@@ -162,8 +177,8 @@ export function Sources({
           </div>
         </div>
       ))}
-      {lost.map((name) => (
-        <p key={name} className="rec__from">
+      {lost.map(([key, name]) => (
+        <p key={key} className="rec__from">
           <Words pieces={[{ text: name, op: "del" }]} />
         </p>
       ))}

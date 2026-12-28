@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { attachmentUrl } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { openBeside } from "../../app/tabs/deeds";
+import { useDocumentNames } from "../source/documentNames";
 import { SourceSight, SourceState, useSource } from "../source/SourcePanel";
 import { failed, say } from "../write/submitQueue";
 import { useSubmit } from "../write/useSubmit";
@@ -55,11 +56,12 @@ export function SourcePage({
   const router = useRouter();
   const s = source ?? (file && asSource(file));
   const seen = useSource(s);
+  const documentName = useDocumentNames(s ? [s] : []);
   if (!s) return null;
   const now = file ? { ...seen, gone: false, changed: false, away: false } : seen;
   const near = s.verdict === "fuzzy" ? s.anchor : undefined;
   const to = { to: "/object/$id", params: { id: s.object } } as const;
-  const name = s.object_name ?? s.object;
+  const name = documentName(s);
   const open = (behind: boolean) =>
     behind ? openBeside(router.buildLocation(to).publicHref, { name, mark: "file" }) : void navigate(to);
   return (

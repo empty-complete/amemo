@@ -15,6 +15,7 @@ import { type Bib, names, openLink, plainText, yearOf } from "../documents/card/
 import { fileVersion } from "../documents/fileVersion";
 import { useLook } from "../documents/useLook";
 import { DocumentActions } from "./DocumentActions";
+import { useDocumentNames } from "./documentNames";
 import { EditionLinks } from "./EditionLinks";
 import { MarkdownView } from "./FileViews";
 import { fileKind, useSheetNames } from "./kind";
@@ -134,7 +135,7 @@ function Viewer({
     </Suspense>
   );
   if (kind === "image" && !away)
-    return <AuthedImg className="objimg" src={url} alt={s.object_name ?? s.object} />;
+    return <AuthedImg className="objimg" src={url} alt={s.object_name || t("edit.source_card")} />;
   if (kind === "pdf" && onOpen && !away) return looking ? <RegionState state="loading" /> : sheet;
   if (kind === "pdf") {
     // «Текст страницы» (spec, chapter 12): the words of the page instead of its picture; for a document from Zotero
@@ -453,7 +454,9 @@ export function SourcePanel({
   onActive: (i: number) => void;
 }) {
   const { t, i18n } = useTranslation();
-  const now = useSource(sources[Math.min(active, sources.length - 1)]);
+  const current = sources[Math.min(active, sources.length - 1)];
+  const now = useSource(current);
+  const name = useDocumentNames(current ? [current] : []);
   if (!sources.length) {
     return (
       <aside className="srcpanel" aria-label={t("source.panel")}>
@@ -495,7 +498,7 @@ export function SourcePanel({
             {fileType(s, i18n.language)}
           </span>
           <span className="srcpanel__name">
-            <strong>{s.object_name ?? s.object}</strong>
+            <strong>{name(s)}</strong>
             <span className="muted">
               {[place, t("source.version", { n: s.object_version })].filter(Boolean).join(" · ")}
             </span>
