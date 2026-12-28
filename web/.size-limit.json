@@ -74,6 +74,11 @@
       "!python/amemo_web/dist/assets/MoveDialog-*.js",
       "!python/amemo_web/dist/assets/needs-*.js",
       "!python/amemo_web/dist/assets/FileTexts-*.js",
+      "!python/amemo_web/dist/assets/DocumentManage-*.js",
+      "!python/amemo_web/dist/assets/SendDialog-*.js",
+      "!python/amemo_web/dist/assets/AnotherFile-*.js",
+      "!python/amemo_web/dist/assets/FindFiles-*.js",
+      "!python/amemo_web/dist/assets/KeepCopy-*.js",
       "!python/amemo_web/dist/assets/en-*.js"
     ],
     "limit": "750 kB",
@@ -92,6 +97,18 @@
       "python/amemo_web/dist/assets/FileTexts-*.js"
     ],
     "limit": "38 kB",
+    "gzip": true
+  },
+  {
+    "name": "Лениво: окна документа (что с ним сделать, другой файл, отправка в Zotero, поиск файлов, своя копия)",
+    "path": [
+      "python/amemo_web/dist/assets/DocumentManage-*.js",
+      "python/amemo_web/dist/assets/SendDialog-*.js",
+      "python/amemo_web/dist/assets/AnotherFile-*.js",
+      "python/amemo_web/dist/assets/FindFiles-*.js",
+      "python/amemo_web/dist/assets/KeepCopy-*.js"
+    ],
+    "limit": "9 kB",
     "gzip": true
   },
   {
