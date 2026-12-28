@@ -414,7 +414,7 @@ test("Settings can open straight on «Команда» of a cloud crystal, as «
   act(() => settingsWindow.open(teamOf(TEAM)));
   await renderWithApp(<SettingsView initial={teamOf(TEAM)} />);
   const members = await screen.findByRole("region", { name: "Участники" });
-  expect(within(members).getByText("Борис")).toBeVisible();
+  expect(await within(members).findByText("Борис")).toBeVisible();
   expect(screen.getByRole("heading", { name: "Участники" }).tagName).toBe("H2");
 });
 
