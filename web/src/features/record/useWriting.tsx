@@ -418,6 +418,7 @@ export function useWriting(saved: View, rights: Rights, lang: string) {
       ties: text.ties,
       untied: text.untied,
       facts: text.facts,
+      asked: text.asked,
       pasted: text.pasted,
       revision: now.revision,
       session: touch(its, typist(fromOf(now))),

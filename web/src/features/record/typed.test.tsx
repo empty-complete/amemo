@@ -17,8 +17,18 @@ import { server } from "../../mocks/node";
 import { picturesMock } from "../../mocks/pictures";
 import { connectTeam, TEAM, TEAM_NAME } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
-import { ID, N1, noDispute, REASON, revisionId, typedService, watchWords } from "../../test/typedService";
+import {
+  ID,
+  N1,
+  noDispute,
+  REASON,
+  revisionId,
+  typedService,
+  VALUE,
+  watchWords,
+} from "../../test/typedService";
 import { ownerKey, visible } from "../chat/context";
+import { layDown } from "../write/asked";
 import {
   ASIDE,
   draftKey,
@@ -757,6 +767,31 @@ test("a field that waits holds its text over a newer record, until that went out
   const sent = { key: keyOf(session), body: { proposals: [], links: [] } };
   act(() => void asking({ label, session: { ...session, sent } }));
   await waitFor(() => expect(loadDraft(KEY)).toBeNull());
+});
+
+test("a text is joined with the field that waits: with the link, or a line says there is none", async () => {
+  const seen = typedService({}, [views[N1].payload, THEIRS]);
+  noDispute();
+  asking();
+  const { user } = await openPage();
+  const join = async () => {
+    await press(user, JOIN, await line("Есть правка"));
+    await saveJoined(user);
+  };
+  await join();
+  expect(await screen.findByText(`«${NAME}» ещё не записана: связи нет`)).toBeInTheDocument();
+  await press(user, "Отменить");
+  expect(loadDraft(KEY)?.asked).toHaveLength(1);
+  // the record is written by now. Taking the joining back leaves the link in the text of before
+  act(() => layDown(MAST, { ref: VALUE, label: NAME, by: "" }));
+  const about = [...views[N1].payload.about, VALUE];
+  await join();
+  await press(user, "Отменить");
+  expect(loadDraft(KEY)).toMatchObject({ label: TYPED, revision: 1, values: { about } });
+  await join();
+  flushAll();
+  await waitFor(() => expect(loadDraft(KEY)).toBeNull());
+  expect(seen.sent).toMatchObject([{ base_revision: 2, payload: { label: { ru: TYPED }, about } }]);
 });
 
 test("what stands in <private>…</private> is kept aside when the text is joined without it", async () => {

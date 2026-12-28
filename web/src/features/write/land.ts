@@ -243,9 +243,11 @@ const mute = (e: unknown) =>
   noAnswer(e) || (e instanceof ApiError && (e.status === 401 || e.code === "session_old"));
 
 /** What the records begun from the fields of a text came to. lines: the words for each field left without its record;
- * why: one was refused, and this text waits with it; silent: nobody took one yet. */
+ * put: lays the written ones into another state of the same text; why: one was refused, and this text waits with it;
+ * silent: nobody took one yet. */
 interface Took {
   lines: string[];
+  put?: (text: Draft) => Draft;
   why?: string;
   silent?: true;
 }
@@ -269,17 +271,18 @@ async function takeAsked(qc: QueryClient, key: string, there: () => boolean): Pr
   if (!there() || !now || s?.state !== "ended" || !sameText(s, was) || foreign(qc, was)) return null;
   for (const { a, came } of all) if (came.is === "refused") return { lines: [], why: notMade(a, came.why) };
   if (all.some(({ came }) => came.is === "silent")) return { lines: [], silent: true };
-  let next: Draft = now;
-  const waits: Asked[] = [];
-  for (const { a, came } of all) {
-    if (came.is === "made") next = withRef(next, a.at, came.ref);
-    else if (came.is === "typed") waits.push(a);
-  }
+  const made = all.flatMap(({ a, came }) => (came.is === "made" ? [{ ...a, ref: came.ref }] : []));
+  const waits: Asked[] = all.flatMap(({ a, came }) => (came.is === "typed" ? [a] : []));
+  const put = (text: Draft) =>
+    withAsked(
+      made.reduce((to, x) => withRef(to, x.at, x.ref), text),
+      waits,
+    );
   // with a link more it is another text, and goes under another key: one key never has two contents
-  const session = next === now ? s : { ...s, n: (s.n ?? 0) + 1 };
-  saveDraft(key, { ...withAsked(next, waits), session });
-  for (const { a, came } of all) if (came.is === "made") takeAway(a.key);
-  return { lines: waits.map(noLink) };
+  const session = made.length ? { ...s, n: (s.n ?? 0) + 1 } : s;
+  saveDraft(key, { ...put(now), session });
+  for (const { key: one } of made) takeAway(one);
+  return { lines: waits.map(noLink), put };
 }
 
 /** A new record is made of its text. The draft stays until its page has gone over to the record (NewRecord.tsx): a
@@ -549,6 +552,7 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
       }
 
       let lines: string[] = [];
+      let former = known.joined?.former;
       // links and values that went out alone go again as they are
       if (text.asked?.length && !was.sent) {
         const took = await takeAsked(qc, key, there);
@@ -559,6 +563,8 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
         if (took.silent) return unanswered();
         if (took.why) return refused([], took.why);
         lines = took.lines;
+        // the answers are taken away: the text of before the joining has the links too, should it come back
+        if (former && took.put) former = took.put(former);
       }
 
       const found = await within(ground(qc, ref, text, { ...known, start }), ASK_MS, null);
@@ -594,7 +600,6 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
       const undone = (send: () => void) => () => {
         const other = loadDraft(key)?.session;
         const its = !!other && sameText(other, was);
-        const former = known.joined?.former;
         const stays = its && !former && othersSee(qc, was.crystal) !== null;
         if (stays) keep({ state: "held", sent: undefined, silent: undefined });
         else if (its && former) {
