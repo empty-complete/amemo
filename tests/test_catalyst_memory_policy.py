@@ -105,9 +105,28 @@ def test_only_a_profile_note_outlives_the_text_it_was_made_from(pg, store):
         with pytest.raises(api.Forbidden, match="basis unavailable"):
             write("The pressure is steady", "observation")
         assert {n["ref"] for n in memory.recall(pg, owner=OWNER)} == {told, late}
+    # all three were drawn from the record: whatever text of it they name, they are forgotten with it
+    assert {f"atm:{atom}" for atom in policy.impacted(pg, OWNER, [source.record_id])} == {told, seen, late}
     save(scope={"visibility": "private"})
     with scope.operation(pg, OWNER, granted=roles.values()):
         assert memory.recall(pg, owner=OWNER) == []
+
+
+def test_the_records_of_a_note_told_before_0104_only_stood_beside_it(pg, migrations_before):
+    with migrations_before("0104_memory_beside.sql"):
+        db.prepare(pg, owner=OWNER)
+        source, *notes = records.commit(pg, [records.Item("atom", note(x)) for x in ("Rope", "Be short", "Weekly")],
+                                        agent=OWNER).revisions
+        for made, purpose in zip(notes, ("profile", "agreement"), strict=True):
+            pg.execute("INSERT INTO catalyst_memory_item(atom,owner,partition,purpose,known_basis) "
+                       "VALUES (%s,%s,'linker',%s,true)", (made.record_id, OWNER, purpose))
+            pg.execute("INSERT INTO catalyst_dependency(result_id,source_revision) VALUES (%s,%s)",
+                       (made.record_id, source.revision_id))
+    db.prepare(pg, owner=OWNER)
+    told, agreed = notes
+    assert dict(pg.execute("SELECT result_id, beside FROM catalyst_dependency").fetchall()) == {
+        told.record_id: True, agreed.record_id: False}
+    assert policy.impacted(pg, OWNER, [source.record_id]) == [agreed.record_id]
 
 
 def test_revoking_consent_invalidates_only_this_owners_old_delegation(pg, store):

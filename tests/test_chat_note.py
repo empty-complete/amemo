@@ -7,7 +7,7 @@ import uuid
 
 import pytest
 
-from amemo import api, merges, records, rights
+from amemo import api, authorship, merges, records, rights
 from amemo.agents import chat, chat_grow, chat_note, memory
 from amemo.catalyst import memory_policy, scope
 from amemo.maintenance import executors
@@ -22,12 +22,12 @@ FOLDED = {"how": "folded", "title": "Трос менять весной",
 TALK = "Запас троса 20 процентов, к весне кончится"
 
 
-def put(conn, label, body=None, ref=None):
+def put(conn, label, body=None, ref=None, agent=OWNER):
     """A note of the person, or a new text of the one there is (ref)."""
     text = {"ru": body or label}
     [made] = records.commit(conn, [Item("atom", {"kind": "note", "label": {"ru": label}, "body": text,
                                                  "summary_plain": {"ru": label}, "basis": "author"},
-                                        record_id=uuid.UUID(ref[4:]) if ref else None)], agent=OWNER).revisions
+                                        record_id=uuid.UUID(ref[4:]) if ref else None)], agent=agent).revisions
     return f"atm:{made.record_id}"
 
 
@@ -316,12 +316,39 @@ def test_what_he_was_told_to_remember_outlives_the_texts_of_the_open_record(conn
     assert late["answer"] == "Точно." and len(seen[-1][1]["history"]) == 1
     # the settings correct it, and a record closed to him hides it
     atom = note["ref"][4:]
-    assert memory_policy.impacted(pg, OWNER, [ref[4:]]) == [uuid.UUID(atom)]
     corrected = {"action": "correct", "revision": 1, "text": "Отвечай в двух словах."}
     assert connected.post(f"{path}/{atom}", json=corrected).status_code == 200
     assert recalled() == [note["ref"]]
     pg.execute("INSERT INTO catalyst_exclusion (owner, source_atom) VALUES (%s, %s)", (OWNER, ref[4:]))
     assert recalled() == [] and connected.get(path).json()["items"] == []
+
+
+@pytest.mark.parametrize("action", ["forget", "delete"])
+def test_forgetting_what_he_was_told_closes_no_record_and_takes_no_other_note(connected, pg, action):  # noqa: F811
+    rope, old = put(pg, "Трос", "Менять в мае."), put(pg, "Лебёдка", agent=authorship.KEEPER_AGENT)
+    seen, path = [], V1 + "/catalyst/memory"
+    memory_policy.set_consent(pg, OWNER, True, 0)
+    # the first is told in the talk whose answer names the record, the second while the first is recalled
+    thread = respond(pg, "[В мае](1).", "Когда менять?", [rope], seen)["thread"]
+    first, second = (respond(pg, json.dumps({"remember": text, "answer": "Хорошо."}), f"Запомни: {text}", [rope, old],
+                             seen, thread=thread)["sources"][0]["ref"] for text in ("Отвечай короче.", "Без таблиц."))
+    assert [n["ref"] for n in seen[-1][1]["keeper_memory"]] == [first]
+    asked = {"action": action, "revision": 1}
+    assert connected.post(f"{path}/{first[4:]}", json=asked).status_code == 200
+    listed = connected.get(path).json()
+    [kept] = listed["items"]
+    assert kept["ref"] == second and {s["ref"] for s in kept["sources"]} == {rope, old}
+    assert [n["ref"] for n in listed["legacy"]] == [old]    # a note of his own that lay open is not in the memory yet
+    closed = {r[0] for r in pg.execute("SELECT source_atom FROM catalyst_exclusion WHERE owner=%s", (OWNER,))}
+    assert closed == ({uuid.UUID(first[4:])} if action == "forget" else set())
+    # what was said without that note stands, and he goes on reading the record and the other note
+    [stands] = opened(pg, thread)["turns"]
+    assert (stands["question"], stands["answer"]) == ("Когда менять?", f"[[{rope}|В мае]].")
+    again = respond(pg, json.dumps({"remember": "Отвечай короче.", "answer": "Да."}), "Точно?", [rope], seen)
+    assert [r["title"] for r in seen[-1][1]["open_records"]] == ["Трос"]
+    assert [n["ref"] for n in seen[-1][1]["keeper_memory"]] == [second]
+    if action == "forget":
+        assert again["sources"] == []                                   # the same words are not taken down again
 
 
 def respond(conn, reply, question, refs, seen, **more):

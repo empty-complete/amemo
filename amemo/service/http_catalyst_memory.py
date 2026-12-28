@@ -32,7 +32,7 @@ def _legacy(conn, owner, atom=None):
         "AND NOT EXISTS (SELECT FROM remote t WHERE t.crystal=a.crystal) "
         f"AND {visibility.sql('a')} AND {authorship.origin_sql('atom', 'a.id')}=%s "
         "AND NOT EXISTS (SELECT FROM catalyst_dependency d JOIN catalyst_memory_item i ON i.atom=d.result_id "
-        "JOIN atom_revision r ON r.id=d.source_revision WHERE r.atom_id=a.id AND i.owner=%s) "
+        "JOIN atom_revision r ON r.id=d.source_revision WHERE r.atom_id=a.id AND i.owner=%s AND NOT d.beside) "
         "ORDER BY c.recorded_at DESC,a.id LIMIT 50", (list(policy.ACTIVE), atom, atom, authorship.KEEPER_AGENT, owner))
     return [(aid, head, n, payload) for aid, head, n, payload in rows if not private.marked_fields(payload)]
 
@@ -133,9 +133,10 @@ async def change(request):
                 for text in (row[1].get("body") or {}).values():
                     conn.execute("INSERT INTO catalyst_suppressed(owner,fingerprint) VALUES (%s,%s) ON CONFLICT DO NOTHING",
                                  (owner, policy.fingerprint(text)))
+                # what it was drawn from is read no more; what only stood beside it stays (memory_policy.register)
                 seeds += [r[0] for r in conn.execute("WITH RECURSIVE basis(atom) AS (SELECT %s::uuid UNION "
                              "SELECT r.atom_id FROM basis b JOIN catalyst_dependency d ON d.result_id=b.atom "
-                             "JOIN atom_revision r ON r.id=d.source_revision) "
+                             "JOIN atom_revision r ON r.id=d.source_revision WHERE NOT d.beside) "
                              "INSERT INTO catalyst_exclusion(owner,source_atom) SELECT %s,atom FROM basis "
                              "ON CONFLICT DO NOTHING RETURNING source_atom", (atom, owner))]
             policy.invalidate(conn, owner, seeds, forget=action in ("forget", "delete"))

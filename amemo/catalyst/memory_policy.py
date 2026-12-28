@@ -109,20 +109,24 @@ def fingerprint(text):
     return hashlib.sha256(normalized.encode()).hexdigest()
 
 
-def register(conn, atom, *, owner, partition, purpose, sources):
+def register(conn, atom, *, owner, partition, purpose, sources, beside=False):
+    """beside — the note was not drawn from these sources, they only stood by when it was told: a closed one hides it
+    too, but forgetting (invalidate, http_catalyst_memory) does not go from one to the other."""
     conn.execute("INSERT INTO catalyst_memory_item(atom,owner,partition,purpose,known_basis) VALUES (%s,%s,%s,%s,%s)",
                  (atom, owner, partition, purpose, sources is not None))
     search.refresh_record(conn, "atom", atom)
     for revision in set(sources or ()):
-        conn.execute("INSERT INTO catalyst_dependency(result_id,source_revision) VALUES (%s,%s)", (atom, revision))
+        conn.execute("INSERT INTO catalyst_dependency(result_id,source_revision,beside) VALUES (%s,%s,%s)",
+                     (atom, revision, beside))
 
 
 def impacted(conn, owner, seeds):
+    """The notes among these records and all that was drawn from them, whichever text of theirs it was."""
     return [r[0] for r in conn.execute(
         "WITH RECURSIVE affected(atom) AS (SELECT unnest(%s::uuid[]) UNION "
         "SELECT d.result_id FROM affected z JOIN atom_revision r ON r.atom_id=z.atom "
         "JOIN catalyst_dependency d ON d.source_revision=r.id JOIN catalyst_memory_item i ON i.atom=d.result_id "
-        "WHERE i.owner=%s) SELECT z.atom FROM affected z JOIN catalyst_memory_item i ON i.atom=z.atom "
+        "WHERE i.owner=%s AND NOT d.beside) SELECT z.atom FROM affected z JOIN catalyst_memory_item i ON i.atom=z.atom "
         "WHERE i.owner=%s", (list(seeds), owner, owner))]
 
 
@@ -148,6 +152,9 @@ def invalidate(conn, owner, seeds, *, forget=False):
                      (owner, atoms))
         for atom in atoms:
             records.set_status(conn, "atom", atom, "deprecated", agent=owner, reason="Forgotten memory")
+        # a note told beside a forgotten one stays, and stands on it no longer
+        conn.execute("DELETE FROM catalyst_dependency d USING atom_revision r WHERE r.id=d.source_revision "
+                     "AND d.beside AND r.atom_id=ANY(%s::uuid[])", (atoms,))
     conn.execute("DELETE FROM search_document WHERE record_id=ANY(%s::uuid[])", (atoms,))
     conn.execute("DELETE FROM search_code WHERE record_id=ANY(%s::uuid[])", (atoms,))
     conn.execute("DELETE FROM record_name WHERE record_id=ANY(%s::uuid[])", (atoms,))

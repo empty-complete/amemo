@@ -1227,11 +1227,12 @@ def _reply_object(reply):
 
 def _remember(conn, text, store, docs, owner, partition, basis):
     """The keeper's own note from a chat reply {"remember": …, "answer": …}; a refused or invalid note is not saved
-    and the reply stays. Returns its source, or []."""
+    and the reply stays. basis — all he had read by then: what of it the note is about nobody can tell, so it only
+    stands beside the words of the person. Returns its source, or []."""
     try:
         with conn.transaction():
             note = memory.write(conn, store, docs, private.strip(text), owner=owner, partition=partition,
-                                purpose="profile", sources=basis)
+                                purpose="profile", sources=basis, beside=True)
     except (api.BadRequest, api.Conflict, api.CheckRejected, api.Forbidden):
         return []
     return [{"ref": note["ref"], "revision": note["revision"], "label": note["label"][:220],
