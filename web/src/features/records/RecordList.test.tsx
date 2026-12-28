@@ -59,7 +59,7 @@ test("a value replaces its kind and a quiet quote warning is found by reason", a
 });
 
 test("a record Catalyst asks about: one word in its row, an edit that waits comes first", async () => {
-  const waits = db.records.find((r) => r.ref === db.reviewQueue.find((x) => x.reason === "edit")?.ref);
+  const waits = db.records.find((r) => r.ref === db.reviewItems.find((x) => x.reason === "edit")?.ref);
   Object.assign(db.records[0] ?? {}, { asks: true });
   Object.assign(waits ?? {}, { asks: true });
   await renderWithApp(<RecordList folder={null} title="Все записи" />);
