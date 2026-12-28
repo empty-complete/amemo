@@ -372,6 +372,8 @@ export function RecordEditor(p: RecordEditorProps) {
   const chosenKinds = useAllowedKinds();
   const writeKinds = useKindsOf(p.writeTo);
   const allowed = p.writeTo ? writeKinds : chosenKinds;
+  // a record begun from a field of this one goes into the crystal of this one
+  const homeKinds = useKindsOf(p.crystal);
   const formOf = (kind: string) => templates.data?.find((x) => x.code === kind);
   const tpl = formOf(d.kind);
 
@@ -512,6 +514,7 @@ export function RecordEditor(p: RecordEditorProps) {
     const others = (key: string) => (latest.current.asked ?? []).filter((a) => a.key !== key);
     return {
       waits: (d.asked ?? []).filter((a) => a.at === at),
+      kinds: homeKinds,
       begin: mayBegin
         ? (label, kinds) => {
             const key = beginText(label, kinds, p.crystal);
@@ -1027,12 +1030,14 @@ export function RecordEditor(p: RecordEditorProps) {
 
   if (templates.isPending) return <RegionState state="loading" />;
 
+  const asks = d.wanted?.kinds ?? [];
+  const offered = asks.length ? asks.filter((x) => !allowed || allowed.includes(x)) : allowed;
   const kindField = (
     <KindPicker
       crystal={p.crystal}
       value={d.kind}
       onConfigure={p.onConfigure}
-      kinds={p.recordId ? undefined : d.wanted?.kinds.length ? d.wanted.kinds : allowed}
+      kinds={p.recordId ? undefined : offered}
       onChange={(nt: Template) => {
         if (!p.recordId && p.onKind?.(nt.code, d)) return;
         // общие ключи формы переезжают в новый вид, остальное остаётся в черновике

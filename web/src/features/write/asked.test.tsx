@@ -24,6 +24,7 @@ import me from "../../mocks/fixtures/session.json";
 import templates from "../../mocks/fixtures/templates.json";
 import { server } from "../../mocks/node";
 import { connectTeam, TEAM } from "../../mocks/team";
+import { teamWorkMock } from "../../mocks/teamWork";
 import { Route as newRoute } from "../../routes/new";
 import { onPage } from "../../test/onPage";
 import { renderWithApp } from "../../test/render";
@@ -131,9 +132,9 @@ const goes = async (key: string) => {
   await waitFor(() => expect(wayOf(key)).toBe("waits"));
   act(flushAll);
 };
-/** A name nobody has is typed in «О чём», and the last row pressed; the answer: the key of the new text. */
-async function begin(user: User) {
-  await user.type(await screen.findByRole("combobox", { name: "О чём" }), NAME);
+/** A name nobody has is typed in the field, and the last row pressed; the answer: the key of the new text. */
+async function begin(user: User, field = "О чём") {
+  await user.type(await screen.findByRole("combobox", { name: field }), NAME);
   await user.click(await screen.findByRole("option", { name: `Новая запись: «${NAME}»` }));
   return keysOf(NEW).find((key) => loadDraft(key)?.wanted) ?? "";
 }
@@ -236,25 +237,60 @@ test("in a cloud crystal it is made in the crystal of the text that asks for it"
 });
 
 /** The editor of a new record alone, with this in its draft. */
-async function editor(more: Partial<Draft> = {}, kind = "note") {
+async function editor(more: Partial<Draft> = {}, kind = "note", crystal?: string) {
   const user = userEvent.setup();
   const initial = { ...emptyDraft(kind), ...more };
   const { session } = onPage();
-  const page = { initial, session, draftKey: PLAIN, onQueued: vi.fn(), onCancel: vi.fn() };
+  const page = { crystal, initial, session, draftKey: PLAIN, onQueued: vi.fn(), onCancel: vi.fn() };
   await renderWithApp(<RecordEditor {...page} />);
   await screen.findByRole("combobox", { name: "О чём" });
   return user;
+}
+
+/** The page of the new record under this key offers it this kind alone. */
+async function only(key: string, kind: RegExp) {
+  const { user } = await program(`/new?draft=${key.slice(ownDraftKey("").length)}`);
+  await user.click(await screen.findByRole("button", { name: /^Вид:/ }));
+  const list = within(await screen.findByRole("dialog", { name: "Вид" }));
+  const kinds = () => list.getAllByRole("button").filter((x) => x.hasAttribute("aria-pressed"));
+  await waitFor(() => expect(kinds().map((x) => x.textContent)).toEqual([expect.stringMatching(kind)]));
 }
 
 test("a field that takes only some kinds: the new record is of the first, or of these alone", async () => {
   const key = await begin(await editor({}, "sensor_reading"));
   expect(loadDraft(key)).toMatchObject({ kind: "artifact", label: NAME, wanted: { kinds: ["artifact"] } });
   cleanup();
-  const { user } = await program(`/new?draft=${key.slice(ownDraftKey("").length)}`);
-  await user.click(await screen.findByRole("button", { name: /^Вид:/ }));
-  const list = within(await screen.findByRole("dialog", { name: "Вид" }));
-  const kinds = list.getAllByRole("button").filter((x) => x.hasAttribute("aria-pressed"));
-  expect(kinds.map((x) => x.textContent)).toEqual([expect.stringMatching(/изделие/i)]);
+  await only(key, /изделие/i);
+});
+
+test("nothing is begun of a kind the cloud crystal does not take", async () => {
+  connectTeam({ role: "member" });
+  teamWorkMock.state.kinds.set(TEAM, { allowed: ["note", "decision"], team: true });
+  const links = [
+    { rel: "see_also", label: { ru: "Смотри" }, to_kinds: ["lesson", "decision"], required: false },
+    { rel: "tests", label: { ru: "Проверяет" }, to_kinds: ["lesson"], required: false },
+  ];
+  server.use(
+    http.get("/api/v1/templates", () =>
+      HttpResponse.json(templates.map((x) => (x.code === "note" ? { ...x, links } : x))),
+    ),
+  );
+  const user = await editor({}, "note", TEAM);
+  const field = screen.getByRole("combobox", { name: "Проверяет" });
+  await user.type(field, NAME);
+  await waitFor(() => {
+    expect(field).toHaveAttribute("aria-expanded", "true");
+    expect(screen.queryByRole("option", { name: /^Новая запись/ })).toBeNull();
+  });
+  await user.keyboard("{Escape}");
+  const key = await begin(user, "Смотри");
+  const wanted = { kinds: ["decision"], crystal: TEAM };
+  expect(loadDraft(key)).toMatchObject({ kind: "decision", wanted });
+  cleanup();
+  // begun before the kinds of the crystal were known
+  const text = loadDraft(key) as Draft;
+  saveDraft(key, { ...text, wanted: { ...wanted, kinds: ["lesson", "decision"] } });
+  await only(key, /решение/i);
 });
 
 test.each([

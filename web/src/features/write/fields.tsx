@@ -65,8 +65,10 @@ function CloseOnPick({ picked }: { picked: number }) {
 export interface Asking {
   /** Those begun from this field and not written yet. */
   waits: Asked[];
-  /** Opens a new record with this name beside; without it this person writes nothing there. kinds: those the field
-   * takes, none: any. */
+  /** The kinds the crystal of the record takes; without it any. */
+  kinds?: string[];
+  /** Opens a new record with this name beside; without it this person writes nothing there. kinds: those the field and
+   * the crystal take, none: any. */
   begin?: (name: string, kinds: string[]) => void;
   open: (a: Asked) => void;
   drop: (a: Asked) => void;
@@ -153,7 +155,10 @@ export function RefField({
     return { ref: h.ref, label, line: same.has(label) };
   });
   const name = text.trim();
-  if (name && asking?.begin) choices.push({ ref: NEW_ROW, label: t("asked.new", { name }), line: false });
+  // of the kinds of the field a cloud crystal may take only some, or none: then nothing is begun from it
+  const fit = kinds.filter((k) => !asking?.kinds || asking.kinds.includes(k));
+  const begin = fit.length || !kinds.length ? asking?.begin : undefined;
+  if (name && begin) choices.push({ ref: NEW_ROW, label: t("asked.new", { name }), line: false });
   const waits = asking?.waits ?? [];
 
   return (
@@ -204,7 +209,7 @@ export function RefField({
         onSelectionChange={(k) => {
           if (k === NEW_ROW) {
             setText("");
-            asking?.begin?.(name, kinds);
+            begin?.(name, fit);
             return;
           }
           const h = items.find((x) => x.ref === k);
