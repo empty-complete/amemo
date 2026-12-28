@@ -26,7 +26,7 @@ const say = (text: string, values: Record<string, string>) =>
 
 const calls = (path: string) => versionsMock.calls.filter((c) => c.path === path);
 /** What the service was asked to write. */
-const WRITES = ["take", "merge", "own", "send", "proposals", "different"];
+const WRITES = ["take", "merge", "keep", "own", "send", "proposals", "different"];
 const writes = () => versionsMock.calls.filter((c) => WRITES.includes(c.path));
 
 /** The page as the route draws it: the record, and the version its address names. */
@@ -155,11 +155,12 @@ test("what changed is marked against the base of the version, and stays off when
   expect(screen.getByRole("button", { name: V.changed })).toHaveAttribute("aria-pressed", "false");
 });
 
-const { take, restore, accept, decline, merge, merge_mine, withdraw, different } = V.act;
+const { take, restore, accept, decline, merge, merge_mine, keep, withdraw, different } = V.act;
 test.each<[string, Partial<typeof versionsMock>, string, string[], string[]]>([
   ["my present text", { state: "newer" }, R.mine3, [], []],
   ["an older text of mine", { state: "newer" }, R.mine2, [restore], []],
-  ["a text of another crystal", { state: "newer" }, R.lab3, [take], [merge_mine]],
+  ["a text of another crystal", { state: "newer" }, R.lab3, [take], [merge_mine, keep]],
+  ["one I have left as it is", { state: "newer", kept: true }, R.lab3, [take], [merge_mine]],
   ["one with no text in common", { state: "unknown" }, R.lab3, [take], [merge_mine, different]],
   ["a proposal", { state: "suggested_other" }, R.proposal, [decline, accept], [take]],
   ["one others wrote after", { state: "suggested_other", since: true }, R.proposal, [decline, merge], [take]],
@@ -187,6 +188,21 @@ test("a text is taken over the true head, a revision of the program, and both wa
   expect(calls("undo").map((c) => c.body)).toEqual([{ changeset: expect.any(String) }]);
   for (const { body } of calls("take")) expect(body).toMatchObject({ revision: R.lab3, head: R.service });
   expect(await screen.findByText(V.done.take)).toBeInTheDocument();
+});
+
+test("«Оставить мою» ends the words of the other text, and «Отменить» brings them back", async () => {
+  Object.assign(versionsMock, { state: "newer" });
+  await open(`?view=versions&at=${R.lab3}`);
+  await chosen(R.lab3);
+  await press(P.more);
+  await pick(keep);
+  await waitFor(() => expect(calls("keep").map((c) => c.body)).toEqual([{ with: R.lab3 }]));
+  await press(P.close);
+  await screen.findByRole("button", { name: /^5 версий/ });
+  await waitFor(() => expect(screen.queryByRole("button", { name: P.other_text })).toBeNull());
+  await back(V.done.keep, mainRu.write.undo);
+  expect(await screen.findByRole("button", { name: P.other_text })).toBeInTheDocument();
+  expect(writes().map((c) => c.path)).toEqual(["keep"]);
 });
 
 test("somebody wrote since: the taking back changes nothing and says so", async () => {

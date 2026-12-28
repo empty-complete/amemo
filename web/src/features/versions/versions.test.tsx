@@ -26,7 +26,7 @@ const V = ru.versions;
 const M = mainRu;
 const calls = (path: string) => versionsMock.calls.filter((c) => c.path === path);
 /** Nothing that writes a text was asked of the service. */
-const WRITES = ["take", "merge", "own", "send", "proposals", "different", "crystal"];
+const WRITES = ["take", "merge", "keep", "own", "send", "proposals", "different", "crystal"];
 const writes = () => versionsMock.calls.filter((c) => WRITES.includes(c.path));
 
 // --- the merge step ---

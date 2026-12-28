@@ -320,9 +320,9 @@ The server is installed from a ready Docker image. One person with several compu
   never changes your text.
 - **Versions of one record.** If a record was changed in the cloud, its page says **there is another text**. Press it:
   the versions open beside, and the differences are marked right in the text. You decide: **Use this text**,
-  **Merge with mine…** or **More → Send a copy to**. Members accept a version that was sent, merge it or do not
-  accept it. The previous text stays in the versions, and an action can be undone. A reader compares and merges at
-  home; a member can send a version.
+  **Merge with mine…**, **Keep mine** or **More → Send a copy to**. Members accept a version that was sent, merge it
+  or do not accept it. The previous text stays in the versions, and an action can be undone. A reader compares and
+  merges at home; a member can send a version.
 - **Who edits.** When a member presses the pencil in a record of a cloud crystal, the others see **Anna is
   editing**; reading is told to nobody. **Together** opens one text with everyone's cursors; **Own version** makes
   your own record.

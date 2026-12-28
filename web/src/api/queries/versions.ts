@@ -138,6 +138,9 @@ export const versionsApi = {
     ),
   take: async (ref: string, revision: string, head: string) =>
     data(await api.POST("/records/{ref}/versions/take", { ...rec(ref), body: { revision, head } })),
+  /** «Оставить мою»: other — the text of the crystal one has seen; mine is not touched. */
+  keep: async (ref: string, other: string) =>
+    data(await api.POST("/records/{ref}/versions/keep", { ...rec(ref), body: { with: other } })),
   own: async (ref: string, from?: string) =>
     data(await api.POST("/records/{ref}/versions/own", { ...rec(ref), body: from ? { from } : {} })),
   /** digest: result.digest of the preview asked with these same choices (versionsQ.mergeResult); the place digest

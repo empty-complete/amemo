@@ -27,7 +27,7 @@ import { failed, notice, say } from "../write/submitQueue";
 import { useSubmit } from "../write/useSubmit";
 import { Exposure, needsExposure } from "./Exposure";
 import type { MergeAim } from "./MergeStep";
-import { ownLine } from "./tree";
+import { ownLine, visible } from "./tree";
 import { lineName, personName, versionError } from "./words";
 
 type View = components["schemas"]["RecordView"];
@@ -38,6 +38,9 @@ export type Joining = { node: VersionNode; aim: MergeAim; crystal: string };
 
 const undoOf = (made: VersionActionResult): VersionUndo | undefined =>
   made.changeset_id ? { changeset: made.changeset_id } : undefined;
+/** The same for a deed that wrote no text, only what the person said of the two. */
+const answerOf = (made: VersionActionResult): VersionUndo | undefined =>
+  made.answer ? { answer: made.answer } : undefined;
 
 export function useDeeds({
   recordRef,
@@ -299,6 +302,14 @@ export function useDeeds({
   };
 
   const closed = !!view.merge?.into || !!view.away_at;
+  /** The true head of the text the grey line speaks of, while mine may stay beside it without a word. */
+  const keepable = (node: VersionNode) => {
+    const { other, can } = view.versions ?? {};
+    if (closed || !can?.keep || !other || other.kept || other.mine) return undefined;
+    const line = lineOf(node);
+    if (line?.kind !== "cloud" || line.crystal?.id !== other.crystal.id) return undefined;
+    return visible(graph.nodes, line.head)?.id === node.id ? line.head : undefined;
+  };
   const deedsOf = (node: VersionNode): { named: VersionDeed[]; rows: MenuRow[] } => {
     const line = lineOf(node);
     const can = new Set(closed ? [] : node.can);
@@ -346,6 +357,9 @@ export function useDeeds({
         else name("take", t("versions.hint.yours"), taken);
       }
       if (can.has("merge")) row("merge_mine", () => join(node));
+      const seen = keepable(node);
+      if (seen)
+        row("keep", () => put(node, t("versions.done.keep"), () => versionsApi.keep(ownRef, seen), answerOf));
     }
     if (can.has("own") && line?.id !== mine?.id) {
       const label = t("page.copy_to", { name: crystals.find((c) => c.main)?.name });
@@ -354,12 +368,7 @@ export function useDeeds({
     const cloud = line?.crystal?.id;
     if (!closed && cloud && node.current && line.state === "unknown" && line.can.includes("different"))
       row("different", () =>
-        put(
-          node,
-          t("versions.done.different"),
-          () => versionsApi.different(ownRef, cloud),
-          (made) => (made.answer ? { answer: made.answer } : undefined),
-        ),
+        put(node, t("versions.done.different"), () => versionsApi.different(ownRef, cloud), answerOf),
       );
     return { named, rows };
   };

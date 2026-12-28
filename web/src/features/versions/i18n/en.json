@@ -49,6 +49,7 @@
       "decline": "Do not accept",
       "merge": "Merge…",
       "merge_mine": "Merge with mine…",
+      "keep": "Keep mine",
       "withdraw": "Withdraw the change",
       "different": "Different records",
       "one": "One record",
@@ -66,6 +67,7 @@
     },
     "done": {
       "take": "Text replaced",
+      "keep": "Yours kept",
       "restore": "Version restored",
       "accept": "Accepted in “{{crystal}}”",
       "accept_mine": "Accepted in “{{crystal}}”, your text is as before",

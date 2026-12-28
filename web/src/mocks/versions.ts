@@ -1,7 +1,7 @@
 // Versions of one record in the mocks (contract: /records/{ref}/versions…, /versions/undo, /crystals/{id}/versions).
 // One sample record (VERSIONED) has a version in the cloud crystal «Лаборатория». Tests choose what the service would
-// answer through versionsMock: the state of the pair, the role, the connection, an old server, an answer «keep» of an
-// earlier release, a failure of the next action, and the crystal summary. Every state the contract names can be served.
+// answer through versionsMock: the state of the pair, the role, the connection, an old server, the answer «Оставить мою»,
+// a failure of the next action, and the crystal summary. Every state the contract names can be served.
 import { HttpResponse, http } from "msw";
 import type { components } from "../api/schema";
 
@@ -607,6 +607,15 @@ export const handlersVersions = [
     await record("take", request);
     return refused("local") ?? HttpResponse.json(done(String(params.ref)));
   }),
+  http.post(`${BASE}/keep`, async ({ params, request }) => {
+    await record("keep", request);
+    const fail = refused("local");
+    if (fail) return fail;
+    versionsMock.kept = true;
+    return HttpResponse.json(
+      done(String(params.ref), { revision: null, revision_id: null, changeset_id: null, status: null }),
+    );
+  }),
   http.post(`${BASE}/own`, async ({ request }) => {
     await record("own", request);
     return (
@@ -733,6 +742,7 @@ export const handlersVersions = [
     if (fail) return fail;
     const s = versionsMock.summary;
     if (s.last?.changeset_id && body?.changeset === s.last.changeset_id) s.last = null;
+    if (body?.answer) versionsMock.kept = false;
     return HttpResponse.json({ undone: 1, skipped: 0 });
   }),
   http.get("/api/v1/crystals/:id/versions", ({ params }) => {
