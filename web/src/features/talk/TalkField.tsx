@@ -185,9 +185,7 @@ export function TalkField({
     ) : (
       <>
         <span>
-          {held.until
-            ? t("talk.busy_limit", { time: hourOf(held.until, i18n.language) })
-            : t("talk.busy")}
+          {held.until ? t("talk.busy_limit", { time: hourOf(held.until, i18n.language) }) : t("talk.busy")}
         </span>
         {held.press && (
           <IconButton

@@ -16,7 +16,11 @@ export function shortOf({ name }: Named, folder: string | null, paths: readonly 
   return above && same.length > 1 ? `${above} › ${last}` : last;
 }
 
-const plain = (text: string) => ` ${text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+const plain = (text: string) =>
+  ` ${text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim()} `;
 /** The crystals these words call by their whole names. */
 export const calledIn = <T extends Named>(words: string, crystals: readonly T[]) =>
   crystals.filter(({ name }) => plain(words).includes(plain(name)));

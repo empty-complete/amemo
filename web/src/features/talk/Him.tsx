@@ -81,11 +81,7 @@ export function Off({ reason, client }: { reason?: string | null; client?: strin
           ? t(`maintenance.reason.${reasonBase(reason)}`, { defaultValue: t("chat.offline") })
           : t("talk.off")}
       </p>
-      {other ? (
-        <WordButton main>{t("keeper.settings_link")}</WordButton>
-      ) : (
-        <SignIn client={client} main />
-      )}
+      {other ? <WordButton main>{t("keeper.settings_link")}</WordButton> : <SignIn client={client} main />}
     </div>
   );
 }

@@ -96,13 +96,7 @@
   overflow-anchor: none;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
-  mask: linear-gradient(
-    to bottom,
-    transparent,
-    #000 var(--up),
-    #000 calc(100% - var(--low)),
-    transparent
-  );
+  mask: linear-gradient(to bottom, transparent, #000 var(--up), #000 calc(100% - var(--low)), transparent);
 }
 .talk__list {
   padding: 0 1.5rem 1rem 1rem;

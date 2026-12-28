@@ -50,15 +50,17 @@ export function Place({
   const rows: MenuRows =
     choices.length < 2
       ? []
-      : sortCrystals(choices, i18n.language).map((c): MenuRow => ({
-          id: c.id,
-          label: c.name,
-          mark: c.remote ? "cloud" : "crystal",
-          current: c.id === crystal.id,
-          // its folders come under it
-          stays: true,
-          run: () => c.id !== crystal.id && change(c.id, null),
-        }));
+      : sortCrystals(choices, i18n.language).map(
+          (c): MenuRow => ({
+            id: c.id,
+            label: c.name,
+            mark: c.remote ? "cloud" : "crystal",
+            current: c.id === crystal.id,
+            // its folders come under it
+            stays: true,
+            run: () => c.id !== crystal.id && change(c.id, null),
+          }),
+        );
   if (folders.length) rows.push(...(rows.length ? (["-"] as const) : []), row(null), ...folders.map(row));
   const way = wholeOf(crystal, folder);
   return (

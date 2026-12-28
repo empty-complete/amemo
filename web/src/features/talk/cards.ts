@@ -67,6 +67,10 @@ export const overOf = ({ offer }: Turn) => isNote(offer) || isDeed(offer);
 /** The first line goes when it is a heading and says the title. */
 export function withoutTitle(text: string, title: string) {
   const [first = "", ...rest] = text.split("\n");
-  const same = first.replace(/^#{1,6}\s+/, "").trim().toLowerCase() === title.toLowerCase();
+  const same =
+    first
+      .replace(/^#{1,6}\s+/, "")
+      .trim()
+      .toLowerCase() === title.toLowerCase();
   return title && same && /^#{1,6}\s/.test(first) ? rest.join("\n").trimStart() : text;
 }

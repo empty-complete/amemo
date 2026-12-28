@@ -118,7 +118,8 @@ export function questionOf(row: Row): string {
 }
 
 const CODE = /(```[\s\S]*?```|`[^`\n]*`)/;
-const NUMBER = /([\p{L}\p{N}][\p{L}\p{N}-]*)?([*_»")]*[.,;:!?]?)[ \u00a0]*\[(\d{1,2})(?:,\s*\d{1,2})*\](?![(\]])/gu;
+const NUMBER =
+  /([\p{L}\p{N}][\p{L}\p{N}-]*)?([*_»")]*[.,;:!?]?)[ \u00a0]*\[(\d{1,2})(?:,\s*\d{1,2})*\](?![(\]])/gu;
 
 /** A record is named by a link on words. A number the model still wrote becomes the link of the word before it; one
  * after a link says nothing new and goes. */
