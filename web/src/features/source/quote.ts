@@ -21,18 +21,19 @@ export interface Pos {
 }
 
 /** Склейка спанов с картой «символ склейки → (спан, смещение в исходном спане)». */
-function joined(spans: string[]) {
+function joined(spans: string[], breaks?: Set<number>) {
   const chars: string[] = [];
   const map: Pos[] = [];
   let prevSpace = true;
   spans.forEach((raw, span) => {
+    const gap = !breaks || breaks.has(span);
     let hyphenated = false;
     for (let i = 0; i < raw.length; i++) {
       let c = (raw[i] as string).normalize("NFKC");
       if (c === "-" || DASHES.test(c)) {
         DASHES.lastIndex = 0;
         // перенос: «погреш-» в конце спана и продолжение в следующем
-        if (i === raw.length - 1 && span < spans.length - 1 && /\p{L}/u.test(raw[i - 1] ?? "")) {
+        if (gap && i === raw.length - 1 && span < spans.length - 1 && /\p{L}/u.test(raw[i - 1] ?? "")) {
           hyphenated = true;
           continue;
         }
@@ -51,7 +52,7 @@ function joined(spans: string[]) {
         map.push({ span, offset: i });
       }
     }
-    if (!prevSpace && !hyphenated) {
+    if (gap && !prevSpace && !hyphenated) {
       chars.push(" ");
       map.push({ span, offset: raw.length });
       prevSpace = true;
@@ -61,10 +62,10 @@ function joined(spans: string[]) {
 }
 
 /** Начало и конец (конец не включительно) цитаты по спанам; null — не найдена. */
-export function findQuote(spans: string[], quote: string): { start: Pos; end: Pos } | null {
+export function findQuote(spans: string[], quote: string, breaks?: Set<number>) {
   const q = normalize(quote);
   if (!q) return null;
-  const { text, map } = joined(spans);
+  const { text, map } = joined(spans, breaks);
   const at = text.indexOf(q);
   if (at < 0) return null;
   const first = map[at] as Pos;

@@ -70,7 +70,7 @@
     "valid_to": "до {{to}}",
     "valid_both": "{{from}} — {{to}}",
     "quote_bad": "Цитата не совпадает",
-    "quote_none": "Цитата не найдена",
+    "quote_none": "Цитаты нет",
     "quote_take": "Взять эту цитату",
     "quote_taken": "Цитата заменена",
     "source_other": "В документе другое",

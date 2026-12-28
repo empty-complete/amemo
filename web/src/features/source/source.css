@@ -262,6 +262,11 @@
 .textLayer ::selection {
   background: color-mix(in srgb, var(--focus), transparent 60%);
 }
+.docxview__doc mark.docx__quote {
+  background: var(--mark);
+  color: var(--foreground);
+}
+.docx__quote,
 mark.q {
   background: var(--mark);
   color: inherit;
@@ -269,7 +274,7 @@ mark.q {
 }
 .textLayer mark.q {
   color: transparent;
-  background: color-mix(in srgb, var(--warning) 40%, transparent);
+  background: color-mix(in srgb, var(--mark) 65%, transparent);
 }
 
 .textfrag {
@@ -384,25 +389,8 @@ blockquote.quote {
   text-align: right;
 }
 .sheet td[data-cited] {
-  background: var(--mark-2);
-  box-shadow: inset 0 0 0 1px var(--fam-source);
+  background: var(--mark);
 }
-.sheet__cap {
-  display: flex;
-  align-items: center;
-  gap: var(--s-xs);
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--t-meta);
-}
-.sheet__cap i {
-  width: 12px;
-  height: 12px;
-  border-radius: 3px;
-  background: var(--mark-2);
-  box-shadow: inset 0 0 0 1px var(--fam-source);
-}
-
 .sheet td[data-picked] {
   background: color-mix(in oklab, var(--focus) 22%, transparent);
   box-shadow: inset 0 0 0 1px var(--focus);
@@ -432,11 +420,6 @@ blockquote.quote {
 }
 .docxview__doc table {
   border-collapse: collapse;
-}
-.docx__quote {
-  background: color-mix(in oklab, var(--fam-source, #f5c542) 45%, #fff);
-  color: inherit;
-  border-radius: 2px;
 }
 
 /* файл Markdown — отрисованным, на поверхности, как текст источника */

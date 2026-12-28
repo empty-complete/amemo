@@ -70,7 +70,7 @@
     "valid_to": "until {{to}}",
     "valid_both": "{{from}} — {{to}}",
     "quote_bad": "Quote does not match",
-    "quote_none": "Quote not found",
+    "quote_none": "No quote",
     "quote_take": "Use this quote",
     "quote_taken": "Quote replaced",
     "source_other": "The document says otherwise",

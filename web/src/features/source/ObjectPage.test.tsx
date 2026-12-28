@@ -7,7 +7,7 @@ import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { MarkdownView, SelectQuote } from "./FileViews";
 import { ObjectPage, unparsed } from "./ObjectPage";
-import { parseRange } from "./SheetPreview";
+import { parseRange, SheetPreview } from "./SheetPreview";
 
 vi.mock("./PdfPage", () => ({
   default: ({ url, page, quotes }: { url: string; page: number; quotes: string[] }) => (
@@ -71,12 +71,18 @@ test("источник-таблица: свойства, превью листа
     .filter((c) => c.hasAttribute("data-cited"));
   expect(cited).toHaveLength(12);
   expect(cited[0]).toHaveTextContent("99");
-  expect(screen.getByText(/B4:C9 цитирует «В-2 завышает влажность при обмерзании»/)).toBeInTheDocument();
+  expect(table.closest(".sheet")?.querySelector("p")).toBeNull();
   const citing = screen.getByRole("region", { name: "Ссылаются на этот файл" });
   expect(citing).toHaveTextContent("лист В-2, B4:C9");
   // the kind in words, not its code
   expect(await within(citing).findByText("Урок")).toBeInTheDocument();
   expect(screen.getByRole("region", { name: "Не разобрано" })).toHaveTextContent("Т-1");
+});
+
+test("один лист без вкладки", async () => {
+  await renderWithApp(<SheetPreview id={SHEET} version={2} sheets={["В-2"]} cited={[]} />);
+  expect(await screen.findByRole("table", { name: "Лист В-2" })).toBeInTheDocument();
+  expect(screen.queryByRole("tablist")).toBeNull();
 });
 
 test("«Скопировать путь» пишет в буфер и говорит об этом", async () => {

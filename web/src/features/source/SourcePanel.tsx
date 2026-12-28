@@ -22,6 +22,7 @@ import { fileKind, useSheetNames } from "./kind";
 import { SheetPreview } from "./SheetPreview";
 import { TextFragment } from "./TextFragment";
 import { Witness } from "./Witness";
+import "../record/i18n/load";
 import "./source.css";
 
 const DocxView = lazy(() => import("./DocxView"));
@@ -84,6 +85,7 @@ export function placeText(selectors: unknown[] | undefined, t: TFunction) {
 const STATE: Partial<Record<Verdict, string>> = {
   no_file: "source.state.not_here",
   no_text: "source.state.only_in_file",
+  not_found: "page.quote_none",
 };
 
 export function VerdictText({ verdict }: { verdict: Source["verdict"] | null | undefined }) {
@@ -189,9 +191,7 @@ function SheetSource({ s }: { s: Source }) {
   if (o.isPending || names.pending) return <RegionState state="loading" />;
   const sheets = names.names;
   if (!sheets.length) return <p className="muted">{t("source.no_preview")}</p>;
-  const cited = [{ sheet: sheet || (sheets[0] ?? ""), range, label: t("source.this_record") }].filter(
-    (c) => c.range,
-  );
+  const cited = range ? [{ sheet: sheet || (sheets[0] ?? ""), range }] : [];
   return <SheetPreview id={s.object} version={s.object_version} sheets={sheets} cited={cited} />;
 }
 

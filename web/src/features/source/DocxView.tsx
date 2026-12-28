@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { apiFetch } from "../../api/auth";
 import { RegionState } from "../../ui/RegionState";
 import { markQuote, scrollWithin } from "./mark";
+import "../record/i18n/load";
 
 export { markQuote };
 
@@ -22,7 +23,7 @@ export default function DocxView({
 }) {
   const { t } = useTranslation();
   const box = useRef<HTMLDivElement>(null);
-  const [state, setState] = useState<"loading" | "ok" | "image" | "failed">("loading");
+  const [state, setState] = useState<"loading" | "ok" | "image" | "missing" | "failed">("loading");
   const key = quotes.join("\n");
   // biome-ignore lint/correctness/useExhaustiveDependencies: quotes — по содержимому (key)
   useEffect(() => {
@@ -44,8 +45,9 @@ export default function DocxView({
           experimental: false,
         });
         if (!alive || !box.current) return;
-        setState(box.current.innerText?.trim() ? "ok" : "image");
         const first = quotes.map((q) => (box.current ? markQuote(box.current, q) : null)).find(Boolean);
+        const state = box.current.innerText?.trim() ? "ok" : "image";
+        setState(quotes.length && !first ? "missing" : state);
         scrollWithin(first ?? null);
       } catch {
         if (alive) setState("failed");
@@ -59,6 +61,7 @@ export default function DocxView({
   return (
     <div className="docxview">
       {state === "ok" && hint}
+      {state === "missing" && <p className="muted">{t("page.quote_none")}</p>}
       {state === "loading" && <RegionState state="loading" />}
       <div ref={box} className="docxview__doc" aria-label={t("source.docx")} role="document" />
     </div>

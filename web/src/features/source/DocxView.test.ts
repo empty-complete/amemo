@@ -11,3 +11,14 @@ test("цитата подсвечивается в отрисованном DOCX
   );
   expect(markQuote(root, "этого в документе нет")).toBeNull();
 });
+
+test("вся цитата через границу слова, начертания и абзаца, без совпадения по одному началу", () => {
+  const root = document.createElement("div");
+  const lead = "После каждого шторма проверяют растяжки и записывают результат в журнал.";
+  root.innerHTML = `<p>${lead} Затем осматривают опору.</p><p>${lead} За<b>тем</b></p><p>меняют трос.</p>`;
+  const quote = `${lead} Затем меняют трос.`;
+  expect(markQuote(root, quote)).not.toBeNull();
+  expect(root.firstElementChild?.querySelector("mark")).toBeNull();
+  expect(root.querySelector("b mark")?.textContent).toBe("тем");
+  expect(root.lastElementChild?.querySelector("mark")?.textContent).toBe("меняют трос.");
+});

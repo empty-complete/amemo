@@ -152,7 +152,7 @@ function ObjectView_({ o }: { o: Obj }) {
       cited.flatMap((c) => {
         const sheet = sels(c).find((s) => s.type === "sheet")?.value;
         const range = sels(c).find((s) => s.type === "range")?.value;
-        return sheet && range ? [{ sheet, range, label: c.record.label }] : [];
+        return sheet && range ? [{ sheet, range }] : [];
       }),
     [cited],
   );

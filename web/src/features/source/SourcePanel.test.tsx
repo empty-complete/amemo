@@ -68,6 +68,11 @@ test("a file that came after the check is opened and downloaded, whatever that c
   expect(screen.getAllByText("В-2 завышает влажность при обмерзании")).toHaveLength(1);
 });
 
+test("a missing quote has a short verdict", async () => {
+  await renderWithApp(<VerdictText verdict="not_found" />);
+  expect(screen.getByText("Цитаты нет")).toBeInTheDocument();
+});
+
 test("a file without text reads «Только в файле», quietly", async () => {
   await renderWithApp(<VerdictText verdict="no_text" />);
   const state = screen.getByText("Только в файле");

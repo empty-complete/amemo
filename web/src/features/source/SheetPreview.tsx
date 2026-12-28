@@ -6,7 +6,7 @@ import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { RegionState } from "../../ui/RegionState";
 
-export type CitedRange = { sheet: string; range: string; label: string };
+export type CitedRange = { sheet: string; range: string };
 
 const col = (letters: string) =>
   [...letters.toUpperCase()].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0);
@@ -57,9 +57,9 @@ function Sheet({
   if (s.isPending) return <RegionState state="loading" />;
   if (s.isError) return <RegionState state="error" message={errorText(s.error, t("region.offline"))} />;
   const start = parseRange(s.data.range.split(":")[0] ?? "A1") ?? { r1: 1, c1: 1 };
-  const ranges = cited.filter((c) => c.sheet === name).map((c) => ({ ...c, box: parseRange(c.range) }));
+  const ranges = cited.filter((c) => c.sheet === name).map((c) => parseRange(c.range));
   const hit = (r: number, c: number) =>
-    ranges.some(({ box }) => box && r >= box.r1 && r <= box.r2 && c >= box.c1 && c <= box.c2);
+    ranges.some((box) => box && r >= box.r1 && r <= box.r2 && c >= box.c1 && c <= box.c2);
   const width = Math.max(...s.data.rows.map((r) => r.length), 1);
   return (
     <div className="sheet">
@@ -126,11 +126,6 @@ function Sheet({
           </tbody>
         </table>
       </section>
-      {ranges.map((c) => (
-        <p key={`${c.range}-${c.label}`} className="sheet__cap">
-          <i aria-hidden="true" /> {t("source.cited_cell", { range: c.range, label: c.label })}
-        </p>
-      ))}
     </div>
   );
 }
@@ -153,6 +148,8 @@ export function SheetPreview({
   const first = cited[0]?.sheet && sheets.includes(cited[0].sheet) ? cited[0].sheet : (sheets[0] ?? "");
   const [sel, setSel] = useState(first);
   const { t } = useTranslation();
+  if (sheets.length === 1)
+    return <Sheet id={id} version={version} name={first} cited={cited} onPick={onPick} />;
   return (
     <Tabs selectedKey={sel} onSelectionChange={(k) => setSel(String(k))}>
       <Tabs.ListContainer>

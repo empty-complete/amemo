@@ -21,6 +21,7 @@ import { IconButton } from "../../ui/IconButton";
 import { markRange, scrollWithin } from "./mark";
 import { findQuote } from "./quote";
 import { type Picked, Selection } from "./Selection";
+import "../record/i18n/load";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 const ORIGINAL_KEY = "amemo.pdf_original";
@@ -313,7 +314,7 @@ export default function PdfPage({
       data-full={full || undefined}
       data-empty={state === "error" || undefined}
     >
-      {state === "missing" && !onOpen && <p className="pdf__note">{t("source.quote_missing")}</p>}
+      {state === "missing" && !onOpen && <p className="pdf__note">{t("page.quote_none")}</p>}
       {state === "error" && (
         <p className="pdf__note" role="alert">
           {t("source.no_preview")}
