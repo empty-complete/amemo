@@ -264,12 +264,13 @@ def test_removed_ones_have_a_filter_of_their_own_and_come_back_as_they_were(star
         return contract.check(client.get(f"{V1}/documents", params={"filter": filter_}), "/documents")["items"]
 
     before = listed()
+    assert [r["id"] for r in listed("no_card")] == [ids[1]]
     assert {r["id"]: r["status"] for r in before} == {ids[0]: "checked", ids[1]: None}
     removed = client.post(f"{V1}/documents/remove", json={"ids": ids})
     assert contract.check(removed, "/documents/remove", "post")["removed"] == 2
     assert listed() == [] and {r["id"]: r["state"] for r in listed("removed")} == dict.fromkeys(ids)
     with visibility.using([r[0] for r in kb.execute("SELECT id FROM crystal")]):
-        assert document_list.counts(kb) == {"drafts": 0, "proposals": 0, "copy": 0, "removed": 2}
+        assert document_list.counts(kb) == {"drafts": 0, "proposals": 0, "copy": 0, "removed": 2, "all": 0}
     back = client.post(f"{V1}/documents/restore", json={"ids": ids})
     assert contract.check(back, "/documents/restore", "post") == {"restored": 2}
     assert listed() == before and listed("removed") == []

@@ -8728,6 +8728,14 @@ export interface components {
                 item: string;
                 trash: boolean;
             } | null;
+            scan?: boolean;
+            changed?: boolean;
+            retracted?: boolean;
+            merged?: {
+                /** Format: uuid */
+                id: string;
+                label: string;
+            } | null;
         };
         DocumentRows: {
             items: components["schemas"]["DocumentRow"][];
@@ -8971,6 +8979,7 @@ export interface components {
                 proposals: number;
                 copy: number;
                 removed: number;
+                all?: number;
             };
             /**
              * Format: date-time
@@ -16338,7 +16347,7 @@ export interface operations {
         parameters: {
             query?: {
                 offset?: number;
-                filter?: "all" | "drafts" | "not_found" | "copy" | "proposals" | "no_place" | "removed";
+                filter?: "all" | "drafts" | "not_found" | "copy" | "proposals" | "no_place" | "removed" | "no_card" | "scans" | "zotero_trash";
                 q?: string;
                 cursor?: string;
                 limit?: number;

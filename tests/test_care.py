@@ -185,6 +185,8 @@ def test_scans_are_read_page_by_page_and_stay_scans_until_the_last_page(kb, stor
     card = cards_fill.from_file(kb, store, a.object_id, a.n, agent=PERSON)
     with visibility.using([r[0] for r in kb.execute("SELECT id FROM crystal")]):
         [file] = document_list.card(kb, store, card)["files"]
+        scanned = document_list.rows(kb, store, filter_="scans")["items"]
+        assert {r["object"] for r in scanned if r["scan"]} == {str(a.object_id), str(b.object_id)}
     assert (file["path"], file["scan"]) == (str(tmp_path / "a.pdf"), True)      # «Лежит: …», «Это скан, текста нет»
     asked = []
 

@@ -27,7 +27,7 @@ from .catalyst.dispatch import Refused
 
 PAGE, MAX_PAGE = 50, 200
 SCAN, SCAN_SECONDS = 200, 2.0       # «Не найдены»: строк за запрос и секунд на взгляды на диск за один ответ
-FILTERS = ("all", "drafts", "not_found", "copy", "proposals", "no_place", "removed")
+FILTERS = ("all", "drafts", "not_found", "copy", "proposals", "no_place", "removed", "no_card", "scans", "zotero_trash")
 RETIRED = list(cards.RETIRED)
 REMOVED = "removed from Documents"  # причина в status_log: карточку убрал человек, «Вернуть» возвращает её
 REMOVED_AT = "documents_removed_at"   # meta: {id файла: когда его убрали}, если этого не помнит ни одно его место
@@ -124,7 +124,10 @@ SHOWN_FILES = ("FROM object o WHERE NOT EXISTS (" + cards.HOLDER + ") AND " + LI
 TAKEN = ("{0}.status = 'deprecated' AND (SELECT sl.reason FROM status_log sl WHERE sl.record_id = {0}.id "
           "ORDER BY sl.changed_at DESC, sl.id DESC LIMIT 1) = '" + REMOVED + "'")
 
-REMOVED_CARDS = _CARD_ROWS + "AND " + TAKEN.format("a")
+MERGED = ("FROM record_merge m JOIN atom ma ON ma.id = m.survivor "
+          "WHERE m.retired = {card} AND m.undone_at IS NULL AND {survivor}")
+REMOVED_CARDS = (_CARD_ROWS + "AND (" + TAKEN.format("a") + " OR EXISTS (SELECT 1 "
+                 + MERGED.format(card="a.id", survivor="{survivor}") + "))")
 
 REMOVED_FILES = ("FROM object o WHERE EXISTS (" + ARCHIVED + ") AND NOT EXISTS (" + cards.HOLDER + ") "
                  "AND ({objects} OR NOT EXISTS (" + CLOUD + ")) AND NOT EXISTS (SELECT 1 FROM source ts "
@@ -156,7 +159,12 @@ x AS (
   LEFT JOIN object_facts f ON f.digest = v.digest
 )
 SELECT x.id, x.card, x.object, x.version, x.label, x.name, x.bib, x.status, x.is_card, x.cloud, x.kind, x.size, x.pages,
-  x.digest, x.state, x.proposals, """ + RECORDS.replace("d.", "x.") + """ AS records,
+  x.digest, x.state, x.proposals, {merge} AS merged,
+  EXISTS (SELECT 1 {scan} AND o.id = x.object) AS scan,
+  EXISTS (SELECT 1 FROM review_item ri WHERE ri.reason = 'source_changed' AND ri.state = ANY(%(open)s)
+    AND ri.details->'objects' @> jsonb_build_array(jsonb_build_object('object', 'obj:' || x.object::text))
+    AND {visible}) AS changed,
+  """ + RECORDS.replace("d.", "x.") + """ AS records,
   (SELECT coalesce(jsonb_agg(jsonb_build_array(p.host, p.value)), '[]'::jsonb) FROM object_place p
      WHERE p.object_id = x.object AND p.n = x.version AND p.kind = 'path' AND p.gone_at IS NULL) AS live
 FROM x WHERE {where}
@@ -183,7 +191,7 @@ WITH d AS (
 )
 SELECT count(*) FILTER (WHERE d.draft),
   count(*) FILTER (WHERE EXISTS (SELECT 1 FROM card_proposal cp WHERE cp.atom_id = d.card AND cp.state = 'open')),
-  count(*) FILTER (WHERE """ + STATE + """ = 'copy')
+  count(*) FILTER (WHERE """ + STATE + """ = 'copy'), count(*)
 FROM d LEFT JOIN object o ON o.id = d.object
 LEFT JOIN object_version v ON v.object_id = d.object AND v.n = d.version"""
 
@@ -214,7 +222,8 @@ def _sources(removed: bool = False) -> dict:
     """The two kinds of rows for ROWS and COUNTS, as this call may read them; removed — «Убранные»."""
     atoms, objects = visibility.sql("a"), visibility.object_sql("o.id")
     if removed:
-        return {"card_rows": REMOVED_CARDS.format(atoms=atoms), "file_rows": REMOVED_FILES.format(objects=objects)}
+        return {"card_rows": REMOVED_CARDS.format(atoms=atoms, survivor=visibility.sql("ma")),
+                "file_rows": REMOVED_FILES.format(objects=objects)}
     return {"card_rows": SHOWN_CARDS.format(atoms=atoms, shown=shown(), only_here=_only_here()),
             "file_rows": SHOWN_FILES.format(objects=objects)}
 
@@ -224,11 +233,11 @@ def counts(conn) -> dict:
     from .zotero.files import LINK_FILES
 
     args = {"retired": RETIRED, "link_files": list(LINK_FILES)}
-    drafts, proposals, copy = conn.execute(COUNTS.format(**_sources()), args).fetchone()
+    drafts, proposals, copy, total = conn.execute(COUNTS.format(**_sources()), args).fetchone()
     gone = _sources(removed=True)
     removed = conn.execute(f"SELECT (SELECT count(*) {gone['card_rows']}) + (SELECT count(*) {gone['file_rows']})",
                            args).fetchone()[0]
-    return {"drafts": drafts, "proposals": proposals, "copy": copy, "removed": removed}
+    return {"drafts": drafts, "proposals": proposals, "copy": copy, "removed": removed, "all": total}
 
 
 def _first_family(bib: dict) -> str | None:
@@ -281,7 +290,8 @@ def _row(rec: dict) -> dict:
             "author": _first_family(bib) if bib else None, "year": year or None, "status": status,
             "state": _state(rec), "kind": rec["kind"], "size": rec["size"], "pages": rec["pages"],
             "records": rec["records"], "proposals": rec["proposals"], "digest": rec.get("digest"),
-            "cloud": bool(rec["cloud"])}
+            "cloud": bool(rec["cloud"]), "scan": bool(rec.get("scan")), "changed": bool(rec.get("changed")),
+            "retracted": bool(bib and bib.get("status") == "retracted"), "merged": rec.get("merged")}
 
 
 def _zotero(conn, found: list[dict], items: list[dict]) -> None:
@@ -348,6 +358,7 @@ def _matches(q: str, args: dict) -> str:
 
 def rows(conn, store, *, filter_: str = "all", q: str = "", cursor: str | None = None, limit=None) -> dict:
     """Одна страница строк «Документов» одним запросом («Не найдены» — _lost); no_card — только на первой странице."""
+    from . import care, review, scans
     from .zotero.files import LINK_FILES
 
     if visibility.current() is None:
@@ -359,6 +370,7 @@ def rows(conn, store, *, filter_: str = "all", q: str = "", cursor: str | None =
         raise Refused("too_long", 422)
     n = _limit(limit)
     args: dict = {"retired": RETIRED, "limit": n + 1, "link_files": list(LINK_FILES)}
+    args.update(open=list(review.OPEN), modes=list(care.STORED))
     where = ["true"]
     lost = filter_ == "not_found"
     if cursor or lost:
@@ -370,10 +382,22 @@ def rows(conn, store, *, filter_: str = "all", q: str = "", cursor: str | None =
     # «Черновики» — то, что ждёт «Верно» человека: статус облачной карточки ставит сервер (5.7)
     where.append({"all": "true", "drafts": "x.is_card AND x.status <> 'verified' AND NOT x.cloud",
                   "not_found": "x.state IN ('not_found', 'in_place')", "copy": "x.state = 'copy'",
-                  "proposals": "x.proposals > 0", "no_place": "x.state = 'no_place'", "removed": "true"}[filter_])
+                  "proposals": "x.proposals > 0", "no_place": "x.state = 'no_place'", "removed": "true",
+                  "no_card": "x.card IS NULL AND x.object IN (SELECT o.id FROM object o WHERE " + WITHOUT_CARD + ")",
+                  "scans": "x.object IN (SELECT o.id " + scans.SCAN + ")",
+                  "zotero_trash": "EXISTS (SELECT 1 FROM (" + care.TRASHED + ") zt JOIN zotero_item zi USING "
+                                  "(library, item_key, attachment_key) WHERE zi.atom_id = x.card "
+                                  "OR zi.object_id = x.object)"}[filter_])
     if q:
         where.append(_matches(q, args))
-    sql = ROWS.format(**_sources(removed=filter_ == "removed"), cited=visibility.sql("ca"), where=" AND ".join(where))
+    merge = "NULL::jsonb"
+    if filter_ == "removed":
+        merge = ("(SELECT jsonb_build_object('id', m.id, 'label', coalesce((SELECT coalesce("
+                 "mr.payload->'label'->>'ru', mr.payload->'label'->>'en') FROM atom_current mr WHERE "
+                 "mr.atom_id = ma.id), ma.key, '')) " + MERGED.format(card="x.card", survivor=visibility.sql("ma"))
+                 + " LIMIT 1)")
+    sql = ROWS.format(**_sources(removed=filter_ == "removed"), cited=visibility.sql("ca"), where=" AND ".join(where),
+                      merge=merge, scan=scans.SCAN, visible=review.visible_item())
     if lost:
         found, after = _lost(conn, sql, {**args, "limit": SCAN}, n)
     else:

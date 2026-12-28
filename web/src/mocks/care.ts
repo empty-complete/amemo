@@ -122,6 +122,7 @@ function status(): S["CareStatus"] {
 function view(): S["DocumentCare"] {
   const shown = (filter: string) => documentRows.listed.filter(FILTERS[filter] ?? (() => false)).length;
   const filters = {
+    all: documentRows.listed.length,
     drafts: shown("drafts"),
     proposals: shown("proposals"),
     copy: shown("copy"),
