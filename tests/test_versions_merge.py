@@ -53,6 +53,48 @@ def test_both_add_a_line_at_one_point_both_are_kept_cloud_first():
     assert out.both_added == ["body.ru@2"]
 
 
+def pieces(result, name="body.ru") -> list:
+    """The text in its order: a plain piece as it is, a place or a taken piece as (whose, what stood, what stands)."""
+    known = {p.path: ("open", p.own, p.cloud) for p in result.places}
+    known |= {p.path: (p.side, p.base, getattr(p, p.side)) for p in result.taken}
+    return [part["text"] if "text" in part else known[part["id"]] for part in result.texts[name]]
+
+
+def test_what_one_side_wrote_is_named_and_can_be_left_out():
+    base = body("один\nдва\nтри\nчетыре")
+    own, cloud = body("один\nДВА\nтри\nчетыре"), body("один\nдва\nтри\nпять")
+    out = merge.merge3(base, own, cloud, lay=True)
+    assert out.done and out.body["body"]["ru"] == "один\nДВА\nтри\nпять"
+    assert pieces(out) == ["один", ("own", "два", "ДВА"), "три", ("cloud", "четыре", "пять")]
+    left = merge.merge3(base, own, cloud, choices={out.taken[1].path: "own"})
+    assert left.done and not left.unused and left.body["body"]["ru"] == "один\nДВА\nтри\nчетыре"
+    assert merge.merge3(base, own, cloud).taken == []                # nobody looks: only the text is made
+
+
+@pytest.mark.parametrize("text, order, without", [
+    ("один\nтри", ["один", ("cloud", "два", ""), "три"], "один\nдва\nтри"),          # removed
+    ("один\nдва\nновое\nтри", ["один\nдва", ("cloud", "", "новое"), "три"], "один\nдва\nтри"),
+])
+def test_a_change_of_the_other_side_alone_can_be_left_out(text, order, without):
+    out = merge.merge3(body(), body(), body(text), lay=True)
+    assert out.body["body"]["ru"] == text and pieces(out) == order
+    left = merge.merge3(body(), body(), body(text), choices={out.taken[0].path: "own"})
+    assert left.body["body"]["ru"] == without
+
+
+def test_what_both_added_at_one_point_is_each_ones_own_piece():
+    base, own, cloud = body("x\ny"), body("x\ny\nмоё"), body("x\ny\nоблачное")
+    out = merge.merge3(base, own, cloud, lay=True)
+    assert pieces(out) == ["x\ny", ("cloud", "", "облачное"), ("own", "", "моё")]
+    left = merge.merge3(base, own, cloud, choices={out.taken[0].path: "own"})
+    assert left.body["body"]["ru"] == "x\ny\nмоё"
+
+
+def test_a_place_stands_among_the_pieces_also_when_a_side_removed_it():
+    out = merge.merge3(body(), body("один\nтри"), body("один\nДВА\nтри"), lay=True)
+    assert pieces(out) == ["один", ("open", "", "ДВА"), "три"]
+
+
 def test_two_list_items_edited_are_no_conflict():
     base = body("- [ ] хлеб\n- [ ] молоко\n- [ ] сыр")
     out = merge.merge3(base, body("- [x] хлеб\n- [ ] молоко\n- [ ] сыр"), body("- [ ] хлеб\n- [x] молоко\n- [ ] сыр"))

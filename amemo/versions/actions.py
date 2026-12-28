@@ -407,6 +407,13 @@ def _place_json(p: merge3_.Place) -> dict:
             "own_text": own_text}
 
 
+def _laid_json(result: merge3_.Merge) -> dict:
+    """How the texts of a preview are put together (VersionMergePreview): taken — the pieces one side alone changed,
+    each with whose it is; texts — the pieces of every text that differs, in their order."""
+    whose = {place: side for side, place in MODEL_TO_PLACE.items()}
+    return {"taken": [{**_place_json(p), "side": whose[p.side]} for p in result.taken], "texts": result.texts}
+
+
 def merge_preview(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> dict:
     """VersionMergePreview: what merging my version with another would give; nothing is written. With choices
     (and the digest of the places shown, as the draft preview takes them) the result is the text that will be
@@ -425,7 +432,7 @@ def merge_preview(conn: psycopg.Connection, ref, body, *, agent: str, objects=No
                                           renames_own=t.facts.renames_own, renames_cloud=t.facts.renames_cloud)
         else:
             result = merge3_.merge3(base, own, other, renames_own=t.facts.renames_own,
-                                    renames_cloud=t.facts.renames_cloud)
+                                    renames_cloud=t.facts.renames_cloud, lay=True)
     except merge3_.MergeError as e:
         raise _merge_error(e) from None
     status = lower(t.own_status, dot["status"])
@@ -433,6 +440,7 @@ def merge_preview(conn: psycopg.Connection, ref, body, *, agent: str, objects=No
     return {"base": view.point(conn, base_wire) if base is not None and base_wire else None,
             "digest": result.digest, "heads": heads,
             "joined": _joined(base, own, other, result), "places": [_place_json(p) for p in result.places],
+            **_laid_json(result),
             "result": _result_json(conn, own, result, heads),
             "status": status, "exposes": view.exposure(conn, t.own_crystal, dot["crystal"], agent=agent)}
 
@@ -484,12 +492,13 @@ def draft_preview(conn: psycopg.Connection, ref, body, *, agent: str, objects=No
         if choices:
             result = merge3_.merge_chosen(base[2], payload, current[2], choices=choices, digest=body.get("digest"))
         else:
-            result = merge3_.merge3(base[2], payload, current[2])
+            result = merge3_.merge3(base[2], payload, current[2], lay=True)
     except merge3_.MergeError as e:
         raise _merge_error(e) from None
     heads = {"mine": str(base[0]), "other": str(current[0])}
     return {"base": view.point(conn, base[0]), "digest": result.digest, "heads": heads,
             "joined": _joined(base[2], payload, current[2], result), "places": [_place_json(p) for p in result.places],
+            **_laid_json(result),
             "result": _result_json(conn, payload, result, heads),
             "status": current[3], "exposes": {"chats": [], "catalyst": False}}
 
@@ -1290,7 +1299,7 @@ def proposal_preview(conn: psycopg.Connection, ref, item, body=None, *, agent: s
             result = merge3_.merge_chosen(base, own, exact, choices=picked, digest=body.get("digest"),
                                           renames_own=renamed)
         else:
-            result = merge3_.merge3(base, own, exact, renames_own=renamed)
+            result = merge3_.merge3(base, own, exact, renames_own=renamed, lay=True)
     except merge3_.MergeError as e:
         raise _merge_error(e) from None
     removes = view.changes(conn, own, merge3_.take_whole(own, exact))
@@ -1299,6 +1308,7 @@ def proposal_preview(conn: psycopg.Connection, ref, item, body=None, *, agent: s
     return {"base": view.point(conn, base_point) if base is not None and base_point else None,
             "digest": result.digest, "heads": heads,
             "joined": _joined(base, own, exact, result), "places": [_place_json(p) for p in result.places],
+            **_laid_json(result),
             "result": _result_json(conn, own, result, heads),
             "status": current[2], "exposes": {"chats": [], "catalyst": False},
             "take_whole": [c for c in removes if c["kind"] != "text" or c["from"]]}

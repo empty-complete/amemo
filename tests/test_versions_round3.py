@@ -472,6 +472,13 @@ def test_simple_9_a_change_on_one_side_and_in_different_places_is_kept(kb):
     out = _draft(kb, mine, base, {**body, "body": {"ru": "A мой\n\nB\n\nC"}})
     assert out["places"] == []
     assert out["result"]["payload"]["body"]["ru"] == "A мой\n\nB\n\nC другой"
+    # what each side wrote alone stands in the order of the text, and the change of the other one can be left out
+    ours, theirs = out["taken"]
+    assert [p["side"] for p in out["taken"]] == ["mine", "other"]
+    assert out["texts"] == {"body.ru": [{"id": ours["id"]}, {"text": "B\n"}, {"id": theirs["id"]}]}
+    left = _draft(kb, mine, base, {**body, "body": {"ru": "A мой\n\nB\n\nC"}},
+                  choices=[{"id": theirs["id"], "take": "mine"}], digest=out["digest"])
+    assert left["result"]["payload"]["body"]["ru"] == "A мой\n\nB\n\nC"
     only_mine = _draft(kb, mine, head(kb, mine)[0], {**body, "body": {"ru": "A\n\nB мой\n\nC другой"}})
     assert only_mine["places"] == [] and only_mine["result"]["payload"]["body"]["ru"] == "A\n\nB мой\n\nC другой"
 
