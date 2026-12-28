@@ -155,7 +155,10 @@ test("the keyboard keeps the line in view and returns to the same caret", async 
   const lines = Array.from({ length: 60 }, (_, i) => `Параграф ${i + 1}`);
   await open(page, "light", lines.join("\n\n"));
   const at = (body: string) => page.locator(body).getByText("Параграф 31", { exact: true });
-  await at(reader).evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await at(reader).evaluate(async (el) => {
+    await document.fonts.ready;
+    el.scrollIntoView({ block: "center" });
+  });
   const y = (body: string) => at(body).evaluate((el) => el.getBoundingClientRect().top);
   const before = await y(reader);
   await page.keyboard.press("ControlOrMeta+e");
@@ -187,13 +190,17 @@ test("plain and formatted paragraphs keep the same ink in a replaced record", as
 async function keepLine(page: Page, word: string) {
   const at = (body: string) => page.locator(body).getByText(word, { exact: true });
   const y = (body: string) => at(body).evaluate((el) => el.getBoundingClientRect().top);
-  await at(reader).evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await at(reader).evaluate(async (el) => {
+    await document.fonts.ready;
+    el.scrollIntoView({ block: "center" });
+  });
   const before = await y(reader);
   await page.keyboard.press("ControlOrMeta+e");
   await expect(page.locator(editor)).toBeFocused();
   await expect(at(editor)).toBeInViewport();
   expect(Math.abs((await y(editor)) - before)).toBeLessThan(1);
   await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(at(reader)).toBeVisible();
   await expect(at(reader)).toBeInViewport();
   expect(Math.abs((await y(reader)) - before)).toBeLessThan(1);
 }
@@ -327,6 +334,15 @@ test("a drawn list and paragraph accept the menu and a mouse selection", async (
     return clipboardData.getData("text/plain");
   });
   expect(copied).toBe(source);
+});
+
+test("the picture button opens the picture without exposing its source", async ({ page }) => {
+  await open(page, "light", "В пути.\n\n![Схема](https://example.org/map.png)");
+  await page.getByRole("button", { name: /^Править,/ }).click();
+  const body = page.locator(editor);
+  await body.getByRole("button", { name: "Показать" }).click();
+  await expect(body.locator(".cm-block .pic__box img")).toBeVisible();
+  await expect(body).not.toContainText("![Схема]");
 });
 
 test("reduced motion keeps the copy still and the rendered words remain searchable", async ({ page }) => {
