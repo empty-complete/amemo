@@ -22,6 +22,7 @@ export type MaintenanceChange = {
   catalyst_verifies?: boolean;
   verify_budget?: number;
   auto_merge?: boolean;
+  tidies?: boolean;
   when?: MaintenanceStatus["when"];
   week_share?: MaintenanceStatus["week_share"];
   offers?: boolean;

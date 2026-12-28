@@ -233,3 +233,12 @@ def test_wording_permission_off_until_owner_enables_it(client):
     person(client)
     assert client.put(f"{V1}/maintenance", headers=SAME, json={"allow_clarity": True}).json()["allow_clarity"]
     assert client.put(f"{V1}/maintenance", headers=SAME, json={"allow_clarity": False}).json()["allow_clarity"] is False
+
+
+def test_tidying_of_records_is_off_until_the_owner_turns_it_on(client, pg):
+    import contract
+    assert client.get(f"{V1}/maintenance").json()["tidies"] is False
+    assert client.put(f"{V1}/maintenance", json={"tidies": True}).status_code == 403
+    person(client)
+    s = contract.check(client.put(f"{V1}/maintenance", headers=SAME, json={"tidies": True}), "/maintenance", "put")
+    assert s["tidies"] is True and runs.state(pg)["tidies"] is True

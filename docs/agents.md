@@ -341,6 +341,11 @@ installation in Claude Code):
 30 3 * * *  cd ~/notes && claude -p "Use the amemo-verify skill: review up to 20 open semantic items." --allowedTools "mcp__amemo__*"
 ```
 
+**Tidying records.** Turn on **Tidy records** in Settings → Catalyst. In every background pass Catalyst takes a few
+records whose text is one long wall and splits it into paragraphs, lists or a table. amemo compares both texts: when a
+word, number, name or link is lost, nothing changes. A record of a program gets a new version, which you can take back.
+For your own records Catalyst only proposes. It is off by default and needs a connected model.
+
 ## Catalyst's accounts
 
 In Settings → Catalyst choose the provider and the model: Claude (through Claude Code), OpenAI (through Codex) or

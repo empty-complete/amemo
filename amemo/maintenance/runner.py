@@ -2,9 +2,10 @@
 
 lease → paused / disabled → what the old rules left (maintenance.old_queue, once after the update) → duplicates
 (amemo.duplicates.scan) → executors → reconcile → linker run → reviewer run → records compared with their sources
-(maintenance.verify; an old debt of them goes before the linker) → result. Each run is one child process with its own
-one-run credential, passed only in the child's environment; OpenCode that went on without the amemo tools is started
-once more in the same run. After the process ends the
+(maintenance.verify; an old debt of them goes before the linker) → walls of text (_tidy_stage: questions without tools,
+not runs) → result. Each run is one child process with its own one-run credential, passed only in the child's
+environment; OpenCode that went on without the amemo tools is started once more in the same run. After the process
+ends the
 runner records the model it observed in the client's output, closes the run (revoking the credential and, for a
 completed linker, moving the checkpoint), then seals it in the link store (link_review.complete_run). Staged
 verdicts are applied only when both runs are sealed (link_review.gate): an interrupted or expired run, or one run
@@ -643,6 +644,52 @@ def compare_one(conn, env, item: str, *, spawn=None, executors=None, amemo=("ame
         return {"state": "failed", "reason": "policy_changed"}
 
 
+def _tidy_stage(conn, *, st, linker: Role, down: str | None, flags, env, holder, begin, wish) -> dict:
+    """«Прибирать записи» (maintenance.tidy): the linker's model lays out the texts that are one wall, a few records in
+    a question, until nothing is left, tidy.MOST records were read or a question failed. The amemo tools are not
+    needed: the text goes with the question and the answer is proved here. down — the client failed in this pass."""
+    from ..agents import chat
+    from ..catalyst import recovery
+    from . import tidy
+
+    if not st.get("tidies", False):
+        return {"state": "skipped", "reason": "tidy_off", "handled": 0}
+    if linker.problem or down:
+        return {"state": "skipped", "reason": linker.problem or down, "handled": 0}
+
+    def closed() -> bool:
+        return "desktop_session" in flags and not recovery.credential_live(conn, flags)
+
+    state, reason, handled = "skipped", "nothing_to_tidy", 0
+    for walls in tidy.questions(tidy.waiting(conn)):
+        waits = _waits(conn, linker, flags, wish, begin) or ("app_inactive" if closed() else None)
+        if waits:
+            reason = waits
+            break
+        runs.renew(conn, holder=holder)
+        if linker.client in resources.SIGNIN:
+            begin()
+        mark = tidy.new_mark()
+        try:
+            with spending.journal(conn, asked="desktop_session" not in flags, purpose="tidy", items=len(walls),
+                                  ref_kind="pass"):
+                reply = chat.completion(linker.client, linker.model, tidy.ask(walls, mark), env, linker.effort,
+                                        cancel=wish, timeout=tidy.TIMEOUT)
+        except chat.ChatError as e:
+            stopped = e.code == "cancelled" and runs.stop_asked(conn)
+            if reasonless(e.code) not in CLIENT_DOWN:       # a long or empty answer: not the first question again
+                tidy.unanswered(conn, walls)
+            state, reason = ("done", runs.STOPPED) if stopped else ("failed", e.code)
+            break
+        if closed():
+            state, reason = "failed", "app_inactive"
+            break
+        with runs.publication(conn):
+            handled += sum(tidy.settle(conn, *one) for one in zip(walls, tidy.read(walls, mark, reply)))
+        state, reason = "done", None
+    return {"state": state, "reason": reason, "handled": handled}
+
+
 def run_once(conn, env, *, spawn=None, executors=None, store=None, amemo=("amemo",), semantic_ok: bool = True,
              scheduled: bool = False, holder: str | None = None, owner: str | None = None, cancel=None) -> dict:
     """cancel — an event that ends the pass at once (the app is closing)."""
@@ -734,6 +781,13 @@ def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, 
         # after the replay: a verdict that is already there is used first, and no model is asked about the rest
         with runs.publication(conn):
             out["put_aside"] = link_review.withdraw_unwritable(conn) + enrichment.withdraw_unwritable(conn)
+        def tidy_up() -> None:                  # the last work of the pass
+            # an old debt is compared before the links: then only the linker says that the client went down after it
+            down = next((why for why in (out["verifier"]["reason"], out["linker"]["reason"])
+                         if reasonless(why) in CLIENT_DOWN), None)
+            out["tidy"] = _tidy_stage(conn, st=st, linker=linker, down=down, flags=flags, env=env, holder=holder,
+                                      begin=begin, wish=wish)
+
         compare = partial(_verify_stage, conn, st=st, linker=linker, flags=flags, spawn=spawn, executors=executors,
                           env=env, amemo=list(amemo), holder=holder, begin=begin, wish=wish)
         if st["catalyst_verifies"] and linker.problem is None and verify.open_count(conn) > OLD_DEBT:
@@ -747,6 +801,7 @@ def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, 
                 out["result"] = "failed"
                 out["linker"] = {"state": "skipped", "reason": down}
                 out["reviewer"] = {"state": "skipped", "reason": "linker_incomplete"}
+                tidy_up()
                 return _end(conn, out, started_at=end)
             _renew(conn, holder)
         since = st["checkpoint"].isoformat() if st["checkpoint"] else "the beginning (backfill)"
@@ -778,6 +833,7 @@ def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, 
             if "verifier" not in out:
                 out["verifier"] = ({"state": "skipped", "reason": out["linker"]["reason"], "runs": [], "handled": 0}
                                    if reasonless(out["linker"]["reason"]) in CLIENT_DOWN else compare())
+            tidy_up()
             return _end(conn, out, started_at=end)
         if strict and read and out["linker"]["reason"] is None and out["linker"]["model_source"] != "observed":
             out["reasons"].append("model_unattested")
@@ -807,18 +863,24 @@ def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, 
                 store.mark_waiting(conn, reason="reviewer_unavailable")
         if "verifier" not in out:
             _compared(out, compare())
+        tidy_up()
+        _say_why(out, out["tidy"])
         return _end(conn, out, started_at=end)
 
 
 def _compared(out: dict, stage: dict) -> None:
     out["verifier"] = stage
+    _say_why(out, stage)
+
+
+def _say_why(out: dict, stage: dict) -> None:
     if stage.get("reason") and (stage["state"] not in ("done", "skipped") or stage["reason"] in WAITS):
         out["reasons"].append(stage["reason"])
 
 
 def _end(conn, out: dict, *, started_at) -> dict:
     """The result of a pass that began its work. The person stopped it: finished in part, whichever stage was next."""
-    if runs.STOPPED in (out[stage].get("reason") for stage in ("linker", "reviewer", "verifier")):
+    if runs.STOPPED in (out[stage].get("reason") for stage in ("linker", "reviewer", "verifier", "tidy")):
         out["result"] = "partial"
         out["reasons"].append(runs.STOPPED)
     return _finish(conn, out, started_at=started_at)

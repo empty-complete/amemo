@@ -1026,13 +1026,9 @@ def _moved(old: str, new: str, start: int, end: int,
     return None if at < 0 else (at, at + end - start)
 
 
-def carry(conn, atom_id, *, old_n: int, old_texts: list[str], new_n: int, new_texts: list[str]) -> int:
-    """Move the pending and published proposals pinned to revision old_n of the atom onto new_n where the quote still
-    stands in the text; return how many sides moved. What it cannot move is left for reconcile(). Used by a tag
-    rename and a tidied layout (amemo/tags.py), which do not change the content: its staged verdicts stay; a quote
-    takes the layout of the new text. old_texts and new_texts — revision_text() of the exact and the canonical body
-    of each revision (verbatim.payloads)."""
-    moved = 0
+def _places(conn, atom_id, n: int, old_texts: list[str], new_texts: list[str]):
+    """Each side of a pending or published proposal that is pinned to revision n of the atom, with the place of its
+    quote in the new texts: (proposal, state, side, (quote, start, end) or None)."""
     aligned: dict[tuple[int, int], list] = {}        # each pair of texts is aligned once per record
 
     def place(old: int, new: int, start: int, end: int):
@@ -1043,22 +1039,41 @@ def carry(conn, atom_id, *, old_n: int, old_texts: list[str], new_n: int, new_te
         return _moved(old_texts[old], new_texts[new], start, end, aligned[old, new])
 
     rows = conn.execute(
-        "SELECT id, src_atom, src_revision, src_quote, src_start, src_end, dst_atom, dst_revision, dst_quote, "
+        "SELECT id, state, src_atom, src_revision, src_quote, src_start, src_end, dst_atom, dst_revision, dst_quote, "
         "dst_start, dst_end FROM link_proposal WHERE state IN ('pending', 'published') "
         "AND ((src_atom = %(a)s AND src_revision = %(n)s) OR (dst_atom = %(a)s AND dst_revision = %(n)s)) "
-        "ORDER BY id FOR UPDATE", {"a": atom_id, "n": old_n}).fetchall()
-    for pid, *ends in rows:
+        "ORDER BY id FOR UPDATE", {"a": atom_id, "n": n}).fetchall()
+    for pid, state, *ends in rows:
         for side, (atom, rev, quote, start, end) in zip(("src", "dst"), (ends[:5], ends[5:])):
-            if atom != atom_id or rev != old_n:
+            if atom != atom_id or rev != n:
                 continue
             old = next((i for i, t in enumerate(old_texts) if t[start:end] == quote), None)
             at = None if old is None else next(
                 ((text, m) for i, text in enumerate(new_texts) if (m := place(old, i, start, end)) is not None), None)
-            if at is None:
-                continue
-            text, (start, end) = at
+            yield pid, state, side, None if at is None else (at[0][slice(*at[1])], *at[1])
+
+
+def torn(conn, atom_id, revision_id, body: dict) -> bool:
+    """Would a new layout of this revision end a published link of the atom: the words it rests on do not stand
+    together in the new body, and carry() leaves it behind."""
+    n, payload = conn.execute("SELECT n, payload FROM atom_revision WHERE id = %s", (revision_id,)).fetchone()
+    old_texts = [revision_text(p) for p in verbatim.payloads(conn, "atom", revision_id, payload)]
+    return any(state == "published" and at is None
+               for _, state, _, at in _places(conn, atom_id, n, old_texts, [revision_text(body)]))
+
+
+def carry(conn, atom_id, *, old_n: int, old_texts: list[str], new_n: int, new_texts: list[str]) -> int:
+    """Move the pending and published proposals pinned to revision old_n of the atom onto new_n where the quote still
+    stands in the text; return how many sides moved. What it cannot move is left for reconcile(). Used by a tag
+    rename and a tidied layout (amemo/tags.py), which do not change the content: its staged verdicts stay; a quote
+    takes the layout of the new text. old_texts and new_texts — revision_text() of the exact and the canonical body
+    of each revision (verbatim.payloads)."""
+    moved = 0
+    for pid, _, side, at in _places(conn, atom_id, old_n, old_texts, new_texts):
+        if at is not None:
+            quote, start, end = at
             conn.execute(f"UPDATE link_proposal SET {side}_revision = %s, {side}_quote = %s, {side}_start = %s, "
-                         f"{side}_end = %s WHERE id = %s", (new_n, text[start:end], start, end, pid))
+                         f"{side}_end = %s WHERE id = %s", (new_n, quote, start, end, pid))
             moved += 1
     return moved
 

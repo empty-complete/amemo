@@ -1,10 +1,10 @@
 """What Catalyst did by himself: the closed line «Каталист разобрал» of the page «Новое» (design of 27 December, 2.6).
 
-A view of the last 30 days over the tables his work already leaves: verdicts, links, merges and corrected words. Five
-kinds, each thing with why it was done and with a way back. Rows are data, the words are in the web. Verdicts and
-merges are of the own crystals. Links and corrected words are also of the cloud ones he writes: their server has them,
-so the way back goes there and needs a connection. A correction a person of that crystal has still to decide about is
-not a thing done.
+A view of the last 30 days over the tables his work already leaves: verdicts, links, merges, corrected words and texts
+laid out in parts. Six kinds, each thing with why it was done and with a way back. Rows are data, the words are in the
+web. Verdicts, merges and layouts are of the own crystals. Links and corrected words are also of the cloud ones he
+writes: their server has them, so the way back goes there and needs a connection. A correction a person of that
+crystal has still to decide about is not a thing done.
 
 A thing that is taken back leaves the list by itself: its question is asked again (undo_of), its link is retired, its
 merge is undone, the words stand as they stood before."""
@@ -17,7 +17,8 @@ from datetime import date, datetime, time, timedelta
 
 import psycopg
 
-from .. import api, lang, link_review, merges, needs, records, review, review_batch, vocab
+from .. import (api, lang, legacy_entities, link_review, merges, needs, records, review, review_batch, tags, verbatim,
+                vocab)
 from ..authorship import KEEPER_AGENT
 
 DAYS = 30
@@ -51,10 +52,18 @@ _TYPOS = (
     "ON was.atom_id = c.atom_id AND was.n = (p.inputs->0->>'revision')::int WHERE c.atom_id = a.id "
     "AND c.n > (p.result->>'revision')::int AND c.review_state IN ('none', 'accepted') "
     "AND c.payload->'body' = was.payload->'body')")
-_ALL = (f"SELECT grp, id, at, record FROM ({_VERDICTS} UNION ALL {_LINKS} UNION ALL {_MERGES} UNION ALL {_TYPOS}) t "
+# taken back by hand on the page of the record: the text from before it stands again
+_TIDIED = (
+    "SELECT 'tidied', r.id, r.recorded_at, a.id FROM catalyst_tidy t JOIN atom_revision r ON r.id = t.revision "
+    f"JOIN atom a ON a.id = r.atom_id WHERE r.recorded_at >= %(since)s AND {_OWN} "
+    "AND NOT EXISTS (SELECT 1 FROM atom_revision c WHERE c.atom_id = a.id AND c.n > r.n "
+    "AND c.review_state IN ('none', 'accepted') AND c.content_hash = (SELECT b.content_hash FROM atom_revision b "
+    "WHERE b.atom_id = a.id AND b.n < r.n AND b.review_state IN ('none', 'accepted') ORDER BY b.n DESC LIMIT 1))")
+_ALL = (f"SELECT grp, id, at, record FROM ({_VERDICTS} UNION ALL {_LINKS} UNION ALL {_MERGES} UNION ALL {_TYPOS} "
+        f"UNION ALL {_TIDIED}) t "
         "WHERE (%(until)s::timestamptz IS NULL OR at < %(until)s) AND (%(group)s::text IS NULL OR grp = %(group)s) "
         "AND (%(id)s::uuid IS NULL OR id = %(id)s) ORDER BY at DESC, id DESC")
-GROUPS = ("compared", "no_proof", "linked", "merged", "typos")
+GROUPS = ("compared", "no_proof", "linked", "merged", "typos", "tidied")
 KEY = re.compile(rf"({'|'.join(GROUPS)}):([0-9a-f-]{{36}})")
 
 
@@ -242,5 +251,21 @@ def _words_back(conn, id_: uuid.UUID, record: uuid.UUID, agent: str) -> bool:
     return bool(api.revert_changeset(conn, package, agent=agent)["restored"])
 
 
+def _layout_back(conn, id_: uuid.UUID, record: uuid.UUID, agent: str) -> bool:
+    """The text as it stood before; the words are the same, so what rests on them stays (tags.lay_out). It is not laid
+    out again (maintenance.tidy: one try per text)."""
+    was = conn.execute("SELECT b.id, b.payload FROM atom_revision r JOIN atom_revision b ON b.atom_id = r.atom_id "
+                       "AND b.n < r.n AND b.review_state IN ('none', 'accepted') WHERE r.id = %s "
+                       "ORDER BY b.n DESC LIMIT 1", (id_,)).fetchone()
+    if was is None:
+        return False
+    body = legacy_entities.as_atom_payload(verbatim.overlay(conn, "atom", *was))
+    if tags.lay_out(conn, record, lambda now, _: (body, False) if now == id_ else None, agent=agent,
+                    reason="what Catalyst did is taken back") is None:
+        return False
+    conn.execute("UPDATE catalyst_tidy SET revision = NULL WHERE atom_id = %s", (record,))
+    return True
+
+
 _BACK = {"compared": _verdict_back, "no_proof": _verdict_back, "linked": _link_back, "merged": _merge_back,
-         "typos": _words_back}
+         "typos": _words_back, "tidied": _layout_back}

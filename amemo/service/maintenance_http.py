@@ -23,9 +23,9 @@ from . import problems
 
 API = "/api/v1"
 KEYS = {"enabled", "paused", "allow_clarity", "independent_review", "keeper_writes", "auto_merge", "linker",
-        "reviewer", "catalyst_verifies", "verify_budget", "when", "week_share", "offers"}
+        "reviewer", "catalyst_verifies", "verify_budget", "tidies", "when", "week_share", "offers"}
 SWITCHES = ("enabled", "paused", "allow_clarity", "independent_review", "keeper_writes", "auto_merge",
-            "catalyst_verifies", "offers")
+            "catalyst_verifies", "tidies", "offers")
 SYNTHETIC_ENV = "AMEMO_MAINTENANCE_SYNTHETIC"     # UI tests: a fake status in memory; no database writes, no agents
 
 
@@ -151,6 +151,8 @@ def _apply(app, body: dict) -> dict:
             runs.set_verify_budget(conn, body["verify_budget"])
         if "auto_merge" in body:
             runs.set_flags(conn, auto_merge=body["auto_merge"])
+        if "tidies" in body:
+            runs.set_flags(conn, tidies=body["tidies"])
         if "when" in body:
             runs.set_when(conn, body["when"])
         if "week_share" in body:
@@ -186,7 +188,7 @@ async def put_maintenance(request: Request) -> JSONResponse:
             and request.state.agent != request.app.state.settings.agent):
         raise api.Forbidden("only the crystal owner changes agent connections, checking by another model, the "
                             "wording-edit permission, Catalyst's own notes, merging of obvious duplicates, "
-                            "Catalyst's verification, or when and how much he works by himself")
+                            "Catalyst's verification, tidying of records, or when and how much he works by himself")
     for key in SWITCHES:
         if key in body and not isinstance(body[key], bool):
             raise problems.Problem(400, "bad_request", f"{key}: true or false")

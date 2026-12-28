@@ -178,7 +178,7 @@ def checkpoint(conn, saved):
 
 def set_flags(conn, **values) -> dict:
     allowed = {"enabled", "paused", "allow_clarity", "independent_review", "keeper_writes", "auto_merge",
-               "catalyst_verifies", "offers"}
+               "catalyst_verifies", "tidies", "offers"}
     bad = set(values) - allowed
     if bad:
         raise ValueError(f"unknown maintenance switch: {', '.join(sorted(bad))}")

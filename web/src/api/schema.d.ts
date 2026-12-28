@@ -11452,7 +11452,7 @@ export interface components {
                 }[];
             };
             edit?: {
-                /** @description The other fields the edit changes */
+                /** @description The other fields the edit changes. layout — the same words in parts (a work of Catalyst) */
                 fields: string[];
                 /** @description The one value it changes */
                 value: null | {
@@ -11574,7 +11574,7 @@ export interface components {
                 /** @description The largest first */
                 groups: {
                     /** @enum {string} */
-                    group: "compared" | "no_proof" | "linked" | "merged" | "typos";
+                    group: "compared" | "no_proof" | "linked" | "merged" | "typos" | "tidied";
                     n: number;
                     /** @description null in a day with more than five things: ask for the group */
                     rows: null | components["schemas"]["CatalystDoneRow"][];
@@ -13173,10 +13173,10 @@ export interface components {
         };
         CatalystUsagePurpose: {
             /**
-             * @description route — the choice of what kind of answer is needed; card — a document card
+             * @description route — the choice of what kind of answer is needed; card — a document card; tidy — a text laid out in parts
              * @enum {string}
              */
-            purpose: "answer" | "route" | "links" | "links_review" | "records_check" | "card" | "research" | "revision" | "other";
+            purpose: "answer" | "route" | "links" | "links_review" | "records_check" | "card" | "research" | "revision" | "tidy" | "other";
             tokens: number;
             runs: number;
             partial: boolean;
@@ -13440,6 +13440,11 @@ export interface components {
              * @default true
              */
             auto_merge: boolean;
+            /**
+             * @description «Прибирать записи»: a text that is one wall gets the same words in parts; off by default
+             * @default false
+             */
+            tidies: boolean;
             /** @description «Проверять другой моделью»; off by default */
             independent_review: boolean;
             paused: boolean;
@@ -21464,7 +21469,7 @@ export interface operations {
         parameters: {
             query?: {
                 day?: string;
-                group?: "compared" | "no_proof" | "linked" | "merged" | "typos";
+                group?: "compared" | "no_proof" | "linked" | "merged" | "typos" | "tidied";
             };
             header?: never;
             path?: never;
@@ -21517,7 +21522,7 @@ export interface operations {
                     /** Format: date */
                     day?: string;
                     /** @enum {string} */
-                    group?: "compared" | "no_proof" | "linked" | "merged" | "typos";
+                    group?: "compared" | "no_proof" | "linked" | "merged" | "typos" | "tidied";
                 };
             };
         };
@@ -24470,6 +24475,8 @@ export interface operations {
                     verify_budget?: number;
                     /** @description «Каталист объединяет явные дубликаты»: two records of one kind with one name, written by models and untouched by a person, are merged by the maintenance pass when the pair is clear (undo on the record page). On initially; off: the pass only proposes. Owner only; never on a team server. */
                     auto_merge?: boolean;
+                    /** @description «Прибирать записи»: a text that is one wall gets the same words in parts. A text of a program is written at once, a text of a person or a checked record only as a proposal. Off initially. Owner only. */
+                    tidies?: boolean;
                     /**
                      * @description When the app starts a pass by itself: after a saved record and once a day, once a day, once a week, or never. Owner only.
                      * @enum {string}
