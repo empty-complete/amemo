@@ -679,6 +679,7 @@
     "changed": "Another edit",
     "changed_by": "Another edit: {{who}}",
     "changed_many": "Other edits: {{who}}",
+    "replaced": "Your changes are not recorded",
     "moved": "The record has changed",
     "closed": "You can no longer write here",
     "typed": "Not saved",

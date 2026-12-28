@@ -65,6 +65,8 @@ export interface Session {
   sent?: { key: string; body: Batch };
   /** Nobody answered: how many times, and when the last one was. away: the server of the crystal was not there. */
   silent?: { times: number; at: number; away?: true };
+  /** The person put another text in the place of the one it was typed over (underDeed.ts): it waits to be joined. */
+  replaced?: true;
   /** refused: the words after «Не сохранилось:», and what is wrong at which field. */
   why?: string;
   issues?: FieldIssues;
@@ -105,6 +107,7 @@ export function touch(was: Session | undefined, of: SessionOf, state: SessionSta
     n,
     hand: HAND,
     sent: goes?.sent,
+    ...(goes?.replaced ? { replaced: true } : {}),
     ...(goes?.room ? { room: { id: goes.room.id } } : {}),
   };
 }
