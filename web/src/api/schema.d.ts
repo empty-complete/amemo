@@ -20375,7 +20375,7 @@ export interface operations {
     recordCounts: {
         parameters: {
             query: {
-                /** @description Comma-separated fields (author, tag, project, subject, kind, status, crystal). Each omits its own selection (author omits writer within the author scope). Whole list regardless of cursor and limit. Put-away records require explicit statuses. Up to 200 values per field by decreasing count, more if truncated */
+                /** @description Comma-separated fields (author, tag, project, subject, kind, status, crystal). Tag counts require every selected tag. Other fields omit their own selection (author omits writer within the author scope). Whole list regardless of cursor and limit. Put-away records require explicit statuses. Up to 200 values per field by decreasing count, more if truncated */
                 by: string;
                 /** @description Part of the value name (or id if unnamed), ignoring case, before the 200-value limit */
                 q?: string;

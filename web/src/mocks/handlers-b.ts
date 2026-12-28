@@ -148,7 +148,7 @@ function valuesOf(url: URL, field: keyof Counts) {
   const live = ["draft", "needs_review", "auto_verified", "verified"];
   const copy = new URL(url);
   const q = copy.searchParams;
-  q.delete(field === "author" ? "writer" : field);
+  if (field !== "tag") q.delete(field === "author" ? "writer" : field);
   if (field === "subject" && /^(atm|ent):/.test(q.get("about") ?? "")) q.delete("about");
   if (field === "crystal" && q.has("versions")) q.set("crystal", url.searchParams.get("crystal") ?? "");
   if (!q.has("status")) {

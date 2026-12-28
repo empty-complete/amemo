@@ -414,12 +414,15 @@ def test_filter_counts_equal_the_lists_for_every_field_and_pair(serve, wind):
     for chosen, value in selected.items():
         key = "writer" if chosen == "author" else chosen
         narrowed = api.record_counts(conn, **query, **{key: value})
-        assert narrowed[chosen] == counts[chosen]
+        if chosen != "tag":
+            assert narrowed[chosen] == counts[chosen]
         for field, page in counts.items():
             name = "writer" if field == "author" else field
             expected = {}
             for row in page["items"]:
                 filters = {key: value, name: row["id"]}
+                if chosen == field == "tag":
+                    filters["tag"] = [value, row["id"]]
                 total = api.record_list(conn, **filters, limit=1)["total"]
                 if total:
                     expected[row["id"]] = total

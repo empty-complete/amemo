@@ -397,7 +397,8 @@ def _count_field(conn, field: str, params: dict, scope: dict) -> dict:
     from .versions import view as versions_view
 
     statuses = params["statuses"]
-    params[COUNT_FIELDS[field]] = params["count_kinds"] if field == "kind" else None
+    if field != "tag":  # Теги нужны все сразу: у следующего тега число уже с выбранными.
+        params[COUNT_FIELDS[field]] = params["count_kinds"] if field == "kind" else None
     if field == "status":
         # Убранные видны лишь по явно названным статусам; обычные статусы не сужают своё меню.
         params["statuses"] = list(dict.fromkeys([*search._DEFAULT_STATUSES, *(statuses or [])]))

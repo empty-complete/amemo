@@ -2840,7 +2840,7 @@ paths:
       operationId: recordCounts
       summary: Record counts for each filter value
       parameters:
-        - { name: by, in: query, required: true, schema: { type: string }, description: "Comma-separated fields (author, tag, project, subject, kind, status, crystal). Each omits its own selection (author omits writer within the author scope). Whole list regardless of cursor and limit. Put-away records require explicit statuses. Up to 200 values per field by decreasing count, more if truncated" }
+        - { name: by, in: query, required: true, schema: { type: string }, description: "Comma-separated fields (author, tag, project, subject, kind, status, crystal). Tag counts require every selected tag. Other fields omit their own selection (author omits writer within the author scope). Whole list regardless of cursor and limit. Put-away records require explicit statuses. Up to 200 values per field by decreasing count, more if truncated" }
         - { name: q, in: query, schema: { type: string }, description: "Part of the value name (or id if unnamed), ignoring case, before the 200-value limit" }
         - { name: target, in: query, deprecated: true, schema: { type: string, enum: [atom, entity] }, description: "Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. entity — только атомы видов семьи object" }
         - { name: folder, in: query, schema: { type: string }, description: "scope.folder или его начало; «-» — без папки; пусто — все" }
