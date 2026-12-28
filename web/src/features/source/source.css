@@ -249,6 +249,9 @@
   color: var(--ink-2);
   overflow-wrap: anywhere;
 }
+.beside:has(.pdf[data-full]) {
+  z-index: 50;
+}
 .pdf[data-full] {
   position: fixed;
   inset: 0;

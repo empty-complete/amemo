@@ -159,7 +159,7 @@ test("PDF целиком: открыт на странице цитаты, ли�
   await expect(where).toHaveText("Стр. 2 из 2");
   await pdf.getByRole("button", { name: "На весь экран" }).click();
   await expect(page.locator(".pdf[data-full]")).toBeVisible();
-  await page.keyboard.press("Escape");
+  await pdf.getByRole("button", { name: "Свернуть", exact: true }).click();
   await expect(page.locator(".pdf[data-full]")).toHaveCount(0);
 });
 
