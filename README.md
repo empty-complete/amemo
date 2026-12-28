@@ -277,7 +277,8 @@ MCP tools, manual settings, the plugin and the hooks are in [docs/agents.md](htt
 Catalyst is the assistant inside amemo. Select **Catalyst** in the left column and ask: it answers from your records
 and shows them as cards. You can narrow the question in the field itself: `[[` for a record, `#` for a tag, `&` for a
 crystal, `$` for a specialist. On the map select nodes and choose **Ask Catalyst**. Catalyst works through your Claude
-Code, Codex, OpenCode or an API key: Settings → Catalyst. Larger jobs start with `/` in the chat field:
+Code, Codex, OpenCode or an API key. In Settings → Catalyst you can also choose **Own model** for panel answers
+only. Your question and matching records go to the address you choose. Larger jobs start with `/` in the chat field:
 
 | Command | What it does |
 |---|---|
@@ -298,7 +299,7 @@ Code, Codex, OpenCode or an API key: Settings → Catalyst. Larger jobs start wi
   Closing the panel or starting another conversation leaves only **Picture** in the history.
   A question you already sent continues uploading. If it fails, reopen its chat in this page to retry with the files.
 - **Connections and budget.** You set the order of the connections and the limits in Settings → Catalyst → Job
-  limits. The limits for API keys are zero by default: to use a key, raise the budget, tokens and model calls per 24
+  limits. For jobs the API key limits start at zero. To use a key, raise the budget, tokens and model calls per 24
   hours. When a subscription reaches its limit, Catalyst asks whether to wait or to go on with the key, and names the
   price of a step. Without a subscription, or when the key comes first in the order, the key is used without a question,
   within these limits. A check of a crystal and a search on the web start only from your button: the spending limit
