@@ -413,8 +413,9 @@ test("Settings can open straight on «Команда» of a cloud crystal, as «
   connectTeam({ role: "admin" });
   act(() => settingsWindow.open(teamOf(TEAM)));
   await renderWithApp(<SettingsView initial={teamOf(TEAM)} />);
-  expect(await screen.findByRole("heading", { name: "Участники", level: 3 })).toBeInTheDocument();
-  expect(screen.getByRole("heading", { name: "Участники", level: 2 })).toBeInTheDocument();
+  const members = await screen.findByRole("region", { name: "Участники" });
+  expect(within(members).getByText("Борис")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Участники" }).tagName).toBe("H2");
 });
 
 test("key chords split into keys, without a doubled plus", () => {
