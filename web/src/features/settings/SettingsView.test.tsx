@@ -1,6 +1,8 @@
+import { onlineManager } from "@tanstack/react-query";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { q } from "../../api/queries";
 import { db } from "../../mocks/db";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
@@ -212,6 +214,44 @@ test("nobody answers: one line says so, the page is read and not changed, «‹�
   await user.click(within(line).getByRole("button", { name: "Повторить" }));
   await waitFor(() => expect(line).not.toBeInTheDocument());
   expect(rows.closest("[inert]")).toBeNull();
+});
+
+test("no network on the computer: the page is off only when amemo itself is silent", async () => {
+  const user = userEvent.setup();
+  const { client } = await renderWithApp(<SettingsWindow />);
+  await act(() => client.prefetchQuery(q.session()));
+  let there = false;
+  let answered = 0;
+  server.use(
+    http.get("*/api/v1/session", () => {
+      if (!there) return HttpResponse.error();
+      answered += 1;
+      return HttpResponse.json(session);
+    }),
+  );
+  // what the program asks by itself is held back by the browser
+  const poll = (n: number) =>
+    act(() => void client.prefetchQuery({ queryKey: ["poll", n], queryFn: () => null }));
+  act(() => onlineManager.setOnline(false));
+  try {
+    poll(1);
+    act(() => settingsWindow.open("hotkeys"));
+    const line = await screen.findByText("Нет связи с amemo");
+    const rows = screen.getByRole("group", { name: "Везде" });
+    expect(rows.closest("[inert]")).not.toBeNull();
+    // amemo is back, the network is not
+    there = true;
+    await user.click(within(line).getByRole("button", { name: "Повторить" }));
+    await waitFor(() => expect(line).not.toBeInTheDocument());
+    const before = answered;
+    poll(2);
+    expect(rows.closest("[inert]")).toBeNull();
+    await waitFor(() => expect(answered).toBeGreaterThan(before));
+    expect(screen.queryByText("Нет связи с amemo")).toBeNull();
+    expect(rows.closest("[inert]")).toBeNull();
+  } finally {
+    act(() => onlineManager.setOnline(true));
+  }
 });
 
 test("«Люди» is a page of «Профиль», for the person of their own amemo", async () => {
