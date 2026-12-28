@@ -5080,7 +5080,16 @@ const scenes = {
     await open(page, "/ui/news");
     await page.locator(".need-actions button").click();
     await page.locator(".news-value").first().waitFor();
-    await atWidths(page, phone, (s) => shot(page, "45-news-values" + s));
+    if (await page.locator(".news-value > :is(div, span):empty").count())
+      throw new Error("Пустая строка под значением");
+    await atWidths(page, phone, async (s) => {
+      const pair = page.locator(".news-pair:has(h1)");
+      const name = await box(pair.locator("h1"));
+      const all = await box(pair.locator(".need-actions"));
+      if (all.x > name.x + name.width)
+        sameWidth("45-news-values" + s, "centre", name.y + name.height / 2, all.y + all.height / 2);
+      await shot(page, "45-news-values" + s);
+    });
     await page.locator(".news-value button").first().click();
     await page.locator(".news-value [role=alert]").waitFor();
     await atWidths(page, phone, (s) => shot(page, "45-news-value-failed" + s));

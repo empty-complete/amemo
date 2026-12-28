@@ -24,6 +24,26 @@ test("a cut name has an in-app hint with the whole title", async ({ page, isMobi
   await expect(page.locator(".needs [title]")).toHaveCount(0);
 });
 
+test("at 1024 a group keeps its heading and answers in place while opening", async ({ page, isMobile }) => {
+  test.skip(isMobile, "pointer on the desktop");
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await page.goto("./news?needs=doubles");
+  const group = page.locator(".need[data-group]");
+  const title = group.locator("button.need-title");
+  const actions = group.locator(":scope > .need-actions");
+  await expect(title).toBeVisible();
+  const before = [await title.boundingBox(), await actions.boundingBox()];
+  await title.hover();
+  expect([await title.boundingBox(), await actions.boundingBox()]).toEqual(before);
+  await title.click();
+  const child = group.locator(".need-child").first();
+  await expect(child).toBeVisible();
+  await child.locator(".news-word").last().hover();
+  expect([await title.boundingBox(), await actions.boundingBox()]).toEqual(before);
+  await expect(group.locator(".need-items")).toHaveCSS("margin-top", "12px");
+  await expect(group.locator(".need-items")).toHaveCSS("border-top-width", "1px");
+});
+
 test("one answer stays on Back and leaves on a new visit", async ({ page }) => {
   await page.goto("./news?needs=edit");
   const row = page.locator(".need");

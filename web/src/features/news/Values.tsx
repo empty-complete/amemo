@@ -32,26 +32,28 @@ function Column({
   const source = data?.sources[0];
   const content = (data?.payload as { content?: { values?: Value[] } } | undefined)?.content;
   const v = content?.values?.find((x) => x.property === property);
+  const condition = v && conditionOf(v, lang);
+  const name = source?.object_name || source?.identifier || source?.quote;
   const author = agentName(data?.agent, lang, data?.person);
+  const by = [author, dayText(side.at, lang)].filter(Boolean).join(" · ");
   return (
     <section className="news-value" data-muted={muted || undefined}>
       <strong>{together(formatValue(side.value, lang))}</strong>
-      <span>{v && conditionOf(v, lang)}</span>
-      <div>
-        {side.place ? (
-          <Citation place={side.place} onOpen={show} />
-        ) : (
-          source?.object_name || source?.identifier || source?.quote
-        )}
-      </div>
-      <span className="news-why">
-        {error && (
-          <span className="need-error" role="alert">
-            {error} ·{" "}
-          </span>
-        )}
-        {[author, dayText(side.at, lang)].filter(Boolean).join(" · ")}
-      </span>
+      {condition && <span>{condition}</span>}
+      {(side.place || name) && (
+        <div className="news-source">{side.place ? <Citation place={side.place} onOpen={show} /> : name}</div>
+      )}
+      {(error || by) && (
+        <span className="news-why">
+          {error && (
+            <span className="need-error" role="alert">
+              {error}
+              {by && " · "}
+            </span>
+          )}
+          {by}
+        </span>
+      )}
       {button}
     </section>
   );

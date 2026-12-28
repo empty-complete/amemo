@@ -11,7 +11,7 @@ import { renderWithApp } from "../../test/render";
 import { settingsWindow } from "../settings/store";
 import { Done } from "./Done";
 import { HOLD, useGuard } from "./guard";
-import { choice, describeNeed, type Need, shortId, together } from "./kinds";
+import { changeText, choice, describeNeed, type Need, shortId, together } from "./kinds";
 import { NewsPage } from "./NewsPage";
 import { openItems, reconcile, Visit } from "./state";
 import { Values } from "./Values";
@@ -28,6 +28,12 @@ test.each(NEED_KINDS)("%s has a question and only the intended links", (kind) =>
   expect(view.buttons.length).toBeGreaterThan(0);
   if (kind === "rule") expect(choice(row, "left")).toBe("right");
   if (kind === "tidy") expect(view.question).toBe("12 записей сплошным текстом");
+});
+
+test("a title change starts with a capital letter", () => {
+  const row = samples("edit")[0] as Need;
+  const edit = { ...row, values: { fields: ["label"], value: null } };
+  expect(changeText(edit, i18n.t, "ru")).toBe("Название");
 });
 
 test("measurements in questions stay together, including signs and thousands", () => {
