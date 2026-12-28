@@ -30,8 +30,15 @@
 .small__row:is(:hover, [data-hovered]) {
   background: var(--surface-secondary);
 }
-.sbar__item[aria-expanded="true"] {
+.sbar--line .sbar__item[aria-expanded="true"],
+#status-keeper .sbar__item[aria-expanded="true"] {
   background: var(--select);
+}
+.sbar .sbar__item[data-foot] {
+  border-radius: 0 0 var(--s-xs) var(--s-xs);
+  background: var(--overlay);
+  outline: none;
+  transition: none;
 }
 .sbar__item:focus-visible,
 .small__row:focus-visible {
@@ -112,10 +119,10 @@
   background: var(--muted);
   transition: width 300ms var(--sp-size);
 }
-.sbar__item:is(:hover, [aria-expanded="true"]) .sbar__meter {
+.sbar__item:hover:not([data-foot]) .sbar__meter {
   background: color-mix(in oklab, var(--muted) 45%, var(--select));
 }
-.sbar__item:is(:hover, [aria-expanded="true"]) .sbar__meter:not([data-high]) > span {
+.sbar__item:hover:not([data-foot]) .sbar__meter:not([data-high]) > span {
   background: var(--ink-2);
 }
 .sbar__meter[data-high] > span {
@@ -209,25 +216,93 @@
   display: none;
 }
 
-/* Окно над кнопкой. На телефоне та же разметка внутри ui/Window. */
-.popover.small-pop {
+/* Окно стоит на верхнем крае строки. React Aria вычисляет место от кнопки внутри неё. */
+.small-pop {
+  position: fixed !important;
+  inset: auto auto var(--small-bottom) var(--small-left) !important;
   width: min(22rem, calc(100vw - 1rem));
+  max-height: none !important;
+  color: var(--overlay-foreground);
+}
+.small__shape,
+.small__cast {
+  position: absolute;
+  pointer-events: none;
+}
+.small__shape {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: var(--overlay);
+  stroke: var(--border);
+}
+.small__shape path {
+  d: var(--small-path, var(--small-open));
+}
+/* Тень только над страницей, сходит на нет перед строкой. */
+.small__cast {
+  inset: -4rem -4rem 0;
+  mask: linear-gradient(to top, transparent, #000 var(--s-sm));
+}
+.small__cast::after {
+  content: "";
+  position: absolute;
+  inset: 4rem 4rem 0;
+  border-radius: 0.625rem;
+  box-shadow: var(--overlay-shadow);
+}
+[data-theme="dark"] .small__cast {
+  display: none;
+}
+.small-pop .small {
+  position: relative;
   max-height: 60dvh;
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
   border-radius: 0.625rem;
-  padding: 0;
-  background: var(--overlay);
-  color: var(--overlay-foreground);
-  box-shadow: var(--overlay-shadow);
 }
-.small-pop .small {
-  max-height: calc(60dvh - 2px);
-  overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
+.small-pop[data-exiting] {
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* Переход на самом окне оставляет его на месте до конца движения контура. */
+  .small-pop {
+    --rise: 300ms var(--sp-size);
+    clip-path: inset(-4rem -4rem -2rem);
+    transition: clip-path var(--rise);
+  }
+  .small-pop[data-exiting] {
+    --rise: 200ms var(--mv-out);
+  }
+  .small__shape path {
+    transition: d var(--rise);
+  }
+  .small-pop .small,
+  .small__cast::after {
+    translate: 0 var(--small-shift, 0%);
+    clip-path: var(--small-cut, inset(0));
+    transition:
+      translate var(--rise),
+      clip-path var(--rise);
+  }
+  .small__cast::after {
+    clip-path: var(--small-cut, inset(-4rem));
+  }
+  :root[data-move="spring"] .small-pop:is([data-entering], [data-exiting]) {
+    --small-path: var(--small-shut);
+    --small-shift: 100%;
+    --small-cut: var(--small-from);
+    clip-path: inset(100% 0 -2rem);
+  }
+  :root[data-move="calm"] .small-pop {
+    transition: opacity var(--dur-micro);
+  }
+  :root[data-move="calm"] .small-pop:is([data-entering], [data-exiting]) {
+    opacity: 0;
+  }
 }
 .small {
   padding: var(--s-sm);
@@ -260,7 +335,6 @@
 }
 .small__head,
 .small-limit h3,
-.small__cat,
 .small__buttons {
   display: flex;
   align-items: center;
@@ -285,13 +359,7 @@
   color: var(--muted);
 }
 .small__cat {
-  align-items: flex-start;
-  gap: var(--s-sm);
   margin-block: var(--s-2xs);
-}
-.small__cat > div {
-  min-width: 0;
-  flex: 1;
 }
 .small__buttons {
   margin-top: var(--s-sm);
@@ -302,7 +370,7 @@
   min-width: 0;
   padding-inline: var(--s-xs);
 }
-.small__buttons > button:not(:only-child) {
+.small__buttons:has(> button + button) > button {
   flex: 1 1 0;
 }
 .small-limit + .small-limit {
@@ -411,7 +479,8 @@
   padding-right: var(--s-xl);
 }
 .small-sheet .small__row,
-.small-sheet .small__buttons > button {
+.small-sheet .small__buttons > button,
+[data-w="slim"] .small-pop :is(.small__row, .small__buttons > button) {
   min-height: 2.75rem;
 }
 .small-sheet .small__buttons > button {

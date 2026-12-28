@@ -14,6 +14,7 @@ import synthetic from "../maintenance/synthetic.json";
 import { settingsWindow, useSettingsWindow } from "../settings/store";
 import type { Remote } from "../team/state";
 import { type ProviderUsage, pollEvery, untilReset, usagePolling } from "./limits";
+import { footprint } from "./Outline";
 import { StatusBar } from "./StatusBar";
 import { type Entry, words } from "./troubleRows";
 import { UsageFigure } from "./UsageFigure";
@@ -625,6 +626,17 @@ test.each([89, 90])("the meter, account and figure use the same threshold at %s"
   else expect(run).toBeEnabled();
 });
 
+test("the outline covers its button, including three limits and a wide trouble", () => {
+  expect(footprint(12, 52, false, 1440, 1)).toEqual({ left: 12, width: 352 });
+  expect(footprint(52, 472, false, 1024, 1)).toEqual({ left: 52, width: 420 });
+  expect(footprint(52, 632, false, 1440, 1)).toEqual({ left: 52, width: 580 });
+  expect(footprint(1046, 1430, true, 1440, 1)).toEqual({ left: 1046, width: 384 });
+  expect(footprint(566, 810, true, 820, 1)).toEqual({ left: 458, width: 352 });
+  const narrow = footprint(48, 177, false, 400, 1);
+  expect(narrow.width).toBe(352);
+  expect(narrow.left + narrow.width).toBeLessThanOrEqual(392);
+});
+
 test("one window at a time, closed by Escape, its item and an outside press", async () => {
   const user = userEvent.setup();
   server.use(keeper("idle"));
@@ -632,8 +644,12 @@ test("one window at a time, closed by Escape, its item and an outside press", as
   const limits = await within(footer).findByRole("button", { name: /^Limits/ });
   await user.click(limits);
   await screen.findByRole("dialog", { name: "Limits" });
+  expect(limits).toHaveAttribute("data-foot");
+  expect(document.querySelector(".small__shape")).toHaveAttribute("aria-hidden", "true");
+  expect(document.querySelectorAll("[data-catalyst]")).toHaveLength(1);
   await user.keyboard("{Escape}");
   await waitFor(() => expect(limits).toHaveFocus());
+  await waitFor(() => expect(limits).not.toHaveAttribute("data-foot"));
   await user.click(limits);
   await screen.findByRole("dialog", { name: "Limits" });
   await user.click(limits);
@@ -642,6 +658,7 @@ test("one window at a time, closed by Escape, its item and an outside press", as
   await user.click(within(footer).getByRole("button", { name: /^Catalyst/ }));
   await screen.findByRole("dialog", { name: "Catalyst" });
   await waitFor(() => expect(screen.getAllByRole("dialog")).toHaveLength(1));
+  expect(document.querySelectorAll("[data-catalyst]")).toHaveLength(1);
   await user.click(document.body);
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
@@ -863,7 +880,10 @@ test("phone has the figure in the head and limits in its sheet", async () => {
   const figure = await within(screen.getByRole("banner")).findByRole("button", { name: "Catalyst" });
   expect(screen.queryByRole("contentinfo")).toBeNull();
   await user.click(figure);
-  await user.click(await screen.findByRole("button", { name: /Limits.*33\s+%.*44\s+%/ }));
+  const limits = await screen.findByRole("button", { name: /Limits.*33\s+%.*44\s+%/ });
+  expect(document.querySelectorAll("[data-catalyst]")).toHaveLength(1);
+  expect(document.querySelector(".small__shape")).toBeNull();
+  await user.click(limits);
   const sheet = await screen.findByRole("dialog", { name: "Limits" });
   await user.click(within(sheet).getByRole("button", { name: "Close" }));
   await waitFor(() => expect(figure).toHaveFocus());

@@ -310,33 +310,30 @@ export function Keeper({
         ) : (
           <>
             <div className="small__cat">
-              <CatalystCrystal state={state()} level={crystal.level} size={40} decorative />
-              <div>
-                <h3>{title}</h3>
-                {command ? (
-                  <p>
-                    {t("keeper.login_command")} <code>{command}</code>
-                  </p>
-                ) : (
-                  text && <p>{text}</p>
-                )}
-                {failed && <p role="alert">{t("statusbar.again")}</p>}
-                <div className="small__buttons">
-                  {!problem && (
-                    <Button size="sm" variant="primary" onPress={panel}>
-                      {t(result ? "statusbar.open" : "statusbar.ask")}
-                    </Button>
-                  )}
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    isPending={pending}
-                    isDisabled={!problem && !running && (busy || high || pass.running || !!pass.line)}
-                    onPress={act}
-                  >
-                    {t(`statusbar.${problem ? deed : running ? "pause" : "run"}`)}
+              <h3>{title}</h3>
+              {command ? (
+                <p>
+                  {t("keeper.login_command")} <code>{command}</code>
+                </p>
+              ) : (
+                text && <p>{text}</p>
+              )}
+              {failed && <p role="alert">{t("statusbar.again")}</p>}
+              <div className="small__buttons">
+                {!problem && (
+                  <Button size="sm" variant="primary" onPress={panel}>
+                    {t(result ? "statusbar.open" : "statusbar.ask")}
                   </Button>
-                </div>
+                )}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  isPending={pending}
+                  isDisabled={!problem && !running && (busy || high || pass.running || !!pass.line)}
+                  onPress={act}
+                >
+                  {t(`statusbar.${problem ? deed : running ? "pause" : "run"}`)}
+                </Button>
               </div>
             </div>
             <hr />
