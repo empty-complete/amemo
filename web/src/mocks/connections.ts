@@ -1,5 +1,5 @@
 import { delay, HttpResponse, http } from "msw";
-import type { components } from "../api/schema";
+import type { components, operations } from "../api/schema";
 import { db } from "./db";
 
 type Connections = components["schemas"]["Connections"];
@@ -7,6 +7,7 @@ type Row = components["schemas"]["ConnectionRow"];
 type Family = components["schemas"]["ConnectionFamily"];
 type Place = components["schemas"]["ConnectionPlace"];
 type Result = components["schemas"]["ConnectionResult"];
+type Connect = operations["connectPrograms"]["requestBody"]["content"]["application/json"];
 type Grant = components["schemas"]["CloudGrant"];
 
 const base = {
@@ -87,7 +88,15 @@ const rows = (): Row[] => [
 ];
 
 /** A WSL distribution of the sample: what is inside, and whether the person has pressed «Проверить» for it. */
-type Distro = { name: string; inside: string[]; looked?: boolean; seen?: Record<string, string> };
+type Distro = {
+  name: string;
+  inside: string[];
+  looked?: boolean;
+  known?: string[];
+  seen?: Record<string, string>;
+  waiting?: string[];
+  conflicts?: Record<string, NonNullable<Place["conflict"]>>;
+};
 type Lookup = components["schemas"]["ConnectionsLook"]["reason"];
 type State = Omit<Connections, "families" | "connect_all"> &
   Partial<Pick<Connections, "families" | "connect_all">>;
@@ -131,14 +140,14 @@ export const SAMPLES = {
     },
     { distros: [] },
   ],
-  /** All is written, nothing has called yet; one is being connected; in WSL one step is left. */
+  /** All is written, nothing has called yet; one is being connected. */
   waiting: (): [Partial<Connections>, Around] => [
     {
       programs: rows().map((r) =>
         r.kind === "cloud" || !r.installed ? r : { ...connected(r), last_seen: null },
       ),
     },
-    { distros: [{ ...DEBIAN, looked: true }], busy: ["cursor"] },
+    { distros: [{ ...DEBIAN, looked: true, waiting: DEBIAN.inside }], busy: ["cursor"] },
   ],
   /** Settings that cannot be read, and presses that are refused. */
   failed: (): [Partial<Connections>, Around] => [
@@ -226,24 +235,36 @@ const inWsl = (program: string, d: Distro) => {
   return program === "codex" ? `codex mcp add amemo -- ${run}` : `${claude} ${run}`;
 };
 
+const knownIn = (d: Distro) => (d.looked ? d.inside : (d.known ?? []));
+
 /** The places of one program in the distributions where it is known to be. */
 function inside(program: string): Place[] {
   return around.distros.flatMap((d) => {
     const last_seen = d.seen?.[program] ?? null;
-    if (!last_seen && !(d.looked && d.inside.includes(program))) return [];
+    const waiting = d.waiting?.includes(program);
+    if (!last_seen && !waiting && !knownIn(d).includes(program)) return [];
     const name = NAMES[program] ?? program;
-    const own = { id: `${program}@wsl:${d.name}`, program, kind: "wsl", name, where: d.name } as const;
+    const id = `${program}@wsl:${d.name}`;
+    const own = { id, program, kind: "wsl", name, where: d.name, does: "settings" } as const;
+    if (around.busy.includes(id)) return place({ ...own, state: "connecting" });
+    const conflict = d.conflicts?.[program];
+    if (conflict && refused[id])
+      return place({ ...own, state: "choose", action: "choose", conflict, reason: "other_entry" });
     const menu: Place["menu"] = ["look", "crystals", "disconnect"];
-    if (last_seen) return place({ ...own, does: "command", state: "connected", menu, last_seen });
+    if (last_seen || waiting)
+      return place({ ...own, state: last_seen ? "connected" : "waiting", menu, last_seen });
+    const out = place({ ...own, action: "connect", menu: ["look"] });
+    const detail = refused[id];
+    if (!detail) return out;
     const step = { kind: "command", text: inWsl(program, d), file: null } as const;
-    return place({ ...own, does: "command", state: "step", action: "show", menu: ["look"], step });
+    return place({ ...out, does: "command", state: "step", action: "show", step, reason: "refused", detail });
   });
 }
 
 /** Distributions whose programs are not known. */
 const unknown = (): Place[] =>
   around.distros
-    .filter((d) => !Object.keys(d.seen ?? {}).length && !(d.looked && d.inside.length))
+    .filter((d) => !Object.keys(d.seen ?? {}).length && !d.waiting?.length && !knownIn(d).length)
     .map((d) => {
       const reason = d.looked ? "nothing_found" : null;
       const own = { id: `wsl:${d.name}`, kind: "wsl", name: d.name, where: d.name } as const;
@@ -310,8 +331,12 @@ function answer(): Connections {
       total: list.length,
       places: list,
     }));
-  const wanted = (r: Row) => r.actions.includes("connect") && !around.busy.includes(r.id);
-  return { families, connect_all: st.programs.filter(wanted).map((r) => r.id), ...st };
+  const wanted = (p: Place) =>
+    p.kind === "local"
+      ? !around.busy.includes(p.id) && st.programs.some((r) => r.id === p.id && r.actions.includes("connect"))
+      : p.kind === "wsl" && ["not_connected", "step", "failed"].includes(p.state);
+  const connect_all = families.flatMap((f) => f.places.filter(wanted).map((p) => p.id));
+  return { families, connect_all, ...st };
 }
 
 const connected = (r: Row): Row => ({
@@ -346,6 +371,47 @@ function wslPlace(id: string) {
   return distro && { program, distro };
 }
 
+function connectWsl(program: string, d: Distro, body: Connect): Result {
+  const id = `${program}@wsl:${d.name}`;
+  const conflict = d.conflicts?.[program];
+  if (d.inside.includes(program)) d.known = [...new Set([...(d.known ?? []), program])];
+  if (body.replace ? !conflict || body.shown !== conflict.hash : conflict) {
+    const code = body.replace ? "changed" : "other_entry";
+    const error = body.replace ? "the entry changed" : "another amemo entry is already here";
+    refused[id] = error;
+    return result(id, { ok: false, left: "decide", code, error });
+  }
+  if (around.fail.includes(id) || !d.inside.includes(program)) {
+    const command = inWsl(program, d);
+    const code = d.inside.includes(program) ? "refused" : "not_here";
+    const error = code === "refused" ? "the command failed" : "program not found in the distribution";
+    refused[id] = error;
+    return result(id, { ok: false, left: "command", command, error, code });
+  }
+  delete refused[id];
+  delete d.conflicts?.[program];
+  const changed = Boolean(conflict) || !(d.waiting?.includes(program) || d.seen?.[program]);
+  if (changed) delete d.seen?.[program];
+  d.waiting = [...new Set([...(d.waiting ?? []), program])];
+  return result(id, { left: "restart", changed });
+}
+
+function connectDistros(body: Connect, allowed: string[]): Result[] {
+  const results: Result[] = [];
+  for (const d of around.distros) {
+    const todo = allowed.filter((p) => NAMES[p] && !d.seen?.[p] && !d.waiting?.includes(p));
+    if (todo.length && body.family && !d.looked) {
+      if (around.look) {
+        results.push(result(`wsl:${d.name}`, { ok: false, code: around.look }));
+        continue;
+      }
+      d.looked = true;
+    }
+    for (const p of todo) if (knownIn(d).includes(p)) results.push(connectWsl(p, d, body));
+  }
+  return results;
+}
+
 /** The pause of the service. False: the sample was reset meanwhile, the late press changes nothing. */
 const wait = async (ms: number) => {
   const mine = around;
@@ -353,26 +419,36 @@ const wait = async (ms: number) => {
   return mine === around;
 };
 
+const badRequest = () =>
+  HttpResponse.json(
+    { type: "about:blank", title: "bad_request", status: 400, code: "bad_request" },
+    { status: 400, headers: { "content-type": "application/problem+json" } },
+  );
+
 /** «Подключения»: состояние в памяти мока; «Подключить всё» подключает найденные программы. */
 export const handlersConnections = [
   http.get("/api/v1/connections", () => HttpResponse.json(answer())),
   http.post("/api/v1/connections/connect", async ({ request }) => {
-    const { program, replace } = (await request.json()) as { program: string; replace?: boolean };
+    const body = (await request.json()) as Connect;
+    const { program, replace, family } = body;
+    const groups = FAMILIES.filter(([id]) => family === undefined || id === family);
+    const allowed = groups.flatMap(([, ids]) => ids);
+    if (family !== undefined && (program !== "all" || !allowed.length)) return badRequest();
+    if (replace && (program === "all" || !body.shown?.startsWith("sha256:"))) return badRequest();
     if (!(await wait(120))) return HttpResponse.json({ ...answer(), results: [] });
     const there = wslPlace(program);
     if (there) {
-      const command = inWsl(there.program, there.distro);
-      return HttpResponse.json({ ...answer(), results: [result(program, { left: "command", command })] });
+      const done = connectWsl(there.program, there.distro, body);
+      return HttpResponse.json({ ...answer(), results: [done] });
     }
     const results: Result[] = [];
     st = {
       ...st,
       programs: st.programs.map((r) => {
-        const wanted =
-          program === "all"
-            ? r.installed && r.kind === "agent" && DOES.some((a) => r.actions.includes(a))
-            : r.id === program;
-        if (!wanted) return r;
+        const eligible = allowed.includes(r.id) && r.installed && r.kind === "agent";
+        const repair = !family || r.state === "not_connected" || r.state === "broken";
+        const wanted = eligible && repair && DOES.some((a) => r.actions.includes(a));
+        if (program === "all" ? !wanted : r.id !== program) return r;
         if (r.conflict && !replace) {
           results.push(result(r.id, { ok: false, left: "decide", error: "two entries" }));
           return r;
@@ -388,6 +464,7 @@ export const handlersConnections = [
         return connected(r);
       }),
     };
+    if (program === "all") results.push(...connectDistros(body, allowed));
     return HttpResponse.json({ ...answer(), results });
   }),
   // «Отключить»: the row goes back to «не подключена»; the service removes only what amemo wrote
@@ -396,10 +473,28 @@ export const handlersConnections = [
     if (!(await wait(120))) return HttpResponse.json({ ...answer(), results: [] });
     const there = wslPlace(program);
     if (there) {
-      delete there.distro.seen?.[there.program];
-      const codex = there.program === "codex";
-      const command = codex ? "codex mcp remove amemo" : "claude mcp remove --scope user amemo";
-      return HttpResponse.json({ ...answer(), results: [result(program, { left: "command", command })] });
+      const { distro, program: id } = there;
+      if (distro.conflicts?.[id]) {
+        const done = result(program, { ok: false, code: "other_entry", error: "another command" });
+        return HttpResponse.json({ ...answer(), results: [done] });
+      }
+      if (around.fail.includes(program)) {
+        const command = id === "codex" ? "codex mcp remove amemo" : "claude mcp remove --scope user amemo";
+        const done = result(program, {
+          ok: false,
+          left: "command",
+          command,
+          code: "refused",
+          error: "the command failed",
+        });
+        return HttpResponse.json({ ...answer(), results: [done] });
+      }
+      const changed = Boolean(distro.seen?.[id] || distro.waiting?.includes(id));
+      delete distro.seen?.[id];
+      delete refused[program];
+      distro.waiting = (distro.waiting ?? []).filter((p) => p !== id);
+      distro.known = [...new Set([...(distro.known ?? []), id])];
+      return HttpResponse.json({ ...answer(), results: [result(program, { changed })] });
     }
     const known = st.programs.find((r) => r.id === program)?.actions.includes("disconnect");
     st = {
@@ -422,16 +517,12 @@ export const handlersConnections = [
       : result(program, { ok: false, error: "not connected by amemo", code: "not_here" });
     return HttpResponse.json({ ...answer(), results: [done] });
   }),
-  // «Проверить» of a distribution: the only press that may wake it
+  // «Проверить» of a distribution
   http.post("/api/v1/connections/look", async ({ request }) => {
     const { place: asked } = (await request.json()) as { place: string };
     await delay(300);
     const distro = around.distros.find((d) => `wsl:${d.name}` === asked);
-    if (!distro)
-      return HttpResponse.json(
-        { type: "about:blank", title: "bad_request", status: 400, code: "bad_request" },
-        { status: 400, headers: { "content-type": "application/problem+json" } },
-      );
+    if (!distro) return badRequest();
     const reason = around.look;
     if (!reason) distro.looked = true;
     const found = reason ? [] : distro.inside.map((p) => `${p}@${asked}`);
