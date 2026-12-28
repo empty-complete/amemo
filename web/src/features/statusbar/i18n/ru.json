@@ -1,6 +1,5 @@
 {
   "statusbar": {
-    "used_share": "Использовано {{percent}}\u00a0%",
     "window": "{{name}}: использовано {{percent}}\u00a0%",
     "window_reset": "{{name}}: использовано {{percent}}\u00a0%, сброс через {{time}}"
   }

@@ -1,7 +1,17 @@
 // Настройки: слева поиск и места, справа открытое место. Одна разметка — и в окне (кнопка внизу панели папок,
 // Ctrl+,), и на странице /settings. Здесь только оболочка: какие места есть, говорит places.ts, что в них — pages/.
 import { Button } from "@heroui/react";
-import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  lazy,
+  type ReactNode,
+  Suspense,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { SelectionPill } from "../../ui/amorph/SelectionPill";
 import { CatalystCrystal } from "../../ui/crystal/CatalystCrystal";
@@ -21,6 +31,7 @@ import {
   answers,
   found,
   HOME,
+  helperOf,
   kindOf,
   type Need,
   opens,
@@ -38,6 +49,9 @@ import { onPhone, usePhone, useTurn } from "./turn";
 import "./settings.css";
 // strings of the settings: a small bundle of the lazy settings chunk
 import "./i18n/load";
+
+// the helpers of Catalyst are named by his words, and those come with his pages
+const HelperName = lazy(() => import("../keeper/KeeperSettings").then((m) => ({ default: m.HelperName })));
 
 /** Where the new page comes from: the page of a row — from the right, the way back — from the left, another place —
  * from below. */
@@ -84,6 +98,7 @@ export function SettingsView({
   const page = pageOf(spot);
   const Page = PAGES[spot.section];
   const kind = kindOf(spot.page);
+  const helper = spot.section === "keeper" ? helperOf(spot.page) : undefined;
   const finding = query.trim() !== "";
 
   const go = (next: Spot, focus?: string) => {
@@ -150,13 +165,21 @@ export function SettingsView({
   };
 
   const parent = page ? t(pageOf(above(spot))?.title ?? place.title) : t("settings.title");
-  const words = finding ? t("settings.found") : kind ? null : t(page?.title ?? place.title);
+  let words: ReactNode = t(page?.title ?? place.title);
+  if (finding) words = t("settings.found");
+  else if (kind) words = <KindName code={kind} />;
+  else if (helper)
+    words = (
+      <Suspense>
+        <HelperName id={helper} />
+      </Suspense>
+    );
   const heading = (
     // the page of a kind draws its name itself, as a title one writes in
     <h2 id={title} tabIndex={-1} className={kind && !finding ? "sr-only" : undefined}>
       {/* he stands before his name, alive */}
       {!finding && !page && place.icon === "catalyst" && <CatalystCrystal size={32} decorative />}
-      {words ?? <KindName code={kind ?? ""} />}
+      {words}
     </h2>
   );
   // the title stands in the line of ×, unless «‹» stands there

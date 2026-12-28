@@ -20,8 +20,6 @@ import docsEn from "../features/documents/i18n/en.json";
 import docsRu from "../features/documents/i18n/ru.json";
 import keeperEn from "../features/keeper/i18n/en.json";
 import keeperRu from "../features/keeper/i18n/ru.json";
-import builderEn from "../features/keeper/team-i18n/en.json";
-import builderRu from "../features/keeper/team-i18n/ru.json";
 import kindsEn from "../features/kinds/i18n/en.json";
 import kindsRu from "../features/kinds/i18n/ru.json";
 import liveEn from "../features/live/i18n/en.json";
@@ -71,7 +69,6 @@ test("ru и en имеют одинаковые ключи", () => {
   expect(flat(chatEn).sort()).toEqual(flat(chatRu).sort());
   expect(flat(cloudEn).sort()).toEqual(flat(cloudRu).sort());
   expect(flat(crystalsEn).sort()).toEqual(flat(crystalsRu).sort());
-  expect(flat(builderEn).sort()).toEqual(flat(builderRu).sort());
   expect(flat(dialogueEn).sort()).toEqual(flat(dialogueRu).sort());
   expect(flat(settingsEn).sort()).toEqual(flat(settingsRu).sort());
   expect(flat(newsEn).sort()).toEqual(flat(newsRu).sort());
@@ -99,7 +96,6 @@ test("ru и en имеют одинаковые ключи", () => {
   const keys = [
     en,
     keeperEn,
-    builderEn,
     chatEn,
     filesEn,
     cloudEn,

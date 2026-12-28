@@ -192,7 +192,7 @@
   align-items: center;
   gap: var(--s-xs);
 }
-/* «Цифровой портрет» in the summary is a row of the settings: it folds by the width of the window */
+/* «Помнить обо мне» in the summary is a row of the settings: it folds by the width of the window */
 .connwiz .modal__in {
   container: settings / inline-size;
 }

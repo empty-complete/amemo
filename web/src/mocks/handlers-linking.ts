@@ -8,7 +8,13 @@ import synthetic from "../features/maintenance/synthetic.json";
 import { db } from "./db";
 import { needsMock } from "./needs";
 
-let state = structuredClone(synthetic.idle);
+const fresh = () => ({
+  ...structuredClone(synthetic.idle),
+  keeper_writes: true,
+  auto_merge: true,
+  tidies: false,
+});
+let state = fresh();
 
 const SAMPLE = {
   proposal_id: "0193b7c2-5e1a-7d40-9f2e-0000000000f1",
@@ -55,7 +61,7 @@ const SAMPLE = {
   ],
 };
 export const resetMaintenance = () => {
-  state = structuredClone(synthetic.idle);
+  state = fresh();
   pass = null;
 };
 
@@ -147,54 +153,13 @@ export function samplePasses(): Pass[] {
 }
 
 export const handlersLinking = [
-  http.get("/api/v1/catalyst/consent", () => HttpResponse.json({ profile: false, epoch: 1 })),
-  http.get("/api/v1/catalyst/memory", () =>
-    HttpResponse.json({ profile: false, epoch: 1, items: [], legacy: [] }),
-  ),
   http.get("/api/v1/maintenance", () => HttpResponse.json(state)),
-  // служебная память Каталиста и заметки не по правилам: в образце — по одной
-  http.get("/api/v1/maintenance/lessons", () =>
-    HttpResponse.json({
-      items: [
-        {
-          id: "0193a000-0000-7000-8000-0000000000aa",
-          text: "Цитату давать текстом, без смещений.",
-          origin: "pass",
-          created_at: "2026-12-15T03:40:00+00:00",
-        },
-      ],
-    }),
-  ),
-  http.delete("/api/v1/maintenance/lessons/:id", ({ params }) => HttpResponse.json({ deleted: params.id })),
-  http.get("/api/v1/maintenance/notes", () =>
-    HttpResponse.json({
-      items: [
-        {
-          ref: "atm:0193a000-0000-7000-8000-0000000000bb",
-          label: "Ошибка вызова инструмента",
-          text: "amemo_link_propose отказал",
-          problems: ["tool_name", "escape"],
-          found_at: "2026-12-15T03:40:00+00:00",
-        },
-      ],
-    }),
-  ),
-  http.post("/api/v1/maintenance/notes/:ref/move", ({ params }) =>
-    HttpResponse.json({ ref: params.ref, status: "deprecated" }),
-  ),
-  http.post("/api/v1/maintenance/notes/:ref/keep", ({ params }) =>
-    HttpResponse.json({ ref: params.ref, decision: "kept" }),
-  ),
   http.put("/api/v1/maintenance", async ({ request }) => {
     const body = (await request.json()) as MaintenanceChange;
     if (body.tidies) {
       for (const row of needsMock.rows) if (row.kind === "tidy") needsMock.gone.add(row.key);
     }
-    if (typeof body.enabled === "boolean") state.enabled = body.enabled;
-    if (typeof body.allow_clarity === "boolean") state.allow_clarity = body.allow_clarity;
-    if (typeof body.paused === "boolean") state.paused = body.paused;
-    for (const key of ["when", "week_share", "offers"] as const)
-      if (key in body) Object.assign(state, { [key]: body[key] });
+    for (const [key, value] of Object.entries(body)) if (key in state) Object.assign(state, { [key]: value });
     state.state = state.paused ? "paused" : state.enabled ? "idle" : "off";
     return HttpResponse.json(state);
   }),

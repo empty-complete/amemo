@@ -70,6 +70,10 @@ export function useMaintenance(fast = false) {
   });
 }
 
+/** What the background work waits for; without it, or with the button alone, nothing waits. */
+export const heldOf = (s?: Pick<MaintenanceStatus, "enabled" | "when" | "held">) =>
+  (s?.enabled && s.when !== "button" && s.held) || null;
+
 /** Включить, выключить, приостановить, продолжить, сменить исполнителя, запустить проход — обычным входом. */
 export function useMaintenanceActions() {
   const qc = useQueryClient();
@@ -81,6 +85,8 @@ export function useMaintenanceActions() {
   };
   return {
     change: useMutation({
+      // each answer is the whole state: an older one must not come last
+      scope: { id: "maintenance" },
       mutationFn: async (body: MaintenanceChange) => data(await api.PUT("/maintenance", { body })),
       onSuccess: put,
     }),

@@ -1,7 +1,4 @@
 {
-  "teamBuilder": {
-    "title": "Team"
-  },
   "ontology": {
     "fullCopy": "Download full crystal copy",
     "renames": "Kind renames: old and new code per line, with a space.",
@@ -1741,22 +1738,6 @@
     "map_clear": "Clear highlight"
   },
   "maintenance": {
-    "result": {
-      "done": "Finished",
-      "partial": "Finished in part",
-      "failed": "Failed; the notes are read again",
-      "skipped": "Skipped; the same notes are read again next time",
-      "refused": "Did not start: check the Catalyst connection",
-      "paused": "Paused; nothing ran",
-      "lease_held": "Another pass was already running",
-      "running": "Running"
-    },
-    "run_state": {
-      "running": "running",
-      "done": "finished",
-      "failed": "failed",
-      "skipped": "skipped"
-    },
     "model_source": {
       "observed": "model reported by the run",
       "claimed": "model only claimed",
@@ -1863,19 +1844,11 @@
     },
     "rules": "Linking rules {{v}}"
   },
-  "memory": {
-    "profile": "Personal profile",
-    "consent": "While on, Catalyst remembers and uses observations about you."
-  },
   "keeper": {
     "login_command": "Run in a terminal:",
     "title": "Catalyst",
-    "provider": "Provider",
     "model": "Model",
     "effort": "Effort",
-    "independent": "Check with another model",
-    "background": "Background work",
-    "run_started": "The pass started.",
     "settings_link": "Catalyst settings"
   },
   "ui": {
@@ -2002,12 +1975,11 @@
     "d": "{{n}}d",
     "h": "{{n}}h",
     "m": "{{n}}m",
-    "polling": "Limit usage in the status bar",
     "resets_in": "resets in {{time}}",
     "catalyst": "Catalyst",
     "pass_requested": "Pass requested",
     "pass_running": "Pass in progress",
-    "pass_linker": "Finding links",
+    "pass_linker": "Looking for links",
     "pass_reviewer": "Checking links",
     "limits": "Limits",
     "accounts": "Accounts",
@@ -2488,15 +2460,6 @@
     "more": "More",
     "what": "Write what to look for",
     "preview": "Preview",
-    "browser": "Reading sites",
-    "domain_policy": "With no allowed sites, every public site is open except the denied ones.",
-    "enable": "Allow read-only public web research",
-    "allowed": "Allow",
-    "denied": "Deny including subdomains",
-    "remove": "Remove",
-    "domain": "Domain",
-    "rule": "Site rule",
-    "add": "Add rule",
     "sources": "Research source preview",
     "no_dynamic": "Dynamic pages are not available on this device.",
     "isolation": "Dynamic preview unavailable. Choose static reading.",

@@ -493,7 +493,7 @@ test("первое знакомство предлагает профиль от
     }),
   );
   await renderWithApp(<WithSession />);
-  const button = await screen.findByRole("switch", { name: "Цифровой портрет" });
+  const button = await screen.findByRole("switch", { name: "Помнить обо мне" });
   expect(button).not.toBeChecked();
   expect(calls).toEqual([]);
   await user.click(button);

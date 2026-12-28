@@ -42,9 +42,6 @@ export const ONTOLOGY_LIBRARY = "storage/library";
 export const teamOf = (crystal: string) => `storage/team/${crystal}`;
 export const refusedOf = (crystal: string) => `storage/refused/${crystal}`;
 
-/** «Каталист › Команда»: settingsWindow.open(CATALYST_TEAM). */
-export const CATALYST_TEAM = "keeper/team";
-
 /** «Приложения» scrolled to the block «Облачные чаты» (the status-bar cloud icon). */
 export const CLOUD_CHATS = "connections/cloud";
 

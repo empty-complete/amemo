@@ -371,7 +371,7 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
                 : t("connections.wizard.done_none")}
           </p>
           {/* what was connected right under «Готово», then what is left; the Catalyst's team and Git stay in its
-              settings; «Цифровой портрет» closes the step */}
+              settings; «Помнить обо мне» closes the step */}
           {connected.length > 0 && (
             <ul className="connwiz__marks">
               {connected.map((r) => (

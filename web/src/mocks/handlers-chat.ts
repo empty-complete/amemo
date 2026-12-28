@@ -3,6 +3,7 @@ import type { components } from "../api/schema";
 import { pictureMime } from "../features/chat/picture";
 import { type LangString, pickText, slotOf } from "../ui/lang";
 import { catalystNotices, type NoticeAnswer } from "./catalystNotices";
+import { catalystMemory, catalystTeam, helperChoices, type Remembered } from "./catalystTeam";
 import { catalystUsage, emptyUsage } from "./catalystUsage";
 import { db, MAIN_CRYSTAL } from "./db";
 import graph from "./fixtures/graph-base.json";
@@ -15,16 +16,19 @@ type Own = components["schemas"]["OwnModel"];
 type Input = components["schemas"]["OwnModelInput"];
 type Check = components["schemas"]["OwnModelCheck"];
 
-/** Each scene can set the initial model and what the next check will say. */
-export interface OwnModelScene {
+/** Each scene can set the initial model, what the next check will say, what he has to say and what he keeps. */
+export interface CatalystScene {
   model?: Own;
   result?: Check["result"];
   models?: string[];
   pass?: { profile: string; state: "organizing" | "reviewing" | "background_error"; reason?: string };
+  says?: Parameters<typeof catalystNotices>[0];
+  helpers?: Parameters<typeof catalystTeam>[0];
+  remembers?: Remembered;
 }
 
 /** sample — a talk that is there already (sampleTalk), Catalyst connected; without it the chats are empty. */
-export function chatHandlers(sample?: Talk, scene: OwnModelScene = {}) {
+export function chatHandlers(sample?: Talk, scene: CatalystScene = {}) {
   type Account = components["schemas"]["KeeperAccount"];
   const system = (active = true): Account => ({
     id: "system",
@@ -263,7 +267,7 @@ export function chatHandlers(sample?: Talk, scene: OwnModelScene = {}) {
     currency: "USD",
     order: ["claude-code", "codex", "opencode", "claude-api", "codex-api"],
     roles: {},
-    choices: {},
+    choices: helperChoices(),
     tariff: {
       version: "openai-standard-2026-12-21",
       checked: "2026-12-21",
@@ -273,7 +277,7 @@ export function chatHandlers(sample?: Talk, scene: OwnModelScene = {}) {
   };
   let usageErased = false;
   let offByHand = false;
-  const notices = catalystNotices();
+  const notices = catalystNotices(scene.says);
   const crystalPolicy: components["schemas"]["CatalystPolicy"] = {
     epoch: 0,
     version: 0,
@@ -458,6 +462,8 @@ export function chatHandlers(sample?: Talk, scene: OwnModelScene = {}) {
       }
       return HttpResponse.json(crystalPolicy);
     }),
+    ...catalystTeam(scene.helpers),
+    ...catalystMemory(scene.remembers),
     http.get("*/api/v1/catalyst/reports", () => HttpResponse.json({ reports: [] })),
     http.get("*/api/v1/catalyst/research/browser", () => HttpResponse.json(browserPolicy)),
     http.put("*/api/v1/catalyst/research/browser", async ({ request }) => {

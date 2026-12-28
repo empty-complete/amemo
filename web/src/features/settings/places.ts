@@ -92,11 +92,20 @@ export const PLACES: readonly Place[] = [
     id: "keeper",
     icon: "catalyst",
     title: "keeper.title",
-    needs: ["catalyst"],
+    needs: ["catalyst", "owner"],
     aliases: ["agents", "linking"],
     pages: [
-      { id: "crystals", title: "settings.s_storage", needs: ["owner"] },
-      { id: "team", title: "teamBuilder.title", needs: ["owner"] },
+      { id: "answers", title: "settings.keeper.answers" },
+      { id: "background", title: "settings.keeper.background" },
+      { id: "background/log", title: "settings.keeper.log" },
+      { id: "memory", title: "settings.keeper.memory" },
+      { id: "memory/notes", title: "settings.keeper.notes" },
+      { id: "memory/rules", title: "settings.keeper.rules" },
+      { id: "memory/agreed", title: "settings.keeper.agreed" },
+      { id: "usage", title: "settings.keeper.usage" },
+      { id: "usage/more", title: "settings.keeper.more" },
+      { id: "crystals", title: "settings.s_storage" },
+      { id: "team", title: "settings.keeper.team" },
     ],
   },
   {
@@ -113,9 +122,7 @@ export const PLACES: readonly Place[] = [
 
 /** A row an address names: its place opens and the row is scrolled into view. */
 const ANCHORS: Record<string, Spot> = {
-  "keeper/usage": { section: "keeper", anchor: "usage" },
   "keeper/accounts": { section: "keeper", anchor: "accounts" },
-  "keeper/background": { section: "keeper", anchor: "background" },
   updates: { section: "general", anchor: "version" },
   semantic: { section: "general", anchor: "search" },
 };
@@ -130,6 +137,9 @@ export const KIND_NEW = "new";
 export const kindPage = (code: string) => `${KIND}${code}`;
 /** The code in the address of a page of a kind; undefined — another page. */
 export const kindOf = (page?: string) => (page?.startsWith(KIND) ? page.slice(KIND.length) : undefined);
+
+/** «team/<id>»: the page of one helper of Catalyst; undefined — another page. */
+export const helperOf = (page?: string) => /^team\/([a-z][a-z0-9-]*)$/.exec(page ?? "")?.[1];
 
 /** What a place gets from the shell: its open page, the row to show, and the ways it may go. */
 export interface PageProps {
@@ -154,15 +164,19 @@ export function resolve(raw: string): Spot {
         return { section: place.id, page: page.id };
   }
   if (/^atoms\/kinds\/[a-z0-9_]+$/.test(raw)) return { section: "atoms", page: raw.slice("atoms/".length) };
+  const helper = raw.startsWith("keeper/") ? raw.slice("keeper/".length) : undefined;
+  if (helperOf(helper)) return { section: "keeper", page: helper };
   return raw.startsWith(teamOf("")) || raw.startsWith(refusedOf("")) ? { section: "storage" } : HOME;
 }
 
 const BY_ID = Object.fromEntries(PLACES.map((x) => [x.id, x])) as Record<SectionId, Place>;
 export const placeOf = (section: SectionId): Place => BY_ID[section];
-/** The page of a spot. That of a kind stands in no table: it has no title, its name is the name of the kind. */
+/** The page of a spot. That of a kind and that of a helper stand in no table: they have no title, the name of the kind
+ * and of the helper is their name. */
 export function pageOf(spot: Spot): (Omit<Page, "title"> & { title?: string }) | undefined {
   const code = kindOf(spot.page);
   if (spot.page && code) return { id: spot.page, needs: code === KIND_NEW ? ["kinds"] : [] };
+  if (spot.section === "keeper" && helperOf(spot.page)) return { id: `${spot.page}` };
   return placeOf(spot.section).pages.find((x) => x.id === spot.page);
 }
 
@@ -312,23 +326,59 @@ export const SETTINGS: readonly Setting[] = [
     id: "keeper",
     at: "keeper",
     words:
-      "провайдер модель усилие проверять другой моделью фоновая работа расходы память вопросы под ответом " +
-      "provider model effort check with another model background work costs memory follow-up questions",
+      "провайдер модель усилие аккаунт войти вход ключ api отвечает " +
+      "provider model effort account sign in key answered by",
   },
-  { id: "specialists", at: "keeper/team", words: "специалисты роли стиль specialists roles style git" },
+  {
+    id: "keeper-answers",
+    at: "keeper/answers",
+    words:
+      "длина язык стиль характер усилие вопросы под ответом дальше " +
+      "length language style effort follow-up questions next",
+  },
+  {
+    id: "keeper-background",
+    at: "keeper/background",
+    words:
+      "фоновая работа обход раз в день связи сравнивать проверять другой моделью сливать повторы карточки " +
+      "прибирать записи опечатки " +
+      "once a day pass links compare check with another model merge repeats cards tidy typos",
+  },
+  { id: "keeper-log", at: "keeper/background/log", words: "обходы история passes history" },
+  {
+    id: "keeper-memory",
+    at: "keeper/memory",
+    words: "запомнил правила договорились портрет заметки remembers rules agreed about you notes",
+  },
+  {
+    id: "keeper-usage",
+    at: "keeper/usage",
+    words: "лимит токены неделя статистика тратить меньше limit tokens week statistics costs spend less",
+  },
+  {
+    id: "keeper-spending",
+    at: "keeper/usage/more",
+    words: "ключ api провайдер порядок запасная запуски в сутки предел key provider order runs a day cap",
+  },
+  {
+    id: "specialists",
+    at: "keeper/team",
+    words: "команда специалисты роли сайты браузер team specialists roles sites browser",
+  },
   {
     id: "keeper-crystals",
     at: "keeper/crystals",
     words:
       "доступ к кристаллам права агента читать писать облачные " +
       "crystal access rights of the agent read write cloud",
-    needs: ["owner"],
   },
   {
     id: "usage",
-    at: "keeper",
-    label: "statusbar.polling",
-    words: "обновляется раз в 5 минут every 5 minutes",
+    at: "keeper/usage",
+    label: "settings.keeper.below",
+    words:
+      "расход лимитов в строке состояния обновляется раз в 5 минут " +
+      "usage limits in the status bar every 5 minutes",
   },
   { id: "language", at: "general", label: "settings.language", words: "русский english" },
   { id: "theme", at: "general", label: "settings.theme", words: "оформление appearance тёмная dark light" },

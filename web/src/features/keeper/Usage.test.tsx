@@ -1,0 +1,149 @@
+// «Расходы» of Catalyst: which part of the limit was his, what it went to, and how he is to spend.
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import { api } from "../../api/client";
+import type { components } from "../../api/schema";
+import { catalystUsage } from "../../mocks/catalystUsage";
+import { server } from "../../mocks/node";
+import { catalyst, catalystPage, rowOf, working } from "../../test/catalyst";
+import { choose, selectTrigger } from "../../test/select";
+import { usagePolling } from "../statusbar/limits";
+
+type Spent = components["schemas"]["CatalystUsage"];
+
+const press = (name: string | RegExp) => screen.findByRole("button", { name });
+const spent = (part: Partial<Spent>) =>
+  server.use(http.get("*/api/v1/catalyst/usage", () => HttpResponse.json({ ...catalystUsage(), ...part })));
+afterEach(() => usagePolling.set(true));
+
+test("a bar for each window with his part of it, and what the week went to", async () => {
+  catalyst();
+  await catalystPage("usage");
+  const week = await screen.findByRole("meter", { name: "Неделя" });
+  expect(week).toHaveAttribute("value", "33");
+  expect(week.getAttribute("aria-valuetext")).toMatch(/^33\s%, Каталист ≈ 4\s% лимита, сброс /);
+  expect(screen.getByRole("meter", { name: "Fable" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Лимит Claude" })).toBeInTheDocument();
+  // a look at the found links is a part of finding them, choosing whom to ask is a part of the answer
+  const table = await screen.findByRole("table");
+  const rows = within(table).getAllByRole("row").slice(1);
+  expect(rows.map((row) => row.textContent?.replace(/\s/g, " "))).toEqual([
+    "Поиск связейпригодилось 41 из 5046 %41 из 50",
+    "Ответы28 %",
+    "Сравнениепригодилось 63 из 6724 %63 из 67",
+    "Документы2 %",
+  ]);
+});
+
+test("nothing was read and nothing was done: both are said, no number is guessed", async () => {
+  catalyst();
+  spent({ runs: 0, tokens: 0, purposes: [], results: [], limits: [] });
+  server.use(http.get("*/api/v1/chat/usage", () => HttpResponse.json({ providers: [] })));
+  await catalystPage("usage");
+  expect(await screen.findByText("Лимит пока не прочитан")).toBeInTheDocument();
+  expect(await screen.findByText("Каталист ещё не работал")).toBeInTheDocument();
+  expect(screen.queryByRole("meter")).toBeNull();
+});
+
+test("a number older than a quarter of an hour says when it was read", async () => {
+  catalyst();
+  const read_at = "2026-12-04T09:30:00Z";
+  const limits = catalystUsage().limits.map((limit) => ({
+    ...limit,
+    read_at,
+    windows: limit.windows.map((w) => ({ ...w, read_at })),
+  }));
+  spent({ limits });
+  server.use(http.get("*/api/v1/chat/usage", () => HttpResponse.json({ providers: [] })));
+  await catalystPage("usage");
+  expect(await screen.findByText(/^прочитано 4 декабря/)).toBeInTheDocument();
+});
+
+test("how he spends: his part of the week, the limit below, and the offers", async () => {
+  const user = userEvent.setup();
+  const sent = catalyst();
+  const { go } = await catalystPage("usage");
+  await choose(user, "Каталисту в неделю", /^До 20\s%$/);
+  await waitFor(() => expect(selectTrigger("Каталисту в неделю")).toHaveTextContent("До 20 %"));
+  await choose(user, "Каталисту в неделю", "Без предела");
+  await user.click(await screen.findByRole("switch", { name: "Предлагать, как тратить меньше" }));
+  await waitFor(() => expect(sent).toHaveLength(3));
+  expect(sent.map(([, body]) => body)).toEqual([{ week_share: 20 }, { week_share: null }, { offers: false }]);
+  await user.click(screen.getByRole("switch", { name: "Показывать лимит внизу" }));
+  expect(await screen.findByText("Лимит не показан")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Показать" }));
+  await screen.findByRole("meter", { name: "Неделя" });
+  await user.click(await press("Подключения и траты"));
+  expect(go).toHaveBeenCalledWith("usage/more");
+});
+
+test("the background work that waits for its share says so beside the share", async () => {
+  const until = new Date();
+  until.setHours(23, 59, 0, 0);
+  working({ held: { reason: "week_share", until: until.toISOString() } });
+  catalyst();
+  await catalystPage("usage");
+  expect(await screen.findByText("Фоновая работа ждёт до 23:59")).toBeInTheDocument();
+});
+
+test("one offer: «Да» stays with the way back, and the question comes again after it", async () => {
+  const user = userEvent.setup();
+  const sent = catalyst({ says: ["links"] });
+  await catalystPage("usage");
+  const ask = await screen.findByText("Искать связи раз в неделю?");
+  expect(rowOf(ask)).toHaveTextContent("40 % расхода, а из 60 найденных пригодилось 2");
+  await user.click(within(rowOf(ask)).getByRole("button", { name: "Да" }));
+  expect(await screen.findByText("Связи ищу раз в неделю")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Как раньше" }));
+  expect(await screen.findByText("Искать связи раз в неделю?")).toBeInTheDocument();
+  expect(sent.map(([, body]) => body)).toEqual([{ answer: "yes" }, { answer: "back" }]);
+});
+
+test("the message about the new defaults is no offer: it is not here", async () => {
+  catalyst({ says: ["defaults"] });
+  await catalystPage("usage");
+  await screen.findByRole("table");
+  expect(screen.queryByText("Работаю в фоне раз в день")).toBeNull();
+});
+
+test("by a key: the tokens and the money of the week, and how much a day may take", async () => {
+  const user = userEvent.setup();
+  const sent = catalyst();
+  spent({ money: { micros: 2_400_000, partial: false, prices_of: "2026-12-21" } });
+  await api.POST("/chat/providers/{provider}/accounts", {
+    params: { path: { provider: "claude" } },
+    body: { label: "Рабочий", key: "sk-ant-test-key-1234" },
+  });
+  sent.length = 0;
+  await catalystPage("usage");
+  const row = rowOf(await screen.findByText("Ключ «Рабочий»"));
+  await waitFor(() => expect(row).toHaveTextContent("890 тыс. токенов · $2,40"));
+  expect(row).toHaveTextContent("По ценам от 21.12.2026.");
+  expect(screen.queryByRole("meter")).toBeNull();
+  expect(screen.queryByText("Каталисту в неделю")).toBeNull();
+  await choose(user, "Тратить по ключам в сутки", "До $2");
+  await waitFor(() => expect(sent).toEqual([["PUT /catalyst/settings", { cost: 200 }]]));
+});
+
+test("«Подключения и траты»: the order, the mode, and the numbers are erased after a question", async () => {
+  const user = userEvent.setup();
+  const sent = catalyst();
+  await catalystPage("usage/more");
+  await user.click(await press("Ниже: Claude по подписке"));
+  await waitFor(async () =>
+    expect(await press("Ниже: Claude по подписке")).toHaveAttribute("aria-disabled", "true"),
+  );
+  await choose(user, "Режим", "Экономный");
+  await user.click(await press("Стереть"));
+  const ask = within(await screen.findByRole("alertdialog", { name: "Стереть статистику?" }));
+  await user.click(ask.getByRole("button", { name: "Стереть" }));
+  expect(await screen.findByText("Статистика стёрта")).toBeInTheDocument();
+  expect(sent).toEqual([
+    ["PUT /catalyst/settings", { order: ["codex", "claude-code", "opencode", "claude-api", "codex-api"] }],
+    ["PUT /catalyst/settings", { mode: "economy" }],
+    ["DELETE /catalyst/usage", null],
+  ]);
+  // no key: there is nothing that is paid by the day
+  expect(screen.queryByText("Тратить по ключам в сутки")).toBeNull();
+});

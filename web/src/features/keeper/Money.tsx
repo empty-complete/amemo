@@ -1,0 +1,31 @@
+// «Тратить по ключам в сутки»: on «Расходы» of a person who works by a key, and among the connections.
+import { useTranslation } from "react-i18next";
+import { useDeed } from "./deed";
+import { OneOf } from "./parts";
+import { useSpending } from "./state";
+import { moneyText } from "./usage";
+
+/** Cents a day. */
+const SUMS = [100, 200, 500, 1000];
+
+export function Money() {
+  const { t, i18n } = useTranslation();
+  const { query, save } = useSpending();
+  const { faultOf, run } = useDeed();
+  const cost = save.isPending ? save.variables.cost : query.data?.cost;
+  const words = (cents: number) =>
+    cents
+      ? t("keeper.usage.money_to", { sum: moneyText(i18n.language, cents * 10_000) })
+      : t("keeper.usage.money_none");
+  // another sum was set before: it stays in the list until the person takes one of these
+  const other = cost === undefined || SUMS.includes(cost) ? [] : [cost];
+  return (
+    <OneOf
+      label={t("keeper.usage.money")}
+      value={cost === undefined ? undefined : String(cost)}
+      options={[...other, ...SUMS].map((cents) => [String(cents), words(cents)])}
+      fault={faultOf("money")}
+      set={(cents) => void run("money", () => save.mutateAsync({ cost: Number(cents) }))}
+    />
+  );
+}

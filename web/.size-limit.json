@@ -23,7 +23,10 @@
       "!python/amemo_web/dist/assets/DocxView-*.js",
       "!python/amemo_web/dist/assets/Settings*-*.js",
       "!python/amemo_web/dist/assets/KeeperSettings-*.js",
-      "!python/amemo_web/dist/assets/TeamBuilder-*.js",
+      "!python/amemo_web/dist/assets/keeper-texts-*.js",
+      "!python/amemo_web/dist/assets/Notice-*.js",
+      "!python/amemo_web/dist/assets/notices-*.js",
+      "!python/amemo_web/dist/assets/ProfileConsent-*.js",
       "!python/amemo_web/dist/assets/MigrationFlow-*.js",
       "!python/amemo_web/dist/assets/OntologyWizard-*.js",
       "!python/amemo_web/dist/assets/markdownRenderer-*.js",
@@ -125,15 +128,6 @@
       "python/amemo_web/dist/assets/DuplicatePairs-*.js"
     ],
     "limit": "32 kB",
-    "gzip": true
-  },
-  {
-    "name": "Лениво: конструктор команды Каталиста, настройки Git и переводы",
-    "path": [
-      "python/amemo_web/dist/assets/TeamBuilder-*.js",
-      "python/amemo_web/dist/assets/TeamBuilder-*.css"
-    ],
-    "limit": "14 kB",
     "gzip": true
   },
   {
@@ -263,9 +257,15 @@
     "gzip": true
   },
   {
-    "name": "Настройки Каталиста и переводы при открытии раздела",
-    "path": "python/amemo_web/dist/assets/KeeperSettings-*.js",
-    "limit": "22 kB",
+    "name": "Лениво: «Каталист» — все страницы настроек (вместе с помощниками, раньше отдельный кусок на 14 kB), его сообщение над разговором и слова на двух языках",
+    "path": [
+      "python/amemo_web/dist/assets/KeeperSettings-*.js",
+      "python/amemo_web/dist/assets/keeper-texts-*.js",
+      "python/amemo_web/dist/assets/Notice-*.js",
+      "python/amemo_web/dist/assets/notices-*.js",
+      "python/amemo_web/dist/assets/ProfileConsent-*.js"
+    ],
+    "limit": "36 kB",
     "gzip": true
   },
   {
@@ -344,7 +344,6 @@
       "python/amemo_web/dist/assets/*.css",
       "!python/amemo_web/dist/assets/katex-*.css",
       "!python/amemo_web/dist/assets/TeamDialogs-*.css",
-      "!python/amemo_web/dist/assets/TeamBuilder-*.css",
       "!python/amemo_web/dist/assets/TalkPanel-*.css",
       "!python/amemo_web/dist/assets/shell-demo-*.css",
       "!python/amemo_web/dist/assets/team-work-*.css",

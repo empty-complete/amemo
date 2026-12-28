@@ -1,4 +1,4 @@
-// One confirmation for a destructive action of the team section: it says what happens, once.
+// One question before an action that takes something away or costs something: it says what happens, once.
 import { Button } from "@heroui/react";
 import { type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -17,6 +17,7 @@ export function Confirm({
   run,
   children,
   ready = true,
+  calm,
 }: {
   title: string;
   text: string;
@@ -29,6 +30,8 @@ export function Confirm({
   run: () => Promise<unknown>;
   /** false — the action waits (fresh data for the dialog is on its way). */
   ready?: boolean;
+  /** Nothing goes for good: the confirm button is not red. */
+  calm?: boolean;
 }) {
   const { t } = useTranslation();
   const ids = useId();
@@ -69,7 +72,7 @@ export function Confirm({
         </Button>
         <Button
           size="sm"
-          variant="danger"
+          variant={calm ? "primary" : "danger"}
           isPending={busy || !ready}
           isDisabled={!ready}
           onPress={() => void go()}

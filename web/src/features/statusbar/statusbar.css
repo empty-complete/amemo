@@ -81,8 +81,7 @@
 .sbar[data-tiny] > .sbar__reserve {
   flex-basis: 7.875rem;
 }
-.sbar__provider,
-.usagefig__line {
+.sbar__provider {
   display: inline-flex;
   align-items: center;
   gap: calc(var(--s-xs) - var(--s-3xs));
@@ -202,8 +201,7 @@
 .sbar__item[data-tone="warn"],
 .small-trouble h3[data-tone="warn"] > svg,
 .sbar__provider [data-high],
-.small-limit__window [data-high],
-.usagefig[data-high] .usagefig__pct {
+.small-limit__window [data-high] {
   color: var(--warning);
 }
 .sbar[data-tiny] {
@@ -490,18 +488,4 @@
 }
 .small-sheet .small__buttons > button {
   width: 100%;
-}
-
-/* Цифра в строке аккаунта в настройках. */
-.usagefig {
-  display: inline-grid;
-  justify-items: end;
-  gap: var(--s-3xs);
-  color: var(--muted);
-  font-size: var(--t-meta);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.usagefig__pct {
-  color: var(--foreground);
 }
