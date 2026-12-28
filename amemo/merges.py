@@ -941,8 +941,9 @@ def undo(conn: psycopg.Connection, merge_id, *, agent: str) -> dict:
             if written.created:               # слова прежние, и автор, сверка цитат и ссылки у них прежние
                 credits.copy(conn, written.revision_id, source, restored=stood)
                 _quotes_follow(conn, written.revision_id, former, latest)
-                # что о тексте уже спрашивали до объединения, вернёт _reopen; спрошенное после него переходит
-                carried.questions(conn, a, latest, written.revision_id, since=since if stands else None,
+                # о прежнем тексте спросит _reopen, к нему переходит только спрошенное после объединения; когда в
+                # тексте есть и слова другой карточки или позднейшая правка, переходят все вопросы
+                carried.questions(conn, a, latest, written.revision_id, since=since if stood else None,
                                   skip=("source_changed",))
                 if review.refutations(conn, [latest]) and not review.refutations(conn, [written.revision_id]):
                     # пометка была о прежних словах: их сравнят заново, как в _follow

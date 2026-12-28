@@ -318,6 +318,22 @@ def test_marks_and_verdicts_follow_the_joined_text(kb, store, docs):
     assert f"atm:{b}" not in {q["record"] for q in duplicates.scan(kb)["queued"] if q["pair"] == f"atm:{a}"}
 
 
+def test_the_question_stays_with_the_words_another_card_holds(kb):
+    """The third card says a part of what the second one does, and only the second waited to be compared. Without the
+    second its words stay for the third, and the question about them stays too."""
+    a, b, c = (named(kb, "Лебедев Кирилл Николаевич", summary_plain={"ru": words}) for words in (
+        "Отвечает за мачту.", "Принимал датчики.\n\nПодписал акт.", "Принимал датчики."))
+    with kb.transaction():
+        review.insert_item(kb, "atom", b, head(kb, b)[0], "semantic", changeset_id=None, details={}, agent=MODEL,
+                           at=records._now())
+    first, _ = judged(kb, a, b), judged(kb, a, c)
+    merges.undo(kb, first["id"], agent=PERSON)
+    assert head(kb, a)[2]["summary_plain"]["ru"] == "Отвечает за мачту.\n\nПринимал датчики."
+    assert {record for record, in kb.execute(
+        "SELECT i.record_id FROM review_item i JOIN atom_current r ON r.id = i.atom_revision_id "
+        "WHERE i.state = 'queued' AND i.reason = 'semantic'")} == {a, b}
+
+
 @pytest.mark.parametrize("seen", [True, False])
 def test_a_link_of_a_person_goes_along_when_it_is_seen(kb, seen):
     a, b = (named(kb, "Лебедев Кирилл Николаевич") for _ in range(2))
