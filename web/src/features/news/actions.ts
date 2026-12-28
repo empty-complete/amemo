@@ -41,6 +41,22 @@ async function job(row: Need, action: "confirm" | "cancel" | "wait", signal: Abo
   );
 }
 
+const currentJob = async (row: Need, signal: AbortSignal) =>
+  data(await api.GET("/catalyst/jobs/{id}", { params: { path: { id: values(row, "paid").id } }, signal }));
+
+async function stop(row: Need, signal: AbortSignal) {
+  for (let attempt = 0; ; attempt++) {
+    const current = await currentJob(row, signal);
+    if (["completed", "partial", "failed", "cancelled"].includes(current.state)) return "finished";
+    try {
+      await job(row, "cancel", signal, current.version);
+      return "stopped";
+    } catch (e) {
+      if (attempt || !(e instanceof ApiError && e.code === "state_conflict")) throw e;
+    }
+  }
+}
+
 async function answer(row: Need, action: Action, signal: AbortSignal): Promise<Answer> {
   const key = row.key;
   const params = { path: { key } };
@@ -95,8 +111,8 @@ async function answer(row: Need, action: Action, signal: AbortSignal): Promise<A
         }
         break;
       case "paid": {
-        const receipt = await job(row, yes ? "confirm" : "wait", signal);
-        return { action, undo: yes ? "stop" : null, version: receipt.version };
+        await job(row, yes ? "confirm" : "wait", signal);
+        return { action, undo: yes ? "stop" : null };
       }
       case "login": {
         const client = values(row, "login").id;
@@ -133,8 +149,11 @@ async function back(row: Need, visit: Visit, signal: AbortSignal) {
   if (!a?.undo) return;
   if (a.undo === "later")
     await api.DELETE("/needs/{key}/later", { params: { path: { key: row.key } }, signal });
-  else if (a.undo === "stop") await job(row, "cancel", signal, a.version);
-  else if (a.undo === "grant" && a.grant) await revokeGrant(a.grant);
+  else if (a.undo === "stop") {
+    const action = await stop(row, signal);
+    if (!signal.aborted) visit.answer(row, { action });
+    return;
+  } else if (a.undo === "grant" && a.grant) await revokeGrant(a.grant);
   else if (a.undo === "parts") {
     for (const item of row.items) {
       if (visit.answers[item.key]?.together === row.key) await back(item, visit, signal);

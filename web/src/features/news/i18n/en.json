@@ -94,6 +94,8 @@
     "hold": "Wait",
     "go": "Continue",
     "goes": "Goes on",
+    "finished": "Finished",
+    "stopped": "Stopped",
     "stop": "Stop",
     "held": "Waiting",
     "until": "Waits until {{time}}",

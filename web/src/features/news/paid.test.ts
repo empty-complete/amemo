@@ -1,0 +1,43 @@
+import { QueryClient } from "@tanstack/react-query";
+import { HttpResponse, http } from "msw";
+import { problem } from "../../mocks/documents";
+import { needsMock } from "../../mocks/needs";
+import { server } from "../../mocks/node";
+import { decide } from "./actions";
+import { type Need, values } from "./kinds";
+import { Visit } from "./state";
+
+function paid() {
+  needsMock.show("paid");
+  const row = needsMock.rows[0] as Need;
+  const visit = new Visit();
+  const client = new QueryClient();
+  const act = (action: "right" | "left" | "undo") =>
+    decide(client, visit, row, action, new AbortController().signal);
+  return { act, row, visit, id: values(row, "paid").id };
+}
+
+test.each(["running", "completed"])("stop reads the job after it starts (%s)", async (state) => {
+  const { act, row, visit, id } = paid();
+  let version = 7;
+  const sent: number[] = [];
+  server.use(
+    http.get("*/api/v1/catalyst/jobs/:id", () =>
+      HttpResponse.json({ id, state, version, steps: [], proposal: null }),
+    ),
+    http.post("*/api/v1/catalyst/jobs/:id/actions", async ({ request }) => {
+      const body = (await request.json()) as { action: string; expected_version: number };
+      sent.push(body.expected_version);
+      if (body.action === "confirm") return HttpResponse.json({ id, state: "queued", version: 5 });
+      if (version === 7) {
+        version = 9;
+        return problem(409, "state_conflict");
+      }
+      return HttpResponse.json({ id, state: "cancelled", version: 10 });
+    }),
+  );
+  await act("right");
+  await act("undo");
+  expect(sent).toEqual(state === "running" ? [4, 7, 9] : [4]);
+  expect(visit.answers[row.key]).toEqual({ action: state === "running" ? "stopped" : "finished" });
+});

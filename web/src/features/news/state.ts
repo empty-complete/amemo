@@ -21,7 +21,6 @@ export type Answer = {
   together?: string;
   when?: string;
   grant?: string;
-  version?: number;
 };
 
 export const mark = (key: string) => key.replace(/\.[a-f0-9]{8}$/, "");
