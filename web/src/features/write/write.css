@@ -481,19 +481,19 @@ body:has(.talk) .undo-stack__talk {
   margin-top: var(--s-xs);
 }
 .rec[data-room="phone"] .tie {
-  width: 2.5rem;
-  height: 2.5rem;
+  width: 2.75rem;
+  height: 2.75rem;
 }
 .rec[data-room="phone"] .links[data-writing] .rowgrid__open {
   padding-inline-end: 2.75rem;
 }
 .rec[data-room="phone"] .rowgrid__row > .tie {
-  top: calc(50% - 1.25rem);
+  top: calc(50% - 1.375rem);
   right: 0;
 }
 /* the ✕ stands right after the words of its row */
 .rec[data-room="phone"] .links[data-writing] .facts__row--links > dd {
-  grid-template-columns: minmax(0, max-content) auto 2.5rem;
+  grid-template-columns: minmax(0, max-content) auto 2.75rem;
   justify-content: start;
   column-gap: var(--s-2xs);
 }
@@ -966,9 +966,6 @@ body:has(.talk) .undo-stack__talk {
   .field-row .crystal-target .crysel__btn {
     height: var(--field-button);
     padding-inline: var(--s-2xs);
-  }
-  .field-row .crystal-target .crysel__chev {
-    display: none;
   }
 }
 

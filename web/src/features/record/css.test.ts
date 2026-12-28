@@ -77,3 +77,10 @@ test("у ответа на голосовую правку две одинако
   expect(css).toContain(".voice > :is(.smallbtn, .pillbtn) {\n  height: 2rem;\n  padding-inline: var(--s-md);");
   expect(css).toContain(".voice-preview [data-at] {\n  outline: none;");
 });
+
+test("на телефоне видна стрелка кристалла, «Вернуть» высотой 44, без подсказки клавиш", () => {
+  const css = src("write/write.css");
+  expect(css).toContain('.rec[data-room="phone"] .tie {\n  width: 2.75rem;\n  height: 2.75rem;');
+  expect(css).not.toContain(".crystal-target .crysel__chev");
+  expect(src("record/Tools.tsx")).toContain('isDisabled={window.matchMedia?.("(pointer: coarse)").matches}');
+});

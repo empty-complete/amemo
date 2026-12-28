@@ -80,7 +80,7 @@ export function Tools({
   }
   if (finishing)
     return (
-      <Tip text={`${MOD}Enter`}>
+      <Tip text={`${MOD}Enter`} isDisabled={window.matchMedia?.("(pointer: coarse)").matches}>
         <Button className="pillbtn rec__done" onPress={onToggle}>
           {t("page.done")}
         </Button>
