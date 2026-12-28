@@ -161,7 +161,7 @@ export function ProjectsBlock({ of, readOnly }: { of?: string; readOnly?: boolea
       ) : null}
       {failure && <Fault role="alert">{errorText(failure, t("region.offline"))}</Fault>}
       {status && (
-        <Row label={status} long>
+        <Row label={<span role="status">{status}</span>} long>
           {trusted && (
             <Button size="sm" variant="ghost" onPress={() => act(trusted, "withdraw")}>
               {t("storage.undo")}

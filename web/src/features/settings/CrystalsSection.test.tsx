@@ -159,7 +159,8 @@ test("projects: only pending folders ask for trust on the list", async () => {
   await waitFor(() =>
     expect(decided).toEqual([{ root: "/home/ann/robot", crystal: WORK, decision: "trust" }]),
   );
-  expect(await screen.findByText("robot пишет в кристалл «Манипулятор»")).toBeInTheDocument();
+  const notice = await screen.findByText("robot пишет в кристалл «Манипулятор»");
+  expect(notice).toHaveAttribute("role", "status");
   await user.click(screen.getByRole("button", { name: "Вернуть" }));
   await waitFor(() => expect(decided.at(-1)).toMatchObject({ decision: "withdraw" }));
 });
@@ -202,13 +203,14 @@ test("projects: the person of the local service binds a folder, replaces another
   expect(db.projects[0]?.crystal).toBe(WORK);
   await user.click(within(form).getByRole("button", { name: "Писать сюда" }));
   await waitFor(() => expect(db.projects.map((p) => p.crystal_name)).toEqual(["Основной"]));
-  expect(await screen.findByText("Привязано к «Основной».")).toBeInTheDocument();
+  expect(await screen.findByText("Привязано к «Основной».")).toHaveAttribute("role", "status");
   const list = await screen.findByRole("list", { name: "Проекты" });
   const [row] = within(list).getAllByRole("listitem");
   await user.click(within(row as HTMLElement).getByRole("button", { name: "Отвязать" }));
   await waitFor(() => expect(db.projects).toEqual([]));
   const notice = await screen.findByText("robot отвязана");
   const result = within(notice.closest(".settings__row") as HTMLElement);
+  expect(result.getByRole("status")).toHaveTextContent("robot отвязана");
   await user.click(result.getByRole("button", { name: "Вернуть" }));
   await waitFor(() => expect(db.projects[0]?.crystal).toBe(MAIN_CRYSTAL));
 });

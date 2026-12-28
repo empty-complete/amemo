@@ -44,7 +44,7 @@ export function Row({
   children,
 }: {
   ref?: Ref<HTMLDivElement>;
-  label: string;
+  label: ReactNode;
   info?: ReactNode;
   tone?: InfoTone;
   /** Shortened when it has no room; the whole of it comes in the hint of the program. */
