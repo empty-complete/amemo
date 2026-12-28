@@ -90,11 +90,7 @@ function OneTab({ slim }: { slim: boolean }) {
   const count = all.length;
   return (
     <div className="bar__tabs" {...dragRegion}>
-      <TabList
-        className="bar__one"
-        label={count > 1 ? t("tabs.one_of", { name, n: count }) : name}
-        tip=""
-      >
+      <TabList className="bar__one" label={count > 1 ? t("tabs.one_of", { name, n: count }) : name} tip="">
         {!slim && tab && <Name tab={tab} />}
         {count > 1 && <small>{slim ? count : `· ${count}`}</small>}
         <Icon name="down" />
