@@ -14,7 +14,9 @@ test("the settings list the kinds by name; a kind opens in place, its number lea
   await atoms.getByRole("button", { name: /^Виды записей/ }).press("Enter");
   const list = settings.getByRole("list", { name: "Виды записей", exact: true });
   await expect(list.getByRole("button")).toHaveCount((await kindsOf(page, "&view=library")).length);
-  await expect(list.getByRole("button").first()).toHaveText("Заметка");
+  const names = await list.getByRole("button").allTextContents();
+  expect(names).toEqual([...names].sort(new Intl.Collator("ru").compare));
+  expect(names).toContain("Заметка");
   await page.screenshot({ path: testInfo.outputPath("ru-settings-kinds.png") });
 
   // by the keyboard into the page of a kind and back to its row

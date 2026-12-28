@@ -166,7 +166,7 @@ Each setting can be a key in `amemo.toml` or a variable. The variable is stronge
 | `tokens` | `AMEMO_TOKENS` | The tokens file of a shared service |
 | `allowed_hosts` | `AMEMO_ALLOWED_HOSTS` | Extra names the service answers to |
 | `ui_origins` | `AMEMO_UI_ORIGINS` | Extra pages allowed in `Origin` |
-| `cloud_port` | `AMEMO_CLOUD_PORT` | The port for cloud chats (service port + 1; `off` disables it) |
+| `cloud_port` | `AMEMO_CLOUD_PORT` | The port behind the address on the internet (service port + 1; `off` disables it) |
 | `agent` | `AMEMO_AGENT` | The person who writes from a terminal |
 | `model_agent` | `AMEMO_MODEL_AGENT` | The model name for clients that name none (`model:local`) |
 | — | `AMEMO_AS_MODEL` | Write as `model:NAME` (set by the installer for agents) |

@@ -18,7 +18,8 @@ function Toast(props: ComponentProps<"div">) {
 }
 
 /** «Записано: вопрос · Отменить» — одна строка на пакет, пока идёт окно отмены; не вышло — строка с причиной, без связи
- * с кнопкой «Повторить». */
+ * с кнопкой «Повторить». Строки лежат над окнами: data-react-aria-top-layer говорит React Aria, что они не часть
+ * страницы под окном, — их читают, нажимают и доходят до них клавишей Tab, а окно от этого не закрывается. */
 export function UndoToasts() {
   const { t } = useTranslation();
   const pending = usePending();
@@ -51,19 +52,28 @@ export function UndoToasts() {
     const key = (e: KeyboardEvent) => {
       if (e.key !== "Tab" || e.defaultPrevented || !button.current) return;
       const active = document.activeElement;
-      if (active?.closest('[role="dialog"], [role="menu"], [role="listbox"]')) return;
+      if (active?.closest('[role="menu"], [role="listbox"]')) return;
+      // a window keeps Tab for itself, so there it is caught on its way down; who fills in fields goes on to the next
+      const inside = !!active?.closest('[role="dialog"], [role="alertdialog"]');
+      if (inside !== (e.eventPhase === Event.CAPTURING_PHASE)) return;
+      if (inside && active?.matches("input, textarea, [contenteditable]")) return;
       if (active === button.current) {
         // Resume the normal Tab order where the person left it.
         from?.focus({ preventScroll: true });
-        document.removeEventListener("keydown", key);
+        free();
       } else if (!e.shiftKey && active instanceof HTMLElement) {
         e.preventDefault();
         from = active;
         button.current.focus();
       }
     };
+    const free = () => {
+      document.removeEventListener("keydown", key);
+      document.removeEventListener("keydown", key, true);
+    };
     document.addEventListener("keydown", key);
-    return () => document.removeEventListener("keydown", key);
+    document.addEventListener("keydown", key, true);
+    return free;
   }, [next]);
   const line = (p: Pending) => (
     <Toast key={p.id} className="undo">
@@ -76,7 +86,7 @@ export function UndoToasts() {
     </Toast>
   );
   return (
-    <div className="undo-stack" role="status" aria-live="polite" ref={stack}>
+    <div className="undo-stack" data-react-aria-top-layer="true" role="status" aria-live="polite" ref={stack}>
       {failures.map(({ id, text, go, calm, stays }) => (
         <Toast key={id} className={calm ? "undo" : "undo undo-failed"} role={calm ? undefined : "alert"}>
           <span>{text}</span>

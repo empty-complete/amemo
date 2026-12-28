@@ -1833,7 +1833,7 @@ paths:
     post:
       tags: [connections]
       operationId: finishConnectionWizard
-      summary: The connection wizard is done; it no longer opens by itself (person in the app)
+      summary: The apps step of the first launch is done; it no longer opens by itself (person in the app)
       requestBody:
         required: true
         content:
@@ -7902,7 +7902,7 @@ paths:
     post:
       tags: [cloud]
       operationId: openCloudConnectWindow
-      summary: "«Connect a chat»: for 10 minutes a chat's sign-in reaches the waiting list; the first approval closes the window. Outside it the sign-in page tells the person to start the sign-in in amemo, Settings → Apps. Only the person"
+      summary: "The person went to connect a site: for 10 minutes its sign-in reaches the waiting list; the first approval ends them. At other times the sign-in page tells the person to start the sign-in in amemo, Settings → Apps. Only the person"
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CloudAccess" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -7987,7 +7987,22 @@ paths:
                 required: [grants, restored]
                 properties:
                   grants: { type: array, items: { $ref: "#/components/schemas/CloudGrant" } }
-                  restored: { type: array, items: { $ref: "#/components/schemas/CloudGrant" } }
+                  restored:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: "#/components/schemas/CloudGrant"
+                        - type: object
+                          required: [rights]
+                          properties:
+                            rights:
+                              type: object
+                              description: "What it was allowed: GET /rights says nothing of an access that is switched off"
+                              required: [own, cloud, crystals]
+                              properties:
+                                own: { $ref: "#/components/schemas/CatalystPolicyMode" }
+                                cloud: { $ref: "#/components/schemas/CatalystPolicyMode" }
+                                crystals: { type: object, additionalProperties: { $ref: "#/components/schemas/CatalystPolicyMode" }, description: "The right in each crystal id; one that is not named was closed" }
         default: { $ref: "#/components/responses/Problem" }
 
   /cloud-access/grants/{id}:
@@ -9968,7 +9983,7 @@ components:
         action_url: { type: [string, "null"], description: "A page to open in the browser (needs_sign_in, needs_approval)" }
         detail: { type: [string, "null"], description: "error or off: why, in one phrase. starting, needs_sign_in, needs_approval: what holds the wait, if it is known. on: a neutral note (the address could not be checked from this computer); the helper's ready decides on" }
         grants: { type: integer, description: "Apps that signed in and have access; access keys are not counted" }
-        window_until: { type: [string, "null"], format: date-time, description: "The «Connect a chat» window is open until then; null — closed" }
+        window_until: { type: [string, "null"], format: date-time, description: "The sign-in of a site is waited for until then; null — it is not" }
         one_button: { type: boolean, description: "This installation has the public address helper: start gives an address with no setup" }
         own_address: { type: boolean, description: "address is the person's own (their tunnel), not one the helper gave" }
         cloud_port: { type: [integer, "null"], description: "The cloud port on 127.0.0.1 that the tunnel must lead to (AMEMO_CLOUD_PORT); null — not listened" }
@@ -10487,7 +10502,7 @@ components:
         amemo_version: { type: string }
         plugin_api: { type: integer }
         min_plugin_api: { type: integer }
-        wizard_due: { type: boolean, description: "the connection wizard opens by itself: first run, or once after an update that brought it" }
+        wizard_due: { type: boolean, description: "the apps step of the first launch opens by itself: first run, or once after an update that brought it" }
         checked_at: { type: string }
         programs: { type: array, items: { $ref: "#/components/schemas/ConnectionRow" } }
         families: { type: array, items: { $ref: "#/components/schemas/ConnectionFamily" }, description: "The page «Приложения»: places grouped by family, only what is found; a family without places is left out" }

@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
+import appScenes from "./app-scenes.mjs";
 import { asPage } from "./as-page.mjs";
 import crystalScenes, { storage as crystalStorage } from "./crystal-scenes.mjs";
 import findScenes from "./find-scenes.mjs";
@@ -69,7 +70,7 @@ for (const feature of [
   "documents",
   "versions",
   "live",
-  "cloud",
+  "connections",
   "rights",
   "find",
   "kinds",
@@ -227,7 +228,7 @@ async function open(page, path, settle = 1200) {
   await idle(page);
   await page.waitForTimeout(settle);
   if (await firstCard(page)) await page.waitForTimeout(settle);
-  await skipWizard(page);
+  await skipApps(page);
 }
 
 /** The addresses that want the door, as DOORS of src/api/client.ts. */
@@ -282,24 +283,15 @@ async function firstCard(page, shoot = false) {
   return true;
 }
 
-/** The connection wizard opens by itself on a fresh service: scene 00 shoots it; any scene that still meets it
- * skips every step, which never changes the runner's programs. */
-async function skipWizard(page, shots = null) {
-  const wizard = page.getByRole("dialog", { name: t("connections.wizard.title") });
-  if (!(await wizard.isVisible().catch(() => false))) return false;
-  for (let step = 1; step <= 4; step++) {
-    await page.waitForTimeout(500);
-    if (shots) await shot(page, `${shots}-${step}`);
-    for (const name of ["connections.wizard.skip", "connections.wizard.next", "connections.wizard.close"]) {
-      const button = wizard.getByRole("button", { name: t(name), exact: true });
-      if (await button.isVisible().catch(() => false)) {
-        await button.click();
-        break;
-      }
-    }
-    if (!(await wizard.isVisible().catch(() => false))) return true;
-  }
-  throw new Error("the connection wizard did not close");
+/** «Где пользоваться amemo» opens by itself on a fresh service: scene 00 shoots it. Any scene that still meets it
+ * leaves it for later, which never changes the programs of the runner. */
+async function skipApps(page, scene = null) {
+  const step = page.getByRole("dialog", { name: t("apps.first.title"), exact: true });
+  if (!(await step.isVisible().catch(() => false))) return false;
+  if (scene) await shot(page, scene);
+  await step.locator(".modal__foot button").click();
+  await step.waitFor({ state: "detached" });
+  return true;
 }
 
 const anchor = (b, p) =>
@@ -1644,297 +1636,6 @@ async function openCrystalMenu(page) {
   return trigger;
 }
 
-/** «Подключения» на образце: строка в каждом состоянии (CI-машина ничего не находит, поэтому строки — подмена
- * GET /connections по контракту Connections). due — мастер открывается сам. */
-function connectionRows() {
-  const base = {
-    problems: [],
-    detail: null,
-    plugin_version: null,
-    plugin_api: null,
-    amemo_version: "0.1.0a19",
-    last_seen: null,
-    actions: [],
-    reason: null,
-    way: null,
-    conflict: null,
-    paste: null,
-    write: null,
-  };
-  const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
-  return [
-    {
-      ...base,
-      id: "claude-code",
-      name: "Claude Code",
-      kind: "agent",
-      installed: true,
-      state: "connected",
-      way: "plugin",
-      plugin_version: "0.1.0a19",
-      plugin_api: 2,
-      last_seen: ago(12),
-      actions: ["check", "disconnect"],
-    },
-    {
-      ...base,
-      id: "cursor",
-      name: "Cursor",
-      kind: "agent",
-      installed: true,
-      state: "not_connected",
-      actions: ["connect"],
-    },
-    {
-      ...base,
-      id: "codex",
-      name: "Codex",
-      kind: "agent",
-      installed: true,
-      state: "broken",
-      way: "command",
-      problems: ["two_servers"],
-      actions: ["fix"],
-      detail: "config.toml: the table mcp_servers.amemo is defined twice (line 41)",
-      conflict: {
-        theirs: '[mcp_servers.amemo]\ncommand = "C:\\\\Tools\\\\amemo\\\\amemo.exe"\nargs = ["mcp"]',
-        ours: '[mcp_servers.amemo]\ncommand = "amemo"\nargs = ["mcp", "--agent", "model:codex"]',
-        hash: "sha256:shown",
-      },
-    },
-    {
-      ...base,
-      id: "claude-desktop",
-      name: "Claude Desktop",
-      kind: "agent",
-      installed: true,
-      state: "never_called",
-      way: "command",
-      actions: ["check"],
-    },
-    { ...base, id: "gemini", name: "Gemini CLI", kind: "agent", installed: false, state: "not_installed" },
-    {
-      ...base,
-      id: "kimi",
-      name: "Kimi Code",
-      kind: "agent",
-      installed: true,
-      state: "manual_entry",
-      detail: "mcp.json: the file has comments — amemo does not edit it; add the amemo entry by hand",
-      paste:
-        '"amemo": {\n  "url": "http://127.0.0.1:8767/mcp",\n  "headers": {\n    "X-Amemo-Agent": "model:kimi"\n  }\n}',
-    },
-    { ...base, id: "opencode", name: "OpenCode", kind: "agent", installed: false, state: "not_installed" },
-    {
-      ...base,
-      id: "chatgpt",
-      name: "ChatGPT",
-      kind: "cloud",
-      installed: true,
-      state: "unavailable",
-      reason: "needs_cloud",
-    },
-    {
-      ...base,
-      id: "claude-web",
-      name: "Claude (claude.ai)",
-      kind: "cloud",
-      installed: true,
-      state: "unavailable",
-      reason: "needs_cloud",
-    },
-  ];
-}
-
-// as the service (connections.with_cloud): the cloud chat rows follow cloud access — off: «needs cloud»; not ready: the
-// address waits; on: not connected until a grant for that chat's host exists, then connected with its right and last use
-const CLOUD_HOSTS = {
-  chatgpt: ["chatgpt.com", "openai.com"],
-  "claude-web": ["claude.ai", "claude.com"],
-};
-function withCloud(programs, cloud, grants) {
-  if (!cloud?.enabled) return programs;
-  return programs.map((p) => {
-    const hosts = CLOUD_HOSTS[p.id];
-    if (!hosts) return p;
-    if (cloud.state !== "on") return { ...p, reason: "address_wait" };
-    const mine = grants.filter((g) => hosts.some((h) => g.host === h || g.host.endsWith(`.${h}`)));
-    const used = mine
-      .map((g) => g.last_used_at)
-      .filter(Boolean)
-      .sort();
-    return {
-      ...p,
-      state: mine.length ? "connected" : "not_connected",
-      reason: null,
-      way: "address",
-      last_seen: used.at(-1) ?? null,
-      write: mine.length ? mine.some((g) => g.write) : null,
-    };
-  });
-}
-
-// as the service (amemo/agents/families.py): places grouped by family, only what is found; two WSL distributions —
-// Claude Code called from «work» and timed out during connection in «Debian»
-const FAMILIES = [
-  ["claude", ["claude-code", "claude-desktop", "claude-web"]],
-  ["chatgpt", ["codex", "chatgpt"]],
-  ["others", ["cursor", "vscode", "opencode", "gemini", "kimi"]],
-];
-const PLACE = {
-  program: null,
-  kind: "local",
-  where: null,
-  outside: false,
-  does: "settings",
-  action: null,
-  menu: [],
-  reason: null,
-  detail: null,
-  last_seen: null,
-  write: null,
-  grants: [],
-  conflict: null,
-  step: null,
-  note: null,
-};
-function placeOf(r) {
-  const at = { ...PLACE, id: r.id, program: r.id, name: r.name, last_seen: r.last_seen };
-  if (r.id === "claude-code") Object.assign(at, { does: "plugin", where: "Windows" });
-  if (r.kind === "cloud") {
-    Object.assign(at, { kind: "site", outside: true, does: "address", write: r.write });
-    if (r.state === "connected")
-      return { ...at, state: r.last_seen ? "connected" : "waiting", menu: ["crystals", "disconnect"] };
-    if (r.reason === "address_wait") return { ...at, state: "connecting", reason: r.reason };
-    return { ...at, state: "not_connected", action: "connect" };
-  }
-  if (r.conflict)
-    return { ...at, state: "choose", action: "choose", reason: "two_servers", conflict: r.conflict };
-  if (r.state === "manual_entry") {
-    const step = { kind: "paste", text: r.paste, file: "C:\\Users\\me\\.kimi-code\\mcp.json" };
-    return { ...at, state: "step", action: "show", reason: "by_hand", step };
-  }
-  if (r.state === "not_connected") return { ...at, state: "not_connected", action: "connect" };
-  const menu = ["check", "crystals", "disconnect"].filter((x) => x === "crystals" || r.actions.includes(x));
-  if (r.state === "old_version" && r.way === "upload")
-    return { ...at, state: "failed", reason: "old_plugin", menu };
-  return { ...at, state: r.state === "connected" || r.last_seen ? "connected" : "waiting", menu };
-}
-function wslPlaces() {
-  const at = { ...PLACE, program: "claude-code", kind: "wsl", name: "Claude Code" };
-  const exe = "C:\\Program Files\\amemo\\amemo.exe";
-  const run = `"$(wslpath '${exe}')" mcp --agent model:claude-code --place wsl:Debian`;
-  const text = `claude mcp add --transport stdio --scope user amemo -- ${run}`;
-  const step = { kind: "command", text, file: null };
-  const left = { state: "step", action: "show", menu: ["look"], does: "command", step, reason: "timeout" };
-  const called = { state: "connected", last_seen: new Date(Date.now() - 60 * 60_000).toISOString() };
-  return [
-    { ...at, id: "claude-code@wsl:Debian", where: "Debian", ...left, detail: "WSL timed out" },
-    { ...at, id: "claude-code@wsl:work", where: "work", ...called, menu: ["look", "crystals", "disconnect"] },
-  ];
-}
-function familiesOf(programs) {
-  const found = programs.filter((p) => p.installed);
-  const places = (id) => [
-    ...found.filter((p) => p.id === id).map(placeOf),
-    ...(id === "claude-code" && found.some((p) => p.id === id) ? wslPlaces() : []),
-  ];
-  return FAMILIES.map(([id, ids]) => ({ id, places: ids.flatMap(places) }))
-    .filter((f) => f.places.length > 0)
-    .map((f) => ({
-      ...f,
-      connected: f.places.filter((p) => p.state === "connected").length,
-      total: f.places.length,
-    }));
-}
-
-async function connectionMocks(
-  page,
-  { due = false, programs = connectionRows(), cloud = null, grants = [] } = {},
-) {
-  const json = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
-  const state = { programs, due, cloud, grants };
-  const summary = () => {
-    const rows = withCloud(state.programs, state.cloud, state.grants);
-    const families = familiesOf(rows);
-    return {
-      amemo_version: "0.1.0a19",
-      plugin_api: 2,
-      min_plugin_api: 2,
-      wizard_due: state.due,
-      autostart: false,
-      checked_at: new Date().toISOString(),
-      programs: rows,
-      families,
-      connect_all: families.flatMap((f) =>
-        f.places
-          .filter((p) => (p.kind === "local" && p.action === "connect") || (p.kind === "wsl" && p.step))
-          .map((p) => p.id),
-      ),
-    };
-  };
-  await page.route(
-    (url) => url.pathname.endsWith("/api/v1/connections"),
-    (route) => route.fulfill(json(summary())),
-  );
-  await page.route(
-    (url) => url.pathname.endsWith("/api/v1/connections/connect"),
-    (route) => {
-      const results = state.programs
-        // as the service does: only rows with something a press can do (connect, fix)
-        .filter(
-          (r) =>
-            r.kind === "agent" &&
-            r.installed &&
-            !r.conflict &&
-            r.actions.some((a) => a === "connect" || a === "fix"),
-        )
-        .map((r) => ({
-          program: r.id,
-          ok: true,
-          changed: true,
-          left: null,
-          error: null,
-          notes: [],
-          code: null,
-          command: null,
-        }));
-      state.programs = state.programs.map((r) =>
-        results.some((x) => x.program === r.id)
-          ? { ...r, state: "never_called", problems: [], detail: null, actions: ["check"] }
-          : r,
-      );
-      return route.fulfill(json({ results, ...summary() }));
-    },
-  );
-  await page.route(
-    (url) => url.pathname.endsWith("/api/v1/connections/wizard"),
-    (route) => {
-      state.due = false;
-      return route.fulfill(json({ wizard_due: false }));
-    },
-  );
-  // доступ из облака (ветка feat/cloud-access): null — 404, шага нет
-  await page.route(
-    (url) => url.pathname.endsWith("/api/v1/cloud-access"),
-    (route) => (state.cloud ? route.fulfill(json(state.cloud)) : route.fulfill({ status: 404, body: "" })),
-  );
-  await page.route(
-    (url) => url.pathname.endsWith("/api/v1/cloud-access/start"),
-    (route) => {
-      state.cloud = {
-        ...state.cloud,
-        enabled: true,
-        state: "needs_sign_in",
-        action_url: "https://login.tailscale.com/a/example",
-        detail: null,
-      };
-      return route.fulfill(json(state.cloud));
-    },
-  );
-  return state;
-}
-
 // --- versions of one record (part 5): the service of the sample does not serve them yet (501), so every route of
 // the contract is answered here for one record; the graph, the strip state and failures are chosen per scene ---
 const VREV = (n) => `0193b7c2-0000-7000-8000-0000000f${n.toString(16).padStart(4, "0")}`;
@@ -2367,312 +2068,17 @@ const oneText = () => ({
 const VOICE = { silent: "0", quiet: "0.3", loud: "0.85" };
 const scenes = {
   // 00. первый запуск на свежей службе CI: «Ваша Pass Card» до подписи и после (имя и ключ образца — отсюда), потом
-  // мастер подключения: программ нет, доступа из облака нет — он не открывается сам
-  async "00-connection-wizard-quiet"(page) {
+  // «Где пользоваться amemo» с тем, что есть на машине CI; закрыт, шаг больше не открывается сам. Его состояния —
+  // в app-scenes.mjs
+  async "00-first-launch"(page) {
     await page.goto(`${base}/ui/`);
     await page.locator(".shell").waitFor();
     await idle(page);
     await page.waitForTimeout(1500);
     const asked = await firstCard(page, true);
     await page.waitForTimeout(3000);
-    const opened = await page.getByRole("dialog", { name: t("connections.wizard.title") }).count();
-    await shot(page, "00-connection-wizard-quiet", { cardAsked: asked, wizardOpened: opened > 0 });
-    if (opened) await skipWizard(page);
-  },
-  // 39. «Приложения»: строки в каждом состоянии, не найденные раскрыты
-  async "39-connections"(page) {
-    await connectionMocks(page);
-    await openPlace(page, "apps");
-    await page.getByRole("button", { name: t("connections.connect_all") }).waitFor();
-    await page.getByRole("button", { name: /Не найдены/ }).click();
-    await page.waitForTimeout(600);
-    await shot(page, "39-connections");
-    await page.locator(".setview__body").evaluate((el) => {
-      el.scrollTop = el.scrollHeight;
-    });
-    await page.waitForTimeout(400);
-    await shot(page, "39-connections-end");
-    // «Отключить» from the row menu asks first: the row of a connected program has the menu, the dialog says
-    // that only amemo's own entries go and the file copy stays
-    const more = page.getByRole("button", { name: `${t("record.more")}: Claude Code` });
-    await more.scrollIntoViewIfNeeded();
-    await more.click();
-    await page.getByRole("menuitem", { name: t("connections.disconnect.menu") }).click();
-    const leave = page.getByRole("dialog", {
-      name: t("connections.disconnect.title").replace("{{name}}", "Claude Code"),
-    });
-    await leave.waitFor();
-    await page.waitForTimeout(400);
-    await shot(page, "39-connections-disconnect");
-    await leave.getByRole("button", { name: t("connections.disconnect.cancel") }).click();
-    await leave.waitFor({ state: "detached" });
-  },
-  // 39. мастер: найденные программы → облако «выключено» → «войдите в браузере» → «разрешите» → адрес готов и
-  // «Подключить чат» → итог «облачным чатам открыт доступ»
-  async "39-connection-wizard"(page) {
-    const state = await connectionMocks(page, {
-      due: true,
-      cloud: {
-        enabled: false,
-        state: "off",
-        address: null,
-        connector_url: null,
-        action_url: null,
-        detail: null,
-        grants: 0,
-        window_until: null,
-        one_button: true,
-        own_address: false,
-        cloud_port: 8768,
-      },
-    });
-    await page.goto(`${base}/ui/`);
-    await page.locator(".shell").waitFor();
-    const wizard = page.getByRole("dialog", { name: t("connections.wizard.title") });
-    await wizard.waitFor();
-    await page.waitForTimeout(500);
-    await shot(page, "39-connection-wizard-1-programs");
-    await wizard.getByRole("button", { name: t("connections.wizard.accept"), exact: true }).click();
-    await wizard.getByText(t("connections.wizard.cloud")).waitFor();
-    await page.waitForTimeout(400);
-    await shot(page, "39-connection-wizard-2-cloud-off");
-    await wizard.getByRole("button", { name: t("connections.wizard.accept"), exact: true }).click();
-    await wizard.getByText(t("connections.wizard.cloud_needs_sign_in")).waitFor();
-    await page.waitForTimeout(400);
-    await shot(page, "39-connection-wizard-3-cloud-sign-in");
-    state.cloud = {
-      ...state.cloud,
-      state: "needs_approval",
-      action_url: "https://login.tailscale.com/f/funnel",
-    };
-    await wizard.getByText(t("connections.wizard.cloud_needs_approval")).waitFor();
-    await page.waitForTimeout(400);
-    await shot(page, "39-connection-wizard-4-cloud-approve");
-    state.cloud = {
-      ...state.cloud,
-      detail: "the permission has not reached this computer: the Tailscale policy may not cover it",
-    };
-    await wizard.getByRole("button", { name: t("cloud.policy"), exact: true }).waitFor();
-    await page.waitForTimeout(400);
-    await shot(page, "39-connection-wizard-4-not-covered");
-    const ready = "https://amemo.tail0c0ffee.ts.net";
-    state.cloud = {
-      ...state.cloud,
-      state: "on",
-      action_url: null,
-      detail: null,
-      address: ready,
-      connector_url: `${ready}/mcp`,
-    };
-    await wizard.getByText(t("connections.wizard.cloud_on")).waitFor();
-    await page.waitForTimeout(400);
-    await shot(page, "39-connection-wizard-5-cloud-ready");
-    await wizard.getByRole("button", { name: t("connections.wizard.next"), exact: true }).click();
-    await wizard.getByRole("button", { name: t("connections.wizard.close"), exact: true }).waitFor();
-    await page.waitForTimeout(400);
-    await shot(page, "39-connection-wizard-6-summary");
-    await wizard.getByRole("button", { name: t("connections.wizard.close"), exact: true }).click();
-    await wizard.waitFor({ state: "detached" });
-  },
-  // 40. «Подключения», доступ включён: первым — «Claude просит доступ»; блок «Облачные чаты» с приложением, которое
-  // видит не всё и только читает; окно «Доступ для Claude» с правами до нажатия; затем код для страницы входа
-  async "40-connections-cloud"(page) {
-    const soon = new Date(Date.now() + 8 * 60_000).toISOString();
-    const now = new Date().toISOString();
-    const main = "01900000-0000-7000-8000-0000000000aa";
-    await connectionMocks(page, {
-      cloud: {
-        enabled: true,
-        state: "on",
-        address: "https://amemo.example.ts.net",
-        connector_url: "https://amemo.example.ts.net/mcp",
-        action_url: null,
-        detail: null,
-        grants: 1,
-        window_until: soon,
-        one_button: true,
-        own_address: false,
-        cloud_port: 8768,
-      },
-      grants: [{ host: "chatgpt.com", write: false, last_used_at: now }],
-    });
-    await page.route(
-      (url) => url.pathname.endsWith("/api/v1/cloud-access/requests"),
-      (route) =>
-        json(route, {
-          requests: [
-            {
-              id: "01900000-0000-7000-8000-0000000000bb",
-              redirect_host: "claude.ai",
-              client_name: "Claude",
-              known: true,
-              name_unverified: false,
-              client_host: null,
-              created_at: now,
-              expires_at: soon,
-              age_seconds: 20,
-              approved: false,
-            },
-          ],
-          rights: rightsPage(SOME_CRYSTALS, "grant:new"),
-        }),
-    );
-    await page.route(
-      (url) => url.pathname.endsWith("/api/v1/cloud-access/grants"),
-      (route) =>
-        json(route, {
-          grants: [
-            {
-              id: "01900000-0000-7000-8000-0000000000dd",
-              kind: "sign_in",
-              client_name: "ChatGPT",
-              redirect_host: "chatgpt.com",
-              known: true,
-              name_unverified: false,
-              agent: "model:cloud-chatgpt.com-00dd",
-              write: false,
-              crystals: [main],
-              key_tail: null,
-              outside: true,
-              outdated: false,
-              created_at: now,
-              last_used_at: now,
-            },
-          ],
-          restored: [],
-        }),
-    );
-    await page.route(
-      (url) => url.pathname.includes("/api/v1/cloud-access/requests/"),
-      (route) =>
-        json(route, {
-          id: "01900000-0000-7000-8000-0000000000bb",
-          decision: "approved",
-          confirm: "K7M-2QX",
-          scope: "amemo.read amemo.write",
-          crystals: [main, "01900000-0000-7000-8000-0000000000cc"],
-        }),
-    );
-    await fakeAgents(page);
-    await openPlace(page, "apps");
-    const ask = page.locator(".cloud-asks");
-    const look = ask.getByRole("button", { name: `${t("cloud.look")}: Claude`, exact: true });
-    await look.waitFor();
-    await page.waitForTimeout(500);
-    await shot(page, "40-connections-cloud-ask");
-    const block = page.locator(".cloud-set");
-    await block.waitFor();
-    await block.scrollIntoViewIfNeeded();
-    await page.waitForTimeout(500);
-    await shot(page, "40-connections-cloud");
-    await look.click();
-    const dialog = page.getByRole("dialog", { name: t("cloud.access_for", { name: "Claude" }), exact: true });
-    await dialog.waitFor();
-    await page.waitForTimeout(400);
-    await shot(page, "40-connections-cloud-window", { dialog: await box(dialog) });
-    await dialog.getByRole("button", { name: t("cloud.allow"), exact: true }).click();
-    await ask.getByText(t("cloud.never_share")).waitFor();
-    await ask.scrollIntoViewIfNeeded();
-    await page.waitForTimeout(400);
-    await shot(page, "40-connections-cloud-code");
-  },
-  // 50. «Облачные чаты» по шагам одной кнопки: выключено (одна кнопка и фраза о Tailscale) → получаем адрес → вход
-  // → разрешение → проверка из интернета → готово (адрес, «Подключить чат», адрес) →
-  // отказ одной фразой → без помощника: «Свой адрес» раскрыт → разрешение не дошло до этого компьютера
-  async "50-cloud-one-button"(page) {
-    const off = {
-      enabled: false,
-      state: "off",
-      address: null,
-      connector_url: null,
-      action_url: null,
-      detail: null,
-      grants: 0,
-      window_until: null,
-      one_button: true,
-      own_address: false,
-      cloud_port: 8768,
-    };
-    const ready = "https://amemo.tail0c0ffee.ts.net";
-    const steps = [
-      ["1-off", off],
-      ["2-starting", { ...off, enabled: true, state: "starting" }],
-      [
-        "3-sign-in",
-        {
-          ...off,
-          enabled: true,
-          state: "needs_sign_in",
-          action_url: "https://login.tailscale.com/a/example",
-        },
-      ],
-      [
-        "4-approve",
-        {
-          ...off,
-          enabled: true,
-          state: "needs_approval",
-          action_url: "https://login.tailscale.com/f/funnel",
-        },
-      ],
-      [
-        "5-checking",
-        {
-          ...off,
-          enabled: true,
-          state: "starting",
-          address: ready,
-          connector_url: `${ready}/mcp`,
-          detail: "checking the address from the internet",
-        },
-      ],
-      ["6-on", { ...off, enabled: true, state: "on", address: ready, connector_url: `${ready}/mcp` }],
-      [
-        "7-failed",
-        { ...off, detail: "this tailnet does not allow public addresses: its admin must turn on Funnel" },
-      ],
-      ["8-no-helper", { ...off, one_button: false }],
-      [
-        "10-on-error",
-        {
-          ...off,
-          enabled: true,
-          state: "error",
-          address: ready,
-          connector_url: `${ready}/mcp`,
-          detail: "the public address stopped working: amemo is trying again",
-        },
-      ],
-      [
-        "11-own-address-saved",
-        {
-          ...off,
-          address: "https://amemo.example.org",
-          connector_url: "https://amemo.example.org/mcp",
-          own_address: true,
-        },
-      ],
-      [
-        "13-not-covered",
-        {
-          ...off,
-          enabled: true,
-          state: "needs_approval",
-          action_url: "https://login.tailscale.com/f/funnel",
-          detail: "the permission has not reached this computer: the Tailscale policy may not cover it",
-        },
-      ],
-    ];
-    const state = await connectionMocks(page, { cloud: off });
-    for (const [name, cloud] of steps) {
-      state.cloud = cloud;
-      await openPlace(page, "apps");
-      const block = page.locator(".cloud-set");
-      await block.waitFor();
-      await block.scrollIntoViewIfNeeded();
-      await page.waitForTimeout(400);
-      await shot(page, `50-cloud-${name}`);
-    }
+    const opened = await skipApps(page, "00-first-apps");
+    await shot(page, "00-first-launch", { cardAsked: asked, appsOpened: opened });
   },
   // 1. главная — пустое поле записи
   async "01-capture-empty"(page) {
@@ -6633,8 +6039,8 @@ const scenes = {
     await shot(page, "118-owner-signs-elsewhere");
   },
   // 119–121. Права агентов (a20): «Каталист › Кристаллы» с исключениями, открытое меню выбранного кристалла, «Вернуть»
-  // в строке ушедшего к своей группе, строка памяти, которой некуда писать; окно прав программы и окно «Агенты»
-  // кристалла; сорок кристаллов с поиском; сообщение обновления в «Новом»
+  // над окном, когда он ушёл к своей группе, строка памяти, которой некуда писать; окно «Агенты» кристалла;
+  // сорок кристаллов с поиском; сообщение обновления в «Новом». Окно прав программы — в app-scenes.mjs
   async "119-rights-crystals"(page) {
     await fakeRights(page, [
       ["Метеоплощадка", "own"],
@@ -6655,7 +6061,7 @@ const scenes = {
     await page.keyboard.press("Escape");
     await body.getByRole("button", { name: /Дневник$/ }).click();
     await page.getByRole("option", { name: t("rights.service"), exact: true }).click();
-    const back = body.getByRole("button", { name: `${t("rights.undo")}: Дневник` });
+    const back = page.locator(".undo-stack").getByRole("button", { name: t("rights.undo"), exact: true });
     await back.waitFor();
     await shot(page, "119-rights-back", { back: await box(back) });
     await openKeeper(page);
@@ -6663,21 +6069,8 @@ const scenes = {
     await memory.scrollIntoViewIfNeeded();
     await shot(page, "119-rights-memory", { line: await box(memory) });
   },
-  async "119-rights-windows"(page) {
-    await connectionMocks(page);
-    await fakeRights(page, SOME_CRYSTALS, "claude-code");
+  async "119-rights-agents"(page) {
     await fakeAgents(page);
-    await openPlace(page, "apps");
-    const more = page.getByRole("button", { name: `${t("record.more")}: Claude Code`, exact: true });
-    await more.click();
-    await page.getByRole("menuitem", { name: t("settings.s_storage"), exact: true }).click();
-    const name = t("rights.title", { name: "Claude Code" });
-    const rights = page.getByRole("dialog", { name, exact: true });
-    await rights.getByText(t("rights.apart")).first().waitFor();
-    await page.waitForTimeout(300);
-    await shot(page, "119-rights-app", { dialog: await box(rights) });
-    await rights.getByRole("button", { name: t("rights.done"), exact: true }).click();
-    await rights.waitFor({ state: "detached" });
     await openStorage(page);
     await page.locator('[data-to^="storage/c-"]').first().click();
     await page.getByRole("button", { name: t("storage.agents"), exact: true }).click();
@@ -7356,7 +6749,6 @@ async function openReport(panel) {
   return report;
 }
 
-const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
 /** Свои и облачные кристаллы, один не как все: для окна входа и для окна программы. */
 const SOME_CRYSTALS = [
   ["Метеоплощадка", "own"],
@@ -7407,7 +6799,7 @@ async function fakeRights(page, rows, who) {
   );
 }
 
-/** Агенты образца: программа, приложение, которое вошло (сцена 40), и ключ — у «Приложений» и у строки кристалла. */
+/** Агенты образца: программа, приложение, которое вошло, и ключ — у строки кристалла. */
 async function fakeAgents(page) {
   const since = "2026-12-20T10:00:00Z";
   const agents = [
@@ -8141,6 +7533,22 @@ const STORAGE = {
   ),
 };
 
+// «Приложения», its windows and the step of the first launch (app-scenes.mjs)
+Object.assign(
+  scenes,
+  appScenes({
+    base,
+    t,
+    open,
+    openPlace,
+    shot,
+    box,
+    json,
+    problemJson,
+    phone,
+    rights: { page: rightsPage, fake: fakeRights, rows: SOME_CRYSTALS },
+  }),
+);
 // crystals that are not here, requests for access, computers and keys, after the others (crystal-scenes.mjs)
 Object.assign(
   scenes,
@@ -8323,8 +7731,9 @@ if (slow.size) {
   console.error(`без ответа дольше 4 с: ${JSON.stringify(report.slow)}`);
   process.exitCode = 1;
 }
-// parts that are meant to go sideways: the strip of tabs, the sections of the search on a phone, a sheet of a table
-const RUNS_SIDEWAYS = ["div.strip ", "div.fwin__tabs ", "section.sheet__scroll "];
+// parts that are meant to go sideways: the strip of tabs, the sections of the search on a phone, a sheet of a table,
+// the lines of a settings file (connections/Copy.tsx)
+const RUNS_SIDEWAYS = ["div.strip ", "div.fwin__tabs ", "section.sheet__scroll ", "code "];
 const cutOff = report.scenes.flatMap((s) =>
   (s.sideways ?? []).filter((x) => !RUNS_SIDEWAYS.some((r) => x.startsWith(r))).map((x) => `${s.scene} ${x}`),
 );

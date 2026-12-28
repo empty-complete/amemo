@@ -1,4 +1,4 @@
-"""Экран «Подключения» и «Подключить всё» (amemo/agents/connections.py, amemo/service/http_connections.py) и журнал
+"""Экран «Приложения» и «Подключить всё» (amemo/agents/connections.py, amemo/service/http_connections.py) и журнал
 обращений (amemo/agents/seen.py). Спецификация 2026-12-15: части 1 и 2, мастер.
 
 Всё — на временном HOME; программы — заглушки в PATH; настоящие Claude, Codex и прочие не запускаются.

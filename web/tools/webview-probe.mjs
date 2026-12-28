@@ -422,21 +422,21 @@ async function twice(name, act) {
 
 // -------------------------------------------------------------------------------- the page of amemo as it is
 
-/** The page of the service, before the stage replaces it; the wizard of the first run is closed. */
+/** The page of the service, before the stage replaces it; the window of the first launch is closed. */
 async function today() {
   const now = await program();
   if (!now.served) throw new Error("the service did not answer");
   const hwnd = await ownWindow(now);
   if (!now.greeted) {
     now.greeted = true;
-    const wizard = now.page.getByRole("dialog").first();
-    const shown = await wizard
+    const first = now.page.getByRole("dialog").first();
+    const shown = await first
       .waitFor({ timeout: 10_000 })
       .then(() => true)
       .catch(() => false);
     if (shown) {
       await now.page.keyboard.press("Escape");
-      await wizard.waitFor({ state: "hidden", timeout: 10_000 });
+      await first.waitFor({ state: "hidden", timeout: 10_000 });
     }
   }
   await hands.ask("place", hwnd, ...MAIN);

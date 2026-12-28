@@ -82,6 +82,7 @@ export function Select({
   placement = "bottom start",
   defaultOpen,
   onOpenChange,
+  around,
   "aria-describedby": describedBy,
 }: {
   /** The accessible name (there is no visible label inside the control). */
@@ -102,6 +103,8 @@ export function Select({
   defaultOpen?: boolean;
   /** A chosen entry closes the menu too; onChange comes first. */
   onOpenChange?: (open: boolean) => void;
+  /** What stands around the entries of a long list: the search of ui/SelectFind.tsx. */
+  around?: (list: ReactNode) => ReactNode;
   "aria-describedby"?: string;
 }) {
   const groups = readOptions(children);
@@ -117,6 +120,20 @@ export function Select({
         </>
       )}
     </ListBoxItem>
+  );
+  const list = (
+    <ListBox className="crymenu__list">
+      {groups.map((g) =>
+        g.label === null ? (
+          g.options.map(item)
+        ) : (
+          <ListBoxSection key={`g:${g.label}`} className="uisel__group">
+            <Header className="uisel__header">{g.label}</Header>
+            {g.options.map(item)}
+          </ListBoxSection>
+        ),
+      )}
+    </ListBox>
   );
   const base = look === "pill" ? "crysel__btn uisel__pill" : "fld uisel__field";
   return (
@@ -140,18 +157,7 @@ export function Select({
         <Icon name="down" size={look === "pill" ? 14 : 16} className="uisel__chev" />
       </Button>
       <Popover className="crymenu uisel__menu" placement={placement} offset={4}>
-        <ListBox className="crymenu__list">
-          {groups.map((g) =>
-            g.label === null ? (
-              g.options.map(item)
-            ) : (
-              <ListBoxSection key={`g:${g.label}`} className="uisel__group">
-                <Header className="uisel__header">{g.label}</Header>
-                {g.options.map(item)}
-              </ListBoxSection>
-            ),
-          )}
-        </ListBox>
+        {around ? around(list) : list}
       </Popover>
     </AriaSelect>
   );

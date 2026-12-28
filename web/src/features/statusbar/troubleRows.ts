@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 import type { Migration } from "../../api/queries/migrations";
 import type { IconName } from "../../ui/icons";
-import { CLOUD_CHATS } from "../settings/store";
+import { MCP_ADDRESS } from "../settings/store";
 import { type Crystal, linkState, type Remote } from "../team/state";
 import { readable } from "../team/words";
 import { percent, timeOf } from "./limits";
@@ -13,7 +13,7 @@ export const trouble = {
   2: ["stopped", "warn", "warn", "retry", "storage"],
   3: ["update_failed", "warn", "warn", "retry", "updates"],
   4: ["unsent", "warn", "cloudOff", "retry", "storage"],
-  5: ["apps", "warn", "cloud", "check", CLOUD_CHATS],
+  5: ["apps", "warn", "cloud", "check", MCP_ADDRESS],
   6: ["partial", "warn", "warn", "retry", "storage"],
   7: ["no_connection", "muted", "cloudOff", "retry", "storage"],
   8: ["moving", "ink-2", "upload", null, "storage"],

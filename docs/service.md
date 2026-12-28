@@ -85,15 +85,15 @@ from 5436). It writes `amemo.toml` with the connection string, the file store, t
   other program. While a crystal is closed to it, requests that do not tell the crystals apart (maintenance,
   statistics of the whole base) answer `403 forbidden`. This is a rule for honest programs, not a lock: a program
   under your account can still ask for the cookie or read the database.
-- **Cloud chats.** While access for cloud chats is open, the service also listens on `127.0.0.1:8768`.
-  `AMEMO_CLOUD_PORT` changes the port, and `off` disables it.
+- **Sites.** While the address on the internet is open for Claude Cloud, ChatGPT Cloud and keys made for the internet,
+  the service also listens on `127.0.0.1:8768`. `AMEMO_CLOUD_PORT` changes the port, and `off` disables it.
 - **Access key.** An app with an access key (`Authorization: Bearer amk_…`) reaches only `/mcp`, with the right the
   person gave the key in each crystal. A wrong or deleted key, or any other `Authorization` at `/mcp`, answers `401`:
   such a request never passes as a program of this computer. A key made for this computer does not work from the
   internet. A key limits the app that uses it; it does not lock amemo from other programs on this computer.
 - **No proxy.** A personal service on `127.0.0.1` cannot be opened through your own proxy: requests with
-  proxy headers (`X-Forwarded-For` and others) get `403 forwarded_request`. For chats there is Settings → Apps →
-  Cloud chats, for several people a [server](team-server.md).
+  proxy headers (`X-Forwarded-For` and others) get `403 forwarded_request`. For sites there is Settings → Apps, for
+  several people a [server](team-server.md).
 - **Access by tokens.** With `AMEMO_TOKENS` (a `0600` file with token hashes) every API request needs
   `Authorization: Bearer <token>`. `amemo token create person:NAME` issues a token. A token made with `--read-only`
   only reads: writes answer `403 read_only`. `/health` and the UI's static files stay public. A `--host` other than

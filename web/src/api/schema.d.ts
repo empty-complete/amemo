@@ -2175,7 +2175,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** The connection wizard is done; it no longer opens by itself (person in the app) */
+        /** The apps step of the first launch is done; it no longer opens by itself (person in the app) */
         post: operations["finishConnectionWizard"];
         delete?: never;
         options?: never;
@@ -7660,7 +7660,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Connect a chat»: for 10 minutes a chat's sign-in reaches the waiting list; the first approval closes the window. Outside it the sign-in page tells the person to start the sign-in in amemo, Settings → Apps. Only the person */
+        /** The person went to connect a site: for 10 minutes its sign-in reaches the waiting list; the first approval ends them. At other times the sign-in page tells the person to start the sign-in in amemo, Settings → Apps. Only the person */
         post: operations["openCloudConnectWindow"];
         delete?: never;
         options?: never;
@@ -9588,7 +9588,7 @@ export interface components {
             grants: number;
             /**
              * Format: date-time
-             * @description The «Connect a chat» window is open until then; null — closed
+             * @description The sign-in of a site is waited for until then; null — it is not
              */
             window_until: string | null;
             /** @description This installation has the public address helper: start gives an address with no setup */
@@ -10220,7 +10220,7 @@ export interface components {
             amemo_version: string;
             plugin_api: number;
             min_plugin_api: number;
-            /** @description the connection wizard opens by itself: first run, or once after an update that brought it */
+            /** @description the apps step of the first launch opens by itself: first run, or once after an update that brought it */
             wizard_due: boolean;
             checked_at: string;
             programs: components["schemas"]["ConnectionRow"][];
@@ -30505,7 +30505,17 @@ export interface operations {
                 content: {
                     "application/json": {
                         grants: components["schemas"]["CloudGrant"][];
-                        restored: components["schemas"]["CloudGrant"][];
+                        restored: (components["schemas"]["CloudGrant"] & {
+                            /** @description What it was allowed: GET /rights says nothing of an access that is switched off */
+                            rights: {
+                                own: components["schemas"]["CatalystPolicyMode"];
+                                cloud: components["schemas"]["CatalystPolicyMode"];
+                                /** @description The right in each crystal id; one that is not named was closed */
+                                crystals: {
+                                    [key: string]: components["schemas"]["CatalystPolicyMode"];
+                                };
+                            };
+                        })[];
                     };
                 };
             };

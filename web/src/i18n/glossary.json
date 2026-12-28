@@ -54,7 +54,7 @@
       "id": "address",
       "ru": "адрес",
       "en": "address",
-      "note": "The way cloud chats reach amemo; how it is made stays behind the scenes.",
+      "note": "The way a site or an app on another computer reaches amemo; how it is made stays behind the scenes.",
       "do_not_write": { "ru": ["туннел", "воронк"], "en": ["tunnel", "funnel"] }
     },
     {

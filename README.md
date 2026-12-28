@@ -230,43 +230,60 @@ The recordings below show the real service on a sample crystal: weather stations
 
 ## Agents
 
-Settings → Apps shows the programs on this computer: how each one is connected, when it last called amemo,
-and one action (**Connect**, **Fix**, **Update the plugin** or **Check**). **Connect all** connects the programs
-found. From a terminal: `amemo connect`, `amemo connect all`.
+Settings → Apps shows who may open your records: the programs on this computer and inside WSL, the sites, and the apps
+with a key. Each row says whether it is connected and when it last called amemo. **Connect** in a row connects one;
+**Connect all** at the head of Claude or ChatGPT connects the rest of that family and opens the window of its site last.
+If something is in the way, the row says so, and the mark beside it says why. The first launch shows the same list.
+From a terminal: `amemo connect`, `amemo connect all`.
 
 | Program | How amemo connects it |
 |---|---|
 | Claude Code | the `amemo@amemo` plugin with auto-update |
-| Claude app (Claude Desktop) | an existing account plugin or a command in `claude_desktop_config.json` |
-| Codex, OpenCode | a command in their settings, and the skills |
+| Claude on the computer (Claude Desktop) | an existing account plugin or a command in `claude_desktop_config.json` |
+| ChatGPT and Codex, OpenCode | a command in their settings, and the skills |
 | Gemini CLI, Cursor, Kimi Code, VS Code | the address of the amemo service on this computer |
-| Claude Code, Codex inside WSL | **Connect** runs the program’s own `mcp add` command in the distribution |
+| Claude Code, Codex inside WSL | the program’s own `mcp add` command, run in the distribution |
 | Orca IDE | its own plugin from the releases page |
-| ChatGPT, claude.ai chat | a public address: Cloud chats |
+| Claude Cloud, ChatGPT Cloud: the site and the phone | an address on the internet |
 | Any other app that takes an MCP address and a key | an access key: Settings → Apps → Another app |
 
 An agent writes under its own name. Catalyst compares its records with their sources. By default it writes in your own
 crystals and only reads cloud ones; a project folder that you trusted with a cloud crystal opens it for writing.
 Hooks remind the agent to search amemo first and to record its findings at the end.
 
-**Cloud chats.** Claude and ChatGPT in the browser and on the phone cannot see programs on your computer; they need an
-address on the internet. **Allow access** in Settings → Apps → Cloud chats gets one through your
-[Tailscale](https://tailscale.com/) account; your own HTTPS address works too. **Add to Claude** opens Claude with the
-name and the address filled in; **Open ChatGPT** copies the address and opens the page to paste it into; for another
-chat press **Connect a chat** and copy the address. When the chat asks for access, press **Look** in Settings → Apps: the
-window names your crystals and says where the chat reads and where it writes. It gets what stands there when you press
-**Allow**; then type the code from amemo on the sign-in page. By default a chat reads and writes your own crystals and
-only reads cloud ones. Access is off by default. A chat works while the computer is on and amemo is running. ChatGPT has
-not been tried on a real account yet.
+**VS Code.** After **Connect**, VS Code asks you itself: press **Install**, then **Trust**.
 
-**Access key.** An app that cannot sign in uses a key. You name the app and leave it the same rights or others; amemo
-shows the key once and keeps only its hash. You can delete the key. After you restore a backup, every key and every
-sign-in stops working and has to be made again.
+**WSL.** **Connect** starts the distribution and sets the program up there. If that did not work, the row says **One
+step left**: press **Show**, copy the command and paste it into the terminal of the distribution. The place is connected
+after the program’s first call.
 
-**What an app may do.** **Crystals** in the «…» menu of an app, a chat or a key sets **Read and write**, **Read** or
-**No access** for all your own crystals, for all cloud ones, and for any crystal apart. **Agents** in the row of a crystal
-shows the same from the other side. A change works at once, without a new sign-in. A chat or a key does not see a crystal
-you make later until you open it there.
+**Claude Cloud and ChatGPT Cloud.** The sites and the phones cannot see programs on your computer; they need an address
+on the internet. It is closed until you ask for it. **Connect** in the row of the site opens a window with the steps,
+one button each:
+
+1. **Sign in** to [Tailscale](https://tailscale.com/), then **Allow** the public address there. If you have an HTTPS
+   address of your own, press **Own address** in the same step instead.
+2. **Add to Claude** opens Claude with the name and the address filled in: press **Add**, then **Connect**. **Open
+   ChatGPT** copies the address and opens the plugins page: paste it there, the sign-in is OAuth. A personal ChatGPT
+   account may not have this page.
+3. The site asks for access, and the window shows what it will read and where it will write. Press **Allow** and type
+   the code from amemo on the page of the site.
+
+For another site press the copy sign in the row **MCP address**, which stands there while the address is open, and paste
+the address on that site. amemo waits for its sign-in for ten minutes, the row says until when, and the request appears
+at the top of the same page. A site works while the computer is on and amemo is running. When you disconnect the last
+one, the address closes too. ChatGPT has not been tried on a real account yet.
+
+**Access key.** An app that cannot sign in uses a key. Press **Add** in the row **Another app**, give the app a name,
+say whether it is on this computer or on the internet, and what it may do. **Create key** shows the address, the key and
+the text for the app’s settings, each with its own copy sign. amemo shows the key once and keeps only its hash;
+**Disconnect** deletes it. After you restore a backup, every key and every sign-in stops working: **Create again** in
+the row of a key makes a new one, a site is connected anew.
+
+**What an app may do.** **Crystals** in the «…» menu of an app sets **Read and write**, **Read** or **No access** for
+all your own crystals, for all cloud ones, and for any crystal apart. By default every app reads and writes your own
+crystals and only reads cloud ones. **Agents** on the page of a crystal shows the same from the other side. A change
+works at once, without a new sign-in. A site or a key does not see a crystal you make later until you open it there.
 
 MCP tools, manual settings, the plugin and the hooks are in [docs/agents.md](https://github.com/empty-complete/amemo/blob/v0.1.0a19/docs/agents.md).
 
@@ -427,10 +444,11 @@ Record statuses, search recipes and the atom format are in the [library referenc
 - [x] Several crystals on one computer; cloud crystals on your own server and team work.
 - [x] Versions of one record in your own and a cloud crystal: a list of versions, comparing, merging.
 - [x] Moving notes from Obsidian, Notion and Evernote.
-- [x] Connecting Claude Code, Claude Desktop, Codex, Gemini CLI, Cursor, Kimi Code, OpenCode and cloud chats.
+- [x] Connecting Claude Code, Claude Desktop, Codex, Gemini CLI, Cursor, Kimi Code, OpenCode, Claude Cloud and ChatGPT
+  Cloud.
 - [x] Catalyst: answers from your records, checking drafts, duplicates, deep revision, research, your own specialists.
 - [x] Documents without copies, cards, reference lists, BibTeX, RIS, CSL-JSON, Zotero; own id, people, writing together.
-- [ ] Testing on real data: a cloud crystal on a server on the internet and two computers, cloud chats through
+- [ ] Testing on real data: a cloud crystal on a server on the internet and two computers, the sites through
   Tailscale, moving from Notion and Evernote, Catalyst's jobs on real subscriptions and keys.
 - [ ] A new look of the app: one frame that the panels come out of.
 
@@ -467,7 +485,7 @@ also run `web`.
 [fastembed](https://github.com/qdrant/fastembed) · [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk) ·
 [React](https://react.dev/) · [HeroUI](https://www.heroui.com/) · [force-graph](https://github.com/vasturiano/force-graph) ·
 [PDF.js](https://mozilla.github.io/pdf.js/) · [Tauri](https://tauri.app/) (the Windows app) ·
-[Tailscale tsnet](https://pkg.go.dev/tailscale.com/tsnet) (the public address for cloud chats)
+[Tailscale tsnet](https://pkg.go.dev/tailscale.com/tsnet) (the address on the internet)
 
 ## License
 
