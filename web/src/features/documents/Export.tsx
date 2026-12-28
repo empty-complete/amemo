@@ -51,7 +51,7 @@ export default function Export({
       const name = `documents.${format === "bibtex" ? "bib" : format === "ris" ? "ris" : "json"}`;
       download(got.text, name, got.mime);
       const omitted = (got.missing?.length ?? 0) + (got.left?.length ?? 0);
-      const lost = left + Math.max(omitted, "refs" in source ? source.refs.length - got.count : 0);
+      const lost = left + Math.max(omitted, count - got.count);
       const message = [t("docs.page.saved", { name })];
       if (lost) message.push(t("docs.page.left_out", { count: lost }));
       if (got.no_path) message.push(t("docs.page.no_paths", { count: got.no_path }));

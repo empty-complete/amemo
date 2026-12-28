@@ -4,7 +4,11 @@ import { HttpResponse, http } from "msw";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { choose, selectTrigger } from "../../test/select";
+import { resetQueue } from "../write/submitQueue";
+import { UndoToasts } from "../write/UndoToast";
 import Export from "./Export";
+
+afterEach(() => resetQueue());
 
 test("П8.20: the window opens on «LaTeX · .bib», then on the last program; paths only for .bib and .ris", async () => {
   localStorage.clear();
@@ -36,4 +40,23 @@ test("П8.20: the window opens on «LaTeX · .bib», then on the last program; p
   await renderWithApp(<Export count={1} source={{ refs: ["atm:1"] }} onClose={() => {}} />);
   await screen.findByRole("dialog");
   expect(selectTrigger("Для чего")).toHaveTextContent("Zotero · .json");
+});
+
+test("a whole-library export reports documents omitted without a list of missing cards", async () => {
+  localStorage.clear();
+  server.use(
+    http.post("*/api/v1/references/export", () =>
+      HttpResponse.json({ text: "@article{a}", name: "documents.bib", mime: "text/plain", count: 88 }),
+    ),
+  );
+  URL.createObjectURL = () => "blob:x";
+  URL.revokeObjectURL = () => {};
+  await renderWithApp(
+    <>
+      <Export count={264} source={{ all: true }} onClose={() => {}} />
+      <UndoToasts />
+    </>,
+  );
+  await userEvent.click(await screen.findByRole("button", { name: "Сохранить" }));
+  expect(await screen.findByText(/Не вошли 176/)).toBeInTheDocument();
 });
