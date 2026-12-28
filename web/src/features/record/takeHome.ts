@@ -51,10 +51,13 @@ export function taken(key: string, whole: Draft | null): () => void {
     const waits = whole?.asked ?? [];
     const came = (left.asked ?? []).filter((a) => !waits.some((x) => x.key === a.key));
     // the text that comes back has their links too: nobody else keeps the addresses
-    former = came.reduce((to, { key: one, at }) => {
-      const now = cameOf(one, left.session?.by ?? "");
-      return now?.is === "made" ? withRef(to, at, now.ref) : to;
-    }, withAsked(left, waits));
+    former = came.reduce(
+      (to, { key: one, at }) => {
+        const now = cameOf(one, left.session?.by ?? "");
+        return now?.is === "made" ? withRef(to, at, now.ref) : to;
+      },
+      withAsked(left, waits),
+    );
     for (const a of came) takeAway(a.key);
     for (const a of waits) remark(noLink(a));
   }

@@ -80,7 +80,7 @@ export function DraftsPage() {
       lead: lead(),
       grey: state === "gone",
       at: updated ?? undefined,
-      state,
+      stands: state,
       draft,
     };
   });
@@ -158,7 +158,7 @@ export function DraftsPage() {
         setSending("");
       }
     });
-  const menuOf = ({ draft: r, state }: Row): MenuRow[] => {
+  const menuOf = ({ draft: r, stands: state }: Row): MenuRow[] => {
     const { local, held } = r;
     const thought = (local ?? held)?.text.trim();
     const copy = () => run(async () => copyText(await textOf(r), t("record.copied")));
@@ -180,7 +180,7 @@ export function DraftsPage() {
     ];
   };
 
-  function open({ draft: r, state }: Row, row: HTMLElement) {
+  function open({ draft: r, stands: state }: Row, row: HTMLElement) {
     if (state === "gone")
       return row.closest("li")?.querySelector<HTMLElement>(".rowgrid__menu button")?.click();
     const { shared, typed } = r;

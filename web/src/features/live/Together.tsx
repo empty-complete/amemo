@@ -748,9 +748,7 @@ export function useTogether(i: TogetherInput): Together {
     tick,
     // a question this text cannot take («Вместе» after the merge) is not shown: another one in the editor answers
     question:
-      questions.length && i.enabled && (fresh || showing)
-        ? [...new Set(questions.map((x) => x.name))]
-        : null,
+      questions.length && i.enabled && (fresh || showing) ? [...new Set(questions.map((x) => x.name))] : null,
     waiting,
     asked,
     agreed,

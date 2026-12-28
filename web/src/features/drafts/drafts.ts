@@ -53,11 +53,11 @@ export type DraftRow = Saying & {
   /** The generation of the browser draft's copy on the device, as the list read it. */
   copy?: string | null;
 } & (
-  | { local: QuickDraft; held?: never; shared?: never; typed?: never }
-  | { held: HeldDraft; local?: never; shared?: never; typed?: never }
-  | { shared: SharedDraftRow; local?: never; held?: never; typed?: never }
-  | { typed: WaitingText; local?: never; held?: never; shared?: never }
-);
+    | { local: QuickDraft; held?: never; shared?: never; typed?: never }
+    | { held: HeldDraft; local?: never; shared?: never; typed?: never }
+    | { shared: SharedDraftRow; local?: never; held?: never; typed?: never }
+    | { typed: WaitingText; local?: never; held?: never; shared?: never }
+  );
 
 const HELD: DraftReason[] = ["conflict", "rejected", "changed"];
 

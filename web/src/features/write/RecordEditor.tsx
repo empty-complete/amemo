@@ -16,7 +16,7 @@ import { Keyboard, Menu, MenuItem, Popover, Separator, SubmenuTrigger } from "re
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
-import { pickText } from "../../ui/lang";
+import { type Lang, pickText } from "../../ui/lang";
 import { useHeld } from "../../ui/motion/useHeld";
 import { MOD } from "../../ui/platform";
 import { RegionState } from "../../ui/RegionState";
@@ -837,7 +837,7 @@ export function RecordEditor(p: RecordEditorProps) {
     const slotted = (body: string, of: string): Draft => {
       const now = latest.current;
       if (of === (now.slots?.body ?? lang)) return { ...now, body };
-      return { ...now, body, slots: { ...now.slots, body: of } };
+      return { ...now, body, slots: { ...now.slots, body: of as Lang } };
     };
     let left = slotted(text.text.toString(), slot);
     const base = cardBegan(left, p.session.start, text.fields) ?? text.base;
