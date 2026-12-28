@@ -182,16 +182,15 @@ def _reading(conn, record, n: int, at: datetime, before: int) -> Reading | None:
         return None
     payload = verbatim.overlay(conn, "atom", row[0], row[2])
     texts = payload.get("body") if isinstance(payload.get("body"), dict) else {}
-    olds, pasted, typed = _older(conn, record, n, before)
-    text_head = authorship.text_head(conn, record)
-    if text_head is None or text_head[1] != n:
-        typed = False                                             # somebody wrote over it
+    found = versions(conn, record, row[1], before)
+    typed, olds = typed_in(found), _olds(found)
     slot = next((s for s, t in texts.items() if isinstance(t, str) and all(t != o.get(s) for o in olds)),
                 next(iter(texts), lang.LANGS[0]))
     text = texts.get(slot) if isinstance(texts.get(slot), str) else ""
     before_it = tuple(o[slot] for o in olds if isinstance(o.get(slot), str))
-    note = _note(conn, record, row, payload, text=text, at=at, olds=before_it, pasted=_places(text, pasted, slot),
-                 typed=typed)
+    at = typed.at if typed else at
+    pasted = _places(text, typed, slot) if typed else ()
+    note = _note(conn, record, row, payload, text=text, at=at, olds=before_it, pasted=pasted, typed=typed is not None)
     asked = any(words.asks(text[slice(*s)]) for s in new_sentences(note))
     return Reading(record, row[1], n, slot, payload, at, note, asked)
 
@@ -223,37 +222,64 @@ def new_sentences(note: Note) -> list[words.Span]:
     return [s for s in words.sentences(note.text) if any(s[0] <= a and b <= s[1] for a, b in note.new)]
 
 
-def _older(conn, record, n: int, before: int) -> tuple[list[dict], list | None, bool]:
-    """The texts the note had when he last read it or that somebody else wrote since, the pasted places of the newest
-    text with their text, and whether that text was typed here."""
+# --- whose words they are ---
+
+@dataclass(frozen=True)
+class Version:
+    """One version of a note. Its text may be the one of the version under it (follows): a tag was renamed, the layout
+    tidied, or requests were carried out and their words taken out."""
+    at: datetime
+    stored: object                                # the text in the base
+    body: dict                                    # the same, letter for letter
+    pasted: list | None                           # the places of pasted pieces, when it was typed here
+    typed: bool                                   # the person typed it here since he last read the note
+    follows: bool
+
+
+def versions(conn, record, n: int, read: int) -> list[Version]:
+    """The versions of a note up to n, the newest first. read — the number he has read; 0 for a second look."""
     rows = conn.execute(
-        "SELECT r.id, r.n, r.payload->'body', w.how, w.pasted, r.recorded_at > (SELECT requests_since "
-        f"FROM maintenance_state WHERE id = 1) AND r.n > %(before)s AND {_mine('r', 'c')} AND w.how IS NOT NULL "
-        "AND NOT EXISTS (SELECT 1 FROM catalyst_credit b WHERE b.revision = r.id AND b.restored_from IS NOT NULL) "
+        "SELECT r.id, r.recorded_at, r.payload->'body', w.pasted, r.recorded_at > (SELECT requests_since "
+        f"FROM maintenance_state WHERE id = 1) AND r.n > %(read)s AND {_mine('r', 'c')} AND w.how IS NOT NULL "
+        "AND NOT EXISTS (SELECT 1 FROM catalyst_credit b WHERE b.revision = r.id AND b.restored_from IS NOT NULL), "
+        f"{authorship.relabelled_sql('c')} OR {authorship.requested_sql('c')} "
         "FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
         "LEFT JOIN written_here w ON w.changeset = r.changeset_id WHERE r.atom_id = %(record)s AND r.n <= %(n)s "
         f"AND r.review_state IN ('none', 'accepted') ORDER BY r.n DESC LIMIT {OLDER}",
-        {"record": record, "n": n, "before": before}).fetchall()
-    bodies = [verbatim.overlay(conn, "atom", row[0], {"body": row[2] if isinstance(row[2], dict) else {}})["body"]
-              for row in rows]
-    first = max((i for i, row in enumerate(rows) if row[5]), default=-1)      # the first thing typed since
-    olds = [bodies[i] for i, row in enumerate(rows) if not row[5] and i <= first + 1]
-    for i, row in enumerate(rows):
-        if row[2] != rows[0][2]:
-            break
-        if row[5]:                                                # what came after it did not touch the text
-            return olds, (row[4], bodies[i]) if row[4] else None, True
-    return olds, None, False
-
-
-def _places(text: str, pasted, slot: str) -> tuple[words.Span, ...]:
-    """The pasted pieces in the text as it stands: a tag renamed since moved them."""
-    if not pasted:
-        return ()
-    places, was = pasted
-    was = was.get(slot) or ""
+        {"record": record, "n": n, "read": read}).fetchall()
+    exact = verbatim.load(conn, "atom", [row[0] for row in rows])
     out = []
-    for a, b in places:
+    for id_, at, stored, pasted, typed, follows in rows:
+        body = verbatim.apply({"body": stored if isinstance(stored, dict) else {}}, exact.get(id_))["body"]
+        out.append(Version(at, stored, body, pasted, typed, follows))
+    return out
+
+
+def typed_in(found: list[Version], i: int = 0, *, slot: str | None = None) -> Version | None:
+    """The version in which the person typed the text of found[i], or its text in one language: a kind or a place
+    chosen since, a tag of a program and an answer to a question did not write the words. None — they came another
+    way, or he has read them."""
+    def text(version: Version):
+        return version.stored if slot is None else version.body.get(slot)
+
+    while i < len(found) and not found[i].typed:
+        i = i + 1 if found[i].follows else next(
+            (j for j in range(i + 1, len(found)) if text(found[j]) == text(found[i])), len(found))
+    return found[i] if i < len(found) else None
+
+
+def _olds(found: list[Version]) -> list[dict]:
+    """The texts whose words are not new: the one the note had when he last read it, and what somebody else wrote
+    since."""
+    first = max((i for i, version in enumerate(found) if version.typed), default=-1)     # the first thing typed since
+    return [version.body for i, version in enumerate(found[:first + 2]) if typed_in(found, i) is None]
+
+
+def _places(text: str, typed: Version, slot: str) -> tuple[words.Span, ...]:
+    """The pasted pieces in the text as it stands: a tag renamed since moved them."""
+    was = typed.body.get(slot) or ""
+    out = []
+    for a, b in typed.pasted or []:
         if was != text:
             at = text.find(was[a:b])
             a, b = (at, at + b - a) if at >= 0 else (0, len(text))

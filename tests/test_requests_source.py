@@ -5,7 +5,7 @@ import uuid
 import pytest
 
 from amemo import crystals, db, drafts, folders, rights
-from amemo.catalyst import requests
+from amemo.catalyst import marks, requests
 from requests_support import OWNER, Model, head, make, named, open_marks, read, say, settle_time, text, write
 
 ASK = "Менять трос весной. Поставь тег опоры."
@@ -99,6 +99,17 @@ def test_an_edit_of_the_place_does_not_hide_the_words(kb, store):
     note = write(kb, store, ASK)
     enrichment.kind_set(kb, f"atm:{note}", "question", agent=OWNER, revision=1)
     assert read(kb, tagger()) == 1 and head(kb, note)[1]["tags"] == ["опоры"]
+
+
+def test_an_answer_does_not_hide_the_words_he_has_not_read(kb, store):
+    """The answer is a package of the person over the note where a new request still waits."""
+    note = write(kb, store, "Тимур просил новый крюк.")
+    assert read(kb, Model(lambda n, data: [say("person", "Тимур", False, name="Тимур")])) == 1
+    write(kb, store, "Тимур просил новый крюк. Поставь тег опоры.", record=note)
+    [mark] = kb.execute("SELECT id FROM note_mark WHERE closed_at IS NULL").fetchone()
+    marks.answer(kb, mark, "new", agent=OWNER)
+    assert head(kb, note)[0] == 3 and read(kb, tagger()) == 1
+    assert head(kb, note)[1]["tags"] == ["опоры"] and text(kb, note) == "Тимур просил новый крюк."
 
 
 def test_where_he_only_reads_he_says_so(kb, store):

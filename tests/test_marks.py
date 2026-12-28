@@ -81,6 +81,17 @@ def test_a_question_closes_itself(kb, store):
     assert act == {"do": "person", "ref": f"atm:{anna}", "label": "Анна Белова", "sure": True}
 
 
+def test_a_question_that_closes_itself_hides_no_new_request(kb, store):
+    """His own package comes over an edit that he has not read yet."""
+    note = write(kb, store, "Тимур прислал смету.")
+    read(kb, names("Тимур"))
+    timur = make(kb, "person", "Тимур")
+    write(kb, store, "Тимур прислал смету. Поставь тег опоры.", record=note)
+    assert read(kb, Model(lambda n, data: [say("tag", "Поставь тег опоры", name="опоры")])) == 1
+    assert open_marks(kb) == [] and about(kb, note) == [f"atm:{timur}"]
+    assert head(kb, note)[1]["tags"] == ["опоры"] and text(kb, note) == "Тимур прислал смету."
+
+
 def test_a_link_is_answered_and_its_words_leave(kb, store):
     make(kb, "note", "Расчёт опор")
     bridge = make(kb, "note", "Расчёт опор моста")

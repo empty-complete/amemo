@@ -15,7 +15,6 @@ import psycopg
 
 from .. import authorship, lang, lookup, records, tags, verbatim, visibility
 from . import marks, requests, requests_write, who
-from . import requests_text as words
 from .requests_check import Act, Checked, Lists, Note, Question, check
 from .requests_write import Job
 
@@ -78,8 +77,9 @@ def _look(conn, record, ids) -> Look | None:
     texts = _body(conn, rev, payload)
     slot = next((s for s, t in texts.items() if t != now.get(s)), next(iter(texts), lang.LANGS[0]))
     was = texts.get(slot, "")
-    reading = requests.as_it_stands(conn, record, row, slot=slot, text=was, at=at, read=source,
-                                    pasted=_typed(conn, record, source, slot, was))
+    typed = requests.typed_in(requests.versions(conn, record, source, 0), slot=slot)
+    reading = requests.as_it_stands(conn, record, row, slot=slot, text=was, at=typed.at if typed else at, read=source,
+                                    pasted=requests._places(was, typed, slot) if typed else None)
     doubts = conn.execute("SELECT key, word, name, present FROM note_mark WHERE id = ANY(%s) AND by = 'catalyst'",
                           (ids,)).fetchall()
     return Look(reading, tuple(ids), tuple(doubts), was != now.get(slot, ""), _his(conn, record), now.get(slot, ""))
@@ -88,19 +88,6 @@ def _look(conn, record, ids) -> Look | None:
 def _body(conn, revision, payload) -> dict[str, str]:
     body = verbatim.overlay(conn, "atom", revision, payload).get("body")
     return {s: t for s, t in body.items() if isinstance(t, str)} if isinstance(body, dict) else {}
-
-
-def _typed(conn, record, n: int, slot: str, text: str) -> tuple[words.Span, ...] | None:
-    """The pasted places of this text when the person typed it here since the update; None — it came another way, and
-    its words command nothing."""
-    rows = conn.execute(
-        "SELECT r.id, r.payload, w.pasted FROM atom_revision r JOIN written_here w ON w.changeset = r.changeset_id "
-        "AND w.how = 'author' WHERE r.atom_id = %s AND r.n <= %s AND r.recorded_at > (SELECT requests_since "
-        "FROM maintenance_state WHERE id = 1) ORDER BY r.n DESC LIMIT 5", (record, n)).fetchall()
-    for revision, payload, pasted in rows:
-        if _body(conn, revision, payload).get(slot) == text:
-            return tuple((a, b) for a, b in pasted or [])
-    return None
 
 
 def _his(conn, record) -> dict[str, list]:
