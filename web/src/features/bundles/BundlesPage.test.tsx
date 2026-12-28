@@ -110,3 +110,21 @@ test("files left out of the bundle are named under the numbers", async () => {
   expect(screen.getByText("Нет на месте, не вошли: отчёт.pdf v1")).toBeInTheDocument();
   expect(screen.getByText("Не найдено: 1")).toBeInTheDocument(); // lit-31, under «Приложить файлы»
 });
+
+test("an explicit selection includes put-away records too", async () => {
+  const refs = ["atm:0193b7c2-0000-7000-8000-0000000000c1"];
+  let selection: unknown;
+  server.use(
+    http.post("/api/v1/bundles/export", async ({ request }) => {
+      selection = ((await request.json()) as { selection: unknown }).selection;
+      return HttpResponse.error();
+    }),
+  );
+  await renderWithApp(<ExportForm refs={refs} />, "/bundles");
+  await userEvent.click(await screen.findByRole("button", { name: "Собрать подборку" }));
+  await screen.findByRole("alert");
+  expect(selection).toEqual({
+    refs,
+    statuses: ["draft", "needs_review", "auto_verified", "verified", "superseded", "deprecated", "rejected"],
+  });
+});

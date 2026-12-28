@@ -127,7 +127,7 @@ export function ExportForm({
       const r = await api.POST("/bundles/export", {
         body: {
           selection: refs
-            ? { refs, statuses: LIVE }
+            ? { refs, statuses: [...LIVE, "superseded", "deprecated", "rejected"] }
             : {
                 tags: tags
                   .split(/[,\s]+/)
