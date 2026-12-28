@@ -8,8 +8,9 @@ import templates from "../../mocks/fixtures/templates.json";
 import { connectTeam, TEAM, TEAM_NAME } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
 import { ID, N1, typedService, watchWords } from "../../test/typedService";
-import { draftKey, holdKey, loadDraft, saveDraft } from "./drafts";
+import { draftKey, draftMark, holdKey, LAID_JOINING, loadDraft, saveDraft, saveText } from "./drafts";
 import { type Draft, fromPayload, type Template } from "./proposal";
+import { newQuickDraft, type QuickDraft, readQuickDrafts, storeQuickDraft } from "./quickDrafts";
 import Sessions from "./Sessions";
 import { asideOf, type Session, type SessionState, touch } from "./session";
 import { landing, resetQueue } from "./submitQueue";
@@ -81,7 +82,7 @@ test("a left text that is refused stays, and the red line leads to its record", 
   seen.answers = "refused";
   lay("typing");
   const { router } = await start();
-  const open = await button(`Не сохранилось: «${TYPED}». Укажите единицу измерения`, "Открыть");
+  const open = await button(`Не записалось: «${TYPED}». Укажите единицу измерения`, "Открыть");
   expect(loadDraft(KEY)).toMatchObject({ label: TYPED, session: { state: "refused" } });
   // the tab of the record says it too
   const troubled = renderHook(useTroubled).result.current;
@@ -120,7 +121,7 @@ test("the texts of 0.1.0a19 are told of once; they are neither sent nor dropped"
   cleanup();
   // the next start, seen by a text put aside long ago
   const old = asideOf(KEY, "old");
-  saveDraft(old, { ...typed, kept: { as: "undone", at: 1 } });
+  saveDraft(old, { ...typed, kept: { as: "removed", at: 1 } });
   await start();
   await waitFor(() => expect(loadDraft(old)).toBeNull());
   expect(screen.queryByText(/^Нашлись/)).toBeNull();
@@ -128,7 +129,7 @@ test("the texts of 0.1.0a19 are told of once; they are neither sent nor dropped"
   expect(seen.sent).toEqual([]);
 });
 
-test("a text the person took back goes after 7 days, but not one that nobody took back", async () => {
+test("a text the person put away goes after 7 days, but not one that nobody put away", async () => {
   typedService();
   const days = (n: number) => Date.now() - n * 24 * 3600_000;
   const lie = (id: string, as: NonNullable<Draft["kept"]>["as"], at: number) => {
@@ -136,8 +137,32 @@ test("a text the person took back goes after 7 days, but not one that nobody too
     return asideOf(KEY, id);
   };
   const old = lie("a", "removed", days(8));
-  const rest = [lie("b", "private", days(8)), lie("c", "other", days(8)), lie("d", "undone", days(6))];
+  const rest = [
+    lie("b", "private", days(8)),
+    lie("c", "other", days(8)),
+    lie("d", "undone", days(8)),
+    lie("e", "removed", days(6)),
+  ];
+  // a joining and a thought of the capture field lie there for the same week
+  const joining = (id: string, away: number) => {
+    const key = `${LAID_JOINING}${N1}:${id}`;
+    const choices = { p1: { take: "mine", mine: "А", other: "Б" } };
+    saveText(key, JSON.stringify({ at: 1, heads: { mine: "m", other: "o" }, choices, away }));
+    return key;
+  };
+  const thought = (text: string, away: QuickDraft["away"]) =>
+    storeQuickDraft({ ...newQuickDraft(null, "ru"), text, away });
+  const [gone, stays] = [joining("a", days(8)), joining("b", days(6))];
+  thought("Давно убрана", { at: days(8) });
+  thought("Убрана вчера", { at: days(1) });
+  // a deleted one waits only for the «Отменить» of its toast
+  thought("Удалена", { at: Date.now() - 10 * 60_000, over: true });
+  thought("Удалена сейчас", { at: Date.now(), over: true });
   await start();
   await waitFor(() => expect(loadDraft(old)).toBeNull());
-  expect(rest.map((key) => loadDraft(key)?.label)).toEqual([TYPED, TYPED, TYPED]);
+  expect(rest.map((key) => loadDraft(key)?.label)).toEqual([TYPED, TYPED, TYPED, TYPED]);
+  await waitFor(() => expect(readQuickDrafts()).toHaveLength(2));
+  const left = readQuickDrafts().map((d) => d.text);
+  expect(left.sort()).toEqual(["Убрана вчера", "Удалена сейчас"]);
+  expect([gone, stays].map((key) => draftMark(key) !== null)).toEqual([false, true]);
 });

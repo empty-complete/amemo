@@ -113,6 +113,7 @@ export function QuickWrite({
         readQuickDrafts().find(
           (d) =>
             !isSent(d.id) &&
+            !d.away &&
             d.delivery !== "queued" &&
             d.homeScope === home.scope &&
             (d.id === continued || (d.id === current && !d.refused && d.delivery !== "published")),

@@ -37,6 +37,8 @@ test("what a written joining used waits for its «Отменить» in this win
   settleChoices(KEY, { "x~2": used });
   expect(lies()?.choices).toEqual({ "y~1": rest });
   expect(lies()?.saved).toEqual({ "x~2": used });
+  // «Черновики» does not offer to go on with what is written
+  expect(lies()?.over).toBe(true);
   forgetSaved();
   expect(lies()?.choices).toEqual({ "y~1": rest });
   expect(lies()?.saved).toBeUndefined();

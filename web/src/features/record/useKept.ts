@@ -25,7 +25,11 @@ export interface KeptPlace {
 
 /** The copy as a typed text. What was typed beside the shared text (the picks, the links, the values, the bibliography)
  * is in no copy of it: it lies in the draft that stood there. */
-function textOfCopy(copy: Kept, beside: Draft | null, { target, formOf, typist }: KeptPlace): Draft {
+export function textOfCopy(
+  copy: Kept,
+  beside: Draft | null,
+  { target, formOf, typist }: Pick<KeptPlace, "target" | "formOf" | "typist">,
+): Draft {
   const slot = copy.slot ? ({ body: copy.slot } as Draft["slots"]) : undefined;
   const form = formOf?.(String(copy.payload.kind ?? copy.payload.entity_class ?? "note"));
   // a bibliography is joined with another's from the revision it was typed over

@@ -14,6 +14,7 @@ import {
   versionsApi,
   versionsQ,
 } from "../../api/queries/versions";
+import { type LangString, pickText } from "../../ui/lang";
 import { landOwnSaves } from "../write/afterOwnSaves";
 import { authorOf } from "../write/drafts";
 import { needsExposure } from "./Exposure";
@@ -91,7 +92,10 @@ export function useJoin(aim: JoinAim, onDone: (made?: VersionActionResult) => vo
   const all: Choices = kept?.saved ? { ...kept.choices, ...choices } : (kept?.choices ?? {});
   const change = (next: Choices) => {
     setFailure("");
-    if (p) keepChoices(key, p.heads, next);
+    if (!p) return;
+    const title = pickText(p.result.payload.label as LangString | undefined) || undefined;
+    const way = aim.kind === "draft" ? "draft" : aim.kind === "merge" ? aim.base : undefined;
+    keepChoices(key, p.heads, next, { title, way });
   };
 
   const open = places.filter((x) => !isMade(choices[x.id]));

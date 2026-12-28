@@ -29,6 +29,9 @@ export interface QuickDraft {
   /** held/ token of the generation this draft recovers: dropped once the base confirms this thought */
   recover?: string;
   privateRemoved?: boolean;
+  /** «Убрать» in «Черновики»: when, ms. It lies there for its week, and no field and no queue takes it. held: it is the
+   * copy of a thought the device keeps; over: deleted, and only its «Отменить» still knows it. */
+  away?: { at: number; held?: true; over?: true };
   /** Interface language when the capture opened: only for a text without letters (ui/lang textLang). The
    * thought's slot comes from its own letters, so switching the interface before saving changes nothing. */
   lang?: "ru" | "en";
