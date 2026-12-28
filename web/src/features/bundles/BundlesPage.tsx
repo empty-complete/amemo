@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 import { ExportForm } from "./ExportForm";
 import { ImportFlow } from "./ImportFlow";
 import "../kinds/kinds.css";
-import "../review/review.css";
 import "../write/write.css";
 import "./bundles.css";
 

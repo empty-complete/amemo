@@ -11,7 +11,6 @@ import { Icon } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
 // форма открывается и из списка записей (выгрузка выбранного) — стили свои, не только со страницы «Подборки»
 import "../kinds/kinds.css";
-import "../review/review.css";
 import "../write/write.css";
 import "./bundles.css";
 import { Check } from "../../ui/Check";

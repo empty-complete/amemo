@@ -85,3 +85,10 @@ test("the name «amemo» is drawn in one way everywhere", () => {
   const other = names.filter(({ how }) => !/className="[^"]*\bbrand\b/.test(how));
   expect(other.map(({ file }) => file)).toEqual([]);
 });
+
+test("issue lists and filter rows work without opening a review", () => {
+  const common = rules.filter((r) => r.file === "styles/app.css");
+  expect(common.find((r) => r.name === ".issues")?.body).toContain("display: grid");
+  expect(common.find((r) => r.name === ".issues li")?.body).toContain("display: flex");
+  expect(common.find((r) => r.name === ".rfilters")?.body).toContain("flex-wrap: wrap");
+});
