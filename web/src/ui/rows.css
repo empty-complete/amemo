@@ -172,6 +172,14 @@
   height: 2.5rem;
   background: linear-gradient(var(--quiet) 0 0) left center / 60% 1rem no-repeat;
 }
+/* the rows of a line of links: the title, then the value or the kind at its own width */
+.rowgrid[data-links] > li > .rowgrid__open {
+  grid-template-columns: minmax(0, 1fr) fit-content(45%);
+  grid-template-areas: "head kind";
+}
+.rowgrid[data-links] :is(.rowgrid__about, .rowgrid__time) {
+  display: none;
+}
 @container rowgrid (min-width: 53rem) {
   .rowgrid[data-about] > .rowgrid__row {
     --rg-about: calc(16.25rem + var(--s-md));
@@ -208,13 +216,8 @@
     margin-inline: var(--s-xs);
   }
   .rowgrid[data-links] > li > .rowgrid__open {
-    grid-template-columns: minmax(0, 1fr) fit-content(45%);
-    grid-template-areas: "head kind";
     min-height: 2.75rem;
     column-gap: var(--s-xs);
-  }
-  .rowgrid[data-links] .rowgrid__time {
-    display: none;
   }
   .rowgrid[data-links] .rowgrid__title {
     display: block;

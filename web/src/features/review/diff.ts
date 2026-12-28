@@ -1,66 +1,8 @@
-// Пословное сравнение ревизий: LCS по словам (знаки препинания — отдельные токены, пробелы сохраняются).
+// Сравнение версий по полям: текст — по абзацам и словам (versions/changes.ts), списки — множествами.
 import { i18n } from "../../app/i18n";
 import { hasText, LANGS, type Lang, type LangString, pickText } from "../../ui/lang";
 import { oneText } from "../../ui/textOf";
-
-export type Op = "same" | "del" | "add";
-export interface Piece {
-  text: string;
-  op: Op;
-}
-
-const tokens = (s: string) => s.match(/\s+|[\p{L}\p{N}]+|[^\s\p{L}\p{N}]/gu) ?? [];
-
-export function wordDiff(a: string, b: string): Piece[] {
-  const x = tokens(a);
-  const y = tokens(b);
-  // Long notes usually share most of their words. Trim both ends before allocating the LCS matrix.
-  let start = 0;
-  let endA = x.length;
-  let endB = y.length;
-  while (start < endA && start < endB && x[start] === y[start]) start++;
-  while (endA > start && endB > start && x[endA - 1] === y[endB - 1]) {
-    endA--;
-    endB--;
-  }
-  const old = x.slice(start, endA);
-  const next = y.slice(start, endB);
-  const n = old.length;
-  const m = next.length;
-  const out: Piece[] = [];
-  const push = (text: string, op: Op) => {
-    const last = out[out.length - 1];
-    if (last && last.op === op) last.text += text;
-    else out.push({ text, op });
-  };
-  if (start) push(x.slice(0, start).join(""), "same");
-  // For two entirely different long passages, showing the replaced blocks keeps the browser responsive.
-  if (!n || !m || (n + 1) * (m + 1) > 400_000) {
-    if (n) push(old.join(""), "del");
-    if (m) push(next.join(""), "add");
-  } else {
-    const stride = m + 1;
-    const table = new Uint32Array((n + 1) * stride);
-    const at = (i: number, j: number) => table[i * stride + j] ?? 0;
-    for (let i = n - 1; i >= 0; i--)
-      for (let j = m - 1; j >= 0; j--)
-        table[i * stride + j] =
-          old[i] === next[j] ? at(i + 1, j + 1) + 1 : Math.max(at(i + 1, j), at(i, j + 1));
-    let i = 0;
-    let j = 0;
-    while (i < n && j < m) {
-      if (old[i] === next[j]) {
-        push(old[i++] as string, "same");
-        j++;
-      } else if (at(i + 1, j) >= at(i, j + 1)) push(old[i++] as string, "del");
-      else push(next[j++] as string, "add");
-    }
-    while (i < n) push(old[i++] as string, "del");
-    while (j < m) push(next[j++] as string, "add");
-  }
-  if (endA < x.length) push(x.slice(endA).join(""), "same");
-  return out;
-}
+import { compareText, type Piece } from "../versions/changes";
 
 type Payload = Record<string, unknown>;
 /** LangString (только ключи ru, en): один слот — его текст, несколько — каждый со своей приставкой, чтобы правка
@@ -262,9 +204,7 @@ export function fieldDiff(from: Payload, to: Payload): FieldChange[] {
     const ta = text(a, showSlots);
     const tb = text(b, showSlots);
     // a difference the words do not show (a type, a hidden key) is shown as the data itself
-    return ta === tb
-      ? [{ field, pieces: wordDiff(stable(a), stable(b)) }]
-      : [{ field, pieces: wordDiff(ta, tb) }];
+    return [{ field, pieces: ta === tb ? compareText(stable(a), stable(b)) : compareText(ta, tb) }];
   });
 }
 
@@ -301,19 +241,12 @@ function serviceValue(x: string | null | undefined): string {
 
 /** The service's readable comparison (versions): text and values are marked by words here, sets come as they are. */
 export function fromServiceChanges(changes: ServiceChange[]): FieldChange[] {
-  return changes.map((c) =>
-    c.kind === "text"
-      ? { field: c.field, slot: c.slot ?? null, pieces: wordDiff(c.from ?? "", c.to ?? "") }
-      : c.kind === "value"
-        ? { field: c.field, slot: c.slot ?? null, pieces: wordDiff(serviceValue(c.from), serviceValue(c.to)) }
-        : {
-            field: c.field,
-            slot: c.slot ?? null,
-            pieces: [],
-            added: c.added.map(serviceItem),
-            removed: c.removed.map(serviceItem),
-          },
-  );
+  return changes.map((c) => {
+    const at = { field: c.field, slot: c.slot ?? null };
+    if (c.kind === "text") return { ...at, pieces: compareText(c.from ?? "", c.to ?? "") };
+    if (c.kind === "value") return { ...at, pieces: compareText(serviceValue(c.from), serviceValue(c.to)) };
+    return { ...at, pieces: [], added: c.added.map(serviceItem), removed: c.removed.map(serviceItem) };
+  });
 }
 
 /** Paragraphs of a marked text: a paragraph is unchanged when all its pieces are the same on both sides. */

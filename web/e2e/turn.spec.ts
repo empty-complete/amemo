@@ -56,6 +56,8 @@ const letters = [
   "Конец",
 ];
 
+const pencil = (page: Page) => page.getByRole("button", { name: "Править", exact: true });
+
 type Sample = { status?: string; payload?: Record<string, unknown> };
 
 async function open(page: Page, theme: string, text: string, sample: Sample = {}) {
@@ -98,8 +100,8 @@ const coords = (body: Locator) =>
     return points;
   }, letters);
 
-const note = "article.note:not(.note--still)";
-const reader = `${note} > .prose`;
+const note = ".rec__page:not(.rec__page--still)";
+const reader = `${note} .rec__text > .prose`;
 const editor = `${note} .bodyedit .cm-content`;
 
 for (const theme of ["light", "dark"])
@@ -129,7 +131,7 @@ for (const theme of ["light", "dark"])
     await page.evaluate(() => {
       const probe = () => {
         if (!document.body.hasAttribute("data-watch-turn")) return;
-        const bodies = document.querySelectorAll("article.note > .prose, article.note .bodyedit .cm-content");
+        const bodies = document.querySelectorAll(".rec__text > .prose, .rec__page .bodyedit .cm-content");
         const visible = [...bodies].some(
           (el) => getComputedStyle(el).visibility === "visible" && el.textContent?.includes("Начало"),
         );
@@ -139,9 +141,9 @@ for (const theme of ["light", "dark"])
       document.body.dataset.watchTurn = "";
       requestAnimationFrame(probe);
     });
-    await page.getByRole("button", { name: /^Править,/ }).click();
+    await pencil(page).click();
     await same(edit);
-    await expect(page.getByRole("button", { name: /^Готово,/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Готово", exact: true })).toBeVisible();
     await page.keyboard.press("ControlOrMeta+Enter");
     await same(read);
     const blank = await page.evaluate(() => {
@@ -185,7 +187,7 @@ test("plain and formatted paragraphs keep the same ink in a replaced record", as
     ink = await line.evaluate((el) => getComputedStyle(el).color);
     expect(ink).toMatch(/^rgb/);
   }).toPass();
-  await page.getByRole("button", { name: /^Править,/ }).click();
+  await pencil(page).click();
   for (const word of ["Тропа", "Река"])
     await expect(page.locator(editor).getByText(word)).toHaveCSS("color", ink);
 });
@@ -298,7 +300,7 @@ test("a drawn list and paragraph accept the menu and a mouse selection", async (
   test.skip(isMobile, "desktop mouse interaction");
   const source = "Длинный **переход** до воды.\n\n- Роща\n- Берег\n\n**Ива**";
   await open(page, "light", source);
-  await page.getByRole("button", { name: /^Править,/ }).click();
+  await pencil(page).click();
   const body = page.locator(editor);
   const item = body.getByText("Берег", { exact: true });
   await expect(item).toBeVisible();
@@ -344,7 +346,7 @@ test("a drawn list and paragraph accept the menu and a mouse selection", async (
 
 test("the picture button opens the picture without exposing its source", async ({ page }) => {
   await open(page, "light", "В пути.\n\n![Схема](https://example.org/map.png)");
-  await page.getByRole("button", { name: /^Править,/ }).click();
+  await pencil(page).click();
   const body = page.locator(editor);
   await body.getByRole("button", { name: "Показать" }).click();
   await expect(body.locator(".cm-block .pic__box img")).toBeVisible();
@@ -357,10 +359,10 @@ test("reduced motion keeps the copy still and the rendered words remain searchab
   await open(page, "light", "Идём через **перевал**.");
   await expect(page.locator(reader).getByText("перевал")).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("data-move", "fade");
-  const pane = page.locator(".recpage");
+  const pane = page.locator(".rec");
   await pane.evaluate((el) => {
     const observer = new MutationObserver(() => {
-      const copy = el.querySelector(".note--still > .prose");
+      const copy = el.querySelector(".rec__page--still .rec__text > .prose");
       if (!copy) return;
       const style = getComputedStyle(copy);
       (el as HTMLElement).dataset.held = [style.animationName, style.transitionProperty].join("/");
@@ -368,11 +370,11 @@ test("reduced motion keeps the copy still and the rendered words remain searchab
     });
     observer.observe(el, { childList: true });
   });
-  await page.getByRole("button", { name: /^Править,/ }).click();
+  await pencil(page).click();
   const body = page.locator(editor);
   await expect(body.locator("strong")).toBeVisible();
   await expect(pane).toHaveAttribute("data-held", "none/none");
-  await expect(pane.locator(".note--still")).toHaveCount(0);
+  await expect(pane.locator(".rec__page--still")).toHaveCount(0);
   const found = await body.evaluate((el) => {
     const browser = window as typeof window & { find(text: string): boolean };
     const selection = window.getSelection();

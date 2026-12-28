@@ -53,7 +53,7 @@ test("a selection in the PDF opens a draft with the card, the page and the quote
   await expect(sources.locator("q")).toHaveText(/Wind loads on facades/);
 });
 
-test("«Текст страницы» in the source panel shows the words of the cited page", async ({ page }) => {
+test("the source of a record opens the cited page beside it, with the quote marked", async ({ page }) => {
   const file = join(filesFolder("quote"), "snow-roof.pdf");
   writeFileSync(file, pdf("Snow loads on roofs follow the map of regions"));
   await page.goto("./documents");
@@ -90,7 +90,8 @@ test("«Текст страницы» in the source panel shows the words of the
   expect(res.status(), await res.text()).toBe(200);
   const ref = (await res.json()).records[0].ref as string;
   await page.goto(`./atom/${ref}`);
-  const panel = page.getByRole("complementary", { name: "Источник" });
-  await panel.getByRole("button", { name: "Текст страницы" }).click();
-  await expect(panel.locator(".textfrag")).toContainText("Snow loads on roofs follow the map");
+  await page.getByRole("button", { name: /, стр\. 1$/ }).click();
+  const beside = page.getByRole("complementary", { name: /, стр\. 1$/ });
+  await expect(beside.locator(".textLayer mark").first()).toBeVisible({ timeout: 15_000 });
+  await expect(beside.locator(".textLayer")).toContainText("Snow loads on roofs follow the map");
 });

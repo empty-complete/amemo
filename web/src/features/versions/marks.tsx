@@ -5,7 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import type { components } from "../../api/schema";
 import { Icon } from "../../ui/icons";
-import { otherTextTip } from "../record/versionsTip";
+import { otherKin } from "./kin";
 
 type OtherVersion = components["schemas"]["OtherVersion"];
 const TONE: Record<OtherVersion["state"], "wait" | "quiet"> = {
@@ -34,7 +34,7 @@ export function RowVersionMark({ other }: { other?: OtherVersion | null }) {
         data-tone={TONE[other.state]}
         data-dot={other.state === "other_text" || undefined}
         aria-label={text}
-        title={text}
+        data-tip={text}
       >
         <Icon name="history" size={14} />
       </span>
@@ -43,7 +43,7 @@ export function RowVersionMark({ other }: { other?: OtherVersion | null }) {
   const word = t(`version.mark.${other.state}`);
   const tip = t("version.mark_tip", { crystal: other.crystal.name });
   return (
-    <span className="recmark recmark--row" data-tone={TONE[other.state]} title={`${word}. ${tip}`}>
+    <span className="recmark recmark--row" data-tone={TONE[other.state]} data-tip={`${word}. ${tip}`}>
       <Icon name="history" size={14} />
       <span className="recmark__word">{word}</span>
     </span>
@@ -60,9 +60,10 @@ export function MapVersionLine({
 }) {
   const { t } = useTranslation();
   const other = versions?.other;
-  const line =
-    otherTextTip(versions, t) ??
-    (other?.crystal ? t("version.map_line", { crystal: other.crystal.name }) : null);
+  const kin = otherKin(versions);
+  const line = kin
+    ? t(kin.folded ? "version.other_text" : "version.also_in", { crystal: kin.crystal_name ?? "" })
+    : other?.crystal && t("version.map_line", { crystal: other.crystal.name });
   if (!line) return null;
   return (
     <p className="mapcard__meta">
@@ -70,7 +71,7 @@ export function MapVersionLine({
         className="navlink"
         to="/atom/$ref"
         params={{ ref: recordRef }}
-        search={{ view: "versions" } as never}
+        search={{ view: "versions", ...(kin ? { step: "elsewhere" } : {}) } as never}
       >
         {line}
       </Link>

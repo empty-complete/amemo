@@ -4,7 +4,7 @@
 import { useSyncExternalStore } from "react";
 import { apiFetch } from "../../api/auth";
 import { langHeaders } from "../../api/client";
-import { ApiError, errorText, problemFromResponse, problemText } from "../../api/errors";
+import { ApiError, errorText, LocalError, problemFromResponse } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { i18n } from "../../app/i18n";
 import { mapBus } from "../map/bus";
@@ -181,7 +181,7 @@ interface Deed {
 /** The one place a refusal goes: the caller's onIssues, or else a failure line with the service's reason. */
 function fail(p: Pending, issues: CheckIssue[], e: unknown, deed?: Deed) {
   const err = e instanceof ApiError ? e : null;
-  const text = err ? problemText(err) : i18n.t("region.offline");
+  const text = errorText(e, i18n.t("region.offline"));
   if (p.onIssues) {
     p.onIssues(issues, text, e);
     return;
@@ -191,7 +191,7 @@ function fail(p: Pending, issues: CheckIssue[], e: unknown, deed?: Deed) {
     addFailure(`${p.id}-failed`, i18n.t("write.failed", { why }));
     return;
   }
-  const offline = !err?.status || err.code === "needs_connection";
+  const offline = !(e instanceof LocalError) && (!err?.status || err.code === "needs_connection");
   addFailure(
     `${p.id}-${Date.now().toString(36)}`,
     i18n.t(offline ? "write.offline" : "write.refused", { what: deed.not, why }),
@@ -320,7 +320,7 @@ export function say(ref: string, toast: string, button: string, press: () => voi
   });
 }
 
-/** A line that only says what was done. */
+/** A line that only says what was done: «Ссылка скопирована». */
 export function remark(toast: string) {
   enqueue({
     label: toast,

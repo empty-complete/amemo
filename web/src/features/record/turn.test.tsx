@@ -8,17 +8,21 @@ function Note() {
   const [writing, change] = useState(false);
   const turn = useTurn("turn", "draft", writing, change, false);
   return (
-    <article className="note" ref={turn.ref}>
+    <article className="rec__page" ref={turn.ref}>
       <button type="button" onClick={() => turn.setEditing(true)}>
         Править
       </button>
-      {writing ? (
-        <div className="editor">
-          <div className="bodyedit" />
-        </div>
-      ) : (
-        <div className="prose">Тропа</div>
-      )}
+      <div className="rec__col">
+        {writing ? (
+          <div className="editor">
+            <div className="bodyedit" />
+          </div>
+        ) : (
+          <div className="rec__text">
+            <div className="prose">Тропа</div>
+          </div>
+        )}
+      </div>
     </article>
   );
 }
@@ -27,10 +31,10 @@ function hold() {
   const { container, getByRole, getByText } = render(<Note />);
   Object.defineProperty(getByText("Тропа"), "clientWidth", { value: 390 });
   fireEvent.click(getByRole("button"));
-  expect(container.querySelector(".note--still")).not.toBeNull();
+  expect(container.querySelector(".rec__page--still")).not.toBeNull();
   const host = container.querySelector<HTMLElement>(".bodyedit");
   if (!host) throw new Error("Missing editor");
-  expect(host.closest(".note")).toHaveAttribute("data-turn");
+  expect(host.closest(".rec__page")).toHaveAttribute("data-turn");
   return { container, host };
 }
 
@@ -43,8 +47,8 @@ test("a viewport that never settles cannot keep the editor hidden or swallow pen
   vi.spyOn(view, "requestMeasure").mockImplementation(() => {});
   const leave = editorReady(view);
   try {
-    await waitFor(() => expect(container.querySelector(".note--still")).toBeNull());
-    expect(host.closest(".note")).not.toHaveAttribute("data-turn");
+    await waitFor(() => expect(container.querySelector(".rec__page--still")).toBeNull());
+    expect(host.closest(".rec__page")).not.toHaveAttribute("data-turn");
     expect(focus).toHaveBeenCalledOnce();
   } finally {
     leave?.();
@@ -57,10 +61,10 @@ test("a stalled first load keeps the picture for at most ten seconds", () => {
   try {
     const { container, host } = hold();
     vi.advanceTimersByTime(9999);
-    expect(container.querySelector(".note--still")).not.toBeNull();
+    expect(container.querySelector(".rec__page--still")).not.toBeNull();
     vi.advanceTimersByTime(1);
-    expect(container.querySelector(".note--still")).toBeNull();
-    expect(host.closest(".note")).not.toHaveAttribute("data-turn");
+    expect(container.querySelector(".rec__page--still")).toBeNull();
+    expect(host.closest(".rec__page")).not.toHaveAttribute("data-turn");
   } finally {
     vi.useRealTimers();
   }
@@ -74,11 +78,11 @@ test("a departing editor releases the note unless a new one took over", async ()
     editorReady(first)?.();
     const leave = editorReady(next);
     await Promise.resolve();
-    expect(container.querySelector(".note--still")).not.toBeNull();
+    expect(container.querySelector(".rec__page--still")).not.toBeNull();
     leave?.();
     await Promise.resolve();
-    expect(container.querySelector(".note--still")).toBeNull();
-    expect(host.closest(".note")).not.toHaveAttribute("data-turn");
+    expect(container.querySelector(".rec__page--still")).toBeNull();
+    expect(host.closest(".rec__page")).not.toHaveAttribute("data-turn");
   } finally {
     first.destroy();
     next.destroy();

@@ -2,8 +2,11 @@ import { expect, test } from "@playwright/test";
 import { searchField } from "./find";
 
 const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
+/** The source of that record, as its line names it, and the page of the file itself. */
+const MANUAL = "Руководство_МС-1.pdf, стр. 12";
+const FILE = "./object/0193b7c2-5e1a-7d40-9f2e-0000000000a1";
 
-test("от поиска к записи: заголовок, формула, цитата подсвечена на странице PDF", async ({ page }) => {
+test("от поиска к записи: заголовок, формула, цитата; её страница PDF встаёт рядом", async ({ page }) => {
   await page.goto("./search?q=погрешность");
   await page
     .getByRole("main")
@@ -14,39 +17,59 @@ test("от поиска к записи: заголовок, формула, ц�
     page.getByRole("heading", { level: 1, name: "Погрешность влажности В-2: ±2 %" }),
   ).toBeVisible();
   await expect(page.locator(".prose .katex-display")).toBeVisible();
-  const panel = page.getByRole("complementary", { name: "Источник" });
-  await expect(panel).toContainText("Цитата найдена");
-  await expect(panel.locator(".textLayer mark.q").first()).toBeAttached({ timeout: 15_000 });
-  await expect(panel.locator(".pdf__note")).toHaveCount(0);
+  await expect(page.locator(".rec__quote")).toContainText("Погрешность ±2 % в диапазоне от 10 до 90 %");
+  // nothing stands beside the text until it is asked for
+  await expect(page.getByRole("complementary", { name: MANUAL })).toHaveCount(0);
+  await page.getByRole("button", { name: MANUAL }).click();
+  const beside = page.getByRole("complementary", { name: MANUAL });
+  await expect(beside.locator(".textLayer mark.q").first()).toBeInViewport({ timeout: 15_000 });
+  await page.keyboard.press("Escape");
+  await expect(beside).toHaveCount(0);
+  await expect(page.getByRole("button", { name: MANUAL })).toBeFocused();
 });
 
-test("режимы записи: исходник и вид для агента", async ({ page }) => {
-  await page.goto(`./atom/${A3}`);
-  await page.getByRole("button", { name: "Исходник" }).click();
-  await expect(page).toHaveURL(/view=source/);
-  await expect(page.getByLabel("Исходник записи")).toContainText("kind: parameter");
-  await page.getByRole("button", { name: "Ещё" }).click();
-  await page.getByRole("menuitem", { name: "Как видит агент" }).click();
-  await expect(page.getByRole("region", { name: "Запись, как её получает агент" })).toContainText(
-    "verdict: ok",
-  );
+test("«Ещё» → «Сведения» → «Исходник»; a view=source address of an old release opens the page itself", async ({
+  page,
+}) => {
+  await page.goto(`./atom/${A3}?view=source`);
+  await page.getByRole("button", { name: "Ещё", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Сведения" }).click();
+  await page
+    .getByRole("complementary", { name: "Сведения" })
+    .getByRole("button", { name: "Исходник" })
+    .click();
+  const text = page.getByRole("complementary", { name: "Исходник" });
+  await expect(text).toContainText("kind: parameter");
+  await expect(page.getByRole("complementary", { name: "Сведения" })).toHaveCount(0);
 });
 
-test("от записи к объекту: полнота, «Нужно», расхождение раскрывается", async ({ page }) => {
+test("от записи к её вещи: значения ведут каждое в свою запись, упоминания — закрытые строки", async ({
+  page,
+}) => {
   await page.goto(`./atom/${A3}`);
-  await page.getByLabel("Свойства").getByRole("link", { name: "Датчик влажности В-2" }).click();
+  await page.locator(".rec__meta").getByRole("link", { name: "Датчик влажности В-2" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Датчик влажности В-2" })).toBeVisible();
-  await expect(page.getByRole("img", { name: /Известно 2 из 7/ })).toBeVisible();
-  await expect(page.getByText("Нужно", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: /2 значения/ }).click();
-  await expect(page.getByRole("list", { name: "Кандидаты" })).toContainText("расхождение до 12 %");
+  // two records say different things: both stand
+  const values = page.locator(".facts");
+  await expect(values.getByRole("link", { name: /^(±2|до 12)\s%$/ })).toHaveCount(2);
+  const terms = page.getByRole("list", { name: "Термины" });
+  await expect(terms).toHaveCount(0);
+  await page.getByRole("button", { name: /^Термины 1/ }).click();
+  await expect(terms.getByRole("link", { name: "Точка росы" })).toBeVisible();
+  await values.getByRole("link", { name: /^±2\s%$/ }).click();
+  await expect(page.getByRole("heading", { level: 1, name: /Погрешность влажности В-2/ })).toBeVisible();
 });
 
-test("от записи к источнику: лист с цитируемыми ячейками", async ({ page }) => {
+test("от записи к источнику: место в таблице, из заголовка — документ с цитируемыми ячейками", async ({
+  page,
+}) => {
   await page.goto("./atom/atm:0193b7c2-5e1a-7d40-9f2e-000000000016");
-  const panel = page.getByRole("complementary", { name: "Источник" });
-  await panel.getByRole("radio", { name: "Источник 2" }).click();
-  await panel.getByRole("link", { name: "Страница источника" }).click();
+  const place = "Наблюдения_ноябрь.xlsx, лист В-2, B4:C9";
+  await page.getByRole("button", { name: place }).click();
+  await page
+    .getByRole("complementary", { name: place })
+    .getByRole("link", { name: place, exact: true })
+    .click();
   await expect(page.getByRole("heading", { level: 1, name: "Наблюдения ноябрь" })).toBeVisible();
   await expect(page.getByRole("table", { name: "Лист В-2" }).locator("td[data-cited]")).toHaveCount(12);
 });
@@ -85,7 +108,7 @@ test("содержание записи: формула с обозначени�
 test("страница PDF в тёмной теме: перекрашена под палитру, «Как в файле» возвращает цвета и запоминается", async ({
   page,
 }) => {
-  await page.goto("./atom/atm:0193b7c2-5e1a-7d40-9f2e-00000000000b");
+  await page.goto(FILE);
   const btn = page.getByRole("button", { name: "Как в файле" });
   const canvas = page.locator(".pdf__inner canvas").first();
   await expect(canvas).toBeVisible({ timeout: 15_000 });
@@ -110,41 +133,49 @@ test("страница PDF в тёмной теме: перекрашена по
 test("PDF целиком: открыт на странице цитаты, листается и переходит к странице; на весь экран", async ({
   page,
 }) => {
-  await page.goto("./atom/atm:0193b7c2-5e1a-7d40-9f2e-00000000000b");
-  const panel = page.getByRole("complementary", { name: "Источник" });
-  await expect(panel.locator(".textLayer mark.q").first()).toBeAttached({ timeout: 15_000 });
-  const where = panel.getByText(/^Стр\. \d+ из 2$/);
+  await page.goto(FILE);
+  const pdf = page.locator(".pdf");
+  await expect(pdf.locator(".textLayer mark.q").first()).toBeAttached({ timeout: 15_000 });
+  const where = pdf.getByText(/^Стр\. \d+ из 2$/);
   await expect(where).toBeVisible();
-  await expect(panel.locator(".pdf__sheet")).toHaveCount(2);
-  const go = panel.getByRole("textbox", { name: "Перейти к странице" });
+  await expect(pdf.locator(".pdf__sheet")).toHaveCount(2);
+  const go = pdf.getByRole("textbox", { name: "Перейти к странице" });
   await go.fill("1");
   await go.press("Enter");
   await expect(where).toHaveText("Стр. 1 из 2");
   await go.fill("2");
   await go.press("Enter");
   await expect(where).toHaveText("Стр. 2 из 2");
-  await panel.getByRole("button", { name: "На весь экран" }).click();
-  await expect(panel.locator(".pdf[data-full]")).toBeVisible();
+  await pdf.getByRole("button", { name: "На весь экран" }).click();
+  await expect(page.locator(".pdf[data-full]")).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(panel.locator(".pdf[data-full]")).toHaveCount(0);
+  await expect(page.locator(".pdf[data-full]")).toHaveCount(0);
 });
 
-test("a low window with a long quote still shows the page of the PDF, and the panel scrolls", async ({
+test("beside a record a PDF scrolls inside its place, also in a low window; a press on it opens the document", async ({
   page,
+  isMobile,
 }) => {
-  await page.setViewportSize({ width: 1200, height: 640 });
-  await page.goto("./atom/atm:0193b7c2-5e1a-7d40-9f2e-00000000000b");
-  const panel = page.getByRole("complementary", { name: "Источник" });
-  await expect(panel.locator(".textLayer mark.q").first()).toBeAttached({ timeout: 15_000 });
-  const doc = await panel.locator(".pdf__doc").boundingBox();
+  if (!isMobile) await page.setViewportSize({ width: 1200, height: 640 });
+  await page.goto(`./atom/${A3}`);
+  await page.getByRole("button", { name: MANUAL }).click();
+  const beside = page.getByRole("complementary", { name: MANUAL });
+  await expect(beside.locator(".textLayer mark.q").first()).toBeInViewport({ timeout: 15_000 });
+  const place = await beside.boundingBox();
+  const doc = await beside.locator(".pdf__doc").boundingBox();
   expect(doc?.height ?? 0).toBeGreaterThan(150);
-  await panel.getByRole("link", { name: "Страница источника" }).scrollIntoViewIfNeeded();
-  await expect(panel.getByRole("link", { name: "Страница источника" })).toBeInViewport();
+  // the pages have their own window: they do not all stand one under another, drawn at once
+  expect(doc?.height ?? 0).toBeLessThan(place?.height ?? 0);
+  await beside.getByRole("button", { name: "Предыдущая страница" }).click();
+  await expect(beside.getByText("Стр. 1 из 2")).toBeVisible();
+  await expect(beside.locator('.pdf__sheet[data-page="1"]')).toBeInViewport();
+  await beside.locator('.pdf__sheet[data-page="1"]').click({ position: { x: 8, y: 8 } });
+  await expect(page).toHaveURL(/\/object\//);
 });
 
 test("a tag on the record leads to the records with this tag", async ({ page }) => {
   await page.goto(`./atom/${A3}`);
-  await page.getByLabel("Свойства").getByRole("link", { name: "#метео", exact: true }).click();
+  await page.getByRole("main").getByRole("link", { name: "#метео", exact: true }).click();
   await expect(page).toHaveURL((url) => url.pathname.endsWith("/records") && url.searchParams.has("tag"));
   const main = page.getByRole("main");
   await expect(main.getByText("#метео", { exact: true }).first()).toBeVisible();

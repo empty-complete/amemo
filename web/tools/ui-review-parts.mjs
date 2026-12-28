@@ -123,7 +123,6 @@ const SECONDS = {
   "42-team-leave": 6,
   "43-team-records": 21,
   "44-team-publish": 5,
-  "45-team-divergence": 4,
   "46-team-section": 7,
   "47-team-member": 6,
   "48-team-server": 6,

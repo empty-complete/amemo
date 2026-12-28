@@ -60,22 +60,19 @@ test("a source and an attachment survive a reload and open their own pinned file
   expect(record.payload.sources).toHaveLength(1);
   expect(record.payload.sources[0].object).not.toBe(record.attachments[0].object);
   expect(record.payload.sources[0].quote).toBe("Датчик подняли на два метра.");
-  const extra = page.getByRole("region", { name: "Вложения" }).getByRole("link", { name: /замеры.csv/ });
-  await expect(extra).toBeVisible();
-  expect(await (await page.request.get((await extra.getAttribute("href")) ?? "")).body()).toEqual(
-    readings.buffer,
-  );
-  await page
-    .getByRole("region", { name: "Источники", exact: true })
-    .getByRole("button", { name: /полевой-журнал.txt/ })
-    .click();
-  const sourceFile = page
-    .getByRole("complementary", { name: "Источник" })
-    .getByRole("link", { name: "Открыть файл" });
-  await expect(sourceFile).toBeVisible();
-  expect(await (await page.request.get((await sourceFile.getAttribute("href")) ?? "")).body()).toEqual(
-    evidence.buffer,
-  );
+  /** The line of a file on the page of the record → the file beside it → its own page → the bytes behind «Открыть». */
+  const opened = async (name: RegExp) => {
+    await page.getByRole("button", { name }).click();
+    await page.getByRole("complementary", { name }).getByRole("link", { name }).click();
+    const file = page
+      .getByRole("region", { name: "Файл", exact: true })
+      .getByRole("link", { name: "Открыть" });
+    await expect(file).toBeVisible();
+    return (await page.request.get((await file.getAttribute("href")) ?? "")).body();
+  };
+  expect(await opened(/замеры\.csv/)).toEqual(readings.buffer);
+  await page.goBack();
+  expect(await opened(/полевой-журнал\.txt/)).toEqual(evidence.buffer);
 });
 
 test("file-only mobile capture safely retries a lost reply and reuses the upload", async ({ page }) => {

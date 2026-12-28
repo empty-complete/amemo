@@ -758,6 +758,17 @@ def test_a_proposed_title_waits_for_the_owner_and_applies_as_the_owners_edit(kb)
     assert enrichment.title_accept(kb, p["id"], agent=OWNER, choice=1)["replayed"] is True
 
 
+def test_a_taken_title_goes_back_and_comes_again_by_its_batches(kb):
+    """«Отменить» and «Вернуть» of the page of a record: each takes back the batch written last."""
+    ref = note(kb, "habits", "Лучше читать понемногу каждый день.", label={"ru": "Привычки"})
+    p = retitle(kb, ref, "Регулярность важнее объёма")
+    taken = enrichment.title_accept(kb, p["id"], agent=OWNER, choice=0)["result"]["changeset_id"]
+    back = records.revert(kb, taken, agent=OWNER)
+    assert back["restored"] == [ref] and head(kb, ref)[1]["label"] == {"ru": "Привычки"}
+    again = records.revert(kb, back["changeset_id"], agent=OWNER)
+    assert again["restored"] == [ref] and head(kb, ref)[1]["label"] == {"ru": "Регулярность важнее объёма"}
+
+
 def test_owner_who_rewords_a_proposed_title_is_credited(kb):
     ref = note(kb, "habits", "Read every day.", label={"ru": "Привычки"})
     p = retitle(kb, ref, "Один шаг каждый день")

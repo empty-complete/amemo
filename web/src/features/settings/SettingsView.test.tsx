@@ -62,12 +62,12 @@ test("«Общие»: three groups — the look, the search and the voice, the p
   const group = (name: string) => within(page).getByRole("group", { name });
   for (const name of ["Язык", "Тема", "Эффекты"])
     expect(selectTrigger(name, group("Вид"))).toBeInTheDocument();
-  // only switches something reads: the map on the home screen and beside a record
+  // only a switch something reads: the map on the home screen
   expect(
     within(group("Вид"))
       .getAllByRole("switch")
       .map((x) => x.closest("label")?.textContent),
-  ).toEqual(["Карта на главной", "Карта у записи"]);
+  ).toEqual(["Карта на главной"]);
   expect(
     await within(group("Поиск и голос")).findByRole("switch", { name: "Поиск по смыслу" }),
   ).toBeInTheDocument();

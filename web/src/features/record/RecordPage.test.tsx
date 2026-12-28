@@ -1,4 +1,4 @@
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import * as Y from "yjs";
@@ -10,7 +10,6 @@ import templates from "../../mocks/fixtures/templates.json";
 import { problem } from "../../mocks/handlers-b";
 import { server } from "../../mocks/node";
 import { connectTeam, TEAM, TEAM_NAME } from "../../mocks/team";
-import { teamWorkMock } from "../../mocks/teamWork";
 import { renderWithApp } from "../../test/render";
 import { ownerKey, visible } from "../chat/context";
 import { rememberTarget } from "../crystals/choice";
@@ -19,10 +18,15 @@ import { draftKey, loadDraft, saveDraft } from "../write/drafts";
 import { type Draft, fromPayload, type Template } from "../write/proposal";
 import { flushAll, landing, resetQueue } from "../write/submitQueue";
 import { UndoToasts } from "../write/UndoToast";
-import { OPEN_MS, RecordPage } from "./RecordPage";
+import { RecordPage } from "./RecordPage";
+import { OPEN_MS } from "./useWriting";
 
 vi.mock("../source/PdfPage", () => ({
-  default: ({ page }: { page: number }) => <div>PDF, страница {page}</div>,
+  default: ({ page, url }: { page: number; url: string }) => (
+    <div>
+      PDF, страница {page} {url}
+    </div>
+  ),
 }));
 
 const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
@@ -38,174 +42,229 @@ afterEach(async () => {
   window.localStorage.clear();
 });
 
-test("запись: путь, заголовок, свойства, тело, источники, связи; технические поля скрыты", async () => {
-  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
+/** The service has the record with something changed. */
+const serve = (record: object, changed: Record<string, unknown>) =>
+  server.use(http.get("/api/v1/records/:ref", () => HttpResponse.json({ ...record, ...changed })));
+const place = (name: string) => screen.findByRole("complementary", { name });
+
+test("запись: название, серая строка, значение, текст, цитата с источником, свойства, связи", async () => {
+  await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
   expect(
     await screen.findByRole("heading", { level: 1, name: "Погрешность влажности В-2: ±2 %" }),
   ).toBeInTheDocument();
-  expect(screen.getByRole("navigation", { name: "О чём" })).toHaveTextContent(
-    "Метеоплощадка / Метеостанция МС-1 / Датчик влажности В-2",
+  const line = document.querySelector(".rec__meta") as HTMLElement;
+  expect(line).toHaveTextContent("Области/Приборы / Датчик влажности В-2");
+  expect(within(line).getByRole("link", { name: "Датчик влажности В-2" })).toHaveAttribute(
+    "href",
+    expect.stringContaining("000000000003"),
   );
-  const props = screen.getByLabelText("Свойства");
-  expect(await within(props).findByText("Параметр")).toBeInTheDocument();
-  expect(within(props).getByText("🌱 росток")).toBeInTheDocument();
-  expect(screen.getByText("±2 % в диапазоне 10…90 %", { selector: ".bigvalue" })).toBeInTheDocument();
-  expect(screen.getByText(/Ждёт решения: Модель сомневается/)).toBeInTheDocument();
-  expect(
-    (await screen.findAllByRole("link", { name: "Нужен ли обогрев В-2 зимой?" })).length,
-  ).toBeGreaterThan(0);
+  expect(document.querySelector(".rec__value")).toHaveTextContent(/^±2 % ?в диапазоне 10…90 %$/);
+  expect(document.querySelector(".rec__quote")).toHaveTextContent(
+    "Погрешность ±2 % в диапазоне от 10 до 90 %",
+  );
+  expect(screen.getByRole("button", { name: "Руководство_МС-1.pdf, стр. 12" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "#метрология" })).toBeInTheDocument();
+  // the relation is said once over its rows
+  const links = (await screen.findByText("Связано с")).closest(".facts__row") as HTMLElement;
+  expect(within(links).getAllByRole("link").map((a) => a.textContent)).toEqual([
+    "В-2 завышает влажность при обмерзании",
+    "Нужен ли обогрев В-2 зимой?",
+    "Точка росы",
+  ]);
   await waitFor(() => expect(document.querySelector(".prose .katex-display")).not.toBeNull());
-  expect(screen.getByRole("region", { name: "Связи" })).toHaveTextContent("см. также →");
-  expect(screen.getByRole("complementary", { name: "Источник" })).toHaveTextContent("Цитата найдена");
-  expect(screen.queryByText(/sha256/)).not.toBeInTheDocument();
-  expect(screen.queryByRole("region", { name: "Вложения" })).not.toBeInTheDocument();
+  // no part has a name over it, and nothing of what a person does not need: kinds, checks, codes of the base
+  expect(screen.queryByText("Свойства")).toBeNull();
+  const said = document.querySelector("article")?.textContent ?? "";
+  expect(said).not.toMatch(
+    /entity_class|primary|sha256:|obj:|atm:|\bAI\b|ветк|[Чч]ерновик|Ждёт решения|Проверен/,
+  );
 });
 
 test.each([
-  [
-    { writer: "model:keeper", role: "catalyst", observed_model: "Astra 6.3", effort: "xhigh" },
-    "Каталист · Astra 6.3 XHigh",
-  ],
-  [
-    { writer: "model:keeper", role: "researcher", observed_model: "Astra 6.3", effort: "high" },
-    "Исследователь · Astra 6.3 High",
-  ],
-  [{ writer: "model:keeper" }, "Каталист"],
-  [{ writer: "model:keeper", role: "dialectician", observed_model: "gpt-5.4" }, "Диалектик · GPT-5.4"],
-  [{ writer: "model:keeper", role: "reviewer" }, "Рецензент"],
-  [{ writer: "model:keeper", role: "unknown_specialist" }, "Агент"],
+  [{ writer: "model:keeper", role: "researcher", observed_model: "Astra 6.3", effort: "high" }, "Каталист"],
   [{ writer: "model:claude-code" }, "Claude Code"],
-  [{ writer: "person:ann", person: { uid: A3.slice(4), name: "Анна" } }, "Анна"],
-  [{ writer: null }, "Автор неизвестен"],
-])("открытая версия показывает подпись текста %j", async (credit, signature) => {
-  server.use(
-    http.get("/api/v1/records/:ref", () =>
-      HttpResponse.json({ ...views[A3], agent: "person:importer", credit }),
-    ),
-  );
-  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
-  const props = await screen.findByLabelText("Свойства");
-  expect(within(props).getByText(String(signature))).toBeInTheDocument();
-  expect(props).not.toHaveTextContent(/claude-code|importer/);
+  [{ writer: "person:ann", person: { uid: A3.slice(4), name: "Анна Белова" } }, "Анна Белова"],
+  // nobody knows who wrote it: the one who brought it in is not named instead
+  [{ writer: null }, undefined],
+])("серая строка называет, кто написал: %j", async (credit, writer) => {
+  serve(views[A3], { agent: "person:importer", credit });
+  await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
+  await screen.findByRole("heading", { level: 1 });
+  const said = document.querySelector(".meta__said") as HTMLElement;
+  expect(said).toHaveTextContent(writer ? new RegExp(`^${writer}5 нояб`) : /^5 нояб/);
+  expect(said).not.toHaveTextContent(/importer/);
 });
 
-test("источник и вложение открывают свои закреплённые версии", async () => {
-  const record = views[A3];
-  const attachmentId = "0193b7c2-5e1a-7d40-9f2e-0000000000a2";
-  server.use(
-    http.get("/api/v1/records/:ref", () =>
-      HttpResponse.json({
-        ...record,
-        attachments: ["Полевые заметки.txt", "Замеры.txt"].map((label) => ({
-          object: `obj:${attachmentId}`,
-          object_version: 3,
-          digest: `sha256:${"a".repeat(64)}`,
-          label,
-          media_type: "text/plain",
-        })),
-      }),
-    ),
-  );
-  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
-  const sources = await screen.findByRole("region", { name: "Источники" });
-  const files = screen.getByRole("region", { name: "Вложения" });
-  expect(sources).toHaveTextContent("Руководство_МС-1.pdf");
-  expect(sources).not.toHaveTextContent("Полевые заметки.txt");
-  expect(files).not.toHaveTextContent("Руководство_МС-1.pdf");
-  expect(within(files).getByRole("link", { name: "Полевые заметки.txt версия файла 3" })).toHaveAttribute(
-    "href",
-    `${location.origin}/api/v1/objects/${attachmentId}/versions/3/content?now=1`,
-  );
-  expect(within(files).getByRole("link", { name: "Замеры.txt версия файла 3" })).toHaveAttribute(
-    "href",
-    `${location.origin}/api/v1/objects/${attachmentId}/versions/3/content?now=1`,
-  );
-  const panel = screen.getByRole("complementary", { name: "Источник" });
-  expect(within(panel).getByRole("link", { name: "Открыть файл" })).toHaveAttribute(
-    "href",
-    `${location.origin}/api/v1/objects/0193b7c2-5e1a-7d40-9f2e-0000000000a1/versions/2/content`,
-  );
-});
-
-test("an incoming link says what the other record is to this one (read-13 records-3)", async () => {
-  const link = (id: string, rel: string) => ({
-    id,
-    rel,
-    direction: "in",
-    other: { ref: A16, label: `Запись ${id}`, kind: "fact" },
-    note: null,
-    confidence: null,
+test("источник открывается рядом, вложение — в закреплённой версии; закрытие возвращает фокус", async () => {
+  const user = userEvent.setup();
+  serve(views[A3], {
+    attachments: [
+      {
+        object: "obj:0193b7c2-5e1a-7d40-9f2e-0000000000a1",
+        object_version: 3,
+        digest: `sha256:${"a".repeat(64)}`,
+        label: "Схема щита.pdf",
+        media_type: "application/pdf",
+      },
+    ],
   });
-  server.use(
-    http.get("/api/v1/records/:ref/links", () =>
-      HttpResponse.json([
-        link("1", "supports"),
-        link("2", "used_in"),
-        link("3", "contradicts"),
-        link("4", "governed_by"),
-      ]),
-    ),
+  await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
+  const line = await screen.findByRole("button", { name: "Руководство_МС-1.pdf, стр. 12" });
+  await user.click(line);
+  const beside = await place("Руководство_МС-1.pdf, стр. 12");
+  expect(await within(beside).findByText(/PDF, страница 2 .*\/versions\/2\/content$/)).toBeInTheDocument();
+  expect(within(beside).getByRole("link", { name: "Руководство_МС-1.pdf, стр. 12" })).toHaveAttribute(
+    "href",
+    expect.stringContaining("/object/"),
   );
-  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
-  await screen.findByRole("link", { name: "Запись 4" });
-  const words = [...document.querySelectorAll(".rel .r")].map((e) => e.textContent);
-  expect(words).toEqual(["подтверждается", "использует", "противоречит", "← governed_by"]);
+  // one place: the file stands instead of the page
+  await user.click(screen.getByRole("button", { name: "Схема щита.pdf" }));
+  const file = await place("Схема щита.pdf");
+  expect(
+    await within(file).findByText(/PDF, страница 1 .*\/versions\/3\/content\?now=1$/),
+  ).toBeInTheDocument();
+  expect(within(file).getByRole("link", { name: "Схема щита.pdf" })).toHaveAttribute(
+    "href",
+    expect.stringMatching(/\/object\/0193b7c2-5e1a-7d40-9f2e-0000000000a1$/),
+  );
+  expect(screen.getAllByRole("complementary")).toHaveLength(1);
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
+  await waitFor(() => expect(screen.getByRole("button", { name: "Схема щита.pdf" })).toHaveFocus());
+});
+
+test("плохая цитата говорит о себе; «Взять эту цитату» ставит слова со страницы, и это отменяется", async () => {
+  const user = userEvent.setup();
+  const near = "Погрешность ±2 % при влажности от 10 до 90 %";
+  const [source] = views[A3].sources;
+  serve(views[A3], { review_state: "none", sources: [{ ...source, verdict: "fuzzy", anchor: near }] });
+  const sent: { sources?: { quote?: string }[] }[] = [];
+  server.use(
+    http.post("/api/v1/submit", async ({ request }) => {
+      const { proposals } = (await request.json()) as { proposals: { payload: (typeof sent)[number] }[] };
+      sent.push(...proposals.map((x) => x.payload));
+      return HttpResponse.json({
+        changeset_id: "01a2a2af-ae78-7294-96cc-f3458fa7c64b",
+        complete: true,
+        records: [{ ref: A3, record_id: A3.slice(4) }],
+        queued: [],
+        report: {},
+      });
+    }),
+  );
+  await renderWithApp(
+    <>
+      <RecordPage recordRef={A3} />
+      <UndoToasts />
+    </>,
+    `/atom/${A3}`,
+  );
+  await user.click(await screen.findByRole("button", { name: "Цитата не совпадает" }));
+  await user.click(await screen.findByRole("button", { name: "Взять эту цитату" }));
+  const quote = () => document.querySelector(".rec__quote");
+  expect(quote()).toHaveTextContent(near);
+  expect(screen.queryByRole("button", { name: "Цитата не совпадает" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Взять эту цитату" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Отменить" }));
+  expect(quote()).toHaveTextContent("Погрешность ±2 % в диапазоне от 10 до 90 %");
+  expect(sent).toEqual([]);
+  await user.click(await screen.findByRole("button", { name: "Вернуть" }));
+  act(flushAll);
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]?.sources?.map((x) => x.quote)).toEqual([near]);
 });
 
 test("[[ссылка]] в теле ведёт на запись из связей", async () => {
-  const { router } = await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
-  await screen.findByRole("region", { name: "Связи" });
-  const link = await waitFor(
-    () => {
-      const a = document.querySelector<HTMLAnchorElement>(".prose a.wiki");
-      expect(a?.textContent).toBe("Нужен ли обогрев В-2 зимой?");
-      expect(a?.getAttribute("href")).toMatch(/\/atom\/atm(:|%3A)/);
-      return a as HTMLAnchorElement;
-    },
-    { timeout: 4000 },
-  );
-  expect(link).toBeTruthy();
-  // ссылки по названию подтягиваются отдельным запросом и перерисовывают текст: щёлкаем по ссылке после этого
-  await new Promise((r) => setTimeout(r, 150));
-  await userEvent.click(document.querySelector<HTMLAnchorElement>(".prose a.wiki") as HTMLAnchorElement);
-  await waitFor(() =>
-    expect(decodeURIComponent(router.state.location.pathname)).toMatch(/^\/atom\/atm:.*18$/),
-  );
+  const { router } = await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
+  // the names are asked by a request of their own and the text is drawn again: a press that came too early is repeated
+  await waitFor(() => {
+    const link = document.querySelector<HTMLAnchorElement>(".prose a.wiki");
+    expect(link).toHaveTextContent("Нужен ли обогрев В-2 зимой?");
+    fireEvent.click(link as HTMLAnchorElement);
+    expect(decodeURIComponent(router.state.location.pathname)).toMatch(/^\/atom\/atm:.*18$/);
+  });
 });
 
-test("несколько источников — переключатель меняет панель", async () => {
-  await renderWithApp(<RecordPage recordRef={A16} view="human" />, `/atom/${A16}`);
-  const panel = await screen.findByRole("complementary", { name: "Источник" });
-  expect(panel).toHaveTextContent("Найдена приблизительно");
-  await userEvent.click(
-    within(panel).getByRole("radio", { name: "Источник 2" }).closest("button") ??
-      within(panel).getByRole("radio", { name: "Источник 2" }),
+test("«⋯»: «Сведения» с кристаллом и без основания «слово автора», из них «Исходник»", async () => {
+  const user = userEvent.setup();
+  await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
+  await user.click(await screen.findByRole("button", { name: "Ещё" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Сведения" }));
+  const details = await place("Сведения");
+  const row = async (name: string) =>
+    (await within(details).findByText(name, { selector: "dt" })).nextElementSibling;
+  expect(await row("Кристалл")).toHaveTextContent("Основной");
+  expect(within(details).queryByText("Основание")).toBeNull();
+  await user.click(within(details).getByRole("button", { name: "Исходник" }));
+  const text = (await place("Исходник")).querySelector("pre");
+  expect(text).toHaveTextContent("kind: note");
+  expect(text).toHaveTextContent("Хомуты — **верхний и средний**.");
+});
+
+test("«⋯» без строк, которые ничего не сделают; «Убрать запись» и «Вернуть» видны в серой строке", async () => {
+  const user = userEvent.setup();
+  db.session.local = true; // the service lets only the person of this computer put a record away
+  await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
+  await user.click(await screen.findByRole("button", { name: "Ещё" }));
+  await screen.findByRole("menuitem", { name: "Сведения" });
+  const rows = () => screen.getAllByRole("menuitem").map((x) => x.textContent);
+  expect(rows()).toEqual([
+    "На карте",
+    "Похожие",
+    "Сведения",
+    "Перепроверить",
+    "Скопировать ссылку",
+    "Убрать запись",
+  ]);
+  await user.click(screen.getByRole("menuitem", { name: "Убрать запись" }));
+  expect(await screen.findByText("Убрана сегодня")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Править" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Вернуть" }));
+  expect(await screen.findByRole("button", { name: "Править" })).toBeInTheDocument();
+  expect(screen.queryByText("Убрана сегодня")).toBeNull();
+});
+
+test("отметку «Не дубликаты» снимают в «Похожих» и у записи без связей", async () => {
+  const user = userEvent.setup();
+  const other = { ref: A3, label: "Предел температуры для Т-1" };
+  const mark = { id: "mark-1", other, reason: "разные датчики", agent: "model:test", by_person: false };
+  const withdrawn: unknown[] = [];
+  serve(views[N1], { about: [], distinct: [mark] });
+  server.use(
+    http.get("/api/v1/records/:ref/links", () => HttpResponse.json([])),
+    http.post("/api/v1/duplicates/distinct/:id/withdraw", ({ params }) => {
+      withdrawn.push(params.id);
+      serve(views[N1], { about: [] });
+      return HttpResponse.json({});
+    }),
   );
-  expect(panel).toHaveTextContent("Наблюдения_ноябрь.xlsx");
-  expect(panel).toHaveTextContent("лист В-2, B4:C9");
-  expect(panel).toHaveTextContent("Место не подтверждено цитатой");
+  await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
+  await user.click(await screen.findByRole("button", { name: "Ещё" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Похожие" }));
+  const marks = within(await screen.findByRole("list", { name: "Не дубликаты" }));
+  expect(marks.getByRole("link")).toHaveTextContent("разные датчики");
+  await user.click(marks.getByRole("button", { name: "Снять отметку" }));
+  await waitFor(() => expect(screen.queryByRole("list", { name: "Не дубликаты" })).toBeNull());
+  expect(withdrawn).toEqual(["mark-1"]);
 });
 
-test("исходник — шапка и тело текстом, только чтение", async () => {
-  await renderWithApp(<RecordPage recordRef={A3} view="source" />, `/atom/${A3}?view=source`);
-  const src = await screen.findByLabelText("Исходник записи");
-  expect(src).toHaveTextContent("kind: parameter");
-  expect(src).toHaveAttribute("aria-readonly", "true");
-});
-
-test("как видит агент — тело записи YAML", async () => {
-  await renderWithApp(<RecordPage recordRef={A3} view="agent" />, `/atom/${A3}?view=agent`);
-  const v = await screen.findByRole("region", { name: "Запись, как её получает агент" });
-  expect(v).toHaveTextContent("summary_plain:");
-  expect(v).toHaveTextContent("verdict: ok");
-});
-
-test("заметка человека без источника — основание словами", async () => {
-  await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
-  expect(await screen.findByRole("complementary", { name: "Источник" })).toHaveTextContent(
-    "Основание: слово автора",
-  );
-  expect(document.querySelector(".prose strong")?.textContent).toBe("верхний и средний");
+test("открытый вопрос: «Ответить» начинает решение, кристалл не выбирается; ответ есть — кнопки нет", async () => {
+  const user = userEvent.setup();
+  serve(views[N1], { payload: { kind: "question", label: { ru: "Какой хомут взять?" } } });
+  const { router } = await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
+  // without a text the page offers one in its place
+  expect(await screen.findByRole("button", { name: "Добавить текст" })).toBeInTheDocument();
+  await user.click(await screen.findByRole("button", { name: "Ответить" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/new"));
+  expect(router.state.location.search).toEqual({ kind: "decision", answers: N1 });
+  cleanup();
+  const other = { ref: A16, label: "Берём хомут 60 мм", kind: "decision" };
+  const link = { id: "ln-9", rel: "answers", direction: "in", other, note: null, confidence: null };
+  server.use(http.get("/api/v1/records/:ref/links", () => HttpResponse.json([link])));
+  await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
+  expect(await screen.findByRole("link", { name: "Берём хомут 60 мм" })).toBeInTheDocument();
+  expect(screen.getByText("Ответ")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Ответить" })).toBeNull();
 });
 
 test("чтение и правка берут оформление вида", async () => {
@@ -226,8 +285,8 @@ test("чтение и правка берут оформление вида", as
     return ["font", "size", "width"].map((key) => text?.getAttribute(`data-${key}`));
   };
   await renderWithApp(<RecordPage recordRef={ref} />, `/atom/${ref}`);
-  await waitFor(() => expect(attributes(".note > .prose")).toEqual(expected));
-  await userEvent.click(await screen.findByRole("button", { name: /^Править,/ }));
+  await waitFor(() => expect(attributes(".rec__text > .prose")).toEqual(expected));
+  await userEvent.click(await screen.findByRole("button", { name: "Править" }));
   await waitFor(() => expect(attributes(".bodyedit .cm--edit")).toEqual(expected));
 });
 
@@ -241,63 +300,26 @@ test("тот, кто только читает, ради вида текста �
     }),
   );
   await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
-  await waitFor(() => expect(document.querySelector(".note > .prose")).not.toBeNull());
+  await waitFor(() => expect(document.querySelector(".rec__text > .prose")).not.toBeNull());
   expect(asked).toEqual([]);
 });
 
 test("нет записи — 404 словами", async () => {
-  await renderWithApp(<RecordPage recordRef="atm:нет" view="human" />, "/atom/atm:нет");
+  await renderWithApp(<RecordPage recordRef="atm:нет" />, "/atom/atm:нет");
   expect(await screen.findByRole("alert")).toHaveTextContent("Записи atm:нет нет");
 });
 
-test("источник — диапазон листа: панель показывает таблицу с процитированными ячейками", async () => {
-  // the cited version is here: the sample's own is replaced by a newer one, and then the panel says so instead
+test("источник — диапазон листа: рядом таблица с процитированными ячейками", async () => {
+  const user = userEvent.setup();
+  // the cited version is here: the sample's own is replaced by a newer one, and then the place says so instead
   const book = objects["0193b7c2-5e1a-7d40-9f2e-0000000000a2"];
   const versions = book.versions.map((v) => ({ ...v, state: "copy" }));
   server.use(http.get(`/api/v1/objects/${book.id}`, () => HttpResponse.json({ ...book, versions })));
-  await renderWithApp(<RecordPage recordRef={A16} view="human" />, `/atom/${A16}`);
-  const panel = await screen.findByRole("complementary", { name: "Источник" });
-  await userEvent.click(
-    within(panel).getByRole("radio", { name: "Источник 2" }).closest("button") ??
-      within(panel).getByRole("radio", { name: "Источник 2" }),
-  );
-  expect(await within(panel).findByRole("tab", { name: "В-2" })).toBeInTheDocument();
-  expect(within(panel).queryByText(/превью нет/)).not.toBeInTheDocument();
-});
-
-test("правая панель: вкладки — виджеты места side; плагин добавляет свою, выключенный плагин ядра пропадает", async () => {
-  const { registry } = await import("../../app/registry-instance");
-  const { setCorePlugin } = await import("../settings/store");
-  if (!registry.plugins.has("test.side"))
-    registry.register({
-      id: "test.side",
-      widgets: [
-        {
-          id: "test.side.notes",
-          title: { ru: "Пометки", en: "Notes" },
-          slots: ["side"],
-          component: ({ recordRef }) => <p>пометки к {recordRef}</p>,
-        },
-      ],
-    });
-  setCorePlugin("map.record", false);
-  try {
-    const user = userEvent.setup();
-    await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
-    const tabs = await screen.findByRole("tablist", { name: "Источник и окрестность" });
-    expect(within(tabs).queryByRole("tab", { name: "Окрестность" })).not.toBeInTheDocument();
-    await user.click(within(tabs).getByRole("tab", { name: "Пометки" }));
-    expect(await screen.findByText(`пометки к ${A3}`)).toBeInTheDocument();
-  } finally {
-    setCorePlugin("map.record", true);
-  }
-});
-
-test("the property «Кристалл» names the record's crystal", async () => {
-  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
-  const props = await screen.findByLabelText("Свойства");
-  const row = (await within(props).findByText("Кристалл")).closest(".prop") as HTMLElement;
-  expect(within(row).getByText("Основной")).toBeVisible();
+  await renderWithApp(<RecordPage recordRef={A16} />, `/atom/${A16}`);
+  await user.click(await screen.findByRole("button", { name: "Наблюдения_ноябрь.xlsx, лист В-2, B4:C9" }));
+  const beside = await place("Наблюдения_ноябрь.xlsx, лист В-2, B4:C9");
+  expect(await within(beside).findByRole("tab", { name: "В-2" })).toBeInTheDocument();
+  expect(within(beside).queryByText(/превью нет/)).not.toBeInTheDocument();
 });
 
 test("a record of kind document with a text of its own keeps the text, and its card is drawn under it", async () => {
@@ -314,7 +336,7 @@ test("a record of kind document with a text of its own keeps the text, and its c
       }),
     ),
   );
-  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
+  await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
   expect(await screen.findByRole("heading", { level: 1, name: "Отчёт об обследовании" })).toBeInTheDocument();
   expect(screen.getByText("Две страницы текста обследования.")).toBeInTheDocument();
   expect(await screen.findByRole("region", { name: "Ссылка" })).toBeInTheDocument();
@@ -337,7 +359,7 @@ test("on the page of a team server a record of kind document opens as a note: th
       }),
     ),
   );
-  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
+  await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
   expect(await screen.findByRole("heading", { level: 1, name: "Отчёт об испытаниях" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Повторить" })).not.toBeInTheDocument();
   expect(asked).toBe(false);
@@ -358,7 +380,7 @@ test("what is typed in the form of a card stays when the card gets a new revisio
       }),
     ),
   );
-  const { client } = await renderWithApp(<RecordPage recordRef={CARD} view="human" />, `/atom/${CARD}`);
+  const { client } = await renderWithApp(<RecordPage recordRef={CARD} />, `/atom/${CARD}`);
   await user.click(await screen.findByRole("button", { name: "Править" }));
   await user.clear(screen.getByLabelText("Название"));
   await user.type(screen.getByLabelText("Название"), "Ветер и снег");
@@ -380,7 +402,7 @@ test("an old document record without bib opens its form with the title from labe
       }),
     ),
   );
-  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
+  await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
   await user.click(await screen.findByRole("button", { name: "Править" }));
   expect(screen.getByLabelText("Название")).toHaveValue("Отчёт об испытаниях кронштейнов");
   expect(screen.queryByRole("button", { name: "Верно" })).not.toBeInTheDocument();
@@ -417,8 +439,8 @@ test("a save refused for a stale revision shows the draft against the saved reco
       );
     }),
   );
-  await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
-  await user.click(await screen.findByRole("button", { name: /^Править,/ }));
+  await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
+  await user.click(await screen.findByRole("button", { name: "Править" }));
   const title = await screen.findByRole("textbox", { name: "Заголовок" });
   await user.clear(title);
   await user.type(title, "Крепление мачты после ливня");
@@ -503,8 +525,8 @@ async function saveBesideAnother({
       );
     }),
   );
-  await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
-  await user.click(await screen.findByRole("button", { name: /^Править,/ }));
+  await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
+  await user.click(await screen.findByRole("button", { name: "Править" }));
   const title = await screen.findByRole("textbox", { name: "Заголовок" });
   await user.clear(title);
   await user.type(title, PLACE.mine);
@@ -599,9 +621,9 @@ async function editTwice(second: string) {
       });
     }),
   );
-  await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
+  await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
   const write = async (text: string) => {
-    await user.click(await screen.findByRole("button", { name: /^Править,/ }));
+    await user.click(await screen.findByRole("button", { name: "Править" }));
     const title = await screen.findByRole("textbox", { name: "Заголовок" });
     await user.clear(title);
     await user.type(title, text);
@@ -648,10 +670,10 @@ test("the pencil after a refused save opens the refused text, and what is typed 
     http.get("/api/v1/records/:ref", () => HttpResponse.json({ ...views[N1], revision_id: REV1 })),
     http.post("/api/v1/submit", () => problem(500, "the service is ill")),
   );
-  await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
-  const pencil = () => screen.getByRole("button", { name: /^(Править|Готово),/ });
+  await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
+  const pencil = () => screen.getByRole("button", { name: "Править" });
   const title = () => screen.findByRole("textbox", { name: "Заголовок" });
-  await user.click(await screen.findByRole("button", { name: /^Править,/ }));
+  await user.click(await screen.findByRole("button", { name: "Править" }));
   await user.clear(await title());
   await user.type(await title(), "Крепление мачты");
   await user.click(screen.getByRole("button", { name: "Готово" }));
@@ -661,7 +683,7 @@ test("the pencil after a refused save opens the refused text, and what is typed 
   await user.click(pencil());
   expect(await title()).toHaveValue("Крепление мачты");
   await user.type(await title(), " и отвес");
-  await user.click(pencil());
+  await user.click(screen.getByRole("button", { name: "Готово" }));
   await waitFor(() => expect(screen.queryByRole("textbox", { name: "Заголовок" })).toBeNull());
   await user.click(pencil());
   expect(await title()).toHaveValue("Крепление мачты и отвес");
@@ -669,15 +691,21 @@ test("the pencil after a refused save opens the refused text, and what is typed 
 
 /** N1 in the editor with a new title, not written yet. */
 async function typeTitle(text: string, user = userEvent.setup()) {
-  await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
-  await user.click(await screen.findByRole("button", { name: /^Править,/ }));
+  await renderWithApp(
+    <>
+      <RecordPage recordRef={N1} />
+      <UndoToasts />
+    </>,
+    `/atom/${N1}`,
+  );
+  await user.click(await screen.findByRole("button", { name: "Править" }));
   const title = () => screen.findByRole("textbox", { name: "Заголовок" });
   await user.clear(await title());
   await user.type(await title(), text);
   return {
     user,
     title,
-    pencil: () => user.click(screen.getByRole("button", { name: /^(Править|Готово),/ })),
+    pencil: () => user.click(screen.getByRole("button", { name: /^(Править|Готово)$/ })),
     write: () => user.click(screen.getByRole("button", { name: "Готово" })),
   };
 }
@@ -875,10 +903,10 @@ test("words in description are the text of the record, and a save puts them into
     }),
   );
   const user = userEvent.setup();
-  await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
+  await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
   await waitFor(() => expect(document.querySelector(".prose")).toHaveTextContent(words));
   expect(screen.queryByText("Суть")).toBeNull(); // the same words under another name
-  await user.click(screen.getByRole("button", { name: /^Править,/ }));
+  await user.click(screen.getByRole("button", { name: "Править" }));
   await user.type(await screen.findByRole("textbox", { name: "Заголовок" }), " М-2");
   await user.click(screen.getByRole("button", { name: "Готово" }));
   await waitFor(noEditor);
@@ -901,7 +929,7 @@ test("the chat is offered both texts of a record, each from the field it stands 
       HttpResponse.json({ ...views[N1], payload, crystal: { id: MAIN_CRYSTAL, name: "Основной" } }),
     ),
   );
-  await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
+  await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
   const offered = () =>
     visible(ownerKey(session.base, session.agent)).map((e) =>
       e.kind === "source" ? [e.source.field, e.source.quote] : [e.kind],
@@ -943,8 +971,8 @@ async function leftBehind(changed: Partial<Draft> = {}) {
   const typed = { ...fromPayload(was, note, "atom"), revision: 1, label, summary: "", body, ...changed };
   saveDraft(DRAFT, typed);
   const user = userEvent.setup();
-  await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
-  await user.click(await screen.findByRole("button", { name: /^Править,/ }));
+  await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
+  await user.click(await screen.findByRole("button", { name: "Править" }));
 }
 
 test("a draft the record already says all of is not compared: the editor opens on the record", async () => {
@@ -1010,7 +1038,7 @@ test("a shared text left here is said in reading, and «Продолжить» o
     slot: "ru",
     dirty: false,
   });
-  await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
+  await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
   const line = (await screen.findByText("Есть незаписанный текст")).closest(".recsync") as HTMLElement;
   expect(within(line).getByRole("button", { name: "Удалить" })).toBeInTheDocument();
   expect(posted).toEqual([]); // nothing goes out before the press
@@ -1050,7 +1078,7 @@ test("«Сохранить своей версией» takes the typed text and 
       });
     }),
   );
-  const { router } = await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
+  const { router } = await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
   await user.click(await screen.findByRole("button", { name: "Продолжить" }));
   await waitFor(() => expect(posted.some((x) => x.type === "room.resume")).toBe(true));
   const stream = liveStream as unknown as { handle: (event: string, data: string) => void };
@@ -1094,7 +1122,7 @@ test("«Сохранить своей версией» takes the typed text and 
 test("«Вместе» at «Борис правит» opens the editor and asks (spec-27 live-9)", async () => {
   const user = userEvent.setup();
   const posted = cloudNote(null);
-  await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
+  await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
   expect(await screen.findByText("Борис правит")).toBeInTheDocument();
   await user.click(await screen.findByRole("button", { name: "Вместе" }));
   expect(await screen.findByRole("textbox", { name: "Заголовок" })).toBeInTheDocument();
@@ -1123,7 +1151,7 @@ test("what is typed in the form of a card stays when accepted tags make the reco
       }),
     ),
   );
-  const { client } = await renderWithApp(<RecordPage recordRef={CARD} view="human" />, `/atom/${CARD}`);
+  const { client } = await renderWithApp(<RecordPage recordRef={CARD} />, `/atom/${CARD}`);
   await user.click(await screen.findByRole("button", { name: "Править" }));
   await user.clear(screen.getByLabelText("Название"));
   await user.type(screen.getByLabelText("Название"), "Ветер и снег");
@@ -1150,7 +1178,7 @@ test("the first card save of an old record with a title in two languages keeps b
       return undefined;
     }),
   );
-  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
+  await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
   await user.click(await screen.findByRole("button", { name: "Править" }));
   await user.click(screen.getByRole("button", { name: "Сохранить" }));
   await waitFor(() => expect(sent.payload).toBeDefined());
@@ -1191,7 +1219,7 @@ test.each([
       });
     }),
   );
-  await renderWithApp(<RecordPage recordRef={CARD} view="human" />, `/atom/${CARD}`);
+  await renderWithApp(<RecordPage recordRef={CARD} />, `/atom/${CARD}`);
   await user.click(await screen.findByRole("button", { name: "Править" }));
   await user.click(screen.getByRole("button", { name: "Ещё поля" }));
   const field = screen.getByLabelText("Название латиницей");
@@ -1201,72 +1229,4 @@ test.each([
   await user.click(screen.getByRole("button", { name: "Сохранить" }));
   await waitFor(() => expect(sent.payload).toBeDefined());
   expect(sent.payload?.bib_en).toEqual(expected);
-});
-
-const SENSOR = "atm:0193b7c2-5e1a-7d40-9f2e-000000000003";
-const INBOX = "0193b7c2-0000-7000-8000-00000000c002";
-const LAB = "0193b7c2-0000-7000-8000-00000000c003";
-
-/** A value and a question written by the properties of the sensor, a record of this crystal: what the toasts say, and
- * the crystal each batch names. */
-async function filledIn(home: string) {
-  const own = { main: false, created_at: "2026-12-01T10:00:00Z" };
-  db.crystals.push(
-    { ...own, id: INBOX, name: "Входящие", purpose: "inbox" },
-    { ...own, id: LAB, name: "Лаборатория" },
-  );
-  db.placement[SENSOR] = home;
-  const sent: Record<string, string | undefined> = {};
-  server.use(
-    http.post("/api/v1/submit", async ({ request }) => {
-      const body = (await request.json()) as {
-        crystal?: string;
-        proposals: { payload: { kind: string } }[];
-      };
-      sent[body.proposals[0]?.payload.kind ?? ""] = body.crystal;
-      return HttpResponse.json({
-        changeset_id: "0190f0a0-0000-7000-8000-0000000000c1",
-        complete: true,
-        records: [],
-        queued: [],
-        report: {},
-      });
-    }),
-  );
-  const user = userEvent.setup();
-  await renderWithApp(
-    <>
-      <RecordPage recordRef={SENSOR} view="human" />
-      <UndoToasts />
-    </>,
-    `/atom/${SENSOR}`,
-  );
-  const fields = within(await screen.findByRole("region", { name: "Условия" }));
-  await user.click(fields.getByRole("button", { name: "Нужно" }));
-  await user.type(fields.getByRole("textbox", { name: "Рабочая температура" }), "-40{Enter}");
-  await user.click(fields.getByRole("button", { name: "Нужно" }));
-  await user.click(fields.getByRole("button", { name: "Не знаю, запишу вопрос" }));
-  const said = [...document.querySelectorAll(".undo span")].map((x) => x.textContent);
-  act(flushAll);
-  await waitFor(() => expect(Object.keys(sent)).toHaveLength(2));
-  return { said, sent };
-}
-
-test("a property is written into the crystal of its record, not where the capture field points", async () => {
-  rememberTarget(INBOX);
-  expect(await filledIn(LAB)).toEqual({
-    said: ["Записано: значение", "Записано: вопрос"],
-    sent: { parameter: LAB, question: LAB },
-  });
-});
-
-test("a cloud crystal that takes no values: the value stays here and the toast says so", async () => {
-  connectTeam();
-  // the kinds of a cloud crystal nobody has changed
-  teamWorkMock.state.kinds.set(TEAM, { allowed: ["decision", "deviation", "question", "note"], team: true });
-  rememberTarget(TEAM);
-  expect(await filledIn(TEAM)).toEqual({
-    said: ["Сохранено, видно только вам", `Сохранено, увидят в «${TEAM_NAME}»`],
-    sent: { parameter: INBOX, question: TEAM },
-  });
 });

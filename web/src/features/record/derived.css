@@ -1,7 +1,4 @@
-/* «Parts and groups» on the card and its dialogs (Derived.tsx) */
-.derived p {
-  margin: 0 0 var(--s-xs);
-}
+/* The windows of «Состоит из»: cutting a record into parts, a group (Derived.tsx) */
 .derived__h3 {
   margin: var(--s-sm) 0 var(--s-2xs);
   font-size: var(--t-label);
@@ -20,7 +17,6 @@
   font-size: var(--t-meta);
 }
 .derived__parts,
-.derived__groups,
 .derived__links,
 .derived__segs,
 .derived__edit {
@@ -29,31 +25,6 @@
   margin: 0 0 var(--s-xs);
   padding-left: var(--s-md);
   overflow-wrap: anywhere;
-}
-.derived__groups {
-  padding-left: 0;
-  list-style: none;
-}
-.derived__groups li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--s-xs);
-}
-.derived__group {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: var(--s-xs);
-  border: 0;
-  padding: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-}
-.derived__group .name {
-  text-decoration: underline;
 }
 .derived__map {
   font-size: var(--t-label);
@@ -121,8 +92,4 @@
 .derived__error {
   color: var(--danger);
   font-size: var(--t-label);
-}
-.derived__report {
-  border-left: 3px solid var(--separator);
-  padding-left: var(--s-sm);
 }

@@ -162,7 +162,7 @@ function Site({
     onError: (_, waiting) => lose(waiting),
   });
   const busy = useIsMutating({ mutationKey: key }) > 0;
-  // the other text of the record («Не прошло» and «Решили») has pictures of the site too
+  // the other text of the record («Что не так» and «Решили») has pictures of the site too
   const show = () => {
     const others = qc.getQueriesData<Picture[]>({ queryKey: key, type: "active" });
     const all = [said.data, ...others.map(([, items]) => items)].flatMap((items) => items ?? []);

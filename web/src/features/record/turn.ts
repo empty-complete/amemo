@@ -33,7 +33,7 @@ type Turn = {
 };
 
 const turns = new WeakMap<HTMLElement, Turn>();
-// Allow a slow first editor load, but never hide the note indefinitely if neither side reports ready.
+// Allow a slow first editor load, but never hide the page indefinitely if neither side reports ready.
 const HOLD_MS = 10_000;
 // Only coordinates, in this window. A text taken up again may have come from a different tab.
 const positions = new Map<string, Position>();
@@ -55,8 +55,10 @@ function remember(note: HTMLElement, turn: Turn) {
   while (positions.size > 128) positions.delete(positions.keys().next().value ?? "");
 }
 
-const read = ":scope > .prose";
-const edit = ":scope > .editor .bodyedit .cm-content";
+// the lead over the text (RecordBody) is not a field of the editor
+const read = ":scope > .rec__col > .rec__text > .prose:not(.rec__lead)";
+const field = ":scope > .rec__col > .editor .bodyedit";
+const edit = `${field} .cm-content`;
 
 // A deviation has two named texts. The first field alone is the body held in CodeMirror.
 function bodyOf(outer: HTMLElement) {
@@ -156,7 +158,7 @@ function snapshot(note: HTMLElement, turn: Turn, writing: boolean) {
   copy.inert = true;
   copy.setAttribute("aria-hidden", "true");
   copy.removeAttribute("aria-labelledby");
-  copy.classList.add("note--still");
+  copy.classList.add("rec__page--still");
   for (const el of copy.querySelectorAll("[id]")) el.removeAttribute("id");
   Object.assign(copy.style, {
     left: `${rect.left}px`,
@@ -189,7 +191,7 @@ function release(note: HTMLElement, turn: Turn) {
 
 /** Source can replace even the loading placeholder, before there is an editor to unmount. */
 export function sourceOpened(root: HTMLElement) {
-  const note = root.closest<HTMLElement>(".note");
+  const note = root.closest<HTMLElement>(".rec__page");
   const turn = note && turns.get(note);
   if (note && turn?.frame?.writing) release(note, turn);
 }
@@ -240,9 +242,9 @@ function show(note: HTMLElement, turn: Turn, text: HTMLElement) {
 
 /** Called after the cleaned fragment has replaced the old text. */
 export function readingReady(text: HTMLElement) {
-  const note = text.closest<HTMLElement>(".note");
+  const note = text.closest<HTMLElement>(".rec__page");
   const turn = note && turns.get(note);
-  const outer = text.closest<HTMLElement>(".note > .prose");
+  const outer = text.closest<HTMLElement>(".rec__text > .prose");
   if (!note || !turn || turn.frame?.writing || !outer) return;
   const body = bodyOf(outer);
   if (body === outer || body === text) show(note, turn, body);
@@ -250,7 +252,7 @@ export function readingReady(text: HTMLElement) {
 
 /** A hidden field cannot receive focus. The first lazy editor may not even have mounted yet. */
 export function afterTurn(root: HTMLElement, focus: () => void) {
-  const note = root.closest<HTMLElement>(".note");
+  const note = root.closest<HTMLElement>(".rec__page");
   const turn = note && turns.get(note);
   if (!turn || (!turn.frame?.writing && (turn.editor || !root.querySelector(".bodyedit")))) {
     focus();
@@ -264,13 +266,13 @@ export function afterTurn(root: HTMLElement, focus: () => void) {
 
 /** Heights from the last reading frame are available before CodeMirror builds its first viewport. */
 export function readingRows(host: HTMLElement) {
-  const note = host.closest<HTMLElement>(".note");
+  const note = host.closest<HTMLElement>(".rec__page");
   return note ? turns.get(note)?.frame?.rows : undefined;
 }
 
 /** Wait for CodeMirror to measure the real lines, including its block widgets. */
 export function editorReady(view: EditorView, firstParagraph?: (line: number) => number) {
-  const note = view.dom.closest<HTMLElement>(".note");
+  const note = view.dom.closest<HTMLElement>(".rec__page");
   const turn = note && turns.get(note);
   if (!note || !turn) return;
   turn.editor = view;
@@ -406,7 +408,7 @@ export function useTurn(
     note.removeAttribute("data-tail");
     note.style.removeProperty("--turn-tail");
     note.style.removeProperty("--turn-lead");
-    if (!note.querySelector(writing ? ":scope > .editor .bodyedit" : read)) {
+    if (!note.querySelector(writing ? field : read)) {
       release(note, here);
       return;
     }

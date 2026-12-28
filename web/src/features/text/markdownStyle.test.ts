@@ -1,4 +1,4 @@
-// Редактор и исходник записи — в цветах темы, теми же размерами, что чтение.
+// Редактор записи — в цветах темы, теми же размерами, что чтение.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { markdownStyle } from "./markdownStyle";
@@ -9,11 +9,10 @@ const rule = (css: string, selector: string) => {
   return at < 0 ? "" : css.slice(at, css.indexOf("}", at));
 };
 
-test("подсветка для белого листа не стоит ни в редакторе, ни в исходнике", () => {
-  for (const f of ["features/write/BodyEditor.tsx", "features/record/SourceView.tsx"]) {
-    expect(src(f)).not.toContain("defaultHighlightStyle");
-    expect(src(f)).toContain("syntaxHighlighting(markdownStyle)");
-  }
+test("подсветка для белого листа не стоит в редакторе", () => {
+  const editor = src("features/write/BodyEditor.tsx");
+  expect(editor).not.toContain("defaultHighlightStyle");
+  expect(editor).toContain("syntaxHighlighting(markdownStyle)");
   // only the colours of the theme: a colour of its own is dark on one of the two pages
   expect(markdownStyle.module?.getRules()).not.toMatch(/#[0-9a-f]{3}|rgb|\bblack\b|\bwhite\b/i);
 });

@@ -1,4 +1,5 @@
 import { MARK_SAMPLES } from "../text/markSamples";
+import { markedText } from "../versions/changes";
 import { renderMarkdown } from "./markdown";
 import { addressWords, pictureAddresses } from "./markdownRenderer";
 import SAMPLES from "./pictureSamples.json";
@@ -228,4 +229,17 @@ test("таблица листается в своей рамке", async () => {
   expect(await html("| а | б |\n|---|---|\n| 1 | 2 |")).toMatch(
     /^<div class="prose__table"><table>[\s\S]*<\/table><\/div>\s*$/,
   );
+});
+
+test("the change of a text is drawn in its own words, the signs of the comparison are not", async () => {
+  const marks = async (a: string, b: string) => {
+    const host = document.createElement("div");
+    host.replaceChildren(await renderMarkdown(markedText(a, b), undefined, true, undefined, true));
+    return host.innerHTML.trim();
+  };
+  expect(await marks("Трос **старый** и `x`", "Трос **новый** и `x`")).toBe(
+    "<p>Трос <del><strong>старый</strong></del> <ins><strong>новый</strong></ins> и <code>x</code></p>",
+  );
+  const code = await marks("```\na\nb\n```", "```\na\nc\n```");
+  expect(code).toContain("a\n<del>b</del>\n<ins>c</ins>\n");
 });

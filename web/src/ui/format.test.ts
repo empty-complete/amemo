@@ -9,6 +9,7 @@ import {
   plainPreview,
   programOf,
   unitLabel,
+  writerLine,
 } from "./format";
 
 test("значения словами", () => {
@@ -67,6 +68,22 @@ test("a program of a server is named without the member at its end", () => {
   expect(creditName({ writer: "model:keeper.anna" } as never, ((key: string) => key) as never)).toBe(
     "search.writerRole.catalyst",
   );
+});
+
+test("кто записал — одной строкой: программа своим именем, в скобках тот, для кого", () => {
+  const [me, misha] = ["0190b5a0-0000-7000-8000-000000000001", "0190b5a0-0000-7000-8000-000000000002"];
+  const orlov = { uid: misha, name: "Михаил Орлов" };
+  expect(writerLine("person:misha", orlov, me)).toEqual({ text: "Михаил Орлов" });
+  expect(writerLine("model:claude-code", orlov, me)).toEqual({
+    text: "Claude Code (Михаил)",
+    hint: "Claude Code (Михаил Орлов)",
+  });
+  expect(writerLine("model:claude-code", { uid: me, name: "Анна Белова" }, me).text).toBe("Claude Code");
+  expect(writerLine("model:codex", null, me).text).toBe("Codex");
+  expect(writerLine("model:keeper", orlov, me).text).toBe("Каталист");
+  // amemo itself is not somebody's agent
+  expect(writerLine("model:amemo-migrations", orlov, me).text).toBe("amemo");
+  expect(agentName("model:amemo-link-review", "ru", orlov)).toBe("amemo");
 });
 
 test("model ids and efforts as people say them", () => {

@@ -201,9 +201,6 @@
   min-height: 20px;
   line-height: 20px;
 }
-.recsync__why svg {
-  color: var(--muted);
-}
 .recsync__acts {
   display: flex;
   flex-wrap: wrap;

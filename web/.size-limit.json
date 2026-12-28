@@ -10,7 +10,6 @@
     "path": [
       "python/amemo_web/dist/assets/*.js",
       "!python/amemo_web/dist/assets/PdfPage-*.js",
-      "!python/amemo_web/dist/assets/SourceView-*.js",
       "!python/amemo_web/dist/assets/katex-*.js",
       "!python/amemo_web/dist/assets/MapCanvas-*.js",
       "!python/amemo_web/dist/assets/Map3D-*.js",
@@ -287,10 +286,9 @@
     "gzip": true
   },
   {
-    "name": "Лениво: CodeMirror (исходник и редактор тела)",
+    "name": "Лениво: CodeMirror (редактор тела)",
     "path": [
       "python/amemo_web/dist/assets/codemirror-*.js",
-      "python/amemo_web/dist/assets/SourceView-*.js",
       "python/amemo_web/dist/assets/BodyEditor-*.js",
       "python/amemo_web/dist/assets/markdownStyle-*.js"
     ],
@@ -313,7 +311,7 @@
     "gzip": true
   },
   {
-    "name": "Лениво: версии записи (строка, экран «Версии», объединение, отправка, сводка кристалла) и их тексты",
+    "name": "Лениво: версии записи (список рядом с записью, объединение, отправка, сводка кристалла) и их тексты",
     "path": ["python/amemo_web/dist/assets/Versions-*.js", "python/amemo_web/dist/assets/Versions-*.css"],
     "limit": "28 kB",
     "gzip": true

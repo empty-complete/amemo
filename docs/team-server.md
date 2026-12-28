@@ -366,12 +366,13 @@ token may sign only `agent` or `sender`. An older server gets no `signature` fie
 
 Every member's amemo checks each signature again over its own copy (`signatures` of a revision in `GET
 /api/v1/sync/changes`, the keys in the person document). A right signature shows nothing. A text the server changed,
-or one that names another author, shows «Автор не подтверждён» ("Author not confirmed") at the name; a new id shows
-«Новый id · 24 декабря» for 30 days. The reason is in «Версии» («подпись не подходит», «другой id», «компьютер
-отозван», «не с ваших компьютеров», «без подписи»). The page of a person says «С подписью: 40 из 52» ("Signed: 40 of
-52"): their texts in this computer's cloud crystals since their id is known here. «Один человек с…» between a person
-and the card of another id accepts that id here, so its signatures under that person carry no mark; «Разделить» takes
-it back. Both stay on that computer.
+or one that names another author, says «Подпись не подходит» ("The signature does not match") in the grey line of the
+record and at the row of that version, whatever the reason. In «Проверка» the name of the author carries «Автор не
+подтверждён» ("Author not confirmed") or, for 30 days, «Новый id · 24 декабря»; the page of a record says nothing of a
+new id or of a text without a signature. The page of a person says «С подписью: 40 из 52» ("Signed: 40 of 52"): their
+texts in this computer's cloud crystals since their id is known here. «Один человек с…» between a person and the card
+of another id accepts that id here, so its signatures under that person carry no mark; «Разделить» takes it back. Both
+stay on that computer.
 
 A bundle carries the signatures of the shown revisions and `keys.jsonl` (one line per signer: the person, computer and
 cancel statements); the format stays `amem.bundle/3`, so an older amemo still reads it. An import keeps a signature only
@@ -739,7 +740,8 @@ by themselves, and one crystal link brings everybody back:
 
 One record that two servers hold (one bundle on both, or a record published into a second crystal with the mark
 «Отметка: есть и в кристалле …») is one row in a member's amemo while the texts are equal; different texts show both
-rows, each with the mark «Есть и в кристалле …», until the person says «Одна запись» or «Разные записи».
+rows, each with the mark «Есть и в кристалле …», until the person says «Одна запись» or «Разные записи». The page of
+such a record says «есть другой текст», and a press opens those two buttons in its versions.
 
 ## Keeping a crystal in brief
 
@@ -811,8 +813,8 @@ stream. A text with a `<private>` mark is refused before the room keeps or sends
 
 In the app, «Вместе» stands on a record of a cloud crystal whose server announced `together`, while another person edits
 it: in the open editor, and beside «Анна правит» in reading, where it opens the editor and asks. The other one sees the
-question next to «Готово». Several people are answered at once. After 20 seconds without an answer «Вместе» can be
-pressed again, and a late yes still opens the text; after a no there is no «Вместе» for 10 minutes. A person's own other
+question at the foot of the editor. Several people are answered at once. After 20 seconds without an answer «Вместе» can
+be pressed again, and a late yes still opens the text; after a no there is no «Вместе» for 10 minutes. A person's own other
 computer is only named («Вы на другом компьютере: …»); it cannot be asked yet. Nothing of the text leaves the computer
 before both said «Вместе». The editor then shows the others' cursors with their names; Ctrl+Z undoes only one's own
 typing. The title, the tags, a property or the sources are changed by one person at a time: such a field has the name of

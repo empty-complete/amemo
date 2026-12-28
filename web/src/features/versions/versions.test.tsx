@@ -1,36 +1,26 @@
-// The first promise of the versions of a record: no own text is lost, changed or sent without a click. The strip,
-// the merge step, sending and the crystal summary against the mocks of the contract (mocks/versions.ts).
+// The first promise of the versions of a record: no own text is lost, changed or sent without a click. The merge step,
+// sending and the crystal summary against the mocks of the contract (mocks/versions.ts); the screen of the versions is
+// in VersionsView.test.tsx.
 
 import { QueryClient } from "@tanstack/react-query";
-import { useRouterState } from "@tanstack/react-router";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { refreshVersions } from "../../api/queries/versions";
 import mainRu from "../../i18n/ru.json";
 import { server } from "../../mocks/node";
-import {
-  CLOUD_REF,
-  ITEM,
-  LAB,
-  R,
-  recordVersions,
-  resultDigest,
-  VERSIONED,
-  versionsMock,
-} from "../../mocks/versions";
+import { CLOUD_REF, ITEM, LAB, R, resultDigest, VERSIONED, versionsMock } from "../../mocks/versions";
 import { renderWithApp } from "../../test/render";
 import { waitingSave } from "../../test/waitingSave";
 import { Author } from "../../ui/Author";
-import { RecordPage } from "../record/RecordPage";
-import { flushAll, resetQueue } from "../write/submitQueue";
+import { resetQueue } from "../write/submitQueue";
 import { CrystalSummary } from "./CrystalSummary";
 import ru from "./i18n/ru.json";
 import { MergeStep } from "./MergeStep";
+import { ProposalPane } from "./ProposalPane";
 import { SendVersion } from "./SendVersion";
-import { stripShown } from "./VersionBar";
 import { VersionsView } from "./VersionsView";
-import { personName, personSpoken } from "./words";
+import { personName } from "./words";
 
 const V = ru.versions;
 const M = mainRu;
@@ -38,119 +28,6 @@ const calls = (path: string) => versionsMock.calls.filter((c) => c.path === path
 /** Nothing that writes a text was asked of the service. */
 const WRITES = ["take", "merge", "keep", "own", "send", "proposals", "different", "crystal"];
 const writes = () => versionsMock.calls.filter((c) => WRITES.includes(c.path));
-
-// --- the strip ---
-
-test("no other version: no strip and nothing asked", async () => {
-  await renderWithApp(<RecordPage recordRef={VERSIONED} view="human" />, `/atom/${VERSIONED}`);
-  expect(await screen.findByRole("heading", { level: 1 })).toBeInTheDocument();
-  expect(screen.queryByRole("region", { name: V.title })).toBeNull();
-  expect(writes()).toEqual([]);
-});
-
-test("newer in the cloud: the strip says who and where, and nothing changes until a click", async () => {
-  versionsMock.state = "newer";
-  await renderWithApp(<RecordPage recordRef={VERSIONED} view="human" />, `/atom/${VERSIONED}`);
-  const strip = await screen.findByRole("region", { name: V.title });
-  expect(strip).toHaveTextContent("Анна");
-  expect(within(strip).getByRole("button", { name: V.strip.update })).toBeInTheDocument();
-  expect(writes()).toEqual([]);
-});
-
-test("no common text proven (state unknown): «Сравнить» is the one action, never «Обновить»", async () => {
-  versionsMock.state = "unknown";
-  await renderWithApp(<RecordPage recordRef={VERSIONED} view="human" />, `/atom/${VERSIONED}`);
-  const strip = await screen.findByRole("region", { name: V.title });
-  expect(
-    within(strip)
-      .getAllByRole("button")
-      .map((b) => b.textContent),
-  ).toEqual([V.strip.compare]);
-  expect(within(strip).queryByRole("button", { name: V.strip.update })).toBeNull();
-  expect(strip).not.toHaveTextContent("[object Object]");
-  expect(writes()).toEqual([]);
-});
-
-test("«Обновить мою» takes the cloud head over my current revision and offers one undo", async () => {
-  const user = userEvent.setup();
-  versionsMock.state = "newer";
-  await renderWithApp(<RecordPage recordRef={VERSIONED} view="human" />, `/atom/${VERSIONED}`);
-  const strip = await screen.findByRole("region", { name: V.title });
-  await user.click(within(strip).getByRole("button", { name: V.strip.update }));
-  await waitFor(() => expect(calls("take")).toHaveLength(1));
-  expect(calls("take")[0]?.body).toMatchObject({ revision: R.lab3 });
-  const done = await screen.findByText(V.done.take);
-  await user.click(within(done).getByRole("button", { name: V.act.undo }));
-  await waitFor(() => expect(calls("undo")).toHaveLength(1));
-  expect(calls("undo")[0]?.body).toMatchObject({ changeset: expect.any(String) });
-});
-
-test("«Оставить мою» only answers; my text is not sent and not changed", async () => {
-  const user = userEvent.setup();
-  versionsMock.state = "newer";
-  await renderWithApp(<RecordPage recordRef={VERSIONED} view="human" />, `/atom/${VERSIONED}`);
-  const strip = await screen.findByRole("region", { name: V.title });
-  await user.click(within(strip).getByRole("button", { name: V.strip.keep }));
-  await waitFor(() => expect(calls("keep")).toHaveLength(1));
-  expect(writes().map((c) => c.path)).toEqual(["keep"]);
-});
-
-test("a cloud record out of use: the strip says why and names the one in its place", async () => {
-  versionsMock.state = "retired";
-  versionsMock.retired = { status: "superseded", into: { ref: CLOUD_REF, label: "Новый порядок" } };
-  await renderWithApp(<RecordPage recordRef={VERSIONED} view="human" />, `/atom/${VERSIONED}`);
-  const strip = await screen.findByRole("region", { name: V.title });
-  expect(strip).toHaveTextContent("запись заменена: «Новый порядок». Ваша осталась.");
-  expect(within(strip).getByRole("link", { name: "«Новый порядок»" })).toBeInTheDocument();
-});
-
-test("«Отклонить и мою» asks first and rejects my record through the review", async () => {
-  const user = userEvent.setup();
-  versionsMock.state = "retired";
-  const asked: unknown[] = [];
-  server.use(
-    http.post("/api/v1/review/enqueue", async ({ request }) => {
-      asked.push(await request.json());
-      return HttpResponse.json({ item_id: ITEM });
-    }),
-    http.post("/api/v1/review/items/:id/resolve", async ({ request, params }) => {
-      asked.push({ id: params.id, ...((await request.json()) as object) });
-      return HttpResponse.json({ verification_id: ITEM, status: "rejected", queued: [] });
-    }),
-  );
-  await renderWithApp(<RecordPage recordRef={VERSIONED} view="human" />, `/atom/${VERSIONED}`);
-  const strip = await screen.findByRole("region", { name: V.title });
-  expect(strip).toHaveTextContent("запись отклонена. Ваша осталась.");
-  await user.click(within(strip).getByRole("button", { name: V.strip.reject }));
-  expect(within(strip).getByText(V.strip.reject_ask)).toBeInTheDocument();
-  expect(asked).toEqual([]);
-  await user.click(within(strip).getByRole("button", { name: V.strip.reject_yes }));
-  expect(await screen.findByText(V.done.reject)).toBeInTheDocument();
-  expect(asked).toEqual([
-    { ref: VERSIONED, reason: "audit" },
-    { id: ITEM, outcome: "refuted" },
-  ]);
-});
-
-test("after «Оставить мою» there is no strip, only a dot on the versions icon", () => {
-  const base = {
-    total: 2,
-    dot: true,
-    can: { update: true, merge: false, keep: false, send: false, own: false, compare: true },
-    send_off: null,
-  };
-  const other = { state: "newer", kept: true, mine: false } as never;
-  expect(stripShown({ ...base, other } as never)).toBe(false);
-  expect(stripShown({ ...base, other: { state: "newer", kept: false, mine: false } } as never)).toBe(true);
-  // a reader never sees «mine newer»: there is nothing to do
-  expect(
-    stripShown({
-      ...base,
-      send_off: "reader",
-      other: { state: "mine_newer", kept: false, mine: false },
-    } as never),
-  ).toBe(false);
-});
 
 // --- the merge step ---
 
@@ -514,32 +391,6 @@ test("after «Обновить» the pairing shows its own result, not the earli
   expect(screen.queryByText(/Обновлено: 18/)).toBeNull();
 });
 
-test("«Вернуть» is offered beside «Взять эту» and «Объединить» when the service gives it", async () => {
-  versionsMock.state = "newer";
-  await renderWithApp(<VersionsView recordRef={VERSIONED} at={R.lab2} />, `/atom/${VERSIONED}`);
-  expect(await screen.findByRole("button", { name: V.act.restore })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: V.act.take })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: V.act.merge })).toBeInTheDocument();
-});
-
-test("the version of Catalyst says what he did at the words of the note", async () => {
-  versionsMock.state = "newer";
-  versionsMock.obeyed = true;
-  await renderWithApp(<VersionsView recordRef={VERSIONED} />, `/atom/${VERSIONED}`);
-  const row = await screen.findByRole("option", { name: /Каталист: связь, теги/ });
-  expect(row.querySelector(".vrow__meta")).toHaveTextContent("Каталист: связь, теги, 19 дек.");
-});
-
-test("a quote of a record written once shows its text above «Других версий нет.»", async () => {
-  versionsMock.single = true;
-  await renderWithApp(<VersionsView recordRef={VERSIONED} atN={1} />, `/atom/${VERSIONED}`);
-  expect(await screen.findByText(V.single)).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: V.whole })).toHaveAttribute("aria-expanded", "true");
-  // drawn as on the record page: a heading of the text is a heading, not «## …»
-  expect(await screen.findByRole("heading", { name: "Суть источника" })).toBeInTheDocument();
-  expect(document.querySelector(".vpane")).not.toHaveTextContent("## ");
-});
-
 test("a refused send reads the record again, so the next click carries the new head", async () => {
   const user = userEvent.setup();
   versionsMock.state = "mine_newer";
@@ -653,68 +504,7 @@ test("after an answer the queue, its counters and every record are read again", 
     expect(keys).toContain(k);
 });
 
-// --- the versions screen ---
-
-test("«Взять эту» on a cloud dot names the chats that read only my crystal, from the line of that dot", async () => {
-  const user = userEvent.setup();
-  versionsMock.state = "newer";
-  // only the cloud line names the chat: my own record (the opened one) names nobody
-  versionsMock.lineExposes = CHAT;
-  await renderWithApp(<VersionsView recordRef={VERSIONED} at={R.lab3} />, `/atom/${VERSIONED}`);
-  await user.click(await screen.findByRole("button", { name: V.act.take }));
-  expect(await screen.findByText(/Рабочий чат/)).toBeInTheDocument();
-  expect(calls("take")).toHaveLength(0);
-  // «Отмена» writes nothing
-  await user.click(screen.getByRole("button", { name: M.versions.cancel }));
-  expect(calls("take")).toHaveLength(0);
-  await user.click(await screen.findByRole("button", { name: V.act.take }));
-  await user.click(await screen.findByRole("button", { name: M.versions.exposes_ok }));
-  await waitFor(() => expect(calls("take")).toHaveLength(1));
-});
-
 afterEach(resetQueue);
-
-test("«Вернуть» lets my save that still waits go first and goes over the revision it made", async () => {
-  const user = userEvent.setup();
-  versionsMock.state = "newer";
-  await serveCloudPage();
-  const address = `/api/v1/records/${encodeURIComponent(CLOUD_REF)}`;
-  const page = await (await fetch(`${location.origin}${address}`)).json();
-  const sent = waitingSave(CLOUD_REF);
-  server.use(http.get(address, () => HttpResponse.json({ ...page, revision: 3 + sent.length })));
-  await renderWithApp(<VersionsView recordRef={VERSIONED} at={R.lab2} />, `/atom/${VERSIONED}`);
-  await user.click(await screen.findByRole("button", { name: V.act.restore }));
-  await waitFor(() => expect(sent).toHaveLength(1));
-  // «Вернуть» has a time to undo of its own
-  await waitFor(() => {
-    flushAll();
-    expect(sent).toHaveLength(2);
-  });
-  expect(sent[1]).toMatchObject({ base_revision: 4, restore_revision: 2 });
-});
-
-test("a refused save of mine stops «Взять эту»: nothing is written past it", async () => {
-  const user = userEvent.setup();
-  versionsMock.state = "newer";
-  const sent = waitingSave(VERSIONED, true);
-  await renderWithApp(<VersionsView recordRef={VERSIONED} at={R.lab3} />, `/atom/${VERSIONED}`);
-  await user.click(await screen.findByRole("button", { name: V.act.take }));
-  expect(await screen.findByText("Не записалось, текст у вас")).toBeVisible();
-  expect(sent).toHaveLength(1);
-  expect(calls("take")).toEqual([]);
-});
-
-test("a refused save of mine stops «Обновить мою» of the strip too", async () => {
-  const user = userEvent.setup();
-  versionsMock.state = "newer";
-  const sent = waitingSave(VERSIONED, true);
-  await renderWithApp(<RecordPage recordRef={VERSIONED} view="human" />, `/atom/${VERSIONED}`);
-  const strip = await screen.findByRole("region", { name: V.title });
-  await user.click(within(strip).getByRole("button", { name: V.strip.update }));
-  expect(await screen.findByText("Не записалось, текст у вас")).toBeVisible();
-  expect(sent).toHaveLength(1);
-  expect(calls("take")).toEqual([]);
-});
 
 test("a refused save of mine stops the merge: nothing is written, the choices stay", async () => {
   const user = userEvent.setup();
@@ -731,70 +521,6 @@ test("a refused save of mine stops the merge: nothing is written, the choices st
   expect(calls("merge")).toEqual([]);
   expect(onDone).not.toHaveBeenCalled();
   expect(screen.getByRole("radio", { checked: true })).toBeInTheDocument();
-});
-
-/** The cloud record's page as the service answers it (the shared mock serves only my record's page). */
-async function serveCloudPage() {
-  const mine = await (
-    await fetch(`${location.origin}/api/v1/records/${encodeURIComponent(VERSIONED)}`)
-  ).json();
-  server.use(
-    http.get(`/api/v1/records/${encodeURIComponent(CLOUD_REF)}`, () =>
-      HttpResponse.json({ ...mine, ref: CLOUD_REF, crystal: LAB, versions: recordVersions(CLOUD_REF) }),
-    ),
-  );
-}
-const CHAT = { chats: [{ id: "c1", name: "Рабочий чат" }], catalyst: false };
-
-test("«Своя версия» on a cloud line names the chats; nothing is written before «Взять» or after «Отмена»", async () => {
-  const user = userEvent.setup();
-  versionsMock.state = "newer";
-  versionsMock.ownMissing = true;
-  versionsMock.lineExposes = CHAT;
-  await serveCloudPage();
-  await renderWithApp(<VersionsView recordRef={CLOUD_REF} at={R.lab3} />, `/atom/${CLOUD_REF}`);
-  await user.click(await screen.findByRole("button", { name: V.act.own }));
-  expect(await screen.findByText(/Рабочий чат/)).toBeInTheDocument();
-  expect(calls("own")).toHaveLength(0);
-  await user.click(screen.getByRole("button", { name: M.versions.cancel }));
-  expect(calls("own")).toHaveLength(0);
-  await user.click(await screen.findByRole("button", { name: V.act.own }));
-  await user.click(await screen.findByRole("button", { name: M.versions.exposes_ok }));
-  await waitFor(() => expect(calls("own")).toHaveLength(1));
-});
-
-/** The page of the record the address names. */
-function ByAddress() {
-  const path = useRouterState({ select: (s) => s.location.pathname });
-  return <RecordPage recordRef={decodeURIComponent(path.split("/").pop() ?? "")} view="human" />;
-}
-
-test("«Своя версия» in the record menu asks in Russian first; the own record opens with its editor (spec-28 live-6)", async () => {
-  const user = userEvent.setup();
-  versionsMock.ownMissing = true;
-  versionsMock.exposes = CHAT;
-  await serveCloudPage();
-  const { router } = await renderWithApp(<ByAddress />, `/atom/${CLOUD_REF}`);
-  await user.click(await screen.findByRole("button", { name: mainRu.record.more }));
-  await user.click(await screen.findByRole("menuitem", { name: mainRu.version.menu_own }));
-  expect(await screen.findByText(/Рабочий чат/)).toBeInTheDocument();
-  expect(screen.getByText(/Текст увидят/)).toBeInTheDocument();
-  expect(calls("own")).toHaveLength(0);
-  await user.click(screen.getByRole("button", { name: M.versions.cancel }));
-  expect(calls("own")).toHaveLength(0);
-  await user.click(await screen.findByRole("button", { name: mainRu.record.more }));
-  await user.click(await screen.findByRole("menuitem", { name: mainRu.version.menu_own }));
-  await user.click(await screen.findByRole("button", { name: M.versions.exposes_ok }));
-  await waitFor(() => expect(calls("own")).toHaveLength(1));
-  await waitFor(() => expect(decodeURIComponent(router.state.location.pathname)).toBe(`/atom/${VERSIONED}`));
-  expect(await screen.findByRole("textbox", { name: M.edit.title })).toBeInTheDocument();
-  expect(screen.getByText(new RegExp(`^${M.version.own_made}`))).toBeInTheDocument();
-});
-
-test("a revision the record does not have is said, not replaced by another text", async () => {
-  versionsMock.state = "newer";
-  await renderWithApp(<VersionsView recordRef={VERSIONED} atN={99} />, `/atom/${VERSIONED}`);
-  expect(await screen.findByText(V.not_here)).toBeInTheDocument();
 });
 
 test("sending with places both changed says «Сначала объедините.» and offers «Объединить»", async () => {
@@ -836,7 +562,7 @@ test("the merge opened from the send window compares from the taken text in all 
   expect(sent.every((b) => b === "taken")).toBe(true);
 });
 
-test("a merge opened from the dots carries no base", async () => {
+test("a merge opened from the versions carries no base", async () => {
   versionsMock.state = "apart_same";
   versionsMock.places = 1;
   await renderWithApp(<VersionsView recordRef={VERSIONED} at={R.lab3} step="merge" />, `/atom/${VERSIONED}`);
@@ -883,6 +609,29 @@ test("in a suggestion the sides are «Сейчас» and its author, and places 
   expect(within(first).getByRole("radio", { name: new RegExp(`^${V.merge.now}`) })).toBeInTheDocument();
   expect(within(first).getByRole("radio", { name: /^Пётр/ })).toBeInTheDocument();
   expect(within(first).queryByRole("radio", { name: new RegExp(`^${V.merge.mine}`) })).toBeNull();
+});
+
+test("an accepted suggestion that somebody has written over since is not called taken back", async () => {
+  versionsMock.state = "suggested_other";
+  server.use(
+    http.post("/api/v1/changesets/:id/revert", ({ params }) =>
+      HttpResponse.json({
+        changeset_id: ITEM,
+        reverted: String(params.id),
+        retired: [],
+        restored: [],
+        declined: [],
+        skipped: [{ ref: CLOUD_REF, why: "changed_later" }],
+        links: 0,
+        reopened: [],
+      }),
+    ),
+  );
+  await renderWithApp(<ProposalPane recordRef={CLOUD_REF} itemId={ITEM} who="Пётр" crystal={LAB.name} />);
+  await userEvent.click(await screen.findByRole("button", { name: V.merge.accept }));
+  await userEvent.click(await screen.findByRole("button", { name: M.write.undo }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(V.done.not_undone);
+  expect(screen.queryByText(M.session.undone)).toBeNull();
 });
 
 test("«Написать самому» is offered only where the place takes a written text", async () => {
@@ -951,7 +700,6 @@ test("a program with no known person is named by its model, never «вы»; «в
   expect(personName(t, program as never)).not.toBe("вы");
   expect(personName(t, program as never)).toMatch(/Opus/);
   expect(personName(t, { name: null, others: false, agent: null } as never)).toBe("вы");
-  expect(personSpoken(t, program as never, "ru")).toBe(personName(t, program as never));
 });
 
 test("the «агент» tooltip holds only the model; with an unknown model there is none", async () => {
@@ -963,109 +711,4 @@ test("the «агент» tooltip holds only the model; with an unknown model the
     <Author name="Анна" agent="model:claude-code" lang="ru" />,
   );
   expect(unknown.querySelector(".author__ai")?.hasAttribute("data-tip")).toBe(false);
-});
-
-test("in a suggestion «Сравнить» opens the suggested text and names its author", async () => {
-  const user = userEvent.setup();
-  versionsMock.state = "suggested_other";
-  const { router } = await renderWithApp(
-    <RecordPage recordRef={VERSIONED} view="human" />,
-    `/atom/${VERSIONED}`,
-  );
-  const strip = await screen.findByRole("region", { name: V.title });
-  expect(strip).toHaveTextContent("Пётр");
-  await user.click(within(strip).getByRole("button", { name: V.strip.compare }));
-  await waitFor(() => expect(JSON.stringify(router.state.location.search)).toContain(R.proposal));
-});
-
-test("others wrote after a suggestion began: «Объединить» opens its own merge", async () => {
-  const user = userEvent.setup();
-  versionsMock.state = "suggested_other";
-  versionsMock.since = true;
-  await renderWithApp(<VersionsView recordRef={VERSIONED} at={R.proposal} />, `/atom/${VERSIONED}`);
-  const merge = await screen.findByRole("button", { name: V.act.merge });
-  expect(screen.queryByRole("button", { name: V.act.accept })).toBeNull();
-  await user.click(merge);
-  await waitFor(() => expect(calls("proposals/preview")).toHaveLength(1));
-  expect(calls("merge/preview")).toEqual([]);
-});
-
-test("a suggestion that was not accepted waits again after «Отменить»", async () => {
-  const user = userEvent.setup();
-  versionsMock.state = "suggested_other";
-  await renderWithApp(<VersionsView recordRef={VERSIONED} at={R.proposal} />, `/atom/${VERSIONED}`);
-  await user.click(await screen.findByRole("button", { name: V.act.branch }));
-  const done = await screen.findByText(V.done.branch);
-  await user.click(within(done).getByRole("button", { name: V.act.undo }));
-  expect(await screen.findByText(V.done.undone)).toBeInTheDocument();
-  expect(calls("proposals").map((c) => c.body)).toEqual([{ answer: "branch" }, { answer: "reopen" }]);
-  expect(versionsMock.declined).toBe(false);
-});
-
-test("an accepted suggestion is taken back by the changeset of its merge", async () => {
-  const user = userEvent.setup();
-  versionsMock.state = "suggested_other";
-  const reverted: string[] = [];
-  server.use(
-    http.post("/api/v1/changesets/:id/revert", ({ params }) => {
-      reverted.push(String(params.id));
-      return HttpResponse.json({
-        changeset_id: ITEM,
-        reverted: String(params.id),
-        retired: [],
-        restored: [CLOUD_REF],
-        declined: [],
-        skipped: [],
-        links: 0,
-        reopened: [CLOUD_REF],
-      });
-    }),
-  );
-  await renderWithApp(<VersionsView recordRef={VERSIONED} at={R.proposal} />, `/atom/${VERSIONED}`);
-  await user.click(await screen.findByRole("button", { name: V.act.accept }));
-  const step = await screen.findByRole("region", { name: V.merge.title });
-  await user.click(within(step).getByRole("button", { name: V.act.accept }));
-  const done = await screen.findByText(V.done.accept);
-  await user.click(within(done).getByRole("button", { name: V.act.undo }));
-  await waitFor(() => expect(reverted).toHaveLength(1));
-  expect(calls("undo")).toEqual([]);
-});
-
-// --- quote links: every link opens the dot its address names ---
-
-/** The page as the route draws it: the record and ?revision= from the address. */
-function Quoted() {
-  const loc = useRouterState({ select: (s) => s.location });
-  const ref = decodeURIComponent(loc.pathname.split("/").pop() ?? "");
-  const n = Number((loc.search as { revision?: unknown }).revision) || undefined;
-  return <RecordPage recordRef={ref} view="versions" revision={n} />;
-}
-
-test("a second quote of the same record with another number opens that revision", async () => {
-  versionsMock.state = "newer";
-  const { router } = await renderWithApp(<Quoted />, `/atom/${VERSIONED}?revision=2`);
-  expect(await screen.findByRole("heading", { level: 2, name: /^Моя 2/ })).toBeInTheDocument();
-  await act(() => router.history.push(`/atom/${VERSIONED}?revision=1`));
-  expect(await screen.findByRole("heading", { level: 2, name: /^Моя 1/ })).toBeInTheDocument();
-  expect(screen.queryByText(V.not_here)).toBeNull();
-});
-
-test("a quote of another record opens its revision, nothing of the first one stays", async () => {
-  versionsMock.state = "newer";
-  // the cloud record's page, as the service answers it (the shared mock has only my record's page)
-  const mine = await (
-    await fetch(`${location.origin}/api/v1/records/${encodeURIComponent(VERSIONED)}`)
-  ).json();
-  server.use(
-    http.get(`/api/v1/records/${encodeURIComponent(CLOUD_REF)}`, () =>
-      HttpResponse.json({ ...mine, ref: CLOUD_REF, crystal: LAB }),
-    ),
-  );
-  const { router } = await renderWithApp(<Quoted />, `/atom/${VERSIONED}?revision=1`);
-  expect(await screen.findByRole("heading", { level: 2, name: /^Моя 1/ })).toBeInTheDocument();
-  await act(() => router.history.push(`/atom/${CLOUD_REF}?revision=2`));
-  expect(
-    await screen.findByRole("heading", { level: 2, name: new RegExp(`^${LAB.name} 2`) }),
-  ).toBeInTheDocument();
-  expect(screen.queryByText(V.not_here)).toBeNull();
 });

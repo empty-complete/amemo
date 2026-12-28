@@ -70,7 +70,7 @@ test("both texts of a deviation are edited under their names", async () => {
   });
   const decided = await screen.findByLabelText("Решили");
   await waitFor(() => expect(decided).toHaveValue("Поставили М12."));
-  expect(screen.getByLabelText("Не прошло")).toHaveValue("М10 не держит.");
+  expect(screen.getByLabelText("Что не так")).toHaveValue("М10 не держит.");
   await user.clear(decided);
   await user.type(decided, "Поставили М14.");
   await user.click(screen.getByRole("button", { name: "Объединить" }));
@@ -191,12 +191,4 @@ test("the older record stands first; the one that goes says what becomes of it, 
   expect(await screen.findByRole("radio", { name: /^Кровля\s*у остающейся$/ })).toBeChecked();
   expect(screen.getByLabelText("Название")).toHaveValue("Анкер М10");
   expect(screen.queryByLabelText(/Другие названия/)).toBeNull();
-});
-
-test("the step of picking has nothing to press but the records", async () => {
-  await renderWithApp(
-    <MergeDialog current={{ ref: OLDER, label: "Анкер" }} kind="project" onClose={() => {}} />,
-  );
-  expect(await screen.findByRole("dialog", { name: "Объединить с…" })).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Объединить" })).toBeNull();
 });

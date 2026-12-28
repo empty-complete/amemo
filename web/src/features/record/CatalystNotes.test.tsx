@@ -9,6 +9,7 @@ import { server } from "../../mocks/node";
 import { ANSWERED, notesMock } from "../../mocks/notes";
 import { renderWithApp } from "../../test/render";
 import { enqueue, resetQueue, UNDO_MS } from "../write/submitQueue";
+import { UndoToasts } from "../write/UndoToast";
 import { CatalystLine } from "./CatalystLine";
 import "./CatalystNotes"; // its texts
 import { RecordPage } from "./RecordPage";
@@ -65,7 +66,13 @@ afterEach(async () => {
 async function open(noted: Parameters<typeof notesMock.put>[1]) {
   notesMock.put(N1, noted);
   const user = userEvent.setup(vi.isFakeTimers() ? { advanceTimers: vi.advanceTimersByTime } : {});
-  await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
+  await renderWithApp(
+    <>
+      <RecordPage recordRef={N1} />
+      <UndoToasts />
+    </>,
+    `/atom/${N1}`,
+  );
   await screen.findByRole("heading", { level: 1 });
   return user;
 }

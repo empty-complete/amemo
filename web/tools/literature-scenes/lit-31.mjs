@@ -1,7 +1,7 @@
 // lit-31. Files in a cloud crystal: the confirmation of the publish window lists the cited files under «Файлы»,
-// each with its tick «Отправить», off for a document; the source panel of a received record says «Сверено у
-// автора · Анна, 21 декабря»; the block «Файл» of a file in the cloud, and of one its author took back.
-import { fakeCard, openCard } from "./card.mjs";
+// each with its tick «Отправить», off for a document; the source of a received record says «Сверено у автора ·
+// Анна, 21 декабря»; the block «Файл» of a file in the cloud, and of one its author took back.
+import { fakeCard, openCard, openSource } from "./card.mjs";
 
 const CLOUD = {
   crystal: "team",
@@ -62,8 +62,9 @@ export default ({ open, shot, team, find, t }) => ({
       },
     );
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
-    await page.getByRole("button", { name: t("record.more") }).click();
-    await page.getByRole("menuitem", { name: t("team.publish.menu") }).click();
+    await page.getByRole("button", { name: t("page.more"), exact: true }).click();
+    await page.getByRole("menuitem", { name: t("page.send") }).click();
+    await page.getByRole("menuitem", { name: team.crystal.name, exact: true }).click();
     const dialog = page.getByRole("dialog", { name: t("team.publish.title") });
     // the files stand in the confirmation, with what leaves: «Опубликовать…» opens it
     await dialog.getByRole("button", { name: `${t("team.publish.do")}…` }).click();
@@ -84,9 +85,7 @@ export default ({ open, shot, team, find, t }) => ({
     );
     // a record with a quote from a file of the sample: the first of the list may have no source at all
     await open(page, `/ui/atom/${await find("Ниже −40 °C показания Т-1")}`);
-    const witness = page.locator('[data-testid="witness"]').first();
-    await witness.waitFor({ timeout: 10_000 });
-    await witness.scrollIntoViewIfNeeded();
+    await (await openSource(page)).getByTestId("witness").first().waitFor({ timeout: 10_000 });
     await shot(page, "lit31-source-checked");
   },
   async "lit31-cloud-file"(page) {

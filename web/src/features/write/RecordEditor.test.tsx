@@ -23,13 +23,12 @@ import { loadDraft, saveDraft } from "./drafts";
 import { setMentionKind } from "./mentionKind";
 import { emptyDraft } from "./proposal";
 import { RecordEditor, type RecordEditorProps } from "./RecordEditor";
-import { enqueue, landing, resetQueue, UNDO_MS } from "./submitQueue";
+import { landing, resetQueue, UNDO_MS } from "./submitQueue";
 
 vi.mock("../map/MapCanvas", () => ({ default: () => null }));
 vi.mock("../source/PdfPage", () => ({ default: () => null }));
 
 const N1 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000001e";
-const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
 
 // an editor left with a text in it sends it: nothing of it goes into the next test
 afterEach(async () => {
@@ -112,8 +111,8 @@ test("закрытый редактор не получает отложенно
 test("своя заметка правится: заголовок → новая ревизия после окна отмены", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-  await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
-  await user.click(await screen.findByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }));
+  await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
+  await user.click(await screen.findByRole("button", { name: "Править" }));
   const title = await screen.findByRole("textbox", { name: "Заголовок" });
   await user.clear(title);
   await user.type(title, "Проверить мачту после бури");
@@ -122,7 +121,7 @@ test("своя заметка правится: заголовок → нова�
   expect(
     await screen.findByRole("heading", { level: 1, name: "Проверить мачту после бури" }),
   ).toBeInTheDocument();
-  expect(await screen.findByText("версия 2")).toBeInTheDocument();
+  expect(await screen.findByText("2 версии")).toBeInTheDocument();
 });
 
 test("a #tag written in the body joins the tags in the pool's spelling; # completes from the pool", async () => {
@@ -137,8 +136,8 @@ test("a #tag written in the body joins the tags in the pool's spelling; # comple
       sent.push((await request.clone().json()) as (typeof sent)[number]);
     }),
   );
-  await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
-  await user.click(await screen.findByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }));
+  await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
+  await user.click(await screen.findByRole("button", { name: "Править" }));
   const textbox = await screen.findByRole("textbox", { name: "Текст записи" });
   const view = EditorView.findFromDOM(textbox);
   if (!view) throw new Error("Missing CodeMirror editor");
@@ -167,8 +166,8 @@ test("a #tag written in the body joins the tags in the pool's spelling; # comple
 test("пустой заголовок — строка говорит, чего нет, а «Исправить» ведёт к полю с замечанием", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-  await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
-  await user.click(await screen.findByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }));
+  await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
+  await user.click(await screen.findByRole("button", { name: "Править" }));
   await user.clear(await screen.findByRole("textbox", { name: "Заголовок" }));
   await user.click(screen.getByRole("button", { name: "Готово" }));
   await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
@@ -218,10 +217,10 @@ test.each([
   );
   await i18n.changeLanguage(locale);
   try {
-    await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
-    await user.click(await screen.findByRole("button", { name: i18n.t("edit.edit") }));
+    await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
+    await user.click(await screen.findByRole("button", { name: i18n.t("page.edit") }));
     await user.type(await screen.findByRole("textbox", { name: i18n.t("edit.title") }), " 2");
-    await user.click(await screen.findByRole("button", { name: i18n.t("edit.done") }));
+    await user.click(screen.getByRole("button", { name: i18n.t("page.done") }));
     await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
     await user.click(await screen.findByRole("button", { name: i18n.t("session.fix") }));
     await screen.findByRole("textbox", { name: i18n.t("edit.title") });
@@ -236,53 +235,10 @@ test.each([
   }
 });
 
-test("запись модели правится: подсказка о статусе; «Поставить на проверку» — в меню «Ещё»", async () => {
-  const user = userEvent.setup();
-  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
-  await user.click(await screen.findByRole("button", { name: "Ещё" }));
-  expect(await screen.findByRole("menuitem", { name: "Поставить на проверку" })).toBeInTheDocument();
-  expect(screen.getByRole("menuitem", { name: "Записать своё рядом" })).toBeInTheDocument();
-  await user.keyboard("{Escape}");
-  await user.click(screen.getByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }));
-  expect(await screen.findByText(/статус не изменится/)).toBeInTheDocument();
-  expect(screen.getByRole("textbox", { name: "Заголовок" })).toBeInTheDocument();
-});
-
-test.each([true, false])("проверка ждёт отправки отложенной правки (отказ: %s)", async (refused) => {
-  const calls: string[] = [];
-  server.use(
-    http.post("/api/v1/review/enqueue", () => {
-      calls.push("review");
-      return HttpResponse.json({ item_id: "0193b7c2-5e1a-7d40-9f2e-000000000001" });
-    }),
-  );
-  const user = userEvent.setup();
-  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
-  await user.click(await screen.findByRole("button", { name: "Ещё" }));
-  const review = await screen.findByRole("menuitem", { name: "Поставить на проверку" });
-  const change = { target: "atom" as const, payload: { kind: "note" }, record_id: A3.slice(4) };
-  act(() => {
-    enqueue({
-      what: "заметка",
-      about: [],
-      kind: "note",
-      label: "Правка",
-      body: { proposals: [change], links: [] },
-      run: async () => {
-        if (refused) throw new Error("refused");
-        calls.push("saved");
-      },
-    });
-  });
-  await user.click(review);
-  expect(await screen.findByText(i18n.t(refused ? "live.not_saved" : "edit.enqueued"))).toBeVisible();
-  expect(calls).toEqual(refused ? [] : ["saved", "review"]);
-});
-
 test("смена вида подставляет форму шаблона; своё свойство переживает исходник", async () => {
   const user = userEvent.setup();
-  await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
-  await user.click(await screen.findByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }));
+  await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
+  await user.click(await screen.findByRole("button", { name: "Править" }));
   await user.click(await screen.findByRole("button", { name: "Вид: Заметка. Сменить" }));
   await user.click(await screen.findByRole("button", { name: "Решение" }));
   expect(await screen.findByLabelText("Действует с")).toBeInTheDocument();
@@ -616,8 +572,8 @@ test("a restored draft of a record links to its linked record even when the link
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   try {
-    await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
-    await user.click(await screen.findByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }));
+    await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
+    await user.click(await screen.findByRole("button", { name: "Править" }));
     await screen.findByRole("textbox", { name: "Текст записи" });
     await user.click(screen.getByRole("button", { name: "Готово" }));
     expect(answered).toBe(false);

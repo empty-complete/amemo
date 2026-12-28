@@ -1,8 +1,9 @@
 import { useRouter } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { renderedRange } from "../chat/context";
 import { type TextStyle, textAttributes } from "../text/textStyle";
+import { markedText } from "../versions/changes";
 import { renderMarkdown } from "./markdown";
 import type { PicturePlace } from "./Pictures";
 import { readingReady } from "./turn";
@@ -21,6 +22,7 @@ export function Body({
   text,
   textStyle,
   firstLine,
+  was,
   target,
   onSelection,
   pictures,
@@ -28,6 +30,8 @@ export function Body({
   text: string;
   textStyle?: TextStyle;
   firstLine?: number;
+  /** С чем текст сравнен: убранное и добавленное стоят в нём размеченными. */
+  was?: string;
   target: (to: string) => WikiTarget;
   onSelection?: (value: ReturnType<typeof renderedRange>, ambiguous: string) => void;
   pictures?: PicturePlace;
@@ -39,19 +43,22 @@ export function Body({
   const targetRef = useRef(target);
   targetRef.current = target;
 
+  // до отрисовки: когда рендер уже загружен, текст стоит на месте в том же кадре и страница не мигает
   // biome-ignore lint/correctness/useExhaustiveDependencies: слова выносок и задач — на языке страницы
-  useEffect(() => {
+  useLayoutEffect(() => {
     let live = true;
     let end = () => {};
-    const resolve = (to: string) => router.buildLocation(target(to) as never).href;
-    renderMarkdown(text, resolve, true, firstLine)
+    // адрес, каким его видит окно: по нему нажатие с Ctrl открывает вкладку рядом
+    const resolve = (to: string) => router.buildLocation(target(to) as never).publicHref;
+    const marks = was !== undefined && was !== text;
+    renderMarkdown(marks ? markedText(was, text) : text, resolve, true, firstLine, marks)
       .catch(() => null)
       .then((frag) => {
         if (!live || !ref.current) return;
         const found = frag ? [...frag.querySelectorAll<HTMLElement>(".pic")] : [];
         // Если разметку не удалось загрузить, виден сам текст, как набран.
         ref.current.replaceChildren(frag ?? text);
-        setSpots((was) => (found.length || was.length ? found : was));
+        setSpots((old) => (found.length || old.length ? found : old));
         end = reachWide(ref.current);
         readingReady(ref.current);
       });
@@ -59,7 +66,7 @@ export function Body({
       live = false;
       end();
     };
-  }, [text, router, target, firstLine, i18n.language]);
+  }, [text, was, router, target, firstLine, i18n.language]);
 
   useEffect(() => {
     if (!onSelection) return;

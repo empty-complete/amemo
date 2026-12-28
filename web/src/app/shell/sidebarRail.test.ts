@@ -28,6 +28,23 @@ test("subscribers hear every change once", () => {
   expect(heard).toHaveBeenCalledTimes(2);
 });
 
+test("a page folds the column for a while, and a press on its button wins", () => {
+  const heard = vi.fn();
+  const stop = sidebarStore.subscribe(heard);
+  sidebarStore.fold(true);
+  expect(sidebarStore.get()).toBe(true);
+  expect(localStorage.getItem("amemo.sidebar.rail")).toBeNull();
+  sidebarStore.fold(false);
+  expect(sidebarStore.get()).toBe(false);
+  sidebarStore.fold(true);
+  sidebarStore.toggle();
+  expect(sidebarStore.get()).toBe(false);
+  sidebarStore.fold(false);
+  expect(sidebarStore.get()).toBe(false);
+  expect(heard).toHaveBeenCalledTimes(4);
+  stop();
+});
+
 test("blocked storage keeps the column usable for the session", () => {
   const denied = () => {
     throw new DOMException("denied", "SecurityError");

@@ -2,13 +2,9 @@
 // спрашивает. Сам текст и его слова стоят, что бы ни ответил сайт.
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { HttpResponse, http } from "msw";
 import ru from "../../i18n/ru.json";
-import views from "../../mocks/fixtures/records-b.json";
-import { server } from "../../mocks/node";
 import { picturesMock } from "../../mocks/pictures";
 import { renderWithApp } from "../../test/render";
-import { WholeText } from "../versions/Pane";
 import type { PicturePlace } from "./Pictures";
 import { RecordText } from "./RecordText";
 
@@ -109,10 +105,7 @@ test("картинка из вставленного куска ждёт, хот
 test("другая версия рисует то, что здесь; документы чужого кристалла в этой базе не ищут", async () => {
   picturesMock.here.add(PLAN);
   const text = note(`![План](${PLAN})`, `![Вид](${OTHER})`, "![Скан](obj:0193)");
-  const view = views["atm:0193b7c2-5e1a-7d40-9f2e-00000000001e"];
-  const old = { ...view, payload: { ...view.payload, body: text.body } };
-  server.use(http.get("/api/v1/records/:ref", () => HttpResponse.json(old)));
-  const version = await renderWithApp(<WholeText recordRef={view.ref} n={1} open />);
+  const version = await show(text, { id: PAGE.id, kept: true });
   await waitFor(() => expect(picturesMock.asked).toHaveLength(3));
   await waitFor(() => expect(images()).toHaveLength(1));
   expect(rows()).toEqual([]);

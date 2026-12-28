@@ -13,15 +13,20 @@ const read = () => {
 };
 
 let rail = read();
+/** A page needs the room now («Версии» beside a text): not saved, the column comes back with the end of it. */
+let folded = false;
 const subs = new Set<() => void>();
 const emit = () => {
   for (const s of subs) s();
 };
 
 export const sidebarStore = {
-  get: () => rail,
+  get: () => rail || folded,
   set(v: boolean) {
-    if (rail === v) return;
+    if (rail === v && !folded) return;
+    const was = sidebarStore.get();
+    // a press on the button of the column wins over the page
+    folded = false;
     rail = v;
     try {
       if (v) window.localStorage.setItem(KEY, "1");
@@ -29,9 +34,14 @@ export const sidebarStore = {
     } catch {
       // no storage: the state lasts until the window closes
     }
-    emit();
+    if (was !== v) emit();
   },
-  toggle: () => sidebarStore.set(!rail),
+  fold(v: boolean) {
+    if (folded === v) return;
+    folded = v;
+    if (!rail) emit();
+  },
+  toggle: () => sidebarStore.set(!sidebarStore.get()),
   /** Read the saved flag again (another window changed it, or a test reset storage). */
   reload() {
     const next = read();

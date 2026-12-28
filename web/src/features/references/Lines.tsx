@@ -49,7 +49,7 @@ export function Lines({
     return (
       <>
         {absent}
-        <p className="refs__empty">{t("documents.empty")}</p>
+        <p className="refs__empty">{t("refs.empty")}</p>
       </>
     );
   return (

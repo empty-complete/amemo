@@ -50,9 +50,10 @@ test("CSP службы: карта, PDF с цитатой, формулы, ре�
     await expect(page.locator("canvas").first()).toBeVisible();
   }
   await page.goto(`./atom/${A3}`);
-  await expect(page.locator(".textLayer mark, mark.q").first()).toBeVisible({ timeout: 15_000 });
   await expect(page.locator(".katex").first()).toBeVisible();
-  await page.goto(`./atom/${A3}?view=source`);
+  await page.getByRole("button", { name: "Руководство_МС-1.pdf, p. 12" }).click();
+  await expect(page.locator(".textLayer mark, mark.q").first()).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
   await expect(page.locator(".cm-editor").first()).toBeVisible();
   await page.goto("./object/0193b7c2-5e1a-7d40-9f2e-0000000000a2");
   await expect(page.locator("table").first()).toBeVisible();

@@ -1,6 +1,5 @@
 import { api, data } from "../api/client";
 import { personPage } from "../features/people/store";
-import { NeighbourhoodWidget, SourceWidget } from "../features/record/side";
 import { settingsWindow } from "../features/settings/store";
 import { placeStore } from "../features/write/place";
 import { MOD } from "../ui/platform";
@@ -16,21 +15,10 @@ import { tabs } from "./tabs/store";
 import { isDark, toggleTheme } from "./theme";
 import { zoom } from "./zoom";
 
-/** Ядро amemo — первый плагин оболочки: источник данных записей, команды и виджеты правой панели записи. */
+/** Ядро amemo — первый плагин оболочки: источник данных записей и команды. */
 export const corePlugin: Plugin = {
   id: "amemo",
   title: { ru: "Ядро amemo", en: "amemo core" },
-  widgets: [
-    { id: "source", title: { ru: "Источник", en: "Source" }, slots: ["side"], component: SourceWidget },
-    {
-      id: "map.record",
-      title: { ru: "Окрестность", en: "Neighbourhood" },
-      slots: ["side"],
-      component: NeighbourhoodWidget,
-      toggle: "map.record",
-      panelClass: "side__panel--map",
-    },
-  ],
   dataSources: [
     {
       id: "amemo.records",

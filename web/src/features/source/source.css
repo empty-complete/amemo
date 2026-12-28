@@ -141,6 +141,19 @@
   justify-content: flex-end;
   gap: var(--s-2xs);
 }
+/* «Стр. 14 из 62» и ‹ › над страницей рядом с записью */
+.pdf__leaf {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2xs);
+  color: var(--muted);
+  font-size: var(--t-meta);
+  font-variant-numeric: tabular-nums;
+}
+/* нажатие на страницу открывает сам документ */
+.pdf__leaf + .pdf__doc .pdf__page {
+  cursor: pointer;
+}
 /* Страница PDF в тёмной теме — как в читалках (Zotero и др.): холст инвертирован с поворотом оттенков, чтобы цвета
    не уезжали, и чуть сбалансирован: белый лист становится тёмно-серым под цвет панели, а не чёрным, текст — светлым,
    без резкого контраста. Подсветка цитаты — слой текста поверх холста, фильтр её не задевает. «Как в файле»
@@ -397,12 +410,6 @@ blockquote.quote {
 .sheet table:has(td[data-picked]),
 .sheet td {
   user-select: none;
-}
-/* на узком экране панель стоит под записью: у документа своя высота, листается внутри */
-@media (max-width: 64rem) {
-  .side .srcpanel .pdf:not([data-full], [data-empty]) {
-    height: calc(70dvh - 2.25rem);
-  }
 }
 
 /* DOCX с вёрсткой: страница документа на светлом листе, цитата подсвечена */

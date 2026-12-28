@@ -4,7 +4,6 @@ import { HttpResponse, http } from "msw";
 import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
-import { RecordPage } from "../record/RecordPage";
 import { RecordList } from "../records/RecordList";
 import { UndoToasts } from "../write/UndoToast";
 
@@ -19,7 +18,7 @@ function seed() {
   );
 }
 
-test("from the record page: its own crystal stands dimmed; a refused move says so and can be tried again", async () => {
+test("one record: its own crystal stands dimmed; a refused move says so and can be tried again", async () => {
   seed();
   db.placement[A3] = WORK;
   server.use(
@@ -36,14 +35,15 @@ test("from the record page: its own crystal stands dimmed; a refused move says s
   const user = userEvent.setup();
   await renderWithApp(
     <>
-      <RecordPage recordRef={A3} view="human" />
+      <RecordList folder={null} title="Все записи" onFilter={() => {}} />
       <UndoToasts />
     </>,
-    `/atom/${A3}`,
+    "/records",
   );
-  await screen.findByRole("heading", { level: 1, name: "Погрешность влажности В-2: ±2 %" });
-  await user.click(screen.getByRole("button", { name: "Ещё" }));
-  await user.click(await screen.findByRole("menuitem", { name: "Перенести в кристалл" }));
+  await user.click(
+    await screen.findByRole("checkbox", { name: "Выбрать «Погрешность влажности В-2: ±2 %»" }),
+  );
+  await user.click(screen.getByRole("button", { name: "В кристалл" }));
   const dialog = await screen.findByRole("dialog", { name: "Перенести в кристалл" });
   const options = within(dialog).getAllByRole("radio");
   expect(options.map((o) => o.closest("label")?.textContent)).toEqual([

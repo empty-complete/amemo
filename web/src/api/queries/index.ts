@@ -273,6 +273,28 @@ export const q = {
       queryKey: ["records-about", about],
       queryFn: async () => data(await api.GET("/records", { params: { query: { about, status: LIVE } } })),
     }),
+  /** The records that name this one («О чём»): how many of each kind, and the newest of them. One request for the closed
+   * lines of a page; what stands in a line is asked when the line opens (mentionPages). */
+  mentions: (ref: string) =>
+    queryOptions({
+      queryKey: ["records-about", ref, "first"],
+      queryFn: async () => data(await api.GET("/records", { params: { query: { about: ref, limit: 5 } } })),
+    }),
+  mentionPages: (ref: string, kinds: readonly string[]) =>
+    infiniteQueryOptions({
+      queryKey: ["records-about", ref, "kinds", kinds],
+      initialPageParam: null as string | null,
+      queryFn: async ({ pageParam }) => {
+        const query = {
+          about: ref,
+          kind: [...kinds],
+          limit: 50,
+          ...(pageParam ? { cursor: pageParam } : {}),
+        };
+        return data(await api.GET("/records", { params: { query } }));
+      },
+      getNextPageParam: (last) => last.next_cursor ?? null,
+    }),
   /** Свойства записи по профилю её вида (amem.card/2). */
   card: (ref: string) =>
     queryOptions({

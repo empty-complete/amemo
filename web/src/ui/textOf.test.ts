@@ -37,8 +37,8 @@ test("a first paragraph equal to the title is not shown twice, and nothing else 
 
 test("both texts of a deviation are read under their names, the same words in both too", () => {
   const p = record({ kind: "deviation", body: ru("М10 не держит."), description: ru("- М12\n- капсула") });
-  expect(textOf(p, "ru")).toBe("Не прошло: М10 не держит.\n\nРешили:\n\n- М12\n- капсула");
-  expect(textOf({ ...p, description: null }, "en")).toBe("Did not work: М10 не держит.");
+  expect(textOf(p, "ru")).toBe("Что не так: М10 не держит.\n\nРешили:\n\n- М12\n- капсула");
+  expect(textOf({ ...p, description: null }, "en")).toBe("What is wrong: М10 не держит.");
   expect(textOf({ ...p, description: ru("М10 не держит") }, "ru")).toContain("Решили: М10 не держит");
 });
 

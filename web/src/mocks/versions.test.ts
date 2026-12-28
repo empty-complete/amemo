@@ -39,7 +39,6 @@ async function everyRoute() {
       choices: [{ id: "p1", take: "mine" }],
     }),
     await post(`/records/${enc(VERSIONED)}/versions/take`, { revision: R.lab3, head: R.mine3 }),
-    await post(`/records/${enc(VERSIONED)}/versions/keep`, { with: R.lab3 }),
     await post(`/records/${enc(CLOUD_REF)}/versions/own`, {}),
     await post(`/records/${enc(VERSIONED)}/versions/send/preview`, { crystal: LAB.id }),
     await post(`/records/${enc(VERSIONED)}/versions/send`, {
@@ -74,7 +73,7 @@ test("no versions, one revision, no own version, kept, offline and an old server
   expect((await (await get(`/records/${enc(VERSIONED)}/versions`)).json()).nodes).toHaveLength(1);
   versionsMock.ownMissing = true;
   const cloud = await (await get(`/records/${enc(CLOUD_REF)}`)).json();
-  if (cloud.versions) expect(cloud.versions.can.own).toBe(true);
+  expect(cloud.versions.can.own).toBe(true);
   Object.assign(versionsMock, {
     state: "newer",
     single: false,
@@ -127,6 +126,25 @@ test("a suggestion is accepted at once while nobody wrote there; a refusal goes 
     item = proposal;
   }
   expect((await (await answer(item, "accept")).json()).changeset_id).toBeTruthy();
+});
+
+test("every version of the pair has a text of its own under its number", async () => {
+  versionsMock.state = "suggested_other";
+  const text = async (ref: string, n?: number) => {
+    const view = await (await get(`/records/${enc(ref)}${n ? `?revision=${n}` : ""}`)).json();
+    return view.payload.body.ru as string;
+  };
+  const all = [
+    await text(VERSIONED),
+    await text(VERSIONED, 1),
+    await text(VERSIONED, 2),
+    await text(CLOUD_REF),
+    await text(CLOUD_REF, 2),
+    await text(CLOUD_REF, 4),
+  ];
+  expect(new Set(all).size).toBe(all.length);
+  expect(await text(VERSIONED, 3)).toBe(all[0]);
+  expect(await text(CLOUD_REF, 3)).toBe(all[3]);
 });
 
 test("a failure of the next action, a stale stamp and a bulk run with stop", async () => {

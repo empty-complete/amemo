@@ -3,7 +3,6 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--s-2xs);
-  margin-block: 0 var(--s-md);
   font-size: var(--t-label);
   line-height: 20px;
 }

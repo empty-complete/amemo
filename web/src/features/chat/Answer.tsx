@@ -42,7 +42,8 @@ export function Answer({ text, sources }: { text: string; sources: Source[] }) {
         sources,
         terms: words,
         unknown,
-        href: (ref) => router.buildLocation(refTarget(ref) as never).href,
+        // адрес, каким его видит окно: нажатие с Ctrl открывает вкладку рядом
+        href: (ref) => router.buildLocation(refTarget(ref) as never).publicHref,
       }),
     );
     let live = true;

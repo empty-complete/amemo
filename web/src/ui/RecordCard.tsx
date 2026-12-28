@@ -59,7 +59,7 @@ export function RecordCard({ refId, summary }: { refId: string; summary?: Record
   const crystal = (view.data as { crystal?: { name: string } } | undefined)?.crystal;
   const many = (crystals.data?.crystals.length ?? 0) > 1;
   return (
-    <Link className="reccard" to="/atom/$ref" params={{ ref }} search={{ view: "human" } as never}>
+    <Link className="reccard" to="/atom/$ref" params={{ ref }}>
       <span className="reccard__head">
         {payload.kind && (
           <KindChip kind={payload.kind} label={kindLabel(vocab.data, payload.kind, i18n.language)} />

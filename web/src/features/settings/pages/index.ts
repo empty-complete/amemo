@@ -6,7 +6,7 @@ import { AtomsPage, MentionKind, NewInField } from "./AtomsPage";
 import { CatalystPage, UsagePolling } from "./CatalystPage";
 import { CrystalsPage } from "./CrystalsPage";
 import { DocumentsPage } from "./DocumentsPage";
-import { EffectsSelect, GeneralPage, Language, MapHome, MapRecord, ThemeSelect } from "./GeneralPage";
+import { EffectsSelect, GeneralPage, Language, MapHome, ThemeSelect } from "./GeneralPage";
 import { DisplayName, ProfilePage } from "./ProfilePage";
 import { TeamPage } from "./TeamPage";
 
@@ -28,7 +28,6 @@ export const CONTROLS: Record<string, ComponentType> = {
   theme: ThemeSelect,
   effects: EffectsSelect,
   "map.home": MapHome,
-  "map.record": MapRecord,
   "new-in": NewInField,
   "mention-kind": MentionKind,
   usage: UsagePolling,

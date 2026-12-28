@@ -39,6 +39,9 @@ test("список: причины словами; правка — сравне
   expect(await screen.findByText("Правка: принять новую версию?")).toBeInTheDocument();
   const diff = await screen.findByRole("region", { name: "Что изменится" });
   expect(diff.querySelector("ins")?.textContent).toContain("сильного");
+  // запись держится на слове человека: строки об этом нет
+  expect(screen.getByLabelText("Свойства")).toHaveTextContent("Записал");
+  expect(screen.queryByText(/Основание/)).toBeNull();
 });
 
 test("источник изменился — две версии; сомнение модели — вердикт и уверенность", async () => {
@@ -244,7 +247,7 @@ test("a decided suggestion shows that it is decided, without buttons to answer",
   await page(EDIT);
   expect(await screen.findByText("Уже решено.")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Принять" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Оставить веткой" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Не принимать" })).toBeNull();
 });
 
 test("a conflict that is not a closed item is not called «Уже решено»", async () => {

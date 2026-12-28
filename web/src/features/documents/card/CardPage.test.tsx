@@ -39,9 +39,9 @@ test("a card joined into another leads to the card that stays, with no error", a
       HttpResponse.json({ code: "not_found", title: "no such document" }, { status: 404 }),
     ),
   );
-  await renderWithApp(<RecordPage recordRef={B} view="human" />, `/atom/${B}`);
+  await renderWithApp(<RecordPage recordRef={B} />, `/atom/${B}`);
   expect(await screen.findByRole("link", { name: "Ветровые нагрузки на здания" })).toBeInTheDocument();
-  expect(screen.getByText(/Объединено в запись:/)).toBeInTheDocument();
+  expect(screen.getByText(/^Объединена с/)).toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
@@ -80,7 +80,7 @@ test("the open card stays when the spare card of a file joins it and leaves its 
       }),
     ),
   );
-  const { client } = await renderWithApp(<RecordPage recordRef={B} view="human" />, `/atom/${B}`);
+  const { client } = await renderWithApp(<RecordPage recordRef={B} />, `/atom/${B}`);
   const title = await screen.findByRole("heading", { level: 1, name: "Отчёт" });
   aliases = ["Скан отчёта"];
   await client.invalidateQueries();
@@ -198,7 +198,7 @@ test("a file of Zotero not read yet stands «В Zotero», opens by «Откры�
   const tab = { location: { href: "" }, close: vi.fn() };
   const opened = vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
   const asked = unreadCard({ trash: false });
-  await renderWithApp(<RecordPage recordRef={B} view="human" />, `/atom/${B}`);
+  await renderWithApp(<RecordPage recordRef={B} />, `/atom/${B}`);
   const file = await screen.findByRole("region", { name: ru.docs.file.title });
   expect(within(file).getByRole("link", { name: "В Zotero" })).toHaveAttribute(
     "href",
@@ -219,7 +219,7 @@ test("a file of Zotero not read yet: a refusal is named, in the trash «Хран
   const tab = { location: { href: "" }, close: vi.fn() };
   const opened = vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
   const refused = unreadCard({ trash: true, refused: "zotero_closed" });
-  const { unmount } = await renderWithApp(<RecordPage recordRef={B} view="human" />, `/atom/${B}`);
+  const { unmount } = await renderWithApp(<RecordPage recordRef={B} />, `/atom/${B}`);
   await userEvent.click(await screen.findByRole("button", { name: ru.docs.file.do.open }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Zotero закрыт.");
   expect(tab.close).toHaveBeenCalled();
@@ -228,7 +228,7 @@ test("a file of Zotero not read yet: a refusal is named, in the trash «Хран
   opened.mockRestore();
 
   const asked = unreadCard({ trash: true });
-  await renderWithApp(<RecordPage recordRef={B} view="human" />, `/atom/${B}`);
+  await renderWithApp(<RecordPage recordRef={B} />, `/atom/${B}`);
   expect(await screen.findByText("В корзине Zotero.")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: ru.docs.file.do.keep }));
   await waitFor(() => expect(asked).toEqual([`read ${B.slice(4)}`, "copy"]));
@@ -291,16 +291,22 @@ function noteCard(refuse = false) {
   return { sent, now };
 }
 
+/** «Править» of the bibliography under the note: the pencil of the page is named the same. */
+const editCard = async () =>
+  within(await screen.findByRole("region", { name: ru.docs.card.reference })).getByRole("button", {
+    name: ru.docs.card.do.edit,
+  });
+
 /** The title of the note is changed and «Готово» is pressed; the card is opened within the time to undo. */
 async function noteThenCard() {
   const user = userEvent.setup();
-  await renderWithApp(<RecordPage recordRef={B} view="human" />, `/atom/${B}`);
-  await user.click(await screen.findByRole("button", { name: /^Править,/ }));
+  await renderWithApp(<RecordPage recordRef={B} />, `/atom/${B}`);
+  await user.click((await screen.findAllByRole("button", { name: "Править" }))[0] as HTMLElement);
   const heading = await screen.findByRole("textbox", { name: "Заголовок" });
   await user.clear(heading);
   await user.type(heading, "Отчёт за год");
   await user.click(screen.getByRole("button", { name: "Готово" }));
-  await user.click(await screen.findByRole("button", { name: "Править" }));
+  await user.click(await editCard());
   await user.type(screen.getByLabelText("Название"), "Отчёт 17");
   return user;
 }
@@ -326,8 +332,8 @@ test("a card under a note goes after the save of its text that still waits, over
 test("a bibliography another changed meanwhile is not written over: the next press joins them", async () => {
   const { sent, now } = noteCard();
   const user = userEvent.setup();
-  await renderWithApp(<RecordPage recordRef={B} view="human" />, `/atom/${B}`);
-  await user.click(await screen.findByRole("button", { name: "Править" }));
+  await renderWithApp(<RecordPage recordRef={B} />, `/atom/${B}`);
+  await user.click(await editCard());
   await user.type(screen.getByLabelText("Название"), "Отчёт 17");
   now.revision = 2;
   now.payload = { ...now.payload, bib: { type: "report", publisher: "Техника" } };
@@ -394,10 +400,7 @@ const cancel = () => screen.getByRole("button", { name: ru.docs.card.do.cancel }
 test("a list of references leads to the year a card lacks: the form is open, the cursor in it", async () => {
   yearless();
   const user = userEvent.setup();
-  const { router } = await renderWithApp(
-    <RecordPage recordRef={B} view="human" />,
-    `/atom/${B}?field=issued`,
-  );
+  const { router } = await renderWithApp(<RecordPage recordRef={B} />, `/atom/${B}?field=issued`);
   expect(await screen.findByLabelText(ru.docs.field.issued)).toHaveFocus();
   // a closed form is not asked for any more: a reload shows the card
   await user.click(cancel());
@@ -408,7 +411,7 @@ test("a list of references leads to the year a card lacks: the form is open, the
 test("«Добавить» opens the form of the card that is already on the screen, each time", async () => {
   yearless();
   const user = userEvent.setup();
-  const { router } = await renderWithApp(<RecordPage recordRef={B} view="human" />, `/atom/${B}`);
+  const { router } = await renderWithApp(<RecordPage recordRef={B} />, `/atom/${B}`);
   await screen.findByRole("heading", { level: 1, name: "Отчёт" });
   // the second time after «Отмена»
   for (let press = 0; press < 2; press++) {
@@ -439,10 +442,7 @@ test("a save that ends after the person has left does not take them back to the 
     }),
   );
   const user = userEvent.setup();
-  const { router, client } = await renderWithApp(
-    <RecordPage recordRef={B} view="human" />,
-    `/atom/${B}?field=issued`,
-  );
+  const { router, client } = await renderWithApp(<RecordPage recordRef={B} />, `/atom/${B}?field=issued`);
   await user.type(await screen.findByLabelText(ru.docs.field.issued), "2024");
   await user.click(save());
   expect(client.isMutating()).toBe(1);

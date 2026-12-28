@@ -16,7 +16,7 @@ type Texts = {
 };
 const texts = (payload: unknown): Texts => (payload && typeof payload === "object" ? (payload as Texts) : {});
 
-/** Виды, чей шаблон сам называет description: у отклонения это «решили» рядом с «не прошло», два разных поля. */
+/** Виды, чей шаблон сам называет description: у отклонения это «решили» рядом с «что не так», два разных поля. */
 const OWN_DESCRIPTION = new Set(["deviation"]);
 export const ownDescription = (payload: unknown) => OWN_DESCRIPTION.has(String(texts(payload).kind ?? ""));
 
@@ -82,7 +82,7 @@ const NAME = { body: "teamwork.deviation.failed", description: "teamwork.deviati
 
 /**
  * Текст записи — один ответ на вопрос «что в ней написано» для страницы, карты, карточек и копии. Поля вида со своим
- * description названы и в нём: «Не прошло: …», «Решили: …»; их места в записи — у textPieces.
+ * description названы и в нём: «Что не так: …», «Решили: …»; их места в записи — у textPieces.
  */
 export function textOf(payload: unknown, lang?: string | null): string {
   if (!ownDescription(payload)) return join(textPieces(payload, lang));
@@ -99,6 +99,13 @@ export function summaryOf(payload: unknown, lang?: string | null): string {
   const p = texts(payload);
   const summary = pickText(p.summary_plain, lang);
   return [p.label, p.body, p.description].some((x) => sameText(pickText(x, lang), summary)) ? "" : summary;
+}
+
+/** The short text a record was given beside its body: the first paragraph, unless a paragraph says it already. */
+export function leadOf(payload: unknown, lang?: string | null): string {
+  const lead = summaryOf(payload, lang);
+  const said = wholeText(payload, lang).split(/\n\s*\n/);
+  return said.some((x) => sameText(x, lead)) ? "" : lead;
 }
 
 type Range = { start: number; end: number; quote: string };

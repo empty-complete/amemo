@@ -1,12 +1,11 @@
-// «Почему эта связь»: по желанию раскрываемая история связи в карточке записи. Видно, установлена ли связь
+// «Почему связаны»: история связи в меню её строки (record/Groups.tsx). Видно, установлена ли связь
 // (человеком или после независимой проверки) или её статус неизвестен, точные цитаты обеих версий, основание,
 // кто предложил и кто проверил — в той мере, в какой служба это читателю отдаёт. Обязательной очереди нет.
-import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
-import { Unfold } from "../../ui/Fold";
 import { formatDate } from "../../ui/format";
+import { pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { atomId, type Proposal, type ProposalEnd, proposalsFor, useLinkHistory } from "./api";
 import "./linkreview.css";
@@ -125,62 +124,38 @@ export function EstablishedLine({ link }: { link: LinkView }) {
       ) : (
         t(`linkhistory.class.${cls}`)
       )}
+      {link.created_at && <span className="muted"> · {formatDate(link.created_at, i18n.language)}</span>}
     </p>
   );
 }
 
-export function LinkEvidence({
-  recordRef,
-  link,
-  children,
-}: {
-  recordRef: string;
-  link: LinkView;
-  /** действия владельца (убрать связь) — их добавляет вызывающий */
-  children?: React.ReactNode;
-}) {
-  const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
-  const panel = useId();
-  const hist = useLinkHistory(recordRef, open);
+/** «Почему связаны»: a step of the menu of a link's row. */
+export function LinkEvidence({ recordRef, link }: { recordRef: string; link: LinkView }) {
+  const { t, i18n } = useTranslation();
+  const hist = useLinkHistory(recordRef, true);
   const mine = hist.data ? proposalsFor(hist.data.items, link, recordRef, link.other.ref) : [];
+  const note = pickText(link.note, i18n.language);
   return (
-    <>
-      <button
-        type="button"
-        className="lev__toggle"
-        aria-expanded={open}
-        aria-controls={panel}
-        aria-label={t("linkhistory.why_for", { other: link.other.label })}
-        onClick={() => setOpen((o) => !o)}
-      >
-        {t("linkhistory.why")}
-      </button>
-      <Unfold open={open}>
-        <section id={panel} className="lev" aria-label={t("linkhistory.title", { other: link.other.label })}>
-          <EstablishedLine link={link} />
-          {hist.isPending ? (
-            <RegionState state="loading" />
-          ) : hist.isError ? (
-            <RegionState
-              state="error"
-              message={errorText(hist.error, t("region.offline"))}
-              retry={() => hist.refetch()}
-            />
-          ) : mine.length === 0 ? (
-            <p className="muted">
-              {t(link.review_class === "manual" ? "linkhistory.none_manual" : "linkhistory.none")}
-            </p>
-          ) : (
-            <ol className="lev__list">
-              {mine.map((p) => (
-                <ProposalCard key={p.proposal_id} p={p} self={recordRef} />
-              ))}
-            </ol>
-          )}
-          {children}
-        </section>
-      </Unfold>
-    </>
+    <section className="lev" aria-label={t("linkhistory.title", { other: link.other.label })}>
+      <EstablishedLine link={link} />
+      {note && <p>{note}</p>}
+      {hist.isPending ? (
+        <RegionState state="loading" />
+      ) : hist.isError ? (
+        <RegionState
+          state="error"
+          message={errorText(hist.error, t("region.offline"))}
+          retry={() => hist.refetch()}
+        />
+      ) : (
+        mine.length > 0 && (
+          <ol className="lev__list">
+            {mine.map((p) => (
+              <ProposalCard key={p.proposal_id} p={p} self={recordRef} />
+            ))}
+          </ol>
+        )
+      )}
+    </section>
   );
 }
