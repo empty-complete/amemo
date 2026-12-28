@@ -332,12 +332,20 @@ def supersede_refusals(conn: psycopg.Connection, batch, *, crystal: uuid.UUID | 
 
 # --- отклонение ---
 
+def thing_sql(alias: str) -> str:
+    """SQL: запись alias (строка atom) — вид семьи object: человек, проект, документ, «Объект»; отклонение её не
+    выводит. Семью знает словарь или схема кристалла записи: «Объект» и «Формула» есть только во второй."""
+    return (f"(EXISTS (SELECT 1 FROM concept tk WHERE tk.scheme = 'kind' AND tk.code = {alias}.kind "
+            f"AND tk.data->>'family' = 'object') OR EXISTS (SELECT 1 FROM crystal_ontology ts JOIN ontology_code tc "
+            f"ON tc.snapshot = ts.snapshot WHERE ts.crystal = {alias}.crystal AND tc.scheme = 'kind' "
+            f"AND tc.code = {alias}.kind AND tc.body->>'family' = 'object'))")
+
+
 def _persons_sql(alias: str) -> str:
     """SQL: запись alias (строка atom) написал или подтвердил человек, и отклонение её выведет (supersede): она ещё в
     обороте и не вид-объект. Иначе решать нечего."""
     writer = f"coalesce({authorship.text_agent_sql('pc.atom_id', 'pc.n')}, pcs.agent)"
-    return (f"({alias}.status NOT IN {RETIRED!r} AND NOT EXISTS (SELECT 1 FROM concept pk WHERE pk.scheme = 'kind' "
-            f"AND pk.code = {alias}.kind AND pk.data->>'family' = 'object') "
+    return (f"({alias}.status NOT IN {RETIRED!r} AND NOT {thing_sql(alias)} "
             f"AND ({alias}.status = 'verified' OR EXISTS (SELECT 1 FROM atom_current pc JOIN changeset pcs "
             f"ON pcs.id = pc.changeset_id WHERE pc.atom_id = {alias}.id AND starts_with({writer}, 'person:'))))")
 
@@ -395,9 +403,8 @@ def supersede(conn: psycopg.Connection, deviation: uuid.UUID, *, agent: str, at:
         return []
     targets = [r[0] for r in conn.execute(
         "SELECT a.id FROM link l JOIN atom a ON a.id = l.dst_atom "
-        "LEFT JOIN concept c ON c.scheme = 'kind' AND c.code = a.kind "
         "WHERE l.src_atom = %s AND l.rel = 'supersedes' AND l.retired_at IS NULL AND a.id <> %s "
-        "AND a.crystal = %s AND a.status <> ALL(%s) AND coalesce(c.data->>'family', 'work') <> 'object' "
+        f"AND a.crystal = %s AND a.status <> ALL(%s) AND NOT {thing_sql('a')} "
         "ORDER BY a.id", (deviation, deviation, crystal, list(RETIRED))).fetchall()]
     done = []
     reason = f"{REASON}{deviation}"

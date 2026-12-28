@@ -522,9 +522,9 @@ def _deviation(call: Call) -> list[Row]:
     for deviation, target, person in call.conn.execute(
             f"SELECT l.src_atom, d.id, {authorship.origin_person_sql('atom', 'd.id')} FROM link l "
             "JOIN atom a ON a.id = l.src_atom JOIN atom d ON d.id = l.dst_atom AND d.crystal = a.crystal "
-            "LEFT JOIN concept c ON c.scheme = 'kind' AND c.code = d.kind WHERE l.src_atom = ANY(%s) "
+            "WHERE l.src_atom = ANY(%s) "
             "AND l.rel = 'supersedes' AND l.retired_at IS NULL AND d.id <> a.id AND d.status <> ALL(%s) "
-            "AND coalesce(c.data->>'family', 'work') <> 'object' ORDER BY l.created_at, d.id",
+            f"AND NOT {team_kinds.thing_sql('d')} ORDER BY l.created_at, d.id",
             ([i.record for i in items], list(review.CLOSING_STATUSES))).fetchall():
         decided.setdefault(deviation, []).append((target, person))
     texts = _texts(call.conn, (t for targets in decided.values() for t, _ in targets))

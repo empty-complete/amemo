@@ -291,10 +291,11 @@ def test_a_refuted_deviation_leaves_the_original(kb, store, docs):
     assert status(kb, original) == "verified"
 
 
-def test_a_document_is_not_superseded(kb, store, docs):
-    document = ref(write(kb, store, docs, node()))
-    write(kb, store, docs, deviation(document), links=supersedes(document))
-    assert status(kb, document) != "superseded"
+@pytest.mark.parametrize("kind", ["document", "object"])            # «Объект» есть только в схеме кристалла
+def test_a_thing_is_not_superseded(kb, store, docs, kind):
+    thing = ref(write(kb, store, docs, {**node(), "kind": kind}))
+    write(kb, store, docs, deviation(thing), links=supersedes(thing))
+    assert status(kb, thing) != "superseded"
 
 
 # --- маршруты видов: только администратор; участник — через сервер ---
