@@ -146,7 +146,7 @@ def test_a_press_closes_a_lost_computer_first_and_a_silent_server_keeps_it_waiti
     wire.answers["/api/v1/team/tokens"] = (200, {"tokens": [
         {"id": "t1", "key": lost, "revoked_at": None}, {"id": "t2", "key": "M" * 43, "revoked_at": None,
                                                         "current": True}]})
-    far.search(kb, "ножи", agent=PERSON)                      # «Искать в других» is such a request too
+    far.search(kb, "ножи", agent=PERSON)                      # «Искать в чужих кристаллах» is such a request too
     assert [(r[0], r[1]) for r in wire.requests] == [
         ("GET", "/api/v1/team/tokens"), ("POST", "/api/v1/team/tokens/revoke"), ("GET", "/api/v1/search")]
     assert closing() == []

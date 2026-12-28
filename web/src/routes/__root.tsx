@@ -13,6 +13,7 @@ import { tabs } from "../app/tabs/store";
 import { DefaultNames } from "../features/crystals/DefaultNames";
 import { DocsNotice } from "../features/documents/Notice";
 import { DeliverDrafts } from "../features/drafts/DeliverDrafts";
+import { FindLazy } from "../features/find/FindLazy";
 import { personPage, usePersonPage } from "../features/people/store";
 import { useSettingsWindow } from "../features/settings/store";
 import { StatusBar } from "../features/statusbar/StatusBar";
@@ -182,6 +183,7 @@ function Shell() {
       <StatusBar onChat={openChat} />
       <UndoToasts />
       <SettingsLazy />
+      <FindLazy />
       {/* inside the router: the summary of the connect dialog holds router links */}
       <OfferedConnect />
       <PersonLazy />

@@ -18,9 +18,12 @@ import vocabRel from "./fixtures/vocab-rel.json";
 import { keyHandlers } from "./keys";
 import { isObjectKind } from "./objects";
 import { peopleHandlers } from "./people";
+import { placeOf, wordsOf } from "./place";
 import { rightsMock } from "./rights";
 import { tagCounts } from "./tags";
 import { otherVersion } from "./versions";
+
+const live = (r: { status: string }) => !["deprecated", "superseded", "rejected"].includes(r.status);
 
 const problem = (status: number, title: string, detail?: string) =>
   HttpResponse.json(
@@ -281,6 +284,7 @@ export const handlers = [
     const kind = url.searchParams.get("kind");
     const limit = Number(url.searchParams.get("limit") ?? 8);
     const rows = db.records
+      .filter(live)
       .filter((r) => target !== "entity" || isObjectKind(r.kind_or_class))
       .filter((r) => !kind || r.kind_or_class === kind)
       .filter((r) => !text || r.label.toLowerCase().includes(text))
@@ -292,7 +296,7 @@ export const handlers = [
       .map((r) => ({ ref: r.ref, target: r.target, kind_or_class: r.kind_or_class, label: r.label }));
     return HttpResponse.json(rows);
   }),
-  // «Искать в других» (net-9): no crystal is kept in brief in the mocks unless a test says so
+  // «Искать в чужих кристаллах» (net-9): no crystal is kept in brief in the mocks unless a test says so
   http.get("/api/v1/search/far", () => HttpResponse.json({ crystals: [] })),
   http.get("/api/v1/search", async ({ request }) => {
     await delay(150);
@@ -304,6 +308,7 @@ export const handlers = [
     if (url.searchParams.get("target") === "entity") {
       const w = q === "*" ? "" : q.toLowerCase();
       const hits = db.records
+        .filter(live)
         .filter((r) => isObjectKind(r.kind_or_class) && r.label.toLowerCase().includes(w))
         .slice(0, Number(url.searchParams.get("limit") ?? 10))
         .map((r, i) => ({
@@ -321,14 +326,22 @@ export const handlers = [
       return HttpResponse.json({ ...search, items: hits, candidate_count: hits.length });
     }
     const result = q === "без смысла" ? searchSemanticOff : search;
-    const author = (ref: string) =>
-      mockAuthor(db.records.find((r) => r.ref === ref)?.agent ?? "person:sample");
+    const words = wordsOf(q.toLowerCase());
     let items = byCrystal(
       byScope(
-        (q ? result.items : []).map((i) => {
+        // every question finds the same sample, only this one nothing
+        (q && q !== "нет такого" ? result.items : []).map((i) => {
           const other = otherVersion(i.ref);
-          const merged = db.records.find((r) => r.ref === i.ref)?.merged;
-          return { ...i, author: author(i.ref), merged, ...(other ? { other_version: other } : {}) };
+          const own = db.records.find((r) => r.ref === i.ref);
+          const place = placeOf(i.ref, i.label, words);
+          return {
+            ...i,
+            author: mockAuthor(own?.agent ?? "person:sample"),
+            ...(own ? { recorded_at: own.recorded_at, status: own.status, merged: own.merged } : {}),
+            ...(own?.value ? { value: own.value } : {}),
+            ...(place ? { place } : {}),
+            ...(other ? { other_version: other } : {}),
+          };
         }),
         url,
       ),
@@ -340,7 +353,7 @@ export const handlers = [
       items = items.filter((i) => kept.some((r) => r.ref === i.ref));
     }
     const statuses = url.searchParams.getAll("status");
-    if (statuses.length) items = items.filter((i) => statuses.includes(i.status));
+    items = statuses.length ? items.filter((i) => statuses.includes(i.status)) : items.filter(live);
     const limit = Number(url.searchParams.get("limit") ?? 10);
     return HttpResponse.json({ ...result, items: items.slice(0, limit), candidate_count: items.length });
   }),

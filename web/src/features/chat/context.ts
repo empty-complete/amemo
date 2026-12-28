@@ -152,6 +152,22 @@ export function attachLaunch(owner: string, key: string) {
   launches.delete(owner);
   updateDraft(key, { scoped: true, entries });
 }
+/** Words of the search window for the field of the panel: they wait for the panel, and nothing is sent. */
+const words = new Map<string, string>();
+export const pendingWords = (owner: string) => words.get(owner);
+export function launchWords(owner: string, text: string) {
+  words.set(owner, text);
+  emit();
+  window.dispatchEvent(new Event("amemo:dialogue-context"));
+}
+export function takeWords(owner: string, key: string) {
+  const text = words.get(owner);
+  words.delete(owner);
+  // what was typed there before stays, the words stand on a line of their own after it
+  const had = draft(key).text.trimEnd();
+  if (text && had !== text) writeDraft(owner, key, had ? `${had}\n${text}` : text);
+  else emit();
+}
 export function writeDraft(owner: string, key: string, text: string) {
   const entries = draft(key).entries ?? (text ? freezeContext(visible(owner)) : null);
   updateDraft(key, {

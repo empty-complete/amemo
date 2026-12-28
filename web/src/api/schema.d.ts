@@ -6433,7 +6433,7 @@ export interface paths {
         /** The crystals kept in brief a search in others would ask («Запрос увидят: …»), with their kept topics; no request. Only a person */
         get: operations["farSearchNames"];
         put?: never;
-        /** «Искать в других»: the query without its <private> parts to every crystal kept in brief (quiet=1, at most four at once, 10 s each); groups by crystal, a record that is here already is not repeated. Only a person */
+        /** «Искать в чужих кристаллах»: the query without its <private> parts to every crystal kept in brief (quiet=1, at most four at once, 10 s each); groups by crystal, a record that is here already is not repeated. Only a person */
         post: operations["farSearch"];
         delete?: never;
         options?: never;
@@ -10747,6 +10747,8 @@ export interface components {
             label: string | null;
             met: components["schemas"]["PersonMet"][];
             removed: boolean;
+            /** @description For a person met, their person IDs and the programs they used as a member, without the member suffix. Each program is a separate author filter across members */
+            writers?: string[];
             also: {
                 who: string;
                 name: string | null;
@@ -11861,6 +11863,10 @@ export interface components {
             credit?: components["schemas"]["RevisionCredit"];
             author?: components["schemas"]["AuthorClass"];
             crystal?: components["schemas"]["CrystalRef"];
+            /** Format: date-time */
+            recorded_at?: string;
+            value?: components["schemas"]["ValuePieces"];
+            place?: components["schemas"]["FoundPlace"];
             /** @description Search only: this hit is a part of an applied split whose original is also a hit of this result (atm: ref). Set after scope and permissions; a parent outside the result is never named */
             part_of?: string;
             /** @description Search only: hits of this result that are parts of this original (applied split), in rank order. Absent when no part is a hit; items stay a flat ranked list */
@@ -11886,7 +11892,7 @@ export interface components {
             items: components["schemas"]["SearchHit"][];
             retrieval_id: string | null;
         };
-        /** @description Находки окна поиска. Группы нет, когда её не просили, когда она не для этого вызова (documents — только человеку своего приложения; остальным карточка, чей номер, DOI или ISBN равен тексту, приходит среди records) или вопрос не к ней: теги — без отбора, документы — без вида, без текста — одни записи */
+        /** @description Находки окна поиска. Группы нет, когда её не просили, когда она не для этого вызова (documents — только человеку своего приложения; остальным карточка, чей номер, DOI или ISBN равен тексту, приходит среди records) или вопрос не к ней: теги — без отбора, документы — без вида, без текста — одни записи (или одни документы, если просили только их) */
         Found: {
             /** @description atm: запись, чьё название или марка равны тексту */
             exact?: string;
@@ -11909,12 +11915,14 @@ export interface components {
             label: string;
             kind: string;
             crystal: components["schemas"]["CrystalRef"];
-            /** @description Где в тексте записи стоит то, чего нет в названии; нет поля — нашлась по названию */
-            place?: {
-                text: string;
-                /** @description Слова запроса в text: [начало, конец) в единицах UTF-16, как у String.slice */
-                marks: number[][];
-            };
+            value?: components["schemas"]["ValuePieces"];
+            place?: components["schemas"]["FoundPlace"];
+        };
+        /** @description Где в тексте записи стоит то, чего нет в названии; нет поля — нашлась по названию */
+        FoundPlace: {
+            text: string;
+            /** @description Слова запроса в text: [начало, конец) в единицах UTF-16, как у String.slice */
+            marks: number[][];
         };
         FoundDocument: {
             /**
@@ -20137,7 +20145,7 @@ export interface operations {
     find: {
         parameters: {
             query?: {
-                /** @description Текст; знаки после двухсотого отбрасываются. Пустой — только вместе с отбором: тогда в ответе одни записи, от последних изменённых (без отбора — 400). Одна буква ищется только в названиях */
+                /** @description Текст; знаки после двухсотого отбрасываются. Пустой — вместе с отбором: тогда в ответе одни записи, от последних изменённых; или с одной группой, records либо documents: последние в ней. Иначе 400. Одна буква ищется только в названиях */
                 q?: string;
                 /** @description Какие группы искать; без него — все */
                 in?: ("records" | "documents" | "tags")[];

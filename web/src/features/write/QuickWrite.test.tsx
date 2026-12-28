@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { setNewNoteFolder } from "../../app/shell/folderTree";
@@ -8,6 +8,7 @@ import { server } from "../../mocks/node";
 import { continueFromList, DraftsOrHome, draftRow } from "../../test/drafts";
 import { renderWithApp } from "../../test/render";
 import { crystalSignals } from "../../ui/crystal/signals";
+import { useFindWindow } from "../find/store";
 import { PropertyView } from "../record/PropertyView";
 import { draftKey, loadDraft } from "./drafts";
 import { readQuickDrafts } from "./quickDrafts";
@@ -76,6 +77,18 @@ test("successive shortcuts keep both local drafts across remount, independent of
   const { field: reopened } = await continueFromList("Первая мысль");
   expect(reopened).toHaveValue("Первая мысль");
   expect(db.submits).toBe(0);
+});
+
+test("Ctrl+K over the sheet, as over any other window, opens no search and the thought stays", async () => {
+  const asked = renderHook(() => useFindWindow()).result;
+  await renderWithApp(<TopBar />);
+  const field = await startCapture();
+  fireEvent.change(field, { target: { value: "Мысль" } });
+  fireEvent.keyDown(field, { key: "k", code: "KeyK", ctrlKey: true });
+  // the search would come in the next frame
+  await act(() => new Promise((done) => requestAnimationFrame(done)));
+  expect(asked.current).toBeNull();
+  expect(within(screen.getByRole("dialog")).getByRole("textbox")).toHaveValue("Мысль");
 });
 
 test("private spans stay in the local original; only an explicit public copy reaches submit", async () => {

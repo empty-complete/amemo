@@ -1,89 +1,96 @@
-.search-results .page-head {
-  flex-wrap: wrap;
-  gap: var(--s-xs) var(--s-md);
-  overflow-wrap: anywhere;
+/* The page of results. What stands at the right of a row lines up in all of them. */
+.sres {
+  min-width: 0;
 }
-
-.search-tools {
+.sres__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s-md);
+}
+.sres__head h1 {
+  min-width: 0;
+  font-weight: 600;
+  outline: none;
+}
+.sres__head .uifilter__btn[data-focus-visible] {
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+/* the number and the chips: the rows do not jump when a chip comes */
+.sres__sub {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: var(--s-xs) var(--s-sm);
-  margin-bottom: var(--s-md);
+  gap: var(--s-xs);
+  min-height: 28px;
+  margin: var(--s-xs) 0 var(--s-sm);
 }
-
-.search-filters {
-  min-width: 0;
-  max-width: 100%;
-}
-
-.search-tools fieldset {
-  margin: var(--s-xs) 0 0;
-  padding: 0;
-  min-width: 0;
-  border: 0;
-}
-
-.search-tools legend {
-  padding: 0;
-  margin-bottom: var(--s-xs);
-  font-size: var(--t-meta);
+.sres__count {
   color: var(--muted);
-}
-
-.search-tools .filters {
-  margin-bottom: var(--s-xs);
-}
-
-.search-tools .chipbtn {
-  max-width: 100%;
-  min-height: 30px;
-  height: auto;
-  overflow-wrap: anywhere;
-}
-
-.search-snippet {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.search-meta > :not(.search-snippet) {
-  flex: none;
-}
-
-.search-author {
-  font-size: var(--t-meta);
-  color: var(--muted);
-}
-/* author and, with every crystal shown, the crystal of the hit */
-.search-meta {
-  display: flex;
-  align-items: center;
-  gap: var(--s-sm);
-  min-width: 0;
-}
-
-.search-recent h2 {
-  margin: 0 0 var(--s-sm);
   font-size: var(--t-label);
+  white-space: nowrap;
 }
 
-/* An original and its parts found together: one row, a toggle, and the parts indented under it. */
-.search-group > .search-group-toggle {
-  margin: 0 0 var(--s-xs) var(--s-md);
-  min-height: 30px;
-  height: auto;
-  max-width: calc(100% - var(--s-md));
-  overflow-wrap: anywhere;
+.sres .rowgrid b {
+  font-weight: 600;
+}
+.sres__more {
+  margin-top: var(--s-md);
+}
+/* a button of its own, apart from the rows and from «Показать ещё» */
+.sres > .far__search {
+  margin-top: var(--s-md);
+}
+.sres__none {
+  padding-top: var(--s-lg);
+}
+.sres__none > p {
+  margin: 0 0 var(--s-sm);
+  color: var(--ink-2);
 }
 
-.search-parts {
-  margin-inline: var(--s-lg);
-  padding-inline-start: var(--s-sm);
-  border-inline-start: 2px solid var(--border);
+/* «Фильтры» */
+.sres__menu.palette {
+  width: 15.5rem;
+  max-height: min(38rem, 80dvh);
 }
-
-.search-part {
-  font-size: var(--t-meta);
+.sres__dialog {
+  outline: none;
+}
+.sres__menu .palette__opt {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.sres__menu .palette__opt > svg {
   color: var(--muted);
+}
+.sres__menu .sres__clear {
+  margin-top: var(--s-2xs);
+}
+.sres__back {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  width: 100%;
+  min-height: 36px;
+  padding: 0 var(--s-xs);
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font-size: var(--t-label);
+  font-weight: 500;
+  cursor: pointer;
+}
+.sres__back[data-hovered] {
+  background: var(--surface-secondary);
+}
+.sres__back[data-focus-visible] {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+@media (max-width: 44rem), (pointer: coarse) {
+  .sres__back,
+  .sres__menu .palette__opt {
+    min-height: 2.75rem;
+  }
 }

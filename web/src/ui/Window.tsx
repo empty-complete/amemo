@@ -52,10 +52,10 @@ function openerOf(el: HTMLElement | null): HTMLElement | null {
   return openerOf(named.find((x) => x && !menu.contains(x)) ?? null);
 }
 
-function opening(): Opening {
+function opening(by?: Element | null): Opening {
   const el = focused();
-  const box = el?.getBoundingClientRect();
-  const fresh = press && Date.now() - press.at < FRESH ? press : null;
+  const box = (by === undefined ? el : by)?.getBoundingClientRect();
+  const fresh = by === undefined && press && Date.now() - press.at < FRESH ? press : null;
   const middle = box?.width ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : null;
   return { opener: openerOf(el), from: fresh ?? middle };
 }
@@ -125,6 +125,7 @@ export function Window({
   onOpenChange,
   isDismissable = true,
   isKeyboardDismissDisabled = false,
+  by,
   className = "modal",
   children,
 }: {
@@ -144,6 +145,8 @@ export function Window({
   /** Whether a press outside closes it. */
   isDismissable?: boolean;
   isKeyboardDismissDisabled?: boolean;
+  /** The window comes from this element, whatever was pressed; null — from its own middle. */
+  by?: Element | null;
   /** Class of the window itself. */
   className?: string;
   children: ReactNode;
@@ -155,8 +158,8 @@ export function Window({
   const held = useHeld({ title, label, content: children }, open);
   // each opening is a new window (key), also one that comes while the last is leaving: its fields are fresh and it
   // takes the focus
-  const [now, setNow] = useState(() => ({ open, turn: 0, ...(open ? opening() : nobody) }));
-  if (now.open !== open) setNow(open ? { open, turn: now.turn + 1, ...opening() } : { ...now, open });
+  const [now, setNow] = useState(() => ({ open, turn: 0, ...(open ? opening(by) : nobody) }));
+  if (now.open !== open) setNow(open ? { open, turn: now.turn + 1, ...opening(by) } : { ...now, open });
 
   const back = useRef<HTMLDivElement>(null);
   const { opener } = now;

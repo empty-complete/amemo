@@ -27,9 +27,9 @@
     "pack_core": "main set",
     "pack_mine": "my set",
     "today": "Today",
-    "week": "Past week",
-    "month": "Past month",
-    "year": "Past year",
+    "week": "Last week",
+    "month": "Last month",
+    "year": "Last year",
     "pick": "Since a date…",
     "since": "Since {{date}}",
     "day": "Since"

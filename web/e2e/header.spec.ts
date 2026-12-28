@@ -1,21 +1,22 @@
 import { expect, test } from "@playwright/test";
+import { openSearch, searchButton, searchField } from "./find";
 import { closeSettings, openPlace } from "./settings";
 
 const labels = {
   en: {
     menu: "Menu",
-    search: "Find in memory",
+    search: "Find",
     write: "Remember",
     review: "Open review",
-    changes: "Open changes",
+    changes: "Changes",
     headings: { review: /^Review(?:\s*\d+)?$/, changes: "Changes" },
   },
   ru: {
     menu: "Меню",
-    search: "Найти в памяти",
+    search: "Найти",
     write: "Запомнить",
     review: "Открыть проверку",
-    changes: "Открыть изменения",
+    changes: "Изменения",
     headings: { review: /^Проверка(?:\s*\d+)?$/, changes: "Изменения" },
   },
 };
@@ -37,11 +38,10 @@ for (const locale of ["en", "ru"] as const) {
       const menu = bar.getByRole("button", { name: copy.menu, exact: true });
       if (isMobile) await expect(menu).toBeInViewport({ ratio: 1 });
       else await expect(menu).toBeHidden();
-      const search = bar.getByRole("combobox");
+      const search = bar.getByRole("button", { name: copy.search, exact: true });
       const write = bar.getByRole("button", { name: copy.write, exact: true });
       await expect(search).toBeVisible();
-      await expect.soft(search).toHaveAttribute("placeholder", copy.search);
-      await expect.soft(search).toHaveAccessibleName(copy.search);
+      await expect.soft(search).toContainText(copy.search);
       await expect.soft(bar.locator('a[href$="/review"], a[href$="/changes"]')).toHaveCount(0);
       // an icon button: the name is the aria-label, the same text shows as a tooltip on hover and focus
       await expect(write).toHaveText("");
@@ -59,13 +59,9 @@ for (const locale of ["en", "ru"] as const) {
         isMobile ? 1 : 0,
       );
       expect(
-        await search.evaluate((el: HTMLInputElement) => {
-          const ctx = document.createElement("canvas").getContext("2d");
-          if (!ctx) throw new Error("Cannot measure the search label");
-          ctx.font = getComputedStyle(el).font;
-          return el.clientWidth >= ctx.measureText(el.placeholder).width;
-        }),
-      ).toBe(true);
+        await search.locator("span").evaluate((el) => el.scrollWidth - el.clientWidth),
+        "the word on the button is seen whole",
+      ).toBeLessThanOrEqual(0);
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
       ).toBeLessThanOrEqual(0);
@@ -79,51 +75,27 @@ for (const locale of ["en", "ru"] as const) {
       await page.keyboard.press("Escape");
       await expect(write).toBeFocused();
       if (isMobile) await expect(menu).toHaveAttribute("aria-expanded", "true");
-      await search.click();
-      await expect(search).toBeFocused();
+      await openSearch(page);
     });
   }
 
-  test(`both secondary destinations open through the keyboard palette in ${locale}`, async ({
+  test(`the search opens both secondary destinations by their names in ${locale}`, async ({
     page,
     isMobile,
   }) => {
     test.skip(isMobile, "Desktop keyboard navigation");
     await page.addInitScript((lang) => localStorage.setItem("amemo.locale", lang), locale);
     await page.goto("./");
-    const search = page.getByRole("search").getByRole("combobox");
-    await expect(search).toBeVisible();
+    await expect(searchButton(page)).toBeVisible();
+    const search = searchField(page);
     for (const route of ["changes", "review"] as const) {
       await page.keyboard.press("Control+k");
       await expect(search).toBeFocused();
-      const [response] = await Promise.all([
-        page.waitForResponse((response) => {
-          const url = new URL(response.url());
-          return url.pathname === "/api/v1/search" && url.searchParams.get("q") === copy[route];
-        }),
-        page.keyboard.insertText(copy[route]),
-      ]);
-      expect(response.ok()).toBe(true);
-      await search.press("ArrowDown");
-      const list = page.getByRole("listbox");
-      // Wait until any matching records are present before navigating past them to the named command.
-      const { items }: { items: { label?: string; snippet: string }[] } = await response.json();
-      const firstRecord = items[0]?.label || items[0]?.snippet;
-      if (firstRecord)
-        await expect(list.getByRole("option").filter({ hasText: firstRecord }).first()).toBeVisible();
-      const command = list.getByRole("option", { name: new RegExp(copy[route]) });
-      await expect(command).toBeVisible();
-      const id = await command.getAttribute("id");
-      if (!id) throw new Error("Missing command option id");
-      const count = await list.getByRole("option").count();
-      for (
-        let step = 0;
-        step < count && (await search.getAttribute("aria-activedescendant")) !== id;
-        step++
-      ) {
-        await search.press("ArrowDown");
-      }
-      await expect(search).toHaveAttribute("aria-activedescendant", id);
+      await page.keyboard.insertText(copy[route]);
+      // a name typed whole stands above all that was found, and Enter takes it
+      const first = page.getByRole("option").first();
+      await expect(first).toHaveAccessibleName(copy[route]);
+      await expect(first).toHaveAttribute("aria-selected", "true");
       await search.press("Enter");
       await expect(page).toHaveURL(new RegExp(`/${route}(?:/|\\?|$)`));
       await expect(
@@ -154,7 +126,7 @@ test("zoomed desktop header keeps its controls reachable", async ({ page, isMobi
   const bar = page.getByRole("banner");
   await bar.scrollIntoViewIfNeeded();
   await expect(bar).toHaveAttribute("data-tauri-drag-region", "");
-  const search = bar.getByRole("combobox");
+  const search = searchButton(page);
   for (const width of [375, 640]) {
     await page.setViewportSize({ width, height: 450 });
     for (const name of ["Запомнить", "Свернуть", "Развернуть", "Закрыть"]) {
@@ -163,10 +135,9 @@ test("zoomed desktop header keeps its controls reachable", async ({ page, isMobi
     expect(await search.evaluate((el) => el.clientWidth)).toBeGreaterThan(100);
     expect(await bar.evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(width);
   }
-  await page.keyboard.press("Control+k");
-  await expect(search).toBeFocused();
-  await page.keyboard.press("Control+n");
+  await (await openSearch(page)).press("Control+n");
   await expect(page.getByRole("dialog").getByRole("textbox")).toBeFocused();
+  await expect(searchField(page)).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(search).toBeFocused();
 });

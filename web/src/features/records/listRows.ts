@@ -7,7 +7,7 @@ import type { GridRow } from "../../ui/RowGrid";
 
 export type Summary = components["schemas"]["RecordSummary"];
 
-export const away = (r: Summary) => AWAY.includes(r.status);
+export const away = (r: Pick<Summary, "status">) => AWAY.includes(r.status);
 /** One program of several members is one writer: on a server its name carries the member. */
 export function writerChoice(id: string) {
   const name = programOf(id);

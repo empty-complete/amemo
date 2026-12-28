@@ -2588,7 +2588,7 @@ paths:
       operationId: find
       summary: "Поиск окна на каждой букве: записи, документы и теги. Последнее слово может быть недописано; пробел в конце текста — слово целое. Ничего не пишет: ни выдачи (retrieval), ни строки журнала запросов"
       parameters:
-        - { name: q, in: query, schema: { type: string }, description: "Текст; знаки после двухсотого отбрасываются. Пустой — только вместе с отбором: тогда в ответе одни записи, от последних изменённых (без отбора — 400). Одна буква ищется только в названиях" }
+        - { name: q, in: query, schema: { type: string }, description: "Текст; знаки после двухсотого отбрасываются. Пустой — вместе с отбором: тогда в ответе одни записи, от последних изменённых; или с одной группой, records либо documents: последние в ней. Иначе 400. Одна буква ищется только в названиях" }
         - { name: in, in: query, schema: { type: array, items: { type: string, enum: [records, documents, tags] } }, style: form, explode: true, description: "Какие группы искать; без него — все" }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 5 }, description: "Строк в группе" }
         - { name: offset, in: query, schema: { type: integer, minimum: 0, maximum: 100, default: 0 }, description: "Только с одной группой (иначе 400)" }
@@ -6568,7 +6568,7 @@ paths:
     post:
       tags: [sync]
       operationId: farSearch
-      summary: "«Искать в других»: the query without its <private> parts to every crystal kept in brief (quiet=1, at most four at once, 10 s each); groups by crystal, a record that is here already is not repeated. Only a person"
+      summary: "«Искать в чужих кристаллах»: the query without its <private> parts to every crystal kept in brief (quiet=1, at most four at once, 10 s each); groups by crystal, a record that is here already is not repeated. Only a person"
       requestBody:
         required: true
         content: { application/json: { schema: { type: object, required: [q], properties: { q: { type: string }, crystals: { type: array, maxItems: 200, items: { type: string, format: uuid }, description: "The crystals the hint named (GET /search/far): only those of them still kept in brief are asked" } } } } }
@@ -10887,6 +10887,7 @@ components:
         label: { type: [string, "null"] }
         met: { type: array, items: { $ref: "#/components/schemas/PersonMet" } }
         removed: { type: boolean }
+        writers: { type: array, items: { type: string }, description: "For a person met, their person IDs and the programs they used as a member, without the member suffix. Each program is a separate author filter across members" }
         also:
           type: array
           items:
@@ -11617,6 +11618,9 @@ components:
         credit: { $ref: "#/components/schemas/RevisionCredit" }
         author: { $ref: "#/components/schemas/AuthorClass" }
         crystal: { $ref: "#/components/schemas/CrystalRef" }
+        recorded_at: { type: string, format: date-time }
+        value: { $ref: "#/components/schemas/ValuePieces" }
+        place: { $ref: "#/components/schemas/FoundPlace" }
         part_of: { type: string, description: "Search only: this hit is a part of an applied split whose original is also a hit of this result (atm: ref). Set after scope and permissions; a parent outside the result is never named" }
         parts: { type: array, items: { type: string }, description: "Search only: hits of this result that are parts of this original (applied split), in rank order. Absent when no part is a hit; items stay a flat ranked list" }
         other_version: { $ref: "#/components/schemas/OtherVersion" }
@@ -11643,7 +11647,7 @@ components:
 
     Found:
       type: object
-      description: "Находки окна поиска. Группы нет, когда её не просили, когда она не для этого вызова (documents — только человеку своего приложения; остальным карточка, чей номер, DOI или ISBN равен тексту, приходит среди records) или вопрос не к ней: теги — без отбора, документы — без вида, без текста — одни записи"
+      description: "Находки окна поиска. Группы нет, когда её не просили, когда она не для этого вызова (documents — только человеку своего приложения; остальным карточка, чей номер, DOI или ISBN равен тексту, приходит среди records) или вопрос не к ней: теги — без отбора, документы — без вида, без текста — одни записи (или одни документы, если просили только их)"
       properties:
         exact: { type: string, description: "atm: запись, чьё название или марка равны тексту" }
         records:
@@ -11673,13 +11677,16 @@ components:
         label: { type: string }
         kind: { type: string }
         crystal: { $ref: "#/components/schemas/CrystalRef" }
-        place:
-          type: object
-          description: "Где в тексте записи стоит то, чего нет в названии; нет поля — нашлась по названию"
-          required: [text, marks]
-          properties:
-            text: { type: string }
-            marks: { type: array, items: { type: array, items: { type: integer }, minItems: 2, maxItems: 2 }, description: "Слова запроса в text: [начало, конец) в единицах UTF-16, как у String.slice" }
+        value: { $ref: "#/components/schemas/ValuePieces" }
+        place: { $ref: "#/components/schemas/FoundPlace" }
+
+    FoundPlace:
+      type: object
+      description: "Где в тексте записи стоит то, чего нет в названии; нет поля — нашлась по названию"
+      required: [text, marks]
+      properties:
+        text: { type: string }
+        marks: { type: array, items: { type: array, items: { type: integer }, minItems: 2, maxItems: 2 }, description: "Слова запроса в text: [начало, конец) в единицах UTF-16, как у String.slice" }
 
     FoundDocument:
       type: object

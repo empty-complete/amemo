@@ -4,8 +4,8 @@ for, connected, and stays readable and in exchange when the first server is gone
 Two team servers that know nothing of each other (World.second()). Bea keeps the crystal of the second server: its
 page and a crystal link. Alex, the administrator of the first, adds it as a neighbour from that link. Rita, a member of
 the first only, sees the neighbour on the page of her crystal, looks at it through her own amemo, presses «Попросить»;
-Bea accepts; Rita connects and exchanges both ways. Vera asks too and keeps it «кратко»: «Искать в других» finds
-Bea's record on the second server and opens it, and nothing of it is copied. Then the first server stops: Rita's
+Bea accepts; Rita connects and exchanges both ways. Vera asks too and keeps it «кратко»: «Искать в чужих кристаллах»
+finds Bea's record on the second server and opens it, and nothing of it is copied. Then the first server stops: Rita's
 records of the first stay readable, the second crystal goes on exchanging, the search in it goes on. The first server
 starts again at the end (the scenarios after this one need it).
 """
@@ -77,7 +77,7 @@ def run(world):
         check(any(h.get("ref") == bea_ref or _label(h) == "Прочность закалённого стекла 120 МПа" for h in hits),
               "Rita's own search does not find Bea's record", hits)
 
-    with step("Vera keeps it «кратко»: «Искать в других» finds the record on the second server and opens it"):
+    with step("Vera keeps it «кратко»: «Искать в чужих кристаллах» finds the record on the second server and opens it"):
         ask_and_join(vera, "brief")
         check(vera.count("Прочность закалённого стекла 120 МПа", "*") == 0, "the brief crystal copied records")
 
@@ -105,7 +105,7 @@ def run(world):
             check(rita.has(late), "the second crystal stopped exchanging when the first server went")
             items = vera.post("/api/v1/search/far", {"q": "закалённого стекла"})["groups"]
             check(any(g["state"] == "fresh" and g["items"] for g in items),
-                  "«Искать в других» stopped finding on the second server", items)
+                  "«Искать в чужих кристаллах» stopped finding on the second server", items)
             after = rita.own_rows()
             lost = {k: v for k, v in before.items() if k not in after}
             check(not lost, "Rita's own rows were lost while the first server was gone", lost)

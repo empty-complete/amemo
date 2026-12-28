@@ -1,12 +1,13 @@
 // «Выйти». On a team server the browser holds the only copy of its token (the join page never shows it): a question
-// first, then the server closes that token (GET /team/tokens marks it current), then this browser forgets it and
-// the way through its pages. Elsewhere — the service's own tokens file — it only forgets.
+// first, then the server closes that token (GET /team/tokens marks it current), then this browser forgets it, the way
+// through its pages and what was opened. Elsewhere — the service's own tokens file — it only forgets.
 import { Button } from "@heroui/react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiFetch, auth } from "../../api/auth";
 import { tabs } from "../../app/tabs/store";
 import { Window, WindowFoot } from "../../ui/Window";
+import { recent } from "../find/recent";
 
 /** Close the token of this browser on the team server; true when it is closed or already gone. */
 async function closeOwnToken(): Promise<boolean> {
@@ -22,6 +23,7 @@ async function closeOwnToken(): Promise<boolean> {
 
 function forget() {
   tabs.forget();
+  recent.forget();
   auth.clear();
 }
 

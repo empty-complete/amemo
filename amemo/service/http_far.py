@@ -2,8 +2,8 @@
 
 GET /crystals/{id}/far/records (the list of a topic), GET …/far/records/{wire} (a record, its page kept; kept=1 —
 only the kept page), GET …/far/recent, GET …/far/objects/{digest} (a file, not kept), POST …/far/records/{wire}/own
-(«Своя версия»), GET /search/far (the crystals a search would ask) and POST /search/far («Искать в других»). Every
-one is a person's click: an agent is refused, and nothing is asked in the background.
+(«Своя версия»), GET /search/far (the crystals a search would ask) and POST /search/far («Искать в чужих кристаллах»).
+Every one is a person's click: an agent is refused, and nothing is asked in the background.
 """
 from __future__ import annotations
 

@@ -328,6 +328,9 @@ def test_the_search_window_finds_for_a_program_only_what_is_open_to_it(start, kb
         return [i["ref"] for i in found["records"]["items"]], found.get("exact"), found["tags"]["items"]
 
     assert rows("рама") == ([seen], None, []) and rows("рем")[2] == ["ремонт"]
+    newest = asked(client, "/find", {"in": "records"})["records"]["items"]
+    assert seen in {i["ref"] for i in newest} and hidden not in {i["ref"] for i in newest}
+    assert asked(client, "/find", {"in": "documents"}) == {}
     assert rows("рама", who=None) == ([hidden, seen], hidden, [])                # another program: nothing is closed
     refused = asked(client, "/find", {"q": "рама", "crystal": str(shut)}, status=404)
     assert refused["code"] == "crystal_not_found" and str(shut) not in json.dumps(refused)

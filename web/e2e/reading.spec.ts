@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { searchField } from "./find";
 
 const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
 
@@ -58,13 +59,15 @@ test("изменения: дни и фильтр «Люди»", async ({ page })
   await expect(page.getByText("(агент)")).toHaveCount(0);
 });
 
-test("⌘K: командная строка открывает команду", async ({ page, isMobile }) => {
+test("⌘K: в окне поиска находится место программы", async ({ page, isMobile }) => {
   test.skip(isMobile, "клавиатура — на компьютере");
   await page.goto("./records");
   await expect(page.getByRole("link", { name: /Диапазон температуры Т-1/ })).toBeVisible();
+  // ASCII makes the browser send keydown even before the field has arrived
   await page.keyboard.press("Control+k");
-  await page.keyboard.type("изменен");
-  await page.getByRole("option", { name: /Открыть изменения/ }).click();
+  await page.keyboard.type("changes");
+  await expect(searchField(page)).toHaveValue("changes");
+  await page.getByRole("option", { name: /^Изменения/ }).click();
   await expect(page).toHaveURL(/\/changes/);
 });
 

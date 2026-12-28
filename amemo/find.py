@@ -4,7 +4,8 @@
 начинается, затем слова текста записи; внутри шага — от последних изменённых, у слов — по близости. Слова ищутся,
 только если шаги до них не набрали страницу. Последнее слово может быть недописано (lang.tsquery_typing); текст,
 который кончается пробелом, ищет целые слова. Одна буква ищется только в названиях. Без текста — последние записи под
-отбором. Версии одной записи — одна строка (api._shown_rows).
+отбором; названа одна группа, records или documents, — последние в ней, и без отбора. Версии одной записи — одна
+строка (api._shown_rows).
 
 place — место находки в тексте, если её нет в названии: его режет Python, а не ts_headline — в базе приложения,
 созданной без локали, база не знает заглавной кириллицы. Поиск ничего не пишет: ни выдачи, ни журнала запросов."""
@@ -15,7 +16,7 @@ import unicodedata
 
 import psycopg
 
-from . import api, authorship, crystals, document_list, lang, private, search, visibility
+from . import api, authorship, crystals, document_list, lang, lookup, private, search, visibility
 
 GROUPS = ("records", "documents", "tags")
 LIMIT, LIMIT_MAX, OFFSET_MAX = 5, 50, 100
@@ -29,7 +30,8 @@ _WORD = re.compile(r"\w+(?:[-–./:]\w+)*")        # марка с дефисо�
 def find(conn: psycopg.Connection, q=None, *, groups=None, limit=None, offset=None, crystal=None, kind=None,
          author=None, tag=None, since=None, owner: str | None = None, documents: bool = False) -> dict:
     """{exact, records, documents, tags}: группа — {items, more}. Группы, которую не просили или к которой вопрос не
-    относится, в ответе нет: теги отбор не сужает, у документа нет вида, а без текста спрашивают только записи.
+    относится, в ответе нет: теги отбор не сужает, у документа нет вида, а без текста документы — только когда названы
+    они одни.
     documents — документы этому вызову можно (их страница — только человеку своего приложения); иначе карточка, чей
     номер, DOI или ISBN равен тексту, стоит среди записей, как в /search."""
     raw = unicodedata.normalize("NFC", private.strip(api._str(q, "q") or ""))
@@ -47,8 +49,8 @@ def find(conn: psycopg.Connection, q=None, *, groups=None, limit=None, offset=No
     chosen = {"crystal": api._crystals(conn, crystal), "tags": api._tags(tag), "since": api._moment(since, "since"),
               "author": api._author(author)}
     narrowed = bool(kinds or chosen["crystal"] or chosen["tags"] or chosen["since"]) or chosen["author"] != "all"
-    if not text and not narrowed:
-        raise api.BadRequest("q: a text or a filter is required")
+    if not text and not narrowed and named not in (["records"], ["documents"]):
+        raise api.BadRequest("q: a text, a filter or one group (in) is required")
     out: dict = {}
     if "records" in named:
         rows = _records(conn, text, typing, limit + offset + 1, kinds=kinds, owner=owner, cards=not documents, **chosen)
@@ -57,7 +59,7 @@ def find(conn: psycopg.Connection, q=None, *, groups=None, limit=None, offset=No
             out["exact"] = f"atm:{exact}"
         page = [record_id for record_id, _ in rows]
         out["records"] = _page(page, limit, offset, lambda ids: _shown(conn, ids, text, typing))
-    if "documents" in named and documents and text and not kinds:
+    if "documents" in named and documents and (text or named == ["documents"]) and not kinds:
         # как у страницы «Документы»: все кристаллы базы, без скрытых записей
         with visibility.using([row[0] for row in conn.execute("SELECT id FROM crystal")]):
             files = document_list.found(conn, text, limit=limit + 1, offset=offset, owner=owner, **chosen)
@@ -164,7 +166,7 @@ def _words(where: str, query: str) -> str:
 
 
 def _shown(conn, ids: list, text: str, typing: bool) -> list[dict]:
-    """Строки записей: название, вид, кристалл и место находки. Тела читаются только у них."""
+    """Строки записей: название, вид, кристалл, величина и место находки. Тела читаются только у них."""
     bodies = {row[0]: row[1:] for row in conn.execute(
         f"SELECT d.record_id, rec.kind, c.payload {_FROM} JOIN atom_revision c ON c.id = d.revision_id "
         "WHERE d.target = 'atom' AND d.record_id = ANY(%s::uuid[])", (ids,)).fetchall()} if ids else {}
@@ -177,7 +179,7 @@ def _shown(conn, ids: list, text: str, typing: bool) -> list[dict]:
         kind, payload = bodies[record_id]
         ref = f"atm:{record_id}"
         title = lang.pick(payload.get("label"), lang.current()) or ""
-        item = {"ref": ref, "label": title or ref, "kind": kind, "crystal": places[ref]}
+        item = {"ref": ref, "label": title or ref, "kind": kind, "crystal": places[ref], **lookup.first_value(payload)}
         if text and (place := _place(payload, title, text, words)) is not None:
             item["place"] = place
         items.append(item)

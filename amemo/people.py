@@ -27,7 +27,7 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import names
+from . import authorship, identity, names
 from .ids import uuid7
 
 ID = re.compile(r"^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$")
@@ -314,6 +314,20 @@ def _met(conn, uids: list[str]) -> dict[str, list[dict]]:
     return out
 
 
+def _writers(conn, uids: list[str]) -> dict[str, list[str]]:
+    """Имена человека и отдельно его программ на сервере. У программы отбор один на всех участников."""
+    rows = conn.execute(
+        "SELECT DISTINCT cs.person::text, cs.agent FROM changeset cs WHERE cs.person = ANY(%s::uuid[]) "
+        "AND (left(cs.agent, 7) = 'person:' OR cs.agent LIKE 'model:%%.%%')",
+        ([u for u in uids if not ID.match(u)],)).fetchall()
+    out: dict[str, list[str]] = {}
+    for uid, name in rows:
+        writer = identity.at_home(name)
+        if (writer != name or name.startswith("person:")) and authorship.WRITER.fullmatch(writer):
+            out.setdefault(uid, []).append(writer)
+    return out
+
+
 def _shown(p: dict) -> dict:
     """Имя, номер (только больше 1) и «Имя у меня» строки."""
     return {"who": p["who"], "name": p["name"], "num": p["num"] if (p["num"] or 0) > 1 else None,
@@ -478,8 +492,11 @@ def listing(conn: psycopg.Connection, me: str | None, *, q: str | None = None, g
     seen = [g for g in rows if not all(p["removed"] for p in g)]
     known = [g for g in seen if any(met.get(p["who"]) for p in g)]
     strangers = [g for g in seen if not any(met.get(p["who"]) for p in g) and any(ID.match(p["who"]) for p in g)]
+    wrote = _writers(conn, [p["who"] for g in known[:limit] for p in g])
     from . import people_net
-    out = {"me": _row([mine], met) if mine else None, "met": [_row(g, met) for g in known[:limit]],
+    out = {"me": _row([mine], met) if mine else None,
+           "met": [{**_row(g, met), "writers": sorted({name for p in g for name in wrote.get(p["who"], ())})}
+                   for g in known[:limit]],
            "met_count": len(known), "removed": len(removed),
            "not_met": [_row(g, met) for g in strangers[:limit]], "not_met_count": len(strangers),
            **people_net.settings(conn),

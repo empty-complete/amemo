@@ -1,34 +1,69 @@
 import { expect, type Locator, test } from "@playwright/test";
+import { openSearch, searchAll, searchButton, searchField } from "./find";
 
-test("поиск из верхней строки: точное совпадение кода первым", async ({ page, isMobile }) => {
+test("Shift+Enter in the search window opens the page of all results", async ({ page }) => {
   await page.goto("./records");
-  const box = page.getByRole("combobox", { name: "Найти в памяти" });
-  await box.fill("погрешность");
-  await box.press("Enter");
+  await searchAll(page, "погрешность");
   await expect(page).toHaveURL(/\/search\?.*q=/);
-  await expect(page.getByText("Точное совпадение кода")).toBeVisible();
-  const first = page.getByRole("main").getByRole("link").first();
-  await expect(first).toContainText("Погрешность влажности В-2");
-  if (!isMobile) await expect(page.getByText("Точное совпадение кода")).toBeInViewport();
+  const main = page.getByRole("main");
+  await expect(main.getByRole("heading", { level: 1 })).toHaveText("Поиск: погрешность");
+  await expect(main.getByRole("link").first()).toContainText("Погрешность влажности В-2");
 });
 
-test("фильтр вида попадает в URL", async ({ page }) => {
+test("окно поиска одного размера, что бы ни нашлось; на телефоне это весь экран", async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto("./records");
+  const field = await openSearch(page);
+  const box = () => page.locator(".fwin").boundingBox();
+  const size = await box();
+  if (isMobile) expect(size).toEqual({ x: 0, y: 0, ...page.viewportSize() });
+  else expect(size).toMatchObject({ width: 640, height: 576 });
+  await field.fill("погрешность");
+  await expect(page.getByRole("option", { name: /^Погрешность влажности В-2/ })).toBeVisible();
+  expect(await box()).toEqual(size);
+  await field.fill("нет такого");
+  await expect(page.locator(".fwin__say")).toHaveText("Ничего не нашлось");
+  expect(await box()).toEqual(size);
+  await page.keyboard.press("Escape");
+  await expect(field).toHaveValue("");
+  await page.keyboard.press("Escape");
+  await expect(field).toHaveCount(0);
+  await expect(searchButton(page)).toBeFocused();
+});
+
+test("фильтр вида попадает в URL, меню остаётся открытым и возвращает ← и Esc", async ({ page }) => {
   await page.goto("./search?q=погрешность");
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: /^Фильтры/ })
-    .click();
-  await page.getByRole("button", { name: "Урок" }).click();
+  const filters = page.getByRole("main").getByRole("button", { name: "Фильтры", exact: true });
+  await filters.click();
+  await page.getByRole("option", { name: "Вид", exact: true }).click();
+  await page.getByRole("option", { name: "Урок", exact: true }).click();
   await expect(page).toHaveURL(/kind=lesson(&|$)/);
+  await expect(page.getByRole("option", { name: "Урок, выбрано" })).toBeVisible();
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.getByRole("option", { name: "Кристалл", exact: true })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(filters).toBeFocused();
   await expect(page.getByRole("main").getByRole("link")).toHaveCount(1);
 });
 
-test("клавиша / ставит курсор в поиск", async ({ page, isMobile }) => {
+test("a draft from search keeps its words and leaves the crystal filter behind", async ({ page }) => {
+  const crystal = "0193b000-0000-7000-8000-000000000001";
+  await page.goto(`./search?q=нет+такого&crystal=${crystal}`);
+  await expect(page.getByRole("main").getByText("Ничего не нашлось")).toBeVisible();
+  const field = await openSearch(page);
+  await expect(field).toHaveValue("нет такого");
+  await page.getByRole("option", { name: /^Новая запись: «нет такого»/ }).click();
+  await expect(page).toHaveURL(/\/new\?draft=[0-9a-f]+$/);
+});
+
+test("клавиша / открывает поиск", async ({ page, isMobile }) => {
   test.skip(isMobile, "клавиатура — на компьютере");
   await page.goto("./records");
   await expect(page.getByRole("link", { name: /Диапазон температуры Т-1/ })).toBeVisible();
   await page.keyboard.press("/");
-  await expect(page.getByRole("combobox", { name: "Найти в памяти" })).toBeFocused();
+  await expect(searchField(page)).toBeFocused();
 });
 
 test("ошибка службы: что сломалось и «Повторить»", async ({ page }) => {

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
+import { openSearch } from "../find";
 import { openPlace } from "../settings";
 import { TOKENS } from "./tokens";
 
@@ -26,11 +27,10 @@ test("с токеном: PDF источника грузится (pdf.js с за
   await page.goto("./");
   await page.getByLabel("Ключ доступа").fill(TOKENS.writer);
   await page.getByRole("button", { name: "Войти" }).click();
-  await page.getByRole("combobox", { name: "Найти в памяти" }).fill("погрешность влажности");
-  await page.keyboard.press("Enter");
+  await (await openSearch(page)).fill("погрешность влажности");
   await page
     // the record itself: a thought about it, left by another test, names it too
-    .getByRole("link", { name: /^Погрешность влажности В-2/ })
+    .getByRole("option", { name: /^Погрешность влажности В-2/ })
     .first()
     .click();
   await expect(page.locator(".textLayer mark, mark.q").first()).toBeVisible({ timeout: 15_000 });

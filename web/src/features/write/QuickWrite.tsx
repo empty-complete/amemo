@@ -87,7 +87,8 @@ export function QuickWrite({
     onSaved: (ref: string) => void;
   };
   about: string | null;
-  focusSearch: () => void;
+  /** Ctrl+K in the field of the home page; the sheet is a window, over it no search opens. */
+  focusSearch?: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const { id: crystalId } = useTarget();
@@ -278,11 +279,10 @@ export function QuickWrite({
   useImperativeHandle(ref, () => ({ open: () => show(newDraft()) }));
 
   function close() {
-    if (speech.active || staging.current) return false;
-    if (draft && storageError === "write" && !persist(draft)) return false;
+    if (speech.active || staging.current) return;
+    if (draft && storageError === "write" && !persist(draft)) return;
     flushDevice();
     setDraft(null);
-    return true;
   }
   function edit(text: string, picked = draft?.picked) {
     if (!draft) return;
@@ -673,10 +673,7 @@ export function QuickWrite({
       if (!e.repeat) speech.send();
     } else if (primaryModifier(e.nativeEvent) && e.code === "KeyK") {
       e.preventDefault();
-      if (!e.repeat && (home || close())) {
-        returnTo.current = null;
-        requestAnimationFrame(focusSearch);
-      }
+      if (home && focusSearch && !e.repeat) requestAnimationFrame(focusSearch);
     }
   }
 

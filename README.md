@@ -143,8 +143,8 @@ other records.
   without being copied. Other files are attached. Sent thoughts wait for the connection to return. If the service
   rejects one, open Library → **Drafts** to edit it.
 - **Several crystals.** You can keep a separate crystal for a topic, a project or notes moved from another app.
-  Create, rename or merge them in Settings → Crystals. In the record list, choose **Filters → Crystal**. On the Capture
-  screen, in search and on the map, use the switcher to see one crystal or **All crystals**. New records go to
+  Create, rename or merge them in Settings → Crystals. In the record list and in search, choose **Filters → Crystal**.
+  On the Capture screen and on the map, use the switcher to see one crystal or **All crystals**. New records go to
   **Inbox** or to the crystal chosen at the capture field. A record begun on another record's page goes to the same
   crystal. Agents' records go to **From agents**.
 - **Moving from Obsidian, Notion and Evernote.** Settings → Crystals → **Move notes**: amemo shows what it
@@ -154,7 +154,9 @@ other records.
   → Atoms → Tags renames and merges them. `[[Title]]` links the thought to another record, `@Name` marks a person.
 - **Duplicates.** **Find duplicates** in Review says how many similar pairs it found and opens them: **Merge**,
   **Different** or **Later**. On a record page **More → Merge with…** does the same. A merge can be undone.
-- **Search.** Settings → General: search by meaning; Settings → Documents: scans. <kbd>Ctrl</kbd>+<kbd>K</kbd> opens commands.
+- **Search.** Settings → General: search by meaning; Settings → Documents: scans. <kbd>Ctrl</kbd>+<kbd>K</kbd>
+  opens the search window: records, documents, people, pages and actions in one list; <kbd>/</kbd> there opens
+  the filters.
 - **History.** The **Changes** page shows what people and agents wrote; **Revert the batch** undoes everything an
   agent wrote in one go. Bundles of records are exported and imported in Settings → Crystals → **Import and export**.
 
@@ -212,7 +214,7 @@ The recordings below show the real service on a sample crystal: weather stations
 
 **From a question to the source.** Search, open a record, and the quote is highlighted on the real PDF page, in the dark theme too.
 
-<img alt="A search for humidity accuracy in the Find in memory field, the record about the TH-20 sensor, the quote highlighted on the PDF page, then the dark theme" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/demo-source.gif" width="100%">
+<img alt="A search for humidity accuracy, the record about the TH-20 sensor, the quote highlighted on the PDF page, then the dark theme" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/demo-source.gif" width="100%">
 
 **Review from the keyboard.** Open the queue with the keys
 <kbd>G</kbd>, <kbd>R</kbd>. <kbd>J</kbd> and <kbd>K</kbd> move through the queue, <kbd>Y</kbd> confirms, <kbd>N</kbd>
@@ -345,8 +347,9 @@ The server is installed from a ready Docker image. One person with several compu
 - **Network of crystals.** Crystals live on several servers; a record two servers hold is one row while the texts are
   equal. The icon at the crystal switcher opens **About**: topics and neighbours. An administrator can make a link to
   the crystal: with it a person from outside presses **Ask**, and the request waits for an administrator.
-- **In brief.** **Keep in brief** keeps the connection without a copy here: a topic, a record and **Search in others**
-  ask the server only when pressed. When the server moves, the owner signs a **New address**, and amemo finds it.
+- **In brief.** **Keep in brief** keeps the connection without a copy here: a topic, a record and
+  **Search other people's crystals** ask the server only when pressed. When the server moves, the owner signs a
+  **New address**, and amemo finds it.
 - **Projects and Trust.** Bind a repository folder to a crystal: Settings → Crystals → Projects → **Bind a folder**,
   or `amemo project bind CRYSTAL_ID`. Commit the `.amemo.toml` that appears. Each member presses **Trust** for this
   project once in their own amemo. After that, agents in the folder write the project's decisions, deviations and
@@ -366,11 +369,11 @@ A cloud crystal was tried on a real server on the internet, but not yet between 
   larger job or background work; after **Catalyst** → **Ask** on a card, the first two pages and the last page of its
   file. A connected agent gives its model what it reads from amemo, and the records that match your prompt.
 - To the internet: a DOI, arXiv number, ISBN or title after **Look up**; the DOIs of your cards to Crossref, if the
-  list of retracted works does not come and you press **Check** again; a **Search in others** query to the crystals
-  you keep in brief; the search words you type in `/research` and `/literature_review` to Europe PMC, and a request
-  for the page whose address you give there; the address of a picture in a text to its site, once: at once if you
-  typed it, after **Show** if an agent or another person wrote it. By itself amemo asks GitHub and PyPI for a new
-  version; nothing of yours goes with it.
+  list of retracted works does not come and you press **Check** again; a **Search other people's crystals** query to
+  the crystals you keep in brief; the search words you type in `/research` and `/literature_review` to Europe PMC, and a
+  request for the page whose address you give there; the address of a picture in a text to its site, once: at once
+  if you typed it, after **Show** if an agent or another person wrote it. By itself amemo asks GitHub and PyPI for a
+  new version; nothing of yours goes with it.
 - To Zotero on this computer: cards and files after **Send to Zotero**; Zotero may upload the files to its server.
 - Your private key: only as a file or the words.
 

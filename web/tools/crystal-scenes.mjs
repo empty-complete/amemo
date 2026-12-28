@@ -254,7 +254,8 @@ export default ({
       await neighbours.scrollIntoViewIfNeeded();
       await shot(page, "far-neighbour-ask");
     },
-    // «Искать в других» under the own results: before the press, then a crystal that answered and one without a link
+    // «Искать в чужих кристаллах» under the own results: before the press, then a crystal that answered and one without
+    // a link
     async "far-search"(page) {
       const other = { id: teamId(1), name: names[1] };
       await page.route(

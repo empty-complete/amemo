@@ -1,6 +1,6 @@
 // Снимки настоящего приложения для визуальной проверки перед выпуском (человеком или моделью): служба и собранный
 // интерфейс на русском образце (tools/seed_sample.py). Снимаются состояния, а не только страницы: ввод в поле
-// записи, подсказки @ # [[, панели карты, выпадающий поиск, настройки по разделам, колонка, меню в узком окне.
+// записи, подсказки @ # [[, панели карты, окно поиска, настройки по разделам, колонка, меню в узком окне.
 // Рядом с PNG — замеры в JSON: высота поля по нажатиям, якоря панелей, сдвиги разметки, полосы прокрутки, фоны.
 // Запуск из web/: node tools/ui-review.mjs <адрес службы> <light|dark> <desktop|phone> [папка]
 // Визуальные различия не роняют прогон; падает он, если сцена не нашла свой элемент (тогда рядом
@@ -12,6 +12,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 import crystalScenes, { storage as crystalStorage } from "./crystal-scenes.mjs";
+import findScenes from "./find-scenes.mjs";
 import { dictionaries, literatureScenes } from "./literature-scenes/index.mjs";
 import windowScenes from "./window-scenes.mjs";
 
@@ -54,6 +55,7 @@ for (const feature of [
   "live",
   "cloud",
   "rights",
+  "find",
 ]) {
   merge(
     dict,
@@ -2639,32 +2641,6 @@ const scenes = {
     await page.locator(".home--empty").waitFor();
     await shot(page, "07d-map-empty");
   },
-  // 8. поиск с выпадающим списком; якоря поля и списка
-  async "08-search-dropdown"(page) {
-    await open(page, "/ui/");
-    const input = page.getByRole("combobox", { name: t("nav.search") });
-    await input.click();
-    await page.keyboard.type("влажности", { delay: 50 });
-    const dropdown = page.locator(".palette:has([role=listbox])").last();
-    await dropdown.locator("[role=option]").first().waitFor();
-    await page.waitForTimeout(500);
-    const i = await box(input);
-    const wrap = await box(page.locator(".bar__search"));
-    const d = await box(dropdown);
-    anchors.search = {
-      input: i,
-      field: wrap,
-      dropdown: d,
-      gapBelowField: wrap && d ? Math.round((d.y - (wrap.y + wrap.height)) * 10) / 10 : null,
-      leftDelta: wrap && d ? Math.round((d.x - wrap.x) * 10) / 10 : null,
-      rightDelta: wrap && d ? Math.round((d.x + d.width - (wrap.x + wrap.width)) * 10) / 10 : null,
-      widthDelta: wrap && d ? Math.round((d.width - wrap.width) * 10) / 10 : null,
-      horizontalScroll: await dropdown.evaluate((el) => el.scrollWidth > el.clientWidth + 1),
-      kinds: await dropdown.locator(".kind").allTextContents(),
-      overflowsViewport: d ? d.x < 0 || d.x + d.width > device.viewport.width : null,
-    };
-    await shot(page, "08-search-dropdown");
-  },
   // 9. страница записи (заметка человека)
   async "09-record-note"(page) {
     const ref = await find("Проверить крепление мачты");
@@ -3159,31 +3135,11 @@ const scenes = {
   // 16. область авторства — тот же список React Aria, что у кристаллов: в поиске и в подвале колонки
   // (значок справа в строке профиля, список вверх; выбор не «Все» — метка у заголовка библиотеки)
   async "16-author-scope"(page) {
-    // the pill in the page, not the side panel's icon button of the same choice
-    const pill = () =>
-      page
-        .locator("main")
-        .getByRole("button", { name: new RegExp(t("search.scope")) })
-        .first();
-    const choose = async (button, name) => {
-      await button.click();
-      await page.locator(".crymenu").getByRole("option", { name, exact: true }).click();
-    };
     // on the map it is one of the filters: a chip of the head
     await open(page, "/ui/?view=map&author=keeper");
     await page.locator(".home__chosen .uifilter__chip").waitFor();
     await mapRests(page);
     await shot(page, "16-scope-map-keeper");
-    await open(page, `/ui/search?q=${encodeURIComponent("датчик")}`);
-    await pill().waitFor();
-    await pill().click();
-    const options = await page.locator(".crymenu").getByRole("option").allTextContents();
-    await shot(page, "16-scope-search-open", { options, select: await box(pill()) });
-    await page.keyboard.press("Escape");
-    await choose(pill(), t("search.scope_agents"));
-    await idle(page);
-    await page.waitForTimeout(600);
-    await shot(page, "16-scope-search-agents", { select: await box(pill()) });
     // подвал колонки
     await open(page, "/ui/records");
     if (phone) await openMenu(page);
@@ -3451,28 +3407,23 @@ const scenes = {
     await page.getByRole("alert").waitFor();
     await shot(page, "18-signin-wrong");
   },
-  // 30. переключатель кристалла: поиск со всеми кристаллами, открытый список, один выбранный кристалл
+  // 30. страница поиска со всеми кристаллами, кристаллы в её «Фильтрах», один выбранный кристалл
   async "30-crystal-search"(page) {
     const made = await ensureCrystals(page);
     await open(page, `/ui/search?q=${encodeURIComponent("влажности")}`);
-    await crystalSwitcher(page).waitFor();
+    const filters = page.locator("main").getByRole("button", { name: t("filters.title"), exact: true });
+    await filters.waitFor();
     await shot(page, "30-crystal-search-all", { made });
-    const trigger = await openCrystalMenu(page);
-    anchors.crystalMenu = anchor(await box(trigger), await box(page.locator(".crymenu")));
-    await shot(page, "30-crystal-search-menu", {
-      options: await page.locator(".crymenu [role=option]").allTextContents(),
-    });
-    await page.locator(".crymenu [role=option]").filter({ hasText: "Obsidian" }).click();
+    await filters.click();
+    const options = page.locator(".sres__menu [role=option]");
+    await options.filter({ hasText: t("find.by.crystal") }).click();
+    await options.filter({ hasText: "Obsidian" }).first().waitFor();
+    await shot(page, "30-crystal-search-menu", { options: await options.allTextContents() });
+    await options.filter({ hasText: "Obsidian" }).first().click();
+    await page.keyboard.press("Escape");
     await idle(page);
     await page.waitForTimeout(600);
-    // a choice made with the mouse leaves no focus ring on the trigger
-    await shot(page, "30-crystal-search-one", {
-      url: page.url(),
-      triggerRing: await crystalSwitcher(page).evaluate((el) => {
-        const cs = getComputedStyle(el);
-        return { outline: cs.outlineStyle, boxShadow: cs.boxShadow };
-      }),
-    });
+    await shot(page, "30-crystal-search-one", { url: page.url() });
   },
   // 31. «Все записи» и главная со всеми кристаллами; выбор помнится между экранами
   async "31-crystal-records-home"(page) {
@@ -8451,6 +8402,22 @@ const literature = await literatureScenes({
 Object.assign(scenes, literature.scenes);
 Object.assign(ONLY, literature.only);
 Object.assign(STORAGE, literature.storage);
+// the search window in its states and the page of results (find-scenes.mjs)
+Object.assign(
+  scenes,
+  findScenes({
+    t,
+    open,
+    shot,
+    box,
+    idle,
+    find,
+    catalyst: (page) =>
+      keeperMocks(page, { linker: { client: "claude-code", model: "claude-opus-5-5", effort: "high" } }),
+    problemJson,
+    phone,
+  }),
+);
 // the windows and cards of records that had no picture (window-scenes.mjs)
 const windows = windowScenes({
   t,

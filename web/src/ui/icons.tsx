@@ -134,6 +134,8 @@ const paths = {
       <path d="M8 5.2V8l2 1.2" />
     </>
   ),
+  /** a thing: a record of the family object */
+  thing: <path d="M8 2.2 13.2 5v6L8 13.8 2.8 11V5ZM2.8 5 8 7.8 13.2 5M8 7.8v6" />,
   pencil: <path d="m10.6 2.6 2.8 2.8L6 12.8l-3.4.6.6-3.4Z" />,
   code: <path d="M5.6 4.4 2 8l3.6 3.6M10.4 4.4 14 8l-3.6 3.6" />,
   more: (
@@ -256,6 +258,12 @@ const paths = {
   trash: <path d="M2.8 4.3h10.4M6.4 4.3V2.6h3.2v1.7M4.3 4.3l.6 9.1h6.2l.6-9.1M6.8 6.9v4M9.2 6.9v4" />,
   /** Zotero: the letter Z, for «В Zotero» and «Отправить в Zotero» (own drawing, not Zotero's mark). */
   zotero: <path d="M4 3.4h8L4 12.6h8" />,
+  /** «Запись»: лист с плюсом — начать новую запись, где бы ни стоял. */
+  note: <path d="M9.4 2.4H3.6v11.2h8.8V5.4ZM9.4 2.4v3h3M8 7.2v4M6 9.2h4" />,
+  /** «Назад» в шапке; вперёд — он же, повёрнутый. */
+  arrow: <path d="M13.2 8H2.8M7 3.8 2.8 8 7 12.2" />,
+  /** Закрыть вкладку: крестик без круга. */
+  close: <path d="m4.2 4.2 7.6 7.6M11.8 4.2l-7.6 7.6" />,
 } as const;
 
 export type IconName = keyof typeof paths;

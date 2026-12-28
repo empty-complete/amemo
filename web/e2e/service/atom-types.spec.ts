@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openSearch } from "../find";
 import { openPlace } from "../settings";
 import { activateSampleLibrary } from "./sample-crystal";
 
@@ -101,9 +102,7 @@ test("the English catalogue on a narrow screen: and every tile agrees with its p
   await activateSampleLibrary(page);
 });
 
-test("the command palette opens record types and the full editor opens «Мои виды» in Settings", async ({
-  page,
-}) => {
+test("the search opens record types and the full editor opens «Мои виды» in Settings", async ({ page }) => {
   await page.goto("./new?kind=question");
   const kind = page.getByRole("button", { name: /Вид: вопрос/i });
   await kind.click();
@@ -115,12 +114,8 @@ test("the command palette opens record types and the full editor opens «Мои 
   await page.keyboard.press("Escape");
   await expect(settings).toBeHidden();
   await expect(kind).toBeVisible();
-  await page.keyboard.press("Control+k");
-  const search = page.getByRole("search").getByRole("combobox");
-  await expect(search).toBeFocused();
-  await search.pressSequentially("Виды записей");
-  await search.press("ArrowDown");
-  await page.getByRole("option", { name: /Виды записей/ }).click();
+  await (await openSearch(page)).fill("Виды записей");
+  await page.getByRole("option", { name: "Виды записей", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Виды записей", level: 1 })).toBeVisible();
   await page.keyboard.press("Control+n");
   const capture = page.getByRole("dialog");

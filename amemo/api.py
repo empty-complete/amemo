@@ -482,7 +482,7 @@ def search(conn: psycopg.Connection, q, *, agent: str, kind=None, status=None, e
         on_semantic_error="skip", lang=lang.current(), about=_object(conn, about), author=scope, owner=owner,
         crystal=_crystals(conn, crystal), tags=_tags(tag), since=_moment(since, "since"), coverage=coverage,
         log=not quiet)       # quiet (net-9): a search of a crystal in brief writes no retrieval
-    return _derived_groups(conn, _search_result(conn, result, owner))
+    return _derived_groups(conn, _search_result(conn, result, owner, text=private.strip(q)))
 
 
 def _derived_groups(conn: psycopg.Connection, found: dict) -> dict:
@@ -542,11 +542,15 @@ def similar(conn: psycopg.Connection, *, agent: str, ref=None, q=None, limit=Non
     return _search_result(conn, result, owner)
 
 
-def _search_result(conn: psycopg.Connection, result: dict, owner: str | None = None) -> dict:
+def _search_result(conn: psycopg.Connection, result: dict, owner: str | None = None, *, text: str = "") -> dict:
+    """text — искомые слова: у находки, чьё название их не держит, есть место в тексте (find.py)."""
+    from . import find as find_
     items = result["items"]
+    text = " ".join(unicodedata.normalize("NFC", text).split())[:find_.TEXT_MAX]
+    words = find_._patterns(text, False)
     labels = _labels(conn, [item["ref"] for item in items], merged=True)
     places = crystals.of_records(conn, [item["ref"] for item in items])
-    about, revision_ids = _search_revisions(conn, items)
+    about, revision_ids, bodies = _search_revisions(conn, items)
     signatures = credits.revisions(conn, revision_ids.values())
     about_labels = _labels(conn, [ref for refs in about.values() for ref in refs])
     hits = []
@@ -563,6 +567,11 @@ def _search_result(conn: psycopg.Connection, result: dict, owner: str | None = N
         hit["author"] = authorship.classify_credit(hit["credit"], owner)
         if item["ref"] in places:
             hit["crystal"] = places[item["ref"]]
+        if item["ref"] in bodies:
+            recorded_at, payload = bodies[item["ref"]]
+            hit |= {"recorded_at": _iso(recorded_at), **lookup.first_value(payload)}
+            if text and (place := find_._place(payload, hit["label"] or "", text, words)) is not None:
+                hit["place"] = visibility.clean(conn, place)
         hit["score"] = item["score"]
         hit["matches"] = [{"channel": m["channel"], "rank": m["rank"], "source_rank": m["source_rank"]}
                           for m in item["matches"]]
@@ -578,17 +587,20 @@ def _search_result(conn: psycopg.Connection, result: dict, owner: str | None = N
             "retrieval_id": str(result["retrieval_id"]) if result["retrieval_id"] is not None else None}
 
 
-def _search_revisions(conn: psycopg.Connection, items: list[dict]) -> tuple[dict, dict]:
-    """about ревизий выдачи: ref → ссылки atm: по порядку тела (старые тела хранят ent: — тот же адрес)."""
+def _search_revisions(conn: psycopg.Connection, items: list[dict]) -> tuple[dict, dict, dict]:
+    """По ссылке находки: about ревизии — ссылки atm: по порядку тела (старые тела хранят ent: — тот же адрес), id
+    ревизии, время и тело."""
     atoms = [(item["ref"].split(":", 1)[1], item["revision"]) for item in items if item["ref"].startswith("atm:")]
     if not atoms:
-        return {}, {}
+        return {}, {}, {}
     rows = conn.execute(
-        "SELECT r.atom_id, r.payload->'about', r.id FROM atom_revision r "
+        "SELECT r.atom_id, r.payload, r.id, r.recorded_at FROM atom_revision r "
         "JOIN unnest(%s::uuid[], %s::int[]) AS q(id, n) ON r.atom_id = q.id AND r.n = q.n",
         ([a for a, _ in atoms], [n for _, n in atoms])).fetchall()
-    return ({f"atm:{atom}": [_atm(ref) for ref in (about or []) if isinstance(ref, str)] for atom, about, _ in rows},
-            {f"atm:{atom}": str(revision) for atom, _, revision in rows})
+    return ({f"atm:{atom}": [_atm(ref) for ref in (payload.get("about") or []) if isinstance(ref, str)]
+             for atom, payload, _, _ in rows},
+            {f"atm:{atom}": str(revision) for atom, _, revision, _ in rows},
+            {f"atm:{atom}": (at, payload) for atom, payload, _, at in rows})
 
 
 HELPFUL_MAX = 100                   # ссылок в одной отметке, не больше: выдача — до 100 находок

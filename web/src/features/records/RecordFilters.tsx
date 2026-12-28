@@ -304,6 +304,8 @@ export function RecordFilters({
         return objects.get(key) ?? (pickText(own, i18n.language) || "…");
       }
       case "writers": {
+        if (key === "others") return t("picker.others");
+        if (key === "mine" || key === "agents" || key === "keeper") return t(`search.scope_${key}`);
         if (key === "unknown") return t("search.authorUnknown");
         const row = others[index]?.data;
         return authors.get(key) ?? (row ? who(row) : agentName(key, i18n.language));
