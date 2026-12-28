@@ -54,5 +54,7 @@ test("the value changes everywhere in one step and never crosses units", () => {
   });
   expect(correctedWords({ ...payload, body: "5 m" }, [diff])).toBeNull();
   expect(correctedWords(payload, [{ ...diff, anchor: "Span 7 m" }])).toBeNull();
+  expect(correctedWords(payload, [{ ...diff, anchor: "Span 5 m" }])).toBeNull();
+  expect(correctedWords({ label: "A5" }, [diff])).toBeNull();
   expect(correctedWords({ content: { values: [{ amount: 5, unit: "m" }] } }, [diff])).toBeNull();
 });

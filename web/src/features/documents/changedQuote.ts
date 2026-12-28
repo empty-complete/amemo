@@ -36,6 +36,7 @@ function change(quote: string, anchor: string) {
   const next = b[i];
   if (!old || !next || !/[\p{L}\d]/u.test(old) || a.slice(i + 1).join(" ") !== b.slice(i + 1).join(" "))
     return null;
+  if (units.test(old) || units.test(next)) return null;
   if (a.filter((v) => v === old).length !== 1 || /\d/.test(old) !== /\d/.test(next)) return null;
   const unit = /\d/.test(old) ? unitOf(quote.slice(quote.indexOf(old) + old.length)) : undefined;
   return { old, next, unit };
@@ -70,7 +71,10 @@ export function correctedWords(payload: Cited, quotes: Quote[]): Cited | null {
       const updated = text.replace(/[+-]?\d+(?:[.,/]\d+)*|[\p{L}\p{M}]+/gu, (word, at: number) => {
         const edit = edits.get(word);
         if (!edit) return word;
-        const here = unit ?? unitOf(text.slice(at + word.length));
+        const tail = text.slice(at + word.length);
+        const here = unit ?? unitOf(tail);
+        if (/\d/.test(word) && (/\p{L}$/u.test(text.slice(0, at)) || (!here && /^\p{L}/u.test(tail))))
+          certain = false;
         if (seen.has(word) || (edit.unit && here && edit.unit !== here)) certain = false;
         found.add(word);
         seen.add(word);
