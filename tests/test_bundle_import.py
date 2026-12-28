@@ -131,7 +131,7 @@ def test_trust_review(pg, pg2, monkeypatch, store, store2, docs, tmp_path):
     assert lookup.get(pg2, "atom", refs["@s"])["status"] == "needs_review"
     queued = {str(q["id"]) for q in r.queued if q["reason"] == "imported"}
     assert len(queued) == 3 and not r.complete
-    # «Открыть проверку» после импорта: все три пункта, хотя один сравнит Каталист, а двум сравнить не с чем
+    # Вопросы после импорта: все три пункта, хотя один сравнит Каталист, а двум сравнить не с чем
     page = api.review_queue_page(pg2, owner=True, reason="imported")
     assert {str(i["id"]) for i in page["items"]} == queued and page["counts"]["person"] == 3
     assert api.review_queue_page(pg2, owner=True)["counts"]["person"] == 0                 # без причины — не вопросы

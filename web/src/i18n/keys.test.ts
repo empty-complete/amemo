@@ -147,7 +147,6 @@ test("no record status or retired queue in screen text", () => {
     "docs.card.checked",
     "refs.draft", // document card
     "finding_status.verified", // a finding in a dialogue
-    "chat.counts.review_open", // unused since Stats dropped the count
   ]);
   const status = /^(черновик|проверено( автоматически)?|draft|verified|automatically verified)$/i;
   const queue = /жд[ёуе]т проверки|на проверку|очередь проверки/i;
