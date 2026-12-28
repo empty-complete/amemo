@@ -128,14 +128,16 @@ test("the figure below a note stays in the log when writing fails", async ({ pag
       record: null,
       state: "offered",
     };
+    // an older long answer is cut after its twelfth line: one of them and the card do not fill the log of a phone
+    const older = [3, 2, 1].map((minutes) => ({
+      ...turn,
+      id: crypto.randomUUID(),
+      created_at: new Date(Date.now() - minutes * 60_000).toISOString(),
+      question: "Что было?",
+      answer: "На мачте снова иней. ".repeat(200),
+    }));
     const turns = [
-      {
-        ...turn,
-        id: crypto.randomUUID(),
-        created_at: new Date(Date.now() - 60000).toISOString(),
-        question: "Что было?",
-        answer: "На мачте снова иней. ".repeat(200),
-      },
+      ...older,
       { ...turn, id: crypto.randomUUID(), question: "Запиши про иней", answer: offer.text, offer },
     ];
     const replies: Record<string, unknown> = {
@@ -154,9 +156,15 @@ test("the figure below a note stays in the log when writing fails", async ({ pag
   const log = page.locator("#agent-chat-panel .talk__log");
   const save = log.locator(".tnote__yes");
   await expect(save).toBeVisible();
+  // the words are drawn a moment after the button of the card: the list has its height once the long ones are cut
+  await expect(log.getByRole("button", { name: "Читать дальше" })).toHaveCount(3);
+  await expect(log.locator(".tnote").getByText("Утром сверить влажность.")).toBeVisible();
+  await expect(log.locator(".him")).toBeInViewport({ ratio: 1 });
+  // up by the place of the figure: he is just below the lower edge, whatever room there is under him
   await log.evaluate((el) => {
+    const top = el.querySelector(".him")?.getBoundingClientRect().top ?? 0;
     el.dispatchEvent(new Event("wheel"));
-    el.scrollTop = el.scrollHeight - el.clientHeight - 44;
+    el.scrollTop -= el.getBoundingClientRect().bottom - top;
   });
   await expect(log.locator(".him")).not.toBeInViewport({ ratio: 1 });
   await save.click();
