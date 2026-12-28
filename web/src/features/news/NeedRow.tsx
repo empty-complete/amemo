@@ -114,11 +114,7 @@ export type RowProps = {
 export function openSettings(row: Need) {
   const crystal = row.crystal?.id;
   const place =
-    row.kind === "backup"
-      ? "autobackup"
-      : crystal && row.key.startsWith("cloud.")
-        ? teamOf(crystal)
-        : "team";
+    row.kind === "backup" ? "autobackup" : crystal && row.key.startsWith("cloud.") ? teamOf(crystal) : "team";
   settingsWindow.open(row.kind === "refused" && crystal ? refusedOf(crystal) : place);
   const mark = row.kind === "backup" ? "autobackup" : needId(row);
   const until = Date.now() + 2_000;

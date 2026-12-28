@@ -52,15 +52,9 @@ function Rows({ anchor, go }: Pick<PageProps, "anchor" | "go">) {
   return (
     <>
       <Group title={t("settings.g_look")}>
-        <Row label={t("settings.language")}>
-          {waiting ? <Gray /> : <Language />}
-        </Row>
-        <Row label={t("settings.theme")}>
-          {waiting ? <Gray /> : <ThemeSelect />}
-        </Row>
-        <Row label={t("settings.effects")}>
-          {waiting ? <Gray /> : <EffectsSelect />}
-        </Row>
+        <Row label={t("settings.language")}>{waiting ? <Gray /> : <Language />}</Row>
+        <Row label={t("settings.theme")}>{waiting ? <Gray /> : <ThemeSelect />}</Row>
+        <Row label={t("settings.effects")}>{waiting ? <Gray /> : <EffectsSelect />}</Row>
         {CORE_PLUGINS.map((id) => (
           <Row key={id} label={t(`settings.core.${id}`)} info={id === "map.home" && t("settings.map_hint")}>
             {waiting ? <Gray of="switch" /> : <CoreToggle id={id} />}
@@ -93,9 +87,7 @@ function Rows({ anchor, go }: Pick<PageProps, "anchor" | "go">) {
         met.has("own") && <Backup shown={anchor === "autobackup"} />
       )}
       <Group title={t("settings.g_program")}>
-        {!byTouch() && (
-          <PageRow label={t("settings.s_keys")} to="general/keys" onOpen={() => go("keys")} />
-        )}
+        {!byTouch() && <PageRow label={t("settings.s_keys")} to="general/keys" onOpen={() => go("keys")} />}
         {waiting ? (
           <>
             <Row label={t("updates.row")}>

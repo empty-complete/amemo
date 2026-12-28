@@ -339,16 +339,17 @@ test("Docker: кнопки установки нет, строка говори�
   expect(screen.queryByRole("button", { name: "Обновить" })).toBeNull();
 });
 
-test.each([
-  ["source", "Есть 0.1.0a2", "Автообновление — в меню значка amemo"],
-] as const)("автообновление заперто (%s), в браузере один совет, а не два", async (install, line, tip) => {
-  resetUpdates({ install, auto_locked: true });
-  await renderWithApp(<UpdatesSection />);
-  // служба приложения для Windows (source): обновит само приложение, «тем же способом» её не ставят
-  expect((await screen.findByRole("status")).textContent).toBe(line);
-  expect(screen.getByRole("tooltip")).toHaveTextContent(tip);
-  expect(screen.queryByRole("switch")).toBeNull();
-});
+test.each([["source", "Есть 0.1.0a2", "Автообновление — в меню значка amemo"]] as const)(
+  "автообновление заперто (%s), в браузере один совет, а не два",
+  async (install, line, tip) => {
+    resetUpdates({ install, auto_locked: true });
+    await renderWithApp(<UpdatesSection />);
+    // служба приложения для Windows (source): обновит само приложение, «тем же способом» её не ставят
+    expect((await screen.findByRole("status")).textContent).toBe(line);
+    expect(screen.getByRole("tooltip")).toHaveTextContent(tip);
+    expect(screen.queryByRole("switch")).toBeNull();
+  },
+);
 
 test("обновлять нечего — совета, как обновить, нет", async () => {
   resetUpdates({ install: "source", latest: null, state: "idle", message: "No updates available." });
