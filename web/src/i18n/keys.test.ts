@@ -26,6 +26,8 @@ import peopleEn from "../features/people/i18n/en.json";
 import peopleRu from "../features/people/i18n/ru.json";
 import passEn from "../features/people/pass-i18n/en.json";
 import passRu from "../features/people/pass-i18n/ru.json";
+import notesEn from "../features/record/notes-i18n/en.json";
+import notesRu from "../features/record/notes-i18n/ru.json";
 import recordsEn from "../features/records/i18n/en.json";
 import recordsRu from "../features/records/i18n/ru.json";
 import refsEn from "../features/references/i18n/en.json";
@@ -77,6 +79,7 @@ test("ru и en имеют одинаковые ключи", () => {
   expect(flat(statusbarEn).sort()).toEqual(flat(statusbarRu).sort());
   expect(flat(uiEn).sort()).toEqual(flat(uiRu).sort());
   expect(flat(recordsEn).sort()).toEqual(flat(recordsRu).sort());
+  expect(flat(notesEn).sort()).toEqual(flat(notesRu).sort());
   expect(flat(firstEn).sort()).toEqual(flat(firstRu).sort());
   expect(flat(peopleEn).sort()).toEqual(flat(peopleRu).sort());
   expect(flat(passEn).sort()).toEqual(flat(passRu).sort());
@@ -103,6 +106,7 @@ test("ru и en имеют одинаковые ключи", () => {
     statusbarEn,
     uiEn,
     recordsEn,
+    notesEn,
     firstEn,
     peopleEn,
     passEn,

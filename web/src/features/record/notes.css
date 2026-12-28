@@ -1,0 +1,65 @@
+/* What Catalyst did at the words of a note, and what he asks: quiet lines under the title (CatalystNotes.tsx). */
+.catnotes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-2xs);
+  margin-block: 0 var(--s-md);
+  font-size: var(--t-label);
+  line-height: 20px;
+}
+.catnotes:empty {
+  display: none;
+}
+.catline,
+.catask__done {
+  margin: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.catline a {
+  color: inherit;
+  text-underline-offset: 2px;
+}
+.catline .linkbtn,
+.catask__done .linkbtn {
+  color: var(--ink-2);
+  text-align: start;
+}
+.catline .iconbtn {
+  width: 28px;
+  height: 28px;
+  vertical-align: middle;
+  color: var(--muted);
+}
+.catask > p {
+  margin: 0 0 var(--s-2xs);
+  overflow-wrap: anywhere;
+}
+.catask__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-xs);
+}
+.catask__acts .button {
+  max-width: 100%;
+}
+@media (min-width: 40.01rem) {
+  .catask {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-2xs) var(--s-sm);
+  }
+  .catask > p {
+    margin: 0;
+  }
+}
+@media (pointer: coarse) {
+  .catask__acts .button {
+    min-height: 44px;
+  }
+  .catline .iconbtn {
+    width: 44px;
+    height: 44px;
+  }
+}

@@ -117,6 +117,7 @@ export function RecordRow({
         <span className="row__side">
           <RowSyncMark recordRef={r.ref} />
           <RowVersionMark other={r.other_version} />
+          {r.asks && <span>{t("records.asks")}</span>}
           <StatusText status={r.status} />
           <RelativeTime at={r.recorded_at} />
         </span>

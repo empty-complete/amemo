@@ -18,6 +18,12 @@ test("список записей: сначала скелет, потом ст�
   expect(screen.getByText("31 запись")).toBeInTheDocument();
 });
 
+test("запись, о которой спрашивает Каталист: слово в её строке", async () => {
+  Object.assign(db.records[0] ?? {}, { asks: true });
+  await renderWithApp(<RecordList folder={null} title="Все записи" />);
+  expect(await screen.findAllByText("есть вопрос")).toHaveLength(1);
+});
+
 test("папка фильтрует список вместе с вложенными", async () => {
   await renderWithApp(<RecordList folder="Архив" title="Архив" />);
   expect(await screen.findByText("Корпус МС-1 из алюминия")).toBeInTheDocument();
