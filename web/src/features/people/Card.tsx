@@ -285,7 +285,7 @@ export default function Card({ name }: { name: string }) {
       </Group>
       <Suspense fallback={null}>
         <Leaving>
-          {/* enter: «Это я» and a key that is on another computer, the window of the key as in the row below */}
+          {/* enter: the key is on another computer; its window is the one of the row below */}
           {open === "edit" || open === "show" ? (
             <CardWindow
               own={own}
