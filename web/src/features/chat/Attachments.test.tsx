@@ -562,6 +562,47 @@ test("a failed repeat shows the Russian file error and retries the same ids with
   expect(posted[1]).toEqual(posted[0]);
 });
 
+test.each(["answered", "refused"])("a text question after a failed repeat is %s", async (outcome) => {
+  const user = userEvent.setup();
+  const talk = sampleTalk();
+  const first = talk.turns[0];
+  if (!first) throw new Error();
+  const files = [{ id: crypto.randomUUID(), kind: "text" as const, name: "Notes.txt" }];
+  const posted: { message: string; client_key: string; files?: string[] }[] = [];
+  server.use(...chatHandlers({ ...talk, turns: [{ ...first, files }], unanswered: [], jobs: [] }));
+  server.use(
+    http.post("/api/v1/chat/conversations/linker", async ({ request }) => {
+      posted.push((await request.clone().json()) as (typeof posted)[number]);
+      if (posted.length === 1) return HttpResponse.json({ code: "file_gone" }, { status: 404 });
+      if (outcome === "refused" && posted.length === 2) {
+        return HttpResponse.json({ code: "timeout" }, { status: 503 });
+      }
+    }),
+  );
+  await renderWithApp(<AgentChat />);
+  await user.click(await screen.findByRole("button", { name: "Ask again" }));
+  await screen.findByText("The file is not on this computer");
+  const log = within(screen.getByRole("log"));
+  expect(log.getAllByText(first.question)).toHaveLength(2);
+  await user.type(screen.getByRole("textbox"), "New question{Enter}");
+  if (outcome === "refused") {
+    await screen.findByText("No reply in time.");
+    expect(log.getByText("New question")).toBeVisible();
+    expect(log.getAllByText(first.question)).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
+    await user.type(screen.getByRole("textbox"), "{Enter}");
+    await waitFor(() => expect(posted).toHaveLength(3));
+    expect(posted[2]).toEqual(posted[1]);
+  }
+  expect(await log.findByRole("button", { name: "Next? / Дальше?" })).toBeVisible();
+  expect(log.getAllByText(first.question)).toHaveLength(1);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(posted[0]?.files).toEqual([files[0]?.id]);
+  expect(posted[1]?.files).toBeUndefined();
+  expect(posted[1]?.message).toBe("New question");
+  expect(posted[1]?.client_key).not.toBe(posted[0]?.client_key);
+});
+
 test("a sent document saves through the signed-in desktop window", async () => {
   const save = vi.spyOn(auth, "saveFile").mockResolvedValue(true);
   const file = { id: crypto.randomUUID(), kind: "text" as const, name: "Sheet.pdf" };

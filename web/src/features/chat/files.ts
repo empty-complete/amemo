@@ -266,7 +266,13 @@ export function useAttachments(pictures: boolean, room = "", key?: string) {
     const implicit = !repeat && !selected.length && !scoped && pictures;
     const chosen = checked(implicit ? session.last : selected);
     const repeated = implicit || chosen.every((chip) => chip.repeated);
-    if (!chosen.length) return request([]).catch(() => undefined);
+    if (!chosen.length) {
+      if (delivery.state.failure?.repeat) {
+        delivery.release();
+        delivery.update({ failure: undefined });
+      }
+      return request([]).catch(() => undefined);
+    }
     if (chosen.some((c) => c.checking || refusal(c, scoped, pictures, false)) || chosen.length > MAX) return;
     delivery.batch = chosen.map((chip) => chip.id);
     if (delivery.key) deliveries.set(delivery.key, delivery);

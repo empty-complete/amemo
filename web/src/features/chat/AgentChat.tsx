@@ -199,7 +199,7 @@ function Conversation({
   const composer = useRef<ComposerHandle>(null);
   const [attempt, setLast] = useState<Ask | null>(null);
   const pending = files.pending;
-  const local = files.failure?.scoped ? undefined : files.failure;
+  const local = attempt?.thread === thread || files.failure?.scoped ? undefined : files.failure;
   const last: Ask | null = local
     ? {
         id: files.failedKey ?? "",
