@@ -7,7 +7,7 @@ import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { i18n } from "../../app/i18n";
 import { answerOf } from "../team-work/answer";
-import type { Draft, Tie } from "./proposal";
+import { type Draft, type LinkProposal, type Tie, tieLinks } from "./proposal";
 import { failed } from "./submitQueue";
 
 type LinkView = components["schemas"]["LinkView"];
@@ -41,6 +41,13 @@ export function linksOver(links: readonly LinkView[], typed: Typed | null, keep 
     there.some((l) => l.rel === x.rel && l.direction === x.direction && l.other.ref === x.other.ref);
   return [...there, ...views.filter((x) => !known(x))];
 }
+
+/** The typed links without those a packet has written. */
+export const tiesLeft = (ref: string, ties: Tie[] = [], sent: readonly LinkProposal[]) =>
+  ties.filter((tie) => {
+    const [link] = tieLinks(ref, [tie]);
+    return !sent.some((x) => x.src === link?.src && x.dst === link.dst && x.rel === link.rel);
+  });
 
 /** Takes away what was taken away in the session. One that is not there any more is as the person wants it. */
 export async function untie({ untied = [] }: Typed, keepalive = false) {

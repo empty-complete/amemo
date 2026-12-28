@@ -76,6 +76,8 @@ export interface TypedFact {
   label: string;
   raw: string;
   value: Quantity;
+  /** The record already made of it, and its revision: a value typed over since changes that one. */
+  made?: { id: string; n: number };
 }
 export interface Draft {
   kind: string;

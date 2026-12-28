@@ -63,9 +63,9 @@ import {
   whyNot,
 } from "./session";
 import { type Batch, failed, lands, noAnswer, post, remark, say, wayOf } from "./submitQueue";
-import { settleLinks, untie } from "./ties";
-import { submitBatch, WRITTEN } from "./useSubmit";
-import { factProposals } from "./valueText";
+import { settleLinks, tiesLeft, untie } from "./ties";
+import { fileMade, submitBatch, WRITTEN } from "./useSubmit";
+import { factProposals, factsLeft } from "./valueText";
 import { within } from "./within";
 
 type CheckIssue = components["schemas"]["CheckIssue"];
@@ -196,6 +196,17 @@ async function join(
     ? { go: { payload: joined.result.payload, base_revision: now.revision } }
     : { go: {} };
 }
+
+/** What is typed beside a text without what an answered packet of it has written. */
+const besideLeft = (ref: string, text: Draft, sent: Batch, answer: Submitted): Partial<Draft> => {
+  const facts = factsLeft(ref, text.facts, sent.proposals, answer.records as unknown as Made[]);
+  const ties = tiesLeft(ref, text.ties, sent.links);
+  return { facts: facts.length ? facts : undefined, ties: ties.length ? ties : undefined };
+};
+
+const stale = (qc: QueryClient) => {
+  for (const k of WRITTEN) void qc.invalidateQueries({ queryKey: [k] });
+};
 
 /** What the text began from, the forms of its crystal and the names of what the record links to. */
 async function ground(qc: QueryClient, ref: string, text: Draft, known: Known) {
@@ -428,8 +439,10 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
         if (!read) return unanswered();
       }
       if (published()) return end("kept");
-      // the very same as before, to the letter: whether it was written then is not known
-      if (was.sent?.key === keyOf(was)) {
+      // the very same as before, to the letter: whether it was written then is not known. Links and values without a
+      // text go the same way below
+      const again = was.sent?.key === keyOf(was);
+      if (was.sent && again && was.sent.body.proposals.some((x) => x.record_id === id)) {
         const { key: sentKey, body } = was.sent;
         const { label, kind } = text;
         return submitBatch(qc, null, body, {
@@ -449,7 +462,7 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
         });
       }
       let start = known.start;
-      if (was.sent) {
+      if (was.sent && !again) {
         // letters were typed after a packet nobody answered. It may be written: they go over it, and not beside it
         const { key: sentKey, body } = was.sent;
         asks(true);
@@ -466,12 +479,17 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
           body.proposals[0]?.base_revision === text.revision;
         asks(false);
         if (its && !saved) return unanswered();
-        if (saved) for (const k of WRITTEN) void qc.invalidateQueries({ queryKey: [k] });
+        // the links and values it wrote are not typed any more: they would be written twice
+        const rest = answer ? besideLeft(ref, text, body, answer) : {};
+        if (answer) {
+          stale(qc);
+          void fileMade(answer, body.proposals).then((moved) => moved && stale(qc));
+        }
         if (saved && follows) {
           start = fromOf(saved);
           const base = { id: start.id, n: start.n };
-          note(key, was, { sent: undefined, base }, { revision: start.n });
-        } else note(key, was, { sent: undefined });
+          note(key, was, { sent: undefined, base }, { ...rest, revision: start.n });
+        } else note(key, was, { sent: undefined }, rest);
         left = loadDraft(key);
         if (!there() || !left?.session || !sameText(left.session, was)) return end("gone");
         text = left;
@@ -522,29 +540,36 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
       if (!differs(withoutBeside(text), base, formOf, named)) {
         // links and values of the thing make no version of the record
         const links = tieLinks(ref, text.ties);
+        const body: Batch =
+          was.sent?.body ?? withSummary({ proposals: facts, links, ...(home ? { crystal: home } : {}) });
         const send = (): string =>
-          submitBatch(
-            qc,
-            null,
-            { proposals: facts, links },
-            {
-              ...common,
-              label: text.label,
-              what: text.kind,
-              kind: text.kind,
-              about: [],
-              record: id,
-              run: async (keepalive) => {
-                const batch = { proposals: facts, links, ...(home ? { crystal: home } : {}) };
-                if (links.length || facts.length) await post(withSummary(batch), keyOf(was), keepalive);
-                await untie(text, keepalive);
-              },
-              onDone: (answer) => written(answer, found.start.n, true),
-              onIssues: (_, message, e) =>
-                mute(e) ? unanswered(e) : refused(e instanceof ApiError ? e.issues : [], message),
-              onUndo: undone(send),
+          submitBatch(qc, null, body, {
+            ...common,
+            label: text.label,
+            what: text.kind,
+            kind: text.kind,
+            about: [],
+            record: id,
+            run: async (keepalive) => {
+              let rest: Partial<Draft> = {};
+              if (body.links.length || body.proposals.length) {
+                keep({ sent: { key: keyOf(was), body } });
+                const answer = await post(body, keyOf(was), keepalive);
+                await fileMade(answer, body.proposals);
+                rest = besideLeft(ref, text, body, answer);
+              }
+              await untie(text, keepalive).catch((e: unknown) => {
+                // all else is written: the next try only takes away
+                note(key, was, { sent: undefined }, rest);
+                stale(qc);
+                throw e;
+              });
             },
-          );
+            onDone: (answer) => written(answer, found.start.n, true),
+            onIssues: (_, message, e) =>
+              mute(e) ? unanswered(e) : refused(e instanceof ApiError ? e.issues : [], message),
+            onUndo: undone(send),
+          });
         return taken() ? end("gone") : send();
       }
       const place = { forms, recordId: ref, base, stored: storedTags(base), labels };

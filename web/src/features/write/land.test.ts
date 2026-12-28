@@ -2,11 +2,14 @@
 // in the record, and the record gets them once.
 import { QueryClient } from "@tanstack/react-query";
 import { HttpResponse, http } from "msw";
+import { onTestFinished } from "vitest";
 import { auth } from "../../api/auth";
 import { q } from "../../api/queries";
+import { setNewNoteFolder } from "../../app/shell/folderTree";
 import views from "../../mocks/fixtures/records-b.json";
 import me from "../../mocks/fixtures/session.json";
 import templates from "../../mocks/fixtures/templates.json";
+import { problem } from "../../mocks/handlers-b";
 import { server } from "../../mocks/node";
 import { connectTeam, remote, TEAM, TEAM_NAME } from "../../mocks/team";
 import {
@@ -16,6 +19,7 @@ import {
   revisionId,
   type Service,
   typedService,
+  VALUE,
   watchWords,
 } from "../../test/typedService";
 import { ASIDE, authorOf, draftKey, keysOf, loadDraft, saveDraft } from "./drafts";
@@ -174,8 +178,10 @@ test("links alone wait as a text does when nobody answers, and go again as they 
   const seen = typedService();
   seen.answers = "away";
   const taken: string[] = [];
+  let away = true;
   server.use(
     http.post("/api/v1/links/:id/withdraw", ({ params }) => {
+      if (away) return problem(503, "away");
       taken.push(String(params.id));
       return HttpResponse.json({ veto_id: "v-1", retired_link_id: String(params.id), withdrawn: 1 });
     }),
@@ -189,11 +195,78 @@ test("links alone wait as a text does when nobody answers, and go again as they 
   expect(loadDraft(KEY)).toMatchObject({ ...links, session: { state: "ended" } });
   expect(taken).toEqual([]);
   seen.answers = "ok";
+  await unanswered(qc);
+  // the new link is there: only the other one is still to be taken away
+  expect(loadDraft(KEY)?.ties).toBeUndefined();
+  away = false;
   expect(await landText(qc, KEY, {}, true)).toBe("written");
+  expect(seen.packets).toHaveLength(2);
   expect(seen.packets[1]).toEqual(seen.packets[0]);
   expect(seen.packets[1]).toMatchObject({ proposals: [], links: [{ src: N1, dst: other.ref }] });
   expect(taken).toEqual(["l-1"]);
   await gone();
+});
+
+const speed = (amount: number) => [
+  { property: "speed", label: "Скорость", raw: `${amount}`, value: { amount, unit: "MTS" } },
+];
+/** A value of the thing, typed with its text or alone (label: that of the record). */
+function layValue(label = views[N1].payload.label.ru) {
+  lay();
+  saveDraft(KEY, { ...(loadDraft(KEY) as Draft), label, facts: speed(5) });
+}
+/** One more letter after the packet nobody answered. */
+function typeOn(more: Partial<Draft>) {
+  const left = loadDraft(KEY) as Draft;
+  saveDraft(KEY, { ...left, ...more, session: touch(left.session, of, "ended") });
+}
+/** The numbers of the records made of values, in the order they were written. */
+const amounts = (seen: Service) =>
+  seen.beside.map((x) => (x.payload.content as { values: { amount: number }[] }).values[0]?.amount);
+
+test.each([
+  ["with the text", TYPED],
+  ["alone", undefined],
+])("a value %s, no answer, one more letter: the value is written once", async (_, label) => {
+  const seen = typedService();
+  seen.answers = "lost";
+  layValue(label);
+  const qc = known();
+  await unanswered(qc);
+  typeOn({ label: `${TYPED} М-2` });
+  seen.answers = "ok";
+  expect(await landText(qc, KEY, {}, true)).toBe("written");
+  expect(amounts(seen)).toEqual([5]);
+  expect(seen.revisions.at(-1)?.label).toEqual({ ru: `${TYPED} М-2` });
+});
+
+test("a value typed over after its packet went out changes the record made of it", async () => {
+  const seen = typedService();
+  seen.answers = "lost";
+  layValue();
+  const qc = known();
+  await unanswered(qc);
+  typeOn({ facts: speed(6) });
+  seen.answers = "ok";
+  expect(await landText(qc, KEY, {}, true)).toBe("written");
+  expect(amounts(seen)).toEqual([5, 6]);
+  expect(seen.beside[1]).toMatchObject({ record_id: VALUE.slice(4), base_revision: 1 });
+});
+
+test("a value alone goes into the folder for new records", async () => {
+  typedService();
+  const moved: unknown[] = [];
+  server.use(
+    http.post("/api/v1/records/move", async ({ request }) => {
+      moved.push(await request.json());
+      return HttpResponse.json({ moved: 1 });
+    }),
+  );
+  setNewNoteFolder("Замеры");
+  onTestFinished(() => setNewNoteFolder(""));
+  layValue();
+  expect(await landText(known(), KEY, {}, true)).toBe("written");
+  expect(moved).toEqual([{ refs: [VALUE], folder: "Замеры", create: false }]);
 });
 
 test.each<[string, boolean]>([

@@ -2,6 +2,7 @@
 // 0,5 м/с». What formatValue would say the same way is a number with its unit; anything else stays the words typed.
 import { formatValue, UNIT_CODES, unitLabel } from "../../ui/format";
 import { langString } from "../../ui/lang";
+import { same } from "../live/fields";
 import type { Proposal, Quantity, TypedFact } from "./proposal";
 
 /** What a value says in words; all the rest of it (the property, its label, the condition) stays. */
@@ -63,9 +64,10 @@ export function typedValue(text: string, was: Quantity, lang: string): Quantity 
 
 /** The values typed on the page of a thing, each as a record of its own about it. */
 export const factProposals = (thing: string, facts: TypedFact[] = [], lang: string): Proposal[] =>
-  facts.map(({ property, label, value }) => ({
+  facts.map(({ property, label, value, made }) => ({
     target: "atom",
-    record_id: null,
+    record_id: made?.id ?? null,
+    ...(made ? { base_revision: made.n } : {}),
     payload: {
       kind: "parameter",
       label: langString(`${label}: ${formatValue(value, lang)}`, lang),
@@ -74,6 +76,28 @@ export const factProposals = (thing: string, facts: TypedFact[] = [], lang: stri
       content: { values: [{ ...value, property }] },
     },
   }));
+
+const valueIn = ({ payload }: Proposal, thing: string) => {
+  const { about, content } = payload as { about?: unknown[]; content?: { values?: Quantity[] } };
+  return about?.[0] === thing ? content?.values?.[0] : undefined;
+};
+/** The typed values without those a packet has written (made: its records, in the order of its proposals). One typed
+ * over since stays, and changes the record made of it. */
+export const factsLeft = (
+  thing: string,
+  facts: TypedFact[] = [],
+  sent: readonly Proposal[],
+  made: readonly { record_id?: string }[],
+): TypedFact[] =>
+  facts.flatMap((fact) => {
+    const { property } = fact;
+    const at = sent.findIndex((x) => valueIn(x, thing)?.property === property);
+    const packed = sent[at];
+    if (!packed) return [fact];
+    if (same(valueIn(packed, thing), { ...fact.value, property })) return [];
+    const id = made[at]?.record_id;
+    return [id ? { ...fact, made: { id, n: (packed.base_revision ?? 0) + 1 } } : fact];
+  });
 
 type Condition = { property: string; label?: unknown; value_text?: string | null };
 /** The condition one can type: the one a value has, when it is words and not a number. */

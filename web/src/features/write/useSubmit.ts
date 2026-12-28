@@ -1,6 +1,7 @@
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { api } from "../../api/client";
+import type { components } from "../../api/schema";
 import { newNoteFolder } from "../../app/shell/folderTree";
 import { useCrystal } from "../crystals/choice";
 import { mapBus } from "../map/bus";
@@ -33,6 +34,7 @@ export const WRITTEN = [
   "drafts",
 ] as const;
 
+type Submitted = components["schemas"]["Submitted"];
 type Packet = {
   proposals: Proposal[];
   links?: LinkProposal[];
@@ -51,6 +53,24 @@ type Meta = {
   folder?: string;
 } & Pick<Pending, "record" | "key" | "now" | "taken" | "toast"> &
   Pick<Pending, "run" | "onSend" | "onDone" | "onIssues" | "onUndo">;
+
+/** Новые записи — в папку из настроек («куда класть новые записи»), как в Obsidian; правки не трогаем. chosen: папка,
+ * которую выбрал человек. Ответ: положены ли. */
+export async function fileMade(
+  answer: Submitted | undefined,
+  sent: readonly Proposal[],
+  chosen?: string,
+): Promise<boolean> {
+  const folder = chosen ?? newNoteFolder();
+  const made = ((answer?.records ?? []) as { ref?: string; created?: boolean }[])
+    .filter((x, i) => x.created && x.ref && !sent[i]?.record_id)
+    .map((x) => x.ref as string);
+  // the default folder is a setting of this computer: a cloud crystal gets no new folder because of it
+  const move = { refs: made, folder, create: chosen !== undefined };
+  if (!folder || !made.length) return false;
+  await api.POST("/records/move", { body: move }).catch(notFiled);
+  return true;
+}
 
 /** Записать пакет с окном отмены; по успеху — перечитать всё, что могло измениться, и заменить временный атом. crystal:
  * where new records go (useCrystal, writeId). */
@@ -73,14 +93,7 @@ export function submitBatch(qc: QueryClient, crystal: string | null | undefined,
       },
       onDone: async (r) => {
         mapBus.retract(id);
-        // новые записи — в папку из настроек («куда класть новые записи»), как в Obsidian; правки не трогаем
-        const folder = chosen ?? newNoteFolder();
-        const made = ((r?.records ?? []) as { ref?: string; created?: boolean }[])
-          .filter((x, i) => x.created && x.ref && !body.proposals[i]?.record_id)
-          .map((x) => x.ref as string);
-        // the default folder is a setting of this computer: a cloud crystal gets no new folder because of it
-        const move = { refs: made, folder, create: chosen !== undefined };
-        if (folder && made.length) await api.POST("/records/move", { body: move }).catch(notFiled);
+        await fileMade(r, body.proposals, chosen);
         for (const k of WRITTEN) qc.invalidateQueries({ queryKey: [k] });
         onDone?.(r);
       },
