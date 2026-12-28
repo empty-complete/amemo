@@ -136,7 +136,9 @@ test("история опубликованной связи: обе цитат�
 test("машинная связь без проверки — «статус неизвестен», не «установлена»", async ({ page }) => {
   const panel = await openLinkHistory(page, info.question, "Ключ от мастерской");
   await expect(panel.getByText(/^Статус неизвестен: машинная связь без проверки/)).toBeVisible();
-  await expect(panel.getByText("Для этой связи нет доступной истории проверки.")).toBeVisible();
+  // истории у неё нет, и об этом ничего не говорится
+  await expect(panel.getByRole("status")).toHaveCount(0);
+  await expect(panel.getByRole("listitem")).toHaveCount(0);
 });
 
 test("по-английски: та же история с английскими подписями и исходными цитатами", async ({ page }) => {
