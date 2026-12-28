@@ -687,6 +687,22 @@ def test_what_is_new_begins_with_what_waits_for_the_person_and_tells_what_cataly
     assert "waiting" not in seen[-1]
 
 
+def test_a_job_that_waits_for_a_paid_key_is_told_in_the_talk(client, pg):
+    """The jobs belong to the person in this base (app.state.catalyst_owner), not to the bare name of the talk."""
+    from test_needs import paid
+
+    start(client)
+    note = {"kind": "note", "label": {"ru": "Кровля"}, "body": {"ru": "Кровля"}, "summary_plain": {"ru": "Кровля"},
+            "basis": "author"}
+    records.commit(pg, [Item("atom", note)], agent="person:ann")
+    assert "news" not in client.get(V1 + "/chat/starters").json()["starters"]
+    paid(pg, owner=client.app.state.catalyst_owner)
+    assert client.get(V1 + "/chat/starters").json()["starters"][0] == "news"
+    seen = []
+    _respond(pg, chat.GLOSSARY["starters"]["news"]["ru"], seen)
+    assert seen[0]["waiting"] == [{"what": chat.NEWS_WAITING["paid"], "count": 1}]
+
+
 def test_the_talk_has_words_for_every_kind_of_question_and_of_work():
     from amemo import needs
     from amemo.catalyst import done

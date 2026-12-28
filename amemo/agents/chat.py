@@ -982,11 +982,12 @@ def _own_news(conn, owner) -> dict:
     """What the page «Новое» holds for the owner and what Catalyst did by himself since they last looked, in numbers:
     {"waiting": […], "done": […]}, {} — neither."""
     from .. import identity, needs
-    from ..catalyst import done
+    from ..catalyst import done, resources
 
     person = api._reader(conn, owner) or identity.ensure(conn, owner)
+    call = needs.Call(conn, person, owner, owner=resources.owner_of(conn, owner))
     out = {}
-    for name, words, found in (("waiting", NEWS_WAITING, needs.waiting(needs.Call(conn, person, owner, owner=owner))),
+    for name, words, found in (("waiting", NEWS_WAITING, needs.waiting(call)),
                                ("done", NEWS_DONE, done.counts(conn, person))):
         told = [{"what": words[code], "count": n} for code, n in found.items() if code in words]
         if told:
