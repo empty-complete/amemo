@@ -1,0 +1,100 @@
+import { EditorView } from "@codemirror/view";
+import { fireEvent, render, waitFor } from "@testing-library/react";
+import { useState } from "react";
+import { renderMarkdown } from "./markdown";
+import { afterTurn, editorReady, useTurn } from "./turn";
+
+function Note() {
+  const [writing, change] = useState(false);
+  const turn = useTurn("turn", "draft", writing, change, false);
+  return (
+    <article className="note" ref={turn.ref}>
+      <button type="button" onClick={() => turn.setEditing(true)}>
+        Править
+      </button>
+      {writing ? (
+        <div className="editor">
+          <div className="bodyedit" />
+        </div>
+      ) : (
+        <div className="prose">Тропа</div>
+      )}
+    </article>
+  );
+}
+
+function hold() {
+  const { container, getByRole, getByText } = render(<Note />);
+  Object.defineProperty(getByText("Тропа"), "clientWidth", { value: 390 });
+  fireEvent.click(getByRole("button"));
+  expect(container.querySelector(".note--still")).not.toBeNull();
+  const host = container.querySelector<HTMLElement>(".bodyedit");
+  if (!host) throw new Error("Missing editor");
+  expect(host.closest(".note")).toHaveAttribute("data-turn");
+  return { container, host };
+}
+
+test("a viewport that never settles cannot keep the editor hidden or swallow pending focus", async () => {
+  const { container, host } = hold();
+  const focus = vi.fn();
+  afterTurn(host, focus);
+  expect(focus).not.toHaveBeenCalled();
+  const view = new EditorView({ parent: host, doc: "Тропа" });
+  vi.spyOn(view, "requestMeasure").mockImplementation(() => {});
+  const leave = editorReady(view);
+  try {
+    await waitFor(() => expect(container.querySelector(".note--still")).toBeNull());
+    expect(host.closest(".note")).not.toHaveAttribute("data-turn");
+    expect(focus).toHaveBeenCalledOnce();
+  } finally {
+    leave?.();
+    view.destroy();
+  }
+});
+
+test("a stalled first load keeps the picture for at most ten seconds", () => {
+  vi.useFakeTimers();
+  try {
+    const { container, host } = hold();
+    vi.advanceTimersByTime(9999);
+    expect(container.querySelector(".note--still")).not.toBeNull();
+    vi.advanceTimersByTime(1);
+    expect(container.querySelector(".note--still")).toBeNull();
+    expect(host.closest(".note")).not.toHaveAttribute("data-turn");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a departing editor releases the note unless a new one took over", async () => {
+  const { container, host } = hold();
+  const first = new EditorView({ parent: host });
+  const next = new EditorView({ parent: host });
+  try {
+    editorReady(first)?.();
+    const leave = editorReady(next);
+    await Promise.resolve();
+    expect(container.querySelector(".note--still")).not.toBeNull();
+    leave?.();
+    await Promise.resolve();
+    expect(container.querySelector(".note--still")).toBeNull();
+    expect(host.closest(".note")).not.toHaveAttribute("data-turn");
+  } finally {
+    first.destroy();
+    next.destroy();
+  }
+});
+
+test("a failed formula import leaves the words and is retried in the next text", async () => {
+  vi.doMock("katex", () => {
+    throw new Error("offline");
+  });
+  try {
+    const first = await renderMarkdown("Путь $x$");
+    expect(first.querySelector("p")).toHaveTextContent("Путь x");
+    expect(first.querySelector(".tex")).toHaveTextContent("x");
+  } finally {
+    vi.doUnmock("katex");
+  }
+  expect((await renderMarkdown("Путь $y$")).querySelector(".katex")).not.toBeNull();
+});

@@ -531,12 +531,13 @@ test.each([
     http.post("*/api/v1/submit", () => problem(409, "x", "no connection", "needs_connection")),
   );
   await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
-  const pencil = () => screen.getByRole("button", { name: /^Править/ });
+  const pencil = () => screen.getByRole("button", { name: /^(Править|Готово),/ });
   await waitFor(() => expect(pencil()).toBeEnabled());
   const told = () => screen.queryByText(ru.team.record.needs_server) !== null;
   await waitFor(() => expect(told()).toBe(state === "offline"));
   await user.click(pencil());
   await user.type(await screen.findByRole("textbox", { name: "Заголовок" }), " (замер)");
+  expect(pencil()).toHaveAccessibleName(/^Готово,/);
   await user.click(pencil());
   flushAll();
   expect(await screen.findByText(ru.session.offline)).toBeInTheDocument();

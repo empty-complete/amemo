@@ -25,10 +25,14 @@ test("курсор — цвета фокуса: свой у CodeMirror чёрн�
 });
 
 test("текст в правке той же величины, что при чтении", () => {
-  const read = rule(src("features/record/record.css"), ".prose");
-  const write = rule(src("features/write/write.css"), ".cm.cm--edit .cm-content");
-  for (const line of ["font-size: var(--t-text);", "line-height: var(--t-text-line);"]) {
-    expect(read).toContain(line);
-    expect(write).toContain(line);
-  }
+  const both = rule(src("features/record/record.css"), ".prose,\n.cm.cm--edit .cm-content");
+  for (const line of [
+    "font-size: var(--t-text);",
+    "line-height: var(--t-text-line);",
+    "text-wrap: wrap;",
+    "overflow-wrap: anywhere;",
+    "hyphens: none;",
+  ])
+    expect(both).toContain(line);
+  expect(rule(src("features/write/write.css"), ".editor .cm.cm--edit .cm-content")).toContain("padding: 0;");
 });

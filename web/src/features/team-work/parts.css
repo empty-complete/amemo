@@ -59,7 +59,7 @@
 .note--superseded .title {
   color: var(--muted);
 }
-.note--superseded .prose {
+.note--superseded :is(.prose, .cm--edit .cm-content) {
   color: var(--ink-2);
 }
 .tw-chain {

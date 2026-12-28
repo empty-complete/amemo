@@ -873,6 +873,8 @@
     "body_required": "This kind needs text",
     "no_body": "No text: this record is properties only.",
     "save": "Save",
+    "done": "Done",
+    "finish": "Done, {{mod}}E",
     "cancel": "Cancel",
     "keys": "{{mod}}Enter save · {{mod}}\\ source · Esc leave",
     "source_bad": "The header does not parse: {{error}}",
@@ -905,6 +907,7 @@
     "t_table": "Table",
     "t_hr": "Divider",
     "k_save": "save",
+    "k_done": "done",
     "k_source": "source",
     "k_leave": "leave",
     "new_where": "Where the new note goes"

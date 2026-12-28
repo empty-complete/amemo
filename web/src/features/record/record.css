@@ -30,6 +30,34 @@
   max-width: var(--text-width);
   margin-inline: auto;
 }
+/* Пока другая сторона измеряется на своём месте, виден последний неподвижный кадр. */
+.note[data-turn] > :not(.note__bar),
+.note--still > .note__bar {
+  visibility: hidden;
+}
+.recpage > .note--still {
+  position: fixed;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+/* У копии нет даже перехода прозрачности из режима «fade». */
+:root .recpage > .note--still,
+:root .recpage > .note--still *,
+:root .recpage > .note--still *::before,
+:root .recpage > .note--still *::after {
+  transition: none !important;
+  animation: none !important;
+}
+.note[data-turn] ::details-content,
+.note[data-turn] summary {
+  transition: none;
+}
+.recpage > .note[data-tail]::after {
+  content: "";
+  display: block;
+  height: var(--turn-tail);
+}
 .note__bar {
   display: flex;
   align-items: center;
@@ -147,6 +175,13 @@ h1.title {
 .prop:has(.gist) .k {
   min-height: 32px;
 }
+.recpage h1.title {
+  font-weight: 600;
+  hyphens: none;
+}
+.recpage :is(h1.title, .gist) {
+  text-wrap: wrap;
+}
 .gist {
   padding-block: var(--s-2xs);
   line-height: 1.5;
@@ -216,12 +251,25 @@ a.pill:hover {
   letter-spacing: -0.01em;
 }
 /* the text of a record. The editor shows the same text with the same measures: features/write/write.css, .cm--edit */
-.prose {
-  max-width: var(--text-width);
+.prose,
+.cm--edit {
+  --text-gap: 14px;
+  --text-section: 28px;
+  --text-after-head: 6px;
+  --text-part: 20px;
+  --text-after-sub: 4px;
+}
+.prose,
+.cm.cm--edit .cm-content {
   font-size: var(--t-text);
   line-height: var(--t-text-line);
+  text-wrap: wrap;
   overflow-wrap: anywhere;
+  word-break: normal;
   hyphens: none;
+}
+.prose {
+  max-width: var(--text-width);
 }
 /* Template.ui.style applies to the text, including both parts of a deviation. */
 .prose[data-font="mono"],
@@ -236,15 +284,15 @@ a.pill:hover {
   --text-width: var(--text-wide);
 }
 .prose :is(p, ul, ol, blockquote) {
-  margin: 0 0 14px;
+  margin: 0 0 var(--text-gap);
 }
 .prose h2 {
-  margin: 28px 0 6px;
+  margin: var(--text-section) 0 var(--text-after-head);
   font-size: inherit;
   font-weight: 600;
 }
 .prose h3 {
-  margin: 20px 0 4px;
+  margin: var(--text-part) 0 var(--text-after-sub);
   color: var(--ink-2);
   font-size: var(--t-label);
   font-weight: 600;
@@ -338,7 +386,7 @@ a.pill:hover {
 }
 .callout {
   overflow: hidden;
-  margin: 0 0 14px;
+  margin: 0 0 var(--text-gap);
   border-radius: 8px;
   color: var(--foreground);
 }
@@ -423,7 +471,7 @@ summary.callout__head::after {
 /* a wide table and a long line of code scroll in their own box, the page never sideways */
 .prose__table {
   overflow-x: auto;
-  margin: 6px 0 20px;
+  margin: var(--text-after-head) 0 var(--text-part);
 }
 .prose table {
   border-collapse: collapse;
@@ -451,7 +499,7 @@ summary.callout__head::after {
 }
 .prose pre {
   overflow-x: auto;
-  margin: 6px 0 20px;
+  margin: var(--text-after-head) 0 var(--text-part);
   padding: 12px 16px;
   border-radius: 8px;
   background: var(--surface-secondary);
@@ -465,18 +513,18 @@ summary.callout__head::after {
   font-size: inherit;
 }
 .prose hr {
-  margin: 28px 0;
+  margin: var(--text-section) 0;
   border: 0;
   border-top: 1px solid var(--separator);
 }
 .prose img {
-  margin: 6px 0 20px;
+  margin: var(--text-after-head) 0 var(--text-part);
   border-radius: 8px;
 }
 /* a picture by its address (Pictures.tsx): a row that waits for a press, then the picture; its words stand under it */
 .pic[data-state] {
   display: block;
-  margin: 6px 0 20px;
+  margin: var(--text-after-head) 0 var(--text-part);
   font-weight: 400;
 }
 .pic[data-state] > .pic__words {
@@ -486,6 +534,11 @@ summary.callout__head::after {
   font-size: var(--t-label);
   line-height: 1.25rem;
   overflow-wrap: anywhere;
+}
+/* A picture drawn on the other face already has a measured height, even before its portal opens. */
+.pic[style]:not([data-state]) {
+  display: block;
+  min-height: var(--held-picture);
 }
 /* without words the text gives the address: the row has it already, a picture needs none */
 .pic[data-words=""]:is([data-state="ask"], [data-state="here"]) > .pic__words {
@@ -553,7 +606,7 @@ summary.callout__head::after {
   }
 }
 .prose .katex-display {
-  margin: 6px 0 20px;
+  margin: var(--text-after-head) 0 var(--text-part);
   overflow: auto hidden;
 }
 .prose a {
@@ -567,6 +620,13 @@ summary.callout__head::after {
   color: var(--foreground);
   text-decoration-color: var(--fam-object);
   text-decoration-thickness: 1.5px;
+}
+/* A stand-alone picture has one pair of margins, including when it stands alone in an editor block. */
+.prose p:where(:has(> :is(.pic, img):only-child)) {
+  margin: var(--text-after-head) 0 var(--text-part);
+}
+.prose p > :is(.pic, img):only-child {
+  margin: 0;
 }
 /* the first and the last thing of a text, of a quote and of an item stand on its edge */
 .prose > :first-child {

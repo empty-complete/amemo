@@ -9,8 +9,9 @@ import { pickText } from "../../ui/lang";
 import { useHeld } from "../../ui/motion/useHeld";
 import { MOD } from "../../ui/platform";
 import { RegionState } from "../../ui/RegionState";
-import { ownDescription, wholePieces } from "../../ui/textOf";
+import { ownDescription, wholePieces, wholeText } from "../../ui/textOf";
 import { Window, WindowFoot } from "../../ui/Window";
+import { afterTurn, sourceOpened } from "../record/turn";
 import { crossRef, PublishOffer } from "../team/PublishOffer";
 import { useAllowedKinds, useKindsOf } from "../team-work/allowed";
 import { AsideText } from "../team-work/RecordParts";
@@ -491,6 +492,7 @@ export function RecordEditor(p: RecordEditorProps) {
     inSource.current = { text, made: text };
     setSourceText(text);
     setSourceErr(null);
+    if (root.current) sourceOpened(root.current);
     setSource(true);
   };
   const typeSource = (text: string) => {
@@ -786,11 +788,14 @@ export function RecordEditor(p: RecordEditorProps) {
   // «Исправить»: straight to what the service did not take
   const faulty = p.session && templates.data ? issues : null;
   useEffect(() => {
-    if (!faulty) return;
-    const fields = ["input", "textarea", "button"].map((x) => `[data-invalid] ${x}`);
-    const at = root.current?.querySelector<HTMLElement>(['[aria-invalid="true"]', ...fields].join());
-    if (at) at.focus();
-    else if (faulty.body) editor.current?.focus();
+    const form = root.current;
+    if (!faulty || !form) return;
+    return afterTurn(form, () => {
+      const fields = ["input", "textarea", "button"].map((x) => `[data-invalid] ${x}`);
+      const at = form.querySelector<HTMLElement>(['[aria-invalid="true"]', ...fields].join());
+      if (at) at.focus();
+      else if (faulty.body) editor.current?.focus();
+    });
   }, [faulty]);
 
   useEffect(() => {
@@ -944,6 +949,9 @@ export function RecordEditor(p: RecordEditorProps) {
                     ref={editor}
                     value={d.body}
                     textStyle={tpl?.style}
+                    record={
+                      p.session && p.recordId ? { id: p.recordId, text: wholeText(p.base, lang) } : undefined
+                    }
                     onSelection={p.onBodySelection}
                     onReady={ready}
                     onChange={(v) =>
@@ -1022,7 +1030,7 @@ export function RecordEditor(p: RecordEditorProps) {
         {/* a shared text that is over here cannot be written: the bar above saves it as an own version */}
         {!over && (
           <Button className="pillbtn" onPress={press} isDisabled={busy || idle()}>
-            {t("edit.save")}
+            {t(asks ? "edit.save" : "edit.done")}
           </Button>
         )}
         {asks && (
@@ -1033,7 +1041,7 @@ export function RecordEditor(p: RecordEditorProps) {
         <span className="editor__keys">
           {!over && (
             <>
-              <kbd>{MOD}Enter</kbd> {t("edit.k_save")}{" "}
+              <kbd>{MOD}Enter</kbd> {t(asks ? "edit.k_save" : "edit.k_done")}{" "}
             </>
           )}
           <kbd>

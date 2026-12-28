@@ -75,7 +75,7 @@ test("правка своей записи: заголовок → новая р
   await page.goto(`./atom/${N1}`);
   await page.getByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }).click();
   await page.getByRole("textbox", { name: "Заголовок" }).fill("Проверить мачту после бури");
-  await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
+  await page.getByRole("main").getByRole("button", { name: "Готово", exact: true }).click();
   await page.waitForTimeout(WINDOW);
   await expect(page.getByRole("heading", { level: 1, name: "Проверить мачту после бури" })).toBeVisible();
   await expect(page.getByText("версия 2")).toBeVisible();
@@ -88,7 +88,7 @@ test("the pencil ends the edit: the typed text is there at once, and in the reco
   const pencil = page.getByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ });
   await pencil.click();
   await page.getByRole("textbox", { name: "Заголовок" }).fill("Проверить мачту после бури");
-  await pencil.click();
+  await page.getByRole("button", { name: /^Готово, (⌘|Ctrl\+)E$/ }).click();
   const title = page.getByRole("heading", { level: 1, name: "Проверить мачту после бури" });
   await expect(title).toBeVisible();
   await expect(page.getByText("Сохранено", { exact: true })).toBeVisible();
@@ -106,7 +106,7 @@ for (const ended of [false, true])
     const pencil = page.getByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ });
     await pencil.click();
     await page.getByRole("textbox", { name: "Заголовок" }).fill("Проверить мачту после бури");
-    if (ended) await pencil.click();
+    if (ended) await page.getByRole("button", { name: /^Готово,/ }).click();
     await page.reload();
     await expect(page.getByRole("heading", { level: 1, name: "Проверить мачту после бури" })).toBeVisible();
     // one version, though the packet may have gone twice: as the window went, and at the start
@@ -134,14 +134,14 @@ test("правка: «Суть» — строка свойств; правая �
   await expect(body).toHaveText("**проверить растяжки**");
   // панели кнопок нет, как в Obsidian: оформление — меню по правой кнопке и клавиши
   await expect(page.getByRole("toolbar", { name: "Оформление" })).toHaveCount(0);
-  await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
+  await page.getByRole("main").getByRole("button", { name: "Готово", exact: true }).click();
   await page.waitForTimeout(WINDOW);
   const props = page.getByRole("definition").filter({ hasText: "Растяжки проверять" });
   await expect(props).toBeVisible();
   await expect(page.locator(".prose strong", { hasText: "проверить растяжки" })).toBeVisible();
 });
 
-const LONG = "«Записать» is in view over a long text and covers none of it (spec-27 live-7)";
+const LONG = "The editor foot is in view over a long text and covers none of it (spec-27 live-7)";
 for (const place of [`atom/${N1}`, "new"])
   test(`${LONG}: ${place}`, async ({ page, isMobile }) => {
     if (isMobile) await page.setViewportSize({ width: 360, height: 740 });
@@ -151,7 +151,7 @@ for (const place of [`atom/${N1}`, "new"])
     const body = page.getByRole("textbox", { name: "Текст записи" });
     await setEditorText(body, Array.from({ length: 80 }, (_, i) => `строка ${i + 1}`).join("\n"));
     const foot = page.locator(".editor__foot--stick");
-    const save = foot.getByRole("button", { name: "Записать" });
+    const save = foot.getByRole("button", { name: place === "new" ? "Записать" : "Готово" });
     // the cursor stands at the end of the text, and its line above the foot
     const last = body.getByText("строка 80", { exact: true });
     const clear = async () => {
@@ -192,7 +192,7 @@ test("версии: значок открывает экран, точка по�
   await page.goto(`./atom/${N1}`);
   await page.getByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }).click();
   await page.getByRole("textbox", { name: "Заголовок" }).fill("Проверить мачту после бури");
-  await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
+  await page.getByRole("main").getByRole("button", { name: "Готово", exact: true }).click();
   await page.waitForTimeout(WINDOW);
   await expect(page.getByRole("heading", { level: 1, name: "Проверить мачту после бури" })).toBeVisible();
   await page
@@ -225,7 +225,7 @@ test("правка записи модели: новая ревизия, ста�
   await page.getByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }).click();
   await expect(page.getByText(/статус не изменится/)).toBeVisible();
   await page.getByRole("textbox", { name: "Заголовок" }).fill("Погрешность влажности: ±2 %");
-  await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
+  await page.getByRole("main").getByRole("button", { name: "Готово", exact: true }).click();
   await page.waitForTimeout(WINDOW);
   await expect(page.getByRole("heading", { level: 1, name: "Погрешность влажности: ±2 %" })).toBeVisible();
   await expect(status).toBeVisible();

@@ -767,8 +767,8 @@ When a member opens the editor of a record of the cloud crystal (the pencil), th
 record at once, readers too; «Анна, Борис правят» for several. Only the pencil is told, never reading: opening a
 record sends nothing. The pencil sends the id of the record and nothing of its text. It never locks the record:
 anyone may edit beside, and «Своя версия» makes an own record of it in one press. When another saves while the
-editor is open, the editor stays: «Запись изменилась: Анна» · «Объединить». A press writes and sends: «Записать»,
-Ctrl+Enter, the pencil once more or Ctrl+E. It joins the two changes by itself, and only a place both changed is shown
+editor is open, the editor stays: «Запись изменилась: Анна» · «Объединить». A press writes and sends: «Готово» (Done),
+Ctrl+Enter or Ctrl+E. It joins the two changes by itself, and only a place both changed is shown
 first, to choose; «Отменить» is there for 8 s. Esc, a link or another page send nothing: the typed text stays in this
 browser and on the page of its record, with «Видно только вам» · «Отправить». So does a text whose window was closed.
 The pencil needs no connection: what was sent without one says «Ждёт связи» and goes by itself once the server is
@@ -810,7 +810,7 @@ stream. A text with a `<private>` mark is refused before the room keeps or sends
 
 In the app, «Вместе» stands on a record of a cloud crystal whose server announced `together`, while another person edits
 it: in the open editor, and beside «Анна правит» in reading, where it opens the editor and asks. The other one sees the
-question next to «Записать»; several people are answered at once. After 20 seconds without an answer «Вместе» can be
+question next to «Готово». Several people are answered at once. After 20 seconds without an answer «Вместе» can be
 pressed again, and a late yes still opens the text; after a no there is no «Вместе» for 10 minutes. A person's own other
 computer is only named («Вы на другом компьютере: …»); it cannot be asked yet. Nothing of the text leaves the computer
 before both said «Вместе». The editor then shows the others' cursors with their names; Ctrl+Z undoes only one's own

@@ -6,10 +6,15 @@ import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { syntaxHighlighting } from "@codemirror/language";
 import { Compartment, EditorSelection, EditorState, type Extension } from "@codemirror/state";
 import { EditorView, keymap, placeholder as ph } from "@codemirror/view";
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, lazy, Suspense, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { pictureAddresses } from "../record/markdownRenderer";
+import { editorReady, readingRows } from "../record/turn";
 import { markdownStyle } from "../text/markdownStyle";
 import { type TextStyle, textAttributes } from "../text/textStyle";
+import { blockPreview, paragraphEnd } from "./blockPreview";
 import { livePreview } from "./livePreview";
+
+const Pictures = lazy(() => import("../record/Pictures").then((m) => ({ default: m.Pictures })));
 
 export interface BodyEditorApi {
   wrap: (before: string, after?: string) => void;
@@ -142,6 +147,8 @@ const BodyEditor = forwardRef<
   {
     value: string;
     textStyle?: TextStyle;
+    /** Только у уже записанного текста есть вторая сторона — чтение. */
+    record?: { id: string; text: string };
     onChange: (v: string) => void;
     label: string;
     placeholder: string;
@@ -166,6 +173,7 @@ const BodyEditor = forwardRef<
 >(function BodyEditor(p, ref) {
   const box = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
+  const [spots, setSpots] = useState<HTMLElement[]>([]);
   const [hint] = useState(() => new Compartment());
   const live = useRef(p);
   live.current = p;
@@ -220,6 +228,7 @@ const BodyEditor = forwardRef<
           markdown({ base: markdownLanguage }),
           syntaxHighlighting(markdownStyle),
           p.live ? livePreview : [],
+          p.record ? blockPreview(readingRows(box.current)) : [],
           hint.of(ph(p.placeholder)),
           autocompletion({ override: [source], icons: false }),
           keymap.of([
@@ -257,9 +266,25 @@ const BodyEditor = forwardRef<
       }),
     });
     view.current = v;
+    // Введённый адрес до завершения правки остаётся здесь. За уже записанные картинки отвечает Pictures.
+    const known = new Set(pictureAddresses(p.record?.text ?? ""));
+    const pictures = () => {
+      const found = [...v.contentDOM.querySelectorAll<HTMLElement>(".pic")];
+      const next = found.filter((spot) => known.has(spot.dataset.src ?? ""));
+      setSpots((was) => (was.length === next.length && was.every((x, i) => x === next[i]) ? was : next));
+    };
+    const seen = new MutationObserver(pictures);
+    if (known.size) {
+      seen.observe(v.contentDOM, { childList: true, subtree: true });
+      pictures();
+    }
+    const first = p.shared ? undefined : (line: number) => paragraphEnd(v, line);
+    const leave = p.record ? editorReady(v, first) : undefined;
     if (landed?.focused) v.focus();
     live.current.onReady?.();
     return () => {
+      leave?.();
+      seen.disconnect();
       view.current = null;
       v.destroy();
     };
@@ -318,7 +343,15 @@ const BodyEditor = forwardRef<
     },
   }));
 
-  return <div ref={box} className="cm cm--edit" {...textAttributes(p.textStyle)} />;
+  return (
+    <div ref={box} className="cm cm--edit" {...textAttributes(p.textStyle)}>
+      {p.record && spots.length > 0 && (
+        <Suspense fallback={null}>
+          <Pictures spots={spots} place={{ id: p.record.id, own: true }} />
+        </Suspense>
+      )}
+    </div>
+  );
 });
 
 export default BodyEditor;

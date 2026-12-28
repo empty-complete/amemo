@@ -5,6 +5,7 @@ import { renderedRange } from "../chat/context";
 import { type TextStyle, textAttributes } from "../text/textStyle";
 import { renderMarkdown } from "./markdown";
 import type { PicturePlace } from "./Pictures";
+import { readingReady } from "./turn";
 import { reachWide } from "./wide";
 
 const Pictures = lazy(() => import("./Pictures").then((m) => ({ default: m.Pictures })));
@@ -19,12 +20,14 @@ export type WikiTarget =
 export function Body({
   text,
   textStyle,
+  firstLine,
   target,
   onSelection,
   pictures,
 }: {
   text: string;
   textStyle?: TextStyle;
+  firstLine?: number;
   target: (to: string) => WikiTarget;
   onSelection?: (value: ReturnType<typeof renderedRange>, ambiguous: string) => void;
   pictures?: PicturePlace;
@@ -40,18 +43,23 @@ export function Body({
   useEffect(() => {
     let live = true;
     let end = () => {};
-    renderMarkdown(text, (to) => router.buildLocation(target(to) as never).href).then((frag) => {
-      if (!live || !ref.current) return;
-      const found = [...frag.querySelectorAll<HTMLElement>(".pic")];
-      ref.current.replaceChildren(frag);
-      setSpots((was) => (found.length || was.length ? found : was));
-      end = reachWide(ref.current);
-    });
+    const resolve = (to: string) => router.buildLocation(target(to) as never).href;
+    renderMarkdown(text, resolve, true, firstLine)
+      .catch(() => null)
+      .then((frag) => {
+        if (!live || !ref.current) return;
+        const found = frag ? [...frag.querySelectorAll<HTMLElement>(".pic")] : [];
+        // Если разметку не удалось загрузить, виден сам текст, как набран.
+        ref.current.replaceChildren(frag ?? text);
+        setSpots((was) => (found.length || was.length ? found : was));
+        end = reachWide(ref.current);
+        readingReady(ref.current);
+      });
     return () => {
       live = false;
       end();
     };
-  }, [text, router, target, i18n.language]);
+  }, [text, router, target, firstLine, i18n.language]);
 
   useEffect(() => {
     if (!onSelection) return;
@@ -75,7 +83,7 @@ export function Body({
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: клик ловится делегированием от настоящих ссылок <a> внутри тела
     // biome-ignore lint/a11y/useKeyWithClickEvents: ссылки внутри — обычные <a href>, клавиатура работает по ним
-    <div ref={ref} className="prose" {...textAttributes(textStyle)} onClick={onClick}>
+    <div ref={ref} className="prose" data-body={firstLine} {...textAttributes(textStyle)} onClick={onClick}>
       {pictures && spots.length > 0 && (
         <Suspense fallback={null}>
           <Pictures spots={spots} place={pictures} />

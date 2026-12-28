@@ -117,7 +117,7 @@ test("своя заметка правится: заголовок → нова�
   const title = await screen.findByRole("textbox", { name: "Заголовок" });
   await user.clear(title);
   await user.type(title, "Проверить мачту после бури");
-  await user.click(screen.getByRole("button", { name: "Записать" }));
+  await user.click(screen.getByRole("button", { name: "Готово" }));
   await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
   expect(
     await screen.findByRole("heading", { level: 1, name: "Проверить мачту после бури" }),
@@ -157,7 +157,7 @@ test("a #tag written in the body joins the tags in the pool's spelling; # comple
       userEvent: "input.type",
     }),
   );
-  await user.click(screen.getByRole("button", { name: "Записать" }));
+  await user.click(screen.getByRole("button", { name: "Готово" }));
   await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]?.proposals[0]?.payload.tags).toEqual(expect.arrayContaining(["Обход", "квартал-4"]));
@@ -170,7 +170,7 @@ test("пустой заголовок — строка говорит, чего 
   await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
   await user.click(await screen.findByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }));
   await user.clear(await screen.findByRole("textbox", { name: "Заголовок" }));
-  await user.click(screen.getByRole("button", { name: "Записать" }));
+  await user.click(screen.getByRole("button", { name: "Готово" }));
   await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
   expect(await screen.findByText("Не сохранилось: нет названия")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Исправить" }));
@@ -221,7 +221,7 @@ test.each([
     await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
     await user.click(await screen.findByRole("button", { name: i18n.t("edit.edit") }));
     await user.type(await screen.findByRole("textbox", { name: i18n.t("edit.title") }), " 2");
-    await user.click(await screen.findByRole("button", { name: i18n.t("edit.save") }));
+    await user.click(await screen.findByRole("button", { name: i18n.t("edit.done") }));
     await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
     await user.click(await screen.findByRole("button", { name: i18n.t("session.fix") }));
     await screen.findByRole("textbox", { name: i18n.t("edit.title") });
@@ -588,7 +588,7 @@ test("a restored draft of a record links to its linked record even when the link
     await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
     await user.click(await screen.findByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }));
     await screen.findByRole("textbox", { name: "Текст записи" });
-    await user.click(screen.getByRole("button", { name: "Записать" }));
+    await user.click(screen.getByRole("button", { name: "Готово" }));
     expect(answered).toBe(false);
     await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 3500));
     await waitFor(() => expect(sent).toHaveLength(1));

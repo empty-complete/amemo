@@ -422,7 +422,7 @@ test("a save refused for a stale revision shows the draft against the saved reco
   const title = await screen.findByRole("textbox", { name: "Заголовок" });
   await user.clear(title);
   await user.type(title, "Крепление мачты после ливня");
-  await user.click(screen.getByRole("button", { name: "Записать" }));
+  await user.click(screen.getByRole("button", { name: "Готово" }));
   flushAll();
   // the editor opens again on the refusal; the record is read again only after that, and the conflict still shows
   const conflict = await screen.findByRole("region", { name: "Сверьте черновик с записью" });
@@ -448,7 +448,7 @@ const PLACE = {
   both_allowed: true,
 };
 
-/** The title is changed in the open editor, another writes revision 2 with a new body, «Записать» is pressed.
+/** The title is changed in the open editor, another writes revision 2 with a new body, «Готово» is pressed.
  * places, head: what the preview of the merge answers; theirs: what else the other one changed. */
 async function saveBesideAnother({
   places = [],
@@ -509,14 +509,14 @@ async function saveBesideAnother({
   await user.clear(title);
   await user.type(title, PLACE.mine);
   seen.moved = true;
-  await user.click(screen.getByRole("button", { name: "Записать" }));
+  await user.click(screen.getByRole("button", { name: "Готово" }));
   await waitFor(() => expect(screen.queryByRole("textbox", { name: "Заголовок" })).toBeNull());
   flushAll(); // past the time to undo
   return seen;
 }
 const CONFLICT = { name: "Сверьте черновик с записью" };
 
-test("«Записать» beside another's save joins what does not clash in the same press (spec-27 live-5)", async () => {
+test("«Готово» joins changes that do not clash in the same press (spec-27 live-5)", async () => {
   const seen = await saveBesideAnother();
   await waitFor(() => expect(seen.sent).toHaveLength(1));
   expect(seen.previews).toEqual([
@@ -533,21 +533,21 @@ test("«Записать» beside another's save joins what does not clash in th
   expect(screen.queryByRole("region", CONFLICT)).toBeNull();
 });
 
-test("«Записать» beside another's save: a disputed place is shown and nothing is sent (spec-27 live-5)", async () => {
+test("«Готово» shows a disputed place without sending anything (spec-27 live-5)", async () => {
   const seen = await saveBesideAnother({ places: [PLACE] });
   const conflict = await screen.findByRole("region", CONFLICT);
   expect(within(conflict).getAllByText(/ливня/, { selector: "ins" }).length).toBeGreaterThan(0);
   expect(seen.sent).toEqual([]);
 });
 
-test("«Записать» while the record moves once more: the check of the revision decides (spec-27 live-5)", async () => {
+test("«Готово» checks the revision when the record moves again (spec-27 live-5)", async () => {
   const seen = await saveBesideAnother({ head: REV3 });
   await waitFor(() => expect(seen.sent).toHaveLength(1));
   expect(seen.sent[0]).toMatchObject({ base_revision: 1 }); // refused as stale: nothing is written over
   expect(await screen.findByRole("region", CONFLICT)).toBeInTheDocument();
 });
 
-test("«Записать» after another hid the record: that part is not joined, so nothing goes over it (spec-27 live-5)", async () => {
+test("«Готово» after another hid the record does not overwrite that part (spec-27 live-5)", async () => {
   const seen = await saveBesideAnother({ theirs: { scope: { visibility: "private" } } });
   await waitFor(() => expect(seen.sent).toHaveLength(1));
   expect(seen.sent[0]).toMatchObject({ base_revision: 1 });
@@ -607,14 +607,14 @@ async function editTwice(second: string) {
     await user.type(title, text);
   };
   await write("Крепление мачты с опечаткай");
-  await user.click(screen.getByRole("button", { name: "Записать" }));
+  await user.click(screen.getByRole("button", { name: "Готово" }));
   await waitFor(() => expect(screen.queryByRole("textbox", { name: "Заголовок" })).toBeNull());
   expect(seen.sent).toEqual([]);
   flushAll(); // past the time to undo
   await waitFor(() => expect(seen.sent).toHaveLength(1));
   await write(second);
   expect(seen.sent).toHaveLength(1);
-  return { ...seen, press: () => user.click(screen.getByRole("button", { name: "Записать" })) };
+  return { ...seen, press: () => user.click(screen.getByRole("button", { name: "Готово" })) };
 }
 
 test("a second edit begun from one's own save goes over it, joined with nothing (read-20 live-0)", async () => {
@@ -649,12 +649,12 @@ test("the pencil after a refused save opens the refused text, and what is typed 
     http.post("/api/v1/submit", () => problem(500, "the service is ill")),
   );
   await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
-  const pencil = () => screen.getByRole("button", { name: /^Править,/ });
+  const pencil = () => screen.getByRole("button", { name: /^(Править|Готово),/ });
   const title = () => screen.findByRole("textbox", { name: "Заголовок" });
   await user.click(await screen.findByRole("button", { name: /^Править,/ }));
   await user.clear(await title());
   await user.type(await title(), "Крепление мачты");
-  await user.click(screen.getByRole("button", { name: "Записать" }));
+  await user.click(screen.getByRole("button", { name: "Готово" }));
   await waitFor(() => expect(screen.queryByRole("textbox", { name: "Заголовок" })).toBeNull());
   flushAll();
   await screen.findByText(/^Не сохранилось/);
@@ -677,8 +677,8 @@ async function typeTitle(text: string, user = userEvent.setup()) {
   return {
     user,
     title,
-    pencil: () => user.click(screen.getByRole("button", { name: /^Править,/ })),
-    write: () => user.click(screen.getByRole("button", { name: "Записать" })),
+    pencil: () => user.click(screen.getByRole("button", { name: /^(Править|Готово),/ })),
+    write: () => user.click(screen.getByRole("button", { name: "Готово" })),
   };
 }
 const noEditor = () => expect(screen.queryByRole("textbox", { name: "Заголовок" })).toBeNull();
@@ -880,7 +880,7 @@ test("words in description are the text of the record, and a save puts them into
   expect(screen.queryByText("Суть")).toBeNull(); // the same words under another name
   await user.click(screen.getByRole("button", { name: /^Править,/ }));
   await user.type(await screen.findByRole("textbox", { name: "Заголовок" }), " М-2");
-  await user.click(screen.getByRole("button", { name: "Записать" }));
+  await user.click(screen.getByRole("button", { name: "Готово" }));
   await waitFor(noEditor);
   flushAll();
   await waitFor(() => expect(sent).toHaveLength(1));
@@ -917,7 +917,7 @@ test("the chat is offered both texts of a record, each from the field it stands 
 const DRAFT = draftKey("edit", N1);
 const COMPARED = { name: "Сверьте черновик с записью" };
 
-/** The window was closed after «Записать»: the draft of revision 1 is still in the browser, and the record is of
+/** The window was closed after «Готово»: the draft of revision 1 is still in the browser, and the record is of
  * revision 2 with the text sent, the title as its summary and the #tag of the text. The pencil is pressed. */
 async function leftBehind(changed: Partial<Draft> = {}) {
   const was = views[N1].payload;

@@ -2,7 +2,7 @@
 // every moment it lies in this browser or in the record (watchWords).
 import { EditorView } from "@codemirror/view";
 import { useLocation } from "@tanstack/react-router";
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { onTestFinished, vi } from "vitest";
@@ -34,12 +34,13 @@ import { asideOf, type Session, touch } from "../write/session";
 import { sourceOf } from "../write/source";
 import { flushAll, landing, resetQueue, say } from "../write/submitQueue";
 import { UndoToasts } from "../write/UndoToast";
+import * as markdown from "./markdown";
 import { RecordPage } from "./RecordPage";
 
 const KEY = draftKey("edit", N1);
 const OLD = "Проверить крепление мачты после ветра";
 const TYPED = "Крепление мачты";
-const PENCIL = { name: /^Править,/ };
+const PENCIL = { name: /^(Править|Готово),/ };
 
 // an editor left with a text in it sends it: nothing of it goes into the next test
 afterEach(async () => {
@@ -314,7 +315,88 @@ test("where others see the crystal Esc keeps the text here, and a press sends it
   await waitFor(() => expect(seen.sent).toHaveLength(1));
 });
 
+test("nested callouts in a single block keep their separate folds in the editor", async () => {
+  const text = "> [!note]+ Утро\n>\n> > [!tip]- Тропа\n> > К реке";
+  typedService({}, [{ ...views[N1].payload, body: { ru: text } }]);
+  await openPage();
+  const edit = await pencil();
+  const body = (await screen.findByText("Утро")).closest(".prose");
+  if (!body) throw new Error("Missing reading text");
+  Object.defineProperty(body, "clientWidth", { value: 390 });
+  const [outer, inner] = body.querySelectorAll("details");
+  if (!outer || !inner) throw new Error("Missing callouts");
+  inner.open = true;
+  outer.open = false;
+  fireEvent.click(edit);
+  const editor = await screen.findByRole("textbox", { name: "Текст записи" });
+  const folds = () => [...editor.querySelectorAll("details")].map((el) => el.open);
+  await waitFor(() => expect(folds()).toEqual([false, true]));
+});
+
+test("Done keeps both callout signs when the first callout holds the caret", async () => {
+  const text = "> [!note]+ Утро\n> Тропа\n\n> [!note]- День\n> Река";
+  typedService({}, [{ ...views[N1].payload, body: { ru: text } }]);
+  const { user } = await openPage();
+  await user.click(await pencil());
+  const body = await screen.findByRole("textbox", { name: "Текст записи" });
+  Object.defineProperty(body, "clientWidth", { value: 390 });
+  const view = EditorView.findFromDOM(body);
+  if (!view) throw new Error("Missing editor");
+  const selection = { anchor: text.indexOf("Утро") };
+  act(() => view.dispatch({ selection, userEvent: "select.pointer" }));
+  expect(body.querySelectorAll("details")).toHaveLength(1);
+  expect(body.querySelector("details")).toHaveTextContent("День");
+  await user.click(await pencil());
+  const folds = () => [...document.querySelectorAll<HTMLDetailsElement>(".note > .prose details")];
+  await waitFor(() => expect(folds().map((el) => el.open)).toEqual([true, false]));
+});
+
 const source = () => screen.findByRole("textbox", { name: "Исходник записи" });
+
+test("Done releases the note and shows the typed words if Markdown fails", async () => {
+  const text = "Тропа **к реке**";
+  typedService({}, [{ ...views[N1].payload, body: { ru: text } }]);
+  const { user } = await openPage();
+  await user.click(await pencil());
+  const body = await screen.findByRole("textbox", { name: "Текст записи" });
+  Object.defineProperty(body, "clientWidth", { value: 390 });
+  let reject!: (error: Error) => void;
+  const pending = new Promise<DocumentFragment>((_, fail) => {
+    reject = fail;
+  });
+  const render = vi.spyOn(markdown, "renderMarkdown").mockReturnValue(pending);
+  onTestFinished(() => render.mockRestore());
+  await user.click(await pencil());
+  expect(document.querySelector(".note--still")).not.toBeNull();
+  expect(document.querySelector(".note[data-turn]")).not.toBeNull();
+  await act(async () => reject(new Error("offline")));
+  expect(document.querySelector(".note--still")).toBeNull();
+  expect(document.querySelector(".note[data-turn]")).toBeNull();
+  expect(document.querySelector(".note > .prose")).toHaveTextContent(text);
+});
+
+test("Ctrl+\\ opens source even while the note waits for the editor", async () => {
+  typedService();
+  await openPage();
+  await pencil();
+  const body = (await screen.findByText("верхний и средний")).closest(".prose");
+  if (!body) throw new Error("Missing reading text");
+  Object.defineProperty(body, "clientWidth", { value: 390 });
+  const frames = vi.spyOn(window, "requestAnimationFrame").mockReturnValue(0);
+  try {
+    fireEvent.keyDown(window, { ctrlKey: true, code: "KeyE" });
+    await waitFor(() => expect(document.querySelector(".note[data-turn] .bodyedit")).not.toBeNull());
+    await act(async () => {});
+    expect(document.querySelector(".note--still")).not.toBeNull();
+    fireEvent.keyDown(window, { ctrlKey: true, code: "Backslash" });
+    expect(document.querySelector(".note--still")).toBeNull();
+    expect(document.querySelector(".note[data-turn]")).toBeNull();
+  } finally {
+    frames.mockRestore();
+  }
+  expect(await source()).toHaveTextContent(OLD);
+});
+
 /** One part of the source of the open editor is replaced: by the person, as by typing. */
 async function retype(was: string, now: string) {
   const view = EditorView.findFromDOM(await source());

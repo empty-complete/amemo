@@ -1,9 +1,14 @@
 // One text for two people in the browser (spec «Сейчас», «Общий текст», «Черновик и разрывы»): SharedTexts over a
 // fake room that takes documents and passes changes on as the server does. Every letter goes in once, an erased one
 // never comes back, after a break, a restart of the server or a closed tab; Ctrl+Z undoes only own changes.
+import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { EditorState } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
 import { afterEach, describe, expect, it } from "vitest";
+import { encodeAwarenessUpdate } from "y-protocols/awareness";
 import * as Y from "yjs";
+import { blockPreview, sharedSource } from "../write/blockPreview";
+import { livePreview } from "../write/livePreview";
 import { addedIds, endOf, type SharedOptions, SharedText } from "./collab";
 import type { Kept } from "./kept";
 import samples from "./liveSamples.json";
@@ -619,6 +624,46 @@ describe("two tabs, a lost right, a bad cursor (read-15)", () => {
     await a.enter();
     expect(room.inside.has(a)).toBe(false);
     expect(a.text.toString()).toBe("строка");
+  });
+
+  it("a shared list stays open for either cursor and a selection across blocks", async () => {
+    const doc = "Начало\n\n- Роща\n- Берег\n\n**Пристань**";
+    const { a, b } = await two(doc);
+    const view = new EditorView({
+      parent: document.body,
+      doc,
+      extensions: [a.extension(), markdown({ base: markdownLanguage }), livePreview, blockPreview()],
+    });
+    const peer = (from: number, to = from) => {
+      const anchor = Y.createRelativePositionFromTypeIndex(b.text, from);
+      const head = Y.createRelativePositionFromTypeIndex(b.text, to);
+      b.awareness.setLocalStateField("cursor", { anchor, head });
+      const state = b64(encodeAwarenessUpdate(b.awareness, [b.doc.clientID]));
+      a.receive("room.aware", { room: a.o.room, state });
+    };
+    const list = () => view.contentDOM.querySelector(".cm-block ul");
+    const start = doc.indexOf("Роща");
+    try {
+      expect(list()).not.toBeNull();
+      peer(start);
+      expect(list()).toBeNull();
+      expect(view.contentDOM.querySelector(".cm-ySelectionCaret")).toHaveTextContent("Анна");
+      expect(view.contentDOM).toHaveTextContent("- Берег");
+      const open = sharedSource(view.state);
+      peer(doc.indexOf("Берег") + 2);
+      expect(sharedSource(view.state)).toBe(open);
+      peer(start, doc.indexOf("Пристань") + 2);
+      expect(view.contentDOM.querySelector(".cm-block")).toBeNull();
+      expect(view.contentDOM.querySelector(".cm-ySelection")).not.toBeNull();
+      peer(0);
+      expect(list()).not.toBeNull();
+      expect(view.contentDOM.querySelector(".cm-block strong")).toHaveTextContent("Пристань");
+      view.dispatch({ selection: { anchor: start } });
+      expect(list()).toBeNull();
+      expect(view.state.doc.toString()).toBe(doc);
+    } finally {
+      view.destroy();
+    }
   });
 
   it("a cursor that cannot be read stops nothing (live-server-6)", async () => {

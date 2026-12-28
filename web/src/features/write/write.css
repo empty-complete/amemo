@@ -100,8 +100,66 @@
   outline: 0;
   border-bottom-color: var(--focus);
 }
+.recpage .title--edit {
+  padding: 0;
+  border: 0;
+  line-height: 1.2;
+  text-wrap: wrap;
+  overflow-wrap: anywhere;
+  hyphens: none;
+}
+.recpage .title--edit:focus-visible {
+  box-shadow: 0 1px var(--focus);
+}
 .editor__fields {
   display: contents;
+}
+
+.recpage .editor__kind,
+.recpage .editor__foot,
+.recpage .note__done {
+  animation: edit-in var(--dur-micro) var(--ease);
+}
+/* Подложка поля выступает за слова на 14 px, не сдвигая их от края строки. */
+.recpage .props--edit .v:has(> .fld:only-child) {
+  position: relative;
+  isolation: isolate;
+}
+.recpage .props--edit .v:has(> .fld:only-child)::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 calc(-1 * (var(--s-sm) + var(--s-3xs)));
+  border-radius: 6px;
+  background: var(--field-background);
+  box-shadow: inset 0 0 0 1px var(--separator);
+  opacity: 0;
+  transition: opacity var(--dur-micro) var(--ease);
+}
+.recpage .props--edit .prop:is(:hover, :focus-within) .v::before {
+  opacity: 1;
+}
+.recpage .props--edit .prop .v > .fld:only-child {
+  padding-inline: 0;
+  background: transparent;
+}
+.recpage .props--edit .prop:not([data-invalid]) .v > .fld:only-child {
+  border: 0;
+}
+@keyframes edit-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .recpage .editor__kind,
+  .recpage .editor__foot,
+  .recpage .note__done {
+    animation: none;
+  }
+  .recpage .props--edit .v:has(> .fld:only-child)::before {
+    transition: none;
+  }
 }
 
 .editor__kind {
@@ -274,7 +332,9 @@ textarea.fld {
 }
 
 .bodyedit {
+  margin-top: var(--turn-lead, 0px);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-2xs);
 }
 /* The text may have a wider column. The title and properties keep their places. */
@@ -422,10 +482,29 @@ textarea.fld {
 }
 .cm.cm--edit .cm-content {
   min-height: 12rem;
+  min-width: 0;
   font-family: var(--font);
-  font-size: var(--t-text);
-  line-height: var(--t-text-line);
-  hyphens: none;
+}
+/* Вне строки с курсором — те же блоки, что на странице. Пустая строка между ними даёт один отступ. */
+.cm.cm--edit .cm-lineWrapping {
+  white-space: pre-wrap;
+}
+.cm.cm--edit .cm-block {
+  display: flow-root;
+  max-width: none;
+  white-space: normal;
+  cursor: text;
+}
+.cm.cm--edit .cm-block pre {
+  white-space: pre;
+}
+.cm.cm--edit .cm-line[data-block] {
+  padding-top: var(--block-gap);
+}
+.cm.cm--edit .cm-line.cm-lp-gap {
+  height: var(--line-gap);
+  line-height: var(--line-gap);
+  overflow: clip;
 }
 /* the list under [[, @ and #: a menu of the app. CodeMirror gives it a light ground in both themes */
 .cm .cm-editor .cm-tooltip {
@@ -765,7 +844,7 @@ body:has(.editor__foot--stick) .undo-stack {
   box-shadow: none;
 }
 .editor .cm.cm--edit .cm-content {
-  padding-inline: 0;
+  padding: 0;
 }
 .editor .cm.cm--edit {
   border-radius: 0;
