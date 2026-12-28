@@ -27,7 +27,7 @@ import { crossRef, PublishOffer } from "../team/PublishOffer";
 import { useAllowedKinds, useKindsOf } from "../team-work/allowed";
 import { type TextStyle, textAttributes } from "../text/textStyle";
 import { cardBegan, goesAlone, overShared } from "./afterShared";
-import type { BodyEditorApi, Hit, Suggest } from "./BodyEditor";
+import type { BodyEditorApi, Hit, Suggest, VoiceField } from "./BodyEditor";
 import { putCard } from "./card";
 import {
   draftMark,
@@ -135,6 +135,7 @@ export interface RecordEditorProps {
   initial: Draft;
   session: EditorSession;
   onBodySelection?: (text: string, from: number, to: number, anew: boolean) => void;
+  voice?: { onEditor: (field: VoiceField | null) => void; preview: ReactNode };
   /** What keeps its place under the title: the grey line of the record. */
   under?: ReactNode;
   crystal?: string | null;
@@ -969,6 +970,7 @@ export function RecordEditor(p: RecordEditorProps) {
             />
           )}
           {sharedNote && !idle() && <p className="muted">{sharedNote}</p>}
+          {p.voice?.preview}
           <BodyEditor
             key={sharedText ? `shared-${sharedText.doc.guid}` : "plain"}
             shared={shared}
@@ -979,6 +981,7 @@ export function RecordEditor(p: RecordEditorProps) {
             onSelection={p.onBodySelection}
             onPasted={notePasted}
             onReady={ready}
+            onVoice={p.voice?.onEditor}
             onChange={(v) =>
               sharedText ? follow(v, sharedText.mine) : change({ ...latest.current, body: v })
             }

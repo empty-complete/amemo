@@ -1,0 +1,105 @@
+/* The strip stays with the text, even when the page itself scrolls under it. */
+.voice-anchor {
+  position: fixed;
+  z-index: 3;
+  bottom: calc(max(var(--keyboard), var(--status-height, 0px)) + var(--s-md));
+  translate: -50% 0;
+  width: min(var(--text-width), var(--column));
+  display: flex;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+.voice-anchor[aria-hidden="true"] {
+  translate: none;
+}
+.rec__page[data-turn] .voice-anchor {
+  visibility: visible;
+}
+.rec__page--still .voice-anchor {
+  display: none;
+}
+.voice-anchor > .iconbtn {
+  background: var(--surface);
+  pointer-events: auto;
+}
+.voice {
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--s-xs);
+  min-height: 4rem;
+  padding-inline: var(--s-sm);
+  color: var(--foreground);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--r-panel) + var(--s-2xs));
+  pointer-events: auto;
+}
+.voice .dictation__mic {
+  height: 3.5rem;
+  width: 3.5rem;
+}
+.voice__time,
+.voice__modes {
+  color: var(--muted);
+  font-size: var(--t-label);
+}
+.voice__time {
+  font-variant-numeric: tabular-nums;
+}
+.voice__words {
+  min-width: 0;
+  flex: 1;
+  max-height: 30dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.voice__words > strong {
+  display: block;
+  font-weight: 600;
+}
+.voice__words > [role="status"] {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.voice__modes .morebtn {
+  min-height: 1.5rem;
+  color: var(--muted);
+}
+.voice__modes [aria-pressed="true"] {
+  color: var(--foreground);
+  font-weight: 600;
+}
+.voice-preview + .cm--edit {
+  display: none;
+}
+.voice-preview__plain {
+  white-space: break-spaces;
+}
+.rec[data-room="phone"] .voice-anchor {
+  width: min(calc(100vw - 2 * var(--s-sm)), calc(var(--column) + 2 * var(--s-2xs)));
+}
+.rec[data-room="phone"] .voice {
+  padding-inline: var(--s-xs);
+  gap: var(--s-2xs);
+}
+.rec[data-room="phone"] .voice .iconbtn {
+  height: 2.5rem;
+  width: 2.5rem;
+}
+.rec[data-room="phone"] .voice__modes .morebtn {
+  min-height: 2rem;
+}
+.rec[data-room="phone"] .voice:has(.pillbtn) {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.rec[data-room="phone"] .voice:has(.pillbtn) .voice__words {
+  flex-basis: 100%;
+}
+@media print {
+  .voice-anchor {
+    display: none;
+  }
+}

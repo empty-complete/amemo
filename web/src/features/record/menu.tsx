@@ -1,5 +1,4 @@
-// «⋯» of a record (FINAL 11.2): where it stands, what can be made of it, and what takes it away. At most twelve rows,
-// at rest eight: a row that would do nothing is not there.
+// «⋯» of a record (FINAL 11.2): where it stands, what can be made of it, and what takes it away.
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { lazy, Suspense, useState } from "react";
@@ -50,6 +49,7 @@ export function RecordMenu({
   linked,
   onDetails,
   onNear,
+  onVoice,
   onMerge,
 }: {
   view: View;
@@ -63,6 +63,7 @@ export function RecordMenu({
   linked: boolean;
   onDetails: () => void;
   onNear: () => void;
+  onVoice?: () => void;
   /** The places both sides changed are to be joined before a version is sent. */
   onMerge: () => void;
 }) {
@@ -147,6 +148,7 @@ export function RecordMenu({
         ...row(rights.canLook && !gone, "look", t("record.look_again"), { run: () => void look() }),
       ],
       [
+        ...row(onVoice, "voice", t("settings.key_voice"), { run: () => onVoice?.() }),
         ...row(card && lookable(cardOf(saved.payload).bib), "find", t("page.look_up"), {
           run: () => setDeed("look"),
         }),

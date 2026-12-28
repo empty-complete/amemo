@@ -207,6 +207,9 @@ export function stillHere(): string[] {
 const space = String.raw`[\p{White_Space}\u001c-\u001f]*`;
 const privateTag = new RegExp(`<${space}(/${space})?pr[iİı]vate${space}>`, "giu");
 
+/** Before a model turn even a closing marker on its own counts (amemo.private.marked). */
+export const privateMarker = (text: string) => !text.matchAll(privateTag).next().done;
+
 /** Strip private spans as the service does, preserving unmatched closing tags as text. */
 export function publicText(text: string): string {
   let from = 0;

@@ -81,11 +81,11 @@ export function useHotkeys({ focusSearch }: { focusSearch: () => void }) {
       if (inApp && ofWebView(e) && covered()) return e.preventDefault();
       if (e.isComposing || e.keyCode === 229) return;
       const say = primaryModifier(e) && e.code === "KeyR";
-      const act = say ? voice?.start : voice && bare(e) && !covered() && voice.press(e.key);
-      if (act) {
+      const act = say ? voice?.start : voice && bare(e) && voice.press(e.key);
+      if (act && (say || !covered())) {
         e.preventDefault();
         e.stopPropagation();
-        if (!e.repeat && !covered()) act();
+        if (!e.repeat && (!say || !covered())) act();
         return;
       }
       if (!primaryModifier(e) || e.code !== "KeyN") return;

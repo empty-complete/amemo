@@ -1,6 +1,7 @@
 // The keys of the tabs, in the program alone: jsdom is no shell, so the mark of the program is given here.
 import { act, fireEvent, renderHook, waitFor } from "@testing-library/react";
 import { useState } from "react";
+import { onTestFinished } from "vitest";
 import { placeStore } from "../features/write/place";
 import { renderWithApp } from "../test/render";
 import { bindVoice, useHotkeys } from "./keys";

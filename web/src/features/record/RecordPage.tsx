@@ -38,6 +38,7 @@ import { useCard } from "./useCard";
 import { useNoteContext } from "./useNoteContext";
 import { useWikiTarget } from "./useWikiRefs";
 import { useWriting } from "./useWriting";
+import { useVoice } from "./voice/useVoice";
 import "./i18n/load";
 import "./record.css";
 
@@ -103,6 +104,7 @@ function Note({ view: saved }: { view: View }) {
   const title = titleOf(view, lang);
   const thing = thingOf(view, links);
   const out = !!view.merge?.into || !!view.away_at;
+  const voice = useVoice(writing, rights, out);
   const may = rights.may && !out;
   // what the server refused or lost has its own lines and deeds: then the grey line asks for nothing
   const stuck = team.rec?.state === "rejected" || team.rec?.state === "lost";
@@ -223,6 +225,7 @@ function Note({ view: saved }: { view: View }) {
             saved={saved}
             rights={rights}
             writing={writing}
+            onVoice={voice.say}
             card={!!card?.deeds}
             linked={!!links?.length || !!view.about?.length}
             onDetails={() => open({ is: "details" })}
@@ -255,6 +258,7 @@ function Note({ view: saved }: { view: View }) {
               />
             ),
           }),
+          voice.editor,
         )
       ) : (
         <>
@@ -262,6 +266,7 @@ function Note({ view: saved }: { view: View }) {
           {meta}
           <RecordBody
             view={view}
+            preview={voice.preview}
             values={values}
             card={card}
             target={target}
@@ -294,6 +299,7 @@ function Note({ view: saved }: { view: View }) {
           />
         </>
       )}
+      {voice.strip}
     </Frame>
   );
 }
