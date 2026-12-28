@@ -2838,7 +2838,7 @@ paths:
         - { name: nested, in: query, schema: { type: boolean, default: true }, description: "С папкой — и вложенные папки; false — только сама папка" }
         - { name: about, in: query, schema: { type: string }, description: "Записи о записи (atm:…, ent: — тот же адрес) или о файле (id объекта)" }
         - { name: subject, in: query, schema: { type: array, items: { type: string } }, style: form, explode: true, description: "Direct mentions of any named record (atm:… or ent:…), in addition to the about filter" }
-        - { name: writer, in: query, schema: { type: array, items: { type: string } }, style: form, explode: true, description: "Any of these text writers (person:…, model:… or unknown) within the author scope. A program id matches all members unless it includes a member suffix" }
+        - { name: writer, in: query, schema: { type: array, items: { type: string } }, style: form, explode: true, description: "Any of these text writers (person:…, model:…, unknown or a group: mine, agents, keeper, others) within the author scope. A program id matches all members unless it includes a member suffix" }
         - { name: since, in: query, schema: { type: string, format: date-time }, description: "Shown revision recorded at or after this instant" }
         - { name: until, in: query, schema: { type: string, format: date-time }, description: "Shown revision recorded before this instant" }
         - { name: words, in: query, schema: { type: string }, description: "Part of the displayed title, ignoring case" }
@@ -2868,7 +2868,7 @@ paths:
         - { name: nested, in: query, schema: { type: boolean, default: true }, description: "С папкой — и вложенные папки; false — только сама папка" }
         - { name: about, in: query, schema: { type: string }, description: "Записи о записи (atm:…, ent: — тот же адрес) или о файле (id объекта)" }
         - { name: subject, in: query, schema: { type: array, items: { type: string } }, style: form, explode: true, description: "Direct mentions of any named record (atm:… or ent:…), in addition to the about filter" }
-        - { name: writer, in: query, schema: { type: array, items: { type: string } }, style: form, explode: true, description: "Any of these text writers (person:…, model:… or unknown) within the author scope. A program id matches all members unless it includes a member suffix" }
+        - { name: writer, in: query, schema: { type: array, items: { type: string } }, style: form, explode: true, description: "Any of these text writers (person:…, model:…, unknown or a group: mine, agents, keeper, others) within the author scope. A program id matches all members unless it includes a member suffix" }
         - { name: since, in: query, schema: { type: string, format: date-time }, description: "Shown revision recorded at or after this instant" }
         - { name: until, in: query, schema: { type: string, format: date-time }, description: "Shown revision recorded before this instant" }
         - { name: words, in: query, schema: { type: string }, description: "Part of the displayed title, ignoring case" }

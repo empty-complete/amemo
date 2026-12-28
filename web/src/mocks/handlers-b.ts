@@ -11,7 +11,7 @@ import links from "./fixtures/links-a3.json";
 import sheet from "./fixtures/sheet-v2.json";
 import similar from "./fixtures/similar-a3.json";
 import textManual from "./fixtures/text-manual.json";
-import { filterSummaries, matchesWriter, mockAuthor, ofAuthors, ofProjects, writtenSince } from "./handlers";
+import { filterSummaries, mockAuthor, ofAuthors, ofProjects, writtenSince } from "./handlers";
 import { inVersionsRow, otherVersion, recordVersions, versionCount } from "./versions";
 
 export const problem = (status: number, title: string, detail?: string, code?: string) =>
@@ -133,7 +133,7 @@ function rowsOf(url: URL) {
   const rows: Summary[] = about ? summaries(about) : topics.length ? [...mentions.values()] : db.records;
   const until = q.get("until");
   const words = q.get("words")?.trim().toLocaleLowerCase();
-  const writers = q.getAll("writer");
+  const wanted = ofAuthors(q.getAll("writer"));
   const holds = ofAuthors(q.getAll("author"));
   const versions = q.get("versions");
   const since = writtenSince(url);
@@ -142,8 +142,7 @@ function rowsOf(url: URL) {
     if (!since(r) || (until && Date.parse(r.recorded_at) >= Date.parse(until))) return false;
     if (words && !r.label.toLocaleLowerCase().includes(words)) return false;
     const id = writer(r);
-    if (writers.length && !matchesWriter(writers, id)) return false;
-    return holds(id) && inVersionsRow(r.ref, versions);
+    return wanted(id) && holds(id) && inVersionsRow(r.ref, versions);
   });
   return byCrystal(found, versions ? [] : q.getAll("crystal"));
 }

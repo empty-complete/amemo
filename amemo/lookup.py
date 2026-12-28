@@ -324,9 +324,7 @@ def _list_conditions(conn, params: dict, *, nested: bool, objects_only: bool, au
                                   objects_only, cards)
         authorship.scope_condition(conn, "atom", f"{alias}.id", author, owner, conditions, params)
         if params["writers"]:
-            writer = credits.writer_sql(f"{alias}.id")
-            conditions.append(f"(SELECT {authorship.named_writer_sql('writers')} "
-                              f"FROM (SELECT coalesce({writer}, 'unknown') AS writer OFFSET 0) w)")
+            conditions.append(authorship.writers_sql(f"{alias}.id", "writers", owner, params))
         if params["ids"] is not None:
             conditions.append(f"{alias}.id = ANY(%(ids)s::uuid[])")
         return conditions
@@ -517,8 +515,9 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
     Сводки записей для списка (панель папок, «Все записи»): новые сверху, страницами по курсору.
 
     author — one or several authors relative to owner (amemo.authorship): writer of the current text, in the query
-    itself, so the page and total count only the records of that scope. writers narrows that scope to named writers
-    or unknown. crystal — один или несколько кристаллов, None — все. subjects — любая из прямых тем (как about).
+    itself, so the page and total count only the records of that scope. writers narrows that scope to named writers,
+    unknown or groups of authors (authorship.AUTHORS). crystal — один или несколько кристаллов, None — все.
+    subjects — любая из прямых тем (как about).
     since включительно, until не включительно — по времени показанной ревизии. words — часть подписи.
 
     Фильтры складываются (И):

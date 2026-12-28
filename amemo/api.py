@@ -668,13 +668,14 @@ def record_list(conn: psycopg.Connection, *, folder=None, kind=None, status=None
                 versions=None, project=None, subject=None, writer=None, since=None, until=None, words=None,
                 count_by: list[str] | None = None, count_query: str | None = None) -> dict:
     """RecordList: сводки под фильтром. subject — прямое упоминание, project — всё дерево проекта.
-    writer — один или несколько авторов внутри области author, unknown — автор неизвестен."""
+    writer — один или несколько авторов внутри области author: имя, unknown — автор неизвестен, или группа
+    (authorship.AUTHORS)."""
     for name, value in (("folder", folder), ("about", about), ("cursor", cursor), ("words", words)):
         _str(value, name)
     writers = _codes(writer, "writer")
     for value in writers or ():
-        if value != "unknown" and not authorship.WRITER.fullmatch(value):
-            raise BadRequest("writer: person:…, model:… or unknown is required")
+        if value not in ("unknown", *authorship.AUTHORS) and not authorship.WRITER.fullmatch(value):
+            raise BadRequest(f"writer: person:…, model:…, unknown or {', '.join(authorship.AUTHORS)} is required")
     filters = {"folder": folder or None, "kinds": _record_kinds(conn, target, kind), "statuses": _statuses(status),
                "tag": _tags(tag), "about": about or None, "nested": _bool(nested, "nested", default=True),
                "projects": [_atm(_ref(p, "project")) for p in _codes(project, "project") or ()] or None,

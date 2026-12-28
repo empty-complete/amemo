@@ -314,6 +314,18 @@ def test_a_program_of_several_members_is_one_writer(kb):
     assert refs(api.record_list(kb, author=f"{MODEL}.anna", writer=MODEL, owner=OWNER)) == [anna]
 
 
+def test_groups_of_authors_and_names_add_up_in_the_writer_filter(kb):
+    """The list of all records gets the authors chosen in the search window: groups and names together."""
+    mine, agent, other = (write(kb, f"Запись о покрытии: {who}", who) for who in (OWNER, MODEL, OTHER))
+    for chosen, expected in ((["mine", "agents"], {mine, agent}), (["others"], {other}),
+                             (["agents", OTHER], {agent, other}), (["keeper", OWNER], {mine}),
+                             (["keeper", "unknown"], set())):
+        assert set(refs(api.record_list(kb, writer=chosen, owner=OWNER))) == expected, chosen
+    assert refs(api.record_list(kb, author="agents", writer=["mine", "agents"], owner=OWNER)) == [agent]
+    with pytest.raises(api.BadRequest, match="writer"):
+        api.record_list(kb, writer=["everybody"], owner=OWNER)
+
+
 def test_exact_original_phrase_is_found_without_a_model(kb):
     phrase = "Оставил на закладке два слова, вечером нашёл абзац"
     for i in range(4):

@@ -287,6 +287,20 @@ def named_writer_sql(param: str) -> str:
     return f"w.writer = {names} OR {PROGRAM_SQL} = {names}"
 
 
+def writers_sql(record: str, key: str, owner: str | None, params: dict) -> str:
+    """The text of the record is by one of params[key]: a name, unknown, or a group of AUTHORS. A list without a group
+    needs only the name of the writer."""
+    from .catalyst import credits
+    groups = [value for value in params[key] if value in AUTHORS]
+    if not groups:
+        return (f"(SELECT {named_writer_sql(key)} "
+                f"FROM (SELECT coalesce({credits.writer_sql(record)}, 'unknown') AS writer OFFSET 0) w)")
+    params |= {"author_owner": owner, f"{key}_groups": groups}
+    return credits.text_sql(record, f"{_AUTHOR_SQL} = ANY(%({key}_groups)s::text[]) "
+                                    f"OR (w.writer IS NULL AND 'unknown' = ANY(%({key})s::text[])) "
+                                    f"OR coalesce({named_writer_sql(key)}, false)")
+
+
 def scope_condition(conn, table: str, record: str, scope, owner: str | None,
                     conditions: list[str], params: dict) -> None:
     """Add the scope condition for the record expression record of table; all and None add nothing. Who wrote the
