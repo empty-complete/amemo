@@ -168,7 +168,12 @@ export const accessHandlers = [
     else change({ ...at(address), own_address: true });
     return HttpResponse.json(now());
   }),
-  http.get("/api/v1/cloud-access/grants", () => HttpResponse.json(db.access)),
+  // GET /rights says nothing of an access that is switched off: what it was allowed comes with it
+  http.get("/api/v1/cloud-access/grants", () => {
+    const { grants, restored } = db.access;
+    const had = restored.map((g) => ({ ...g, rights: rightsMock.givenTo(`grant:${g.id}`) }));
+    return HttpResponse.json({ grants, restored: had });
+  }),
   http.post("/api/v1/cloud-access/keys", async ({ request }) => {
     const body = (await request.json()) as NewKey;
     const { grants, restored } = db.access;

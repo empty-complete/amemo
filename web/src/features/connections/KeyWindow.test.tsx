@@ -5,6 +5,7 @@ import { HttpResponse, http } from "msw";
 import { cloudMock } from "../../mocks/access";
 import { db, MAIN_CRYSTAL } from "../../mocks/db";
 import { server } from "../../mocks/node";
+import { type Given, rightsMock } from "../../mocks/rights";
 import {
   accessKey,
   appsPage,
@@ -16,7 +17,7 @@ import {
   says,
   sentFromHere,
 } from "../../test/apps";
-import { choose } from "../../test/select";
+import { choose, selectTrigger } from "../../test/select";
 import { flushAll } from "../write/submitQueue";
 
 afterEach(resetApps);
@@ -134,6 +135,28 @@ test("a key that a restored copy switched off is made anew with the rights it ha
   expect(sent[0]).toEqual(["cloud-access/keys", { name: "Zed", outside: false, replaces: old.id }]);
   expect(db.access.restored).toEqual([]);
   expect(db.access.grants[0]).toMatchObject({ client_name: "Zed", write: false });
+});
+
+test("made anew, a key gets no more than it had: a cloud crystal it only read stays so", async () => {
+  const user = userEvent.setup();
+  const team = { id: "01900000-0000-7000-8000-0000000000cc", name: "Метеостанция", main: false };
+  db.crystals.push({ ...team, created_at: "2026-01-10T09:00:00Z", remote: { sync: true } });
+  const old = accessKey(1, "Zed", { crystals: [MAIN_CRYSTAL, team.id] });
+  db.access.restored = [old];
+  const opened: Given["crystals"] = { [MAIN_CRYSTAL]: "service", [team.id]: "read" };
+  rightsMock.state.given.set(`grant:${old.id}`, { own: "service", cloud: "read", crystals: opened });
+  const sent = sentFromHere();
+  await appsPage();
+  await press(user, "Создать заново, Zed");
+  const again = await dialog();
+  await within(again).findByRole("button", { name: /Облачные$/ });
+  await waitFor(() => expect(selectTrigger("Облачные", again)).toHaveTextContent(/^Читать$/));
+  await choose(user, "Свои", /^Читать$/, again);
+  await user.click(within(again).getByRole("button", { name: "Создать ключ" }));
+  await dialog("Zed");
+  const crystals = { [MAIN_CRYSTAL]: "read", [team.id]: "read" };
+  const key = { name: "Zed", outside: false, replaces: old.id, own: "read", cloud: "read", crystals };
+  expect(sent[0]).toEqual(["cloud-access/keys", key]);
 });
 
 test("twenty keys are the limit: the window leads to the list", async () => {

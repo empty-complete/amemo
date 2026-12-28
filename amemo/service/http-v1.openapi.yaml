@@ -7976,7 +7976,22 @@ paths:
                 required: [grants, restored]
                 properties:
                   grants: { type: array, items: { $ref: "#/components/schemas/CloudGrant" } }
-                  restored: { type: array, items: { $ref: "#/components/schemas/CloudGrant" } }
+                  restored:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: "#/components/schemas/CloudGrant"
+                        - type: object
+                          required: [rights]
+                          properties:
+                            rights:
+                              type: object
+                              description: "What it was allowed: GET /rights says nothing of an access that is switched off"
+                              required: [own, cloud, crystals]
+                              properties:
+                                own: { $ref: "#/components/schemas/CatalystPolicyMode" }
+                                cloud: { $ref: "#/components/schemas/CatalystPolicyMode" }
+                                crystals: { type: object, additionalProperties: { $ref: "#/components/schemas/CatalystPolicyMode" }, description: "The right in each crystal id; one that is not named was closed" }
         default: { $ref: "#/components/responses/Problem" }
 
   /cloud-access/grants/{id}:

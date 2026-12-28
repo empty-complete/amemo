@@ -1045,7 +1045,8 @@ def known_token(conn: psycopg.Connection, value) -> bool:
 
 _GRANT = ("SELECT id, kind, client_name, client_host, agent, scope, created_at, last_used_at, crystals, key_tail, "
           "outside, coalesce(resource <> (SELECT public_url || '/mcp' FROM cloud_access), false), "
-          "(SELECT r.id FROM oauth_request r WHERE r.grant_id = oauth_grant.id) FROM oauth_grant ")
+          "(SELECT r.id FROM oauth_request r WHERE r.grant_id = oauth_grant.id), own_mode, cloud_mode, "
+          "write_crystals, named_crystals FROM oauth_grant ")
 
 
 def _grant_view(r) -> dict:
@@ -1060,6 +1061,19 @@ def _grant_view(r) -> dict:
             **({"request_id": str(r[12])} if r[12] else {})}
 
 
+def _had(r, sorts: dict) -> dict:
+    """Права выключенного доступа (строка _GRANT), как их показывали «Кристаллы»: amemo_right_chosen (0099) о нём уже не
+    отвечает. Правило то же: не шире права всех своих или всех облачных, если кристалл не выбран отдельно. sorts —
+    действующие кристаллы; не назван — закрыт."""
+    own, cloud, write, named = r[13:]
+    group, modes = {"own": own, "cloud": cloud}, {}
+    for cid in r[8]:
+        if cid in sorts:
+            mode = "service" if cid in write else "read"
+            modes[str(cid)] = mode if cid in named else min(mode, group[sorts[cid]])     # deny < read < service
+    return {"own": own, "cloud": cloud, "crystals": modes}
+
+
 def grants(conn: psycopg.Connection) -> list[dict]:
     """Действующие доступы: входы приложений и ключи, новые первыми."""
     return [_grant_view(r) for r in conn.execute(_GRANT + "WHERE revoked_at IS NULL ORDER BY created_at DESC")]
@@ -1067,8 +1081,10 @@ def grants(conn: psycopg.Connection) -> list[dict]:
 
 def switched_off(conn: psycopg.Connection) -> list[dict]:
     """Доступы, которые выключило восстановление копии (amemo/backup.py): человек видит, почему приложение молчит,
-    и делает ключ заново (create_key, replaces) или убирает строку (dismiss)."""
-    return [_grant_view(r) for r in conn.execute(_GRANT + "WHERE revoked_why = 'restored' ORDER BY created_at DESC")]
+    и делает ключ заново (create_key, replaces) или убирает строку (dismiss). rights — что ему было открыто."""
+    sorts = dict(conn.execute("SELECT id, amemo_crystal_sort(id) FROM crystal WHERE retired_at IS NULL").fetchall())
+    rows = conn.execute(_GRANT + "WHERE revoked_why = 'restored' ORDER BY created_at DESC")
+    return [{**_grant_view(r), "rights": _had(r, sorts)} for r in rows]
 
 
 def dismiss(conn: psycopg.Connection, grant_id) -> bool:

@@ -11,16 +11,16 @@ import { Select } from "../../ui/Select";
 import { Window, WindowFoot } from "../../ui/Window";
 import {
   addressPending,
-  type CloudGrant,
   checkKey,
   createKey,
   type NewKey,
+  type RestoredGrant,
   restoredGrants,
   startCloud,
   stopCloud,
 } from "../cloud/api";
 import { RightsList } from "../rights/RightsList";
-import { chosen, type Mode, type Rights, wider } from "../rights/rights";
+import { chosen, type Rights, wider } from "../rights/rights";
 import { Fault, Row } from "../settings/Row";
 import { useApps } from "./apps";
 import { Copy } from "./Copy";
@@ -32,22 +32,15 @@ const LIMIT = 20;
 const LONGEST = 60;
 const EMPTY: KeyForm = { name: "", outside: false, choices: [] };
 
-/** The rights of an access that a restored copy has switched off, no narrower than they were: a crystal it wrote in
- * is not told apart from one it only read. */
-function asBefore(rights: Rights, old: CloudGrant): Rights {
-  const mode = (id: string): Mode => (!old.crystals.includes(id) ? "deny" : old.write ? "service" : "read");
-  const of = (sort: "own" | "cloud") =>
-    rights.crystals.some((c) => c.sort === sort && mode(c.id) !== "deny")
-      ? { mode: old.write ? ("service" as const) : ("read" as const) }
-      : { mode: "deny" as const };
-  const groups = { own: of("own"), cloud: of("cloud") };
+/** The rights of an access that a restored copy has switched off, as they were. */
+function asBefore(rights: Rights, { rights: had }: RestoredGrant): Rights {
   return {
     ...rights,
-    ...groups,
+    own: { mode: had.own },
+    cloud: { mode: had.cloud },
     crystals: rights.crystals.map((c) => {
-      const right = mode(c.id);
-      const effective = wider(right, c.server) ? c.server : right;
-      return { ...c, mode: right, effective, named: right !== groups[c.sort].mode };
+      const mode = had.crystals[c.id] ?? "deny";
+      return { ...c, mode, effective: wider(mode, c.server) ? c.server : mode, named: mode !== had[c.sort] };
     }),
   };
 }
@@ -75,7 +68,8 @@ export function KeyWindow({
 
   const restored = useQuery({ ...restoredGrants, enabled: !!replaces }).data;
   const old = restored?.find((g) => g.id === replaces);
-  const base = proposal && old ? asBefore(proposal, old) : proposal;
+  // the usual rights do not stand in for those of before, not even for a moment
+  const base = replaces && !restored ? undefined : proposal && old ? asBefore(proposal, old) : proposal;
   const draft = base && choices.reduce(chosen, base);
   const nothing = !draft?.crystals.some((c) => c.effective !== "deny");
 

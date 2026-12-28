@@ -30458,7 +30458,17 @@ export interface operations {
                 content: {
                     "application/json": {
                         grants: components["schemas"]["CloudGrant"][];
-                        restored: components["schemas"]["CloudGrant"][];
+                        restored: (components["schemas"]["CloudGrant"] & {
+                            /** @description What it was allowed: GET /rights says nothing of an access that is switched off */
+                            rights: {
+                                own: components["schemas"]["CatalystPolicyMode"];
+                                cloud: components["schemas"]["CatalystPolicyMode"];
+                                /** @description The right in each crystal id; one that is not named was closed */
+                                crystals: {
+                                    [key: string]: components["schemas"]["CatalystPolicyMode"];
+                                };
+                            };
+                        })[];
                     };
                 };
             };

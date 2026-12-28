@@ -12,6 +12,8 @@ export type CloudSignIn = components["schemas"]["CloudSignIn"];
 export type CloudGrant = components["schemas"]["CloudGrant"];
 type Decision = operations["decideCloudSignIn"]["requestBody"]["content"]["application/json"];
 type KeyWanted = operations["createAccessKey"]["requestBody"]["content"]["application/json"];
+type Grants = operations["listCloudGrants"]["responses"]["200"]["content"]["application/json"];
+export type RestoredGrant = Grants["restored"][number];
 export type NewKey = operations["createAccessKey"]["responses"]["201"]["content"]["application/json"];
 
 /** Страница Claude, где имя и адрес нового коннектора уже заполнены; добавляет его сам человек. */
