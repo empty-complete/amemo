@@ -118,10 +118,16 @@ export const draftKey = (owner: string, thread: string | null) => JSON.stringify
 export const visible = (owner: string) => candidates.get(owner) ?? empty;
 const blank: Draft = { text: "", entries: null, scroll: 0, scoped: false };
 export const draft = (key: string) => drafts.get(key) ?? blank;
-/** The page may load anew («Обновить»): what stands in the fields waits in the storage of this tab, once. */
+/** Is this text of this field with the service already? The panel answers (files.ts): it is loaded later. */
+let onItsWay = (_key: string, _text: string) => false;
+export function tellOnItsWay(answer: typeof onItsWay) {
+  onItsWay = answer;
+}
+/** The page may load anew («Обновить»): what stands in the fields waits in the storage of this tab, once. A question
+ * that is being answered does not: it stands in its chat. */
 const KEPT = "amemo.chat.drafts";
 export function keepDrafts() {
-  const typed = [...drafts].filter(([, d]) => d.text.trim());
+  const typed = [...drafts].filter(([key, d]) => d.text.trim() && !onItsWay(key, d.text));
   try {
     if (typed.length) sessionStorage.setItem(KEPT, JSON.stringify(typed));
     else sessionStorage.removeItem(KEPT);

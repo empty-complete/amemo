@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useSyncExternalStore } from "react";
 import { apiFetch, auth } from "../../api/auth";
 import { ApiError, problemFromResponse } from "../../api/errors";
 import type { components } from "../../api/schema";
+import { tellOnItsWay } from "./context";
 import { pictureMime } from "./picture";
 
 export type Receipt = components["schemas"]["ChatAttachment"];
@@ -157,6 +158,11 @@ class Delivery {
 }
 
 export const deliveryPending = (key: string) => !!deliveries.get(key)?.state.pending;
+// while its files are still going up, the question itself has not been sent
+tellOnItsWay((key, text) => {
+  const sent = deliveries.get(key)?.state.pending;
+  return sent?.uploading === -1 && sent.text === text;
+});
 
 export function forgetDelivery(key: string) {
   const delivery = deliveries.get(key);

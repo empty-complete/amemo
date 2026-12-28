@@ -220,6 +220,39 @@ test("a window that stays out of date says so with one button; the question stay
   await user.clear(field);
 });
 
+test("a reload brings a failed question back into the field, not one that is being answered", async () => {
+  const user = userEvent.setup();
+  const text = "How deep is the well?";
+  let asked = 0;
+  let release: () => void = () => {};
+  const gate = new Promise<void>((r) => {
+    release = r;
+  });
+  server.use(
+    http.post("/api/v1/chat/conversations/:slot", async () => {
+      asked += 1;
+      await gate;
+      return problem(503, "timeout");
+    }),
+  );
+  const kept = () => {
+    window.dispatchEvent(new Event("pagehide"));
+    return sessionStorage.getItem("amemo.chat.drafts") ?? "";
+  };
+  const p = await panel();
+  const field = await p.findByRole("textbox");
+  await user.type(field, text);
+  expect(kept()).toContain(text);
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(asked).toBe(1));
+  expect(kept()).not.toContain(text);
+  release();
+  await p.findByRole("alert");
+  expect(kept()).toContain(text);
+  await user.clear(field);
+  sessionStorage.clear();
+});
+
 test("chats can be renamed and deleted; delete asks once", async () => {
   const user = userEvent.setup();
   const p = await panel();
