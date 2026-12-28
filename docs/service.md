@@ -217,7 +217,7 @@ Starting from a form field moves the cursor to the end of the body. **Done** or 
 on a Mac) waits for recognition before saving. If the recording breaks off, the editor stays open with
 the words it caught and a warning. If you switch pages or tabs in amemo, the sound stays in memory.
 Open the same editor and choose **Again** to finish the dictation. If you lose write access, recognised words
-stay in a local draft.
+stay in a local draft. If the record form is still loading, amemo keeps the sound in memory instead.
 
 When reading, you can speak a change if an agent is available and allowed to read the text. Press **Enter**
 to finish speaking, review the marks, then press **Enter** to accept. If recording stops on its own, the

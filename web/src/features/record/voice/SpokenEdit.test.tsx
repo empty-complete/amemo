@@ -103,8 +103,8 @@ afterEach(async () => {
   localStorage.clear();
 });
 
-async function open({ body = text, crystal = home, model = true } = {}) {
-  const seen = typedService({ crystal }, [payload(body)]);
+async function open({ body = text, crystal = home, model = true, fields = {} } = {}) {
+  const seen = typedService({ crystal }, [{ ...payload(body), ...fields }]);
   const agent = {
     slot: "linker",
     client: "own",
@@ -529,7 +529,7 @@ test("the versions face keeps Ctrl+R without starting speech", async () => {
   expect(document.querySelector(".voice")).toBeNull();
 });
 
-test("access ends after recognition but before the form loads: the words stay here", async () => {
+test("access ends before the form loads: retry the sound with all the stored fields", async () => {
   connectTeam();
   const { gate, release } = pause();
   server.use(
@@ -539,16 +539,26 @@ test("access ends after recognition but before the form loads: the words stay he
     }),
   );
   try {
-    const { client, seen } = await open({ crystal: cloud, model: false });
+    const fields = { tags: ["поход"], about: ["atm:0193b7c2-5e1a-7d40-9f2e-000000000005"] };
+    const { client, seen } = await open({ crystal: cloud, model: false, fields });
     say();
     await screen.findByText("Диктуйте");
+    const original = recorder;
     press("Enter");
     // The microphone is idle and cannot start again while the recognised words wait for the field.
     expect(await screen.findByRole("button", { name: "Сказать" })).toBeDisabled();
     connectTeam({ role: "reader" });
     await act(() => client.invalidateQueries({ queryKey: q.crystals().queryKey }));
     await screen.findByText("Эту запись нельзя править.");
-    expect(loadDraft(key)).toMatchObject({ body: text + " " + order, session: { state: "held" } });
+    expect(loadDraft(key)).toBeNull();
+    release();
+    connectTeam();
+    await act(() => client.invalidateQueries({ queryKey: q.crystals().queryKey }));
+    await editor();
+    fireEvent.click(await screen.findByRole("button", { name: "Ещё раз" }));
+    await waitFor(() => expect(loadDraft(key)?.body).toContain(order));
+    expect(loadDraft(key)?.values).toMatchObject(fields);
+    expect(recorder).toBe(original);
     expect(seen.sent).toEqual([]);
   } finally {
     release();

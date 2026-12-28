@@ -132,7 +132,7 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
       else if (field?.view.dom.isConnected && !writing.sharedUndo && !field.view.dom.closest("[inert]")) {
         const { changes, anchor } = dictated(field, turn.source, turn.words);
         field.apply(changes, anchor);
-      } else writing.keepDictation(turn.words);
+      } else if (!writing.keepDictation(turn.words)) speech.keepSound();
     }
     close();
     failed(t("error.code.record_read_only"));
