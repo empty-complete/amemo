@@ -10,16 +10,13 @@
   --sidebar-w: var(--folders-w, 248px);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: var(--bar-h) auto minmax(0, 1fr) auto;
-  grid-template-areas: "toolbar" "update" "workspace" "status";
+  grid-template-rows: var(--bar-h) minmax(0, 1fr) auto;
+  grid-template-areas: "toolbar" "workspace" "status";
   height: 100dvh;
   background: var(--sidebar);
 }
-.shell > .updbanner {
-  grid-area: update;
-}
 /* a region that says the same has the button itself (ui/Cure.tsx) */
-.shell:has(.leaf .reload-page) > .updbanner[data-outdated] {
+.shell:has(.leaf .reload-page) .undo[data-outdated] {
   display: none;
 }
 .shell > .keeper-status {

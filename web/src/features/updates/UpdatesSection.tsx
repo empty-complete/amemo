@@ -9,6 +9,7 @@ import { Row, Switch } from "../settings/Row";
 import { intoView } from "../settings/turn";
 import { canInstall, readMessage, type UpdateStatus, useUpdateActions, useUpdates } from "./updates";
 import "./i18n/load";
+import "./updates.css";
 
 /** «Версия» alone: the service does not update itself for this person (a team server, a service without /updates). */
 export function VersionRow({ shown }: { shown?: boolean }) {

@@ -1126,7 +1126,7 @@
     "state_ready": "Обновление установлено",
     "state_restarting": "Служба перезапускается",
     "state_failed": "Обновление не встало",
-    "reload_text": "amemo обновлён до {{v}} — перезагрузите страницу",
+    "reload_text": "amemo обновлён",
     "reload": "Перезагрузить"
   },
   "window": {

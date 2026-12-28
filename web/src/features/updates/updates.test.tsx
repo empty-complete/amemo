@@ -191,7 +191,7 @@ test("служба без /updates — видна только версия, о�
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-test("служба перезапустилась на новой версии — плашка «перезагрузите страницу»", async () => {
+test("служба перезапустилась на новой версии — сообщение остаётся до закрытия", async () => {
   resetUpdates({ latest: null, state: "idle", message: "No updates available." });
   const user = userEvent.setup();
   await renderWithApp(
@@ -201,10 +201,13 @@ test("служба перезапустилась на новой версии �
     </>,
   );
   await screen.findByText("0.1.0a1");
-  expect(screen.queryByText(/перезагрузите страницу/)).toBeNull();
+  expect(screen.queryByText("amemo обновлён")).toBeNull();
   resetUpdates({ current: "0.1.0a2", latest: null, state: "idle", message: "" });
   await user.click(screen.getByRole("button", { name: "Проверить" }));
-  expect(await screen.findByText("amemo обновлён до 0.1.0a2 — перезагрузите страницу")).toBeInTheDocument();
+  expect(await screen.findByText("amemo обновлён")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Перезагрузить" })).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Закрыть" }));
+  expect(screen.queryByText("amemo обновлён")).toBeNull();
 });
 
 test("опрос: часто, пока идёт установка; раз в 10 минут в покое", () => {

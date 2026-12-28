@@ -3441,8 +3441,9 @@ const scenes = {
       },
     );
     await open(page, "/ui/records");
-    await page.locator(".updbanner").waitFor();
-    await shot(page, "31c-update-reload", { banner: await box(page.locator(".updbanner")) });
+    const notice = page.locator(".undo").filter({ hasText: t("updates.reload_text") });
+    await notice.waitFor();
+    await shot(page, "31c-update-reload", { banner: await box(notice) });
   },
   // 32. карта памяти: переключатель рядом с фильтрами
   async "32-crystal-map"(page) {
