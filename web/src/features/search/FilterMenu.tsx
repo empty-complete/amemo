@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Button, Dialog, DialogTrigger, ListBox, ListBoxItem, Popover } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { Icon } from "../../ui/icons";
-import { type Chip, chipId, FILTERS, type FilterOf, holds, without, withChip } from "../find/chips";
+import { type Chip, chipId, FILTERS, type FilterOf, holds, withChip, without } from "../find/chips";
 import type { Options } from "../find/options";
 import "../palette/palette.css";
 import "./search.css";

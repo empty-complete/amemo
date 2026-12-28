@@ -27,12 +27,12 @@ export function useAuthors(): [readonly string[], (next: readonly string[]) => v
     // the column has the choice: what stood here does not come back after it
     if (column !== "all" && kept.length) put([]);
   }, [column, kept]);
-  // several authors in the column stand there with commas
   const now = useMemo(() => (column === "all" ? kept : column.split(",")), [column, kept]);
   const set = (next: readonly string[]) => {
     put(next);
     // several stand there with commas; what the column does not take it turns into «Все», and the list above holds
-    setColumn((next.length && next.every((x) => COLUMN.includes(x)) ? next.join(",") : "all") as LibraryAuthor);
+    const fits = next.length > 0 && next.every((x) => COLUMN.includes(x));
+    setColumn((fits ? next.join(",") : "all") as LibraryAuthor);
   };
   return [now, set];
 }
