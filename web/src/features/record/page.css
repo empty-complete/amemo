@@ -144,8 +144,12 @@
 .golink > svg:last-child {
   transition: translate var(--dur-micro) var(--ease);
 }
+/* the arrow moves the way it points: down when a menu opens */
+.golink[aria-haspopup] {
+  --golink-go: 0 2px;
+}
 .golink:hover > svg:last-child {
-  translate: 2px;
+  translate: var(--golink-go, 2px);
 }
 .morebtn {
   gap: var(--s-2xs);

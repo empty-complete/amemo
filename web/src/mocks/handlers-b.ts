@@ -192,6 +192,8 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
       can_change: false,
     } satisfies components["schemas"]["KindState"]);
   }),
+  // no better title waits for its owner
+  http.get("/api/v1/enrichment/proposals", () => HttpResponse.json({ items: [] })),
   http.get("/api/v1/records/:ref/links", ({ params }) =>
     HttpResponse.json(params.ref === history.ref ? links : []),
   ),

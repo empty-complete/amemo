@@ -140,6 +140,7 @@ export function Meta({
   room,
   need,
   other,
+  offer,
   readOnly,
   said,
   onVersions,
@@ -152,6 +153,8 @@ export function Meta({
   need: Need | null;
   /** «есть другой текст ›»: only while nothing needs the person. */
   other: OtherText | null;
+  /** What is only offered (a better title): when nothing else stands here. */
+  offer?: ReactNode;
   readOnly: boolean;
   /** The line of the typed text, or of an exchange that failed: it stands in place of a need. */
   said?: ReactNode;
@@ -225,6 +228,7 @@ export function Meta({
             </button>
           </span>
         )}
+        {offer && !other && !need && !said && <span className="meta__part">{offer}</span>}
       </span>
       {(said || need) && (
         <span className="meta__part meta__need">

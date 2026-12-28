@@ -412,6 +412,41 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
       await shot(page, "147-new-object-kinds", { dialog: await box(dialog) });
     },
 
+    // 148. a better title Catalyst offers: the last words of the grey line, and the variants they open
+    async "148-title-proposal"(page) {
+      const ref = await find("Проверить крепление мачты");
+      await page.route(
+        (u) => u.pathname === "/api/v1/enrichment/proposals",
+        (route) =>
+          json(route, {
+            items: [
+              {
+                id: made(7),
+                op: "clarify",
+                state: "pending",
+                inputs: [],
+                body: {
+                  field: "label",
+                  lang: "ru",
+                  before: "Проверить крепление мачты после ветра",
+                  variants: ["Осмотреть растяжки мачты после ветра", "Мачта держится на растяжках"],
+                  reason: "В тексте названы растяжки и основание.",
+                },
+                created_at: AT,
+                reviews: [],
+              },
+            ],
+          }),
+      );
+      await recordPage(page, ref);
+      const words = page.getByRole("button", { name: t("page.title_offer"), exact: true });
+      await words.waitFor();
+      await shot(page, "148-title-proposal", { words: await box(words) });
+      await words.click();
+      await row(page, t("page.title_keep")).waitFor();
+      await shot(page, "148-title-variants", { menu: await box(page.locator(".stepmenu")) });
+    },
+
     // 149. a group Catalyst proposes in the talk, and the question before it is made; the talk is made here
     async "149-grouping"(page) {
       const label = ["Иней на корпусе завышает показания В-2", "Нужен ли обогрев В-2 зимой?"];

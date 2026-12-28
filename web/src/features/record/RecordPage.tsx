@@ -31,6 +31,7 @@ import { useRights } from "./rights";
 import { useRoom } from "./room";
 import { SessionLine } from "./SessionLine";
 import { Still } from "./Still";
+import { TitleOffer, useTitleOffer } from "./Titles";
 import { Tools } from "./Tools";
 import { useNoteContext } from "./useNoteContext";
 import { useWikiTarget } from "./useWikiRefs";
@@ -79,6 +80,8 @@ function Note({ view: saved }: { view: View }) {
     brings: rights.canBring,
   };
   const need = stuck ? null : needOf(view, now);
+  // Catalyst offers titles only for one's own records, and nothing is offered over a text that is not saved yet
+  const offer = useTitleOffer(ref, may && !!session?.owner && !rights.serverPage && !team.remote);
   const answer = () => void navigate({ to: "/new", search: { kind: "decision", answers: ref } as never });
   const said = !writing.editing && !writing.kept && !stuck && waiting.key && waiting.waits && (
     <SessionLine typed={waiting} onGo={writing.openEditor} />
@@ -91,6 +94,7 @@ function Note({ view: saved }: { view: View }) {
         room={room}
         need={need}
         other={otherText(view)}
+        offer={offer && writing.idle() && <TitleOffer recordRef={ref} offer={offer} />}
         readOnly={rights.readOnly}
         said={said || undefined}
         onVersions={(to, step) => openVersions(to, step && { step })}

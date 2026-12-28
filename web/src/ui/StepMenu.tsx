@@ -29,6 +29,7 @@ export function StepMenu({
   icon = "more",
   className,
   placement = "bottom end",
+  wide,
   aside,
   children,
 }: {
@@ -38,6 +39,8 @@ export function StepMenu({
   icon?: IconName;
   className?: string;
   placement?: PopoverProps["placement"];
+  /** Its rows are whole titles, not a word or two. */
+  wide?: boolean;
   /** Tab goes past it: its row opens it by the right button and the menu key. */
   aside?: boolean;
   /** What the button says instead of an icon. */
@@ -69,7 +72,7 @@ export function StepMenu({
         onOpenChange={setOpen}
         placement={placement}
         offset={4}
-        className="palette stepmenu"
+        className={wide ? "palette stepmenu stepmenu--wide" : "palette stepmenu"}
       >
         <Steps by={id} rows={rows} close={() => setOpen(false)} />
       </Popover>
