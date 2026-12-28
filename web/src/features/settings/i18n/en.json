@@ -68,7 +68,10 @@
     "name_info": "Signs your records. Cloud crystals keep the name you joined with.",
     "name_pending": "A name from this device. Press Enter to sign your records with it.",
     "name_info_browser": "A name to greet you: kept only on this device.",
-    "name_everywhere": "The name changes everywhere."
+    "name_everywhere": "The name changes everywhere.",
+    "atoms_lead": "How to label and organize records",
+    "mention_tip": "Type @ and a name to make a link. Choose where it leads.",
+    "kind_empty": "No records yet"
   },
   "crystals": {
     "project_bind": "Bind a folder",
