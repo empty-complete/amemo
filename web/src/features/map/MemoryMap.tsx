@@ -10,10 +10,12 @@ import {
   useEffect,
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
+import { SelectionIndicator } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
@@ -355,6 +357,11 @@ export function MemoryMap(props: MemoryMapProps) {
     fold(selected);
     host.current?.focus({ preventScroll: true });
   };
+  const carded = card && !!activeModel && !!node;
+  const hadCard = useRef(false);
+  useLayoutEffect(() => {
+    hadCard.current = carded;
+  }, [carded]);
   // выбранный атом — место для «N»: запись о ней
   useEffect(() => {
     placeStore.setMapNode(node ? { ref: node.id, label: node.label } : null);
@@ -601,6 +608,7 @@ export function MemoryMap(props: MemoryMapProps) {
               >
                 {["1", "2", "3"].map((d, i) => (
                   <ToggleButton key={d} id={d} aria-label={`${t("map.depth")} ${d}`}>
+                    <SelectionIndicator className="memory-map__mark" />
                     {i > 0 && <ToggleButtonGroup.Separator />}
                     {d}
                   </ToggleButton>
@@ -655,6 +663,7 @@ export function MemoryMap(props: MemoryMapProps) {
           key={node.id}
           node={node}
           model={activeModel}
+          after={hadCard}
           onFold={props.card === "floating" ? foldCard : undefined}
           authorScope={props.author}
           onAround={props.onAround}

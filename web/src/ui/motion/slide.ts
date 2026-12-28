@@ -34,12 +34,13 @@ export const comeFrom = (el: HTMLElement, way: number, ms: number) => come(el, `
 /** It rises to its place: a page, a row, a line where nothing stood. */
 export const riseIn = (el: HTMLElement, way = 8, ms = 300) => come(el, `0 ${way}px`, ms);
 
-/** It has gone from the page: a copy of it fades where it stood. Nobody presses the copy, no reader says it. */
-export function fadeBehind(el: HTMLElement, ms: number) {
+/** It has gone from the page: a copy of it fades where it stood. Nobody presses the copy, no reader says it. place:
+ * what it stood in; when that has gone as well, the whole page has, and no copy is left. */
+export function fadeBehind(el: HTMLElement, ms: number, place?: Element | null) {
   if (!plays()) return;
   const at = el.getBoundingClientRect();
   // called before it goes; what stays after all (the strict mode of React only tries it) leaves no copy
-  queueMicrotask(() => !el.isConnected && fadeCopy(el, at, ms));
+  queueMicrotask(() => !el.isConnected && place?.isConnected !== false && fadeCopy(el, at, ms));
 }
 
 function fadeCopy(el: HTMLElement, at: DOMRect, ms: number) {
@@ -55,7 +56,9 @@ function fadeCopy(el: HTMLElement, at: DOMRect, ms: number) {
     inset: `${at.top}px auto auto ${at.left}px`,
     zIndex: "500",
     width: `${at.width}px`,
+    height: `${at.height}px`,
     maxWidth: "none",
+    maxHeight: "none",
     margin: "0",
     animation: "none",
     transition: "none",

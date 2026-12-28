@@ -218,6 +218,11 @@
 .fwin__rows[data-soft],
 .talk__down,
 .small-sheet .small,
+.memory-map__msg,
+.memory-map__note,
+.memory-map__bar > :is(button:not(.memory-map__btn), [role="status"]),
+.molecule-badge,
+.home__chosen,
 .car__img {
   animation: shows var(--dur-micro) ease-out;
 }
@@ -235,6 +240,21 @@
 /* numbers at the right end of a row share the last digit */
 .sidebar .swap__was {
   inset-inline: auto 0;
+}
+
+/* ---- the ground of the chosen name in a row of names (ui/amorph/SelectionPill.tsx says where it lies) slides to the
+   new one. The row is its box, the names stand over it. ---- */
+.chosen-mark {
+  position: absolute;
+  inset: 0 auto auto 0;
+  border-radius: var(--radius);
+  background: var(--select);
+  pointer-events: none;
+}
+.chosen-mark[data-ready] {
+  transition-property: transform, width, height;
+  transition-duration: 420ms;
+  transition-timing-function: var(--sp-move);
 }
 
 /* ---- ticks (ui/Check.tsx, ui/Radios.tsx, ui/RowGrid.tsx): the box goes in under the press, the tick opens in it.

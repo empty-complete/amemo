@@ -5,6 +5,7 @@ import { forwardRef, useImperativeHandle } from "react";
 import big from "../../mocks/fixtures/graph-big.json";
 import { limitOverview } from "../../mocks/handlers-c";
 import { server } from "../../mocks/node";
+import { watchPlays } from "../../test/played";
 import { renderWithApp } from "../../test/render";
 import { mapBus } from "./bus";
 import { MapCard } from "./MapCard";
@@ -87,12 +88,18 @@ test("folding a floating card keeps its point selected and another press brings 
   const user = userEvent.setup();
   await renderWithApp(<MemoryMap card="floating" centerRef={E3} height={440} />);
   const point = await screen.findByRole("button", { name: "Погрешность влажности В-2: ±2 %" });
+  const played = watchPlays();
   await user.click(point);
   const card = screen.getByRole("region", { name: "Выбранная запись" });
+  expect(played).toContainEqual({ el: card, from: { opacity: 0, translate: "0 8px" }, ms: 220 });
   const fold = within(card).getByRole("button", { name: "Свернуть панель: Выбранная запись" });
   expect(fold).toHaveAttribute("aria-controls", card.id);
   await user.click(fold);
   expect(card).not.toBeInTheDocument();
+  // what fades there is a picture of it
+  const copy = document.querySelector<HTMLElement>("body > .mapcard");
+  expect(copy).toHaveAttribute("aria-hidden", "true");
+  copy?.remove();
   expect(point).toHaveAttribute("aria-pressed", "true");
   expect(screen.getByRole("application")).toHaveFocus();
   await user.click(point);

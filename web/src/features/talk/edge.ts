@@ -64,16 +64,6 @@ export function useSaid(box: RefObject<HTMLElement | null>, words: string) {
   }, [box, words]);
 }
 
-/** The foot of a card that has become its result shows anew: the rest stands where it stood. */
-export function useAnew(foot: RefObject<HTMLElement | null>, state: string) {
-  const was = useRef(state);
-  useLayoutEffect(() => {
-    if (was.current === state) return;
-    was.current = state;
-    fadeIn(foot.current);
-  }, [foot, state]);
-}
-
 /** Tells how high a card was at the moment it goes. */
 export function useTall(box: RefObject<HTMLElement | null>, tall: RefObject<number>) {
   useLayoutEffect(() => {

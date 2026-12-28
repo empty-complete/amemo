@@ -105,6 +105,7 @@
   padding: 0 0.75rem 0 1rem;
 }
 .fwin__tabs {
+  position: relative;
   display: flex;
   gap: 0.125rem;
   min-width: 0;
@@ -116,6 +117,7 @@
   mask-image: linear-gradient(to left, transparent, #000 1.5rem);
 }
 .fwin__sec {
+  position: relative;
   flex: none;
   height: 2rem;
   padding: 0 0.5625rem;
@@ -135,13 +137,17 @@
 .fwin__sec:focus-visible {
   outline-offset: -2px;
 }
-.fwin__sec:is([aria-selected="true"], [aria-pressed="true"]) {
+.fwin__sec[aria-pressed="true"] {
   background: var(--select);
+  color: var(--foreground);
+}
+/* its ground is the mark that slides there */
+.fwin__sec[aria-selected="true"] {
+  background: none;
   color: var(--foreground);
 }
 /* while the list shows the filters, it shows no section */
 .fwin__secs:has(> .fwin__filter[aria-pressed="true"]) .fwin__sec[aria-selected="true"] {
-  background: none;
   color: inherit;
 }
 .fwin__filter {
