@@ -13,6 +13,7 @@ import {
   NEW,
   oldTexts,
   onTexts,
+  ownDraftKey,
   refOf,
   saveDraft,
 } from "../write/drafts";
@@ -103,9 +104,20 @@ export function useWaitingTexts(by: string | null, writes: boolean): WaitingText
   return useMemo(() => JSON.parse(now) as WaitingText[], [now]);
 }
 
-type Place =
-  | { ref: string; own: boolean }
-  | { search: { draft?: string; answers?: string; about?: string; related?: string } };
+/** The page of a new record: its own draft, and the record it was begun at. */
+type Begun = { draft?: string; answers?: string; about?: string; related?: string };
+type Place = { ref: string; own: boolean } | { search: Begun };
+
+/** What a new text was begun at, by the key of that place. */
+function begunAt(place: string | undefined, d: Draft | null): Begun {
+  const from = place?.slice(NEW.length) ?? "none";
+  if (from === "none" || !d) return {};
+  if (d.links?.answers?.includes(from)) return { answers: from };
+  // the page it was begun on: what it is about, unless «О чём» says another thing
+  const about = d.values.about;
+  const its = Array.isArray(about) && (!about.length || about.some((x: unknown) => x === from));
+  return its ? { about: from } : { related: from };
+}
 
 /** Where the text goes on: its record, or the page of a new one. One put aside lies over its record again, unless
  * another text lies there by now; own: the editor is to open with it. */
@@ -122,12 +134,8 @@ export function goOn({ key }: WaitingText): Place {
     return { ref: refOf(key), own };
   }
   if (key.startsWith(EDIT)) return { ref: refOf(key), own: false };
-  const from = key.slice(NEW.length);
-  if (from.startsWith("quote:")) return { search: { draft: from.slice("quote:".length) } };
-  if (from === "none" || !d) return { search: {} };
-  if (d.links?.answers?.includes(from)) return { search: { answers: from } };
-  // the page it was begun on: what it is about, unless «О чём» says another thing
-  const about = d.values.about;
-  const its = Array.isArray(about) && (!about.length || about.some((x: unknown) => x === from));
-  return { search: its ? { about: from } : { related: from } };
+  const prefix = ownDraftKey("");
+  if (!key.startsWith(prefix)) return { search: begunAt(key, d) };
+  // a draft of its own: the place stands in the text, not in the key
+  return { search: { draft: key.slice(prefix.length), ...begunAt(d?.beside, d) } };
 }

@@ -515,12 +515,29 @@ test("a press on a text put aside lays it over its record again; ⋯ copies and 
   expect(await screen.findByText("Черновиков нет.")).toBeVisible();
 });
 
+const beside = draftKey("new", "atm:r9");
+
 test.each<[string, string, Partial<Draft>, object]>([
   ["a plain one", "none", {}, {}],
   ["«В запись»", "quote:1a2b", {}, { draft: "1a2b" }],
   ["an answer", "atm:r9", { links: { answers: ["atm:r9"] } }, { answers: "atm:r9" }],
   ["about the page", "atm:r9", { values: { about: ["atm:r9"] } }, { about: "atm:r9" }],
   ["beside a record", "atm:r9", { values: { about: ["atm:r1"] } }, { related: "atm:r9" }],
+  // each with a draft of its own: the place stands in the text, not in the key
+  ["own, plain", "quote:1a2b", { beside: draftKey("new", null) }, { draft: "1a2b" }],
+  [
+    "own, an answer",
+    "quote:1a2b",
+    { beside, links: { answers: ["atm:r9"] } },
+    { draft: "1a2b", answers: "atm:r9" },
+  ],
+  [
+    "own, about the page",
+    "quote:1a2b",
+    { beside, values: { about: ["atm:r9"] } },
+    { draft: "1a2b", about: "atm:r9" },
+  ],
+  ["own, beside a record", "quote:1a2b", { beside }, { draft: "1a2b", related: "atm:r9" }],
 ])("a press on a new thought opens the page it was begun on: %s", (_name, place, more, search) => {
   const key = draftKey("new", place);
   saveDraft(key, { ...text("Новая мысль"), ...more });
