@@ -10,9 +10,9 @@ import { stateOf } from "./states";
 import { useTools } from "./tools";
 import { timeOf } from "./when";
 
-/** The files of a question as they are drawn. Pictures that went once more with it stand at the question before. */
+/** The files a question goes with, also when it is asked again. */
 export function filesOf(row: Row) {
-  if (row.kind === "sent") return row.sent.repeated ? [] : row.sent.files;
+  if (row.kind === "sent") return row.sent.files;
   return seenFiles(
     row.kind === "turn" ? row.turn.files : row.kind === "asked" ? row.asked.files : row.job.files,
   );
@@ -43,7 +43,8 @@ export function Mine({ row, last, words }: { row: Row; last: boolean; words?: st
   );
   return (
     <Bubble row={row} mine fresh={fresh} menu={row.kind !== "job"}>
-      <SentFiles files={files} />
+      {/* pictures that went once more with it stand at the question before */}
+      <SentFiles files={files.filter((file) => !file.repeated)} />
       <p className="tbub__mine" data-own-line={lonely || undefined} data-timed={timed.current || undefined}>
         {words ?? spoken(questionOf(row))}
       </p>

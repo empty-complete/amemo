@@ -53,10 +53,7 @@ const none: never[] = [];
 const FIRST = ["week", "open", "conflicts"] as const;
 
 /** A question as it was asked: its words, its files, the records it was about. */
-function sameOf(row: Row) {
-  const files = filesOf(row);
-  return { text: questionOf(row), files: files.length ? files : undefined, seen: aboutOf(row.id) };
-}
+const sameOf = (row: Row) => ({ text: questionOf(row), files: filesOf(row), seen: aboutOf(row.id) });
 
 export function Talk({
   panel,

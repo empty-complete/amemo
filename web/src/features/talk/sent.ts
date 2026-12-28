@@ -246,9 +246,15 @@ export function dropFile(key: string, id: string) {
   );
 }
 
-/** The files of a question as they are drawn: a picture of this window with its bytes. */
+/** The files of a question as the service names them: a picture of this window with its bytes. */
 export const seenFiles = (files?: readonly Receipt[]): Chip[] =>
-  files?.map((file) => ({ ...file, ...previews.get(file.id), id: file.id, missing: file.missing })) ?? [];
+  files?.map(({ id, missing, repeated, ...file }) => ({
+    ...file,
+    ...previews.get(id),
+    id,
+    missing,
+    repeated,
+  })) ?? [];
 /** A picture that nobody keeps: the question cannot be asked again as it was. */
 export const lostFile = (files?: readonly Chip[]) =>
   !!files?.some((file) => file.missing || (file.kind === "image" && !file.blob));
@@ -431,7 +437,7 @@ function failed(qc: QueryClient, to: To, id: string, error: unknown) {
   rememberRetry(to.owner, to.profile, async () => {
     const now = sent.find((other) => other.id === id) ?? { ...q, thread };
     // a picture that went is sent again from this window, a text by its id
-    ask(qc, to, { ...now, seen: now.seen, files: now.files.length ? now.files : undefined });
+    ask(qc, to, now);
   });
   // the question stands in its talk by now: the service says why it has no answer
   if (thread) void qc.invalidateQueries({ queryKey: historyKey(to.scope, thread) });

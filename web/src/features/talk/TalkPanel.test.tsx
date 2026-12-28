@@ -190,6 +190,53 @@ test("a file that cannot go stays in the field with its reason, the others leave
   expect(panel.getByText("Такой файл не читается")).toBeInTheDocument();
 });
 
+test("a picture goes with the next question too: it is drawn once, and asked again it goes as it went", async () => {
+  // jsdom draws no files
+  Object.assign(URL, { createObjectURL: () => "blob:local", revokeObjectURL: () => undefined });
+  vi.spyOn(auth, "apiFetch").mockImplementation(async () =>
+    HttpResponse.json({ id: crypto.randomUUID(), kind: "image" }, { status: 201 }),
+  );
+  type Asked = { client_key: string; message: string; files?: string[]; repeat_pictures?: boolean };
+  const asks: Asked[] = [];
+  const talk = usual();
+  const post = http.post(TALK, async ({ request }) => {
+    const body = (await request.json()) as Asked;
+    asks.push(body);
+    const kept = {
+      id: body.client_key,
+      thread: talk.thread.id,
+      question: body.message,
+      task: "ask" as const,
+      created_at: new Date().toISOString(),
+      files: (body.files ?? []).map((id) => ({ id, kind: "image" as const, repeated: body.repeat_pictures })),
+    };
+    if (asks.length === 2) {
+      talk.unanswered.push({ ...kept, state: "failed", stage: null, reason: "timeout" });
+      return problem(503, "timeout");
+    }
+    const turn = { ...kept, answer: REPLY, sources: [], followups: [] };
+    talk.turns.push(turn);
+    return HttpResponse.json(turn);
+  });
+  const { panel, user, client } = await start(talk, post);
+  const field = await fieldOf(panel);
+  const png = new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], "image.png");
+  await user.upload(panel.getByLabelText("Добавить файл", { selector: "input" }), png);
+  await waitFor(() => expect(panel.getByText("image.png").closest("li")).not.toHaveAttribute("aria-busy"));
+  await user.type(field, "Что на снимке?{Enter}");
+  expect(await panel.findByText(REPLY)).toBeInTheDocument();
+
+  await user.type(field, "А справа?{Enter}");
+  await him(panel).findByRole("button", { name: "Повторить" });
+  // the service tells about the failed question itself
+  await waitFor(() => expect(client.isFetching({ queryKey: ["owner-chat"] })).toBe(0));
+  await user.click(him(panel).getByRole("button", { name: "Повторить" }));
+  await waitFor(() => expect(panel.getAllByText(REPLY)).toHaveLength(2));
+  expect(asks.map((one) => !!one.repeat_pictures)).toEqual([false, true, true]);
+  expect(asks[2]?.client_key).toBe(asks[1]?.client_key);
+  expect(panel.getAllByRole("img", { name: "image.png" })).toHaveLength(1);
+});
+
 test("a thought put together waits on its card: nothing is written before the arrow, and it can be taken back", async () => {
   const written: { title?: string }[] = [];
   const note = http.post(`${TALK}/turns/:id/note`, async ({ request }) => {
