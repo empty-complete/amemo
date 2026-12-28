@@ -221,9 +221,7 @@ function ClosedLine({
         <h2>
           <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
             <span className="line__word">{line.word}</span>{" "}
-            <span className="line__n">
-              {needle ? t("page.found", { n: hits.length, total }) : total}
-            </span>
+            <span className="line__n">{needle ? t("page.found", { n: hits.length, total }) : total}</span>
             {line.tags.length > 0 && <span className="line__tags">{line.tags.join(", ")}</span>}
             <Icon name="down" size={14} className="turns" />
           </button>
