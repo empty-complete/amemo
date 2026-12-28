@@ -13,9 +13,9 @@
 
 Тип — из ui.fields[path].type, иначе по пути (infer). Подпись и подсказка — из ui.fields, иначе из словаря property,
 иначе подпись поля записи (LABELS), иначе сам путь. Блок ui сводится по порядку применения шаблонов: поле — по path,
-body и widgets — у последнего шаблона, где они заданы. Величины ui заменяют общее поле content.values; их
-обязательность — ui.fields[path].required, иначе: правило content.values просит хотя бы одно значение, поэтому
-величина обязательна, только если она одна.
+body, widgets и каждое свойство style — у последнего шаблона, где они заданы. Величины ui заменяют общее поле
+content.values; их обязательность — ui.fields[path].required, иначе: правило content.values просит хотя бы одно
+значение, поэтому величина обязательна, только если она одна.
 """
 from __future__ import annotations
 
@@ -119,9 +119,10 @@ def _field(key: str, path: str, ftype: str, *, label: dict, required: bool, hint
     return out
 
 
-def _ui(rules: templates.Rules, ctx: _Vocab) -> tuple[dict[str, dict], str | None, list[str] | None]:
-    """Блок ui, сведённый по порядку применения шаблонов: поля по path, body и widgets — у последнего, где заданы."""
+def _ui(rules: templates.Rules, ctx: _Vocab) -> tuple[dict[str, dict], str | None, list[str] | None, dict[str, str]]:
+    """Блок ui по порядку применения шаблонов: поля по path, оформление по каждому ключу отдельно."""
     fields: dict[str, dict] = {}
+    style: dict[str, str] = {}
     body = widgets = None
     for applied in rules.templates:
         ui = ctx.active[applied.rpartition("@")[0]].get("ui") or {}
@@ -129,13 +130,14 @@ def _ui(rules: templates.Rules, ctx: _Vocab) -> tuple[dict[str, dict], str | Non
             fields[f["path"]] = f
         body = ui.get("body", body)
         widgets = ui.get("widgets", widgets)
-    return fields, body, widgets
+        style.update(ui.get("style") or {})
+    return fields, body, widgets, style
 
 
-def _form(ctx: _Vocab, target: str, code: str) -> tuple[list[dict], str, list[str]]:
+def _form(ctx: _Vocab, target: str, code: str) -> tuple[list[dict], str, list[str], dict[str, str]]:
     target = "atom"                                                    # entity — устаревшее имя того же
     rules = templates.rules_for(ctx.active, target, code, families=ctx.families)
-    ui, body, widgets = _ui(rules, ctx)
+    ui, body, widgets, style = _ui(rules, ctx)
     base = packs.UI_BASE[target]
     paths = list(base[:1])                                             # about — первым
     paths += [p for p in rules.fields if p not in paths and form_slot(p, target) is not None]
@@ -184,7 +186,7 @@ def _form(ctx: _Vocab, target: str, code: str) -> tuple[list[dict], str, list[st
             ftype = own["type"]
         out.append(_field(key, path, ftype, label=own.get("label") or label or {"ru": path, "en": path},
                           hint=own.get("hint") or hint, required=required, extra=extra))
-    return out, body or BODY_DEFAULT, list(widgets or WIDGETS_DEFAULT)
+    return out, body or BODY_DEFAULT, list(widgets or WIDGETS_DEFAULT), style
 
 
 def form(conn: psycopg.Connection, target: str, code: str, *, crystal=None) -> list[dict]:
@@ -229,13 +231,14 @@ def views(conn: psycopg.Connection, *, target: str | None = None, code: str | No
             conn.execute("SELECT code,data,origin FROM concept WHERE scheme='rel' AND origin<>'@snapshot'").fetchall()
             if library else vocab.rows(conn, "rel", crystal))}
         for c, data, origin in rows:
-            fields, body, widgets = _form(ctx, t, c)
+            fields, body, widgets, style = _form(ctx, t, c)
             template = own.get(c) or {}
             out.append({
                 "code": c, "pack": origin, "label": data["label"], "target": t, "applies_to": c,
                 "description": template.get("description") or data.get("definition"),
                 "family": data.get("family") or vocab.DEFAULT_FAMILY,
                 "form": fields, "body": body, "widgets": widgets, "links": _links(ctx, c, rels),
+                **({"style": style} if style else {}),
                 "editable": library and origin == "mine", "records": counts.get((t, c), 0),
             })
     return out

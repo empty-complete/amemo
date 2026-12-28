@@ -7,3 +7,13 @@
   flex: 1 1 14rem;
   min-width: 0;
 }
+/* the rights in a window: a name takes what the select leaves; the groups keep the distance they have in the settings */
+.rights-window .settings__row {
+  grid-template-columns: minmax(0, 1fr) minmax(0, var(--set-btn));
+}
+.rights-window .setgroup:first-child {
+  margin-top: 0;
+}
+.rights-window .setgroup + .setgroup {
+  margin-top: var(--s-lg);
+}

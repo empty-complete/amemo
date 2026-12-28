@@ -99,6 +99,7 @@ function Records() {
           setAuthor(next);
         }
         if (f.crystal !== s.crystal) rememberCrystal(f.crystal ?? null);
+        const whose = f.author === "all" || f.author === "ai" ? undefined : f.author;
         navigate({
           search: (prev) => ({
             // a versions row is listed on its own: folder and author do not stay with it
@@ -110,7 +111,7 @@ function Records() {
             period: f.period,
             away: f.away || undefined,
             words: f.words || undefined,
-            author: f.versions || everyone ? undefined : (f.author ?? prev.author),
+            author: f.versions || everyone ? undefined : (whose ?? prev.author),
             target: f.kind?.length ? f.target : undefined,
             // пустые фильтры не пишутся в адрес
             tag: f.tag?.length ? f.tag : undefined,

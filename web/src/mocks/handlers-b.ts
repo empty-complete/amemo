@@ -13,9 +13,9 @@ import textManual from "./fixtures/text-manual.json";
 import { filterSummaries, mockAuthor, ofAuthors, ofProjects, writtenSince } from "./handlers";
 import { inVersionsRow, otherVersion, recordVersions, versionCount } from "./versions";
 
-export const problem = (status: number, title: string, detail?: string) =>
+export const problem = (status: number, title: string, detail?: string, code?: string) =>
   HttpResponse.json(
-    { type: "about:blank", title, status, detail },
+    { type: "about:blank", title, status, detail, code },
     { status, headers: { "content-type": "application/problem+json" } },
   );
 

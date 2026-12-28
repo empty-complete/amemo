@@ -37,7 +37,7 @@ def _answer(status: int, body: bytes, content_type: str = "application/json"):
 
 
 @pytest.fixture
-def serve():
+def answering():
     started = []
 
     def make(handler):
@@ -49,31 +49,31 @@ def serve():
         server.shutdown()
 
 
-def test_a_large_answer_is_refused_without_reading_it_whole(serve, monkeypatch):
+def test_a_large_answer_is_refused_without_reading_it_whole(answering, monkeypatch):
     monkeypatch.setattr(remote, "ANSWER_MAX", 1000)
-    url = serve(_answer(200, b'{"x": "' + b"a" * 5000 + b'"}'))
+    url = answering(_answer(200, b'{"x": "' + b"a" * 5000 + b'"}'))
     with pytest.raises(remote.RemoteError) as e:
         remote._request("GET", f"{url}/api/v1/session")
     assert e.value.code == "bad_answer" and e.value.status == 502
 
 
 @pytest.mark.parametrize("body", [b"<html>a proxy page</html>", b"[1, 2]", b'"text"'])
-def test_an_answer_that_is_not_a_json_object_is_a_remote_error(serve, body):
-    url = serve(_answer(200, body, "text/html"))
+def test_an_answer_that_is_not_a_json_object_is_a_remote_error(answering, body):
+    url = answering(_answer(200, body, "text/html"))
     with pytest.raises(remote.RemoteError) as e:
         remote._request("GET", f"{url}/api/v1/session")
     assert e.value.code == "bad_answer" and "not JSON" in str(e.value)
 
 
-def test_a_large_error_answer_is_dropped_and_the_status_stays(serve):
-    url = serve(_answer(500, b"x" * (3 * remote.ERROR_MAX), "text/plain"))
+def test_a_large_error_answer_is_dropped_and_the_status_stays(answering):
+    url = answering(_answer(500, b"x" * (3 * remote.ERROR_MAX), "text/plain"))
     with pytest.raises(remote.RemoteError) as e:
         remote._request("GET", f"{url}/api/v1/session")
     assert e.value.code == "http_500" and e.value.status == 500 and len(str(e.value)) < 1000
 
 
-def test_an_error_answer_keeps_its_code(serve):
-    url = serve(_answer(403, b'{"code": "invitation_invalid", "detail": "the invitation code is not valid"}'))
+def test_an_error_answer_keeps_its_code(answering):
+    url = answering(_answer(403, b'{"code": "invitation_invalid", "detail": "the invitation code is not valid"}'))
     with pytest.raises(remote.RemoteError) as e:
         remote._request("GET", f"{url}/api/v1/join")
     assert e.value.code == "invitation_invalid" and "not valid" in str(e.value)
@@ -112,8 +112,8 @@ class _SlowBody(_Quiet):
 
 @pytest.mark.serial(reason="measures time")
 @pytest.mark.parametrize("handler", [_SlowHead, _SlowBody], ids=["headers", "body"])
-def test_a_slow_answer_ends_at_the_deadline_of_the_whole_request(serve, handler):
-    url = serve(handler)
+def test_a_slow_answer_ends_at_the_deadline_of_the_whole_request(answering, handler):
+    url = answering(handler)
     started = time.monotonic()
     with pytest.raises(remote.RemoteError) as e:
         remote._request("GET", f"{url}/api/v1/session", deadline=1.0)
@@ -133,11 +133,11 @@ def test_read_bounded_stops_at_the_limit_and_the_deadline():
     assert e.value.what == "too_slow"
 
 
-def test_the_exchange_reads_error_answers_with_a_limit_too(serve):
-    url = serve(_answer(502, b"x" * (3 * remote.ERROR_MAX), "text/plain"))
+def test_the_exchange_reads_error_answers_with_a_limit_too(answering):
+    url = answering(_answer(502, b"x" * (3 * remote.ERROR_MAX), "text/plain"))
     answer = sync.UrlTransport(url, "amt_token", timeout=5).request("GET", "/api/v1/sync/state")
     assert answer.status == 502 and answer.body == b""
-    small = serve(_answer(409, b'{"code": "format_newer"}'))
+    small = answering(_answer(409, b'{"code": "format_newer"}'))
     answer = sync.UrlTransport(small, "amt_token", timeout=5).request("GET", "/api/v1/sync/state")
     assert answer.status == 409 and answer.body == b'{"code": "format_newer"}'
 
@@ -197,8 +197,8 @@ class _SlowStatus(_Quiet):
 @pytest.mark.parametrize("handler", [_SlowRefusal, _SlowChunkSize, _SlowStatus],
                          ids=["refusal-body", "chunk-size", "status-line"])
 @pytest.mark.serial(reason="measures time")
-def test_the_deadline_holds_for_a_refusal_a_chunk_size_line_and_the_status_line(serve, handler):
-    url = serve(handler)
+def test_the_deadline_holds_for_a_refusal_a_chunk_size_line_and_the_status_line(answering, handler):
+    url = answering(handler)
     started = time.monotonic()
     with pytest.raises(remote.RemoteError) as e:
         remote._request("GET", f"{url}/api/v1/session", deadline=1.0)
@@ -257,19 +257,19 @@ class _CutChunkRefusal(_CutChunk):
     status = 409
 
 
-def test_a_greeting_that_is_not_http_is_not_an_amemo_server(serve):
-    url = serve(_NotHttp)
+def test_a_greeting_that_is_not_http_is_not_an_amemo_server(answering):
+    url = answering(_NotHttp)
     with pytest.raises(remote.RemoteError) as e:
         remote._request("GET", f"{url}/api/v1/session", deadline=5.0)
     assert e.value.code == "bad_answer"
 
 
-def test_a_cut_chunk_is_a_broken_answer(serve):
-    url = serve(_CutChunk)
+def test_a_cut_chunk_is_a_broken_answer(answering):
+    url = answering(_CutChunk)
     with pytest.raises(remote.RemoteError) as e:
         remote._request("GET", f"{url}/api/v1/session", deadline=5.0)
     assert e.value.code == "unreachable"
-    refusal = serve(_CutChunkRefusal)
+    refusal = answering(_CutChunkRefusal)
     with pytest.raises(remote.RemoteError) as e:
         remote._request("GET", f"{refusal}/api/v1/session", deadline=5.0)
     assert e.value.code == "unreachable"
@@ -322,13 +322,13 @@ def _join_answer(status: int, length: int, body: bytes):
     (201, 2, b"{}"),                                   # без токена
     (502, 0, b""),                                     # фронт без службы за ним
 ], ids=["cut-0", "cut-20", "empty", "no-token", "502"])
-def test_an_answer_to_the_join_that_did_not_arrive_whole_says_connect_again(serve, pg, status, length, body,
+def test_an_answer_to_the_join_that_did_not_arrive_whole_says_connect_again(answering, pg, status, length, body,
                                                                              monkeypatch):
     from amemo import db
 
     monkeypatch.setattr(remote, "RETRY_WAITS", (0.0, 0.0))
     db.prepare(pg)
-    url = serve(_join_answer(status, length, body))
+    url = answering(_join_answer(status, length, body))
     with pytest.raises(remote.RemoteError) as e:
         remote.add(pg, url, "c" * 64, agent="person:gleb")
     assert e.value.code == "unreachable" and "same code" in str(e.value), str(e.value)
@@ -377,7 +377,7 @@ def answer_cut(path: str, out: bytes) -> bool:
     return not path.endswith("/join/preview") and out == b""
 
 
-def test_a_lost_join_answer_is_asked_again_after_2_and_5_seconds(serve, pg, monkeypatch):
+def test_a_lost_join_answer_is_asked_again_after_2_and_5_seconds(answering, pg, monkeypatch):
     """fix-1: ответ на вход не дошёл — тот же запрос (код, uid, устройство) уходит ещё раз через 2 с, потом через
     5 с; дошёл — подключение записано, второго кода не нужно."""
     from amemo import db
@@ -386,7 +386,7 @@ def test_a_lost_join_answer_is_asked_again_after_2_and_5_seconds(serve, pg, monk
     waited = []
     monkeypatch.setattr(remote, "_sleep", waited.append)
     seen = []
-    url = serve(_flaky_join([None, (201, _joined(pg))], seen))
+    url = answering(_flaky_join([None, (201, _joined(pg))], seen))
     made = remote.add(pg, url, "c" * 64, agent="person:gleb", device="laptop")
     assert made["name"] and waited == [2.0]
     joins = [body for path, body in seen if path.endswith("/api/v1/join")]
@@ -394,7 +394,7 @@ def test_a_lost_join_answer_is_asked_again_after_2_and_5_seconds(serve, pg, monk
     seen.clear()
     # another crystal: the first one is connected now, and the same id would be refused as crystal_taken first
     other = PREVIEW.replace(b"000000000003", b"000000000033")
-    url = serve(_flaky_join([None, None, None], seen, other))
+    url = answering(_flaky_join([None, None, None], seen, other))
     waited.clear()
     with pytest.raises(remote.RemoteError) as e:
         remote.add(pg, url, "d" * 64, agent="person:gleb", device="laptop")
@@ -402,7 +402,7 @@ def test_a_lost_join_answer_is_asked_again_after_2_and_5_seconds(serve, pg, monk
     assert len([p for p, _ in seen if p.endswith("/api/v1/join")]) == 3
 
 
-def test_retry_after_a_lost_join_goes_without_a_second_preview(serve, pg, monkeypatch):
+def test_retry_after_a_lost_join_goes_without_a_second_preview(answering, pg, monkeypatch):
     """«Повторить»: код уже использован, предпросмотр его отвергает — своя служба 15 минут помнит ответ первого
     раза и входит тем же кодом; сервер видит повтор и даёт новый токен. Чужой код без памяти — обычный отказ."""
     from amemo import db
@@ -410,7 +410,7 @@ def test_retry_after_a_lost_join_goes_without_a_second_preview(serve, pg, monkey
     db.prepare(pg)
     monkeypatch.setattr(remote, "RETRY_WAITS", (0.0, 0.0))
     seen = []
-    url = serve(_flaky_join([None, None, None, (201, _joined(pg))], seen))
+    url = answering(_flaky_join([None, None, None, (201, _joined(pg))], seen))
     with pytest.raises(remote.RemoteError):
         remote.add(pg, url, "e" * 64, agent="person:gleb", device="laptop")
     made = remote.add(pg, url, "e" * 64, agent="person:gleb", device="laptop")
@@ -507,7 +507,7 @@ def test_outside_asks_a_listed_private_name_and_sends_no_authorization(tls, trus
     assert "token" not in remote.outside.__code__.co_varnames       # и передать токен некуда
 
 
-def test_outside_refuses_http_without_a_request(serve):
+def test_outside_refuses_http_without_a_request(answering):
     hits = []
 
     class Counted(_Quiet):
@@ -515,7 +515,7 @@ def test_outside_refuses_http_without_a_request(serve):
             hits.append(self.path)
             self.send_response(200)
             self.end_headers()
-    url = serve(Counted)
+    url = answering(Counted)
     with pytest.raises(remote.RemoteError) as e:
         remote.outside("GET", f"{url}/api/v1/about", private=LOCAL)
     assert e.value.code == "not_https" and hits == []
@@ -718,8 +718,8 @@ def test_outside_tries_the_next_address_when_the_first_refuses_to_connect(tls, t
     assert len(seen) == 1 and calls == ["two.test"]
 
 
-def test_outside_closes_the_socket_that_tls_refused(serve):
-    url = serve(_answer(200, b"{}"))
+def test_outside_closes_the_socket_that_tls_refused(answering):
+    url = answering(_answer(200, b"{}"))
     port = int(url.rsplit(":", 1)[1])
     opened = []
 

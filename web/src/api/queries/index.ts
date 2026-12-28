@@ -23,7 +23,7 @@ export interface RecordFilter {
   /** Any of the selected subjects or crystals, within the other filters. */
   subjects?: string[];
   crystals?: string[];
-  period?: string;
+  period?: "today" | "week" | "month" | "year";
   away?: boolean;
   words?: string;
 }

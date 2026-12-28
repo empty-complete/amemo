@@ -8,6 +8,7 @@ import { Compartment, EditorSelection, EditorState, type Extension } from "@code
 import { EditorView, keymap, placeholder as ph } from "@codemirror/view";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { markdownStyle } from "../text/markdownStyle";
+import { type TextStyle, textAttributes } from "../text/textStyle";
 import { livePreview } from "./livePreview";
 
 export interface BodyEditorApi {
@@ -140,6 +141,7 @@ const BodyEditor = forwardRef<
   BodyEditorApi,
   {
     value: string;
+    textStyle?: TextStyle;
     onChange: (v: string) => void;
     label: string;
     placeholder: string;
@@ -316,7 +318,7 @@ const BodyEditor = forwardRef<
     },
   }));
 
-  return <div ref={box} className="cm cm--edit" />;
+  return <div ref={box} className="cm cm--edit" {...textAttributes(p.textStyle)} />;
 });
 
 export default BodyEditor;

@@ -68,6 +68,9 @@ test("a window comes from the place of the press, within its limit; without a pl
   fireEvent.pointerDown(opener, { clientX: 100, clientY: 900 });
   fireEvent.click(opener);
   expect(from()).toEqual(["100px", "320px"]);
+  // a press without a pointer gives the focus to the window a frame later: Esc before that goes to the page
+  const dialog = screen.getByRole("dialog");
+  await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
   await user.keyboard("{Escape}");
   // the first one is still leaving for a moment
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

@@ -13,6 +13,7 @@ import yaml
 from amemo import db, packs, records
 from amemo.ids import uuid7
 from amemo.records import Item
+from v1_support import json_errors
 
 AGENT = "model:claude"
 EXAMPLE = Path(__file__).with_name("packs") / "example"
@@ -84,6 +85,21 @@ def test_bad_vocabulary_file_names_the_file(tmp_path):
         encoding="utf-8")
     with pytest.raises(packs.PackError, match="broken.yaml"):
         packs.load_pack(tmp_path)
+
+
+@pytest.mark.parametrize("key, value", [
+    ("font", "url(https://example.org/font)"), ("size", "14px"), ("width", "full"), ("color", "red"),
+])
+def test_unknown_text_style_names_the_template_and_key(tmp_path, key, value):
+    root = shutil.copytree(EXAMPLE, tmp_path / "example")
+    file = root / "templates" / "idea.yaml"
+    template = yaml.safe_load(file.read_text(encoding="utf-8"))
+    template["ui"] = {"style": {key: value}}
+    file.write_text(yaml.safe_dump(template, allow_unicode=True), encoding="utf-8")
+    with pytest.raises(packs.PackError) as error:
+        packs.load_packs([packs.CORE_PACK, root])
+    assert "idea.yaml" in str(error.value) and f"ui.style.{key}" in str(error.value)
+    assert json_errors("Template", template)
 
 
 # --- согласованность пакетов ---

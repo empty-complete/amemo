@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { onTestFinished } from "vitest";
 import main from "../../i18n/ru.json";
 import dialogs from "./i18n/ru.json";
 
@@ -17,6 +18,7 @@ const ru = {
 };
 
 import { db } from "../../mocks/db";
+import { problem } from "../../mocks/handlers-b";
 import { server } from "../../mocks/node";
 import { connectTeam, remote, TEAM, team } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
@@ -24,6 +26,7 @@ import { selectTrigger } from "../../test/select";
 import { RecordPage } from "../record/RecordPage";
 import { CrystalsSection } from "../settings/CrystalsSection";
 import { settingsWindow } from "../settings/store";
+import { enqueue, flushAll, resetQueue } from "../write/submitQueue";
 import { splitLink } from "./ConnectDialog";
 import { PublishDialog } from "./PublishDialog";
 import { type LinkState, linkState } from "./state";
@@ -511,12 +514,34 @@ test.each([
   if (state === "lost") expect(screen.getByRole("button", { name: "Отправить снова" })).toBeInTheDocument();
 });
 
-test("without a connection a record the server knows cannot change, with one sentence why", async () => {
-  connectTeam({ state: "offline" });
+test.each([
+  ["known before the save", "offline"],
+  ["the save finds it out", "in_sync"],
+])("without a connection (%s) what is typed over a record of the server waits here", async (_name, state) => {
+  onTestFinished(() => {
+    resetQueue();
+    window.localStorage.clear();
+  });
+  const user = userEvent.setup();
+  connectTeam({ state });
   db.placement[A3] = TEAM;
+  server.use(
+    http.get("*/api/v1/live/drafts/:ref", () => problem(404, "нет")),
+    http.post("*/api/v1/live", () => new HttpResponse(null, { status: 204 })),
+    http.post("*/api/v1/submit", () => problem(409, "x", "no connection", "needs_connection")),
+  );
   await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
-  expect(await screen.findByText(ru.team.record.needs_server)).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /^Править/ })).toBeDisabled();
+  const pencil = () => screen.getByRole("button", { name: /^Править/ });
+  await waitFor(() => expect(pencil()).toBeEnabled());
+  const told = () => screen.queryByText(ru.team.record.needs_server) !== null;
+  await waitFor(() => expect(told()).toBe(state === "offline"));
+  await user.click(pencil());
+  await user.type(await screen.findByRole("textbox", { name: "Заголовок" }), " (замер)");
+  await user.click(pencil());
+  flushAll();
+  expect(await screen.findByText(ru.session.offline)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: ru.session.again })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("(замер)");
 });
 
 test("a reader sees no write actions on a team record", async () => {
@@ -687,6 +712,34 @@ test("publish: the confirmation lists exactly what leaves, then the digest of it
   expect(within(out).getByText(/Мой черновик/)).toHaveTextContent("И ещё 2.");
   await user.click(within(dialog).getByRole("button", { name: "Опубликовать (1)" }));
   await waitFor(() => expect(db.placement[A3]).toBe(TEAM));
+});
+
+test("publish: one's own text that waits goes into the record first, while nobody else sees it", async () => {
+  const user = userEvent.setup();
+  connectTeam();
+  const went: string[] = [];
+  const text = { target: "atom" as const, payload: { kind: "note" }, record_id: A3.slice(4) };
+  enqueue({
+    label: "Погрешность",
+    what: "Погрешность",
+    kind: "note",
+    about: [],
+    body: { proposals: [text], links: [] },
+    run: async () => void went.push("text"),
+  });
+  server.use(
+    http.post("/api/v1/crystals/:id/publish", () => {
+      went.push("record");
+      return undefined;
+    }),
+  );
+  await renderWithApp(<PublishDialog refs={[A3]} label="Погрешность" onClose={() => {}} />);
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByText(ru.team.publish.none);
+  await user.click(within(dialog).getByRole("button", { name: "Опубликовать…" }));
+  expect(went).toEqual([]);
+  await user.click(within(dialog).getByRole("button", { name: "Опубликовать (1)" }));
+  await waitFor(() => expect(went).toEqual(["text", "record"]));
 });
 
 test("a person record among the linked ones: its name and why, no choice that cannot end", async () => {

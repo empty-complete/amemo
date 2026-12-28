@@ -15,8 +15,9 @@ from starlette.testclient import TestClient
 import contract
 from amemo import backup, db, ids, oauth, settings, team
 from amemo.service import access, http_cloud, mcp, session
-from test_cloud_access import (API, BOILER, CLOUD, CLOUD_MCP, INIT, LOCAL_MCP, MCP_HEADERS, PUBLIC, RESOURCE, _approve,
-                               _authorize, _main, _mcp, _open_mcp, _refused, _register, _sign_in, _token, _tool)
+from test_cloud_access import (API, BOILER, CLOUD, CLOUD_MCP, INIT, LOCAL_MCP, MCP_HEADERS, PUBLIC, RESOURCE, V1,
+                               _approve, _authorize, _choose, _given, _main, _mcp, _open_mcp, _refused, _register,
+                               _shown, _sign_in, _token, _tool)
 from test_service_core import tokens_file
 
 pytest_plugins = ["test_service_write", "test_cloud_access"]     # фикстуры kb и svc
@@ -25,9 +26,8 @@ GRANTS, KEYS = "/cloud-access/grants", "/cloud-access/keys"
 
 
 def _make(client, **body):
-    """«Создать ключ» in the app; without a word more — the main crystal, as one tick on the screen."""
-    main = client.get(f"{API}/requests").json()["crystals"][0]["id"]
-    return client.post(f"{API}/keys", json={"name": "Cursor", "crystals": [main], **body})
+    """«Создать ключ» in the app; without a word more — reading and writing in the main crystal."""
+    return client.post(f"{API}/keys", json={"name": "Cursor", **_given(client, write=True), **body})
 
 
 def _key(client, **body) -> dict:
@@ -109,9 +109,9 @@ def test_what_is_not_said_right_makes_no_key(svc, monkeypatch):
     svc.human()
     nowhere = "0190a000-0000-7000-8000-000000000000"
     for wrong, code in (({"name": " "}, "bad_name"), ({"name": "x" * 61}, "bad_name"), ({"name": None}, "bad_request"),
-                        ({"crystals": []}, "bad_crystals"), ({"crystals": [nowhere]}, "bad_crystals"),
-                        ({"crystals": "all"}, "bad_request"), ({"write": "no"}, "bad_request"),
-                        ({"scope": "amemo.read"}, "bad_request")):
+                        ({"crystals": {}}, "bad_crystals"), ({"crystals": {nowhere: "read"}}, "bad_crystals"),
+                        ({"crystals": "all"}, "bad_request"), ({"crystals": [nowhere]}, "bad_request"),
+                        ({"own": "write"}, "bad_request"), ({"write": True}, "bad_request")):
         refused = _make(svc, **wrong)
         assert refused.status_code == 400 and refused.json()["code"] == code, wrong
     unnamed = svc.post(f"{API}/keys", json={"name": "Cursor"})          # silence opens no crystal
@@ -129,8 +129,8 @@ def test_a_read_only_key_writes_by_no_road(svc, kb):
     """Every tool of the server that is not a read, on both ports, and every other address of the service. The right
     then changes in place, for the session already open; a deleted key stops at the next call."""
     svc.open_()
-    made = _key(svc, write=False, outside=True)
-    key, one = made["key"], f"{API}/grants/{made['grant']['id']}"
+    made = _key(svc, **_given(svc), outside=True)
+    key, one = made["key"], made["grant"]["id"]
     count = "SELECT (SELECT count(*) FROM changeset), (SELECT count(*) FROM atom_use), (SELECT count(*) FROM task)"
     before = kb.execute(count).fetchone()
     sids = {url: _open_mcp(svc, key, url) for url in (LOCAL_MCP, CLOUD_MCP)}
@@ -152,11 +152,11 @@ def test_a_read_only_key_writes_by_no_road(svc, kb):
     def write(url):
         return _tool(svc, key, sids[url], "amemo_submit", {"proposals": BOILER, "crystal": str(_main(kb))}, url)
 
-    assert svc.patch(one, json={"write": True}).json()["write"] is True
-    assert not write(LOCAL_MCP).get("isError")
-    assert svc.patch(one, json={"write": False}).json()["key_tail"] == key[-4:]
+    _choose(svc, one, "service", sort="own")
+    assert _grants(svc)["grants"][0]["write"] is True and not write(LOCAL_MCP).get("isError")
+    _choose(svc, one, "read", sort="own")
     assert _refused(write(LOCAL_MCP)) == _refused(write(CLOUD_MCP)) == "insufficient_scope"
-    assert svc.delete(one).status_code == 204
+    assert svc.delete(f"{API}/grants/{one}").status_code == 204
     assert _mcp(svc, INIT, key, url=LOCAL_MCP).status_code == _mcp(svc, INIT, key).status_code == 401
 
 
@@ -248,7 +248,7 @@ def test_a_key_is_not_an_oauth_token(svc, kb):
 
 @pytest.mark.parametrize("server", ["shared", "team"])
 def test_a_key_opens_nothing_on_a_server_of_many_people(serve, kb, tmp_path, server):
-    _, key = oauth.create_key(kb, name="Cursor", crystals=[str(_main(kb))], outside=True)
+    _, key = oauth.create_key(kb, name="Cursor", crystals={str(_main(kb)): "service"}, outside=True)
     if server == "shared":
         client = serve({"AMEMO_TOKENS": tokens_file(tmp_path, ("t-write", "model:bot", True))})
     else:
@@ -259,10 +259,15 @@ def test_a_key_opens_nothing_on_a_server_of_many_people(serve, kb, tmp_path, ser
 
 
 def test_after_a_restore_the_person_sees_why_and_makes_the_key_anew(svc, kb):
-    """A restored copy has no tokens: the row stays, says so, and one press gives a key with the same name, right and
-    crystals. An app that signed in again needs no row."""
+    """A restored copy has no tokens: the row stays, says so, and one press gives a key with the same name and the same
+    right in every crystal. An app that signed in again needs no row."""
     svc.open_()
-    was = _key(svc, name="Курсор", write=False, outside=True)
+    was = _key(svc, name="Курсор", outside=True)
+    inbox, = kb.execute("SELECT crystal FROM catalyst_destination WHERE purpose = 'agent_inbox'").fetchone()
+    had = _choose(svc, was["grant"]["id"], "read", crystal=inbox)
+
+    def rights(grant):
+        return svc.get(f"{V1}/rights", params={"who": f"grant:{grant}"})
     _sign_in(svc)
     gone = ids.uuid7()                                         # a crystal of the key that no longer exists
     kb.execute("UPDATE oauth_grant SET crystals = crystals || %s::uuid WHERE kind = 'key'", (gone,))
@@ -273,13 +278,15 @@ def test_after_a_restore_the_person_sees_why_and_makes_the_key_anew(svc, kb):
     rows = {g["kind"]: g for g in listed["restored"]}
     assert listed["grants"] == [] and rows["key"]["client_name"] == "Курсор" and rows["sign_in"]["known"] is True
     assert _mcp(svc, INIT, was["key"], url=LOCAL_MCP).status_code == 401
-    assert svc.patch(f"{API}/grants/{rows['key']['id']}", json={"write": True}).status_code == 404
+    assert rights(rows["key"]["id"]).status_code == 404
 
     again = svc.post(f"{API}/keys", json={"replaces": rows["key"]["id"]})
     grant = contract.check(again, KEYS, "post")["grant"]
     assert again.status_code == 201 and again.json()["key"] != was["key"] and grant["id"] != rows["key"]["id"]
-    for field in ("client_name", "write", "outside", "crystals"):
-        assert grant[field] == was["grant"][field], field
+    assert (grant["client_name"], grant["write"], grant["outside"]) == ("Курсор", True, True)
+    has = rights(grant["id"]).json()
+    assert _shown(has) == _shown(had) and str(gone) not in grant["crystals"]
+    assert [c["named"] for c in has["crystals"]] == [c["named"] for c in had["crystals"]]
     assert _mcp(svc, INIT, again.json()["key"], url=LOCAL_MCP).status_code == 200
     assert _mcp(svc, INIT, was["key"], url=LOCAL_MCP).status_code == 401
     for other in (rows["key"]["id"], rows["sign_in"]["id"]):         # pressed twice; a chat signs in, it has no key

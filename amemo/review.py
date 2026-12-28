@@ -745,8 +745,12 @@ def _steps(conn, t: str, record_id: uuid.UUID, details: dict) -> tuple[list[tupl
 
 def _whole(details: dict, text: dict, before: dict | None) -> dict:
     """Текст предложения целиком; before — текст, от которого оно сделано. Карточку документа присылают без полей,
-    которые остаются дома (cards.wire): аннотации или заметки в присланной версии нет не потому, что её убрали."""
-    return cards.keep_home(before, text) if before is not None and details.get("proposal") is True else text
+    которые остаются дома (cards.wire): аннотации или заметки в присланной версии нет не потому, что её убрали.
+    card_whole — правка от прежней ревизии записана с такими полями (check._reasons): чего в ней нет, то убрано;
+    без этой пометки её записал сервер 0.1.0a19, и она тоже могла прийти без них."""
+    if before is None or details.get("card_whole") is True:
+        return text
+    return cards.keep_home(before, text) if details.get("proposal") is True else cards.filled(before, text)
 
 
 def _texts(conn, t: str, record_id: uuid.UUID, details: dict) -> tuple[list[dict], bool]:

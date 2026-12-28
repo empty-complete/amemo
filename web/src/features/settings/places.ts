@@ -219,7 +219,8 @@ export const SETTINGS: readonly Setting[] = [
     at: "storage",
     words:
       "хранилище storage создать переименовать влить в другой кристалл удалить облачный " +
-      "create rename merge into another crystal delete cloud",
+      "create rename merge into another crystal delete cloud " +
+      "доступ права агентов access rights of agents",
   },
   {
     id: "projects",
@@ -278,7 +279,8 @@ export const SETTINGS: readonly Setting[] = [
     at: "apps",
     words:
       "подключения connections подключить всё connect all облачные чаты cloud chats адрес address " +
-      "mcp плагин plugin коннектор connector токен token claude codex chatgpt cursor gemini kimi",
+      "mcp плагин plugin коннектор connector токен token claude codex chatgpt cursor gemini kimi " +
+      "доступ к кристаллам права читать писать crystal access rights read write",
   },
   {
     id: "keeper",

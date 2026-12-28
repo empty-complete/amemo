@@ -22,13 +22,19 @@ function read(): string | null {
 }
 
 let generation = 0;
+let since = 0;
 
 export const auth = {
   token: () => token,
   generation: () => generation,
+  /** Когда вход сменился в последний раз: кто вошёл, служба говорит только после этого. */
+  since: () => since,
   /** Сохранить токен: на вкладку или, с remember, на этом устройстве. Снимает «нужен вход». */
   set(value: string, remember: boolean) {
-    if (token !== (value.trim() || null)) generation++;
+    if (token !== (value.trim() || null)) {
+      generation++;
+      since = Date.now();
+    }
     token = value.trim() || null;
     needed = false;
     try {

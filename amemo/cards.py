@@ -362,6 +362,81 @@ def wire(payload: dict) -> dict:
     return out
 
 
+# имя поля блока bib_en в списках home и home_removed: bib_en.<поле>; поле bib — просто своим именем
+_EN = "bib_en."
+
+
+def _home_block(block) -> dict:
+    """Поля блока, которых wire не отправляет: вне WIRE_FIELDS и закрытый URL."""
+    return {k: v for k, v in block.items() if k not in WIRE_FIELDS and not (k == "URL" and open_url(v))} \
+        if isinstance(block, dict) else {}
+
+
+def home(payload: dict | None) -> list[str]:
+    """Имена полей карточки, которые не покидают компьютер (10.3); только имена, значений здесь нет."""
+    payload = payload if isinstance(payload, dict) else {}
+    if not is_card(payload.get("kind"), payload):
+        return []
+    return sorted(_home_block(payload["bib"])) + [_EN + k for k in sorted(_home_block(payload.get("bib_en")))]
+
+
+def home_names(value) -> bool:
+    """Присланный список home_removed: имена полей, не больше, чем полей у карточки."""
+    return isinstance(value, list) and len(value) <= 100 \
+        and all(isinstance(name, str) and 0 < len(name) <= 100 for name in value)
+
+
+def home_gone(names, payload: dict) -> list[str]:
+    """Те из полей дома names (home), которых в тексте payload нет. Из правки человека такие имена уходят списком
+    home_removed: он их убрал, и сервер убирает ровно их."""
+    return [name for name in names if _value(payload, name) in (None, "", [], {})]
+
+
+def home_lost(base: dict | None, sent: dict) -> list[str]:
+    """Поля дома текста base, которых нет в присланной карточке sent: сервер без отметки card_home стёр бы их. Без
+    ключа цитаты: его держит cite_key, и сервер любой версии возвращает его сам (citekeys.fill)."""
+    return [name for name in home_gone(home(base), sent) if name != "citation-key"]
+
+
+def _value(payload: dict | None, name: str):
+    """Значение поля по имени списков home и home_removed."""
+    block = (payload or {}).get("bib_en" if name.startswith(_EN) else "bib")
+    return block.get(name.removeprefix(_EN)) if isinstance(block, dict) else None
+
+
+def home_same(base: dict | None, payload: dict, names) -> bool:
+    """У полей names в payload те же значения, что в тексте base."""
+    return all(_value(base, name) == _value(payload, name) for name in names)
+
+
+def filled(base: dict | None, sent: dict, removed=()) -> dict:
+    """Тело sent, пришедшее из копии, с полями дома текста base, от которого начата правка (10.3): копия их не шлёт,
+    и молчание о поле — не удаление. removed — имена, которые человек убрал сам (home_removed). Поле, которое sent
+    несёт, берётся как есть. Отправляемая часть не меняется: wire(filled(base, sent)) == wire(sent), поэтому подпись
+    правки остаётся верной."""
+    base = base if isinstance(base, dict) else {}
+    if not (is_card(base.get("kind"), base) and is_card(sent.get("kind"), sent)):
+        return sent
+    out, dropped = dict(sent), set(removed)
+    for block, prefix in (("bib", ""), ("bib_en", _EN)):
+        theirs = sent.get(block) if isinstance(sent.get(block), dict) else {}
+        kept = {k: v for k, v in _home_block(base.get(block)).items() if k not in theirs and prefix + k not in dropped}
+        if kept:
+            out[block] = {**theirs, **kept}
+    own_by = base.get("bib_by") if isinstance(base.get("bib_by"), dict) else {}
+    by = dict(sent["bib_by"]) if isinstance(sent.get("bib_by"), dict) else {}
+    leaves = {*(_wire_block(out["bib"]) or {}), *(_wire_block(out.get("bib_en")) or {})}
+    for name, who in own_by.items():
+        now, was = ([body[b].get(name) if isinstance(body.get(b), dict) else None for b in ("bib", "bib_en")]
+                    for body in (out, base))
+        # запись person: об отправляемом поле решает сама правка: добавленная здесь, она вошла бы в ключ версии
+        if name not in by and now == was != [None, None] and not (name in leaves and str(who).startswith("person:")):
+            by[name] = who
+    if by:
+        out["bib_by"] = by
+    return out
+
+
 def keep_home(own: dict, taken: dict) -> dict:
     """Тело taken (облачная карточка, взятая в свою) с полями своей карточки, которых wire не отправляет: аннотация,
     заметка, ключевые слова, дата визита, ключ цитаты, закрытый URL (export-lists-0). Поля из WIRE_FIELDS и
@@ -374,7 +449,7 @@ def keep_home(own: dict, taken: dict) -> dict:
     for name in ("bib", "bib_en"):
         mine = own.get(name) if isinstance(own.get(name), dict) else {}
         theirs = taken.get(name) if isinstance(taken.get(name), dict) else {}
-        block = {k: v for k, v in mine.items() if k not in WIRE_FIELDS and not (k == "URL" and open_url(v))}
+        block = _home_block(mine)
         block.update(_wire_block(theirs) or {})
         if name == "bib" or block:
             out[name] = block

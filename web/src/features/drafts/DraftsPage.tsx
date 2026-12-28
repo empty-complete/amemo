@@ -1,5 +1,7 @@
-// «Черновики» lists the drafts of this vault and login. A press on a row continues the draft.
-// Remember and Delete stand in the row menu and the bar of the selection.
+// «Черновики» (the library, under «Все записи»): every draft of this vault and login in one list, the texts of records
+// that wait too. A press on a row goes on with it: in the capture field, or on the page of its record. The deeds stand
+// under ⋯ and in the bar of the chosen ones: «Скопировать» for the text of a record, «Запомнить», and «Удалить», which
+// asks once.
 import { Button } from "@heroui/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -12,22 +14,37 @@ import { CrystalLabel } from "../../ui/CrystalLabel";
 import { More } from "../../ui/More";
 import { RegionState } from "../../ui/RegionState";
 import { RowGrid, RowsWait } from "../../ui/RowGrid";
+import { useCopy } from "../../ui/useCopy";
 import { Window, WindowFoot } from "../../ui/Window";
 import { useTarget } from "../crystals/choice";
+import { arriveOwn } from "../record/arrival";
+import { recordPath } from "../record/ref";
+import { draftMark, draftText } from "../write/drafts";
 import { useMentionKind } from "../write/mentionKind";
-import { continueDraft, type DraftRow, deleteDraft, type Reason, rememberDraft, useDrafts } from "./drafts";
+import { continueDraft, type DraftRow, deleteDraft, rememberDraft, useDrafts } from "./drafts";
+import { goOn } from "./waiting";
 import "../records/records.css";
 import "./drafts.css";
 
+/** Nothing has failed: the person wants the text here, or it goes by itself. */
+const CALM = new Set([
+  "drafts.reason.private",
+  "drafts.reason.public_saved",
+  "session.held",
+  "session.offline",
+  "session.undone",
+  "session.removed",
+]);
+
 /** Why it is still a draft. The words of a failure up to the colon have the warning colour. */
-function State({ reason }: { reason: Reason }) {
+function State({ says, why }: { says: string; why?: string }) {
   const { t } = useTranslation();
-  const [first, ...why] = t(`drafts.reason.${reason}`).split(":");
-  if (reason === "private" || reason === "public_saved") return <span>{first}</span>;
+  const [first, ...rest] = t(says, { why }).split(":");
+  if (CALM.has(says)) return <span>{first}</span>;
   return (
     <span>
       <b className="drafts__failed">{first}</b>
-      {why.length > 0 && `:${why.join(":")}`}
+      {rest.length > 0 && `:${rest.join(":")}`}
     </span>
   );
 }
@@ -44,18 +61,31 @@ export function DraftsPage() {
   const [busy, setBusy] = useState(false);
   const [failures, setFailures] = useState(new Map<string, string>());
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
+  const { copy, message } = useCopy(t("record.copy_failed"));
   const chosen = rows.filter((r) => sel.has(r.key));
-  const titleOf = (r: DraftRow) => r.title ?? t("quick.private_draft");
+  const titleOf = (r: DraftRow) => r.title ?? t(r.typed ? "signin.untitled" : "quick.private_draft");
+  /** Why it waits: the words of a refusal just now stand before the reason kept with it. */
+  const needOf = ({ key, typed, reason }: DraftRow) => {
+    const failure = failures.get(key);
+    if (failure)
+      return (
+        <span className="drafts__failed" role="alert">
+          {failure}
+        </span>
+      );
+    const says = typed ? typed.says : reason && `drafts.reason.${reason}`;
+    return says && <State says={says} why={typed?.why} />;
+  };
+  /** The crystal of the record a text is typed over. Where the thoughts go is said once, above the list. */
+  const placeOf = ({ typed }: DraftRow) => {
+    const home = target.crystals.length > 1 && target.crystals.find((c) => c.id === typed?.crystal);
+    return home && <CrystalLabel name={home.name} />;
+  };
   const list = rows.map((r) => ({
     id: r.key,
     title: titleOf(r),
-    need: failures.has(r.key) ? (
-      <span className="drafts__failed" role="alert">
-        {failures.get(r.key)}
-      </span>
-    ) : (
-      r.reason && <State reason={r.reason} />
-    ),
+    need: needOf(r),
+    place: placeOf(r),
     at: r.updated ?? undefined,
     draft: r,
   }));
@@ -63,7 +93,19 @@ export function DraftsPage() {
   function deeds(drafts: DraftRow[], batch = false): Deed[] {
     const eligible = drafts.filter((r) => r.canRemember);
     const first = eligible[0];
+    const typed = batch ? undefined : drafts[0]?.typed;
     const actions: Deed[] = [];
+    if (typed) {
+      actions.push({
+        id: "copy",
+        label: t("session.copy"),
+        disabled: busy,
+        run: () => {
+          setNotice(null);
+          void copy(draftText(draftMark(typed.key) ?? "").text, t("record.copied"));
+        },
+      });
+    }
     if (first) {
       const retry = !batch && (first.reason || failures.has(first.key));
       actions.push({
@@ -80,6 +122,12 @@ export function DraftsPage() {
   function open(r: DraftRow) {
     // a shared text continues on its record («Продолжить» there)
     if (r.shared) return void navigate({ to: "/atom/$ref", params: { ref: r.shared.ref } });
+    if (r.typed) {
+      const to = goOn(r.typed);
+      if ("search" in to) return void navigate({ to: "/new", search: to.search });
+      if (to.own) arriveOwn(to.ref);
+      return void navigate(recordPath(to.ref));
+    }
     if (!scope) return;
     continueDraft(r, scope, i18n.language);
     void navigate({ to: "/", search: {} });
@@ -147,7 +195,7 @@ export function DraftsPage() {
         role={notice?.error ? "alert" : "status"}
         data-error={notice?.error || undefined}
       >
-        {notice?.text ?? ""}
+        {message || (notice?.text ?? "")}
       </p>
       {!ready ? (
         <RegionState state="loading" skeleton={<RowsWait count={4} />} />

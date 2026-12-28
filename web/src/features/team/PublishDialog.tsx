@@ -16,6 +16,7 @@ import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
 import { Window, WindowFoot } from "../../ui/Window";
 import { Row } from "../settings/Row";
+import { landOwnSaves } from "../write/afterOwnSaves";
 import { firstNames } from "./names";
 import { Outgoing } from "./Outgoing";
 import { PublishDocuments } from "./PublishDocuments";
@@ -158,15 +159,13 @@ function Publish({
     if (!crystal || !effective || !digest) return;
     setBusy(true);
     setFailure("");
+    const own = (effective === "hand" ? chosen : refs).filter((r) => !there.some((x) => x.ref === r));
+    const along = effective === "chain" ? chain.map((r) => r.ref) : [];
     try {
-      const done = await remoteApi.publish(
-        crystal.id,
-        (effective === "hand" ? chosen : refs).filter((r) => !there.some((x) => x.ref === r)),
-        effective === "chain",
-        digest,
-        mark,
-        files,
-      );
+      // one's own waiting text goes into the record while nobody else sees it: then the digest is another, and what
+      // leaves is shown once more
+      for (const ref of [...own, ...along]) await landOwnSaves(ref);
+      const done = await remoteApi.publish(crystal.id, own, effective === "chain", digest, mark, files);
       refreshTeam(qc);
       onDone?.(t("team.publish.done", { count: done.published.length + (done.documents?.length ?? 0) }));
       onClose();

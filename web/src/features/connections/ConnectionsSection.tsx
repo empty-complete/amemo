@@ -1,11 +1,10 @@
 // «Настройки → Подключения» (спецификация 2026-12-15, часть 1): одна строка на программу — знак, имя, состояние
 // значком и одной фразой, чем подключена, версии, последнее обращение и одно действие. Сверху — «Подключить всё».
 // Не найденные программы свёрнуты; облачные чаты — отдельной группой с причиной.
-import { Button, Dropdown, Label } from "@heroui/react";
+import { Button } from "@heroui/react";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
-import { Tip } from "../../ui/IconButton";
 import { Icon, type IconName } from "../../ui/icons";
 import { ProviderMark } from "../../ui/ProviderMark";
 import { RegionState } from "../../ui/RegionState";
@@ -14,6 +13,9 @@ import { useCopy } from "../../ui/useCopy";
 import { Window, WindowFoot } from "../../ui/Window";
 import { CloudAsks } from "../cloud/CloudAsks";
 import { CloudSection } from "../cloud/CloudSection";
+import { AppMenu } from "../rights/AppMenu";
+import { useSetsRights } from "../rights/rights";
+import { useSeen } from "../rights/useSeen";
 import { CLOUD_CHATS, useSettingsWindow } from "../settings/store";
 import { RawDetails } from "../team/RawDetails";
 import { readable } from "../team/words";
@@ -44,6 +46,9 @@ const LOOK: Record<ConnectionRow["state"], [IconName, "ok" | "wait" | "bad" | "q
   unavailable: ["lock", "quiet"],
 };
 
+/** The program works with amemo (connections.in_use). */
+const LINKED: ConnectionRow["state"][] = ["connected", "never_called", "old_version"];
+
 function statePhrase(row: ConnectionRow, t: (k: string) => string): string {
   if (row.state === "unavailable" && row.reason) return t(`connections.reason.${row.reason}`);
   // cloud access is open: the chat connects on its own side, by the block above the rows
@@ -66,17 +71,26 @@ function ProgramRow({
   row,
   checked,
   all,
+  inWsl,
   onChat,
 }: {
   row: ConnectionRow;
   checked?: ConnectionCheck;
   /** The answer of «Подключить всё» about this row, whether its plugin was old then, and when it was pressed. */
   all?: { result: ConnectionResult; update: boolean; at: number };
+  /** The program works with amemo inside WSL: its rights are the same ones, whatever this row says of Windows. */
+  inWsl?: boolean;
   /** «Подключить чат» of a cloud chat: go to the block that connects it. */
   onChat?: (id: string) => void;
 }) {
   const { t } = useTranslation();
   const act = useConnectionActions();
+  // a program that uses amemo has rights in crystals: what it lacks stands beside its state
+  const seen = useSeen();
+  const setsRights = useSetsRights();
+  const linked = setsRights && row.kind === "agent" && LINKED.includes(row.state);
+  const hasRights = linked || (setsRights && inWsl);
+  const lacks = (linked && seen(row.id)) || [];
   // «Доступ открыт» of a cloud chat is not the minus of a program that is not connected
   const open = row.kind === "cloud" && row.state === "not_connected";
   const [icon, tone]: (typeof LOOK)[ConnectionRow["state"]] = open ? ["check", "quiet"] : LOOK[row.state];
@@ -86,6 +100,8 @@ function ProgramRow({
   const busy =
     (act.connect.isPending && act.connect.variables === row.id) ||
     (act.check.isPending && act.check.variables === row.id);
+  const phrase = statePhrase(row, t);
+  const leaves = row.actions.includes("disconnect");
   const [confirm, setConfirm] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [update, setUpdate] = useState(false);
@@ -117,7 +133,7 @@ function ProgramRow({
         <div className="conn__name">{row.name}</div>
         <p className="conn__state" data-tone={tone}>
           <Icon name={icon} size={13} />
-          <span>{statePhrase(row, t)}</span>
+          <span>{lacks.length ? [phrase.replace(/\.$/, ""), ...lacks].join(" · ") : phrase}</span>
         </p>
         {/* «Адрес» says nothing: the address stands right above */}
         {((row.way && row.way !== "address") || row.plugin_version) && (
@@ -238,21 +254,14 @@ function ProgramRow({
             {t(`connections.action.${action}`)}
           </Button>
         )}
-        {row.actions.includes("disconnect") && (
-          <Dropdown>
-            <Tip text={t("record.more")}>
-              <Button isIconOnly size="sm" variant="ghost" aria-label={`${t("record.more")}: ${row.name}`}>
-                <Icon name="more" />
-              </Button>
-            </Tip>
-            <Dropdown.Popover>
-              <Dropdown.Menu onAction={(key) => key === "disconnect" && setLeaving(true)}>
-                <Dropdown.Item id="disconnect" textValue={t("connections.disconnect.menu")}>
-                  <Label>{t("connections.disconnect.menu")}</Label>
-                </Dropdown.Item>
-              </Dropdown.Menu>
-            </Dropdown.Popover>
-          </Dropdown>
+        {(hasRights || leaves) && (
+          <AppMenu
+            name={row.name}
+            who={hasRights ? row.id : undefined}
+            leave={
+              leaves ? { label: t("connections.disconnect.menu"), run: () => setLeaving(true) } : undefined
+            }
+          />
         )}
       </span>
     </li>
@@ -385,7 +394,11 @@ export function ConnectionsSection() {
       />
     );
   if (!list.data) return <RegionState state="loading" />;
-  const rows = list.data.programs;
+  const { programs: rows, families } = list.data;
+  const inWsl = (id: string) =>
+    families.some((f) =>
+      f.places.some((p) => p.kind === "wsl" && p.program === id && p.menu.includes("crystals")),
+    );
   const found = rows.filter((r) => r.kind === "agent" && r.installed);
   const missing = rows.filter((r) => r.kind === "agent" && !r.installed);
   const cloud = rows.filter((r) => r.kind === "cloud");
@@ -425,7 +438,7 @@ export function ConnectionsSection() {
       )}
       <ul className="conn__list" aria-label={t("connections.found")}>
         {found.map((r) => (
-          <ProgramRow key={r.id} row={r} all={answerOf(r.id)} />
+          <ProgramRow key={r.id} row={r} all={answerOf(r.id)} inWsl={inWsl(r.id)} />
         ))}
         {!found.length && <li className="muted">{t("connections.none_found")}</li>}
       </ul>
@@ -443,7 +456,7 @@ export function ConnectionsSection() {
           {!folded && (
             <ul className="conn__list">
               {missing.map((r) => (
-                <ProgramRow key={r.id} row={r} />
+                <ProgramRow key={r.id} row={r} inWsl={inWsl(r.id)} />
               ))}
             </ul>
           )}

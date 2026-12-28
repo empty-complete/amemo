@@ -22,7 +22,8 @@ skills/*.md (тексты для агентов — раздаёт устано�
 - пути правил ведут на настоящие поля схемы (check_path), коды selector_types, kinds, links — из словарей;
 - ключи блока ui.fields — пути правил шаблона, его предков по extends и интерфейсов его target, поля, которые
   форма показывает всегда (UI_BASE), или величина content.values[property=X] / qualifiers[property=X] из словаря
-  property (_check_ui); required в ui.fields — только у величины; блок ui бывает только у atom.
+  property (_check_ui); required в ui.fields — только у величины; блок ui бывает только у atom. Ключи и значения
+  ui.style проверяет сама модель Template при чтении файла.
 
 Старый формат пакета читается как новый (спецификация objects-as-atoms, разд. 4.1): vocab/entity_class.yaml — виды
 kind семьи object, пары видов связей — atom>atom; шаблон target entity проверяется как шаблон атома, расширяющий
