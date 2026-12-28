@@ -47,3 +47,28 @@ test("stored blocks show Markdown and a blank line grows at the caret", async ()
   expect(view.state.doc.toString()).toBe(value);
   expect(change).not.toHaveBeenCalled();
 });
+
+test("composition can start at the stored caret before the focus notification", () => {
+  const value = "К **реке**";
+  const { container } = render(
+    <BodyEditor
+      value={value}
+      record={{ id: "atm:one", text: value }}
+      live
+      onChange={() => {}}
+      label="Текст"
+      placeholder=""
+      suggest={none}
+    />,
+  );
+  const view = EditorView.findFromDOM(container.querySelector(".cm-content") as HTMLElement);
+  if (!view) throw new Error("Missing editor");
+  const anchor = value.indexOf("реке");
+  act(() => view.dispatch({ selection: { anchor } }));
+  expect(container.querySelector(".cm-block strong")).toHaveTextContent("реке");
+  fireEvent.compositionStart(view.contentDOM);
+  expect(container.querySelector(".cm-block")).toBeNull();
+  expect(view.state.selection.main.head).toBe(anchor);
+  fireEvent.compositionEnd(view.contentDOM);
+  expect(view.state.doc.toString()).toBe(value);
+});

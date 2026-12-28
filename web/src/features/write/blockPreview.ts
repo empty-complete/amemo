@@ -1,6 +1,6 @@
 // Блоки, у которых вид зависит от высоты: их даёт состояние, до расчёта видимых строк CodeMirror.
 // Курсор внутри блока возвращает исходные строки с обычной разметкой livePreview.
-import { type EditorState, type Range, StateEffect, StateField } from "@codemirror/state";
+import { EditorSelection, type EditorState, type Range, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, keymap, WidgetType } from "@codemirror/view";
 import { type MarkdownBlock, markdownBlocks } from "../record/markdownRenderer";
 import { renderedWords } from "../record/turn";
@@ -50,6 +50,10 @@ class Block extends WidgetType {
   eq(other: Block) {
     return this.block.first === other.block.first && this.text === other.text && this.gap === other.gap;
   }
+  ignoreEvent(event: Event) {
+    if (event.target instanceof Element && event.target.closest("button")) return true;
+    return event.type !== "mousedown" && event.type !== "contextmenu";
+  }
   toDOM(view: EditorView) {
     const box = document.createElement("div");
     box.className = "prose cm-block";
@@ -64,14 +68,12 @@ class Block extends WidgetType {
         view.requestMeasure();
       });
     } else box.append(drawn);
-    // В поле щелчок ставит курсор, даже если на этом месте ссылка. Кнопка картинки работает сама.
-    box.addEventListener("mousedown", (e) => {
-      if (!(e.target as Element).closest("button") && !e.button) e.preventDefault();
-    });
+    // На сенсорном экране CodeMirror пропускает mousedown после касания.
     box.addEventListener("click", (e) => {
       if ((e.target as Element).closest("button")) return;
       e.preventDefault();
-      const anchor = view.posAtDOM(box) + atClick(box, this.text, e);
+      if (!view.contentDOM.contains(box)) return;
+      const anchor = view.state.doc.line(this.block.first).from + atClick(box, this.text, e);
       view.dispatch({ selection: { anchor }, effects: focus.of(true) });
       view.focus();
     });
@@ -124,11 +126,46 @@ const field = StateField.define<Drawn>({
   update(value, tr) {
     let { focused, blocks } = value;
     for (const effect of tr.effects) if (effect.is(focus)) focused = effect.value;
+    if (tr.isUserEvent("select.pointer")) focused = true;
     if (tr.docChanged) blocks = markdownBlocks(tr.newDoc.toString());
     else if (focused === value.focused && !tr.selection) return value;
     return draw(tr.state, blocks, focused);
   },
   provide: (f) => EditorView.decorations.from(f, (value) => value.decorations),
+});
+
+function pressed(view: EditorView, event: MouseEvent) {
+  const box = event.target instanceof Element && event.target.closest<HTMLElement>(".cm-block");
+  if (!box || !view.contentDOM.contains(box)) return;
+  const { state } = view;
+  const block = state.field(field).blocks.find((b) => b.first === Number(box.dataset.block));
+  if (!block) return;
+  const from = state.doc.line(block.first).from;
+  return from + atClick(box, state.sliceDoc(from, state.doc.line(block.last).to), event);
+}
+
+// Первую точку знаем до раскрытия исходника. Дальше выделение ведёт сам CodeMirror.
+const pointer = EditorView.mouseSelectionStyle.of((view, down) => {
+  const pos = down.button === 0 ? pressed(view, down) : undefined;
+  if (pos === undefined) return null;
+  let before = view.state.selection;
+  let start = (down.detail === 2 && view.state.wordAt(pos)) || EditorSelection.cursor(pos);
+  return {
+    get(event, extend, multiple) {
+      let range = start;
+      if (event !== down) {
+        const head = pressed(view, event) ?? view.posAtCoords({ x: event.clientX, y: event.clientY }, false);
+        range = start.extend(head);
+      }
+      if (extend) return before.replaceRange(before.main.extend(range.from, range.to));
+      return multiple ? before.addRange(range) : EditorSelection.create([range]);
+    },
+    update(update) {
+      if (!update.docChanged) return;
+      before = before.map(update.changes);
+      start = start.map(update.changes);
+    },
+  };
 });
 
 /** Вверх и вниз CodeMirror обычно обходит блоки без остановки. Здесь в них тоже можно писать. */
@@ -163,6 +200,22 @@ export function blockPreview(rows?: ReadonlyMap<number, { height: number }>) {
       return draw(state, blocks, false);
     }),
     EditorView.focusChangeEffect.of((_, focused) => focus.of(focused)),
+    pointer,
+    EditorView.domEventHandlers({
+      contextmenu(event, view) {
+        const anchor = pressed(view, event);
+        if (anchor !== undefined) {
+          view.dispatch({ selection: { anchor }, userEvent: "select.pointer" });
+          view.focus();
+        }
+        return false;
+      },
+      compositionstart(_, view) {
+        // IME может начать ввод до того, как дошло уведомление о фокусе.
+        if (!view.state.field(field).focused) view.dispatch({ effects: focus.of(true) });
+        return false;
+      },
+    }),
     keymap.of([
       { key: "ArrowUp", run: (view) => enterBlock(view, false) },
       { key: "ArrowDown", run: (view) => enterBlock(view, true) },

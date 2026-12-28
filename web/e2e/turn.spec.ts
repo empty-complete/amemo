@@ -280,3 +280,51 @@ for (const field of ["label", "body"])
     const name = field === "label" ? "Заголовок" : "Текст записи";
     await expect(page.getByRole("textbox", { name, exact: true })).toBeFocused();
   });
+
+test("a drawn list and paragraph accept the menu and a mouse selection", async ({ page, isMobile }) => {
+  test.skip(isMobile, "desktop mouse interaction");
+  const source = "Длинный **переход** до воды.\n\n- Роща\n- Берег\n\n**Пристань**";
+  await open(page, "light", source);
+  await page.getByRole("button", { name: /^Править,/ }).click();
+  const body = page.locator(editor);
+  const item = body.getByText("Берег", { exact: true });
+  await expect(item).toBeVisible();
+  const point = await item.evaluate((el) => {
+    const range = document.createRange();
+    range.setStart(el.firstChild ?? el, 2);
+    range.collapse(true);
+    const rect = range.getBoundingClientRect();
+    return { x: rect.x, y: rect.y + rect.height / 2 };
+  });
+  await page.mouse.click(point.x, point.y, { button: "right" });
+  await expect(page.getByRole("menu", { name: "Оформление" })).toBeVisible();
+  await page.getByRole("menuitem", { name: /Добавить ссылку/ }).click();
+  await expect(body).toContainText("Бе[[]]рег");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(body).toContainText("Берег");
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  await expect(body).toContainText("Бе[[]]рег");
+  await page.keyboard.press("ControlOrMeta+z");
+
+  const paragraph = body.locator(".cm-block p").filter({ hasText: "Длинный" });
+  const box = await paragraph.boundingBox();
+  if (!box) throw new Error("Missing paragraph");
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + 1, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 48, y, { steps: 4 });
+  await page.mouse.up();
+  const selected = () => page.evaluate(() => window.getSelection()?.toString());
+  expect(await selected()).toMatch(/^Дли/);
+  await item.click({ modifiers: ["Shift"] });
+  expect(await selected()).toContain("Роща");
+  await body.getByText("Пристань", { exact: true }).dblclick();
+  expect(await selected()).toContain("Пристань");
+  await page.keyboard.press("ControlOrMeta+a");
+  const copied = await body.evaluate((el) => {
+    const clipboardData = new DataTransfer();
+    el.dispatchEvent(new ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData }));
+    return clipboardData.getData("text/plain");
+  });
+  expect(copied).toBe(source);
+});
