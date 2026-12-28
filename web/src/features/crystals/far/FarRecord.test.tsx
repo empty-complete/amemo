@@ -74,7 +74,11 @@ test("the page shows the text of the record once, its sources and its files", as
   server.use(record(note));
   await renderWithApp(<FarRecord crystal={ID} wire={WIRE} />);
   expect(await screen.findByText("Режет хлеб и не тупится.")).toBeInTheDocument();
-  expect(screen.getAllByText("Нож из стекла")).toHaveLength(1);
+  const title = screen.getByText("Нож из стекла");
+  expect(title).toHaveClass("rec__title");
+  expect(title.closest(".rec__page .rec__col")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: F.refresh }).closest(".rec__tools")).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
   // the file of a source opens from the server while it holds it; an older server names none: the plain name stays
   expect(screen.getByText("Каталог ножей.pdf")).toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "Каталог ножей.pdf" })).toBeNull();
@@ -82,12 +86,14 @@ test("the page shows the text of the record once, its sources and its files", as
   expect(manual).toHaveAttribute("href", `/api/v1/crystals/${ID}/far/objects/${encodeURIComponent(S)}`);
   expect(manual).toHaveAttribute("download", "Руководство.pdf");
   expect(screen.getByText("с. 10")).toBeInTheDocument();
-  expect(screen.getByText("Угол заточки 20 градусов.")).toBeInTheDocument();
+  expect(screen.getByText("«Угол заточки 20 градусов.»")).toHaveClass("rec__quote");
   expect(screen.getByText("стр. файла 3")).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "чертёж.png" })).toHaveAttribute(
-    "href",
-    `/api/v1/crystals/${ID}/far/objects/${encodeURIComponent(D)}`,
-  );
+  const file = screen.getByRole("link", { name: "чертёж.png" });
+  expect(file).toHaveAttribute("href", `/api/v1/crystals/${ID}/far/objects/${encodeURIComponent(D)}`);
+  for (const link of [manual, file]) {
+    expect(link).toHaveClass("golink");
+    expect(link.closest(".rec__sources .rec__from")).toBeInTheDocument();
+  }
 });
 
 test("both texts of a deviation stand under their names", async () => {

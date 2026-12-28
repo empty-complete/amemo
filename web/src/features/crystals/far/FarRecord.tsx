@@ -11,16 +11,19 @@ import { ApiError, errorText } from "../../../api/errors";
 import type { components } from "../../../api/schema";
 import { usePageName } from "../../../app/tabs/names";
 import { dayText } from "../../../ui/format";
+import { Icon } from "../../../ui/icons";
 import { type LangString, pickText } from "../../../ui/lang";
 import { RegionState } from "../../../ui/RegionState";
 import { wikiRef } from "../../../ui/textMarks";
 import { summaryOf } from "../../../ui/textOf";
 import { arriveOwn } from "../../record/arrival";
 import { type Content, RecordContent } from "../../record/Content";
+import { Frame } from "../../record/Frame";
 import { RecordText } from "../../record/RecordText";
 import { wikiTarget } from "../../record/ref";
 import { placeText } from "../../source/SourcePanel";
 import { Exposure, needsExposure } from "../../versions/Exposure";
+import { longTitle } from "../../write/title";
 import { farApi } from "./api";
 import "./i18n/load";
 import "../../record/record.css";
@@ -104,6 +107,7 @@ function FarFile({ crystal, digest, name }: { crystal: string; digest: string; n
   return (
     <>
       <a
+        className="golink"
         href={href}
         download={name}
         onClick={(e) => {
@@ -111,7 +115,9 @@ function FarFile({ crystal, digest, name }: { crystal: string; digest: string; n
           void save();
         }}
       >
-        {name}
+        <Icon name="file" size={14} />
+        <span>{name}</span>
+        <Icon name="chev" size={14} />
       </a>
       {failed && (
         <span className="fielderr" role="alert">
@@ -127,15 +133,24 @@ function SourceLine({ crystal, source }: { crystal: string; source: Cited }) {
   const found = typeof source.page === "number" ? t("source.page_file", { n: source.page }) : "";
   const place = placeText(source.selectors, t) || found;
   return (
-    <li>
-      {source.digest && source.name ? (
-        <FarFile crystal={crystal} digest={source.digest} name={source.name} />
-      ) : (
-        source.name && <span>{source.name}</span>
+    <div className="rec__source">
+      {source.quote && <blockquote className="rec__quote">«{source.quote}»</blockquote>}
+      {(source.name || place) && (
+        <div className="rec__from">
+          {source.digest && source.name ? (
+            <FarFile crystal={crystal} digest={source.digest} name={source.name} />
+          ) : (
+            source.name && (
+              <span className="golink">
+                <Icon name="file" size={14} />
+                <span>{source.name}</span>
+              </span>
+            )
+          )}
+          {place && <span className="muted">{place}</span>}
+        </div>
       )}
-      {place && <span className="far__place">{place}</span>}
-      {source.quote && <q>{source.quote}</q>}
-    </li>
+    </div>
   );
 }
 
@@ -202,89 +217,115 @@ export function FarRecord({ crystal, wire }: { crystal: string; wire: string }) 
       setBusy(false);
     }
   };
+  const origin = t("far.crystal", { name: rec.crystal.name });
+  const link = (
+    <Link to="/crystal/$id" params={{ id: crystal }}>
+      {origin}
+    </Link>
+  );
   return (
-    <article className="far" aria-label={body.label || t("far.crystal", { name: rec.crystal.name })}>
-      <header className="far__head">
-        <Link to="/crystal/$id" params={{ id: crystal }} className="far__crystal">
-          {t("far.crystal", { name: rec.crystal.name })}
-        </Link>
+    <Frame
+      of={`${crystal}/${wire}`}
+      name={body.label}
+      called={body.label || origin}
+      tools={
         <Button size="sm" variant="ghost" isPending={shown.isFetching} onPress={() => void shown.refetch()}>
           {t("far.refresh")}
         </Button>
-      </header>
-      {strip && (
-        <p className="far__strip" role="status">
-          {t(strip, { date: date ?? "" })}
-        </p>
-      )}
-      {rec.page ? (
-        <>
-          <h1>{body.label}</h1>
-          {body.summary && <p className="far__text">{body.summary}</p>}
-          <RecordText payload={rec.page.payload} target={target} pictures={{ id: `${crystal}/${wire}` }} />
-          <RecordContent content={body.content} />
-          {body.tags.length > 0 && <p className="far__tags">{body.tags.map((tag) => `#${tag}`).join(" ")}</p>}
-          {body.sources.length > 0 && (
-            <section aria-label={t("record.sources")}>
-              <h2>{t("record.sources")}</h2>
-              <ul className="far__sources">
-                {body.sources.map((source) => (
-                  <SourceLine key={source.key} crystal={crystal} source={source} />
-                ))}
-              </ul>
-            </section>
-          )}
-          {body.files.length > 0 && (
-            <section aria-label={t("record.attachments")}>
-              <h2>{t("record.attachments")}</h2>
-              <ul>
-                {body.files.map((f) => (
-                  <li key={f.digest}>
-                    <FarFile crystal={crystal} digest={f.digest} name={f.label} />
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-          <div className="far__actions">
-            {rec.own ? (
-              <Link to="/atom/$ref" params={{ ref: rec.own }}>
-                {t("far.open_mine")}
-              </Link>
-            ) : leftOut ? (
-              <div className="far__leftout" role="alertdialog" aria-label={t("far.own")}>
-                <p>{t("far.left_out", leftOut)}</p>
-                <Button size="sm" isPending={busy} onPress={() => void take(true)}>
+      }
+    >
+      <div className="far">
+        <h1 className="rec__title" data-long={longTitle(body.label || origin)}>
+          {body.label || link}
+        </h1>
+        {(body.label || strip) && (
+          <header className="rec__meta far__head">
+            {body.label && <span className="meta__part meta__place">{link}</span>}
+            {strip && (
+              <span className="meta__part far__strip" role="status">
+                {t(strip, { date: date ?? "" })}
+              </span>
+            )}
+          </header>
+        )}
+        {rec.page ? (
+          <>
+            <div className="rec__text">
+              {body.summary && (
+                <div className="prose rec__lead">
+                  <p>{body.summary}</p>
+                </div>
+              )}
+              <RecordText
+                payload={rec.page.payload}
+                target={target}
+                pictures={{ id: `${crystal}/${wire}` }}
+              />
+              <RecordContent content={body.content} />
+            </div>
+            {(body.sources.length > 0 || body.files.length > 0) && (
+              <div className="rec__sources">
+                {body.sources.length > 0 && (
+                  <section aria-label={t("record.sources")}>
+                    {body.sources.map((source) => (
+                      <SourceLine key={source.key} crystal={crystal} source={source} />
+                    ))}
+                  </section>
+                )}
+                {body.files.length > 0 && (
+                  <section aria-label={t("record.attachments")}>
+                    {body.files.map((f) => (
+                      <div className="rec__from" key={f.digest}>
+                        <FarFile crystal={crystal} digest={f.digest} name={f.label} />
+                      </div>
+                    ))}
+                  </section>
+                )}
+              </div>
+            )}
+            {body.tags.length > 0 && (
+              <p className="far__tags">{body.tags.map((tag) => `#${tag}`).join(" ")}</p>
+            )}
+            <div className="far__actions">
+              {rec.own ? (
+                <Link to="/atom/$ref" params={{ ref: rec.own }}>
+                  {t("far.open_mine")}
+                </Link>
+              ) : leftOut ? (
+                <div className="far__leftout" role="alertdialog" aria-label={t("far.own")}>
+                  <p>{t("far.left_out", leftOut)}</p>
+                  <Button size="sm" isPending={busy} onPress={() => void take(true)}>
+                    {t("far.own")}
+                  </Button>
+                  <Button size="sm" variant="ghost" onPress={() => setLeftOut(null)}>
+                    {t("far.cancel")}
+                  </Button>
+                </div>
+              ) : asking ? (
+                // the text goes into the main personal crystal: a chat or the Catalyst that reads it is named first
+                <Exposure
+                  exposes={rec.exposes}
+                  crystal={rec.crystal.name}
+                  busy={busy}
+                  onOk={() => void take(false)}
+                  onCancel={() => setAsking(false)}
+                />
+              ) : (
+                <Button
+                  size="sm"
+                  isPending={busy}
+                  onPress={() => (needsExposure(rec.exposes) ? setAsking(true) : void take(false))}
+                >
                   {t("far.own")}
                 </Button>
-                <Button size="sm" variant="ghost" onPress={() => setLeftOut(null)}>
-                  {t("far.cancel")}
-                </Button>
-              </div>
-            ) : asking ? (
-              // the text goes into the main personal crystal: a chat or the Catalyst that reads it is named first
-              <Exposure
-                exposes={rec.exposes}
-                crystal={rec.crystal.name}
-                busy={busy}
-                onOk={() => void take(false)}
-                onCancel={() => setAsking(false)}
-              />
-            ) : (
-              <Button
-                size="sm"
-                isPending={busy}
-                onPress={() => (needsExposure(rec.exposes) ? setAsking(true) : void take(false))}
-              >
-                {t("far.own")}
-              </Button>
-            )}
-            {failed && <p role="alert">{failed}</p>}
-          </div>
-        </>
-      ) : (
-        <p className="far__strip">{rec.state === "closed" ? t("far.closed") : t("far.no_link")}</p>
-      )}
-    </article>
+              )}
+              {failed && <p role="alert">{failed}</p>}
+            </div>
+          </>
+        ) : (
+          <p className="far__strip">{rec.state === "closed" ? t("far.closed") : t("far.no_link")}</p>
+        )}
+      </div>
+    </Frame>
   );
 }
