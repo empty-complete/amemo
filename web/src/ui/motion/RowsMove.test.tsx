@@ -17,7 +17,8 @@ function Chips({ names }: { names: string[] }) {
 
 test("the chips after the one that went slide along their line", () => {
   // jsdom lays nothing out: every chip is 60 px wide here
-  const spy = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+  const spy = vi.spyOn(Element.prototype, "getBoundingClientRect");
+  spy.mockImplementation(function (this: Element) {
     const n = this.matches("span") ? [...(this.parentElement?.children ?? [])].indexOf(this) : 0;
     return new DOMRect(n * 60, 0, 60, 28);
   });

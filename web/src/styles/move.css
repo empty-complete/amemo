@@ -128,6 +128,24 @@
   animation: none !important;
 }
 
+/* ---- the other theme (app/theme.ts): the whole page fades over at once. No part of it has a transition of its own at
+   that moment: its ground would come after the rest. ---- */
+:root[data-theming] *,
+:root[data-theming] *::before,
+:root[data-theming] *::after {
+  transition: none !important;
+}
+::view-transition-group(root),
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 180ms;
+}
+:root[data-move="fade"]::view-transition-group(root),
+:root[data-move="fade"]::view-transition-old(root),
+:root[data-move="fade"]::view-transition-new(root) {
+  animation-duration: var(--dur-micro);
+}
+
 /* ---- menus, selects, search lists and tips: out of what opened them. React Aria takes data-entering away at once
    and keeps the element with data-exiting until its transition ends: both are only the far ends of one. ---- */
 :is(.crymenu, .palette, .popover, .dropdown__popover, .icontip, .tip) {
