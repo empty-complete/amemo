@@ -235,6 +235,7 @@ export const handlersE = [
   }),
   // явные пары дубликатов (спецификация дубликатов): в образце очереди их нет
   http.get("/api/v1/duplicates/clear", () => HttpResponse.json({ items: [] })),
+  http.get("/api/v1/duplicates/candidates", () => HttpResponse.json({ items: [] })),
   // «Документы» и «Поиск по смыслу» (G25): папка не задана, поиск включён, распознавание само по найденным языкам
   http.get("/api/v1/settings/documents", () => HttpResponse.json(documentSettings)),
   http.put("/api/v1/settings/documents", async ({ request }) => {

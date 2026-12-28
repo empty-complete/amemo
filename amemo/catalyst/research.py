@@ -279,13 +279,11 @@ def card_for(conn, store, docs, url: str, *, agent: str, crystal) -> str | None:
             "SELECT a.id FROM card_key k JOIN atom a ON a.id = k.atom_id WHERE k.kind = %s AND k.value = %s "
             "AND k.trusted AND a.crystal = %s AND a.status <> ALL(%s) ORDER BY a.id LIMIT 1",
             (kind, key, crystal, list(cards.RETIRED))).fetchone()
+        there = row[0] if row is not None else None
     else:
-        row = conn.execute(
-            "SELECT a.id FROM atom a JOIN atom_current r ON r.atom_id = a.id WHERE a.kind = 'document' "
-            "AND a.crystal = %s AND a.status <> ALL(%s) AND r.payload -> 'bib' ->> 'URL' = %s ORDER BY a.id LIMIT 1",
-            (crystal, list(cards.RETIRED), value)).fetchone()
-    if row is not None:
-        return f"atm:{row[0]}"
+        there = cards_fill.by_address(conn, value, crystal)
+    if there is not None:
+        return f"atm:{there}"
     body = {"kind": "document", "label": {"ru": value}, "bib": {"type": "document", field: value}}
     try:
         result = api.submit(conn, store, docs, agent=agent, proposals=[{"target": "atom", "payload": body}],

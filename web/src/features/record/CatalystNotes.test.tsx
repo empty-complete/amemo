@@ -171,6 +171,17 @@ test("one press answers for all records, can be taken back for a moment, then th
   ]);
 });
 
+test("a new person who is there already is taken, and the answer says who it is", async () => {
+  server.use(
+    http.post("/api/v1/marks/:id/answer", () =>
+      HttpResponse.json({ changeset: ANSWERED, records: 1, to: { ref: ref(13), label: "Тимур Ким" } }),
+    ),
+  );
+  const user = await open({ marks: [WHO] });
+  await press(user, "Новый человек");
+  expect(await screen.findByText("Тимур — это Тимур Ким")).toBeInTheDocument();
+});
+
 test("four buttons at most; another one is found by the typed name, or made", async () => {
   server.use(
     http.get("/api/v1/suggest", ({ request }) => {

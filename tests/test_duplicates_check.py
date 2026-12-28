@@ -4,7 +4,8 @@ import uuid
 
 import pytest
 
-from amemo import api, check, db, duplicates, records
+from amemo import api, check, crystals, db, duplicates, records, rights
+from maintenance_support import cloud
 from merge_support import link
 
 MODEL, PERSON = "model:cowork", "person:owner"
@@ -18,8 +19,8 @@ def kb(pg, monkeypatch):
     return pg
 
 
-def submit(kb, store, agent, *proposals, links=None):
-    return api.submit(kb, store, None, agent=agent, links=links,
+def submit(kb, store, agent, *proposals, links=None, crystal=None):
+    return api.submit(kb, store, None, agent=agent, links=links, crystal=crystal,
                       proposals=[p if "payload" in p else {"target": "atom", "payload": p} for p in proposals])
 
 
@@ -28,9 +29,9 @@ def first(kb, store):
     return done["records"][0]["ref"]
 
 
-def refused(kb, store, agent, *proposals):
+def refused(kb, store, agent, *proposals, crystal=None):
     with pytest.raises(api.CheckRejected) as e:
-        submit(kb, store, agent, *proposals)
+        submit(kb, store, agent, *proposals, crystal=crystal)
     return [i for i in e.value.issues if i["code"] == "same_thing"]
 
 
@@ -67,6 +68,23 @@ def test_declared_distinct_is_written_with_its_reason(kb, store):
     assert duplicates.distinct(kb, old, new)
     # объявленная пара больше не кандидат
     assert duplicates.candidates(kb, OWNER, exclude=[new], of=new) == []
+
+
+def test_an_agent_is_told_of_a_card_in_another_own_crystal(kb, store):
+    """Where it only reads it can only refer to the card. A cloud crystal is not searched."""
+    ref, other = first(kb, store), crystals.create(kb, "Дом", agent=PERSON)["id"]
+    [issue] = refused(kb, store, MODEL, dict(OWNER), crystal=other)
+    assert f"add what is new to {ref}" in issue["message"]
+    both = frozenset({crystals.main_id(kb), uuid.UUID(other)})
+    with rights.using(kb, rights.Rights(("codex",), both, frozenset({uuid.UUID(other)}))):
+        [issue] = refused(kb, store, MODEL, dict(OWNER), crystal=other)
+    assert f"refer to {ref} in about or a link. If it" in issue["message"] and "record_id" not in issue["message"]
+    done = submit(kb, store, MODEL, {"target": "atom", "payload": dict(OWNER), "distinct_from": [
+        {"ref": ref, "reason": "Another Palchikovsky: the father, a retired builder."}]}, crystal=other)
+    assert duplicates.distinct(kb, ref[4:], done["records"][0]["record_id"])
+    third = crystals.create(kb, "Дача", agent=PERSON)["id"]
+    cloud(kb, ref, done["records"][0]["ref"])
+    assert submit(kb, store, MODEL, dict(OWNER), crystal=third)["records"]
 
 
 def test_declaration_needs_a_reason_and_a_real_record(kb, store):

@@ -3516,7 +3516,7 @@ paths:
     post:
       tags: ["write"]
       operationId: answerMark
-      summary: "The answer to a question of Catalyst at a record (from 0.1.0a20). One answer holds for every record of the crystal that asks the same, up to 50, and is one package of the person: POST /changesets/{id}/revert takes it back and asks again. 409 mark_closed — answered in another window, or the text has changed; mark_unfit — this record cannot be chosen here"
+      summary: "The answer to a question of Catalyst at a record (from 0.1.0a20). One answer holds for every record of the crystal that asks the same, up to 50, and is one package of the person: POST /changesets/{id}/revert takes it back and asks again. new makes no second card of a person of this very name where nobody was shown: the one who is there is taken and named in to. 409 mark_closed — answered in another window, or the text has changed; mark_unfit — this record cannot be chosen here"
       parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
       requestBody:
         required: true
@@ -12039,6 +12039,13 @@ components:
       properties:
         changeset: { type: string, format: uuid }
         records: { type: integer, description: "Records the answer reached" }
+        to:
+          type: object
+          description: "answer new where nobody was shown: the person of this very name who is there already and was taken instead of a second card"
+          required: [ref, label]
+          properties:
+            ref: { type: string }
+            label: { type: string }
 
     RecordView:
       type: object

@@ -59,7 +59,7 @@ export function mentionMatches<T extends { ref: string; label: string }>(
 }
 
 /** The records of a kind come one page of 200 (the newest); a fuller page may leave older ones out. */
-const KIND_PAGE = 200;
+export const KIND_PAGE = 200;
 
 /** What @ offers in the record editor: the matching atoms of the mention kind, asked for that kind only. When the
  * kind has more records than one page, the text typed is also searched on the server within that kind (/suggest

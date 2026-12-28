@@ -13,7 +13,7 @@ import uuid
 from collections.abc import Iterable
 from datetime import timedelta
 
-from .. import api, authorship, lang, records, tags, titles, verbatim, visibility
+from .. import api, authorship, duplicates, lang, records, tags, titles, verbatim, visibility
 from ..ids import uuid7
 from ..maintenance import access
 from . import requests_check, requests_write, who
@@ -31,13 +31,16 @@ SHOWN = timedelta(days=7)                         # a line at a record
 
 def answer(conn, mark: uuid.UUID, said: str, *, agent: str, to: uuid.UUID | None = None, name: str = "") -> dict:
     """The answer of the person (ANSWERS) to one question and to all that ask the same. to — the chosen record of
-    bound; name — of the new person, when it is not the one of the question. {changeset, records: how many}."""
+    bound; name — of the new person, when it is not the one of the question. {changeset, records: how many, to: whom a
+    new one turned out to be}: where nobody was shown and one person of this very name is there, no second card is made.
+    Where somebody was shown, the new one is another person, and that is kept."""
     with conn.transaction():
-        row = conn.execute("SELECT m.record, m.kind, m.key, m.word, m.name, a.crystal, m.closed_at FROM note_mark m "
+        row = conn.execute("SELECT m.record, m.kind, m.key, m.word, m.name, a.crystal, m.closed_at, "
+                           "array_remove(m.options || m.present, NULL) FROM note_mark m "
                            "JOIN atom a ON a.id = m.record WHERE m.id = %s", (mark,)).fetchone()
         if row is None or row[1] not in ASKS:
             raise api.Missing("no such question")
-        record, kind, key, word, shown, crystal, closed = row
+        record, kind, key, word, shown, crystal, closed, known = row
         if closed is not None:
             raise _closed()
         if said not in ANSWERS[kind] or (said == "bound") != (to is not None):
@@ -45,7 +48,10 @@ def answer(conn, mark: uuid.UUID, said: str, *, agent: str, to: uuid.UUID | None
         if to is not None:
             _chosen(conn, to, person=kind != "link")
         new = None
-        if said == "new":
+        there = who.named(conn, name or shown, crystal, record) if said == "new" and not known else None
+        if there is not None:
+            said, to = "bound", there.id
+        elif said == "new":
             new = _new_person(conn, crystal, name or shown, conn.execute(
                 f"SELECT c.payload->'body' FROM atom a JOIN {records.present_sql('a.id')} c ON true WHERE a.id = %s",
                 (record,)).fetchone()[0])
@@ -77,13 +83,16 @@ def answer(conn, mark: uuid.UUID, said: str, *, agent: str, to: uuid.UUID | None
             _learn(conn, crystal, key, to, done.changeset,
                    [(one, present) for one, (_id, present) in taken.items() if present and present != to])
         _doubts_over(conn, list(taken), key)
-    return {"changeset": str(done.changeset), "records": len(taken)}
+        if new is not None:
+            _others(conn, new, known, agent=agent)
+    return {"changeset": str(done.changeset), "records": len(taken),
+            **({"to": {"ref": f"atm:{there.id}", "label": there.label}} if there else {})}
 
 
 def correct(conn, record: uuid.UUID, person: uuid.UUID, *, agent: str, to: uuid.UUID | None = None,
             name: str = "") -> dict:
-    """The person says that Catalyst bound the wrong one here: to — another person, name — a new one, neither — the
-    word is not a person in this crystal."""
+    """The person says that Catalyst bound the wrong one here: to — another person, name — a new one, whose card is
+    never taken for the wrong one again, neither — the word is not a person in this crystal."""
     with conn.transaction():
         row = conn.execute("SELECT crystal FROM atom WHERE id = %s", (record,)).fetchone()
         act = _bound(conn, record).get(person)
@@ -107,6 +116,8 @@ def correct(conn, record: uuid.UUID, person: uuid.UUID, *, agent: str, to: uuid.
             raise _closed()
         _learn(conn, crystal, key, to, done.changeset, [(record, person)] if to != person else [])
         _doubts_over(conn, [record], key)
+        if new is not None:
+            _others(conn, new, [person], agent=agent)
     return {"changeset": str(done.changeset), "records": 1}
 
 
@@ -150,6 +161,12 @@ def _new_person(conn, crystal, name: str, body) -> NewPerson:
     kinds = who.person_kinds(conn)
     slot = next(iter(body), lang.LANGS[0]) if isinstance(body, dict) else lang.LANGS[0]
     return NewPerson(uuid7(), crystal, "person" if "person" in kinds else kinds[0], name, slot)
+
+
+def _others(conn, new: NewPerson, known: Iterable[uuid.UUID], *, agent: str) -> None:
+    """The person saw these and made another one: Catalyst joins no two of them (duplicates)."""
+    for one in dict.fromkeys(known):
+        duplicates.mark_distinct(conn, one, new.id, agent=agent)
 
 
 def _learn(conn, crystal, key: str, to, changeset, instead: list[tuple[uuid.UUID, uuid.UUID]]) -> None:

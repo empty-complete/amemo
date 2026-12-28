@@ -6,9 +6,9 @@ from amemo.agents import install
 
 REMEMBER = ("Before you create a person, an organization or another named thing, search for its name with "
             "`amemo_search`\n   and reuse the record you find. A different key does not make a different thing.")
-REFUSED = ("- `same_thing` — the batch was refused: a live record of this kind already has this name. Add what is new "
-           "to\n  that record, or refer to it. Only if it is a different thing, submit again with `distinct_from` and "
-           "a reason\n  that says how they differ.")
+REFUSED = ("- `same_thing` — the batch was refused: a live record of this kind already has this name, here or in "
+           "another crystal\n  of the owner. Add what is new to that record, or refer to it, as the message says. Only "
+           "if it is a different thing,\n  submit again with `distinct_from` and a reason that says how they differ.")
 NOTES = "Do not merge notes about the same thing: name a group as a section"
 RECORDS = ("Two records of one named thing (the same person, organization or object) are a duplicate, not a group: "
            "propose them with `amemo_duplicate_propose` and one sentence why, only when you are sure; the service "

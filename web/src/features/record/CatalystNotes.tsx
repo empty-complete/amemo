@@ -85,8 +85,11 @@ export default function CatalystNotes({ view }: { view: S["RecordView"] }) {
         }),
       );
       setAnswered(mark.id);
+      const asked = mark.name ?? mark.word;
+      // «a new one» was there already: no second card is made
+      if (r.to) return said(r, t("notes.done.bound", { name: asked, to: r.to.label }));
       const key = answer === "bound" && mark.kind === "link" ? "link" : answer;
-      said(r, t(`notes.done.${key}`, { name: name ?? mark.name ?? mark.word, to: to?.label }));
+      said(r, t(`notes.done.${key}`, { name: name ?? asked, to: to?.label }));
     });
   /** He named the wrong person here: another one, a new one, or nobody. */
   const correct = (person: Rec, { answer, to, name }: Said) =>
