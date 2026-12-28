@@ -21,6 +21,8 @@
 Отмена (undo) — новым пакетом: ревизия A с телом ревизии «до» (с автором того текста), прежний статус B, merged_into
 и созданные связи выводятся, исходные связи B создаются заново. Текст A с тех пор правили, или в неё вошла третья
 запись — из A уходит только то, что добавило объединение и чего никто не менял (_taken_out); статус A тогда остаётся.
+Спрошенное с тех пор о тексте A спрашивается о том, что остаётся (carried.questions), а изменился ли файл — смотрится
+у обеих заново.
 Невозможна, когда объединение отменено, A сама вошла в другую запись, у A есть ждущая ревизия новее, B уже не заменена
 этим объединением или правили карточку документа.
 
@@ -392,9 +394,12 @@ def _open_items(conn, a: uuid.UUID, b: uuid.UUID) -> list[dict]:
 
 def _reopen(conn, items: list[dict], at) -> int:
     """Вернуть в очередь закрытые объединением пункты: новые пункты той же причины и с теми же сведениями на
-    текущей ревизии записи (закрытый пункт не открывается — таблица это запрещает)."""
+    текущей ревизии записи (закрытый пункт не открывается — таблица это запрещает). Файлы смотрятся заново
+    (_ask_changed)."""
     count = 0
     for i in items:
+        if i["reason"] == "source_changed":
+            continue
         cur = conn.execute("SELECT id FROM atom_current WHERE atom_id = %s", (i["record_id"],)).fetchone()
         if cur is None:
             continue
@@ -403,6 +408,20 @@ def _reopen(conn, items: list[dict], at) -> int:
                                   details=i["details"] or {}, agent=i["created_by"], at=at)
         count += made is not None
     return count
+
+
+def _ask_changed(conn, record_id: uuid.UUID, *, agent: str, at) -> int:
+    """«Файл изменился» — заново по источникам текущего текста: пока карточка была в другой, у файла могла выйти новая
+    версия. Последний такой вопрос о записи решён — о тех же версиях больше не спрашивают."""
+    last = conn.execute("SELECT state, details->'objects' FROM review_item WHERE record_id = %s "
+                        "AND reason = 'source_changed' ORDER BY created_at DESC, id DESC LIMIT 1",
+                        (record_id,)).fetchone()
+    told = {(o["object"], o["to"]) for o in last[1] or []} if last and last[0] == "done" else set()
+    revision = _current(conn, record_id)[1]
+    stale = [x for x in review._stale_sources(conn, "atom", revision) if (f"obj:{x[0]}", x[2]) not in told]
+    return int(bool(stale) and review.insert_item(conn, "atom", record_id, revision, "source_changed",
+                                                  changeset_id=None, details=review.source_changed_details(stale),
+                                                  agent=agent, at=at) is not None)
 
 
 def _check_scope(conn, a, b, *, judged: bool = False):
@@ -840,6 +859,15 @@ def undo(conn: psycopg.Connection, merge_id, *, agent: str) -> dict:
             if written.created:               # слова прежние, и автор, сверка цитат и ссылки у них прежние
                 credits.copy(conn, written.revision_id, source, restored=stands)
                 _quotes_follow(conn, written.revision_id, quoted, latest)
+                # что о тексте уже спрашивали до объединения, вернёт _reopen; спрошенное после него переходит
+                [since] = conn.execute("SELECT created_at FROM changeset WHERE id = %s",
+                                       (m["changeset_id"],)).fetchone()
+                carried.questions(conn, a, latest, written.revision_id, since=since if stands else None,
+                                  skip=("source_changed",))
+                if review.refutations(conn, [latest]) and not review.refutations(conn, [written.revision_id]):
+                    # пометка была о прежних словах: их сравнят заново, как в _follow
+                    review.insert_item(conn, "atom", a, written.revision_id, "semantic", changeset_id=None,
+                                       details={}, agent=agent, at=at)
                 carried.links(conn, a, (latest, n, now), written.revision_id)
         # переадресация выводится этим же пакетом, до смены статуса (иначе её вывела бы смена статуса своим пакетом)
         redirect = [r[0] for r in conn.execute("SELECT id FROM link WHERE rel = %s AND src_atom = %s AND dst_atom = %s "
@@ -879,7 +907,7 @@ def undo(conn: psycopg.Connection, merge_id, *, agent: str) -> dict:
             review.close_stale(conn, "atom", record_id, at=at)
             records._hide_outdated_links(conn, "atom", record_id)
         link_review.revive(conn, b)
-        reopened = _reopen(conn, m["closed_items"], at)
+        reopened = _reopen(conn, m["closed_items"], at) + sum(_ask_changed(conn, x, agent=agent, at=at) for x in (a, b))
     return {"changeset_id": str(cs), "survivor": f"atm:{a}", "retired": f"atm:{b}", "links": restored,
             "items": reopened}
 

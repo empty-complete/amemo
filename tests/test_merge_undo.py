@@ -3,7 +3,7 @@
 import psycopg
 import pytest
 
-from amemo import db, lookup, merges, records
+from amemo import db, lookup, merges, objects, records, review
 from amemo.catalyst import credits
 from merge_support import MODEL, OWNER, PERSON, active_links, edit, link, owner_pair, put, retired_at, status
 
@@ -124,7 +124,6 @@ def test_same_pair_merges_again_after_undo(kb):
 
 
 def test_m3_undo_brings_back_the_review_items_the_merge_closed(kb):
-    from amemo import review
     a, b = owner_pair(kb)
     rev_b = kb.execute("SELECT id FROM atom_current WHERE atom_id = %s", (b,)).fetchone()[0]
     kb.execute("INSERT INTO agent (id) VALUES ('model:cowork') ON CONFLICT DO NOTHING")
@@ -140,6 +139,41 @@ def test_m3_undo_brings_back_the_review_items_the_merge_closed(kb):
     reasons = sorted(r for (r,) in kb.execute("SELECT reason FROM review_item WHERE record_id = %s "
                                               "AND state IN ('queued', 'claimed')", (b,)))
     assert reasons == ["duplicate", "semantic"]
+
+
+def _asked(kb, record_id) -> list[tuple]:
+    """Open questions about the current text of a record; one about an older text would be lost at the next look."""
+    return kb.execute("SELECT i.reason, i.created_by FROM review_item i JOIN atom_current c ON "
+                      "c.id = i.atom_revision_id WHERE i.record_id = %s AND i.state = 'queued' ORDER BY i.reason",
+                      (record_id,)).fetchall()
+
+
+@pytest.mark.parametrize("later", [None, "Главный инженер проекта.\n\nПодписал акт приёмки.\n\nВышел на пенсию."])
+def test_a_question_asked_after_the_merge_outlives_the_undo(kb, later):
+    a, b = owner_pair(kb)
+    done = merges.merge(kb, a, b, agent=PERSON)
+    if later:
+        edit(kb, a, {**OWNER, "key": "palchikovsky_vv", "summary_plain": {"ru": later}})
+    [revision, at] = kb.execute("SELECT id, now() FROM atom_current WHERE atom_id = %s", (a,)).fetchone()
+    review.insert_item(kb, "atom", a, revision, "semantic", changeset_id=None, details={}, agent=MODEL, at=at)
+    merges.undo(kb, done["id"], agent=PERSON)
+    assert (_asked(kb, a), _asked(kb, b)) == ([("semantic", MODEL)], [])
+
+
+def test_undo_looks_at_the_files_of_both_again(kb, store, docs):
+    """The file of the second card got a new version while the card was away; the first card has no such source."""
+    note = docs / "Заметки" / "акт.md"
+    note.write_text("# Акт\n\nПодписал акт приёмки.\n", encoding="utf-8")
+    first = objects.ingest(kb, store, docs, "Заметки/акт.md", agent=PERSON)
+    a, _ = owner_pair(kb)
+    b = put(kb, {**OWNER, "summary_plain": {"ru": "Подписал акт."}, "sources": [
+        {"object": first.ref, "object_version": 1, "quote": "Подписал акт приёмки."}]})
+    done = merges.merge(kb, a, b, agent=PERSON)
+    note.write_text("# Акт\n\nАкт отозван.\n", encoding="utf-8")
+    objects.ingest(kb, store, docs, "Заметки/акт.md", agent=PERSON)
+    assert [reason for reason, _ in _asked(kb, a)] == ["source_changed"] and _asked(kb, b) == []
+    merges.undo(kb, done["id"], agent=PERSON)
+    assert _asked(kb, a) == [] and [reason for reason, _ in _asked(kb, b)] == ["source_changed"]
 
 
 @pytest.mark.parametrize("equal", [True, False])
