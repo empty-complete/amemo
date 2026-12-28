@@ -65,6 +65,7 @@ test.each<[string, Draft, number, Partial<Around>, ReturnType<typeof standing>]>
   ["it is not certain that it says more", typed("typing"), 2, { news: false }, { shown: true, waits: null }],
   ["a draft of 0.1.0a19", old, 1, {}, { shown: true, waits: "typed" }],
   ["one over an older record hides nothing", old, 2, {}, { shown: false, waits: "old" }],
+  ["such a one where the access is over", old, 2, { closed: true }, { shown: false, waits: "closed" }],
   ["the shared text has a line of its own", typed("shared"), 1, {}, { shown: false, waits: null }],
   ["typed in another window now", typed("typing"), 1, { lives: true }, { shown: true, waits: null }],
   ["nobody answered", silent, 1, {}, { shown: true, waits: "failed" }],

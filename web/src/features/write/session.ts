@@ -357,8 +357,9 @@ export function standing(
   const silent = s?.state === "ended" && !!s.silent;
   if (way) return say(slow || silent ? "saving" : null);
   if (lives || !(news || silent)) return say(null);
-  if (!shown) return say("old");
+  // a joining would go to the place that is closed: the deeds of a lost right come first
   if (closed) return say("closed");
+  if (!shown) return say("old");
   if (silent && !full) return say(lost ?? "failed");
   // an «Исходник» that cannot be read is mended first: there is nothing to compare yet
   if (((moved && asRead(draft)) || s?.state === "apart") && !silent) return say("changed");
