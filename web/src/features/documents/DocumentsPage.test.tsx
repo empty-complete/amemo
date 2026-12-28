@@ -158,6 +158,25 @@ test("care folds after the first of three, excludes requests and focuses the saf
   expect(screen.getByText("Уберём 4 копии и старый текст")).toBeInTheDocument();
 });
 
+test("a copy saved from Zotero trash is not offered for deletion", async () => {
+  mock([]);
+  const job = { id: ID, kind: "care_keep", state: "done", done: 1, failed: 0, result: {} };
+  server.use(
+    http.get("/api/v1/documents/care", () => HttpResponse.json(care([{ code: "zotero_trash", count: 1 }]))),
+    http.post("/api/v1/documents/care/keep", () => HttpResponse.json(job)),
+    http.get("/api/v1/documents/care/jobs", () => HttpResponse.json({ jobs: [job] })),
+  );
+  await renderWithApp(
+    <>
+      <DocumentsPage />
+      <UndoToasts />
+    </>,
+  );
+  await userEvent.click(await screen.findByRole("button", { name: "Хранить копию" }));
+  expect(await screen.findByText("Копии останутся в amemo")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Отменить" })).toBeNull();
+});
+
 test("shift selects a range and cited rows stay when the others are removed and restored", async () => {
   mock([]);
   const asks: unknown[] = [];
