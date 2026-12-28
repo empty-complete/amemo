@@ -604,3 +604,26 @@ html:where([data-w="slim"]) .sidebar {
   overflow: visible;
   mask-image: none;
 }
+
+/* the smallest window zoomed in twice: one row would be left between «Найти» and the name, so «Найти» goes too */
+@media (max-height: 18rem) {
+  html[data-low] .sidebar {
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    scroll-padding-bottom: 3.75rem;
+  }
+  html[data-low] .sidebar::-webkit-scrollbar {
+    display: none;
+  }
+  html[data-low] .sidebar__content {
+    flex: none;
+    mask-image: none;
+  }
+  html[data-low] .sidebar__foot {
+    position: sticky;
+    z-index: 2;
+    bottom: 0;
+    background: var(--sidebar);
+  }
+}

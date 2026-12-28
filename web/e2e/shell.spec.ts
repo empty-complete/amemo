@@ -1,11 +1,12 @@
 import { expect, test } from "@playwright/test";
+import { columnButton, openColumn } from "./frame";
 import { chooseValue, selectButton } from "./select";
 import { openPlace } from "./settings";
 
 test("the map keeps the column, opens a folder inline and the list in place", async ({ page, isMobile }) => {
   await page.goto("./?view=map");
   const nav = page.getByRole("navigation", { name: "Разделы" });
-  const toggle = page.getByRole("button", { name: "Меню", exact: true });
+  const toggle = columnButton(page);
   const map = page.getByRole("application");
   const canvas = map.locator("canvas").first();
   await expect(canvas).toBeVisible();
@@ -13,20 +14,19 @@ test("the map keeps the column, opens a folder inline and the list in place", as
     await expect(nav).toBeHidden();
     await toggle.press("Enter");
     await expect(nav).toBeFocused();
-    await expect(toggle).toHaveAttribute("aria-expanded", "true");
   } else {
-    await expect(toggle).toBeHidden();
     await expect(nav).toBeVisible();
     const column = await nav.boundingBox();
     expect((await canvas.boundingBox())?.x).toBeGreaterThanOrEqual((column?.x ?? 0) + (column?.width ?? 0));
   }
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await expect(nav.getByRole("link", { name: "Карта памяти", exact: true })).toHaveAttribute(
     "aria-current",
     "page",
   );
   await expect(nav.getByRole("button", { name: /Профиль$/ })).toBeInViewport({ ratio: 1 });
   await nav.getByRole("button", { name: "Раскрыть «Архив»" }).click();
-  const station = nav.getByRole("link", { name: "Станция 2024 2" });
+  const station = nav.getByRole("link", { name: /^Станция 2024/ });
   await expect(station).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   if (isMobile) {
@@ -56,16 +56,14 @@ for (const locale of ["en", "ru"] as const) {
     await page.addInitScript((lang) => localStorage.setItem("amemo.locale", lang), locale);
     await page.goto("./changes");
     const nav = page.getByRole("navigation", { name: locale === "en" ? "Sections" : "Разделы" });
-    const menu = page.getByRole("button", { name: locale === "en" ? "Menu" : "Меню", exact: true });
-    if (isMobile) await menu.click();
-    const archive = nav.getByRole("link", { name: "Архив 2", exact: true });
-    const station = nav.getByRole("link", { name: "Станция 2024 2", exact: true });
+    await openColumn(page);
+    // the number of its records stands at the end of the row
+    const archive = nav.getByRole("link", { name: /^Архив \d+$/ });
+    const station = nav.getByRole("link", { name: /^Станция 2024 \d+$/ });
     const expand = nav.getByRole("button", { name: locale === "en" ? "Expand Архив" : "Раскрыть «Архив»" });
     const collapse = nav.getByRole("button", {
       name: locale === "en" ? "Collapse Архив" : "Свернуть «Архив»",
     });
-    await expect(archive.getByText("2", { exact: true })).toBeVisible();
-    await expect(archive).toHaveAccessibleDescription(locale === "en" ? "2 records" : "2 записи");
     await expect(expand).toHaveAttribute("aria-expanded", "false");
     await expand.press("Space");
     await expect(collapse).toHaveAttribute("aria-expanded", "true");
@@ -79,7 +77,8 @@ for (const locale of ["en", "ru"] as const) {
     await expect(page).toHaveURL(
       (url) => url.pathname.endsWith("/records") && url.searchParams.get("folder") === "Архив",
     );
-    if (isMobile) await menu.click();
+    if (isMobile) await expect(nav).toBeHidden();
+    await openColumn(page);
     await expect(archive).toHaveAttribute("aria-current", "page");
     await expect(expand).toHaveAttribute("aria-expanded", "false");
     await expand.press("Enter");
@@ -96,20 +95,14 @@ for (const locale of ["en", "ru"] as const) {
   });
 }
 
-test("папки: запись из дерева, папка списком из меню", async ({ page, isMobile }) => {
+test("папки: запись из дерева, папка списком по нажатию", async ({ page, isMobile }) => {
   await page.goto("./records");
   await expect(page.getByRole("heading", { level: 1, name: "Все записи" })).toBeVisible();
   await expect(page.getByRole("link", { name: /Диапазон температуры Т-1/ })).toBeVisible();
-  const menu = page.getByRole("button", { name: "Меню" });
-  if (isMobile) {
-    // на телефоне папки за кнопкой меню, первый экран — список
-    await expect(page.getByRole("navigation", { name: "Разделы" })).toBeHidden();
-    await menu.click();
-    await expect(menu).toHaveAttribute("aria-expanded", "true");
-  } else {
-    await expect(menu).toBeHidden();
-  }
+  // на телефоне папки за кнопкой колонки, первый экран — список
   const nav = page.getByRole("navigation", { name: "Разделы" });
+  if (isMobile) await expect(nav).toBeHidden();
+  await openColumn(page);
   // папка раскрывается в панели; запись открывается из неё, а в центре — запись, не список
   await nav.getByRole("button", { name: "Раскрыть «Архив»" }).click();
   await nav.getByRole("button", { name: "Раскрыть «Станция 2024»" }).click();
@@ -117,13 +110,14 @@ test("папки: запись из дерева, папка списком из
   await expect(page).toHaveURL(/\/atom\//);
   // в центре — запись, а не список папки
   await expect(page.locator(".page-head")).toHaveCount(0);
-  if (isMobile) {
-    await expect(nav).toBeHidden();
-    await menu.click();
-  }
-  // широкий список — правой кнопкой по папке, «Открыть списком»
-  await nav.getByRole("link", { name: "Архив 2", exact: true }).click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Открыть списком" }).click();
+  if (isMobile) await expect(nav).toBeHidden();
+  await openColumn(page);
+  // список открывает нажатие на имя папки; правая кнопка — её меню
+  const archive = nav.getByRole("link", { name: /^Архив \d+$/ });
+  await archive.click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "Новая папка" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await archive.click();
   await expect(page).toHaveURL(/folder=/);
   await expect(page.getByRole("heading", { level: 1, name: "Архив" })).toBeVisible();
   await expect(page.getByRole("main").getByRole("link", { name: /Корпус МС-1 из алюминия/ })).toBeVisible();
@@ -141,8 +135,7 @@ test("длинное дерево прокручивается между шап
     localStorage.setItem("amemo.folders.open", JSON.stringify(["Ресурсы/Астралит"]));
   });
   await page.goto("./records");
-  if (isMobile) await page.getByRole("button", { name: "Меню" }).click();
-  const nav = page.getByRole("navigation", { name: "Разделы" });
+  const nav = await openColumn(page);
   const tree = nav.locator(".ftree");
   const content = nav.locator(".sidebar__content");
   const actions = nav.locator(".sidebar__foot");
@@ -164,16 +157,20 @@ test("длинное дерево прокручивается между шап
     await content.evaluate((el) => {
       el.scrollTop = 0;
     });
-    // on a phone the whole menu scrolls, on a wide screen the library tree alone
-    const scroll = await (isMobile ? content : tree).evaluate((el) => {
+    // a phone and a low window scroll everything between «Найти» and the name, a wide high one the tree alone
+    const whole = isMobile || height < 640;
+    const scroll = await (whole ? content : tree).evaluate((el) => {
       el.scrollTop = el.scrollHeight;
-      return { top: el.scrollTop, height: el.clientHeight, content: el.scrollHeight };
+      return {
+        top: el.scrollTop,
+        height: el.clientHeight,
+        content: el.scrollHeight,
+        aside: el.scrollWidth - el.clientWidth,
+      };
     });
-    // on a wide screen the items above the tree stay put, and the column never scrolls sideways
-    if (!isMobile) {
-      expect(await content.evaluate((el) => el.scrollTop)).toBe(0);
-      expect(await content.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
-    }
+    // where the tree scrolls alone, the places above it stay put; the column never scrolls sideways
+    if (!whole) expect(await content.evaluate((el) => el.scrollTop)).toBe(0);
+    expect(scroll.aside).toBe(0);
     expect(scroll.height).toBeGreaterThanOrEqual(
       await resources.evaluate((el) => el.getBoundingClientRect().height),
     );
@@ -189,10 +186,10 @@ test("длинное дерево прокручивается между шап
       contentType: "application/json",
     });
   }
-  await expect(nav.getByRole("link", { name: /^Астралит \d+$/ })).toHaveCount(0);
+  await expect(nav.getByRole("link", { name: "Астралит", exact: true })).toHaveCount(0);
   await resources.click();
   // «Астралит» holds nothing: it is shown inside «Ресурсы» and cannot be expanded
-  await expect(nav.getByRole("link", { name: /^Астралит \d+$/ })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Астралит", exact: true })).toBeVisible();
   await expect(nav.getByRole("button", { name: /«Астралит»$/ })).toHaveCount(0);
 });
 
@@ -203,18 +200,16 @@ test("в низком узком окне профиль закреплён пр
     sessionStorage.setItem("amemo.mock.db", JSON.stringify({ folders, records: [] }));
   });
   await page.goto("./records");
-  await page.getByRole("button", { name: "Меню" }).click();
-  const nav = page.getByRole("navigation", { name: "Разделы" });
+  const nav = await openColumn(page);
   const actions = nav.locator(".sidebar__foot");
   const settings = actions.getByRole("button", { name: /Профиль$/ });
-  const changes = nav.getByRole("link", { name: "Изменения" });
-  // a narrow window scrolls the whole menu, not the library tree alone
-  const content = nav.locator(".sidebar__content");
+  const news = nav.getByRole("link", { name: /^Новое/ });
+  // a window this low scrolls the whole column under the name, the search too
   const initial = await actions.boundingBox();
   const snapshot = async (position: string) => {
     await expect(settings).toBeInViewport({ ratio: 1 });
     const footer = await actions.boundingBox();
-    const scroll = await content.evaluate((el) => ({
+    const scroll = await nav.evaluate((el) => ({
       top: el.scrollTop,
       height: el.clientHeight,
       max: el.scrollHeight - el.clientHeight,
@@ -228,38 +223,35 @@ test("в низком узком окне профиль закреплён пр
   };
   expect((await snapshot("initial")).top).toBe(0);
   // the folders hold nothing: each is a row without an expand control
-  const last = nav.getByRole("link", { name: "Папка 60 0", exact: true });
+  const last = nav.getByRole("link", { name: "Папка 60", exact: true });
   await last.scrollIntoViewIfNeeded();
   await expect(last).toBeInViewport({ ratio: 1 });
   const end = await snapshot("end");
   expect(end.top).toBeGreaterThan(0);
   await expect(nav.getByRole("button", { name: "Раскрыть «Папка 60»", exact: true })).toHaveCount(0);
   // A short window may not fit every section at once: each one is still reached by scrolling the column.
-  await changes.scrollIntoViewIfNeeded();
+  await news.scrollIntoViewIfNeeded();
   // fractional row heights may leave a sub-pixel sliver under the scroll edge
-  await expect(changes).toBeInViewport({ ratio: 0.95 });
+  await expect(news).toBeInViewport({ ratio: 0.95 });
   await expect(settings).toBeInViewport({ ratio: 1 });
   await settings.click();
   const dialog = page.getByRole("dialog", { name: "Настройки" });
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Закрыть" }).click();
-  if (await nav.isHidden()) await page.getByRole("button", { name: "Меню" }).click();
-  await changes.click();
-  await expect(page).toHaveURL(/\/changes/);
+  await openColumn(page);
+  await news.click();
+  await expect(page).toHaveURL(/\/news/);
 });
 
-test("на телефоне меню ведёт в разделы и страница не шире экрана", async ({ page, isMobile }) => {
+test("на телефоне колонка ведёт в разделы и страница не шире экрана", async ({ page, isMobile }) => {
   test.skip(!isMobile, "только телефон");
   await page.goto("./atom/atm:0193b7c2-5e1a-7d40-9f2e-00000000000b");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(wide).toBeLessThanOrEqual(0);
-  await page.getByRole("button", { name: "Меню" }).click();
-  await page
-    .getByRole("navigation", { name: "Разделы" })
-    .getByRole("link", { name: /^Проверка/ })
-    .click();
-  await expect(page).toHaveURL(/\/review/);
+  const nav = await openColumn(page);
+  await nav.getByRole("link", { name: /^Все записи/ }).click();
+  await expect(page).toHaveURL(/\/records$/);
 });
 
 test("страница не прокручивается, прокручивается панель", async ({ page, isMobile }) => {
@@ -314,16 +306,41 @@ test("окно настроек: Ctrl+, разделы и поиск; карту
   await expect(mapEntry).toHaveCount(0);
 });
 
-test("the list of changes, with the undo of an agent's batch, is one click away on every window", async ({
+test("a low window of the smallest size still leads to the last folder", async ({ page, isMobile }) => {
+  test.skip(isMobile, "the smallest window of the program");
+  await page.setViewportSize({ width: 720, height: 480 });
+  await page.addInitScript(() => {
+    const folders = Array.from({ length: 30 }, (_, i) => `Папка ${i + 1}`);
+    sessionStorage.setItem("amemo.mock.db", JSON.stringify({ folders }));
+  });
+  await page.goto("./records");
+  const nav = await openColumn(page);
+  const box = await nav.boundingBox();
+  if (!box) throw new Error("the column has no box");
+  // the wheel over the names moves them all, the search above and the profile below stay
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const last = nav.getByRole("link", { name: "Папка 30", exact: true });
+  await expect(async () => {
+    await page.mouse.wheel(0, 400);
+    await expect(last).toBeInViewport({ ratio: 1, timeout: 200 });
+  }).toPass();
+  await expect(nav.getByRole("button", { name: "Найти", exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(nav.getByRole("button", { name: /Профиль$/ })).toBeInViewport({ ratio: 1 });
+  await last.click();
+  await expect(page).toHaveURL((url) => url.searchParams.get("folder") === "Папка 30");
+  // the column over the page goes when the page opens
+  await expect(nav).toBeHidden();
+});
+
+test("the list of changes, with the undo of an agent's batch, is two keys away", async ({
   page,
   isMobile,
 }) => {
+  test.skip(isMobile, "desktop keyboard");
   await page.goto("./?view=map");
-  const nav = page.getByRole("navigation", { name: "Разделы" });
-  if (isMobile) await page.getByRole("button", { name: "Меню", exact: true }).click();
-  const changes = nav.getByRole("link", { name: "Изменения", exact: true }).locator("visible=true");
-  await expect(changes).toHaveCount(1);
-  await changes.click();
+  await columnButton(page).waitFor();
+  await page.keyboard.press("g");
+  await page.keyboard.press("c");
   await expect(page).toHaveURL(/\/changes$/);
   await expect(page.getByRole("heading", { name: "Изменения", level: 1 })).toBeVisible();
 });
