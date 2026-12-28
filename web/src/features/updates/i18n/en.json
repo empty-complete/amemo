@@ -2,7 +2,7 @@
   "updates": {
     "row": "Version",
     "checking": "Checking…",
-    "installing": "Installing {{v}}…",
+    "installing": "Installing…",
     "available": "{{v}} is available",
     "install": "Update",
     "check": "Check",
@@ -11,7 +11,7 @@
     "app_restarting": "amemo installs the new version and restarts",
     "app_none": "No new version for Windows yet",
     "rolled_back": "{{v}} did not install: {{reason}}",
-    "auto": "Update automatically",
+    "auto": "Update by itself",
     "locked": "Auto-update is in the amemo tray menu",
     "manual_docker": "Update the image",
     "manual_source": "Update the way you installed it",
@@ -23,6 +23,15 @@
       "updated": "amemo was updated to {{v}}",
       "check_limited": "GitHub asks to wait; amemo checks later",
       "check_failed": "Updates not checked; amemo tries later"
-    }
+    },
+    "current": "{{v}}, up to date",
+    "restart": "Restart",
+    "restarting": "amemo will restart",
+    "now": "{{v}} is in",
+    "unchecked": "Not checked",
+    "not_updated": "Not updated",
+    "offline": "No connection to the site\nwith the updates.",
+    "incomplete": "The file did not arrive in full.\nThe old version works.",
+    "docker": "amemo runs in Docker,\nit cannot update itself."
   }
 }

@@ -95,7 +95,7 @@ test("«Общие»: three groups — the look, the search and the voice, the p
   expect(
     within(group("Программа")).getByRole("button", { name: "Сочетания клавиш" }),
   ).toBeInTheDocument();
-  expect(await within(group("Программа")).findByText("0.1.0a1")).toBeInTheDocument();
+  expect(await within(group("Программа")).findByText("Есть 0.1.0a2")).toBeInTheDocument();
 });
 
 test("«Атомы»: the tags and the kinds behind «›» with their numbers, the folder and «@» in place", async () => {
