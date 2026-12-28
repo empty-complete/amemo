@@ -413,8 +413,8 @@ export default ({ t, open, openMenu, shot, box, find, json, phone }) => {
       await page.waitForTimeout(300);
       await shot(page, "215-talk-card", { card: await box(note) });
       await note.locator("button.tnote__place").click();
-      const places = page.getByRole("menu", { name: t("talk.note.where"), exact: true });
-      await places.waitFor();
+      const places = page.getByRole("dialog", { name: t("talk.note.where"), exact: true });
+      await places.getByRole("treegrid").waitFor();
       await shot(page, "215-talk-place", { places: await box(places) });
       await page.keyboard.press("Escape");
       await places.waitFor({ state: "detached" });

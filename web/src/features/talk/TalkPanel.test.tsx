@@ -439,12 +439,17 @@ test("a thought put together waits on its card: nothing is written before the ar
   // its words are not said a second time in a bubble
   expect(panel.getAllByRole("article", { name: "Каталист" })).toHaveLength(answers);
   await user.type(card.getByRole("textbox", { name: "Название" }), " мачты");
+  await user.click(await card.findByRole("button", { name: /^Куда записать:/ }));
+  const places = within(await screen.findByRole("dialog", { name: "Куда записать" }));
+  await user.click(await places.findByRole("row", { name: "Проекты" }));
   expect(written).toEqual([]);
+  await user.click(places.getByRole("button", { name: "Выбрать" }));
+  expect(await card.findByRole("button", { name: /Куда записать: .*Проекты/ })).toBeVisible();
 
   await user.click(card.getByRole("button", { name: "Записать" }));
   expect(await card.findByRole("alert")).toBeInTheDocument();
   await user.click(card.getByRole("button", { name: "Записать" }));
-  expect(await card.findByText("Записано в «Основной»")).toBeInTheDocument();
+  expect(await card.findByText("Записано в «Проекты»")).toBeInTheDocument();
   expect(card.getByRole("link", { name: "Запасной трос мачты" })).toBeInTheDocument();
   expect(written.map((one) => one.title)).toEqual(["Запасной трос мачты", "Запасной трос мачты"]);
 
