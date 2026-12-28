@@ -27,9 +27,11 @@ export function UndoToasts() {
       {pending.map((p) => (
         <div key={p.id} className="undo">
           <span>{p.toast ?? t("write.saved", { what: p.what })}</span>
-          <button type="button" onClick={() => undo(p.id)}>
-            {p.button ?? t("write.undo")}
-          </button>
+          {!p.notice && (
+            <button type="button" onClick={() => undo(p.id)}>
+              {p.button ?? t("write.undo")}
+            </button>
+          )}
         </div>
       ))}
     </div>

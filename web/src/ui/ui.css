@@ -944,3 +944,49 @@ input[type="number"]::-webkit-outer-spin-button {
   font-size: 0.85em;
   white-space: nowrap;
 }
+
+/* StepMenu: the panel of the app's menus; a next step of it has its name and the way back at the top */
+.palette.stepmenu {
+  width: 15rem;
+  max-height: min(480px, 70dvh);
+}
+.palette__opt.stepmenu__row {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  min-height: 32px;
+}
+.stepmenu__row[data-disabled] {
+  opacity: 0.45;
+  cursor: default;
+}
+.stepmenu__row > svg {
+  color: var(--muted);
+}
+.stepmenu__line {
+  height: 1px;
+  margin: var(--s-3xs) var(--s-xs);
+  border: 0;
+  background: var(--separator);
+}
+.stepmenu__step {
+  outline: none;
+}
+.palette__opt.stepmenu__back {
+  width: 100%;
+  min-height: 32px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--t-label);
+  text-align: start;
+}
+.palette.stepmenu:has(.stepmenu__in) {
+  width: 20rem;
+}
+.stepmenu__why {
+  margin: 0;
+}
+.stepmenu__in {
+  padding: var(--s-2xs) var(--s-xs) var(--s-xs);
+  font-size: var(--t-label);
+}

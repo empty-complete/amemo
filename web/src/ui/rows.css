@@ -312,3 +312,60 @@
     animation: amemo-pulse 1.4s var(--ease) infinite;
   }
 }
+
+/* the rows of a line of links: the title, then the value or the kind; their light goes past the text on both sides */
+.rowgrid[data-links] {
+  overflow: visible;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.rowgrid[data-links] > .rowgrid__row {
+  height: auto;
+  min-height: 40px;
+  margin-inline: -36px;
+  border-radius: 8px;
+  box-shadow: none;
+  grid-template-columns: minmax(0, 1fr) 36px;
+}
+.rowgrid[data-links] > .rowgrid__row:is(:hover, :focus-within) {
+  background: var(--quiet);
+}
+.rowgrid[data-links] .rowgrid__open {
+  grid-column: 1;
+  grid-template-columns: minmax(0, 1fr) fit-content(45%);
+  grid-template-rows: none;
+  grid-template-areas: "title kind";
+  align-content: center;
+  padding: 0 0 0 36px;
+}
+.rowgrid[data-links] .rowgrid__title {
+  display: block;
+  overflow: hidden;
+  font-size: var(--t-label);
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rowgrid[data-links] .rowgrid__kind {
+  margin-inline: var(--s-md) 0;
+  color: var(--muted);
+  font-size: var(--t-label);
+  line-height: 20px;
+}
+.rowgrid[data-links] .rowgrid__kind::before {
+  content: none;
+}
+.rowgrid[data-links] .rowgrid__kind[data-value] {
+  color: inherit;
+}
+.rowgrid[data-links] :is(.rowgrid__place, .rowgrid__state, .rowgrid__time) {
+  display: none;
+}
+.rowgrid[data-links] .rowgrid__menu {
+  grid-column: 2;
+  opacity: 0;
+}
+.rowgrid[data-links] > .rowgrid__row:is(:hover, :focus-within, :has([aria-expanded="true"])) > .rowgrid__menu {
+  opacity: 1;
+}

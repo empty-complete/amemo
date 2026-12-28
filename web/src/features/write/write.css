@@ -442,6 +442,10 @@ textarea.fld {
   border-top: 1px solid var(--separator);
   background: var(--background);
 }
+/* the text of a stored record: only the question of another comes here */
+.editor__foot:empty {
+  display: none;
+}
 /* on a wide window the note scrolls inside its padding, and the foot would stop above it, with the text showing
    through below: the same space stands after the text instead */
 .note:has(.editor__foot--stick) {
@@ -458,7 +462,7 @@ textarea.fld {
   margin: 0;
 }
 /* «Записано · Отменить» of the save before stands above the foot, not over its buttons */
-body:has(.editor__foot--stick) .undo-stack {
+body:has(.editor__foot--stick:not(:empty)) .undo-stack {
   bottom: calc(var(--status-height, 32px) + 4.5rem);
 }
 /* a field reached with Tab stops above the foot; the text does it itself (BodyEditor) */

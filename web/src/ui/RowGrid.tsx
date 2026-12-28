@@ -5,6 +5,8 @@ import { type MouseEvent, type ReactElement, type ReactNode, useRef } from "reac
 import { type DragItem, useDrag } from "react-aria";
 import { useTranslation } from "react-i18next";
 import type { components } from "../api/schema";
+import { inApp } from "../app/shell/WindowControls";
+import { tabs } from "../app/tabs/store";
 import type { Family } from "./families";
 import { Icon } from "./icons";
 import { RelativeTime } from "./RelativeTime";
@@ -26,6 +28,10 @@ export type GridRow = {
   mark?: ReactNode;
   /** ISO time. */
   at?: string;
+  /** Of a record with one: it stands instead of the kind. */
+  value?: string;
+  /** A title with the matched letters marked. */
+  heading?: ReactNode;
 };
 
 /** For the part of a row that opens it: give all of it to a Link, or to a button when there is no address. */
@@ -41,8 +47,15 @@ type Common<R> = {
   drag?: (row: R) => DragItem[];
 };
 
+/** A new tab behind the present page. */
+export function openBehind(href: string, name: string) {
+  if (inApp) tabs.open(href, { name, mark: "file" });
+  else window.open(href, "_blank", "noopener");
+}
+
 export function RowGrid<R extends GridRow>({
   rows,
+  links,
   selected,
   onSelect,
   open,
@@ -53,6 +66,8 @@ export function RowGrid<R extends GridRow>({
   "aria-labelledby": labelledBy,
 }: Common<R> & {
   rows: readonly R[];
+  /** The rows of a line of links: one line of 40 px each, without a box. */
+  links?: boolean;
   /** ids of the ticked rows. */
   selected?: ReadonlySet<string>;
   /** There — the rows can be ticked: the box, Ctrl/⌘ with a click; Shift takes the rows between. */
@@ -81,8 +96,9 @@ export function RowGrid<R extends GridRow>({
       aria-label={label}
       aria-labelledby={labelledBy}
       aria-busy={wait > 0 || undefined}
+      data-links={links || undefined}
       data-tick={onSelect ? "" : undefined}
-      data-kind={rows.some((r) => r.kind) ? "" : undefined}
+      data-kind={rows.some((r) => r.kind || r.value) ? "" : undefined}
       data-state={rows.some((r) => r.state || r.mark) ? "" : undefined}
       data-time={rows.some((r) => r.at) ? "" : undefined}
       data-menu={menu ? "" : undefined}
@@ -141,6 +157,7 @@ function Row<R extends GridRow>({
     <li
       {...(drag ? dragProps : {})}
       className="rowgrid__row"
+      data-row={row.id}
       data-dragging={isDragging || undefined}
       data-selected={selected || undefined}
     >
@@ -177,13 +194,18 @@ function Row<R extends GridRow>({
         },
         children: (
           <>
-            {row.kind && (
-              <span className="rowgrid__kind" data-family={family} title={row.kind.word}>
-                {row.kind.word}
+            {(row.value || row.kind) && (
+              <span
+                className="rowgrid__kind"
+                data-family={row.value ? undefined : family}
+                data-value={!!row.value || undefined}
+                title={row.value ?? row.kind?.word}
+              >
+                {row.value || row.kind?.word}
               </span>
             )}
             <span className="rowgrid__title" title={row.title}>
-              {row.title}
+              {row.heading ?? row.title}
             </span>
             <span className="rowgrid__place">{row.place}</span>
             {(row.state || row.mark) && (
