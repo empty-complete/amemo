@@ -1,5 +1,5 @@
-// The grid of the lists: the box, Shift and Ctrl choose rows and never open them, a column that no row needs
-// is not there, the state is an icon with its word for a screen reader.
+// The grid of the lists: the box and Shift choose rows and never open them, Ctrl leaves a row to the tabs, a column
+// that no row needs is not there, the state is an icon with its word for a screen reader.
 import { Link } from "@tanstack/react-router";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -32,8 +32,10 @@ function List({ given = rows, seen }: { given?: GridRow[]; seen: (ids: string[])
   );
 }
 
-test("the box, Shift and Ctrl with a click choose the rows; only a plain press opens one", async () => {
+test("the box and Shift with a click choose the rows; Ctrl chooses nothing, a plain press opens one", async () => {
   const seen = vi.fn();
+  // the page that Ctrl opens beside is the work of the tabs, or of the browser
+  const beside = vi.fn((e: Event) => e.preventDefault());
   const user = userEvent.setup();
   const { router } = await renderWithApp(<List seen={seen} />);
   const box = (name: string) => screen.getByRole("checkbox", { name: `Выбрать «${name}»` });
@@ -43,9 +45,13 @@ test("the box, Shift and Ctrl with a click choose the rows; only a plain press o
   await user.click(box("Старая станция"));
   await user.keyboard("{/Shift}");
   expect(seen).toHaveBeenLastCalledWith(["atm:2", "atm:3", "atm:4"]);
+  document.addEventListener("click", beside, { once: true });
   await user.keyboard("{Control>}");
   await user.click(link("Прогиб стойки"));
   await user.keyboard("{/Control}");
+  expect(beside).toHaveBeenCalled();
+  expect(seen).toHaveBeenCalledTimes(2);
+  await user.click(box("Прогиб стойки"));
   expect(seen).toHaveBeenLastCalledWith(["atm:2", "atm:4"]);
   // after the choice is taken away a range has no first row
   await user.click(screen.getByRole("button", { name: "снять" }));

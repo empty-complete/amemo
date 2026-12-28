@@ -8,6 +8,7 @@ import { errorText } from "../../api/errors";
 import { allRecordRefs, q, type RecordFilter } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { RECORD_MIME } from "../../app/shell/Library";
+import { recordMark } from "../../app/tabs/names";
 import { ChoiceBar } from "../../ui/ChoiceBar";
 import { CrystalLabel } from "../../ui/CrystalLabel";
 import { KindChip } from "../../ui/KindChip";
@@ -15,6 +16,7 @@ import { pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { StatusText } from "../../ui/StatusText";
+import { useFamily } from "../../ui/useFamily";
 import { Window } from "../../ui/Window";
 import { ExportForm } from "../bundles/ExportForm";
 import { CrystalSelect } from "../crystals/CrystalSelect";
@@ -60,11 +62,12 @@ export function RecordRow({
   vocab?: Vocab;
   /** Name the record's crystal in the second line (every crystal is shown). */
   crystal?: boolean;
-  /** Есть — строку можно выбрать: флажок, Ctrl/⌘-щелчок, Shift-щелчок. */
+  /** Есть — строку можно выбрать: флажок, Shift-щелчок. */
   selected?: boolean;
   onPick?: (p: Pick) => void;
 }) {
   const { t, i18n } = useTranslation();
+  const family = useFamily();
   // строку можно перетащить на папку слева (React Aria: мышь, касание, клавиатура и чтецы)
   const { dragProps, isDragging } = useDrag({
     getItems: () => [{ [RECORD_MIME]: r.ref, "text/plain": r.label }],
@@ -93,12 +96,13 @@ export function RecordRow({
       <Link
         className="row"
         {...recordPath(r.ref)}
+        data-mark={recordMark(r.kind_or_class, family(r.kind_or_class))}
         onClick={(e) => {
-          // Ctrl/⌘ и Shift выбирают строку, а не открывают запись
-          if (!onPick || !(e.ctrlKey || e.metaKey || e.shiftKey)) return;
+          // Shift выбирает строку; с Ctrl/⌘ запись открывается рядом, в новой вкладке
+          if (!onPick || !e.shiftKey || e.ctrlKey || e.metaKey) return;
           e.preventDefault();
           e.stopPropagation();
-          onPick({ range: e.shiftKey });
+          onPick({ range: true });
         }}
       >
         <span className="main">

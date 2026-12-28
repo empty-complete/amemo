@@ -316,16 +316,24 @@ test("clearing the selection also clears the starting row for Shift-click", asyn
   expect(rows.filter((row) => (row as HTMLInputElement).checked)).toEqual([rows[3]]);
 });
 
-test("Ctrl-щелчок по строке выбирает её, а не открывает запись", async () => {
+test("Shift-щелчок по строке выбирает её, а Ctrl-щелчок остаётся вкладкам", async () => {
   const user = userEvent.setup();
   const first = db.records[0];
   if (!first) throw new Error("нет образцов");
   await renderWithApp(<FilterHarness />);
   const box = await screen.findByRole("checkbox", { name: `Выбрать «${first.label}»` });
   const link = box.parentElement?.querySelector("a.row") as HTMLElement;
+  // страницу рядом открывает программа или браузер
+  const beside = vi.fn((e: Event) => e.preventDefault());
+  document.addEventListener("click", beside, { once: true });
   await user.keyboard("{Control>}");
   await user.click(link);
   await user.keyboard("{/Control}");
-  expect(screen.getByRole("checkbox", { name: `Выбрать «${first.label}»` })).toBeChecked();
+  expect(beside).toHaveBeenCalled();
+  expect(box).not.toBeChecked();
+  await user.keyboard("{Shift>}");
+  await user.click(link);
+  await user.keyboard("{/Shift}");
+  expect(box).toBeChecked();
   expect(screen.getByText("Выбрано 1")).toBeInTheDocument();
 });

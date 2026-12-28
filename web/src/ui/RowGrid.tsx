@@ -169,11 +169,11 @@ function Row<R extends GridRow>({
       {open(row, {
         className: "rowgrid__open",
         onClick: (e) => {
-          // Ctrl/⌘ and Shift choose the row instead of opening it
-          if (!onPick || !(e.ctrlKey || e.metaKey || e.shiftKey)) return;
+          // Shift chooses the row instead of opening it; with Ctrl/⌘ a link opens beside this page
+          if (!onPick || !e.shiftKey || e.ctrlKey || e.metaKey) return;
           e.preventDefault();
           e.stopPropagation();
-          onPick(e.shiftKey);
+          onPick(true);
         },
         children: (
           <>
