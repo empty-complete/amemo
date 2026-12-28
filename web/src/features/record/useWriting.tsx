@@ -17,6 +17,7 @@ import type { OwnTextNow } from "../live/fields";
 import { useEditedBy } from "../live/said";
 import { useEditingMark, useLive } from "../live/stream";
 import { SHOWN, useTogether } from "../live/Together";
+import type { Settle } from "../versions/kept";
 import type { JoinAim } from "../versions/useJoin";
 import { readRecord } from "../write/afterOwnSaves";
 import {
@@ -79,7 +80,7 @@ type Payload = Record<string, unknown>;
 type Worded = { body?: LangLike | null };
 /** «Объединить…» of the typed text. base: the revision it was begun over; text and mark: what is joined, and that it is
  * still the one typed. */
-type Joined = { base: string; payload: Payload; text: Draft; mark: string };
+type Joined = { base: { id: string; n: number }; payload: Payload; text: Draft; mark: string };
 
 /** The reasons of an ended shared text that say one may not write there any more. */
 const lostOf = (why: Ended | null): Lost | null =>
@@ -454,7 +455,8 @@ export function useWriting(
       const text = upgraded(typed, base as never);
       const sent = toProposal(text, formOf(text.kind), { recordId: saved.ref, base });
       turn.leave();
-      setJoining({ base: was.revision_id, payload: sent.proposal.payload, text, mark });
+      const over = { id: was.revision_id, n: was.revision };
+      setJoining({ base: over, payload: sent.proposal.payload, text, mark });
     } catch {
       if (pressed.current === mine) failed(t("region.offline"));
     } finally {
@@ -463,7 +465,7 @@ export function useWriting(
   };
   /** The joined text goes over exactly the revision it was joined with; false: the record is another again. «Отменить»
    * takes back the joining, not the text. */
-  const saveJoined = async (payload: Payload, current: string) => {
+  const saveJoined = async (payload: Payload, current: string, settle: Settle) => {
     if (!joining) return true;
     const now = await readNow();
     if (now.revision_id !== current) return false;
@@ -473,7 +475,8 @@ export function useWriting(
       failed(t("session.moved"));
       return true;
     }
-    const its = touch(text.session, typist(), "apart");
+    // «Черновики» knows by its base that the choices are those of this very text
+    const its = touch(text.session, typist(joining.base), "apart");
     const former: Draft = { ...text, session: its };
     const kind = String(payload.kind ?? payload.entity_class ?? text.kind);
     saveDraft(editKey, {
@@ -498,7 +501,9 @@ export function useWriting(
     // what stands in <private>…</private> is not in the joined text: the typed one keeps it, aside
     if (hasPrivate(joining.payload))
       saveDraft(asideOf(editKey, its.id), { ...former, kept: { as: "private", at: Date.now() } });
-    void endText(qc, editKey, "press", { joined: { toast: t("versions.done.merge"), former } });
+    settle(true);
+    const undone = () => settle(false);
+    void endText(qc, editKey, "press", { joined: { toast: t("versions.done.merge"), former, undone } });
     return true;
   };
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the page opens for it
@@ -717,7 +722,7 @@ export function useWriting(
           other: waiting.since.join(", ") || t("versions.others"),
         },
         into: waiting.name,
-        base: joining.base,
+        base: joining.base.id,
         payload: joining.payload,
         onJoined: saveJoined,
       } satisfies JoinAim,

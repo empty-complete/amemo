@@ -2,6 +2,7 @@
 // what is typed over a stored record (features/write/land.ts).
 import { HttpResponse, http } from "msw";
 import { onTestFinished } from "vitest";
+import type { components } from "../api/schema";
 import { ASIDE, EDIT, keysOf, loadDraft, onTexts } from "../features/write/drafts";
 import views from "../mocks/fixtures/records-b.json";
 import { problem } from "../mocks/handlers-b";
@@ -30,6 +31,9 @@ export interface Service {
   /** How often it was read after a save. */
   read: number;
 }
+
+/** What a joining is asked with. */
+type Asked = { payload: Record<string, unknown>; choices?: { text?: string }[] };
 
 /** more: what else its page says; first: the revisions it has at the start. */
 export function typedService(
@@ -91,19 +95,24 @@ export function typedService(
   return seen;
 }
 
-/** What another wrote as the second revision is joined with the typed text, and no place is disputed. As the service
- * does it, what stands in <private>…</private> is taken out without a word. */
-export function noDispute() {
+/** What another wrote as the second revision is joined with the typed text, and no place is disputed, but for the one
+ * given: it waits for a text of one's own. As the service does it, what stands in <private>…</private> is taken out
+ * without a word. */
+export function noDispute(but?: components["schemas"]["VersionPlace"]) {
   server.use(
     http.post("/api/v1/records/:ref/versions/draft/preview", async ({ request }) => {
       const asked = JSON.stringify(await request.json()).replace(/<private>.*?<\/private>/g, "");
+      const { payload, choices } = JSON.parse(asked) as Asked;
+      const own = choices?.[0]?.text;
+      const places = but && !own ? [but] : [];
+      const joined = own ? { ...payload, body: { ru: own } } : payload;
       return HttpResponse.json({
         base: null,
         digest: "sha256:draft",
         heads: { mine: revisionId(1), other: revisionId(2) },
         joined: 1,
-        places: [],
-        result: { payload: JSON.parse(asked).payload, changes: [], digest: "sha256:joined", open: 0 },
+        places,
+        result: { payload: joined, changes: [], digest: "sha256:joined", open: places.length },
         status: "draft",
         exposes: { chats: [], catalyst: false },
       });

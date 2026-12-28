@@ -108,8 +108,9 @@ export interface Known {
   toast?: string;
   /** A new record: the text as «Отменить» leaves it, when it does not go on in its form. */
   former?: Draft;
-  /** The text is joined with what others wrote: what the toast says, and the text as it was before. */
-  joined?: { toast: string; former: Draft };
+  /** The text is joined with what others wrote: what the toast says, the text as it was before, and what else goes
+   * back with it. */
+  joined?: { toast: string; former: Draft; undone: () => void };
 }
 
 /** written: the service has it. silent: nobody answered, it goes again by itself. kept: it waits for the person. */
@@ -543,6 +544,7 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
         else if (its && former) {
           saveDraft(key, former);
           dropDraft(asideOf(key, was.id));
+          known.joined?.undone();
         }
         const back = its && !former && !stays ? setAside(key, draftMark(key), "undone") : null;
         tell("undone");

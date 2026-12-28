@@ -19,11 +19,13 @@ import { connectTeam, TEAM, TEAM_NAME } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
 import { ID, N1, noDispute, REASON, revisionId, typedService, watchWords } from "../../test/typedService";
 import { ownerKey, visible } from "../chat/context";
+import { forgetSaved } from "../versions/kept";
 import {
   ASIDE,
   draftKey,
   dropDraft,
   editorUnsaved,
+  JOINING,
   keyInUse,
   keysOf,
   loadDraft,
@@ -813,6 +815,32 @@ test("a text left in «Исходник» is joined with the text of another, wh
   flushAll();
   await waitFor(() => expect(loadDraft(KEY)).toBeNull());
   expect(seen.sent).toMatchObject([{ base_revision: 2, payload: { label: { ru: TYPED } } }]);
+});
+
+test("a joining that is taken back is a draft again: what was typed in it outlives the window", async () => {
+  typedService({}, [views[N1].payload, THEIRS]);
+  const texts = { base: "Было.", mine: "Хомуты целы.", other: "Хомуты сняты." };
+  const at = { field: "body", slot: "ru", name: null, lang: "ru", part: 1 };
+  noDispute({ id: "body.ru.1~a1", ...at, ...texts, own_text: true, both_allowed: true });
+  leave(HELD);
+  const { user } = await openPage();
+  await press(user, JOIN, await line("Есть правка"));
+  await user.click(await screen.findByRole("radio", { name: /^Свой текст/ }));
+  const own = () => screen.findByRole("textbox", { name: /Свой текст$/ });
+  await user.type(await own(), " Проверил «ё».");
+  await saveJoined(user);
+  await press(user, "Отменить");
+  forgetSaved(); // another window has opened
+  const begun = JSON.parse(window.localStorage.getItem(`${JOINING}${N1}`) ?? "{}");
+  const words = "Хомуты целы. Проверил «ё».";
+  // the row of «Черновики» is that of the text, and leads into the joining: both name the same revision
+  const picked = { "body.ru.1~a1": { take: "text", text: words } };
+  expect(begun).toMatchObject({ way: "draft", heads: { mine: revisionId(1) }, choices: picked });
+  expect(begun).not.toHaveProperty("over");
+  const session = { state: "apart", base: { id: revisionId(1), n: 1 } };
+  expect(loadDraft(KEY)).toMatchObject({ label: TYPED, revision: 1, session });
+  await press(user, JOIN, await line("Есть правка"));
+  expect(await own()).toHaveValue(words);
 });
 
 test("what stands in <private>…</private> is kept aside when the text is joined without it", async () => {

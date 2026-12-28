@@ -26,6 +26,7 @@ import { deed } from "../write/deed";
 import { failed, remark, say } from "../write/submitQueue";
 import { useSubmit } from "../write/useSubmit";
 import { Exposure, needsExposure } from "./Exposure";
+import type { Settle } from "./kept";
 import { ownLine, visible } from "./tree";
 import type { JoinAim } from "./useJoin";
 import { lineName, personName, versionError } from "./words";
@@ -104,7 +105,8 @@ export function useDeeds({
     toast: string,
     run: (again: boolean) => Promise<VersionActionResult>,
     undo: (made: VersionActionResult) => VersionUndo | undefined,
-    once = false,
+    /** settle: a joining is begun and not finished again once it is taken back. */
+    { once = false, settle }: { once?: boolean; settle?: Settle } = {},
   ) => {
     let made: VersionActionResult | undefined;
     let done = false;
@@ -128,6 +130,7 @@ export function useDeeds({
         guard(async () => {
           made = await run(!!made);
           done = true;
+          settle?.(true);
         }),
       back: () =>
         guard(async () => {
@@ -136,6 +139,7 @@ export function useDeeds({
           // somebody has written since: nothing was taken back
           if (!undone) throw new LocalError(t("versions.done.not_undone"));
           done = false;
+          settle?.(false);
         }),
       onDone: () => {
         refreshVersions(qc, recordRef);
@@ -283,7 +287,7 @@ export function useDeeds({
     onJoin({ node, aim, crystal });
   };
   /** The joined text is written: its toast, and the way back. */
-  const joined = ({ node, aim, crystal }: JoinOf, made: VersionActionResult) => {
+  const joined = ({ node, aim, crystal }: JoinOf, made: VersionActionResult, settle?: Settle) => {
     if (aim.kind === "merge")
       return put(
         node,
@@ -294,6 +298,7 @@ export function useDeeds({
           return versionsApi.take(ownRef, made.revision_id ?? "", head);
         },
         undoOf,
+        { settle },
       );
     // the choices were made in the joining: they cannot be sent a second time from a toast
     put(
@@ -301,7 +306,7 @@ export function useDeeds({
       t(own ? "versions.done.accept_mine" : "versions.done.accept", { crystal }),
       async () => made,
       (x) => (x.changeset_id ? { accepted: x.changeset_id } : undefined),
-      true,
+      { once: true, settle },
     );
   };
 
