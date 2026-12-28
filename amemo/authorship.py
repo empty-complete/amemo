@@ -77,6 +77,9 @@ def form_report() -> dict:
 
 RELABELLED = (TAG_REPORT, FORM_REPORT)
 
+REQUEST_REPORT = "amem.requests/1"     # changeset.check_report of what Catalyst did at the words of a note, or of an
+#                                        answer of the person to his question: written only by amemo.catalyst
+
 
 def renamed_sql(changeset: str) -> str:
     """SQL condition: a tag rename (tag_report) wrote the changeset. The format of a report has a column of its own,
@@ -104,8 +107,16 @@ def neutral_sql(changeset: str, n: str) -> str:
     return f"({relabelled_sql(changeset)} OR {service_sql(changeset, n)})"
 
 
-def _text_revision(record: str, n: str, column: str, service: bool = True) -> str:
+def requested_sql(changeset: str) -> str:
+    """SQL condition: the changeset carried out requests that stand in a note (amemo/catalyst/requests.py). Its text is
+    the text of the person with the words of the requests taken out."""
+    return f"(coalesce({changeset}.report_format, '') = '{REQUEST_REPORT}')"
+
+
+def _text_revision(record: str, n: str, column: str, service: bool = True, requested: bool = False) -> str:
     neutral = neutral_sql("t_cs", "t_r.n") if service else relabelled_sql("t_cs")
+    if requested:
+        neutral = f"({neutral} OR ({requested_sql('t_cs')} AND t_r.n > 1))"
     return (f"(SELECT {column} FROM atom_revision t_r JOIN changeset t_cs ON t_cs.id = t_r.changeset_id "
             f"WHERE t_r.atom_id = {record} AND t_r.n <= {n} "
             f"AND (t_r.n = {n} OR t_r.review_state IN ('none', 'accepted')) "
@@ -123,8 +134,10 @@ def text_revision_sql(record: str, n: str, *, service: bool = True) -> str:
 
 
 def text_agent_sql(record: str, n: str) -> str:
-    """SQL expression: the agent of the changeset that wrote the text revision (text_revision_sql), or NULL."""
-    return _text_revision(record, n, "t_cs.agent")
+    """SQL expression: the agent of the changeset that wrote the text revision (text_revision_sql), or NULL. Where
+    Catalyst only took the words of a request out, the text is of the person who wrote the note: titles and typos go on
+    there. text_revision_sql itself does not look through that: the words did change."""
+    return _text_revision(record, n, "t_cs.agent", requested=True)
 
 
 def text_head(conn: psycopg.Connection, record_id) -> tuple | None:

@@ -4,7 +4,7 @@ screen while the service is stopped). Format version 1:
 
     {"v": 1, "id": "<32 lowercase hex>", "text": "<verbatim>", "slot": "ru" | "en", "about": null | "<ref>",
      "vault": null | "<base_id>", "updated": "<ISO-8601 UTC>"[, "crystal": "<crystal UUID>"][, "typing": true]
-     [, "also": ["<ref>", …]][, "links": ["<ref>", …]]}
+     [, "also": ["<ref>", …]][, "links": ["<ref>", …]][, "pasted": [[from, to], …]]}
 
 "crystal" (optional) is the crystal chosen in the editor (amemo.crystals): the delivered note goes there; a crystal
 that is gone by then leaves the draft held for a new decision. An unaddressed personal draft goes to the inbox.
@@ -16,6 +16,9 @@ the service of 0.1.0a19 do not know the field: they show and deliver such a file
 "also" and "links" (optional) are the records a saved thought names: those it is about after the first one, and the
 targets of its [[links]]. The delivery sends them as the editor does, the same batch under the same key: whichever
 comes second is a replay. 0.1.0a19 leaves both out.
+
+"pasted" (optional) holds the places of the pieces that were pasted into the text, in characters: what stands there is
+never a request to Catalyst (amemo/catalyst/requests.py). 0.1.0a19 leaves it out, and such a text counts as typed.
 
 Layout:
 - `drafts/<id>.json` — the editor's current version. Only editors write it (temporary file, fsync, rename).
@@ -130,7 +133,15 @@ def _validate(draft: dict) -> dict:
         if not isinstance(refs, list) or not all(isinstance(ref, str) and 0 < len(ref) <= 200 for ref in refs):
             raise ValueError(f"draft {name}: a list of record references or null is required")
     return {"v": VERSION, "id": draft["id"], "text": text, "slot": slot, "about": about, "vault": vault,
-            **({"crystal": crystal} if crystal else {}), **({"typing": True} if typing else {}), **named}
+            **({"crystal": crystal} if crystal else {}), **({"typing": True} if typing else {}), **named,
+            **({"pasted": pasted} if (pasted := _pasted(draft.get("pasted"))) else {})}
+
+
+def _pasted(value) -> list | None:
+    try:
+        return api._pasted(value)
+    except api.BadRequest as e:
+        raise ValueError(f"draft {e}") from None
 
 
 def _write(path: Path, data: dict) -> None:
@@ -411,7 +422,7 @@ def _drop(path: Path) -> None:
 def _hold(state: Path | str, claim: Path, draft: dict, reason: str, **extra) -> None:
     """Keep a claimed generation durably in held/ (same name: holding again is idempotent), then drop the claim."""
     data = {k: draft.get(k) for k in ("id", "text", "slot", "about", "vault", "updated")}
-    data |= {k: draft[k] for k in ("crystal", *NAMED) if draft.get(k)}
+    data |= {k: draft[k] for k in ("crystal", "pasted", *NAMED) if draft.get(k)}
     data = {"v": VERSION, **data, "held": {"reason": reason, "at": _now(), **extra}}
     _write(folder(state) / "held" / claim.name, data)
     _drop(claim)
@@ -468,7 +479,8 @@ def _deliver_claim(conn, store, docs, state, claim: Path, *, agent: str, vault: 
         explicit = draft.get("crystal")
         target = destinations.for_submit(conn, proposals, explicit, owner=agent, external=False)
         api.submit(conn, store, docs, agent=agent, proposals=proposals, links=links, client_key=client_key,
-                   crystal=target, inferred_destination=explicit is None, typed=True)   # быстрая запись — строка 1
+                   crystal=target, inferred_destination=explicit is None, typed=True,        # быстрая запись — строка 1
+                   pasted=draft.get("pasted"))
     except api.ReceiptConflict:
         if not _same_thought(conn, client_key, agent, draft):
             row = _receipt(conn, client_key)

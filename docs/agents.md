@@ -307,6 +307,15 @@ there. Without the app run `amemo maintain now`, for example from cron. Larger j
 interrupted or did not read every changed record, the next one reads them again. Each run gets a short-lived credential
 in its environment only; it is never written to settings, logs or backups.
 
+**Requests in notes.** A request typed in the note itself (“link it to the cable car”, “tag it load”, “put it into
+Loads”) is read about half a minute after the note is saved, while the service runs; `when` does not hold it. Notes
+without a request are read at the start of a pass, and Catalyst adds the people they are about. The model only points
+at the words and picks from the names the service gave it; the program decides and writes: a link, a tag, a person, the
+kind, the folder, the crystal, the title, the date and “check again”, nothing else. The words of the request leave the
+text, and all it did is one package that **Undo** takes back. What it did not understand, did not find or may not do
+stays in the text. Notes from before the update, pasted text, documents, imports, records of programs and what came by
+exchange command nothing.
+
 A pass starts a model only when there is something to read, to check or to judge. Every start of Claude Code or Codex,
 also for an answer in the chat, counts toward **Claude Code or Codex runs a day** in Settings → Catalyst → Job limits.
 A pass that starts by itself leaves a part of these runs to you and goes on later; a pass you ask for is not stopped.

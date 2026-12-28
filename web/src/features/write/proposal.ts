@@ -86,6 +86,8 @@ export interface Draft {
   /** Links the kind asks for (Template.links) and a preset one such as `answers`: rel → the records picked. Only
    * new links are sent; an existing link is withdrawn in link review. */
   links?: Record<string, string[]>;
+  /** What was pasted into the text (pasted.ts): the places of these pieces go with the save. */
+  pasted?: string[];
   /** A new record: the key of the draft this one was put beside (drafts.saveBeside); not sent. */
   beside?: string;
   /** A stored record: who types, over what, and what became of the text. Absent in drafts of 0.1.0a19; not sent. */

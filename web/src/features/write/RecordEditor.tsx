@@ -30,7 +30,8 @@ import { HAND } from "./hands";
 import { KindPicker } from "./KindPicker";
 import { endText, type From, landText } from "./land";
 import { fetchMentions, useMentionKind } from "./mentionKind";
-import { pack, storedTags, tagsOf } from "./pack";
+import { pack, pastedIn, storedTags, tagsOf } from "./pack";
+import { withPasted } from "./pasted";
 import { type Draft, type FieldIssues, issuesToFields, type Template, wikiKey } from "./proposal";
 import { SameNameHint } from "./SameNameHint";
 import { SourcePicker } from "./SourcePicker";
@@ -259,7 +260,7 @@ async function runMenu(key: string, e: BodyEditorApi) {
   }
   if (key === "paste") {
     const text = await navigator.clipboard?.readText().catch(() => "");
-    if (text) e.insert(text);
+    if (text) e.insert(text, true);
     else e.focus();
   }
 }
@@ -493,6 +494,13 @@ export function RecordEditor(p: RecordEditorProps) {
     setSourceErr(null);
     setSource(true);
   };
+  /** A long piece came from elsewhere: it is the text of the record, but not the person's own word to Catalyst. */
+  const notePasted = (piece: string, into: string, cut: string) => {
+    const pasted = withPasted(latest.current.pasted, into, piece, cut);
+    if (pasted === latest.current.pasted) return;
+    latest.current = { ...latest.current, pasted };
+    setD(latest.current);
+  };
   const typeSource = (text: string) => {
     inSource.current.text = text;
     setSourceText(text);
@@ -654,7 +662,12 @@ export function RecordEditor(p: RecordEditorProps) {
     const mark = draftMark(p.draftKey);
     const free = holdKey(p.draftKey);
     submit(
-      { proposals: [proposal], links: sent, ...(p.writeTo ? { crystal: p.writeTo } : {}) },
+      {
+        proposals: [proposal],
+        links: sent,
+        ...pastedIn(proposal.payload, draft),
+        ...(p.writeTo ? { crystal: p.writeTo } : {}),
+      },
       {
         ...meta,
         onDone: () => {
@@ -906,6 +919,7 @@ export function RecordEditor(p: RecordEditorProps) {
               <BodyEditor
                 value={sourceText}
                 onChange={typeSource}
+                onPasted={notePasted}
                 label={t("record.source_view")}
                 placeholder=""
                 suggest={suggest}
@@ -945,6 +959,7 @@ export function RecordEditor(p: RecordEditorProps) {
                     value={d.body}
                     textStyle={tpl?.style}
                     onSelection={p.onBodySelection}
+                    onPasted={notePasted}
                     onReady={ready}
                     onChange={(v) =>
                       sharedText ? follow(v, sharedText.mine) : change({ ...latest.current, body: v })

@@ -222,10 +222,10 @@ def start_pass(app) -> None:
         from ..maintenance import runner
         from .app import choose_provider
 
-        env = dict(os.environ)
+        env, provider = dict(os.environ), choose_provider(app.state)
         with app.state.pool.connection() as conn:
             runner.run_once(conn, env, amemo=amemo_command(env)[0], scheduled=False, owner=app.state.settings.agent,
-                            semantic_ok=choose_provider(app.state) is not None)
+                            semantic_ok=provider is not None, provider=provider)
 
     threading.Thread(target=work, name="amemo-maintain", daemon=True).start()
 

@@ -19,6 +19,7 @@ import { handlersLinking } from "./handlers-linking";
 import { handlersRoles } from "./handlers-roles";
 import { handlersU } from "./handlers-u";
 import { handlersNeeds } from "./needs";
+import { handlersNotes } from "./notes";
 import { handlersPictures } from "./pictures";
 import { handlersRights } from "./rights";
 import { handlersSpeech } from "./speech";
@@ -40,6 +41,7 @@ export const server = setupServer(
   ...handlersAutobackup,
   ...handlersCare,
   ...handlersNeeds,
+  ...handlersNotes,
   ...handlersPictures,
   ...handlersDocuments,
   ...handlersU,

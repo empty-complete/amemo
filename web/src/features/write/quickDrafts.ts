@@ -1,5 +1,6 @@
 import { apiFetch } from "../../api/auth";
 import type { CaptureFile } from "./captureFileStore";
+import { pastedField } from "./pasted";
 
 /** A capture owns its storage slot even when another capture opens in the same context. */
 export interface QuickDraft {
@@ -10,6 +11,8 @@ export interface QuickDraft {
    * The text carries the tokens; this only remembers which record a picked label meant. The device copy holds a
    * single about reference (amemo/drafts.py): the context or the first picked @ record. */
   picked?: { ref: string; label: string; trigger: "mention" | "link" }[];
+  /** The pieces that were pasted into the text, not typed (pasted.ts). */
+  pasted?: string[];
   /** Home drafts can be reopened only in the same vault and login. */
   homeScope?: string;
   files?: CaptureFile[];
@@ -293,6 +296,7 @@ export async function saveOnDevice(
       ...(saved?.links.length ? { links: saved.links } : {}),
       // the crystal chosen while writing: a delivery from the device lands there too
       ...(crystal ? { crystal } : {}),
+      ...pastedField(d.text, d.pasted),
       ...(saved ? {} : { typing: true }),
     }),
   });
@@ -317,6 +321,8 @@ export interface DeviceDraft {
   text?: string;
   slot?: "ru" | "en";
   about?: string | null;
+  /** The places of the pasted pieces, [from, to) in characters. */
+  pasted?: number[][];
   file: string;
   state: string;
   updated: string | null;
@@ -342,6 +348,7 @@ export async function readDevice(): Promise<DeviceDraft[]> {
             updated: d.updated ?? null,
             slot: d.slot,
             about: d.about,
+            pasted: d.pasted,
             ...(typeof d.text === "string" ? { text: d.text } : {}),
           },
         ]

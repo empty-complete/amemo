@@ -1092,7 +1092,8 @@ def build(runtime: Runtime) -> MCPServer:
 
     @server.tool(annotations=WRITE, description=(
         "Page through every changed or new atom of this linker run's window, isolated atoms included. The server "
-        "records the progress; pass next as cursor until complete is true. Linker runs only."))
+        "records the progress; pass next as cursor until complete is true. by says who wrote the text (person, "
+        "program, me), was and now what changed since the last pass. Linker runs only."))
     async def amemo_link_changes(
             ctx: Context, cursor: Annotated[str | None, Field(description="next from the previous page")] = None,
             limit: Annotated[int, Field(ge=1, le=api.LINK_CHANGES_MAX)] = 50) -> CallToolResult:

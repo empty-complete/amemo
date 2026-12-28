@@ -13,7 +13,15 @@ import { CRYSTAL_JOBS, useCrystalJobs } from "./jobs";
 import { crystalSignals, useCrystalSignals } from "./signals";
 import { type CrystalInput, type CrystalState, crystalState, nextChangeIn } from "./state";
 
-const BUSY = new Set(["working", "searching", "organizing", "statistics", "reviewing", "answering"]);
+const BUSY = new Set([
+  "working",
+  "searching",
+  "organizing",
+  "reading",
+  "statistics",
+  "reviewing",
+  "answering",
+]);
 const FAULT = new Set(["error", "background_error"]);
 
 /** Входы из ответа о подключениях — отдельно от хука, чтобы проверять без сети. */

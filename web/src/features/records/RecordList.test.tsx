@@ -58,6 +58,15 @@ test("a value replaces its kind and a quiet quote warning is found by reason", a
   expect(label.closest("li")).toHaveTextContent("25 м");
 });
 
+test("a record Catalyst asks about: one word in its row, an edit that waits comes first", async () => {
+  const waits = db.records.find((r) => r.ref === db.reviewQueue.find((x) => x.reason === "edit")?.ref);
+  Object.assign(db.records[0] ?? {}, { asks: true });
+  Object.assign(waits ?? {}, { asks: true });
+  await renderWithApp(<RecordList folder={null} title="Все записи" />);
+  expect(await screen.findByText("Есть правка")).toBeVisible();
+  expect(screen.getAllByText("Есть вопрос")).toHaveLength(1);
+});
+
 test("папка фильтрует список вместе с вложенными", async () => {
   await renderWithApp(<RecordList folder="Архив" title="Архив" />);
   expect(await screen.findByText("Корпус МС-1 из алюминия")).toBeInTheDocument();

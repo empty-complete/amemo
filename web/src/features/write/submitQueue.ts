@@ -25,7 +25,14 @@ const LINES = 3;
 const ANSWER_MS = 15_000;
 
 /** What goes out: the same body under the same key is written once, however often it is sent. */
-export type Batch = { proposals: Proposal[]; links: LinkProposal[]; reason?: string; crystal?: string };
+export type Batch = {
+  proposals: Proposal[];
+  links: LinkProposal[];
+  reason?: string;
+  crystal?: string;
+  /** Places of the text that was pasted, not typed (pasted.ts). */
+  pasted?: number[][];
+};
 
 export interface Pending {
   id: string;

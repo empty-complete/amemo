@@ -40,6 +40,7 @@ type Packet = {
   reason?: string;
   /** Кристалл пачки, когда он задан записью (отклонение — в кристалле «было»), а не полем записи. */
   crystal?: string;
+  pasted?: number[][];
 };
 type Meta = {
   label: string;

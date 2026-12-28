@@ -113,6 +113,16 @@ test("a requested pass shows at once, before the service starts it", async () =>
   await within(footer).findByRole("button", { name: /^Catalyst: Pass requested/ });
 });
 
+test("a turn over the notes is named at the figure and in its window, without a pass", async () => {
+  const user = userEvent.setup();
+  server.use(keeper("reading"), maintenance(synthetic.idle));
+  const { bar: footer } = await bar();
+  await user.click(await within(footer).findByRole("button", { name: "Catalyst: Reading notes" }));
+  const win = within(await screen.findByRole("dialog"));
+  expect(await win.findByText("Reading notes")).toBeVisible();
+  expect(win.getByRole("button", { name: "Run" })).toBeDisabled();
+});
+
 test("a verifier run says it checks records against sources, with its batch progress", async () => {
   const running = structuredClone(synthetic.running);
   running.runs = running.runs.map((r, i) => ({

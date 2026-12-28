@@ -306,7 +306,11 @@ Code, Codex, OpenCode or an API key: Settings → Catalyst. Larger jobs start wi
 - **What it may do.** Settings → Catalyst → **Crystals** gives every crystal **Read and write**, **Read** or **No
   access**. By default Catalyst writes in your own crystals and only reads cloud ones. Only you can delete or
   publish. **Personal profile**, that is conclusions about you, is off until you allow it. By default what you
-  wrote changes only after your decision.
+  wrote changes only after your decision or at a request in the record itself.
+- **Requests in notes.** Write it right in a note: “Link it to the cable car, tag load”. Catalyst does it and takes
+  these words out. It adds the people a note is about without a request, and asks under the title when it is not sure.
+  What it did stands there too: **Undo** takes all of it back. It obeys only what you typed yourself in a crystal where
+  it may write: pasted text, documents and records of programs command nothing.
 - **Background work** starts with the first agent you connect and runs once a day; **Work in the background** in
   Settings → Catalyst turns it off. Catalyst looks for links between new records and for duplicates. It checks every
   proposal in a separate run; to have another model check, turn on **Check with another model**. By default
@@ -366,8 +370,9 @@ A cloud crystal was tried on a real server on the internet, but not yet between 
   with the next exchange. Page text and file places never leave.
 - To the members: the id of a record after the pencil; your draft after **Together**; your Pass Card after **Show**.
 - To the model you chose for Catalyst: your question and the chat, the records and files it reads for an answer, a
-  larger job or background work; after **Catalyst** → **Ask** on a card, the first two pages and the last page of its
-  file. A connected agent gives its model what it reads from amemo, and the records that match your prompt.
+  larger job or background work; with a note where it looks for requests, the names of similar records, people, folders
+  and tags; after **Catalyst** → **Ask** on a card, the first two pages and the last page of its file. A connected
+  agent gives its model what it reads from amemo, and the records that match your prompt.
 - To the internet: a DOI, arXiv number, ISBN or title after **Look up**; the DOIs of your cards to Crossref, if the
   list of retracted works does not come and you press **Check** again; a **Search other people's crystals** query to
   the crystals you keep in brief; the search words you type in `/research` and `/literature_review` to Europe PMC, and a

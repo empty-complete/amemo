@@ -15,6 +15,10 @@ changed() returns one page in a stable keyset order and moves the run's server-s
 the one the server gave last (else cursor_stale): pages cannot be skipped. The scan is complete only after the server
 has returned the last page; runs.finish requires that before a linker moves the checkpoint. The next page asked for
 also says that the pages before it are done (scan_done): a run the person stopped moves the checkpoint only that far.
+
+Each row says who wrote the text (by: person, program, or me — Catalyst himself), whether the record is new to this
+pass, and for a changed one what changed since the last pass (amemo/difference.py), so that nothing is read again only
+to find the change.
 """
 from __future__ import annotations
 
@@ -22,7 +26,7 @@ import base64
 import json
 from datetime import datetime, timedelta
 
-from .. import api, authorship, visibility
+from .. import api, authorship, difference, private, visibility
 from . import access
 
 SAFETY = timedelta(minutes=2)
@@ -86,6 +90,33 @@ def waiting(conn, since: datetime | None, until: datetime) -> bool:
     return conn.execute(f"SELECT EXISTS (SELECT 1 {window_sql()})", window_args(since, until)).fetchone()[0]
 
 
+def _difference(conn, rows: list, since: datetime | None) -> dict:
+    """atom → {by, new, changed, was, now} for the rows of a page. The version before is the newest one that already
+    stood at the start of the window; none — the record is new."""
+    from .. import enrichment, link_review
+
+    ids = [r[0] for r in rows]
+    if not ids:
+        return {}
+    himself = (authorship.KEEPER_AGENT, link_review.PUBLISHER, enrichment.PUBLISHER)
+    found = conn.execute(
+        "SELECT c.atom_id, c.payload, coalesce(" + authorship.text_agent_sql("c.atom_id", "c.n") + ", cs.agent), "
+        "  (SELECT o.payload FROM atom_revision o WHERE o.atom_id = c.atom_id AND %s::timestamptz IS NOT NULL "
+        "   AND o.n < c.n AND o.review_state IN ('none', 'accepted') "
+        "   AND greatest(o.recorded_at, coalesce(o.reviewed_at, o.recorded_at)) <= %s ORDER BY o.n DESC LIMIT 1) "
+        "FROM atom_current c JOIN changeset cs ON cs.id = c.changeset_id WHERE c.atom_id = ANY(%s)",
+        (since, since, ids)).fetchall()
+    out = {}
+    for atom, payload, agent, before in found:
+        by = "person" if agent.startswith("person:") else "me" if agent in himself else "program"
+        item = {"by": by, "new": before is None}
+        # a private piece never leaves the service, and neither does a change around it
+        if before is not None and not (private.marked_fields(before) or private.marked_fields(payload)):
+            item |= difference.of(before, payload)
+        out[atom] = item
+    return out
+
+
 def changed(conn, principal, *, cursor: str | None = None, limit: int = 50) -> dict:
     if getattr(principal, "role", None) != "linker":
         raise api.Forbidden("only a linker run reads the changed window")
@@ -127,7 +158,8 @@ def changed(conn, principal, *, cursor: str | None = None, limit: int = 50) -> d
                      "scan_complete_at = CASE WHEN %s THEN NULL ELSE now() END, "
                      "scan_done = greatest(scan_done, %s::timestamptz) WHERE id = %s",
                      (nxt, len(rows), more, behind, principal.run_id))
+        more_of = _difference(conn, rows, since)
     return {"items": [{"ref": f"atm:{r[0]}", "revision": r[1], "kind": r[2], "changed_at": r[3].isoformat(),
-                       **({} if r[4] else {"links_only": True})} for r in rows],
+                       **more_of.get(r[0], {}), **({} if r[4] else {"links_only": True})} for r in rows],
             "next": nxt, "complete": not more,
             "window": {"since": since.isoformat() if since else None, "until": until.isoformat()}}

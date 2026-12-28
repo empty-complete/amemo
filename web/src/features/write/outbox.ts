@@ -126,7 +126,17 @@ async function deliver(qc: QueryClient, scope: string) {
       const { payload, links } = noteBatch(d, found);
       const files = hidden ? [] : (d.files ?? []);
       const { crystal } = plan;
-      const result = await submitCapture(d.id, visible, payload, files, check, undefined, links, crystal);
+      const result = await submitCapture(
+        d.id,
+        visible,
+        payload,
+        files,
+        check,
+        undefined,
+        links,
+        crystal,
+        d.pasted,
+      );
       const made = (result.records[0] as { ref?: string } | undefined)?.ref;
       if (!made || !current()) continue;
       const privateRemoved = result.warnings?.some((w) => w.code === "private_removed");

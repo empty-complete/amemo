@@ -14,6 +14,7 @@ import { chromium } from "@playwright/test";
 import crystalScenes, { storage as crystalStorage } from "./crystal-scenes.mjs";
 import findScenes from "./find-scenes.mjs";
 import { dictionaries, literatureScenes } from "./literature-scenes/index.mjs";
+import noteScenes from "./note-scenes.mjs";
 import windowScenes from "./window-scenes.mjs";
 
 const base = (process.argv[2] ?? "http://127.0.0.1:8770").replace(/\/$/, "");
@@ -71,6 +72,8 @@ merge(
 for (const texts of [
   ["features", "people", "pass-i18n"],
   ["app", "first", "i18n"],
+  // what Catalyst did at the words of a note (note-scenes.mjs)
+  ["features", "record", "notes-i18n"],
 ])
   merge(dict, JSON.parse(readFileSync(join(here, "..", "src", ...texts, "ru.json"), "utf8")));
 // «Личный ключ» (net-5) loads its own texts with the settings
@@ -8433,6 +8436,8 @@ const windows = windowScenes({
 for (const name of Object.keys(windows))
   if (name in scenes) throw new Error(`the scene «${name}» is there twice`);
 Object.assign(scenes, windows);
+// what Catalyst does at the words of a note (note-scenes.mjs)
+Object.assign(scenes, noteScenes({ t, open, shot, box, find, json }));
 
 // tools/ui-review-parts.mjs runs the scenes in parts: REVIEW_LIST=<file> writes the names of the scenes there and
 // stops; REVIEW_SCENES=a,b runs only these (in their order here) and writes to ran.json the names it ran and the

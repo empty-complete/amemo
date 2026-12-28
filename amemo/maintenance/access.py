@@ -113,6 +113,13 @@ def writable_record_sql(record: str) -> str:
     return f"NOT EXISTS (SELECT 1 FROM atom wa WHERE wa.id = {record} AND NOT {writable_sql('wa')})"
 
 
+def writable(conn, atoms) -> frozenset:
+    """Those of the atoms this agent may change here (writable_sql)."""
+    return frozenset(row[0] for row in conn.execute(
+        f"SELECT a.id FROM atom a WHERE a.id = ANY(%s::uuid[]) AND {writable_sql('a')}",
+        ([str(a) for a in atoms],)))
+
+
 def refusal(conn, atoms) -> str:
     """The reason in the journal of an item with these atoms that the database refused (REFUSED)."""
     cloud = conn.execute(f"SELECT 1 FROM atom a WHERE a.id = ANY(%s::uuid[]) AND NOT {own_sql('a')} LIMIT 1",

@@ -205,6 +205,7 @@ export function Keeper({ place, limits, onChat }: { place: Place; limits: Limits
     if (crystal.state === "listening" || crystal.state === "answering")
       return t(`statusbar.${crystal.state}`);
     if (paused) return t("statusbar.paused");
+    if (activity?.state === "reading") return t("statusbar.reading");
     if (pass.line) return pass.line;
     if (busy) return t("statusbar.thinking");
     return high ? near : last;

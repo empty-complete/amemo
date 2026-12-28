@@ -69,7 +69,7 @@ from starlette.responses import FileResponse, JSONResponse, Response, StreamingR
 from starlette.routing import Route
 
 from .. import api, binding, bundle, drafts, journal, objects, private, rights
-from ..catalyst import destinations
+from ..catalyst import destinations, marks
 from . import access, problems, session, timing
 from .app import API, connection, provider
 
@@ -342,6 +342,10 @@ def list_records(request: Request) -> JSONResponse:
     with connection(request) as conn:
         result = api.record_list(conn, **_list_filters(request))
         _people_names(request, conn, [(item.get("credit") or {}).get("person") for item in result.get("items") or []])
+        if request.state.agent.startswith("person:"):        # «есть вопрос»: Catalyst asks the person at this record
+            asking = marks.asking(conn, [uuid.UUID(item["ref"].split(":", 1)[1]) for item in result["items"]])
+            result["items"] = [{**item, "asks": True} if uuid.UUID(item["ref"].split(":", 1)[1]) in asking else item
+                               for item in result["items"]]
         return JSONResponse(result, headers=_deprecated(request))
 
 
@@ -1061,6 +1065,7 @@ async def _write(request: Request, body: dict, room, shared: bool) -> dict:
         links=body.get("links"), reason=body.get("reason"), provider=provider(request), together=together,
         room_base=shared, client_key=body.get("client_key"), inferred_destination=body.get("crystal") is None,
         typed=_typed(request, body.get("proposals")), signer=getattr(team, "person", None),
+        pasted=body.get("pasted"),
         outside=fresh, tidy=fresh and room is None,                    # a shared text keeps the letters of its room
         from_copy=session.from_copy(request),
         crystal=destinations.for_submit(

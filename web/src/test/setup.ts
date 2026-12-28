@@ -49,6 +49,7 @@ import { deviceDrafts, writeLog } from "../mocks/handlers-d";
 import { keyMock } from "../mocks/keys";
 import { needsMock } from "../mocks/needs";
 import { server } from "../mocks/node";
+import { notesMock } from "../mocks/notes";
 import { peopleMock } from "../mocks/people";
 import { picturesMock } from "../mocks/pictures";
 import { rightsMock } from "../mocks/rights";
@@ -80,6 +81,7 @@ afterEach(async () => {
   careMock.reset();
   autobackupMock.reset();
   needsMock.reset();
+  notesMock.reset();
   picturesMock.reset();
   writeLog.length = 0;
   deviceDrafts.clear();

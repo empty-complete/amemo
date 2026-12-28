@@ -4,7 +4,7 @@ import type { TFunction } from "i18next";
 import { ApiError, errorText } from "../../api/errors";
 import type { VersionLine, VersionNode, VersionPerson } from "../../api/queries/versions";
 import { i18n } from "../../app/i18n";
-import { agentName, dayText, writerTitle } from "../../ui/format";
+import { agentName, dayText, isCatalyst, writerTitle } from "../../ui/format";
 
 type T = TFunction | ((key: string, o?: Record<string, unknown>) => string);
 const tt = (t: T) => t as TFunction;
@@ -24,9 +24,10 @@ export function nodeName(t: T, node: VersionNode, line: VersionLine | undefined)
   return tt(t)("versions.node_name", { line: lineName(t, line), n: node.n });
 }
 
-/** A program with no known person: its model (Opus 5.6 XHigh), else the program's own name. */
+/** A program with no known person: its model (Opus 5.6 XHigh), else the program's own name; Catalyst is Catalyst. */
 const programName = (who: VersionPerson) =>
-  writerTitle(who.agent, who.observed_model, who.effort) || agentName(who.agent, i18n.language);
+  (!isCatalyst(who.agent) && writerTitle(who.agent, who.observed_model, who.effort)) ||
+  agentName(who.agent, i18n.language);
 
 /** A person in the nominative; several people — «другие участники»; a program with no person — the program; «вы»
  * only when neither a name nor a program is known (the reader's own text). */
@@ -44,6 +45,10 @@ export function personSpoken(t: T, who: VersionPerson | null | undefined, lang: 
   if (!who?.agent || who.others || !who.name) return name;
   return who.observed_model ? `${name}, ${writerTitle(who.agent, who.observed_model, who.effort)}` : name;
 }
+
+/** What Catalyst did in his version of a note, after his name: «: теги, связь». */
+export const didWords = (t: T, node: VersionNode): string =>
+  node.did ? `: ${node.did.map((act) => tt(t)(`versions.did.${act}`)).join(", ")}` : "";
 
 /** A short date: «21 дек.», with the year only when it is not this year; with time «21 дек., 14:02». */
 export function shortDate(at: string | null | undefined, lang: string, withTime = false): string {

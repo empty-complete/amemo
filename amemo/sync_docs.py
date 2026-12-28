@@ -19,7 +19,7 @@ import logging
 import uuid
 from dataclasses import dataclass
 
-from . import cards, copies, limits
+from . import authorship, cards, copies, limits
 from .catalyst import credits
 from .legacy_entities import QUOTE_JOIN, QUOTE_STATE
 
@@ -407,7 +407,10 @@ def _person_rows(conn, uids: list, agents: list[str], *, crystal=None, journal: 
 
 
 def _changeset_rows(conn, ids: list) -> list[dict]:
-    rows = conn.execute("SELECT id, agent, person, reason, state, created_at, check_report, "
+    """Packages of a page. What Catalyst did at the words of a note (authorship.REQUEST_REPORT) is told to nobody else:
+    folders and names of its owner. For a member it is an ordinary version of his."""
+    rows = conn.execute("SELECT id, agent, person, reason, state, created_at, "
+                        f"CASE WHEN NOT {authorship.requested_sql('changeset')} THEN check_report END, "
                         "octet_length(check_report::text) FROM changeset WHERE id = ANY(%s) ORDER BY id",
                         (ids,)).fetchall()
     return [{"type": "changeset", "id": r[0], "agent": r[1], "person": r[2], "reason": r[3], "state": r[4],

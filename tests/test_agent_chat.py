@@ -351,6 +351,10 @@ def test_keeper_status_reflects_real_background_runs_and_missing_client(client, 
     start(client)
     assert chat.connections(pg, {"PATH": str(tmp_path / "absent")})["activity"] == {
         "state": "offline", "reason": "executor_missing"}
+    pg.execute("UPDATE maintenance_state SET reading_since = now()")
+    assert state() == {"state": "reading", "reason": None}
+    pg.execute("UPDATE maintenance_state SET reading_since = now() - interval '1 hour'")    # it was cut off
+    assert state()["state"] == "idle"
     with runs.lease(pg, holder="test-keeper") as got:
         assert got
         run = runs.start(pg, role="linker", client="codex", requested=PROFILE.split(":")[1], interval_end=None)
