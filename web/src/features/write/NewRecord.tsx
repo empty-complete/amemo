@@ -6,7 +6,6 @@ import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { newNoteFolder } from "../../app/shell/folderTree";
 import { inApp } from "../../app/shell/WindowControls";
-import { closeTab } from "../../app/tabs/deeds";
 import { usePagePlace } from "../../app/tabs/memory";
 import { CrystalLabel } from "../../ui/CrystalLabel";
 import { type LangString, useText } from "../../ui/lang";
@@ -42,6 +41,7 @@ import {
 } from "./drafts";
 import { HAND } from "./hands";
 import { landText, showPage } from "./land";
+import { backToAsking } from "./openText";
 import { type Draft, emptyDraft, type Template, toProposal } from "./proposal";
 import { type EditorSession, type Ending, RecordEditor } from "./RecordEditor";
 import { rest, rouse } from "./rest";
@@ -227,8 +227,7 @@ export function NewRecord({
   useEffect(() => holdSignIn(() => ["ended", "held"].includes(stageOf(key))), [key]);
 
   const back = () => {
-    // the text it was begun from stands on the tab before
-    if (wanted && inApp) return closeTab();
+    if (wanted && inApp) return backToAsking(key);
     if (fromMap && canGoBack) return router.history.back();
     if (was && isFile(was)) return void navigate({ to: "/object/$id", params: { id: was.slice(4) } });
     const ref = answers ?? was ?? about ?? related;

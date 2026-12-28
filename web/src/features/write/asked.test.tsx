@@ -185,6 +185,23 @@ test("«Отменить» of the new record: its text is typed again beside, an
   expect(keysOf(MADE)).toEqual([]);
 });
 
+test("«Готово» leads back to the text that asks, not to a page looked at meanwhile", async () => {
+  typedService();
+  const { user, mine, row } = await program("/new");
+  await user.type(await screen.findByRole("textbox", { name: "Заголовок" }), "Обход");
+  await begin(user);
+  await titled(NAME);
+  const { front } = tabs.get();
+  act(() => void tabs.open("/ui/", { go: true }));
+  await screen.findByRole("heading", { name: "Запись" });
+  act(() => tabs.show(front));
+  await titled(NAME);
+  await done(user);
+  await titled("Обход");
+  expect(tabs.get().front).toBe(mine);
+  expect(row()).toBe(2);
+});
+
 test("over a stored record: the name opens its text again, «×» only lets go of it", async () => {
   typedService({ crystal: { id: MAIN_CRYSTAL, name: "Основной" } });
   const { user, mine, row } = await program(`/atom/${N1}`);
