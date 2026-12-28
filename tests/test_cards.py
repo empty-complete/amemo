@@ -57,6 +57,10 @@ def test_a_name_typed_over_a_card_becomes_its_title():
         ("Нагрузки на здания", {"ru": "СП 20.13330.2016 Нагрузки на здания"})
     assert after("Нагрузки на здания")["label"] == renamed["label"]              # the number is a field of its own
     assert "title" not in after("СП 20.13330.2016")["bib"]
+    # the number changed in its own field, and the old one still in the name
+    moved = after("СП 20.13330.2016 Нагрузки на здания", number="СП 20.13330.2025")
+    assert (moved["bib"]["title"], moved["label"]) == \
+        ("Нагрузки на здания", {"ru": "СП 20.13330.2025 Нагрузки на здания"})
     # a title changed in its own field, and a name nobody touched
     assert after("СП 20.13330.2016 Иначе", title="Воздействия")["bib"]["title"] == "Воздействия"
     assert after("СП 20.13330.2016 Нагрузки и воздействия") == {**old, "label": cards.label(STANDARD)}

@@ -165,9 +165,10 @@ def titled(payload: dict, old: dict) -> dict:
         typed = _text(name.get(slot))
         if not typed or typed == _text(before.get(slot)) or _text(block.get("title")) != _text(prior.get("title")):
             continue
-        number = _text(block.get("number") or bib.get("number")) \
-            if (bib.get("type") or "document") in designated() else ""
-        if number and (typed + " ").startswith(number + " "):
+        if (bib.get("type") or "document") in designated():
+            # обозначение могли сменить в той же правке: в набранном имени стоит ещё прежнее
+            numbers = (_text(a.get("number") or b.get("number")) for a, b in ((block, bib), (prior, was)))
+            number = next((n for n in numbers if n and (typed + " ").startswith(n + " ")), "")
             typed = typed[len(number):].strip()
         out[key] = {k: v for k, v in block.items() if k != "title"} | ({"title": typed} if typed else {})
     return out
