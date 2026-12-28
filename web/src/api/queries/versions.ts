@@ -45,17 +45,6 @@ export const versionsQ = {
           }),
         ),
     }),
-  compare: (ref: string, from: string, to: string) =>
-    queryOptions({
-      queryKey: ["versions", ref, "compare", from, to],
-      queryFn: async () =>
-        data(
-          await api.GET("/records/{ref}/versions/compare", {
-            params: { path: { ref }, query: { from, to } },
-          }),
-        ),
-      staleTime: 30_000,
-    }),
   /** Not cached between openings: a merge must start from the heads of now. */
   /** base "taken": the merge opened from the send window compares from the taken text, as the send does */
   mergePreview: (ref: string, other: string, base?: "taken") =>
