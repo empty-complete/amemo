@@ -128,8 +128,12 @@ export function RecordList({
   const scope = JSON.stringify([visit, folder, filter]);
   const current = useRef(scope);
   current.current = scope;
-  const list = useListRows(folder, filter, all === scope ? Infinity : shown);
-  const { items, total, waiting } = list;
+  const pickedIn = useRef(scope);
+  const checking = selected.size > 0 && pickedIn.current !== scope;
+  const take = all === scope ? Infinity : shown;
+  const list = useListRows(folder, filter, take, true, checking ? selected : undefined);
+  const { items, total } = list;
+  const waiting = list.waiting || (checking && list.isFetching);
   const empty = list.isSuccess && !waiting && !total && !filtered;
   // A folder with only put-away records still needs the way to bring them back.
   const gone = useListRows(folder, { author: filter.author, away: true }, 0, empty && !!onFilter);
@@ -167,11 +171,17 @@ export function RecordList({
   }, [dialog, leave]);
   const pick = useCallback((refs: Set<string>) => {
     choose(true);
+    pickedIn.current = current.current;
     select(refs);
     selectAll("");
   }, []);
+  const pickRow = (refs: Set<string>) => {
+    if (!waiting) pick(refs);
+  };
   useEffect(() => {
-    if (waiting || !list.isSuccess) return;
+    if (all && all !== scope) selectAll("");
+    if (waiting || !list.isSuccess || current.current !== scope) return;
+    pickedIn.current = scope;
     if (all === scope) pick(new Set(items.map((r) => r.ref)));
     else if (chosen.length < selected.size) select(new Set(chosen.map((r) => r.ref)));
   }, [waiting, list.isSuccess, all, scope, items, chosen, selected, pick]);
@@ -333,16 +343,17 @@ export function RecordList({
       ...deeds([r], true),
     ];
   };
+  const locked = busy || waiting || !list.isSuccess || selected.size !== chosen.length;
   const choices = deeds(chosen).map((d) => ({
     ...d,
-    disabled: busy || waiting || !chosen.length,
+    disabled: locked || !chosen.length,
     overflow: d.id === "tag" || d.id === "download",
   }));
   const main = (d: Deed) => ["folder", "tag", "download", "back"].includes(d.id);
   const many: Deed = {
     id: "all",
     label: t("select.all", { count: total }),
-    disabled: !total || busy || waiting || chosen.length === total,
+    disabled: !total || locked || chosen.length === total,
     run: () => selectAll(scope),
   };
   const clear = () => {
@@ -394,7 +405,7 @@ export function RecordList({
           {choosing ? (
             <ChoiceBar
               label={t("select.bar")}
-              count={chosen.length}
+              count={selected.size}
               prompt={t("recordList.prompt")}
               deeds={[...(chosen.length < total ? [many] : []), ...choices.filter(main)]}
               more={choices.filter((d) => !main(d))}
@@ -446,7 +457,7 @@ export function RecordList({
             }))}
             selected={selected}
             choosing={choosing}
-            onSelect={list.isPlaceholderData ? undefined : onFilter && pick}
+            onSelect={list.isPlaceholderData ? undefined : onFilter && pickRow}
             drag={
               person && ready && !onlyAway && !session?.off?.includes("folders_move")
                 ? (r) => [{ [RECORD_MIME]: r.id, "text/plain": r.title }]

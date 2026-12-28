@@ -302,6 +302,51 @@ test("filters count matches, stay open, keep only visible choices and undo a chi
   expect(await screen.findByText("1 запись")).toBeInTheDocument();
 });
 
+test.each([false, true])("a choice on a later page survives widening the filter (undo %s)", async (undo) => {
+  const user = userEvent.setup();
+  const [a, b, c] = db.records;
+  if (!a || !b || !c) throw new Error("нет образцов");
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const cursors: string[] = [];
+  const cancelled = vi.fn();
+  const first = [a, ...Array.from({ length: 199 }, () => ({ ...c, ref: newId("atm") }))];
+  server.use(
+    http.get("/api/v1/records", async ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      if (params.has("tag")) return HttpResponse.json({ items: [a, b], total: 2 });
+      const cursor = params.get("cursor");
+      if (!cursor) return HttpResponse.json({ items: first, total: 202, next_cursor: "second" });
+      cursors.push(cursor);
+      request.signal.addEventListener("abort", cancelled);
+      await gate;
+      const items = undo || cursor !== "second" ? [] : [b];
+      return HttpResponse.json({ items, total: 202, next_cursor: items.length ? "last" : null });
+    }),
+  );
+  await renderWithApp(<FilterHarness initial={{ tag: ["выбор"] }} />);
+  await screen.findByText("2 записи");
+  for (const tick of screen.getAllByRole("checkbox")) await user.click(tick);
+  await user.click(screen.getByRole("button", { name: /Убрать фильтр «#выбор/ }));
+  try {
+    await waitFor(() => expect(cursors).toEqual(["second"]));
+    expect(screen.getByText("Выбрано 2")).toBeVisible();
+    expect(screen.getByRole("button", { name: "В папку" })).toBeDisabled();
+    if (undo) {
+      await user.click(screen.getByRole("button", { name: "Отменить" }));
+      await waitFor(() => expect(cancelled).toHaveBeenCalled());
+    }
+  } finally {
+    release();
+  }
+  await waitFor(() => expect(screen.getByRole("button", { name: "В папку" })).toBeEnabled());
+  expect(screen.getByText("Выбрано 2")).toBeVisible();
+  expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(undo ? 2 : 1);
+  expect(cursors).toEqual(["second"]);
+});
+
 test("while the service applies a filter the previous list and menu stay in place", async () => {
   const user = userEvent.setup();
   const [a, b] = db.records;

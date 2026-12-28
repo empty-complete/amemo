@@ -30,8 +30,14 @@ export function asRow(r: Summary, kind: string, lang: string, hideAbout = false)
 
 export const writerId = (id: string) => /^(person|model):[a-z0-9_.-]+$/.test(id);
 
-/** Only an explicit «Все» needs every page. Filters and totals apply before paging. */
-export function useListRows(folder: string | null, f: RecordFilter, take: number, enabled = true) {
+/** After a filter change, stop as soon as every chosen record is accounted for. */
+export function useListRows(
+  folder: string | null,
+  f: RecordFilter,
+  take: number,
+  enabled = true,
+  check?: ReadonlySet<string>,
+) {
   const list = useInfiniteQuery({
     ...q.recordPages(folder, f, true, take === 0 ? "total" : "pages"),
     enabled,
@@ -39,7 +45,11 @@ export function useListRows(folder: string | null, f: RecordFilter, take: number
   });
   const items = list.data?.pages.flatMap((p) => p.items) ?? [];
   const { hasNextPage, fetchNextPage, isFetching, isError, isPlaceholderData } = list;
-  const more = enabled && !isPlaceholderData && hasNextPage && take > items.length;
+  const missing = new Set(check);
+  if (missing.size) {
+    for (const r of items) missing.delete(r.ref);
+  }
+  const more = enabled && !isPlaceholderData && hasNextPage && (take > items.length || missing.size > 0);
   useEffect(() => {
     if (more && !isFetching && !isError) void fetchNextPage();
   }, [more, isFetching, isError, fetchNextPage]);
