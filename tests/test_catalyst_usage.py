@@ -91,8 +91,14 @@ def test_what_came_of_the_work_and_what_nobody_looked_at(kb, store, docs, run): 
     review.resolve(kb, b, "refuted", agent=PERSON)                       # against the advice
     again = review_batch.apply(kb, pairs(kb, d), agent=PERSON)
     review_batch.undo(kb, again["batch"], agent=PERSON)                  # waits again, once
+    for n, reason in ((5, "audit"), (6, review.DOUBLE)):                 # a pair is not a record he confirmed
+        judged, rec = item(kb, store, docs, n, reason=reason)
+        insert(kb, "catalyst_verdict", {
+            "id": uuid7(), "run_id": run, "review_item_id": judged, "revision_id": rec["revision_id"],
+            "kind": "verdict", "outcome": "confirmed", "confidence": 0.9, "reason": "As the source says.",
+            "state": "applied"})
     assert report(kb)["results"] == [{"work": "links", "accepted": 1, "rejected": 2, "waiting": 1},
-                                     {"work": "records_check", "accepted": 1, "rejected": 1, "waiting": 2}]
+                                     {"work": "records_check", "accepted": 2, "rejected": 1, "waiting": 2}]
 
 
 def test_a_window_is_told_with_the_runs_of_its_own_account_and_model(kb):  # noqa: F811
