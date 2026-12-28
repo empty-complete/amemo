@@ -1,12 +1,14 @@
 // The panel of the talk with Catalyst: whose it is, which talk is open and where the cursor goes. It can be folded at
 // any time: the questions on their way, the words of the field and the open talk live outside of it (sent.ts).
 import { useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, type ReactNode, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { keeperOf, profileOf, useConnections, useStarters, useThreads } from "../chat/api";
 import { draft, draftKey } from "../chat/context";
 import { openedJob, ownerKey, takeRequest, useRequest, useResult } from "../chat/results";
+import { useNotices } from "../keeper/api";
+import { heldOf, useMaintenance } from "../maintenance/api";
 import { useSettingsWindow } from "../settings/store";
 import { NOBODY } from "./api";
 import { Head, Top } from "./Head";
@@ -19,6 +21,9 @@ import "../chat/file-i18n/FileTexts";
 import "../chat/i18n/load";
 import "./i18n/load";
 import "./talk.css";
+
+// his message is rare, and it brings its words with it
+const NoticeCard = lazy(() => import("../keeper/Notice").then((m) => ({ default: m.NoticeCard })));
 
 /** The settings have left the screen by then, and have given the focus back. */
 const GONE = 400;
@@ -70,6 +75,12 @@ export default function TalkPanel({ onClose, pressed }: { onClose: () => void; p
   useEffect(() => {
     if (result && result.thread === thread) openedJob(result.id);
   }, [result, thread]);
+
+  // an answered message stays until the panel closes
+  const [says, setSays] = useState(false);
+  const { data: notices } = useNotices().query;
+  const { data: work } = useMaintenance();
+  if (!says && (notices?.open || heldOf(work)?.reason === "week_full")) setSays(true);
 
   const ready = !session.isPending && owner && !query.isPending && !!talk;
   // opened by a press the talk takes the cursor, and so does a new one a question from a full talk goes on in
@@ -194,6 +205,11 @@ export default function TalkPanel({ onClose, pressed }: { onClose: () => void; p
         />
       ) : (
         <Top onFold={onClose} />
+      )}
+      {ready && says && (
+        <Suspense fallback={null}>
+          <NoticeCard />
+        </Suspense>
       )}
       {body}
     </section>

@@ -1,5 +1,6 @@
 {
   "statusbar": {
+    "message": "Есть сообщение",
     "window": "{{name}}: использовано {{percent}}\u00a0%",
     "window_reset": "{{name}}: использовано {{percent}}\u00a0%, сброс через {{time}}"
   }

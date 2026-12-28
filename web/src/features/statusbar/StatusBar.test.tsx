@@ -537,6 +537,19 @@ test("a ready conversation survives a pause, its circle is a ring once it is see
   }
 });
 
+test("what he has to say makes his circle blue, and the window leads to it and nowhere else", async () => {
+  const user = userEvent.setup();
+  server.use(keeper("idle"), ...chatHandlers(undefined, { says: ["links"] }));
+  const { bar: footer } = await bar();
+  const figure = await within(footer).findByRole("button", { name: "Catalyst: Has a message" });
+  expect(figure.querySelector("[data-dot=new]")).toBeInTheDocument();
+  await user.click(figure);
+  const win = within(await screen.findByRole("dialog"));
+  expect(await win.findByText("Look for links once a week?")).toBeInTheDocument();
+  expect(win.getByRole("button", { name: "Open" })).toBeVisible();
+  expect(win.queryByRole("button", { name: "Run" })).toBeNull();
+});
+
 const provider = (percent: number): ProviderUsage => ({
   provider: "claude",
   name: "Claude",
