@@ -283,7 +283,7 @@ for (const field of ["label", "body"])
 
 test("a drawn list and paragraph accept the menu and a mouse selection", async ({ page, isMobile }) => {
   test.skip(isMobile, "desktop mouse interaction");
-  const source = "Длинный **переход** до воды.\n\n- Роща\n- Берег\n\n**Пристань**";
+  const source = "Длинный **переход** до воды.\n\n- Роща\n- Берег\n\n**Ива**";
   await open(page, "light", source);
   await page.getByRole("button", { name: /^Править,/ }).click();
   const body = page.locator(editor);
@@ -316,10 +316,10 @@ test("a drawn list and paragraph accept the menu and a mouse selection", async (
   await page.mouse.up();
   const selected = () => page.evaluate(() => window.getSelection()?.toString());
   expect(await selected()).toMatch(/^Дли/);
-  await item.click({ modifiers: ["Shift"] });
+  await item.click({ position: { x: 12, y: 12 }, modifiers: ["Shift"] });
   expect(await selected()).toContain("Роща");
-  await body.getByText("Пристань", { exact: true }).dblclick();
-  expect(await selected()).toContain("Пристань");
+  await body.getByText("Ива", { exact: true }).dblclick();
+  expect(await selected()).toBe("Ива");
   await page.keyboard.press("ControlOrMeta+a");
   const copied = await body.evaluate((el) => {
     const clipboardData = new DataTransfer();

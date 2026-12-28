@@ -158,10 +158,16 @@ function pressed(view: EditorView, event: MouseEvent) {
   return from + atClick(box, state.sliceDoc(from, state.doc.line(block.last).to), event);
 }
 
-// Первую точку знаем до раскрытия исходника. Дальше выделение ведёт сам CodeMirror.
+// Ко второму нажатию слово может сдвинуться: перед ним уже стоят знаки Markdown.
+const firstPress = new WeakMap<EditorView, number>();
 const pointer = EditorView.mouseSelectionStyle.of((view, down) => {
-  const pos = down.button === 0 ? pressed(view, down) : undefined;
+  const first = firstPress.get(view);
+  firstPress.delete(view);
+  if (down.button !== 0) return null;
+  const again = down.detail === 2 && first === view.state.selection.main.head;
+  const pos = again ? first : pressed(view, down);
   if (pos === undefined) return null;
+  if (down.detail === 1) firstPress.set(view, pos);
   let before = view.state.selection;
   let start = (down.detail === 2 && view.state.wordAt(pos)) || EditorSelection.cursor(pos);
   return {
