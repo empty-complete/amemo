@@ -20,8 +20,9 @@ export type DictationHandle = { finish: (send: boolean) => void; cancel: () => v
 type Sound = { blob: Blob; broken: boolean };
 
 // A field can leave while recording (another page or conversation). Its sound stays in memory for «Again».
-const interrupted = new Map<string, Sound>();
-const returning = new Map<string, (sound: Sound) => void>();
+// A delayed recorder stop can arrive after a second field has already left.
+const interrupted = new Map<string, Sound[]>();
+const returning = new Map<string, () => void>();
 
 type Options = {
   ref?: Ref<DictationHandle>;
@@ -89,9 +90,14 @@ export function useDictation({
 
   function save(sound: Sound) {
     if (!resumeKey || !sound.blob.size) return;
-    const restore = returning.get(resumeKey);
-    if (restore) restore(sound);
-    else interrupted.set(resumeKey, sound);
+    interrupted.set(resumeKey, [...(interrupted.get(resumeKey) ?? []), sound]);
+    returning.get(resumeKey)?.();
+  }
+
+  function resumePending() {
+    if (!resumeKey || !interrupted.has(resumeKey)) return false;
+    returning.get(resumeKey)?.();
+    return true;
   }
 
   function stop(send = false) {
@@ -114,11 +120,16 @@ export function useDictation({
   }
   useImperativeHandle(ref, () => ({ finish: stop, cancel }));
   // A record can be on the screen long before its editor. Opening it must not stop a running microphone.
-  const ready = !record || !!record.resume;
+  const ready = record ? !!record.resume : phase === "idle";
   // biome-ignore lint/correctness/useExhaustiveDependencies: restore reads the current callbacks through refs
   useLayoutEffect(() => {
     if (!resumeKey || !ready) return;
-    const restore = (sound: Sound) => {
+    const restore = () => {
+      if (session.current || kept.current) return;
+      const waiting = interrupted.get(resumeKey);
+      const sound = waiting?.shift();
+      if (!sound) return;
+      if (!waiting?.length) interrupted.delete(resumeKey);
       kept.current = sound;
       setNotice("speech_recording_failed");
       setPhase("failed");
@@ -126,9 +137,7 @@ export function useDictation({
       callbacks.current.record?.resume?.();
     };
     returning.set(resumeKey, restore);
-    const sound = interrupted.get(resumeKey);
-    if (sound) restore(sound);
-    interrupted.delete(resumeKey);
+    restore();
     return () => {
       returning.delete(resumeKey);
     };
@@ -359,7 +368,18 @@ export function useDictation({
       )}
     </span>
   );
-  return { phase, notice, interim, microphone, begin, stop, cancel, keepSound, retry: () => again.current() };
+  return {
+    phase,
+    notice,
+    interim,
+    microphone,
+    begin,
+    stop,
+    cancel,
+    keepSound,
+    resumePending,
+    retry: () => again.current(),
+  };
 }
 
 export function DictationButton(options: Options) {

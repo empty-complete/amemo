@@ -97,6 +97,11 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
   const start = (picked?: Target | null) => {
     if (turn || !enabled || writing.joining) return;
     if (!writable) return failed(t("error.code.record_read_only"));
+    if (speech.resumePending()) {
+      if (!editing && !writing.opening) writing.openEditor();
+      else if (textless) failed(t("edit.no_body"));
+      return;
+    }
     if (textless) return failed(t("edit.no_body"));
     let source = picked;
     if (editing && field) {

@@ -342,6 +342,29 @@ test.each(["tab", "pagehide"])("a dictation survives %s until the editor returns
   expect(asked).not.toHaveBeenCalled();
 });
 
+test("the reading shortcut offers each interrupted sound before starting another recording", async () => {
+  let app = await open({ model: false });
+  for (const ctrlKey of [true, false]) {
+    say();
+    await screen.findByText("Диктуйте");
+    const original = recorder;
+    app.unmount();
+    app = await open({ model: false });
+    fireEvent.keyDown(window, { code: "KeyR", ctrlKey, metaKey: !ctrlKey });
+    const view = await editor();
+    const again = await screen.findByRole("button", { name: "Ещё раз" });
+    expect(recorder).toBe(original);
+    if (ctrlKey) {
+      press("Escape");
+      fireEvent.keyDown(window, { code: "KeyE", ctrlKey: true });
+      await screen.findByRole("heading", { name: title, level: 1 });
+    } else {
+      fireEvent.click(again);
+      await waitFor(() => expect(view.state.doc.toString()).toContain(order));
+    }
+  }
+});
+
 test("a kind without text keeps the sound, closes the strip and lets Done finish", async () => {
   const user = userEvent.setup();
   await open({ model: false });
