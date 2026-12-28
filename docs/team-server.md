@@ -760,8 +760,9 @@ record at once, readers too; «Анна, Борис правят» for several. 
 record sends nothing. The pencil sends the id of the record and nothing of its text. It never locks the record:
 anyone may edit beside, and «Своя версия» makes an own record of it in one press. When another saves while the
 editor is open, the editor stays: «Запись изменилась: Анна» · «Объединить». A press writes and sends: «Готово»,
-Ctrl+Enter or Ctrl+E. It joins the two changes by itself, and only a place both changed is shown first, to choose; «Отменить» is there for 6 s. Esc, a link or another page send nothing: the typed text stays in this
-browser and on the page of its record, with «Видно только вам» · «Продолжить». So does a text whose window was closed,
+Ctrl+Enter or Ctrl+E. It joins the two changes by itself, and only a place both changed is shown first, to
+choose; «Отменить» is there for 6 s. Esc, a link or another page send nothing: the typed text stays in this browser and
+on the page of its record, with «Видно только вам» · «Продолжить». So does a text whose window was closed,
 with «Не сохранено» · «Продолжить».
 
 The channel is `GET /api/v1/live` (`text/event-stream`, feature `live` in `GET /api/v1/sync/state`) and
