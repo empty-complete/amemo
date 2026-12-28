@@ -4,7 +4,8 @@ place of the record's own one, and the sentence the document speaks against.
 The person chooses the value with one press, and a wrong one would damage a true record. So correction() answers only
 where nothing is left to guess: the record holds one value and names no conditions; the quote holds one value with the
 same unit, and it is no limit, range, tolerance or part of a code; the old number stands at most once in the words of
-the record, and there as this very value. Everything else is None, and the person reads the document.
+the record, and there as this very value; no number and no unit is written out there («двенадцать часов»). Everything
+else is None, and the person reads the document.
 
 Pure functions over the body of a record and a quote: no base and no model."""
 from __future__ import annotations
@@ -53,6 +54,34 @@ _OPEN = re.compile(
 _BEFORE = re.compile(r"\b(?:от|до|на|с|со|по|в|во|к|ко|и|через|from|to|by|at|in|and|between|per|each)\s+$", re.I)
 _AFTER = re.compile(r"\s*(?:(?:на|per|каждый|each)\b|(?:в|за|an?)\s+(?:час|мин|сек|сут|день|дн|нед|мес|год|смен|hour|"
                     r"min|sec|day|week|month|year|shift))", re.I)
+# Numbers and units written out, which _QUANTITY does not read: «двенадцать часов», «1200 сантиметров», «двухметровая».
+# «один» and “one” are said of anything, so they count only before a unit; «час» and “day” only for a value of time.
+_FORMS = r"(?:а|у|ом|е|ы|ов\w*|ами?|ах)?"                # метр, метров, метровый; not метрика
+_NUMBER = (
+    r"дв(?:а|е|ух|ум|умя|ое|оих)|тр(?:и|[её]х|[её]м|емя|ое|оих)|четыр(?:е|[её]х|[её]м|ьмя)|"
+    r"(?:пят|шест|сем|восем|восьм|девят|десят)(?:ь|и|ью)|\w{3,5}надцат\w*|(?:два|три)дцат\w*|сорока?|девяност\w*|"
+    r"\w{3,5}[ьи](?:десят|сот)\w*|(?-i:[Сс]т[оа])|двести|триста|четыреста|(?:дву|тр[её]|четыр[её])хсот\w*|"
+    r"(?:тысяч|миллион|миллиард|полтор|полутор|половин|дюжин|сотн)\w*|сотен|десят(?:ок|к\w+)|"
+    r"(?:четверт|трет)(?:ь|и|ью)|н[оу]л(?:ь|я|ю|[её]м)|"
+    r"zero|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)(?:teen|ty)|"
+    r"twenty|forty|(?:hundred|thousand|million|billion|dozen|quarter)s?|half|halves")
+_SINGLE = r"од(?:ин|н(?:а|о|у|и|ой|ого|ому|им|ом|их))|one"
+_JOINED = r"(?:одно|двух|тр[её]х|четыр[её]х|пяти|шести|семи|восьми|девяти|десяти|сорока|сто|полу?)?"
+_NAMES = (
+    rf"(?:кило|гекто|деци|санти|милли|микро|мега|гига|кубо)?(?:(?:метр|микрон|грамм|фут){_FORMS}|"
+    r"(?:ом|бар)(?:а|ы|ов|ам|ах)|тонн(?:а|у|е|[ыо]\w*|ами?|ах)?|(?:паскал|ньютон|джоул|ватт|вольт|ампер|герц|децибел|"
+    r"люкс|люмен|литр|градус|процент|кельвин|дюйм|гектар|атмосфер|калори)\w*)|кгс|тс|атм|ккал|га|"
+    r"(?:kilo|hecto|deci|centi|milli|micro|mega|giga)?(?:met(?:re|er)|gram(?:me)?|lit(?:re|er)|tonne|ton|newton|"
+    r"pascal|joule|watt|volt|amp|ampere|hertz|decibel|lumen|kelvin|degree|atmosphere)s?|ohms|bars|lux|percent|per cent|"
+    r"inch(?:es)?|foot|feet|ft|psi|kgf|kcal")
+_PERIODS = (
+    rf"(?:час|год){_FORMS}|годи\w+|лет|летн\w+|сут(?:ки|ок|кам|ками|ках|очн\w*)|день|"
+    r"дн(?:я|ю|[её]м|е|и|ей|ям|ями|ях|евн\w*)?|(?:минут|секунд|недел|меся[цч])\w*|мес|нед|"
+    r"(?:hour|minute|second|day|week|month|year|fortnight)(?:s|ly)?|daily|annual\w*|hrs?|mins|secs")
+_ALONE = r"(?<![^\W\d_])"                                # 12-метровая, 12метровая; not диаметр
+_SPELLED = re.compile(rf"{_ALONE}(?:(?i:{_NUMBER}|{_JOINED}(?:{_NAMES}))|(?i:{_SINGLE}) (?:{_ATOM}))(?!\w)")
+_PERIOD = re.compile(rf"{_ALONE}{_JOINED}(?:{_PERIODS})(?!\w)", re.I)
+_TIME = ("ms", "s", "min", "h", "d")
 _LOOSE = re.compile(r"(?<!\w)\d[\d.,]*")               # a number of its own, not the 0 of w0
 _REF = re.compile(r"\b(?:atm|ent|obj):[0-9a-f-]{36}")
 _SPACE = str.maketrans(dict.fromkeys("\u00a0\u2007\u2009\u200a\u202f\n\t", " "))     # letter for letter
@@ -83,7 +112,7 @@ def correction(payload: dict, quote) -> Correction | None:
         return None
     counted = unit == "1" or unit.startswith("{")   # things that are counted: the record itself says which
     pattern = _counted(places) if counted else _QUANTITY
-    if pattern is None or not counted and _in_other_words(payload, old, unit, places):
+    if pattern is None or _spelled(payload, unit) or not counted and _in_other_words(payload, old, unit, places):
         return None
 
     def same(m: re.Match) -> bool:
@@ -184,13 +213,18 @@ def _in_other_words(payload: dict, old: Decimal, unit: str, places: list) -> boo
             code = _code(m["unit"])
             if not _related(code, unit):
                 continue
-            if not places:
+            if not places or m["many"]:                 # «1200 м, или 1,2 тыс. м»
                 return True
             other = units.convert(float(m["n"].replace(" ", "").replace(",", ".")), code, unit) \
                 if code != unit else None
             if other is not None and math.isclose(other, abs(float(old)), rel_tol=0.01):
                 return True
     return False
+
+
+def _spelled(payload: dict, unit: str) -> bool:
+    """The words of the record write a number or a unit out in full: it may be the value, and it would stay."""
+    return any(_SPELLED.search(text) or unit in _TIME and _PERIOD.search(text) for _, text in _strings(payload))
 
 
 def _counted(places: list[tuple[tuple, str, int]]) -> re.Pattern | None:

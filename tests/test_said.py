@@ -44,6 +44,8 @@ def test_a_value_is_taken_only_where_the_quote_holds_one(quote, amount):
 
 KPA = {"property": "pressure", "amount": 2.8, "unit": "kPa"}
 SEATS = {"property": "capacity", "amount": 40, "unit": "1"}
+SHIFT = {"property": "duration", "amount": 12, "unit": "h"}
+LONG = {"property": "length", "amount": 1200, "unit": "m"}
 
 
 @pytest.mark.parametrize("value, words, quote, corrected", [
@@ -59,6 +61,17 @@ SEATS = {"property": "capacity", "amount": 40, "unit": "1"}
     (SEATS, "Большая кабина.", "вместимость кабины 36 человек", None),
     ({**KPA, "qualifiers": [{"property": "height", "amount": 10, "unit": "m"}]}, "Давление ветра.",
      "давление ветра 3,2 кПа", None),                                                       # under a condition
+    (SHIFT, "Смена длится двенадцать часов.", "продолжительность смены 10 ч", None),          # written out
+    (SHIFT, "Смена длится полсуток.", "продолжительность смены 10 ч", None),
+    ({**SHIFT, "amount": 90, "unit": "min"}, "Осмотр длится 1,5 часа.", "время осмотра 80 мин", None),
+    (HEIGHT, "Высота 1200 сантиметров.", "высота опоры 14 м", None),
+    (HEIGHT, "Двенадцатиметровая опора: от плиты до башмака 12 м.", "высота опоры 14 м", None),
+    (HEIGHT, "A tower of twelve metres.", "the tower is 14 m high", None),
+    (HEIGHT, "Высота – двенадцать.", "высота опоры 14 м", None),
+    (HEIGHT, "Диаметр одной из опор больше, её красят раз в год.", "высота опоры 14 м",        # names no value
+     "Диаметр одной из опор больше, её красят раз в год."),
+    (LONG, "Длина 1200 м, то есть 1,2 тыс. м.", "длина трассы 1300 м", None),
+    (LONG, "Длина 1200 м.", "длина трассы 1300 м", "Длина 1300 м."),
     ({"property": "pressure", "lower_bound": 2, "upper_bound": 3, "unit": "kPa"}, "Давление ветра.",
      "давление ветра 3,2 кПа", None)])
 def test_the_number_is_replaced_in_the_words_too_or_not_at_all(value, words, quote, corrected):
@@ -68,9 +81,11 @@ def test_the_number_is_replaced_in_the_words_too_or_not_at_all(value, words, quo
     assert before == record(value, body=words)
 
 
-def test_the_two_languages_of_a_record_name_the_value_twice():
+def test_the_title_and_the_other_language_name_the_value_too():
     both = {**record(), "body": {"ru": "Опора высотой 12 м", "en": "A tower of 12 m"}}
     assert said.correction(both, "высота опоры 14 м") is None
+    titled = {**record(SHIFT), "label": {"ru": "Смена длится двенадцать часов"}}
+    assert said.correction(titled, "продолжительность смены 10 ч") is None
 
 
 @pytest.mark.parametrize("texts, quote, sentence", [
