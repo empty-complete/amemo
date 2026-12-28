@@ -73,16 +73,16 @@ export function SaveKey({
       guard={password || again ? t("identity.lose_text") : undefined}
       busy={busy}
       onClose={onClose}
-      actions={
+      actions={(cancel) => (
         <>
-          <Button size="sm" variant="ghost" onPress={onClose} isDisabled={busy}>
+          <Button size="sm" variant="ghost" onPress={cancel} isDisabled={busy}>
             {t("identity.cancel")}
           </Button>
           <Button size="sm" isPending={busy} isDisabled={!ready} onPress={() => void save()}>
             {t("identity.save")}
           </Button>
         </>
-      }
+      )}
     >
       <Row label={t("identity.file")} value={fileName(shown)} info={t("identity.only_you")} />
       {!locked && (

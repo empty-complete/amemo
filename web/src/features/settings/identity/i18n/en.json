@@ -38,7 +38,7 @@
     "differ": "Passwords differ",
     "file_saved": "Saved: {{file}}",
     "words": "12 words",
-    "words_write": "Write down the words and the id.",
+    "words_write": "Write it down with the words on paper. Together they restore the key without the file.",
     "next": "Next",
     "word_n": "Word {{n}}",
     "done": "Done",
@@ -128,6 +128,12 @@
     "since": "since {{date}}",
     "allow": "Let in",
     "lose_text": "Your changes will be lost.",
-    "lose_link": "The link will be lost."
+    "lose_link": "The link will be lost.",
+    "words_menu": "Write down 12 words",
+    "words_title": "Write down these 12 words",
+    "words_check": "Enter three words",
+    "words_number": "Number",
+    "written": "Written down",
+    "check_words": "Check"
   }
 }

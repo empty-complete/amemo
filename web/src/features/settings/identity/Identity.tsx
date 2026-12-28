@@ -133,7 +133,7 @@ export function Identity({ onMake, children }: { onMake: () => void; children: R
   const menu = [
     ...(state === "locked"
       ? [
-          ["words", t("identity.words")],
+          ["words", t("identity.words_menu")],
           ["save", t("identity.save_again")],
         ]
       : []),

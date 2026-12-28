@@ -6773,13 +6773,13 @@ const scenes = {
     await openPlace(page, "profile");
     const row = page.locator(".setwin .settings__row", { hasText: t("identity.key") });
     await row.getByRole("button", { name: t("identity.menu"), exact: true }).click();
-    await page.getByRole("menuitem", { name: t("identity.words"), exact: true }).click();
+    await page.getByRole("menuitem", { name: t("identity.words_menu"), exact: true }).click();
     const dialog = page.locator(".modal__in");
     await dialog.getByLabel(t("identity.password"), { exact: true }).fill(KEY_PASSWORD);
     await dialog.getByRole("button", { name: t("identity.next"), exact: true }).click();
-    await dialog.getByText(t("identity.words_write")).waitFor({ timeout: 60_000 });
+    await dialog.getByText(t("identity.words_number"), { exact: true }).waitFor({ timeout: 60_000 });
     await shot(page, "82-key-words", { dialog: await box(dialog) });
-    await dialog.getByRole("button", { name: t("identity.next"), exact: true }).click();
+    await dialog.getByRole("button", { name: t("identity.written"), exact: true }).click();
     await dialog.locator("input").first().waitFor();
     await shot(page, "82-key-words-check", { dialog: await box(dialog) });
     await dialog.getByRole("button", { name: t("identity.cancel"), exact: true }).click();

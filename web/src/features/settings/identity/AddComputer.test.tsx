@@ -50,6 +50,8 @@ test("«Добавить компьютер» shows the link, «Скопиров
   expect(await screen.findByText(I.lose_link)).toBeInTheDocument();
   await user.keyboard("{Escape}");
   expect(screen.getByRole("button", { name: I.copy })).toBeEnabled();
+  await user.click(screen.getByRole("button", { name: I.done }));
+  expect(await screen.findByText(I.lose_link)).toBeInTheDocument();
 });
 
 test("a saved key: «Пароль» first, a wrong one is refused, the right one goes as the opener and shows the link", async () => {

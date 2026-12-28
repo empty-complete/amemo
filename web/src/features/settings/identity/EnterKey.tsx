@@ -233,12 +233,12 @@ export function EnterKey({
       busy={busy || joining.busy}
       guard={password || own || words ? t("identity.lose_text") : undefined}
       onClose={close}
-      actions={
+      actions={(cancel) =>
         mode === "link" ? (
-          joining.actions(close)
+          joining.actions(cancel)
         ) : found?.case === "is_you" ? (
           <>
-            <Button size="sm" variant="ghost" onPress={close} isDisabled={busy}>
+            <Button size="sm" variant="ghost" onPress={cancel} isDisabled={busy}>
               {t("identity.no")}
             </Button>
             <Button
@@ -252,7 +252,7 @@ export function EnterKey({
           </>
         ) : (
           <>
-            <Button size="sm" variant="ghost" onPress={close} isDisabled={busy}>
+            <Button size="sm" variant="ghost" onPress={cancel} isDisabled={busy}>
               {t("identity.cancel")}
             </Button>
             {wrong && hasKey && (

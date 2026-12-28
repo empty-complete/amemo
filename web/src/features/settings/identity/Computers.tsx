@@ -153,11 +153,12 @@ export function Computers({
       {asking && (
         <KeyDialog
           title={t("identity.is_yours", { name: name(asking) })}
+          guard={password ? t("identity.lose_text") : undefined}
           busy={busy !== ""}
           onClose={() => setAsking(null)}
-          actions={
+          actions={(cancel) => (
             <>
-              <Button size="sm" variant="ghost" onPress={() => setAsking(null)} isDisabled={busy !== ""}>
+              <Button size="sm" variant="ghost" onPress={cancel} isDisabled={busy !== ""}>
                 {t("identity.cancel")}
               </Button>
               <Button
@@ -169,7 +170,7 @@ export function Computers({
                 {t("identity.allow")}
               </Button>
             </>
-          }
+          )}
         >
           {code(asking)}
           <label>

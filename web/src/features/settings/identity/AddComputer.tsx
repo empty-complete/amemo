@@ -75,10 +75,10 @@ export function AddComputer({ keyState }: { keyState: KeyState }) {
           busy={busy}
           guard={made && !copied ? t("identity.lose_link") : password ? t("identity.lose_text") : undefined}
           onClose={close}
-          actions={
+          actions={(cancel) =>
             !made ? (
               <>
-                <Button size="sm" variant="ghost" onPress={close} isDisabled={busy}>
+                <Button size="sm" variant="ghost" onPress={cancel} isDisabled={busy}>
                   {t("identity.cancel")}
                 </Button>
                 <Button size="sm" isPending={busy} isDisabled={!password} onPress={() => void make()}>
@@ -87,7 +87,7 @@ export function AddComputer({ keyState }: { keyState: KeyState }) {
               </>
             ) : (
               <>
-                <Button size="sm" variant="ghost" onPress={close}>
+                <Button size="sm" variant="ghost" onPress={cancel}>
                   {t("identity.done")}
                 </Button>
                 <Button

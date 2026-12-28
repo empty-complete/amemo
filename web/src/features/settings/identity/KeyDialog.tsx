@@ -20,14 +20,16 @@ export function KeyDialog({
   busy?: boolean;
   onClose: () => void;
   children: ReactNode;
-  actions: ReactNode;
+  actions: ReactNode | ((cancel: () => void) => ReactNode);
 }) {
   const { t } = useTranslation();
   const [asking, setAsking] = useState(false);
   const close = () => (guard ? setAsking(!asking) : onClose());
   return (
     <Window title={title} busy={busy} onOpenChange={(open) => !open && close()}>
-      <div className="keydlg__body">{children}</div>
+      <div className="keydlg__body" inert={asking}>
+        {children}
+      </div>
       <WindowFoot>
         {asking && guard ? (
           <>
@@ -39,6 +41,8 @@ export function KeyDialog({
               {t("window.close")}
             </Button>
           </>
+        ) : typeof actions === "function" ? (
+          actions(close)
         ) : (
           actions
         )}

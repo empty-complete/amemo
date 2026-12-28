@@ -184,6 +184,10 @@ test("a cancelled save window changes nothing: the key stays «Не сохран
   await vi.waitFor(() => expect(within(dialog).getByRole("button", { name: "Сохранить" })).toBeEnabled());
   expect(db.key.state).toBe("open");
   expect(screen.getByRole("dialog")).toBeInTheDocument();
+  await user.click(within(dialog).getByRole("button", { name: "Отмена" }));
+  expect(within(dialog).getByText("Набранное пропадёт.")).toBeInTheDocument();
+  await user.click(within(dialog).getByRole("button", { name: "Назад" }));
+  expect(password).toHaveValue(SAMPLE_PASSWORD);
 });
 
 test("a saved key gives the same file again without fields", async () => {
@@ -205,24 +209,24 @@ test("«12 слов»: only for a saved key; the password, the words and the id,
   const user = userEvent.setup();
   const region = await profile();
   await user.click(await within(region).findByRole("button", { name: "Ещё" }));
-  await user.click(await screen.findByRole("menuitem", { name: "12 слов" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Записать 12 слов" }));
   const dialog = await screen.findByRole("dialog");
   await user.type(within(dialog).getByLabelText("Пароль"), "не-тот-пароль-1{Enter}");
   expect(await within(dialog).findByRole("alert")).toHaveTextContent("Пароль не подходит");
   await user.clear(within(dialog).getByLabelText("Пароль"));
   await user.type(within(dialog).getByLabelText("Пароль"), `${SAMPLE_PASSWORD}{Enter}`);
-  expect(await within(dialog).findByText("Запишите слова и id.")).toBeInTheDocument();
-  expect(within(dialog).getByText(`Id: ${shownId(SAMPLE_IDS.made)}`)).toBeInTheDocument();
+  expect(await within(dialog).findByText(shownId(SAMPLE_IDS.made))).toBeInTheDocument();
   expect(within(dialog).getAllByRole("listitem")).toHaveLength(12);
-  await user.click(within(dialog).getByRole("button", { name: "Дальше" }));
+  await user.click(within(dialog).getByRole("button", { name: "Записано" }));
+  expect(within(dialog).getByRole("button", { name: "Проверить" })).toBeDisabled();
   await user.type(await within(dialog).findByLabelText("Слово 3"), SAMPLE_WORDS[2]);
   await user.type(within(dialog).getByLabelText("Слово 7"), "zoo");
   await user.type(within(dialog).getByLabelText("Слово 12"), SAMPLE_WORDS[11]);
-  await user.click(within(dialog).getByRole("button", { name: "Готово" }));
+  await user.click(within(dialog).getByRole("button", { name: "Проверить" }));
   expect(await within(dialog).findByRole("alert")).toHaveTextContent("Слово 7 не то");
   await user.clear(within(dialog).getByLabelText("Слово 7"));
   await user.type(within(dialog).getByLabelText("Слово 7"), SAMPLE_WORDS[6]);
-  await user.click(within(dialog).getByRole("button", { name: "Готово" }));
+  await user.click(within(dialog).getByRole("button", { name: "Проверить" }));
   await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(db.key.state).toBe("locked");
 });
@@ -234,7 +238,7 @@ test("the menu of an open key has no «12 слов» and copies the whole number
   await user.click(await within(region).findByRole("button", { name: "Ещё" }));
   expect(await screen.findByRole("menuitem", { name: "Ввести другой ключ" })).toBeInTheDocument();
   expect(screen.getByRole("menuitem", { name: "Новый ключ" })).toBeInTheDocument();
-  expect(screen.queryByRole("menuitem", { name: "12 слов" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("menuitem", { name: "Записать 12 слов" })).not.toBeInTheDocument();
   await user.click(screen.getByRole("menuitem", { name: "Скопировать номер" }));
   expect(await within(region).findByText("Номер скопирован")).toBeInTheDocument();
   expect(await navigator.clipboard.readText()).toBe(shownId(SAMPLE_IDS.made));
@@ -565,14 +569,14 @@ test("the ten minutes ran out while the words were written: back to the password
   const user = userEvent.setup();
   const region = await profile();
   await user.click(await within(region).findByRole("button", { name: "Ещё" }));
-  await user.click(await screen.findByRole("menuitem", { name: "12 слов" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Записать 12 слов" }));
   const dialog = await screen.findByRole("dialog");
   await user.type(within(dialog).getByLabelText("Пароль"), `${SAMPLE_PASSWORD}{Enter}`);
-  await user.click(await within(dialog).findByRole("button", { name: "Дальше" }));
+  await user.click(await within(dialog).findByRole("button", { name: "Записано" }));
   for (const n of [3, 7, 12])
     await user.type(within(dialog).getByLabelText(`Слово ${n}`), SAMPLE_WORDS[n - 1] ?? "");
   keyMock.refuse["words/check"] = { status: 403, code: "window" };
-  await user.click(within(dialog).getByRole("button", { name: "Готово" }));
+  await user.click(within(dialog).getByRole("button", { name: "Проверить" }));
   expect(await within(dialog).findByLabelText("Пароль")).toBeInTheDocument();
   expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
 });
