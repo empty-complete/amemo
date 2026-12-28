@@ -2251,7 +2251,10 @@ async function fakeVersions(page, ref, st) {
       // asked again with the choices: the result of those choices and its digest
       const body = route.request().postDataJSON() ?? {};
       const chosen = Array.isArray(body.choices) ? body.choices.length : 0;
-      return json(route, { ...preview(chosen), take_whole: V_CHANGES.slice(0, 1) });
+      const said = { ...preview(chosen), take_whole: V_CHANGES.slice(0, 1) };
+      // a typed text is joined over the revision it was begun at: «Черновики» knows the joining by it
+      if (body.base_revision) said.heads = { ...said.heads, mine: body.base_revision };
+      return json(route, said);
     },
   );
   await page.route(
@@ -4196,8 +4199,12 @@ const scenes = {
     await step.waitFor({ state: "detached" });
     await page.locator(".undo").getByText(t("versions.merge.kept"), { exact: true }).waitFor();
     await shot(page, "116-typed-join-left");
+    // the text «Отменить» took back would stand beside it under the same words
+    await page.evaluate(() => {
+      for (const key of Object.keys(localStorage))
+        if (key.startsWith("amemo.aside:")) localStorage.removeItem(key);
+    });
     await open(page, "/ui/drafts", 600);
-    // beside it lies the text «Отменить» took back
     const row = page.locator(".drafts .rowgrid__row").filter({ hasText: t("drafts.state.half") });
     await row.waitFor();
     await shot(page, "116-typed-join-draft", { row: await row.textContent() });

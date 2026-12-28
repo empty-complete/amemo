@@ -758,16 +758,19 @@ export default ({ base, t, open, shot, box, find, json, phone, versionRows, vers
       await page.keyboard.type("Рация слышна до опоры 11, дальше связи нет.");
       await page.keyboard.press("Escape");
       await page.locator(".title--edit").waitFor({ state: "detached" });
-      await page.evaluate((crystal) => {
+      // laid before the page starts: the one that is left writes its own state as it goes
+      await page.addInitScript((crystal) => {
         for (const key of Object.keys(localStorage)) {
           if (!key.startsWith("amemo.draft:new:")) continue;
           const { session, ...draft } = JSON.parse(localStorage.getItem(key));
-          const its = { ...session, crystal, state: "held" };
+          const { sent, silent, ...its } = { ...session, crystal, state: "held" };
           localStorage.setItem(key, JSON.stringify({ ...draft, session: its }));
         }
       }, team.crystal.id);
       await team.fake(page, { states: [{ state: "revoked" }] });
-      await open(page, "/ui/new?kind=note", 600);
+      // each new record has a draft of its own: the address without it begins another
+      const { searchParams } = new URL(page.url());
+      await open(page, `/ui/new?kind=note&draft=${searchParams.get("draft")}`, 600);
       const line = page.locator(".rec__meta .sessline");
       await line.getByText(t("session.lost"), { exact: true }).waitFor();
       const own = page.locator(".rec__done").filter({ hasText: t("session.own") });
