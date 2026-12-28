@@ -92,7 +92,8 @@ def count(conn: psycopg.Connection) -> int:
             if len(_walls) >= 50_000:
                 _walls.clear()
             known[rev] = _walls[rev] = wall is not None and wall.size <= LONGEST
-    return sum(1 for rev, atom, status, asked in rows if known[rev] and not (asked and _persons(conn, atom, status)))
+    return sum(1 for rev, atom, status, asked in rows
+               if known[rev] and not (asked and authorship.is_persons(conn, atom, status)))
 
 
 def waiting(conn: psycopg.Connection, most: int = MOST) -> list[Wall]:

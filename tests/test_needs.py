@@ -406,6 +406,8 @@ def test_the_offer_to_tidy_counts_the_same_walls_as_the_pass_and_can_be_refused_
     for name in ("Bridge", "Quay"):
         write(kb, {**body(name), "body": {"en": "It stands over the canal. " * 40}})
     write(kb, {**body("Deck"), "body": {"en": "It stands over the canal.\n\n" * 40}})
+    # a text of the person that is asked about already is not laid out on top of that, and not counted
+    question(kb, write(kb, {**body("Pier"), "body": {"en": "It stands over the canal. " * 40}}), "audit")
     monkeypatch.delenv("AMEMO_MAINTAIN_LINKER", raising=False)
     runs.set_executor(kb, "linker", "codex:gpt-5.5")
     runs.set_flags(kb, enabled=True)
