@@ -1,28 +1,34 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { i18n } from "../../app/i18n";
-import base from "../../mocks/fixtures/base.json";
 import session from "../../mocks/fixtures/session.json";
+import update from "../../mocks/fixtures/updates.json";
 import { chatHandlers } from "../../mocks/handlers-chat";
 import { resetUpdates } from "../../mocks/handlers-u";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { finishJob, followJob, openedJob, ownerKey } from "../chat/results";
 import { passRequest } from "../maintenance/api";
 import synthetic from "../maintenance/synthetic.json";
-import { useSettingsWindow } from "../settings/store";
+import { settingsWindow, useSettingsWindow } from "../settings/store";
+import type { Remote } from "../team/state";
+import { type ProviderUsage, pollEvery, untilReset, usagePolling } from "./limits";
 import { StatusBar } from "./StatusBar";
+import { type Entry, words } from "./troubleRows";
 import { UsageFigure } from "./UsageFigure";
-import { type ProviderUsage, pollEvery, untilReset, usagePolling } from "./usage";
 
 beforeEach(async () => {
   await i18n.changeLanguage("en");
-  server.use(...chatHandlers());
-  resetUpdates();
+  server.use(...chatHandlers(), crystals(null), maintenance(synthetic.idle));
+  resetUpdates({ latest: null, state: "idle" });
   usagePolling.set(true);
 });
 afterEach(async () => {
+  settingsWindow.close();
   passRequest.set(null);
+  resetUpdates();
+  vi.unstubAllGlobals();
   await i18n.changeLanguage("ru");
   localStorage.clear();
 });
@@ -41,7 +47,7 @@ async function bar(onChat = () => {}) {
   return { ...out, bar: await screen.findByRole("contentinfo") };
 }
 
-const remote = (over: Record<string, unknown>) => ({
+const remote = (over: Partial<Remote>): Remote => ({
   name: "team",
   url: "https://team.example",
   role: "member",
@@ -61,7 +67,7 @@ const remote = (over: Record<string, unknown>) => ({
   synced_at: null,
   ...over,
 });
-const crystals = (r: Record<string, unknown> | null) =>
+const crystals = (r: Partial<Remote> | null) =>
   http.get("/api/v1/crystals", () =>
     HttpResponse.json({
       crystals: [
@@ -77,278 +83,10 @@ const crystals = (r: Record<string, unknown> | null) =>
     }),
   );
 
-test("Catalyst shows its state and opens the panel; the model opens Catalyst settings", async () => {
-  const user = userEvent.setup();
-  const onChat = vi.fn();
-  const { bar: footer } = await bar(onChat);
-  const catalyst = await within(footer).findByRole("button", { name: /^Catalyst: Not connected/ });
-  expect(within(footer).getByRole("status")).toHaveTextContent("Not connected");
-  await user.click(catalyst);
-  expect(onChat).toHaveBeenCalledOnce();
-  expect(within(footer).queryByRole("button", { name: /^(Claude|OpenAI), / })).toBeNull();
-});
-
-test("not connected, the bar names the program the Catalyst is set to run", async () => {
-  server.use(
-    http.get("/api/v1/chat/agents", () =>
-      HttpResponse.json({
-        activity: { state: "disconnected", reason: null },
-        enabled: false,
-        paused: false,
-        independent_review: false,
-        agents: [
-          {
-            slot: "linker",
-            connected: false,
-            client: "claude-code",
-            model: "claude-opus-5-5",
-            source: "settings",
-            available: false,
-            reason: "agent_not_connected",
-          },
-        ],
-      }),
-    ),
-  );
-  const { bar: footer } = await bar();
-  await within(footer).findByRole("button", { name: /^Catalyst: Claude Code not connected/ });
-});
-
-test("a working Catalyst names its step; a failed read is an error", async () => {
-  server.use(
-    http.get("/api/v1/chat/agents", () =>
-      HttpResponse.json({
-        activity: { state: "organizing", reason: null },
-        enabled: true,
-        paused: false,
-        independent_review: false,
-        agents: [
-          {
-            slot: "linker",
-            connected: true,
-            client: "claude-code",
-            model: "claude-opus-5-5",
-            source: "keeper",
-            available: true,
-            reason: null,
-          },
-        ],
-      }),
-    ),
-  );
-  const user = userEvent.setup();
-  const { bar: footer } = await bar();
-  await within(footer).findByRole("button", { name: /^Catalyst: Organizing notes…/ });
-  const model = within(footer).getByRole("button", { name: /^Claude, claude-opus-5-5/ });
-  await user.click(model);
-  expect(screen.getByTestId("settings")).toHaveTextContent("keeper");
-});
-
-test("the agents read failing shows the error state", async () => {
-  server.use(
-    http.get("/api/v1/chat/agents", () =>
-      HttpResponse.json(
-        { type: "about:blank", title: "Internal Server Error", status: 500, code: "internal" },
-        { status: 500, headers: { "content-type": "application/problem+json" } },
-      ),
-    ),
-  );
-  const { bar: footer } = await bar();
-  await within(footer).findByRole("button", { name: /^Catalyst: Error/ });
-});
-
-test("usage per provider: mark, bar, percent and time to reset; refresh reads again", async () => {
-  let refreshed = 0;
-  server.use(
-    http.get("/api/v1/chat/usage", ({ request }) => {
-      if (new URL(request.url).searchParams.get("refresh") === "true") refreshed++;
-      return undefined;
-    }),
-  );
-  const user = userEvent.setup();
-  const { bar: footer } = await bar();
-  expect(await within(footer).findByText("Used")).toBeInTheDocument();
-  const claude = within(footer).getByRole("button", { name: /Claude limit usage/ });
-  expect(claude).toHaveTextContent("2% 3h 30m · 33% 6d · 33% Fable");
-  expect(claude).toHaveAccessibleName(
-    "2% 3h 30m · 33% 6d · 33% Fable: Claude limit usage. Session: 2% used, resets in 3h 30m. Week: 33% used, resets in 6d. Week, Fable: 33% used, resets in 6d",
-  );
-  expect(within(footer).getByRole("button", { name: /OpenAI limit usage/ })).toHaveTextContent("44% 4d 13h");
-  await user.click(within(footer).getByRole("button", { name: "Refresh limit usage" }));
-  await waitFor(() => expect(refreshed).toBe(1));
-});
-
-test("a silent client does not hide the figures of the other and is asked again soon", async () => {
-  const claude: ProviderUsage = {
-    provider: "claude",
-    name: "Claude",
-    client: "claude-code",
-    state: "ok",
-    windows: [{ kind: "week", percent: 33, resets_at: null, minutes: 10080, scope: null }],
-    read_at: null,
-  };
-  const codex: ProviderUsage = {
-    provider: "openai",
-    name: "OpenAI",
-    client: "codex",
-    state: "reading",
-    windows: [],
-    read_at: null,
-  };
-  server.use(http.get("/api/v1/chat/usage", () => HttpResponse.json({ providers: [claude, codex] })));
-  const { bar: footer } = await bar();
-  expect(await within(footer).findByRole("button", { name: /Claude limit usage/ })).toHaveTextContent("33%");
-  expect(within(footer).queryByRole("button", { name: /OpenAI limit usage/ })).toBeNull();
-  expect(pollEvery([claude, codex])).toBe(3_000);
-  expect(pollEvery([claude, { ...codex, state: "ok" }])).toBe(300_000);
-});
-
-test("usage is hidden when nothing is known or reading is off", async () => {
-  server.use(
-    http.get("/api/v1/chat/usage", () =>
-      HttpResponse.json({
-        providers: [
-          {
-            provider: "opencode",
-            name: "OpenCode",
-            client: "opencode",
-            state: "unsupported",
-            windows: [],
-            read_at: null,
-          },
-        ],
-      }),
-    ),
-  );
-  const { bar: footer } = await bar();
-  await within(footer).findByRole("button", { name: /^Catalyst/ });
-  await waitFor(() => expect(within(footer).queryByText("Used")).toBeNull());
-  expect(within(footer).queryByRole("button", { name: "Refresh limit usage" })).toBeNull();
-});
-
-test("reading off asks nothing", async () => {
-  let asked = 0;
-  server.use(
-    http.get("/api/v1/chat/usage", () => {
-      asked++;
-      return undefined;
-    }),
-  );
-  usagePolling.set(false);
-  const { bar: footer } = await bar();
-  await within(footer).findByRole("button", { name: /^Catalyst/ });
-  expect(within(footer).queryByText("Used")).toBeNull();
-  expect(asked).toBe(0);
-});
-
-test("records waiting for review: the count opens the review queue", async () => {
-  server.use(http.get("/api/v1/base", () => HttpResponse.json({ ...base, review_open: 3 })));
-  const user = userEvent.setup();
-  const { bar: footer, router } = await bar();
-  const review = await within(footer).findByRole("button", { name: "Waiting for review: 3" });
-  expect(review).toHaveTextContent("3");
-  await user.click(review);
-  await waitFor(() => expect(router.state.location.pathname).toBe("/review"));
-});
-
-test("a pending update opens the update section; a failed one says so", async () => {
-  resetUpdates({ state: "available", latest: { version: "0.2.0", url: null } });
-  const user = userEvent.setup();
-  const { bar: footer } = await bar();
-  const update = await within(footer).findByRole("button", {
-    name: "Update 0.2.0 available",
-  });
-  await user.click(update);
-  expect(screen.getByTestId("settings")).toHaveTextContent("updates");
-});
-
-test("a failed update says so", async () => {
-  resetUpdates({ state: "failed", latest: null });
-  const { bar: footer } = await bar();
-  await within(footer).findByRole("button", { name: "The update did not install" });
-});
-
-test.each([
-  [{ state: "in_sync" }, "“Meteo”: in sync", false],
-  [{ state: "in_sync", unsent: 4 }, "“Meteo”: 4 not sent", false],
-  [{ state: "in_sync", diverged: 2 }, "“Meteo”: 2 diverged", true],
-  [{ state: "partial" }, "“Meteo”: received in part", true],
-  [{ state: "offline" }, "“Meteo”: no connection to the server", true],
-  [{ state: "offline", unsent: 3 }, "“Meteo”: no connection to the server, 3 not sent", true],
-  [{ state: "partial", unsent: 2 }, "“Meteo”: received in part, 2 not sent", true],
-  [{ state: "revoked" }, "“Meteo”: access revoked", true],
-  [{ state: "history_changed" }, "“Meteo”: exchange stopped", true],
-  // one state with the crystal list (linkState): no check mark before the first exchange or with held records
-  [{ state: null }, "“Meteo”: waiting for the first exchange", false],
-  [{ state: "in_sync", parked: 2 }, "“Meteo”: received in part", true],
-  [{ state: "in_sync", busy: true }, "“Meteo”: exchanging", false],
-])("a team crystal %o reads «%s»", async (r, words, attention) => {
-  server.use(crystals(r));
-  const user = userEvent.setup();
-  const { bar: footer } = await bar();
-  const item = await within(footer).findByRole("button", { name: words });
-  expect(item.hasAttribute("data-attention")).toBe(attention);
-  await user.click(item);
-  expect(screen.getByTestId("settings")).toHaveTextContent("storage");
-});
-
-test("a personal crystal shows no exchange", async () => {
-  server.use(crystals(null));
-  const { bar: footer } = await bar();
-  await within(footer).findByRole("button", { name: /^Catalyst/ });
-  await waitFor(() => expect(within(footer).queryByRole("button", { name: /Meteo/ })).toBeNull());
-});
-
-test("a migration in progress shows its progress", async () => {
-  localStorage.setItem(
-    "amemo.migration",
-    JSON.stringify({ id: "0193b000-0000-7000-8000-0000000000f1", picked: { source: "obsidian" } }),
-  );
-  server.use(
-    http.get("/api/v1/migrations/:id", ({ params }) =>
-      HttpResponse.json({
-        id: params.id,
-        source: "obsidian",
-        state: "running",
-        crystal: { id: "0193b000-0000-7000-8000-0000000000c2", name: "Vault" },
-        progress: { phase: "notes", done: 30, total: 120 },
-        started_at: "2026-12-14T10:00:00Z",
-      }),
-    ),
-  );
-  const { bar: footer } = await bar();
-  const item = await within(footer).findByRole("button", {
-    name: "25%: moving into “Vault”, 30 of 120",
-  });
-  expect(item).toHaveTextContent("25%");
-});
-
-test("a person who is not the owner gets no status bar", async () => {
-  server.use(http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: false })));
-  await renderWithApp(<StatusBar onChat={() => {}} />);
-  await waitFor(() => expect(screen.queryByRole("contentinfo")).toBeNull());
-});
-
-test("the account row figure: bar, used share of the fullest window and its reset", async () => {
-  await renderWithApp(<UsageFigure provider="openai" />);
-  expect(await screen.findByText("44% used")).toBeInTheDocument();
-  expect(screen.getByText("resets in 4d 13h")).toBeInTheDocument();
-});
-
-test("time to reset is short and empty once passed", () => {
-  const t = i18n.getFixedT("en");
-  const now = Date.parse("2026-12-14T00:00:00Z");
-  expect(untilReset(t, "2026-12-14T00:12:00Z", now)).toBe("12m");
-  expect(untilReset(t, "2026-12-14T03:00:00Z", now)).toBe("3h");
-  expect(untilReset(t, "2026-12-16T05:00:00Z", now)).toBe("2d 5h");
-  expect(untilReset(t, "2026-12-13T00:00:00Z", now)).toBe("");
-  expect(untilReset(t, null, now)).toBe("");
-});
-
-const keeper = (state: string) =>
+const keeper = (state: string, reason: string | null = null) =>
   http.get("/api/v1/chat/agents", () =>
     HttpResponse.json({
-      activity: { state, reason: null },
+      activity: { state, reason },
       enabled: true,
       paused: false,
       independent_review: false,
@@ -373,27 +111,6 @@ test("a requested pass shows at once, before the service starts it", async () =>
   passRequest.set(Date.now());
   const { bar: footer } = await bar();
   await within(footer).findByRole("button", { name: /^Catalyst: Pass requested/ });
-});
-
-test("a running pass names its step until it ends", async () => {
-  const running = structuredClone(synthetic.running);
-  running.runs = running.runs.map((r, i) => ({ ...r, state: i === 0 ? "running" : "done", role: "linker" }));
-  server.use(keeper("organizing"), maintenance(running));
-  const { bar: footer } = await bar();
-  await within(footer).findByRole("button", { name: /^Catalyst: Finding links/ });
-});
-
-test("a reviewer run is named as checking links; a running pass clears the request", async () => {
-  const running = structuredClone(synthetic.running);
-  running.runs = running.runs.map((r, i) => ({
-    ...r,
-    state: i === 0 ? "running" : "done",
-    role: "reviewer",
-  }));
-  server.use(keeper("idle"), maintenance(running));
-  passRequest.set(Date.now());
-  const { bar: footer } = await bar();
-  await within(footer).findByRole("button", { name: /^Catalyst: Checking links/ });
 });
 
 test("a verifier run says it checks records against sources, with its batch progress", async () => {
@@ -422,112 +139,25 @@ test("a verifier run says it checks records against sources, with its batch prog
   );
   const { bar: footer } = await bar();
   const item = await within(footer).findByRole("button", {
-    name: /^Catalyst: Checking records against sources · 7 of 25/,
+    name: /^Catalyst: Comparing records, 7 of 25/,
   });
   expect(item.textContent).not.toContain("statusbar.");
 });
 
-test("cloud access on: a cloud icon that opens Connections; off — no icon", async () => {
-  const cloud = {
-    enabled: true,
-    state: "on",
-    address: "https://amemo.tail0.ts.net",
-    connector_url: "https://amemo.tail0.ts.net/mcp",
-    action_url: null,
-    detail: null,
-    grants: 0,
-    window_until: null,
-    one_button: true,
-    own_address: false,
-  };
-  server.use(
-    http.get("/api/v1/session", () => HttpResponse.json({ ...session, local: true })),
-    http.get("/api/v1/cloud-access", () => HttpResponse.json(cloud)),
-  );
-  const { bar: footer } = await bar();
-  const icon = await within(footer).findByRole("button", {
-    name: "Cloud chats can reach amemo",
-  });
-  // stays on narrow windows too (the narrow rule hides only items without data-attention); no warning tone
-  expect(icon).toHaveAttribute("data-attention");
-  expect(icon).not.toHaveAttribute("data-tone");
-  await userEvent.setup().click(icon);
-  await waitFor(() => expect(screen.getByTestId("settings")).toHaveTextContent("connections/cloud"));
+test("time to reset is short and empty once passed", () => {
+  const t = i18n.getFixedT("en");
+  const now = Date.parse("2026-12-14T00:00:00Z");
+  expect(untilReset(t, "2026-12-14T00:12:00Z", now)).toBe("12m");
+  expect(untilReset(t, "2026-12-14T03:00:00Z", now)).toBe("3h");
+  expect(untilReset(t, "2026-12-16T05:00:00Z", now)).toBe("2d 5h");
+  expect(untilReset(t, "2026-12-13T00:00:00Z", now)).toBe("");
+  expect(untilReset(t, null, now)).toBe("");
 });
 
-test("cloud access on but not ready: the same icon with a visible tone; a dead address — the danger tone", async () => {
-  const cloud = {
-    enabled: true,
-    state: "needs_sign_in",
-    address: null,
-    connector_url: null,
-    action_url: "https://login.tailscale.com/a/x",
-    detail: null,
-    grants: 0,
-    window_until: null,
-    one_button: true,
-    own_address: false,
-  };
-  let body: Record<string, unknown> = cloud;
-  server.use(
-    http.get("/api/v1/session", () => HttpResponse.json({ ...session, local: true })),
-    http.get("/api/v1/cloud-access", () => HttpResponse.json(body)),
-  );
-  const { bar: footer } = await bar();
-  const wait = await within(footer).findByRole("button", { name: /cloud chats/i });
-  expect(wait).toHaveAttribute("data-attention");
-  expect(wait).toHaveAttribute("data-tone", "accent");
-  body = { ...cloud, state: "error", action_url: null, detail: "the public address stopped working" };
-  await waitFor(
-    () =>
-      expect(within(footer).getByRole("button", { name: /cloud chats/i })).toHaveAttribute(
-        "data-tone",
-        "danger",
-      ),
-    { timeout: 7000 },
-  );
-}, 10_000);
-
-test("cloud access on: the icon keeps following the service, so a lost address turns it to the danger tone", async () => {
-  const on = {
-    enabled: true,
-    state: "on",
-    address: "https://amemo.tail0.ts.net",
-    connector_url: "https://amemo.tail0.ts.net/mcp",
-    action_url: null,
-    detail: null,
-    grants: 0,
-    window_until: null,
-    one_button: true,
-    own_address: false,
-  };
-  let body: Record<string, unknown> = on;
-  server.use(
-    http.get("/api/v1/session", () => HttpResponse.json({ ...session, local: true })),
-    http.get("/api/v1/cloud-access", () => HttpResponse.json(body)),
-  );
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  try {
-    const { bar: footer } = await bar();
-    const icon = await within(footer).findByRole("button", { name: /cloud chats/i });
-    expect(icon).not.toHaveAttribute("data-tone");
-    body = { ...on, state: "error", detail: "the public address stopped working: amemo is trying again" };
-    await vi.advanceTimersByTimeAsync(31_000);
-    await waitFor(() =>
-      expect(within(footer).getByRole("button", { name: /cloud chats/i })).toHaveAttribute(
-        "data-tone",
-        "danger",
-      ),
-    );
-  } finally {
-    vi.useRealTimers();
-  }
-}, 10_000);
-
-test("cloud access off: no cloud icon", async () => {
-  await bar();
-  await new Promise((r) => setTimeout(r, 50));
-  expect(screen.queryByRole("button", { name: /cloud chats/i })).toBeNull();
+test("a person who is not the owner gets no status bar", async () => {
+  server.use(http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: false })));
+  await renderWithApp(<StatusBar onChat={() => {}} />);
+  await waitFor(() => expect(screen.queryByRole("contentinfo")).toBeNull());
 });
 
 test("a session that cannot be read keeps the bar and is not asked in a circle", async () => {
@@ -540,8 +170,534 @@ test("a session that cannot be read keeps the bar and is not asked in a circle",
   );
   const { bar: footer } = await bar();
   const before = asked;
-  await new Promise((resolve) => setTimeout(resolve, 1500));
+  await within(footer).findByRole("button", { name: /amemo is not answering/ });
   expect(footer).toBeInTheDocument();
   // the bar asks once more when it appears; the old one left and came back with two questions a second
   expect(asked - before).toBeLessThanOrEqual(1);
+});
+
+test("healthy exchange, empty limits and review counts leave only the figure", async () => {
+  usagePolling.set(false);
+  let asked = false;
+  server.use(
+    keeper("idle"),
+    crystals({ state: "in_sync" }),
+    http.get("/api/v1/chat/usage", () => {
+      asked = true;
+      return HttpResponse.json({ providers: [] });
+    }),
+  );
+  const user = userEvent.setup();
+  const onChat = vi.fn();
+  const { bar: footer, client } = await bar(onChat);
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  const figure = within(footer).getByRole("button", { name: "Catalyst" });
+  expect(within(footer).getAllByRole("button")).toEqual([figure]);
+  expect(figure.textContent).toBe("");
+  expect(asked).toBe(false);
+  await user.click(figure);
+  const win = await screen.findByRole("dialog", { name: "Catalyst" });
+  expect(onChat).not.toHaveBeenCalled();
+  expect(screen.getByTestId("settings")).toBeEmptyDOMElement();
+  await user.click(within(win).getByRole("button", { name: "Ask" }));
+  expect(onChat).toHaveBeenCalledOnce();
+});
+
+test("the last thing Catalyst did can belong to the smaller group", async () => {
+  const user = userEvent.setup();
+  const row = (hour: number) => ({
+    at: `2026-12-01T${hour}:00:00Z`,
+    key: String(hour),
+    refs: [],
+    quote: null,
+    rel: null,
+    before: null,
+    after: null,
+  });
+  const groups = [
+    { group: "linked", n: 2, rows: [row(13), row(12)] },
+    { group: "typos", n: 1, rows: [row(14)] },
+  ];
+  server.use(
+    keeper("idle"),
+    http.get("/api/v1/catalyst/done", () => HttpResponse.json({ days: [{ day: "2026-12-01", groups }] })),
+  );
+  const { bar: footer } = await bar();
+  await user.click(await within(footer).findByRole("button", { name: "Catalyst" }));
+  await within(await screen.findByRole("dialog")).findByText(/corrected 1 typo/);
+});
+
+test("a refused pass cannot take the place of a finished pass", async () => {
+  const user = userEvent.setup();
+  server.use(keeper("idle"), http.get("/api/v1/catalyst/done", () => HttpResponse.json({ days: [] })));
+  const { bar: footer, client } = await bar();
+  await user.click(await within(footer).findByRole("button", { name: "Catalyst" }));
+  const win = within(await screen.findByRole("dialog"));
+  await win.findByText(/pass finished/);
+  const setResult = (result: string) => {
+    act(() => {
+      client.setQueryData(["maintenance"], {
+        ...synthetic.idle,
+        last_run: { ...synthetic.idle.last_run, result },
+      });
+    });
+  };
+  setResult("refused");
+  await waitFor(() => expect(win.queryByText(/pass finished/)).toBeNull());
+  setResult("partial");
+  await win.findByText(/pass finished/);
+});
+
+test("the figure opens a window first, even when the agent is not connected", async () => {
+  const user = userEvent.setup();
+  const { bar: footer } = await bar();
+  const button = await within(footer).findByRole("button", { name: "Catalyst: Not connected" });
+  expect(button).toHaveTextContent("Not connected");
+  await user.click(button);
+  expect(screen.getByTestId("settings")).toBeEmptyDOMElement();
+  await user.click(await screen.findByRole("button", { name: "Connect" }));
+  expect(screen.getByTestId("settings")).toHaveTextContent("keeper");
+});
+
+test("the sign-in window can be opened a second time without waiting for a poll", async () => {
+  const user = userEvent.setup();
+  let asked = 0;
+  let refreshed = 0;
+  let signedIn = false;
+  server.use(
+    keeper("offline", "auth_required"),
+    http.get("/api/v1/chat/providers", ({ request }) => {
+      if (new URL(request.url).searchParams.has("refresh")) refreshed++;
+      return HttpResponse.json({
+        providers: [
+          {
+            id: "claude",
+            name: "Claude",
+            client: "claude-code",
+            installed: true,
+            account: { state: signedIn ? "signed_in" : "signed_out", label: null },
+            accounts: [{ id: "system", kind: "system", label: null, hint: null, active: true }],
+            api_keys: true,
+            login: "claude /login",
+          },
+        ],
+      });
+    }),
+    http.post("/api/v1/chat/providers/claude/login", () => {
+      asked++;
+      return HttpResponse.json({ opened: asked === 1, command: "claude /login" });
+    }),
+  );
+  const { bar: footer } = await bar();
+  await user.click(await within(footer).findByText("Sign-in needed"));
+  const win = within(await screen.findByRole("dialog"));
+  const button = win.getByRole("button", { name: "Sign in" });
+  await user.click(button);
+  await win.findByText("Finish signing in in the open window");
+  await user.click(button);
+  const code = await win.findByText("claude /login", { selector: "code" });
+  expect(code.parentElement).toHaveTextContent("Run in a terminal: claude /login");
+  expect(asked).toBe(2);
+  await waitFor(() => expect(refreshed).toBe(2));
+  signedIn = true;
+  fireEvent.focus(window);
+  await win.findByRole("button", { name: "Try again" });
+  expect(refreshed).toBe(3);
+  expect(win.queryByRole("button", { name: "Sign in" })).toBeNull();
+  expect(win.queryByText("claude /login")).toBeNull();
+});
+
+test("a signed-in provider lets the person retry a question that failed before sign-in", async () => {
+  const user = userEvent.setup();
+  const onChat = vi.fn();
+  server.use(keeper("error", "auth_required"));
+  const { bar: footer } = await bar(onChat);
+  await user.click(await within(footer).findByText("Sign-in needed"));
+  const win = within(await screen.findByRole("dialog"));
+  const retry = await win.findByRole("button", { name: "Try again" });
+  expect(win.queryByRole("button", { name: "Sign in" })).toBeNull();
+  expect(win.getByText("Did not work out")).toBeVisible();
+  await user.click(retry);
+  expect(onChat).toHaveBeenCalledOnce();
+});
+
+test("pause stops the pass and Run resumes it, without closing the window", async () => {
+  const user = userEvent.setup();
+  const calls: unknown[] = [];
+  server.use(
+    keeper("idle"),
+    maintenance(synthetic.running),
+    http.put("/api/v1/maintenance", async ({ request }) => {
+      const body = (await request.json()) as { paused: boolean };
+      calls.push(body);
+      return HttpResponse.json(body.paused ? synthetic.paused : synthetic.idle);
+    }),
+    http.post("/api/v1/maintenance/stop", () => {
+      calls.push("stop");
+      return HttpResponse.json(synthetic.paused);
+    }),
+    http.post("/api/v1/maintenance/run", () => {
+      calls.push("run");
+      return HttpResponse.json(synthetic.running, { status: 202 });
+    }),
+  );
+  const { bar: footer } = await bar();
+  await user.click(await within(footer).findByRole("button", { name: /^Catalyst: Finding links/ }));
+  const win = within(await screen.findByRole("dialog"));
+  await user.click(win.getByRole("button", { name: "Pause" }));
+  await win.findByText("Paused");
+  await waitFor(() => expect(calls).toEqual([{ paused: true }, "stop"]));
+  expect(footer.querySelector(".cr")).toHaveAttribute("data-state", "sleeping");
+  const run = await win.findByRole("button", { name: "Run" });
+  await waitFor(() => expect(run).toBeEnabled());
+  await user.click(run);
+  await win.findByRole("button", { name: "Pause" });
+  expect(calls).toEqual([{ paused: true }, "stop", { paused: false }, "run"]);
+});
+
+test("a ready conversation survives a pause, the dot goes out on sight", async () => {
+  const job = { thread: "thread", id: "read" };
+  followJob(ownerKey(session.base, session.agent), job, "Estimate");
+  finishJob(job.id, "partial");
+  server.use(keeper("idle"), maintenance(synthetic.paused));
+  const user = userEvent.setup();
+  const { bar: footer } = await bar();
+  try {
+    const figure = await within(footer).findByRole("button", { name: /Ready: “Estimate”/ });
+    expect(figure.querySelector("[data-dot=ready]")).toBeInTheDocument();
+    followJob(ownerKey(session.base, session.agent), job, "Estimate");
+    act(() => finishJob(job.id, "completed"));
+    await user.click(figure);
+    await screen.findByRole("button", { name: "Open" });
+    expect(figure.querySelector("[data-dot]")).toBeNull();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(figure).toHaveFocus());
+    expect(figure).toHaveAccessibleName(/Estimate/);
+    act(() => openedJob(job.id));
+    await waitFor(() => expect(figure).toHaveAccessibleName("Catalyst: Paused"));
+  } finally {
+    act(() => openedJob(job.id));
+  }
+});
+
+const provider = (percent: number): ProviderUsage => ({
+  provider: "claude",
+  name: "Claude",
+  client: "claude-code",
+  state: "ok",
+  windows: [{ kind: "week", percent, resets_at: null, minutes: 10080, scope: null }],
+  read_at: "2026-12-01T14:05:00Z",
+});
+
+test("one limits button, one fullest window and model, pale figures after a failed refresh", async () => {
+  const user = userEvent.setup();
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  server.use(
+    keeper("idle"),
+    http.get("/api/v1/chat/usage", async ({ request }) => {
+      if (!new URL(request.url).searchParams.has("refresh")) return;
+      await held;
+      return HttpResponse.error();
+    }),
+  );
+  const { bar: footer } = await bar();
+  const limits = await within(footer).findByRole("button", { name: /^Limits\. Claude:.*OpenAI:/ });
+  expect(limits).toHaveTextContent(/33 %.*6d.*33 % Fable.*44 %/);
+  expect(limits).not.toHaveTextContent("2 %");
+  expect(limits).toHaveAccessibleName(/5\s+hours: 2\s+% used, resets in 3h 30m/);
+  await user.click(limits);
+  const win = within(await screen.findByRole("dialog", { name: "Limits" }));
+  expect(screen.getByTestId("settings")).toBeEmptyDOMElement();
+  const refresh = win.getByRole("button", { name: "Refresh" });
+  await user.click(refresh);
+  try {
+    expect(refresh).toHaveAttribute("data-busy");
+    expect(win.getAllByText(/resets in/)).not.toHaveLength(0);
+  } finally {
+    release();
+  }
+  await waitFor(() => expect(win.getAllByText(/No answer, read at/)).toHaveLength(2));
+  expect(refresh).not.toHaveAttribute("data-busy");
+  expect(win.queryByText(/resets in/)).toBeNull();
+  expect(refresh).toHaveFocus();
+  expect(limits.querySelectorAll("[data-stale]")).toHaveLength(2);
+  await user.click(win.getByRole("button", { name: "Usage" }));
+  expect(screen.getByTestId("settings")).toHaveTextContent("keeper/usage");
+});
+
+test.each([89, 90])("the meter, account and figure use the same threshold at %s", async (n) => {
+  const silent: ProviderUsage = {
+    ...provider(0),
+    provider: "openai",
+    name: "OpenAI",
+    state: "reading",
+    windows: [],
+  };
+  const providers = [provider(n), silent];
+  expect(pollEvery(providers)).toBe(3_000);
+  expect(pollEvery([provider(n)])).toBe(300_000);
+  server.use(keeper("idle"), http.get("/api/v1/chat/usage", () => HttpResponse.json({ providers })));
+  const user = userEvent.setup();
+  await renderWithApp(
+    <>
+      <StatusBar onChat={() => {}} />
+      <UsageFigure provider="claude" />
+    </>,
+  );
+  await screen.findByText(`${n} % used`);
+  const limits = await screen.findByRole("button", { name: /^Limits/ });
+  expect(limits).not.toHaveAccessibleName(/OpenAI/);
+  const meters = () => document.querySelectorAll(".sbar__meter[data-high]");
+  await waitFor(() => expect(meters()).toHaveLength(n === 90 ? 2 : 0));
+  const figure = await screen.findByRole("button", { name: /^Catalyst/ });
+  await waitFor(() => expect(!!figure.querySelector("[data-dot=high]")).toBe(n === 90));
+  await user.click(figure);
+  const run = await screen.findByRole("button", { name: "Run" });
+  if (n === 90) expect(run).toBeDisabled();
+  else expect(run).toBeEnabled();
+});
+
+test("one window at a time, closed by Escape, its item and an outside press", async () => {
+  const user = userEvent.setup();
+  const { bar: footer } = await bar();
+  const limits = await within(footer).findByRole("button", { name: /^Limits/ });
+  await user.click(limits);
+  await screen.findByRole("dialog", { name: "Limits" });
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(limits).toHaveFocus());
+  await user.click(limits);
+  await screen.findByRole("dialog", { name: "Limits" });
+  await user.click(limits);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await user.click(limits);
+  await user.click(within(footer).getByRole("button", { name: /^Catalyst/ }));
+  await screen.findByRole("dialog", { name: "Catalyst" });
+  await waitFor(() => expect(screen.getAllByRole("dialog")).toHaveLength(1));
+  await user.click(document.body);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+test.each([
+  [1, "только чтение", "read only", "warn", "shield", null],
+  [2, "обмен остановлен", "exchange stopped", "warn", "warn", "Try again"],
+  [3, "Обновление не установилось", "Update failed", "warn", "warn", "Try again"],
+  [4, "нет связи, не отправлено 12", "no connection, 12 not sent", "warn", "cloudOff", "Try again"],
+  [5, "Приложения не видят amemo", "Apps cannot see amemo", "warn", "cloud", "Check"],
+  [6, "получено не всё", "not all received", "warn", "warn", "Try again"],
+  [7, "нет связи", "no connection", "muted", "cloudOff", "Try again"],
+  [8, "Перенос 43 %", "Moving 43 %", "ink-2", "upload", null],
+  [9, "Обновить до 0.1.0a21", "Update to 0.1.0a21", "ink", "download", "Update"],
+] as const)("trouble %s in both languages", (order, ru, en, tone, icon, deed) => {
+  const entry: Entry = { order, id: "sample", version: "0.1.0a21" };
+  if ([1, 2, 4, 6, 7].includes(order))
+    entry.crystal = { name: "Build", remote: remote({ unsent: 12 }) } as Entry["crystal"];
+  if (order === 8)
+    entry.moving = {
+      progress: { done: 516, total: 1200 },
+      crystal: { name: "Build" },
+    } as Entry["moving"];
+  const row = words(i18n.getFixedT("en"), entry, "en", false);
+  expect(row).toMatchObject({ tone, icon, deed });
+  expect(row.label).toContain(en);
+  expect(words(i18n.getFixedT("ru"), entry, "ru", true).label).toContain(ru);
+  if (order === 8) expect(row.head).toBe("Moving: Build");
+});
+
+test("one trouble per crystal, heaviest first, one More and no automatic navigation", async () => {
+  const user = userEvent.setup();
+  resetUpdates({ state: "failed" });
+  server.use(crystals({ state: "revoked", unsent: 12, lost: 1 }));
+  const { bar: footer } = await bar();
+  const first = await within(footer).findByRole("button", { name: "Meteo: read only · 1 more" });
+  await user.click(first);
+  const win = within(await screen.findByRole("dialog", { name: "Meteo: read only" }));
+  expect(screen.getByTestId("settings")).toBeEmptyDOMElement();
+  const heads = win.getAllByRole("heading").map((h) => h.textContent);
+  expect(heads).toEqual(["Meteo: read only", "Update failed"]);
+  expect(win.getAllByRole("button", { name: "Try again" })).toHaveLength(1);
+  await user.click(win.getByRole("button", { name: "More" }));
+  expect(screen.getByTestId("settings")).toHaveTextContent("storage");
+});
+
+test.each([{ rejected: 1 }, { diverged: 1 }, { unsent: 2, rejected: 1 }])(
+  "a single record issue does not stop exchange: %o",
+  async (issue) => {
+    server.use(crystals({ state: "in_sync", ...issue }));
+    const { bar: footer, client } = await bar();
+    await waitFor(() => expect(client.getQueryData(["crystals"])).toBeDefined());
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(footer.querySelector(".sbar__trouble")).toBeNull();
+  },
+);
+
+test("a connection must stay down for twenty seconds", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    server.use(crystals({ state: "offline", unsent: 3 }));
+    const { bar: footer, client } = await bar();
+    await waitFor(() => expect(client.getQueryData(["crystals"])).toBeDefined());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(18_000);
+    });
+    expect(footer.querySelector(".sbar__trouble")).toBeNull();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_100);
+    });
+    await within(footer).findByRole("button", { name: "Meteo: no connection, 3 not sent" });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("Check answers in place, keeps focus after failure and hands it to Catalyst after success", async () => {
+  const user = userEvent.setup();
+  const cloud = {
+    enabled: true,
+    state: "error",
+    address: "https://amemo.tail0.ts.net",
+    connector_url: "https://amemo.tail0.ts.net/mcp",
+    action_url: null,
+    detail: null,
+    grants: 0,
+    window_until: null,
+    one_button: true,
+    own_address: false,
+  };
+  let attempts = 0;
+  server.use(
+    http.get("/api/v1/session", () => HttpResponse.json({ ...session, local: true })),
+    http.get("/api/v1/cloud-access", () => HttpResponse.json(cloud)),
+    http.post("/api/v1/cloud-access/check", () => {
+      if (++attempts === 2) cloud.state = "on";
+      return HttpResponse.json(cloud);
+    }),
+  );
+  const { bar: footer } = await bar();
+  const item = await within(footer).findByRole("button", { name: "Apps cannot see amemo" });
+  await user.click(item);
+  const check = await screen.findByRole("button", { name: "Check" });
+  await user.click(check);
+  await screen.findByText("It did not work again");
+  expect(check).toHaveFocus();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(item).toHaveFocus());
+  await user.click(item);
+  const retry = await screen.findByRole("button", { name: "Check" });
+  expect(screen.queryByRole("alert")).toBeNull();
+  await user.click(retry);
+  await screen.findByRole("button", { name: "Done" });
+  expect(retry).toHaveFocus();
+  await waitFor(() => expect(item).not.toBeInTheDocument(), { timeout: 2500 });
+  expect(footer.querySelector(".sbar__catalyst")).toHaveFocus();
+});
+
+test("a failed retry expires with the trouble even when the window stays open", async () => {
+  const user = userEvent.setup();
+  resetUpdates({ state: "failed" });
+  server.use(
+    crystals({ state: "revoked" }),
+    http.post("/api/v1/updates/install", () => HttpResponse.error()),
+  );
+  const { bar: footer, client } = await bar();
+  await user.click(await within(footer).findByRole("button", { name: "Meteo: read only · 1 more" }));
+  const win = within(await screen.findByRole("dialog"));
+  const fail = async () => {
+    await user.click(win.getByRole("button", { name: "Try again" }));
+    await win.findByRole("alert");
+  };
+  const change = (state: string) => {
+    act(() => {
+      client.setQueryData(["updates"], { ...update, state });
+    });
+  };
+  await fail();
+  change("idle");
+  await waitFor(() => expect(win.queryByText("Update failed")).toBeNull());
+  change("failed");
+  await win.findByText("Update failed");
+  expect(win.queryByRole("alert")).toBeNull();
+  await fail();
+  change("available");
+  await win.findByText("Update to 0.1.0a2");
+  expect(win.queryByRole("alert")).toBeNull();
+});
+
+test("the browser waits for the install result before saying Done", async () => {
+  const user = userEvent.setup();
+  resetUpdates();
+  const { bar: footer, client } = await bar();
+  await user.click(await within(footer).findByRole("button", { name: "Update to 0.1.0a2" }));
+  const win = within(await screen.findByRole("dialog"));
+  const button = win.getByRole("button", { name: "Update" });
+  await user.click(button);
+  await waitFor(() => expect(client.getQueryData(["updates"])).toMatchObject({ state: "installing" }));
+  expect(button).toHaveAttribute("data-busy");
+  expect(button).toHaveTextContent("Update");
+  await win.findByRole("button", { name: "Done" }, { timeout: 4_000 });
+  expect(button).not.toHaveAttribute("data-busy");
+  expect(button).toHaveFocus();
+});
+
+test("an install postponed by the service gives the reason and keeps Update available", async () => {
+  const user = userEvent.setup();
+  const message = "Update to 0.1.0a2 postponed: PyPI is unavailable";
+  resetUpdates();
+  server.use(
+    http.post("/api/v1/updates/install", () => {
+      resetUpdates({ state: "available", message });
+      return HttpResponse.json({ ...update, state: "installing" }, { status: 202 });
+    }),
+  );
+  const { bar: footer, client } = await bar();
+  await user.click(await within(footer).findByRole("button", { name: "Update to 0.1.0a2" }));
+  const win = within(await screen.findByRole("dialog"));
+  const button = win.getByRole("button", { name: "Update" });
+  await user.click(button);
+  await waitFor(() => expect(client.getQueryData(["updates"])).toMatchObject({ state: "installing" }));
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ["updates"] });
+  });
+  const alert = await win.findByRole("alert");
+  expect(alert).toHaveTextContent("It did not work again");
+  expect(alert).toHaveTextContent(message);
+  expect(button).toHaveFocus();
+  expect(button).not.toHaveAttribute("data-busy");
+  expect(win.queryByRole("button", { name: "Done" })).toBeNull();
+});
+
+test("the app updates only from the action in the window and shows a refusal there", async () => {
+  const user = userEvent.setup();
+  const invoke = vi.fn().mockResolvedValue(null);
+  vi.stubGlobal("__TAURI__", { core: { invoke } });
+  resetUpdates({ install: "source", auto_locked: true });
+  const { bar: footer } = await bar();
+  await user.click(await within(footer).findByRole("button", { name: "Update to 0.1.0a2" }));
+  expect(invoke).not.toHaveBeenCalled();
+  await user.click(await screen.findByRole("button", { name: "Update" }));
+  expect(invoke).toHaveBeenCalledWith("update_now", {});
+  await screen.findByText("It did not work again");
+});
+
+test("phone has the figure in the head and limits in its sheet", async () => {
+  vi.stubGlobal("innerWidth", 390);
+  server.use(keeper("idle"));
+  const user = userEvent.setup();
+  await renderWithApp(
+    <>
+      <header>
+        <span id="status-keeper" />
+      </header>
+      <StatusBar onChat={() => {}} />
+    </>,
+  );
+  const figure = await within(screen.getByRole("banner")).findByRole("button", { name: "Catalyst" });
+  expect(screen.queryByRole("contentinfo")).toBeNull();
+  await user.click(figure);
+  await user.click(await screen.findByRole("button", { name: /Limits.*33\s+%.*44\s+%/ }));
+  const sheet = await screen.findByRole("dialog", { name: "Limits" });
+  await user.click(within(sheet).getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(figure).toHaveFocus());
 });

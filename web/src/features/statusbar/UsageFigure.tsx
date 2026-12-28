@@ -2,7 +2,8 @@
 // израсходованного окна и время до его сброса. Нет цифр — ничего. Вставляется одной строкой:
 // <UsageFigure provider={p.id} />.
 import { useTranslation } from "react-i18next";
-import { fullest, untilReset, useUsage, windowWords } from "./usage";
+import { fullest, LIMIT_WARNING, untilReset, useUsage, windowWords } from "./limits";
+import { Meter } from "./SmallWindow";
 import "./statusbar.css";
 
 export function UsageFigure({ provider }: { provider: string }) {
@@ -11,14 +12,13 @@ export function UsageFigure({ provider }: { provider: string }) {
   const p = shown.find((x) => x.provider === provider);
   if (!p) return null;
   const top = fullest(p);
-  const left = untilReset(t, top.resets_at);
+  const left = p.state === "unavailable" ? "" : untilReset(t, top.resets_at);
+  const high = p.state !== "unavailable" && top.percent >= LIMIT_WARNING;
   const words = p.windows.map((w) => windowWords(t, w)).join(". ");
   return (
-    <span className="usagefig" title={words}>
+    <span className="usagefig" data-high={high || undefined}>
       <span className="usagefig__line">
-        <span className="sbar__meter" aria-hidden="true" data-high={top.percent >= 80 || undefined}>
-          <span style={{ width: `${top.percent}%` }} />
-        </span>
+        <Meter percent={top.percent} high={high} />
         <span className="usagefig__pct">{t("statusbar.used_share", { percent: top.percent })}</span>
       </span>
       {left && <span className="usagefig__reset">{t("statusbar.resets_in", { time: left })}</span>}

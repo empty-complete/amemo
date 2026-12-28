@@ -10,6 +10,7 @@ import { Check } from "../../ui/Check";
 import { useCrystalAttention } from "../../ui/crystal/signals";
 import { usd } from "../../ui/format";
 import { Acts, Card } from "./Card";
+import { followJob } from "./results";
 import type { RevisionOffer } from "./revision";
 import { useCatalystSession } from "./session";
 
@@ -53,7 +54,10 @@ export function RevisionStart({
           },
         }),
       ),
-    onSuccess: (started) => onStart(started.thread, offer.report),
+    onSuccess: (started) => {
+      followJob(owner, started, offer.crystal_names.join(", ") || t("dialogue.job_kind.deep_revision"));
+      onStart(started.thread, offer.report);
+    },
   });
   // the question waits for the person; once Start is pressed it no longer does
   useCrystalAttention(!start.isPending);

@@ -125,7 +125,12 @@ export function chatHandlers(sample?: Talk) {
     dialogues.set(sample.thread.id, sample.jobs);
     const linker = { client: "claude-code", model: "claude-opus-5-5", connected: true, available: true };
     Object.assign(state.agents[0] ?? {}, { ...linker, reason: null });
-    state.activity = { state: "idle", reason: null };
+    const last = sample.unanswered.at(-1);
+    const answered = sample.turns.at(-1);
+    state.activity =
+      last?.state === "failed" && (!answered || Date.parse(last.created_at) > Date.parse(answered.created_at))
+        ? { state: "error", reason: last.reason, thread: last.thread }
+        : { state: "idle", reason: null };
   }
   const inWork = () => threads.flatMap((x) => x.unanswered).find((q) => q.state === "working") ?? null;
   const agents = (): Agents => {
@@ -600,6 +605,7 @@ export function chatHandlers(sample?: Talk) {
       };
       target.turns.push(turn);
       markSent(files);
+      state.activity = { state: "idle", reason: null };
       return HttpResponse.json(turn);
     }),
     http.post(`${path}/stop`, async ({ request }) => {

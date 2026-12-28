@@ -111,6 +111,9 @@ export const PLACES: readonly Place[] = [
 
 /** A row an address names: its place opens and the row is scrolled into view. */
 const ANCHORS: Record<string, Spot> = {
+  "keeper/usage": { section: "keeper", anchor: "usage" },
+  "keeper/accounts": { section: "keeper", anchor: "accounts" },
+  "keeper/background": { section: "keeper", anchor: "background" },
   updates: { section: "general", anchor: "version" },
   semantic: { section: "general", anchor: "search" },
 };

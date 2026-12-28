@@ -4,23 +4,6 @@
   overflow-wrap: anywhere;
 }
 
-/* значок в верхней строке: тихий, только «ждёт перезапуска» и «не встало» */
-.updchip {
-  align-self: center;
-  padding: 2px var(--s-sm);
-  border: 0;
-  border-radius: 999px;
-  font: inherit;
-  font-size: var(--t-label);
-  white-space: nowrap;
-  cursor: pointer;
-  color: var(--foreground);
-  background: var(--surface-secondary);
-}
-.updchip[data-kind="failed"] {
-  color: var(--danger);
-}
-
 /* после перезапуска на новой версии: полоса под верхней строкой, в потоке — не перекрывает тосты отмены */
 .updbanner {
   display: flex;

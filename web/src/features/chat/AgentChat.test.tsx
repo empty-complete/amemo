@@ -151,16 +151,17 @@ test("one keeper chosen in settings serves the panel and the status bar", async 
   expect(await conversation.findByText("Sample reply / Ответ на примере")).toBeInTheDocument();
   expect(screen.getByRole("switch", { name: "Check with another model" })).not.toBeChecked();
   const bar = screen.getByRole("contentinfo");
-  // right after the reply the line says «Done» with the crystal's flash (1.2 s), then «Idle»
-  await waitFor(
-    () => expect(within(bar).getByRole("button", { name: /^Catalyst: Idle/ })).toBeInTheDocument(),
-    {
-      timeout: 3_000,
-    },
-  );
-  expect(within(bar).getByRole("status")).toHaveTextContent("Idle");
-  expect(within(bar).getByRole("button", { name: /^OpenAI, gpt-5.5-codex/ })).toBeInTheDocument();
-  expect(within(bar).queryByRole("button", { name: /^Claude, / })).toBeNull();
+  const figure = await within(bar).findByRole("button", { name: "Catalyst" });
+  expect(within(bar).queryByText(/GPT-5/)).toBeNull();
+  const draft = conversation.getByRole("textbox");
+  await user.type(draft, "Where");
+  await user.click(figure);
+  const popup = within(await screen.findByRole("dialog", { name: "Catalyst" }));
+  await popup.findByRole("button", { name: /Model.*GPT-5.5 Codex/ });
+  await user.click(popup.getByRole("button", { name: "Ask" }));
+  await waitFor(() => expect(draft).toHaveFocus());
+  expect(draft).toHaveValue("Where");
+  await user.clear(draft);
   expect(conversation.queryByRole("combobox")).not.toBeInTheDocument();
   expect(conversation.getByText("Where did I record the time?")).toBeInTheDocument();
   // the answer offers the predicted next question; choosing it sends it in the same chat
@@ -176,6 +177,148 @@ test("one keeper chosen in settings serves the panel and the status bar", async 
   await user.click(await conversation.findByRole("button", { name: /Where did I record the time\?/ }));
   expect(await conversation.findByText("Where did I record the time?")).toBeInTheDocument();
 }, 15_000);
+
+function ChatFromBar({ initial = false }: { initial?: boolean }) {
+  const [open, show] = useState(initial);
+  return (
+    <>
+      {open && <AgentChat />}
+      <StatusBar onChat={() => show(true)} />
+    </>
+  );
+}
+
+function failedTalk() {
+  const sample = sampleTalk();
+  const question = sample.unanswered.find((q) => q.state === "failed");
+  if (!question) throw new Error("Missing failed question");
+  const thread = { ...sample.thread, id: crypto.randomUUID(), title: "Previous question" };
+  const failed = { ...question, thread: thread.id, reason: "timeout" };
+  return { failed, talk: { thread, turns: [], jobs: [], unanswered: [failed] } };
+}
+
+test("repeating a first question from the bar leaves the draft in its saved chat intact", async () => {
+  const { failed, talk } = failedTalk();
+  const user = userEvent.setup();
+  server.use(...chatHandlers({ ...talk, unanswered: [] }));
+  server.use(
+    http.get("/api/v1/chat/threads/linker", () => HttpResponse.json({ threads: [] })),
+    http.post("/api/v1/chat/conversations/linker", async ({ request }) => {
+      const first = (await request.json()) as { client_key: string };
+      failed.id = first.client_key;
+      server.use(...chatHandlers(talk));
+      return HttpResponse.json({ code: "timeout" }, { status: 504 });
+    }),
+  );
+  const { client } = await renderWithApp(<ChatFromBar initial />);
+  const panel = within(await screen.findByRole("region", { name: "Catalyst" }));
+  await user.click(await panel.findByRole("button", { name: "New chat" }));
+  await user.type(await panel.findByRole("textbox"), `${failed.question}{Enter}`);
+  await panel.findByRole("alert");
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ["chat-threads"] });
+  });
+  await user.click(panel.getByRole("button", { name: "Chats" }));
+  await user.click(await panel.findByRole("button", { name: /Previous question/ }));
+  await panel.findByText(failed.question);
+  await user.type(panel.getByRole("textbox"), "Still typing");
+  const bar = within(screen.getByRole("contentinfo"));
+  await user.click(await bar.findByRole("button", { name: /Catalyst: Claude did not answer in time/ }));
+  const popup = within(await screen.findByRole("dialog"));
+  await user.click(popup.getByRole("button", { name: "Try again" }));
+  await panel.findByText("Sample reply / Ответ на примере");
+  expect(panel.getByRole("textbox")).toHaveValue("Still typing");
+  await user.click(panel.getByRole("button", { name: "New chat" }));
+  expect(panel.getByRole("textbox")).toHaveValue(failed.question);
+  await user.clear(panel.getByRole("textbox"));
+});
+
+test("a later job moves another chat first but Try again still opens the failed question", async () => {
+  const { failed, talk } = failedTalk();
+  const recent = { ...talk.thread, id: crypto.randomUUID(), title: "Later job" };
+  const user = userEvent.setup();
+  server.use(...chatHandlers(talk));
+  server.use(
+    http.get("/api/v1/chat/threads/linker", () => HttpResponse.json({ threads: [recent, talk.thread] })),
+    http.get("/api/v1/chat/conversations/linker", ({ request }) => {
+      if (new URL(request.url).searchParams.get("thread") === recent.id)
+        return HttpResponse.json({ thread: recent, turns: [], unanswered: [] });
+    }),
+  );
+  await renderWithApp(<ChatFromBar />);
+  await user.click(await screen.findByRole("button", { name: /Catalyst: Claude did not answer in time/ }));
+  const popup = within(await screen.findByRole("dialog"));
+  await user.click(popup.getByRole("button", { name: "Try again" }));
+  const panel = within(await screen.findByRole("region", { name: "Catalyst" }));
+  await panel.findByText(failed.question);
+  expect(panel.getByRole("button", { name: "Try again" })).toBeVisible();
+});
+
+const failedAgent = (thread?: string) =>
+  http.get("/api/v1/chat/agents", () =>
+    HttpResponse.json({
+      activity: { state: "error", reason: "timeout", thread },
+      enabled: true,
+      paused: false,
+      independent_review: false,
+      agents: [
+        {
+          slot: "linker",
+          client: "claude-code",
+          model: "claude-opus-5-5",
+          connected: true,
+          available: true,
+          source: "settings",
+          reason: null,
+        },
+      ],
+    }),
+  );
+
+test("a failure in another chat leaves an answer newer than this chat's failure in place", async () => {
+  const { failed, talk } = failedTalk();
+  const turn = sampleTalk().turns.at(-1);
+  if (!turn) throw new Error("Missing answer");
+  const later = { ...turn, thread: talk.thread.id, followups: ["What comes next?"] };
+  server.use(...chatHandlers({ ...talk, turns: [later] }));
+  server.use(failedAgent(crypto.randomUUID()));
+  await renderWithApp(<AgentChat />);
+  await screen.findByText(later.question);
+  expect(screen.queryByText(failed.question)).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByRole("button", { name: "What comes next?" })).toBeVisible();
+});
+
+test("an older service opens the latest chat and waits for a click before sending again", async () => {
+  const { failed, talk } = failedTalk();
+  const user = userEvent.setup();
+  const requests: unknown[] = [];
+  server.use(...chatHandlers(talk));
+  server.use(
+    failedAgent(),
+    http.post("/api/v1/chat/conversations/linker", async ({ request }) => {
+      requests.push(await request.clone().json());
+    }),
+  );
+  await renderWithApp(<ChatFromBar />);
+  await user.click(await screen.findByRole("button", { name: /Catalyst: Claude did not answer in time/ }));
+  const popup = within(await screen.findByRole("dialog"));
+  await user.click(popup.getByRole("button", { name: "Try again" }));
+  const panel = within(await screen.findByRole("region", { name: "Catalyst" }));
+  await panel.findByText(failed.question);
+  expect(panel.getByRole("alert")).toHaveTextContent("No reply in time.");
+  expect(requests).toEqual([]);
+  const draft = panel.getByRole("textbox");
+  fireEvent.change(draft, { target: { value: failed.question } });
+  await user.click(panel.getByRole("button", { name: "Try again" }));
+  await panel.findByText("Sample reply / Ответ на примере");
+  await waitFor(() => expect(draft).not.toHaveAttribute("readonly"));
+  expect(draft).toHaveValue(failed.question);
+  await user.clear(draft);
+  expect(requests).toEqual([
+    expect.objectContaining({ thread: failed.thread, client_key: failed.id, message: failed.question }),
+  ]);
+});
 
 test("a long chat stays whole after a question", async () => {
   const user = userEvent.setup();

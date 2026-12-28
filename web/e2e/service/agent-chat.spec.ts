@@ -43,12 +43,15 @@ test("a single keeper retrieves an exact source, suggests groups, and reports a 
   await model.click();
   await page.getByRole("option", { name: /GPT-5\.5 Codex/ }).click();
   await expect(model).toContainText("gpt-5.5-codex");
-  await expect(bar.getByRole("button", { name: /^OpenAI, / })).toBeVisible();
-  await expect(bar.getByRole("button", { name: /^Claude, / })).toHaveCount(0);
   // Escape must start inside the dialog, where a person's focus would be
   await model.focus();
   await page.keyboard.press("Escape");
   await expect(settings).toHaveCount(0);
+  await bar.getByRole("button", { name: /^Каталист/ }).click();
+  const keeper = page.getByRole("dialog", { name: "Каталист" });
+  await expect(keeper.getByRole("button", { name: /Модель.*GPT-5\.5 Codex/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(keeper).toHaveCount(0);
   const input = panel.getByRole("textbox", { name: "Спросите о своих записях" });
   await input.fill("Где мой камертон?");
   await input.press("Enter");
@@ -121,7 +124,8 @@ test("a single keeper retrieves an exact source, suggests groups, and reports a 
     await route.fulfill({ response, json: { ...json, activity: { state: "statistics", reason: null } } });
   });
   await panel.getByRole("button", { name: "Сколько у меня записей и связей?" }).click();
-  await expect(bar).toContainText("Изучает статистику");
+  const figure = page.locator("#status-keeper").getByRole("button");
+  await expect(figure).toHaveAccessibleName("Каталист: Думает");
   await page.unroute("**/api/v1/chat/agents");
   // the held route stays until the answer is in: unroute now would hand the waiting request over twice
   release();
@@ -139,7 +143,7 @@ test("a single keeper retrieves an exact source, suggests groups, and reports a 
       .locator("dd"),
   ).toHaveText(String(base.counts.links));
   await page.unroute("**/api/v1/chat/conversations/linker");
-  await expect(bar).toContainText("Свободен");
+  await expect(figure).toHaveAccessibleName("Каталист");
   // чаты сохранены: первый открывается из списка, удаление спрашивает один раз
   await panel.getByRole("button", { name: "Чаты" }).click();
   const chats = panel.getByRole("list", { name: "Чаты" });

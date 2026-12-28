@@ -1,7 +1,7 @@
 {
   "statusbar": {
-    "used_share": "{{percent}}% used",
-    "window": "{{name}}: {{percent}}% used",
-    "window_reset": "{{name}}: {{percent}}% used, resets in {{time}}"
+    "used_share": "{{percent}}\u00a0% used",
+    "window": "{{name}}: {{percent}}\u00a0% used",
+    "window_reset": "{{name}}: {{percent}}\u00a0% used, resets in {{time}}"
   }
 }

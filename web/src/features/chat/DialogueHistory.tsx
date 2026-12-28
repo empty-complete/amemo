@@ -23,6 +23,7 @@ import { type OntologyAnswer, OntologyProposal } from "./OntologyProposal";
 import { type Researched, ResearchFinding } from "./ResearchOffer";
 import { asks, ResourceDecision, stepName } from "./ResourceDecision";
 import { RevisionReport } from "./RevisionReport";
+import { followJob, openedJob } from "./results";
 
 type Finding = {
   research?: boolean;
@@ -565,6 +566,14 @@ export function DialogueHistory({
     refetchInterval: (query) =>
       query.state.data?.items.some((i) => ["queued", "running"].includes(i.job.state)) ? 1000 : 5000,
   });
+  useEffect(() => {
+    if (!thread) return;
+    for (const { job, message } of history.data?.items ?? []) {
+      if (["queued", "running"].includes(job.state)) {
+        followJob(owner, { id: job.id, thread }, messageTitle(t, message));
+      } else if (ANSWERED.includes(job.state)) openedJob(job.id);
+    }
+  }, [history.data, thread, owner, t]);
   const count = thread ? (history.data?.items.length ?? null) : 0;
   useEffect(() => onItems?.(count), [onItems, count]);
   // a chat deleted meanwhile (another window): a plain sentence, the way out is «Новый чат» in the header

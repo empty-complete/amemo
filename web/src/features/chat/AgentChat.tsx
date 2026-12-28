@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { auth } from "../../api/auth";
 import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
+import type { components } from "../../api/schema";
 import { CatalystPass } from "../../ui/crystal/pass/CatalystPass";
 import { IconButton } from "../../ui/IconButton";
 import { ProviderMark, providerOfAgent } from "../../ui/ProviderMark";
@@ -39,6 +40,7 @@ import { Questions } from "./Questions";
 import { ResearchFinding } from "./ResearchOffer";
 import { RevisionLibrary } from "./RevisionReport";
 import { citedAll, listed } from "./render";
+import { rememberRetry, seenJob, takeRequest, useRequest, useResult } from "./results";
 import { StatsCard } from "./Stats";
 import { CatalystAvatar, CatalystHero, WaitingIndicator } from "./slots";
 import { Threads } from "./Threads";
@@ -55,9 +57,10 @@ type Ask = {
   thread: string | null;
   fromField: boolean;
   files?: string[];
-  repeated: boolean;
+  repeated?: boolean;
+  repeat?: Chip[];
 };
-type History = { thread: unknown; turns: Turn[] };
+type History = components["schemas"]["ChatHistory"];
 
 /** Записи ответа карточками: процитированные списком; без цитат вовсе — все источники. Одиночная ссылка внутри
  * предложения — плашка в тексте (render.ts), карточкой она не повторяется. */
@@ -192,10 +195,12 @@ function Conversation({
   const keyOf = (id: string) => ["owner-chat", ...scope, agent.slot, id];
   const qc = useQueryClient();
   const log = useRef<HTMLDivElement>(null);
+  const shown = useRef(thread);
+  shown.current = thread;
   const composer = useRef<ComposerHandle>(null);
-  const [last, setLast] = useState<(Ask & { repeat?: Chip[] }) | null>(null);
+  const [last, setLast] = useState<Ask | null>(null);
   const pending = files.pending;
-  const history = useQuery({
+  const history = useQuery<History>({
     queryKey: keyOf(thread ?? "new"),
     queryFn: async () =>
       thread
@@ -225,21 +230,26 @@ function Conversation({
           },
         }),
       ),
+    onMutate: () => rememberRetry(owner, profile),
+    onError: (_, ask) => rememberRetry(owner, profile, (): Promise<unknown> => send.mutateAsync(ask)),
     onSettled: () => qc.invalidateQueries({ queryKey: ["chat-agents", ...scope] }),
     onSuccess: (turn, ask) => {
       qc.setQueryData<History>(keyOf(turn.thread), (old) => ({
         thread: null,
         ...old,
+        unanswered: old?.unanswered?.filter((q) => q.id !== ask.id),
         turns: [...(old?.turns ?? []).filter((row) => row.id !== turn.id), turn].slice(-100),
       }));
       void qc.invalidateQueries({ queryKey: threadsKey });
       setLast(null);
-      const key = draftKey(owner, ask.thread);
-      if (ask.fromField && draft(key).text === ask.text) updateDraft(key, { text: "", entries: null });
-      if (!ask.thread) {
-        bindNewThread(owner, turn.thread);
-        onThread(turn.thread);
+      // Повтор из строки может прийти, когда у чата уже есть свой черновик или панель закрыта.
+      const target = draft(draftKey(owner, turn.thread));
+      if (ask.thread || (!target.text && !target.entries?.length)) {
+        const key = draftKey(owner, ask.thread);
+        if (ask.fromField && draft(key).text === ask.text) updateDraft(key, { text: "", entries: null });
+        if (!ask.thread) bindNewThread(owner, turn.thread);
       }
+      if (!ask.thread && log.current && shown.current === null) onThread(turn.thread);
     },
   });
   // ошибка одного чата не видна в другом
@@ -272,7 +282,19 @@ function Conversation({
       old ? { ...old, turns: old.turns.map((row) => (row.id === updated.id ? updated : row)) } : old,
     );
   // неудачный вопрос остаётся на месте, с ошибкой под ним; первые вопросы тогда не показываются
-  const failed = send.isError && last && last.thread === thread ? last : null;
+  const lastTurn = turns.at(-1);
+  const saved =
+    stage === "error" && !send.isPending && !send.isError
+      ? history.data?.unanswered?.findLast(
+          (q) =>
+            q.state === "failed" && (!lastTurn || Date.parse(q.created_at) > Date.parse(lastTurn.created_at)),
+        )
+      : undefined;
+  const failed: Ask | null = saved
+    ? { id: saved.id, text: saved.question, task: saved.task, thread: saved.thread, fromField: false }
+    : send.isError && last && last.thread === thread
+      ? last
+      : null;
   // empty: no legacy turns and no Catalyst requests in this thread. A thread started by a Catalyst request has no
   // legacy turns, yet it is a conversation; a thread whose turns a policy change hid is empty again.
   const [dialogueItems, setDialogueItems] = useState<number | null>(null);
@@ -282,13 +304,13 @@ function Conversation({
   // новый ответ читается с начала: переписка прокручивается к последнему вопросу; во время ответа — вниз
   useEffect(() => {
     const el = log.current;
-    if (!el || !(n || send.isPending || pending)) return;
+    if (!el || !(n || send.isPending || pending || saved)) return;
     const turn =
-      send.isPending || pending
+      send.isPending || pending || saved
         ? null
         : [...el.querySelectorAll<HTMLElement>(".chat-turns > .chat-turn:not(.chat-turn--pending)")].at(-1);
     el.scrollTop = turn ? turn.offsetTop - 4 : el.scrollHeight;
-  }, [n, send.isPending, pending]);
+  }, [n, send.isPending, pending, saved]);
   const scrollKey = draftKey(owner, thread);
   useEffect(() => {
     const el = log.current;
@@ -306,9 +328,8 @@ function Conversation({
     !last?.repeat &&
     !!last?.files?.length &&
     JSON.stringify(last.files) !== JSON.stringify(files.chips.map((c) => c.attempted));
-  const lastTurn = turns.at(-1);
   const followups =
-    !send.isPending && !send.error && lastTurn
+    !send.isPending && !send.error && !saved && lastTurn
       ? lastTurn.followups.map((q, i) => ({ key: `${lastTurn.id}-${i}`, text: q, task: "ask" as const }))
       : [];
   const firsts = (starters.data?.starters ?? []).flatMap((id) => {
@@ -367,25 +388,32 @@ function Conversation({
           <Chips label={t("chat.followups")} items={followups} onPick={submit} />
         )}
       </div>
-      {error && !onChip && (
+      {(saved || (error && !onChip)) && (
         <div className="chat-error" role="alert">
           <p>
-            {code
-              ? t([`chat.file.${code}`, `chat.errors.${code}`], {
-                  size: last?.repeat?.some((file) => file.kind === "image") ? 5 : 20,
-                  defaultValue: errorText(error, t("chat.offline")),
-                })
-              : errorText(error, t("chat.offline"))}
+            {saved
+              ? t(`chat.errors.${saved.reason}`, { defaultValue: t("statusbar.failed") })
+              : code
+                ? t([`chat.file.${code}`, `chat.errors.${code}`], {
+                    size: last?.repeat?.some((file) => file.kind === "image") ? 5 : 20,
+                    defaultValue: errorText(error, t("chat.offline")),
+                  })
+                : errorText(error, t("chat.offline"))}
           </p>
-          {send.error && last && (
+          {failed && (
             <button
               type="button"
               className="chat-textbtn"
-              disabled={busy || retryChanged || (!last.repeat && files.chips.some((c) => !!c.problem))}
+              disabled={
+                busy || (!saved && (retryChanged || (!failed.repeat && files.chips.some((c) => !!c.problem))))
+              }
               onClick={() => {
-                if (last.repeat) submit(last.text, last.task, false, last.repeat);
-                else if (last.files?.length) submit(last.text, last.task, true);
-                else send.mutate(last);
+                if (failed.repeat) submit(failed.text, failed.task, false, failed.repeat);
+                else if (failed.files?.length) submit(failed.text, failed.task, true);
+                else {
+                  setLast(failed);
+                  send.mutate(failed);
+                }
               }}
             >
               {t("chat.retry_send")}
@@ -524,11 +552,63 @@ export function AgentChat({
     setRoom((n) => n + 1);
   }
   const ready = !!selected && (open !== undefined || !threads.query.isPending);
+  const result = useResult(ownerId);
+  const request = useRequest(ownerId);
+  const panel = useRef<HTMLElement>(null);
+  const retry = query.data?.activity?.state === "error";
+  const refreshThreads = threads.query.refetch;
+  const [base, generation] = scope;
+  useEffect(() => {
+    if (result) seenJob(result.id);
+  }, [result]);
+  useEffect(() => {
+    if (!request) return;
+    setView("chat");
+    if (retry && !request.thread) {
+      // Older services omit the failed thread. Asking a question moves its chat to the top.
+      let closed = false;
+      void refreshThreads().then(({ data }) => {
+        if (closed) return;
+        const id = data?.threads[0]?.id;
+        if (id) {
+          selectedThreads.set(ownerId, id);
+          setChoice({ owner: ownerId, id });
+          void qc.invalidateQueries({ queryKey: ["owner-chat", base, generation, "linker", id] });
+        }
+        takeRequest(request);
+      });
+      return () => {
+        closed = true;
+      };
+    }
+    const id = request.thread;
+    if (id) {
+      selectedThreads.set(ownerId, id);
+      setChoice({ owner: ownerId, id });
+      if (retry) void qc.invalidateQueries({ queryKey: ["owner-chat", base, generation, "linker", id] });
+      takeRequest(request);
+    } else if (view === "chat" && !threads.query.isPending && !query.isPending) {
+      panel.current?.querySelector<HTMLTextAreaElement>(".chat-compose textarea")?.focus();
+      takeRequest(request);
+    }
+  }, [
+    request,
+    ownerId,
+    view,
+    threads.query.isPending,
+    query.isPending,
+    retry,
+    refreshThreads,
+    qc,
+    base,
+    generation,
+  ]);
   const effort = (selected as { effort?: string | null } | undefined)?.effort;
   const mark = selected ? providerOfAgent(`model:${selected.client}`) : null;
   const toggle = (next: View) => setView((v) => (v === next ? "chat" : next));
   return (
     <section
+      ref={panel}
       className="agent-chat"
       aria-label={t("chat.title")}
       onKeyDown={(e) => {
@@ -597,6 +677,18 @@ export function AgentChat({
           </p>
         )}
       </header>
+      {result && result.thread !== current && (
+        <button
+          type="button"
+          className="chat-textbtn"
+          onClick={() => {
+            openTalk(result.thread);
+            setView("chat");
+          }}
+        >
+          {t("statusbar.ready", { title: result.title })}
+        </button>
+      )}
       {view !== "chat" && (
         <div className="chat-subhead">
           <IconButton icon="back" label={t("chat.back")} onPress={() => setView("chat")} />

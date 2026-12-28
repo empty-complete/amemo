@@ -214,7 +214,7 @@ The recordings below show the real service on a sample crystal: weather stations
 
 <img alt="A search for humidity accuracy in the Find in memory field, the record about the TH-20 sensor, the quote highlighted on the PDF page, then the dark theme" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/demo-source.gif" width="100%">
 
-**Review from the keyboard.** Open the queue with the icon and number in the status bar or with the keys
+**Review from the keyboard.** Open the queue with the keys
 <kbd>G</kbd>, <kbd>R</kbd>. <kbd>J</kbd> and <kbd>K</kbd> move through the queue, <kbd>Y</kbd> confirms, <kbd>N</kbd>
 rejects.
 

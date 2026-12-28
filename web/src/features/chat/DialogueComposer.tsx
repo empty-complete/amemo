@@ -30,9 +30,11 @@ import {
   writeDraft,
 } from "./context";
 import { type ChatFiles, refusal } from "./files";
+import { messageTitle } from "./jobState";
 import { findMentions, mentionAt } from "./mentions";
 import { type ResearchHandle, ResearchOffer } from "./ResearchOffer";
 import { RevisionStart } from "./RevisionStart";
+import { followJob } from "./results";
 import { type RevisionOffer, revisionCommand, revisionRequest } from "./revision";
 import { useCatalystSession } from "./session";
 
@@ -267,6 +269,7 @@ export function DialogueComposer({
           body: { intent, thread, context, client_key: request.current.id },
         }),
       );
+      followJob(owner, result, messageTitle(t, text));
       await started(result.thread, state.text);
     },
   });

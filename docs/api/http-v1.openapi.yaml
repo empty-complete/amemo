@@ -12862,6 +12862,7 @@ components:
           properties:
             state: { type: string, enum: [disconnected, offline, idle, working, searching, organizing, reviewing, statistics, answering, error, background_error] }
             reason: { type: [string, "null"] }
+            thread: { type: string, format: uuid, description: "The chat of the failed question, only for error" }
         asking: { oneOf: [{ $ref: "#/components/schemas/ChatQuestion" }, { type: "null" }], description: "The question in work, in whichever window it was asked; null when nothing is asked" }
         enabled: { type: boolean }
         paused: { type: boolean }

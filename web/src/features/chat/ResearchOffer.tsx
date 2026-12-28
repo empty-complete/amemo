@@ -7,6 +7,7 @@ import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "reac
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
+import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { Check } from "../../ui/Check";
 import { Fold } from "../../ui/Fold";
@@ -15,6 +16,7 @@ import { langOf } from "../../ui/lang";
 import { useAutoGrow } from "../write/useAutoGrow";
 import { Acts, Card } from "./Card";
 import { contextPayload, type Entry, renewed } from "./context";
+import { followJob, ownerKey } from "./results";
 import { useCatalystSession } from "./session";
 
 type S = components["schemas"];
@@ -58,6 +60,7 @@ export function ResearchOffer({
 }) {
   const { t, i18n } = useTranslation();
   const language = langOf(i18n.language);
+  const person = useQuery(q.session()).data;
   const session = useCatalystSession();
   const question = topic.trim();
   // the words follow the question until the person writes their own
@@ -114,6 +117,8 @@ export function ResearchOffer({
       );
     },
     onSuccess: (started, asked) => {
+      if (started.id && started.thread)
+        followJob(ownerKey(person?.base, person?.agent), { id: started.id, thread: started.thread }, asked);
       if (started.thread) onStart(started.thread, asked);
     },
   });
