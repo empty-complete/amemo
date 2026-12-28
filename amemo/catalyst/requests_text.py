@@ -23,6 +23,7 @@ MARK = re.compile(r"[.!?…]+[»”\"')\]]*(?=\s|$)")
 END = re.compile(r"\s*[.!?…]*[»”\"')\]]*[.!?…]*\s*$")
 POINT = re.compile(r"\s*(?:#{1,6}\s+|(?:[-*+•]|\d{1,9}[.)])\s+(?:\[[ xX]\]\s+)?)?")
 BREAK = re.compile(r"[,;]|\s+[–—-](?=\s)")
+RUN = 3                                               # words in a row that show the rest of a changed piece
 QUOTES = re.compile(r"«[^»]*»|“[^”\n]*”|„[^“”\n]*[“”]|\"[^\"\n]*\"|^[ \t]*>[^\n]*$", re.M)
 PAIRS = ("«»", "“”", "()", "[]")
 
@@ -64,6 +65,36 @@ def outside(span: Span, places: list[Span], text: str) -> str:
         out.append(text[at:max(a, at)])
         at = max(at, min(b, end))
     return " ".join([*out, text[at:end]]).strip()
+
+
+def joined(places: Iterable[Span]) -> list[Span]:
+    """The places in order, those that lie over each other as one."""
+    out: list[Span] = []
+    for start, end in sorted(places):
+        if out and start <= out[-1][1]:
+            out[-1] = (out[-1][0], max(end, out[-1][1]))
+        else:
+            out.append((start, end))
+    return out
+
+
+def still(text: str, pieces: Iterable[str]) -> list[Span]:
+    """Where pieces of an earlier text stand in this one: whole, or what is left of a piece that was changed, RUN of
+    its words in a row or more."""
+    found = list(WORD.finditer(text))
+    mine = [m.group().casefold() for m in found]
+    out: list[Span] = []
+    for piece in pieces:
+        if not piece.strip():
+            continue
+        whole = [m.span() for m in re.finditer(re.escape(piece), text)]
+        if not whole:
+            theirs = [w.casefold() for w in WORD.findall(piece)]
+            runs = {tuple(theirs[i:i + RUN]) for i in range(len(theirs) - RUN + 1)}
+            whole = [(found[i].start(), found[i + RUN - 1].end()) for i in range(len(mine) - RUN + 1)
+                     if tuple(mine[i:i + RUN]) in runs]
+        out += whole
+    return joined(out)
 
 
 def new_places(text: str, olds: Iterable[str]) -> frozenset[Span]:

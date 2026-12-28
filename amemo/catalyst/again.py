@@ -77,9 +77,10 @@ def _look(conn, record, ids) -> Look | None:
     texts = _body(conn, rev, payload)
     slot = next((s for s, t in texts.items() if t != now.get(s)), next(iter(texts), lang.LANGS[0]))
     was = texts.get(slot, "")
-    typed = requests.typed_in(requests.versions(conn, record, source, 0), slot=slot)
+    found = requests.versions(conn, record, source, 0)
+    typed = requests.typed_in(found, slot=slot)
     reading = requests.as_it_stands(conn, record, row, slot=slot, text=was, at=typed.at if typed else at, read=source,
-                                    pasted=requests._places(was, typed, slot) if typed else None)
+                                    pasted=requests.pasted_in(found, slot) if typed else None)
     doubts = conn.execute("SELECT key, word, name, present FROM note_mark WHERE id = ANY(%s) AND by = 'catalyst'",
                           (ids,)).fetchall()
     return Look(reading, tuple(ids), tuple(doubts), was != now.get(slot, ""), _his(conn, record), now.get(slot, ""))

@@ -74,6 +74,18 @@ def test_a_quotation_is_said_to_nobody():
     assert words.outside((at, len(text)), places, text) == "Назови"
 
 
+@pytest.mark.parametrize("text, left", [
+    ("Прислали: Пришли смету и график. Поставь тег опоры.", ["Пришли смету и график. Поставь тег опоры."]),
+    # a word corrected in it, a sentence of it moved, the person's own words around
+    ("Свяжи с дорогой. Пришли смету и расчёт. Поставь тег опоры.", ["Пришли смету и", "Поставь тег опоры"]),
+    ("Поставь тег опоры. Купить крюк. Пришли смету и график.", ["Поставь тег опоры", "Пришли смету и график"]),
+    ("Поставь тег крюк, смету пришли.", []),
+])
+def test_a_pasted_piece_is_known_in_a_later_text(text, left):
+    places = words.still(text, ["Пришли смету и график. Поставь тег опоры.", " "])
+    assert [text[a:b] for a, b in places] == left
+
+
 @pytest.mark.parametrize("text, asks", [
     ("Менять трос. Свяжи с дорогой", True), ("Каталист, хэштег опоры", True), ("ТЕГ", True), ("call it Rope", True),
     ("Менять трос весной", False), ("The rope is old", False), ("Перетяжка", False)])

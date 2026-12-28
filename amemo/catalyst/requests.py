@@ -34,7 +34,7 @@ PEOPLE, PEOPLE_TURN = 6, 40
 FOLDERS, TAGS = 60, 40
 LINE = 80
 LOOK = 200                                        # unread notes looked through at once
-OLDER = 30                                        # revisions of one note
+OLDER = 30                                        # last versions of one note
 PURPOSE = "requests"
 SETTLED = timedelta(seconds=10)                   # a package is marked as typed right after it is written
 
@@ -189,8 +189,8 @@ def _reading(conn, record, n: int, at: datetime, before: int) -> Reading | None:
     text = texts.get(slot) if isinstance(texts.get(slot), str) else ""
     before_it = tuple(o[slot] for o in olds if isinstance(o.get(slot), str))
     at = typed.at if typed else at
-    pasted = _places(text, typed, slot) if typed else ()
-    note = _note(conn, record, row, payload, text=text, at=at, olds=before_it, pasted=pasted, typed=typed is not None)
+    note = _note(conn, record, row, payload, text=text, at=at, olds=before_it, pasted=pasted_in(found, slot),
+                 typed=typed is not None)
     asked = any(words.asks(text[slice(*s)]) for s in new_sentences(note))
     return Reading(record, row[1], n, slot, payload, at, note, asked)
 
@@ -237,7 +237,8 @@ class Version:
 
 
 def versions(conn, record, n: int, read: int) -> list[Version]:
-    """The versions of a note up to n, the newest first. read — the number he has read; 0 for a second look."""
+    """The versions of a note up to n, the newest first: the last ones and every one with a pasted piece. read — the
+    number he has read; 0 for a second look."""
     rows = conn.execute(
         "SELECT r.id, r.recorded_at, r.payload->'body', w.pasted, r.recorded_at > (SELECT requests_since "
         f"FROM maintenance_state WHERE id = 1) AND r.n > %(read)s AND {_mine('r', 'c')} AND w.how IS NOT NULL "
@@ -245,7 +246,8 @@ def versions(conn, record, n: int, read: int) -> list[Version]:
         f"{authorship.relabelled_sql('c')} OR {authorship.requested_sql('c')} "
         "FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
         "LEFT JOIN written_here w ON w.changeset = r.changeset_id WHERE r.atom_id = %(record)s AND r.n <= %(n)s "
-        f"AND r.review_state IN ('none', 'accepted') ORDER BY r.n DESC LIMIT {OLDER}",
+        f"AND (r.n > %(n)s - {OLDER} OR w.pasted IS NOT NULL) AND r.review_state IN ('none', 'accepted') "
+        "ORDER BY r.n DESC",
         {"record": record, "n": n, "read": read}).fetchall()
     exact = verbatim.load(conn, "atom", [row[0] for row in rows])
     out = []
@@ -275,16 +277,19 @@ def _olds(found: list[Version]) -> list[dict]:
     return [version.body for i, version in enumerate(found[:first + 2]) if typed_in(found, i) is None]
 
 
-def _places(text: str, typed: Version, slot: str) -> tuple[words.Span, ...]:
-    """The pasted pieces in the text as it stands: a tag renamed since moved them."""
-    was = typed.body.get(slot) or ""
-    out = []
-    for a, b in typed.pasted or []:
-        if was != text:
-            at = text.find(was[a:b])
-            a, b = (at, at + b - a) if at >= 0 else (0, len(text))
-        out.append((a, b))
-    return tuple(out)
+def pasted_in(found: list[Version], slot: str) -> tuple[words.Span, ...]:
+    """The pasted pieces in the text of found[0], each followed from the version it came with: the editor tells only
+    what was pasted before this very save."""
+    places: list[words.Span] = []
+    was = ""
+    for version in reversed(found):
+        value = version.body.get(slot)
+        text = value if isinstance(value, str) else ""
+        if text != was:
+            places = words.still(text, [was[a:b] for a, b in places])
+        places = words.joined([*places, *((a, b) for a, b in version.pasted or [])])
+        was = text
+    return tuple(places)
 
 
 def batch(readings: Iterable[Reading]) -> list[Reading]:
