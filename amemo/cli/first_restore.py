@@ -39,7 +39,7 @@ SETUP_LOCK = 0x616D656D0000000C              # pg_advisory_lock of a setup, in t
 # everybody who has a name is made by itself (people.refresh)
 MINE: dict[str, sql.Composable] = {
     **dict.fromkeys(("atom", "object", "object_held", "changeset", "task", "crystal_log", "agent_chat_turn", "remote",
-                     "keeper_account", "person_key", "people_card"), sql.SQL("true")),
+                     "keeper_account", "own_model", "person_key", "people_card"), sql.SQL("true")),
     "person": sql.SQL("name <> substr(agent, 8)"),           # not the name of person:ann by default
     "people_note": sql.SQL("num_nonnulls(label, one, apart, removed_at, draft) > 0"),
     "folder": sql.SQL("path <> ALL ({})").format(sql.Literal(list(folders.DEFAULTS))),
