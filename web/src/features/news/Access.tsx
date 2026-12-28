@@ -5,7 +5,7 @@ import { Select } from "../../ui/Select";
 import { Window, WindowFoot } from "../../ui/Window";
 import { allowSignIn, cloudSignIns } from "../cloud/api";
 import { rightOptions } from "../rights/options";
-import { type Mode, type Rights, SORTS, wider } from "../rights/rights";
+import { chosen, type Mode, type Rights, SORTS } from "../rights/rights";
 import { Row } from "../settings/Row";
 import { useGuard } from "./guard";
 import { type Need, values, whoOf } from "./kinds";
@@ -31,15 +31,12 @@ export function Access({
   const rights = query.data?.rights;
   const [modes, set] = useState<Partial<Record<"own" | "cloud", Mode>>>({});
   const { busy, run, error } = useGuard();
-  const draft: Rights | undefined = rights && {
-    ...rights,
-    own: { mode: modes.own ?? rights.own.mode },
-    cloud: { mode: modes.cloud ?? rights.cloud.mode },
-    crystals: rights.crystals.map((c) => {
-      const mode = modes[c.sort] ?? rights[c.sort].mode;
-      return { ...c, mode, effective: wider(mode, c.server) ? c.server : mode };
-    }),
-  };
+  const draft =
+    rights &&
+    SORTS.reduce<Rights>((previous, sort) => {
+      const mode = modes[sort];
+      return mode ? chosen(previous, { sort, mode }) : previous;
+    }, rights);
   const approve = async (signal: AbortSignal) => {
     if (!draft || !request) return;
     const result = await allowSignIn(id, draft);
@@ -81,7 +78,13 @@ export function Access({
         <button
           type="button"
           className="news-btn"
-          disabled={!!busy || !request || !draft?.crystals.some((c) => c.effective !== "deny")}
+          disabled={
+            !!busy ||
+            !request ||
+            !draft ||
+            !draft.crystals.some((c) => c.effective !== "deny") ||
+            SORTS.every((sort) => draft[sort].mode === "deny")
+          }
           onClick={() => void run("allow", approve)}
         >
           {t("news.allow")}

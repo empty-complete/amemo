@@ -9836,6 +9836,7 @@ components:
       required: [id, kind, client_name, redirect_host, known, name_unverified, agent, write, crystals, key_tail, outside, outdated, created_at, last_used_at]
       properties:
         id: { type: string }
+        request_id: { type: string, description: "The sign-in request while it is still kept, for Undo" }
         kind: { type: string, enum: [sign_in, key], description: "sign_in — the app signed in; key — it uses an access key" }
         client_name: { type: string, description: "sign_in — the name the app gave itself; key — the name the person gave it" }
         redirect_host: { type: [string, "null"], description: "Where the sign-in returned; null for a key" }

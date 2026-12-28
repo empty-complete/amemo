@@ -9512,6 +9512,8 @@ export interface components {
         };
         CloudGrant: {
             id: string;
+            /** @description The sign-in request while it is still kept, for Undo */
+            request_id?: string;
             /**
              * @description sign_in — the app signed in; key — it uses an access key
              * @enum {string}

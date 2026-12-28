@@ -1044,7 +1044,8 @@ def known_token(conn: psycopg.Connection, value) -> bool:
 # --- выданный доступ и чистка ---
 
 _GRANT = ("SELECT id, kind, client_name, client_host, agent, scope, created_at, last_used_at, crystals, key_tail, "
-          "outside, coalesce(resource <> (SELECT public_url || '/mcp' FROM cloud_access), false) FROM oauth_grant ")
+          "outside, coalesce(resource <> (SELECT public_url || '/mcp' FROM cloud_access), false), "
+          "(SELECT r.id FROM oauth_request r WHERE r.grant_id = oauth_grant.id) FROM oauth_grant ")
 
 
 def _grant_view(r) -> dict:
@@ -1055,7 +1056,8 @@ def _grant_view(r) -> dict:
             "known": r[3] in KNOWN_HOSTS, "name_unverified": not key and name_unverified(r[2], r[3]), "agent": r[4],
             "write": WRITE in r[5].split(), "created_at": r[6].isoformat(),
             "last_used_at": r[7].isoformat() if r[7] else None, "crystals": [str(c) for c in r[8]],
-            "key_tail": r[9], "outside": r[10], "outdated": r[11]}
+            "key_tail": r[9], "outside": r[10], "outdated": r[11],
+            **({"request_id": str(r[12])} if r[12] else {})}
 
 
 def grants(conn: psycopg.Connection) -> list[dict]:

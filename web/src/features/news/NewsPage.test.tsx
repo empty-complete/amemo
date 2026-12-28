@@ -75,6 +75,16 @@ test("the keyboard answers only the focused child, returns focus and guards the 
   expect(screen.getByRole("button", { name: /^«campus.*меняет.*2/ })).toBeVisible();
 });
 
+test("a login stops being cancellable as soon as the agent signs in", () => {
+  needsMock.show("login");
+  const row = needsMock.rows[0] as Need;
+  const visit = new Visit();
+  visit.answer(row, { action: "waiting", undo: "login" });
+  expect(visit.stack).toEqual([row.key]);
+  visit.answer(row, { action: "right" });
+  expect(visit.stack).toEqual([]);
+});
+
 test("a refusal stays beside the facts and an answer elsewhere names the person", async () => {
   needsMock.show("edit");
   needsMock.refuse = "changed";
@@ -89,6 +99,24 @@ test("a refusal stays beside the facts and an answer elsewhere names the person"
   await user.click(button);
   expect(await screen.findByText("Принято · Ирина Волкова")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Отменить" })).toBeNull();
+});
+
+test("granting access needs a second press and the code is only in the question", async () => {
+  needsMock.show("signin");
+  const user = userEvent.setup();
+  await renderWithApp(<NewsPage />, "/news");
+  await user.click(await screen.findByRole("button", { name: /^Выбрать доступ,/ }));
+  const dialog = await screen.findByRole("dialog", { name: "Доступ для Claude" });
+  const allow = within(dialog).getByRole("button", { name: "Разрешить" });
+  await waitFor(() => expect(allow).toBeEnabled());
+  expect(screen.queryByText("K7M-2QX")).toBeNull();
+  await user.click(allow);
+  expect(await screen.findByText("K7M-2QX")).toBeVisible();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  const copy = screen.getByRole("button", { name: /^Скопировать код,/ });
+  await waitFor(() => expect(copy).toHaveFocus());
+  await user.click(screen.getByRole("button", { name: /^Отменить,/ }));
+  expect(await screen.findByText("Отказано")).toBeVisible();
 });
 
 test("a failed backup goes to its own route and gives the new reason", async () => {

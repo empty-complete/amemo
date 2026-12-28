@@ -1,5 +1,6 @@
 import { type QueryClient, queryOptions, useQueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
+import { auth } from "../../api/auth";
 import { api, data } from "../../api/client";
 import { usePagePlace } from "../../app/tabs/memory";
 import type { Need, S } from "./kinds";
@@ -103,6 +104,7 @@ export class Visit {
 
   answer(row: Need, answer: Answer) {
     this.answers[row.key] = answer;
+    this.stack = this.stack.filter((key) => key !== row.key);
     if (answer.undo) this.stack.push(row.key);
     this.focus = row.key;
     this.changed();
@@ -133,8 +135,10 @@ export function useVisit(from?: string) {
   const id = from || here;
   const pages = visits.get(client) ?? new Map<string, Visit>();
   visits.set(client, pages);
-  const visit = pages.get(id) ?? new Visit();
-  pages.set(id, visit);
+  const generation = useSyncExternalStore(auth.subscribe, auth.generation, auth.generation);
+  const scope = String(generation) + "/" + id;
+  const visit = pages.get(scope) ?? new Visit();
+  pages.set(scope, visit);
   if (pages.size > 30) pages.delete([...pages.keys()][0] ?? "");
   useSyncExternalStore(visit.subscribe, visit.snapshot);
   return { visit, id };
@@ -144,13 +148,13 @@ function usePagePlaceKey() {
   return usePagePlace().__TSR_key ?? "news";
 }
 
-
 export const needId = (row: Need) =>
   mark(row.key).replace(/^cloud\.[^.]+\./, "").split(":").slice(1).join(":");
 
 /** Called by the settings after their own service call succeeded. */
 export function told(qc: QueryClient, kind: string, id: string, yes: boolean) {
-  for (const visit of visits.get(qc)?.values() ?? []) {
+  for (const [scope, visit] of visits.get(qc) ?? []) {
+    if (!scope.startsWith(String(auth.generation()) + "/")) continue;
     const row = flat(visit.rows).find((r) => r.kind === kind && needId(r) === id);
     if (row && !visit.answers[row.key]) visit.answer(row, { action: yes ? "right" : "left" });
   }

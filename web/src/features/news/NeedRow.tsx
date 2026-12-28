@@ -9,6 +9,7 @@ import { Unfold } from "../../ui/Fold";
 import { Icon, type IconName } from "../../ui/icons";
 import { ProviderMark, providerOfAgent } from "../../ui/ProviderMark";
 import { cloudGrants, cloudSignIns } from "../cloud/api";
+import { PROVIDERS_KEY } from "../keeper/api";
 import { recordPath } from "../records/RecordLinks";
 import { IDENTITY } from "../settings/identity/api";
 import { SaveKey } from "../settings/identity/KeyWindows";
@@ -154,6 +155,23 @@ export function NeedRow({ row, visit, id, inside, atRecord }: RowProps) {
     queryFn: async () => data(await api.GET("/identity")),
     enabled: !!dialog && kind === "key",
   });
+  const waiting = kind === "login" && said?.action === "waiting";
+  const provider = useQuery({
+    queryKey: PROVIDERS_KEY,
+    enabled: waiting,
+    queryFn: async ({ signal }) => data(await api.GET("/chat/providers", { signal })),
+    refetchInterval: waiting ? 3_000 : false,
+    retry: false,
+  });
+  useEffect(() => {
+    if (!waiting || !provider.isSuccess) return;
+    const client = values(row, "login").id;
+    const account = provider.data.providers.find((p) => p.client === client)?.account;
+    if (account?.state === "signed_in" || account?.state === "api_key") {
+      visit.answer(row, { action: "right" });
+      refresh(qc);
+    }
+  }, [provider.data, provider.isSuccess, qc, row, visit, waiting]);
   const sign = kind === "signin" ? values(row, "signin") : null;
   const until = code?.until ?? sign?.until ?? "";
   const [, tick] = useState(0);
@@ -167,6 +185,9 @@ export function NeedRow({ row, visit, id, inside, atRecord }: RowProps) {
     };
   }, [sign, said, key, visit]);
   const expired = !!until && !said && minutes(until) === 0;
+  useEffect(() => {
+    if (expired) setDialog(null);
+  }, [expired]);
   const remote = useQuery({
     ...cloudSignIns,
     enabled: !!code && !said,
@@ -174,17 +195,17 @@ export function NeedRow({ row, visit, id, inside, atRecord }: RowProps) {
   });
   useEffect(() => {
     if (!code || !sign || said || !remote.data || remote.data.requests.some((r) => r.id === sign.id)) return;
-    const since = Date.parse(row.at ?? "");
-    void qc.fetchQuery({ ...cloudGrants, staleTime: 0 }).then((grants) => {
-      const match = grants.filter((g) => g.redirect_host === code.host && Date.parse(g.created_at) >= since);
-      const grant = match.length === 1 ? match[0]?.id : null;
-      if (grant && !visit.answers[key]) {
-        visit.answer(row, { action: "right", undo: "grant", grant });
+    void qc.fetchQuery({ ...cloudGrants, staleTime: 0 }).then(
+      (grants) => {
+        const grant = grants.find((g) => g.request_id === sign.id);
+        if (!grant || visit.answers[key]) return;
+        visit.answer(row, { action: "right", undo: "grant", grant: grant.id });
         setCode(undefined);
         refresh(qc);
-      }
-    });
-  }, [code, key, qc, remote.data, row, said, sign, visit]);
+      },
+      () => undefined,
+    );
+  }, [code, key, qc, remote.data, remote.dataUpdatedAt, row, said, sign, visit]);
   const done = !!said || (group && !left.length) || expired;
   const lock = () => {
     const el = box.current;
@@ -312,7 +333,7 @@ export function NeedRow({ row, visit, id, inside, atRecord }: RowProps) {
       {done ? (
         <>
           <span>{expired ? t("news.expired") : said ? result(said) : t("news.answered")}</span>
-          {said?.undo && !guard.error.includes("changed") && (
+          {said?.undo && guard.error !== "news.changed" && (
             <Word
               label={t(said.undo === "stop" ? "news.stop" : "news.undo")}
               keys="Control+Z"
