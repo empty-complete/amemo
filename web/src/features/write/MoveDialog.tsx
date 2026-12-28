@@ -148,6 +148,7 @@ function Picker({
   const grid = useRef<HTMLDivElement>(null);
   const typed = useRef({ at: 0, text: "" });
   const opened = useRef(false);
+  const scrolled = useRef<string | null>(null);
   const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
   const [words, setWords] = useState("");
   const [folds, setFolds] = useState(tree.open);
@@ -161,6 +162,7 @@ function Picker({
   const chosen = rows.find((r) => r.id === selected && !r.why);
   const hit = rows.find((r) => search?.hits.has(r.id) && !r.why);
   const current = rows.find((r) => r.id === tree.current) ?? rows[0];
+  const anchorId = (hit ?? current)?.id;
   const spoken = useDebounced(words, 400);
   const n = search?.hits.size ?? 0;
   useEnds(grid, false);
@@ -179,8 +181,10 @@ function Picker({
     opened.current = true;
   }, [anchor]);
   useEffect(() => {
-    anchor?.scrollIntoView?.({ block: words ? "nearest" : "center" });
-  }, [anchor, words]);
+    if (!anchor || anchor.dataset.key !== anchorId || scrolled.current === words) return;
+    scrolled.current = words;
+    anchor.scrollIntoView?.({ block: words ? "nearest" : "center" });
+  }, [anchor, anchorId, words]);
 
   const type = (value: string) => {
     setWords(value);
@@ -239,7 +243,7 @@ function Picker({
       <TreeItem
         key={row.id}
         id={row.id}
-        ref={row === (hit ?? current) ? setAnchor : undefined}
+        ref={row.id === anchorId ? setAnchor : undefined}
         className="mv__row"
         data-tip=""
         textValue={row.name}

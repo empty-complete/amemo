@@ -75,6 +75,31 @@ test("a pale row explains why, can fold, and hiding the tick clears it", async (
   expect(await row("Метеоплощадка")).toHaveAttribute("aria-selected", "true");
 });
 
+test("folding and reopening the current branch does not scroll the tree, a new search does", async () => {
+  many();
+  const scrolled: Element[] = [];
+  const before = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = function (this: Element) {
+    scrolled.push(this);
+  };
+  try {
+    const { user } = await start({ records: [{ ref: "a", crystal, folder: "Проекты/Метеоплощадка" }] });
+    const field = await screen.findByRole("searchbox");
+    const here = await row("Метеоплощадка, здесь");
+    await waitFor(() => expect(scrolled).toEqual([here]));
+    await user.click(screen.getByRole("button", { name: "Свернуть «Проекты»" }));
+    expect(here).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Раскрыть «Проекты»" }));
+    expect(await row("Метеоплощадка, здесь")).toBeVisible();
+    expect(scrolled).toHaveLength(1);
+    await user.type(field, "з");
+    const found = await row("Запасы");
+    await waitFor(() => expect(scrolled).toEqual([here, found]));
+  } finally {
+    Element.prototype.scrollIntoView = before;
+  }
+});
+
 test("letters keep the paths, announce only hits, and Enter first chooses between namesakes", async () => {
   many();
   const { user, move } = await start();
