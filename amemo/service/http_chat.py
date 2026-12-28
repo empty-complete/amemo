@@ -259,20 +259,21 @@ def _slot(request):
 
 async def thread_list(request: Request) -> JSONResponse:
     """Чаты этого человека с Каталистом, свежие первыми (только локальная база)."""
-    _owner(request)
+    owner = _owner(request)
     slot, login = _slot(request), _login(request)
     root = request.app.state.catalyst_registry.chat_files
-    return await _scoped(request, lambda c: chat.threads(c, login, slot, root=root))
+    return await _scoped(request, lambda c: chat.threads(c, login, slot, owner=owner, root=root))
 
 
 async def thread_item(request: Request) -> JSONResponse:
     """PATCH {title} — переименовать чат; DELETE — удалить чат со всеми его обменами."""
-    _owner(request)
+    owner = _owner(request)
     slot, login, thread = _slot(request), _login(request), str(request.path_params["thread_id"])
     if request.method == "DELETE":
         activity = _activity(request)
         root = request.app.state.catalyst_registry.chat_files
-        out = await _operate(request, lambda c: chat.delete_thread(c, login, slot, thread, activity, root=root))
+        out = await _operate(request, lambda c: chat.delete_thread(c, login, slot, thread, activity, owner=owner,
+                                                                   root=root))
     else:
         body = await _body(request)
         if set(body) != {"title"}:

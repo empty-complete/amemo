@@ -335,11 +335,33 @@ def respond(conn, reply, question, refs, seen, **more):
 def test_a_talk_takes_the_name_of_its_first_theme(connected, pg):  # noqa: F811
     turn = talk(pg, "Два.\n<theme>Насосы</theme>", "Сколько насосов?")
     talk(pg, "Пять.\n<theme>Вентили</theme>", "А вентилей?", thread=turn["thread"])
-    [named] = chat.threads(pg, "ann", "linker")["threads"]
+    [named] = chat.threads(pg, "ann", "linker", owner=OWNER)["threads"]
     assert named["title"] == "Насосы"
     chat.rename_thread(pg, "ann", "linker", turn["thread"], "Моё")
     talk(pg, "Три.\n<theme>Краны</theme>", "А кранов?", thread=turn["thread"])
-    assert chat.threads(pg, "ann", "linker")["threads"][0]["title"] == "Моё"
+    assert chat.threads(pg, "ann", "linker", owner=OWNER)["threads"][0]["title"] == "Моё"
+
+
+def test_a_talk_is_not_called_by_the_words_of_a_withheld_answer(connected, pg, monkeypatch):  # noqa: F811
+    rope, seen, calls, activity = put(pg, "Трос"), [], [], chat.Activity()
+    reply = "Менять [его](1).\n<theme>Трос мачты</theme>"
+    first, second, mine = (respond(pg, reply, question, [rope], seen)["thread"]
+                           for question in ("Что с ним?", "Менять?", "Точно?"))
+    chat.rename_thread(pg, "ann", "linker", mine, "Моё")
+    activity.begin("ann", "linker", chat.Asking("a", first, "А теперь?", "ask", PROFILE, ""))
+
+    def names():
+        listed = {t["id"]: t["title"] for t in chat.threads(pg, "ann", "linker", owner=OWNER)["threads"]}
+        refusal = chat._busy(pg, "ann", "linker", activity, OWNER).extra
+        return [listed[first], listed[second], listed[mine], opened(pg, first)["thread"]["title"],
+                refusal["thread_title"]]
+    assert names() == ["Трос мачты", "Трос мачты", "Моё", "Трос мачты", "Трос мачты"]
+    pg.execute("INSERT INTO catalyst_exclusion (owner, source_atom) VALUES (%s, %s)", (OWNER, rope[4:]))
+    assert names() == ["Что с ним?", "Менять?", "Моё", "Что с ним?", "Что с ним?"]
+    look = chat._open_to
+    monkeypatch.setattr(chat, "_open_to", lambda *args: calls.append(args) or look(*args))
+    chat.threads(pg, "ann", "linker", owner=OWNER)
+    assert len(calls) == 1                                              # once for the whole list
 
 
 def test_the_page_reads_an_answer_as_it_grows(connected, pg):  # noqa: F811

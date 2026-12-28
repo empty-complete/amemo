@@ -10,6 +10,7 @@ from . import scope as access
 
 ACTIVE = ("draft", "needs_review", "auto_verified", "verified")
 SHOWN = (*ACTIVE, "deprecated", "superseded", "rejected")          # what the person has read stays read
+UNNAMED = "…"                                                      # a talk whose question is empty (chat.title_of)
 
 
 def recallable(row, partition, visible, consent):
@@ -132,6 +133,11 @@ def invalidate(conn, owner, seeds, *, forget=False):
     access.revoke(conn, owner)
     if not atoms:
         return
+    # a talk called by the theme of such an exchange loses the name with it; the first one of the theme gave it
+    conn.execute("UPDATE agent_chat_thread h SET title=%s FROM agent_chat_turn t WHERE t.thread=h.id "
+                 "AND t.memory_context && ARRAY(SELECT id FROM atom_revision WHERE atom_id=ANY(%s::uuid[])) "
+                 "AND t.id=(SELECT min(n.id) FROM agent_chat_turn n WHERE n.thread=h.id AND n.theme=h.title)",
+                 (UNNAMED, atoms))
     # Retain the idempotency key so a retry cannot re-execute a revoked request.
     conn.execute("UPDATE agent_chat_turn SET memory_context=NULL,question='',answer='',sources='[]',"
                  "statistics=NULL,grouping=NULL,applied_molecule=NULL,followups='[]',duplicates=NULL,"

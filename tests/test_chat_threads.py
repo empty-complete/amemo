@@ -116,7 +116,7 @@ def test_a_chat_sees_only_its_own_turns_and_keeps_the_followups(connected, pg):
     other = ask(pg, "Новый вопрос", seen=seen)
     assert other["thread"] != first["thread"]
     assert seen == [[], [{"user": first["question"], "assistant": "Нашёл [1]."}], []]
-    listed = chat.threads(pg, "ann", "linker")["threads"]
+    listed = chat.threads(pg, "ann", "linker", owner="person:ann")["threads"]
     assert [t["id"] for t in listed] == [other["thread"], first["thread"]]
     title = listed[1]["title"]
     assert title.startswith("Где мои заметки о насосах") and title.endswith("…") and len(title) == chat.TITLE_LIMIT
@@ -153,13 +153,16 @@ def test_chats_are_bounded_in_number_length_and_age(connected, pg, monkeypatch):
     b = ask(pg, "Второй")
     ask(pg, "Ещё", thread=a["thread"])                 # a — самый свежий
     c = ask(pg, "Третий")                             # удаляет самый давний: b
-    assert [t["id"] for t in chat.threads(pg, "ann", "linker")["threads"]] == [c["thread"], a["thread"]]
+
+    def kept():
+        return [t["id"] for t in chat.threads(pg, "ann", "linker", owner="person:ann")["threads"]]
+    assert kept() == [c["thread"], a["thread"]]
     with pytest.raises(chat.ChatError, match="start a new chat") as full:
         ask(pg, "Слишком длинный", thread=a["thread"])
     assert full.value.code == "thread_full"
     pg.execute("UPDATE agent_chat_thread SET updated_at=%s WHERE id=%s",
                (datetime.now(timezone.utc) - timedelta(days=chat.KEEP_DAYS + 1), a["thread"]))
-    assert [t["id"] for t in chat.threads(pg, "ann", "linker")["threads"]] == [c["thread"]]
+    assert kept() == [c["thread"]]
     assert b["thread"] not in {r[0] for r in pg.execute("SELECT thread::text FROM agent_chat_turn").fetchall()}
 
 

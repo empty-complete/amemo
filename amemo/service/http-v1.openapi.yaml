@@ -13313,7 +13313,7 @@ components:
       required: [id, title, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
-        title: { type: string, description: "The owner's name for the chat, else its first theme, else the first question shortened to 60 characters" }
+        title: { type: string, description: "The owner's name for the chat, else its first theme, else the first question shortened to 60 characters. While the exchange that gave the theme is withheld, its question stands here instead" }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time, description: "Time of the last exchange" }
     ChatThreads:

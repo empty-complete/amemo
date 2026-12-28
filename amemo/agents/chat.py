@@ -471,12 +471,13 @@ def _talk(login, slot):
     return "amemo-chat/" + login + "/" + slot
 
 
-def _busy(conn, login, slot, activity):
+def _busy(conn, login, slot, activity, owner):
     """The refusal names the chat that works, so that the page can lead there."""
     asking = activity.now(login, slot) if activity else None
-    row = asking and conn.execute("SELECT title FROM agent_chat_thread WHERE id=%s", (asking.thread,)).fetchone()
-    return ChatError(409, "chat_busy", "another message is being answered",
-                     **({"thread": asking.thread, "thread_title": row[0]} if row else {}))
+    row = asking and conn.execute(f"SELECT {THREAD_FIELDS} FROM agent_chat_thread WHERE id=%s",
+                                  (asking.thread,)).fetchone()
+    where = {"thread": asking.thread, "thread_title": _named(conn, [row], owner, slot)[0]["title"]} if row else {}
+    return ChatError(409, "chat_busy", "another message is being answered", **where)
 
 
 @contextmanager
@@ -601,6 +602,20 @@ def _thread(row):
     return {"id": str(row[0]), "title": row[1], "created_at": row[2].isoformat(), "updated_at": row[3].isoformat()}
 
 
+def _named(conn, rows, owner, partition):
+    """These chats as they are told now. A chat called by the theme of an exchange that is withheld is called by the
+    question of that exchange: the theme is the model's own words about the closed record."""
+    # the first exchange of this theme gave the name; one given by hand is the theme of none
+    given = conn.execute("SELECT DISTINCT ON (t.thread) t.thread, t.question, t.memory_context FROM agent_chat_turn t "
+                         "JOIN agent_chat_thread h ON h.id=t.thread AND h.title=t.theme WHERE h.id=ANY(%s::uuid[]) "
+                         "ORDER BY t.thread, t.id", ([row[0] for row in rows],)).fetchall()
+    with catalyst_scope.operation(conn, owner):
+        allowed = _open_to(conn, owner, partition, {rev for _, _, revisions in given for rev in revisions or ()})
+    asked = {str(thread): title_of(question) for thread, question, revisions in given
+             if not set(revisions or ()).issubset(allowed)}
+    return [{**chat, "title": asked.get(chat["id"], chat["title"])} for chat in map(_thread, rows)]
+
+
 def _uuid(value, what):
     try:
         return uuid.UUID(str(value))
@@ -619,7 +634,7 @@ def _own_thread(conn, login, slot, thread, lock=False):
 def title_of(question):
     """Заголовок чата — первый вопрос в одну строку, не длиннее TITLE_LIMIT знаков (с многоточием)."""
     text = " ".join(question.split())
-    return (text if len(text) <= TITLE_LIMIT else text[:TITLE_LIMIT - 1].rstrip() + "…") or "…"
+    return (text if len(text) <= TITLE_LIMIT else text[:TITLE_LIMIT - 1].rstrip() + "…") or memory_policy.UNNAMED
 
 
 def _drop_threads(conn, where, params):
@@ -647,7 +662,7 @@ def _prune(conn, login, slot):
     return expired | older
 
 
-def threads(conn, login, slot, *, root=None):
+def threads(conn, login, slot, *, owner, root=None):
     """Чаты человека, свежие первыми: {threads: [{id, title, created_at, updated_at}]}."""
     with conn.transaction():
         pruned = _prune(conn, login, slot)
@@ -655,7 +670,7 @@ def threads(conn, login, slot, *, root=None):
                             "ORDER BY updated_at DESC, id", (login, slot)).fetchall()
     if pruned and root:
         chat_files.sweep(conn, root, pruned)
-    return {"threads": [_thread(r) for r in rows]}
+    return {"threads": _named(conn, rows, owner, slot)}
 
 
 def rename_thread(conn, login, slot, thread, title):
@@ -670,18 +685,18 @@ def rename_thread(conn, login, slot, thread, title):
     return _thread(row)
 
 
-def delete_thread(conn, login, slot, thread, activity=None, *, root=None):
+def delete_thread(conn, login, slot, thread, activity=None, *, owner, root=None):
     with conn.transaction():
         _own_thread(conn, login, slot, thread, lock=True)
         # an answer of any chat of this person must find its question where it was asked
         if not conn.execute("SELECT pg_try_advisory_xact_lock(hashtextextended(%s, 0))",
                             (_talk(login, slot),)).fetchone()[0]:
-            raise _busy(conn, login, slot, activity)
+            raise _busy(conn, login, slot, activity, owner)
         key = _uuid(thread, "thread")
         removed = _drop_threads(conn, "id=%s", (key,))
     if activity:
         activity.forget_thread(login, slot, str(key))
-    result = threads(conn, login, slot, root=root)
+    result = threads(conn, login, slot, owner=owner, root=root)
     if root:
         chat_files.sweep(conn, root, removed)
     return result
@@ -710,7 +725,7 @@ def history(conn, login, slot, profile, env, thread=None, *, owner, activity=Non
         if root:
             for item in shown + unanswered:
                 chat_files.available(root, login, item.get("files"))
-        return {"thread": _thread(row), "turns": shown,
+        return {"thread": _named(conn, [row], owner, slot)[0], "turns": shown,
                 "unanswered": [q for q in unanswered if q["id"] not in answered]}
 
 
@@ -1526,7 +1541,7 @@ def _respond(conn, *, login, owner, slot, profile, key, question, env, search_pr
         # the lock is held while the model works, the transactions around it are short
         with alone(conn, _talk(login, slot)) as free:
             if not free:
-                raise _busy(conn, login, slot, activity)
+                raise _busy(conn, login, slot, activity, owner)
             with conn.transaction():
                 # the same key is never answered twice, whatever model was chosen meanwhile
                 previous = conn.execute(f"SELECT {TURN_FIELDS}, policy_crystals, policy_epoch FROM agent_chat_turn "

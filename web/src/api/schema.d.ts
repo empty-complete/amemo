@@ -13708,7 +13708,7 @@ export interface components {
         ChatThread: {
             /** Format: uuid */
             id: string;
-            /** @description The owner's name for the chat, else its first theme, else the first question shortened to 60 characters */
+            /** @description The owner's name for the chat, else its first theme, else the first question shortened to 60 characters. While the exchange that gave the theme is withheld, its question stands here instead */
             title: string;
             /** Format: date-time */
             created_at: string;
