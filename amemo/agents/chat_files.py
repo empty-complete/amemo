@@ -167,13 +167,27 @@ def sweep(conn, root, removed=()):
         except OSError:
             return
         for folder in folders:
-            if folder.name in used or folder.is_symlink() or not folder.is_dir():
+            if folder.is_symlink() or not folder.is_dir():
                 continue
             if not re.fullmatch(r"[a-f0-9-]{36}|run-[a-zA-Z0-9_-]+", folder.name):
                 continue
             try:
-                # Only a committed deletion is evidence. A restored database may know fewer turns.
-                if folder.name in removed or folder.stat().st_mtime < time.time() - DAY:
+                unknown = folder / "unknown"
+                if folder.name in used:
+                    unknown.unlink(missing_ok=True)
+                    continue
+                if folder.name in removed:
+                    shutil.rmtree(folder)
+                    continue
+                # A restored database may know fewer turns. Start the grace period when we notice the loss.
+                if (folder / "sent").is_file():
+                    if not unknown.exists():
+                        unknown.touch(exist_ok=False)
+                        continue
+                    since = unknown.lstat().st_mtime
+                else:
+                    since = folder.stat().st_mtime
+                if since < time.time() - DAY:
                     shutil.rmtree(folder)
             except OSError:
                 continue

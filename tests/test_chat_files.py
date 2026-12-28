@@ -82,7 +82,7 @@ def test_owner_origin_size_and_abandoned_upload(serve, monkeypatch):
     assert http.delete(url).status_code == 204 and http.get(url).status_code == 404
 
 
-def test_sweep_is_local_to_one_base_and_keeps_recent_unknown_receipts(serve, pg):
+def test_sweep_is_local_to_one_base_and_dates_missing_receipts_from_first_sight(serve, pg):
     state = serve().app.state
     root = state.catalyst_registry.chat_files
     assert root == state.settings.state / "chat-files" / state.base_id
@@ -92,9 +92,11 @@ def test_sweep_is_local_to_one_base_and_keeps_recent_unknown_receipts(serve, pg)
         directory.mkdir(parents=True)
         (directory / "sent").touch()
     os.utime(other, (1, 1))
+    os.utime(unknown, (1, 1))
+    chat_files.sweep(pg, root)
     chat_files.sweep(pg, root)
     assert unknown.exists() and other.exists()
-    os.utime(unknown, (1, 1))
+    os.utime(unknown / "unknown", (1, 1))
     chat_files.sweep(pg, root)
     assert not unknown.exists() and other.exists()
 
@@ -183,8 +185,12 @@ def test_files_are_part_of_the_question_key_and_text_goes_with_its_chat(connecte
     assert connected.post(SLOT, json={**body, "files": []}).json()["code"] == "key_reused"
     url = FILES + "/" + key
     assert connected.delete(url).status_code == 409
+    mark = root / key / "unknown"
+    mark.touch()
+    os.utime(mark, (1, 1))
     os.utime(root / key, (1, 1))
     chat_files.sweep(pg, root)
+    assert not mark.exists()
     assert connected.get(url).content == raw
     params = {"thread": turn["thread"], "profile": PROFILE}
     assert connected.get(SLOT, params=params).json()["turns"] == [turn]
