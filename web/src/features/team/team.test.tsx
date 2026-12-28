@@ -852,7 +852,8 @@ test("a member who is not an administrator sees only their own devices and can a
       me={team.members[0]?.uid as string}
     />,
   );
-  expect(screen.queryByText(ru.team.section.members_admin_only)).toBeNull();
+  const mark = screen.getByRole("button", { description: ru.team.section.members_admin_only });
+  expect(mark).toHaveAttribute("aria-expanded", "false");
   expect(screen.queryByRole("region", { name: "Участники" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Журнал" })).not.toBeInTheDocument();
   const mine = await screen.findByRole("region", { name: "Мои устройства" });
@@ -860,7 +861,8 @@ test("a member who is not an administrator sees only their own devices and can a
   expect(within(mine).queryByText("рабочий")).not.toBeInTheDocument();
   await user.click(within(mine).getByRole("button", { name: "Добавить устройство" }));
   const link = await screen.findByRole("dialog", { name: "Добавить устройство" });
-  expect(within(link).queryByText(ru.team.section.add_device_note)).toBeNull();
+  const note = within(link).getByRole("button", { description: ru.team.section.add_device_note });
+  expect(note).toHaveAttribute("aria-expanded", "false");
   await user.keyboard("{Escape}");
   expect(await within(link).findByText(ru.team.section.lost_link)).toBeVisible();
 });

@@ -112,7 +112,9 @@ test("a member at «Приглашают: все» sees their own invitations an
 test("at «Приглашают: администраторы» a member sees what they saw before", async () => {
   connectTeam();
   await renderWithApp(<TeamSection place={{ kind: "remote", crystal: TEAM }} teamRole="member" me={BORIS} />);
-  expect(screen.queryByText(W.members_admin_only)).toBeNull();
+  const mark = screen.getByRole("button", { description: W.members_admin_only });
+  expect(mark).toHaveAttribute("aria-expanded", "false");
+  expect(screen.getByText(W.members_admin_only)).toHaveAttribute("role", "tooltip");
   expect(screen.queryByRole("region", { name: W.invitations })).not.toBeInTheDocument();
   expect(await screen.findByRole("region", { name: W.my_devices })).toBeInTheDocument();
 });

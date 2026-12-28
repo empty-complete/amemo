@@ -49,9 +49,12 @@ test("администратор: выключить вид с записями 
 
 test("the always allowed kinds have an explanation under the mark", async () => {
   await renderWithApp(<KindsRow crystal={crystal("admin")} editable />, "/");
-  expect(screen.queryByText("Люди, места и документы разрешены всегда.")).toBeNull();
-  await userEvent.click(screen.getByRole("button", { name: "Подсказка" }));
-  expect(await screen.findByText("Люди, места и документы разрешены всегда.")).toBeInTheDocument();
+  const words = "Люди, места и документы разрешены всегда.";
+  const mark = screen.getByRole("button", { name: "Подсказка", description: words });
+  expect(screen.getByText(words)).toHaveAttribute("role", "tooltip");
+  expect(mark).toHaveAttribute("aria-expanded", "false");
+  await userEvent.click(mark);
+  expect(mark).toHaveAttribute("aria-expanded", "true");
 });
 
 test("the first list of a crystal names no kind of the family object: they need no leave", async () => {
