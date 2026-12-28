@@ -17,6 +17,7 @@ const ru = {
   },
 };
 
+import type { components } from "../../api/schema";
 import { db } from "../../mocks/db";
 import { problem as problemWithExtra } from "../../mocks/documents";
 import { problem } from "../../mocks/handlers-b";
@@ -767,13 +768,17 @@ test("publish: a changed text needs a new press with the latest digest, files an
   const user = userEvent.setup();
   connectTeam();
   const sent: unknown[] = [];
+  const picture = `sha256:${"a".repeat(64)}`;
+  const pdf = `sha256:${"b".repeat(64)}`;
   server.use(
     http.post("/api/v1/crystals/:id/publish/preview", async ({ request }) => {
       const { files } = (await request.json()) as { files?: Record<string, boolean> };
-      const send = files?.file ?? true;
+      const send = files?.[pdf] ?? false;
       const label = sent.length ? "Другой текст" : "Погрешность";
       return HttpResponse.json({
-        records: [{ ref: A3, label, same: ["Лаборатория"] }],
+        name: "meteo",
+        records: [{ ref: A3, label, kind: "note", person: false, same: ["Лаборатория"] }],
+        already_there: [{ ref: OTHER, label: "Справочник" }],
         chain: [],
         missing: [],
         mark: true,
@@ -781,39 +786,68 @@ test("publish: a changed text needs a new press with the latest digest, files an
         outgoing: [
           {
             record: A3,
+            revision: null,
             body: {},
-            files: [{ object: "obj:1", name: "вид.png", kind: "file", send, digests: ["file"] }],
+            files: [
+              {
+                object: "obj:0193b7c2-0000-7000-8000-0000000f0f01",
+                name: "вид.png",
+                kind: "file",
+                media_type: "image/png",
+                url: null,
+                retrieved_at: null,
+                send: files?.[picture] ?? true,
+                digests: [picture],
+              },
+              {
+                object: "obj:0193b7c2-0000-7000-8000-0000000f0f02",
+                name: "лист.pdf",
+                kind: "file",
+                media_type: "application/pdf",
+                url: null,
+                retrieved_at: null,
+                send,
+                digests: [pdf],
+              },
+            ],
             refused: [],
             new_tags: [],
             removed: [],
             links: [],
             mentions: [],
             mentions_total: 0,
+            references: [],
+            digest: `${sent.length}-item-${send}`,
           },
         ],
         digest_with_links: `${sent.length}-${send}`,
-      });
+      } satisfies components["schemas"]["PublishPreview"]);
     }),
     http.post("/api/v1/crystals/:id/publish", async ({ request }) => {
       sent.push(await request.json());
       if (sent.length === 1) return problem(409, "moved", undefined, "version_moved");
-      return HttpResponse.json({ published: [A3] });
+      return HttpResponse.json({ name: "meteo", published: [A3] });
     }),
   );
-  await renderWithApp(<PublishDialog refs={[A3]} label="Погрешность" onClose={() => {}} />);
-  const file = await screen.findByRole("checkbox", { name: "Отправить вид.png", checked: false });
-  await waitFor(() => expect(file).toBeEnabled());
+  await renderWithApp(<PublishDialog refs={[A3, OTHER]} label="Погрешность" onClose={() => {}} />);
+  const photo = await screen.findByRole("checkbox", { name: "Отправить вид.png" });
+  expect(photo).toBeChecked();
+  const file = screen.getByRole("checkbox", { name: "Отправить лист.pdf" });
+  expect(file).not.toBeChecked();
+  expect(screen.getByText("Справочник")).toBeVisible();
   const mark = screen.getByRole("checkbox", { name: /Лаборатория/ });
   expect(mark).toBeChecked();
   await user.click(mark);
   await user.click(file);
-  await screen.findByText(ru.team.publish.out.files);
+  await waitFor(() => expect(file).toBeChecked());
+  expect(photo).toBeChecked();
   const publish = screen.getByRole("button", { name: "Опубликовать" });
   expect(sent).toEqual([]);
+  await waitFor(() => expect(publish).toBeEnabled());
   await user.click(publish);
   expect(await screen.findByText(ru.team.publish.out.moved)).toBeVisible();
   expect(await screen.findByText("Другой текст")).toBeVisible();
-  const choice = { refs: [A3], with_links: true, files: { file: true }, mark: false };
+  const choice = { refs: [A3], with_links: true, files: { [pdf]: true }, mark: false };
   expect(sent).toEqual([{ ...choice, digest: "0-true" }]);
   await user.click(publish);
   await waitFor(() => expect(sent[1]).toEqual({ ...choice, digest: "1-true" }));

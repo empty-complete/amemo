@@ -11627,7 +11627,7 @@ components:
           description: "Own cards the records cite (literature 10.8): each leaves as a copy in its wire form, the own card stays at home. chain — only the chain cites it. Its item in outgoing has document: true"
           items: { type: object, required: [ref, label, stays, chain], properties: { ref: { type: string }, label: { type: string }, stays: { type: array, items: { type: string, enum: [abstract, note, keyword, accessed, citation-key, URL, call-number] }, description: "Fields of the card that stay at home" }, chain: { type: boolean } } }
         server_cards: { type: [boolean, "null"], description: "The server of the crystal takes cards (feature cards of its last state); null — not known yet" }
-        server_files: { type: boolean, description: "lit-31: the server takes a file without its bytes (feature files_optional): the publish window starts with each «Отправить» tick off" }
+        server_files: { type: boolean, description: "lit-31: the server takes a file without its bytes (feature files_optional): each cited file has its tick «Отправить», off for documents" }
         there:
           type: array
           description: "net-2: of the records chosen, those whose version the crystal holds already: «Уже есть в кристалле» · «Отправить версию». The preview, its digests and the publishing take the others; when every record chosen is there, 409 version_there with there"

@@ -82,15 +82,6 @@ export function PublishDialog({
     going.every((ref) => listed.has(ref)) &&
     chain.every((r) => listed.has(r.ref));
 
-  // The service can include pictures by default. Ask for the digest with every optional file off first.
-  if (p?.server_files && !seen.isPlaceholderData) {
-    const off = outgoing
-      .flatMap((o) => o.files)
-      .flatMap((f) => (f.send !== false ? (f.digests ?? []) : []))
-      .filter((d) => send[d] === undefined);
-    if (off.length) setSend({ ...send, ...Object.fromEntries(off.map((d) => [d, false])) });
-  }
-
   // A record can carry a mark even if the previous crystal has no name.
   const marked = [...new Set(records.flatMap((r) => r.same ?? []))];
   const marking = records.some((r) => r.same !== undefined);
