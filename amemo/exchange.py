@@ -524,6 +524,8 @@ def undo(conn, import_id, *, agent: str) -> dict:
     """Отменить импорт целиком. Новые карточки импорта выходят из оборота, если после импорта их правил только он сам
     (и «Привязать файлы»); карточку, которую человек уже правил, отмена не трогает (skipped). Поля, которые импорт
     заполнил у известных карточек, возвращаются отменой их пакетов; открытые предложения импорта снимаются."""
+    import psycopg
+
     from . import api, merges
     row = conn.execute("SELECT at FROM bib_import WHERE id = %s", (import_id,)).fetchone()
     if row is None:
@@ -533,13 +535,25 @@ def undo(conn, import_id, *, agent: str) -> dict:
         "SELECT r.atom_id FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id WHERE c.reason = %s "
         "AND r.n = 1", (reason,))}
     undone = skipped = 0
-    # two entries of the file were one work: meet() joined their cards (read-8 import-second-5). The join is taken
-    # back first, and both cards leave as the import's own, as long as nobody changed the joined card since.
+    # У одной работы могло быть несколько записей. Сначала снимаем привязки самого импорта,
+    # в одной транзакции с отменой объединения: останется карточка — останутся и её файлы.
     unmerged: set[uuid.UUID] = set()
-    for merge_id, a, b in conn.execute(
-            "SELECT id, survivor, retired FROM record_merge WHERE undone_at IS NULL AND survivor = ANY(%s) "
-            "AND retired = ANY(%s) ORDER BY created_at DESC", (list(made), list(made))).fetchall():
-        if merges.undoable(conn, merge_id)[0]:
+    for merge_id, a, b, joined in conn.execute(
+            "SELECT id, survivor, retired, survivor_after FROM record_merge WHERE undone_at IS NULL "
+            "AND survivor = ANY(%s) AND retired = ANY(%s) ORDER BY created_at DESC",
+            (list(made), list(made))).fetchall():
+        with conn.transaction():
+            records._ensure_agent(conn, agent)
+            records._lock_many(conn, [("atom", x) for x in sorted([a, b])])
+            attached = conn.execute(
+                "SELECT bool_and(c.reason IS NOT DISTINCT FROM %s AND r.review_state = 'none') "
+                "FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
+                "WHERE r.atom_id = %s AND r.n > %s", (reason, a, joined)).fetchone()[0]
+            if attached:
+                before = records.Item("atom", merges._text_at(conn, a, joined), a, restore_revision=joined)
+                records.commit(conn, [before], agent=agent, reason="undo of an import")
+            if not merges.undoable(conn, merge_id)[0]:
+                raise psycopg.Rollback()
             merges.undo(conn, merge_id, agent=agent)
             unmerged.update((a, b))
     for atom in sorted(made, key=str):
