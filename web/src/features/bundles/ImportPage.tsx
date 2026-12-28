@@ -25,7 +25,18 @@ type Upload = {
   report: { ok: boolean; format: string; counts?: { notes?: number }; damaged?: string[] };
 };
 type Imported = components["schemas"]["Imported"];
-const counts = (report?: Imported) => (report?.counts ?? {}) as Record<string, number>;
+// Bundles count actions, Markdown counts notes.
+function counts(report?: Imported) {
+  const c = (report?.counts ?? {}) as Record<string, number>;
+  return {
+    added: c.created ?? c.new ?? 0,
+    same: c.unchanged ?? c.same ?? 0,
+    changes: c.changed ?? 0,
+    pending: c.pending ?? 0,
+    skipped: c.skipped ?? 0,
+    other: (c.links ?? 0) + (c.objects ?? 0) + (c.kinds ?? 0),
+  };
+}
 
 async function inspect(file: File, signal: AbortSignal): Promise<Upload> {
   const body = new FormData();
@@ -161,9 +172,10 @@ function Preview({
   };
   const waiting = check.isFetching || trial.isFetching || migration.isFetching;
   const plan = counts(trial.data);
-  const added = plan.new ?? 0;
-  const changes = plan.changed ?? 0;
-  const same = plan.same ?? 0;
+  const { added, changes, pending, same } = plan;
+  const blocked = trial.data?.complete === false || !!trial.data?.collisions?.length;
+  const records = added + changes + pending;
+  const known = trial.data && !blocked && !records && !plan.other && !plan.skipped && same > 0;
   const done = put.data;
   const notes = bundleWarnings(t, (done?.result ?? trial.data)?.warnings ?? []);
   return (
@@ -171,10 +183,7 @@ function Preview({
       {done ? (
         <Group>
           <div className="bdone">
-            <Row
-              long
-              label={t("transfer.added", { n: counts(done.result).new ?? 0, name: done.crystal.name })}
-            >
+            <Row long label={t("transfer.added", { n: counts(done.result).added, name: done.crystal.name })}>
               <Link
                 to="/records"
                 search={{ crystal: done.crystal.id } as never}
@@ -184,6 +193,9 @@ function Preview({
               </Link>
             </Row>
           </div>
+          {!!done.result.queued?.length && (
+            <Row label={t("transfer.pending")} value={done.result.queued.length} />
+          )}
           <Row label={t("transfer.another")}>
             <Pick choose={choose} />
           </Row>
@@ -219,6 +231,8 @@ function Preview({
               <Row label={t("transfer.new")} value={added} />
               <Row label={t("transfer.same")} value={same} />
               {!!changes && <Row label={t("transfer.changed")} value={changes} />}
+              {!!pending && <Row label={t("transfer.pending")} value={pending} />}
+              {!records && !!plan.other && <Row label={t("transfer.other_items")} value={plan.other} />}
               {!!plan.skipped && <Row label={t("transfer.skipped")} value={plan.skipped} />}
               {!!trial.data.collisions?.length && (
                 <Row label={t("bundles.collisions")} value={trial.data.collisions.length} />
@@ -257,7 +271,7 @@ function Preview({
       {!done && (
         <div className="transfer__foot">
           <Button size="sm" variant="ghost" onPress={reset} isDisabled={put.isPending}>
-            {t("transfer.cancel")}
+            {t(known ? "transfer.done" : "transfer.cancel")}
           </Button>
           {error && !(check.error instanceof ApiError && check.error.status === 422) ? (
             <>
@@ -267,12 +281,14 @@ function Preview({
               </Button>
             </>
           ) : trial.data && !waiting ? (
-            added || changes ? (
+            blocked ? (
+              <Fault role="alert">{t("transfer.cannot_add")}</Fault>
+            ) : records || plan.other ? (
               <Button size="sm" isPending={put.isPending} onPress={() => put.mutate()}>
-                {t("transfer.add", { n: added + changes })}
+                {records ? t("transfer.add", { n: records }) : t("transfer.add_other")}
               </Button>
             ) : (
-              <None>{t("transfer.known", { count: same })}</None>
+              <None>{known ? t("transfer.known", { count: same }) : t("transfer.empty")}</None>
             )
           ) : null}
         </div>

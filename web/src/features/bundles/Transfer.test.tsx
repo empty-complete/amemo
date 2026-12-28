@@ -86,6 +86,34 @@ test("including outdated records alone never grants access to private ones", asy
   expect(counted.at(-1)).toMatchObject({ include_private: false });
 });
 
+test("a repeat import offers Done and a failed trial never offers Add", async () => {
+  const user = userEvent.setup();
+  let requests = 0;
+  server.use(
+    http.post("*/api/v1/bundles/inspect", () =>
+      HttpResponse.json({ upload_id: String(requests), report: { ok: true, format: "amem.bundle/3" } }),
+    ),
+    http.post("*/api/v1/bundles/import", () => {
+      requests++;
+      return HttpResponse.json(
+        requests === 1
+          ? { counts: { unchanged: 3 }, complete: true }
+          : { counts: { created: 1 }, complete: false },
+      );
+    }),
+  );
+  await renderWithApp(<ImportPage />);
+  const file = new File(["zip"], "a.zip", { type: "application/zip" });
+  const pick = () => user.upload(screen.getByLabelText("Выбрать файл", { selector: "input" }), file);
+  await pick();
+  await screen.findByText("Уже есть все записи: 3");
+  await user.click(screen.getByRole("button", { name: "Готово" }));
+  await pick();
+  await screen.findByText("Не всё прошло проверку");
+  expect(screen.queryByRole("button", { name: /^Добавить/ })).toBeNull();
+  expect(requests).toBe(2);
+});
+
 test("choosing a file and changing its destination run trials only, Add writes to the last one", async () => {
   const user = userEvent.setup();
   const sent: unknown[] = [];
@@ -98,7 +126,8 @@ test("choosing a file and changing its destination run trials only, Add writes t
     http.post("*/api/v1/bundles/import", async ({ request }) => {
       const body = (await request.json()) as { crystal: string; dry_run: boolean };
       sent.push([body.crystal, body.dry_run]);
-      return HttpResponse.json({ counts: { new: body.crystal === work ? 4 : 2, same: 3 }, complete: true });
+      const counts = { created: body.crystal === work ? 4 : 2, unchanged: 3, pending: 0 };
+      return HttpResponse.json({ counts, complete: true });
     }),
   );
   const { client } = await renderWithApp(<ImportPage />);

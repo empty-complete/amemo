@@ -58,6 +58,11 @@
     "add": "Add {{n}}",
     "known": "Already here: all {{count}} records",
     "gone": "The crystal is gone",
-    "choose": "Choose"
+    "choose": "Choose",
+    "pending": "For review",
+    "other_items": "Links, files and kinds",
+    "add_other": "Add",
+    "done": "Done",
+    "cannot_add": "Some checks failed"
   }
 }

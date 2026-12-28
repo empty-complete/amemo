@@ -291,7 +291,9 @@ export default function ExportPage() {
       <div className="transfer__foot">
         {build.busy ? (
           <>
-            <Waiting>{t("transfer.working")}</Waiting>
+            <Waiting>
+              {t("transfer.working")} {result?.records.toLocaleString(i18n.language)}
+            </Waiting>
             <Button size="sm" variant="outline" onPress={build.stop}>
               {t("transfer.stop")}
             </Button>
