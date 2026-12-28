@@ -45,8 +45,9 @@ def _state(conn, owner):
         for (partition,) in partitions:
             heads, _ = policy.eligible(conn, owner, partition, management=True)
             for atom, head, n, payload, purpose, at in conn.execute(
-                    "SELECT i.atom,c.id,c.n,c.payload,i.purpose,c.recorded_at FROM catalyst_memory_item i JOIN atom_current c "
-                    "ON c.atom_id=i.atom WHERE c.id=ANY(%s::uuid[]) ORDER BY c.recorded_at DESC,i.atom",
+                    "SELECT i.atom,c.id,c.n,c.payload,i.purpose,c.recorded_at "
+                    "FROM catalyst_memory_item i JOIN atom_current c ON c.atom_id=i.atom "
+                    "WHERE c.id=ANY(%s::uuid[]) ORDER BY c.recorded_at DESC,i.atom",
                     (list(heads.values()),)):
                 sources = [{"ref": f"atm:{aid}", "revision": number} for aid, number in conn.execute(
                     "SELECT r.atom_id,r.n FROM catalyst_dependency d JOIN atom_revision r ON r.id=d.source_revision "

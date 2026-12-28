@@ -79,7 +79,8 @@ def test_the_update_drops_the_numbers_no_page_asks_for_and_turns_the_second_look
             {"cost": 500, "runs": 3, "parallel": 1, "tokens": 9, "calls": 2, "chat_reserve": 5, "mode": "economy"})))
         pg.execute("INSERT INTO catalyst_team (owner) VALUES (%s)", (owner,))
         for role in ("reviewer", "verifier", "analyst"):
-            pg.execute("INSERT INTO catalyst_role_state (owner, role_id, archived) VALUES (%s, %s, true)", (owner, role))
+            pg.execute("INSERT INTO catalyst_role_state (owner, role_id, archived) VALUES (%s, %s, true)",
+                       (owner, role))
     db.prepare(pg)
     # the money and the mode were chosen by hand and stay
     assert resources.settings(pg, owner) == resources.DEFAULTS | {"cost": 500, "mode": "economy"}
