@@ -60,9 +60,22 @@ def make(bib: dict, taken) -> str:
     busy = taken if callable(taken) else (lambda k: k in taken)
     base = _base(bib)
     n = 0
-    while busy(base + _tail(n)):
+    while n < 27 and busy(base + _tail(n)):
         n += 1
-    return base + _tail(n)
+    if n < 27:
+        return base + _tail(n)
+    # за буквами имена идут подряд (занятое не освобождается), и конец ряда ищется делением пополам: у тысяч
+    # «Отчёт N» перебор спрашивал базу о каждом прежнем имени
+    low, high = 26, 52
+    while busy(base + _tail(high)):
+        low, high = high, high * 2
+    while high - low > 1:
+        mid = (low + high) // 2
+        if busy(base + _tail(mid)):
+            low = mid
+        else:
+            high = mid
+    return base + _tail(high)
 
 
 def valid(key) -> bool:

@@ -51,3 +51,31 @@ test("every kept file still has the control it is kept for", () => {
   for (const f of Object.keys(KEEP))
     expect(sources[f], f).toMatch(/<select\b|<details\b|type="checkbox"|type="radio"/);
 });
+
+/** Match only the part drawn inside another control or edited in place. */
+const EMBEDDED: Record<string, RegExp> = {
+  "../ui/ChipField.tsx": /chipfield__input/, // the box holds the chips too
+  "../features/documents/Filters.tsx": /type="search"/, // the frame includes the search icon
+  "../features/find/FindWindow.tsx": /\.\.\.combobox/, // the search line includes the filters
+  "../features/people/PassCard.tsx": /pcard__input/, // write straight on the card
+  "../features/kinds/KindPage.tsx": /title--edit/, // the template title
+  "../features/write/RecordEditor.tsx": /title--edit/, // the record title
+  "../features/write/RecordForm.tsx": /page\.(value|condition)"/, // the large value in the text
+  "../features/write/QuickWrite.tsx": /quick__text/, // the capture box
+  "../features/talk/TalkField.tsx": /\.\.\.suggest\.fieldProps/, // the question box
+  "../features/talk/NoteCard.tsx": /tnote__t"/, // the record title on the card
+  "../features/talk/Deed.tsx": /tnote__words/, // the text in the same card
+};
+
+test("each stand-alone text field uses fld, including the fields of React Aria", () => {
+  const missing: string[] = [];
+  for (const [file, text] of Object.entries(sources)) {
+    for (const [tag] of text.matchAll(/<(?:input|textarea|Input|TextArea)\b(?:=>|[^>])*>/g)) {
+      if (/\btype="(?:checkbox|radio|file|hidden|range|color|date)"/.test(tag)) continue;
+      const classes = /\bclassName=\{?["'`](.*?)["'`]/.exec(tag)?.[1];
+      if (classes?.split(/\s+/).includes("fld") || EMBEDDED[file]?.test(tag)) continue;
+      missing.push(`${file}: ${tag.slice(0, 100)}`);
+    }
+  }
+  expect(missing).toEqual([]);
+});

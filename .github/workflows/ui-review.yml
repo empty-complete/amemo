@@ -6,9 +6,14 @@ name: ui-review
 # ширина содержимого изменилась, когда страница стала прокручиваться (failures в layout-shift.json), запрос страницы
 # остался без ответа дольше 4 с (slow в scenes.json) или медиана GET-запроса страниц выше 2 с (request-times.json).
 # On a pull request that can change a screen: light desktop and dark phone. By hand (workflow_dispatch, once before a
-# tag): all four, joined into the artifact ui-review, and the live application on sample data (sample-app).
+# tag): all four, joined into the artifact ui-review, and the live application on sample data (sample-app). By hand with
+# «scenes» (the beginnings of their names, by spaces): only these, all four sets, nothing else.
 on:
   workflow_dispatch:
+    inputs:
+      scenes:
+        description: Only the scenes whose names begin with these words (by spaces)
+        type: string
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths: ["web/**", "amemo/**", "pyproject.toml", "tools/seed_*.py", "tools/sample*/**", "tools/time_requests.py",
@@ -18,7 +23,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ui-review-${{ github.ref }}
+  group: ui-review-${{ github.ref }}${{ inputs.scenes && github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -51,6 +56,7 @@ jobs:
       AMEMO_PACKS: ${{ github.workspace }}/tools/sample-pack/meteo
       REVIEW_THEME: ${{ matrix.theme }}
       REVIEW_VIEWPORT: ${{ matrix.viewport }}
+      REVIEW_ONLY: ${{ inputs.scenes }}
       REVIEW_OUT: ${{ github.workspace }}/ui-review-out
     steps:
       - uses: actions/checkout@v4
@@ -148,12 +154,12 @@ jobs:
           http://127.0.0.1:8770 http://127.0.0.1:8771 http://127.0.0.1:8772 http://127.0.0.1:8773
       # every GET the pages asked for (requests.json) and the main pages' list, three times each: request-times.json
       - name: Request times
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !inputs.scenes }}
         timeout-minutes: 8     # an address that never ends must not cost the pictures: they go up after this step
         run: /tmp/amemo/bin/python tools/time_requests.py http://127.0.0.1:8770 "$REVIEW_OUT" --limit 2000
       # страница-образец аморфной оболочки: снимки 60-shell-* и shell-perf.json в тот же артефакт
       - name: Shell sample
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !inputs.scenes }}
         working-directory: web
         run: node tools/ui-review-shell.mjs http://127.0.0.1:8770 "$REVIEW_THEME" "$REVIEW_VIEWPORT" "$REVIEW_OUT"
       - if: ${{ !cancelled() }}
@@ -189,7 +195,7 @@ jobs:
   # the live application on sample data: every page and every motion can be tried without a service and a base. Unpack
   # it, `npx vite preview --outDir dist-mock --port 5174` in web/ (or any server of static files on this computer)
   sample-app:
-    if: ${{ github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.scenes }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -212,7 +218,7 @@ jobs:
 
   artifact:
     needs: shots
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && !inputs.scenes }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/upload-artifact/merge@v4

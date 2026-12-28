@@ -220,7 +220,8 @@ box-shadow:0 18px 50px rgb(0 0 0 / ${dark ? "0.45" : "0.12"})}
 .bar{height:46px;display:flex;align-items:center;gap:9px;padding:0 18px;border-bottom:1px solid var(--line);color:var(--muted);font-size:14px}
 .bar i{width:12px;height:12px;border-radius:50%;display:inline-block}.bar .t{margin:0 auto;transform:translateX(-30px)}
 main{padding:26px 34px}.prompt{font-weight:600;margin-bottom:22px}.prompt span{color:var(--muted);margin-right:10px}
-.call{margin-bottom:18px}.head b{font-weight:700}.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:12px}
+.call{margin-bottom:18px}.head b{font-weight:600}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:12px}
 .dot.src{background:var(--src)}.dot.obj{background:var(--obj)}.dot.work{background:var(--work)}
 .k{color:var(--muted)}.v{color:var(--src)}.body{border-left:2px solid var(--line);margin:6px 0 0 4px;padding-left:20px}
 .res{margin:2px 0}.row{display:flex;gap:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ref{color:var(--muted);min-width:205px}

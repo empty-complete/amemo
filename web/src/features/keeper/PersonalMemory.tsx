@@ -75,6 +75,7 @@ function MemoryEntry({ note, item }: { note: Note; item?: State["items"][number]
         <div>
           {action === "correct" && (
             <textarea
+              className="fld"
               aria-label={t("memory.correct")}
               maxLength={1000}
               value={text}
@@ -129,7 +130,12 @@ export function PersonalMemory() {
           >
             <label>
               {t("memory.agreement")}
-              <textarea value={statement} maxLength={1000} onChange={(e) => setStatement(e.target.value)} />
+              <textarea
+                className="fld"
+                value={statement}
+                maxLength={1000}
+                onChange={(e) => setStatement(e.target.value)}
+              />
             </label>
             <Button
               size="sm"

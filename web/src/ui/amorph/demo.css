@@ -17,7 +17,7 @@
 .amd h2 {
   margin: 0;
   font-size: var(--t-section);
-  font-weight: 500;
+  font-weight: 600;
 }
 .amd-muted {
   margin: 0 0 var(--am-space-16);

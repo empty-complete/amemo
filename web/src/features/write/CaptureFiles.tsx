@@ -93,6 +93,7 @@ export function CaptureFiles({
                 <label>
                   {t("captureFiles.page")}
                   <input
+                    className="fld"
                     type="number"
                     min="1"
                     step="1"
@@ -106,6 +107,7 @@ export function CaptureFiles({
               <label>
                 {t("captureFiles.quote")}
                 <input
+                  className="fld"
                   type="text"
                   disabled={disabled}
                   placeholder={t(pdfSource(file) ? "captureFiles.pdfQuote" : "captureFiles.optionalQuote")}

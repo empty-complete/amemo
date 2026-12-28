@@ -87,7 +87,7 @@ export function OfflineDrafts({ bridge, lang }: { bridge: Bridge; lang: Lang }) 
       <h2 id={titleId}>{t("start.drafts.title")}</h2>
       <p className="wz__lead">{t("start.drafts.lead")}</p>
       <textarea
-        className="st__draft"
+        className="fld"
         aria-label={t("start.drafts.text")}
         rows={5}
         value={text}

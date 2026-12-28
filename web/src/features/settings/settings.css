@@ -587,9 +587,9 @@
   border-bottom: 1px solid var(--separator);
   background: var(--background);
 }
-.tags-set__head .fld,
-.setitem .fld {
-  height: var(--set-h);
+.tags-set__head,
+.setitem {
+  --field-height: var(--set-h);
 }
 /* in the window the pane scrolls inside its padding: the head sticks to the pane's edge, over that padding */
 .setwin .tags-set__head {

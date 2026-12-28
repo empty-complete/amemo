@@ -238,7 +238,12 @@
   },
   {
     "name": "Лениво: настройки (окно, страница и их тексты на двух языках) и страница вида записи",
-    "path": ["python/amemo_web/dist/assets/Settings*-*.js", "python/amemo_web/dist/assets/KindPage-*.js"],
+    "path": [
+      "python/amemo_web/dist/assets/Settings*-*.js",
+      "python/amemo_web/dist/assets/Settings*-*.css",
+      "python/amemo_web/dist/assets/KindPage-*.js",
+      "python/amemo_web/dist/assets/KindPage-*.css"
+    ],
     "limit": "66 kB",
     "gzip": true
   },
@@ -353,7 +358,9 @@
       "!python/amemo_web/dist/assets/PassCard-*.css",
       "!python/amemo_web/dist/assets/CardStep-*.css",
       "!python/amemo_web/dist/assets/KeyWindows-*.css",
-      "!python/amemo_web/dist/assets/FindWindow-*.css"
+      "!python/amemo_web/dist/assets/FindWindow-*.css",
+      "!python/amemo_web/dist/assets/Settings*-*.css",
+      "!python/amemo_web/dist/assets/KindPage-*.css"
     ],
     "limit": "80 kB",
     "gzip": true

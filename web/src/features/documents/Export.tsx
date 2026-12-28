@@ -232,6 +232,7 @@ export default function Export({
           <label>
             <span>{t("docs.path")}</span>
             <input
+              className="fld"
               type="text"
               value={path}
               onChange={(e) => setPath(e.target.value)}

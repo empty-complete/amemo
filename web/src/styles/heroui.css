@@ -31,4 +31,14 @@
  * большим шагом; пилюлей остаётся только плашка (фильтр, источник, выбранный тег). */
 @theme inline {
   --radius-3xl: var(--radius);
+  --font-weight-medium: 400;
+}
+
+.button--primary,
+.button--danger,
+.popover__heading,
+.tabs__tab[data-selected],
+.toggle-button[data-selected],
+.radio[data-selected] .radio__content {
+  font-weight: 600;
 }

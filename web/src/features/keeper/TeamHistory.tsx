@@ -73,6 +73,7 @@ export function TeamHistory({ team, review }: EditorProps) {
           <label>
             GitHub URL{" "}
             <input
+              className="fld"
               required
               type="url"
               value={url}
@@ -85,6 +86,7 @@ export function TeamHistory({ team, review }: EditorProps) {
               <label key={field}>
                 {t(`teamBuilder.${field}`)}{" "}
                 <input
+                  className="fld"
                   required
                   value={pin[field]}
                   onChange={(e) => setPin({ ...pin, [field]: e.target.value })}

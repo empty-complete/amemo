@@ -47,9 +47,8 @@
 }
 .mv__find .fld {
   width: 100%;
-  height: 2.25rem;
+  height: var(--field-height, 2.25rem);
   padding-inline: 2.375rem 2.75rem;
-  border-radius: var(--field-radius);
 }
 .mv__find input::-webkit-search-cancel-button {
   display: none;
@@ -192,6 +191,9 @@
   animation: fgrey 1ms 150ms backwards;
 }
 @media (pointer: coarse), (max-width: 44rem) {
+  .mv__find {
+    --field-height: 2.75rem;
+  }
   .mv,
   .mv__find {
     margin-right: 0;
@@ -202,7 +204,6 @@
     height: 2.75rem;
     right: 0;
   }
-  .mv__find .fld,
   .mv__gray,
   .mv__row,
   .move-window .modal__foot > .button {

@@ -280,7 +280,7 @@
 .pcard__said > :first-child {
   margin-bottom: 2px;
   font-size: 25px;
-  font-weight: 750;
+  font-weight: 600;
   letter-spacing: -0.02em;
   line-height: 1.25;
 }
@@ -398,7 +398,7 @@
   color: var(--p-cap);
   font-family: var(--p-mono);
   font-size: 10.5px;
-  font-weight: 500;
+  font-weight: 400;
   line-height: 1.5;
 }
 .pcard__behind .pcard__number {

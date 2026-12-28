@@ -14,7 +14,7 @@
 .palette__head {
   padding: var(--s-xs) var(--s-xs) var(--s-3xs);
   font-size: var(--t-meta);
-  font-weight: 500;
+  font-weight: 600;
   color: var(--muted);
 }
 .palette__opt {

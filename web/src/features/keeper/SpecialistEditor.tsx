@@ -114,7 +114,7 @@ export function SpecialistEditor({ team, review }: EditorProps) {
       )}
       <label>
         {t("teamBuilder.alias")}
-        <input value={alias} onChange={(e) => setAlias(e.target.value)} />
+        <input className="fld" value={alias} onChange={(e) => setAlias(e.target.value)} />
       </label>
       {!role?.builtin && (
         <div className="team-field">
@@ -183,6 +183,7 @@ export function SpecialistEditor({ team, review }: EditorProps) {
             <label key={field}>
               {t(`teamBuilder.${field}`)}
               <textarea
+                className="fld"
                 required
                 readOnly={field === "id" && !!role}
                 value={form[field]}
