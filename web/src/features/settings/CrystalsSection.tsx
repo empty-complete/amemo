@@ -382,6 +382,7 @@ function Name({
     mutationFn: () => (current ? crystalApi.rename(current.id, name) : crystalApi.create(name)),
     onSuccess: () => {
       refreshCrystals(qc);
+      setDraft(null);
       close?.();
     },
   });
@@ -405,9 +406,12 @@ function Name({
           save.reset();
           setDraft(e.target.value);
         }}
+        onBlur={() => {
+          if (!close && valid) save.mutate();
+        }}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.nativeEvent.isComposing && valid) save.mutate();
-          if (e.key !== "Escape" || close) return;
+          if (e.key !== "Escape" || close || draft === null) return;
           e.preventDefault();
           e.stopPropagation();
           setDraft(null);
@@ -417,10 +421,11 @@ function Name({
     </Row>
   );
   if (!close) return field;
-  const cancel = () => (name !== original && !current && !discard ? ask(true) : close());
+  const cancel = () => (draft !== null && draft !== original && !discard ? ask(true) : close());
+  const warning = current ? "storage.lose_text" : "storage.discard";
   return (
     <Window
-      title={t(discard ? "storage.discard" : current ? "crystals.rename" : "storage.new")}
+      title={t(discard ? warning : current ? "crystals.rename" : "storage.new")}
       busy={save.isPending}
       onOpenChange={(open) => {
         if (!open) {

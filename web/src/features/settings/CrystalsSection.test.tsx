@@ -55,6 +55,19 @@ test("Enter renames the main crystal and changes the title", async () => {
   expect(await screen.findByRole("heading", { name: "Дом" })).toBeInTheDocument();
 });
 
+test("a name is kept on blur and Escape in a clean field goes back", async () => {
+  const user = userEvent.setup();
+  await renderWithApp(<SettingsView initial={`storage/c-${MAIN_CRYSTAL}`} />);
+  const field = await screen.findByRole("textbox", { name: "Имя" });
+  await user.clear(field);
+  await user.type(field, "Дома");
+  await user.tab();
+  expect(await screen.findByRole("heading", { name: "Дома" })).toBeVisible();
+  await user.click(field);
+  await user.keyboard("{Escape}");
+  expect(await screen.findByRole("list", { name: "Кристаллы" })).toBeVisible();
+});
+
 test("merge asks once, names the count and the target, and reports the result", async () => {
   db.crystals.push({ id: WORK, name: "Работа", main: false, created_at: "2026-12-01T10:00:00Z" });
   db.placement[STATION] = WORK;
