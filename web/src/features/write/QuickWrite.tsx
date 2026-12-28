@@ -57,6 +57,7 @@ import {
   isSent,
   type Named,
   newQuickDraft,
+  onTaken,
   publicDraftText,
   publicText,
   type QuickDraft,
@@ -283,6 +284,19 @@ export function QuickWrite({
   const draftId = draft?.id;
   // the draft being typed stays out of the drafts list
   useEffect(() => (draftId ? holdOpen(draftId) : undefined), [draftId]);
+  // two windows do not write into one draft: from the first letter of the other one, what is here is a draft of its own.
+  // Files lie under the id of their draft, and stay with it
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new listener for each draft
+  useEffect(() => {
+    if (!draftId) return;
+    return onTaken(draftId, () => {
+      if (sending.current.has(draftId)) return;
+      unschedule(draftId);
+      const { id } = newQuickDraft(null);
+      const its = { id, delivery: undefined, recover: undefined };
+      setDraft((d) => (d?.id === draftId && !d.files?.length ? { ...d, ...its } : d));
+    });
+  }, [draftId]);
   const foreignDraft = !!draft?.homeScope && draft.homeScope !== scope;
   useEffect(() => {
     if (foreignDraft) setDraft(null);

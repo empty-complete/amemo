@@ -9,6 +9,7 @@ import { fieldPlan, inRoom, same } from "../live/fields";
 import {
   type Draft,
   type FormField,
+  fieldsOf,
   fromPayload,
   isEmpty,
   storedValues,
@@ -17,7 +18,7 @@ import {
 } from "./proposal";
 
 const PUT = 800; // ms: the others see a typed value after this pause
-const LAST = 3000; // ms: «Выйти» waits for the values on their way no longer
+const LAST = 3000; // ms: leaving waits for the values on their way no longer
 const IDLE = 60_000; // ms: a field without a change for so long is let go: one who went away locks nothing
 
 type Payload = Record<string, unknown>;
@@ -30,7 +31,8 @@ export function storedKeys(f: FormField): string[] {
 }
 
 /** What this person changed in the form, over the fields it was filled from (start). A field the form only spells
- * another way is not a change. gone: emptied fields whose value start has no longer (toProposal). */
+ * another way is not a change. gone: emptied fields whose value start has no longer (toProposal). A typed bibliography
+ * is none of them: it goes by itself after the text (afterShared.ts). */
 export function ownFields(
   d: Draft,
   t: Template | undefined,
@@ -38,7 +40,10 @@ export function ownFields(
   gone?: ReadonlySet<string>,
 ): Payload {
   const made = (x: Draft) => toProposal(x, t, { recordId: "form", base: start, gone }).proposal.payload;
-  const [typed, untouched] = [made(d), made(fromPayload(start, t, d.target, undefined, d.slots))];
+  const [typed, untouched] = [
+    made({ ...d, card: undefined }),
+    made(fromPayload(start, t, d.target, undefined, d.slots)),
+  ];
   const out = { ...start };
   for (const key of new Set([...Object.keys(typed), ...Object.keys(untouched)])) {
     if (key === "body" || same(typed[key], untouched[key])) continue;
@@ -53,7 +58,7 @@ export function withField(d: Draft, key: string, payload: Payload, t: Template |
   const from = fromPayload(payload, t, d.target, undefined, d.slots);
   const values = { ...d.values };
   // null, not absent: an absent value of the form keeps the one it was opened with (toProposal)
-  for (const f of t?.form ?? []) if (storedKeys(f).includes(key)) values[f.key] = from.values[f.key] ?? null;
+  for (const f of fieldsOf(t)) if (storedKeys(f).includes(key)) values[f.key] = from.values[f.key] ?? null;
   const next: Draft = { ...d, values };
   if (key === "kind") next.kind = from.kind;
   if (key === "basis") next.basis = from.basis;
@@ -136,7 +141,7 @@ export function useSharedFields(
 
   const count = useCallback((d: Draft, start: Payload) => {
     const { template: t } = now.current;
-    const gone = (t?.form ?? []).filter((f) => {
+    const gone = fieldsOf(t).filter((f) => {
       const out = emptied.current.get(f.key);
       return out && same(out.to, storedValues(f, start));
     });
@@ -147,7 +152,7 @@ export function useSharedFields(
     (d: Draft) => {
       const start = now.current.shared?.start ?? {};
       const mine = count(d, start);
-      for (const f of now.current.template?.form ?? []) {
+      for (const f of fieldsOf(now.current.template)) {
         const [from, to] = [storedValues(f, start), storedValues(f, mine)];
         const out = emptied.current.get(f.key);
         if (out && !same(out.from, from) && !same(out.to, from)) emptied.current.delete(f.key);
@@ -201,7 +206,7 @@ export function useSharedFields(
         if (key in rest.set || rest.clash.includes(key)) continue;
       }
       next = withField(next, key, text.fields, now.current.template);
-      for (const f of now.current.template?.form ?? [])
+      for (const f of fieldsOf(now.current.template))
         if (storedKeys(f).includes(key)) emptied.current.delete(f.key);
       text.start[key] = structuredClone(there);
     }

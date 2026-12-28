@@ -156,6 +156,20 @@ for (const theme of ["light", "dark"])
     expect(blank).toBe(false);
   });
 
+test("a long title breaks at the same words in reading and in writing", async ({ page }) => {
+  const label = {
+    ru: "Сезонный обход тропы вдоль реки с проверкой настила, перил, указателей и мест для отдыха после весеннего паводка и сильного ветра",
+  };
+  await open(page, "light", "Начало маршрута.", { payload: { label } });
+  const height = (at: string) =>
+    page.locator(`${note} ${at}`).evaluate((el) => Math.round(el.getBoundingClientRect().height));
+  const read = await height(".rec__title");
+  expect(read).toBeGreaterThan(80);
+  await pencil(page).click();
+  await expect(page.locator(editor)).toBeVisible();
+  expect(await height(".title--edit")).toBe(read);
+});
+
 test("the keyboard keeps the line in view and returns to the same caret", async ({ page }) => {
   const lines = Array.from({ length: 60 }, (_, i) => `Параграф ${i + 1}`);
   await open(page, "light", lines.join("\n\n"));

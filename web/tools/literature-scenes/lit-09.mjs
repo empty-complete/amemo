@@ -1,18 +1,18 @@
 // lit-9. A file that is not found (the block «Файл» with «Указать» and «Найти») and «Проверить файлы» under «Ещё»;
 // «Указать» at another file with its «Ещё файл», «Найти» that offers another file of the same work.
-import { CARD, FILE, fakeCard, openCard } from "./card.mjs";
+import { CARD, FILE, fakeCard, openFile } from "./card.mjs";
 
 const NEW = "0193b7c2-0000-7000-8000-0000000f2904";
 const QUOTES = { found: 5, total: 6 };
 
-/** A card whose file is not found, neither at its place nor nearby: the buttons of its block and their form. */
+/** A file that is not found, neither at its place nor nearby: the buttons of its block and their form. */
 async function lostFile(page, open) {
   await fakeCard(page, { state: "not_found" });
   await page.route(
     (url) => url.pathname.endsWith(`/api/v1/objects/${FILE}/versions/1/content`),
     (route) => route.fulfill({ status: 404 }),
   );
-  return (await openCard(page, open)).locator(".file-block__find");
+  return (await openFile(page, open)).locator(".file-block__find");
 }
 
 export default ({ t, open, shot }) => ({

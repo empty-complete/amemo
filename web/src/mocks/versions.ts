@@ -88,6 +88,8 @@ export const versionsMock = {
   /** the same record in other cloud crystals: RecordView.versions.family of CLOUD_REF */
   family: [] as S["FamilyMember"][],
   places: 2,
+  /** the texts of a joining come in pieces, with what one side alone wrote; false: a server of 0.1.0a19 */
+  laid: true,
   /** state "retired": why the cloud record is out of use there and what took its place */
   retired: { status: "rejected" } as Pick<NonNullable<S["RecordVersions"]["other"]>, "status" | "into">,
   /** who would read a cloud text in the main personal crystal: RecordView.versions of my record, and of a cloud
@@ -456,7 +458,7 @@ const point = (id: string): S["VersionPoint"] => {
 
 const CHANGES: S["VersionChange"][] = [
   {
-    field: "text",
+    field: "body",
     slot: "ru",
     kind: "text",
     from: "Толщина стекла 6 мм.",
@@ -478,9 +480,24 @@ const CHANGES: S["VersionChange"][] = [
 /** The result digest of a merge preview with this many choices: the write takes only it (as the service does). */
 export const resultDigest = (chosen: number) => `sha256:result-${chosen}`;
 
-function chosenOf(body: Record<string, unknown> | null): number {
-  return Array.isArray(body?.choices) ? body.choices.length : 0;
-}
+const chosenOf = (body: Record<string, unknown> | null) =>
+  Array.isArray(body?.choices) ? (body.choices as S["VersionChoice"][]) : [];
+
+/** What Анна alone wrote in the other text: it is taken, unless one leaves it out. */
+export const ADDED: S["VersionPlace"] = {
+  id: "t1",
+  field: "body",
+  slot: "ru",
+  name: null,
+  lang: "ru",
+  part: 9,
+  own_text: true,
+  base: "",
+  mine: "",
+  other: "Стекло хранят стоя.",
+  both_allowed: true,
+  side: "other",
+};
 
 function mergePreview(body: Record<string, unknown> | null = null): S["VersionMergePreview"] {
   const m = versionsMock;
@@ -490,7 +507,7 @@ function mergePreview(body: Record<string, unknown> | null = null): S["VersionMe
     m.state === "apart_same" || unproven
       ? Array.from({ length: m.places }, (_, i) => ({
           id: `p${i + 1}`,
-          field: "text",
+          field: "body",
           slot: "ru",
           name: null,
           lang: "ru",
@@ -502,18 +519,20 @@ function mergePreview(body: Record<string, unknown> | null = null): S["VersionMe
           both_allowed: true,
         }))
       : [];
-  const chosen = Math.min(chosenOf(body), places.length);
+  const chosen = chosenOf(body);
+  const pieces = [{ text: "Стекло калёное." }, ...places.map(({ id }) => ({ id })), { id: ADDED.id }];
   return {
     base: unproven ? null : point(R.shared),
     digest: "sha256:mock",
     heads: { mine: R.mine3, other: R.lab3 },
     joined: unproven ? 0 : 4,
     places,
+    ...(m.laid && places.length ? { taken: [ADDED], texts: { "body.ru": pieces } } : {}),
     result: {
-      payload: { kind: "note", text: { ru: "Толщина стекла 6 мм." } },
+      payload: { kind: "note", body: { ru: "Толщина стекла 6 мм." } },
       changes: CHANGES,
-      digest: resultDigest(chosen),
-      open: places.length - chosen,
+      digest: resultDigest(chosen.length),
+      open: places.filter((x) => !chosen.some((c) => c.id === x.id)).length,
     },
     status: "needs_review",
     exposes: m.exposes,
@@ -722,7 +741,7 @@ export const handlersVersions = [
     if (fail) return fail;
     const m = versionsMock;
     if (body?.answer === "accept") {
-      const choices = chosenOf(body);
+      const choices = chosenOf(body).length;
       // without the digest of a preview: only while nobody wrote there after the suggestion began
       if (body.digest === undefined ? m.since : body.digest !== resultDigest(choices))
         return problem(409, "version_moved");

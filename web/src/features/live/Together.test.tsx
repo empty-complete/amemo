@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { renderWithApp } from "../../test/render";
 import type { SharedText } from "./collab";
-import { QuestionBar, type Together, TogetherBar, UnsavedBar } from "./Together";
+import { QuestionBar, type Together, TogetherBar } from "./Together";
 
 function together(over: Partial<Together> = {}): Together {
   return {
@@ -27,7 +27,9 @@ function together(over: Partial<Together> = {}): Together {
     leave: vi.fn(),
     ownText: vi.fn(() => null),
     dropCopy: vi.fn(),
+    keep: vi.fn(() => true),
     refused: null,
+    others: false,
     unsaved: null,
     goOn: vi.fn(),
     drop: vi.fn(),
@@ -222,43 +224,6 @@ describe("TogetherBar", () => {
     await renderWithApp(<TogetherBar together={together({ shared })} own={own} />);
     expect(await screen.findByText(/^Дальше вы одни/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Сохранить своей версией" })).toBeTruthy();
-  });
-
-  it("an unsaved shared text: «Продолжить», and «Удалить» asks first", async () => {
-    const goOn = vi.fn();
-    const drop = vi.fn();
-    await renderWithApp(<TogetherBar together={together({ unsaved: kept, goOn, drop })} />);
-    expect(await screen.findByText("Есть незаписанный текст")).toBeTruthy();
-    fireEvent.click(await screen.findByRole("button", { name: "Удалить" }));
-    expect(drop).not.toHaveBeenCalled();
-    expect(await screen.findByText("Удалить текст?")).toBeTruthy();
-    fireEvent.click(await screen.findByRole("button", { name: "Оставить" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Продолжить" }));
-    expect(goOn).toHaveBeenCalled();
-  });
-
-  it("a refused «Продолжить»: the reason, and «Скопировать» gives the text of the draft (read-10 live-asks-keys-2)", async () => {
-    const writeText = vi.fn(async () => undefined);
-    Object.assign(navigator, { clipboard: { writeText } });
-    const unsaved = { ...kept, payload: { body: { ru: "строка", en: "line" } }, slot: "ru" };
-    await renderWithApp(<TogetherBar together={together({ unsaved, failed: "other_tab" })} />);
-    expect(await screen.findByText("Есть незаписанный текст")).toBeTruthy();
-    expect(screen.getByText("Открыто в другой вкладке")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Продолжить" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Скопировать" }));
-    expect(writeText).toHaveBeenCalledWith("строка");
-  });
-
-  it("without the right to write: «Удалить» and «Скопировать», no «Продолжить»", async () => {
-    const writeText = vi.fn(async () => undefined);
-    Object.assign(navigator, { clipboard: { writeText } });
-    const unsaved = { ...kept, payload: { body: { ru: "строка" } }, slot: "ru" };
-    await renderWithApp(<UnsavedBar together={together({ unsaved, goOn: null })} />);
-    expect(await screen.findByText("Есть незаписанный текст")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Удалить" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Продолжить" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Скопировать" }));
-    expect(writeText).toHaveBeenCalledWith("строка");
   });
 
   it("says whom it waits for, who said yes, and why «Вместе» did not open", async () => {

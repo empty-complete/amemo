@@ -17,7 +17,16 @@ import "../i18n/load";
 
 type Chosen = { ticket: string } | { paths: string[] };
 
-export function AnotherFile({ card, known }: { card: string; known?: Chosen }) {
+export function AnotherFile({
+  card,
+  known,
+  line = false,
+}: {
+  card: string;
+  known?: Chosen;
+  /** In a line of the page: «Выбрать», a word without a frame. */
+  line?: boolean;
+}) {
   const { t } = useTranslation();
   const client = useQueryClient();
   // the file «Указать» has just met joins at once; when that fails, the next press asks for a file again
@@ -61,7 +70,26 @@ export function AnotherFile({ card, known }: { card: string; known?: Chosen }) {
     );
   return (
     <>
-      {given || inDesktop() ? (
+      {line ? (
+        inDesktop() ? (
+          <button
+            type="button"
+            className="smallbtn"
+            onClick={() => void press()}
+            disabled={add.isPending || oldApp}
+          >
+            {t("docs.do.choose")}
+          </button>
+        ) : (
+          <FileButton
+            plain="smallbtn"
+            onFiles={([file]) => file && add.mutate(file)}
+            disabled={add.isPending}
+          >
+            {t("docs.do.choose")}
+          </FileButton>
+        )
+      ) : given || inDesktop() ? (
         <Button
           size="sm"
           variant="secondary"

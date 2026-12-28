@@ -361,7 +361,7 @@ summary.callout__head::after {
   mask:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.8 6 8 10.2 12.2 6'/%3E%3C/svg%3E")
     center / contain no-repeat;
-  transition: rotate 320ms var(--sp-pop);
+  transition: rotate 300ms var(--sp-pop);
 }
 .callout[open] > .callout__head::after {
   rotate: 180deg;
@@ -376,14 +376,18 @@ summary.callout__head::after {
   display: flow-root;
   overflow: clip;
   height: 0;
+  opacity: 0;
   interpolate-size: allow-keywords;
   transition:
+    opacity 200ms var(--mv-out),
     height 200ms var(--mv-out),
     content-visibility 200ms allow-discrete;
 }
 :root:not([data-move="fade"], [data-move="still"]) .callout[open]::details-content {
   height: auto;
+  opacity: 1;
   transition:
+    opacity 200ms ease-out 50ms,
     height 300ms var(--sp-size),
     content-visibility 300ms allow-discrete;
 }

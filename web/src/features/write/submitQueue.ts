@@ -42,6 +42,8 @@ export interface Pending {
   what: string;
   about: string[];
   kind: string;
+  /** The record it is of, when it has no proposal that says so: only links were typed there. */
+  record?: string;
   body: Batch;
   /** Текст тоста целиком («Подтверждено», «Перенесено в «Архив»»); без него — «Записано: <what>». */
   toast?: string;
@@ -426,7 +428,7 @@ if (typeof window !== "undefined") {
 }
 
 const saves = (p: Pending, recordId: string) =>
-  !p.apply && p.body.proposals.some((x) => x.record_id === recordId);
+  !p.apply && (p.record === recordId || p.body.proposals.some((x) => x.record_id === recordId));
 
 /** A shared text of this record is on its way to the service. */
 export function landsTogether(recordId: string, going: Promise<unknown>) {

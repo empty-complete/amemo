@@ -43,7 +43,7 @@ test("create a subject by keyboard, save the note, and open its mentions from th
   await expect(page.getByRole("button", { name: "Убрать InchTools" })).toBeVisible();
   await expect(editor).toHaveText(body);
   const noteRequest = submitted();
-  await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
+  await page.getByRole("main").getByRole("button", { name: "Готово" }).click();
   const noteResponse = await noteRequest;
   expect(noteResponse.status()).toBe(200);
   const [{ ref: note }] = (await noteResponse.json()).records;

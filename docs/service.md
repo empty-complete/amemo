@@ -119,8 +119,9 @@ conversation is deleted. Pictures expire after the exchange. A sweep removes unu
 Backups omit these files. If a restored database has no reference to a sent document, the service waits 24 hours
 from the first sweep that found it missing before removing the document. Restoring the reference resets that timer.
 
-A thought you saved while the service was stopped becomes a record when the service starts or the app opens. A text you
-did not finish is kept there too, but it does not become a record by itself: it stays a draft until you save it.
+A thought you saved while the service was stopped becomes a record when the service starts or the app opens. A thought
+you did not finish is kept there too, but it does not become a record by itself: it stays a draft until you save it. A
+text on the page of a record, old or new, is saved when you finish writing or leave the page.
 
 ## Updates
 
@@ -312,7 +313,7 @@ and goes from the service, so a firewall must let it through only if you want th
 
 | Button | Address | What leaves |
 |---|---|---|
-| **Look up** on a card | `doi.org` and the registry of the DOI, `export.arxiv.org`, `openlibrary.org`, `api.crossref.org` | the DOI, arXiv number, ISBN or title of that card |
+| **Look up online** of a document, **Look up** of chosen ones | `doi.org` and the registry of the DOI, `export.arxiv.org`, `openlibrary.org`, `api.crossref.org` | the DOI, arXiv number, ISBN or title of that card |
 | **Retracted** → **Check** in **Documents** | `gitlab.com/crossref/retraction-watch-data` | nothing of yours: the list is downloaded and compared here; if it did not come, a second **Check** sends the DOIs of your cards to `api.crossref.org` |
 | **More styles** → **Download** in Settings → Documents → Bibliography | `raw.githubusercontent.com/citation-style-language/styles` | the name of the style |
 | **Download** in Settings → General → Dictation | `huggingface.co` and its file hosts `*.huggingface.co`, `*.hf.co`; for a GitHub link `api.github.com`, `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com` | the name of the model |

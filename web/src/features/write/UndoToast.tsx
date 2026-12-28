@@ -1,8 +1,21 @@
-import { useEffect, useRef } from "react";
+import { type ComponentProps, useEffect, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Icon } from "../../ui/icons";
+import { fadeBehind } from "../../ui/motion/slide";
 import { dismissFailure, type Pending, standWhile, undo, useFailures, usePending } from "./submitQueue";
 import "./write.css";
+
+/** Строка уходит за 150 мс там, где стояла; сама она снята сразу, и нажать её уже нельзя. */
+function Toast(props: ComponentProps<"div">) {
+  const line = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = line.current;
+    return () => {
+      if (el) fadeBehind(el, 150);
+    };
+  }, []);
+  return <div ref={line} {...props} />;
+}
 
 /** «Записано: вопрос · Отменить» — одна строка на пакет, пока идёт окно отмены; не вышло — строка с причиной, без связи
  * с кнопкой «Повторить». */
@@ -53,19 +66,19 @@ export function UndoToasts() {
     return () => document.removeEventListener("keydown", key);
   }, [next]);
   const line = (p: Pending) => (
-    <div key={p.id} className="undo">
+    <Toast key={p.id} className="undo">
       <span>{p.toast ?? t("write.saved", { what: p.what })}</span>
       {!p.brief && (
         <button type="button" ref={next === p.id ? button : undefined} onClick={() => undo(p.id)}>
           {p.button ?? t("write.undo")}
         </button>
       )}
-    </div>
+    </Toast>
   );
   return (
     <div className="undo-stack" role="status" aria-live="polite" ref={stack}>
       {failures.map(({ id, text, go, calm, stays }) => (
-        <div key={id} className={calm ? "undo" : "undo undo-failed"} role={calm ? undefined : "alert"}>
+        <Toast key={id} className={calm ? "undo" : "undo undo-failed"} role={calm ? undefined : "alert"}>
           <span>{text}</span>
           <button
             type="button"
@@ -81,7 +94,7 @@ export function UndoToasts() {
               <Icon name="cross" />
             </button>
           )}
-        </div>
+        </Toast>
       ))}
       {pending.filter((p) => !p.talk).map(line)}
       {/* they stand over the field of the talk, and here once its panel is folded (write.css) */}

@@ -27,6 +27,9 @@ const UNITS: Record<string, { ru: string; en: string }> = {
   "1": { ru: "", en: "" },
 };
 
+/** The units that have a word of their own here. */
+export const UNIT_CODES: readonly string[] = Object.keys(UNITS);
+
 // составные единицы UCUM («m2.K/W», «W/(m2.K)», «kN/m2»): по атомам — словарь, степени — надстрочные цифры
 const ATOM: Record<string, { ru: string; en: string }> = {
   m: { ru: "м", en: "m" },

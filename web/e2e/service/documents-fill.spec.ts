@@ -1,5 +1,5 @@
-// lit-20: «Каталист» on a card against the real service. The line before «Спросить» comes from the service (no
-// model); the answer of «Спросить» is given inside the browser, so no page goes to a model provider (П11.5).
+// lit-20: «Заполнить Каталистом» of a document against the real service. The line before «Спросить» comes from the
+// service (no model); the answer of «Спросить» is given inside the browser, so no page goes to a model provider (П11.5).
 import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -27,8 +27,8 @@ test("«Каталист» says the first pages go to the model and sends them o
   await addByPath(page, file);
   await openDocument(page, name);
 
-  // the button of the card, not the Catalyst of the side bar or of the status bar
-  await page.locator("article.card-page").getByRole("button", { name: "Каталист", exact: true }).click();
+  await page.locator(".rec__tools").getByRole("button", { name: "Ещё", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Заполнить Каталистом" }).click();
   const dialog = page.getByRole("dialog", { name: "Каталист" });
   await expect(dialog.getByText("Первые страницы уйдут модели.")).toBeVisible();
   expect(asked).toEqual([]);

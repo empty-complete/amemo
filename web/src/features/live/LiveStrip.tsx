@@ -114,21 +114,3 @@ export function LiveElsewhere({
     </section>
   );
 }
-
-/** In the open editor: the record was saved by another meanwhile; «Объединить» takes the merge step. */
-export function ChangedLine({ name, onMerge }: { name: string; onMerge: () => void }) {
-  const { t } = useTranslation();
-  return (
-    <section className="recsync livestrip" data-state="changed">
-      <p className="recsync__line" role="status">
-        <Icon name="merge" />
-        <span>{t("live.changed", { name })}</span>
-      </p>
-      <div className="recsync__acts">
-        <Button size="sm" variant="secondary" onPress={onMerge}>
-          {t("live.merge")}
-        </Button>
-      </div>
-    </section>
-  );
-}

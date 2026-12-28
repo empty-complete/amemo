@@ -45,8 +45,11 @@ test("N на странице объекта — новая заметка в п
   await page.keyboard.press("n");
   await expect(page).toHaveURL(/\/new\?about=/);
   await page.getByRole("textbox", { name: "Заголовок" }).fill("Нужен ли козырёк над В-2?");
-  await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
-  await page.waitForTimeout(WINDOW);
+  await ready(page).click();
+  // read at once where it was typed; after the time to undo the page is that of the record
+  await expect(page.getByRole("heading", { level: 1, name: "Нужен ли козырёк над В-2?" })).toBeVisible();
+  await page.waitForURL(/\/atom\//);
+  await page.goto(`./atom/${E3}`);
   await page.getByRole("button", { name: /^Заметки 1/ }).click();
   const notes = page.getByRole("list", { name: "Заметки" });
   await expect(notes.getByRole("link", { name: /Нужен ли козырёк над В-2\?/ })).toBeVisible();
@@ -92,6 +95,7 @@ for (const ended of [false, true])
 test("правка: «Суть» и текст; правая кнопка на выделении — меню оформления", async ({ page }) => {
   await page.goto(`./atom/${N1}`);
   await pencil(page).click();
+  await page.getByRole("button", { name: "Все поля" }).click();
   await page.getByRole("textbox", { name: "Суть" }).fill("Растяжки проверять после каждого шторма");
   const body = page.getByRole("textbox", { name: "Текст записи" });
   await setEditorText(body, "проверить растяжки");
@@ -123,47 +127,26 @@ async function typeLong(page: Page) {
 }
 const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
-test("«Записать» of a new record is in view over a long text and covers none of it (spec-27 live-7)", async ({
-  page,
-  isMobile,
-}) => {
-  if (isMobile) await page.setViewportSize({ width: 360, height: 740 });
-  await page.goto("./new");
-  const last = await typeLong(page);
-  const foot = page.locator(".editor__foot--stick");
-  const save = foot.getByRole("button", { name: "Записать" });
-  // the cursor stands at the end of the text, and its line above the foot
-  const clear = async () => {
-    const [line, bar] = [await last.boundingBox(), await foot.boundingBox()];
-    return !!line && !!bar && line.y + line.height <= bar.y;
-  };
-  await expect.poll(clear).toBe(true);
-  await expect(save).toBeInViewport({ ratio: 1 });
-  // at the beginning of the text too, with no line of it under the foot
-  await page.getByRole("textbox", { name: "Заголовок" }).focus();
-  await expect(page.getByRole("textbox", { name: "Заголовок" })).toBeInViewport();
-  await expect(save).toBeInViewport({ ratio: 1 });
-  await save.click({ trial: true });
-  const below = await foot.evaluate((el) => {
-    const box = el.getBoundingClientRect();
-    return !!document.elementFromPoint(box.left + 24, box.bottom + 4)?.closest(".cm-editor");
+for (const address of ["./new", `./atom/${N1}`])
+  test(`«Готово» stands at the title, in view over a long text: ${address.slice(2, 6)}`, async ({
+    page,
+    isMobile,
+  }) => {
+    if (isMobile) await page.setViewportSize({ width: 360, height: 740 });
+    await page.goto(address);
+    if (address !== "./new") await pencil(page).click();
+    await expect(await typeLong(page)).toBeInViewport();
+    await expect(ready(page)).toBeInViewport({ ratio: 1 });
+    // before the click, which would scroll the page to free a covered button
+    await expect.poll(() => uncovered(ready(page))).toBe(true);
+    await ready(page).click({ trial: true });
+    // half of the window is left over a keyboard: the button is still in it
+    if (isMobile) {
+      await page.setViewportSize({ width: 360, height: 400 });
+      await expect.poll(() => uncovered(ready(page))).toBe(true);
+    }
+    expect(await fits(page)).toBe(true);
   });
-  expect(below).toBe(false);
-  expect(await fits(page)).toBe(true);
-});
-
-test("«Готово» of a stored record is in view over a long text", async ({ page, isMobile }) => {
-  if (isMobile) await page.setViewportSize({ width: 360, height: 740 });
-  await page.goto(`./atom/${N1}`);
-  await pencil(page).click();
-  await expect(await typeLong(page)).toBeInViewport();
-  await expect(ready(page)).toBeInViewport({ ratio: 1 });
-  // before the click, which would scroll the page to free a covered button
-  await expect.poll(() => uncovered(ready(page))).toBe(true);
-  await ready(page).click({ trial: true });
-  await expect(page.locator(".editor__foot")).toBeHidden();
-  expect(await fits(page)).toBe(true);
-});
 
 test("the place beside a record starts under the head of a narrow window, and «Закрыть» closes it", async ({
   page,
@@ -234,8 +217,8 @@ test("запись по шаблону пакета с источником-та
   await expect(page.getByRole("textbox", { name: "Диапазон" })).toHaveValue(/^B\d+:C\d+$/);
   await dlg.getByRole("button", { name: "Добавить", exact: true }).click();
   await expect(page.getByRole("region", { name: "Источники" })).toContainText("Наблюдения_ноябрь.xlsx");
-  await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
-  await page.waitForTimeout(WINDOW);
+  await ready(page).click();
+  await page.waitForURL(/\/atom\//);
   await page.goto("./records");
   // записи без папки стоят и в дереве слева — ищем в списке рабочей области
   await expect(page.getByRole("main").getByRole("link", { name: /Влажность 7 ноября: 87 %/ })).toBeVisible();
@@ -249,8 +232,7 @@ test("неверная цитата — замечание уровня 2 у и�
   await dlg.getByRole("button", { name: /Руководство_МС-1.pdf/ }).click();
   await dlg.getByRole("textbox", { name: /Цитата/ }).fill("Погрешность ±2 % во всём диапазоне");
   await dlg.getByRole("button", { name: "Добавить", exact: true }).click();
-  await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
-  await page.waitForTimeout(WINDOW);
+  await ready(page).click();
   const alert = page.getByRole("alert").filter({ hasText: "Цитаты на странице нет" });
   await expect(alert).toBeVisible();
   await alert.getByRole("button", { name: "Взять это" }).click();
@@ -357,7 +339,7 @@ test("подсказки в тексте: @ — вид из настроек в 
   // разметка [[ ]] вне строки с курсором скрыта живым просмотром — сверяем подпись
   await expect(body).toContainText("Погрешность влажности В-2: ±2 %");
   const sent = page.waitForRequest((r) => r.url().endsWith("/api/v1/submit") && r.method() === "POST");
-  await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
+  await ready(page).click();
   const req = await sent;
   const sentBody = req.postDataJSON() as {
     proposals: { payload: { about?: string[] } }[];
@@ -382,8 +364,8 @@ test("a [[link]] to one of two records with the same name keeps the picked one a
   for (let i = 0; i < 2; i++) {
     await page.goto("./new");
     await page.getByRole("textbox", { name: "Заголовок" }).fill(twin);
-    await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
-    await page.waitForTimeout(WINDOW);
+    await ready(page).click();
+    await page.waitForURL(/\/atom\//);
   }
   // the order the suggestions list them in: the mock store's records, newest first
   const twins = await page.evaluate((label) => {
@@ -405,7 +387,7 @@ test("a [[link]] to one of two records with the same name keeps the picked one a
   await page.reload();
   await expect(page.getByRole("textbox", { name: "Заголовок" })).toHaveValue("Ссылка на второго");
   const sent = page.waitForRequest((r) => r.url().endsWith("/api/v1/submit") && r.method() === "POST");
-  await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
+  await ready(page).click();
   const links = ((await sent).postDataJSON() as { links: { dst: string; rel: string }[] }).links;
   expect(links.filter((l) => l.rel === "see_also").map((l) => l.dst)).toEqual([twins[1]]);
 });

@@ -1,6 +1,7 @@
 // Отклонение (спецификация 2026-12-14-amemo-team-screens-design, раздел 2): неполная форма не запоминается, пакет
 // полной формы, текст отклонения и решения без рамок.
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { useLocation } from "@tanstack/react-router";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import type { components } from "../../api/schema";
@@ -11,9 +12,11 @@ import { renderWithApp } from "../../test/render";
 import { rememberTarget } from "../crystals/choice";
 import { Properties } from "../record/Properties";
 import { RecordText } from "../record/RecordText";
-import { flushAll, UNDO_MS } from "../write/submitQueue";
-import { DeviationForm, deviationBatch, firstSentence, missing } from "./DeviationForm";
-import { deviationStartFrom } from "./handoff";
+import { draftKey, loadDraft } from "../write/drafts";
+import { NewRecord } from "../write/NewRecord";
+import { emptyDraft } from "../write/proposal";
+import { flushAll, resetQueue, wayOf } from "../write/submitQueue";
+import { deviationBatch, firstSentence, missing, toDeviation } from "./deviation";
 
 type View = components["schemas"]["RecordView"];
 
@@ -41,12 +44,30 @@ const link = (rel: string, direction: "in" | "out", ref: string, label: string, 
   created_at: "2026-12-14T10:00:00Z",
 });
 
+/** The page of a new record with this form. */
+function Deviation({ was }: { was?: string }) {
+  const path = useLocation({ select: (location) => location.pathname });
+  return path === "/new" ? <NewRecord kind="deviation" was={was} /> : <p>Не здесь</p>;
+}
+const done = () => screen.findByRole("button", { name: "Готово" });
+/** The packet is made, and its time to undo is over. */
+const goes = async (was = "none") => {
+  await waitFor(() => expect(wayOf(`amemo.draft:new:${was}`)).toBe("waits"));
+  act(flushAll);
+};
+afterEach(async () => {
+  cleanup();
+  await act(async () => {});
+  resetQueue();
+  window.localStorage.clear();
+});
+
 const headings = (selector: string) => [...document.querySelectorAll(selector)].map((h) => h.textContent);
 
-test("форма: «Запомнить» говорит под первым пустым полем, чего не хватает, и ставит курсор", async () => {
+test("форма: «Готово» говорит под первым пустым полем, чего не хватает, и ставит курсор", async () => {
   const user = userEvent.setup();
-  await renderWithApp(<DeviationForm />, "/new");
-  const save = await screen.findByRole("button", { name: "Запомнить" });
+  await renderWithApp(<Deviation />, "/new");
+  const save = await done();
   await user.click(screen.getByRole("button", { name: "Вписать текстом" }));
   // ничего не нажато — ничего не сказано
   expect(screen.queryByRole("alert")).toBeNull();
@@ -169,8 +190,7 @@ test("сравнение двух версий отклонения: измен�
 });
 
 test("отклонение пишется в кристалл «было», а не в выбранный переключателем", async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  const user = userEvent.setup();
   const TEAM = "0193b7c2-0000-7000-8000-0000000000d1";
   const sent: { crystal?: string; links?: unknown[] }[] = [];
   server.use(
@@ -190,33 +210,32 @@ test("отклонение пишется в кристалл «было», а �
       return HttpResponse.json({ changeset_id: "c", complete: true, records: [], queued: [], report: {} });
     }),
   );
-  await renderWithApp(<DeviationForm was="atm:team-was" />, "/new");
+  await renderWithApp(<Deviation was="atm:team-was" />, "/new");
   await screen.findByText("Анкер М10");
   await user.type(screen.getByLabelText("Что не так"), "Не держит.");
   await user.type(screen.getByLabelText("Решили"), "Поставили М12.");
-  await user.click(screen.getByRole("button", { name: "Запомнить" }));
-  await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 100));
+  await user.click(await done());
+  await goes("atm:team-was");
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]?.crystal).toBe(TEAM);
-  vi.useRealTimers();
 });
 
-test("из общей формы: «было» — только related, «о чём» — «к чему относится», текст — «что не так»", () => {
-  expect(
-    deviationStartFrom({
-      about: "atm:node",
-      draft: { label: "Кронштейн не встал", body: "Отверстия не совпали с закладной." },
-    }),
-  ).toEqual({ was: undefined, about: "atm:node", failed: "Отверстия не совпали с закладной." });
-  expect(
-    deviationStartFrom({ related: "atm:old", about: "atm:node", draft: { label: "Заголовок", body: "" } }),
-  ).toEqual({ was: "atm:old", about: "atm:node", failed: "Заголовок" });
+test("из общей формы: её текст — «что не так», а название остаётся, если был и текст", () => {
+  const text = (label: string, body: string) => {
+    const now = toDeviation({ ...emptyDraft("note"), label, body });
+    return [now.label, now.body];
+  };
+  expect(text("Кронштейн не встал", "Отверстия не совпали.")).toEqual([
+    "Кронштейн не встал",
+    "Отверстия не совпали.",
+  ]);
+  expect(text("Кронштейн не встал", "")).toEqual(["", "Кронштейн не встал"]);
 });
 
 test("без разрешённой заметки «было» нельзя вписать текстом", async () => {
   teamWorkMock.state.kinds.set(MAIN_CRYSTAL, { allowed: ["decision", "deviation"] });
-  await renderWithApp(<DeviationForm />, "/new");
-  await screen.findByRole("button", { name: "Запомнить" });
+  await renderWithApp(<Deviation />, "/new");
+  await done();
   await waitFor(() =>
     expect(screen.queryByRole("button", { name: "Вписать текстом" })).not.toBeInTheDocument(),
   );
@@ -278,9 +297,17 @@ test("выделенное в «Что не так» и «Решили» наз�
   }
 });
 
-test("два быстрых «Запомнить» ставят в очередь один пакет", async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+const REASON = "Нужна причина";
+/** The form with all it needs. */
+async function filled(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole("button", { name: "Вписать текстом" }));
+  await user.type(screen.getByLabelText("Было"), "Анкер М10");
+  await user.type(screen.getByLabelText("Что не так"), "Не держит.");
+  await user.type(screen.getByLabelText("Решили"), "Поставили М12.");
+}
+
+test("два быстрых «Готово» ставят в очередь один пакет, и отклонение читается на месте формы", async () => {
+  const user = userEvent.setup();
   let sent = 0;
   server.use(
     http.post("/api/v1/submit", () => {
@@ -288,60 +315,54 @@ test("два быстрых «Запомнить» ставят в очеред�
       return HttpResponse.json({ changeset_id: "c", complete: true, records: [], queued: [], report: {} });
     }),
   );
-  await renderWithApp(<DeviationForm />, "/new");
-  await user.click(await screen.findByRole("button", { name: "Вписать текстом" }));
-  await user.type(screen.getByLabelText("Было"), "Анкер М10");
-  await user.type(screen.getByLabelText("Что не так"), "Не держит.");
-  await user.type(screen.getByLabelText("Решили"), "Поставили М12.");
-  const form = screen.getByRole("form");
-  fireEvent.submit(form);
-  fireEvent.submit(form);
-  await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 100));
-  await waitFor(() => expect(sent).toBeGreaterThan(0));
-  await act(() => vi.advanceTimersByTimeAsync(1000));
+  await renderWithApp(<Deviation />, "/new");
+  await filled(user);
+  await user.keyboard("{Control>}{Enter}{Enter}{/Control}");
+  expect(await screen.findByRole("heading", { name: "Поставили М12" })).toBeVisible();
+  expect(headings(".prose h2")).toEqual(["Что не так", "Решили"]);
+  await goes();
+  await screen.findByText("Не здесь");
   expect(sent).toBe(1);
-  vi.useRealTimers();
 });
 
-test("отказ проверки: открытая форма показывает отказанный текст, а набранное в ней ждёт", async () => {
+test("отказ проверки: форма снова на месте, с набранным и с причиной", async () => {
   const user = userEvent.setup();
+  const issue = { code: "template", severity: "violation", message: REASON, ref: "@x", path: "body" };
   server.use(
     http.post("/api/v1/submit", () =>
       HttpResponse.json(
-        {
-          type: "about:blank",
-          title: "Rejected by the check",
-          status: 422,
-          code: "check_rejected",
-          issues: [
-            { code: "template", severity: "violation", message: "Нужна причина", ref: "@x", path: "body" },
-          ],
-        },
+        { type: "about:blank", title: "refused", status: 422, code: "check_rejected", issues: [issue] },
         { status: 422, headers: { "content-type": "application/problem+json" } },
       ),
     ),
   );
-  const { router } = await renderWithApp(<DeviationForm />, `/new?crystal=${MAIN_CRYSTAL}`);
-  await user.click(await screen.findByRole("button", { name: "Вписать текстом" }));
-  await user.type(screen.getByLabelText("Было"), "Анкер М10");
-  await user.type(screen.getByLabelText("Что не так"), "Не держит.");
-  await user.type(screen.getByLabelText("Решили"), "Поставили М12.");
-  fireEvent.submit(screen.getByRole("form"));
-  await waitFor(() => expect(router.state.location.pathname).toBe("/"));
-  await act(() => router.navigate({ to: "/new" }));
-  await user.type(await screen.findByLabelText("Что не так"), "Болт коррозирует.");
-  act(flushAll);
-  expect(await screen.findByText("Нужна причина")).toBeVisible();
-  // it comes back for the crystal it was written for
-  await waitFor(() => expect(router.state.location.search).toMatchObject({ crystal: MAIN_CRYSTAL }));
+  await renderWithApp(<Deviation />, "/new");
+  await filled(user);
+  await user.click(await done());
+  await goes();
+  expect(await screen.findByText(REASON)).toBeVisible();
   expect(screen.getByLabelText("Было")).toHaveValue("Анкер М10");
   expect(screen.getByLabelText("Что не так")).toHaveValue("Не держит.");
   expect(screen.getByLabelText("Решили")).toHaveValue("Поставили М12.");
-  // the refused text is left: the next form opens with what was typed meanwhile
-  await user.click(screen.getByRole("button", { name: "Отмена" }));
-  await waitFor(() => expect(router.state.location.pathname).toBe("/"));
-  expect(await screen.findByLabelText("Что не так")).toHaveValue("Болт коррозирует.");
-  expect(screen.getByLabelText("Решили")).toHaveValue("");
+});
+
+test("неполная форма, из которой ушли, ждёт в «Черновиках» и говорит, чего ей не хватает", async () => {
+  const user = userEvent.setup();
+  const { router } = await renderWithApp(<Deviation />, "/new");
+  await user.click(await screen.findByRole("button", { name: "Вписать текстом" }));
+  await user.type(screen.getByLabelText("Было"), "Анкер М10");
+  await user.type(screen.getByLabelText("Что не так"), "Не держит.");
+  await act(() => router.navigate({ to: "/" }));
+  await waitFor(() =>
+    expect(loadDraft(draftKey("new", null))).toMatchObject({
+      body: "Не держит.",
+      deviation: { wasText: "Анкер М10" },
+      session: { state: "refused", why: "Напишите, что решили" },
+    }),
+  );
+  await act(() => router.navigate({ to: "/new" }));
+  expect(await screen.findByLabelText("Что не так")).toHaveValue("Не держит.");
+  expect(screen.getByRole("alert")).toHaveTextContent("Напишите, что решили");
 });
 
 test("доступность формы: поиск записи — combobox со стрелками, подпись остаётся на выбранной", async () => {
@@ -359,7 +380,7 @@ test("доступность формы: поиск записи — combobox с
       ),
     ),
   );
-  await renderWithApp(<DeviationForm />, "/new");
+  await renderWithApp(<Deviation />, "/new");
   const was = await screen.findByRole("combobox", { name: "Было" });
   await user.type(was, "Анкер");
   expect(await screen.findByRole("listbox")).toBeInTheDocument();
@@ -368,7 +389,7 @@ test("доступность формы: поиск записи — combobox с
   expect(screen.getByLabelText("Было")).toHaveTextContent("Анкер М12");
 });
 
-test("«было» не загрузилось — форма говорит об этом, а не молчит на «Запомнить»", async () => {
+test("«было» не загрузилось — форма говорит об этом, а не молчит на «Готово»", async () => {
   server.use(
     http.get("/api/v1/records/:ref", ({ params }) =>
       params.ref === "atm:gone"
@@ -379,12 +400,12 @@ test("«было» не загрузилось — форма говорит о�
         : undefined,
     ),
   );
-  await renderWithApp(<DeviationForm was="atm:gone" />, "/new");
+  await renderWithApp(<Deviation was="atm:gone" />, "/new");
   expect(await screen.findByText("«Было» не загрузилось. Выберите запись снова.")).toBeInTheDocument();
   // сказано до нажатия: курсор идёт в поле только после него
   const was = screen.getByRole("combobox", { name: "Было" });
   expect(was).not.toHaveFocus();
-  await userEvent.click(screen.getByRole("button", { name: "Запомнить" }));
+  await userEvent.click(await done());
   expect(was).toHaveFocus();
 });
 
@@ -425,13 +446,13 @@ test("«было» из кристалла, где человек только �
         : undefined,
     ),
   );
-  await renderWithApp(<DeviationForm was="atm:ro" />, "/new");
+  await renderWithApp(<Deviation was="atm:ro" />, "/new");
   expect(
     await screen.findByText("В кристалл этой записи писать нельзя. Выберите другую."),
   ).toBeInTheDocument();
 });
 
-test("«было» текстом в кристалле, где человек только читает, — форма говорит это до «Запомнить»", async () => {
+test("«было» текстом в кристалле, где человек только читает, — форма говорит это до «Готово»", async () => {
   const TEAM = "0193b7c2-0000-7000-8000-0000000000d3";
   db.crystals.push({
     id: TEAM,
@@ -458,7 +479,7 @@ test("«было» текстом в кристалле, где человек �
   rememberTarget(TEAM);
   try {
     const user = userEvent.setup();
-    await renderWithApp(<DeviationForm />, "/new");
+    await renderWithApp(<Deviation />, "/new");
     await user.click(await screen.findByRole("button", { name: "Вписать текстом" }));
     await user.type(screen.getByLabelText("Было"), "Анкер М10");
     expect(
@@ -501,7 +522,7 @@ test("«было» — файл, у которого уже есть запис�
   expect(batch.links).toEqual([{ rel: "supersedes", src: "@x", dst: "atm:doc1" }]);
 });
 
-test("«было» — файл в кристалле, где человек только читает: форма говорит это до «Запомнить»", async () => {
+test("«было» — файл в кристалле, где человек только читает: форма говорит это до «Готово»", async () => {
   const TEAM = "0193b7c2-0000-7000-8000-0000000000d4";
   const OBJ = "019a0000-0000-7000-8000-00000000000a";
   db.crystals.push({
@@ -540,7 +561,7 @@ test("«было» — файл в кристалле, где человек т�
   );
   rememberTarget(TEAM);
   try {
-    await renderWithApp(<DeviationForm was={`obj:${OBJ}`} />, "/new");
+    await renderWithApp(<Deviation was={`obj:${OBJ}`} />, "/new");
     expect(
       await screen.findByText("В этот кристалл писать нельзя. Выберите другой или запись «Было»."),
     ).toBeInTheDocument();
@@ -563,7 +584,7 @@ test("форма, открытая с файла: подставленное «�
       }),
     ),
   );
-  await renderWithApp(<DeviationForm was={`obj:${OBJ}`} />, "/new");
+  await renderWithApp(<Deviation was={`obj:${OBJ}`} />, "/new");
   expect(await screen.findByText("схема.pdf")).toBeInTheDocument();
   expect(screen.getByRole("textbox", { name: "Что не так" })).not.toHaveAttribute("aria-invalid");
 });

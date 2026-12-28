@@ -207,7 +207,7 @@
   --from: calc(var(--mv-shift) / -2);
   transition:
     opacity var(--dur-micro) ease-out,
-    translate 320ms var(--sp-pop);
+    translate 300ms var(--sp-pop);
 }
 .infotip[data-place="above"] .infotip__text {
   --from: calc(var(--mv-shift) / 2);

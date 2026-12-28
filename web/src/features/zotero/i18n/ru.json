@@ -50,9 +50,7 @@
       "without": "Без файлов: {{count}}.",
       "not_sent": "Файлы не переданы: {{count}}.",
       "not_linked": "Файлы не привязаны: {{count}}.",
-      "other": "Это другой Zotero.",
-      "wait": "Zotero просит подождать."
-    },
-    "update": "Обновите Zotero."
+      "other": "Это другой Zotero."
+    }
   }
 }

@@ -1,0 +1,145 @@
+// The fields of a stored record in writing: each where it is read, the empty ones under «Все поля» in the same order.
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import { useState } from "react";
+import templates from "../../mocks/fixtures/templates.json";
+import { server } from "../../mocks/node";
+import { renderWithApp } from "../../test/render";
+import { type Draft, fromPayload, type Template, toProposal } from "./proposal";
+import { RecordForm } from "./RecordForm";
+
+type Payload = Record<string, unknown>;
+const formOf = (kind: string) => (templates as Template[]).find((t) => t.code === kind);
+
+type Out = { payload: () => Payload };
+
+/** The form over a stored record; out: what would go out of it now. */
+function Page({ base, out, onSource }: { base: Payload; out: Out; onSource: () => void }) {
+  const template = formOf(String(base.kind));
+  const [d, setD] = useState<Draft>(() => fromPayload(base, template, "atom"));
+  const [wide, setWide] = useState<boolean | null>(null);
+  out.payload = () => toProposal(d, template, { base }).proposal.payload;
+  return (
+    <RecordForm
+      template={template}
+      draft={d}
+      labels={{}}
+      issues={null}
+      onChange={setD}
+      body={<p>текст</p>}
+      kind={<button type="button">Вид записи</button>}
+      source={null}
+      wide={wide}
+      onWide={setWide}
+      onSource={onSource}
+      onAddSource={vi.fn()}
+    />
+  );
+}
+async function form(base: Payload) {
+  const out: Out = { payload: () => ({}) };
+  const onSource = vi.fn();
+  const user = userEvent.setup();
+  await renderWithApp(<Page base={base} out={out} onSource={onSource} />);
+  return { user, out, onSource };
+}
+const words = () => [...document.querySelectorAll(".facts--edit dt")].map((x) => x.textContent);
+
+const NOTE = {
+  kind: "note",
+  label: { ru: "Обход" },
+  body: { ru: "текст" },
+  codes: ["ОБ-7"],
+  tags: ["опора"],
+};
+
+test("filled rows stand in their places; «Все поля» opens the empty ones, and nothing moves", async () => {
+  const { user } = await form(NOTE);
+  expect(words()).toEqual(["Шифр", "Теги"]);
+  await user.click(await screen.findByRole("button", { name: "Убрать ОБ-7" }));
+  expect(words()).toEqual(["Шифр", "Теги"]); // emptied under the hand: it stays where it is
+  await user.click(screen.getByRole("button", { name: "Все поля" }));
+  expect(words().slice(0, 7)).toEqual([
+    "Шифр",
+    "Теги",
+    "Действует",
+    "Другие названия",
+    "Источник",
+    "Вид",
+    "Суть",
+  ]);
+  await user.click(screen.getByRole("button", { name: "Свернуть" }));
+  await waitFor(() => expect(words()).toEqual(["Шифр", "Теги"]));
+});
+
+test("names of a kind whose form has none are saved, a comma ends each as it was typed", async () => {
+  const { user, out } = await form(NOTE);
+  await user.click(screen.getByRole("button", { name: "Все поля" }));
+  const names = screen.getByRole("textbox", { name: "Другие названия" });
+  await user.type(names, "Осмотр Б,Малый обход");
+  fireEvent.blur(names);
+  expect(out.payload()).toMatchObject({ aliases: ["Осмотр Б", "Малый обход"], codes: ["ОБ-7"] });
+});
+
+test("the value of a fact is typed as it is read, with its unit, and its condition beside it", async () => {
+  const { user, out } = await form({
+    kind: "fact",
+    label: { ru: "Скорость" },
+    content: {
+      values: [
+        {
+          property: "speed",
+          amount: 6.5,
+          unit: "m/s",
+          qualifiers: [{ property: "where", value_text: "на спуске" }],
+        },
+      ],
+    },
+  });
+  const value = await screen.findByRole("textbox", { name: "Значение" });
+  expect(value).toHaveValue("6,5 м/с");
+  await user.clear(value);
+  await user.type(value, "7");
+  await user.clear(screen.getByRole("textbox", { name: "Условие" }));
+  await user.type(screen.getByRole("textbox", { name: "Условие" }), "у причала");
+  const qualifiers = [{ property: "where", value_text: "у причала" }];
+  expect(out.payload()).toMatchObject({
+    content: { values: [{ property: "speed", amount: 7, unit: "m/s", qualifiers }] },
+  });
+});
+
+test("a source in writing opens its page, and is taken away by its cross", async () => {
+  const source = { object: "obj:pass", object_name: "Паспорт", selectors: [{ type: "page", value: "3" }] };
+  const { user, out, onSource } = await form({ ...NOTE, sources: [source] });
+  const row = (await screen.findByText("Источник")).closest(".facts__row") as HTMLElement;
+  await user.click(within(row).getByRole("button", { name: /^Паспорт/ }));
+  expect(onSource).toHaveBeenCalledWith(expect.objectContaining({ object: "obj:pass" }));
+  await user.click(within(row).getByRole("button", { name: /^Убрать Паспорт/ }));
+  expect(out.payload().sources ?? []).toEqual([]);
+});
+
+test("leaving the field of tags takes the lit row; after Esc, the word as it was typed", async () => {
+  server.use(
+    http.get("/api/v1/tags", () =>
+      HttpResponse.json([
+        { tag: "лебёдка-2", count: 9 },
+        { tag: "Лебёдка", count: 1 },
+      ]),
+    ),
+  );
+  const { user, out } = await form(NOTE);
+  const field = await screen.findByRole("combobox", { name: "Теги" });
+  await user.type(field, "лебёд");
+  expect((await screen.findAllByRole("option"))[0]).toHaveTextContent("#лебёдка-2");
+  await user.clear(field);
+  await user.type(field, "лебёдка");
+  await waitFor(() => expect(screen.getAllByRole("option")[0]).toHaveTextContent("#Лебёдка"));
+  fireEvent.blur(field);
+  expect(out.payload().tags).toEqual(["опора", "Лебёдка"]);
+  await user.type(field, "лебёд");
+  await screen.findAllByRole("option");
+  await user.keyboard("{Escape}");
+  fireEvent.blur(field);
+  expect(out.payload().tags).toEqual(["опора", "Лебёдка", "лебёд"]);
+});

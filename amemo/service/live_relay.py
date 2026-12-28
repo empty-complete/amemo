@@ -28,7 +28,7 @@ import threading
 import time
 import uuid
 
-from .. import limits, live, live_room, private, remote, sync, sync_ids
+from .. import cards, limits, live, live_room, private, remote, sync, sync_ids
 
 log = logging.getLogger("amemo.service.live")
 RETRY = (1.0, 2.0, 4.0, 8.0, 15.0)
@@ -477,6 +477,9 @@ class Relay:
             raise live.Refused(422, "private_mark", "a private mark cannot go into a shared text")
         if kind in ("room.set",) and private.marked_fields(body.get("value")):
             raise live.Refused(422, "private_mark", "a private mark cannot go into a shared text")
+        if kind == "room.set" and body.get("key") in cards.BIB_FIELDS:
+            # some of its fields never leave this computer (cards.wire): a submit keeps them here, a room would not
+            raise live.Refused(400, "bad_message", "a bibliography is saved by a submit, not set in a shared text")
         if any(k in out for k in ("share", "value", "incoming")):
             out = self.ids(reader, out, inward=False)  # share.base and references go as the server's ids
         tab = body.get("tab") if isinstance(body.get("tab"), str) else None

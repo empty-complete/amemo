@@ -65,7 +65,9 @@ test("one of several is chosen in the rows of ui/Radios", () => {
 
 test("a field of several lines has no corner to pull: it grows with its text", () => {
   const resized = rules.filter((r) => /(^|[\s;])(resize|field-sizing):/.test(r.body));
-  expect(where(resized)).toEqual(["styles/app.css: :where(textarea)"]);
+  // the large value of a record is a field of one line, as wide as what stands in it
+  const own = resized.filter((r) => r.name !== ".rec__value > input");
+  expect(where(own)).toEqual(["styles/app.css: :where(textarea)"]);
 });
 
 test("the frame takes no border from the status line: on a phone the line of trouble has one", () => {

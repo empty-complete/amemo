@@ -36,13 +36,11 @@
         "keep": "Keep copy",
         "drop": "Remove copy",
         "another_document": "Another document",
-        "another_file": "Another file",
-        "read": "Read"
+        "another_file": "Another file"
       },
       "fingerprint": "Fingerprint",
       "other": "This is another file.",
-      "kept": "Copy kept.",
-      "nowhere": "Not found anywhere else."
+      "kept": "Copy kept."
     },
     "jobs": {
       "read": "Read {{done}} of {{total}}",
@@ -82,9 +80,7 @@
       "waiting_many": "Waiting for a place: {{count}} files, {{size}}"
     },
     "records": "Records: {{count}}",
-    "role": {
-      "source": "Source"
-    },
+    "quoted": "Records from here",
     "lookup": {
       "do": {
         "look": "Look up",
@@ -128,25 +124,16 @@
       }
     },
     "card": {
-      "draft": "Draft",
-      "checked": "Checked",
-      "incomplete": "Incomplete: no year",
       "do": {
-        "correct": "Correct",
-        "edit": "Edit",
-        "fields": "More fields",
         "save": "Save",
-        "cancel": "Cancel",
         "add_name": "Add",
         "drop_name": "Remove"
       },
-      "reference": "Reference",
       "type": "Type",
       "label": "Cite label",
       "latin": "{{field}} in Latin script",
-      "name_only": "Only the file name is known.",
-      "file_away": "File is not here",
-      "retracted": "Retracted"
+      "retracted": "Retracted",
+      "no_file": "No file"
     },
     "retract": {
       "do": {
@@ -163,7 +150,7 @@
     },
     "proposal": {
       "title": "Proposal",
-      "tags": "Tags: {{count}}",
+      "tags": "Tags",
       "do": {
         "accept": "Accept",
         "no": "No",
@@ -260,7 +247,8 @@
     "highlights": {
       "count": "Highlights: {{count}}",
       "failed": "Zotero gave no highlights.",
-      "record": "Record"
+      "record": "Record",
+      "word": "Highlights"
     },
     "parts": {
       "pages": "Pages"

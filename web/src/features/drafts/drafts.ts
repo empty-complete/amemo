@@ -12,7 +12,7 @@ import { newNoteFolder } from "../../app/shell/folderTree";
 import { langOf, pickText, textLang } from "../../ui/lang";
 import { clearCaptureFiles } from "../write/captureFileStore";
 import { submitCapture } from "../write/captureSubmission";
-import { authorOf, dropDraft } from "../write/drafts";
+import { authorOf, dropDraft, EDIT, loadDraft, refOf } from "../write/drafts";
 import { pastedPieces } from "../write/pasted";
 import {
   captureScope,
@@ -116,6 +116,8 @@ function heldRow(h: HeldDraft): DraftRow {
   };
 }
 
+const bare = (ref: string) => ref.replace(/^(atm|ent):/, "");
+
 function sharedRow(d: SharedDraftRow, lang: string): DraftRow {
   return {
     key: `shared:${d.ref}`,
@@ -208,7 +210,10 @@ export function useDrafts(lang = "ru") {
   const rows = useMemo(() => {
     const recovering = new Set(local.flatMap((d) => (d.recover ? [d.recover] : [])));
     const held = (device.data ?? []).filter((d): d is HeldDraft => isHeld(d) && !recovering.has(d.file));
-    const together = (shared.data ?? []).filter((d) => d.ref).map((d) => sharedRow(d, lang));
+    // the page of its record has read it already: it is the text that waits there, and one row is enough
+    const typed = new Set(waiting.filter((x) => x.key.startsWith(EDIT)).map((x) => bare(refOf(x.key))));
+    const left = (shared.data ?? []).filter((d) => d.ref && !typed.has(bare(d.ref)));
+    const together = left.map((d) => sharedRow(d, lang));
     const copies = new Map<string, string | null>();
     for (const d of device.data ?? []) if (d.file === `${d.id}.json`) copies.set(d.id, d.updated);
     const own = scope ? withDevice(local, device.data ?? [], scope) : [];
@@ -250,9 +255,13 @@ async function forgetDeviceCopy(id: string) {
 
 /** Delete for good: the browser copy, its files, its device copy and the held thought it recovers. */
 export async function deleteDraft(row: DraftRow, qc: QueryClient) {
-  if (row.typed) return dropDraft(row.typed.key);
-  if (row.shared) {
-    await api.DELETE("/live/drafts/{ref}", { params: { path: { ref: row.shared.ref } } });
+  // a text left in the room of a shared one has a copy with the own amemo too
+  const room = row.typed && loadDraft(row.typed.key)?.session?.room;
+  if (row.typed) dropDraft(row.typed.key);
+  if (row.typed && !room) return;
+  const shared = row.typed ? refOf(row.typed.key) : row.shared?.ref;
+  if (shared) {
+    await api.DELETE("/live/drafts/{ref}", { params: { path: { ref: shared } } });
   } else if (row.held) {
     await dropHeld(row.held.file);
   } else {

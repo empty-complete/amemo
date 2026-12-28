@@ -7,7 +7,6 @@ import { publishTargets, writeGate } from "../team/state";
 import { mayDeviate, useKindsOf } from "../team-work/allowed";
 import { mayAnswer } from "../team-work/answer";
 import { namesThing } from "../write/SameNameHint";
-import { ownService } from "./cardOnly";
 
 type View = components["schemas"]["RecordView"];
 
@@ -16,6 +15,9 @@ const CLOSED = ["reader", "revoked", "detached"];
 /** The kinds a deviation is written from (FINAL 11.2). */
 const DEVIATES = ["decision", "requirement", "parameter"];
 const LIVE = ["draft", "needs_review", "auto_verified", "verified"];
+
+/** The person's own service: the card addresses (/documents/…) are off on a team server and in a shared service. */
+export const ownService = (s: { owner?: boolean; role?: unknown } | undefined) => !!s?.owner && !s.role;
 
 /** What this person may do with a record here. The service checks each of them again. */
 export function useRights(view: View) {

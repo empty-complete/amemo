@@ -88,11 +88,18 @@
 .rec__bar {
   position: sticky;
   z-index: 4;
-  top: var(--page-top, 0px);
+  top: calc(var(--page-top, 0px) + var(--view-top, 0px));
   height: 3rem;
   margin: 1.5rem calc(-1 * var(--side)) -3rem;
   padding-inline: var(--side);
   pointer-events: none;
+}
+/* the keyboard of a phone is up (keyboard.ts): the text has the place of the status bar too */
+html[data-keyboard] .shell:has(> .keeper-status) {
+  --status-height: 0px;
+}
+html[data-keyboard] .shell > .keeper-status {
+  display: none;
 }
 .rec__bar[data-stuck] {
   background: var(--background);
@@ -123,10 +130,11 @@
   margin-right: var(--s-xs);
 }
 
-/* the title gives the first of its lines to the tools */
+/* the title leaves the place of the tools free, in reading and in writing: its lines break at the same words */
 .rec__title {
   margin: 0;
   padding-block: 0.4375rem;
+  padding-right: 6.5rem;
   font-size: var(--t-title);
   font-weight: 600;
   line-height: 2.125rem;
@@ -136,12 +144,6 @@
 }
 .rec__title:focus {
   outline: none;
-}
-.rec__title::before {
-  content: "";
-  float: right;
-  width: 6.5rem;
-  height: 2.125rem;
 }
 .rec .title--edit {
   padding-block: 0.4375rem;
@@ -216,7 +218,22 @@
   cursor: default;
 }
 .turns {
-  transition: rotate 320ms var(--sp-pop);
+  transition: rotate 300ms var(--sp-pop);
+}
+/* the rows of a line come once it has opened a little, and are gone when it has closed (styles/move.css) */
+.rec .unfold {
+  transition:
+    opacity 200ms ease-out 50ms,
+    grid-template-rows 300ms var(--sp-size);
+}
+.rec .unfold[data-exiting] {
+  transition:
+    opacity 200ms var(--mv-out),
+    grid-template-rows 200ms var(--mv-out);
+}
+:root[data-move="fade"] .rec .unfold {
+  transition-delay: 0s;
+  transition-duration: var(--dur-micro);
 }
 [aria-expanded="true"] > .turns {
   rotate: 180deg;
@@ -376,14 +393,14 @@
 }
 
 /* a text against another one: what came, what went, and the change one goes to */
-:is(.rec__col, .beside) ins {
+:is(.rec__col, .beside, .join) ins {
   background: color-mix(in oklab, var(--ok) 20%, transparent);
   text-decoration: underline;
   text-decoration-color: var(--ok);
   text-decoration-thickness: 1px;
   text-underline-offset: 0.22em;
 }
-:is(.rec__col, .beside) del {
+:is(.rec__col, .beside, .join) del {
   background: color-mix(in oklab, var(--bad) 18%, transparent);
   text-decoration: line-through;
   text-decoration-thickness: 1px;
@@ -398,6 +415,9 @@
 .facts {
   display: grid;
   margin: 1.5rem 0 0;
+}
+.facts:empty {
+  display: none;
 }
 .facts__row {
   display: grid;
@@ -750,11 +770,10 @@ dd:is(:hover, :focus-within) > .facts__menu,
   width: 2.5rem;
   height: 2.5rem;
 }
-.rec[data-room="phone"] .rec__title::before {
-  width: 7.125rem;
-  height: 2rem;
+.rec[data-room="phone"] :is(.rec__title, .title--edit) {
+  padding-right: 7.125rem;
 }
-.rec[data-room="phone"] .rec__title[data-long] {
+.rec[data-room="phone"] :is(.rec__title, .title--edit)[data-long] {
   font-size: 1.25rem;
   line-height: 1.625rem;
 }

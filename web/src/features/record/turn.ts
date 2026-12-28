@@ -38,6 +38,34 @@ const HOLD_MS = 10_000;
 // Only coordinates, in this window. A text taken up again may have come from a different tab.
 const positions = new Map<string, Position>();
 const session = (turn: Turn) => loadDraft(turn.draft)?.session?.id;
+/** The window as at its start (tests). */
+export const forgetPlaces = () => positions.clear();
+
+// Of the last texts that wait they stay in the browser as well: the window may be closed over one.
+const PLACES = "amemo.places";
+const TEXTS = 16;
+function kept(): Record<string, Position> {
+  try {
+    return JSON.parse(localStorage.getItem(PLACES) ?? "{}");
+  } catch {
+    return {};
+  }
+}
+function keep(id: string, pos: Position) {
+  const { [id]: _was, ...others } = kept();
+  const last = Object.entries({ ...others, [id]: pos }).slice(-TEXTS);
+  try {
+    localStorage.setItem(PLACES, JSON.stringify(Object.fromEntries(last)));
+  } catch {
+    // the browser is full: this window knows it
+  }
+}
+
+/** Where one was in the text of this page: by its session, else by the page itself. */
+function placeOf(turn: Turn): Position | undefined {
+  const id = session(turn);
+  return (id && (positions.get(id) ?? kept()[id])) || positions.get(turn.page);
+}
 
 function scrollBox(note: HTMLElement) {
   if (getComputedStyle(note).overflowY !== "visible") return note;
@@ -47,11 +75,13 @@ function scrollBox(note: HTMLElement) {
 
 function remember(note: HTMLElement, turn: Turn) {
   const id = session(turn);
-  const saved = positions.get(id ?? turn.page) ?? positions.get(turn.page);
-  const head = turn.editor?.state.selection.main.head ?? saved?.head;
+  const head = turn.editor?.state.selection.main.head ?? placeOf(turn)?.head;
   const pos = { top: scrollBox(note).scrollTop, head };
   positions.set(turn.page, pos);
-  if (id) positions.set(id, pos);
+  if (id) {
+    positions.set(id, pos);
+    keep(id, pos);
+  }
   while (positions.size > 128) positions.delete(positions.keys().next().value ?? "");
 }
 
@@ -204,7 +234,7 @@ function show(note: HTMLElement, turn: Turn, text: HTMLElement) {
   if (!frame) {
     if (!turn.restored) {
       turn.restored = true;
-      const pos = positions.get(session(turn) ?? turn.page) ?? positions.get(turn.page);
+      const pos = placeOf(turn);
       if (pos) box.scrollTop = pos.top;
     }
     return;
@@ -276,9 +306,8 @@ export function editorReady(view: EditorView, firstParagraph?: (line: number) =>
   const turn = note && turns.get(note);
   if (!note || !turn) return;
   turn.editor = view;
-  const pos = positions.get(session(turn) ?? turn.page) ?? positions.get(turn.page);
   if (firstParagraph) {
-    const head = pos?.head ?? firstParagraph(turn.frame?.line ?? 1);
+    const head = placeOf(turn)?.head ?? firstParagraph(turn.frame?.line ?? 1);
     view.dispatch({ selection: { anchor: Math.min(head, view.state.doc.length) } });
   }
   const frame = turn.frame;
@@ -365,6 +394,8 @@ export function useTurn(
   writing: boolean,
   change: (next: boolean) => void,
   enabled: boolean,
+  /** Another screen stands in the place of the page for a while (the joining). */
+  away = false,
 ) {
   const ref = useRef<HTMLElement>(null);
   const turn = useRef<Turn>({ page, draft });
@@ -384,11 +415,23 @@ export function useTurn(
     },
     [change],
   );
+  /** The page goes for that screen: it comes back where it stood. */
+  const leave = useCallback(() => {
+    if (ref.current) remember(ref.current, turn.current);
+    turn.current.restored = false;
+  }, []);
+  // the window is closed over the page: nothing is unmounted then
+  useEffect(() => {
+    const close = () => ref.current && remember(ref.current, turn.current);
+    window.addEventListener("pagehide", close);
+    return () => window.removeEventListener("pagehide", close);
+  }, []);
   useEffect(() => {
     if (!enabled || !window.requestIdleCallback) return;
     const id = window.requestIdleCallback(preloadEditor);
     return () => window.cancelIdleCallback(id);
   }, [enabled]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the page that comes back is another element
   useLayoutEffect(() => {
     const note = ref.current;
     if (!note) return;
@@ -398,11 +441,11 @@ export function useTurn(
     here.draft = draft;
     turns.set(note, here);
     return () => {
-      remember(note, here);
+      if (note.isConnected) remember(note, here);
       release(note, here);
       turns.delete(note);
     };
-  }, [page, draft]);
+  }, [page, draft, away]);
   useLayoutEffect(() => {
     const note = ref.current;
     const here = turn.current;
@@ -422,5 +465,5 @@ export function useTurn(
     }, HOLD_MS);
     if (scrollBox(note) === note) frame.copy.scrollTop = positions.get(here.page)?.top ?? 0;
   }, [writing]);
-  return { ref, setEditing, keyboard };
+  return { ref, setEditing, keyboard, leave };
 }

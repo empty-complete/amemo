@@ -175,8 +175,6 @@
         "moved_put": "новый адрес",
         "owner_sign": "передача подписана"
       },
-      "confirm": "Подтвердить",
-      "failed": "Не получилось. {{error}}",
       "before": "раньше: {{name}}",
       "removed_members": "Исключённые",
       "readmit": "Вернуть",
@@ -191,7 +189,6 @@
       "author_other": "{{name}} · {{count}} записей",
       "ai_token": "Токен для агента",
       "agent_device": "Агент · {{client}}",
-      "ai_row": "Агент · {{client}} · {{crystal}}",
       "invited_by": "приглашение: {{name}}",
       "my_invited": "Мои приглашённые",
       "who_invites": "Приглашают",

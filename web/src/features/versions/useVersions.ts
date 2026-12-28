@@ -164,6 +164,8 @@ export function useVersions(recordRef: string, at: string | undefined, atN: numb
     /** My present text: the stored record. */
     now,
     node,
+    /** It is the one the address names, not the one of before. */
+    arrived: !!node && (picked ?? wanted) === named && !read.asking,
     base,
     missing,
     drawn: !missing && drawn.node ? drawn : undefined,

@@ -3,5 +3,5 @@
 export function lightUp(el: HTMLElement | null) {
   if (!el) return;
   el.setAttribute("data-lit", "");
-  setTimeout(() => el.removeAttribute("data-lit"), 600);
+  setTimeout(() => el.removeAttribute("data-lit"), 700);
 }

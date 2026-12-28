@@ -458,6 +458,25 @@ test("an unsaved shared text opens on its record and is deleted from the own ame
   await waitFor(() => expect(screen.queryByText("Мачта вместе")).toBeNull());
 });
 
+test("a text left in the room of a shared one is one row, and goes with the copy of its room", async () => {
+  const deleted: string[] = [];
+  const row = { ref: "atm:r1", crystal: "c1", label: { ru: "Мачта вместе" }, at: "2026-12-20T08:00:00Z" };
+  server.use(
+    http.get("*/api/v1/live/drafts", () => HttpResponse.json({ drafts: deleted.length ? [] : [row] })),
+    http.delete("*/api/v1/live/drafts/:ref", ({ params }) => {
+      deleted.push(String(params.ref));
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  saveDraft(over("r1"), text("Мачта вместе", { state: "held", room: { id: "R" } }));
+  await renderWithApp(<DraftsOrHome />, "/drafts");
+  expect(await draftRow("Мачта вместе")).toHaveTextContent("Правки видны только вам");
+  expect(screen.queryByText("Не сохранено: общий текст")).toBeNull();
+  await deleteDraft("Мачта вместе");
+  await waitFor(() => expect(deleted).toEqual(["atm:r1"]));
+  expect(loadDraft(over("r1"))).toBeNull();
+});
+
 /** A text typed over a stored record; without a session it is one of 0.1.0a19. */
 function text(label: string, session?: Partial<Session>, kept?: Draft["kept"]): Draft {
   const begun = touch(undefined, { by: "", crystal: null, base: null });
@@ -475,17 +494,19 @@ test("the texts of records that wait are in the list, each with its reason", asy
   saveDraft(over("r5"), text("Записано", { state: "written" }));
   saveDraft(over("r6"), text("Чужое", { state: "held", by: "another" }));
   saveDraft(over("r7"), text("Пишется сейчас", {}));
+  saveDraft(draftKey("new", null), text("Ещё не запись", { state: "held" }));
   const free = holdKey(over("r7"));
   await renderWithApp(<DraftsOrHome />, "/drafts");
   const why = async (label: string, words: string) => expect(await draftRow(label)).toHaveTextContent(words);
   await why("Отказано", "Не сохранилось: нет названия");
-  await why("Для всех", "Видно только вам");
+  await why("Для всех", "Правки видны только вам");
+  await why("Ещё не запись", "Видно только вам");
   await why("Из прежней версии", "Не сохранено");
   await why("Отменённое", "Отменено");
   // only what failed has the warning colour
   const failed = [...document.querySelectorAll(".drafts__failed")].map((x) => x.textContent);
   expect(failed.sort()).toEqual(["Не сохранено", "Не сохранилось"]);
-  expect(screen.getByText("4 черновика")).toBeVisible();
+  expect(screen.getByText("5 черновиков")).toBeVisible();
   act(free);
   await why("Пишется сейчас", "Не сохранено");
 });

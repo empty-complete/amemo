@@ -3,7 +3,7 @@
 // what can be done with the version. The address: /atom/<ref>?view=versions&at=<version>.
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
@@ -11,9 +11,10 @@ import type { VersionGraph, VersionNode } from "../../api/queries/versions";
 import type { components } from "../../api/schema";
 import { IconButton, Tip } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
+import { fadeIn } from "../../ui/motion/slide";
 import { type MenuRow, StepMenu } from "../../ui/StepMenu";
 import { wholeText } from "../../ui/textOf";
-import { arriveOwn } from "../record/arrival";
+import { type Arrival, arriveOwn } from "../record/arrival";
 import { Beside, useBeside } from "../record/Beside";
 import { useValues } from "../record/Facts";
 import { Failed } from "../record/Failed";
@@ -31,10 +32,10 @@ import { useWikiTarget } from "../record/useWikiRefs";
 import { landOwnSaves } from "../write/afterOwnSaves";
 import { loadDraft } from "../write/drafts";
 import { showPage } from "../write/land";
-import { MergeStep } from "./MergeStep";
+import { Joining } from "./Joining";
 import { baseOf } from "./tree";
 import { useChanges } from "./useChanges";
-import { type Joining, useDeeds, type VersionDeed } from "./useDeeds";
+import { type JoinOf, useDeeds, type VersionDeed } from "./useDeeds";
 import { useRowWord } from "./useRowWord";
 import { useVersions, type Versions } from "./useVersions";
 import { chosenRow, VersionCard } from "./VersionCard";
@@ -45,6 +46,9 @@ import "./i18n/load";
 import "./versions.css";
 
 type View = components["schemas"]["RecordView"];
+
+/** Everything of a version but its title and the line under it. */
+const TEXT = ":scope > :not(.rec__title, .rec__meta, .rec__under)";
 
 /** The text of a version: the same parts as those of the record, and what changed in each of them. */
 function VersionText({
@@ -141,11 +145,20 @@ function Shown({
   const { place, open, close } = useBeside<Place>();
   const [marks, setMarks] = useState(true);
   const [rowsOpen, setRowsOpen] = useState(step === "elsewhere");
-  const [joining, setJoining] = useState<Joining | null>(null);
+  const [joining, setJoining] = useState<JoinOf | null>(null);
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
   const column = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   // the row of the version takes the focus when the versions open and after a deed, unless something else has it
   const moved = useRef(!!fromPage);
+  // the arrow keys go through the versions without a motion
+  const byKeys = useRef(false);
   const { node: chosen, drawn, now } = versions;
   const deeds = useDeeds({
     recordRef,
@@ -154,6 +167,7 @@ function Shown({
     legacy: versions.legacy,
     onShow: (id) => {
       moved.current = true;
+      byKeys.current = false;
       if (id) versions.pick(id);
       else versions.toNow();
     },
@@ -165,20 +179,24 @@ function Shown({
     moved.current = false;
     if (document.activeElement === document.body) chosenRow(list.current)?.focus({ preventScroll: true });
   }, [chosen]);
-  const asked = useRef(step === "merge");
+  // «Вернуться» of a joining asks the versions that are open now
+  const asked = useRef(false);
+  const asks = step === "merge";
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the version of the address is here
   useEffect(() => {
-    if (!asked.current || !chosen) return;
-    asked.current = false;
-    deeds.join(chosen, joinFrom);
-  }, [chosen]);
+    if (!asks) asked.current = false;
+    else if (chosen && versions.arrived && !asked.current) {
+      asked.current = true;
+      deeds.join(chosen, joinFrom);
+    }
+  }, [asks, chosen, versions.arrived]);
 
   const toRecord = useCallback(
-    async (edit = false) => {
-      // its page opens with the editor
-      if (edit) arriveOwn(recordRef);
+    async (at?: Arrival) => {
+      // its page opens with the editor, or with the joining of what is typed
+      if (at) arriveOwn(recordRef, at);
       await navigate({ to: "/atom/$ref", params: { ref: recordRef }, search: {} as never, replace: true });
-      if (edit) return;
+      if (at) return;
       requestAnimationFrame(() => document.querySelector<HTMLElement>(".meta__said .golink")?.focus());
     },
     [navigate, recordRef],
@@ -196,11 +214,26 @@ function Shown({
     return () => window.removeEventListener("keydown", onKey);
   }, [ownEsc, rowsOpen, leave]);
 
+  /** «Вернуться» of its toast, also after one has left the versions. */
+  const backTo = (was: JoinOf) => {
+    if (here.current) return setJoining(was);
+    const base = was.aim.kind === "merge" ? was.aim.base : undefined;
+    const search = { view: "versions", at: was.node.id, step: "merge", ...(base && { base }) };
+    void navigate({ to: "/atom/$ref", params: { ref: recordRef }, search: search as never });
+  };
+
   const node = drawn?.node;
   const text = drawn?.view;
   const was = marks ? drawn?.was : undefined;
   const compared = !!node && !!drawn?.base;
   const changes = useChanges(column, `${node?.id} ${drawn?.base?.id} ${marks} ${!!joining}`);
+  // another version comes in the place of this one by its text alone
+  const last = useRef(node?.id);
+  useLayoutEffect(() => {
+    if (last.current && node && last.current !== node.id && !byKeys.current)
+      for (const part of column.current?.querySelectorAll<HTMLElement>(TEXT) ?? []) fadeIn(part);
+    last.current = node?.id;
+  }, [node]);
   useLetters({
     KeyV: joining ? undefined : versions.toNow,
     KeyD: compared && !joining ? () => setMarks(!marks) : undefined,
@@ -241,6 +274,7 @@ function Shown({
         shown={versions.shown}
         menu={(n) => menuOf(n, true)}
         onChoose={(id, keys) => {
+          byKeys.current = !!keys;
           deeds.forget();
           versions.pick(id);
           if (!keys) setRowsOpen(false);
@@ -309,7 +343,11 @@ function Shown({
       {/* no version holds what is typed and not saved */}
       {present && typed.waits && (
         <span className="meta__part meta__need">
-          <SessionLine typed={typed} onOpen={() => void toRecord(true)} />
+          <SessionLine
+            typed={typed}
+            onOpen={() => void toRecord("text")}
+            onJoin={() => void toRecord("join")}
+          />
         </span>
       )}
       {act && (
@@ -325,17 +363,26 @@ function Shown({
     </div>
   );
 
-  const body = joining ? (
-    <MergeStep
-      aim={joining.aim}
-      crystal={joining.crystal}
-      onCancel={() => setJoining(null)}
-      onDone={(made, what) => {
-        setJoining(null);
-        deeds.joined(joining, made, what);
-      }}
-    />
-  ) : versions.missing ? (
+  const title = titleOf(text ?? view, lang);
+  if (joining)
+    return (
+      <Joining
+        aim={joining.aim}
+        title={title}
+        home={view.crystal?.id}
+        crystal={joining.crystal}
+        onDone={(made) => {
+          setJoining(null);
+          if (made) deeds.joined(joining, made);
+        }}
+        onCancel={() => {
+          setJoining(null);
+          requestAnimationFrame(() => chosenRow(list.current)?.focus({ preventScroll: true }));
+        }}
+        onBack={() => backTo(joining)}
+      />
+    );
+  const body = versions.missing ? (
     <p className="muted">{t("versions.not_here")}</p>
   ) : drawn?.failed ? (
     <Failed retry={versions.retryText} />
@@ -345,7 +392,7 @@ function Shown({
     // while the versions come the record of today stands here, so that nothing jumps
     <VersionText view={text ?? view} base={text && was} recordRef={recordRef} onOpen={open} />
   );
-  const card = !wide && !joining && (
+  const card = !wide && (
     <VersionCard
       count={view.version_count ?? graph.nodes.filter((n) => !n.technical).length}
       node={chosen}
@@ -374,16 +421,15 @@ function Shown({
       </Beside>
     )
   );
-  const title = titleOf(text ?? view, lang);
   return (
     <Frame
+      of={recordRef}
       name={title}
       label="rec-title"
       top={card}
-      beside={!joining && beside}
-      deeds={!joining && act}
+      beside={beside}
+      deeds={act}
       tools={
-        !joining &&
         node && (
           <>
             {compared && (
@@ -400,7 +446,7 @@ function Shown({
               editing={false}
               finishing={false}
               opening={false}
-              onToggle={() => void toRecord(true)}
+              onToggle={() => void toRecord("text")}
             >
               <StepMenu label={t("page.more")} rows={() => menuOf(node, false)} />
             </Tools>
@@ -409,9 +455,9 @@ function Shown({
       }
     >
       <div ref={column}>
-        <RecordTitle view={text ?? view} base={joining ? undefined : text && was} id="rec-title" />
-        {!joining && line}
-        {!joining && deeds.question && <div className="rec__under">{deeds.question}</div>}
+        <RecordTitle view={text ?? view} base={text && was} id="rec-title" />
+        {line}
+        {deeds.question && <div className="rec__under">{deeds.question}</div>}
         {body}
       </div>
       <p className="sr-only" role="status">

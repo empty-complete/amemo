@@ -1,6 +1,6 @@
 // A proposal waiting in «Проверка»: the same joining as on the page of the versions. «Принять» joins it with the text of
-// now (one chooses only where both changed), «Взять целиком» names what leaves the present text, «Не принимать» closes
-// the item: the text stays with its author. What was decided is taken back from the line that says it.
+// now (one chooses only where both changed), «Не принимать» closes the item: the text stays with its author. What was
+// decided is taken back from the line that says it.
 import { Button } from "@heroui/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -8,7 +8,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LocalError } from "../../api/errors";
 import { refreshVersions, type VersionUndo, versionsApi } from "../../api/queries/versions";
-import { MergeStep } from "./MergeStep";
+import { JoinRows } from "./Joining";
 import { versionError } from "./words";
 import "../record/i18n/load";
 import "./i18n/load";
@@ -87,17 +87,22 @@ export function ProposalPane({
   return (
     <div className="vproposal">
       <p className="recsync__line">{t("page.proposes", { name: who })}</p>
-      <MergeStep
-        aim={{ kind: "proposal", recordRef, item: itemId, otherName: who }}
-        crystal={crystal}
+      <JoinRows
+        aim={{
+          kind: "proposal",
+          page: recordRef,
+          recordRef,
+          item: itemId,
+          names: { mine: crystal, other: who },
+        }}
+        label={t("versions.act.accept")}
         onDone={(made) =>
           setDone({
             text: t("versions.done.accept", { crystal }),
-            undo: made.changeset_id ? { accepted: made.changeset_id } : undefined,
+            undo: made?.changeset_id ? { accepted: made.changeset_id } : undefined,
           })
         }
-      />
-      <div className="vmerge__acts">
+      >
         <Button
           size="sm"
           variant="ghost"
@@ -114,7 +119,7 @@ export function ProposalPane({
         >
           {t("versions.act.decline")}
         </Button>
-      </div>
+      </JoinRows>
       {failed}
     </div>
   );

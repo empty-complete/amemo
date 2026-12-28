@@ -7,7 +7,6 @@ import {
   leftDrafts,
   loadDraft,
   ownDraftKey,
-  saveBeside,
   saveDraft,
   useWaiting,
 } from "./drafts";
@@ -45,7 +44,8 @@ test("a text the full storage did not take lives in this window, and goes there 
   const sent = draftMark(key);
   saveDraft(key, text("второй"));
   dropDraft(key, sent);
-  const id = saveBeside(key, text("первый"));
+  const id = "aa";
+  saveDraft(ownDraftKey(id), { ...text("первый"), beside: key });
   full.mockRestore();
   expect(loadDraft(key)?.label).toBe("второй");
   expect(draftsBeside(key).map((d) => [d.id, d.draft.label])).toEqual([[id, "первый"]]);

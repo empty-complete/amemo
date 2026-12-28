@@ -215,6 +215,17 @@ def test_a_share_with_a_private_mark_never_leaves_and_one_room_opens_in_one_tab(
     assert relay.room_tabs[RECORD] == "t2"
 
 
+def test_a_bibliography_is_no_value_of_a_shared_text(monkeypatch):
+    """Its abstract, note and closed address stay on this computer: only a submit keeps them here."""
+    relay, _, asked = _relay_with_reader(monkeypatch)
+    for key, value in (("bib", {"type": "report", "abstract": "Свои слова"}), ("bib_en", {"abstract": "Own words"})):
+        with pytest.raises(live.Refused) as e:
+            relay.post({"crystal": "crystal", "type": "room.set", "room": "R", "key": key, "value": value})
+        assert (e.value.status, e.value.code) == (400, "bad_message") and asked == []
+    relay.post({"crystal": "crystal", "type": "room.set", "room": "R", "key": "tags", "value": ["ветер"]})
+    assert asked[-1]["key"] == "tags"
+
+
 def test_an_answer_opens_no_room_and_a_closed_tab_leaves_its_own(monkeypatch):
     relay, reader, asked = _relay_with_reader(monkeypatch)
     sent = []

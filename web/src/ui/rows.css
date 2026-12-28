@@ -56,6 +56,16 @@
 .rowgrid__row[data-selected] > .rowgrid__open {
   background: var(--select);
 }
+/* the row one comes to: its ground stands for a moment and fades (motion/light.ts) */
+.rowgrid__row[data-lit] > .rowgrid__open {
+  animation: row-lit 700ms var(--ease);
+}
+@keyframes row-lit {
+  0%,
+  57% {
+    background: var(--select);
+  }
+}
 .rowgrid__row[data-away] {
   color: var(--muted);
 }

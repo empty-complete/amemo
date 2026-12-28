@@ -4,7 +4,17 @@
 import { issueText } from "../../api/issues";
 import { i18n } from "../../app/i18n";
 import { same } from "../live/fields";
-import { ASIDE, draftMark, dropDraft, EDIT, loadDraft, newDraftId, saveDraft } from "./drafts";
+import {
+  ASIDE,
+  draftMark,
+  dropDraft,
+  EDIT,
+  loadDraft,
+  NEW,
+  newDraftId,
+  ownDraftKey,
+  saveDraft,
+} from "./drafts";
 import { HAND } from "./hands";
 import {
   type CheckIssue,
@@ -14,6 +24,7 @@ import {
   NEW_REF,
   type Template,
   toProposal,
+  typedBeside,
 } from "./proposal";
 import { withSource } from "./source";
 import type { Batch } from "./submitQueue";
@@ -29,7 +40,7 @@ export type SessionState =
   | "held"
   /** The service did not take it. */
   | "refused"
-  /** Another changed the same place: the person compares. */
+  /** Another changed the same place: the person joins the two. */
   | "apart"
   /** Typed beside a shared text («Вместе»), which is kept and shown by itself. */
   | "shared";
@@ -62,11 +73,23 @@ export interface Session {
   over?: number;
   /** written: the service took what stands in <private>…</private> out; the typed words go aside, not away. */
   hid?: true;
+  /** The text comes from the room of a shared one («Вместе»): it may have letters of others, and goes out without the
+   * signature of its author. held: the pencil goes back into that room; others: somebody stayed there. */
+  room?: { id: string; others?: boolean };
+  /** A new record: where it was begun, for a send that has no page any more. */
+  begun?: Begun;
+  /** written, of a new record: the address it got. */
+  made?: string;
   /** «Исходник» as it was typed, while it is open or when it cannot be read. */
   source?: string;
 }
+/** The place of a new record: its folder ("" is the root, none: that of the settings), the record it is written beside. */
+export interface Begun {
+  folder?: string;
+  related?: string;
+}
 /** What the page of the record knows about a text typed on it. */
-export type SessionOf = Pick<Session, "by" | "crystal" | "base">;
+export type SessionOf = Pick<Session, "by" | "crystal" | "base" | "begun">;
 
 /** A letter was typed: the session goes on. One already written, or of another person, is over: a new one begins. */
 export function touch(was: Session | undefined, of: SessionOf, state: SessionState = "typing"): Session {
@@ -82,6 +105,7 @@ export function touch(was: Session | undefined, of: SessionOf, state: SessionSta
     n,
     hand: HAND,
     sent: goes?.sent,
+    ...(goes?.room ? { room: { id: goes.room.id } } : {}),
   };
 }
 
@@ -110,7 +134,7 @@ export function takeUp(key: string) {
     saveDraft(key, { ...draft, session: { ...s, state, hand: HAND, silent: undefined } });
 }
 
-/** Leaving never sends it while no letter comes: a text of 0.1.0a19, one that was refused, one that is compared. */
+/** Leaving never sends it while no letter comes: a text of 0.1.0a19, one that was refused, one that is to be joined. */
 export const onlyPressed = (d: Draft) =>
   !d.session || ["refused", "apart", "shared"].includes(d.session.state);
 
@@ -126,9 +150,11 @@ export function setAside(
 ): (() => boolean) | null {
   const draft = loadDraft(key);
   if (!draft || draftMark(key) !== was) return null;
-  const aside = asideOf(key, draft.session?.id ?? newDraftId());
+  // a new record has nothing to lie aside from: it goes on as a draft of its own
+  const fresh = key.startsWith(NEW);
+  const aside = fresh ? ownDraftKey(newDraftId()) : asideOf(key, draft.session?.id ?? newDraftId());
   dropDraft(key, was);
-  saveDraft(aside, { ...draft, kept: { as, at: Date.now() } });
+  saveDraft(aside, fresh ? draft : { ...draft, kept: { as, at: Date.now() } });
   return () => {
     if (draftMark(key) !== null) return false;
     saveDraft(key, draft);
@@ -177,8 +203,9 @@ const even = (v: unknown): unknown => {
   return v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, even(x)])) : v;
 };
 
-/** Does a draft say anything the record it was begun from does not: a field, or a link picked in it (linked: the record
- * has that one already). Both go through the same form, so what a save adds by itself counts for neither. */
+/** Does a draft say anything the record it was begun from does not: a field, what was typed beside it, or a link
+ * picked in the text (linked: the record has that one already). Both go through the same form, so what a save adds
+ * by itself counts for neither. */
 export function differs(
   left: Draft,
   base: Record<string, unknown>,
@@ -186,7 +213,7 @@ export function differs(
   linked: (ref: string) => boolean,
 ): boolean {
   const draft = asRead(left);
-  if (!draft) return true;
+  if (!draft || typedBeside(draft)) return true;
   if (Object.values(draft.links ?? {}).some((refs) => refs.length > 0)) return true;
   const text = draft.body.toLowerCase();
   const picks = Object.entries(draft.wiki ?? {});
@@ -234,6 +261,10 @@ export const keptWords = (titles: string[]) =>
     ? i18n.t("session.kept_title", { title: cut(titles[0]) })
     : i18n.t("session.kept", { n: titles.length });
 
+/** The text was not sent, and its page is left. */
+export const heldWords = (title: string) =>
+  title.trim() ? i18n.t("session.held_left", { title: cut(title) }) : i18n.t("session.held");
+
 /** What the toast of a save says. seen: the crystal others see the text in; here: its record is on the screen. */
 export function savedWords(title: string, { seen, here }: { seen?: string | null; here: boolean }): string {
   if (seen) return i18n.t("session.saved_seen", { crystal: seen });
@@ -258,8 +289,9 @@ export type Waits =
   | "old"
   | "full";
 
-/** What the one button of a line does: go sends the text as it is, open opens its editor or the comparison. */
-export type Act = "go" | "open" | "signin" | "own" | "copy";
+/** What the one button of a line does: go sends the text as it is, open opens its editor, join joins it with the text
+ * saved meanwhile. */
+export type Act = "go" | "open" | "join" | "signin" | "own" | "copy";
 
 export interface SessionWords {
   /** The key of the sentence. */
@@ -320,7 +352,7 @@ export function standing(
 export function sessionLine(waits: Waits, why?: string, at = { seen: false, server: false }): SessionWords {
   const save = { word: at.seen ? "session.send" : "session.save", does: "go" } as const;
   const again = { word: "session.again", does: "go" } as const;
-  const compare = { word: "session.compare", does: "open" } as const;
+  const compare = { word: "session.compare", does: "join" } as const;
   switch (waits) {
     case "saving":
       return { text: "session.saving", act: null, sign: false, drop: false };

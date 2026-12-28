@@ -50,9 +50,7 @@
       "without": "Without files: {{count}}.",
       "not_sent": "Files not sent: {{count}}.",
       "not_linked": "Files not linked: {{count}}.",
-      "other": "This is a different Zotero.",
-      "wait": "Zotero asks to wait."
-    },
-    "update": "Update Zotero."
+      "other": "This is a different Zotero."
+    }
   }
 }

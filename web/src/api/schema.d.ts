@@ -15181,6 +15181,11 @@ export interface components {
             other: string | null;
             /** @description «Оба по порядку» — text only */
             both_allowed: boolean;
+            /**
+             * @description Only in VersionMergePreview.taken: whose text it is
+             * @enum {string}
+             */
+            side?: "mine" | "other";
         };
         VersionMergePreview: {
             /** @description Of the three texts and the renames (merge.Merge.digest): the choices carry it back; another one answers 409 version_moved */
@@ -15191,6 +15196,15 @@ export interface components {
             /** @description Places joined by themselves */
             joined: number;
             places: components["schemas"]["VersionPlace"][];
+            /** @description The pieces of the texts one side alone changed: they are taken without a question; the choice of the other side at such an id leaves the piece out. Absent from a server that does not name them */
+            taken?: components["schemas"]["VersionPlace"][];
+            /** @description For every text that differs, by field and language (body.ru), its pieces in their order: text — what stands in it, id — a place or a taken piece */
+            texts?: {
+                [key: string]: {
+                    text?: string;
+                    id?: string;
+                }[];
+            };
             result: {
                 /** @description The body that will be written: the given choices applied; places still open carry my text */
                 payload: {

@@ -197,6 +197,21 @@ const SECONDS = {
   "frame-pages": 8,
   "frame-narrow": 6,
   "frame-one": 4,
+  "63-versions-merge": 12,
+  "113-together": 10,
+  "116-typed-join": 9,
+  "180-record-thing": 9,
+  "181-record-thing-edit": 13,
+  "182-record-empty": 5,
+  "183-record-title": 5,
+  "184-record-value": 8,
+  "185-record-decision": 5,
+  "186-record-deviation": 5,
+  "187-record-method": 5,
+  "188-record-signature": 6,
+  "189-record-states": 16,
+  "190-record-long": 7,
+  "191-record-new": 7,
 };
 const DEFAULT = 8;
 

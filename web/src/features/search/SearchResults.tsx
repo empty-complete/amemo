@@ -14,6 +14,7 @@ import { langOf } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { RowGrid } from "../../ui/RowGrid";
 import { FarSearch } from "../crystals/far/FarSearch";
+import { useTypedTitles } from "../drafts/typedTitles";
 import { useAuthors } from "../find/authors";
 import {
   authorsOf,
@@ -172,7 +173,8 @@ function Results({ params }: { params: SearchParams }) {
   }, [key, visit, res.isFetching, question]);
 
   const count = res.data?.candidate_count ?? 0;
-  const shown = res.data?.items ?? [];
+  const titled = useTypedTitles();
+  const shown = res.data?.items.map(titled) ?? [];
   const removed = useRef<number | null>(null);
   const { menu, windows, review, person } = useRecordMenu({
     scope: JSON.stringify([key, question, authors]),

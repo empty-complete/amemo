@@ -4,6 +4,7 @@ import { AWAY, q, type RecordFilter } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { formatValue, isCatalyst, KEEPER_AGENT, programOf } from "../../ui/format";
 import type { GridRow } from "../../ui/RowGrid";
+import { useTypedTitles } from "../drafts/typedTitles";
 
 export type Summary = components["schemas"]["RecordSummary"];
 
@@ -57,7 +58,8 @@ export function useListRows(
       return take && query?.queryKey[1] === folder && before?.crystal === f.crystal ? previous : undefined;
     },
   });
-  const items = list.data?.pages.flatMap((p) => p.items) ?? [];
+  const titled = useTypedTitles();
+  const items = list.data?.pages.flatMap((p) => p.items.map(titled)) ?? [];
   const { hasNextPage, fetchNextPage, isFetching, isError, isPlaceholderData } = list;
   const missing = new Set(check);
   if (missing.size) {

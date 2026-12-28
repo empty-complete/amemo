@@ -18,8 +18,10 @@ import { tidied } from "../text/textForm";
 import { useTidy } from "../text/useTidy";
 import { SendVersion } from "../versions/lazy";
 import { landOwnSaves } from "../write/afterOwnSaves";
+import { cardOf } from "../write/card";
 import { sessionLine, setAside } from "../write/session";
 import { failed, remark, say } from "../write/submitQueue";
+import { useZoteroOn } from "../zotero/useZoteroOn";
 import { useAway } from "./away";
 import { copyText } from "./copyText";
 import { type Picked, PickRecord } from "./PickRecord";
@@ -29,14 +31,22 @@ import type { useWriting } from "./useWriting";
 import "./i18n/load";
 
 const MergeDialog = lazy(() => import("./MergeDialog"));
+const CardDeed = lazy(() => import("../documents/card/CardDeed"));
 
 type View = components["schemas"]["RecordView"];
+
+/** Something can go to a registry: a DOI, an arXiv id, an ISBN or a title. */
+function lookable(bib: Record<string, unknown>): boolean {
+  const text = (v: unknown) => (typeof v === "string" ? v.trim() : Array.isArray(v) ? v.join("").trim() : "");
+  return [bib.DOI, bib.arxiv, bib.ISBN].some((v) => text(v)) || text(bib.title).length >= 3;
+}
 
 export function RecordMenu({
   view,
   saved,
   rights,
   writing,
+  card,
   linked,
   onDetails,
   onNear,
@@ -47,6 +57,8 @@ export function RecordMenu({
   saved: View;
   rights: Rights;
   writing: Pick<ReturnType<typeof useWriting>, "idle" | "waiting" | "own">;
+  /** A document whose bibliography a registry or a program may fill. */
+  card: boolean;
   /** It has links: there is something to see on the map. Without them the near ones stand on the page itself. */
   linked: boolean;
   onDetails: () => void;
@@ -61,6 +73,8 @@ export function RecordMenu({
   const tidy = useTidy();
   const away = useAway(view.ref);
   const [merging, setMerging] = useState<Picked | null>(null);
+  const zotero = useZoteroOn(card);
+  const [deed, setDeed] = useState<"look" | "fill" | "zotero" | null>(null);
   /** The crystal «Отправить копию в ›» goes to, and what leaves: a new record there, or my text as a version. */
   const [send, setSend] = useState<{ into: string; version?: { id: string; name: string } } | null>(null);
   const { ref, versions, crystal } = view;
@@ -133,6 +147,13 @@ export function RecordMenu({
         ...row(rights.canLook && !gone, "look", t("record.look_again"), { run: () => void look() }),
       ],
       [
+        ...row(card && lookable(cardOf(saved.payload).bib), "find", t("page.look_up"), {
+          run: () => setDeed("look"),
+        }),
+        ...row(card && saved.sources.some((s) => !s.quote), "fill", t("page.fill"), {
+          run: () => setDeed("fill"),
+        }),
+        ...row(zotero, "zotero", t("page.to_zotero"), { run: () => setDeed("zotero") }),
         ...row(loose, "tidy", t("page.tidy"), { run: () => tidy(saved) }),
         ...row(rights.canDeviate && !gone, "deviation", t("page.deviation"), {
           run: () => navigate({ to: "/new", search: { kind: "deviation", was: ref } as never }),
@@ -190,6 +211,7 @@ export function RecordMenu({
     <>
       <StepMenu label={t("page.more")} rows={rows} />
       <Suspense fallback={null}>
+        {deed && <CardDeed deed={deed} recordRef={ref} onClose={() => setDeed(null)} />}
         {merging && (
           <MergeDialog
             current={{ ref, label: title || ref }}

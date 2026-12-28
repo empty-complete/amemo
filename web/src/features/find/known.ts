@@ -12,6 +12,7 @@ import { formatValue } from "../../ui/format";
 import { langOf } from "../../ui/lang";
 import { sortCrystals } from "../crystals/choice";
 import { useKindVocab } from "../crystals/kindVocab";
+import { useTypedTitles } from "../drafts/typedTitles";
 import { personPage, usePeopleOn } from "../people/store";
 import { recordPath } from "../record/ref";
 import { kindGroupOf, kindGroups } from "../records/kindGroups";
@@ -63,6 +64,7 @@ export function useKnown({
   // a code is no name: until the names have come nothing stands there
   const kindOf = (code: string) => kindGroupOf(kinds, code)?.label ?? (kinds.length ? code : "");
   const markOf = (code: string) => recordMark(code, familyFrom(vocab, code));
+  const titled = useTypedTitles();
 
   /** The list of records under the authors that are chosen for the whole program. */
   const list = (search: Page["search"]): Page => {
@@ -120,7 +122,7 @@ export function useKnown({
     return {
       id: r.ref,
       icon: markOf(r.kind),
-      name: r.label,
+      name: titled(r).label,
       line: r.place,
       side: joined([!one("kind") && kind, crystals.length > 1 && !one("crystal") && r.crystal.name]),
       slim: formatValue(r.value, lang) || kind,
@@ -141,7 +143,8 @@ export function useKnown({
     /** One of the recent, with what it is at the right end; null — it is gone, or has no page for a new tab. */
     seen: (x: Seen): Row | null => {
       if (x.of === "record") {
-        const { id, name, kind = "" } = x;
+        const { id, kind = "" } = x;
+        const name = titled({ ref: id, label: x.name }).label;
         return { id, icon: markOf(kind), name, side: kindOf(kind), page: recordPath(id) };
       }
       if (x.of === "document") return document({ id: x.id, label: x.name, type: x.kind ?? null, year: null });

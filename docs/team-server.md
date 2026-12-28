@@ -769,13 +769,13 @@ When a member opens the editor of a record of the cloud crystal (the pencil), th
 record at once, readers too; «Анна, Борис правят» for several. Only the pencil is told, never reading: opening a
 record sends nothing. The pencil sends the id of the record and nothing of its text. It never locks the record:
 anyone may edit beside, and «Своя версия» makes an own record of it in one press. When another saves while the
-editor is open, the editor stays: «Запись изменилась: Анна» · «Объединить». A press writes and sends: «Готово» (Done),
-Ctrl+Enter or Ctrl+E. It joins the two changes by itself, and only a place both changed is shown
-first, to choose; «Отменить» is there for 8 s. Esc, a link or another page send nothing: the typed text stays in this
-browser and on the page of its record, with «Видно только вам» · «Отправить». So does a text whose window was closed.
-The pencil needs no connection: what was sent without one says «Ждёт связи» and goes by itself once the server is
-there. When access ends, «Взять себе» makes an own record of the text. «Библиотека → Черновики» lists every text that
-waits, and why.
+editor is open, the editor stays. A press writes and sends: «Готово» (Done), Ctrl+Enter or Ctrl+E. It joins the two
+changes by itself. Where both changed the same place nothing is sent: the typed text stays on the page with «Есть
+правка: Анна» · «Объединить…», which asks for a choice at each such place and then saves. «Отменить» is there for 8 s.
+Esc, a link or another page send nothing: the typed text stays in this browser and on the page of its record, with
+«Правки видны только вам» · «Отправить». So does a text whose window was closed. The pencil needs no connection: what
+was sent without one says «Нет сети, не отправлено» and goes by itself once the server is there. When access ends,
+«Сохранить у себя» makes an own record of the text. «Библиотека → Черновики» lists every text that waits, and why.
 
 The channel is `GET /api/v1/live` (`text/event-stream`, feature `live` in `GET /api/v1/sync/state`) and
 `POST /api/v1/live`; a client whose stream does not open reads `GET /api/v1/live/editing` every 10 s. It is for
@@ -818,11 +818,12 @@ computer is only named («Вы на другом компьютере: …»); i
 before both said «Вместе». The editor then shows the others' cursors with their names; Ctrl+Z undoes only one's own
 typing. The title, the tags, a property or the sources are changed by one person at a time: such a field has the name of
 the one who is in it and cannot be typed in meanwhile, and what they set appears in every form. A person who leaves the
-field, the record or the connection holds nothing any more. After «Записать» everybody stays in the text; «Выйти» leaves
-it. The own amemo keeps the shared text as a draft on this computer (`/api/v1/live/drafts`, a file readable only by its
-owner) every second, with the whole document, and on the server's own page the browser keeps it; after a closed tab, a
-restart or a lost connection the record says «Есть незаписанный текст» · «Продолжить» · «Удалить», in reading and in the
-editor. The draft goes when the shared text is saved. When access ends while typing (a removed member, a reader now, a
+field, the record or the connection holds nothing any more. «Готово» writes the text and closes the editor of the one
+who pressed it, the others stay; Esc or another page only leaves it, and nothing is asked. The own amemo keeps the
+shared text as a draft on this computer (`/api/v1/live/drafts`, a file readable only by its owner) every second, with
+the whole document, and on the server's own page the browser keeps it; after a closed tab, a restart or a lost
+connection the record shows the text that was left, with one line and «Отправить»; the pencil goes back into the room
+with it. The draft goes when the shared text is saved. When access ends while typing (a removed member, a reader now, a
 closed record), or the shared text cannot go on, the text stays on the screen with «Сохранить своей версией» (an own
 record made of it, only in the own amemo); «Скопировать» and «Скачать» are under «⋯» beside it, and on the server's own
 page they are the two buttons.

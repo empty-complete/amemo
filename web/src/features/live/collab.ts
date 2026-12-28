@@ -181,7 +181,7 @@ export class SharedText {
   /** The revision the room's text is based on, the one value every later step counts from (read-8 live-witness-1):
    * set by room.open, room.saved (own or another's) and room.revision. */
   base: { id: string; n: number | null } | null = null;
-  /** The payload of that revision, only while it is known for sure; null: «Записать» stays active. */
+  /** The payload of that revision, only while it is known for sure; null: «Готово» stays active. */
   private clean: Fields | null = null;
   /** The last own text sent to be written together: the version it was frozen at, its payload and its base. */
   private goes: { version: number; payload: Fields; base: string | undefined } | null = null;

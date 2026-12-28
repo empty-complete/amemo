@@ -78,6 +78,15 @@ export function onDraftsChange(f: () => void) {
   };
 }
 
+/** Another window writes this draft, or has taken it away: a copied tab opens with the same one. */
+export function onTaken(id: string, f: () => void) {
+  const other = (e: StorageEvent) => {
+    if (e.key === PREFIX + id) f();
+  };
+  window.addEventListener("storage", other);
+  return () => window.removeEventListener("storage", other);
+}
+
 export function storeQuickDraft(d: QuickDraft) {
   met.add(d.id);
   let updated = new Date().toISOString();
@@ -235,6 +244,9 @@ export function privateRanges(text: string): [number, number][] {
   if (depth) out.push([start, text.length]);
   return out;
 }
+
+/** A text or a record with something in <private>…</private>: the service takes it out without a word when it joins. */
+export const hasPrivate = (value: object) => privateRanges(JSON.stringify(value)).length > 0;
 
 export function publicDraftText(draft: QuickDraft | null): string {
   // A service redaction of our public copy means the editor cannot identify all private spans.

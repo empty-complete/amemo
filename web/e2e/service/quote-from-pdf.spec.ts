@@ -3,7 +3,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { addByPath, filesFolder, openDocument } from "./documents";
+import { addByPath, filesFolder, openDocument, openFile } from "./documents";
 
 // a page with less than 50 characters reads as a scan (sources.MIN_CHARS_PER_PAGE), so a smaller second line follows
 const pdf = (text: string) => {
@@ -29,8 +29,8 @@ test("a selection in the PDF opens a draft with the card, the page and the quote
   const got = await page.request.get(`/api/v1/documents/${card}`);
   const object = (await got.json()).files[0].object as string;
 
-  // the way a person takes (read-5 pages-0): «Читать» on the card leads to the page of the file
-  await page.getByRole("link", { name: "Читать", exact: true }).click();
+  // the way a person takes (read-5 pages-0): the line of the file on the card leads to the page of the file
+  await openFile(page, "wind-facade.pdf");
   await expect(page).toHaveURL(new RegExp(`/object/${object}`));
   const view = page.getByRole("region", { name: "Превью" }).first();
   const line = view.locator(".textLayer span", { hasText: "Wind loads" }).first();

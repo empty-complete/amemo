@@ -26,6 +26,7 @@ export type MenuRow = {
 export function StepMenu({
   label,
   rows,
+  step,
   icon = "more",
   className,
   placement = "bottom end",
@@ -35,7 +36,9 @@ export function StepMenu({
 }: {
   /** The name of the button, and its hint when it is an icon. */
   label: string;
-  rows: () => readonly MenuRow[];
+  rows?: () => readonly MenuRow[];
+  /** One deed and no rows: it opens at what there is to choose from. */
+  step?: (close: () => void) => ReactNode;
   icon?: IconName;
   className?: string;
   placement?: PopoverProps["placement"];
@@ -57,7 +60,7 @@ export function StepMenu({
           id={id}
           className={children ? className : `iconbtn ${className ?? ""}`}
           aria-label={children ? undefined : label}
-          aria-haspopup="menu"
+          aria-haspopup={step ? "dialog" : "menu"}
           aria-expanded={open}
           excludeFromTabOrder={aside}
           onPress={() => setOpen(!open)}
@@ -74,7 +77,13 @@ export function StepMenu({
         offset={4}
         className={wide ? "palette stepmenu stepmenu--wide" : "palette stepmenu"}
       >
-        <Steps by={id} rows={rows} close={() => setOpen(false)} />
+        {step ? (
+          <Dialog className="stepmenu__step" aria-label={label}>
+            <div className="stepmenu__in">{step(() => setOpen(false))}</div>
+          </Dialog>
+        ) : (
+          rows && <Steps by={id} rows={rows} close={() => setOpen(false)} />
+        )}
       </Popover>
     </>
   );

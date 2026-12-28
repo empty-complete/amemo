@@ -11,8 +11,8 @@ import { auth } from "../../api/auth";
 import { errorText } from "../../api/errors";
 import { ChoiceBar, type Deed } from "../../ui/ChoiceBar";
 import { CrystalLabel } from "../../ui/CrystalLabel";
-import { InfoTip } from "../../ui/InfoTip";
 import { More } from "../../ui/More";
+import { Reason } from "../../ui/Reason";
 import { RegionState } from "../../ui/RegionState";
 import { RowGrid, RowsWait } from "../../ui/RowGrid";
 import { useCopy } from "../../ui/useCopy";
@@ -32,31 +32,18 @@ const CALM = new Set([
   "drafts.reason.private",
   "drafts.reason.public_saved",
   "session.held",
+  "session.held_new",
   "session.offline",
   "session.undone",
   "session.removed",
 ]);
 
-/** Why it is still a draft. Of a failure the row shows the state alone; the reason, after the colon, is under a mark. */
+/** Why it is still a draft. */
 function State({ says, why }: { says: string; why?: string }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const words = t(says, { why });
   if (CALM.has(says)) return <span>{words}</span>;
-  const [state, ...rest] = words.split(": ");
-  const reason = rest.join(": ");
-  return (
-    <>
-      <b className="drafts__failed">{state}</b>
-      {reason && (
-        <>
-          <span className="sr-only">: {reason}</span>
-          <InfoTip inside tone="warning">
-            {reason.charAt(0).toLocaleUpperCase(i18n.language) + reason.slice(1)}
-          </InfoTip>
-        </>
-      )}
-    </>
-  );
+  return <Reason inside words={words} className="drafts__failed" />;
 }
 
 export function DraftsPage() {
@@ -130,7 +117,7 @@ export function DraftsPage() {
   }
 
   function open(r: DraftRow) {
-    // a shared text continues on its record («Продолжить» there)
+    // a shared text goes on at its record, by the pencil
     if (r.shared) return void navigate({ to: "/atom/$ref", params: { ref: r.shared.ref } });
     if (r.typed) {
       const to = goOn(r.typed);
