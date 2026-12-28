@@ -20,6 +20,7 @@ from amemo.maintenance import runs
 from amemo.versions import actions
 from catalyst_support import distinct
 from check_support import CHECK_PACK, value
+from maintenance_support import cloud
 from merge_support import OWNER, checked_pair, put
 from test_enrichment import accept, linker, reviewer, seal
 from test_recipes_graph_roles import published
@@ -579,6 +580,18 @@ def test_one_row_of_a_group_goes_back_and_the_others_stay_answered(own):
         {"key": moved, "ref": f"atm:{ids[1]}", "code": "changed_since"}]}
     assert standing(kb, ids) == before[:1] + kept + before[2:] and page(own())["items"][0]["n"] == 4
     assert refused() == "changed_since"
+
+
+def test_a_record_that_went_into_a_cloud_crystal_since_the_answer_stays(own):
+    kb = own().conn
+    ids = [changed(kb)[0] for _ in range(4)]
+    before, [whole] = standing(kb, ids), page(own())["items"]
+    undo = uuid.UUID(needs.answer(own(), whole["key"], "right")["undo"])
+    cloud(kb, f"atm:{ids[0]}")
+    kept = standing(kb, ids[:1])
+    out = needs.undo(own(), undo)
+    assert (out["undone"], [(s["ref"], s["code"]) for s in out["skipped"]]) == (3, [(f"atm:{ids[0]}", "changed_since")])
+    assert standing(kb, ids) == kept + before[1:]
 
 
 @pytest.mark.parametrize("taken", [188, 190])

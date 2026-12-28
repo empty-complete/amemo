@@ -1441,8 +1441,14 @@ def _records_back(call: Call, steps: list[dict]) -> str | None:
 
 def _changed(conn, step: dict) -> bool:
     """Was the record changed after this step (_steps). To put a former text back over a tag renamed since would undo
-    the renaming too, so then the text must be the very one the step left."""
+    the renaming too, so then the text must be the very one the step left. A record that went into a cloud crystal
+    since is not written from here (the guard of the exchange, 0036), unless its server has not got it yet and the
+    caller writes there (way_back.undo, sync.local_writes)."""
     record, (old, new) = uuid.UUID(step["record"]), step["text"]
+    if conn.execute("SELECT 1 FROM atom a JOIN remote m ON m.crystal = a.crystal WHERE a.id = %s "
+                    "AND (current_setting('amemo.sync', true) IS DISTINCT FROM 'local' "
+                    "OR EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = a.id))", (record,)).fetchone():
+        return True
     if old != new and conn.execute("SELECT 1 FROM atom_current c JOIN atom_revision r USING (content_hash) "
                                    "WHERE c.atom_id = %s AND r.id = %s", (record, new)).fetchone() is None:
         return True

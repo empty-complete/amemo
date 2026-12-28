@@ -351,6 +351,32 @@ def test_an_unsent_batch_put_back_at_home_leaves_with_the_next_exchange(member_a
     assert server.execute(status, (rid(made),)).fetchone() == before
 
 
+def test_an_edit_made_before_the_record_left_is_not_reverted_on_the_server(member_app, two):
+    """There the record begins with this edit: the revert would take it away from everybody."""
+    a, server = two["a"], two["server"]
+    a.transport.cut = True
+    ids = [rid(a.write(doc(name))) for name in ("Договор", "Смета")]
+    edits = [a.write(records=[(i, 1, doc(name))])["changeset_id"] for i, name in zip(ids, ("Договор 2", "Смета 2"))]
+
+    def press(batch, path: str, status: int) -> dict:
+        response = member_app.post(f"{V1}/changesets/{batch}/{path}", json={}, headers=PERSON)
+        assert response.status_code == status, response.text
+        return response.json()
+
+    def state(conn) -> list:
+        return [conn.execute("SELECT a.status, c.payload->'label'->>'ru' FROM atom a JOIN atom_current c "
+                             "ON c.atom_id = a.id WHERE a.id = %s", (i,)).fetchone() for i in ids]
+    assert press(edits[1], "revert", 200)["undoable"] is True
+    a.transport.cut = False
+    a.exchange()
+    before = state(server)
+    assert [name for _, name in before] == ["Договор 2", "Смета"]
+    assert press(edits[0], "revert", 409)["code"] == "batch_mixed"
+    assert press(edits[1], "revert/undo", 409)["code"] == "changed_since"       # it left without the edit meanwhile
+    a.exchange()
+    assert state(server) == state(a.conn) == before
+
+
 def test_an_unsent_batch_undone_at_home_never_leaves(member_app, two):
     # review-train-1 [sync]: the next exchange sent the withdrawn records and brought them back live
     from amemo import records

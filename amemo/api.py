@@ -3475,6 +3475,9 @@ def revert_changeset(conn: psycopg.Connection, changeset_id, *, agent: str, reas
         from . import sync
         remote, known = remote
         if known:
+            if _came_with(conn, cs):
+                raise Conflict(f"the former text of a record of the batch {cs} is not on the server: undo its records "
+                               "one by one", code="batch_mixed")
             # a batch the server has: the server reverts it and keeps the way back, the copy catches up
             undoable = True
             for unit in sync.batches_there(conn, remote, cs):
@@ -3559,6 +3562,16 @@ def _changeset_remote(conn: psycopg.Connection, cs: uuid.UUID):
                        "undo its records one by one", code="batch_mixed")
     from . import sync
     return sync.by_crystal(conn, row[0]), row[2]
+
+
+def _came_with(conn: psycopg.Connection, cs: uuid.UUID) -> bool:
+    """Запись, которую пакет cs здесь правил, пришла на сервер уже с этой правкой: прежний её текст есть только
+    здесь. Для сервера она создана этим пакетом, и отмена там убрала бы её у всех целиком."""
+    return conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM atom_revision r JOIN LATERAL (SELECT w.id FROM atom_revision w "
+        "WHERE w.atom_id = r.atom_id AND w.n < r.n AND w.review_state IN ('none', 'accepted') "
+        "ORDER BY w.n DESC LIMIT 1) was ON true WHERE r.changeset_id = %s AND r.review_state IN ('none', 'accepted') "
+        "AND NOT EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = was.id AND k.confirmed))", (cs,)).fetchone()[0]
 
 
 def _catch_up(conn: psycopg.Connection, remote, store) -> None:
