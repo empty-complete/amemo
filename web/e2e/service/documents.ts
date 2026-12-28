@@ -67,17 +67,22 @@ export async function readZotero(page: Page) {
   await expect(manager).toBeVisible();
   if (!(await manager.innerText()).includes("Zotero")) await chooseValue(page, manager, "zotero");
   await expect(section.getByText("Вся библиотека", { exact: true })).toBeVisible();
-  const read = section.getByRole("button", { name: /^(Прочитать|Обновить)$/ });
+  const read = section.getByRole("button", { name: /^(Прочитать|Обновить|Повторить)$/ });
   await expect(read).toBeEnabled();
-  if ((await read.innerText()).trim() === "Прочитать")
-    await section.getByRole("button", { name: "Прочитать", exact: true }).click();
-  else await section.getByRole("button", { name: "Обновить", exact: true }).click();
+  const started = page.waitForResponse((response) =>
+    response.url().includes("/api/v1/zotero/read?files=1"),
+  );
+  await read.click();
+  const id = (await (await started).json()).job.id;
   await expect
     .poll(
-      async () => (await (await page.request.get("/api/v1/zotero")).json()).job?.state,
+      async () => {
+        const { job } = await (await page.request.get("/api/v1/zotero")).json();
+        return job?.id === id && job.state;
+      },
       { timeout: 30_000 },
     )
     .toBe("done");
-  await expect(section.getByRole("button", { name: "Обновить", exact: true })).toBeEnabled();
+  await expect(section.getByRole("button", { name: /^(Обновить|Повторить)$/ })).toBeEnabled();
   return section;
 }

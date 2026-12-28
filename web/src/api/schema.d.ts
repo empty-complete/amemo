@@ -1920,7 +1920,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Прочитать» and «Обновить»: make cards of the picked Zotero items in the background (the work «zotero»); a library read before brings only what is new and changed (since), then compares the full list of keys to see what went (gone, trash); no file is read. 409 zotero_off, zotero_nothing_picked, zotero_busy, zotero_closed, zotero_silent, zotero_forbidden, zotero_version. Only the person of the app; off on a team server */
+        /** «Прочитать» and «Обновить»: make cards of the picked Zotero items in the background (the work «zotero»); a library read before brings only what is new and changed (since), then compares the full list of keys to see what went (gone, trash). With files=1 the same job then reads pending attachments locally. 409 zotero_off, zotero_nothing_picked, zotero_busy, zotero_closed, zotero_silent, zotero_forbidden, zotero_version. Only the person of the app; off on a team server */
         post: operations["readZotero"];
         delete?: never;
         options?: never;
@@ -18992,7 +18992,10 @@ export interface operations {
     };
     readZotero: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @enum {string} */
+                files?: "1";
+            };
             header?: never;
             path?: never;
             cookie?: never;

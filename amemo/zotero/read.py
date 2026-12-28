@@ -85,7 +85,8 @@ def settings(conn: psycopg.Connection) -> dict:
         "SELECT library, count(*) FROM zotero_item WHERE (attachment_key = '' OR attachment_key = item_key) "
         "AND gone_at IS NULL AND trashed_at IS NULL GROUP BY library"))
     job = conn.execute("SELECT id, state, total, done, failed, params, started_at, finished_at FROM doc_job "
-                       "WHERE kind = %s ORDER BY started_at DESC LIMIT 1", (JOB,)).fetchone()
+                       "WHERE kind = %s OR (kind = 'zotero_files' AND params ? 'reading') "
+                       "ORDER BY started_at DESC LIMIT 1", (JOB,)).fetchone()
     return {
         "enabled": bool(user and user[1]),
         "picked": list(user[2]) if user else [],
@@ -400,7 +401,8 @@ def ready(conn: psycopg.Connection) -> None:
     """Проверки до работы, по нажатию «Прочитать»: переключатель, выбор, работа не идёт. Отказ — ReadError. Дальше
     служба спрашивает Zotero (reach), уже без соединения с базой."""
     _links(conn)
-    if conn.execute("SELECT 1 FROM doc_job WHERE kind = %s AND state = 'running'", (JOB,)).fetchone():
+    if conn.execute("SELECT 1 FROM doc_job WHERE kind IN (%s, 'zotero_files') AND state = 'running'",
+                    (JOB,)).fetchone():
         raise ReadError("zotero_busy", "Zotero is being read already")
 
 
@@ -412,7 +414,7 @@ def start(conn: psycopg.Connection, *, agent: str) -> uuid.UUID:
 
 
 def read(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, agent: str,
-         base: str = ZOTERO_URL, job: uuid.UUID | None = None) -> dict:
+         base: str = ZOTERO_URL, job: uuid.UUID | None = None, include_files: bool = False) -> dict:
     """Прочитать отмеченное в каждой включённой библиотеке; у прочитанной раньше — «Обновить»: новое и изменённое,
     потом что ушло. Ответ: {new, known, changed, gone, gone_known (список ключей был полон), refresh, attachments,
     files_known, complete, failed}. Отказы до любого запроса: zotero_off, zotero_nothing_picked, zotero_busy; Zotero не
@@ -437,6 +439,19 @@ def read(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, age
                 if link["library"] == "user" or e.kind not in ("missing", "refused"):
                     raise
                 totals["failed"] += 1
+        if include_files:
+            from . import files
+            with conn.transaction():
+                # Тот же id, счёт и «Остановить». Вторая часть идёт по одному вложению в doc_jobs.
+                conn.execute("SELECT id FROM doc_job WHERE id = %s FOR UPDATE", (job,))
+                _check_stop(conn, job)
+                pending = files.pending(conn)
+                done = totals["new"] + totals["known"]
+                params = {"reading": True, "items": pending, "agent": agent, "base": base, "result": totals}
+                conn.execute("UPDATE doc_job SET kind = 'zotero_files', cursor = '0'::jsonb, params = %s, "
+                             "total = %s, done = %s, failed = %s WHERE id = %s",
+                             (json.dumps(params), done + totals["failed"] + len(pending), done, totals["failed"], job))
+            return totals
     except _Stopped:
         totals["complete"] = False
         _end_job(conn, job, "stopped", total=None, done=totals["new"] + totals["known"], failed=totals["failed"],

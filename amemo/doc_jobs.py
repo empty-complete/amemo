@@ -129,6 +129,7 @@ def view(conn: psycopg.Connection, limit: int = 5) -> list[dict]:
                         "CASE WHEN kind = 'folder' THEN params->>'folder' END, "
                         "CASE WHEN kind = 'folder' THEN (SELECT count(*) FROM doc_job_card c WHERE c.job_id = j.id) "
                         "END FROM doc_job j WHERE kind = ANY(%s) "
+                        "AND NOT (kind = 'zotero_files' AND params ? 'reading') "
                         # a look up put away («Убрать», «Принять» on a set) leaves the bar (documents-pages-3)
                         "AND NOT (kind = 'lookup' AND coalesce(params->>'closed', '') = 'true') "
                         # one card is answered in its own window; a finished set waits before the other finished

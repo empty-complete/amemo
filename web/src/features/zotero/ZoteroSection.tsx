@@ -60,7 +60,7 @@ export function ZoteroSection({ children }: { children?: ReactNode }) {
     },
   });
   const read = useMutation({
-    mutationFn: async () => data(await api.POST("/zotero/read")),
+    mutationFn: async () => data(await api.POST("/zotero/read", { params: { query: { files: "1" } } })),
     onSuccess: async (fresh) => {
       setChanged(false);
       await set(fresh);
@@ -136,8 +136,8 @@ export function ZoteroSection({ children }: { children?: ReactNode }) {
     if (running)
       return (
         <span className="zotero__count">
-          <progress value={job.total ? job.done : undefined} max={job.total || undefined} />
-          {job.total ? t("zotero.progress", { done: job.done, total: job.total }) : job.done}
+          <progress value={job.total ? job.done + job.failed : undefined} max={job.total || undefined} />
+          {job.total ? t("zotero.progress", { done: job.done + job.failed, total: job.total }) : job.done}
         </span>
       );
     if (line === "closed") return problem;

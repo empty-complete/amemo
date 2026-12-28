@@ -117,6 +117,7 @@ async def read_now(request: Request) -> JSONResponse:
     state = request.app.state
     agent, store, docs, pool = request.state.agent, state.store, state.settings.docs, state.pool
     base = _base()
+    include_files = request.query_params.get("files") == "1"
     await _call(request, _guard(read.ready))
     await _ask(read.reach)
     job = await _call(request, _guard(lambda conn: read.start(conn, agent=agent)))
@@ -124,7 +125,7 @@ async def read_now(request: Request) -> JSONResponse:
     def work():
         try:
             with pool.connection() as conn:
-                read.read(conn, store, docs, agent=agent, job=job, **base)
+                read.read(conn, store, docs, agent=agent, job=job, include_files=include_files, **base)
         except Exception:       # the work row says failed and why; nobody waits for this thread
             pass
     threading.Thread(target=work, name="amemo-zotero-read", daemon=True).start()
