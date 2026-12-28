@@ -5,7 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
-import { errorText } from "../../api/errors";
+import { ApiError, errorText } from "../../api/errors";
 import { attachmentUrl, q } from "../../api/queries";
 import {
   markDistinct,
@@ -74,6 +74,7 @@ export default function DocumentQuestions({ kind, close }: { kind: Kind; close: 
           item={current}
           index={answered.length + 1}
           total={answered.length + (rows?.length ?? 0)}
+          skip={() => setAnswered((old) => [...old, current.id])}
           next={(done) => {
             setAnswered((old) => (done ? [...old, current.id] : old.filter((id) => id !== current.id)));
             void list.refetch();
@@ -102,11 +103,13 @@ function Pair({
   item,
   index,
   total,
+  skip,
   next,
 }: {
   item: Item;
   index: number;
   total: number;
+  skip: () => void;
   next: (done: boolean) => void;
 }) {
   const { t } = useTranslation();
@@ -150,7 +153,12 @@ function Pair({
     },
   });
   const error = view.error ?? first.error ?? second.error;
-  if (error || (view.data && !b)) return <p role="alert">{errorText(error, t("region.offline"))}</p>;
+  const missing = (error instanceof ApiError && error.status === 404) || (!!view.data && !b);
+  useEffect(() => {
+    if (missing) skip();
+  }, [missing, skip]);
+  if (missing) return null;
+  if (error) return <p role="alert">{errorText(error, t("region.offline"))}</p>;
   if (!first.data || !second.data) return <RegionState state="loading" />;
   const values = (card: DocumentCard) => [
     card.label,

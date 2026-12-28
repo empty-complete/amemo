@@ -45,6 +45,26 @@ test("the card with more records stays by default and the title receives focus a
   expect(answers).toEqual([{ survivor: item.ref, retired: `atm:${b}`, choices: {}, review_item: item.id }]);
 });
 
+test("a missing card does not block the next pair", async () => {
+  const c = "0193b7c2-5e1a-7d40-9f2e-000000000003";
+  server.use(
+    http.get("*/api/v1/review/queue", () =>
+      HttpResponse.json({ items: [item, { ...item, id: c, ref: `atm:${c}` }] }),
+    ),
+    http.get("*/api/v1/review/items/:id", () =>
+      HttpResponse.json({ item, pair: { other: { ref: `atm:${b}` } } }),
+    ),
+    http.get("*/api/v1/documents/:id", ({ params }) =>
+      params.id === a
+        ? HttpResponse.json({ code: "not_found" }, { status: 404 })
+        : HttpResponse.json({ label: params.id, records: 0, files: [], bib: {} }),
+    ),
+  );
+  await renderWithApp(<DocumentQuestions kind="duplicates" close={() => {}} />);
+  expect(await screen.findByText(c)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Объединить" })).toBeEnabled();
+});
+
 test("the changed text is shown alongside the record and the current file page", async () => {
   server.use(
     http.get("*/api/v1/review/queue", () => HttpResponse.json({ items: [item] })),

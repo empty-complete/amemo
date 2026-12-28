@@ -43,6 +43,18 @@ def file(kb, store, tmp_path, name, text):
 ARTICLE = {"type": "article-journal", "title": "Wind loads on tall buildings", "DOI": "10.1000/wind.1"}
 
 
+def test_a_third_file_is_compared_to_the_surviving_card(kb, store, docs, tmp_path):
+    a, b, c = [card(kb, store, docs, ARTICLE, file=file(kb, store, tmp_path, f"{i}.pdf", f"Wind study {i}"))
+               for i in range(3)]
+    assert pairs(kb, a, b, c) == 2
+    merged = merges.merge(kb, b, a, agent=PERSON)
+    assert pairs(kb, a, b, c) == 1
+    assert kb.execute("SELECT details->>'pair' FROM review_item WHERE reason = 'duplicate' "
+                      "AND state = 'queued' AND record_id = %s", (c,)).fetchone() == (f"atm:{b}",)
+    merges.undo(kb, merged["id"], agent=PERSON)
+    assert pairs(kb, a, b, c) == 2
+
+
 def test_withdrawing_different_reopens_the_card_pair(kb, store, docs):
     a = card(kb, store, docs, ARTICLE)
     b = card(kb, store, docs, ARTICLE, origins={"DOI": "pattern"})
