@@ -222,6 +222,12 @@ export function readingReady(text: HTMLElement) {
   if (body === outer || body === text) show(note, turn, body);
 }
 
+/** Heights from the last reading frame are available before CodeMirror builds its first viewport. */
+export function readingRows(host: HTMLElement) {
+  const note = host.closest<HTMLElement>(".note");
+  return note ? turns.get(note)?.frame?.rows : undefined;
+}
+
 /** Wait for CodeMirror to measure the real lines, including its block widgets. */
 export function editorReady(view: EditorView, firstParagraph?: (line: number) => number) {
   const note = view.dom.closest<HTMLElement>(".note");
@@ -233,16 +239,46 @@ export function editorReady(view: EditorView, firstParagraph?: (line: number) =>
     const head = pos?.head ?? firstParagraph(turn.frame?.line ?? 1);
     view.dispatch({ selection: { anchor: Math.min(head, view.state.doc.length) } });
   }
-  view.requestMeasure({
-    read: () => view.contentDOM.isConnected,
-    write: (here) => {
-      if (!here || turn.editor !== view) return;
-      show(note, turn, view.contentDOM);
-      if (turn.keyboard) queueMicrotask(() => turn.editor === view && view.focus());
-      turn.keyboard = false;
-    },
-  });
+  const frame = turn.frame;
+  const line = frame?.line;
+  const row = line && frame?.rows.get(line);
+  let again = 0;
+  let left = 4;
+  const measure = () => {
+    if (!view.dom.isConnected || turn.editor !== view || turn.frame !== frame) return;
+    view.requestMeasure({
+      read: () => {
+        if (!line || !row || line > view.state.doc.lines) return;
+        const el = rowAt(view.contentDOM, line);
+        const pos = view.state.doc.line(line).from;
+        // A selected line can be in the DOM on its own, still outside the measured viewport.
+        const here = el && pos >= view.viewport.from && pos <= view.viewport.to;
+        const y = el ? top(el) : view.documentTop + view.lineBlockAt(pos).top;
+        return { by: y - row.y, here, drawn: !!el };
+      },
+      write: (at) => {
+        if (!view.dom.isConnected || turn.editor !== view || turn.frame !== frame) return;
+        if (at && left > 0 && (!at.here || Math.abs(at.by) > 1)) {
+          left--;
+          const box = scrollBox(note);
+          const old = box.scrollTop;
+          box.scrollTop += at.by;
+          if (!at.here || box.scrollTop !== old) {
+            // Let the scroll reach CodeMirror before asking for the actual line.
+            again = requestAnimationFrame(measure);
+            return;
+          }
+        }
+        if (at && !at.drawn) release(note, turn);
+        else show(note, turn, view.contentDOM);
+        if (turn.keyboard) queueMicrotask(() => turn.editor === view && view.focus());
+        turn.keyboard = false;
+      },
+    });
+  };
+  measure();
   return () => {
+    cancelAnimationFrame(again);
     if (turn.editor !== view) return;
     if (note.isConnected && !turn.frame) remember(note, turn);
     turn.editor = undefined;

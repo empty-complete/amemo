@@ -34,13 +34,18 @@ function atClick(box: HTMLElement, src: string, event: MouseEvent) {
   return 0;
 }
 
+type Preview = MarkdownBlock & { height?: number };
+
 class Block extends WidgetType {
   constructor(
-    readonly block: MarkdownBlock,
+    readonly block: Preview,
     readonly text: string,
     readonly gap: string,
   ) {
     super();
+  }
+  get estimatedHeight() {
+    return this.block.height ?? -1;
   }
   eq(other: Block) {
     return this.block.first === other.block.first && this.text === other.text && this.gap === other.gap;
@@ -74,9 +79,9 @@ class Block extends WidgetType {
   }
 }
 
-type Drawn = { blocks: MarkdownBlock[]; focused: boolean; decorations: DecorationSet };
+type Drawn = { blocks: Preview[]; focused: boolean; decorations: DecorationSet };
 
-function draw(state: EditorState, blocks: MarkdownBlock[], focused: boolean): Drawn {
+function draw(state: EditorState, blocks: Preview[], focused: boolean): Drawn {
   const out: Range<Decoration>[] = [];
   const selected = (from: number, to: number) =>
     focused && state.selection.ranges.some((r) => r.from <= to && r.to >= from);
@@ -150,11 +155,17 @@ export function paragraphEnd(view: EditorView, line: number) {
   return paragraph ? view.state.doc.line(paragraph.last).to : 0;
 }
 
-export const blockPreview = [
-  field,
-  EditorView.focusChangeEffect.of((_, focused) => focus.of(focused)),
-  keymap.of([
-    { key: "ArrowUp", run: (view) => enterBlock(view, false) },
-    { key: "ArrowDown", run: (view) => enterBlock(view, true) },
-  ]),
-];
+export function blockPreview(rows?: ReadonlyMap<number, { height: number }>) {
+  return [
+    field.init((state) => {
+      const blocks: Preview[] = markdownBlocks(state.doc.toString());
+      for (const block of blocks) block.height = rows?.get(block.first)?.height;
+      return draw(state, blocks, false);
+    }),
+    EditorView.focusChangeEffect.of((_, focused) => focus.of(focused)),
+    keymap.of([
+      { key: "ArrowUp", run: (view) => enterBlock(view, false) },
+      { key: "ArrowDown", run: (view) => enterBlock(view, true) },
+    ]),
+  ];
+}

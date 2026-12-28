@@ -225,3 +225,19 @@ test("a text made of two fields keeps its pane scroll without guessing a block",
   await expect(page.locator(reader).getByText("Продолжение")).toBeVisible();
   expect(await scroll()).toBe(before);
 });
+
+test("a deep list and table stay in view when the editor draws only part of the text", async ({
+  page,
+  isMobile,
+}) => {
+  await page.setViewportSize({ width: isMobile ? 390 : 1280, height: 800 });
+  const parts = Array.from({ length: 60 }, (_, i) =>
+    [
+      `Участок ${i} со **спуском** к озеру.`,
+      `- Сосна ${i}\n- Ель ${i}\n- Ива ${i}`,
+      `| Путь | Часы |\n|---|---|\n| Обход ${i} | 2 |\n| Брод ${i} | 3 |`,
+    ].join("\n\n"),
+  );
+  await open(page, "light", parts.join("\n\n"));
+  await keepLine(page, "Обход 48");
+});

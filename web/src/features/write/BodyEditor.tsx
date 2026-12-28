@@ -8,7 +8,7 @@ import { Compartment, EditorSelection, EditorState, type Extension } from "@code
 import { EditorView, keymap, placeholder as ph } from "@codemirror/view";
 import { forwardRef, lazy, Suspense, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { pictureAddresses } from "../record/markdownRenderer";
-import { editorReady } from "../record/turn";
+import { editorReady, readingRows } from "../record/turn";
 import { markdownStyle } from "../text/markdownStyle";
 import { type TextStyle, textAttributes } from "../text/textStyle";
 import { blockPreview, paragraphEnd } from "./blockPreview";
@@ -228,7 +228,7 @@ const BodyEditor = forwardRef<
           markdown({ base: markdownLanguage }),
           syntaxHighlighting(markdownStyle),
           p.live ? livePreview : [],
-          p.record ? blockPreview : [],
+          p.record ? blockPreview(readingRows(box.current)) : [],
           hint.of(ph(p.placeholder)),
           autocompletion({ override: [source], icons: false }),
           keymap.of([
