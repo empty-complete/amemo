@@ -232,8 +232,7 @@ export function Keeper({ place, limits, onChat }: { place: Place; limits: Limits
       } else if (activity?.state === "error" && keeper) {
         setChecked(null);
         const repeat = retryQuestion(person, profileOf(keeper));
-        if (repeat) await repeat();
-        else {
+        if (!repeat || (await repeat()) === false) {
           place.show(null);
           askPanel(person, activity.thread);
           onChat();

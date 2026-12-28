@@ -27,12 +27,12 @@ import {
   useStarters,
   useThreads,
 } from "./api";
-import { chatError } from "./chatError";
 import type { ComposerHandle } from "./Composer";
+import { chatError } from "./chatError";
 import { bindNewThread, draft, draftKey, ownerKey, updateDraft } from "./context";
 import { DialogueComposer } from "./DialogueComposer";
 import { DialogueHistory } from "./DialogueHistory";
-import { type ChatFiles, type Chip, useAttachments } from "./files";
+import { type ChatFiles, type Chip, forgetDelivery, useAttachments } from "./files";
 import { GroupingProposal } from "./GroupingProposal";
 import { langOf, starter, type Task } from "./glossary";
 import { PassButton, PassStatus } from "./Pass";
@@ -197,8 +197,20 @@ function Conversation({
   const qc = useQueryClient();
   const log = useRef<HTMLDivElement>(null);
   const composer = useRef<ComposerHandle>(null);
-  const [last, setLast] = useState<Ask | null>(null);
+  const [attempt, setLast] = useState<Ask | null>(null);
   const pending = files.pending;
+  const local = files.failure?.scoped ? undefined : files.failure;
+  const last: Ask | null = local
+    ? {
+        id: files.failedKey ?? "",
+        text: local.text,
+        task: "ask",
+        thread,
+        files: local.ids,
+        fromField: !local.repeat,
+        repeat: local.repeat,
+      }
+    : attempt;
   const history = useQuery<History>({
     queryKey: keyOf(thread ?? "new"),
     queryFn: async () =>
@@ -230,7 +242,24 @@ function Conversation({
         }),
       ),
     onMutate: () => rememberRetry(owner, profile),
-    onError: (_, ask) => rememberRetry(owner, profile, (): Promise<unknown> => send.mutateAsync(ask)),
+    onError: (error, ask) => {
+      const saved = error instanceof ApiError ? error.extra.question_thread : undefined;
+      let targetThread = ask.thread;
+      if (!ask.thread && ask.files?.length && typeof saved === "string") {
+        const target = draftKey(owner, saved);
+        if (!draft(target).text && !draft(target).entries?.length) {
+          targetThread = saved;
+          files.bind(target);
+          bindNewThread(owner, saved);
+          onThread(saved);
+        }
+        void qc.invalidateQueries({ queryKey: threadsKey });
+      }
+      rememberRetry(owner, profile, (): Promise<unknown> => {
+        if (!ask.files?.length) return send.mutateAsync(ask);
+        return files.retry((ids) => send.mutateAsync({ ...ask, thread: targetThread, files: ids }));
+      });
+    },
     onSettled: () => qc.invalidateQueries({ queryKey: ["chat-agents", ...scope] }),
     onSuccess: (turn, ask) => {
       if (ask.files) files.received(ask.files, turn.files);
@@ -270,10 +299,8 @@ function Conversation({
       const same =
         last?.text === message && last.task === task && last.thread === thread && !last.files?.length;
       const id = ids.length
-        ? files.clientKey([message, task, thread, repeated], savedKey)
-        : same && last
-          ? last.id
-          : crypto.randomUUID();
+        ? files.clientKey([message, task, repeated], savedKey)
+        : (savedKey ?? (same && last ? last.id : crypto.randomUUID()));
       const value = { id, text: message, task, thread, fromField, files: ids, repeated };
       setLast({ ...value, repeat });
       return send.mutateAsync(value);
@@ -290,7 +317,7 @@ function Conversation({
   // неудачный вопрос остаётся на месте, с ошибкой под ним; первые вопросы тогда не показываются
   const lastTurn = turns.at(-1);
   const saved =
-    stage === "error" && !send.isPending && !send.isError
+    stage === "error" && !pending && !local && !send.isPending && !send.isError
       ? history.data?.unanswered?.findLast(
           (q) =>
             q.state === "failed" && (!lastTurn || Date.parse(q.created_at) > Date.parse(lastTurn.created_at)),
@@ -305,7 +332,7 @@ function Conversation({
         fromField: false,
         repeat: files.show(saved.files),
       }
-    : send.isError && last && last.thread === thread
+    : (local || send.isError) && last && last.thread === thread
       ? last
       : null;
   // empty: no legacy turns and no Catalyst requests in this thread. A thread started by a Catalyst request has no
@@ -334,7 +361,7 @@ function Conversation({
     el.addEventListener("scroll", save);
     return () => el.removeEventListener("scroll", save);
   }, [scrollKey]);
-  const error = send.error ?? history.error;
+  const error = local?.error ?? send.error ?? history.error;
   const code = error instanceof ApiError ? error.code : null;
   const onChip = !last?.repeat && !!code && files.chips.some((c) => c.problem === code);
   const retryChanged =
@@ -342,7 +369,7 @@ function Conversation({
     !!last?.files?.length &&
     JSON.stringify(last.files) !== JSON.stringify(files.chips.map((c) => c.attempted));
   const followups =
-    !send.isPending && !send.error && !saved && lastTurn
+    !send.isPending && !send.error && !local && !saved && lastTurn
       ? lastTurn.followups.map((q, i) => ({ key: `${lastTurn.id}-${i}`, text: q, task: "ask" as const }))
       : [];
   const firsts = (starters.data?.starters ?? []).flatMap((id) => {
@@ -404,7 +431,7 @@ function Conversation({
           <Chips label={t("chat.followups")} items={followups} onPick={submit} />
         )}
       </div>
-      {(saved || (error && !onChip)) && (
+      {(saved || (!!error && !onChip)) && (
         <div className="chat-error" role="alert">
           <p>
             {saved
@@ -556,22 +583,24 @@ export function AgentChat({
   );
   const ready = choice?.owner === ownerId;
   const current = ready ? choice.id : null;
-  const shown = useRef(current);
-  shown.current = current;
   const room = JSON.stringify([ownerId, choice?.room]);
-  const files = useAttachments(!!selected?.pictures, room);
-  const bind = (id: string) => {
-    if (files.isCurrent() && shown.current === null) openTalk(id, true);
-  };
+  const files = useAttachments(!!selected?.pictures, room, ready ? draftKey(ownerId, current) : undefined);
+  // Ответ видит только тот, кто всё ещё в этом разговоре, даже если панель открыли заново.
+  useEffect(() => {
+    if (ready && current === null && files.assigned) openTalk(files.assigned, true);
+  }, [ready, current, files.assigned, openTalk]);
   const initial = threads.query.data;
+  const refreshing = threads.query.isFetching;
   useEffect(() => {
     if (!owner || ready || !initial) return;
     const saved = selectedThreads.get(ownerId);
     const unsent = draft(draftKey(ownerId, null));
     const resume = saved === null && (!!unsent.text || !!unsent.entries?.length);
+    // Пока панель была закрыта, первый ответ мог добавить чат в начало списка.
+    if (!resume && saved === null && refreshing) return;
     const found = initial.threads.find((t) => t.id === saved);
     openTalk(resume ? null : (found?.id ?? initial.threads[0]?.id ?? null));
-  }, [owner, ownerId, ready, initial, openTalk]);
+  }, [owner, ownerId, ready, initial, refreshing, openTalk]);
   const result = useResult(ownerId);
   const request = useRequest(ownerId);
   const panel = useRef<HTMLElement>(null);
@@ -585,12 +614,12 @@ export function AgentChat({
     if (!request) return;
     setView("chat");
     if (query.isPending) return;
-    if (retry) {
+    if (retry || request.thread) {
       // Чат мог исчезнуть при очистке, а прежняя служба не называет его вовсе.
       let closed = false;
-      void refreshThreads().then(({ data }) => {
+      void refreshThreads().then(({ data, isSuccess }) => {
         if (closed) return;
-        if (data) {
+        if (isSuccess) {
           const found = data.threads.find((t) => t.id === request.thread);
           const id = found?.id ?? data.threads[0]?.id ?? null;
           openTalk(id);
@@ -602,27 +631,11 @@ export function AgentChat({
         closed = true;
       };
     }
-    const id = request.thread;
-    if (id) {
-      openTalk(id);
-      takeRequest(request);
-    } else if (view === "chat" && ready) {
+    if (view === "chat" && ready) {
       panel.current?.querySelector<HTMLTextAreaElement>(".chat-compose textarea")?.focus();
       takeRequest(request);
     }
-  }, [
-    request,
-    ownerId,
-    view,
-    ready,
-    openTalk,
-    query.isPending,
-    retry,
-    refreshThreads,
-    qc,
-    base,
-    generation,
-  ]);
+  }, [request, view, ready, openTalk, query.isPending, retry, refreshThreads, qc, base, generation]);
   const effort = (selected as { effort?: string | null } | undefined)?.effort;
   const mark = selected ? providerOfAgent(`model:${selected.client}`) : null;
   const toggle = (next: View) => setView((v) => (v === next ? "chat" : next));
@@ -760,7 +773,11 @@ export function AgentChat({
               setView("chat");
             }}
             onDeleted={(id) => {
+              forgetDelivery(draftKey(ownerId, id));
               if (id === current) openTalk(null);
+              if (selected && query.data?.activity?.thread === id) {
+                rememberRetry(ownerId, profileOf(selected));
+              }
               void qc.invalidateQueries({ queryKey: queryKeyAgents });
             }}
           />
@@ -773,7 +790,7 @@ export function AgentChat({
           agent={selected}
           files={files}
           thread={current}
-          onThread={bind}
+          onThread={files.assign}
           threadsKey={threads.key}
           passBlocked={
             !!query.data?.paused ||
@@ -791,7 +808,7 @@ export function AgentChat({
           owner={ownerId}
           thread={current}
           scope={scope}
-          onThread={bind}
+          onThread={files.assign}
           threadsKey={threads.key}
         />
       )}

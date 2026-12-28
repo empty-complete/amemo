@@ -294,6 +294,7 @@ Code, Codex, OpenCode or an API key: Settings → Catalyst. Larger jobs start wi
   Pictures need a model that can read them and a question without selected records. The service discards the
   picture after the exchange. A follow-up in the same open conversation can send it again from page memory.
   Closing the panel or starting another conversation leaves only **Picture** in the history.
+  A question you already sent continues uploading. If it fails, reopen its chat in this page to retry with the files.
 - **Connections and budget.** You set the order of the connections and the limits in Settings → Catalyst → Job
   limits. The limits for API keys are zero by default: to use a key, raise the budget, tokens and model calls per 24
   hours. When a subscription reaches its limit, Catalyst asks whether to wait or to go on with the key, and names the

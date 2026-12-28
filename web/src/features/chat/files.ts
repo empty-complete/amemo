@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useSyncExternalStore } from "react";
 import { apiFetch, auth } from "../../api/auth";
 import { ApiError, problemFromResponse } from "../../api/errors";
 import type { components } from "../../api/schema";
@@ -111,39 +111,98 @@ export function refusal(chip: Chip, scoped: boolean, pictures: boolean, command:
 type Pending = { text: string; chips: Chip[]; uploading: number };
 type Request = (ids: string[], repeated?: boolean) => Promise<unknown>;
 
-/** Bytes belong only to this mounted talk. Query keys, mutation variables and the draft store get none. */
-export function useAttachments(pictures: boolean, room = "") {
-  const [chips, set] = useState<Chip[]>([]);
-  const [pending, setPending] = useState<Pending>();
+type Failure = { text: string; scoped: boolean; error: unknown; repeat?: Chip[]; ids: string[] };
+type State = { chips: Chip[]; pending?: Pending; failure?: Failure; assigned?: string };
+
+// Only a sent question may outlive its panel. Never put bytes into the query cache or saved drafts.
+const deliveries = new Map<string, Delivery>();
+
+class Delivery {
+  state: State = { chips: [] };
+  batch: string[] = [];
+  client?: { fingerprint: string; id: string };
+  retries = new Set<string>();
+  listeners = new Set<() => void>();
+  identity = auth.generation();
+  constructor(public key?: string) {}
+
+  bind(key: string) {
+    if (this.key && deliveries.get(this.key) === this) {
+      deliveries.delete(this.key);
+      deliveries.set(key, this);
+    }
+    this.key = key;
+  }
+
+  snapshot = () => this.state;
+
+  subscribe = (fn: () => void) => {
+    this.listeners.add(fn);
+    return () => {
+      this.listeners.delete(fn);
+    };
+  };
+
+  update(patch: Partial<State>) {
+    this.state = { ...this.state, ...patch };
+    for (const fn of this.listeners) fn();
+  }
+
+  release() {
+    if (this.key && deliveries.get(this.key) === this) deliveries.delete(this.key);
+    if (this.identity === auth.generation()) discard([...this.retries]);
+    this.retries.clear();
+    this.client = undefined;
+  }
+}
+
+export function forgetDelivery(key: string) {
+  const delivery = deliveries.get(key);
+  if (!delivery) return;
+  delivery.release();
+  delivery.update({ chips: [], failure: undefined });
+}
+
+auth.subscribe(() => {
+  for (const [key, delivery] of deliveries) {
+    if (delivery.identity !== auth.generation()) forgetDelivery(key);
+  }
+});
+
+export function useAttachments(pictures: boolean, room = "", key?: string) {
   const session = useMemo(
     () => ({
       room,
       live: true,
-      sending: false,
       previews: new Map<string, Chip>(),
-      retries: new Set<string>(),
       last: [] as Chip[],
-      batch: [] as string[],
-      client: undefined as { fingerprint: string; id: string } | undefined,
+      delivery: undefined as Delivery | undefined,
     }),
     [room],
   );
+  const delivery = (session.delivery ??= (key && deliveries.get(key)) || new Delivery(key));
+  const { chips, pending, failure, assigned } = useSyncExternalStore(delivery.subscribe, delivery.snapshot);
+  useLayoutEffect(() => {
+    if (key && delivery.key !== key) delivery.bind(key);
+  }, [delivery, key]);
   useLayoutEffect(() => {
     session.live = true;
-    set([]);
-    setPending(undefined);
-    const identity = auth.generation();
     return () => {
       session.live = false;
       session.previews.clear();
-      if (identity === auth.generation()) discard([...session.retries]);
-      session.retries.clear();
       session.last = [];
     };
   }, [session]);
+  useLayoutEffect(() => {
+    return () => {
+      // Unsent additions stay in the mounted composer only.
+      delivery.update({ chips: delivery.state.chips.filter((c) => delivery.batch.includes(c.id)) });
+      if (!delivery.key) delivery.release();
+    };
+  }, [delivery]);
 
   function add(files: File[], pasted = false) {
-    if (session.sending) return;
+    if (delivery.state.pending || delivery.identity !== auth.generation()) return;
     const incoming = files.map((blob): Chip => ({
       blob,
       name: blob.name,
@@ -153,11 +212,13 @@ export function useAttachments(pictures: boolean, room = "") {
       kind: "text",
       checking: true,
     }));
-    set((old) => [...old, ...incoming]);
+    delivery.update({ chips: [...delivery.state.chips, ...incoming] });
     for (const item of incoming) {
       if (!item.blob) continue;
-      const finish = (patch: Partial<Chip>) =>
-        set((all) => all.map((c) => (c.id === item.id ? { ...c, ...patch, checking: false } : c)));
+      const finish = (patch: Partial<Chip>) => {
+        const ready = { ...item, ...patch, checking: false };
+        delivery.update({ chips: delivery.state.chips.map((c) => (c.id === item.id ? ready : c)) });
+      };
       void prepare(item.blob, pasted).then(finish, () => finish({ problem: "unsupported_file" }));
     }
   }
@@ -180,11 +241,11 @@ export function useAttachments(pictures: boolean, room = "") {
 
   function clientKey(question: unknown[], saved?: string) {
     // Chip ids survive re-uploading a picture. Upload ids belong to one attempt only.
-    const fingerprint = JSON.stringify([question, session.batch]);
-    if (saved || session.client?.fingerprint !== fingerprint) {
-      session.client = { fingerprint, id: saved ?? crypto.randomUUID() };
+    const fingerprint = JSON.stringify([question, delivery.batch]);
+    if (saved || delivery.client?.fingerprint !== fingerprint) {
+      delivery.client = { fingerprint, id: saved || crypto.randomUUID() };
     }
-    return session.client.id;
+    return delivery.client.id;
   }
 
   function received(ids: string[], files?: Receipt[]) {
@@ -199,17 +260,17 @@ export function useAttachments(pictures: boolean, room = "") {
   }
 
   async function send(text: string, scoped: boolean, request: Request, repeat?: Chip[]) {
-    if (session.sending) return;
-    const selected = repeat ?? chips;
+    if (delivery.state.pending || delivery.identity !== auth.generation()) return;
+    const selected = repeat ?? delivery.state.chips;
     const implicit = !repeat && !selected.length && !scoped && pictures;
     const chosen = checked(implicit ? session.last : selected);
     const repeated = implicit || chosen.every((chip) => chip.repeated);
     if (!chosen.length) return request([]).catch(() => undefined);
     if (chosen.some((c) => c.checking || refusal(c, scoped, pictures, false)) || chosen.length > MAX) return;
-    session.batch = chosen.map((chip) => chip.id);
-    session.sending = true;
-    const identity = auth.generation();
-    if (!repeat) set([]);
+    delivery.batch = chosen.map((chip) => chip.id);
+    if (delivery.key) deliveries.set(delivery.key, delivery);
+    const identity = delivery.identity;
+    delivery.update({ chips: repeat ? delivery.state.chips : [], failure: undefined });
     const recovered = new Set<number>();
     async function attempt(batch: Chip[]): Promise<void> {
       const staged: string[] = [];
@@ -218,20 +279,17 @@ export function useAttachments(pictures: boolean, room = "") {
       let index = 0;
       try {
         for (const chip of batch) {
-          setPending({ text, chips: batch, uploading: index });
+          delivery.update({ pending: { text, chips: batch, uploading: index } });
           if (chip.uploaded) {
             ids.push(chip.uploaded);
           } else if (chip.blob) {
             const meta = await upload(chip.blob, chip.pasted ? "picture" : chip.blob.name);
             staged.push(meta.id);
-            if (!session.live || identity !== auth.generation()) {
-              if (identity === auth.generation()) discard(staged);
-              return;
-            }
+            if (identity !== auth.generation()) return;
             if (meta.kind === "image" && (scoped || !pictures)) {
               throw new ApiError(422, "", "", scoped ? "file_scoped" : "file_no_images");
             }
-            if (meta.kind === "image") {
+            if (session.live && meta.kind === "image") {
               session.previews.set(meta.id, { ...chip, id: meta.id, repeated });
             }
             ids.push(meta.id);
@@ -240,12 +298,12 @@ export function useAttachments(pictures: boolean, room = "") {
           }
           index++;
         }
-        setPending({ text, chips: batch, uploading: -1 });
+        delivery.update({ pending: { text, chips: batch, uploading: -1 } });
         posting = true;
         if (repeated) await request(ids, true);
         else await request(ids);
-        session.client = undefined;
-        for (const id of ids) session.retries.delete(id);
+        for (const id of ids) delivery.retries.delete(id);
+        delivery.release();
         const images = batch.filter((c) => c.kind === "image");
         if (session.live && images.length) session.last = images;
       } catch (error) {
@@ -254,8 +312,7 @@ export function useAttachments(pictures: boolean, room = "") {
         const missing = error instanceof ApiError && code === "file_gone" ? error.extra.file_id : null;
         const gone = typeof missing === "string" ? ids.indexOf(missing) : -1;
         for (const id of staged) session.previews.delete(id);
-        if (!session.live && identity === auth.generation()) discard(staged);
-        if (!session.live || identity !== auth.generation()) return;
+        if (identity !== auth.generation()) return;
         if (posting && !recovered.has(gone) && batch[gone]?.blob) {
           // A refusal consumes pictures. Restage them and each expired text at most once.
           recovered.add(gone);
@@ -263,13 +320,13 @@ export function useAttachments(pictures: boolean, room = "") {
             const id = ids[i];
             if (chip.kind === "image" || !id) return chip;
             if (i === gone) {
-              session.retries.delete(id);
+              delivery.retries.delete(id);
               return { ...chip, uploaded: undefined };
             }
-            session.retries.add(id);
+            delivery.retries.add(id);
             return { ...chip, uploaded: id };
           });
-          discard(staged.filter((id) => !session.retries.has(id)));
+          discard(staged.filter((id) => !delivery.retries.has(id)));
           return attempt(again);
         }
         if (!repeat) {
@@ -280,33 +337,47 @@ export function useAttachments(pictures: boolean, room = "") {
             : gone >= 0
               ? gone
               : Math.min(index, batch.length - 1);
-          set(
-            batch.map((c, i) => {
+          delivery.update({
+            chips: batch.map((c, i) => {
               if (reason && i === failed) return { ...c, problem: reason, uploaded: undefined };
               // A text request may already have reached the service. Replay the same ids and client key.
               const id = ids[i];
               if (!id || !posting || reason) return c;
               if (c.kind === "image") return { ...c, attempted: id, repeated };
-              session.retries.add(id);
+              delivery.retries.add(id);
               return { ...c, uploaded: id, attempted: id };
             }),
-          );
+          });
         }
-        discard(staged.filter((id) => !session.retries.has(id)));
+        if (posting || repeat) delivery.update({ failure: { text, scoped, error, repeat, ids } });
+        discard(staged.filter((id) => !delivery.retries.has(id)));
       }
     }
     try {
       await attempt(chosen);
     } finally {
-      session.sending = false;
-      if (session.live) setPending(undefined);
+      delivery.update({ pending: undefined });
     }
   }
 
   return {
-    isCurrent: () => session.live,
+    assigned,
+    assign: (id: string) => delivery.update({ assigned: id }),
     clientKey,
     received,
+    failure,
+    failedKey: delivery.client?.id,
+    bind: (target: string) => delivery.bind(target),
+    retry: async (request: Request) => {
+      const failed = delivery.state.failure;
+      if (!failed || delivery.identity !== auth.generation()) return false;
+      const batch = failed.repeat ?? delivery.state.chips;
+      if (batch.length !== delivery.batch.length || batch.some((c, i) => c.id !== delivery.batch[i])) {
+        return false;
+      }
+      await send(failed.text, failed.scoped, request, failed.repeat);
+      return true;
+    },
     chips: checked(chips),
     pictures,
     pending,
@@ -316,8 +387,13 @@ export function useAttachments(pictures: boolean, room = "") {
     remove: (id: string) => {
       session.last = session.last.filter((c) => c.id !== id);
       const uploaded = chips.find((c) => c.id === id)?.uploaded;
-      if (uploaded && session.retries.delete(uploaded)) discard([uploaded]);
-      set((all) => all.filter((c) => c.id !== id));
+      if (uploaded && delivery.retries.delete(uploaded)) discard([uploaded]);
+      const remaining = delivery.state.chips.filter((c) => c.id !== id);
+      if (!delivery.state.failure?.repeat && !remaining.some((c) => delivery.batch.includes(c.id))) {
+        delivery.release();
+        delivery.update({ failure: undefined });
+      }
+      delivery.update({ chips: remaining });
     },
   };
 }

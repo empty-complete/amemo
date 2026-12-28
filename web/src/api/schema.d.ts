@@ -10327,6 +10327,11 @@ export interface components {
              * @description The missing chat upload on file_gone.
              */
             file_id?: string;
+            /**
+             * Format: uuid
+             * @description The chat that kept the failed question with attachments.
+             */
+            question_thread?: string;
             /** @description у check_rejected — все замечания отчёта */
             issues?: components["schemas"]["CheckIssue"][];
             /** @description у check_rejected — отклонённый пакет (записан с отчётом) */

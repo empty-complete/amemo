@@ -9,9 +9,9 @@ import type { components } from "../../api/schema";
 import { langOf } from "../../ui/lang";
 import { OntologyImpact } from "../crystals/OntologyImpact";
 import { CATALYST_TEAM, settingsWindow } from "../settings/store";
-import { chatError } from "./chatError";
 import { Composer, type ComposerHandle } from "./Composer";
 import { ContextChips } from "./ContextChips";
+import { chatError } from "./chatError";
 import { commandHints } from "./commands";
 import {
   attachLaunch,
@@ -264,7 +264,8 @@ export function DialogueComposer({
       const intent =
         command ?? (role?.kind === "mention" ? role.id : pair || sources.size > 1 ? "compare" : "chat");
       const fp = JSON.stringify([thread, intent, context]);
-      if (request.current?.fp !== fp) request.current = { fp, id: crypto.randomUUID() };
+      if (ids?.length && files) request.current = { fp, id: files.clientKey([thread, intent, context]) };
+      else if (request.current?.fp !== fp) request.current = { fp, id: crypto.randomUUID() };
       const result = data(
         await api.POST("/catalyst/dialogue", {
           body: { intent, thread, context, client_key: request.current.id },
@@ -309,7 +310,7 @@ export function DialogueComposer({
     send.data.entries === entries
       ? send.data
       : null;
-  const err = send.error ?? pick.error;
+  const err = (files?.failure?.scoped ? files.failure.error : null) ?? send.error ?? pick.error;
   const onChip = err instanceof ApiError && !!err.code && chips?.some((chip) => chip.problem === err.code);
   if (contextOnly && !state.scoped && !entries.length && !state.text && !pending && !preview && !check)
     return (
@@ -374,7 +375,7 @@ export function DialogueComposer({
             onStart={(id, topic) => void started(id, asked(state.text) === topic ? state.text : "")}
           />
         )}
-        {err && !onChip && <p role="alert">{chatError(err)}</p>}
+        {!!err && !onChip && <p role="alert">{chatError(err)}</p>}
         {preview && (
           <div>
             <strong>

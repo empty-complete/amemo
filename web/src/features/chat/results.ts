@@ -71,6 +71,11 @@ export const useRequest = (owner: string) =>
 
 // A repeat uses the same client key, model and conversation as the failed question.
 const retries = new Map<string, () => Promise<unknown>>();
+let generation = auth.generation();
+auth.subscribe(() => {
+  if (generation !== auth.generation()) retries.clear();
+  generation = auth.generation();
+});
 export function rememberRetry(owner: string, profile: string, repeat?: () => Promise<unknown>) {
   const key = JSON.stringify([owner, profile]);
   if (repeat) retries.set(key, repeat);

@@ -1,10 +1,12 @@
 import { act, fireEvent, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { useState } from "react";
 import * as auth from "../../api/auth";
 import { ApiError } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { i18n } from "../../app/i18n";
+import session from "../../mocks/fixtures/session.json";
 import { chatHandlers } from "../../mocks/handlers-chat";
 import { server } from "../../mocks/node";
 import { sampleTalk } from "../../mocks/talk";
@@ -12,6 +14,7 @@ import { renderWithApp } from "../../test/render";
 import { AgentChat } from "./AgentChat";
 import { Attachments, PagesRead } from "./Attachments";
 import { refusal, useAttachments } from "./files";
+import { ownerKey, retryQuestion } from "./results";
 
 const create = URL.createObjectURL;
 const revoke = URL.revokeObjectURL;
@@ -21,7 +24,11 @@ beforeEach(async () => {
   URL.createObjectURL = () => "blob:local";
   URL.revokeObjectURL = vi.fn();
   await i18n.changeLanguage("en");
-  server.use(...chatHandlers({ ...sampleTalk(), turns: [], unanswered: [], jobs: [] }));
+  const base = crypto.randomUUID();
+  server.use(
+    http.get("/api/v1/session", () => HttpResponse.json({ ...session, base })),
+    ...chatHandlers({ ...sampleTalk(), turns: [], unanswered: [], jobs: [] }),
+  );
 });
 
 afterEach(async () => {
@@ -139,6 +146,144 @@ test("opening Chats keeps the draft chip and lets an upload finish", async () =>
   await waitFor(() => expect(posted).toHaveBeenCalledWith(expect.objectContaining({ files: [id] })));
   await user.click(screen.getByRole("button", { name: "Back to the chat" }));
   await waitFor(() => expect(screen.getByRole("textbox")).toHaveValue(""));
+});
+
+test.each(["close", "switch"])("a sent upload finishes in its own chat after %s", async (leave) => {
+  const user = userEvent.setup();
+  const thread = { ...sampleTalk().thread, title: "Original chat" };
+  const id = crypto.randomUUID();
+  let release = () => {};
+  const wait = new Promise<void>((done) => {
+    release = done;
+  });
+  const upload = vi.spyOn(auth, "apiFetch").mockImplementation(async () => {
+    await wait;
+    return HttpResponse.json({ id, kind: "text" });
+  });
+  const posted: { thread: string; client_key: string; files: string[] }[] = [];
+  server.use(
+    http.get("/api/v1/chat/threads/linker", () => HttpResponse.json({ threads: [thread] })),
+    http.post("/api/v1/chat/conversations/linker", async ({ request }) => {
+      const body = (await request.json()) as (typeof posted)[number];
+      posted.push(body);
+      if (posted.length === 1) return HttpResponse.json({ code: "timeout" }, { status: 503 });
+      return HttpResponse.json({
+        id: body.client_key,
+        thread: body.thread,
+        task: "ask",
+        question: "Keep sending",
+        answer: "Arrived",
+        sources: [],
+        followups: [],
+        created_at: new Date().toISOString(),
+      });
+    }),
+  );
+  const view = await renderWithApp(<AgentChat />);
+  const field = await screen.findByRole("textbox");
+  const file = new File(["draft"], "original.txt");
+  await user.upload(screen.getByLabelText("Attach a file", { selector: "input" }), file);
+  await user.type(field, "Keep sending{Enter}");
+  await waitFor(() => expect(upload).toHaveBeenCalledOnce());
+  if (leave === "close") view.unmount();
+  else await user.click(screen.getByRole("button", { name: "New chat" }));
+  release();
+  await waitFor(() => expect(posted[0]).toMatchObject({ thread: thread.id, files: [id] }));
+  await waitFor(() => expect(view.client.isMutating()).toBe(0));
+  if (leave === "close") await renderWithApp(<AgentChat />);
+  else {
+    expect(screen.getByRole("textbox")).toHaveValue("");
+    expect(screen.queryByRole("button", { name: "Remove original.txt" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Chats" }));
+    await user.click(await screen.findByRole("button", { name: /Original chat/ }));
+  }
+  expect(await screen.findByRole("button", { name: "Remove original.txt" })).toBeVisible();
+  expect(screen.getByRole("textbox")).toHaveValue("Keep sending");
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  await waitFor(() => expect(retry).toBeEnabled());
+  await user.click(retry);
+  expect(await screen.findByText("Arrived")).toBeVisible();
+  expect(posted[1]).toEqual(posted[0]);
+  expect(upload).toHaveBeenCalledOnce();
+});
+
+test("a failed first picture follows its assigned chat and can retry from the bar", async () => {
+  const user = userEvent.setup();
+  const thread = { ...sampleTalk().thread, title: "Assigned chat" };
+  const keys: string[] = [];
+  const pictures: string[] = [];
+  const base = crypto.randomUUID();
+  let release = () => {};
+  const wait = new Promise<void>((done) => {
+    release = done;
+  });
+  function Panel() {
+    const [open, show] = useState(true);
+    return (
+      <>
+        <button type="button" onClick={() => show(!open)}>
+          Toggle
+        </button>
+        {open && <AgentChat />}
+      </>
+    );
+  }
+  vi.spyOn(auth, "apiFetch").mockImplementation(async (_path, init) =>
+    init?.method === "DELETE"
+      ? new HttpResponse(null, { status: 204 })
+      : HttpResponse.json({ id: crypto.randomUUID(), kind: "image" }),
+  );
+  server.use(
+    http.get("/api/v1/session", () => HttpResponse.json({ ...session, base })),
+    http.get("/api/v1/chat/threads/linker", () =>
+      HttpResponse.json({ threads: keys.length ? [thread] : [] }),
+    ),
+    http.post("/api/v1/chat/conversations/linker", async ({ request }) => {
+      const { client_key, files } = (await request.json()) as { client_key: string; files: [string] };
+      keys.push(client_key);
+      pictures.push(files[0]);
+      if (keys.length === 1) {
+        await wait;
+        return HttpResponse.json({ code: "timeout", question_thread: thread.id }, { status: 503 });
+      }
+      return HttpResponse.json({
+        id: client_key,
+        thread: thread.id,
+        task: "ask",
+        question: "My picture",
+        answer: "Recovered",
+        sources: [],
+        followups: [],
+        created_at: new Date().toISOString(),
+      });
+    }),
+  );
+  await renderWithApp(<Panel />);
+  const field = await screen.findByRole("textbox");
+  fireEvent.paste(field, { clipboardData: { files: [picture()] } });
+  await screen.findByRole("img", { name: "Picture" });
+  await user.type(field, "My picture{Enter}");
+  await waitFor(() => expect(keys).toHaveLength(1));
+  const toggle = screen.getByRole("button", { name: "Toggle" });
+  await user.click(toggle);
+  await user.click(toggle);
+  expect(await screen.findByRole("button", { name: "Send" })).toHaveAttribute("aria-busy", "true");
+  release();
+  await screen.findByRole("button", { name: "Remove Picture" });
+  await user.click(screen.getByRole("button", { name: "Chats" }));
+  const current = await screen.findByRole("button", { name: /Assigned chat/ });
+  expect(current.closest("li")).toHaveAttribute("aria-current", "true");
+  await user.click(current);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled());
+  const retry = retryQuestion(ownerKey(base, session.agent), "claude-code:claude-opus-5-5");
+  if (!retry) throw new Error("Missing retry");
+  await act(async () => {
+    await retry();
+  });
+  expect(await screen.findByText("Recovered")).toBeVisible();
+  expect(keys).toEqual([keys[0], keys[0]]);
+  expect(pictures[1]).not.toBe(pictures[0]);
+  expect(screen.getByRole("textbox")).toHaveValue("");
 });
 
 test("drop, pick and paste stay in the page until Send, then only ids travel with the question", async () => {
@@ -316,7 +461,9 @@ test("restaging the same picture reuses the question key and restores the origin
   fireEvent.paste(field, { clipboardData: { files: [picture()] } });
   await screen.findByRole("img", { name: "Picture" });
   await user.type(field, "Read it{Enter}");
-  await user.click(await screen.findByRole("button", { name: "Try again" }));
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  await waitFor(() => expect(retry).toBeEnabled());
+  await user.click(retry);
   await screen.findByText("Saved answer");
   expect(keys).toEqual([keys[0], keys[0]]);
   expect(sentFiles).toEqual(ids.map((id) => [id]));

@@ -265,8 +265,10 @@ def test_restaged_picture_retries_one_thread_and_replays_a_lost_reply(connected,
         assert connected.get(FILES + "/" + picture).status_code == 404
         return result
 
-    assert ask().status_code == 503
+    failed = ask()
+    assert failed.status_code == 503
     first, = connected.get(THREADS).json()["threads"]
+    assert failed.json()["question_thread"] == first["id"]
     turn = ask().json()
     assert turn["thread"] == first["id"]
     assert ask().json() == turn and len(calls) == 3
