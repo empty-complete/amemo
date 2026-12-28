@@ -83,10 +83,12 @@ async function written() {
   );
   const note = within(await screen.findByRole("article", { name: "Новая запись" }));
   fireEvent.change(await note.findByRole("textbox", { name: "Заголовок" }), { target: { value: "Обход" } });
-  await userEvent.click(note.getByRole("button", { name: "Записать" }));
+  await userEvent.click(note.getByRole("button", { name: "Готово" }));
+  await waitFor(() => {
+    act(flushAll);
+    expect(sent).toHaveLength(1);
+  });
   await waitFor(() => expect(screen.queryByRole("article")).toBeNull());
-  act(flushAll);
-  await waitFor(() => expect(sent).toHaveLength(1));
   return sent[0]?.crystal;
 }
 

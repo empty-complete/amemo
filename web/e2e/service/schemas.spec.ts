@@ -55,7 +55,7 @@ test("an open question is answered by a new decision and by one that is already 
   await expect(link.locator(".pill")).toContainText("Какой клей для фасада?");
   await page.getByRole("textbox", { name: "Заголовок" }).fill("Клей на полиуретане");
   const sent = submitted(page);
-  await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
+  await page.getByRole("main").getByRole("button", { name: "Готово" }).click();
   const reply = await sent;
   expect(reply.status()).toBe(200);
   const body = reply.request().postDataJSON();
@@ -127,7 +127,7 @@ test("a crystal with «Исследование» shows its own kinds and asks f
   await page.getByRole("textbox", { name: "Заголовок" }).fill("Опыт при −20 °C");
   await page.screenshot({ path: testInfo.outputPath("ru-experiment-link.png") });
   const sent = submitted(page);
-  await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
+  await page.getByRole("main").getByRole("button", { name: "Готово" }).click();
   const reply = await sent;
   expect(reply.status(), await reply.text()).toBe(200);
   expect(reply.request().postDataJSON().links).toContainEqual(
@@ -171,7 +171,7 @@ test("a deviation departs from a PDF: «Было» is one document record of the
     await page.getByLabel("К чему относится", { exact: true }).fill("Мачта метео");
     await page.getByRole("option", { name: MAST }).click();
     const sent = submitted(page);
-    await page.getByRole("main").getByRole("button", { name: "Запомнить" }).click();
+    await page.getByRole("main").getByRole("button", { name: "Готово" }).click();
     const reply = await sent;
     expect(reply.status(), await reply.text()).toBe(200);
     return {

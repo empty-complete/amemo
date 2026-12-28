@@ -12,15 +12,14 @@ test("saving, comparing and restoring a thought keeps every version", async ({ p
     page.waitForResponse(
       (response) => response.request().method() === "POST" && response.url().endsWith("/api/v1/submit"),
     );
-  /** end: «Записать» of a new record, «Готово» of a stored one. */
-  const save = async (end = "Готово") => {
+  const save = async () => {
     const req = submitted();
-    await page.getByRole("main").getByRole("button", { name: end, exact: true }).click();
+    await page.getByRole("main").getByRole("button", { name: "Готово", exact: true }).click();
     const res = await req;
     expect(res.status()).toBe(200);
     return (await res.json()).records[0].ref as string;
   };
-  const ref = await save("Записать");
+  const ref = await save();
   const version = async (n?: number) => {
     const response = await page.request.get(`/api/v1/records/${ref}${n ? `?revision=${n}` : ""}`);
     expect(response.ok()).toBeTruthy();
@@ -119,7 +118,7 @@ test("a typed text outlives its window, and is written once", async ({ page, con
   const made = page.waitForResponse(
     (r) => r.request().method() === "POST" && r.url().endsWith("/api/v1/submit"),
   );
-  await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
+  await page.getByRole("main").getByRole("button", { name: "Готово" }).click();
   const ref = (await (await made).json()).records[0].ref as string;
   let tab = page;
   const saved = async () => (await tab.request.get(`/api/v1/records/${ref}`)).json();

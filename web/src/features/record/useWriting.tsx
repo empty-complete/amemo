@@ -522,7 +522,6 @@ export function useWriting(saved: View, rights: Rights, lang: string) {
         }
         waits={saveWaits}
         issues={faults}
-        refused={!!draft?.session?.why}
         onQueued={closeEditor}
         onCancel={closeEditor}
       />

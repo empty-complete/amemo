@@ -1,20 +1,25 @@
-// /new: отказ проверки приходит после окна отмены, когда под тем же ключом черновика может лежать уже другой текст.
+// /new: a new record ends as a stored one. «Готово» or leaving makes it, its page takes the place of the form, and what
+// was not taken stays with its reason.
+import { EditorView } from "@codemirror/view";
 import { useLocation, useSearch } from "@tanstack/react-router";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import type { ComponentProps } from "react";
-import { MAIN_CRYSTAL } from "../../mocks/db";
+import { problem } from "../../mocks/handlers-b";
 import { server } from "../../mocks/node";
+import { connectTeam, TEAM } from "../../mocks/team";
 import { Route as newRoute } from "../../routes/new";
 import { renderWithApp } from "../../test/render";
-import { draftKey, draftsBeside, dropDraft, loadDraft, ownDraftKey, saveDraft } from "./drafts";
+import { rememberTarget } from "../crystals/choice";
+import { draftKey, draftsBeside, dropDraft, loadDraft, ownDraftKey } from "./drafts";
 import { NewRecord } from "./NewRecord";
-import { emptyDraft } from "./proposal";
-import { flushAll, resetQueue } from "./submitQueue";
+import { flushAll, resetQueue, wayOf } from "./submitQueue";
+import { UndoToasts } from "./UndoToast";
 
 const PLAIN = draftKey("new", null);
 const REASON = "Укажите источник записи";
+const MADE = "atm:0193b7c2-5e1a-7d40-9f2e-00000000001e";
 
 // the address goes through the check of the real route: an id it does not know would be dropped there in silence
 const address = newRoute.options.validateSearch as unknown as {
@@ -23,54 +28,44 @@ const address = newRoute.options.validateSearch as unknown as {
 function Page() {
   const path = useLocation({ select: (location) => location.pathname });
   const search = useSearch({ strict: false });
-  return path === "/new" ? <NewRecord {...address.parse(search)} /> : <p>Не здесь</p>;
+  return (
+    <>
+      {path === "/new" ? <NewRecord {...address.parse(search)} /> : <p>Не здесь</p>}
+      <UndoToasts />
+    </>
+  );
 }
 
 const title = () => screen.findByRole("textbox", { name: "Заголовок" });
-const drafts = () => Object.keys(window.localStorage).filter((key) => key.startsWith("amemo.draft:"));
+const texts = () => Object.keys(window.localStorage).filter((key) => key.startsWith("amemo.draft:"));
+const type = async (value: string) => fireEvent.change(await title(), { target: { value } });
 
-/** «Первая запись» is sent, /new is open again within the time to undo, and the service will refuse the record. */
-async function sentAndBack(from = "/new") {
-  const user = userEvent.setup();
+type Packet = { crystal?: string; proposals: { payload: { label: { ru?: string } } }[] };
+/** The service takes the record, or says what is wrong with it. */
+function service(answer: "ok" | "refused" | "away" = "ok") {
+  const seen = { sent: [] as Packet[], answer };
   server.use(
-    http.post("/api/v1/submit", () =>
-      HttpResponse.json(
-        {
-          type: "about:blank",
-          title: "Rejected by the check",
-          status: 422,
-          code: "check_rejected",
-          issues: [{ code: "template", severity: "violation", message: REASON, ref: "@x", path: "" }],
-        },
-        { status: 422, headers: { "content-type": "application/problem+json" } },
-      ),
-    ),
+    http.post("/api/v1/submit", async ({ request }) => {
+      seen.sent.push((await request.json()) as Packet);
+      if (seen.answer === "away") return problem(503, "away");
+      const issue = { code: "template", severity: "violation", message: REASON, ref: "@x", path: "" };
+      if (seen.answer === "refused")
+        return HttpResponse.json(
+          { type: "about:blank", title: "refused", status: 422, code: "check_rejected", issues: [issue] },
+          { status: 422, headers: { "content-type": "application/problem+json" } },
+        );
+      const records = [{ ref: MADE, record_id: MADE.slice(4), created: true }];
+      return HttpResponse.json({ changeset_id: "c", complete: true, records, queued: [], report: {} });
+    }),
   );
-  const { router } = await renderWithApp(<Page />, from);
-  fireEvent.change(await title(), { target: { value: "Первая запись" } });
-  await user.click(screen.getByRole("button", { name: "Записать" }));
-  await screen.findByText("Не здесь");
-  await act(() => router.navigate({ to: "/new" }));
-  expect(await title()).toHaveValue("Первая запись");
-  return { user, router };
+  return seen;
 }
-
-/** The browser takes no drafts: its storage is full, or off, and then it gives none back either. */
-function takesNoDrafts(storage: string) {
-  const { getItem, setItem } = Storage.prototype;
-  const stop = (key: string) => {
-    if (key.startsWith("amemo.draft:")) throw new Error("no storage");
-  };
-  vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, k: string, v: string) {
-    stop(k);
-    setItem.call(this, k, v);
-  });
-  if (storage === "full") return;
-  vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (this: Storage, k: string) {
-    stop(k);
-    return getItem.call(this, k);
-  });
-}
+/** The time to undo is over. */
+const goes = async (key = PLAIN) => {
+  await waitFor(() => expect(wayOf(key)).not.toBeNull());
+  act(flushAll);
+};
+const done = () => userEvent.click(screen.getByRole("button", { name: "Готово" }));
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -79,57 +74,94 @@ beforeEach(() => {
   dropDraft(PLAIN);
 });
 afterEach(() => {
-  vi.restoreAllMocks();
   resetQueue();
+  rememberTarget(null);
 });
 
-test("a refused record opens with its reason, and the text typed meanwhile stays", async () => {
-  const { user, router } = await sentAndBack();
-  fireEvent.change(await title(), { target: { value: "Вторая запись" } });
+test("«Готово»: the text is read in the same place, and the address becomes that of the record", async () => {
+  const seen = service();
+  const { router } = await renderWithApp(<Page />, "/new");
+  await type("Обход мачты");
+  await done();
+  expect(await screen.findByRole("heading", { name: "Обход мачты" })).toBeVisible();
+  expect(screen.queryByRole("textbox", { name: "Заголовок" })).toBeNull();
+  await goes();
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/atom/${MADE}`));
+  expect(seen.sent).toHaveLength(1);
+  await waitFor(() => expect(texts()).toEqual([]));
+});
+
+test("«Отменить» gives the filled form back, and nothing is sent", async () => {
+  const seen = service();
+  await renderWithApp(<Page />, "/new");
+  await type("Обход мачты");
+  await done();
+  await userEvent.click(await screen.findByRole("button", { name: "Отменить" }));
+  expect(await title()).toHaveValue("Обход мачты");
   act(flushAll);
-  expect(await screen.findByText(REASON)).toBeVisible();
-  expect(await title()).toHaveValue("Первая запись");
-  expect(loadDraft(PLAIN)?.label).toBe("Вторая запись");
-  const { draft } = address.parse(router.state.location.search);
-  expect(loadDraft(ownDraftKey(draft ?? ""))?.label).toBe("Первая запись");
-  // the refused text is in no record: it is not left without a question
-  await user.click(screen.getByRole("button", { name: "Отмена" }));
-  await user.click(await screen.findByRole("button", { name: "Остаться" }));
-  // left by another way, it comes back with its reason as soon as the plain draft holds nothing
+  expect(seen.sent).toHaveLength(0);
+});
+
+test("left without a press and without a title, it becomes a record of one's own", async () => {
+  const seen = service();
+  const { router } = await renderWithApp(<Page />, "/new");
+  const view = EditorView.findFromDOM(await screen.findByRole("textbox", { name: "Текст записи" }));
+  if (!view) throw new Error("Missing CodeMirror editor");
+  const insert = "Растяжка ослабла. Подтянуть до зимы.";
+  act(() => view.dispatch({ changes: { from: 0, insert }, userEvent: "input.type" }));
   await act(() => router.navigate({ to: "/" }));
-  saveDraft(PLAIN, emptyDraft());
-  await act(() => router.navigate({ to: "/new" }));
-  expect(await title()).toHaveValue("Первая запись");
-  expect(screen.getByText(REASON)).toBeVisible();
+  await goes();
+  await waitFor(() => expect(seen.sent[0]?.proposals[0]?.payload.label.ru).toBe("Растяжка ослабла"));
 });
 
-test("the reason of a refusal reaches /new that is already open with the same text", async () => {
-  const { router } = await sentAndBack();
-  act(flushAll);
-  expect(await screen.findByText(REASON)).toBeVisible();
-  expect(await title()).toHaveValue("Первая запись");
-  expect(address.parse(router.state.location.search).draft).toBeUndefined();
-  expect(drafts()).toEqual([PLAIN]);
-});
-
-test("a refused record comes back for the crystal it was written for", async () => {
-  const { router } = await sentAndBack(`/new?crystal=${MAIN_CRYSTAL}`);
-  expect(router.state.location.search).toEqual({});
-  act(flushAll);
-  expect(await screen.findByText(REASON)).toBeVisible();
-  await waitFor(() => expect(router.state.location.search).toMatchObject({ crystal: MAIN_CRYSTAL }));
-});
-
-test.each(["full", "off"])("a refusal loses no text in a browser whose storage is %s", async (storage) => {
-  saveDraft(PLAIN, { ...emptyDraft(), label: "Старая запись" });
-  takesNoDrafts(storage);
-  const { router } = await sentAndBack();
-  fireEvent.change(await title(), { target: { value: "Вторая запись" } });
-  act(flushAll);
-  expect(await screen.findByText(REASON)).toBeVisible();
-  expect(await title()).toHaveValue("Первая запись");
+test("in a crystal others see, leaving sends nothing: the text waits for a press", async () => {
+  connectTeam({ role: "author" });
+  rememberTarget(TEAM);
+  const seen = service();
+  const { router } = await renderWithApp(<Page />, "/new");
+  await type("Обход мачты");
   await act(() => router.navigate({ to: "/" }));
+  await waitFor(() => expect(loadDraft(PLAIN)?.session?.state).toBe("held"));
   await act(() => router.navigate({ to: "/new" }));
-  expect(await title()).toHaveValue("Вторая запись");
-  expect(screen.queryByText(REASON)).toBeNull();
+  // read in its place, with the one deed that sends it
+  expect(await screen.findByRole("heading", { name: "Обход мачты" })).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Отправить" }));
+  await goes();
+  await waitFor(() => expect(seen.sent[0]?.crystal).toBe(TEAM));
+});
+
+test("nothing typed leaves nothing behind", async () => {
+  const seen = service();
+  const { router } = await renderWithApp(<Page />, "/new");
+  await type("А");
+  await type("");
+  await act(() => router.navigate({ to: "/" }));
+  await waitFor(() => expect(texts()).toEqual([]));
+  act(flushAll);
+  expect(seen.sent).toHaveLength(0);
+});
+
+test("a refused text stands in its form again, with the reason", async () => {
+  service("refused");
+  await renderWithApp(<Page />, "/new");
+  await type("Обход мачты");
+  await done();
+  await goes();
+  expect(await screen.findByText(REASON)).toBeVisible();
+  expect(await title()).toHaveValue("Обход мачты");
+});
+
+test("the service was away: the text waits in its place and goes again", async () => {
+  const seen = service("away");
+  const { router } = await renderWithApp(<Page />, "/new");
+  await type("Обход мачты");
+  await done();
+  await goes();
+  const again = await screen.findByRole("button", { name: "Повторить" });
+  expect(screen.getByRole("heading", { name: "Обход мачты" })).toBeVisible();
+  seen.answer = "ok";
+  await userEvent.click(again);
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/atom/${MADE}`));
+  // the very same packet: a text is written once
+  expect(new Set(seen.sent.map((x) => JSON.stringify(x))).size).toBe(1);
 });

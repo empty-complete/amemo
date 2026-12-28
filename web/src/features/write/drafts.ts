@@ -15,6 +15,10 @@ export const draftKey = (mode: "new" | "edit", id: string | null) => `${PREFIX}$
 export const refOf = (key: string) =>
   key.replace(/^amemo\.(draft:edit|aside):/, "").match(/^\w+:[^:]+/)?.[0] ?? "";
 
+/** The id the queue knows the record of a text by; a new one has none yet, and goes by its key. */
+export const idOf = (key: string) =>
+  key.startsWith(NEW) ? key : refOf(key).replace(/^(atm|ent):/, "");
+
 /** A new record with a draft of its own («В запись», a second text for one place): /new?draft=<id> opens it. */
 const OWN = draftKey("new", "quote:");
 export const ownDraftKey = (id: string) => `${OWN}${id}`;
@@ -150,7 +154,7 @@ export function holdKey(key: string): () => void {
 }
 export const keyInUse = (key: string) => !!inUse.get(key);
 
-/** The texts that no session tells of: those over records left in 0.1.0a19, and those of new records. */
+/** The texts that no session tells of: those left in 0.1.0a19, and those begun by «В запись» and not touched since. */
 export const oldTexts = (): string[] =>
   [...keysOf(EDIT), ...keysOf(NEW)].filter((key) => {
     const left = loadDraft(key);
@@ -213,6 +217,7 @@ function valueText(v: unknown): string {
 export const hasText = (d: Draft | null) =>
   !!d &&
   (!!(str(d.label) || str(d.summary) || str(d.body)) ||
+    !!(str(d.deviation?.wasText) || str(d.deviation?.decided)) ||
     !!(d.sources?.length || d.extra?.length) ||
     Object.entries(d.values ?? {}).some(([k, v]) => k !== "about" && !!valueText(v)));
 
@@ -231,6 +236,7 @@ export function draftText(raw: string): { name: string; text: string } {
   // left in «Исходник»: what was typed there is the newer text, and may be one that cannot be read
   const source = str((d.session as { source?: unknown } | undefined)?.source);
   if (source) return { name, text: source };
+  const { wasText, decided } = (d.deviation ?? {}) as { wasText?: unknown; decided?: unknown };
   const values = Object.entries((d.values ?? {}) as Record<string, unknown>).map(([k, v]) => {
     const t = valueText(v);
     return t && `${k}: ${t}`;
@@ -245,7 +251,8 @@ export function draftText(raw: string): { name: string; text: string } {
       .join(" — "),
   );
   const fields = [...values, ...extra, ...sources].filter(Boolean).join("\n");
-  const text = [name && `# ${name}`, str(d.summary), str(d.body), fields].filter(Boolean).join("\n\n");
+  const words = [str(d.summary), str(wasText), str(d.body), str(decided)];
+  const text = [name && `# ${name}`, ...words, fields].filter(Boolean).join("\n\n");
   return { name, text };
 }
 

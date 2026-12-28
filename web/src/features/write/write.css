@@ -105,7 +105,6 @@
 }
 
 .rec .editor__kind,
-.rec .editor__foot,
 .rec__done {
   animation: edit-in var(--dur-micro) var(--ease);
 }
@@ -116,7 +115,6 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .rec .editor__kind,
-  .rec .editor__foot,
   .rec__done {
     animation: none;
   }
@@ -549,17 +547,6 @@ textarea.fld {
   grid-template-columns: minmax(0, 1fr);
   gap: var(--s-2xs);
 }
-/* The text may have a wider column. The title and properties keep their places. */
-.main__in:has(> .note--new .cm--edit[data-width="wide"]),
-.note--new:has(.cm--edit[data-width="wide"]) {
-  max-width: none;
-}
-.note--new:has(.cm--edit[data-width="wide"]) > .note__bar {
-  max-width: var(--text-width);
-}
-.note > .editor:has(.cm--edit[data-width="wide"]) {
-  max-width: var(--text-wide);
-}
 .editor:has(.cm--edit[data-width="wide"]) .editor__fields > :not(.bodyedit) {
   align-self: center;
   width: min(100%, var(--text-width));
@@ -757,54 +744,16 @@ textarea.fld {
   gap: var(--s-sm);
   margin-top: var(--s-sm);
 }
-/* «Записать» and the question of another person stay in view however long the text is. The foot has its own place in
-   the page, so at the end of the text it covers nothing */
-.editor__foot--stick {
+/* the question of another person is in view however far one has scrolled: under the bar with «Готово» */
+.recsync.together__ask {
   position: sticky;
-  /* above the status bar of the phone, not under it */
-  bottom: var(--status-height, 0px);
-  z-index: 2;
-  padding-block: var(--s-xs);
-  border-top: 1px solid var(--separator);
+  z-index: 3;
+  top: calc(var(--page-top, 0px) + var(--view-top, 0px) + 3rem);
   background: var(--background);
 }
-/* the text of a stored record: only the question of another comes here */
-.editor__foot:empty {
-  display: none;
-}
-/* on a wide window the note scrolls inside its padding, and the foot would stop above it, with the text showing
-   through below: the same space stands after the text instead */
-.note:has(.editor__foot--stick),
-.rec__page:has(> .rec__col .editor__foot--stick:not(:empty)) {
-  padding-bottom: 0;
-}
-.note:has(.editor__foot--stick)::after,
-.rec__page:not([data-tail]):has(> .rec__col .editor__foot--stick:not(:empty))::after {
-  display: block;
-  height: var(--s-xl);
-  content: "";
-}
-/* the question takes a line of its own over the buttons: they do not move when it comes */
-.editor__foot > .recsync.together {
-  flex: 1 0 100%;
-  margin: 0;
-}
-/* «Записано · Отменить» of the save before stands above the foot, not over its buttons */
-body:has(.editor__foot--stick:not(:empty)) .undo-stack {
-  bottom: calc(var(--status-height, 32px) + 4.5rem);
-}
-/* a field reached with Tab stops above the foot; the text does it itself (BodyEditor) */
-.editor:has(> .editor__foot--stick) :is(a, button, input, select, textarea) {
-  scroll-margin-bottom: 8rem;
-}
-/* a low window (a phone on its side, a keyboard that takes a part of the page): the foot would take the text's place */
-@media (max-height: 26rem) {
-  .editor__foot--stick {
-    position: static;
-  }
-}
-.editor__keys {
-  font-size: var(--t-meta);
+/* a field reached with Tab stops under the bar; the text does it itself (BodyEditor) */
+.rec .editor :is(a, button, input, select, textarea) {
+  scroll-margin-block: 7rem 3rem;
 }
 
 .object-field {
@@ -939,7 +888,6 @@ body:has(.editor__foot--stick:not(:empty)) .undo-stack {
   max-width: 760px;
   margin-inline: auto;
 }
-/* the page scrolls, not the note: the foot of the editor sticks to the window here too */
 .note.note--new {
   overflow: visible;
 }
@@ -1070,33 +1018,6 @@ body:has(.editor__foot--stick:not(:empty)) .undo-stack {
 }
 .editor .cm.cm--edit .cm-editor.cm-focused {
   outline: 0;
-}
-
-/* подсказки клавиш под правкой — клавишами, как в Obsidian */
-.editor__keys {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-2xs);
-  color: var(--muted);
-  font-size: var(--t-meta);
-}
-/* a phone has no such keys */
-@media (max-width: 40rem) {
-  .editor__keys {
-    display: none;
-  }
-}
-.editor__keys kbd {
-  padding: 1px 6px;
-  border: 1px solid var(--separator);
-  border-bottom-width: 2px;
-  border-radius: 4px;
-  background: var(--surface);
-  color: var(--ink-2);
-  font: inherit;
-  font-family: var(--mono);
-  font-size: 0.92em;
 }
 
 /* правка свойств — как в Obsidian: значение выглядит текстом, рамка поля проступает при наведении и фокусе;

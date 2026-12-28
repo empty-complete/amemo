@@ -83,7 +83,7 @@ test("содержание записи на службе: формула с о�
   expect(problems).toEqual([]);
 });
 
-test("запись по N: полный редактор, «Отменить» — ничего нет; без отмены — запись в «Изменениях»", async ({
+test("запись по N: полный редактор, «Отменить» — снова форма, ничего нет; без отмены — запись в «Изменениях»", async ({
   page,
 }) => {
   const problems = watch(page);
@@ -93,20 +93,24 @@ test("запись по N: полный редактор, «Отменить» �
     await page.keyboard.press("n");
     await expect(page).toHaveURL(/\/new/);
     await page.getByRole("textbox", { name: "Заголовок" }).fill(title);
-    await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
+    await page.getByRole("main").getByRole("button", { name: "Готово" }).click();
   };
   const cancelledTitle = "Отменённая мысль о мачте";
   await write(cancelledTitle);
   await page.getByRole("button", { name: "Отменить", exact: true }).click();
+  // the filled form is back, and nothing goes out
+  await expect(page.getByRole("textbox", { name: "Заголовок" })).toHaveValue(cancelledTitle);
   await page.waitForTimeout(WINDOW);
   const none = await page.request.get(`/api/v1/search?q=${encodeURIComponent("Отменённая мысль")}`);
   expect(none.ok()).toBe(true);
   const results: { items: { label: string }[] } = await none.json();
   expect(results.items.map((item) => item.label)).not.toContain(cancelledTitle);
+  // left with a word in it, it would become a record
+  await page.getByRole("textbox", { name: "Заголовок" }).fill("");
 
   await write("Проверить растяжки мачты после ветра");
-  await expect(page.getByText(/^Записано/)).toBeVisible();
-  await page.waitForTimeout(WINDOW);
+  await expect(page.getByText(/^Сохранено/)).toBeVisible();
+  await page.waitForURL(/\/atom\//);
   await page.goto("./changes");
   await expect(page.getByText("Проверить растяжки мачты после ветра").first()).toBeVisible();
   expect(problems).toEqual([]);
@@ -278,7 +282,7 @@ test("«Мои виды» на службе: свой вид, запись по 
   await page.goto(`./new?kind=obkhod_ploshchadki&crystal=${home}`);
   await page.getByRole("textbox", { name: "Заголовок" }).fill("Обход 10 ноября");
   await page.getByRole("textbox", { name: "Что нашли" }).fill("растяжка ослабла");
-  await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
+  await page.getByRole("main").getByRole("button", { name: "Готово" }).click();
   await page.waitForTimeout(WINDOW);
   const ref = await refOf(page, "Обход 10 ноября");
   const rec = (await (await page.request.get(`/api/v1/records/${ref}`)).json()) as {

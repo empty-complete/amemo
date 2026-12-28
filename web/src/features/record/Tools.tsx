@@ -33,7 +33,7 @@ export function Tools({
   const { t } = useTranslation();
   if (finishing)
     return (
-      <Tip text={`${t("page.done")} ${MOD}E`}>
+      <Tip text={`${MOD}E`}>
         <Button className="pillbtn rec__done" onPress={onToggle}>
           {t("page.done")}
         </Button>

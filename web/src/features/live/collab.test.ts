@@ -1247,7 +1247,7 @@ describe("a field and its one person (spec-28 live-2, live-4)", () => {
   });
 });
 
-describe("a shared text with nothing to write («Записать» is inactive)", () => {
+describe("a shared text with nothing to write («Готово» is inactive)", () => {
   const rev5 = { kind: "note", label: { ru: "Мачта" }, body: { ru: "Отвес\r\nцел", en: "Plumb" } };
   /** A text open over that revision, opened by the editor with the one of this id. */
   const opened = (over: Body = {}, id = "rev5") => {

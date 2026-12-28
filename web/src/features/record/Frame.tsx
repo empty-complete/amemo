@@ -37,6 +37,7 @@ export function Frame({
   page,
   name,
   label,
+  called,
   tools,
   deeds,
   beside,
@@ -50,6 +51,8 @@ export function Frame({
   name?: string;
   /** The id of the title. */
   label?: string;
+  /** What the page is, while it has no title of its own. */
+  called?: string;
   tools?: ReactNode;
   /** The named deeds of the line under the title: they stand in the bar when the title has gone. */
   deeds?: ReactNode;
@@ -71,7 +74,13 @@ export function Frame({
   const named = useTabs().tabs.length > 1 && room !== "phone";
   return (
     <div className="rec" data-room={room} data-beside={open || undefined} data-stuck={stuck || undefined}>
-      <article ref={page} className="rec__page" aria-labelledby={label} data-gone={gone || undefined}>
+      <article
+        ref={page}
+        className="rec__page"
+        aria-labelledby={label}
+        aria-label={called}
+        data-gone={gone || undefined}
+      >
         {top && <div className="rec__top">{top}</div>}
         <div ref={bar} className="rec__bar" data-stuck={stuck || undefined}>
           <div className="rec__row">

@@ -7,6 +7,7 @@ import session from "../../mocks/fixtures/session.json";
 import { problem } from "../../mocks/handlers-b";
 import { writeLog } from "../../mocks/handlers-d";
 import { server } from "../../mocks/node";
+import { onPage } from "../../test/onPage";
 import { renderWithApp } from "../../test/render";
 import { emptyDraft } from "./proposal";
 import { RecordEditor } from "./RecordEditor";
@@ -20,6 +21,7 @@ async function enterSubject(kind = "note") {
     <RecordEditor
       initial={{ ...emptyDraft(kind), body }}
       draftKey="named-object-test"
+      session={onPage().session}
       onQueued={onQueued}
       onCancel={vi.fn()}
     />,
@@ -65,6 +67,7 @@ function Opening() {
         crystal={crystal}
         initial={emptyDraft("note")}
         draftKey="named-object-test"
+        session={onPage().session}
         onQueued={vi.fn()}
         onCancel={vi.fn()}
       />

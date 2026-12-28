@@ -34,6 +34,15 @@ test("a text left unfinished for the place comes back while no page shows it", (
   expect(draftFor({})).toBeDefined();
 });
 
+test("a text that ended or is typed in another window is not taken for a new record", () => {
+  const session = { id: "s", by: "", crystal: null, base: null, began: 1, at: 1, state: "typing" } as const;
+  saveBeside(place, { ...text("Лебёдка"), session });
+  pressOn("/ui/news");
+  const one = draftFor({});
+  expect(one).toMatch(/^[0-9a-f]{16}$/);
+  expect(draftFor({})).not.toBe(one);
+});
+
 test("a draft put aside for the place goes on, unless it stands on the page before", () => {
   const left = saveBeside(place, text("Растяжка"));
   saveBeside(place, emptyDraft("note"));

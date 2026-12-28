@@ -1057,8 +1057,8 @@ async function sharedRoom(page, { left = [], revoked = false } = {}) {
   await page.locator("h1").first().waitFor();
   await page.keyboard.press("ControlOrMeta+e");
   const strip = page.locator(".recsync.together").first();
-  // the question stands in the foot of the editor, the line of the room above its text
-  const yes = page.locator(".editor__foot").getByRole("button", { name: t("live.together") });
+  // the question stands over the text, under the head with «Готово»; the line of the room above the text
+  const yes = page.locator(".together__ask").getByRole("button", { name: t("live.together") });
   await yes.click();
   // a stream asked for just before the answer brings the question once more: it is answered too, and only then the
   // name on the strip is the one of the room and not of the question
@@ -6012,11 +6012,7 @@ const scenes = {
     await page
       .getByLabel(t("teamwork.deviation.failed"), { exact: true })
       .fill("Грунт на площадке не держит анкер мачты.");
-    // the bar on top has a button of the same name: a new thought
-    await page
-      .locator(".tw-form")
-      .getByRole("button", { name: t("teamwork.deviation.save") })
-      .click();
+    await page.locator(".rec__done").click();
     await page.getByText(t("teamwork.deviation.missing.decided")).waitFor();
     await shot(page, "64-deviation-error");
   },

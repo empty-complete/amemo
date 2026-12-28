@@ -21,7 +21,6 @@ import { useHeld } from "../../ui/motion/useHeld";
 import { MOD } from "../../ui/platform";
 import { RegionState } from "../../ui/RegionState";
 import { ownDescription, wholePieces, wholeText } from "../../ui/textOf";
-import { Window, WindowFoot } from "../../ui/Window";
 import type { Arrival } from "../record/arrival";
 import { afterTurn, sourceOpened } from "../record/turn";
 import { crossRef, PublishOffer } from "../team/PublishOffer";
@@ -31,11 +30,14 @@ import type { BodyEditorApi, Hit, Suggest } from "./BodyEditor";
 import {
   draftMark,
   dropDraft,
+  hasText,
   holdKey,
   holdSignIn,
   loadDraft,
+  NEW,
   newDraftId,
   onTexts,
+  ownDraftKey,
   saveDraft,
 } from "./drafts";
 import { PropertyEditor } from "./fields";
@@ -43,14 +45,13 @@ import { HAND } from "./hands";
 import { KindPicker } from "./KindPicker";
 import { endText, type From, landText } from "./land";
 import { fetchMentions, useMentionKind } from "./mentionKind";
-import { pack, pastedIn, storedTags, tagsOf } from "./pack";
+import { pack, storedTags, tagsOf } from "./pack";
 import { withPasted } from "./pasted";
 import {
   type Draft,
   type DraftSource,
   type FieldIssues,
   fieldsOf,
-  issuesToFields,
   type Template,
   typedBeside,
   wikiKey,
@@ -76,7 +77,7 @@ import { poolSpelling, typedFirst } from "./tagPool";
 import { settleLinks } from "./ties";
 import { longTitle } from "./title";
 import { bodyTags } from "./tokens";
-import { useSubmit, WRITTEN } from "./useSubmit";
+import { WRITTEN } from "./useSubmit";
 import "./write.css";
 import { useCrystal } from "../crystals/choice";
 import { useKindVocab } from "../crystals/kindVocab";
@@ -107,10 +108,10 @@ function AsideText({ name, text, textStyle }: { name: string; text: string; text
   );
 }
 
-/** How the text of a stored record ends: a press, leaving its editor in any way, or another deed that has taken it.
+/** How the text of a record ends: a press, leaving its editor in any way, or another deed that has taken it.
  * compared: it does not end, the comparison is to take the place of the editor. */
 export type Ending = "press" | "leave" | "taken" | "compared";
-/** What the page of a stored record gives its editor: the text typed there ends by itself (land.ts). */
+/** What the page of a record, stored or new, gives its editor: the text typed there ends by itself (land.ts). */
 export interface EditorSession {
   of: SessionOf;
   /** The revision the text began from. */
@@ -131,8 +132,7 @@ export interface EditorSession {
 
 export interface RecordEditorProps {
   initial: Draft;
-  /** A stored record. Without it the editor asks «Выйти без записи?», as for a new one. */
-  session?: EditorSession;
+  session: EditorSession;
   onBodySelection?: (text: string, from: number, to: number) => void;
   /** What keeps its place under the title: the grey line of the record. */
   under?: ReactNode;
@@ -145,28 +145,19 @@ export interface RecordEditorProps {
   recordId?: string | null;
   base?: Record<string, unknown>;
   draftKey: string;
-  /** Пакет ушёл в очередь (окно отмены); ref появится в onDone. A shared text does not go there: its save leaves the
-   * editor open. */
+  /** The text has ended: the page shows what became of it. */
   onQueued: () => void;
+  /** The editor is left with nothing to show of it: a shared text, or a new record without a word. */
   onCancel: () => void;
   onConfigure?: () => void;
   issues?: FieldIssues | null;
-  /** The text comes back from a refused save: it is in no record, and «Отмена» asks from the start. */
-  refused?: boolean;
-  /** Отказ проверки после окна отмены — вернуть человека в правку с замечаниями. newer: под тем же ключом черновика
-   * лежит уже другой, более новый текст. */
-  onRejected?: (d: Draft, issues: FieldIssues, newer: boolean) => void;
   /** What the page of a stored record has besides its fields, written in the same session. */
   parts?: (draft: Draft, change: (next: Draft) => void) => Parts;
   /** A typed source with what the page knows of its file; onSource opens it beside the text. */
   sourceView?: (source: DraftSource) => components["schemas"]["SourceView"];
   onSource?: (source: components["schemas"]["SourceView"]) => void;
-  /** Связи, которые добавить к новой записи (например, «Записать своё рядом» → see_also). */
-  extraLinks?: { src: string; dst: string; rel: string }[];
   /** Write into this crystal, not the chosen one: a record goes where the one it is begun at is (NewRecord). */
   writeTo?: string | null;
-  /** Папка новой записи («» — корень); без неё — из настроек. */
-  folder?: string;
   /** «Вместе» (live/Together.tsx): the question, the shared text and its saving; none — the plain editor. */
   together?: Together;
   /** «Своя версия» from a shared text that is over here: makes an own record of the text on the screen. text gives it
@@ -363,14 +354,12 @@ export function RecordEditor(p: RecordEditorProps) {
   /** The source as of the last letter, and as it was made from the text: the same means nothing was typed there. */
   const inSource = useRef<{ text: string; made: string | null }>({ text: left ?? "", made: null });
   const issues = p.issues ?? null;
-  const [asking, setAsking] = useState(false);
   const [picking, setPicking] = useState(false);
   const [wide, setWide] = useState<boolean | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [cutFailed, setCutFailed] = useState(false);
-  const dirty = useRef(!!p.refused);
+  const dirty = useRef(false);
   const editor = useRef<BodyEditorApi>(null);
-  const submit = useSubmit();
   // a new record: only the kinds the crystal accepts (team crystals)
   // one begun at another record is written into the crystal of that one: its kinds, not the chosen crystal's
   const chosenKinds = useAllowedKinds();
@@ -403,12 +392,11 @@ export function RecordEditor(p: RecordEditorProps) {
     setD(plain.current);
   }
   const root = useRef<HTMLDivElement>(null);
-  // the session of the text of a stored record, and whether this editor has added a letter to it
+  // the session of the text, and whether this editor has added a letter to it
   const typing = useRef<Session | undefined>(p.initial.session);
   const letters = useRef(false);
   const keep = (text: Draft, now: Partial<Session> = {}) => {
     const { session, draftKey: key } = p;
-    if (!session) return saveDraft(key, text);
     const was = typing.current;
     const there = loadDraft(key);
     // another window typed over this record too: its text goes aside, not away
@@ -417,8 +405,9 @@ export function RecordEditor(p: RecordEditorProps) {
     typing.current = { ...touch(was, session.of), ...now };
     if (there && !others && there.session?.hand !== was?.hand && there.session?.hand !== HAND) {
       // the text went on in another window at this very letter: what stands here is not to be lost
-      const kept = { as: "other", at: Date.now() } as const;
-      return saveDraft(asideOf(key, newDraftId()), { ...text, session: typing.current, kept });
+      const here = { ...text, session: typing.current };
+      if (key.startsWith(NEW)) return saveDraft(ownDraftKey(newDraftId()), here);
+      return saveDraft(asideOf(key, newDraftId()), { ...here, kept: { as: "other", at: Date.now() } });
     }
     saveDraft(key, { ...text, session: typing.current });
     // the other window had put this one aside; its own text may have gone into the record since
@@ -453,7 +442,7 @@ export function RecordEditor(p: RecordEditorProps) {
   /** A field waits while another person is in it, and without a connection. */
   const fieldWaits = (key: string) => fields.shut || !!fields.holder(key);
   // the editor stays open over many saves of a shared text: a #tag of the text that once stood in the field is
-  // counted too, or one that somebody takes out would come back with the next «Записать»
+  // counted too, or one that somebody takes out would come back with the next «Готово»
   const stamp = sharedText?.stamp ?? 0;
   useEffect(() => {
     if (sharedText && stamp) countTags(latest.current.body, sharedText.fields.tags);
@@ -559,7 +548,6 @@ export function RecordEditor(p: RecordEditorProps) {
   const typeSource = (text: string) => {
     inSource.current.text = text;
     setSourceText(text);
-    if (!p.session) return;
     dirty.current = true;
     letters.current = true;
     keep(latest.current, { source: text });
@@ -567,7 +555,7 @@ export function RecordEditor(p: RecordEditorProps) {
   const fromSource = (): Draft | null => {
     const { text, made } = inSource.current;
     // only looked at: the text stays as it was, to the letter
-    if (p.session && text === made) {
+    if (text === made) {
       setSource(false);
       return latest.current;
     }
@@ -584,9 +572,6 @@ export function RecordEditor(p: RecordEditorProps) {
   };
 
   const saving = useRef(false);
-  // «Выйти без записи» while «Записать» still waits for an answer: nothing is sent (read-20 live-3). An editor left in
-  // another way sends its text, but the screen is no longer its own (read-21 live-4)
-  const dropped = useRef(false);
   const onScreen = useRef(true);
   const waits = p.waits;
   useEffect(() => {
@@ -650,10 +635,9 @@ export function RecordEditor(p: RecordEditorProps) {
     const tags = await poolSpelling(qc, typedTags).catch(() => typedTags);
     return together?.ownText(fields.own({ ...now, values: { ...now.values, tags } })) ?? null;
   };
-  /** True: a shared text is written. */
-  const save = async (): Promise<boolean> => {
+  /** The shared text is written: true, once it is. */
+  const save = async (text: SharedText, room: Together): Promise<boolean> => {
     if (idle()) return false;
-    // из исходника записывается сразу, а не только переводится обратно в правку (раньше нужно было два нажатия)
     const first = source ? fromSource() : latest.current;
     if (!first || saving.current) return false;
     saving.current = true;
@@ -667,92 +651,58 @@ export function RecordEditor(p: RecordEditorProps) {
         base: p.base,
         stored: openedTags,
         labels: { ...labels, ...p.labels, ...late },
-        extraLinks: p.extraLinks,
-        folder: p.folder,
       });
     };
     const packed = await packing().finally(() => {
       saving.current = false;
       setBusy(false);
     });
-    if (dropped.current) return false;
-    const { draft, tags, form, proposal, sent, meta } = packed;
-    if (tags && sharedText) {
+    const { draft, tags, sent } = packed;
+    if (tags) {
       // the form stays open beside the shared text: without these tags the next save would take them away again
       latest.current = { ...latest.current, values: { ...latest.current.values, tags } };
       setD(latest.current);
     }
-    if (p.together && sharedText) {
-      // a shared text: frozen in the room and written at once, no undo window («Запись общего текста»). The pencil
-      // waits for the answer as in a plain save, and only the draft that was sent goes (read-22 editor-4)
-      const mark = draftMark(p.draftKey);
-      saving.current = true;
-      setBusy(true);
-      const text = sharedText;
-      const going = p.together.save(fields.own(draft), sent).then((done) => {
-        // the shared text goes past the queue of useSubmit: the page reads the record again here (live-moved-4)
-        if (done === "saved" || done === "same")
-          for (const k of WRITTEN) void qc.invalidateQueries({ queryKey: [k] });
-        return done;
-      });
-      // left meanwhile, the pencil opens the editor only on what this save wrote
-      if (p.recordId) landsTogether(p.recordId.replace(/^(atm|ent):/, ""), going);
-      const done = await going;
-      saving.current = false;
-      setBusy(false);
-      if (done === "saved" || done === "same") {
-        // the others stay in the text (spec «Сейчас», «Общий редактор»)
-        dirty.current = text.mine;
-        sentLinks.current = draft.links;
-        sentPicks.current = draft.wiki;
-        if (p.recordId && typedBeside(draft)) {
-          // the ones added went with the text; what was done with them meanwhile stays for the next save
-          void settleLinks(qc, p.recordId, draft);
-          const { ties, untied } = latest.current;
-          const next = {
-            ...latest.current,
-            ties: ties === draft.ties ? undefined : ties,
-            untied: untied === draft.untied ? undefined : untied,
-          };
-          plain.current = overlay(plain.current, latest.current, next);
-          latest.current = next;
-          setD(next);
-        }
-        settleDraft(text, linksWait(), mark);
-        setSharedNote(null);
-        return true;
-      }
+    // frozen in the room and written at once, no undo window («Запись общего текста»). The pencil waits for the answer
+    // as in a plain save, and only the draft that was sent goes (read-22 editor-4)
+    const mark = draftMark(p.draftKey);
+    saving.current = true;
+    setBusy(true);
+    const going = room.save(fields.own(draft), sent).then((done) => {
+      // the shared text goes past the queue of useSubmit: the page reads the record again here (live-moved-4)
+      if (done === "saved" || done === "same")
+        for (const k of WRITTEN) void qc.invalidateQueries({ queryKey: [k] });
+      return done;
+    });
+    // left meanwhile, the pencil opens the editor only on what this save wrote
+    if (p.recordId) landsTogether(p.recordId.replace(/^(atm|ent):/, ""), going);
+    const done = await going;
+    saving.current = false;
+    setBusy(false);
+    if (done !== "saved" && done !== "same") {
       setSharedNote(t(NOT_WRITTEN[done]));
       return false;
     }
-    const mark = draftMark(p.draftKey);
-    const free = holdKey(p.draftKey);
-    submit(
-      {
-        proposals: [proposal],
-        links: sent,
-        ...pastedIn(proposal.payload, draft),
-        ...(p.writeTo ? { crystal: p.writeTo } : {}),
-      },
-      {
-        ...meta,
-        onDone: () => {
-          dropDraft(p.draftKey, mark);
-          free();
-        },
-        onUndo: free,
-        onIssues: (list, message) => {
-          free();
-          const f = issuesToFields(list, form);
-          if (!list.length) f.other.push(message);
-          const now = draftMark(p.draftKey);
-          p.onRejected?.(draft, f, now !== null && now !== mark);
-        },
-      },
-    );
-    dirty.current = false;
-    if (onScreen.current) p.onQueued();
-    return false;
+    // the others stay in the text (spec «Сейчас», «Общий редактор»)
+    dirty.current = text.mine;
+    sentLinks.current = draft.links;
+    sentPicks.current = draft.wiki;
+    if (p.recordId && typedBeside(draft)) {
+      // the ones added went with the text; what was done with them meanwhile stays for the next save
+      void settleLinks(qc, p.recordId, draft);
+      const { ties, untied } = latest.current;
+      const next = {
+        ...latest.current,
+        ties: ties === draft.ties ? undefined : ties,
+        untied: untied === draft.untied ? undefined : untied,
+      };
+      plain.current = overlay(plain.current, latest.current, next);
+      latest.current = next;
+      setD(next);
+    }
+    settleDraft(text, linksWait(), mark);
+    setSharedNote(null);
+    return true;
   };
 
   const ended = useRef(false);
@@ -780,20 +730,19 @@ export function RecordEditor(p: RecordEditorProps) {
   const finish = async (text: SharedText) => {
     if (saving.current) return;
     if (text.state !== "closed" && !idle()) {
-      if (!(await save())) return;
-      if (p.session?.name) remark(savedWords(d.label, { seen: p.session.name, here: true }));
+      if (!p.together || !(await save(text, p.together))) return;
+      if (p.session.name) remark(savedWords(d.label, { seen: p.session.name, here: true }));
       // «Не вошло» is still to be chosen above the text
       if (Object.keys(text.aside).length) return;
     }
     if (onScreen.current) leaveNow.current();
   };
-  /** The text of a stored record ends, by any way out of its editor and once. The editor goes first; what the text
-   * still needs is asked after it. */
+  /** The text ends, by any way out of its editor and once. The editor goes first; what the text still needs is asked
+   * after it. */
   const end = (how: Ending): boolean => {
     const { session, draftKey: key } = p;
     // what is typed in «Исходник» goes into the text first
     if (how === "compared") return !source || !!fromSource();
-    if (!session) return false;
     if (sharedText && how !== "taken") {
       if (how === "press") void finish(sharedText);
       else leaveRoom(sharedText);
@@ -806,18 +755,23 @@ export function RecordEditor(p: RecordEditorProps) {
     ended.current = true;
     dirty.current = false;
     if (how === "taken") return true;
-    const close = () => {
-      if (onScreen.current) p.onQueued();
+    const close = (shown = true) => {
+      if (onScreen.current) (shown ? p.onQueued : p.onCancel)();
       return true;
     };
+    const fresh = !p.recordId;
     const there = loadDraft(key);
     const { start, name } = session;
     if (!templates.data) {
       // the form never came: what lay here before goes on without it
       if (there?.session?.state === "typing") void endText(qc, key, how, { start, name });
-      return close();
+      return close(!fresh);
     }
-    if (!letters.current && (!there || (how === "leave" && onlyPressed(there)))) return close();
+    if (!letters.current) {
+      if (!there && !fresh) return close();
+      // only looked at: what lay here before stays as it was
+      if (there && how === "leave" && onlyPressed(there)) return close(!fresh);
+    }
     let text: Draft = { ...latest.current, session: undefined };
     const { text: typedSource, made } = inSource.current;
     if (source && typedSource !== made) {
@@ -825,11 +779,17 @@ export function RecordEditor(p: RecordEditorProps) {
         text = withSource(text, typedSource);
       } catch {
         keep(text, { state: "refused", why: t("session.why.unread"), source: typedSource });
-        return close();
+        return close(!fresh);
       }
     }
+    // a new record without a word leaves nothing behind
+    if (fresh && !hasText(text)) {
+      dropDraft(key);
+      return close(false);
+    }
     // what went out without an answer may be in the record: then only the service knows what is left to write
-    if (!there?.session?.sent && !differs(text, p.base ?? {}, formOf, (ref) => ref in (p.labels ?? {}))) {
+    const asBefore = () => !differs(text, p.base ?? {}, formOf, (ref) => ref in (p.labels ?? {}));
+    if (!fresh && !there?.session?.sent && asBefore()) {
       if (there && there.session?.id === typing.current?.id) dropDraft(key);
       return close();
     }
@@ -840,56 +800,44 @@ export function RecordEditor(p: RecordEditorProps) {
     if (!held) void landText(qc, key, { ...known, waitLabels: p.waitLabels });
     return true;
   };
-  const press = () => {
-    if (!end("press")) void save();
-  };
+  const press = () => void end("press");
   const endNow = useRef(end);
   endNow.current = end;
-  const ends = p.session?.end;
-  const stays = p.session?.stays;
-  const rests = p.session?.rests;
+  const { end: ends, stays, rests } = p.session;
   useEffect(() => {
-    if (!ends) return;
     ends.current = (how) => endNow.current(how);
     return () => {
       ends.current = null;
       // not at once: StrictMode puts the same editor back in this very step
       queueMicrotask(() => {
-        if (!onScreen.current && !stays?.current && !rests?.current) endNow.current("leave");
+        if (!onScreen.current && !stays.current && !rests.current) endNow.current("leave");
       });
     };
   }, [ends, stays, rests]);
   // the pencil was pressed on this text in another window: it goes on there, with every letter typed here
   const elsewhere = useRef(() => {});
   elsewhere.current = () => {
-    const there = p.session && !ended.current ? loadDraft(p.draftKey)?.session : null;
+    const there = ended.current ? null : loadDraft(p.draftKey)?.session;
     if (!there?.hand || there.hand === HAND || there.id !== typing.current?.id) return;
     ended.current = true;
     dirty.current = false;
-    if (onScreen.current) p.onQueued();
+    if (onScreen.current) (p.recordId ? p.onQueued : p.onCancel)();
   };
   useEffect(() => onTexts(() => elsewhere.current()), []);
 
   const leaving = useRef(false);
   const cancel = () => {
     if (leaving.current) return;
-    if (p.session && sharedText) {
-      // left, its last letters lie on this computer alone: without a place for them the text stays here
-      if (!p.together?.keep()) return setSharedNote(t("session.full"));
-      if (!fields.rest()) return void end("leave");
-      // a field typed just now goes to the others first
-      leaving.current = true;
-      void fields.flush().then(() => {
-        leaving.current = false;
-        if (onScreen.current) endNow.current("leave");
-      });
-      return;
-    }
-    if (end("leave")) return;
-    if (dirty.current) return setAsking(true);
-    // the save still waits: nothing is sent
-    if (saving.current) dropped.current = true;
-    p.onCancel();
+    if (!sharedText) return void end("leave");
+    // left, its last letters lie on this computer alone: without a place for them the text stays here
+    if (!p.together?.keep()) return setSharedNote(t("session.full"));
+    if (!fields.rest()) return void end("leave");
+    // a field typed just now goes to the others first
+    leaving.current = true;
+    void fields.flush().then(() => {
+      leaving.current = false;
+      if (onScreen.current) endNow.current("leave");
+    });
   };
   const leaveNow = useRef(cancel);
   leaveNow.current = cancel;
@@ -900,7 +848,7 @@ export function RecordEditor(p: RecordEditorProps) {
   useEffect(() => holdKey(p.draftKey), [p.draftKey]);
 
   // a value of a thing was pressed in writing: here is its record, and the caret stands in the value
-  const first = p.session?.first === "value" && !!templates.data;
+  const first = p.session.first === "value" && !!templates.data;
   useEffect(() => {
     const form = root.current;
     if (!first || !form) return;
@@ -912,7 +860,7 @@ export function RecordEditor(p: RecordEditorProps) {
   }, [first]);
 
   // «Исправить»: straight to what the service did not take
-  const faulty = p.session && templates.data ? issues : null;
+  const faulty = templates.data ? issues : null;
   useEffect(() => {
     const form = root.current;
     if (!faulty || !form) return;
@@ -1002,7 +950,7 @@ export function RecordEditor(p: RecordEditorProps) {
             ref={editor}
             value={d.body}
             textStyle={tpl?.style}
-            record={p.session && p.recordId ? { id: p.recordId, text: wholeText(p.base, lang) } : undefined}
+            record={p.recordId ? { id: p.recordId, text: wholeText(p.base, lang) } : undefined}
             onSelection={p.onBodySelection}
             onPasted={notePasted}
             onReady={ready}
@@ -1070,8 +1018,6 @@ export function RecordEditor(p: RecordEditorProps) {
   const { blanks, ...others } = p.parts?.(d, change) ?? {};
   const parts = sharedText ? others : { ...others, blanks };
 
-  // the text of a stored record is kept by leaving it: there is nothing to cancel, and nothing to ask
-  const asks = !p.session;
   return (
     <div className="editor" ref={root}>
       {issues?.other.length ? (
@@ -1115,6 +1061,8 @@ export function RecordEditor(p: RecordEditorProps) {
           </p>
         )}
         {p.under}
+        {/* it stands under the head of the page however far one has scrolled */}
+        {p.together && !source && tpl?.body !== "none" && <QuestionBar together={p.together} />}
         {!p.recordId && <SameNameHint kind={d.kind} label={d.label} crystal={p.writeTo ?? writeId} />}
         {/* a stored record has its kind and «Исходник» under «Все поля» (RecordForm) */}
         {(!p.recordId || source) && (
@@ -1184,49 +1132,6 @@ export function RecordEditor(p: RecordEditorProps) {
           </>
         )}
       </div>
-
-      {/* always in view. A stored record is written by «Готово» of its page: only the question of another comes here */}
-      <div className="editor__foot editor__foot--stick">
-        {p.together && !source && tpl?.body !== "none" && <QuestionBar together={p.together} />}
-        {asks && (
-          <>
-            <Button className="pillbtn" onPress={press} isDisabled={busy}>
-              {t("edit.save")}
-            </Button>
-            <Button variant="ghost" onPress={cancel}>
-              {t("edit.cancel")}
-            </Button>
-            <span className="editor__keys">
-              <kbd>{MOD}Enter</kbd> {t("edit.k_save")}{" "}
-              <kbd>
-                {MOD}
-                {"\\"}
-              </kbd>{" "}
-              {t("edit.k_source")} <kbd>Esc</kbd> {t("edit.k_leave")}
-            </span>
-          </>
-        )}
-      </div>
-
-      <Window title={t("edit.leave_title")} role="alertdialog" isOpen={asking} onOpenChange={setAsking}>
-        <p>{t("edit.leave_text")}</p>
-        <WindowFoot>
-          <Button
-            variant="ghost"
-            onPress={() => {
-              setAsking(false);
-              dropped.current = true;
-              dropDraft(p.draftKey);
-              p.onCancel();
-            }}
-          >
-            {t("edit.leave_drop")}
-          </Button>
-          <Button className="pillbtn" onPress={() => setAsking(false)}>
-            {t("edit.leave_stay")}
-          </Button>
-        </WindowFoot>
-      </Window>
     </div>
   );
 }

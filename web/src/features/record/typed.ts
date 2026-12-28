@@ -7,6 +7,7 @@ import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { type LangString, pickText } from "../../ui/lang";
 import { useRecordTeam } from "../team/RecordSync";
+import { linkState, writeGate } from "../team/state";
 import { readRecord } from "../write/afterOwnSaves";
 import { authorOf, draftMark, dropDraft, editKeyOf, loadDraft, useDraft, useInWindow } from "../write/drafts";
 import { HAND, livingHands } from "../write/hands";
@@ -199,6 +200,32 @@ export function useTyped(saved: View | undefined, writing = false): Typed {
   const nobody: Around["lost"] = signin ? "signin" : gone ? "offline" : null;
   const around = { way, slow, news, closed, lives, lost: nobody, full };
   return { ...about, draft, ...standing(draft, saved, around) };
+}
+
+/** The text of a new record that is not typed any more and has no record yet. key: null while its editor is open. */
+export function useFresh(key: string | null, crystal: string | null): Typed {
+  const { draft, mark } = useDraft(key);
+  const full = useInWindow(key);
+  const signin = useAuthNeeded();
+  const who = useQuery(q.session()).data;
+  const list = useQuery(q.crystals()).data?.crystals;
+  usePending();
+  const way = key ? wayOf(key) : null;
+  const slow = useSlow(way === "going");
+  const home = list?.find((c) => c.id === crystal);
+  const server = !!who?.role;
+  const seen = server || !!home?.remote || !list;
+  const name = server || home?.remote ? home?.name : undefined;
+  const about = { key, mark, can: !!who?.can_write, seen, name, server };
+  if (!draft) return { ...about, draft: null, shown: false, waits: null };
+  const away =
+    !!draft.session?.silent?.away ||
+    (server && !navigator.onLine) ||
+    (!!home?.remote && linkState(home.remote) === "offline");
+  const lost: Around["lost"] = signin ? "signin" : away ? "offline" : null;
+  const closed = !!writeGate(home?.remote).create;
+  const around = { way, slow, news: true, closed, lives: false, lost, full };
+  return { ...about, draft, ...standing(draft, { revision: 0 }, around) };
 }
 
 /** A typed source in the shape of the record's: one that is stored keeps what its check said, and one whose words were

@@ -170,12 +170,6 @@
   margin: 0;
   padding: var(--s-sm);
 }
-.tw-form__foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--am-space-12);
-}
 .tw-form__error {
   color: var(--am-error);
   font-size: var(--t-label);

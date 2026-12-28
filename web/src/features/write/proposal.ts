@@ -18,6 +18,7 @@ import {
 import { namedLinks, wikiTitles } from "../../ui/textMarks";
 import { oneText, sameText, wholeText } from "../../ui/textOf";
 import { same } from "../live/fields";
+import type { Deviation } from "../team-work/deviation";
 import type { Session } from "./session";
 import { bodyTags } from "./tokens";
 
@@ -111,6 +112,8 @@ export interface Draft {
   untied?: Untied[];
   /** Values of the thing that go with it as records of their own. */
   facts?: TypedFact[];
+  /** What a deviation says besides its text: it has a form of its own (team-work/DeviationForm.tsx). */
+  deviation?: Deviation;
   /** What was pasted into the text (pasted.ts): the places of these pieces go with the save. */
   pasted?: string[];
   /** A new record: the key of the draft this one was put beside (drafts.saveBeside); not sent. */
@@ -465,7 +468,7 @@ export function storedBodies(base: Record<string, unknown> | undefined): string[
   return [];
 }
 
-/** A draft left behind (the window was closed after «Записать», or others wrote the shared text since) over the record
+/** A draft left behind (the window was closed after «Готово», or others wrote the shared text since) over the record
  * as it is now. True: each field it changed since its own revision (begun) stands in the record so, with what a save
  * adds (a summary, the #tags of the text), and each link picked in it is there (linked). Strict: another order,
  * language or letter is news. */

@@ -4,7 +4,17 @@
 import { issueText } from "../../api/issues";
 import { i18n } from "../../app/i18n";
 import { same } from "../live/fields";
-import { ASIDE, draftMark, dropDraft, EDIT, loadDraft, newDraftId, saveDraft } from "./drafts";
+import {
+  ASIDE,
+  draftMark,
+  dropDraft,
+  EDIT,
+  loadDraft,
+  NEW,
+  newDraftId,
+  ownDraftKey,
+  saveDraft,
+} from "./drafts";
 import { HAND } from "./hands";
 import {
   type CheckIssue,
@@ -66,11 +76,20 @@ export interface Session {
   /** The text comes from the room of a shared one («Вместе»): it may have letters of others, and goes out without the
    * signature of its author. held: the pencil goes back into that room; others: somebody stayed there. */
   room?: { id: string; others?: boolean };
+  /** A new record: where it was begun, for a send that has no page any more. */
+  begun?: Begun;
+  /** written, of a new record: the address it got. */
+  made?: string;
   /** «Исходник» as it was typed, while it is open or when it cannot be read. */
   source?: string;
 }
+/** The place of a new record: its folder ("" is the root, none: that of the settings), the record it is written beside. */
+export interface Begun {
+  folder?: string;
+  related?: string;
+}
 /** What the page of the record knows about a text typed on it. */
-export type SessionOf = Pick<Session, "by" | "crystal" | "base">;
+export type SessionOf = Pick<Session, "by" | "crystal" | "base" | "begun">;
 
 /** A letter was typed: the session goes on. One already written, or of another person, is over: a new one begins. */
 export function touch(was: Session | undefined, of: SessionOf, state: SessionState = "typing"): Session {
@@ -131,9 +150,11 @@ export function setAside(
 ): (() => boolean) | null {
   const draft = loadDraft(key);
   if (!draft || draftMark(key) !== was) return null;
-  const aside = asideOf(key, draft.session?.id ?? newDraftId());
+  // a new record has nothing to lie aside from: it goes on as a draft of its own
+  const fresh = key.startsWith(NEW);
+  const aside = fresh ? ownDraftKey(newDraftId()) : asideOf(key, draft.session?.id ?? newDraftId());
   dropDraft(key, was);
-  saveDraft(aside, { ...draft, kept: { as, at: Date.now() } });
+  saveDraft(aside, fresh ? draft : { ...draft, kept: { as, at: Date.now() } });
   return () => {
     if (draftMark(key) !== null) return false;
     saveDraft(key, draft);

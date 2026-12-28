@@ -6,26 +6,31 @@ import { useEffect } from "react";
 import { auth, useAuthNeeded } from "../../api/auth";
 import { q } from "../../api/queries";
 import { i18n } from "../../app/i18n";
+import { onTabs } from "../../app/tabs/ownDraft";
 import { tabs } from "../../app/tabs/store";
+import { goOn } from "../drafts/waiting";
 import { recordPath } from "../record/ref";
 import { linkState } from "../team/state";
+import { nameOf } from "../team-work/deviation";
 import { landWaitingWith, readRecord } from "./afterOwnSaves";
 import {
   ASIDE,
   authorOf,
   dropDraft,
   EDIT,
+  idOf,
   keyInUse,
   keysOf,
   loadDraft,
+  NEW,
   oldTexts,
   onTexts,
   refOf,
 } from "./drafts";
 import { alone, HAND, livingHands } from "./hands";
-import { endText, idOf, landText, leadTo, nextTry, onScreen, openWith, tryAgain } from "./land";
+import { endText, landText, leadTo, nextTry, onScreen, openWith, tryAgain } from "./land";
 import { abandoned, rouse } from "./rest";
-import { keptWords, settle } from "./session";
+import { keptWords, type Session, settle } from "./session";
 import { notice, usePending, wayOf } from "./submitQueue";
 
 /** How often texts of windows that are gone are looked for. */
@@ -39,6 +44,22 @@ const FOUND = "amemo.session.found";
  * they are saved. */
 async function leftovers(qc: QueryClient, by: string): Promise<{ ref: string; title: string }[]> {
   const lives = await livingHands();
+  const pages = onTabs();
+  const lost = (s: Session) =>
+    (s.hand === HAND && s.state === "ended" && !s.silent) ||
+    (!lives(s) && ["typing", "ended"].includes(s.state));
+  const fresh = keysOf(NEW).map(async (key) => {
+    const left = loadDraft(key);
+    const s = left?.session;
+    // the form of a new record stands on a tab here: it goes on there, as it was left
+    if (!s || s.by !== by || wayOf(key) || (pages.includes(key) && s.state !== "ended")) return [];
+    if (s.state === "written") dropDraft(key);
+    if (!lost(s)) return [];
+    const fate = await endText(qc, key, "leave", {}, true);
+    const ref = loadDraft(key)?.session?.made;
+    if (ref && !pages.includes(key)) dropDraft(key);
+    return fate === "written" && ref && !onScreen(key) ? [{ ref, title: nameOf(left) }] : [];
+  });
   const saved = keysOf(EDIT).map(async (key) => {
     const left = loadDraft(key);
     const s = left?.session;
@@ -49,12 +70,11 @@ async function leftovers(qc: QueryClient, by: string): Promise<{ ref: string; ti
       if (now) settle(key, now);
       return [];
     }
-    const own = s.hand === HAND && s.state === "ended" && !s.silent;
-    if (!own && (lives(s) || !["typing", "ended"].includes(s.state))) return [];
+    if (!lost(s)) return [];
     const fate = await endText(qc, key, "leave", {}, true);
     return fate === "written" && !onScreen(ref) ? [{ ref, title: left.label }] : [];
   });
-  return (await Promise.all(saved)).flat();
+  return (await Promise.all([...fresh, ...saved])).flat();
 }
 
 function sweepAside() {
@@ -90,7 +110,14 @@ export default function Sessions() {
   const known = session.dataUpdatedAt >= auth.since();
   const ready = writes && crystals.isSuccess && !signin && known;
 
-  useEffect(() => openWith((ref) => void navigate(recordPath(ref))), [navigate]);
+  useEffect(
+    () =>
+      openWith((ref) => {
+        const place = ref.startsWith(NEW) ? goOn({ key: ref }) : null;
+        void navigate(place && "search" in place ? { to: "/new", search: place.search } : recordPath(ref));
+      }),
+    [navigate],
+  );
   // its tab is closed, or shows another page
   useEffect(
     () =>

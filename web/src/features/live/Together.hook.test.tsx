@@ -340,7 +340,7 @@ it("a title changed by both: the other's stays, the own one waits for a press (r
   });
   expect(bodies).toHaveLength(0);
   expect(result.current.shared?.aside).toEqual({ label: { ru: "Аннино" } });
-  // «Записать» again waits for nobody's choice and writes the value of the room, never one over it
+  // «Готово» again waits for nobody's choice and writes the value of the room, never one over it
   await act(async () => {
     await expect(result.current.save(own)).resolves.toBe("saved");
   });
@@ -377,7 +377,7 @@ it("a shared text once saved is not kept again as unsaved, and its person stays 
   expect(result.current.showing).toBe(true);
   expect(result.current.shared?.state).toBe("open");
   expect(sent.some((b) => b.type === "room.leave")).toBe(false);
-  // what is typed after it is kept, and written by the next «Записать»
+  // what is typed after it is kept, and written by the next «Готово»
   act(() => result.current.shared?.text.insert(0, "и ещё"));
   await waitFor(() => expect(kept.map((k) => textOf(k.state))).toContain("и ещё"));
   await act(async () => {

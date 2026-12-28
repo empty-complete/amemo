@@ -14,6 +14,7 @@ import * as Y from "yjs";
 import { i18n } from "../../app/i18n";
 import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
+import { onPage } from "../../test/onPage";
 import { renderWithApp } from "../../test/render";
 import { rememberTarget } from "../crystals/choice";
 import { SharedText } from "../live/collab";
@@ -22,8 +23,8 @@ import { RecordPage } from "../record/RecordPage";
 import { draftKey, loadDraft, saveDraft } from "./drafts";
 import { setMentionKind } from "./mentionKind";
 import { emptyDraft } from "./proposal";
-import { type EditorSession, RecordEditor, type RecordEditorProps } from "./RecordEditor";
-import { landing, resetQueue, UNDO_MS } from "./submitQueue";
+import { RecordEditor, type RecordEditorProps } from "./RecordEditor";
+import { flushAll, landing, resetQueue, UNDO_MS, wayOf } from "./submitQueue";
 
 vi.mock("../map/MapCanvas", () => ({ default: () => null }));
 vi.mock("../source/PdfPage", () => ({ default: () => null }));
@@ -38,21 +39,6 @@ afterEach(async () => {
   window.localStorage.clear();
   vi.useRealTimers();
 });
-
-/** What the page of a stored record gives its editor; done — a press on «Готово» at its head. */
-function onPage() {
-  const end: EditorSession["end"] = { current: null };
-  const of = { by: "", crystal: "c", base: null };
-  const session: EditorSession = {
-    of,
-    seen: true,
-    name: "Стройка",
-    end,
-    stays: { current: false },
-    rests: { current: false },
-  };
-  return { session, done: () => act(() => void end.current?.("press")) };
-}
 
 const selected = "CUT-FIXTURE";
 const body = `before ${selected} after ${selected}`;
@@ -70,6 +56,7 @@ async function startCut() {
     <RecordEditor
       initial={{ ...emptyDraft(), body }}
       draftKey="cut-fixture"
+      session={onPage().session}
       onQueued={vi.fn()}
       onCancel={vi.fn()}
     />,
@@ -308,7 +295,13 @@ test("@ in the editor offers people of the mention kind, also beyond the newest 
   setMentionKind("person");
   try {
     await renderWithApp(
-      <RecordEditor initial={emptyDraft()} draftKey="mention" onQueued={vi.fn()} onCancel={vi.fn()} />,
+      <RecordEditor
+        initial={emptyDraft()}
+        draftKey="mention"
+        session={onPage().session}
+        onQueued={vi.fn()}
+        onCancel={vi.fn()}
+      />,
     );
     const textbox = await screen.findByRole("textbox", { name: "Текст записи" });
     const view = EditorView.findFromDOM(textbox);
@@ -353,40 +346,50 @@ const CODE_BODY = [
   "Акцент темы — #7c5cff, вложенный #project/alpha, `#inline` и https://x.io/a#frag",
 ].join("\n");
 
+const KEY = draftKey("edit", N1);
+const FRESH = draftKey("new", "test");
+/** The text is packed, and its time to undo is over. */
+const goes = async (id = N1.slice(4)) => {
+  await waitFor(() => expect(wayOf(id)).toBe("waits"));
+  act(flushAll);
+};
+
 async function codeEditor(sent: { proposals: { payload: { tags?: string[] } }[] }[]) {
   server.use(
     http.post("/api/v1/submit", async ({ request }) => {
       sent.push((await request.clone().json()) as (typeof sent)[number]);
     }),
   );
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  const user = userEvent.setup();
+  const base = { kind: "note", label: "Заметка", body: CODE_BODY, tags: ["старый"] };
+  const { session, done } = onPage(base);
   await renderWithApp(
     <RecordEditor
       initial={{ ...emptyDraft("note"), label: "Заметка", body: CODE_BODY, values: { tags: ["старый"] } }}
       recordId={N1}
-      base={{ kind: "note", label: "Заметка", body: CODE_BODY, tags: ["старый"] }}
-      draftKey="code-body"
+      base={base}
+      draftKey={KEY}
+      session={session}
       onQueued={vi.fn()}
       onCancel={vi.fn()}
     />,
   );
-  return user;
+  return { user, done };
 }
 
 test("saving a record with code, colours and nested tags in the body adds no tags", async () => {
   const sent: { proposals: { payload: { tags?: string[] } }[] }[] = [];
-  const user = await codeEditor(sent);
-  await screen.findByRole("textbox", { name: "Текст записи" });
-  await user.click(screen.getByRole("button", { name: "Записать" }));
-  await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
+  const { user, done } = await codeEditor(sent);
+  await user.type(await screen.findByRole("textbox", { name: "Заголовок" }), " о цвете");
+  done();
+  await goes();
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]?.proposals[0]?.payload.tags).toEqual(["старый"]);
 });
 
 test("only #tags new to the body join, outside code, links and colours; a removed tag stays removed", async () => {
   const sent: { proposals: { payload: { tags?: string[] } }[] }[] = [];
-  const user = await codeEditor(sent);
+  const { user, done } = await codeEditor(sent);
   const textbox = await screen.findByRole("textbox", { name: "Текст записи" });
   const view = EditorView.findFromDOM(textbox);
   if (!view) throw new Error("Missing CodeMirror editor");
@@ -401,8 +404,8 @@ test("only #tags new to the body join, outside code, links and colours; a remove
       userEvent: "input.type",
     }),
   );
-  await user.click(screen.getByRole("button", { name: "Записать" }));
-  await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
+  done();
+  await goes();
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]?.proposals[0]?.payload.tags).toEqual(["новый", "area/sub"]);
 });
@@ -414,62 +417,67 @@ test("a #tag in a restored draft that the stored body lacks joins the tags; a ne
       sent.push((await request.clone().json()) as (typeof sent)[number]);
     }),
   );
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   // the draft restored from localStorage already has #новый in the body, the stored record does not
+  const left = {
+    ...emptyDraft("note"),
+    label: "Заметка",
+    body: "Итог #старый #новый",
+    values: { tags: ["старый"] },
+  };
+  saveDraft(KEY, left);
+  const base = {
+    kind: "note",
+    label: "Заметка",
+    body: { ru: "Итог #старый", en: "Sum #old" },
+    tags: ["старый"],
+  };
+  const stored = onPage(base);
   const { unmount } = await renderWithApp(
     <RecordEditor
-      initial={{
-        ...emptyDraft("note"),
-        label: "Заметка",
-        body: "Итог #старый #новый",
-        values: { tags: ["старый"] },
-      }}
+      initial={left}
       recordId={N1}
-      base={{
-        kind: "note",
-        label: "Заметка",
-        body: { ru: "Итог #старый", en: "Sum #old" },
-        tags: ["старый"],
-      }}
-      draftKey="restored-edit"
+      base={base}
+      draftKey={KEY}
+      session={stored.session}
       onQueued={vi.fn()}
       onCancel={vi.fn()}
     />,
   );
   await screen.findByRole("textbox", { name: "Текст записи" });
-  await user.click(screen.getByRole("button", { name: "Записать" }));
-  await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
+  stored.done();
+  await goes();
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]?.proposals[0]?.payload.tags).toEqual(["старый", "новый"]);
   unmount();
   // a new note restored from its draft: nothing is stored yet, so every #tag of the body is new
+  const { session, done } = onPage();
   await renderWithApp(
     <RecordEditor
       initial={{ ...emptyDraft("note"), label: "Новая", body: "Текст #квартал" }}
-      draftKey="restored-new"
+      draftKey={FRESH}
+      session={session}
       onQueued={vi.fn()}
       onCancel={vi.fn()}
     />,
   );
   await screen.findByRole("textbox", { name: "Текст записи" });
-  await user.click(screen.getByRole("button", { name: "Записать" }));
-  await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
+  done();
+  await goes(FRESH);
   await waitFor(() => expect(sent).toHaveLength(2));
   expect(sent[1]?.proposals[0]?.payload.tags).toEqual(["квартал"]);
 });
 
 test("a new tag in the field and in the body with another case is saved once", async () => {
   const sent: { proposals: { payload: { tags?: string[] } }[] }[] = [];
-  const user = await codeEditor(sent);
+  const { user, done } = await codeEditor(sent);
   const textbox = await screen.findByRole("textbox", { name: "Текст записи" });
   const view = EditorView.findFromDOM(textbox);
   if (!view) throw new Error("Missing CodeMirror editor");
   await user.type(screen.getByRole("combobox", { name: "Теги" }), "квартал{Enter}");
   const end = view.state.doc.length;
   act(() => view.dispatch({ changes: { from: end, insert: "\nИтог #Квартал" }, userEvent: "input.type" }));
-  await user.click(screen.getByRole("button", { name: "Записать" }));
-  await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
+  done();
+  await goes();
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]?.proposals[0]?.payload.tags).toEqual(["старый", "квартал"]);
 });
@@ -497,16 +505,21 @@ test.each([
   ["a draft saved without the picks still opens and links by name", undefined, TWIN_A],
 ])("%s", async (_name, wiki, dst) => {
   const sent = twins();
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  const { session, done } = onPage();
   // a draft as it lies in localStorage: the released version wrote no `wiki`
   const stored = JSON.stringify({ ...emptyDraft("note"), label: "Обход", body: "См. [[Мачта]]", wiki });
   await renderWithApp(
-    <RecordEditor initial={JSON.parse(stored)} draftKey="twins" onQueued={vi.fn()} onCancel={vi.fn()} />,
+    <RecordEditor
+      initial={JSON.parse(stored)}
+      draftKey={FRESH}
+      session={session}
+      onQueued={vi.fn()}
+      onCancel={vi.fn()}
+    />,
   );
   await screen.findByRole("textbox", { name: "Текст записи" });
-  await user.click(screen.getByRole("button", { name: "Записать" }));
-  await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
+  done();
+  await goes(FRESH);
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]?.links?.filter((l) => l.rel === "see_also").map((l) => l.dst)).toEqual([dst]);
 });
@@ -519,6 +532,7 @@ test("picking a [[link]] stores the chosen record in the draft", async () => {
       <RecordEditor
         initial={emptyDraft("note")}
         draftKey="twins-pick"
+        session={onPage().session}
         onQueued={vi.fn()}
         onCancel={vi.fn()}
       />,
@@ -621,6 +635,7 @@ test("«Уже есть» ищет в том кристалле, куда пиш
       <RecordEditor
         initial={{ ...emptyDraft("person"), label: "Иванов Пётр" }}
         draftKey="same-name-crystal"
+        session={onPage().session}
         onQueued={vi.fn()}
         onCancel={vi.fn()}
       />,
@@ -685,7 +700,7 @@ test("a room that has not opened holds nothing up: «Готово» ends the ord
   expect(together.save).not.toHaveBeenCalled();
 });
 
-test("the question of another stands in the foot, not above a long text (spec-27 live-7)", async () => {
+test("the question of another stands over the text, and stays in view (spec-27 live-7)", async () => {
   const answer = vi.fn();
   const together = {
     shared: null,
@@ -708,16 +723,16 @@ test("the question of another stands in the foot, not above a long text (spec-27
     <RecordEditor
       initial={{ ...emptyDraft(), body: "строка\n".repeat(60) }}
       draftKey="question-fixture"
+      session={onPage().session}
       recordId={N1}
       together={together}
       onQueued={vi.fn()}
       onCancel={vi.fn()}
     />,
   );
-  const question = await screen.findByText("Борис, Вера: вместе?");
-  const foot = question.closest(".editor__foot");
-  expect(foot).toHaveClass("editor__foot--stick");
-  await userEvent.setup().click(within(foot as HTMLElement).getByRole("button", { name: "Вместе" }));
+  const question = await screen.findByRole("alert");
+  expect(question).toHaveTextContent("Борис, Вера: вместе?");
+  await userEvent.setup().click(within(question).getByRole("button", { name: "Вместе" }));
   expect(answer).toHaveBeenCalledWith(true);
   expect(screen.getAllByText("Борис, Вера: вместе?")).toHaveLength(1);
 });
@@ -758,6 +773,7 @@ test("beside a shared text the ordinary draft keeps the body of before, and «И
     <RecordEditor
       initial={{ ...emptyDraft(), body: "до общего" }}
       draftKey="shared-draft"
+      session={onPage().session}
       recordId={N1}
       together={together}
       onQueued={vi.fn()}
@@ -784,6 +800,7 @@ function Leaving({ together, way }: { together: Together; way: Way }) {
     <RecordEditor
       initial={{ ...emptyDraft(), body: "до общего" }}
       draftKey="shared-away"
+      session={onPage().session}
       recordId={N1}
       together={on ? together : { ...together, shared: null, showing: false, body: null }}
       onQueued={vi.fn()}
@@ -839,6 +856,7 @@ function Moving({ together, again }: { together: Together; again: Again }) {
     <RecordEditor
       initial={{ ...emptyDraft(), body: "до общего" }}
       draftKey="shared-moved"
+      session={onPage().session}
       recordId={N1}
       together={together}
       onQueued={vi.fn()}
@@ -1104,6 +1122,7 @@ test("what a deviation decided is read under its text", async () => {
       base={{ kind: "deviation", ...words }}
       recordId={N1}
       draftKey="deviation-words"
+      session={onPage().session}
       onQueued={vi.fn()}
       onCancel={vi.fn()}
     />,
@@ -1297,6 +1316,7 @@ test("a property the source does not show stays after it", async () => {
     <RecordEditor
       initial={{ ...emptyDraft(), label: "Мачта", extra }}
       draftKey="source-own"
+      session={onPage().session}
       onQueued={vi.fn()}
       onCancel={vi.fn()}
     />,
@@ -1334,6 +1354,7 @@ test("the title of a card with a bibliographic title cannot be typed in the note
       recordId="atm:0190f0a0-0000-7000-8000-000000000001"
       base={{ kind: "document", label: { ru: "Ветер" }, bib: { type: "document", title: "Ветер" } }}
       draftKey="card-title"
+      session={onPage().session}
       onQueued={vi.fn()}
       onCancel={vi.fn()}
     />,

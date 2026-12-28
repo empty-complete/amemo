@@ -2,7 +2,7 @@
 // value. A value of a revision saved outside the room is seen by everyone in it, also by who came in later; an own
 // value that gave way is seen by its person alone («Моё»). «Выберите: заголовок» — the values as rows, the one that
 // stands now is marked; a press on a row sets it at once, on the marked one it leaves it. Nothing waits for the
-// choice: «Записать» writes what stands in the text now («Сейчас»).
+// choice: «Готово» writes what stands in the text now («Сейчас»).
 import { Button } from "@heroui/react";
 import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -22,7 +22,7 @@ export function Left({ shared, names = {} }: { shared: SharedText; names?: Recor
   const ids = useId();
   const own = Object.keys(shared.aside);
   const mine = own.length;
-  // an own value that has just given way is shown at once: the person sees both before pressing «Записать» again
+  // an own value that has just given way is shown at once: the person sees both before pressing «Готово» again
   const [open, setOpen] = useState(mine > 0);
   useEffect(() => {
     if (mine) setOpen(true);

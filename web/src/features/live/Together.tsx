@@ -795,7 +795,7 @@ export function QuestionBar({ together }: { together: Together }) {
   const { shared, question, answer, unsaved } = together;
   if (!question || (unsaved && !shared) || shared?.ended) return null;
   return (
-    <div className="recsync together" role="alert">
+    <div className="recsync together together__ask" role="alert">
       <span>{t("live.ask", { name: question })}</span>
       <Button size="sm" variant="primary" onPress={() => answer(true)}>
         {t("live.together")}

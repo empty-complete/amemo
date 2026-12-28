@@ -820,13 +820,8 @@
     "body_ph": "Text. [[ links a record, @ {{kind}}, # a tag",
     "body_required": "This kind needs text",
     "no_body": "No text: this record is properties only.",
-    "save": "Save",
     "cancel": "Cancel",
     "source_bad": "The header does not parse: {{error}}",
-    "leave_title": "Leave without saving?",
-    "leave_text": "Your changes are not saved. The draft will be removed.",
-    "leave_stay": "Stay",
-    "leave_drop": "Leave without saving",
     "add_source": "Source",
     "new_title": "New record",
     "add_source_full": "Add a source",
@@ -846,9 +841,6 @@
     "t_mathblock": "Formula block",
     "t_table": "Table",
     "t_hr": "Divider",
-    "k_save": "save",
-    "k_source": "source",
-    "k_leave": "leave",
     "new_where": "Where the new note goes"
   },
   "captureFiles": {
@@ -2908,8 +2900,6 @@
       "about": "Concerns",
       "about_search": "Find a node or a record",
       "label": "Title",
-      "save": "Remember",
-      "cancel": "Cancel",
       "missing": {
         "was": "Say what happened",
         "failed": "Say what is wrong",
@@ -2918,9 +2908,7 @@
         "was_failed": "«Was» did not load. Choose the record again.",
         "was_readonly": "This record's crystal is read-only. Choose another.",
         "here_readonly": "This crystal is read-only. Choose another, or a record for «Was»."
-      },
-      "rejected": "The deviation is not written. Correct the marked fields.",
-      "kind_note": "A deviation has its own form."
+      }
     },
     "kinds": {
       "button": "Record kinds",

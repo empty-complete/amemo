@@ -14,7 +14,7 @@ declare module "@tanstack/history" {
 }
 
 /** The tab of a new record: its title as it is typed. Apart from the editor, which is not drawn anew for it. */
-function TypedName({ of }: { of: string | null }) {
+function TypedName({ of }: { of: string }) {
   const { t } = useTranslation();
   usePageName(useDraft(of).draft?.label?.trim() || t("edit.new_title"), "note");
   return null;
@@ -44,8 +44,7 @@ export const Route = createFileRoute("/new")({
   // его явно (TopBar: кристалл, выбранный только для просмотра, места не меняет). У записи — кристалл той (NewRecord)
   search: { middlewares: [retainSearchParams(["crystal"])] },
   beforeLoad: ({ search, preload }) => {
-    // the form of a deviation keeps its text by what it was begun at
-    if (preload || search.draft || search.kind === "deviation") return;
+    if (preload || search.draft) return;
     const draft = draftFor(search);
     if (draft) throw redirect({ to: "/new", search: { ...search, draft }, state: true, replace: true });
   },
@@ -53,7 +52,7 @@ export const Route = createFileRoute("/new")({
     const s = Route.useSearch();
     return (
       <>
-        <TypedName of={s.kind === "deviation" ? null : draftKeyAt(s)} />
+        <TypedName of={draftKeyAt(s)} />
         <NewRecord
           about={s.about}
           kind={s.kind}
