@@ -306,6 +306,8 @@ test("a repeat Catalyst found names both records, and one press takes the merge 
   const row = within(merge.closest("li") as HTMLElement);
   expect(row.getByText(found)).toBeVisible();
   expect(row.getByText("текст, источники")).toBeVisible();
+  // his own figure, and not the sign of a program nobody knows
+  expect(merge.closest("li")?.querySelector(".need-sign .cr")).not.toBeNull();
   // one name for both stands once
   expect(screen.getByText("Каталист нашёл повтор: «Уход за кабинами»")).toBeVisible();
   await user.click(merge);

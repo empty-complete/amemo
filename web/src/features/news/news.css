@@ -469,10 +469,11 @@ html[data-w="slim"] .news-over:has(+ .rec) {
     display: inline;
   }
   .need-facts > .need-fact:has(.news-cite)::before {
-    content: "";
-  }
-  .need-facts[data-failed] > .need-fact:has(.news-cite)::before {
     content: none;
+  }
+  /* it breaks into lines of its own, and each of them begins at the edge */
+  .need-facts:not([data-failed]) > .need-fact:has(.news-cite) {
+    padding-inline-start: 1rem;
   }
   .news-thing {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 10.5rem;

@@ -392,7 +392,6 @@ export default ({ t, open, openMenu, shot, box, find, json, phone }) => {
       await ask(page, panel, now, `Запиши: ${said}`);
       reply(now, said, {
         offer: offer(81, "said", "Запасной трос смазать до мая", said, {
-          folder: "Области",
           record: `atm:${made(92)}`,
           state: "written",
         }),
@@ -406,7 +405,6 @@ export default ({ t, open, openMenu, shot, box, find, json, phone }) => {
       ].join("\n\n");
       reply(now, "Собрал в одну мысль.", {
         offer: offer(82, "folded", "Иней завышает влажность", text, {
-          folder: "Области",
           links: [{ ref: dew.ref, label: dew.label }],
         }),
       });

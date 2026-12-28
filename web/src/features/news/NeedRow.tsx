@@ -6,7 +6,7 @@ import { api, data } from "../../api/client";
 import { ApiError } from "../../api/errors";
 import { CatalystCrystal } from "../../ui/crystal/CatalystCrystal";
 import { Unfold } from "../../ui/Fold";
-import { isKeeper } from "../../ui/format";
+import { isCatalyst } from "../../ui/format";
 import { Icon, type IconName } from "../../ui/icons";
 import { ProviderMark, providerOfAgent } from "../../ui/ProviderMark";
 import { cloudGrants, cloudSignIns } from "../cloud/api";
@@ -52,7 +52,7 @@ const MARK: Record<string, IconName> = {
 function Sign({ row }: { row: Need }) {
   const who = row.who;
   const agent = who?.agent || (who?.client && `model:${who.client}`);
-  const his = ["login", "paid", "tidy"].includes(row.kind) || (row.kind !== "versions" && isKeeper(agent));
+  const his = ["login", "paid", "tidy"].includes(row.kind) || (row.kind !== "versions" && isCatalyst(agent));
   if (agent && !his && row.kind !== "versions") return <ProviderMark id={providerOfAgent(agent) ?? ""} />;
   return (
     <span className="need-sign" aria-hidden="true">
