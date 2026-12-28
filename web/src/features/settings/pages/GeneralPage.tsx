@@ -2,6 +2,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ApiError } from "../../../api/errors";
 import { q } from "../../../api/queries";
 import { changeLocale, type Locale } from "../../../app/i18n";
 import { inApp } from "../../../app/shell/WindowControls";
@@ -38,10 +39,16 @@ function Rows({ anchor, go }: Pick<PageProps, "anchor" | "go">) {
   const shown = anchor === "version";
   const session = useQuery(q.session());
   const waiting = session.isPending;
-  if (!session.data && session.isError)
+  if (!session.data && session.isError) {
+    const offline = session.error instanceof ApiError && session.error.status === 0;
     return (
-      <RegionState state="error" message={t("autoBackup.unread")} retry={() => void session.refetch()} />
+      <RegionState
+        state="error"
+        message={t(offline ? "region.offline" : "autoBackup.unread")}
+        retry={offline ? undefined : () => void session.refetch()}
+      />
     );
+  }
   return (
     <>
       <Group title={t("settings.g_look")}>

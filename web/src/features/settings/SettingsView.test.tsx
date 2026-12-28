@@ -84,6 +84,19 @@ test("«Профиль» is the person: the name and who is signed in; no langua
   expect(profile.queryByText("Версия")).toBeNull();
 });
 
+test("when the first session gets no answer only the offline strip offers Retry", async () => {
+  server.use(http.get("*/api/v1/session", () => HttpResponse.error()));
+  await renderWithApp(<SettingsView initial="general" />);
+  const page = within(screen.getByRole("region", { name: "Общие" }));
+  await page.findByText("Нет связи с amemo");
+  expect(page.queryByText("Не удалось прочитать")).toBeNull();
+  const retry = page.getByRole("button", { name: "Повторить" });
+  expect(retry.closest("[inert]")).toBeNull();
+  asLocalPerson();
+  await userEvent.click(retry);
+  expect(await page.findByRole("switch", { name: "Автобэкап" })).toBeVisible();
+});
+
 test("General waits for the session and lets the person try again after a refusal", async () => {
   const user = userEvent.setup();
   server.use(http.get("*/api/v1/session", () => HttpResponse.json({}, { status: 500 })));
