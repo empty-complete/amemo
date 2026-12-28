@@ -253,11 +253,23 @@ def test_a_look_that_fails_says_why_and_a_fruitless_one_is_remembered(env, tmp_p
     assert brief(shown(env, tmp_path)["wsl:Debian"]) == ("unchecked", "look", "nothing_found")
 
 
-def test_the_command_line_prints_the_step_of_a_distribution(env, capsys, distros):
+def test_the_command_line_previews_without_starting_wsl(env, capsys, distros, program, tmp_path, monkeypatch):
+    from amemo.cli.commands import setup
+
+    calls = program("wsl.exe")
+    monkeypatch.setattr(setup, "_check_service", lambda *a: None)
+    monkeypatch.setattr(setup, "_check_ocr", lambda *a: None)
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["doctor"], env=env) == 1                               # no database
     assert cli.main(["connect"], env=env) == 0 and "wsl:Debian" in capsys.readouterr().out
     assert cli.main(["connect", "codex@wsl:work", "--dry-run"], env=env) == 0
     assert "codex mcp add amemo -- " in capsys.readouterr().out
+    assert cli.main(["disconnect", "codex@wsl:work", "--dry-run"], env=env) == 0
+    assert capsys.readouterr().out.strip() == "codex mcp remove amemo"
+    for action in (["connect", "all"], ["connect", "codex@wsl:work"], ["disconnect", "codex@wsl:work"]):
+        assert cli.main(action, env={**env, "AMEMO_AS_MODEL": "helper"}) == 2
     assert cli.main(["connect", "codex@wsl:nowhere"], env=env) == 2
+    assert calls() == []
 
 
 WSL_PROGRAM = r"""#!/usr/bin/env node
@@ -306,6 +318,33 @@ def distribution(env, tmp_path, program, distros):
     exe.symlink_to(Path(env["PATH"]) / "amemo")
     env["AMEMO_LAUNCHER"] = str(exe)
     return folder, program("wsl.exe")
+
+
+def test_wsl_cli_runs_only_the_programs_commands_and_waits_for_a_real_call(env, distribution, capsys):
+    _, calls = distribution
+    state = Path(env["AMEMO_STATE"])
+    here = "claude-code@wsl:Debian"
+    assert wsl.look("Debian", env, state).found == ("claude-code", "codex")
+    assert cli.main(["connect", here], env=env) == 0 and "restart" in capsys.readouterr().out
+    assert [a for a in calls() if a != LOOK] == [
+        ["wslpath", env["AMEMO_LAUNCHER"]],
+        ["claude", "mcp", "add", "--transport", "stdio", "--scope", "user", "amemo", "--",
+         "/disks/c/Мои программы/amemo.exe", "mcp", "--agent", "model:claude-code", "--place", "wsl:Debian"]]
+    assert wsl.looked(state)["Debian"]["waiting"] == ["claude-code"]
+    wsl.look("Debian", env, state)
+    assert brief(shown(env, state)[here]) == ("waiting", None, None)
+    assert connections.summary(env, state)["connect_all"] == ["codex@wsl:Debian"]
+    for where in (None, "wsl:work", "wsl:Debian"):
+        assert seen.record(state, "model:claude-code", place=where)
+    assert not connections.connect(here, env, state_dir=state).changed
+    assert shown(env, state)[here]["state"] == "connected"
+    assert cli.main(["disconnect", here], env=env) == 0 and "disconnected" in capsys.readouterr().out
+    assert calls()[-1] == ["claude", "mcp", "remove", "--scope", "user", "amemo"]
+    assert brief(shown(env, state)[here]) == ("not_connected", "connect", None)
+    assert {seen.parts(k)[2] for k in seen.read(state)} == {None, "wsl:work"}
+    assert seen.record(state, "model:cowork", 2, client="claude-code", place="wsl:Debian")
+    assert connections.disconnect(here, env, state).changed
+    assert calls()[-1] == ["claude", "plugin", "uninstall", "amemo@amemo", "--scope", "user"]
 
 
 def test_wsl_replaces_only_the_entry_shown_and_reports_a_partial_change(env, distribution):

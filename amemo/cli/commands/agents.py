@@ -54,12 +54,34 @@ def register(sub, shared) -> None:
     p = add(sub, shared, "connect", "Show the programs on this computer and connect them to amemo.", run_connect)
     p.add_argument("program", metavar="PROGRAM", nargs="?",
                    help="a program to connect (claude-code, claude-desktop, codex, gemini, cursor, vscode, kimi, "
-                        "opencode), a place in WSL (claude-code@wsl:NAME, codex@wsl:NAME: prints the command to run "
-                        "there), or all; without it — the list")
+                        "opencode), a WSL place (claude-code@wsl:NAME, codex@wsl:NAME), or all; omit to list")
     p.add_argument("--check", action="store_true", help="call amemo the way PROGRAM does: initialize and one search")
     p.add_argument("--dry-run", action="store_true", help="preview the changes without applying them")
     p.add_argument("--replace", action="store_true",
-                   help="replace an amemo entry that you wrote yourself (one program, not all); a dated copy is kept")
+                   help="replace your own amemo entry in one program (a dated copy is kept outside WSL)")
+
+    p = add(sub, shared, "disconnect", "Disconnect a program inside WSL.", run_disconnect)
+    p.add_argument("program", metavar="PROGRAM", help="claude-code@wsl:NAME or codex@wsl:NAME")
+    p.add_argument("--dry-run", action="store_true", help="print the command without starting WSL")
+
+
+def _person(ctx) -> None:
+    if not ctx.is_person or ctx.settings.tokens is not None:
+        raise CliError("only the person on this computer can set up WSL connections", exit=USAGE,
+                       code="person_required")
+
+
+def run_disconnect(ctx, args) -> int:
+    from ...agents import connections, wsl
+
+    _person(ctx)
+    inside = wsl.split(args.program)
+    if inside is None or inside[1] not in wsl.names():
+        raise CliError("disconnect takes a WSL place of this computer", exit=USAGE, code="disconnect")
+    result = connections.disconnect(args.program, ctx.env, ctx.settings.state, dry_run=args.dry_run)
+    data = {"results": [result.to_json()], "dry_run": args.dry_run}
+    ctx.emit(data, lambda d: _result_line(d["results"][0], args.dry_run, disconnect=True))
+    return 0 if result.ok else ENV
 
 
 def run_connect(ctx, args) -> int:
@@ -71,6 +93,8 @@ def run_connect(ctx, args) -> int:
         ctx.emit(data, lambda d: "\n".join([*map(_connection_line, d["programs"]), *_wsl_lines(d["families"])]))
         return 0
     inside = wsl.split(args.program)
+    if inside is not None or args.program == "all":
+        _person(ctx)
     if args.program != "all" and args.program not in connections.BY_ID and \
             (inside is None or inside[1] not in wsl.names()):
         raise CliError(f"unknown program {args.program!r}: one of {', '.join(connections.BY_ID)} or all", exit=USAGE,
@@ -79,8 +103,8 @@ def run_connect(ctx, args) -> int:
         raise CliError("--replace takes one program: Connect all never replaces what you wrote", exit=USAGE,
                        code="connect")
     if args.check:
-        if args.program == "all":
-            raise CliError("--check takes one program", exit=USAGE, code="connect")
+        if args.program == "all" or inside is not None:
+            raise CliError("--check takes one local program", exit=USAGE, code="connect")
         result = connections.check(args.program, ctx.env, state)
         ctx.emit(result.to_json(), lambda d: f"{d['program']}: {d['reason']}" + (f" — {d['detail']}" if d["detail"] else ""))
         return 0 if result.ok else ENV
@@ -104,14 +128,19 @@ def _wsl_lines(families: list[dict]) -> list[str]:
     return [f"{p['id']:<15} {p['state']}" + (f"  last call {p['last_seen']}" if p["last_seen"] else "") for p in places]
 
 
-def _result_line(result: dict, dry_run: bool = False) -> str:
+def _result_line(result: dict, dry_run: bool = False, *, disconnect: bool = False) -> str:
     if result["left"] == "decide":
         return f"{result['program']}: needs your decision — {result['error']}"
+    if result["left"] == "command":
+        if dry_run:
+            return result["command"]
+        return f"{result['program']}: {result['error']} — run this in the distribution:\n{result['command']}"
     if not result["ok"]:
         return f"{result['program']}: failed — {result['error']}"
-    if result["left"] in ("command", "link"):
-        step = "run this in the distribution" if result["left"] == "command" else "open this link"
-        return f"{result['program']}: one step left, {step}:\n{result['command']}"
+    if disconnect:
+        return f"{result['program']}: {'disconnected' if result['changed'] else 'already disconnected'}"
+    if result["left"] == "link":
+        return f"{result['program']}: one step left, open this link:\n{result['command']}"
     left = " — restart the program" if result["left"] == "restart" else ""
     if dry_run:
         return f"{result['program']}: {'would connect' if result['changed'] else 'already connected'}{left}"

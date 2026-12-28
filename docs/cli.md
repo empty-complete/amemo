@@ -45,8 +45,9 @@ amemo identity [adopt UID] [--name NAME]  your permanent id and name
 amemo token create|list|revoke            tokens of a shared service
 
 # agents
-amemo connect [PROGRAM|all]               programs on this computer and their connection; PROGRAM@wsl:NAME prints
-                                          the command for a WSL distribution
+amemo connect [PROGRAM|all]               list or connect programs, including known WSL places with all
+amemo connect PROGRAM@wsl:NAME            connect claude-code or codex in WSL (--dry-run prints the command)
+amemo disconnect PROGRAM@wsl:NAME         disconnect it in WSL (--dry-run prints the command)
 amemo install|uninstall AGENT             connect or disconnect one agent
 amemo tasks list|cancel                   tasks for agents
 amemo maintain enable|disable|pause|resume|status|now|configure   Catalyst's background work
@@ -55,7 +56,7 @@ amemo hook EVENT                          hook; an agent starts it
 ```
 
 `amemo COMMAND --help` shows every option of a command. The service, Docker, OCR and semantic search are described in
-[service.md](service.md); `connect`, `install`, `mcp`, `hook` and `maintain` in [agents.md](agents.md).
+[service.md](service.md). See [agents.md](agents.md) for `connect`, `disconnect`, `install`, `mcp`, `hook` and `maintain`.
 
 ## Output
 
