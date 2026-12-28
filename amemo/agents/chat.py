@@ -1527,7 +1527,7 @@ def _respond(conn, *, login, owner, slot, profile, key, question, env, search_pr
                 raise ChatError(409, "stopped", "the person stopped this answer") from exc
     except BaseException as exc:
         if asking is not None:
-            if files and isinstance(exc, ChatError):
+            if isinstance(exc, ChatError):
                 exc.extra["question_thread"] = asking.thread
             activity.end(login, slot, asking, getattr(exc, "code", None) or "client_error")
         raise

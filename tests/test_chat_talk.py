@@ -243,9 +243,10 @@ def test_a_question_is_kept_from_its_start(connected, pg):  # noqa: F811
 
 def test_a_question_without_an_answer_stays_and_is_asked_again(connected, pg):  # noqa: F811
     activity, key, seen = chat.Activity(), str(uuid.uuid4()), []
-    with pytest.raises(chat.ChatError):
+    with pytest.raises(chat.ChatError) as failed:
         talk(pg, chat.ChatError(503, "auth_required", "sign in"), "Где насосы?", key=key, activity=activity)
     [chat_] = chat.threads(pg, "ann", "linker")["threads"]
+    assert failed.value.extra["question_thread"] == chat_["id"]     # the page learns where its first question stands
     [kept] = opened(pg, chat_["id"], activity=activity)["unanswered"]
     assert (kept["id"], kept["question"]) == (key, "Где насосы?")
     assert (kept["state"], kept["reason"], kept["stage"]) == ("failed", "auth_required", None)

@@ -10484,7 +10484,7 @@ export interface components {
             file_id?: string;
             /**
              * Format: uuid
-             * @description The chat that kept the failed question with attachments.
+             * @description The chat that keeps the question that got no answer
              */
             question_thread?: string;
             /** @description у check_rejected — все замечания отчёта */
