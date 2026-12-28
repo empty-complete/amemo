@@ -1,20 +1,30 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
-import ru from "./i18n/ru.json";
-import { Top } from "./top/Held";
+import { DeleteHeld } from "./Care";
+import "./i18n/load";
 
-test("«Указать папку» says how many it found and asks for a narrower folder when the search stopped", async () => {
+test("the question names the files and never asks to delete a cited one", async () => {
+  const calls: unknown[] = [];
   server.use(
-    http.get("/api/v1/documents/held", () => HttpResponse.json({ count: 2, size: 2048 })),
-    http.post("/api/v1/documents/find", () => HttpResponse.json({ bound: 0, cut: true })),
+    http.delete("*/api/v1/documents/held/:digest", ({ params }) => {
+      calls.push(params.digest);
+      return HttpResponse.json({ deleted: 1, left: 1 });
+    }),
   );
-  await renderWithApp(<Top noCard={0} />);
-  await userEvent.click(await screen.findByRole("button", { name: ru.docs.held.do.pick }));
-  await userEvent.type(screen.getByLabelText(ru.docs.path), "/home/me");
-  const [, send] = screen.getAllByRole("button", { name: ru.docs.held.do.pick });
-  await userEvent.click(send as HTMLElement);
-  expect(await screen.findByText(`Найдено 0 из 2 · ${ru.docs.held.narrower}`)).toBeInTheDocument();
+  const files = [
+    { name: "one.pdf", digest: "one", size: 42, cited: 0 },
+    { name: "two.pdf", digest: "two", size: 23, cited: 14 },
+  ];
+  const close = vi.fn();
+  const user = userEvent.setup();
+  await renderWithApp(<DeleteHeld line={{ code: "no_place", count: 2, files }} close={close} />);
+  expect(screen.getByText("one.pdf")).toBeInTheDocument();
+  expect(screen.getByText("two.pdf")).toBeInTheDocument();
+  expect(screen.getByText("1 файл останется: на него ссылаются записи.")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Удалить" }));
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect(calls).toEqual(["one"]);
 });

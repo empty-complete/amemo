@@ -1,0 +1,63 @@
+import { screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import { server } from "../../mocks/node";
+import { renderWithApp } from "../../test/render";
+import DocumentQuestions from "./DocumentQuestions";
+
+const a = "0193b7c2-5e1a-7d40-9f2e-000000000001";
+const b = "0193b7c2-5e1a-7d40-9f2e-000000000002";
+const item = { id: a, ref: `atm:${a}`, kind_or_class: "document", label: "Расчёт" };
+
+test("the card with more records stays by default and the title receives focus after a choice", async () => {
+  const user = userEvent.setup();
+  const answers: unknown[] = [];
+  server.use(
+    http.get("*/api/v1/review/queue", () =>
+      HttpResponse.json({ items: [{ ...item, kind_or_class: "note" }, item] }),
+    ),
+    http.get("*/api/v1/review/items/:id", () =>
+      HttpResponse.json({ item, pair: { other: { ref: `atm:${b}` } } }),
+    ),
+    http.get("*/api/v1/documents/:id", ({ params }) =>
+      HttpResponse.json({
+        label: params.id === a ? "A" : "B",
+        records: params.id === a ? 1 : 7,
+        files: [],
+        bib: {},
+      }),
+    ),
+    http.get("*/api/v1/merges/preview", () => HttpResponse.json({ conflicts: [] })),
+    http.post("*/api/v1/merges", async ({ request }) => {
+      answers.push(await request.json());
+      return HttpResponse.json({ id: b });
+    }),
+  );
+  await renderWithApp(<DocumentQuestions kind="duplicates" close={() => {}} />);
+  const radios = await screen.findAllByRole("radio");
+  expect(radios[1]).toBeChecked();
+  if (!radios[0]) throw new Error("Missing first card");
+  await user.click(radios[0]);
+  expect(radios[0]).toBeChecked();
+  await user.click(screen.getByRole("button", { name: "Объединить" }));
+  expect(await screen.findByText("Повторов больше нет")).toBeInTheDocument();
+  expect(screen.getByText("Повторы")).toHaveFocus();
+  expect(answers).toEqual([{ survivor: item.ref, retired: `atm:${b}`, choices: {}, review_item: item.id }]);
+});
+
+test("the changed text is shown alongside the record and the current file page", async () => {
+  server.use(
+    http.get("*/api/v1/review/queue", () => HttpResponse.json({ items: [item] })),
+    http.get("*/api/v1/review/items/:id", () =>
+      HttpResponse.json({
+        item,
+        record: { ref: item.ref, payload: { sources: [{ object: b, quote: "1/13" }] } },
+        changed_quotes: [{ object: b, quote: "1/13", anchor: "1/15", version: 3, page: 5 }],
+      }),
+    ),
+  );
+  await renderWithApp(<DocumentQuestions kind="changed" close={() => {}} />);
+  expect(await screen.findByText(/1\/13.*1\/15/)).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: /5/ }).getAttribute("href")).toContain("#page=5");
+  expect(screen.getByRole("button", { name: "Исправить по файлу" })).toBeEnabled();
+});

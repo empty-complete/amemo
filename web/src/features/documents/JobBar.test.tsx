@@ -1,9 +1,10 @@
 // documents-pages-3: a finished look up of a set stays in the bar with its answers until «Принять» or «Убрать».
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { UndoToasts } from "../write/UndoToast";
 import { JobBar } from "./JobBar";
 
 const JOB = "0193b7c2-5e1a-7d40-9f2e-0000000000b2";
@@ -32,6 +33,26 @@ test("a finished look up of a set opens its answers from the bar and goes away b
   expect(await screen.findByRole("button", { name: /Спрошено 300 из 300/ })).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Убрать" }));
   expect(asked).toContainEqual({ job: JOB, close: true });
+});
+
+test("a small folder can finish before the first poll and still offer undo", async () => {
+  const item = { ...job("done", 2), kind: "folder" };
+  const undo = vi.fn();
+  server.use(
+    http.get("/api/v1/documents/jobs", () => HttpResponse.json({ items: [item] })),
+    http.post(`/api/v1/documents/jobs/${JOB}/undo`, () => {
+      undo();
+      return HttpResponse.json(item);
+    }),
+  );
+  await renderWithApp(
+    <>
+      <JobBar folder={JOB} />
+      <UndoToasts />
+    </>,
+  );
+  await userEvent.click(await screen.findByRole("button", { name: "Отменить" }));
+  await waitFor(() => expect(undo).toHaveBeenCalledOnce());
 });
 
 test("a finished look up of one card is not in the bar", async () => {

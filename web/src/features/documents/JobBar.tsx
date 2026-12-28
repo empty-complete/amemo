@@ -10,10 +10,11 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import { Icon } from "../../ui/icons";
+import { jobUndo } from "./jobUndo";
 import { Lookup } from "./Lookup";
 import "./i18n/load";
 
-export function JobBar() {
+export function JobBar({ folder }: { folder?: string }) {
   const { t, i18n } = useTranslation();
   const client = useQueryClient();
   const [opened, setOpened] = useState<string | null>(null);
@@ -23,6 +24,18 @@ export function JobBar() {
     refetchInterval: (query) => (query.state.data?.items.some((j) => j.state === "running") ? 1000 : false),
   });
   const items = jobs.data?.items ?? [];
+  const folders = useRef(new Set<string>());
+  useEffect(() => {
+    if (folder) folders.current.add(folder);
+  }, [folder]);
+  useEffect(() => {
+    for (const job of jobs.data?.items ?? []) {
+      if (job.kind !== "folder") continue;
+      if (job.state === "running") folders.current.add(job.id);
+      if (job.state === "done" && folders.current.delete(job.id) && job.done)
+        jobUndo(job.id, t("docs.page.added", { count: job.done }), t, client);
+    }
+  }, [jobs.data, client, t]);
   const running = items.filter((j) => j.state === "running").length;
   const before = useRef(running);
   const updated = jobs.dataUpdatedAt;
@@ -70,7 +83,15 @@ export function JobBar() {
               {t("docs.lookup.asked", { done: n(j.done + j.failed), total: n(j.total ?? 0) })}
             </Button>
           ) : (
-            <span>{t("docs.jobs.read", { done: n(j.done + j.failed), total: n(j.total ?? 0) })}</span>
+            <span>
+              {j.kind === "folder" && (
+                <>
+                  {j.folder ? t("docs.jobs.folder", { name: j.folder }) : t("docs.jobs.adding")}
+                  <progress value={j.total ? j.done + j.failed : undefined} max={j.total || undefined} />
+                </>
+              )}
+              {t("docs.jobs.read", { done: n(j.done + j.failed), total: n(j.total ?? 0) })}
+            </span>
           )}
           {j.kind === "lookup" && j.state !== "running" ? (
             <Button size="sm" variant="ghost" isPending={away.isPending} onPress={() => away.mutate(j.id)}>
@@ -80,7 +101,7 @@ export function JobBar() {
           ) : j.state === "running" ? (
             <Button size="sm" variant="ghost" onPress={() => act.mutate({ id: j.id, to: "stop" })}>
               <Icon name="pause" />
-              {t("docs.jobs.do.stop")}
+              {t("docs.care.stop")}
             </Button>
           ) : (
             <Button size="sm" variant="secondary" onPress={() => act.mutate({ id: j.id, to: "continue" })}>

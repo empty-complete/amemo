@@ -1,75 +1,71 @@
-// «Отозванные» (lit-28; spec 5.6, point 9): one line says where the list comes from and one button «Проверить». The
-// Retraction Watch list is downloaded on that press and compared on this computer: no DOI leaves it. The answer
-// names how many works are retracted and the source of the list. When the list does not come, the line «40 DOI уйдут в
-// Crossref.» and the same «Проверить» send the DOIs there (the fallback of spec chapter 17, question 6).
+// Retry the public list locally. A failed download never turns a retry into an upload of identifiers.
 import { Button } from "@heroui/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
-import { ApiError } from "../../api/errors";
 import { Icon } from "../../ui/icons";
 import { Window, WindowFoot } from "../../ui/Window";
+import { recordPath } from "../record/ref";
+import { useDocument } from "./card/query";
 import "./i18n/load";
-import "./lookup.css";
+
+function Retracted({ id }: { id: string }) {
+  const card = useDocument(id, true);
+  return (
+    <Link {...recordPath(`atm:${id}`)} className="docs-line">
+      {card.data?.label ?? "…"}
+      <Icon name="chev" />
+    </Link>
+  );
+}
 
 export function Retractions({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   const client = useQueryClient();
+  const request = useRef<AbortController | null>(null);
   const check = useMutation({
-    mutationFn: async (via?: "crossref") =>
-      data(await api.POST("/documents/retractions/check", { body: via ? { via } : {} })),
-    onSuccess: () => {
+    mutationFn: async () => {
+      request.current = new AbortController();
+      const { signal } = request.current;
+      return data(await api.POST("/documents/retractions/check", { body: {}, signal }));
+    },
+    onSettled: () => {
       void client.invalidateQueries({ queryKey: ["documents"] });
       void client.invalidateQueries({ queryKey: ["document-card"] });
     },
   });
   const done = check.data;
-  const err = check.error;
-  // the list did not come: the fallback sends the DOIs to Crossref, only on its own press
-  const fallback =
-    err instanceof ApiError && check.variables !== "crossref" && typeof err.extra.dois === "number"
-      ? err.extra.dois
-      : 0;
+  const count = done?.retracted.length ?? 0;
+  const close = () => {
+    request.current?.abort();
+    onClose();
+  };
   return (
-    <Window
-      title={t("docs.retract.do.open")}
-      isDismissable={!check.isPending}
-      onOpenChange={(open) => !open && onClose()}
-    >
+    <Window title={t("docs.retract.title")} onOpenChange={(open) => !open && close()}>
       {done ? (
         <>
-          <p className="lookup__line" role="status">
-            {t("docs.retract.found", { count: done.retracted.length })}
+          <p role="status">
+            {count ? t("docs.retract.found", { count, total: done.checked }) : t("docs.retract.none")}
           </p>
-          <p className="lookup__line lookup__miss">
-            {t("docs.retract.source", { source: done.source.replace(/^https:\/\//, "") })}
-          </p>
+          {!count && <p className="muted">{t("docs.retract.compared", { count: done.checked })}</p>}
+          {done.retracted.map((id) => <Retracted key={id} id={id} />)}
         </>
+      ) : check.error ? (
+        <p role="alert">{t("docs.page.offline")}</p>
       ) : (
-        <p className="lookup__line">{t("docs.retract.list")}</p>
+        <p role="status">{t(check.isPending ? "docs.retract.wait" : "docs.retract.list")}</p>
       )}
-      {err && (
-        <p className="lookup__error" role="alert">
-          {err instanceof ApiError && err.code === "lookup_busy"
-            ? t("docs.lookup.busy")
-            : t("docs.lookup.offline")}
-        </p>
-      )}
-      {!done && fallback > 0 && (
-        <p className="lookup__line">{t("docs.retract.selected", { count: fallback })}</p>
-      )}
-      {!done && (
-        <WindowFoot>
-          <Button
-            size="sm"
-            isPending={check.isPending}
-            onPress={() => check.mutate(fallback > 0 ? "crossref" : undefined)}
-          >
-            <Icon name="download" />
-            {t("docs.retract.do.check")}
+      <WindowFoot>
+        {done || check.isPending ? (
+          <Button size="sm" onPress={close}>{t(done ? "docs.page.done" : "docs.page.cancel")}</Button>
+        ) : (
+          <Button size="sm" onPress={() => check.mutate()}>
+            {t(check.error ? "docs.page.retry" : "docs.retract.do.check")}
           </Button>
-        </WindowFoot>
-      )}
+        )}
+      </WindowFoot>
     </Window>
   );
 }

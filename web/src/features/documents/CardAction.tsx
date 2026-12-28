@@ -1,0 +1,113 @@
+// The list has one confirmation for both sources. These two planning calls stay on the computer.
+import { Button } from "@heroui/react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { api, data } from "../../api/client";
+import { errorText } from "../../api/errors";
+import type { components } from "../../api/schema";
+import { RegionState } from "../../ui/RegionState";
+import { Window, WindowFoot } from "../../ui/Window";
+import { remark } from "../write/submitQueue";
+import { Lookup, recipientLine } from "./Lookup";
+
+type Props = {
+  cards: string[];
+  action: "send" | "fill";
+  close: () => void;
+  done: () => void;
+};
+
+export function CardAction({ cards, action, close, done }: Props) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const [job, setJob] = useState<string>();
+  const send = action === "send";
+  const count = cards.length;
+  const limit = 40;
+  const tooMany = !send && count > limit;
+  const plan = useQuery({
+    queryKey: ["card-action", cards],
+    queryFn: async () => {
+      const lookup = data(await api.POST("/documents/lookup", { body: { cards } }));
+      const fill = data(await api.POST("/documents/fill", { body: { cards } }));
+      const { recipients } = lookup as components["schemas"]["LookupPlan"];
+      return { recipients, files: (fill as { files: number }).files };
+    },
+    enabled: !send && !tooMany,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
+  const files = plan.data?.files ?? 0;
+  const recipients = plan.data?.recipients ?? [];
+  const submit = useMutation({
+    mutationFn: async () => {
+      if (send) {
+        const body = { library: "user", files: "none" as const, records: cards };
+        const result = data(await api.POST("/zotero/send", { body }));
+        return result.not_sent ? t("zotero.send.not_sent", { count: result.not_sent }) : t("docs.page.sent");
+      }
+      if (files) data(await api.POST("/documents/fill", { body: { cards, ask: true } }));
+      if (recipients.length) {
+        const response = data(await api.POST("/documents/lookup", { body: { cards, search: true } }));
+        if (cards.length === 1) {
+          const answer = response as components["schemas"]["LookupResults"];
+          client.setQueryData(["lookup", answer.job.id], answer);
+          setJob(answer.job.id);
+          return;
+        }
+      }
+      return t("docs.page.filling", { count });
+    },
+    onSettled: () => {
+      for (const key of ["doc-jobs", "document-card", "card-proposals", "documents", "record"])
+        void client.invalidateQueries({ queryKey: [key] });
+    },
+    onSuccess: (text) => {
+      if (!text) return;
+      remark(text);
+      close();
+      done();
+    },
+  });
+  if (job)
+    return (
+      <Lookup
+        cards={cards}
+        job={job}
+        onClose={() => {
+          close();
+          done();
+        }}
+      />
+    );
+  const error = plan.error ?? submit.error;
+  const empty = plan.isSuccess && !files && !recipients.length;
+  return (
+    <Window
+      title={t(send ? "docs.page.ask_send" : "docs.page.ask_fill", { count })}
+      isDismissable={!submit.isPending}
+      onOpenChange={(open) => !open && close()}
+    >
+      {tooMany && <p>{t("docs.at_most", { most: limit })}</p>}
+      {!send && !tooMany && plan.isPending && <RegionState state="loading" />}
+      {files > 0 && <p>{t("docs.page.pages", { count: files })}</p>}
+      {recipients.map((r) => <p key={r.to}>{recipientLine(t, r, false)}</p>)}
+      {empty && <p>{t("docs.lookup.nothing")}</p>}
+      {error && <p role="alert">{errorText(error, t("region.offline"))}</p>}
+      <WindowFoot>
+        <Button size="sm" variant="outline" isDisabled={submit.isPending} onPress={close}>
+          {t("docs.page.cancel")}
+        </Button>
+        <Button
+          size="sm"
+          isDisabled={!send && (!plan.isSuccess || empty)}
+          isPending={submit.isPending}
+          onPress={() => submit.mutate()}
+        >
+          {t(send ? "docs.page.do_send" : "docs.page.do_fill")}
+        </Button>
+      </WindowFoot>
+    </Window>
+  );
+}

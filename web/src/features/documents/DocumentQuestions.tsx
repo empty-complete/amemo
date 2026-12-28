@@ -1,0 +1,306 @@
+// The queue contains other kinds of duplicates too. Only pairs of document cards belong here.
+import { Button } from "@heroui/react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { api, data } from "../../api/client";
+import { errorText } from "../../api/errors";
+import { attachmentUrl, q } from "../../api/queries";
+import {
+  markDistinct,
+  mergeRecords,
+  refreshAfterMerge,
+  undoMerge,
+  withdrawDistinct,
+} from "../../api/queries/duplicates";
+import type { components } from "../../api/schema";
+import { More } from "../../ui/More";
+import { RegionState } from "../../ui/RegionState";
+import { Window, WindowFoot } from "../../ui/Window";
+import { recordPath } from "../record/ref";
+import { enqueue, failed, remark, say } from "../write/submitQueue";
+import { useSubmit } from "../write/useSubmit";
+import { names, nameText, yearOf } from "./card/bib";
+import { type DocumentCard, useDocument } from "./card/query";
+import { askRowsAgain } from "./useDocuments";
+
+type Kind = "duplicates" | "changed";
+type Item = components["schemas"]["ReviewItem"];
+type View = components["schemas"]["ReviewItemView"];
+
+async function queue(kind: Kind) {
+  const items: Item[] = [];
+  let cursor: string | undefined;
+  do {
+    const reason = kind === "duplicates" ? "duplicate" : "source_changed";
+    const page = data(
+      await api.GET("/review/queue", { params: { query: { state: "open", who: "all", reason, cursor } } }),
+    );
+    for (const item of page.items)
+      if (kind === "changed" || item.kind_or_class === "document" || item.kind_or_class === "edition")
+        items.push(item);
+    cursor = page.next_cursor ?? undefined;
+  } while (cursor);
+  return items;
+}
+
+export default function DocumentQuestions({ kind, close }: { kind: Kind; close: () => void }) {
+  const { t } = useTranslation();
+  const list = useQuery({ queryKey: ["document-questions", kind], queryFn: () => queue(kind), gcTime: 0 });
+  const title = useRef<HTMLSpanElement>(null);
+  const [answered, setAnswered] = useState<string[]>([]);
+  const rows = list.data?.filter((item) => !answered.includes(item.id));
+  const pair = kind === "duplicates";
+  const current = rows?.[0];
+  const finished = pair && rows?.length === 0;
+  const heading = finished ? "done" : pair ? "title" : "changed";
+  const focus = pair && current?.id;
+  useEffect(() => {
+    if (focus || finished) title.current?.focus();
+  }, [focus, finished]);
+  return (
+    <Window
+      title={<span ref={title} tabIndex={-1}>{t(`docs.pair.${heading}`)}</span>}
+      className={finished ? "modal" : "modal docs-questions"}
+      onOpenChange={(open) => !open && close()}
+    >
+      {list.isPending && <RegionState state="loading" />}
+      {list.error && <p role="alert">{errorText(list.error, t("region.offline"))}</p>}
+      {finished && <p>{t("docs.pair.empty")}</p>}
+      {pair && current && (
+        <Pair
+          key={current.id}
+          item={current}
+          index={answered.length + 1}
+          total={answered.length + (rows?.length ?? 0)}
+          next={() => setAnswered((old) => [...old, current.id])}
+        />
+      )}
+      {!pair && rows?.map((row) => (
+        <Changed
+          key={row.id}
+          item={row}
+          setDone={(done) =>
+            setAnswered((old) => (done ? [...old, row.id] : old.filter((id) => id !== row.id)))
+          }
+        />
+      ))}
+      {(!pair || finished) && (
+        <WindowFoot>
+          <Button size="sm" onPress={close}>{t("docs.page.done")}</Button>
+        </WindowFoot>
+      )}
+    </Window>
+  );
+}
+
+function Pair({ item, index, total, next }: { item: Item; index: number; total: number; next: () => void }) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const [keep, setKeep] = useState<string>();
+  const view = useQuery(q.reviewItem(item.id));
+  const a = item.ref;
+  const b = view.data?.pair?.other.ref ?? "";
+  const first = useDocument(a, true);
+  const second = useDocument(b, !!b);
+  const both = !!first.data?.files.length && !!second.data?.files.length;
+  const survivor = keep ?? ((first.data?.records ?? 0) >= (second.data?.records ?? 0) ? a : b);
+  const retired = survivor === a ? b : a;
+  const answer = useMutation({
+    mutationFn: async (merge: boolean) => {
+      if (!merge) {
+        const { id } = await markDistinct({ a, b, review_item: item.id });
+        return { text: t("docs.pair.different"), undo: id ? () => withdrawDistinct(id) : null };
+      }
+      const preview = data(await api.GET("/merges/preview", { params: { query: { survivor, retired } } }));
+      const choices: Record<string, "survivor"> = {};
+      for (const c of preview.conflicts ?? []) choices[c.field] = "survivor";
+      const result = await mergeRecords({ survivor, retired, choices, review_item: item.id });
+      return { text: t(both ? "docs.pair.kept" : "docs.pair.merged"), undo: () => undoMerge(result.id) };
+    },
+    onSuccess: ({ text, undo }) => {
+      if (undo)
+        say(item.id, text, t("write.undo"), async () => {
+          try {
+            await undo();
+            refreshAfterMerge(client);
+          } catch (e) {
+            failed(errorText(e, t("region.offline")));
+          }
+        });
+      else remark(text);
+      next();
+      for (const key of ["documents", "document-card", "record", "review-items", "needs"])
+        void client.invalidateQueries({ queryKey: [key] });
+    },
+  });
+  const error = view.error ?? first.error ?? second.error;
+  if (error || (view.data && !b)) return <p role="alert">{errorText(error, t("region.offline"))}</p>;
+  if (!first.data || !second.data) return <RegionState state="loading" />;
+  const values = (card: DocumentCard) => [
+    card.label,
+    names(card.bib.author).map(nameText).join(", "),
+    yearOf(card.bib),
+    card.files.map((file) => file.name).join(", "),
+    String(card.records),
+  ];
+  const left = values(first.data);
+  const right = values(second.data);
+  return (
+    <>
+      <p className="muted">
+        {t("docs.care.progress", { done: index, total })}
+        {both && ` · ${t("docs.pair.both")}`}
+      </p>
+      <table className="docs-compare">
+        <thead>
+          <tr>
+            <th />
+            {[a, b].map((ref) => (
+              <th key={ref} scope="col">
+                <label>
+                  <input
+                    type="radio"
+                    name={item.id}
+                    checked={survivor === ref}
+                    disabled={answer.isPending}
+                    onChange={() => setKeep(ref)}
+                  />
+                  {t(survivor === ref ? "docs.pair.stays" : "docs.pair.joins")}
+                </label>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {["name", "authors", "year", "file", "records"].map((key, i) => (
+            <tr key={key} data-diff={left[i] !== right[i] || undefined}>
+              <th scope="row">{t(`docs.pair.${key}`)}</th>
+              <td>{left[i] || "—"}</td>
+              <td>{right[i] || "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {answer.error && <p role="alert">{errorText(answer.error, t("region.offline"))}</p>}
+      <WindowFoot>
+        <Button
+          size="sm"
+          variant="outline"
+          isDisabled={answer.isPending}
+          onPress={() => answer.mutate(false)}
+        >
+          {t("docs.pair.distinct")}
+        </Button>
+        <Button size="sm" isDisabled={answer.isPending} onPress={() => answer.mutate(true)}>
+          {t("docs.pair.merge")}
+        </Button>
+      </WindowFoot>
+    </>
+  );
+}
+
+function Changed({ item, setDone }: { item: Item; setDone: (done: boolean) => void }) {
+  const query = useQuery(q.reviewItem(item.id));
+  const { t } = useTranslation();
+  if (query.error) return <p role="alert">{errorText(query.error, t("region.offline"))}</p>;
+  if (!query.data) return <RegionState state="loading" />;
+  return <Quotes view={query.data} setDone={setDone} />;
+}
+
+function Quotes({ view, setDone }: { view: View; setDone: (done: boolean) => void }) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const submit = useSubmit();
+  const { item, record, changed_quotes: quotes = [] } = view;
+  const payload = record.payload as Record<string, unknown> & { sources?: Record<string, unknown>[] };
+  const sources = payload.sources ?? [];
+  const replacement = (s: Record<string, unknown>) =>
+    quotes.find((q) => q.quote === s.quote && q.object === String(s.object).replace(/^obj:/, ""));
+  const correct = () => {
+    const next = sources.map((s) => {
+      const match = replacement(s);
+      if (!match?.anchor) return s;
+      const selectors = match.page ? [{ type: "page", value: String(match.page) }] : s.selectors;
+      return { ...s, quote: match.anchor, object_version: match.version, digest: match.digest, selectors };
+    });
+    const text = t("docs.pair.corrected");
+    setDone(true);
+    submit(
+      {
+        proposals: [
+          {
+            target: record.target,
+            record_id: record.ref.slice(4),
+            base_revision: record.revision,
+            payload: { ...payload, sources: next },
+          },
+        ],
+      },
+      {
+        label: text,
+        what: text,
+        toast: text,
+        kind: "",
+        about: [],
+        onUndo: () => setDone(false),
+        onDone: () => void askRowsAgain(client),
+        onIssues: (_, why) => {
+          setDone(false);
+          failed(why);
+        },
+      },
+    );
+  };
+  const resolve = (keep: boolean) => {
+    const text = t(keep ? "docs.pair.left" : "docs.pair.removed");
+    setDone(true);
+    enqueue({
+      label: text,
+      what: text,
+      toast: text,
+      button: t("docs.page.back"),
+      kind: "",
+      about: [],
+      body: { proposals: [], links: [] },
+      run: async (keepalive) => {
+        data(
+          await api.POST("/review/items/{id}/resolve", {
+            params: { path: { id: item.id } },
+            body: { outcome: keep ? "confirmed" : "refuted" },
+            keepalive,
+          }),
+        );
+        await askRowsAgain(client);
+      },
+      onUndo: () => setDone(false),
+      onIssues: () => setDone(false),
+    });
+  };
+  if (!quotes.length) return null;
+  return (
+    <div className="docs-question">
+      <strong>{item.source?.object_name}</strong>
+      <Link {...recordPath(record.ref)}>{item.label}</Link>
+      {quotes.map((q) => (
+        <span key={q.object + q.quote}>
+          {t("docs.pair.was", { quote: q.quote })}
+          {q.anchor && t("docs.pair.now", { quote: q.anchor })}
+          {q.page && (
+            <a href={`${attachmentUrl(q.object, q.version)}#page=${q.page}`} target="_blank" rel="noreferrer">
+              {t("docs.pair.page", { page: q.page })}
+            </a>
+          )}
+        </span>
+      ))}
+      <div>
+        <Button size="sm" variant="outline" onPress={() => resolve(true)}>{t("docs.pair.leave")}</Button>
+        {sources.some((s) => replacement(s)?.anchor) && (
+          <Button size="sm" onPress={correct}>{t("docs.pair.correct")}</Button>
+        )}
+        <More deeds={[{ id: "remove", label: t("docs.pair.remove"), run: () => resolve(false) }]} />
+      </div>
+    </div>
+  );
+}
