@@ -56,6 +56,8 @@
     "no_text": "The text stayed with its author",
     "changed": "What changed",
     "changes_one": "{{count}} change",
+    "changes_few": "{{count}} changes",
+    "changes_many": "{{count}} changes",
     "changes_other": "{{count}} changes",
     "change_at": "{{n}} of {{total}}",
     "next_change": "Next change",
