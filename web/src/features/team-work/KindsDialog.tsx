@@ -9,6 +9,7 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { setKinds, toggledKinds, tw } from "../../api/queries/teamWork";
+import { Leaving } from "../../ui/Leaving";
 import { pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { Window, WindowFoot } from "../../ui/Window";
@@ -146,36 +147,38 @@ export function KindsDialog({
           </ul>
         )}
       </Window>
-      {asking && (
-        <Window
-          title={t("teamwork.kinds.confirm_title", {
-            kind: rows.find((r) => r.code === asking)?.label ?? asking,
-          })}
-          role="alertdialog"
-          describedBy="tw-kinds-ask"
-          onOpenChange={(open) => !open && setAsking(null)}
-        >
-          <p id="tw-kinds-ask">{t("teamwork.kinds.confirm_text")}</p>
-          {asking === "note" && <p>{t("teamwork.kinds.note_needed")}</p>}
-          <WindowFoot>
-            <Button size="sm" variant="ghost" onPress={() => setAsking(null)}>
-              {t("teamwork.kinds.cancel")}
-            </Button>
-            <Button
-              size="sm"
-              variant="danger"
-              isPending={busy}
-              onPress={() => {
-                const code = asking;
-                setAsking(null);
-                void save(code, false);
-              }}
-            >
-              {t("teamwork.kinds.confirm_yes")}
-            </Button>
-          </WindowFoot>
-        </Window>
-      )}
+      <Leaving>
+        {asking && (
+          <Window
+            title={t("teamwork.kinds.confirm_title", {
+              kind: rows.find((r) => r.code === asking)?.label ?? asking,
+            })}
+            role="alertdialog"
+            describedBy="tw-kinds-ask"
+            onOpenChange={(open) => !open && setAsking(null)}
+          >
+            <p id="tw-kinds-ask">{t("teamwork.kinds.confirm_text")}</p>
+            {asking === "note" && <p>{t("teamwork.kinds.note_needed")}</p>}
+            <WindowFoot>
+              <Button size="sm" variant="ghost" onPress={() => setAsking(null)}>
+                {t("teamwork.kinds.cancel")}
+              </Button>
+              <Button
+                size="sm"
+                variant="danger"
+                isPending={busy}
+                onPress={() => {
+                  const code = asking;
+                  setAsking(null);
+                  void save(code, false);
+                }}
+              >
+                {t("teamwork.kinds.confirm_yes")}
+              </Button>
+            </WindowFoot>
+          </Window>
+        )}
+      </Leaving>
     </>
   );
 }

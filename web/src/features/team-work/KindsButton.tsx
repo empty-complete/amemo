@@ -2,6 +2,7 @@
 import { lazy, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { IconButton } from "../../ui/IconButton";
+import { Leaving } from "../../ui/Leaving";
 import type { Crystal } from "../crystals/choice";
 
 const KindsDialog = lazy(() => import("./KindsDialog"));
@@ -16,15 +17,17 @@ export function KindsButton({ crystal, person }: { crystal: Crystal; person: boo
   return (
     <>
       <IconButton icon="tag" label={t("teamwork.kinds.title")} onPress={() => setOpen(true)} />
-      {open && (
-        <Suspense fallback={null}>
-          <KindsDialog
-            crystal={crystal}
-            editable={mayEditKinds(crystal, person)}
-            onClose={() => setOpen(false)}
-          />
-        </Suspense>
-      )}
+      <Leaving>
+        {open && (
+          <Suspense fallback={null}>
+            <KindsDialog
+              crystal={crystal}
+              editable={mayEditKinds(crystal, person)}
+              onClose={() => setOpen(false)}
+            />
+          </Suspense>
+        )}
+      </Leaving>
     </>
   );
 }

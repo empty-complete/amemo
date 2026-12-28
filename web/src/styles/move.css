@@ -231,8 +231,8 @@
   inset-inline: auto 0;
 }
 
-/* ---- ticks (ui/Check.tsx, ui/Radios.tsx, ui/RowGrid.tsx): the box goes in under the press, the tick opens in it. Only
-   by the hand of a person: what the page opens with, and a hundred rows chosen at once, are just there. ---- */
+/* ---- ticks (ui/Check.tsx, ui/Radios.tsx, ui/RowGrid.tsx): the box goes in under the press, the tick opens in it.
+   Only by the hand of a person: what the page opens with, and a hundred rows chosen at once, are just there. ---- */
 .uicheck__box {
   transition:
     background-color var(--dur-micro) var(--ease),

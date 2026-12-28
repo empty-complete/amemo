@@ -17,6 +17,7 @@ import { shownId } from "../../features/settings/identity/api";
 import { DoorCode, EnterKey, SaveKey } from "../../features/settings/identity/lazy";
 import { useProfileName } from "../../features/settings/profile";
 import { InfoTip } from "../../ui/InfoTip";
+import { Leaving } from "../../ui/Leaving";
 import { Window } from "../../ui/Window";
 import "./i18n/load";
 import "../../features/write/write.css";
@@ -178,27 +179,30 @@ export function CardStep({ onDone }: { onDone: () => void }) {
         </form>
         <Suspense fallback={null}>
           <DoorCode />
-          {open === "enter" && (
-            <EnterKey
-              link
-              personal={me.data?.personal ?? 0}
-              hasKey={false}
-              onClose={() => setOpen(null)}
-              onDone={() => void entered()}
-            />
-          )}
-          {open === "save" && (
-            <SaveKey
-              shown={shownId(signed?.id)}
-              locked={false}
-              onClose={() => setOpen(null)}
-              onSaved={(now) => {
-                setOpen(null);
-                if (now) setSaved(true);
-                void qc.invalidateQueries({ queryKey: identity.queryKey });
-              }}
-            />
-          )}
+          <Leaving>
+            {open === "enter" ? (
+              <EnterKey
+                link
+                personal={me.data?.personal ?? 0}
+                hasKey={false}
+                onClose={() => setOpen(null)}
+                onDone={() => void entered()}
+              />
+            ) : (
+              open === "save" && (
+                <SaveKey
+                  shown={shownId(signed?.id)}
+                  locked={false}
+                  onClose={() => setOpen(null)}
+                  onSaved={(now) => {
+                    setOpen(null);
+                    if (now) setSaved(true);
+                    void qc.invalidateQueries({ queryKey: identity.queryKey });
+                  }}
+                />
+              )
+            )}
+          </Leaving>
         </Suspense>
       </Dialog>
     </Window>
