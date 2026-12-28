@@ -16,6 +16,7 @@ export function InfoTip({
   label,
   align = "start",
   place = "below",
+  inside,
   id: given,
 }: {
   children: ReactNode;
@@ -25,6 +26,9 @@ export function InfoTip({
   /** which edge of the bubble lines up with the button */
   align?: "start" | "end";
   place?: "above" | "below";
+  /** The mark stands inside of a button or a link (a row of a list): it is no button of its own and answers a mouse
+   * and a finger only. The row says the words to a reader itself. */
+  inside?: boolean;
   /** id of the text, for aria-describedby elsewhere (the capture field) */
   id?: string;
 }) {
@@ -37,6 +41,7 @@ export function InfoTip({
   const root = useRef<HTMLSpanElement>(null);
   const open = hover || pinned || focus;
   const bubble = useRef<HTMLSpanElement>(null);
+  const icon = <Icon name={TONE_ICON[tone]} size={15} />;
   // the bubble stays until it has faded out
   const leaving = useExitAnimation(bubble, open);
   // keep the bubble inside the window and inside the nearest clipping box (a scrolling dialog), with a margin:
@@ -82,8 +87,15 @@ export function InfoTip({
     const away = (e: PointerEvent) => {
       if (!root.current?.contains(e.target as Node)) setPinned(false);
     };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPinned(false);
+    };
     document.addEventListener("pointerdown", away);
-    return () => document.removeEventListener("pointerdown", away);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("keydown", esc);
+    };
   }, [pinned]);
   return (
     <span
@@ -93,33 +105,51 @@ export function InfoTip({
       data-align={align}
       data-place={place}
       data-tone={tone}
+      aria-hidden={inside || undefined}
       onPointerEnter={(e) => e.pointerType === "mouse" && setHover(true)}
       onPointerLeave={(e) => e.pointerType === "mouse" && setHover(false)}
     >
-      <button
-        type="button"
-        className="infotip__btn"
-        aria-label={label ?? t("ui.info")}
-        aria-describedby={id}
-        aria-expanded={open}
-        onClick={() => setPinned((v) => !v)}
-        onFocus={(e) => setFocus(e.currentTarget.matches(":focus-visible"))}
-        onBlur={() => {
-          setFocus(false);
-          setPinned(false);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Escape" && open) {
-            e.stopPropagation();
+      {inside ? (
+        // biome-ignore lint/a11y/noStaticElementInteractions: a button inside of a button is not allowed
+        // biome-ignore lint/a11y/useKeyWithClickEvents: the row around it has the words for the keyboard
+        <span
+          className="infotip__btn"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            // the row is not opened
             e.preventDefault();
-            setPinned(false);
+            e.stopPropagation();
+            setPinned((v) => !v);
+          }}
+        >
+          {icon}
+        </span>
+      ) : (
+        <button
+          type="button"
+          className="infotip__btn"
+          aria-label={label ?? t("ui.info")}
+          aria-describedby={id}
+          aria-expanded={open}
+          onClick={() => setPinned((v) => !v)}
+          onFocus={(e) => setFocus(e.currentTarget.matches(":focus-visible"))}
+          onBlur={() => {
             setFocus(false);
-            setHover(false);
-          }
-        }}
-      >
-        <Icon name={TONE_ICON[tone]} size={15} />
-      </button>
+            setPinned(false);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && open) {
+              e.stopPropagation();
+              e.preventDefault();
+              setPinned(false);
+              setFocus(false);
+              setHover(false);
+            }
+          }}
+        >
+          {icon}
+        </button>
+      )}
       <span ref={bubble} id={id} role="tooltip" className="infotip__text" data-exiting={leaving || undefined}>
         {children}
       </span>

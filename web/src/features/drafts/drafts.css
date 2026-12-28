@@ -1,8 +1,11 @@
-/* A reason stays legible beside the title, or below it on a phone. */
+/* The state and its mark stand beside the title, or below it on a phone; the words of the mark may leave the row. */
 .drafts .rowgrid__need {
+  overflow: visible;
   color: var(--muted);
-  white-space: normal;
-  overflow-wrap: anywhere;
+}
+/* the keyboard stands on the row: it shows what the mouse finds under the mark */
+.drafts .rowgrid__open:focus-visible .infotip__text {
+  display: block;
 }
 .drafts__failed {
   color: var(--warning);

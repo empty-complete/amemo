@@ -5164,6 +5164,12 @@ const scenes = {
     if (await reason.evaluate((el) => el.scrollWidth > el.clientWidth + 1))
       throw new Error("the draft reason is cut off");
     await shot(page, "39-drafts-list", { rows: await rows.count() });
+    const why = failed.locator(".infotip__btn");
+    await why.click();
+    await failed.locator(".infotip__text").waitFor();
+    await shot(page, "39-drafts-why");
+    await why.click();
+    await page.mouse.move(2, 2);
     const bar = page.locator(".drafts .choicebar");
     const row = failed.locator(".rowgrid__open");
     if (phone) {

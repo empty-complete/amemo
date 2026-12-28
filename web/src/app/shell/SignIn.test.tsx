@@ -37,7 +37,7 @@ function open() {
     </QueryClientProvider>,
   );
   act(() => auth.require());
-  return screen.getByRole("region", { name: "Черновики в этом браузере" });
+  return screen.getByRole("region", { name: "Черновики на этом устройстве" });
 }
 
 test("the text of a draft: title as a heading, summary, body; a stored value that is not a draft stays as is", () => {
