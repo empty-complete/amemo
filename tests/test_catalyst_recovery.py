@@ -20,7 +20,14 @@ def test_restart_fences_out_prior_worker_and_uncertain_submission(pg, paid, sent
     reg = registry(choice)
     resources.configure(pg, "base/person:ann", reg, {"cost": 2, "tokens": 1, "calls": 1})
     job = jobs.create(pg, reg, "base/person:ann", {**BODY, "intent": "measure"})["id"]
+    if paid:
+        pg.execute("UPDATE catalyst_job SET switch='paid',consent=jsonb_build_object("
+                   "'keys',jsonb_build_array(jsonb_build_array('account','codex-api')),'cost',1,'left',1,"
+                   "'since',clock_timestamp()) WHERE id=%s", (job,))
     old = jobs.claim(pg, reg, "base/person:ann", job, lambda: True)
+    if paid:
+        row = jobs._row(pg, "base/person:ann", job)
+        assert jobs._balance(pg, row)["consent"]["left"] == 0
     assert jobs.claim(pg, reg, "base/person:ann", job, lambda: True) is None
     pg.execute("UPDATE catalyst_step SET lease_until=now(),uncertain=%s,dispatched=%s WHERE attempt_id=%s",
                (sent, sent, old["attempt"]))
@@ -28,6 +35,8 @@ def test_restart_fences_out_prior_worker_and_uncertain_submission(pg, paid, sent
     assert jobs.inspect(pg, reg, "base/person:ann", job)["state"] == ("waiting_user" if sent else "queued")
     with pg.transaction(), pytest.raises(jobs.Refused, match="attempt_expired"):
         jobs.fenced(pg, reg, old, lambda: True)
+    if paid and not sent:
+        assert jobs._balance(pg, row)["consent"]["left"] == 1
     assert bool(jobs.claim(pg, reg, "base/person:ann", job, lambda: True)) is (not sent)
 
 
@@ -181,6 +190,11 @@ def test_changed_input_plans_again_instead_of_pausing(pg, dsn):
     assert jobs.claim(pg, reg, owner, other, lambda: True) is None
     assert pg.execute("SELECT state,version,retry_at>now() FROM catalyst_job WHERE id=%s", (other,)).fetchone() == (
         "paused", version, True)
+    with pg.transaction(force_rollback=True):
+        jobs.action(pg, reg, owner, other, {"action_key": "again", "action": "resume", "expected_version": version})
+        assert pg.execute("SELECT state,held,replans FROM catalyst_job WHERE id=%s", (other,)).fetchone() == (
+            "queued", None, 0)
+        assert jobs.claim(pg, reg, owner, other, lambda: True)["row"]["snapshot"]["inputs"] == seen
     # a held job ends at its deadline like a waiting one
     pg.execute("UPDATE catalyst_job SET deadline=now()-interval '1 day',retry_at=now() WHERE id=%s", (other,))
     assert jobs.claim(pg, reg, owner, other, lambda: True) is None

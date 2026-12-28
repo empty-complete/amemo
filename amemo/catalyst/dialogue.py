@@ -216,6 +216,31 @@ def badge(conn, registry, owner, login):
     return {"count": count}
 
 
+def saved(conn, row):
+    """The latest visible write of each finding. Read the record again, including after a revert or a return."""
+    if row["state"] not in ("completed", "partial"):
+        return {}
+    if not conn.execute("SELECT 1 FROM catalyst_text_proposal WHERE job=%s AND receipt IS NOT NULL LIMIT 1",
+                        (row["id"],)).fetchone():
+        return {}
+    principal = row["owner"].partition("/")[2]
+    with scope.operation(conn, principal, epoch=row["snapshot"]["epoch"]):
+        rows = conn.execute(
+            "SELECT DISTINCT ON (p.plan->'finding') p.plan->'finding',p.id,p.fingerprint,p.plan->>'mode',"
+            "a.id,c.name,coalesce(p.receipt->>'changeset',r.changeset_id::text),a.status,b.reason "
+            "FROM catalyst_text_proposal p JOIN atom a ON a.id=(p.receipt->>'atom')::uuid "
+            "JOIN crystal c ON c.id=a.crystal AND c.retired_at IS NULL "
+            "JOIN atom_current h ON h.atom_id=a.id JOIN changeset b ON b.id=h.changeset_id "
+            "LEFT JOIN atom_revision r ON r.id=(p.receipt->>'revision')::uuid AND r.atom_id=a.id "
+            "WHERE p.job=%s AND p.receipt IS NOT NULL AND " + visibility.sql("a") +
+            " ORDER BY p.plan->'finding',p.id DESC", (row["id"],)).fetchall()
+    writes = [{"finding": index, "id": str(key), "fingerprint": fp, "mode": mode, "atom": str(atom), "name": name,
+               **({"changeset": batch} if batch else {}),
+               "gone": status in ("deprecated", "rejected") if mode == "create" else reason == f"revert of {batch}"}
+              for index, key, fp, mode, atom, name, batch, status, reason in rows]
+    return {"writes": writes} if writes else {}
+
+
 def _finding(state, index):
     reviewer = next((s for s in state["steps"] if s["role"] == "reviewer" and s["state"] == "completed"), None)
     if not reviewer or type(index) is not int or not 0 <= index < len(reviewer["result"]["findings"]):
@@ -223,7 +248,7 @@ def _finding(state, index):
     finding = reviewer["result"]["findings"][index]
     if finding["unverified"] or not (finding["evidence"] or finding.get("citations")):
         raise Refused("insufficient_evidence")
-    return finding, reviewer
+    return {k: v for k, v in finding.items() if k != "confirmed"}, reviewer
 
 
 def _current(conn, cited):
@@ -366,6 +391,24 @@ def propose(conn, registry, owner, login, job, body):
                 **({"kinds": kinds, "record_kind": body.get("kind", "note")} if len(kinds) > 1 else {})}
 
 
+def _return_record(conn, principal, receipt, original, store):
+    """Return the exact write, through the server for a cloud batch. Never replace a later edit."""
+    from .. import identity, needs, way_back
+
+    batch = UUID(receipt["changeset"]) if receipt.get("changeset") else original
+    person = api._reader(conn, principal) or identity.ensure(conn, principal)
+    try:
+        done = way_back.undo(needs.Call(conn, person, principal, store=store), batch)["undone"]
+    except needs.NeedError as exc:
+        if exc.code != "not_found":
+            raise Refused("selection_changed", 409) from exc
+        # Older local receipts and a return after the undo journal expired.
+        done = api.records_back(conn, ["atm:" + receipt["atom"]], agent=principal, store=store)["done"]
+    if not done or not conn.execute("SELECT 1 FROM atom WHERE id=%s AND status NOT IN ('deprecated','rejected')",
+                                    (receipt["atom"],)).fetchone():
+        raise Refused("selection_changed", 409)
+
+
 def confirm(conn, registry, owner, login, job, body, store, docs):
     if set(body) != {"id", "fingerprint", "confirm"} or body["confirm"] is not True:
         raise Refused("confirmation_required")
@@ -403,6 +446,9 @@ def confirm(conn, registry, owner, login, job, body, store, docs):
         if not receipt and jobs.digest([str(job), row["version"], row["snapshot"], plan]) != body["fingerprint"]:
             raise Refused("proposal_changed", 409)
         target = UUID(plan["destination"])
+        allowed = rights.writable()
+        if allowed is not None and target not in allowed:
+            raise Refused("destination_unavailable", 403)
         destination_scope = scope.Selection(crystals=frozenset({target}))
         with scope.operation(conn, principal, selection=destination_scope, epoch=row["snapshot"]["epoch"], service=True):
             if target not in visibility.current():
@@ -412,9 +458,17 @@ def confirm(conn, registry, owner, login, job, body, store, docs):
         write_scope = scope.Selection(crystals=frozenset({target, *map(UUID, row["context"]["scope"]["crystals"])}))
         if receipt:
             with scope.operation(conn, principal, selection=write_scope, epoch=row["snapshot"]["epoch"]):
-                if not conn.execute("SELECT 1 FROM atom a WHERE a.id=%s AND " + visibility.sql("a"),
-                                    (receipt["atom"],)).fetchone():
+                current = conn.execute(
+                    "SELECT a.status,a.crystal,h.id,h.changeset_id FROM atom a JOIN atom_current h ON h.atom_id=a.id "
+                    "WHERE a.id=%s AND " + visibility.sql("a"), (receipt["atom"],)).fetchone()
+                if not current:
                     raise Refused("source_unavailable", 403)
+                if plan["mode"] == "create" and current[0] in ("deprecated", "rejected"):
+                    if current[1] != target or str(current[2]) != receipt["revision"]:
+                        raise Refused("selection_changed", 409)
+                    _cloud(conn, target)           # a reader or a revoked member cannot return a cloud record
+                    with rights.pressed(conn, [target]):
+                        _return_record(conn, principal, receipt, current[3], store)
                 return receipt
         # Serialize normal record writers with the source recheck. A cloud record is written by its server, which looks
         # at the revision itself: a lock here would only stand in the way of the exchange
@@ -478,6 +532,7 @@ def confirm(conn, registry, owner, login, job, body, store, docs):
             written = result["records"][0]
             if not plan["human"] and cloud is None:         # a cloud crystal knows it as the person's
                 credits.from_step(conn, written["revision_id"], role=author.role, evidence=author.evidence, effort=author.effort)
-            receipt = {"atom": str(written["record_id"]), "revision": str(written["revision_id"])}
+            receipt = {"atom": str(written["record_id"]), "revision": str(written["revision_id"]),
+                       "changeset": result["changeset_id"]}
             conn.execute("UPDATE catalyst_text_proposal SET receipt=%s WHERE id=%s", (Jsonb(receipt), body["id"]))
             return receipt

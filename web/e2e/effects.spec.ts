@@ -86,17 +86,27 @@ test("dictation, saving and Catalyst work, with the effects or their static form
 
   // dictation: the card turns into the scene (the spectrum is 2D; voice-ring needs WebGL2, else a plain ring)
   const card = page.locator(".thought-composer");
+  await field.fill("Утром");
   const before = await card.boundingBox();
   await page.getByRole("button", { name: "Сказать" }).click();
   await expect(card).toHaveAttribute("data-scene", "");
   await expect(page.locator(".fx-scene__canvas")).toBeVisible();
   await expect(page.locator(".fx-scene__ring canvas")).toHaveCount(webgl ? 1 : 0);
   await expect(page.locator(".fx-voice")).toHaveAttribute("data-state", "speaking");
-  // the text so far appears under the ring while the person speaks
-  await expect(page.locator(".fx-scene__text")).toHaveText("Проверить мачту", { timeout: 8000 });
+  const words = card.locator(".fx-scene__text");
+  await expect(words).toHaveText("Утром Проверить мачту", { timeout: 8000 });
+  await expect(field).toHaveValue("Утром");
+  await expect(card.locator(".fx-meter")).toBeVisible();
+  const line = await words.boundingBox();
+  const mic = await card.locator(".dictation__mic").boundingBox();
+  const send = await card.locator(".field-row__send").boundingBox();
+  if (!line || !mic || !send || !before) throw new Error("no dictation field");
+  expect(line.y + line.height).toBeLessThan(mic.y);
+  expect(line.width).toBeGreaterThan(before.width - 48);
+  expect(mic.x - before.x).toBeCloseTo(before.x + before.width - send.x - send.width, 0);
   expect(await card.boundingBox()).toEqual(before);
   await page.getByRole("button", { name: "Закончить" }).click();
-  await expect(field).toHaveValue(/Проверить мачту/);
+  await expect(field).toHaveValue("Утром Проверить мачту");
   await expect(page.locator(".fx-scene")).toHaveCount(0);
   await expect(card).not.toHaveAttribute("data-scene");
 

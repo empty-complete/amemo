@@ -11,6 +11,7 @@ import { Icon } from "../../ui/icons";
 import { MovingRows, RowsMove } from "../../ui/motion/RowsMove";
 import { Swap } from "../../ui/motion/Swap";
 import { type MenuRow, StepMenu } from "../../ui/StepMenu";
+import { sentence } from "../kinds/shown";
 import { Batch, Skipped } from "../news/Batch";
 import { Back, Failed, Loading, More, Word } from "../news/parts";
 import { type Restored, useVisit, type Visit } from "../news/state";
@@ -74,7 +75,7 @@ export function what(e: ChangeEvent, t: TFunction, lang: string) {
   }
   const fields = e.changes?.map((c) => c.path.split("/")[1]).filter(Boolean) ?? [];
   const names = fields.map((f) => t(`news.${f}`, { defaultValue: t("news.edited") }));
-  return [...new Set(names)].join(", ") || t("news.edited");
+  return sentence([...new Set(names)].join(", "), lang) || t("news.edited");
 }
 
 function RecordLink({ event, skip }: { event: ChangeEvent; skip?: string }) {

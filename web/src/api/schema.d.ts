@@ -9363,16 +9363,20 @@ export interface components {
             id: string;
             step: string;
             /**
-             * @description Why the connections without payment per use cannot run now; independent_review — independent review leaves only a paid key for the check (there is nothing to wait for); key_changed — the keys or prices differ from those an earlier answer named, or no sign-in is left to wait for: the job asks again before it spends, and «wait» is refused for this question (invalid_transition)
+             * @description Why the connections without payment per use cannot run now; independent_review — independent review leaves only a paid key for the check (there is nothing to wait for); key_changed — the keys or prices differ from those an earlier answer named, or no sign-in is left to wait for: the job asks again before it spends, and «wait» is refused for this question (invalid_transition). amount_spent means the approved sum cannot cover the next turn
              * @enum {string}
              */
-            switch: "provider_refused" | "provider_limit" | "provider_timeout" | "provider_failed" | "runs_limit" | "independent_review" | "key_changed";
+            switch: "provider_refused" | "provider_limit" | "provider_timeout" | "provider_failed" | "runs_limit" | "independent_review" | "key_changed" | "amount_spent";
             /** @description The paid connections the remaining steps may use, in the owner's order (empty while a temporary failure is retried) */
             clients: ("claude-api" | "codex-api")[];
+            /** @description Programs whose own sign-in was refused */
+            signin_clients?: string[];
             /** @description The highest price of one remaining step on those connections, in US cents (null when unknown) */
             cost: number | null;
+            /** @description The upper bound for all remaining steps in US cents, if known */
+            total_cost?: number | null;
             /**
-             * @description subscription — the owner chose to wait; retry — a temporary failure is tried again by itself
+             * @description subscription — automatic at a limit or chosen by the owner; retry — a temporary failure is tried again by itself
              * @enum {string}
              */
             waiting?: "subscription" | "retry";
@@ -9384,6 +9388,21 @@ export interface components {
         CatalystJob: {
             /** Format: uuid */
             report?: string;
+            /** @description The latest visible save of each finding, including a reverted save */
+            writes?: {
+                finding: number;
+                /** Format: uuid */
+                id: string;
+                fingerprint: string;
+                /** @enum {string} */
+                mode: "create" | "edit";
+                /** Format: uuid */
+                atom: string;
+                name: string;
+                /** Format: uuid */
+                changeset?: string;
+                gone: boolean;
+            }[];
             /** Format: uuid */
             id: string;
             intent?: string;
@@ -9430,6 +9449,7 @@ export interface components {
                     tokens: number | null;
                     calls: number | null;
                 };
+                /** @description Answer findings carry a boolean confirmed flag for checked evidence and an accepted status */
                 result: {
                     [key: string]: unknown;
                 } | null;
@@ -11796,6 +11816,7 @@ export interface components {
                 text: string | null;
                 clients: string[];
                 cost: number | null;
+                total_cost?: number | null;
             };
             /** @description Goes by itself after a good copy: POST /autobackup/run */
             backup?: {
@@ -18201,6 +18222,8 @@ export interface operations {
                         atom: string;
                         /** Format: uuid */
                         revision: string;
+                        /** Format: uuid */
+                        changeset?: string;
                     };
                 };
             };

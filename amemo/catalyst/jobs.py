@@ -15,6 +15,7 @@ from ..agents import accounts, chat, chat_files
 from ..ids import uuid7
 from ..maintenance import attest
 from . import adapters, orchestrator, resources, spending
+from . import evidence as findings
 from .team import runtime as team_runtime
 from .dispatch import Connection, Envelope, Outcome, Refused, permitted
 
@@ -33,6 +34,7 @@ PURPOSES = {**dict.fromkeys(WAITED, "answer"), "research": "research", "deep_rev
 # Days a job may take; one day unless named here. A deep revision of an ordinary crystal runs for days on the
 # subscription's daily runs (plan 04 T3): it gets a month.
 DEADLINE_DAYS = {"deep_revision": 30}
+LIMITS = ("provider_limit", "runs_limit")
 RESUME = "The previous run was interrupted. Resume from the last verified checkpoint. Do not repeat completed actions."
 
 
@@ -258,11 +260,12 @@ def replan(conn, registry, row, policy):
     if switch is None and (asked or _signins(old) - _signins(snap)):
         switch = "ask"      # the next paid turn asks first, with today's keys and prices
     retry, consent = row["retry_at"], None
-    if state == "waiting_budget" and proposal and proposal.get("waiting"):
+    if (state == "waiting_budget" and proposal and proposal.get("waiting")
+            and (proposal.get("waiting") != "subscription" or _signins(snap))):
         # a wait goes on at its own time, and the count of waits grows only after a real refused try; the key it
         # offers is named again at once, with today's keys and prices, so «continue» covers what the page names
         question = _question(registry, row, snap, plan, set(kept), policy, proposal["step"], proposal)
-        consent = {"keys": question.pop("keys"), "cost": question.get("cost")}
+        consent = {"keys": question.pop("keys"), "cost": question["cost"], "left": question["total_cost"]}
         proposal = {**proposal, **question}
     elif state in ("waiting_user", "waiting_budget") or (state == "paused" and row["held"]):
         state, proposal, retry = "queued", None, None
@@ -416,7 +419,9 @@ def inspect(conn, registry, owner, job):
                                    else "input_changed")
             return {**receipt(row), **about(row), "held": held,
                     "steps": [] if edited else _steps(conn, row), "proposal": None}
-        return {**receipt(row), **about(row), "steps": _steps(conn, row), "proposal": row["proposal"]}
+        from . import dialogue
+        return {**receipt(row), **about(row), **dialogue.saved(conn, row),
+                "steps": _steps(conn, row), "proposal": row["proposal"]}
 
 
 def _steps(conn, row):
@@ -430,7 +435,8 @@ def _steps(conn, row):
         LEFT JOIN catalyst_usage b ON b.attempt_id=s.attempt_id AND b.billing_event='settled'
         WHERE s.job=%s AND s.step=ANY(%s) ORDER BY s.step,s.attempt""", (job, list(row["plan"]))).fetchall()
     return [
-        {"step": name, "attempt_id": str(attempt_id), "attempt": n, "role": role, "state": state, "result": value, "reason": reason,
+        {"step": name, "attempt_id": str(attempt_id), "attempt": n, "role": role, "state": state,
+         "result": findings.answer(value), "reason": reason,
          "label": row["snapshot"].get("team", {}).get("labels", {}).get(role, role),
          "connection": {"id": account, "client": client, "model": model, "effort": effort},
          "observed_model": observed, "usage": {"cost": cost, "tokens": tokens, "calls": calls}}
@@ -470,7 +476,7 @@ def change(conn, job, state, proposal=None):
     # question while the job holds a «continue» asks about other keys or prices, so that answer no longer holds.
     keys = None
     if proposal and "keys" in proposal:
-        keys = {"keys": proposal["keys"], "cost": proposal.get("cost")}
+        keys = {"keys": proposal["keys"], "cost": proposal.get("cost"), "left": proposal.get("total_cost")}
         proposal = {k: v for k, v in proposal.items() if k != "keys"}
     conn.execute("UPDATE catalyst_job SET state=%s,version=version+1,proposal=%s,"
                  "retry_at=CASE WHEN %s THEN now()+interval '1 minute' END,"
@@ -481,6 +487,18 @@ def change(conn, job, state, proposal=None):
                  (state, Jsonb(proposal) if proposal else None, state == "waiting_budget",
                   Jsonb(keys) if keys else None, state, Jsonb(keys) if keys else None,
                   Jsonb(keys) if keys else None, state, job))
+
+
+def signed_in(conn, owner, clients):
+    """A fresh check of the program's own login wakes only its outstanding refusals for this owner."""
+    if clients:
+        conn.execute(
+            "UPDATE catalyst_job j SET retry_at=now() WHERE j.owner=%s "
+            "AND j.state IN ('waiting_budget','waiting_user') "
+            "AND j.proposal->>'switch'='provider_refused' AND EXISTS ("
+            "SELECT FROM catalyst_step s JOIN catalyst_usage u ON u.attempt_id=s.attempt_id "
+            "WHERE s.job=j.id AND s.reason='provider_refused' AND u.billing_event='reserved' AND u.client=ANY(%s) "
+            "AND (j.free_after IS NULL OR u.recorded_at>=j.free_after))", (owner, clients))
 
 
 def action(conn, registry, owner, job, body):
@@ -496,7 +514,13 @@ def action(conn, registry, owner, job, body):
         row = _row(conn, owner, job, True)
         # the version and state the page knows: a re-plan here must not refuse the resume
         seen, before = row["version"], row["state"]
+        resume = before in ("paused", "waiting_budget") or (
+            before == "waiting_user" and (row["proposal"] or {}).get("switch") == "provider_refused")
         if op == "resume":
+            # A fresh decision by the person allows another round of automatic re-plans.
+            if resume and seen == body["expected_version"] and row["replans"]:
+                conn.execute("UPDATE catalyst_job SET replans=0 WHERE id=%s", (job,))
+                row = {**row, "replans": 0}
             row = replan(conn, registry, row, resources.settings(conn, owner))
         # a stop needs no check: it works in every state, also when the inputs or connections changed
         if op != "cancel" and (row["intent"] != "deep_revision" or op != "pause"):
@@ -522,21 +546,28 @@ def action(conn, registry, owner, job, body):
             conn.execute("UPDATE catalyst_step SET status='interrupted' WHERE job=%s AND status='running'", (job,))
             conn.execute("UPDATE catalyst_job SET held=NULL WHERE id=%s", (job,))   # the person's own pause
             change(conn, job, next_state)
-        elif op == "resume" and before in ("paused", "waiting_budget"):
+        elif op == "resume" and resume:
             # a resume tries the subscription again at once; a refusal then costs nothing and uses no attempt
             conn.execute("UPDATE catalyst_job SET free_after=now(), reset_at=NULL, held=NULL WHERE id=%s", (job,))
             change(conn, job, "queued")
         elif op in ("confirm", "wait") and proposal.get("switch") and (
-                state == "waiting_user" or (state == "waiting_budget" and op == "confirm" and proposal.get("clients"))):
+                state == "waiting_user" or (state == "waiting_budget" and proposal.get("clients") and
+                                            (op == "confirm" or (proposal.get("waiting") == "subscription"
+                                                                 and row["switch"] != "paid")))):
             # One answer per job, valid while the job lives (budgets are checked on every step anyway).
             if proposal["id"] != body.get("proposal_id"):
                 raise Refused("proposal_expired", 409)
             if (op == "confirm" and not proposal.get("clients")) or (
-                    op == "wait" and proposal["switch"] in ("independent_review", "key_changed")):
+                    op == "wait" and proposal["switch"] in ("independent_review", "key_changed", "amount_spent")):
                 raise Refused("invalid_transition", 409)     # nothing to wait for when only a key can check
             conn.execute("UPDATE catalyst_job SET switch=%s WHERE id=%s", ("paid" if op == "confirm" else "wait", job))
             if op == "confirm":
+                conn.execute("UPDATE catalyst_job SET consent=consent||jsonb_build_object('since',clock_timestamp()) "
+                             "WHERE id=%s", (job,))
                 change(conn, job, "queued")
+            elif state == "waiting_budget":
+                # «Wait» in News acknowledges the existing wait without pushing the retry back.
+                conn.execute("UPDATE catalyst_job SET version=version+1 WHERE id=%s", (job,))
             else:
                 _wait(conn, row, proposal)
         else:
@@ -554,13 +585,14 @@ SOON = 3                    # minutes before a temporary failure is tried again 
 
 def _wait(conn, row, proposal):
     """Wait for the subscription: the next try at the reset time the client named, otherwise after 15, 30, then
-    every 60 minutes; never past the job's deadline. Nothing is used up while it waits. A reset later than the
-    deadline is said as such (late): the job will not wait that long, only the key or a stop can finish it."""
+    every 60 minutes. A subscription or run limit leaves the full execution window after the next try."""
     retry, deadline, known = conn.execute(
         "SELECT CASE WHEN reset_at > now() THEN reset_at ELSE now() + make_interval(mins => %s) END, deadline, "
         "reset_at > now() IS TRUE FROM catalyst_job WHERE id=%s",
         (WAITS[min(row["waits"], len(WAITS) - 1)], row["id"])).fetchone()
     now, late = datetime.now(timezone.utc), False
+    if proposal["switch"] in LIMITS:
+        deadline = max(deadline, retry + timedelta(days=DEADLINE_DAYS.get(row["intent"], 1)))
     if known and retry >= deadline:
         late = True
     elif not known and retry > deadline - timedelta(minutes=2):
@@ -571,8 +603,9 @@ def _wait(conn, row, proposal):
     if late:
         extra["late"] = True
     change(conn, row["id"], "waiting_budget", {**proposal, "id": str(uuid7()), **extra})
-    conn.execute("UPDATE catalyst_job SET waits=waits+1, retry_at=%s, offered=offered OR %s WHERE id=%s",
-                 (deadline if late else retry, bool(proposal.get("clients")), row["id"]))
+    conn.execute("UPDATE catalyst_job SET waits=waits+1, retry_at=%s, deadline=%s, offered=offered OR %s "
+                 "WHERE id=%s",
+                 (deadline if late else retry, deadline, bool(proposal.get("clients")), row["id"]))
 
 
 def _free(conn, row, name):
@@ -627,19 +660,34 @@ def _first(definition, policy, candidate, every):
     return all(rank(candidate.client) < rank(c.client) for c in every if c.client not in adapters.PROVIDERS)
 
 
-def _covered(row, candidate):
+def _balance(conn, row):
+    """The agreed sum less settled charges and still outstanding reservations since this answer."""
+    consent = row.get("consent") or {}
+    if row["switch"] != "paid" or consent.get("left") is None or not consent.get("since"):
+        return row
+    used, = conn.execute(
+        "SELECT coalesce(sum(coalesce(b.cost,r.cost)),0) FROM catalyst_step s "
+        "JOIN catalyst_usage r ON r.attempt_id=s.attempt_id AND r.billing_event='reserved' "
+        "LEFT JOIN catalyst_usage b ON b.attempt_id=s.attempt_id AND b.billing_event='settled' "
+        "WHERE s.job=%s AND r.recorded_at>=%s::timestamptz", (row["id"], consent["since"])).fetchone()
+    return {**row, "consent": {**consent, "left": consent["left"] - int(used)}}
+
+
+def _covered(row, candidate, *, price_only=False):
     """The person's «continue on the key» named this connection and a price it does not exceed."""
     consent = row.get("consent") or {}
     named = [candidate.id, candidate.client] in consent.get("keys", [])
     cost = consent.get("cost")
-    return named and (cost is None or (candidate.cost is not None and candidate.cost <= cost))
+    left = None if price_only else consent.get("left")
+    return named and all(limit is None or (candidate.cost is not None and candidate.cost <= limit)
+                         for limit in (cost, left))
 
 
 def _consented(row, definition, policy, candidate, every):
     """A paid turn without a question: the owner assigned the role to the key, or the job never asked, never lost a
     sign-in, and the owner's order puts the key first (or no sign-in was connected)."""
-    if row["switch"] == "paid" and _covered(row, candidate):
-        return True
+    if row["switch"] == "paid":
+        return _covered(row, candidate)
     if resources.assigned(definition, policy) is not None:
         return True
     return row["switch"] is None and not row["offered"] and _first(definition, policy, candidate, every)
@@ -650,6 +698,8 @@ def _pick(conn, row, name, definition, policy, prior=(), strict=False):
     assigned to that key, (b) the owner's order puts the key before the sign-ins, (c) the owner chose no sign-in
     at all, or (d) the person answered «continue on the key» in this job. In every other case the job asks, once."""
     background = row["intent"] not in WAITED
+    row = _balance(conn, row)
+    spent = False
     every = resources.ordered(definition, policy)
     options, independent = every, None
     if strict and prior:
@@ -684,42 +734,68 @@ def _pick(conn, row, name, definition, policy, prior=(), strict=False):
             continue
         if not paid or _consented(row, definition, policy, candidate, every):
             return candidate, "ready", None
+        if row["switch"] == "paid" and _covered(row, candidate, price_only=True):
+            spent = True
         offer = offer or candidate
     # a job that already asked or was answered asks again before a key its answer did not name; «wait» waits, unless
     # no sign-in is left among the step's connections: then there is nothing to wait for
     lost = row["switch"] == "wait" and not any(c.client not in adapters.PROVIDERS for c in every)
     again = offer is not None and (row["switch"] in ("ask", "paid") or (row["switch"] is None and row["offered"])
                                    or lost)
-    reason = independent or (reasons[0] if reasons else ("key_changed" if again else None))
+    limit = next((r for r in reasons if r in LIMITS), None)
+    reason = independent or limit or (reasons[0] if reasons else ("key_changed" if again else None))
     if soon:
         return None, "waiting_budget", {"switch": reason, "waiting": "retry", "retry": soon}
+    if spent:
+        return None, "waiting_user", {"switch": "amount_spent"}
+    if offer and row["switch"] == "paid" and not independent:
+        return None, "waiting_user", {"switch": "key_changed"}
+    if reason in LIMITS:
+        return None, "waiting_budget", {"switch": reason, "waiting": "subscription", "ready": bool(offer)}
+    login = {}
+    if reason == "provider_refused":
+        login["signin_clients"] = sorted({key[1] for key, (why, _) in refused.items() if why == reason})
     if offer and reason and (row["switch"] is None or again or independent):
-        return None, "waiting_user", {"switch": reason}
+        return None, "waiting_user", {"switch": reason, **login}
     if stopped:
         if row["switch"] == "paid" and budget:
             return None, "waiting_budget", None     # the key chosen for this job waits for its budget
         if row["switch"] in ("wait", "paid") or "runs_limit" in reasons:
-            return None, "waiting_budget", {"switch": reason, "waiting": "subscription"}
+            return None, "waiting_budget", {"switch": reason, "waiting": "subscription", **login}
         # nothing else can run: the job stops at once with its reason, and says when a connected key was skipped only
         # because its budget is 0 or used up (raising it is the way on, not connecting a key)
         return None, "failed", {"ended": "key_budget"} if budget else None
     return None, "waiting_budget", None
 
 
-def _question(registry, row, snap, plan, complete, policy, name, proposal):
-    """The job-wide question: the paid connections the remaining steps may use, by name, and the highest price of
-    one step among them (a deep revision repeats every step on each page)."""
-    paid = []
+def _question(registry, row, snap, plan, complete, policy, name, proposal, *, pages=1):
+    """Keep the per-step price for consent and older pages. Quote the whole unfinished plan separately."""
+    paid, total = [], 0
+    revision = row["intent"] == "deep_revision"
     for key, spec in plan.items():
-        if key in complete and row["intent"] != "deep_revision":
+        repeats = pages - int(key in complete)
+        if revision:
+            # Each page can need a second review. A partial review adds that step to this page's plan.
+            if key.endswith("/reviewer"):
+                repeats += pages - int(key in complete)
+            elif key.endswith("/recheck"):
+                repeats = int(key not in complete)
+        if not repeats:
             continue
         definition = orchestrator.definition(registry, spec["kind"], snap)
-        paid += [c for c in resources.ordered(definition, policy) if c.client in adapters.PROVIDERS]
+        options = [c for c in resources.ordered(definition, policy) if c.client in adapters.PROVIDERS]
+        paid.extend(options)
+        total += repeats * max((c.cost or 0 for c in options), default=0)
     costs = [c.cost for c in paid]
-    clients = list(dict.fromkeys(c.client for c in paid)) if proposal.get("waiting") != "retry" else []
+    known = bool(costs) and None not in costs
+    ready = proposal.get("waiting") != "retry" and proposal.get("ready", True)
+    clients = list(dict.fromkeys(c.client for c in paid)) if ready else []
+    # A deep review hides steps, so name the refused programs on the question itself.
+    signins = proposal.get("signin_clients")
     # keys: the exact connections the answer covers (change() keeps them with the job, not on the page)
     return {"id": str(uuid7()), "step": name, "switch": proposal["switch"], "clients": clients,
-            "cost": max(costs) if costs and None not in costs else None,
+            **({"signin_clients": signins} if signins else {}),
+            "cost": max(costs) if known else None, "total_cost": total if known else None,
             "keys": [list(k) for k in dict.fromkeys((c.id, c.client) for c in paid)] if clients else []}
 
 
@@ -756,8 +832,22 @@ def claim(conn, registry, owner, job, live):
             return None
         policy = resources.settings(conn, owner, lock=True)
         row = _row(conn, owner, job, True)
-        if row["state"] == "waiting_budget" and row["retry_at"] <= datetime.now(timezone.utc):
-            if (row["proposal"] or {}).get("waiting") == "subscription":
+        proposal = row["proposal"] or {}
+        limited = proposal.get("switch") in LIMITS
+        if limited and (row["state"] == "waiting_user" or
+                        (row["state"] == "waiting_budget" and proposal.get("late"))):
+            # Questions left by an older service also get their free retry.
+            _wait(conn, row, {k: v for k, v in proposal.items() if k != "late"})
+            return None
+        login = row["state"] == "waiting_user" and proposal.get("switch") == "provider_refused"
+        if ((row["state"] == "waiting_budget" or login) and row["retry_at"]
+                and row["retry_at"] <= datetime.now(timezone.utc)):
+            if limited and row["deadline"] <= datetime.now(timezone.utc):
+                # The application may have been closed throughout the scheduled retry.
+                row["deadline"], = conn.execute(
+                    "UPDATE catalyst_job SET deadline=now()+make_interval(days => %s) WHERE id=%s RETURNING deadline",
+                    (DEADLINE_DAYS.get(row["intent"], 1), job)).fetchone()
+            if login or proposal.get("waiting") == "subscription":
                 # the wait elapsed: the subscription is tried again
                 row["free_after"], = conn.execute("UPDATE catalyst_job SET free_after=now(), reset_at=NULL "
                                                   "WHERE id=%s RETURNING free_after", (job,)).fetchone()
@@ -878,14 +968,22 @@ def claim(conn, registry, owner, job, live):
                 denied = {"step": name, "role": definition.role, "reason": state}
                 if denied not in row["denials"]:
                     conn.execute("UPDATE catalyst_job SET denials=denials || %s WHERE id=%s", (Jsonb([denied]), job))
+                pages = 1
+                if proposal and row["intent"] == "deep_revision":
+                    # The preview's max_cost is not stored. Count the current and later pages, excluding reused ones.
+                    pages, = conn.execute(
+                        "SELECT count(*) FROM catalyst_snapshot_item i WHERE i.report=%s AND NOT EXISTS "
+                        "(SELECT FROM catalyst_revision_unit u WHERE u.report=i.report AND u.atom=i.atom)",
+                        (row["context"]["report"],)).fetchone()
+                question = proposal and _question(registry, row, snap, plan, complete, policy, name, proposal,
+                                                  pages=pages)
                 if proposal and proposal.get("waiting") == "subscription":
-                    _wait(conn, row, _question(registry, row, snap, plan, complete, policy, name, proposal))
+                    _wait(conn, row, question)
                 elif proposal and proposal.get("waiting") == "retry":
-                    change(conn, job, state, {**_question(registry, row, snap, plan, complete, policy, name, proposal),
-                                              "waiting": "retry", "retry": int(proposal["retry"].timestamp())})
+                    change(conn, job, state, {**question, "waiting": "retry",
+                                              "retry": int(proposal["retry"].timestamp())})
                     conn.execute("UPDATE catalyst_job SET retry_at=%s WHERE id=%s", (proposal["retry"], job))
                 else:
-                    question = proposal and _question(registry, row, snap, plan, complete, policy, name, proposal)
                     change(conn, job, state, question)
                     if question and question["clients"]:
                         conn.execute("UPDATE catalyst_job SET offered=true WHERE id=%s", (job,))

@@ -1,11 +1,12 @@
 import { Button } from "@heroui/react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import { CRYSTAL_JOBS } from "../../ui/crystal/jobs";
 import { dayText, usd } from "../../ui/format";
+import { PROVIDERS_KEY } from "../keeper/api";
 import { settingsWindow } from "../settings/store";
 import { Acts } from "./Card";
 import "./file-i18n/FileTexts";
@@ -36,10 +37,7 @@ function focusOn(target: Element | null | undefined) {
 
 const PROGRAMS: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex" };
 
-/** One sentence per job — what it waits for — and the answers: the free one first, then going on for money with its
- *  price in the button, then the stop. `title` names the job when several are listed together. `after` says where
- *  the focus goes when an answer from the keyboard takes the block away (the report's line, the next job in
- *  Settings). `resume`: the wait can be tried again at once, for free (a check of the base waits for days). */
+/** Stop first, then one way forward. A report without a paid option can retry its subscription at once. */
 export function ResourceDecision({
   job,
   refresh,
@@ -61,7 +59,7 @@ export function ResourceDecision({
   const decide = useMutation({
     mutationFn: async ({ action }: { action: Action; version: number }) => {
       const offer = job.proposal;
-      if (!offer && action !== "cancel") return;
+      if (!offer && action !== "cancel" && action !== "resume") return;
       const key = [job.id, job.version, offer?.id, action].join("/");
       const actionKey = keys.get(key) ?? crypto.randomUUID();
       keys.set(key, actionKey);
@@ -126,18 +124,47 @@ export function ResourceDecision({
     },
     [],
   );
-  if (!asks(job)) return null;
   const p = job.proposal;
+  const signIn = p?.switch === "provider_refused" && p.waiting !== "retry" && !p.late;
+  // A login opens outside amemo. Read its result on return, even if the settings are already closed.
+  const providers = useQuery({
+    queryKey: PROVIDERS_KEY,
+    enabled: signIn && asks(job),
+    queryFn: async () => data(await api.GET("/chat/providers", { params: { query: { refresh: true } } })),
+    refetchOnWindowFocus: "always",
+    refetchInterval: signIn && p?.waiting ? 30_000 : false,
+    retry: false,
+  });
+  if (!asks(job)) return null;
   const waiting = p?.waiting && job.state === "waiting_budget" ? p.waiting : null;
   const held = p ? null : (job.held ?? null);
+  const records = [
+    "selection_changed",
+    "graph_changed",
+    "finding_unavailable",
+    "input_changed",
+    "replan_limit",
+  ];
+  const canResume =
+    held && held !== "connection_required" && (job.state === "paused" || job.state === "waiting_budget");
   const interrupted = p ? [] : job.steps.filter((step) => step.reason === "unconfirmed_dispatch");
   const refused = job.steps.filter((step) => step.reason && step.reason === p?.switch).at(-1);
   const program = PROGRAMS[refused?.connection.client ?? ""] ?? t("dialogue.resource.programs");
-  const signIn = p?.switch === "provider_refused" && waiting !== "retry" && !p.late;
+  const clients = p?.signin_clients ?? [refused?.connection.client];
+  const connected =
+    signIn &&
+    providers.data?.providers.some(
+      (v) =>
+        clients.includes(v.client) &&
+        v.installed &&
+        v.account.state === "signed_in" &&
+        v.accounts.some((a) => a.active && a.kind === "system"),
+    );
   const noModel =
     held === "connection_required" || (!p && !held && !interrupted.length && job.state === "waiting_user");
   const said = () => {
     if (!p) return null;
+    if (connected) return t("dialogue.resource.waiting_soon");
     if (waiting && p.late)
       return p.retry
         ? t("dialogue.resource.switch_late", { date: dayText(p.retry * 1000, i18n.language) })
@@ -161,10 +188,9 @@ export function ResourceDecision({
     decide.mutate({ action, version: job.version });
   };
   const busy = decide.isPending || undefined;
-  // only a key is left (independent review), or nothing to wait for (key_changed)
-  const free = !!p && !waiting && p.switch !== "independent_review" && p.switch !== "key_changed";
-  // the key is offered while it can still change something: a wait does not offer it again once it was chosen
-  const paid = !waiting || ((p?.clients ?? []).length > 0 && job.switch !== "paid");
+  const outlined = { size: "sm", type: "button", variant: "outline", "aria-disabled": busy } as const;
+  const paid = !signIn && !!p?.clients.length && (!waiting || job.switch !== "paid");
+  const retry = waiting && resume && !signIn && !paid && !p?.late;
   return (
     <fieldset ref={box} className="resource-decision" aria-label={title ?? t("dialogue.resource.question")}>
       {title && <p className="resource-decision__job">{title}</p>}
@@ -173,7 +199,15 @@ export function ResourceDecision({
       ) : held === "file_input_limit" ? (
         <p>{t("chat.file.file_input_limit")}</p>
       ) : held ? (
-        <p>{t(noModel ? "dialogue.resource.blocked" : "dialogue.resource.held")}</p>
+        <p>
+          {t(
+            noModel
+              ? "dialogue.resource.blocked"
+              : records.includes(held)
+                ? "dialogue.resource.records"
+                : "dialogue.resource.switch_key_changed",
+          )}
+        </p>
       ) : job.state === "queued" ? (
         <p>{t("dialogue.no_session")}</p>
       ) : interrupted.length ? (
@@ -189,43 +223,35 @@ export function ResourceDecision({
         <p>{t("dialogue.resource.blocked")}</p>
       )}
       <Acts>
-        {signIn && (
+        <Button {...outlined} onPress={() => send("cancel")}>
+          {t("dialogue.resource.cancel")}
+        </Button>
+        {((signIn && !connected) || noModel) && (
           <Button
-            size="sm"
+            {...outlined}
             onPress={() => {
-              // the job waits meanwhile and asks nothing more; once signed in, «Продолжить» tries it at once
-              if (free && !decide.isPending) decide.mutate({ action: "wait", version: job.version });
+              if (decide.isPending) return;
+              if (signIn && !waiting) decide.mutate({ action: "wait", version: job.version });
               settingsWindow.open("keeper");
             }}
           >
-            {t("dialogue.resource.sign_in")}
-          </Button>
-        )}
-        {noModel && (
-          <Button size="sm" onPress={() => settingsWindow.open("keeper")}>
-            {t("dialogue.resource.connect")}
-          </Button>
-        )}
-        {free && !signIn && (
-          <Button size="sm" aria-disabled={busy} onPress={() => send("wait")}>
-            {t("dialogue.resource.switch_wait")}
-          </Button>
-        )}
-        {waiting && (resume || signIn) && (
-          <Button size="sm" variant="outline" aria-disabled={busy} onPress={() => send("resume")}>
-            {t("dialogue.revision_resume")}
+            {t(signIn ? "dialogue.resource.sign_in" : "dialogue.resource.connect")}
           </Button>
         )}
         {p && paid && (
-          <Button size="sm" variant="outline" aria-disabled={busy} onPress={() => send("confirm")}>
-            {p.cost == null
-              ? t("dialogue.resource.pay_unknown")
-              : t("dialogue.resource.pay", { cost: usd(p.cost, i18n.language) })}
+          <Button {...outlined} onPress={() => send("confirm")}>
+            {p.total_cost != null
+              ? t("dialogue.resource.pay", { cost: usd(p.total_cost, i18n.language) })
+              : p.cost != null
+                ? t("dialogue.resource.pay_step", { cost: usd(p.cost, i18n.language) })
+                : t("dialogue.resource.pay_unknown")}
           </Button>
         )}
-        <Button size="sm" variant="ghost" aria-disabled={busy} onPress={() => send("cancel")}>
-          {t("dialogue.resource.cancel")}
-        </Button>
+        {(canResume || retry || connected) && (
+          <Button {...outlined} onPress={() => send("resume")}>
+            {t("dialogue.resource.resume")}
+          </Button>
+        )}
       </Acts>
       {/* an answer refused for an older version of the job says nothing once the job has moved on */}
       {decide.error && decide.variables?.version === job.version && (

@@ -11,7 +11,7 @@ const B = "atm:019a0000-0000-7000-8000-000000000002";
 const ITEM = "5f0c2a8e-1d3b-4c6a-9e7f-0a1b2c3d4eff";
 const side = (ref: string) => ({ ref, revision: 1, label: "Пальчиковский В.В.", kind: "person" });
 
-test("пара из ответа Каталиста: обе записи, признак и два дела — «Разные» и «Объединить»", async () => {
+test("пара из ответа Каталиста: обе записи и два дела — «Разные» и «Объединить»", async () => {
   const sent: unknown[] = [];
   server.use(
     http.post("*/api/v1/duplicates/distinct", async ({ request }) => {
@@ -29,7 +29,9 @@ test("пара из ответа Каталиста: обе записи, при
   );
   expect(await screen.findByRole("list", { name: "Пары дубликатов" })).toBeInTheDocument();
   expect(screen.getAllByRole("link", { name: "Пальчиковский В.В." })).toHaveLength(2);
-  expect(screen.getByText(/Одно название/)).toBeInTheDocument();
+  const card = screen.getByRole("region", { name: "Пальчиковский В.В. · Пальчиковский В.В." });
+  expect(card.querySelector(".chatdup__date")).toBeNull();
+  expect(within(card).queryByText(/Одно название/)).toBeNull();
   expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Разные", "Объединить"]);
   // «Новое» с той же парой ссылкой не открывается: оба дела здесь
   expect(screen.getAllByRole("link")).toHaveLength(2);
@@ -47,8 +49,7 @@ test("«Объединить» открывает окно объединени�
       ]}
     />,
   );
-  expect(await screen.findByText(/Одна фамилия/)).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Объединить" }));
+  await user.click(await screen.findByRole("button", { name: "Объединить" }));
   expect(await screen.findByRole("dialog")).toBeInTheDocument();
 });
 

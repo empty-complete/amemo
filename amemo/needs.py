@@ -675,13 +675,16 @@ def _paid(call: Call) -> list[Row]:
     out = []
     for job, version, proposal, message, at in call.conn.execute(
             "SELECT id, version, proposal, context->>'message', created_at FROM catalyst_job WHERE owner = %s "
-            "AND state = 'waiting_user' AND proposal->>'switch' IS NOT NULL AND deadline > now() ORDER BY created_at",
+            "AND (state='waiting_user' OR (state='waiting_budget' AND proposal->>'waiting'='subscription' "
+            "AND switch IS DISTINCT FROM 'paid' AND switch IS DISTINCT FROM 'wait')) "
+            "AND proposal->>'switch' IS NOT NULL AND deadline > now() ORDER BY created_at",
             (call.owner,)).fetchall():
         if proposal.get("clients"):
             out.append(Row("paid", proposal["id"], at, values={
                 "id": str(job), "version": version, "proposal": proposal["id"], "reason": proposal["switch"],
                 "text": None if (message or "/").startswith("/") else _cut(message, WORDS),
-                "clients": proposal["clients"], "cost": proposal.get("cost")}))
+                "clients": proposal["clients"], "cost": proposal.get("cost"),
+                "total_cost": proposal.get("total_cost")}))
     return out
 
 

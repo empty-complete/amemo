@@ -11,7 +11,7 @@ import { renderWithApp } from "../../test/render";
 import { settingsWindow } from "../settings/store";
 import { Done } from "./Done";
 import { HOLD, useGuard } from "./guard";
-import { choice, describeNeed, type Need, shortId, together } from "./kinds";
+import { changeText, choice, describeNeed, type Need, shortId, together } from "./kinds";
 import { NewsPage } from "./NewsPage";
 import { openItems, reconcile, Visit } from "./state";
 import { Values } from "./Values";
@@ -28,6 +28,14 @@ test.each(NEED_KINDS)("%s has a question and only the intended links", (kind) =>
   expect(view.buttons.length).toBeGreaterThan(0);
   if (kind === "rule") expect(choice(row, "left")).toBe("right");
   if (kind === "tidy") expect(view.question).toBe("12 записей сплошным текстом");
+});
+
+test("a title change starts with a capital letter", () => {
+  const row = samples("edit")[0] as Need;
+  const edit = { ...row, values: { fields: ["label"], value: null } };
+  expect(changeText(edit, i18n.t, "ru")).toBe("Название");
+  edit.values.fields.unshift("body");
+  expect(changeText(edit, i18n.t, "ru")).toBe("Текст, название");
 });
 
 test("measurements in questions stay together, including signs and thousands", () => {
@@ -338,7 +346,7 @@ test("a repeat Catalyst found names both records, and one press takes the merge 
   const merge = await screen.findByRole("button", { name: `Объединить, ${found}` });
   const row = within(merge.closest("li") as HTMLElement);
   expect(row.getByText(found)).toBeVisible();
-  expect(row.getByText("текст, источники")).toBeVisible();
+  expect(row.getByText("Текст, источники")).toBeVisible();
   // his own figure, and not the sign of a program nobody knows
   expect(merge.closest("li")?.querySelector(".need-sign .cr")).not.toBeNull();
   // one name for both stands once

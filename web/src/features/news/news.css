@@ -28,7 +28,7 @@
   padding: 0;
   list-style: none;
 }
-.news-page h1 + :is(ul, div, p),
+.news-page > h1 + :is(ul, div, p),
 .news-lines,
 .news-values {
   margin-top: var(--s-lg);
@@ -338,6 +338,22 @@ html[data-w="slim"] .news-over:has(+ .rec) {
 }
 .need > .unfold {
   grid-column: 2 / -1;
+  min-width: 0;
+}
+.news-page .need-items {
+  margin-top: var(--s-sm);
+  border-top: 1px solid var(--separator);
+}
+@container news (width >= 44rem) {
+  .need[data-group] > .need-text:has([aria-expanded="true"]) {
+    min-height: var(--folded, 0);
+  }
+  .need:not(.need-child) {
+    grid-template-columns: 2rem minmax(0, 1fr) 21.5rem;
+  }
+  .need:not(.need-child):has(> .need-actions[data-one]) {
+    grid-template-columns: 2rem minmax(0, 1fr) 10.5rem;
+  }
 }
 .need-child,
 .news-thing {
@@ -433,7 +449,6 @@ html[data-w="slim"] .news-over:has(+ .rec) {
 .news-values {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  row-gap: var(--s-sm);
 }
 .news-values[data-two] {
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -443,6 +458,19 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   grid-row: span 5;
   grid-template-rows: subgrid;
   padding-inline: var(--s-md);
+}
+/* An unused row of the subgrid has no gap. */
+.news-value > :not(:first-child) {
+  margin-top: var(--s-sm);
+}
+.news-value > .news-source {
+  grid-row: 3;
+}
+.news-value > .news-why {
+  grid-row: 4;
+}
+.news-value > .need-actions {
+  grid-row: 5;
 }
 .news-value + .news-value {
   border-inline-start: 1px solid var(--separator);

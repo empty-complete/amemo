@@ -390,6 +390,9 @@
   min-height: 1.5rem;
   color: var(--ink-2);
 }
+.small-limit__window + .small-limit__window {
+  margin-top: calc(var(--s-xs) + var(--s-3xs));
+}
 .small-limit__window > span:nth-child(3) {
   text-align: right;
 }
@@ -398,7 +401,7 @@
 }
 .small-limit small {
   font-size: var(--t-meta);
-  line-height: 1.125rem;
+  line-height: 1rem;
   color: var(--muted);
 }
 .small-trouble {

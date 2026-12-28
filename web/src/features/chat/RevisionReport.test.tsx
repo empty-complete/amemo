@@ -40,12 +40,12 @@ function report(
         kind: "contradiction",
         claim: "Две записи называют разную высоту мачты.",
         status: "needs_context",
-        alternative: "",
-        limitations: "",
-        action: "",
+        alternative: "Мачту переносили.",
+        limitations: "Нет паспорта.",
+        action: "verify",
         evidence: [],
         unverified: false,
-        primary_count: 0,
+        primary_count: 3,
         edges: [],
         documents: [],
       },
@@ -68,10 +68,14 @@ async function show(independent: boolean, stopped: string | null = null) {
   return renderWithApp(<RevisionReport id={ID} owner={`owner-${independent}-${stopped}`} />);
 }
 
-test("находка: вид и состояние словами, без кодов", async () => {
+test("находка: утверждение и одна причина", async () => {
   await show(true);
-  expect(await screen.findByText(/Противоречие · нужен контекст/)).toBeInTheDocument();
-  expect(screen.queryByText(/contradiction|needs_context/)).toBeNull();
+  const claim = await screen.findByText("Две записи называют разную высоту мачты.");
+  expect(claim).toHaveClass("cat-finding__claim");
+  const lines = claim.parentElement?.querySelectorAll("p");
+  expect(lines).toHaveLength(2);
+  expect(lines?.[1]).toHaveTextContent("Нет паспорта.");
+  expect(lines?.[1]).toHaveClass("muted");
 });
 
 test("отчёт: дата, одна строка о прочитанном и находки; способ и счётчики — под «Подробнее»", async () => {
@@ -91,7 +95,7 @@ test("отчёт: дата, одна строка о прочитанном и �
 
 test("ревизия остановилась: отчёт говорит почему", async () => {
   await show(true, "provider_limit");
-  expect(await screen.findByText(/Лимит Claude Code или Codex исчерпан/)).toBeInTheDocument();
+  expect(await screen.findByText("Лимит Claude Code или Codex исчерпан.")).toBeInTheDocument();
 });
 
 test("отклонённая находка остаётся свёрнутой после перезагрузки", async () => {
@@ -128,12 +132,19 @@ test("структурная находка: без пустых строк мо
     http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: true })),
     http.get(`*/api/v1/catalyst/reports/${ID}`, () => {
       const value = report(true);
-      const item = { ...value.findings[0], kind: "duplicate", status: "structural", structural: true };
+      const item = {
+        ...value.findings[0],
+        kind: "duplicate",
+        status: "structural",
+        structural: true,
+        limitations: "",
+        alternative: "",
+      };
       return HttpResponse.json({ ...value, findings: [item] });
     }),
   );
   renderWithApp(<RevisionReport id={ID} owner="owner-structural" />);
-  expect(await screen.findByText(/Дубль · без модели/)).toBeInTheDocument();
+  expect(await screen.findByText("Дубль")).toBeInTheDocument();
   // no model looked for primary sources
   expect(screen.queryByText(/Проверенные первоисточники/)).toBeNull();
 });
@@ -211,7 +222,7 @@ test("взятое из прошлой проверки тоже прочита�
   expect(screen.queryByText(/v1|\[0, 20\)/)).toBeNull();
 });
 
-test("проверка ждёт: одна фраза, бесплатное «Продолжить» есть всегда — ни строки счёта, ни паузы", async () => {
+test("проверка ждёт: одна фраза, одно действие после остановки — ни строки счёта, ни паузы", async () => {
   const waiting = {
     id: "0193b7c2-0000-7000-8000-0000000000d1",
     step: "analyst",
@@ -249,7 +260,7 @@ test("проверка ждёт: одна фраза, бесплатное «П�
   };
   const first = await renderWithApp(<RevisionReport id={ID} owner="owner-waits" />);
   expect(await screen.findByText("Сейчас продолжится")).toBeInTheDocument();
-  expect(names()).toEqual(["Продолжить", expect.stringMatching(/^Продолжить за деньги, до/), "Остановить"]);
+  expect(names()).toEqual(["Остановить", expect.stringMatching(/^Продолжить за деньги, до/)]);
   expect(screen.queryByText(/Прочитано/)).toBeNull();
   expect(screen.queryByRole("button", { name: "Подробнее" })).toBeNull();
   first.unmount();
@@ -257,15 +268,13 @@ test("проверка ждёт: одна фраза, бесплатное «П�
   given = { clients: [] };
   const second = await renderWithApp(<RevisionReport id={ID} owner="owner-waits-free" />);
   await userEvent.click(await screen.findByRole("button", { name: "Продолжить" }));
-  expect(names()).toEqual(["Продолжить", "Остановить"]);
+  expect(names()).toEqual(["Остановить", "Продолжить"]);
   await waitFor(() => expect(sent).toEqual(["resume"]));
   second.unmount();
-  // вход уже сделан, а следующая попытка только через час: её не ждут
   given = { clients: [], switch: "provider_refused" };
   await renderWithApp(<RevisionReport id={ID} owner="owner-waits-signin" />);
-  await userEvent.click(await screen.findByRole("button", { name: "Продолжить" }));
-  expect(names()).toEqual(["Войти", "Продолжить", "Остановить"]);
-  await waitFor(() => expect(sent).toEqual(["resume", "resume"]));
+  expect(await screen.findByRole("button", { name: "Войти" })).toBeVisible();
+  expect(names()).toEqual(["Остановить", "Войти"]);
 });
 
 test("отчёт сравнивается с прошлым под «Подробнее»; удаление спрашивает", async () => {

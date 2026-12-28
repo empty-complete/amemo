@@ -2,6 +2,7 @@ import type { TFunction } from "i18next";
 import type { components } from "../../api/schema";
 import { agentName, dayText, formatTime, formatValue, usd } from "../../ui/format";
 import { drawTitle } from "../../ui/textMarks";
+import { sentence } from "../kinds/shown";
 import { backupFault, lastCopy } from "../settings/backup/words";
 import { shownId } from "../settings/identity/api";
 import "./i18n/load";
@@ -29,7 +30,8 @@ export const titleOf = (row: Need, n = 0) => row.refs[n]?.title || row.refs[n]?.
 export const groupOf = (row: Need) => row.items.length > 0;
 /** An edit of Catalyst that merges two records: the second one is named beside the first. */
 export const joins = (row: Need) => row.kind === "edit" && !groupOf(row) && row.refs.length > 1;
-export const keyOnly = (reason: string) => reason === "independent_review" || reason === "key_changed";
+export const keyOnly = (reason: string) =>
+  ["independent_review", "key_changed", "amount_spent"].includes(reason);
 export const whoOf = (row: Need, lang: string) =>
   row.who?.name || row.who?.client || agentName(row.who?.agent, lang);
 export const shortId = (id?: string | null) => {
@@ -57,9 +59,8 @@ export function when(at: string | null, t: TFunction, lang: string) {
 export function changeText(row: Need, t: TFunction, lang: string) {
   const { fields, value } = values(row, "edit");
   if (value) return `${formatValue(value.before, lang)} → ${formatValue(value.after, lang)}`;
-  return [...new Set((fields ?? []).map((name) => t(`news.${name}`, { defaultValue: t("news.body") })))].join(
-    ", ",
-  );
+  const names = (fields ?? []).map((name) => t(`news.${name}`, { defaultValue: t("news.body") }));
+  return sentence([...new Set(names)].join(", "), lang);
 }
 
 export function minutes(until: string) {
@@ -195,13 +196,14 @@ export function describeNeed(row: Need, t: TFunction, lang: string, inside = fal
       const v = values(row, "paid");
       const clients: Record<string, string> = { "claude-api": "Anthropic", "codex-api": "OpenAI" };
       const client = clients[v.clients[0] ?? ""] ?? v.clients[0] ?? "";
-      const price = v.cost == null ? "" : usd(v.cost, lang);
+      const cost = v.total_cost ?? v.cost;
+      const price = v.total_cost == null ? "news.priceStep" : "news.price";
       const only = keyOnly(v.reason);
       question = word(only ? v.reason : "paid");
       fact(
         v.text && `«${v.text}»`,
         t("news.apiKey", { name: client.charAt(0).toUpperCase() + client.slice(1) }),
-        price && t("news.price", { price }),
+        cost == null ? "" : t(price, { price: usd(cost, lang) }),
       );
       if (only) pair("stop", "go", "stopped", "goes");
       else pair("hold", "go", "held", "goes");

@@ -11,6 +11,7 @@ import { effectsLevel } from "../../ui/motion/effects";
 import { settingsWindow } from "../settings/store";
 import { errorCode, speechSettings, transcribe, warmSpeech } from "./api";
 import { pcmWav, recordingSeconds } from "./audio";
+import "./field-i18n/load";
 import "./speech.css";
 
 /** failed: the last recognition did not come through; its sound is kept for «Ещё раз» until it is cancelled. */
@@ -28,6 +29,7 @@ const returning = new Map<string, () => void>();
 type Options = {
   ref?: Ref<DictationHandle>;
   resumeKey?: string;
+  draft?: string;
   onPhaseChange?: (phase: Phase) => void;
   onTranscript: (text: string, send?: boolean) => void;
   onBusyChange?: (busy: boolean) => void;
@@ -39,6 +41,7 @@ type Options = {
 export function useDictation({
   ref,
   resumeKey,
+  draft = "",
   onPhaseChange,
   onTranscript,
   onBusyChange,
@@ -362,7 +365,13 @@ export function useDictation({
             phase={phase === "recording" ? "recording" : "transcribing"}
             closing={closing && resting}
             stream={stream}
-            text={interim}
+            text={
+              <>
+                {draft}
+                {interim && draft && !/\s$/u.test(draft) && " "}
+                <span>{interim || (!draft && recording && t("speech.speak"))}</span>
+              </>
+            }
             anchor={mic.current}
             onStop={() => stop()}
           />

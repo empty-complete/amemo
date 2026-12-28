@@ -344,6 +344,17 @@ def paid(kb, *_, owner="ann"):
                 Jsonb({"id": str(uuid7()), "switch": "usage_limit", "clients": ["anthropic"], "cost": 0.4})))
 
 
+def test_a_free_retry_in_news_offers_the_key_until_the_person_answers(own):
+    kb = own().conn
+    paid(kb)
+    kb.execute("UPDATE catalyst_job SET state='waiting_budget',retry_at=now(),"
+               "proposal=proposal||%s", (Jsonb({"waiting": "subscription", "switch": "provider_limit"}),))
+    assert len(needs._paid(own())) == 1
+    for answer in ("wait", "paid"):
+        kb.execute("UPDATE catalyst_job SET switch=%s", (answer,))
+        assert not needs._paid(own())
+
+
 def accepted(kb, *_):
     kb.execute("INSERT INTO asked (id, url, name, link, code, state, role) VALUES "
                "(%s, 'https://team.example', 'Кухня', 'secret', 'code', 'yes', 'member')", (uuid7(),))

@@ -21,6 +21,14 @@ function paid(reason?: string) {
   return { act, row, visit, id: values(row, "paid").id };
 }
 
+test("the price covers the job and older offers name a step", () => {
+  const { row } = paid();
+  const price = () => describeNeed(row, i18n.t, "ru").facts.at(-1)?.text;
+  expect(price()).toMatch(/^до 0,80\s\$$/);
+  row.values = { ...row.values, total_cost: null };
+  expect(price()).toMatch(/^до 0,40\s\$ за шаг$/);
+});
+
 test.each([
   ["cancelled", false, "stopped"],
   ["completed", false, "finished"],
@@ -59,6 +67,7 @@ test.each([
 
 test.each([
   ["independent_review", "Проверка возможна только по ключу. Продолжить за деньги?"],
+  ["amount_spent", "Утверждённой суммы не хватит. Продолжить за деньги?"],
   ["key_changed", "Ключ или цены изменились. Продолжить за деньги?"],
 ])("a paid question without a free option offers a stop (%s)", async (reason, question) => {
   const { act, row, visit, id } = paid(reason);

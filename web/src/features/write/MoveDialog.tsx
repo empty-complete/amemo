@@ -35,6 +35,7 @@ import "./write.css";
 import "./move.css";
 
 interface Actions {
+  placeTitle?: string;
   onClose: () => void;
   /** A move never changes the crystal. Only the place of a new record returns one. */
   onMove: (to: string | null, crystal?: string) => void;
@@ -44,7 +45,7 @@ export function MoveDialog({ of, ...actions }: Actions & { of: Moving | null }) 
   return of && <Destinations of={of} {...actions} />;
 }
 
-function Destinations({ of, onClose, onMove }: Actions & { of: Moving }) {
+function Destinations({ of, placeTitle, onClose, onMove }: Actions & { of: Moving }) {
   const { t } = useTranslation();
   const heading = useRef<HTMLSpanElement>(null);
   const list = useQuery(q.crystals());
@@ -68,7 +69,7 @@ function Destinations({ of, onClose, onMove }: Actions & { of: Moving }) {
   const name = "folder" in of ? leafOf(of.folder.path) : "";
   const choosing = "place" in of;
   const title = choosing
-    ? t("folders.write_to")
+    ? (placeTitle ?? t("folders.write_to"))
     : "folder" in of
       ? t("folders.move_folder", { name })
       : of.records.length === 1 && of.records[0]?.label

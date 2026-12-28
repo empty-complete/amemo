@@ -40,6 +40,15 @@ def test_forged_evidence_is_removed_without_relocating_duplicate_quotes():
     assert result["unverified"] and result["status"] == "insufficient_evidence"
 
 
+@pytest.mark.parametrize("word,accepted", [(" Supported ", True), ("resolved", True), ("disputed", False),
+                                            ("подтверждено", False), ("refuted", False)])
+def test_only_accepted_status_with_checked_evidence_is_confirmed(word, accepted):
+    item = {**finding("Candidate", []), "kind": "гипотеза", "status": word, "confirmed": True}
+    value = evidence.answer({"findings": [{**item, "unverified": False}, {**item, "unverified": True}]})
+    assert [f["confirmed"] for f in value["findings"]] == [accepted, False]
+    assert all(code in evidence.STATUS for code in evidence.ACCEPTED)
+
+
 def test_an_exact_quote_with_a_miscounted_place_is_found_by_its_text():
     """Plan 03 T3: a verbatim quote that occurs once in the issued excerpt keeps its finding, at its real place."""
     source = {"atom": "a", "revision": "r", "field": "body", "language": "en", "start": 10, "end": 31,
@@ -132,6 +141,8 @@ def test_http_review_replays_without_new_payment_and_preserves_credit(dialogue_r
         assert created.status_code == 200, created.text
         assert client.post(job + "/confirm", json={**chosen, "confirm": True}).json() == created.json()
         revision = created.json()["revision"]
+        assert pg.execute("SELECT changeset_id::text FROM atom_revision WHERE id=%s", (revision,)).fetchone() == (
+            created.json()["changeset"],)
         signature = credits.revisions(pg, [revision])[revision]
         assert signature["role"] == author
         if author:
@@ -151,6 +162,47 @@ def test_http_review_replays_without_new_payment_and_preserves_credit(dialogue_r
     # the answer stays (a person often edits a note because of it), and the item says which source changed
     stale, = client.get(thread).json()["items"]
     assert stale["message"] and stale["job"]["steps"] and src["atom"] in stale["stale_atoms"]
+
+
+def test_a_reverted_finding_returns_to_the_same_record_and_history(dialogue_run, pg):
+    from amemo.catalyst import dialogue
+
+    client, state, body, _, _ = dialogue_run
+    started = client.post(URL, json=body).json()
+    endpoint = URL + "/" + started["id"]
+    while tick(state):
+        pass
+
+    def save():
+        proposal = client.post(endpoint + "/proposal", json={"mode": "create", "finding": 0}).json()
+        decision = {k: proposal[k] for k in ("id", "fingerprint")}
+        result = client.post(endpoint + "/confirm", json={**decision, "confirm": True})
+        assert result.status_code == 200, result.text
+        return result.json()
+
+    def written():
+        history = client.get(URL + "/threads/" + started["thread"]).json()["items"]
+        write, = history[0]["job"]["writes"]
+        assert write["mode"] == "create" and write["atom"] == first["atom"] and write["finding"] == 0
+        return not write["gone"]
+
+    first = save()
+    assert written()
+    login, = pg.execute("SELECT login FROM agent_chat_thread WHERE id=%s", (started["thread"],)).fetchone()
+    visible = rights.of(pg, "person:ann").visible
+    revert = "/api/v1/changesets/" + first["changeset"] + "/revert"
+    for _ in range(2):
+        assert client.post(revert, json={}).json()["retired"] == ["atm:" + first["atom"]]
+        assert not written()
+        write, = client.get("/api/v1/catalyst/jobs/" + started["id"]).json()["writes"]
+        answer = {"id": write["id"], "fingerprint": write["fingerprint"], "confirm": True}
+        with rights.using(pg, rights.Rights(("program",), visible, frozenset())):
+            with pytest.raises(Refused, match="destination_unavailable"):
+                dialogue.confirm(pg, state.catalyst_registry, state.catalyst_owner, login, started["id"], answer,
+                                 state.store, state.settings.docs)
+        assert not written()
+        assert save() == first and written()
+        assert pg.execute("SELECT status FROM atom WHERE id=%s", (first["atom"],)).fetchone()[0] != "deprecated"
 
 
 def test_ontology_command_is_scoped_and_only_previews(serve, pg):
@@ -433,6 +485,10 @@ def test_confirmed_edit_updates_only_the_selected_range_once(dialogue_run, pg):
     assert pg.execute("SELECT payload->'body'->>'en' FROM atom_revision WHERE id=%s", (result["revision"],)).fetchone() == ("😀 same replacement",)
     assert pg.execute("SELECT count(*) FROM atom_revision WHERE atom_id=%s", (source["atom"],)).fetchone() == (2,)
     assert credits.revisions(pg,[result["revision"]])[result["revision"]]["writer"] == "person:ann"
+    reverted = client.post("/api/v1/changesets/" + result["changeset"] + "/revert", json={})
+    assert reverted.json()["restored"] == ["atm:" + source["atom"]]
+    write, = client.get("/api/v1/catalyst/jobs/" + job).json()["writes"]
+    assert write["mode"] == "edit" and write["gone"] and write["atom"] == source["atom"]
 
 
 @pytest.mark.parametrize("role", ["member", "reader"])
@@ -466,6 +522,14 @@ def test_an_offer_for_a_cloud_record_asks_what_the_person_may_there(dialogue_run
     text, agent = pg.execute("SELECT r.payload->'body'->>'en', c.agent FROM atom_revision r JOIN changeset c "
                              "ON c.id=r.changeset_id WHERE r.id=%s", (saved.json()["revision"],)).fetchone()
     assert "replacement" in text and agent == "person:ann"
+    # This cloud batch has not left yet. Undo and return must keep the original record and proposal.
+    revert = "/api/v1/changesets/" + saved.json()["changeset"] + "/revert"
+    assert client.post(revert, json={}).json()["restored"] == ["atm:" + saved.json()["atom"]]
+    history = "/api/v1/catalyst/jobs/" + job.rsplit("/", 1)[1]
+    write, = client.get(history).json()["writes"]
+    assert write["gone"] and write["id"] == chosen["id"]
+    assert client.post(revert + "/undo").json()["undone"] == 1
+    assert client.get(history).json()["writes"] == [{**write, "gone": False}]
 
 
 def test_preview_is_explicit_and_never_activates_a_schema(dialogue_run):
@@ -690,7 +754,7 @@ def test_one_source_is_answered_by_one_model_that_reads_the_attached_file(one_so
     (src,) = client.post(URL + "/context", json={"atoms": [str(record.record_id)], "language": "en"}).json()["sources"]
     pages = objects.text(pg, store, doc.object_id, 1)
     assert len(pages) == 3
-    # two of the three pages fit: the answer says «Прочитано страниц: 2 из 3»
+    # two of the three pages fit: the answer says «2 из 3 страниц»
     monkeypatch.setattr(orchestrator, "DOCUMENT_TEXT", sum(len(p[:orchestrator.PAGE_TEXT]) for p in pages[:2]))
     seen = []
 

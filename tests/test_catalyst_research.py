@@ -162,6 +162,10 @@ def test_research_is_separately_approved_and_signed_once(case, pg, monkeypatch):
                                   (edition[4:],)).fetchone() == ("10.1234/perception",)
     assert pg.execute("SELECT count(*) FROM atom_revision").fetchone() == (n + 2,)
     assert ontology.state(pg, dest) == previous
+    undo = "/api/v1/changesets/" + result.json()["changeset"] + "/revert"
+    assert client.post(undo, json={}).json()["retired"]
+    assert client.post(endpoint + "/confirm", json={**body, "confirm": True}).json() == result.json()
+    assert pg.execute("SELECT status FROM atom WHERE id=%s", (result.json()["atom"],)).fetchone()[0] != "deprecated"
     # a blocked site added later does not hide the finished answer
     rules = client.get(BASE + "research/browser").json()
     client.put(BASE + "research/browser", json={**rules, "denied": ["blocked.example"]}).raise_for_status()

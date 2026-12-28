@@ -7,7 +7,7 @@ test("a long answer without a chat model scrolls, its last button takes a click"
   page,
   isMobile,
 }) => {
-  if (!isMobile) await page.setViewportSize({ width: 1280, height: 720 });
+  if (!isMobile) await page.setViewportSize({ width: 1024, height: 720 });
   await page.addInitScript(() => {
     const real = window.fetch;
     const thread = "0193b7c2-0000-7000-8000-0000000000d1";
@@ -30,7 +30,7 @@ test("a long answer without a chat model scrolls, its last button takes a click"
             result: {
               findings: [
                 {
-                  research: true,
+                  research: false,
                   kind: "hypothesis",
                   claim: `Вывод ${n}: ${long}`,
                   status: "provisional",
@@ -68,17 +68,26 @@ test("a long answer without a chat model scrolls, its last button takes a click"
   await (await openColumn(page)).locator(".sidebar__keeper").click();
   const panel = page.locator("#agent-chat-panel");
   const log = panel.locator(".talk__log");
-  // the claim line of the last finding (its closed «save as record» panel keeps the same text in a hidden field)
   await expect(log.getByRole("paragraph").filter({ hasText: /^Вывод 6:/ })).toBeAttached();
   // a talk is read without an account, and the way to have one stays in sight while the talk is long
   await expect(panel.getByRole("button", { name: "Войти" })).toBeInViewport({ ratio: 1 });
-  // the wheel over the log scrolls it to the end; no script moves it
+  const atEnd = () => log.evaluate((el) => Math.ceil(el.scrollTop + el.clientHeight) >= el.scrollHeight - 1);
+  const down = panel.locator(".talk__down");
+  await expect.poll(atEnd).toBe(true);
+  await expect(down).toHaveCount(0);
   const box = await log.boundingBox();
   if (!box) throw new Error("the log has no box");
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  for (let i = 0; i < 20; i++) await page.mouse.wheel(0, 600);
-  const atEnd = () => log.evaluate((el) => Math.ceil(el.scrollTop + el.clientHeight) >= el.scrollHeight - 1);
+  await page.mouse.wheel(0, -600);
+  await expect(down).toBeVisible();
+  const view = await log.boundingBox();
+  const arrow = await down.boundingBox();
+  if (!view || !arrow) throw new Error("no box");
+  expect(arrow.y).toBeGreaterThanOrEqual(view.y + view.height);
+  await down.click();
   await expect.poll(atEnd).toBe(true);
+  await expect(down).toHaveCount(0);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   // Only the figure under a card is out of sight. A growing card still follows the end.
   await log.evaluate((el) => {
     el.scrollTop -= 44;
@@ -99,15 +108,16 @@ test("a long answer without a chat model scrolls, its last button takes a click"
   expect(await log.evaluate((el) => el.scrollTop)).toBe(reading);
   await page.mouse.wheel(0, 600);
   await expect.poll(atEnd).toBe(true);
-  const last = log.getByRole("button", { name: "Действия с выводом" }).last();
+  const last = log.getByRole("button", { name: "Спросить ещё раз" }).last();
   const at = await last.boundingBox();
   const area = await log.boundingBox();
   if (!at || !area) throw new Error("no box");
   // the whole button lies inside the visible part of the log
   expect(at.y).toBeGreaterThanOrEqual(area.y - 1);
   expect(at.y + at.height).toBeLessThanOrEqual(area.y + area.height + 1);
+  await page.route("**/catalyst/dialogue/*/again", (route) => route.abort());
   await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
-  await expect(last).toHaveAttribute("aria-expanded", "true");
+  await expect(log.getByRole("alert")).toBeVisible();
 });
 
 test("the figure below a note stays in the log when writing fails", async ({ page }) => {

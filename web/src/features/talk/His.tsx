@@ -120,9 +120,10 @@ export function His({
   );
 }
 
-function Pages({ read, total }: { read: number; total: number }) {
+function Pages({ read, total, name }: NonNullable<ReturnType<typeof pagesOf>>) {
   const { t } = useTranslation();
-  return <p className="tbub__pages">{t("talk.pages", { read, total })}</p>;
+  const count = t("talk.pages", { read, total });
+  return <p className="tbub__pages">{[name, count].filter(Boolean).join(" · ")}</p>;
 }
 
 /** It may no longer be shown. */

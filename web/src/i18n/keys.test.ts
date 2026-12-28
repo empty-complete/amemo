@@ -40,6 +40,8 @@ import settingsEn from "../features/settings/i18n/en.json";
 import settingsRu from "../features/settings/i18n/ru.json";
 import identityEn from "../features/settings/identity/i18n/en.json";
 import identityRu from "../features/settings/identity/i18n/ru.json";
+import fieldEn from "../features/speech/field-i18n/en.json";
+import fieldRu from "../features/speech/field-i18n/ru.json";
 import speechEn from "../features/speech/i18n/en.json";
 import speechRu from "../features/speech/i18n/ru.json";
 import statusbarEn from "../features/statusbar/i18n/en.json";
@@ -78,6 +80,7 @@ test("ru и en имеют одинаковые ключи", () => {
   expect(flat(zoteroEn).sort()).toEqual(flat(zoteroRu).sort());
   expect(flat(liveEn).sort()).toEqual(flat(liveRu).sort());
   expect(flat(aboutEn).sort()).toEqual(flat(aboutRu).sort());
+  expect(flat(fieldEn).sort()).toEqual(flat(fieldRu).sort());
   expect(flat(speechEn).sort()).toEqual(flat(speechRu).sort());
   expect(flat(updatesEn).sort()).toEqual(flat(updatesRu).sort());
   expect(flat(connectionsEn).sort()).toEqual(flat(connectionsRu).sort());
@@ -108,6 +111,7 @@ test("ru и en имеют одинаковые ключи", () => {
     aboutEn,
     zoteroEn,
     refsEn,
+    fieldEn,
     speechEn,
     updatesEn,
     connectionsEn,
@@ -152,7 +156,6 @@ test("no record status or retired queue in screen text", () => {
   const bundles = import.meta.glob<{ default: object }>("../**/*i18n/{ru,en}.json", { eager: true });
   const allowed = new Set([
     "refs.draft", // a card in a list of references
-    "finding_status.verified", // a finding in a dialogue
   ]);
   const status = /^(черновик|проверено( автоматически)?|draft|verified|automatically verified)$/i;
   const queue = /жд[ёуе]т проверки|на проверку|очередь проверки/i;

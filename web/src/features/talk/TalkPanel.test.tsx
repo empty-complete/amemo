@@ -297,7 +297,7 @@ test("a file that cannot go stays in the field with its reason, the others leave
   const asks: unknown[] = [];
   const post = http.post(TALK, async ({ request }) => {
     asks.push(((await request.clone().json()) as { files?: string[] }).files);
-    return reply(request, { files: [file], answer: REPLY, sources: [] });
+    return reply(request, { files: [{ ...file, read: 12, total: 80 }], answer: REPLY, sources: [] });
   });
   const { panel, user } = await start(usual(), post);
   const field = await fieldOf(panel);
@@ -309,6 +309,7 @@ test("a file that cannot go stays in the field with its reason, the others leave
   expect(asked).toHaveTextContent("замеры.txt");
   expect(asked).not.toHaveTextContent("прибор.bin");
   expect(await panel.findByText(REPLY)).toBeInTheDocument();
+  expect(await panel.findByText("замеры.txt · 12 из 80 страниц")).toBeVisible();
   expect(asks).toEqual([[file.id]]);
   expect(panel.getByText("Такой файл не читается")).toBeInTheDocument();
 });
@@ -439,13 +440,18 @@ test("a thought put together waits on its card: nothing is written before the ar
   // its words are not said a second time in a bubble
   expect(panel.getAllByRole("article", { name: "Каталист" })).toHaveLength(answers);
   await user.type(card.getByRole("textbox", { name: "Название" }), " мачты");
+  await user.click(await card.findByRole("button", { name: /^Куда записать:/ }));
+  const places = within(await screen.findByRole("dialog", { name: "Куда записать" }));
+  await user.click(await places.findByRole("row", { name: "Проекты" }));
   expect(written).toEqual([]);
+  await user.click(places.getByRole("button", { name: "Выбрать" }));
+  expect(await card.findByRole("button", { name: /Куда записать: .*Проекты/ })).toBeVisible();
 
   await user.click(card.getByRole("button", { name: "Записать" }));
   expect(await card.findByRole("alert")).toBeInTheDocument();
   const played = watchPlays();
   await user.click(card.getByRole("button", { name: "Записать" }));
-  const result = await card.findByText("Записано в «Основной»");
+  const result = await card.findByText("Записано в «Проекты»");
   // the card stands where it stood, and its foot shows what came of it
   expect(played.some(({ el, from }) => el.contains(result) && from.opacity === 0)).toBe(true);
   expect(card.getByRole("link", { name: "Запасной трос мачты" })).toBeInTheDocument();
@@ -466,7 +472,7 @@ test("words that could not be written at once say why on their card; a record ch
     id: crypto.randomUUID(),
     how: "said",
     title: "Трос",
-    text: "Трос провисает.",
+    text: "Трос",
     links: [],
     crystal: null,
     folder: null,
@@ -481,19 +487,27 @@ test("words that could not be written at once say why on their card; a record ch
   const { panel, user } = await start(talk, post);
   const old = within(await panel.findByRole("region", { name: "Новая запись" }));
   expect(old.getByRole("link", { name: "Трос" })).toBeInTheDocument();
+  expect(old.getAllByText("Трос")).toHaveLength(1);
   expect(old.queryByRole("button", { name: "Отменить" })).toBeNull();
   await user.type(await fieldOf(panel), "Запиши: Трос провисает.{Enter}");
   await waitFor(() => expect(panel.getAllByRole("region", { name: "Новая запись" })).toHaveLength(2));
   const card = panel.getAllByRole("region", { name: "Новая запись" }).at(-1);
+  expect(card?.querySelector(".tnote__x")).toBeNull();
+  expect(card && within(card).getByRole("button", { name: "Править" })).toBeInTheDocument();
   expect(card && within(card).getByRole("alert")).not.toBeEmptyDOMElement();
   expect(card && within(card).getByRole("button", { name: "Записать" })).toBeInTheDocument();
 });
 
 test("a check begins with its card, about the crystal the person has called; put away, it can be had back", async () => {
+  let ready = () => {};
+  const wait = new Promise<void>((done) => {
+    ready = done;
+  });
   const looked: unknown[] = [];
   const look = http.post("/api/v1/catalyst/revision/preview", async ({ request }) => {
     const { scope } = (await request.json()) as { scope: { crystals: string[]; atoms: null } };
     looked.push(scope);
+    await wait;
     const cost = { atoms: 25, mode: "incremental", max_calls: 9, max_cost: 0 };
     return HttpResponse.json({ ...cost, report: crypto.randomUUID(), scope, crystal_names: ["Основной"] });
   });
@@ -504,8 +518,12 @@ test("a check begins with its card, about the crystal the person has called; put
   const last = talk.turns.at(-1);
   if (last) Object.assign(last, { question: text, answer: "Проверить записи?", offer });
   const { panel, user } = await start(talk, look);
+  expect(await panel.findByText("Проверить записи?")).toHaveAttribute("role", "status");
+  ready();
   const ask = within(await panel.findByRole("region", { name: "Проверить кристалл «Основной»?" }));
   expect(ask.getByText("25 записей")).toBeInTheDocument();
+  expect(panel.queryByText("Проверить записи?")).toBeNull();
+  expect(ask.queryByRole("checkbox")).toBeNull();
   expect(looked).toEqual([{ crystals: [MAIN_CRYSTAL], atoms: null }]);
   await user.click(ask.getByRole("button", { name: "Отмена" }));
   expect(await panel.findByText("Отменено")).toBeInTheDocument();

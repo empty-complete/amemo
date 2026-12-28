@@ -30,6 +30,8 @@ test("the summary names a single changed value and leaves the author in the auth
     changes: [{ path: "/content/values", before: values(41), after: values(46) }],
   };
   expect(what(event, i18n.t, "ru")).toBe("41 кН → 46 кН");
+  const changes = ["/body", "/label"].map((path) => ({ path, before: "a", after: "b" }));
+  expect(what({ ...event, changes }, i18n.t, "ru")).toBe("Текст, название");
   expect(what({ ...event, type: "link_created" }, i18n.t, "ru")).toBe("новая связь");
 });
 

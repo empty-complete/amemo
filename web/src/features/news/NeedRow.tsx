@@ -308,6 +308,9 @@ export function NeedRow({ row, visit, id, inside, atRecord }: RowProps) {
     );
   };
   const toggle = (by: HTMLElement) => {
+    // When the names move into the list, the heading and the answers stay under the pointer.
+    const summary = by.closest<HTMLElement>(".need-text");
+    if (summary && !open) summary.style.setProperty("--folded", `${summary.offsetHeight}px`);
     if (kind === "declined" && !done && !open) act("show", by);
     else visit.toggle(key);
   };

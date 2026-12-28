@@ -13,7 +13,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from .. import api, derived
-from ..catalyst import limits, scope, spending
+from ..catalyst import jobs, limits, scope, spending
 from ..agents import accounts, chat, chat_files, chat_followups, chat_note, own_model, providers, usage
 from ..agents.install import amemo_command
 from ..maintenance import activation, runs
@@ -361,7 +361,17 @@ async def _accounts(request, operation):
 async def provider_list(request: Request) -> JSONResponse:
     _owner(request)
     refresh = request.query_params.get("refresh") == "true"
-    return await _accounts(request, lambda c: _providers(c, refresh))
+
+    def listing(conn):
+        result = _providers(conn, refresh)
+        if refresh:
+            clients = [p["client"] for p in result["providers"] if p["installed"] and
+                       p["account"]["state"] == "signed_in" and any(a["active"] and a["kind"] == "system"
+                                                                    for a in p["accounts"])]
+            jobs.signed_in(conn, request.app.state.catalyst_owner, clients)
+        return result
+
+    return await _accounts(request, listing)
 
 
 async def provider_models(request: Request) -> JSONResponse:
