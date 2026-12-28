@@ -19,8 +19,9 @@ function paid() {
   return { act, row, visit, id: values(row, "paid").id };
 }
 
-test.each(["running", "completed"])("stop reads the job after it starts (%s)", async (state) => {
+test.each(["running", "completed", "finishing"])("stop reads the current job (%s)", async (mode) => {
   const { act, row, visit, id } = paid();
+  let state = mode === "completed" ? "completed" : "running";
   let version = 7;
   const sent: number[] = [];
   server.use(
@@ -35,12 +36,17 @@ test.each(["running", "completed"])("stop reads the job after it starts (%s)", a
         version = 9;
         return problem(409, "state_conflict");
       }
+      if (mode === "finishing") {
+        version = 10;
+        state = "completed";
+        return problem(409, "state_conflict");
+      }
       return HttpResponse.json({ id, state: "cancelled", version: 10 });
     }),
   );
   await act("right");
   await act("undo");
-  expect(sent).toEqual(state === "running" ? [4, 7, 9] : [4]);
+  expect(sent).toEqual(mode === "completed" ? [4] : [4, 7, 9]);
   expect(visit.answers[row.key]).toEqual({ action: state === "running" ? "stopped" : "finished" });
 });
 

@@ -44,15 +44,21 @@ async function job(row: Need, action: "confirm" | "cancel" | "wait", signal: Abo
 const currentJob = async (row: Need, signal: AbortSignal) =>
   data(await api.GET("/catalyst/jobs/{id}", { params: { path: { id: values(row, "paid").id } }, signal }));
 
+const finished = (state: string) => ["completed", "partial", "failed", "cancelled"].includes(state);
+
 async function stop(row: Need, signal: AbortSignal) {
   for (let attempt = 0; ; attempt++) {
     const current = await currentJob(row, signal);
-    if (["completed", "partial", "failed", "cancelled"].includes(current.state)) return "finished";
+    if (finished(current.state)) return "finished";
     try {
       await job(row, "cancel", signal, current.version);
       return "stopped";
     } catch (e) {
-      if (attempt || !(e instanceof ApiError && e.code === "state_conflict")) throw e;
+      if (!(e instanceof ApiError && e.code === "state_conflict")) throw e;
+      if (attempt) {
+        if (finished((await currentJob(row, signal)).state)) return "finished";
+        throw e;
+      }
     }
   }
 }
