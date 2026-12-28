@@ -3318,12 +3318,20 @@ def _review_rows(conn, rows, *, hide_private_about=False):
             for row in rows]
 
 
+def _outside_program(conn: psycopg.Connection, agent: str) -> bool:
+    """Программа в своём amemo человека: записи здесь сравнивает Каталист (maintenance.verify зовёт review прямо), а
+    подтверждает только он и сам человек. Имени программы не верят: одна и та же приходит и под вторым."""
+    return agent.startswith("model:") and not team.initialised(conn)
+
+
 def review_claim(conn: psycopg.Connection, *, agent: str, reasons=None, limit=None) -> list[dict]:
-    """Захватить самые старые пункты, которые агент вправе решать (review.claim; модель — только semantic и не свой
-    пакет): ReviewItem и то, что нужно для решения, — revision (номер ревизии пункта), payload и sources с итогами
-    сверки. Пусто — решать нечего."""
-    rows = review.claim(conn, agent=agent, reasons=_codes(reasons, "reason"),
-                        limit=_int(limit, "limit", low=1, high=REVIEW_LIMIT, default=1))
+    """Захватить самые старые пункты, которые агент вправе решать (review.claim; модель — только semantic, не свой
+    пакет и только на сервере команды: _outside_program): ReviewItem и то, что нужно для решения, — revision (номер
+    ревизии пункта), payload и sources с итогами сверки. Пусто — решать нечего."""
+    reasons, limit = _codes(reasons, "reason"), _int(limit, "limit", low=1, high=REVIEW_LIMIT, default=1)
+    if _outside_program(conn, agent):
+        return []
+    rows = review.claim(conn, agent=agent, reasons=reasons, limit=limit)
     labels = _labels(conn, [row["ref"] for row in rows])
     return [{**_review_item(row, labels), "revision": row["n"], "payload": row["payload"],
              "sources": _jsonable(row["sources"])} for row in rows]
@@ -3588,7 +3596,8 @@ def _catch_up(conn: psycopg.Connection, remote, store) -> None:
 def review_resolve(conn: psycopg.Connection, item_id, *, agent: str, outcome, note=None, confidence=None,
                    store=None, choices=None, whole=None, shown=None) -> dict:
     """Решить пункт: verification_id, статус записи после решения и id новых пунктов (queued). Права — библиотека:
-    человек решает всё (confirmed, refuted), модель — только semantic, не свой пакет и с уверенностью confidence.
+    человек решает всё (confirmed, refuted), модель — только на сервере команды (_outside_program), только semantic, не
+    свой пакет и с уверенностью confidence.
     Пункт записи подключённого командного кристалла решается на сервере (нужна связь); копия догоняет сразу.
 
     Текст, написанный в месте спора (choices {write}), — как любая правка: <private>…</private> вырезается до
@@ -3639,6 +3648,9 @@ def review_resolve(conn: psycopg.Connection, item_id, *, agent: str, outcome, no
         raise BadRequest(f"outcome: an outcome is required — {', '.join(OUTCOMES)}")
     if whole is not None and not isinstance(whole, bool):
         raise BadRequest("whole: true or false")
+    if _outside_program(conn, agent):
+        raise review.ReviewError("in the person's own amemo Catalyst compares records with their sources and the "
+                                 "person confirms: a program decides nothing here", code="forbidden")
     result = review.resolve(conn, iid, _enum(outcome, "outcome", OUTCOMES), agent=agent,
                             confidence=_number(confidence, "confidence", low=0, high=1),
                             note=_note(note), choices=choices, whole=bool(whole), shown=shown)

@@ -22,7 +22,7 @@ from mcp import Client
 from mcp.client.stdio import StdioServerParameters
 from mcp.client.streamable_http import streamable_http_client
 
-from amemo import away, folders, service, settings
+from amemo import away, folders, review, service, settings
 from amemo.service import mcp
 from test_service_core import tokens_file
 from test_service_write import fact, queued, ref_of, written
@@ -326,29 +326,26 @@ def test_move_to_existing_folder_only(env, base, kb):
     assert kb.execute("SELECT count(*) FROM folder WHERE path = 'Проекты/Новая'").fetchone()[0] == 0
 
 
-def test_review_claim_release_resolve_semantic(env, kb, store, docs):
+def test_a_program_gets_nothing_to_confirm_in_the_own_amemo(env, kb, store, docs):
+    """Не своего текста программа не подтверждает под любым именем: здесь сравнивает Каталист. Взятое раньше
+    возвращает только тот, кто держит."""
     by_bot = written(kb, store, docs, fact(label="Анкер ставят в бетон класса B25"))
     item = queued(by_bot, "semantic")
 
     async def main():
         async with connect(env, agent="model:judge") as judge, connect(env, agent="model:other") as other:
-            err, got = await call(judge, "amemo_review_claim", reasons=["semantic"])
-            assert not err and [i["id"] for i in got["items"]] == [item]
-            assert got["items"][0]["claimed_by"] == "model:judge" and got["items"][0]["sources"]
+            for client in (judge, other):
+                assert await call(client, "amemo_review_claim", reasons=["semantic"]) == (False, {"items": []})
+                err, body = await call(client, "amemo_review_resolve", item=item, outcome="confirmed", confidence=0.95,
+                                       note="цитата подтверждает")
+                assert err and body["code"] == "review_forbidden" and "Catalyst" in body["detail"]
+            assert [str(i["id"]) for i in review.claim(kb, agent="model:judge")] == [item]
             err, body = await call(other, "amemo_review_release", item=item)
             assert err and body["code"] == "review_forbidden"
             err, body = await call(judge, "amemo_review_release", item=item)
             assert not err and body == {"id": item, "state": "queued"}
-
-            err, got = await call(judge, "amemo_review_claim")
-            assert not err and [i["id"] for i in got["items"]] == [item]
-            err, body = await call(judge, "amemo_review_resolve", item=item, outcome="confirmed", confidence=0.95,
-                                   note="цитата подтверждает")
-            assert not err and body["status"] and body["verification_id"]
-            err, body = await call(judge, "amemo_review_resolve", item=item, outcome="refuted", confidence=0.9)
-            assert err and body["code"] == "review_closed"
     sync(main)
-    assert kb.execute("SELECT state FROM review_item WHERE id = %s", (item,)).fetchone()[0] == "done"
+    assert kb.execute("SELECT count(*) FROM verification").fetchone() == (0,)
 
 
 def test_ambiguous_text_answers_candidates_not_error(env, base):

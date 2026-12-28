@@ -23398,7 +23398,7 @@ export interface operations {
             content: {
                 "application/json": {
                     /**
-                     * @description Человек — confirmed или refuted; модель (только пункты semantic) — любой из четырёх с confidence
+                     * @description Человек — confirmed или refuted; модель (только на сервере команды и только пункты semantic) — любой из четырёх с confidence
                      * @enum {string}
                      */
                     outcome: "confirmed" | "partial" | "refuted" | "uncertain";

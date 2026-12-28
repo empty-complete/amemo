@@ -102,7 +102,8 @@ HINTS = {
                          "or ask the person",
     "forbidden": "your login may not do this: folders are created and renamed by a person, and helpful is only "
                  "for your own result",
-    "review_forbidden": "items free for you: amemo_review_claim",
+    "review_forbidden": "nothing to do in the person's own amemo: Catalyst compares there; on a team server take an "
+                        "item with amemo_review_claim",
     "review_closed": "the item is already resolved — take another: amemo_review_claim",
     "folder_not_found": "a record can only be moved to an existing folder",
     "db_unavailable": "the database is unavailable — try again later",
@@ -940,8 +941,9 @@ def build(runtime: Runtime) -> MCPServer:
         return await call(ctx, work, write=True)
 
     @server.tool(annotations=WRITE, description=(
-        "Смысловая проверка (навык amemo-verify): захватить пункты очереди, которые вправе решать модель — semantic, "
-        "не свой пакет; с телом и источниками. / Claim review items."))
+        "Только для сервера команды: взять чужие записи и сравнить их с источниками. На своём компьютере это делает "
+        "Каталист, список пуст. / Only for a team server: claim records of others to compare with their sources. On "
+        "the person's own computer Catalyst does it and the list is empty."))
     async def amemo_review_claim(
             ctx: Context,
             reasons: Annotated[list[str] | None, Field(description="причины пунктов, по умолчанию все доступные")] = None,
@@ -950,13 +952,16 @@ def build(runtime: Runtime) -> MCPServer:
         return await call(ctx, lambda conn, caller: {"items": api.review_claim(
             conn, agent=caller.agent, reasons=reasons, limit=limit)}, write=True)
 
-    @server.tool(annotations=WRITE, description="Вернуть захваченный пункт в очередь. / Release a claimed item.")
+    @server.tool(annotations=WRITE, description="Вернуть взятую запись в очередь сервера команды. / Release a "
+                 "claimed item of a team server.")
     async def amemo_review_release(item: Annotated[str, Field(description="id пункта")],
                                   ctx: Context) -> CallToolResult:
         return await call(ctx, lambda conn, caller: api.review_release(conn, item, agent=caller.agent), write=True)
 
     @server.tool(annotations=WRITE, description=(
-        "Решить захваченный пункт: outcome confirmed|refuted|partial|uncertain и confidence 0–1. / Resolve an item."))
+        "Только для сервера команды: ответить о взятой записи. confirmed — источник говорит то же; refuted — другое, "
+        "решит человек; иначе и при confidence ниже 0.8 — черновик. / Only for a team server: answer about a claimed "
+        "record. confirmed: the source says the same; refuted: something else, a person decides; otherwise a draft."))
     async def amemo_review_resolve(
             item: Annotated[str, Field(description="id пункта")],
             outcome: Annotated[str, Field(description="confirmed | refuted | partial | uncertain")],

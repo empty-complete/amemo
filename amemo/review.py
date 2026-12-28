@@ -385,8 +385,9 @@ def claim(conn: psycopg.Connection, *, agent: str, reasons: Sequence[str] | None
 
     Модель получает только semantic и не свой: модель не подтверждает свой же текст — ни пакет, который написала, ни
     запись, исходный автор которой она сама (Каталист не проверяет свои заметки, даже правленные потом другими);
-    человек свои пункты получает (разд. 8.2). reasons — список причин из ReviewReason; недоступные агенту просто не выдаются. FOR UPDATE SKIP
-    LOCKED: параллельные проверяющие не берут один пункт и не ждут друг друга. Записи не блокируются. Устаревший
+    человек свои пункты получает (разд. 8.2). На сервере команды модель не получает и текст другой программы того же
+    человека (_person_here). reasons — список причин из ReviewReason; недоступные агенту просто не выдаются.
+    FOR UPDATE SKIP LOCKED: параллельные проверяющие не берут один пункт и не ждут друг друга. Записи не блокируются. Устаревший
     пункт закрывается obsolete и не выдаётся — вместо него берётся следующий. Пункт подключённого облачного кристалла
     не выдаётся никому: захват меняет строку, а её меняет только сервер; человек решает такой пункт на своём экране.
 
@@ -411,6 +412,7 @@ def claim(conn: psycopg.Connection, *, agent: str, reasons: Sequence[str] | None
     if not wanted:
         return []
     out: list[dict] = []
+    person = _person_here(conn, agent)
     with conn.transaction():
         records._ensure_agent(conn, agent)
         while len(out) < limit:
@@ -423,12 +425,13 @@ def claim(conn: psycopg.Connection, *, agent: str, reasons: Sequence[str] | None
                 "IS NOT DISTINCT FROM %(agent)s) "
                 f"AND NOT (%(model)s AND {credits.writer_sql('ri.atom_revision_id', revision=True)} "
                 "IS NOT DISTINCT FROM %(agent)s) "
+                + (f"AND NOT {_program_of_sql('ri.record_id', 'ri.atom_revision_id')} " if person else "") +
                 f"AND NOT ri.id = ANY(%(taken)s) AND {access.writable_record_sql('ri.record_id')} "
                 "AND (%(item)s::uuid IS NULL OR ri.id = %(item)s) "
                 + (f"AND {lane_sql()} = 'catalyst' " if run_id is not None else "") +
                 "ORDER BY ri.created_at, ri.id LIMIT %(limit)s FOR UPDATE OF ri SKIP LOCKED",
                 {"now": now, "reasons": wanted, "agent": agent, "model": _kind(agent) == "llm_judge",
-                 "taken": [o["id"] for o in out], "limit": limit - len(out), "item": item}).fetchall()
+                 "taken": [o["id"] for o in out], "limit": limit - len(out), "item": item, "person": person}).fetchall()
             if not rows:
                 break
             for row in rows:
@@ -442,6 +445,23 @@ def claim(conn: psycopg.Connection, *, agent: str, reasons: Sequence[str] | None
                 out.append({**got, "state": "claimed", "claimed_by": agent, "claimed_until": until,
                             **_body(conn, got)})
     return out
+
+
+def _person_here(conn, agent: str) -> uuid.UUID | None:
+    """Чья программа спрашивает на сервере команды (identity.current): там сравнивают люди друг у друга, и второе имя
+    программы того же человека ей не помогает. None — свой amemo или человек не известен: решают имена."""
+    from . import identity, team
+    if _kind(agent) != "llm_judge" or not team.initialised(conn):
+        return None
+    found = identity.find(conn, identity.current())
+    return uuid.UUID(found["uid"]) if found else None
+
+
+def _program_of_sql(record: str, revision: str) -> str:
+    """SQL-условие: текст этой ревизии написала программа человека %(person)s."""
+    n = f"(SELECT pr.n FROM atom_revision pr WHERE pr.id = {revision})"
+    return (f"EXISTS (SELECT 1 FROM changeset pc WHERE pc.id = {authorship.text_changeset_sql(record, n)} "
+            "AND starts_with(pc.agent, 'model:') AND pc.person = %(person)s)")
 
 
 def release(conn: psycopg.Connection, item_id: uuid.UUID | str, *, agent: str) -> None:
@@ -585,6 +605,11 @@ def _check(conn, item: dict, agent: str, method: str, now: datetime, run_id=None
             {"agent": agent, "record": item["record_id"], "revision": item["revision_id"]}).fetchone()[0]:
         raise ReviewError(f"item {item['id']}: the model is the author of the record and does not verify its own text",
                           code="forbidden")
+    person = _person_here(conn, agent)
+    if person and conn.execute(f"SELECT {_program_of_sql('%(record)s', '%(revision)s')}",
+                               {"record": item["record_id"], "revision": item["revision_id"],
+                                "person": person}).fetchone()[0]:
+        raise ReviewError(f"item {item['id']}: a program of the same person wrote this text", code="forbidden")
     if keeper and lane(conn, item["id"]) != "catalyst":
         raise ReviewError(f"item {item['id']}: Catalyst has nothing to compare here, or the question is a person's",
                           code="forbidden")

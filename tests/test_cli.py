@@ -758,25 +758,29 @@ def test_review_list_claim_release_resolve_stats(run, kb, store, docs, start):
     assert f"{item}  semantic  queued  Анкер ставят в бетон класса B25" in run("review", "list", "--lang", "ru")[1]
     assert run("review", "list", "--state", "done")[1] == "No review items.\n"
 
-    code, out, _ = run("review", "claim", "--json", extra=judge)
+    # a program gets nothing to confirm here and decides nothing: Catalyst compares, the person confirms
+    assert run("review", "claim", "--json", extra=judge)[:2] == (0, "[]\n")
+    assert run("review", "claim", extra=judge)[1] == "No review items available for this agent.\n"
+    code, _, err = run("review", "resolve", item, "confirmed", "--confidence", "0.95", extra=judge)
+    assert code == 2 and "Catalyst compares records" in err                         # review_forbidden (403)
+    assert kb.execute("SELECT count(*) FROM verification").fetchone() == (0,)
+
+    code, out, _ = run("review", "claim", "--json")
     [claimed] = js(out)
-    assert code == 0 and claimed["id"] == item and claimed["claimed_by"] == "model:judge"
+    assert code == 0 and claimed["id"] == item and claimed["claimed_by"] == PERSON
     assert claimed["payload"]["label"]["ru"] == "Анкер ставят в бетон класса B25" and claimed["sources"]
     assert claimed["payload"]["sources"][0]["quote"] == QUOTE
-    assert "No review items available for this agent." in run("review", "claim", extra={"AMEMO_AS_MODEL": "other"})[1]
-    code, _, _ = run("review", "release", item, extra={"AMEMO_AS_MODEL": "other"})
+    code, _, _ = run("review", "release", item, extra=judge)
     assert code == 2                                            # держит другой — review_forbidden (403)
-    assert run("review", "release", item, extra=judge)[:2] == (0, f"Returned item {item} to the queue.\n")
+    assert run("review", "release", item)[:2] == (0, f"Returned item {item} to the queue.\n")
     assert kb.execute("SELECT state FROM review_item WHERE id = %s", (item,)).fetchone()[0] == "queued"
 
-    code, _, err = run("review", "resolve", item, "confirmed", extra=judge)
-    assert code == 2 and "confidence" in err                    # модели нужна уверенность — review_bad
-    code, out, _ = run("review", "claim", extra=judge)
+    code, out, _ = run("review", "claim")
     assert code == 0 and "Анкер ставят в бетон класса B25" in out and "until " in out
-    code, out, _ = run("review", "resolve", item, "confirmed", "--confidence", "0.95", "--json", extra=judge)
-    assert code == 0 and js(out)["status"]
+    code, out, _ = run("review", "resolve", item, "confirmed", "--json")
+    assert code == 0 and js(out)["status"] == "verified"
     code, _, err = run("review", "resolve", item, "refuted")
-    assert code == 6 and "resolved by model:judge" in err             # пункт уже решён
+    assert code == 6 and f"resolved by {PERSON}" in err              # пункт уже решён
     assert run("review", "resolve", "019a0000-0000-7000-8000-000000000000", "confirmed")[0] == 4
     assert run("review", "resolve", "не-uuid", "confirmed")[0] == 2
 
@@ -788,8 +792,8 @@ def test_review_list_claim_release_resolve_stats(run, kb, store, docs, start):
 
     second = queued(written(kb, store, docs, fact(label="Крепление анкера")), "semantic")
     note = "Сверено  по цитате."
-    code, out, err = run("review", "resolve", second, "refuted", "--confidence", "0.9", "--note", note, extra=judge)
-    assert code == 0 and "Resolved. Record status: needs_review. New review items:" in out, err
+    code, out, err = run("review", "resolve", second, "refuted", "--note", note)
+    assert code == 0 and out == "Resolved. Record status: rejected\n", err
     assert kb.execute("SELECT note FROM verification WHERE review_item_id = %s", (second,)).fetchone() == (note,)
 
 

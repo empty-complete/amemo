@@ -43,7 +43,7 @@ HINTS = {
     "forbidden": "this action is for a person: run it in your own terminal, without an agent",
     "crystal_read_only": "nothing was written: ask the person, or save a record of your own in another crystal and "
                          "link it to this one",
-    "review_forbidden": "items free for your agent: amemo review claim",
+    "review_forbidden": "in your own amemo Catalyst compares records; on a team server: amemo review claim",
     "review_closed": "open items: amemo review list --state queued",
     "folder_exists": "the folder tree: amemo folders tree",
     "folder_not_empty": "move the records and the nested folders first",
