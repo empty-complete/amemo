@@ -93,7 +93,8 @@ const GONE = ["Убран", "Лежит здесь 7 дней."];
 const SILENT = ["Не записалось", "amemo не отвечает. Ваш текст не пропал."];
 
 async function menu(title: string) {
-  const press = async () => userEvent.click(within(await draftRow(title)).getByRole("button", { name: "Ещё" }));
+  const press = async () =>
+    userEvent.click(within(await draftRow(title)).getByRole("button", { name: "Ещё" }));
   await press();
   // the menu before gives the focus back a moment after it is gone, and on a slow runner that shuts this one
   const shown = await screen.findByRole("menu", {}, { timeout: 1000 }).catch(() => null);
