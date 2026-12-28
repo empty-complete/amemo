@@ -439,6 +439,41 @@ test("while the service applies a filter the previous list and menu stay in plac
   expect(screen.queryByText(b.label, { selector: ".rowgrid__title" })).toBeNull();
 });
 
+test("a tick on the first page works while More is fetching the next page", async () => {
+  const user = userEvent.setup();
+  const [a, b] = db.records;
+  if (!a || !b) throw new Error("нет образцов");
+  const items = Array.from({ length: 40 }, (_, i) => ({ ...a, ref: newId("atm"), label: `Строка ${i}` }));
+  const started = vi.fn();
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  server.use(
+    http.get("/api/v1/records", async ({ request }) => {
+      if (!new URL(request.url).searchParams.has("cursor")) {
+        return HttpResponse.json({ items, total: 41, next_cursor: "more" });
+      }
+      started();
+      await gate;
+      return HttpResponse.json({ items: [b], total: 41, next_cursor: null });
+    }),
+  );
+  await renderWithApp(<FilterHarness />);
+  const tick = () => screen.getByRole("checkbox", { name: "Выбрать «Строка 0»" });
+  try {
+    await user.click(await screen.findByRole("button", { name: "Ещё 1" }));
+    await waitFor(() => expect(started).toHaveBeenCalled());
+    await user.click(tick());
+    expect(tick()).toBeChecked();
+    expect(screen.getByText("Выбрано 1")).toBeVisible();
+  } finally {
+    release();
+  }
+  await screen.findByText(b.label, { selector: ".rowgrid__title" });
+  expect(tick()).toBeChecked();
+});
+
 test("a click on a waiting row keeps the ticks and never opens a record while choosing", async () => {
   const user = userEvent.setup();
   const [a, b] = db.records;

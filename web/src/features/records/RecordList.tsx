@@ -176,7 +176,8 @@ export function RecordList({
     selectAll("");
   }, []);
   const pickRow = (refs: Set<string>) => {
-    if (!waiting) pick(refs);
+    if (list.isPlaceholderData || (checking && waiting)) return;
+    pick(refs);
   };
   useEffect(() => {
     if (all && all !== scope) selectAll("");
