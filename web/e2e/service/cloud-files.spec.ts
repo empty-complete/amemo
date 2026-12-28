@@ -90,7 +90,7 @@ test("«Открыть» of a file that is not here brings it first; a taken fil
     route.fulfill({ status: 404, json: { code: "file_taken", detail: "taken" } }),
   );
   await block.getByRole("button", { name: "Открыть" }).click();
-  await expect(block.getByText("Автор забрал файл.")).toBeVisible();
+  await expect(block.getByText("Файл убран из облака.")).toBeVisible();
 });
 
 test("a bundle takes files only with «Приложить файлы»; the ones not here are counted", async ({ page }) => {

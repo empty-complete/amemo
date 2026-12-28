@@ -83,7 +83,10 @@ def test_a_taken_file_answers_with_a_plain_line(two):
 
     line = http_v1._cloud_line(Request(), b.conn, None)
     assert line.status_code == 404 and line.media_type.startswith("text/plain")
-    assert line.body.decode() == "Автор забрал файл."
+    assert line.body.decode() == "Файл убран из облака."
+    request = Request()
+    request.headers = {"accept-language": "en"}
+    assert http_v1._cloud_line(request, b.conn, None).body.decode() == "The file was removed from the cloud."
 
 
 def test_a_file_that_never_went_is_not_told_as_taken_back(two):
