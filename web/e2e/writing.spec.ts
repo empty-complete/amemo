@@ -305,13 +305,16 @@ test("в выборе источника прокрутка PDF не уноси�
   await dlg.getByRole("button", { name: /Руководство_МС-1.pdf/ }).click();
   const go = dlg.getByRole("textbox", { name: "Перейти к странице" });
   await expect(go).toHaveValue("1");
+  const quote = dlg.getByRole("textbox", { name: "Цитата", exact: true });
+  await quote.fill("В комплекте есть вторая опора");
+  await expect(dlg.getByText("Цитаты нет")).toBeVisible({ timeout: 15_000 });
   const line = dlg.locator('[data-page="1"] .textLayer span', { hasText: "Комплект" }).first();
   await line.evaluate((el) => {
     window.getSelection()?.selectAllChildren(el);
     el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
   });
-  const quote = dlg.getByRole("textbox", { name: "Цитата", exact: true });
   await expect(quote).toHaveValue(/Комплект/);
+  await expect(dlg.getByText("Цитаты нет")).toHaveCount(0);
   const mark = line.locator("mark.q");
   await expect(mark).toBeAttached();
   const first = await mark.evaluateHandle((el) => el);

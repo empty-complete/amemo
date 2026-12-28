@@ -153,7 +153,7 @@ function Sheet({
     }
     onMarked(first);
     return () => {
-      if (!first) return;
+      if (!first) return onMarked(undefined);
       spans.forEach((el, i) => {
         if (el.querySelector("mark.q")) el.textContent = words[i] ?? "";
       });
@@ -333,7 +333,7 @@ export default function PdfPage({
   const onMarked = useCallback(
     (found: HTMLElement | null | undefined) => {
       if (found === undefined) return setState("loading");
-      setState(quotes.length && !found && !picker ? "missing" : "ok");
+      setState(quotes.length && !found ? "missing" : "ok");
       if (picker || opened.current || !found) return;
       opened.current = true;
       scrollWithin(found);
