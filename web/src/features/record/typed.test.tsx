@@ -737,7 +737,7 @@ test("a card opens as a note while a text typed over it waits", async () => {
   const paper = { id: ID, card: ID, label: "Отчёт", type: "report", status: "checked", bib: card.bib };
   const none = { bib_en: null, bib_by: {}, records: 0, proposals: 0, files: [] };
   const shown = { ...paper, ...none, revision: revisionId(1) };
-  server.use(http.get("/api/v1/documents/:id", () => HttpResponse.json(shown)));
+  server.use(http.get(`/api/v1/documents/${ID}`, () => HttpResponse.json(shown)));
   leave({ ...HELD, kind: "document", label: "Отчёт", body: "Текст отчёта.", values: {}, summary: "" });
   const { user } = await openPage();
   await line("Видно только вам");
