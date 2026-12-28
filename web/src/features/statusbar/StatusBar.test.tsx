@@ -315,15 +315,28 @@ test("a refused stored login needs a new sign-in, including after a refused retr
   const profile = "claude-code:claude-opus-5-5";
   const repeat = vi.fn().mockRejectedValue(new Error("auth_required"));
   rememberRetry(person, profile, repeat);
-  server.use(keeper("error", "auth_required"));
+  const refreshed = vi.fn();
+  server.use(
+    keeper("error", "auth_required"),
+    http.get("/api/v1/chat/providers", ({ request }) => {
+      if (new URL(request.url).searchParams.has("refresh")) refreshed();
+    }),
+  );
   try {
     const { bar: footer } = await bar();
     await user.click(await within(footer).findByText("Sign-in needed"));
     const win = within(await screen.findByRole("dialog"));
     await win.findByRole("button", { name: /Model/ });
     expect(win.getByText("Claude asks you to sign in")).toBeVisible();
-    await user.click(win.getByRole("button", { name: "Sign in" }));
+    const signIn = win.getByRole("button", { name: "Sign in" });
+    await user.click(signIn);
+    await waitFor(() => expect(refreshed).toHaveBeenCalledOnce());
+    await waitFor(() => expect(signIn).not.toHaveAttribute("data-pending"));
+    expect(win.getByText(/\/login$/, { selector: "code" })).toBeVisible();
+    expect(win.queryByRole("button", { name: "Try again" })).toBeNull();
+    fireEvent.focus(window);
     const retry = await win.findByRole("button", { name: "Try again" });
+    expect(refreshed).toHaveBeenCalledTimes(2);
     expect(win.getByText("Did not work out")).toBeVisible();
     await user.click(retry);
     await waitFor(() => expect(repeat).toHaveBeenCalledOnce());

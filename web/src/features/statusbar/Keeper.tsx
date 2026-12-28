@@ -89,6 +89,7 @@ function keeperProblem(input: {
   pass: boolean;
   auth: boolean;
   checked: boolean;
+  signingIn: boolean;
   account?: string;
   disconnected: boolean;
 }) {
@@ -96,6 +97,7 @@ function keeperProblem(input: {
   if (input.failed) return "failed";
   if (input.state === "background_error" && input.pass) return null;
   if (input.auth) {
+    if (input.signingIn) return "signin";
     const signedIn = input.account === "signed_in" || input.account === "api_key";
     return input.checked && signedIn ? "failed" : "signin";
   }
@@ -138,6 +140,7 @@ export function Keeper({ place, limits, onChat }: { place: Place; limits: Limits
   const refusal = auth ? JSON.stringify([person, client, activity?.state, activity?.thread]) : null;
   // A stored login can be revoked. Only a new sign-in can clear this refusal.
   const [checked, setChecked] = useState<string | null>(null);
+  const [finish, setFinish] = useState<{ opened: boolean; command: string }>();
   useEffect(() => {
     if (!refusal || asking || running) setChecked(null);
     else if (account === "signed_out") setChecked(refusal);
@@ -149,6 +152,7 @@ export function Keeper({ place, limits, onChat }: { place: Place; limits: Limits
     pass: running || !!pass.line,
     auth,
     checked: checked === refusal,
+    signingIn: !!finish,
     account,
     disconnected: !query.isPending && disconnected,
   });
@@ -166,7 +170,6 @@ export function Keeper({ place, limits, onChat }: { place: Place; limits: Limits
   const last = useLastPass(person, open && owner && !working && !problem, finished);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [finish, setFinish] = useState<{ opened: boolean; command: string }>();
   const command = problem === "signin" && finish && !finish.opened ? finish.command : null;
   useEffect(() => {
     if (!open || problem !== "signin") setFinish(undefined);
@@ -175,10 +178,18 @@ export function Keeper({ place, limits, onChat }: { place: Place; limits: Limits
   }, [open, problem, result]);
   useEffect(() => {
     if (!open || problem !== "signin") return;
-    const check = () => void refreshProviders().catch(() => undefined);
+    const check = () => {
+      void refreshProviders()
+        .then(() => {
+          if (!finish) return;
+          setChecked(refusal);
+          setFinish((current) => (current === finish ? undefined : current));
+        })
+        .catch(() => undefined);
+    };
     window.addEventListener("focus", check);
     return () => window.removeEventListener("focus", check);
-  }, [open, problem, refreshProviders]);
+  }, [open, problem, refreshProviders, finish, refusal]);
   const line = () => {
     if (problem === "signin") {
       if (command) return `${t("keeper.login_command")} ${command}`;
@@ -225,7 +236,6 @@ export function Keeper({ place, limits, onChat }: { place: Place; limits: Limits
       if (problem === "signin") {
         setFinish(await login.mutateAsync(id));
         await refreshProviders();
-        setChecked(refusal);
       } else if (error || offline) {
         if (session.isError || !session.data) await session.refetch({ throwOnError: true });
         else await query.refetch({ throwOnError: true });
