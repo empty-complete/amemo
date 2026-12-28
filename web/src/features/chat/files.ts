@@ -156,6 +156,8 @@ class Delivery {
   }
 }
 
+export const deliveryPending = (key: string) => !!deliveries.get(key)?.state.pending;
+
 export function forgetDelivery(key: string) {
   const delivery = deliveries.get(key);
   if (!delivery) return;
@@ -260,27 +262,30 @@ export function useAttachments(pictures: boolean, room = "", key?: string) {
     });
   }
 
+  // The first answer assigns a thread even if the panel was reopened while it was pending.
+  async function sendText(text: string, request: Request) {
+    if (delivery.state.pending || delivery.identity !== auth.generation()) return false;
+    if (delivery.state.failure?.repeat) {
+      delivery.release();
+      delivery.update({ failure: undefined });
+    }
+    if (delivery.key) deliveries.set(delivery.key, delivery);
+    delivery.update({ pending: { text, chips: [], uploading: -1 } });
+    try {
+      return await request([]);
+    } finally {
+      if (!delivery.state.failure) delivery.release();
+      delivery.update({ pending: undefined });
+    }
+  }
+
   async function send(text: string, scoped: boolean, request: Request, repeat?: Chip[]) {
     if (delivery.state.pending || delivery.identity !== auth.generation()) return;
     const selected = repeat ?? delivery.state.chips;
     const implicit = !repeat && !selected.length && !scoped && pictures;
     const chosen = checked(implicit ? session.last : selected);
+    if (!chosen.length) return sendText(text, request).catch(() => undefined);
     const repeated = implicit || chosen.every((chip) => chip.repeated);
-    if (!chosen.length) {
-      if (delivery.state.failure?.repeat) {
-        delivery.release();
-        delivery.update({ failure: undefined });
-      }
-      // The first answer assigns a thread even if the panel was reopened while it was pending.
-      if (delivery.key) deliveries.set(delivery.key, delivery);
-      delivery.update({ pending: { text, chips: [], uploading: -1 } });
-      try {
-        return await request([]).catch(() => undefined);
-      } finally {
-        if (!delivery.state.failure) delivery.release();
-        delivery.update({ pending: undefined });
-      }
-    }
     if (chosen.some((c) => c.checking || refusal(c, scoped, pictures, false)) || chosen.length > MAX) return;
     delivery.batch = chosen.map((chip) => chip.id);
     if (delivery.key) deliveries.set(delivery.key, delivery);
@@ -398,6 +403,7 @@ export function useAttachments(pictures: boolean, room = "", key?: string) {
     pending,
     add,
     send,
+    sendText,
     show,
     remove: (id: string) => {
       session.last = session.last.filter((c) => c.id !== id);

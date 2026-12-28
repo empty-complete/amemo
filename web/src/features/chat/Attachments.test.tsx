@@ -219,15 +219,20 @@ function Panel() {
   );
 }
 
-test("the first text answer finds its new chat after closing and reopening the panel", async () => {
+test.each(["typed", "suggested", "retried"])("reopening finds the first %s text question", async (kind) => {
   const user = userEvent.setup();
   let release = () => {};
   const wait = new Promise<void>((done) => {
     release = done;
   });
   const posted = vi.fn();
+  let refused = false;
   server.use(
     http.post("/api/v1/chat/conversations/linker", async () => {
+      if (kind === "retried" && !refused) {
+        refused = true;
+        return HttpResponse.json({ code: "timeout" }, { status: 503 });
+      }
       posted();
       await wait;
     }),
@@ -235,7 +240,12 @@ test("the first text answer finds its new chat after closing and reopening the p
   await renderWithApp(<Panel />);
   await screen.findByRole("textbox");
   await user.click(screen.getByRole("button", { name: "New chat" }));
-  await user.type(await screen.findByRole("textbox"), "New question{Enter}");
+  if (kind === "suggested") {
+    await user.click(await screen.findByRole("button", { name: "Where do I start?" }));
+  } else {
+    await user.type(await screen.findByRole("textbox"), "New question{Enter}");
+  }
+  if (kind === "retried") await user.click(await screen.findByRole("button", { name: "Try again" }));
   await waitFor(() => expect(posted).toHaveBeenCalledOnce());
   const toggle = screen.getByRole("button", { name: "Toggle" });
   await user.click(toggle);

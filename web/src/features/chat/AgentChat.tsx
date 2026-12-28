@@ -32,7 +32,7 @@ import { chatError } from "./chatError";
 import { bindNewThread, draft, draftKey, ownerKey, updateDraft } from "./context";
 import { DialogueComposer } from "./DialogueComposer";
 import { DialogueHistory } from "./DialogueHistory";
-import { type ChatFiles, type Chip, forgetDelivery, useAttachments } from "./files";
+import { type ChatFiles, type Chip, deliveryPending, forgetDelivery, useAttachments } from "./files";
 import { GroupingProposal } from "./GroupingProposal";
 import { langOf, starter, type Task } from "./glossary";
 import { PassButton, PassStatus } from "./Pass";
@@ -256,7 +256,7 @@ function Conversation({
         void qc.invalidateQueries({ queryKey: threadsKey });
       }
       rememberRetry(owner, profile, (): Promise<unknown> => {
-        if (!ask.files?.length) return send.mutateAsync(ask);
+        if (!ask.files?.length) return files.sendText(ask.text, () => send.mutateAsync(ask));
         return files.retry((ids) => send.mutateAsync({ ...ask, thread: targetThread, files: ids }));
       });
     },
@@ -452,7 +452,7 @@ function Conversation({
                 else if (failed.files?.length) submit(failed.text, failed.task, true);
                 else {
                   setLast(failed);
-                  send.mutate(failed);
+                  void files.sendText(failed.text, () => send.mutateAsync(failed)).catch(() => undefined);
                 }
               }}
             >
@@ -594,8 +594,9 @@ export function AgentChat({
   useEffect(() => {
     if (!owner || ready || !initial) return;
     const saved = selectedThreads.get(ownerId);
-    const unsent = draft(draftKey(ownerId, null));
-    const resume = saved === null && (!!unsent.text || !!unsent.entries?.length);
+    const key = draftKey(ownerId, null);
+    const unsent = draft(key);
+    const resume = saved === null && (!!unsent.text || !!unsent.entries?.length || deliveryPending(key));
     // Пока панель была закрыта, первый ответ мог добавить чат в начало списка.
     if (!resume && saved === null && refreshing) return;
     const found = initial.threads.find((t) => t.id === saved);
