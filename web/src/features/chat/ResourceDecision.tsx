@@ -180,6 +180,8 @@ export function ResourceDecision({
       {title && <p className="resource-decision__job">{title}</p>}
       {p ? (
         <p>{said()}</p>
+      ) : held === "file_input_limit" ? (
+        <p>{t("chat.file.file_input_limit")}</p>
       ) : held ? (
         <p>{t(noModel ? "dialogue.resource.blocked" : "dialogue.resource.held")}</p>
       ) : job.state === "queued" ? (

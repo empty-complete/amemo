@@ -31,7 +31,8 @@ if (bad.length) {
 // подписи React Aria на чужих языках (vite.locales.ts): по слову из украинских и немецких
 const dist = new URL("..", pathToFileURL(resolve(path)));
 const foreign = Object.values(manifest).filter(
-  (c) => c.file.endsWith(".js") && /Перетягування|Ziehvorgang/.test(readFileSync(new URL(c.file, dist), "utf8")),
+  (c) =>
+    c.file.endsWith(".js") && /Перетягування|Ziehvorgang/.test(readFileSync(new URL(c.file, dist), "utf8")),
 );
 if (foreign.length) {
   console.error(`Подписи лишних языков в кусках: ${foreign.map((c) => c.file).join(", ")}`);

@@ -144,7 +144,7 @@ test("читатель по токену видит историю, но не «
   const keeper = await openPlace(page, "keeper", `${info.token_url}/ui/`);
   await expect(keeper.getByText("Менять настройки Каталиста может только владелец.")).toBeVisible();
   await expect(keeper.getByRole("switch", { name: "Фоновая работа" })).toBeDisabled();
-  await expect(keeper.getByRole("button", { name: "Запустить сейчас" })).toHaveCount(0);
+  await expect(keeper.getByRole("button", { name: "Запустить", exact: true })).toHaveCount(0);
 });
 
 test("другой человек с правом записи не владелец: «Убрать связь» скрыта", async ({ page }) => {
@@ -185,10 +185,10 @@ test("настройки Каталиста: состояние простыми
   await expect(pause).toBeEnabled(); // повтор установки закончился
   await pause.click();
   await expect(sec.getByText("На паузе", { exact: true })).toBeVisible();
-  await expect(sec.getByRole("button", { name: "Запустить сейчас" })).toBeDisabled();
+  await expect(sec.getByRole("button", { name: "Запустить", exact: true })).toBeEnabled();
   await pause.click();
   await expect(sec.getByText("Ждёт следующего прохода")).toBeVisible();
-  await sec.getByRole("button", { name: "Запустить сейчас" }).click();
+  await sec.getByRole("button", { name: "Запустить", exact: true }).click();
   await expect(sec.getByText("Проход запущен.")).toBeVisible();
   // проход ушёл в заглушку службы через обычный вход владельца — агент не запускался
   const passes = readFileSync(info.pass_log, "utf8").trim().split("\n");

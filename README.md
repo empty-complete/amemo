@@ -214,7 +214,7 @@ The recordings below show the real service on a sample crystal: weather stations
 
 <img alt="A search for humidity accuracy in the Find in memory field, the record about the TH-20 sensor, the quote highlighted on the PDF page, then the dark theme" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/demo-source.gif" width="100%">
 
-**Review from the keyboard.** Open the queue with the icon and number in the status bar or with the keys
+**Review from the keyboard.** Open the queue with the keys
 <kbd>G</kbd>, <kbd>R</kbd>. <kbd>J</kbd> and <kbd>K</kbd> move through the queue, <kbd>Y</kbd> confirms, <kbd>N</kbd>
 rejects.
 
@@ -285,6 +285,16 @@ Code, Codex, OpenCode or an API key: Settings → Catalyst. Larger jobs start wi
 | `/team` | opens Settings → Catalyst → Team: roles, models, style, version history |
 | `/ontology` | shows what another schema of kinds and links (`core`, `research` or `project`) would change in one crystal; name it with `&` |
 
+- **Files in a question.** Choose **+**, drop files on the panel or paste a picture. Type a question and press
+  **Send**. Until then the files stay in the page. Attach up to five files, 20 MB each, or 5 MB per picture.
+  The page shrinks pictures before sending. All pictures together can take up to 7 MB.
+  Catalyst reads UTF-8 text, PDF text, DOCX, XLSX and PPTX locally. It removes `<private>…</private>` spans
+  before sending up to 40,000 characters in whole pages to the agent. The original stays on this computer with
+  the conversation. Delete the conversation to remove its copies. The files are outside sync and backups.
+  Pictures need a model that can read them and a question without selected records. The service discards the
+  picture after the exchange. A follow-up in the same open conversation can send it again from page memory.
+  Closing the panel or starting another conversation leaves only **Picture** in the history.
+  A question you already sent continues uploading. If it fails, reopen its chat in this page to retry with the files.
 - **Connections and budget.** You set the order of the connections and the limits in Settings → Catalyst → Job
   limits. The limits for API keys are zero by default: to use a key, raise the budget, tokens and model calls per 24
   hours. When a subscription reaches its limit, Catalyst asks whether to wait or to go on with the key, and names the
@@ -293,12 +303,13 @@ Code, Codex, OpenCode or an API key: Settings → Catalyst. Larger jobs start wi
   stands in the button, and the words that will leave are in sight before you press it.
 - **What it may do.** Settings → Catalyst → **Crystals** gives every crystal **Read and write**, **Read** or **No
   access**. By default Catalyst writes in your own crystals and only reads cloud ones. Only you can delete or
-  publish. **Personal profile**, that is conclusions about you, is off until you allow it. By default your records
-  change only after your decision.
+  publish. **Personal profile**, that is conclusions about you, is off until you allow it. By default what you
+  wrote changes only after your decision.
 - **Background work** starts with the first agent you connect and runs once a day; **Work in the background** in
   Settings → Catalyst turns it off. Catalyst looks for links between new records and for duplicates. It checks every
-  proposal in a separate run; to have another model check, turn on **Check with another model**. **Catalyst verifies
-  records** makes it check drafts against their sources; it is off by default.
+  proposal in a separate run; to have another model check, turn on **Check with another model**. By default
+  it also compares records written by programs with their sources and merges clear duplicates; you can take back
+  either and turn it off.
 
 Larger jobs and background work run while the amemo app for Windows is open. On Linux and macOS larger jobs do not run
 yet, and `amemo maintain now` starts a background pass.

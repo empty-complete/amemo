@@ -24,6 +24,7 @@ import { Select as AppSelect } from "../../ui/Select";
 import { type Agent, type Connections, useConnections } from "../chat/api";
 import { MAINTENANCE_KEY, useMaintenanceActions } from "../maintenance/api";
 import { Row, Switch } from "../settings/Row";
+import { intoView } from "../settings/turn";
 import { type Model, type Provider, providerOf, usable, useModels, useProviders, useRefresh } from "./api";
 import { ProviderCard } from "./ProviderCard";
 
@@ -322,7 +323,7 @@ function AgentRows({
   );
 }
 
-export function ConnectionRows({ connections }: { connections: Connections }) {
+export function ConnectionRows({ connections, accounts }: { connections: Connections; accounts?: boolean }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const { key } = useConnections();
@@ -392,7 +393,7 @@ export function ConnectionRows({ connections }: { connections: Connections }) {
         {connections.independent_review && reviewer && rows(reviewer, "reviewer")}
         {error && <p role="alert">{errorText(error, t("chat.offline"))}</p>}
       </section>
-      <div className="keeper-set__head">
+      <div className="keeper-set__head" ref={accounts ? intoView : undefined}>
         <h3 className="settings__sub">{t("keeper.h_accounts")}</h3>
         <IconButton icon="refresh" label={t("keeper.refresh")} onPress={() => void refresh.providers()} />
       </div>

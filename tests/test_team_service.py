@@ -11,6 +11,7 @@ from starlette.routing import Route
 import contract
 from amemo import settings, team, team_kinds
 from amemo.service import access, create_app, mcp, server
+from amemo.service.session import UPLOADS
 from test_mcp import INIT, MCP_HEADERS
 from test_service_write import V1, batch, fact
 
@@ -61,7 +62,7 @@ def test_rule_totals(tmp_path):
     """Итоги таблицы — те, что записаны в плане; новая строка, открытая на сервере команды, меняет их осознанно.
     Закрытые там строки (off) не считаются: их прибавляет каждая работа своей службы."""
     roles = [access.NAMES[access.HTTP[op].role] for op in _ops(_app(tmp_path))]
-    assert {r: roles.count(r) for r in set(roles) - {"off"}} == {"none": 13, "reader": 77, "member": 27, "admin": 49}
+    assert {r: roles.count(r) for r in set(roles) - {"off"}} == {"none": 13, "reader": 78, "member": 27, "admin": 49}
     tools = [access.NAMES[rule.role] for rule in access.TOOLS.values()]
     assert {r: tools.count(r) for r in set(tools) - {"off"}} == {"reader": 14, "member": 11}
 
@@ -129,6 +130,11 @@ def refused(response) -> bool:
     return response.status_code == 403 and code(response) in ("forbidden", "off_in_team")
 
 
+def _upload(method, path):
+    # Проверка multipart идёт до входа и роли. До решения о доступе должен дойти и файл вопроса.
+    return {"file": ("sample.txt", b"x")} if method == "POST" and path in UPLOADS else None
+
+
 # --- без входа ---
 
 def test_without_a_token_only_health_ui_and_join(server_):
@@ -142,10 +148,9 @@ def test_without_a_token_only_health_ui_and_join(server_):
             continue
         url = re.sub(r"{\w+:uuid}", lambda _: str(uuid.uuid4()), path.replace("{path:path}", "a"))
         url = url.replace("{", "").replace("}", "")
-        response = client.request(method, url, headers=ORIGIN)
-        if response.status_code == 415:               # загрузка и диктовка: тип тела проверяется раньше входа
-            assert path in (f"{V1}/objects", f"{V1}/bundles/inspect", f"{V1}/speech/transcribe",
-                            f"{V1}/sync/objects/{{digest}}"), path
+        response = client.request(method, url, headers=ORIGIN, files=_upload(method, path))
+        if response.status_code == 415:
+            assert path in (f"{V1}/speech/transcribe", f"{V1}/sync/objects/{{digest}}"), path
             continue
         assert response.status_code == 401, (method, path, response.status_code)
         assert response.json()["code"] == "auth_required"
@@ -168,7 +173,8 @@ def _revert_cases(kb, client, world):
 
 
 ROW_READ = [("GET", f"{V1}/search?q=anchor", None), ("GET", f"{V1}/graph?limit=all", None),
-            ("GET", f"{V1}/changes", None), ("GET", f"{V1}/records", None), ("GET", f"{V1}/review/queue", None)]
+            ("GET", f"{V1}/changes", None), ("GET", f"{V1}/records", None),
+            ("GET", f"{V1}/records/counts?by=tag", None), ("GET", f"{V1}/review/queue", None)]
 ROW_WRITE = [("POST", f"{V1}/submit", {}), ("POST", f"{V1}/records/move", {"refs": [], "folder": None}),
              ("PATCH", f"{V1}/records/atm:{uuid.UUID(int=7)}/folder", {"folder": None}),
              ("POST", f"{V1}/tasks", {"kind": "parse"})]
@@ -240,7 +246,7 @@ def test_former_any_person_operations_are_for_administrators_only(server_, world
     for method, path in ((m, p) for (m, p), r in access.HTTP.items() if r.role == access.OFF):
         url = re.sub(r"{\w+:uuid}", lambda _: str(uuid.uuid4()), path.replace("{path:path}", "a"))
         url = url.replace("{", "").replace("}", "")
-        response = client.request(method, url, headers=auth(world, "admin", **ORIGIN))
+        response = client.request(method, url, headers=auth(world, "admin", **ORIGIN), files=_upload(method, path))
         if path == f"{V1}/speech/transcribe" and response.status_code == 415:
             continue                                  # тип тела диктовки проверяется раньше роли
         assert response.status_code == 403 and response.json()["code"] == "off_in_team", (method, path)

@@ -21,9 +21,10 @@ _JOINS = (" JOIN changeset cc ON cc.id = cr.changeset_id"
 def _legacy(field):
     first = (authorship.origin_sql if field == "agent" else authorship.origin_person_sql)("atom", "cr.atom_id")
     imported = authorship._legacy_import("atom", cs="cc", revision="cr")
-    return (f"CASE WHEN cr.n = 1 THEN {first} WHEN ca.kind = 'migration' OR {authorship.service_sql('cc', 'cr.n')} "
-            f"OR cc.report_format = '{authorship.IMPORT_REPORT}' OR {imported} "
-            f"THEN NULL ELSE cc.{field} END")
+    # Revision one of an ordinary changeset is its own origin. Avoid looking up that same row again.
+    return (f"CASE WHEN cc.report_format = '{authorship.IMPORT_REPORT}' OR {imported} "
+            f"THEN CASE WHEN cr.n = 1 THEN {first} END "
+            f"WHEN ca.kind = 'migration' OR {authorship.service_sql('cc', 'cr.n')} THEN NULL ELSE cc.{field} END")
 
 
 def _writer():
@@ -55,6 +56,18 @@ def writer_sql(record, *, revision=False):
              f"JOIN changeset sc ON sc.id = sr.changeset_id "
              f"WHERE sr.{key} = {record} AND {authorship.neutral_sql('sc', 'sr.n')})")
     return f"coalesce({_writer_of(table, key, record)}, {_writer_of('atom_revision', 'id', under)})"
+
+
+def shown_writers_sql(rows: str) -> str:
+    """Writers of many shown revisions (lookup._shown). Join their changesets once. Only imports and neutral
+    revisions need the history lookup of writer_sql; an all-declined record has no current writer."""
+    # Keep the lookup below the grouping and the name check, as in text_sql.
+    return (f"SELECT cr.record, CASE WHEN cr.review_state = 'declined' THEN NULL "
+            f"WHEN cw.writer IS NULL AND {authorship.neutral_sql('cc', 'cr.n')} "
+            f"THEN (SELECT {writer_sql('v.id')} FROM (VALUES (cr.atom_id)) v(id)) ELSE {_writer()} END AS writer, "
+            f"CASE WHEN cw.revision IS NULL THEN cp.name ELSE coalesce(cq.name, cw.person->>'name') END AS name "
+            f"FROM ({rows}) cr{_JOINS} LEFT JOIN person cp ON cw.revision IS NULL AND cp.uid = {_legacy('person')} "
+            "LEFT JOIN person cq ON cq.agent IS NOT NULL AND cq.uid::text = cw.person->>'uid' OFFSET 0")
 
 
 def current_writer(conn, ref):

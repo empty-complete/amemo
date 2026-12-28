@@ -10,6 +10,7 @@ import { formatDate } from "../../ui/format";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { type MaintenanceRun, reasonBase, useMaintenance, useMaintenanceActions } from "../maintenance/api";
 import { Row, Switch } from "../settings/Row";
+import { intoView } from "../settings/turn";
 import { CatalystMemory } from "./CatalystMemory";
 
 function Runs({ runs }: { runs: MaintenanceRun[] }) {
@@ -50,7 +51,7 @@ function Runs({ runs }: { runs: MaintenanceRun[] }) {
   );
 }
 
-export function BackgroundRows() {
+export function BackgroundRows({ shown }: { shown?: boolean } = {}) {
   const { t } = useTranslation();
   const m = useMaintenance();
   const act = useMaintenanceActions();
@@ -58,9 +59,9 @@ export function BackgroundRows() {
   const s = m.data;
   const writer = !!session.data && session.data.can_write && session.data.agent.startsWith("person:");
   const owner = session.data?.owner === true;
-  const busy = act.change.isPending || act.run.isPending;
+  const busy = act.change.isPending || act.pause.isPending || act.run.isPending;
   const reason = (code: string) => t(`maintenance.reason.${reasonBase(code)}`, { defaultValue: code });
-  const failed = act.change.error ?? act.run.error;
+  const failed = act.change.error ?? act.pause.error ?? act.run.error;
   if (m.isPending) return <p className="muted">{t("region.loading")}</p>;
   if (m.isError || !s)
     return (
@@ -109,15 +110,19 @@ export function BackgroundRows() {
         {owner && <CatalystMemory />}
       </section>
       <section className="kcard" aria-labelledby="keeper-background">
-        <h3 id="keeper-background" className="settings__sub">
+        <h3 id="keeper-background" className="settings__sub" ref={shown ? intoView : undefined}>
           {t("keeper.h_background")}
         </h3>
         {/* the card's status line: the state, and why publication is off */}
         <p className="kprov__note">
-          <span role="status" data-state={s.state}>
-            {t(`keeper.state.${s.state}`)}
-          </span>
-          {!s.publication.enabled && s.publication.reason && ` · ${reason(s.publication.reason)}`}
+          {!s.paused && (
+            <span role="status" data-state={s.state}>
+              {t(`keeper.state.${s.state}`)}
+            </span>
+          )}
+          {!s.publication.enabled && s.publication.reason && (
+            <span>{`${s.paused ? "" : " · "}${reason(s.publication.reason)}`}</span>
+          )}
         </p>
         <Row label={t("keeper.on")} info={t("keeper.background_info")}>
           <Switch
@@ -127,7 +132,7 @@ export function BackgroundRows() {
             onChange={(v) => act.change.mutate({ enabled: v })}
           />
         </Row>
-        {/* дубликаты: явные пары Каталист объединяет сам, только если человек это включил (рецензия PR #197, H1) */}
+        {/* дубликаты: явные пары Каталист объединяет сам, пока человек это не выключил */}
         <Row label={t("keeper.merges")} info={t("keeper.merges_info")}>
           <Switch
             label={t("keeper.merges")}
@@ -159,9 +164,11 @@ export function BackgroundRows() {
         )}
         <Row
           label={t("keeper.last")}
-          hint={last && last.reasons.length > 0 ? last.reasons.map(reason).join(" ") : undefined}
+          hint={!s.paused && last?.reasons.length ? last.reasons.map(reason).join(" ") : undefined}
         >
-          {last ? (
+          {s.paused ? (
+            <span role="status">{t("keeper.state.paused")}</span>
+          ) : last ? (
             <span>
               {t(`maintenance.result.${last.result}`, { defaultValue: last.label || last.result })}
               {at && (
@@ -178,7 +185,7 @@ export function BackgroundRows() {
             <Button
               variant="outline"
               size="sm"
-              isDisabled={busy || s.state === "running" || s.paused}
+              isDisabled={busy || s.state === "running"}
               isPending={act.run.isPending}
               onPress={() => act.run.mutate()}
             >
@@ -190,8 +197,8 @@ export function BackgroundRows() {
           <Switch
             label={t("keeper.pause")}
             checked={s.paused}
-            disabled={!writer || busy || !s.enabled}
-            onChange={(v) => act.change.mutate({ paused: v })}
+            disabled={!writer || busy || (!s.enabled && !s.paused)}
+            onChange={(v) => (v ? act.pause.mutate() : act.change.mutate({ paused: false }))}
           />
         </Row>
         <Row label={t("keeper.clarity")} info={t("keeper.clarity_info")}>
@@ -202,12 +209,22 @@ export function BackgroundRows() {
             onChange={(v) => act.change.mutate({ allow_clarity: v })}
           />
         </Row>
+        {s.executors.linker.available && (
+          <Row label={t("keeper.tidies")} info={t("keeper.tidies_info")}>
+            <Switch
+              label={t("keeper.tidies")}
+              checked={s.tidies ?? false}
+              disabled={!owner || busy}
+              onChange={(v) => act.change.mutate({ tidies: v })}
+            />
+          </Row>
+        )}
         {waiting > 0 && (
           <Row label={t("keeper.waiting")}>
             <span>{waiting}</span>
           </Row>
         )}
-        {act.run.isSuccess && !failed && (
+        {act.run.isSuccess && !s.paused && !failed && (
           <p className="muted" role="status">
             {t("keeper.run_started")}
           </p>

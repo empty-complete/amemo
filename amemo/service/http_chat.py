@@ -3,20 +3,23 @@ from __future__ import annotations
 
 import hashlib
 import os
+import shutil
+import uuid
+from urllib.parse import quote
 
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from .. import api, derived
 from ..catalyst import limits, scope, spending
-from ..agents import accounts, chat, chat_followups, providers, usage
+from ..agents import accounts, chat, chat_files, chat_followups, providers, usage
 from ..agents.install import amemo_command
 from ..maintenance import activation, runs
 from . import problems, session
 from .app import API, connection, provider
-from .http_v1 import _body, _call
+from .http_v1 import FILE_HEADERS, _Upload, _body, _boundary, _call, _receive
 
 
 def _owner(request):
@@ -31,8 +34,12 @@ def _login(request):
 
 
 async def _operate(request, operation):
+    def run(conn):
+        providers.restore_pictures(request.app.state.settings.state)
+        return operation(conn)
+
     try:
-        return JSONResponse(await _call(request, operation))
+        return JSONResponse(await _call(request, run))
     except chat.ChatError as e:
         raise problems.Problem(e.status, e.code, str(e), **e.extra) from None
     except derived.DerivedError as e:
@@ -87,25 +94,81 @@ async def agents(request: Request) -> JSONResponse:
     return await _operate(request, change)
 
 
+async def upload(request: Request) -> JSONResponse:
+    session.person_only(request, "chat attachments")
+    _owner(request)
+    login, root = _login(request), request.app.state.catalyst_registry.chat_files
+    boundary = _boundary(request, "chat", chat_files.LIMIT)
+    folder = root / str(uuid.uuid4())
+
+    def prepare(conn):
+        chat_files.sweep(conn, root)
+        if root.parent.is_symlink() or root.is_symlink():
+            raise OSError
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        folder.mkdir(mode=0o700)
+
+    try:
+        await _call(request, prepare)
+        incoming = _Upload(folder / "data", what="chat", hint="one field file is required", limit=chat_files.LIMIT)
+        await _receive(request, boundary, incoming)
+        meta = await run_in_threadpool(chat_files.save, folder, login, incoming.filename)
+        return JSONResponse(meta, status_code=201, headers={"Cache-Control": "no-store"})
+    except BaseException as exc:
+        shutil.rmtree(folder, ignore_errors=True)
+        if isinstance(exc, chat.ChatError):
+            raise problems.Problem(exc.status, exc.code, str(exc), **exc.extra) from None
+        if isinstance(exc, OSError):
+            raise problems.Problem(503, "upload_failed", "the upload could not be saved") from None
+        raise
+
+
+async def file_item(request: Request) -> Response:
+    session.person_only(request, "chat attachments")
+    _owner(request)
+    login, root = _login(request), request.app.state.catalyst_registry.chat_files
+    key = request.path_params["id"]
+    try:
+        if request.method == "DELETE":
+            await _call(request, lambda c: chat_files.remove(c, root, login, key))
+            return Response(status_code=204)
+        meta, raw = await run_in_threadpool(chat_files.download, root, login, key)
+    except chat.ChatError as exc:
+        raise problems.Problem(exc.status, exc.code, str(exc), **exc.extra) from None
+    except OSError:
+        raise problems.Problem(503, "file_gone", "the file is unavailable") from None
+    how = "inline" if meta["kind"] == "image" or meta["type"] == "application/pdf" else "attachment"
+    return Response(raw, media_type=meta["type"], headers={
+        **FILE_HEADERS, "Cache-Control": "private, no-store",
+        "Content-Disposition": f"{how}; filename*=UTF-8''{quote(meta['name'], safe='')}"})
+
+
 async def conversation(request: Request) -> JSONResponse:
     owner = _owner(request)
     slot, login = request.path_params["slot"], _login(request)
+    root = request.app.state.catalyst_registry.chat_files
     if slot not in chat.SLOTS:
         raise problems.Problem(404, "not_found", "unknown agent slot")
     if request.method == "POST":
         body = await _body(request)
         required = {"profile", "client_key", "message"}
-        if not required <= body.keys() or body.keys() - required - {"task", "thread"}:
+        if "files" in body:
+            session.person_only(request, "chat attachments")
+        if (not required <= body.keys() or body.keys() - required - {"task", "thread", "files", "repeat_pictures"}
+                or not isinstance(body.get("files", []), list)):
+            await run_in_threadpool(chat_files.forget_pictures, root, login, body.get("files"))
             raise problems.Problem(400, "bad_request", "expected profile, client_key and message")
         activity = _activity(request)
         return await _scoped(request, lambda c: chat.respond(
             c, login=login, owner=owner, slot=slot, profile=body["profile"], key=body["client_key"],
             question=body["message"], task=body.get("task", "ask"), activity=activity, env=os.environ,
             search_provider=lambda: provider(request), store=request.app.state.store,
-            docs=request.app.state.settings.docs, thread=body.get("thread")))
+            docs=request.app.state.settings.docs, thread=body.get("thread"), files=body.get("files"), root=root,
+            repeat_pictures=body.get("repeat_pictures", False)))
     thread, activity = request.query_params.get("thread") or None, _activity(request)
     return await _scoped(request, lambda c: chat.history(c, login, slot, request.query_params.get("profile"),
-                                                          os.environ, thread=thread, owner=owner, activity=activity))
+                                                          os.environ, thread=thread, owner=owner,
+                                                          activity=activity, root=root))
 
 
 async def stop(request: Request) -> JSONResponse:
@@ -131,7 +194,8 @@ async def thread_list(request: Request) -> JSONResponse:
     """Чаты этого человека с Каталистом, свежие первыми (только локальная база)."""
     _owner(request)
     slot, login = _slot(request), _login(request)
-    return await _scoped(request, lambda c: chat.threads(c, login, slot))
+    root = request.app.state.catalyst_registry.chat_files
+    return await _scoped(request, lambda c: chat.threads(c, login, slot, root=root))
 
 
 async def thread_item(request: Request) -> JSONResponse:
@@ -140,7 +204,8 @@ async def thread_item(request: Request) -> JSONResponse:
     slot, login, thread = _slot(request), _login(request), str(request.path_params["thread_id"])
     if request.method == "DELETE":
         activity = _activity(request)
-        out = await _operate(request, lambda c: chat.delete_thread(c, login, slot, thread, activity))
+        root = request.app.state.catalyst_registry.chat_files
+        out = await _operate(request, lambda c: chat.delete_thread(c, login, slot, thread, activity, root=root))
     else:
         body = await _body(request)
         if set(body) != {"title"}:
@@ -161,8 +226,8 @@ async def thread_followups(request: Request) -> JSONResponse:
 
 async def starters(request: Request) -> JSONResponse:
     """Первые вопросы пустого чата по состоянию кристалла — без вызова модели."""
-    _owner(request)
-    return await _scoped(request, chat.starters)
+    owner = _owner(request)
+    return await _scoped(request, lambda c: chat.starters(c, owner))
 
 
 async def apply_grouping(request: Request) -> JSONResponse:
@@ -215,8 +280,9 @@ async def provider_models(request: Request) -> JSONResponse:
     refresh = request.query_params.get("refresh") == "true"
     name = request.path_params["provider"]
     try:
+        state = request.app.state.settings.state
         out = await _call(request, lambda c: providers.models(name, accounts.effective(c, os.environ),
-                                                              refresh=refresh))
+                                                              refresh=refresh, state=state))
     except providers.ProviderError as e:
         raise problems.Problem(e.status, e.code, str(e)) from None
     return JSONResponse(out)
@@ -281,7 +347,9 @@ async def provider_login(request: Request) -> JSONResponse:
     return JSONResponse(out)
 
 
-ROUTES = [Route(API + "/chat/agents", agents, methods=["GET", "PUT"]),
+ROUTES = [Route(API + "/chat/files", upload, methods=["POST"]),
+          Route(API + "/chat/files/{id:uuid}", file_item, methods=["GET", "DELETE"]),
+          Route(API + "/chat/agents", agents, methods=["GET", "PUT"]),
           Route(API + "/chat/providers", provider_list, methods=["GET"]),
           Route(API + "/chat/usage", provider_usage, methods=["GET"]),
           Route(API + "/chat/providers/{provider}/models", provider_models, methods=["GET"]),

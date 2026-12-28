@@ -1,6 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { recordQuery } from "../../api/queries";
 import { newId } from "../../mocks/db";
 import { problem } from "../../mocks/documents";
 import { server } from "../../mocks/node";
@@ -19,36 +20,106 @@ const row = (name: string): Summary => ({
   agent: `person:${name}`,
 });
 
-test("tags and partial rows stay available across a failed page, counts wait for Retry", async () => {
-  const user = userEvent.setup();
-  const pages: string[] = [];
-  server.use(
-    http.get("/api/v1/tags", () => HttpResponse.json([{ tag: "лес", count: 40 }])),
-    http.get("/api/v1/records", ({ request }) => {
-      const q = new URL(request.url).searchParams;
-      if (q.getAll("status").includes("deprecated")) return HttpResponse.json({ items: [], total: 0 });
-      const cursor = q.get("cursor");
-      pages.push(cursor ?? "first");
-      if (!cursor) return HttpResponse.json({ items: [row("vera")], total: 2, next_cursor: "more" });
-      if (pages.length === 2) return problem(503, "unavailable");
-      return HttpResponse.json({ items: [{ ...row("lev"), tags: ["лес", "поле"] }], total: 2 });
-    }),
-  );
-  await renderWithApp(<RecordFilters value={{}} onChange={() => {}} />);
-  await user.click(screen.getByRole("button", { name: "Фильтры" }));
-  const tags = await screen.findByRole("option", { name: "Тег" });
-  expect(pages).toEqual([]);
-  await user.click(tags);
-  const retry = await screen.findByRole("button", { name: "Повторить" });
-  expect(await screen.findByRole("option", { name: "лес" })).toHaveTextContent(/^лес$/);
-  expect(screen.getByRole("option", { name: "поле" })).toHaveTextContent(/^поле$/);
-  await user.click(retry);
-  await waitFor(() => expect(screen.getByRole("option", { name: "поле" })).toHaveTextContent("2"));
-  expect(screen.getByRole("option", { name: "лес" })).toHaveTextContent("1");
-  expect(pages).toEqual(["first", "more", "more"]);
+test("the list sends each choice inside the library scope, from the local midnight", () => {
+  const now = new Date();
+  const query = recordQuery("Архив", {
+    author: "library",
+    writers: ["unknown", "model:keeper"],
+    subjects: ["atm:a", "atm:b"],
+    crystals: ["one", "two"],
+    period: "today",
+    words: "ряд",
+  });
+  expect(query).toMatchObject({
+    folder: "Архив",
+    author: "library",
+    writer: ["unknown", "model:keeper", "model:amemo-catalyst"],
+    subject: ["atm:a", "atm:b"],
+    crystal: ["one", "two"],
+    since: new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString(),
+    words: "ряд",
+  });
 });
 
-test("writer names use the visible row or one lookup, and closing stops the next page", async () => {
+test("choosing a subject keeps the separate about constraint from the address", async () => {
+  const user = userEvent.setup();
+  const change = vi.fn();
+  const about = newId("atm");
+  const subject = newId("atm");
+  const items = [{ id: subject, name: "Озеро", n: 1 }];
+  const rows = [{ ...row("a"), about: [{ ref: about, label: "Берег", kind: "note" }] }];
+  server.use(
+    http.get("/api/v1/records/counts", () => HttpResponse.json({ subject: { items, more: false } })),
+  );
+  await renderWithApp(<RecordFilters value={{ about }} rows={rows} onChange={change} />);
+  await user.click(screen.getByRole("button", { name: "Фильтры" }));
+  await user.click(await screen.findByRole("option", { name: "О чём" }));
+  await user.click(await screen.findByRole("option", { name: "Озеро" }));
+  expect(change).toHaveBeenCalledWith({ about, subjects: [subject] });
+});
+
+test("only an open menu asks for counts, and Retry needs no record pages", async () => {
+  const user = userEvent.setup();
+  const calls: string[] = [];
+  server.use(
+    http.get("/api/v1/records", () => {
+      calls.push("records");
+      return HttpResponse.json({ items: [] });
+    }),
+    http.get("/api/v1/records/counts", ({ request }) => {
+      calls.push(new URL(request.url).searchParams.get("by") ?? "");
+      if (calls.length === 1) return problem(503, "unavailable");
+      return HttpResponse.json({ tag: { items: [{ id: "поле", n: 261 }], more: false } });
+    }),
+  );
+  await renderWithApp(<RecordFilters value={{ tag: ["поле"] }} onChange={() => {}} />);
+  expect(calls).toEqual([]);
+  await user.click(screen.getByRole("button", { name: "#поле" }));
+  await user.click(await screen.findByRole("button", { name: "Повторить" }));
+  expect(await screen.findByRole("option", { name: "поле ✓" })).toHaveTextContent("261");
+  expect(calls).toEqual(["tag", "tag"]);
+});
+
+test("Find searches a cut menu, keeps local matches and restores a choice outside the cut", async () => {
+  const user = userEvent.setup();
+  const change = vi.fn();
+  const calls: (string | null)[] = [];
+  const items = [{ id: "поле", n: 2 }];
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  server.use(
+    http.get("/api/v1/records/counts", async ({ request }) => {
+      const q = new URL(request.url).searchParams.get("q");
+      calls.push(q);
+      if (!q) return HttpResponse.json({ tag: { items, more: true } });
+      await gate;
+      return HttpResponse.json({ tag: { items: [{ id: "север", n: 1 }], more: false } });
+    }),
+  );
+  await renderWithApp(<RecordFilters value={{ tag: ["юг"] }} onChange={change} />);
+  await user.click(screen.getByRole("button", { name: "#юг" }));
+  const find = await screen.findByRole("textbox", { name: "Найти" });
+  expect(screen.getByRole("option", { name: "юг ✓" })).toBeVisible();
+  try {
+    await user.type(find, "поле");
+    expect(screen.getAllByRole("option")).toHaveLength(1);
+    await user.clear(find);
+    await user.type(find, "СЕВ");
+    expect(screen.queryByText("Не нашлось")).toBeNull();
+    await waitFor(() => expect(calls).toContain("СЕВ"));
+    expect(screen.queryByText("Не нашлось")).toBeNull();
+  } finally {
+    release();
+  }
+  await user.click(await screen.findByRole("option", { name: "север" }));
+  expect(change).toHaveBeenCalledWith({ tag: ["юг", "север"] });
+  await user.clear(find);
+  expect(screen.getByRole("option", { name: "юг ✓" })).toBeVisible();
+});
+
+test("writer names use the visible row or one lookup, and closing cancels the count", async () => {
   const user = userEvent.setup();
   const calls: string[] = [];
   const aborted = vi.fn();
@@ -57,19 +128,17 @@ test("writer names use the visible row or one lookup, and closing stops the next
     release = resolve;
   });
   server.use(
-    http.get("/api/v1/records", async ({ request }) => {
+    http.get("/api/v1/records", ({ request }) => {
       const q = new URL(request.url).searchParams;
-      if (q.has("author")) {
-        calls.push(`${q.get("author")} ${q.get("limit")}`);
-        const person = { uid: newId("obj"), name: "Лев" };
-        return HttpResponse.json({ items: [{ ...row("lev"), person }] });
-      }
-      calls.push(q.get("cursor") ?? "first");
-      if (!q.has("cursor")) return HttpResponse.json({ items: [row("anya")], next_cursor: "next" });
-      if (q.get("cursor") === "last") return HttpResponse.json({ items: [] });
+      calls.push(`${q.get("author")} ${q.get("limit")}`);
+      const person = { uid: newId("obj"), name: "Лев" };
+      return HttpResponse.json({ items: [{ ...row("lev"), person }] });
+    }),
+    http.get("/api/v1/records/counts", async ({ request }) => {
+      calls.push(new URL(request.url).searchParams.get("by") ?? "");
       request.signal.addEventListener("abort", aborted);
       await gate;
-      return HttpResponse.json({ items: [row("lev")], next_cursor: "last" });
+      return HttpResponse.json({ author: { items: [], more: false } });
     }),
   );
   const value = { writers: ["person:vera", "person:lev"] };
@@ -80,15 +149,14 @@ test("writer names use the visible row or one lookup, and closing stops the next
   expect(calls).toEqual(["person:lev 1"]);
   await user.click(chip);
   try {
-    expect(await screen.findByRole("option", { name: "anya" })).toHaveTextContent(/^anya$/);
-    await waitFor(() => expect(calls).toContain("next"));
+    await waitFor(() => expect(calls).toContain("author"));
     await user.keyboard("{Escape}");
     await waitFor(() => expect(aborted).toHaveBeenCalled());
   } finally {
     release();
   }
   await client.invalidateQueries({ queryKey: ["records"] });
-  expect(calls).toEqual(["person:lev 1", "first", "next"]);
+  expect(calls).toEqual(["person:lev 1", "author"]);
 });
 
 test("writer choices name each client and group Catalyst's specialists and merges", async () => {
@@ -105,7 +173,16 @@ test("writer choices name each client and group Catalyst's specialists and merge
     { ...row("g"), credit: { writer: "model:claude-code.lev" } },
     { ...row("h"), credit: { writer: "model:keeper.lev" } },
   ];
-  server.use(http.get("/api/v1/records", () => HttpResponse.json({ items: rows })));
+  const items = [
+    { id: "model:keeper", n: 2 },
+    { id: "model:amemo-catalyst", n: 1 },
+    { id: "model:claude-code", n: 1 },
+    { id: "model:codex", n: 1 },
+    { id: "person:vera", name: "Вера", n: 1 },
+    { id: "model:claude-code.lev", n: 1 },
+    { id: "model:keeper.lev", n: 1 },
+  ];
+  server.use(http.get("/api/v1/records/counts", () => HttpResponse.json({ author: { items, more: false } })));
   const value = { writers: ["model:claude-code", "model:codex", "model:keeper", "person:vera"] };
   await renderWithApp(<RecordFilters value={value} rows={rows} onChange={() => {}} />);
   await user.click(screen.getByRole("button", { name: "Автор: Claude Code, Codex, Каталист, Вера" }));

@@ -79,7 +79,7 @@ function RecentMine() {
             id: r.ref,
             title: r.label,
             state: r.status,
-            merged: "merged" in r && !!r.merged,
+            merged: r.merged,
             at: r.recorded_at,
             snippet: (
               <span className="search-meta">
@@ -209,7 +209,7 @@ export function SearchResults({ params }: { params: SearchParams }) {
         id: h.ref,
         title: h.label ?? t("thoughtSuggestions.untitled"),
         state: h.status,
-        merged: "merged" in h && !!h.merged,
+        merged: h.merged,
         about: h.about?.[0]?.label ?? undefined,
         kind: kind ? { code: kind, word: kindChoice(vocab.data, kind, i18n.language) } : undefined,
         hit: h,

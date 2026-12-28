@@ -58,7 +58,7 @@ test("a name kept in this browser is never sent by itself: it waits in the field
   const region = await profile();
   const field = within(region).getByRole("textbox", { name: "Имя" });
   await vi.waitFor(() => expect(field).toHaveValue("Аня"));
-  expect(within(region).getByText(/Имя из этого браузера/)).toBeInTheDocument();
+  expect(within(region).getByText(/Имя с этого устройства/)).toBeInTheDocument();
   await user.click(field);
   await user.tab();
   expect(db.person.name).toBe("anna");

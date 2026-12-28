@@ -43,7 +43,7 @@ export function useConnections() {
           ? 1_500
           : 10_000,
   });
-  return { query, key, scope, owner, session };
+  return { query, key, scope, owner, session, busy };
 }
 
 export const profileOf = (agent: Agent) => `${agent.client}:${agent.model}`;

@@ -22,7 +22,10 @@ export const MADE_ID = "jv5yl7W5ArXzS7iJxD_Ki5yBmxfvkNLuY4VYsRPR9C0";
 type Grant = components["schemas"]["CloudGrant"];
 // each shape of a row by itself: a record of any shape may lie outside a folder
 type Row<T> = T extends unknown ? Omit<T, "folder"> & { folder: string | null } : never;
-type Summary = Row<(typeof recordsFx.items)[number]> & { merged?: boolean };
+type Summary = Row<(typeof recordsFx.items)[number]> & {
+  merged?: boolean;
+  credit?: components["schemas"]["RevisionCredit"];
+};
 type View = (typeof viewsFx)[keyof typeof viewsFx];
 type Card = typeof cardFx;
 type Obj = (typeof objectsFx)[keyof typeof objectsFx];

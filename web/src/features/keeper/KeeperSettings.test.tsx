@@ -28,13 +28,21 @@ function serve() {
       status.state = status.paused ? "paused" : status.enabled ? "idle" : "off";
       return HttpResponse.json(status);
     }),
+    http.post("/api/v1/maintenance/stop", () => {
+      calls.push({ path: "/maintenance/stop", body: null });
+      return HttpResponse.json(status);
+    }),
+    http.post("/api/v1/maintenance/run", () => {
+      calls.push({ path: "/maintenance/run", body: null });
+      return HttpResponse.json(status, { status: 202 });
+    }),
     http.put("/api/v1/chat/agents", async ({ request }) => {
       const body = await request.clone().json();
       calls.push({ path: "/chat/agents", body });
       return undefined; // the default chat handler answers
     }),
   );
-  return { calls };
+  return { calls, status };
 }
 
 async function chooseProvider(user: ReturnType<typeof userEvent.setup>, name: string) {
@@ -253,7 +261,7 @@ test("«Каталист записывает свои заметки» вклю
   await waitFor(() => expect(calls).toContainEqual({ path: "/maintenance", body: { keeper_writes: false } }));
 });
 
-test("«Каталист объединяет явные дубликаты» выключено по умолчанию и включается переключателем", async () => {
+test("«Каталист объединяет явные дубликаты» включается переключателем", async () => {
   const user = userEvent.setup();
   const { calls } = serve();
   await renderWithApp(<KeeperSettings />);
@@ -261,6 +269,21 @@ test("«Каталист объединяет явные дубликаты» в
   expect(merges).not.toBeChecked();
   await user.click(merges);
   await waitFor(() => expect(calls).toContainEqual({ path: "/maintenance", body: { auto_merge: true } }));
+});
+
+test("«Прибирать записи» выключено, включается переключателем; без модели его нет", async () => {
+  const user = userEvent.setup();
+  const { calls, status } = serve();
+  const { unmount } = await renderWithApp(<KeeperSettings />);
+  const tidies = await screen.findByRole("switch", { name: "Прибирать записи" });
+  expect(tidies).not.toBeChecked();
+  await user.click(tidies);
+  await waitFor(() => expect(calls).toContainEqual({ path: "/maintenance", body: { tidies: true } }));
+  unmount();
+  status.executors.linker.available = false;
+  await renderWithApp(<KeeperSettings />);
+  expect(await screen.findByRole("switch", { name: "Исправлять опечатки" })).toBeInTheDocument();
+  expect(screen.queryByRole("switch", { name: "Прибирать записи" })).toBeNull();
 });
 
 test("проверка другой моделью выключена по умолчанию; включение открывает выбор второй модели", async () => {
@@ -295,6 +318,19 @@ test("фоновая работа, пауза и опечатки — перек
   expect(await screen.findByText("Ждёт следующего прохода")).toBeInTheDocument();
   await user.click(screen.getByRole("switch", { name: "Пауза" }));
   await waitFor(() => expect(calls).toContainEqual({ path: "/maintenance", body: { paused: true } }));
+  await screen.findByText("На паузе");
+  expect(screen.getByText("Последний раз").closest(".settings__row")).toHaveTextContent("На паузе");
+  const run = screen.getByRole("button", { name: "Запустить" });
+  await waitFor(() => expect(run).toBeEnabled());
+  await user.click(run);
+  await waitFor(() =>
+    expect(calls.slice(-4)).toEqual([
+      { path: "/maintenance", body: { paused: true } },
+      { path: "/maintenance/stop", body: null },
+      { path: "/maintenance", body: { paused: false } },
+      { path: "/maintenance/run", body: null },
+    ]),
+  );
   expect(screen.getByRole("switch", { name: "Исправлять опечатки" })).not.toBeChecked();
   expect(screen.queryByText(/Cowork|облачн/)).toBeNull();
 });
@@ -411,7 +447,7 @@ test("проход без новых записей не называет мод
   expect(screen.queryByText(/модель неизвестна/)).toBeNull();
 });
 
-test("«Каталист проверяет записи» выключено, пока его не включат; служебная память и заметки не по правилам — владельцу", async () => {
+test("«Каталист проверяет записи» включается переключателем; служебная память и заметки не по правилам — владельцу", async () => {
   const user = userEvent.setup();
   const { calls } = serve();
   const moved: string[] = [];

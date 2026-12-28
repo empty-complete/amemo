@@ -93,6 +93,7 @@ class Registry:
         self.previews = {}
         self.report_finding = None
         self.store = None
+        self.chat_files = None
         self.verify_research_source = None
         self.dialogue_intents = set()
         self.dialogue_roles = {name: name for name in ROLES}

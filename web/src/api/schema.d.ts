@@ -2966,6 +2966,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/records/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Record counts for each filter value */
+        get: operations["recordCounts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/records/{ref}": {
         parameters: {
             query?: never;
@@ -4100,7 +4117,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Undo a group acceptance: statuses go back and the items are queued again where the record did not change since */
+        /** Undo a group acceptance or a portion of Catalyst's pass: statuses go back and the items are queued again where the record did not change since */
         post: operations["undoReviewBatch"];
         delete?: never;
         options?: never;
@@ -4306,6 +4323,23 @@ export interface paths {
         put?: never;
         /** Tidy the layout of the text of one record: paragraphs, lists, spaces, minus and dash signs, headings, tables; words, numbers and codes stay. A new revision of the same author, status and open questions; nothing is written when there is nothing to tidy (changed false). Only the person in the session of the local app — 403 person_required; a team server — 403 off_in_team; a record of a connected cloud crystal — 409 team_remote; another revision came after n — 409 version_moved; a version waits for a decision — 409 version_waits */
         post: operations["tidyRecord"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/records/{ref}/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Check again»: Catalyst compares one record with its document now. Its open item is taken, or a new one is asked, also when his former answer was taken back. The answer comes at once, the comparison goes on by itself: read it at the item (GET /review/items/{id}). Works also when the daily comparing is off. Only the person in the session of the local app — 403 person_required; a team server — 403 off_in_team; no source he can compare with, a private record, a record of a connected cloud crystal or one he wrote himself — 409 nothing_to_compare; a pass is running — 409 maintenance_running; no agent that can work — 409 agent_not_connected, agent_missing or agent_signed_out; another agent holds the record — 409 busy */
+        post: operations["compareRecord"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4680,6 +4714,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/chat/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stage one local file for a question. Only the signed-in person, with Origin. */
+        post: operations["uploadChatFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/files/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** Read the original bytes of an own attachment. */
+        get: operations["getChatFile"];
+        put?: never;
+        post?: never;
+        /** Remove an own upload before it is sent. */
+        delete: operations["deleteChatFile"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/chat/agents": {
         parameters: {
             query?: never;
@@ -4942,7 +5013,7 @@ export interface paths {
         };
         /**
          * Starter questions for an empty chat, chosen by the state of the crystal without a model call.
-         * @description Ids of the starters in amemo/agents/glossary.json (start, kinds, import, can, review, unlinked, group, recent, stats); the interface shows their text in its language.
+         * @description Ids of the starters in amemo/agents/glossary.json (start, kinds, import, can, news, unlinked, group, recent, stats); the interface shows their text in its language.
          */
         get: operations["getAgentStarters"];
         put?: never;
@@ -8845,6 +8916,8 @@ export interface components {
             confirm?: boolean;
             sources: components["schemas"]["DialogueSource"][];
             drafts?: string[];
+            /** @description Local text uploads for a question about selected records. */
+            files?: string[];
             documents?: {
                 /** Format: uuid */
                 object: string;
@@ -8888,6 +8961,7 @@ export interface components {
             items: {
                 message: string;
                 job: components["schemas"]["CatalystJob"];
+                files?: components["schemas"]["ChatAttachment"][];
                 /**
                  * Format: date-time
                  * @description When it was asked, on one clock with ChatTurn.created_at; exchanges, questions without an answer and jobs of a chat stand in the order of created_at
@@ -9363,9 +9437,12 @@ export interface components {
                 ref: string;
                 reopened: string[];
             }[];
+            /** @description Records changed since the decision: they stay as they are */
             skipped: {
                 item: string;
-                code: string;
+                ref: string;
+                /** @enum {string} */
+                code: "changed_since";
             }[];
         };
         CatalystConsent: {
@@ -10282,6 +10359,16 @@ export interface components {
             detail?: string;
             /** @description refusals: bad_request — the request does not fit the contract; a limit a person can reach on a screen has its own code (too_long, too_many_chosen, export_full, …). detail is English, for agents and logs: a screen shows its own words for a code it knows */
             code?: string;
+            /**
+             * Format: uuid
+             * @description The missing chat upload on file_gone.
+             */
+            file_id?: string;
+            /**
+             * Format: uuid
+             * @description The chat that kept the failed question with attachments.
+             */
+            question_thread?: string;
             /** @description у check_rejected — все замечания отчёта */
             issues?: components["schemas"]["CheckIssue"][];
             /** @description у check_rejected — отклонённый пакет (записан с отчётом) */
@@ -11432,7 +11519,7 @@ export interface components {
                 }[];
             };
             edit?: {
-                /** @description The other fields the edit changes */
+                /** @description The other fields the edit changes. layout — the same words in parts (a work of Catalyst) */
                 fields: string[];
                 /** @description The one value it changes */
                 value: null | {
@@ -11554,7 +11641,7 @@ export interface components {
                 /** @description The largest first */
                 groups: {
                     /** @enum {string} */
-                    group: "compared" | "no_proof" | "linked" | "merged" | "typos";
+                    group: "compared" | "no_proof" | "linked" | "merged" | "typos" | "tidied";
                     n: number;
                     /** @description null in a day with more than five things: ask for the group */
                     rows: null | components["schemas"]["CatalystDoneRow"][];
@@ -11766,6 +11853,7 @@ export interface components {
             label: string | null;
             snippet: string;
             status: components["schemas"]["Status"];
+            merged?: boolean;
             review_state: components["schemas"]["ReviewState"];
             kind?: string;
             entity_class?: string;
@@ -11850,6 +11938,7 @@ export interface components {
             label: string;
             kind_or_class: string;
             status: components["schemas"]["Status"];
+            merged?: boolean;
             folder?: string | null;
             about?: components["schemas"]["RefLabel"][];
             tags?: string[];
@@ -11863,6 +11952,24 @@ export interface components {
             author?: components["schemas"]["AuthorClass"];
             crystal?: components["schemas"]["CrystalRef"];
             other_version?: components["schemas"]["OtherVersion"];
+        };
+        RecordCount: {
+            id: string;
+            name?: string;
+            n: number;
+        };
+        RecordCountList: {
+            items: components["schemas"]["RecordCount"][];
+            more: boolean;
+        };
+        RecordCounts: {
+            author?: components["schemas"]["RecordCountList"];
+            tag?: components["schemas"]["RecordCountList"];
+            project?: components["schemas"]["RecordCountList"];
+            subject?: components["schemas"]["RecordCountList"];
+            kind?: components["schemas"]["RecordCountList"];
+            status?: components["schemas"]["RecordCountList"];
+            crystal?: components["schemas"]["RecordCountList"];
         };
         RecordList: {
             items: components["schemas"]["RecordSummary"][];
@@ -13146,13 +13253,17 @@ export interface components {
             verify_budget?: number;
             /** @description client:model that fills the document cards; null — the one of Catalyst */
             cards_model?: string | null;
+            /** @description Catalyst compares records with their sources by himself */
+            catalyst_verifies?: boolean;
+            /** @description Catalyst merges clear repeats by himself */
+            auto_merge?: boolean;
         };
         CatalystUsagePurpose: {
             /**
-             * @description route — the choice of what kind of answer is needed; card — a document card
+             * @description route — the choice of what kind of answer is needed; card — a document card; tidy — a text laid out in parts
              * @enum {string}
              */
-            purpose: "answer" | "route" | "links" | "links_review" | "records_check" | "card" | "research" | "revision" | "other";
+            purpose: "answer" | "route" | "links" | "links_review" | "records_check" | "card" | "research" | "revision" | "tidy" | "other";
             tokens: number;
             runs: number;
             partial: boolean;
@@ -13187,11 +13298,40 @@ export interface components {
                 default_effort: string | null;
             }[];
         };
+        ChatUpload: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "text" | "image";
+            name: string;
+            type: string;
+            size: number;
+            pages: number;
+        };
+        ChatAttachment: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "text" | "image";
+            name?: string;
+            type?: string;
+            size?: number;
+            pages?: number;
+            read?: number;
+            total?: number;
+            missing?: boolean;
+            repeated?: boolean;
+        };
         ChatAgents: {
             activity: {
                 /** @enum {string} */
                 state: "disconnected" | "offline" | "idle" | "working" | "searching" | "organizing" | "reviewing" | "statistics" | "answering" | "error" | "background_error";
                 reason: string | null;
+                /**
+                 * Format: uuid
+                 * @description The chat of the failed question, only for error
+                 */
+                thread?: string;
             };
             /** @description The question in work, in whichever window it was asked; null when nothing is asked */
             asking?: components["schemas"]["ChatQuestion"] | null;
@@ -13201,6 +13341,8 @@ export interface components {
             agents: (components["schemas"]["MaintenanceExecutor"] & {
                 slot: components["schemas"]["ChatSlot"];
                 connected: boolean;
+                /** @description The chosen model accepts pictures here. Unknown means false. */
+                pictures?: boolean;
             })[];
         };
         ChatDuplicateSide: {
@@ -13210,6 +13352,7 @@ export interface components {
             kind: string;
         };
         ChatTurn: {
+            files?: components["schemas"]["ChatAttachment"][];
             /** Format: uuid */
             id: string;
             /** @enum {string} */
@@ -13302,6 +13445,7 @@ export interface components {
             unanswered?: components["schemas"]["ChatQuestion"][];
         };
         ChatQuestion: {
+            files?: components["schemas"]["ChatAttachment"][];
             /**
              * Format: uuid
              * @description The client_key it was sent with
@@ -13347,7 +13491,7 @@ export interface components {
             questions: string[];
         };
         ChatStarters: {
-            starters: ("start" | "kinds" | "import" | "can" | "review" | "unlinked" | "group" | "recent" | "stats")[];
+            starters: ("start" | "kinds" | "import" | "can" | "news" | "unlinked" | "group" | "recent" | "stats")[];
         };
         MaintenanceProgress: {
             running: boolean;
@@ -13412,10 +13556,15 @@ export interface components {
              */
             keeper_writes: boolean;
             /**
-             * @description «Каталист объединяет явные дубликаты»; off by default
-             * @default false
+             * @description «Каталист объединяет явные дубликаты»; on by default
+             * @default true
              */
             auto_merge: boolean;
+            /**
+             * @description «Прибирать записи»: a text that is one wall gets the same words in parts; off by default
+             * @default false
+             */
+            tidies: boolean;
             /** @description «Проверять другой моделью»; off by default */
             independent_review: boolean;
             paused: boolean;
@@ -13468,14 +13617,14 @@ export interface components {
             };
             runs: components["schemas"]["MaintenanceRun"][];
             /**
-             * @description «Каталист проверяет записи»: the pass compares records of programs with their sources and asks the person only about a refuted one; off by default until the owner turns it on
-             * @default false
+             * @description «Каталист проверяет записи»: the pass compares records of programs with their sources and asks the person only about a refuted one; on by default
+             * @default true
              */
             catalyst_verifies: boolean;
             /** @description The review stage of the pass: open work and how many items the last pass answered */
             verification?: {
                 enabled: boolean;
-                /** @description Items per pass, 1-500; 100 by default */
+                /** @description Items per pass, 1-500; 200 by default */
                 budget: number;
                 /** @description Records Catalyst can still compare with their sources (not its own) */
                 open_semantic: number;
@@ -20428,14 +20577,24 @@ export interface operations {
                 nested?: boolean;
                 /** @description Записи о записи (atm:…, ent: — тот же адрес) или о файле (id объекта) */
                 about?: string;
+                /** @description Direct mentions of any named record (atm:… or ent:…), in addition to the about filter */
+                subject?: string[];
+                /** @description Any of these text writers (person:…, model:… or unknown) within the author scope. A program id matches all members unless it includes a member suffix */
+                writer?: string[];
+                /** @description Shown revision recorded at or after this instant */
+                since?: string;
+                /** @description Shown revision recorded before this instant */
+                until?: string;
+                /** @description Part of the displayed title, ignoring case */
+                words?: string;
                 /** @description Записи проектов (atm:…), любого из них: сам проект и то, что в него входит (part_of), записи о них и записи с проектом в scope. Тот же отбор, что projects в Selection */
                 project?: string[];
                 limit?: number;
                 cursor?: string;
                 /** @description Whose records, by the writer of the current text: one value or several (the key repeated, or commas inside one value); several add up. mine — the person of the base; agents — a model or agent other than the vault keeper; keeper — text written by Catalyst; others — other people and unknown authors; person:… or model:… — one writer by id; a program named without a member (model:claude-code) is that program of every member. Beside them library leaves out the vault keeper's own notes (the library tree gives them a node of their own). all — every visible record, the same as the four authors together; memory — the memory node; each of the two stands alone (else 400). ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
                 author?: components["parameters"]["AuthorScope"];
-                /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
-                crystal?: components["parameters"]["Crystal"];
+                /** @description Only records of this crystal or of any of several (the key repeated; GET /crystals); without it — every crystal. Not a UUID — 400, unknown id — 404 crystal_not_found */
+                crystal?: components["parameters"]["Crystals"];
                 /** @description Only my records whose version in a cloud crystal (crystal names the cloud crystal) is in this summary row of GET /crystals/{id}/versions. crystal is required with versions (400 without it); next_cursor is the last record shown, so records that leave the row while paging shift nothing */
                 versions?: "newer" | "mine_newer" | "sets_only" | "look" | "kept" | "equal";
             };
@@ -20452,6 +20611,67 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RecordList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    recordCounts: {
+        parameters: {
+            query: {
+                /** @description Comma-separated fields (author, tag, project, subject, kind, status, crystal). Tag counts require every selected tag. Other fields omit their own selection (author omits writer within the author scope). Whole list regardless of cursor and limit. Put-away records require explicit statuses. Up to 200 values per field by decreasing count, more if truncated */
+                by: string;
+                /** @description Part of the value name (or id if unnamed), ignoring case, before the 200-value limit */
+                q?: string;
+                /**
+                 * @deprecated
+                 * @description Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. entity — только атомы видов семьи object
+                 */
+                target?: "atom" | "entity";
+                /** @description scope.folder или его начало; «-» — без папки; пусто — все */
+                folder?: string;
+                kind?: components["parameters"]["Kind"];
+                status?: components["parameters"]["StatusFilter"];
+                /** @description Теги; у записи должны быть все */
+                tag?: string[];
+                /** @description С папкой — и вложенные папки; false — только сама папка */
+                nested?: boolean;
+                /** @description Записи о записи (atm:…, ent: — тот же адрес) или о файле (id объекта) */
+                about?: string;
+                /** @description Direct mentions of any named record (atm:… or ent:…), in addition to the about filter */
+                subject?: string[];
+                /** @description Any of these text writers (person:…, model:… or unknown) within the author scope. A program id matches all members unless it includes a member suffix */
+                writer?: string[];
+                /** @description Shown revision recorded at or after this instant */
+                since?: string;
+                /** @description Shown revision recorded before this instant */
+                until?: string;
+                /** @description Part of the displayed title, ignoring case */
+                words?: string;
+                /** @description Записи проектов (atm:…), любого из них: сам проект и то, что в него входит (part_of), записи о них и записи с проектом в scope. Тот же отбор, что projects в Selection */
+                project?: string[];
+                limit?: number;
+                cursor?: string;
+                /** @description Whose records, by the writer of the current text: one value or several (the key repeated, or commas inside one value); several add up. mine — the person of the base; agents — a model or agent other than the vault keeper; keeper — text written by Catalyst; others — other people and unknown authors; person:… or model:… — one writer by id. Beside them library leaves out the vault keeper's own notes (the library tree gives them a node of their own). all — every visible record, the same as the four authors together; memory — the memory node; each of the two stands alone (else 400). ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
+                author?: components["parameters"]["AuthorScope"];
+                /** @description Only records of this crystal or of any of several (the key repeated; GET /crystals); without it — every crystal. Not a UUID — 400, unknown id — 404 crystal_not_found */
+                crystal?: components["parameters"]["Crystals"];
+                /** @description Only my records whose version in a cloud crystal (crystal names the cloud crystal) is in this summary row of GET /crystals/{id}/versions. crystal is required with versions (400 without it); next_cursor is the last record shown, so records that leave the row while paging shift nothing */
+                versions?: "newer" | "mine_newer" | "sets_only" | "look" | "kept" | "equal";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordCounts"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -21440,7 +21660,7 @@ export interface operations {
         parameters: {
             query?: {
                 day?: string;
-                group?: "compared" | "no_proof" | "linked" | "merged" | "typos";
+                group?: "compared" | "no_proof" | "linked" | "merged" | "typos" | "tidied";
             };
             header?: never;
             path?: never;
@@ -21493,7 +21713,7 @@ export interface operations {
                     /** Format: date */
                     day?: string;
                     /** @enum {string} */
-                    group?: "compared" | "no_proof" | "linked" | "merged" | "typos";
+                    group?: "compared" | "no_proof" | "linked" | "merged" | "typos" | "tidied";
                 };
             };
         };
@@ -23136,6 +23356,40 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    compareRecord: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Started */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ref: string;
+                        /**
+                         * Format: uuid
+                         * @description The review item with the answer
+                         */
+                        item: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     withdrawDistinct: {
         parameters: {
             query?: never;
@@ -23868,6 +24122,78 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    uploadChatFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Local upload */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatUpload"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getChatFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Original file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteChatFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     getChatAgents: {
         parameters: {
             query?: never;
@@ -24148,6 +24474,10 @@ export interface operations {
                      */
                     task?: "ask" | "statistics" | "organize" | "duplicates";
                     message: string;
+                    /** @description Pictures carried over from this chat, excluded from routing. Only fresh attachments can supply search terms. */
+                    repeat_pictures?: boolean;
+                    /** @description Own uploads for an ordinary question. Retry with the same client key, file order and document ids. Each attempt consumes its pictures, so upload them again in the same positions. */
+                    files?: string[];
                     /**
                      * Format: uuid
                      * @description The open chat; omitted — start a new chat
@@ -24406,12 +24736,14 @@ export interface operations {
                     independent_review?: boolean;
                     /** @description «Каталист может записывать своё»: the keeper saves short notes of its own (conclusions, agreements, observations) as atoms authored by the keeper. On initially. Owner only. */
                     keeper_writes?: boolean;
-                    /** @description «Каталист проверяет записи». Off initially: the owner turns it on. Owner only. */
+                    /** @description «Каталист проверяет записи». On initially. Owner only. */
                     catalyst_verifies?: boolean;
                     /** @description Review items per pass. Owner only. */
                     verify_budget?: number;
-                    /** @description «Каталист объединяет явные дубликаты»: two records of one kind with one name, written by models and untouched by a person, are merged by the maintenance pass when the pair is clear (undo on the record page). Off initially: the pass only proposes. Owner only; never on a team server. */
+                    /** @description «Каталист объединяет явные дубликаты»: two records of one kind with one name, written by models and untouched by a person, are merged by the maintenance pass when the pair is clear (undo on the record page). On initially; off: the pass only proposes. Owner only; never on a team server. */
                     auto_merge?: boolean;
+                    /** @description «Прибирать записи»: a text that is one wall gets the same words in parts. A text of a program is written at once, a text of a person or a checked record only as a proposal. Off initially. Owner only. */
+                    tidies?: boolean;
                     /**
                      * @description When the app starts a pass by itself: after a saved record and once a day, once a day, once a week, or never. Owner only.
                      * @enum {string}

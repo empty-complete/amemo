@@ -45,20 +45,20 @@ def _home(alias: str) -> str:
     return f"EXISTS (SELECT 1 FROM crystal cr WHERE cr.id = {alias}.crystal AND {store.PERSONAL_CRYSTAL})"
 
 
-def _family_sql(alias: str, passes: str) -> str:
-    """SQL: the cloud row alias stands under the row of another crystal (atom_family folded, not «Разные записи»)
+def _family_from(alias: str, passes: str) -> str:
+    """FROM … WHERE: the cloud row alias stands under a row of another crystal (atom_family folded, not apart)
     and that row is visible to the call, passes the same filters (passes, written on vpo, read on afh) and is in
     use unless alias itself is retired: a live row never hides under a retired one. Only the id of alias is asked:
     the map (recipes.overview) folds rows that carry no status."""
     head = re.sub(r"\bvpo\b", "afh", passes)
-    return (f"EXISTS (SELECT 1 FROM atom_family aff JOIN atom afh ON afh.id = aff.head JOIN atom afr ON afr.id = aff.atom "
+    return (f"FROM atom_family aff JOIN atom afh ON afh.id = aff.head JOIN atom afr ON afr.id = aff.atom "
             f"WHERE aff.atom = {alias}.id AND aff.folded_at IS NOT NULL AND aff.apart IS NULL "
             f"AND {visibility.sql('afh')} "
             f"AND (afh.status <> ALL({_RETIRED}) OR afr.status = ANY({_RETIRED})) AND ({head}) "
             # two versions of one own record the call may read: the sibling rule alone decides between them
             f"AND NOT EXISTS (SELECT 1 FROM version_pair afp JOIN version_pair afq ON afq.mine = afp.mine "
             f"AND afq.different IS NULL JOIN atom afm ON afm.id = afp.mine WHERE afp.cloud = aff.atom "
-            f"AND afq.cloud = aff.head AND afp.different IS NULL AND {visibility.sql('afm')} AND {_home('afm')}))")
+            f"AND afq.cloud = aff.head AND afp.different IS NULL AND {visibility.sql('afm')} AND {_home('afm')})")
 
 
 def _steps_back_from(cloud: str) -> str:
@@ -84,42 +84,49 @@ def _sibling_key(live: bool, atom: uuid.UUID) -> tuple:
     return (not live, atom)
 
 
-def _sibling_first_sql(alias: str, passes: str) -> str:
-    """SQL: another cloud version vps of the same own record comes first (_sibling_key), is visible and passes the
-    same filters (passes, written on vpo, read on vps): one own record may have a version in each of several cloud
+def _sibling_first_from(alias: str, passes: str) -> str:
+    """FROM … WHERE: another cloud version vps comes first (_sibling_key), is visible and passes the same filters
+    (passes, written on vpo, read on vps): one own record may have a version in each of several cloud
     crystals, and when its own row does not stand for them only the first of them is shown. Two cloud rows are one
     record only through an own row this call may read (exposure-r4-4): through a hidden one they stay two, as for a
     caller that never heard of it."""
     sibling = re.sub(r"\bvpo\b", "vps", passes)
-    return (f"EXISTS (SELECT 1 FROM version_pair vpf JOIN version_pair vpg ON vpg.mine = vpf.mine "
+    return (f"FROM version_pair vpf JOIN version_pair vpg ON vpg.mine = vpf.mine "
             f"AND vpg.cloud <> vpf.cloud AND vpg.different IS NULL JOIN atom vps ON vps.id = vpg.cloud "
             f"JOIN atom vpx ON vpx.id = vpf.cloud JOIN atom vpm ON vpm.id = vpf.mine "
             f"WHERE vpf.cloud = {alias}.id AND vpf.different IS NULL AND {_home('vpm')} "
             f"AND {visibility.sql('vps')} AND {visibility.sql('vpm')} AND (vps.status <> ALL({_RETIRED}), vpx.id) > "
-            f"(vpx.status <> ALL({_RETIRED}), vps.id) AND ({sibling}))")
+            f"(vpx.status <> ALL({_RETIRED}), vps.id) AND ({sibling})")
 
 
 def folded_sql(alias: str, passes: str = "TRUE") -> str:
     """SQL: the row alias is shown in «Все кристаллы» — it is not a cloud row that steps back (steps_back_sql), nor
-    a second cloud version of a record whose first one is shown (_sibling_first_sql). Lists, their totals and the
+    a second cloud version of a record whose first one is shown (_sibling_first_from). Lists, their totals and the
     folder counters show and count the record once."""
-    return (f"NOT {steps_back_sql(f'{alias}.id', passes)} AND NOT {_sibling_first_sql(alias, passes)} "
-            f"AND NOT {_family_sql(alias, passes)}")
+    return (f"NOT {steps_back_sql(f'{alias}.id', passes)} "
+            f"AND NOT EXISTS (SELECT 1 {_sibling_first_from(alias, passes)}) "
+            f"AND NOT EXISTS (SELECT 1 {_family_from(alias, passes)})")
 
 
-def shown_as_sql(alias: str) -> str:
+HAS_VERSIONS_SQL = "EXISTS (SELECT 1 FROM version_pair) OR EXISTS (SELECT 1 FROM atom_family)"
+
+
+def shown_as_sql(alias: str, passes: str = "TRUE") -> str:
     """SQL: the id the row alias counts as in «Все кристаллы»: its own version when it steps back, else the first of
     the cloud versions of the same own record that this call may read (_sibling_key) — only through an own row it
     may read (exposure-r4-4) —, else itself. Tag counts count distinct such ids, so a tag on both versions, or only
-    on one, counts the record once."""
-    return (f"coalesce((SELECT vpf.mine {_steps_back_from(f'{alias}.id')} LIMIT 1), "
-            f"(SELECT vps.id FROM version_pair vpf JOIN version_pair vpg ON vpg.mine = vpf.mine "
-            f"AND vpg.different IS NULL JOIN atom vps ON vps.id = vpg.cloud JOIN atom vpm ON vpm.id = vpf.mine "
-            f"WHERE vpf.cloud = {alias}.id AND vpf.different IS NULL AND {visibility.sql('vps')} "
-            f"AND {visibility.sql('vpm')} AND {_home('vpm')} ORDER BY vps.status <> ALL({_RETIRED}) DESC, vps.id "
-            f"LIMIT 1), (SELECT aff.head FROM atom_family aff JOIN atom afh ON afh.id = aff.head "
-            f"WHERE aff.atom = {alias}.id AND aff.folded_at IS NOT NULL AND aff.apart IS NULL "
-            f"AND {visibility.sql('afh')} LIMIT 1), {alias}.id)")
+    on one, counts the record once. As in folded_sql, passes limits the candidates to the chosen crystals."""
+    # A family head can itself have a head or an own copy. Follow only this row's path, using exactly the
+    # candidates that hide it in folded_sql. OFFSET 0 evaluates the next step once, including the cycle check.
+    step = (f"coalesce((SELECT vpf.mine {_steps_back_from('vpw.id')} AND ({passes}) LIMIT 1), "
+            f"(SELECT vps.id {_sibling_first_from('vpw', passes)} "
+            f"ORDER BY vps.status <> ALL({_RETIRED}) DESC, vps.id LIMIT 1), "
+            f"(SELECT aff.head {_family_from('vpw', passes)} LIMIT 1))")
+    return (f"CASE WHEN {HAS_VERSIONS_SQL} THEN (WITH RECURSIVE vp_walk(id, seen) AS ("
+            f"SELECT {alias}.id, ARRAY[{alias}.id] UNION ALL "
+            "SELECT nxt.id, vpw.seen || nxt.id FROM vp_walk vpw "
+            f"CROSS JOIN LATERAL (SELECT {step} AS id OFFSET 0) nxt WHERE nxt.id <> ALL(vpw.seen)) "
+            f"SELECT id FROM vp_walk ORDER BY cardinality(seen) DESC LIMIT 1) ELSE {alias}.id END")
 
 
 def paired_sql(a: str, b: str) -> str:
@@ -136,20 +143,18 @@ def paired_sql(a: str, b: str) -> str:
 
 
 def _same_record_select(record: str) -> str:
-    """SELECT of one column: the other versions of the record (an SQL expression naming an atom id) that this call
-    may read. From an own row: its cloud versions; from a cloud row: its own row and, through the own row when the
-    call may read it, the versions of the same record in other cloud crystals (view-r4-second-cloud-version)."""
-    return (f"SELECT vpx.id FROM (SELECT vps.cloud AS id FROM version_pair vps WHERE vps.mine = {record} "
-            f"AND vps.cloud IS NOT NULL AND vps.different IS NULL "
-            f"UNION SELECT vps.mine FROM version_pair vps WHERE vps.cloud = {record} AND vps.different IS NULL "
-            f"UNION SELECT vpt.cloud FROM version_pair vps JOIN version_pair vpt ON vpt.mine = vps.mine "
-            f"AND vpt.cloud <> vps.cloud AND vpt.different IS NULL JOIN atom vpm ON vpm.id = vps.mine "
-            f"WHERE vps.cloud = {record} AND vps.different IS NULL AND {visibility.sql('vpm')} AND {_home('vpm')} "
-            f"UNION SELECT aff.head FROM atom_family aff WHERE aff.atom = {record} AND aff.head IS NOT NULL "
-            f"AND aff.apart IS NULL AND aff.folded_at IS NOT NULL UNION SELECT aff.atom FROM atom_family aff "
-            f"WHERE aff.head = {record} AND aff.atom IS NOT NULL AND aff.apart IS NULL AND aff.folded_at IS NOT NULL"
-            f") vpx "
-            f"JOIN atom vpa ON vpa.id = vpx.id WHERE vpx.id <> {record} AND {visibility.sql('vpa')}")
+    """Other versions reached from this id through visible pairs and folded family rows, in either direction.
+    UNION visits each id once. Checking visibility at each step keeps a hidden row from connecting two others."""
+    return (f"WITH RECURSIVE vp_related(id) AS (SELECT {record} UNION "
+            "SELECT vpa.id FROM vp_related vpw CROSS JOIN LATERAL ("
+            "SELECT p.cloud AS id FROM version_pair p JOIN atom vpm ON vpm.id = p.mine "
+            f"WHERE p.mine = vpw.id AND p.cloud IS NOT NULL AND p.different IS NULL AND {_home('vpm')} "
+            "UNION ALL SELECT p.mine FROM version_pair p JOIN atom vpm ON vpm.id = p.mine "
+            f"WHERE p.cloud = vpw.id AND p.different IS NULL AND {_home('vpm')} "
+            "UNION ALL SELECT f.head FROM atom_family f WHERE f.atom = vpw.id AND f.apart IS NULL "
+            "AND f.folded_at IS NOT NULL UNION ALL SELECT f.atom FROM atom_family f WHERE f.head = vpw.id "
+            "AND f.apart IS NULL AND f.folded_at IS NOT NULL) nbr JOIN atom vpa ON vpa.id = nbr.id "
+            f"WHERE {visibility.sql('vpa')}) SELECT id FROM vp_related WHERE id <> {record}")
 
 
 def versions_of(conn, ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, uuid.UUID]:
@@ -163,18 +168,9 @@ def versions_of(conn, ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, uuid.UUID]:
     out: dict[uuid.UUID, uuid.UUID] = {}
     given = set(ids)
     for node, other in conn.execute(
-            "WITH ids AS (SELECT DISTINCT unnest(%(ids)s::uuid[]) AS id), x AS ("
-            "SELECT p.mine AS node, p.cloud AS other FROM version_pair p JOIN ids ON ids.id = p.mine "
-            "WHERE p.different IS NULL AND p.cloud IS NOT NULL "
-            "UNION SELECT p.cloud, p.mine FROM version_pair p JOIN ids ON ids.id = p.cloud WHERE p.different IS NULL "
-            "UNION SELECT p.cloud, q.cloud FROM version_pair p JOIN ids ON ids.id = p.cloud JOIN version_pair q "
-            "ON q.mine = p.mine AND q.cloud <> p.cloud AND q.different IS NULL JOIN atom vpm ON vpm.id = p.mine "
-            f"WHERE p.different IS NULL AND {visibility.sql('vpm')} AND {_home('vpm')} "
-            "UNION SELECT f.atom, f.head FROM atom_family f JOIN ids ON ids.id = f.atom WHERE f.head IS NOT NULL "
-            "AND f.apart IS NULL AND f.folded_at IS NOT NULL UNION SELECT f.head, f.atom FROM atom_family f "
-            "JOIN ids ON ids.id = f.head WHERE f.atom IS NOT NULL AND f.apart IS NULL AND f.folded_at IS NOT NULL) "
-            f"SELECT x.node, x.other FROM x JOIN atom vpa ON vpa.id = x.other WHERE {visibility.sql('vpa')} "
-            "ORDER BY x.node, x.other", {"ids": ids}):
+            "SELECT given.id, other.id FROM unnest(%(ids)s::uuid[]) given(id) "
+            f"CROSS JOIN LATERAL ({_same_record_select('given.id')}) other WHERE {HAS_VERSIONS_SQL} "
+            "ORDER BY given.id, other.id", {"ids": ids}):
         if other not in given:
             out.setdefault(other, node)
     return out

@@ -29,6 +29,7 @@ import logging
 import secrets
 import threading
 import time
+from uuid import UUID
 
 import anyio
 from psycopg_pool import ConnectionPool
@@ -83,6 +84,8 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
         except BaseException:
             await anyio.to_thread.run_sync(pool.close)
             raise
+        base = str(UUID(str(app.state.base_id)))
+        app.state.catalyst_registry.chat_files = settings.state / "chat-files" / base
         app.state.catalyst_owner = f"{app.state.base_id}/{settings.agent}"
         app.state.pool = pool
         await anyio.to_thread.run_sync(_cloud, app)
@@ -113,6 +116,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
         app.state.capture_work = capture_work
         try:
             await anyio.to_thread.run_sync(_sweep, settings)
+            await anyio.to_thread.run_sync(_chat_sweep, app)
             if not app.state.team:      # работа со счётом, которую прервал перезапуск, ждёт «Продолжить» (lit-7)
                 await anyio.to_thread.run_sync(_jobs_interrupted, pool)
             await anyio.to_thread.run_sync(_updates_startup, updater)
@@ -330,6 +334,19 @@ def _open(pool: ConnectionPool, owner: str) -> str | None:
     return row[0] if row else None
 
 
+def _chat_sweep(app):
+    from ..agents import chat_files
+    root = app.state.catalyst_registry.chat_files
+    if not app.state.team:
+        try:
+            if not root.is_dir():
+                return
+            with app.state.pool.connection() as conn:
+                chat_files.sweep(conn, root)
+        except Exception:
+            log.warning("chat attachments could not be cleaned up")
+
+
 def _sweep(settings: Settings) -> None:
     """Подборки и загрузки старше суток — долой (api.bundle_sweep); сбой диска не роняет службу."""
     try:
@@ -377,6 +394,7 @@ async def _sweeper(app: Starlette, team_pool=None) -> None:
         await anyio.sleep(SWEEP_EVERY)
         # настройки, какие они сейчас: папку документов меняют в настройках без перезапуска (M16)
         await anyio.to_thread.run_sync(_sweep, app.state.settings)
+        await anyio.to_thread.run_sync(_chat_sweep, app)
         if team_pool is not None:
             await anyio.to_thread.run_sync(_prune_refusals, team_pool)
             await anyio.to_thread.run_sync(_accept_ids, team_pool)

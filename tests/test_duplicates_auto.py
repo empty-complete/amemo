@@ -1,10 +1,9 @@
 """Явные пары и автоматическое объединение (план 2026-12-15-amemo-duplicates, решение 7; рецензия C1 и H1).
 
-Обход только предлагает. Явная пара (clear_blocker) — одно название после обрезки и регистра (знаки и цифры
-остаются), один вид и кристалл, равные коды и файлы, где они есть у обеих, у человека — имя из двух слов, общее
-независимое свидетельство, одни и те же ссылки из записей человека, без противоречия. Явные пары человек объединяет
-одним действием; Каталист сам — только при включённой настройке (выключена сразу) и только уже проверенные записи
-без пунктов очереди (C1)."""
+Явная пара (clear_blocker) — одно название после обрезки и регистра (знаки и цифры остаются), один вид и кристалл,
+равные коды и файлы, где они есть у обеих, у человека — имя из двух слов, общее независимое свидетельство, одни и те
+же ссылки из записей человека, без противоречия. Явные пары человек объединяет одним действием; Каталист сам — при
+включённой настройке (включена сразу, 0095) и только уже проверенные записи без пунктов очереди (C1)."""
 import uuid
 
 import pytest
@@ -17,7 +16,9 @@ from merge_support import OWNER, PERSON, active_links, edit, link, put as put_an
 
 @pytest.fixture
 def kb(pg):
+    """Обход здесь только предлагает; объединять сам Каталист начинает в auto_on."""
     db.prepare(pg)
+    runs.set_flags(pg, auto_merge=False)
     return pg
 
 
@@ -63,10 +64,11 @@ def auto_on(kb):
     runs.set_flags(kb, auto_merge=True)
 
 
-# --- по умолчанию обход только предлагает ---
+# --- без настройки обход только предлагает ---
 
-def test_setting_is_off_on_a_new_and_an_upgraded_base(kb):
-    assert runs.state(kb)["auto_merge"] is False and duplicates.auto_setting(kb) is False
+def test_setting_is_on_in_a_new_base(pg):
+    db.prepare(pg)
+    assert runs.state(pg)["auto_merge"] is True and duplicates.auto_setting(pg) is True
 
 
 def test_scan_only_proposes_and_the_owner_pair_is_in_the_clear_group(kb):

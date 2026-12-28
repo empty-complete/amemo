@@ -126,11 +126,13 @@ test("the list shows the first line, the time and the reason; another vault's dr
   const lost = await draftRow("Нет ответа");
   expect(lost.querySelector(".rowgrid__need")).toHaveTextContent("Не сохранено: служба не ответила");
   expect(within(lost).getByText("Не сохранено")).toHaveClass("drafts__failed");
+  // the row shows the state alone, its reason is under the mark
+  expect(within(lost).getByText("Служба не ответила")).toHaveClass("infotip__text");
   expect(deeds(lost)).toEqual(["Ещё"]);
   const taken = await draftRow("Мачта после ветра");
   expect(taken).toHaveTextContent("Не сохранено: такая запись уже есть");
   const hidden = await draftRow("Скрыто");
-  expect(within(hidden).getByText("Только в этом браузере")).not.toHaveClass("drafts__failed");
+  expect(within(hidden).getByText("Только на этом устройстве")).not.toHaveClass("drafts__failed");
   expect(deeds(hidden)).toEqual(["Ещё"]);
   expect(screen.queryByText("Чужой кристалл")).toBeNull();
   expect(screen.getByText("4 черновика")).toBeVisible();
@@ -309,6 +311,8 @@ test("right click and Shift+F10 open the draft menu without submitting it", asyn
   const opener = within(row).getByRole("button", { name: /^Проверить крепление/ });
   await user.pointer({ target: opener, keys: "[MouseRight]" });
   expect(await screen.findByRole("menuitem", { name: "Удалить" })).toBeVisible();
+  // the menu takes the focus a frame later
+  await waitFor(() => expect(screen.getByRole("menu").contains(document.activeElement)).toBe(true));
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
   opener.focus();

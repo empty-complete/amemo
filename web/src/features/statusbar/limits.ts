@@ -3,8 +3,9 @@
 // устройстве.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { api, data } from "../../api/client";
+import { ApiError } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { useConnections } from "../chat/api";
 import "./i18n/load";
@@ -12,6 +13,7 @@ import "./i18n/load";
 export type ProviderUsage = components["schemas"]["ProviderUsage"];
 export type UsageWindow = ProviderUsage["windows"][number];
 
+export const LIMIT_WARNING = 90;
 const EVERY = 5 * 60_000;
 const SOON = 3_000;
 const KEY = "amemo.usage.polling";
@@ -56,8 +58,9 @@ export const pollEvery = (rows?: ProviderUsage[]) => (reading(rows) ? SOON : EVE
 /** Расход по провайдерам: по pollEvery, пока чтение включено и вошёл владелец; ошибка — тихо, без повторов. */
 export function useUsage() {
   const enabled = useUsagePolling();
-  const { owner, scope } = useConnections();
+  const { owner, scope, session, query: agents } = useConnections();
   const qc = useQueryClient();
+  const [refreshError, setRefreshError] = useState<number>();
   const key = ["provider-usage", ...scope];
   const query = useQuery({
     queryKey: key,
@@ -69,11 +72,26 @@ export function useUsage() {
     refetchOnWindowFocus: false,
   });
   const refresh = async () => {
-    const fresh = data(await api.GET("/chat/usage", { params: { query: { refresh: true } } }));
-    qc.setQueryData(key, fresh);
+    try {
+      const fresh = data(await api.GET("/chat/usage", { params: { query: { refresh: true } } }));
+      qc.setQueryData(key, fresh);
+      setRefreshError(undefined);
+    } catch {
+      setRefreshError(query.dataUpdatedAt);
+    }
   };
-  const shown = enabled && owner ? (query.data?.providers ?? []).filter((p) => p.windows.length > 0) : [];
-  return { query, shown, refresh, enabled, reading: reading(query.data?.providers) };
+  const stale =
+    session.isError ||
+    session.fetchStatus === "paused" ||
+    agents.fetchStatus === "paused" ||
+    (agents.error instanceof ApiError && agents.error.status === 0) ||
+    query.isError ||
+    query.fetchStatus === "paused" ||
+    refreshError === query.dataUpdatedAt;
+  const shown = (enabled && owner ? (query.data?.providers ?? []) : [])
+    .filter((p) => p.state !== "unsupported" && p.windows.length > 0)
+    .map((p) => (stale ? { ...p, state: "unavailable" as const } : p));
+  return { query, shown, refresh, enabled, reading: !stale && reading(query.data?.providers) };
 }
 
 /** Время до сброса коротко: «4 д 13 ч», «3 ч 30 м», «12 м»; прошло или неизвестно — пусто. */
@@ -91,16 +109,23 @@ export function untilReset(t: TFunction, at: string | null | undefined, now = Da
   return t("statusbar.m", { n: m });
 }
 
-/** Окно коротко: «13% 3 ч 30 м»; окно модели — «36% Fable». */
-export function windowShort(t: TFunction, w: UsageWindow, now = Date.now()): string {
-  if (w.kind === "model") return `${w.percent}%${w.scope ? ` ${w.scope}` : ""}`;
-  const left = untilReset(t, w.resets_at, now);
-  return left ? `${w.percent}% ${left}` : `${w.percent}%`;
+export function windowName(t: TFunction, w: UsageWindow) {
+  if (w.kind === "other" && w.minutes && w.minutes >= 28 * 1440) return t("statusbar.month");
+  if (w.kind === "model" && !w.scope) return t("statusbar.window_week");
+  return t(`statusbar.window_${w.kind}`, { model: w.scope ?? "" });
+}
+
+export const percent = (n: number) => `${n}\u00a0%`;
+export const timeOf = (at: string) =>
+  new Date(at).toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" });
+
+export function lastRead(t: TFunction, p: ProviderUsage) {
+  return p.read_at ? t("statusbar.read_at", { time: timeOf(p.read_at) }) : t("statusbar.no_answer");
 }
 
 /** Окно словами: «Неделя: использовано 34 %, сброс через 6 д». */
 export function windowWords(t: TFunction, w: UsageWindow, now = Date.now()): string {
-  const name = t(`statusbar.window_${w.kind}`, { model: w.scope ?? "" });
+  const name = windowName(t, w);
   const left = untilReset(t, w.resets_at, now);
   return left
     ? t("statusbar.window_reset", { name, percent: w.percent, time: left })
@@ -113,6 +138,3 @@ export const fullest = (p: ProviderUsage): UsageWindow =>
     (a, b) => (b.percent > a.percent ? b : a),
     p.windows[0] ?? { kind: "other", percent: 0, resets_at: null, minutes: null, scope: null },
   );
-
-/** Провайдер amemo для значка: по id провайдера службы. */
-export const markOf = (p: Pick<ProviderUsage, "provider">) => p.provider;

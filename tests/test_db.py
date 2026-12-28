@@ -34,8 +34,9 @@ MIGRATIONS = ["0001_core.sql", "0002_objects.sql", "0003_packs.sql", "0004_hub.s
               "0074_exchange.sql", "0075_styles.sql",
               "0080_catalyst_finding_item.sql", "0081_revision_attachments.sql",
               "0082_report_format.sql", "0087_owner_step.sql", "0088_access_keys.sql",
-              "0089_chat_talk.sql", "0091_model_runs.sql", "0092_background.sql", "0094_needs.sql",
-              "0096_crystal_rights.sql", "0099_grant_rights.sql", "0100_link_review_link.sql"]
+              "0089_chat_talk.sql", "0090_chat_files.sql", "0091_model_runs.sql", "0092_background.sql",
+              "0094_needs.sql", "0095_catalyst_compares.sql", "0096_crystal_rights.sql", "0099_grant_rights.sql",
+              "0100_link_review_link.sql", "0101_tidy.sql"]
 
 
 def test_migration_files_are_listed():

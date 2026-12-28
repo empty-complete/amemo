@@ -308,6 +308,10 @@ def test_a_program_of_several_members_is_one_writer(kb):
     write(kb, "Другая программа о покрытии", f"{MODEL}-2")
     for who, expected in ((MODEL, {anna, bella}), (f"{MODEL}.anna", {anna})):
         assert set(refs(api.record_list(kb, author=who, owner=OWNER))) == expected
+        assert set(refs(api.record_list(kb, writer=who, owner=OWNER))) == expected
+    counts = api.record_counts(kb, by="author", owner=OWNER)
+    assert counts["author"]["items"] == [{"id": MODEL, "n": 2}, {"id": f"{MODEL}-2", "n": 1}]
+    assert refs(api.record_list(kb, author=f"{MODEL}.anna", writer=MODEL, owner=OWNER)) == [anna]
 
 
 def test_exact_original_phrase_is_found_without_a_model(kb):
@@ -536,6 +540,7 @@ def test_legacy_import_without_history_leaves_atom_and_entity_unknown(kb):
     nothing — the shared revision-1 changeset proves both are imported; the importer is not their author."""
     _, made = _legacy_import(kb)
     assert authorship.origins(kb, made.values()) == {made["atom"]: None, made["entity"]: None}
+    assert api.record_counts(kb, by="author")["author"]["items"] == [{"id": "unknown", "n": 2}]
     page = api.record_list(kb, author="mine", owner=OWNER)
     assert not set(made.values()) & {item["ref"] for item in page["items"]}
     assert set(refs(api.search(kb, "Чужой журнал", agent=OWNER, author="mine", owner=OWNER))) == set()
@@ -546,6 +551,8 @@ def test_legacy_import_with_history_credits_only_its_own_revision_one(kb):
     _history_row(kb, cs, made["atom"], OTHER, payload={"kind": "note"})
     _history_row(kb, cs, made["entity"], MODEL)
     assert authorship.origins(kb, made.values()) == {made["atom"]: OTHER, made["entity"]: MODEL}
+    counts = api.record_counts(kb, by="author")
+    assert {row["id"]: row["n"] for row in counts["author"]["items"]} == {OTHER: 1, MODEL: 1}
 
 
 def test_legacy_history_of_a_record_the_source_itself_imported_is_not_an_author(kb):

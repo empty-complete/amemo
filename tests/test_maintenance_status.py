@@ -8,7 +8,7 @@ from amemo.maintenance import runs, schedule, status
 from test_maintenance_runner import SAME_CLI, FakeExecutors, go
 
 FIELDS = {"enabled", "paused", "allow_clarity", "keeper_writes", "auto_merge", "catalyst_verifies", "verification",
-          "independent_review", "state", "checkpoint", "last_success",
+          "tidies", "independent_review", "state", "checkpoint", "last_success",
           "last_run", "publication", "executors", "pending", "schedule", "runs", "when", "week_share", "offers", "held"}
 
 

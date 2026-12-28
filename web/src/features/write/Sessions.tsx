@@ -10,7 +10,18 @@ import { tabs } from "../../app/tabs/store";
 import { recordPath } from "../record/ref";
 import { linkState } from "../team/state";
 import { landWaitingWith, readRecord } from "./afterOwnSaves";
-import { ASIDE, authorOf, dropDraft, EDIT, keysOf, loadDraft, oldTexts, onTexts, refOf } from "./drafts";
+import {
+  ASIDE,
+  authorOf,
+  dropDraft,
+  EDIT,
+  keyInUse,
+  keysOf,
+  loadDraft,
+  oldTexts,
+  onTexts,
+  refOf,
+} from "./drafts";
 import { alone, HAND, livingHands } from "./hands";
 import { endText, idOf, landText, leadTo, nextTry, onScreen, openWith, tryAgain } from "./land";
 import { abandoned, rouse } from "./rest";
@@ -147,7 +158,8 @@ export default function Sessions() {
 
   useEffect(() => {
     if (!ready || !firstStart()) return;
-    const n = oldTexts().length;
+    // the service may answer after the person has begun to type: that text is no find
+    const n = oldTexts().filter((key) => !keyInUse(key)).length;
     const go = { word: i18n.t("session.show"), press: () => void navigate({ to: "/drafts" }) };
     if (n) notice(i18n.t("session.found", { n }), go, true);
   }, [ready, navigate]);

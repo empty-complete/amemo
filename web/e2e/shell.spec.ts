@@ -153,10 +153,9 @@ test("длинное дерево прокручивается между шап
     await page.setViewportSize({ width: isMobile ? 412 : 1280, height });
     const footer = await actions.boundingBox();
     if (!footer) throw new Error("нет нижней панели");
-    await expect(statusBar).toBeInViewport({ ratio: 1 });
-    const status = await statusBar.boundingBox();
-    if (!status) throw new Error("нет строки состояния");
-    const gap = status.y - (footer.y + footer.height);
+    if (!isMobile) await expect(statusBar).toBeInViewport({ ratio: 1 });
+    const status = (await statusBar.isVisible()) ? await statusBar.boundingBox() : null;
+    const gap = (status?.y ?? height) - (footer.y + footer.height);
     expect(gap).toBeGreaterThanOrEqual(0);
     expect(gap).toBeLessThan(32);
     await expect(actions.getByRole("button", { name: /Профиль$/ })).toBeInViewport({ ratio: 1 });

@@ -1,8 +1,8 @@
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { Button, Dialog, DialogTrigger, ListBox, ListBoxItem, Popover } from "react-aria-components";
 import { useTranslation } from "react-i18next";
-import { q, type RecordFilter, recordQuery, VERSIONS_ROWS } from "../../api/queries";
+import { AWAY, q, type RecordFilter, recordQuery, VERSIONS_ROWS } from "../../api/queries";
 import { FilterChip } from "../../ui/FilterPill";
 import { agentName } from "../../ui/format";
 import { Icon } from "../../ui/icons";
@@ -14,8 +14,8 @@ import { say } from "../write/submitQueue";
 import { knownSpelling, knownTag, useTagPool } from "../write/tagPool";
 import { FilterValues } from "./FilterField";
 import { kindGroupOf, kindGroups } from "./kindGroups";
-import { matches, places, type Summary, subjects, useListRows, writer, writerId } from "./listRows";
-import { listStart, PERIODS, tagsOf } from "./useFilterOptions";
+import { places, type Summary, subjects, writer, writerChoice, writerId } from "./listRows";
+import { PERIODS, useRecordCounts } from "./useFilterOptions";
 import "../palette/palette.css";
 
 /** Whose records, when only some authors are listed («Все» of the library and Catalyst's node are no filter). */
@@ -142,55 +142,16 @@ export function TagFilter({
 
 const names = ["crystal", "kind", "writers", "tag", "about", "period", "versions"] as const;
 type Field = (typeof names)[number];
+const countField = {
+  crystal: "crystal",
+  kind: "kind",
+  writers: "author",
+  tag: "tag",
+  about: "subject",
+  period: null,
+  versions: null,
+} as const;
 type Option = { id: string; text: string; count?: number; selected: boolean };
-
-/** Replace this tally with service counts when available. Partial pages supply names only. */
-function filterValues(
-  field: Field,
-  value: RecordFilter,
-  picked: Record<Field, string[]>,
-  rows: Summary[],
-  known: { id: string; text: string }[],
-  complete: boolean,
-  kind: (code: string) => { id: string; text: string },
-  author: (row: Summary) => string,
-  dates: { id: string; text: string; start: Date | null }[],
-  lang: string,
-) {
-  const options = new Map<string, Option>();
-  const add = (id: string, text: string) => {
-    if (!text) return;
-    const count = complete ? (options.get(id)?.count ?? 0) + 1 : undefined;
-    options.set(id, { id, text, count, selected: picked[field].includes(id) });
-  };
-  if (!complete) for (const option of known) add(option.id, option.text);
-  // Each number keeps the other filters. A second tag narrows the first one.
-  const test = matches({
-    ...value,
-    writers: field === "writers" ? [] : picked.writers,
-    subjects: field === "about" ? [] : picked.about,
-    crystals: field === "crystal" ? [] : picked.crystal,
-    period: field === "period" ? undefined : value.period,
-  });
-  for (const r of rows) {
-    if (!test(r) || !picked.tag.every((tag) => r.tags?.includes(tag))) continue;
-    const k = kind(r.kind_or_class);
-    if (field !== "kind" && picked.kind.length && !picked.kind.includes(k.id)) continue;
-    if (field === "crystal" && r.crystal) add(r.crystal.id, r.crystal.name);
-    if (field === "kind") add(k.id, k.text);
-    if (field === "writers") add(writer(r), author(r));
-    if (field === "tag") for (const tag of r.tags ?? []) add(tag, tag);
-    if (field === "about") for (const a of r.about ?? []) add(a.ref, a.label);
-    if (field === "period") {
-      for (const { id, text, start } of dates) if (start && new Date(r.recorded_at) >= start) add(id, text);
-    }
-  }
-  const values = [...options.values()];
-  const order = (v: Option) => dates.findIndex((x) => x.id === v.id);
-  if (field === "period") values.sort((a, b) => order(a) - order(b));
-  else values.sort((a, b) => a.text.localeCompare(b.text, lang));
-  return values;
-}
 
 export function RecordFilters({
   value,
@@ -207,7 +168,12 @@ export function RecordFilters({
 }) {
   const { t, i18n } = useTranslation();
   const [open, show] = useState(false);
-  const [field, enter] = useState<Field | null>(null);
+  const [field, setField] = useState<Field | null>(null);
+  const [text, setText] = useState("");
+  const enter = (next: Field | null) => {
+    setText("");
+    setField(next);
+  };
   const menu = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (open && !field) menu.current?.focus();
@@ -227,23 +193,21 @@ export function RecordFilters({
     kind: [...new Set(value.kind?.map(group))],
     writers: value.writers ?? [],
     tag: value.tag ?? [],
-    about: subjects(value),
+    about: value.subjects ?? [],
     period: value.period ? [value.period] : [],
     versions: versions ? [versions] : [],
   };
-  const scope = {
-    author: value.author,
-    away: value.away,
-    status: value.status,
-    versions,
-    crystal: versions ? value.crystal : undefined,
-  };
-  const reading = open && !!field && field !== "versions";
-  const all = useListRows(folder, scope, "counts", reading);
-  const hidden = { ...value, away: true, status: undefined };
-  const gone = useListRows(folder, hidden, 0, open && !field && !versions);
-  const tags = useQuery({ ...tagsOf(value.crystal ?? null), enabled: open && field === "tag" });
-  const about = useQueries({ queries: picked.about.map((ref) => q.record(ref)) });
+  const by = !field ? (versions ? null : "status") : countField[field];
+  const query = recordQuery(folder, by === "status" ? { ...value, away: true, status: undefined } : value);
+  const menuCounts = useRecordCounts({ ...query, by: open && by ? by : "" }, text);
+  const { counts } = menuCounts;
+  const gone = counts.data?.status?.items.reduce((n, r) => n + (AWAY.some((s) => s === r.id) ? r.n : 0), 0);
+  const dates = useQueries({
+    queries:
+      open && field === "period" ? PERIODS.map((period) => q.recordTotal(folder, { ...value, period })) : [],
+  });
+  const topics = value.about ? [...picked.about, value.about] : picked.about;
+  const about = useQueries({ queries: topics.map((ref) => q.record(ref)) });
   const title = (name: Field) => t(name === "versions" ? "version.filter" : `recordList.${name}`);
   const who = (r: Summary) => {
     const id = writer(r);
@@ -260,35 +224,44 @@ export function RecordFilters({
     })),
   });
   const objects = new Map(rows.flatMap((r) => (r.about ?? []).map((a) => [a.ref, a.label] as const)));
-  const dates = PERIODS.map((id) => ({ id, text: t(`recordList.${id}`), start: listStart(id) }));
-  const shownKind = (code: string) => ({ id: group(code), text: kind(code)?.label ?? code });
   const valuesFor = (name: Field): Option[] => {
     if (name === "versions") {
       return VERSIONS_ROWS.map((id) => ({ id, text: t(`version.row.${id}`), selected: versions === id }));
     }
-    const known =
-      name === "crystal"
-        ? crystals.map((c) => ({ id: c.id, text: c.name }))
-        : name === "kind"
-          ? kinds.map((k) => shownKind(k.codes[0] ?? ""))
-          : name === "tag"
-            ? (tags.data ?? []).map(({ tag }) => ({ id: tag, text: tag }))
-            : [];
-    const complete = all.isSuccess && !all.hasNextPage && !all.isFetching;
-    return filterValues(
-      name,
-      value,
-      picked,
-      complete ? all.items : [...rows, ...all.items],
-      known,
-      complete,
-      shownKind,
-      who,
-      dates,
-      i18n.language,
-    );
+    if (name === "period") {
+      return PERIODS.flatMap((id, i) => {
+        const count = dates[i]?.data;
+        return count ? [{ id, text: t(`recordList.${id}`), count, selected: value.period === id }] : [];
+      });
+    }
+    const options = new Map<string, Option>();
+    for (const r of menuCounts.items(countField[name])) {
+      let id = r.id;
+      let text = r.name ?? id;
+      if (name === "kind") {
+        text = kind(id)?.label ?? id;
+        id = group(id);
+      } else if (name === "writers") {
+        id = writerChoice(id);
+        text = id === "unknown" ? t("search.authorUnknown") : agentName(id, i18n.language);
+        if (id.startsWith("person:")) text = r.name ?? authors.get(id) ?? text;
+      }
+      const count = (options.get(id)?.count ?? 0) + r.n;
+      options.set(id, { id, text, count, selected: picked[name].includes(id) });
+    }
+    if (counts.data?.[countField[name]]) {
+      picked[name].forEach((id, i) => {
+        if (options.has(id)) return;
+        const text = name === "tag" ? id : label(name, id, i);
+        options.set(id, { id, text, selected: true });
+      });
+    }
+    return [...options.values()].sort((a, b) => (b.count ?? 0) - (a.count ?? 0));
   };
-  const retry = () => (all.isFetchNextPageError ? all.fetchNextPage() : all.refetch());
+  const requests = field === "period" ? dates : by ? menuCounts.requests : [];
+  const retry = () => {
+    for (const r of requests) if (r.isError) void r.refetch();
+  };
   const live = useRef({ value, onChange });
   live.current = { value, onChange };
   useEffect(
@@ -313,7 +286,7 @@ export function RecordFilters({
     const only = keys.length === 1 ? keys[0] : undefined;
     const many = keys.length > 1 ? keys : undefined;
     if (name === "crystal") apply({ crystal: only, crystals: many, versions: undefined }, remove);
-    else if (name === "about") apply({ about: only, subjects: many }, remove);
+    else if (name === "about") apply({ subjects: keys.length ? keys : undefined }, remove);
     else if (name === "period") apply({ period: PERIODS.find((p) => p === keys.at(-1)) }, remove);
     else if (name === "versions") apply({ versions: VERSIONS_ROWS.find((r) => r === keys.at(-1)) }, remove);
     else if (name === "kind") {
@@ -375,13 +348,16 @@ export function RecordFilters({
                   key={field}
                   label={title(field)}
                   options={valuesFor(field)}
-                  loading={reading && all.waiting}
+                  more={by ? counts.data?.[by]?.more : false}
+                  query={text}
+                  setQuery={setText}
+                  loading={menuCounts.waiting || requests.some((r) => r.isFetching)}
                   onPick={(key) => {
                     const list = picked[field];
                     update(field, list.includes(key) ? list.filter((k) => k !== key) : [...list, key]);
                   }}
                 />
-                {reading && all.isError && <Button onPress={() => void retry()}>{t("region.retry")}</Button>}
+                {requests.some((r) => r.isError) && <Button onPress={retry}>{t("region.retry")}</Button>}
               </>
             ) : (
               <ListBox
@@ -403,14 +379,14 @@ export function RecordFilters({
                       <Icon name="chev" />
                     </ListBoxItem>
                   ))}
-                {!versions && (!!gone.total || gone.partial || value.away) ? (
+                {!versions && (!!gone || value.away) ? (
                   <ListBoxItem
                     className="palette__opt record-filter__away"
                     id="away"
                     textValue={t("recordList.away")}
                   >
                     <span className="palette__label">{t("recordList.away")}</span>
-                    {!gone.partial && gone.isSuccess && <span>{gone.total}</span>}
+                    {gone !== undefined && <span>{gone}</span>}
                     {value.away && <Icon name="tick" />}
                   </ListBoxItem>
                 ) : null}
@@ -427,6 +403,11 @@ export function RecordFilters({
         )}
         {value.words && (
           <FilterChip onRemove={() => apply({ words: undefined }, true)}>{value.words}</FilterChip>
+        )}
+        {value.about && (
+          <FilterChip onRemove={() => apply({ about: undefined }, true)}>
+            {`${title("about")}: ${label("about", value.about, picked.about.length)}`}
+          </FilterChip>
         )}
         {value.status?.map((status) => (
           <FilterChip

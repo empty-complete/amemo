@@ -20,6 +20,9 @@ amemo serve      # http://127.0.0.1:8767; --host and --port change the address; 
 Then open <http://127.0.0.1:8767/ui/>. `/ui` needs the web package `amemo[web]`. Without it `/ui` answers 404 with a
 hint, and the API works as usual.
 
+`GET /api/v1/records/counts?by=author,tag` counts visible records for each value under the other filters.
+Tag counts also require every selected tag. Use `q` to find values by part of their name, ignoring case.
+
 ## PostgreSQL
 
 amemo needs PostgreSQL 18 with pgvector. There are three ways to get it.
@@ -108,6 +111,11 @@ show by their address stay in `pictures`, up to 500 MB: the longest unread go fi
 them. Attachments of records go to the documents folder and are not deleted; PDFs and other documents are not copied.
 The query log is `AMEMO_STATE/queries.jsonl`; `AMEMO_QUERY_LOG=off` turns it off. The service writes its own log to
 stderr.
+
+Catalyst keeps original documents, including private passages, in `AMEMO_STATE/chat-files/<base_id>/` until the
+conversation is deleted. Pictures expire after the exchange. A sweep removes unused uploads after 24 hours.
+Backups omit these files. If a restored database has no reference to a sent document, the service waits 24 hours
+from the first sweep that found it missing before removing the document. Restoring the reference resets that timer.
 
 A thought you saved while the service was stopped becomes a record when the service starts or the app opens. A text you
 did not finish is kept there too, but it does not become a record by itself: it stays a draft until you save it.

@@ -52,10 +52,15 @@ def runs_used(conn, owner):
     return job_runs(conn, owner) + spending.runs_today(conn)
 
 
+def owner_of(conn, agent):
+    """The owner of the jobs and settings of agent, the person this computer writes as: app.state.catalyst_owner."""
+    base = conn.execute("SELECT value #>> '{}' FROM meta WHERE key='base_id'").fetchone()[0]
+    return f"{base}/{agent}"
+
+
 def background_left(conn, agent):
     """Runs of the day left for work nobody asked for; agent — the person this computer writes as."""
-    base = conn.execute("SELECT value #>> '{}' FROM meta WHERE key='base_id'").fetchone()[0]
-    owner = f"{base}/{agent}"                       # as app.state.catalyst_owner
+    owner = owner_of(conn, agent)
     return background_runs(settings(conn, owner)) - runs_used(conn, owner)
 
 

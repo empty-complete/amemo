@@ -85,6 +85,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     # читать, искать, карта и история
     ("GET", f"{V}/session"): R, ("GET", f"{V}/search"): R, ("POST", f"{V}/thought-suggestions"): R,
     ("GET", f"{V}/find"): R,
+    ("GET", f"{V}/records/counts"): R,
     ("GET", f"{V}/similar"): R, ("GET", f"{V}/crystals"): R, ("GET", f"{V}/folders"): R, ("GET", f"{V}/records"): R,
     ("GET", f"{V}/records/{{ref}}"): R, ("GET", f"{V}/records/{{ref}}/history"): R,
     ("GET", f"{V}/records/{{ref}}/links"): R, ("GET", f"{V}/records/{{ref}}/properties"): R,
@@ -278,6 +279,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/catalyst/memory/{{atom:uuid}}"): CAT,
     ("GET", f"{V}/catalyst/destinations"): CAT, ("PUT", f"{V}/catalyst/destinations"): CAT,
     ("GET", f"{V}/chat/agents"): CAT, ("PUT", f"{V}/chat/agents"): CAT, ("GET", f"{V}/chat/providers"): CAT,
+    ("POST", f"{V}/chat/files"): CAT, ("GET", f"{V}/chat/files/{{id:uuid}}"): CAT,
+    ("DELETE", f"{V}/chat/files/{{id:uuid}}"): CAT,
     ("GET", f"{V}/chat/usage"): CAT,
     ("GET", f"{V}/chat/providers/{{provider}}/models"): CAT, ("POST", f"{V}/chat/providers/{{provider}}/accounts"): CAT,
     ("PUT", f"{V}/chat/providers/{{provider}}/accounts"): CAT,
@@ -294,7 +297,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/rights/agents"): CAT, ("GET", f"{V}/rights/crystals/{{id}}"): CAT,
     ("GET", f"{V}/rights/notice"): CAT, ("POST", f"{V}/rights/notice"): CAT,
     ("GET", f"{V}/maintenance"): CAT, ("PUT", f"{V}/maintenance"): CAT, ("POST", f"{V}/maintenance/run"): CAT,
-    ("POST", f"{V}/maintenance/stop"): CAT,
+    ("POST", f"{V}/maintenance/stop"): CAT, ("POST", f"{V}/records/{{ref}}/compare"): CAT,
     ("GET", f"{V}/maintenance/lessons"): CAT, ("DELETE", f"{V}/maintenance/lessons/{{id}}"): CAT,
     ("GET", f"{V}/maintenance/notes"): CAT, ("POST", f"{V}/maintenance/notes/{{ref}}/move"): CAT,
     ("POST", f"{V}/maintenance/notes/{{ref}}/keep"): CAT,
@@ -454,7 +457,7 @@ TOOLS: dict[str, Rule] = {
                               "amemo_link_review_release", "amemo_link_changes")},
     **{name: CAT for name in ("amemo_enrich_propose", "amemo_enrich_queue", "amemo_enrich_review",
                               "amemo_keeper_note", "amemo_duplicate_propose", "amemo_keeper_lesson",
-                              "amemo_verify_queue", "amemo_verify_record")},
+                              "amemo_verify_queue", "amemo_verify_record", "amemo_verify_portion")},
     "amemo_hook": _r(OFF, why=HOOK),
 }
 
@@ -533,7 +536,7 @@ CLOUD_NEVER = frozenset({
     "amemo_object_status", "amemo_references", "amemo_review_claim", "amemo_review_release",
     "amemo_document",
     "amemo_review_resolve", "amemo_task_cancel", "amemo_task_claim", "amemo_task_done", "amemo_task_release",
-    "amemo_tasks", "amemo_verify_queue", "amemo_verify_record",
+    "amemo_tasks", "amemo_verify_queue", "amemo_verify_record", "amemo_verify_portion",
 })
 # closed to cloud chats, but limited by the visible crystals themselves (visibility.sql): a local session keeps them
 # when another crystal is closed to it (programs-6). The hook too, else one closed crystal would silence the plugin in
@@ -551,7 +554,7 @@ CLOUD_NEVER_VISIBLE = frozenset({
 PROGRAM_HTTP: frozenset[tuple[str, str]] = frozenset({
     *(("GET", f"{V}/{path}") for path in (
         "session", "updates", "base", "crystals", "crystals/{id}/news", "folders", "find", "search", "similar",
-        "suggest", "records", "records/{ref}", "records/{ref}/history", "records/{ref}/links",
+        "suggest", "records", "records/counts", "records/{ref}", "records/{ref}/history", "records/{ref}/links",
         "records/{ref}/properties", "records/{ref}/replacements", "entities/{ref}/card", "graph", "graph/roles",
         "graph/roles/bridge", "changes", "tags", "vocab/{scheme}", "templates", "objects", "objects/{id}",
         "objects/{id}/versions/{n}/content", "objects/{id}/versions/{n}/text", "objects/{id}/versions/{n}/sheet",

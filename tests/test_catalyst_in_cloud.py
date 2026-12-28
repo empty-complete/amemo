@@ -17,7 +17,7 @@ KEEPER = "model:keeper.alex"
 
 
 def note(text: str, **extra) -> dict:
-    return {"kind": "note", "label": {"ru": text}, "body": {"ru": text}, **extra}
+    return {"kind": "note", "label": {"ru": text}, "summary_plain": {"ru": text}, "body": {"ru": text}, **extra}
 
 
 def let(member) -> None:

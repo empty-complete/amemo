@@ -2,7 +2,6 @@ import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { CommandField } from "../../features/palette/CommandField";
-import { UpdateBadge } from "../../features/updates/UpdateBadge";
 import { placeStore, useWritePlace } from "../../features/write/place";
 import { type CaptureCommands, QuickWrite } from "../../features/write/QuickWrite";
 import { IconButton } from "../../ui/IconButton";
@@ -104,6 +103,7 @@ export function TopBar({ onMenu }: { onMenu?: () => void } = {}) {
       <Link to="/" search={{}} className="wordmark" aria-label={t("app.home")}>
         amemo
       </Link>
+      <span id="status-keeper" />
       {/* biome-ignore lint/a11y/useSemanticElements: role=search — стандартный ориентир; <search> ещё не во всех чтецах */}
       <div role="search" className="bar__searchwrap">
         <CommandField ref={input} />
@@ -119,7 +119,6 @@ export function TopBar({ onMenu }: { onMenu?: () => void } = {}) {
         <IconButton icon="theme" label={t("nav.theme")} className="hide-s" onPress={toggleTheme} />
       </div>
       <div className="bar__system">
-        <UpdateBadge />
         <WindowControls />
       </div>
       <QuickWrite ref={capture} about={about} focusSearch={focusSearch} />

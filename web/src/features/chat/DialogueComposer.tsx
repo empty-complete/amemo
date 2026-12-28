@@ -3,7 +3,7 @@ import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-q
 import { type Ref, useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
-import { errorText, LocalError } from "../../api/errors";
+import { ApiError, LocalError } from "../../api/errors";
 import type { Preview } from "../../api/queries/ontology";
 import type { components } from "../../api/schema";
 import { langOf } from "../../ui/lang";
@@ -11,6 +11,7 @@ import { OntologyImpact } from "../crystals/OntologyImpact";
 import { CATALYST_TEAM, settingsWindow } from "../settings/store";
 import { Composer, type ComposerHandle } from "./Composer";
 import { ContextChips } from "./ContextChips";
+import { chatError } from "./chatError";
 import { commandHints } from "./commands";
 import {
   attachLaunch,
@@ -29,9 +30,12 @@ import {
   visible,
   writeDraft,
 } from "./context";
+import { type ChatFiles, refusal } from "./files";
+import { messageTitle } from "./jobState";
 import { findMentions, mentionAt } from "./mentions";
 import { type ResearchHandle, ResearchOffer } from "./ResearchOffer";
 import { RevisionStart } from "./RevisionStart";
+import { followJob } from "./results";
 import { type RevisionOffer, revisionCommand, revisionRequest } from "./revision";
 import { useCatalystSession } from "./session";
 
@@ -61,6 +65,7 @@ export function DialogueComposer({
   onThread,
   onLegacy,
   legacyReady,
+  files,
   legacySending = false,
   composerRef,
   threadsKey,
@@ -71,6 +76,7 @@ export function DialogueComposer({
   onThread: (id: string) => void;
   onLegacy?: (text: string) => void;
   legacyReady: boolean;
+  files?: ChatFiles;
   legacySending?: boolean;
   contextOnly?: boolean;
   composerRef?: Ref<ComposerHandle>;
@@ -173,7 +179,7 @@ export function DialogueComposer({
   const send = useMutation({
     // a Catalyst request: the crystal thinks while it is sent, then follows the job it queued
     mutationKey: ["keeper-work", "dialogue", owner],
-    mutationFn: async () => {
+    mutationFn: async (ids?: string[]) => {
       const text = state.text.trim();
       if (revision) {
         let selection: Selection | null;
@@ -236,6 +242,7 @@ export function DialogueComposer({
           }
         : {
             ...contextPayload(text, await renewed(entries, langOf(i18n.language))),
+            ...(ids?.length ? { files: ids } : {}),
             ui_language: langOf(i18n.language),
           };
       const role = entries.find(
@@ -257,12 +264,14 @@ export function DialogueComposer({
       const intent =
         command ?? (role?.kind === "mention" ? role.id : pair || sources.size > 1 ? "compare" : "chat");
       const fp = JSON.stringify([thread, intent, context]);
-      if (request.current?.fp !== fp) request.current = { fp, id: crypto.randomUUID() };
+      if (ids?.length && files) request.current = { fp, id: files.clientKey([thread, intent, context]) };
+      else if (request.current?.fp !== fp) request.current = { fp, id: crypto.randomUUID() };
       const result = data(
         await api.POST("/catalyst/dialogue", {
           body: { intent, thread, context, client_key: request.current.id },
         }),
       );
+      followJob(owner, result, messageTitle(t, text));
       await started(result.thread, state.text);
     },
   });
@@ -279,6 +288,17 @@ export function DialogueComposer({
   }, [key, resetPick, resetSend]);
   const scoped =
     revision || state.scoped || entries.length > 0 || /^\/[a-z][a-z0-9_]*(?:\s|$)/.test(state.text);
+  const command =
+    !!revision ||
+    /^\/(?!compare(?:\s|$))/.test(state.text) ||
+    entries.some(
+      (e) =>
+        e.kind === "mention" && e.type === "role" && !["catalyst", "dialectician", "reviewer"].includes(e.id),
+    );
+  const chips = files?.chips.map((chip) => ({
+    ...chip,
+    problem: refusal(chip, !!scoped, files.pictures, command),
+  }));
   // a job runs only while the desktop app is open: said before a start. «/team» and a half-typed command
   // start nothing, «/research» and «/deep_revision» say it in their own cards
   const asleep =
@@ -290,7 +310,8 @@ export function DialogueComposer({
     send.data.entries === entries
       ? send.data
       : null;
-  const err = send.error ?? pick.error;
+  const err = (files?.failure?.scoped ? files.failure.error : null) ?? send.error ?? pick.error;
+  const onChip = err instanceof ApiError && !!err.code && chips?.some((chip) => chip.problem === err.code);
   if (contextOnly && !state.scoped && !entries.length && !state.text && !pending && !preview && !check)
     return (
       <button type="button" className="chat-textbtn" onClick={() => updateDraft(key, { scoped: true })}>
@@ -354,7 +375,7 @@ export function DialogueComposer({
             onStart={(id, topic) => void started(id, asked(state.text) === topic ? state.text : "")}
           />
         )}
-        {err && <p role="alert">{errorText(err, t("chat.offline"))}</p>}
+        {!!err && !onChip && <p role="alert">{chatError(err)}</p>}
         {preview && (
           <div>
             <strong>
@@ -382,16 +403,20 @@ export function DialogueComposer({
       </div>
       <Composer
         ref={field}
-        value={state.text}
+        value={files?.pending ? "" : state.text}
         resumeKey={key}
-        sending={send.isPending || legacySending}
+        files={files}
+        chips={chips}
+        sending={!!files?.pending || send.isPending || legacySending}
         onPick={first ? () => !pick.isPending && pick.mutate(first) : undefined}
         onChange={(value) => writeDraft(owner, key, value)}
         onCaret={setCaret}
         onSend={() => {
           if (team) openTeam();
           else if (research) researchCard.current?.find();
-          else if (scoped) send.mutate();
+          else if (scoped && files?.chips.length) {
+            void files.send(state.text, true, (ids) => send.mutateAsync(ids));
+          } else if (scoped) send.mutate(undefined);
           else onLegacy?.(state.text);
         }}
         canSend={
