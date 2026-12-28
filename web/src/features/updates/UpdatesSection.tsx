@@ -98,7 +98,10 @@ function Updates({ s, shown }: { s: UpdateStatus; shown?: boolean }) {
     );
   };
   const next = (): Action | null => {
-    if (s.state === "ready" || restarting) return write && (s.can_restart || restarting) ? "restart" : null;
+    if (s.state === "ready" || restarting) {
+      const requested = act.restart.isPending || act.restart.isSuccess;
+      return write && (s.can_restart || requested) ? "restart" : null;
+    }
     if (checking) return "check";
     if (installing) return "install";
     if (rolled && write) return "retry";

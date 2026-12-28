@@ -52,6 +52,24 @@ test("a service that has never checked shows the current version and Check", asy
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
+test("a check already running in the service shows its wheel in the check button", async () => {
+  resetUpdates({ ...unchecked, state: "checking", message: "Checking for releases." });
+  await renderWithApp(<UpdatesSection />);
+  expect(await screen.findByText("Ищем…")).toBeVisible();
+  const button = screen.getByRole("button", { name: "Найти обновление" });
+  expect(button.querySelector(".setwheel")).toBeInTheDocument();
+});
+
+test.each([
+  ["ready", ready.message],
+  ["restarting", "Restarting into 0.1.0a2."],
+] as const)("an older service in %s has no restart action", async (state, message) => {
+  resetUpdates({ state, message });
+  await renderWithApp(<UpdatesSection />);
+  expect(await screen.findByText("amemo перезапустится")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Перезапустить" })).toBeNull();
+});
+
 test.each([
   ["check", unchecked, "Найти обновление", "Ищем…"],
   ["install", updates, "Обновить", "Ставим…"],
