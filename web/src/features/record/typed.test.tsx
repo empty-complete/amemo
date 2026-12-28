@@ -37,6 +37,7 @@ import { flushAll, landing, resetQueue, say } from "../write/submitQueue";
 import { UndoToasts } from "../write/UndoToast";
 import * as markdown from "./markdown";
 import { RecordPage } from "./RecordPage";
+import { Tools } from "./Tools";
 import { forgetPlaces } from "./turn";
 
 const KEY = draftKey("edit", N1);
@@ -138,6 +139,14 @@ test.each(Object.keys(WAYS))("leaving the editor saves what is typed: %s", async
   expect(seen.sent).toEqual([expect.objectContaining({ base_revision: 1 })]);
   expect(seen.sent[0]?.payload.label).toEqual({ ru: TYPED });
   expect(lost()).toBe(0);
+});
+
+test("the hint of «Готово» names the key that saves", async () => {
+  const user = userEvent.setup();
+  await renderWithApp(<Tools writes shut={false} editing finishing opening={false} onToggle={() => {}} />);
+  await user.tab();
+  expect(await screen.findByRole("button", { name: "Готово" })).toHaveFocus();
+  expect(await screen.findByRole("tooltip")).toHaveTextContent("Ctrl+Enter");
 });
 
 test("«Назад» saves what is typed, and the page has it when one comes again", async () => {

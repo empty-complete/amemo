@@ -40,7 +40,7 @@ export function Tools({
   }, [finishing]);
   if (finishing)
     return (
-      <Tip text={`${MOD}E`}>
+      <Tip text={`${MOD}Enter`}>
         <Button className="pillbtn rec__done" onPress={onToggle}>
           {t("page.done")}
         </Button>
