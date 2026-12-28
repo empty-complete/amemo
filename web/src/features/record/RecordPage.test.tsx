@@ -1,4 +1,5 @@
 import { EditorView } from "@codemirror/view";
+import { useLocation } from "@tanstack/react-router";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
@@ -14,6 +15,7 @@ import { connectTeam, TEAM, TEAM_NAME } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
 import { ownerKey, selectedOf, spendSelected, visible } from "../chat/context";
 import { rememberTarget } from "../crystals/choice";
+import DocumentQuestions from "../documents/DocumentQuestions";
 import { liveStream } from "../live/stream";
 import { draftKey, loadDraft, saveDraft } from "../write/drafts";
 import { type Draft, fromPayload, type Template } from "../write/proposal";
@@ -176,6 +178,66 @@ test("плохая цитата говорит о себе; «Взять эту 
   act(flushAll);
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]?.sources?.map((x) => x.quote)).toEqual([near]);
+});
+
+test("a quote brought from Documents needs no further typing before Done", async () => {
+  const user = userEvent.setup();
+  const view = views[A3];
+  const quote = "Паспорт 190";
+  const anchor = "Паспорт 191";
+  const [first] = view.payload.sources;
+  if (!first) throw new Error("Missing source");
+  const payload = { ...view.payload, sources: [{ ...first, quote }] };
+  const record = { ...view, payload, sources: view.sources.map((s) => ({ ...s, quote })) };
+  const item = {
+    id: A3.slice(4),
+    ref: A3,
+    label: "Паспорт",
+    reason: "source_changed",
+    state: "queued",
+    created_at: view.recorded_at,
+  };
+  const counts = { total: 1, person: 1, model: 0 };
+  const facets = { docs: [], about: [] };
+  const changed = { position: 0, object: first.object, quote, anchor, version: 3, page: 2, digest: null };
+  const sent: unknown[] = [];
+  serve(record, {});
+  server.use(
+    http.get("/api/v1/review/queue", () =>
+      HttpResponse.json({ items: [item], next_cursor: null, counts, facets }),
+    ),
+    http.get("/api/v1/review/items/:id", () =>
+      HttpResponse.json({ item, record, changed_quotes: [changed] }),
+    ),
+    http.post("/api/v1/submit", async ({ request }) => {
+      sent.push(await request.json());
+      return HttpResponse.json({
+        records: [{ ref: A3, record_id: A3.slice(4) }],
+        complete: true,
+        changeset_id: item.id,
+        queued: [],
+        report: {},
+      });
+    }),
+  );
+  function Page() {
+    const { pathname } = useLocation();
+    return pathname === "/documents" ? (
+      <DocumentQuestions kind="changed" close={() => {}} />
+    ) : (
+      <RecordPage recordRef={A3} />
+    );
+  }
+  await renderWithApp(<Page />, "/documents");
+  await user.click(await screen.findByRole("button", { name: "Исправить по файлу" }));
+  await screen.findByRole("textbox", { name: "Заголовок" });
+  await user.click(screen.getByRole("button", { name: "Готово" }));
+  await waitFor(noEditor);
+  act(flushAll);
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]).toMatchObject({
+    proposals: [{ payload: { sources: [{ quote: anchor, object_version: 3 }] } }],
+  });
 });
 
 test("«В документе другое»: the words of the document under the mark, a press shows them on its page", async () => {

@@ -136,6 +136,8 @@ export interface EditorSession {
 
 export interface RecordEditorProps {
   initial: Draft;
+  /** A correction from Documents is already an edit, even before the first keystroke. */
+  sourcesChanged?: boolean;
   session: EditorSession;
   onBodySelection?: (text: string, from: number, to: number, anew: boolean) => void;
   voice?: { onEditor: (field: VoiceField | "none" | null) => void; preview: ReactNode; wait: () => boolean };
@@ -369,7 +371,7 @@ export function RecordEditor(p: RecordEditorProps) {
   const [wide, setWide] = useState<boolean | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [cutFailed, setCutFailed] = useState(false);
-  const dirty = useRef(false);
+  const dirty = useRef(!!p.sourcesChanged);
   const editor = useRef<BodyEditorApi>(null);
   // a new record: only the kinds the crystal accepts (team crystals)
   // one begun at another record is written into the crystal of that one: its kinds, not the chosen crystal's
@@ -416,7 +418,7 @@ export function RecordEditor(p: RecordEditorProps) {
   const { lost } = p;
   // the session of the text, and whether this editor has added a letter to it
   const typing = useRef<Session | undefined>(p.initial.session);
-  const letters = useRef(false);
+  const letters = useRef(!!p.sourcesChanged);
   const keep = (text: Draft, now: Partial<Session> = {}) => {
     const { session, draftKey: key } = p;
     const was = typing.current;

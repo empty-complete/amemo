@@ -28,6 +28,7 @@ import { names, nameText, yearOf } from "./card/bib";
 import { type DocumentCard, useDocument } from "./card/query";
 import { type Cited, correctedSources, correctedWords } from "./changedQuote";
 import { askRowsAgain } from "./useDocuments";
+import "./i18n/load";
 
 type Kind = "duplicates" | "changed";
 type Item = components["schemas"]["ReviewItem"];

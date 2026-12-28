@@ -609,6 +609,7 @@ export function useWriting(
       crystal={view.crystal?.id}
       // not the revision: a save of another meanwhile does not close the editor («Сейчас»)
       key={`${view.ref}-${editorGen}`}
+      sourcesChanged={!draft && correction?.revision === saved.revision}
       initial={
         draft ?? {
           ...fromPayload(
