@@ -16,7 +16,7 @@ export const needs = queryOptions({
 
 export type DoneGroup = S["CatalystDone"]["days"][number]["groups"][number];
 export type Taken = { day: string; group: DoneGroup["group"]; rows: S["CatalystDoneRow"][] };
-export type Restored = S["NeedUndone"];
+export type Restored = S["NeedUndone"] & { total?: number };
 
 export type Answer = {
   action: string | null;

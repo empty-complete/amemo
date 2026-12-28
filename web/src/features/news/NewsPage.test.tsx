@@ -292,3 +292,24 @@ test("a link taken back keeps its undo on return even when the day has disappear
   expect(await screen.findByRole("button", { name: "Убрать" })).toBeVisible();
   expect(needsMock.gone.size).toBe(0);
 });
+
+const ready = () => new Promise((resolve) => setTimeout(resolve, HOLD + 20));
+
+test("a partial undo of three leaves only the changed row without a button", async () => {
+  needsMock.show("usual");
+  const user = userEvent.setup();
+  const visit = new Visit();
+  visit.open.add("done");
+  visit.open.add(needsMock.done.find((item) => item.group === "merged")?.day + "/merged");
+  await renderWithApp(<Done visit={visit} fresh={0} />);
+  await user.click(await screen.findByRole("button", { name: "Вернуть всё" }));
+  await ready();
+  await user.click(within(screen.getByRole("status")).getByRole("button", { name: "Вернуть" }));
+  const back = await screen.findByRole("button", { name: "Отменить" });
+  needsMock.moved = 1;
+  await ready();
+  await user.click(back);
+  expect(await screen.findByText("Возвращено 1 из 3")).toBeVisible();
+  expect(screen.getAllByRole("button", { name: "Вернуть" })).toHaveLength(2);
+  expect(screen.getByText("Менялась позже")).toBeVisible();
+});

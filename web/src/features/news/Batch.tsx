@@ -53,17 +53,23 @@ export function Batch({
       const out = await take(signal);
       if (signal.aborted) return;
       setAsk(false);
-      visit.receipt(receipt, out, taken);
+      visit.receipt(receipt, { ...out, total: n }, taken);
       refresh(client);
     });
   const back = (id: string) =>
     void run("undo", async (signal) => {
       const out = await undo(id, signal);
       if (signal.aborted) return;
-      visit.receipt(receipt, out.skipped.length ? { ...out, undone: out.skipped.length } : undefined, saved?.taken);
+      const left = new Set(out.skipped.map((s) => s.key));
+      const held = saved?.taken;
+      visit.receipt(
+        receipt,
+        left.size ? { ...out, undone: left.size, total: result?.total } : undefined,
+        held && { ...held, rows: held.rows.filter((row) => left.has(row.key)) },
+      );
       refresh(client);
     });
-  const total = result ? result.undone + result.skipped.length : 0;
+  const total = result?.total ?? n;
   const amount = result?.skipped.length ? t("news.of", { n: result.undone, total }) : result?.undone;
   const id = result?.undo;
   const show = ask && open;

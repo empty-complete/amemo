@@ -50,7 +50,7 @@ function Thing({
   const { run, wheel, error } = useGuard();
   const [first, other] = row.refs;
   if (!first) return null;
-  const skipped = result?.skipped.find((i) => i.key === row.key || i.ref === first.ref);
+  const skipped = result?.skipped.find((i) => i.key === row.key);
   const link = group === "linked";
   const why = link
     ? `${row.rel?.label || row.rel?.code || ""}: ${other?.title ?? ""}`
