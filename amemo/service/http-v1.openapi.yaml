@@ -266,6 +266,7 @@ paths:
                 text: { type: string, maxLength: 2000000, description: "«Вставить текст статьи»: the text of an article; its labels [@key] and \\cite{key} in order of first use. A bare @name is not a label. Labels without a card come back in missing" }
                 all: { type: boolean, const: true, description: "true — every card of «Документы» («Список» under «Ещё»)" }
                 latin: { type: boolean, default: false, description: "«Латиницей»: a CSL style prints a Cyrillic card from bib_en, else transliterated (BGN/PCGN, the line marked translit), with (In Russ.)" }
+                remember: { type: boolean }
                 style: { type: string, maxLength: 200, description: "The id of a style of GET /references/styles" }
                 order: { type: string, enum: [cited, alpha], default: cited, description: "As cited or by alphabet (Cyrillic first); a style that sorts itself ignores it" }
                 language: { type: string, enum: [en, ru], default: en, description: "The words of a CSL style without its own language; GOST takes the language of each card" }
@@ -458,10 +459,21 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ReferenceStyles" } } } }
         "404": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
+  /references/styles/{id}/use:
+    post:
+      summary: "Choose the default reference style. Only the person of this amemo"
+      operationId: useReferenceStyle
+      tags: [references]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ReferenceStyles" } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
   /references/styles:
     get:
       summary: "The styles of the list window in the order of the table of styles, and the style it opens with (the last choice, else Elsevier, else the first). Off on a team server"
       operationId: listReferenceStyles
+      parameters: [{ name: examples, in: query, schema: { type: string, enum: [ru, en] } }]
       tags: [references]
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ReferenceStyles" } } } }
@@ -14494,6 +14506,7 @@ components:
         purpose: { type: [string, "null"], enum: [list, thesis, article, null], description: "What a GOST edition is for" }
         sorts: { type: boolean }
         own_locale: { type: boolean, description: "The style prints in its own language: the window offers no language" }
+        example: { type: string }
     StyleIndexEntry:
       type: object
       required: [id, title, updated, parent, here]

@@ -73,7 +73,10 @@ def _refusing(fn):
 async def make_list(request: Request) -> JSONResponse:
     body = await _body(request)
     state = request.app.state.settings.state
-    out = await _call(request, _refusing(lambda conn: run(conn, body, state=state)))
+    remember = body.get("remember", True)
+    if not isinstance(remember, bool):
+        raise problems.Problem(400, "bad_request", "remember: true or false")
+    out = await _call(request, _refusing(lambda conn: run(conn, body, state=state, use=remember)))
     return JSONResponse(out, status_code=202 if "job" in out else 200)
 
 
@@ -91,8 +94,15 @@ async def list_job(request: Request) -> JSONResponse:
 
 async def list_styles(request: Request) -> JSONResponse:
     from ..cite import styles
-    return JSONResponse(await _call(request, lambda conn: {"styles": styles.choices(conn),
-                                                           "last": styles.last(conn)}))
+    language = request.query_params.get("examples")
+
+    def table(conn):
+        choices = styles.choices(conn)
+        if language in ("ru", "en"):
+            for choice in choices:
+                choice["example"] = styles.example(conn, choice, language)
+        return {"styles": choices, "last": styles.last(conn)}
+    return JSONResponse(await _call(request, table))
 
 
 ROUTES = [

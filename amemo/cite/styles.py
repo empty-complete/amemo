@@ -251,6 +251,27 @@ def _title(style_id: str) -> str:
     return row["title"] if row else style_id
 
 
+def example(conn, choice: dict, language: str) -> str:
+    """Образец в настройках. Чужой файл, как при добавлении, печатает в отдельном процессе."""
+    style = choice["id"]
+    ru = language == "ru"
+    bib = {"type": "article-journal", "language": language, "issued": {"date-parts": [[2020]]},
+           "author": [{"family": "Иванов" if ru else "Ivanov", "given": "А. В." if ru else "A. V."}],
+           "title": "Изгиб стекла" if ru else "Bending glass", "page": "34-40", "issue": "3",
+           "container-title": "Стекло" if ru else "Glass"}
+    cards = [{"id": "sample", "bib": bib}]
+    try:
+        if choice["origin"] == "added":
+            from . import worker
+            out = worker.run_now({"cards": cards, "style": style, "order": "cited", "language": language,
+                                  "added": source_of(conn, style)}, timeout=3)
+        else:
+            out = render(cards, style, lang=language)
+        return out["lines"][0]["text"] if out["lines"] else ""
+    except StyleBroken:
+        return ""
+
+
 def _marks(card: dict) -> list[str]:
     bib = card.get("bib") or {}
     marks = [] if gost.year(bib.get("issued")) else ["no_year"]

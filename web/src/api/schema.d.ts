@@ -381,6 +381,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/references/styles/{id}/use": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Choose the default reference style. Only the person of this amemo */
+        post: operations["useReferenceStyle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/references/styles": {
         parameters: {
             query?: never;
@@ -15079,6 +15096,7 @@ export interface components {
             sorts: boolean;
             /** @description The style prints in its own language: the window offers no language */
             own_locale: boolean;
+            example?: string;
         };
         StyleIndexEntry: {
             id: string;
@@ -15786,6 +15804,7 @@ export interface operations {
                      * @default false
                      */
                     latin?: boolean;
+                    remember?: boolean;
                     /** @description The id of a style of GET /references/styles */
                     style?: string;
                     /**
@@ -16233,9 +16252,35 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    listReferenceStyles: {
+    useReferenceStyle: {
         parameters: {
             query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceStyles"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listReferenceStyles: {
+        parameters: {
+            query?: {
+                examples?: "ru" | "en";
+            };
             header?: never;
             path?: never;
             cookie?: never;

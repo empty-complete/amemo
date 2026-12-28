@@ -109,6 +109,19 @@ def test_p8_30_a_list_from_records_a_folder_and_a_tag_has_the_cards_of_their_sou
     assert styles["last"] == "gost-2018" and len(styles["styles"]) == 9
 
 
+def test_settings_choose_the_style_and_one_list_can_use_another(start, kb, store, docs):
+    _, card, _ = setup(kb, store, docs)
+    client = start(person=True)
+    path = f"{V1}/references/styles"
+    assert client.post(f"{path}/ieee/use").json()["last"] == "ieee"
+    assert client.post(f"{path}/absent/use").status_code == 404
+    body = {"refs": [card], "style": "gost-2018", "remember": False}
+    assert client.post(f"{V1}/references/list", json=body).json()["style"] == "gost-2018"
+    table = client.get(path, params={"examples": "ru"}).json()
+    assert table["last"] == "ieee"
+    assert all("Изгиб стекла" in row["example"] for row in table["styles"])
+
+
 def test_p8_29_p11_7_the_tool_gives_the_list_of_the_window_and_refuses_a_removed_style(start, kb, store, docs, env):
     note, card, _ = setup(kb, store, docs)
     lone = note_without_a_card(kb, store, docs)
