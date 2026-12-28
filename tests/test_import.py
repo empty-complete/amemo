@@ -274,7 +274,11 @@ PDF = (b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pag
        b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n")
 
 
-def test_files_named_in_the_list_become_places_only_by_link_files(kb, store, docs, tmp_path):
+def test_files_named_in_the_list_become_places_only_by_link_files(kb, store, docs, tmp_path, monkeypatch):
+    from amemo import held, places
+
+    monkeypatch.setattr(places, "counts", lambda path: False)
+    monkeypatch.setattr(held, "hold_copy", lambda *args: pytest.fail("A list must not copy a file"))
     pdf = tmp_path / "paper.pdf"
     pdf.write_bytes(PDF + b"%import\n")
     text = (f"@article{{a, title={{With a file}}, year=2020, file={{Full Text:{pdf}:application/pdf}}}}\n"
@@ -296,17 +300,24 @@ def test_files_named_in_the_list_become_places_only_by_link_files(kb, store, doc
     assert pdf.read_bytes() == PDF + b"%import\n"
 
 
-def test_import_undo_keeps_a_file_that_was_already_there(kb, store, docs, tmp_path):
-    from amemo import objects
+@pytest.mark.parametrize("earlier", [True, False])
+def test_import_undo_keeps_an_existing_file_or_a_new_attachment(kb, store, docs, tmp_path, earlier):
+    from amemo import objects, records
 
     pdf = tmp_path / "existing.pdf"
     pdf.write_bytes(PDF + b"%existing\n")
-    file = objects.add_file(kb, store, pdf, agent=PERSON).version
+    if earlier:
+        objects.add_file(kb, store, pdf, agent=PERSON)
     raw = f"@article{{a, title={{Already here}}, year=2020, file={{{pdf}}}}}\n"
     done = exchange.run(kb, store, docs, raw.encode(), "f.bib", agent=PERSON, new_only=True)
     assert exchange.link_files(kb, store, done["id"], agent=PERSON)["linked"] == 1
+    [place] = kb.execute("SELECT id FROM object_place WHERE gone_at IS NULL").fetchall()
+    if not earlier:
+        pin = _cards(kb)["Already here"][1]["sources"][0]
+        body = {"kind": "note", "label": {"ru": "Расчёт"}, "attachments": [pin]}
+        records.commit(kb, [records.Item("atom", body)], agent=PERSON)
     assert exchange.undo(kb, done["id"], agent=PERSON)["skipped"] == 0
-    assert kb.execute("SELECT object_id FROM object_place WHERE gone_at IS NULL").fetchall() == [(file.object_id,)]
+    assert kb.execute("SELECT id FROM object_place WHERE gone_at IS NULL").fetchall() == [place]
     assert not kb.execute("SELECT 1 FROM document_preference WHERE archived").fetchone()
 
 

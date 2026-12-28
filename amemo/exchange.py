@@ -575,9 +575,13 @@ def undo(conn, import_id, *, agent: str) -> dict:
 
 def _unlink_import(conn, import_id, card) -> None:
     """Убираем только новое место без других пользователей. Сам файл и прежние места не трогаем."""
+    from . import document_list
     conn.execute(
-        "WITH gone AS (UPDATE object_place p SET gone_at = now() FROM bib_import_place m "
+        "WITH gone AS (UPDATE object_place p SET gone_at = now() FROM bib_import_place m, object o "
         "WHERE m.import_id = %s AND m.card = %s AND p.id = m.place_id AND p.gone_at IS NULL "
+        "AND o.id = p.object_id AND NOT EXISTS (" + document_list.ATTACHMENT + ") "
+        "AND NOT EXISTS (SELECT 1 FROM object_copy c JOIN object_version v ON v.digest = c.digest "
+        "WHERE v.object_id = p.object_id) "
         "AND NOT EXISTS (SELECT 1 FROM object_place q WHERE q.object_id = p.object_id "
         "AND q.id <> p.id AND q.gone_at IS NULL) "
         "AND NOT EXISTS (SELECT 1 FROM object_version v WHERE v.object_id = p.object_id AND v.n > p.n) "
@@ -667,7 +671,7 @@ def _attach(conn, store, atom: uuid.UUID, version, *, agent: str, reason: str) -
 
 
 def link_files(conn, store, import_id, *, agent: str, forbidden: tuple = ()) -> dict:
-    """«Привязать файлы»: каждый файл, названный у новой карточки импорта, проходит правило пути (6.2) и становится
+    """После «Добавить» каждый файл, названный у новой карточки импорта, проходит правило пути (6.2) и становится
     местом и источником этой карточки; файл не копируется. Файла нет — карточка остаётся «Без файла». Файл, который
     уже держит другая карточка, второй раз не привязывается. Ответ: {linked, missing, count}."""
     from . import held, objects
@@ -683,7 +687,9 @@ def link_files(conn, store, import_id, *, agent: str, forbidden: tuple = ()) -> 
             try:
                 file = places.allowed(path, forbidden=forbidden)
                 got = objects.add_file(conn, store, file, agent=agent)
-                held.settle(conn, file, got.version.digest, file.name)
+                # A path in a list is only a link. Even a temporary file gets no new held copy.
+                if places.counts(file):
+                    held.settle(conn, file, got.version.digest, file.name)
             except (places.PathRefused, objects.ObjectError):
                 missing += 1
                 continue
