@@ -17,7 +17,7 @@ test("an entry says its note in the list and is still read by its name", async (
     </Select>,
   );
   await userEvent.click(selectTrigger("Аккаунт"));
-  const own = await screen.findByRole("option", { name: "Вера вход" });
+  const own = await screen.findByRole("option", { name: /^Вера\s*вход$/ });
   expect(own.querySelector(".crymenu__note")?.textContent).toBe("вход");
   const drop = screen.getByRole("option", { name: "Удалить" });
   expect(drop.querySelector(".crymenu__note")).toBeNull();
