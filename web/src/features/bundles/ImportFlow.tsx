@@ -174,9 +174,13 @@ export function ImportFlow() {
           {err}
         </p>
       )}
-      {rep?.format === "ontology" && <p role="status">{t("bundles.ontology_template")}</p>}
+      {rep?.format === "ontology" && (
+        <p className="comes" role="status">
+          {t("bundles.ontology_template")}
+        </p>
+      )}
       {rep && rep.format !== "ontology" && (
-        <section className="bcard" aria-label={t("bundles.in_bundle")}>
+        <section className="bcard comes" aria-label={t("bundles.in_bundle")}>
           <h2>{t("bundles.in_bundle")}</h2>
           {notes ? (
             <p>
@@ -251,7 +255,7 @@ export function ImportFlow() {
         </section>
       )}
       {dry && !done && (
-        <section className="bcard" aria-label={t("bundles.dry")}>
+        <section className="bcard comes" aria-label={t("bundles.dry")}>
           <h2>{t("bundles.dry")}</h2>
           <p>
             {t("bundles.dry_result", {
@@ -278,7 +282,7 @@ export function ImportFlow() {
         </section>
       )}
       {done && (
-        <section className="bcard bdone" aria-label={t("bundles.step4")}>
+        <section className="bcard bdone comes" aria-label={t("bundles.step4")}>
           <h2>
             <Icon name="check" />{" "}
             {/* records already in amemo stay in their own crystals: only new ones are said to be in the chosen one */}

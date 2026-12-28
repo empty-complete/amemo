@@ -5,6 +5,8 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { Unfold } from "../../ui/Fold";
 import { Icon } from "../../ui/icons";
+import { MovingRows } from "../../ui/motion/RowsMove";
+import { useAnew } from "../../ui/motion/useAnew";
 import { groupByDay } from "../changes/group";
 import { recordPath } from "../records/RecordLinks";
 import { refresh, undoAnswer } from "./actions";
@@ -52,6 +54,7 @@ function Thing({
   const result = own ?? all;
   const { run, wheel, error } = useGuard();
   const { box, keep } = useReplacementFocus();
+  useAnew(box, result ? "taken" : "");
   const [first, other] = row.refs;
   if (!first) return null;
   const skipped = result?.skipped.find((i) => i.key === row.key);
@@ -145,6 +148,7 @@ function Section({ day, entry, visit }: { day: string; entry: Group; visit: Visi
     shown.splice(index ?? shown.length, 0, ...extra);
   }
   const covered = new Set(kept?.rows.map((row) => row.key));
+  const seen = shown.slice(0, visit.more.has(id) ? undefined : 8);
   const heading = (
     <button className="news-line" type="button" aria-expanded={open} onClick={() => visit.toggle(id)}>
       {t(`news.${group}`)} <span>{Math.max(proposal.n, shown.length)}</span> <Icon name="down" size={14} />
@@ -174,8 +178,8 @@ function Section({ day, entry, visit }: { day: string; entry: Group; visit: Visi
               ) : query.isError && !shown.length ? (
                 <Failed retry={() => void query.refetch()} />
               ) : (
-                <ul>
-                  {shown.slice(0, visit.more.has(id) ? undefined : 8).map((row, index) => (
+                <MovingRows order={seen.map((row) => row.key).join(" ")}>
+                  {seen.map((row, index) => (
                     <Thing
                       key={row.key}
                       index={index}
@@ -186,7 +190,7 @@ function Section({ day, entry, visit }: { day: string; entry: Group; visit: Visi
                       all={covered.has(row.key) ? result : undefined}
                     />
                   ))}
-                </ul>
+                </MovingRows>
               )}
               {shown.length > 8 && !visit.more.has(id) && (
                 <More n={shown.length - 8} onClick={() => visit.all(id)} />

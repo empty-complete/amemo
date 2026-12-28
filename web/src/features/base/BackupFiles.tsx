@@ -43,7 +43,7 @@ export function BackupFiles() {
   return (
     <div className="backup-files">
       {!noticed && count > 0 && (
-        <div className="backup-files__notice" role="status">
+        <div className="backup-files__notice comes" role="status">
           <span>{t("docs.backup.notice", { count: number(count) })}</span>
           <Button
             size="sm"

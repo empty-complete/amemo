@@ -97,7 +97,10 @@ export function Values({ item, from }: { item: string; from?: string }) {
     const chosen = said && selected === key;
     const label = key === "both" ? all : t("news.right");
     return (
-      <div className="need-actions" data-hidden={(!!said && !chosen) || undefined}>
+      <div
+        className={chosen ? "need-actions shows" : "need-actions"}
+        data-hidden={(!!said && !chosen) || undefined}
+      >
         {chosen && said ? (
           <>
             {key === "both" ? all : t("news.chosenOne")}

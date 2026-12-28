@@ -27,6 +27,7 @@ import { Fold, Unfold } from "../../ui/Fold";
 import { formatSize } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
+import { useAnew } from "../../ui/motion/useAnew";
 import { useFolderPicker } from "../../ui/pickFolder";
 import { Radios } from "../../ui/Radios";
 import { RegionState } from "../../ui/RegionState";
@@ -171,6 +172,9 @@ export function MigrationFlow({ onExit }: { onExit: () => void }) {
               : t(run.data.state === "failed" ? "migrate.state_failed" : "migrate.state_stopped");
   const app: MigrationKind | undefined =
     step.kind === "source" ? undefined : "picked" in step && step.picked ? kindOf(step.picked) : undefined;
+  // the next step, or the run in another state, takes the place of the last one
+  const place = useRef<HTMLDivElement>(null);
+  useAnew(place, step.kind === "run" ? `${run.data?.state} ${!!step.rejected}` : step.kind);
   let body: ReactNode;
   if (step.kind === "source")
     body = (
@@ -240,7 +244,7 @@ export function MigrationFlow({ onExit }: { onExit: () => void }) {
         <h3 id="migr-title">{app ? t("migrate.title_from", { app: APP[app] }) : t("migrate.title")}</h3>
         {status && <span className="migr__status">{status}</span>}
       </div>
-      {body}
+      <div ref={place}>{body}</div>
     </section>
   );
 }

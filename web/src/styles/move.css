@@ -202,6 +202,7 @@
   .tfiles,
   .asks,
   .capture-receipt,
+  .about__edit,
   .first__side,
   .wz__content,
   .st__card
@@ -220,6 +221,7 @@
     .tfiles,
     .asks,
     .capture-receipt,
+    .about__edit,
     .first__side,
     .wz__content,
     .st__card
@@ -245,6 +247,19 @@
 .home__chosen,
 .catline,
 .catask,
+.about__looked,
+.tw-band,
+.samename,
+.refs__progress,
+.vsum__run,
+.recsync__status,
+.zsend__result,
+.zotero__result,
+.styles-set__line,
+.styles-more__line,
+.signin,
+.wz__note:not([role]),
+.wz__backup,
 .car__img {
   animation: shows var(--dur-micro) ease-out;
 }

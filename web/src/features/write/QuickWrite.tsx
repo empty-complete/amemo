@@ -860,7 +860,7 @@ export function QuickWrite({
       ) : !busy && (failure || draft.delivery === "unconfirmed") ? (
         <p role="alert">{failure?.message || t("quick.unconfirmed")}</p>
       ) : privateDraft ? (
-        <p role="status">
+        <p className="shows" role="status">
           {t(
             draft.delivery === "published"
               ? "quick.public_saved"
@@ -879,7 +879,9 @@ export function QuickWrite({
           </Link>
         </p>
       ) : queued ? (
-        <p role="status">{t("quick.queued", { count: queued })}</p>
+        <p className="shows" role="status">
+          {t("quick.queued", { count: queued })}
+        </p>
       ) : null}
       <FieldRow
         add={<AddFiles disabled={noFiles} onAdd={(selected) => void addFiles(selected)} />}
@@ -901,7 +903,11 @@ export function QuickWrite({
     return (
       <>
         {form}
-        {notice && <p role="status">{notice}</p>}
+        {notice && (
+          <p className="shows" role="status">
+            {notice}
+          </p>
+        )}
         {home.belowComposer?.(privateDraft ? "" : visible)}
       </>
     );

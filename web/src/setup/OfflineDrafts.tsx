@@ -2,6 +2,7 @@ import { Button } from "@heroui/react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { textLang } from "../ui/lang";
+import { MovingRows } from "../ui/motion/RowsMove";
 import type { Bridge, DeviceEntry, Lang } from "./bridge";
 
 /** States whose draft is edited in place (same ID, same vault); anything else opens as a new draft. */
@@ -122,7 +123,11 @@ export function OfflineDrafts({ bridge, lang }: { bridge: Bridge; lang: Lang }) 
         </Button>
       </div>
       {drafts.length > 0 && (
-        <ul aria-label={t("start.drafts.list")} className="st__list">
+        <MovingRows
+          aria-label={t("start.drafts.list")}
+          className="st__list"
+          order={drafts.map((d) => d.file).join(" ")}
+        >
           {drafts.map((d) => (
             <li key={d.file}>
               <button type="button" aria-current={d.id === id || undefined} onClick={() => open(d)}>
@@ -133,7 +138,7 @@ export function OfflineDrafts({ bridge, lang }: { bridge: Bridge; lang: Lang }) 
               </span>
             </li>
           ))}
-        </ul>
+        </MovingRows>
       )}
     </section>
   );
