@@ -128,11 +128,11 @@ function Words({ notice, word, fault }: { notice: Notice; word?: Answered["word"
   const { t } = useTranslation();
   const { data } = useMaintenance();
   const { ask, why, done } = noticeText(t, notice, modelTitle(data?.executors.linker.model));
-  if (word) return <b>{word === "yes" ? done : refusedText(t, notice)}</b>;
+  const answered = word && (word === "yes" ? done : refusedText(t, notice));
   return (
     <>
-      <b>{ask}</b>
-      {why && <small>{why}</small>}
+      <b>{answered || ask}</b>
+      {!word && why && <small>{why}</small>}
       {fault && (
         <span className="fielderr" role="alert">
           {fault}

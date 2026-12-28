@@ -86,6 +86,19 @@ test("an answer that did not arrive gives the question back and says so", async 
   expect(his.getByText("Искать связи раз в неделю?")).toBeInTheDocument();
 });
 
+test("a way back that did not arrive leaves the answer and says so", async () => {
+  const user = userEvent.setup();
+  catalyst({ says: ["links"] });
+  await renderWithApp(<NoticeCard />);
+  const his = await card();
+  await user.click(his.getByRole("button", { name: "Да" }));
+  await his.findByText("Связи ищу раз в неделю");
+  server.use(http.post("*/api/v1/catalyst/notices/:id", () => HttpResponse.error()));
+  await user.click(his.getByRole("button", { name: "Как раньше" }));
+  expect(await his.findByRole("alert")).toHaveTextContent("amemo не отвечает");
+  expect(his.getByText("Связи ищу раз в неделю")).toBeInTheDocument();
+});
+
 test("defaults that bring no day and no share say only what is switched on", () => {
   const { from, to, ...notice } = sampleNotice("defaults");
   const { when: _when, week_share: _share, ...rest } = to;
