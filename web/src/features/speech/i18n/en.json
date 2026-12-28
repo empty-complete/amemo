@@ -49,6 +49,9 @@
     "format": "Does not fit: use faster-whisper.",
     "space": "Not enough space: {{size}} needed.",
     "none": "No speech model on this page.",
+    "english": "Does not fit: English only.",
+    "closed": "Does not fit: it is not public.",
+    "missing": "Does not fit: no {{file}}.",
     "failed": "Could not load",
     "cancel_button": "Cancel",
     "close": "Close"

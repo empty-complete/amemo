@@ -71,6 +71,14 @@ function problem(error: unknown) {
       return i18n.t("speech.format");
     case "speech_model_none":
       return i18n.t("speech.none");
+    case "speech_model_english":
+      return i18n.t("speech.english");
+    case "speech_model_closed":
+      return i18n.t("speech.closed");
+    case "speech_model_file":
+      if (error instanceof ApiError && typeof error.extra.file === "string")
+        return i18n.t("speech.missing", { file: error.extra.file });
+      break;
     case "speech_no_space":
       if (error instanceof ApiError && typeof error.extra.needed === "number")
         return i18n.t("speech.space", { size: modelSize(error.extra.needed, i18n.language) });

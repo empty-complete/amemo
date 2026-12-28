@@ -356,6 +356,26 @@ it("only downloads the custom repository on explicit request and saves the langu
   await waitFor(() => expect(models).toEqual(["https://huggingface.co/other/voice"]));
 });
 
+it("refuses a link in the field and asks before stopping a download on Escape", async () => {
+  const user = userEvent.setup();
+  await renderWithApp(<SpeechSection />);
+  await user.click(await screen.findByRole("button", { name: "Add" }));
+  const modal = within(await screen.findByRole("dialog", { name: "Another model" }));
+  const link = modal.getByRole("textbox", { name: "Link" });
+  await user.type(link, "sample/no-tokenizer{Enter}");
+  expect(await modal.findByRole("alert")).toHaveTextContent("Does not fit: no tokenizer.json.");
+  expect(modal.queryByRole("button", { name: "Download" })).toBeNull();
+  await user.clear(link);
+  await user.type(link, "sample/voice{Enter}");
+  await user.click(await modal.findByRole("button", { name: "Download" }));
+  await modal.findByRole("progressbar");
+  await user.keyboard("{Escape}");
+  expect(await modal.findByText("Stop the download?")).toBeVisible();
+  await user.click(modal.getByRole("button", { name: "Stop" }));
+  expect(await modal.findByRole("button", { name: "Download" })).toBeVisible();
+  expect(modal.queryByRole("progressbar")).toBeNull();
+});
+
 it("says what went wrong in the row of its model, with one button to try again", async () => {
   state({
     ...initial,
