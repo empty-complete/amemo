@@ -18,3 +18,11 @@ CREATE TABLE doc_quote_location (
     version    integer NOT NULL,
     page       integer NOT NULL CHECK (page > 0)
 );
+
+-- Only a newly introduced file can leave with an undone import.
+CREATE TABLE bib_import_place (
+    import_id  uuid NOT NULL REFERENCES bib_import (id) ON DELETE CASCADE,
+    card       uuid NOT NULL,
+    place_id   uuid NOT NULL REFERENCES object_place (id) ON DELETE CASCADE,
+    PRIMARY KEY (import_id, place_id)
+);

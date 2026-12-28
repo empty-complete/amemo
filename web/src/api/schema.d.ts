@@ -322,7 +322,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Привязать файлы» (literature 8.2): each file the list names for a new card of the import passes the rule of the path (6.2) and becomes a place and a source of that card; nothing is copied. Paths of a list are read only by this press. Only the person of this amemo */
+        /** Link local files to new cards after Add (literature 8.2). Each path passes the checks in 6.2. Nothing is copied. Only the person of this amemo */
         post: operations["linkReferenceImportFiles"];
         delete?: never;
         options?: never;
@@ -15207,7 +15207,7 @@ export interface components {
             known: number;
             /** @description paths of files the list names; none is opened */
             files: number;
-            /** @description of them, how many are on the disk (a look at the name only, nothing is read) */
+            /** @description local files found for new cards by name only, without reading them */
             files_found: number;
             unread: components["schemas"]["ImportUnread"][];
             unread_count: number;
@@ -15228,7 +15228,7 @@ export interface components {
             added: number;
             proposals: number;
             known: number;
-            /** @description paths of files named for the new cards: «Привязать файлы» links them */
+            /** @description paths of files named for new cards, linked by the files request after Add */
             files: number;
             unread: components["schemas"]["ImportUnread"][];
             unread_count: number;

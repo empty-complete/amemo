@@ -3,6 +3,7 @@ import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { apiFetch } from "../../api/auth";
+import { api, data } from "../../api/client";
 import { ApiError, errorText, problemFromResponse } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { RegionState } from "../../ui/RegionState";
@@ -30,6 +31,8 @@ async function send<T>(path: string, file: File): Promise<T> {
 export const importApi = {
   inspect: (file: File) => send<Preview>("/references/import/inspect", file),
   run: (file: File) => send<Done>("/references/import", file),
+  files: async (id: string) =>
+    data(await api.POST("/references/import/{id}/files", { params: { path: { id } } })),
   undo: async (id: string) => {
     const response = await apiFetch(`${location.origin}/api/v1/references/import/${id}/undo`, {
       method: "POST",
@@ -50,7 +53,16 @@ export default function Import({ initial: file, onClose }: { initial: File; onCl
   });
   const run = useMutation({
     mutationFn: () => importApi.run(file),
-    onSuccess: (done) => {
+    onSuccess: async (done) => {
+      const expected = inspect.data?.files_found ?? 0;
+      if (done.added && done.files && expected) {
+        try {
+          const result = await importApi.files(done.id);
+          if (result.linked < expected) failed(t("error.partly"));
+        } catch (e) {
+          failed(errorText(e, t("region.offline")));
+        }
+      }
       onClose();
       void askRowsAgain(client);
       if (done.added)
@@ -76,7 +88,14 @@ export default function Import({ initial: file, onClose }: { initial: File; onCl
         <Row label={t("docs.file.title")} value={file.name} fault={none && t("docs.import.bad")} />
         {preview && !none && (
           <>
-            <Row label={t("docs.import.fresh")} value={preview.new || t("docs.care.no")} />
+            {preview.files_found ? (
+              <Row
+                label={t("docs.import.records")}
+                value={t("docs.import.with_files", { works: preview.new, count: preview.files_found })}
+              />
+            ) : (
+              <Row label={t("docs.import.fresh")} value={preview.new || t("docs.care.no")} />
+            )}
             {preview.known > 0 && (
               <Row label={t("docs.page.known")} value={preview.known} info={t("docs.import.stay")} />
             )}

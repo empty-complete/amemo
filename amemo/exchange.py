@@ -331,11 +331,12 @@ def inspect(conn, data: bytes, name: str | None = None, encoding: str | None = N
     got = parse(data, name, encoding)
     crystal = crystals.main_id(conn)
     raws = _raws(conn, got["format"])
-    known = sum(1 for e in got["entries"] if _known(conn, crystal, e, raws) is not None)
+    fresh = [e for e in got["entries"] if _known(conn, crystal, e, raws) is None]
+    known = len(got["entries"]) - len(fresh)
     return {"format": got["format"], "encoding": got["encoding"], "entries": len(got["entries"]),
             "new": len(got["entries"]) - known, "known": known,
             "files": sum(len(e["files"]) for e in got["entries"]),
-            "files_found": _found([path for e in got["entries"] for path in e["files"]]),
+            "files_found": _found([path for e in fresh for path in e["files"]]),
             "unread": got["unread"][:100], "unread_count": len(got["unread"]),
             "first": [_first(e) for e in got["entries"][:PREVIEW]]}
 
@@ -551,7 +552,9 @@ def undo(conn, import_id, *, agent: str) -> dict:
         if later is not None and atom not in unmerged:
             skipped += 1
             continue
-        records.set_status(conn, "atom", atom, records.REVERTED_STATUS, agent=agent, reason="undo of an import")
+        with conn.transaction():
+            records.set_status(conn, "atom", atom, records.REVERTED_STATUS, agent=agent, reason="undo of an import")
+            _unlink_import(conn, import_id, atom)
         undone += 1
     sets = [r[0] for r in conn.execute(
         "SELECT c.id FROM changeset c WHERE c.reason = %s AND c.state = 'approved' AND EXISTS (SELECT 1 FROM "
@@ -570,7 +573,21 @@ def undo(conn, import_id, *, agent: str) -> dict:
     return {"undone": undone, "skipped": skipped}
 
 
-# --- файлы, названные в списке (8.2): места, а не копии; читаются только по «Привязать файлы» ---
+def _unlink_import(conn, import_id, card) -> None:
+    """Убираем только новое место без других пользователей. Сам файл и прежние места не трогаем."""
+    conn.execute(
+        "WITH gone AS (UPDATE object_place p SET gone_at = now() FROM bib_import_place m "
+        "WHERE m.import_id = %s AND m.card = %s AND p.id = m.place_id AND p.gone_at IS NULL "
+        "AND NOT EXISTS (SELECT 1 FROM object_place q WHERE q.object_id = p.object_id "
+        "AND q.id <> p.id AND q.gone_at IS NULL) "
+        "AND NOT EXISTS (SELECT 1 FROM object_version v WHERE v.object_id = p.object_id AND v.n > p.n) "
+        "AND NOT EXISTS (SELECT 1 FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
+        "JOIN atom a ON a.id = r.atom_id WHERE s.object_id = p.object_id AND a.status = ANY(%s)) "
+        "RETURNING p.object_id, p.n) INSERT INTO document_preference (object_id, version, archived) "
+        "SELECT object_id, n, true FROM gone ON CONFLICT (object_id) DO NOTHING", (import_id, card, list(_LIVE)))
+
+
+# --- файлы, названные в списке (8.2): места, а не копии; читаются по нажатию «Добавить» ---
 
 
 def _remote(path: str) -> bool:
@@ -676,6 +693,12 @@ def link_files(conn, store, import_id, *, agent: str, forbidden: tuple = ()) -> 
                 "AND a.status = ANY(%s) LIMIT 1", (got.version.object_id, atom, list(_LIVE))).fetchone()
             if other is not None:
                 continue
-            if _attach(conn, store, atom, got.version, agent=agent, reason=f"import:{import_id}"):
-                linked += 1
+            with conn.transaction():
+                if _attach(conn, store, atom, got.version, agent=agent, reason=f"import:{import_id}"):
+                    if got.version.created and got.version.n == 1:
+                        conn.execute("INSERT INTO bib_import_place (import_id, card, place_id) "
+                                     "SELECT %s, %s, p.id FROM object_place p JOIN object o ON o.id = p.object_id "
+                                     "WHERE p.object_id = %s AND p.added_at = o.created_at AND p.gone_at IS NULL",
+                                     (import_id, atom, got.version.object_id))
+                    linked += 1
     return {"linked": linked, "missing": missing, "count": count}

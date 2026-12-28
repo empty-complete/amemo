@@ -422,7 +422,7 @@ paths:
         default: { $ref: "#/components/responses/Problem" }
   /references/import/{id}/files:
     post:
-      summary: "«Привязать файлы» (literature 8.2): each file the list names for a new card of the import passes the rule of the path (6.2) and becomes a place and a source of that card; nothing is copied. Paths of a list are read only by this press. Only the person of this amemo"
+      summary: "Link local files to new cards after Add (literature 8.2). Each path passes the checks in 6.2. Nothing is copied. Only the person of this amemo"
       operationId: linkReferenceImportFiles
       tags: [references]
       parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
@@ -14587,7 +14587,7 @@ components:
         new: { type: integer }
         known: { type: integer }
         files: { type: integer, description: "paths of files the list names; none is opened" }
-        files_found: { type: integer, description: "of them, how many are on the disk (a look at the name only, nothing is read)" }
+        files_found: { type: integer, description: "local files found for new cards by name only, without reading them" }
         unread: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/ImportUnread" } }
         unread_count: { type: integer }
         first:
@@ -14612,7 +14612,7 @@ components:
         added: { type: integer }
         proposals: { type: integer }
         known: { type: integer }
-        files: { type: integer, description: "paths of files named for the new cards: «Привязать файлы» links them" }
+        files: { type: integer, description: "paths of files named for new cards, linked by the files request after Add" }
         unread: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/ImportUnread" } }
         unread_count: { type: integer }
     ExportFileRemembered:

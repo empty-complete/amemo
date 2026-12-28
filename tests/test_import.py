@@ -288,7 +288,26 @@ def test_files_named_in_the_list_become_places_only_by_link_files(kb, store, doc
     cards_ = _cards(kb)
     assert cards_["With a file"][1]["sources"][0]["object"].startswith("obj:")
     assert not cards_["Without a file"][1].get("sources")
-    assert exchange.link_files(kb, store, done["id"], agent=PERSON)["linked"] == 0  # the file is the card's already
+    assert exchange.inspect(kb, text.encode(), "f.bib")["files_found"] == 0  # known cards stay unchanged
+    assert exchange.link_files(kb, store, done["id"], agent=PERSON)["linked"] == 0
+    assert exchange.undo(kb, done["id"], agent=PERSON)["skipped"] == 0
+    assert kb.execute("SELECT count(*) FROM object_place WHERE gone_at IS NULL").fetchone()[0] == 0
+    assert kb.execute("SELECT count(*) FROM document_preference WHERE archived").fetchone()[0] == 1
+    assert pdf.read_bytes() == PDF + b"%import\n"
+
+
+def test_import_undo_keeps_a_file_that_was_already_there(kb, store, docs, tmp_path):
+    from amemo import objects
+
+    pdf = tmp_path / "existing.pdf"
+    pdf.write_bytes(PDF + b"%existing\n")
+    file = objects.add_file(kb, store, pdf, agent=PERSON).version
+    raw = f"@article{{a, title={{Already here}}, year=2020, file={{{pdf}}}}}\n"
+    done = exchange.run(kb, store, docs, raw.encode(), "f.bib", agent=PERSON, new_only=True)
+    assert exchange.link_files(kb, store, done["id"], agent=PERSON)["linked"] == 1
+    assert exchange.undo(kb, done["id"], agent=PERSON)["skipped"] == 0
+    assert kb.execute("SELECT object_id FROM object_place WHERE gone_at IS NULL").fetchall() == [(file.object_id,)]
+    assert not kb.execute("SELECT 1 FROM document_preference WHERE archived").fetchone()
 
 
 def test_an_import_is_undone_as_one(kb, store, docs):

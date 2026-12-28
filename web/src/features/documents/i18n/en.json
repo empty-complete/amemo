@@ -272,7 +272,9 @@
       "stay": "Their cards will not change.",
       "missed": "Not read",
       "lines": "Lines {{lines}}.",
-      "title": "Import"
+      "title": "Import",
+      "records": "Records",
+      "with_files": "{{works}} · files {{count}}"
     },
     "page": {
       "about1": "The file lies in your folder.",
