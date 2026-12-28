@@ -38,6 +38,13 @@ test("a hint stands above a React Aria popover and never takes a press", () => {
   expect(rules.find((r) => r.name === ".icontip")?.body).toContain("pointer-events: none");
 });
 
+test("the draft menu at sign-in has a full touch target on a phone", () => {
+  const button = rules.find((r) => r.name === ".signin__drafts .iconbtn");
+  expect(button?.body).toContain("width: 2.75rem");
+  expect(button?.body).toContain("height: 2.75rem");
+  expect(button?.body).toContain("flex-shrink: 0");
+});
+
 test("a button has the corner of a field; a capsule is only a chip", () => {
   const round = rules.filter((r) => /border-radius:\s*(999px|var\(--am-radius-full\))/.test(r.body));
   expect(round.length).toBeGreaterThan(0);

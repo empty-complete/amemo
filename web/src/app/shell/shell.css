@@ -527,7 +527,9 @@ html:where([data-w="slim"]) .agent-chat-panel {
   .signin__box :is(.button, .pillbtn) {
     min-height: 2.75rem;
   }
-  .signin__drafts .button--icon-only {
-    min-width: 2.75rem;
+  .signin__drafts .iconbtn {
+    flex-shrink: 0;
+    width: 2.75rem;
+    height: 2.75rem;
   }
 }
