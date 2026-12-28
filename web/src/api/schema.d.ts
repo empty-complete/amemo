@@ -13090,6 +13090,10 @@ export interface components {
             verify_budget?: number;
             /** @description client:model that fills the document cards; null — the one of Catalyst */
             cards_model?: string | null;
+            /** @description Catalyst compares records with their sources by himself */
+            catalyst_verifies?: boolean;
+            /** @description Catalyst merges clear repeats by himself */
+            auto_merge?: boolean;
         };
         CatalystUsagePurpose: {
             /**
@@ -13356,8 +13360,8 @@ export interface components {
              */
             keeper_writes: boolean;
             /**
-             * @description «Каталист объединяет явные дубликаты»; off by default
-             * @default false
+             * @description «Каталист объединяет явные дубликаты»; on by default
+             * @default true
              */
             auto_merge: boolean;
             /** @description «Проверять другой моделью»; off by default */
@@ -13412,14 +13416,14 @@ export interface components {
             };
             runs: components["schemas"]["MaintenanceRun"][];
             /**
-             * @description «Каталист проверяет записи»: the pass compares records of programs with their sources and asks the person only about a refuted one; off by default until the owner turns it on
-             * @default false
+             * @description «Каталист проверяет записи»: the pass compares records of programs with their sources and asks the person only about a refuted one; on by default
+             * @default true
              */
             catalyst_verifies: boolean;
             /** @description The review stage of the pass: open work and how many items the last pass answered */
             verification?: {
                 enabled: boolean;
-                /** @description Items per pass, 1-500; 100 by default */
+                /** @description Items per pass, 1-500; 200 by default */
                 budget: number;
                 /** @description Records Catalyst can still compare with their sources (not its own) */
                 open_semantic: number;
@@ -24340,11 +24344,11 @@ export interface operations {
                     independent_review?: boolean;
                     /** @description «Каталист может записывать своё»: the keeper saves short notes of its own (conclusions, agreements, observations) as atoms authored by the keeper. On initially. Owner only. */
                     keeper_writes?: boolean;
-                    /** @description «Каталист проверяет записи». Off initially: the owner turns it on. Owner only. */
+                    /** @description «Каталист проверяет записи». On initially. Owner only. */
                     catalyst_verifies?: boolean;
                     /** @description Review items per pass. Owner only. */
                     verify_budget?: number;
-                    /** @description «Каталист объединяет явные дубликаты»: two records of one kind with one name, written by models and untouched by a person, are merged by the maintenance pass when the pair is clear (undo on the record page). Off initially: the pass only proposes. Owner only; never on a team server. */
+                    /** @description «Каталист объединяет явные дубликаты»: two records of one kind with one name, written by models and untouched by a person, are merged by the maintenance pass when the pair is clear (undo on the record page). On initially; off: the pass only proposes. Owner only; never on a team server. */
                     auto_merge?: boolean;
                     /**
                      * @description When the app starts a pass by itself: after a saved record and once a day, once a day, once a week, or never. Owner only.

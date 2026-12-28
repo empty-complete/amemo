@@ -203,12 +203,12 @@ def test_no_work_no_run(kb):
     assert out["tidied"] == {"doubts": 0, "changed": 0, "drafts": 0} and "tidied" not in go(kb, agent)
 
 
-def test_off_by_default_a_pass_changes_no_status(pg, store, docs, monkeypatch):
-    """После обновления проверка записей выключена: обход ничего не меняет в статусах, остаётся только предложение."""
+def test_with_comparing_off_a_pass_changes_no_status(pg, store, docs, monkeypatch):
+    """Проверку записей выключили: обход ничего не меняет в статусах."""
     monkeypatch.setenv("AMEMO_PACKS", str(CHECK_PACK))
     monkeypatch.setenv("AMEMO_BACKEND", "none")
     db.prepare(pg)
-    runs.set_flags(pg, enabled=True)
+    runs.set_flags(pg, enabled=True, catalyst_verifies=False)
     fill(pg, store, docs, semantic=3, warnings=2)
     before = counts(pg)
     agent = Agent(pg)
