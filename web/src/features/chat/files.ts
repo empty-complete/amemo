@@ -180,7 +180,8 @@ export function useAttachments(pictures: boolean, room = "", key?: string) {
     }),
     [room],
   );
-  const delivery = (session.delivery ??= (key && deliveries.get(key)) || new Delivery(key));
+  session.delivery ??= (key && deliveries.get(key)) || new Delivery(key);
+  const delivery = session.delivery;
   const { chips, pending, failure, assigned } = useSyncExternalStore(delivery.subscribe, delivery.snapshot);
   useLayoutEffect(() => {
     if (key && delivery.key !== key) delivery.bind(key);
