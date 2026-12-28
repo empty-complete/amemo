@@ -298,6 +298,14 @@ test("задачу держит сервис: причина и только о�
   expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Остановить"]);
 });
 
+test("первые страницы перестали помещаться: видны причина и остановка", async () => {
+  await renderWithApp(
+    <ResourceDecision job={job(null, "queued", { held: "file_input_limit" })} refresh={() => {}} />,
+  );
+  expect(await screen.findByText("Первые страницы не помещаются в запрос")).toBeInTheDocument();
+  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Остановить"]);
+});
+
 test("пауза, которую поставил человек, вопроса не показывает", async () => {
   const { container } = await renderWithApp(
     <ResourceDecision job={job(null, "paused", { held: null })} refresh={() => {}} />,

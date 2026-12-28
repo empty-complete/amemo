@@ -374,7 +374,7 @@ def fitted(conn, owner, snap, chosen, instructions, *, file_bytes=0, solo=False)
     if cut:
         inputs = {**inputs, "cut": cut}
     if file_bytes and sent(inputs) > room:
-        raise Refused("file_input_limit", 422)
+        raise Refused("file_input_limit", 409)
     snap["revision"].update(tariff=tariffs.VERSION, connections=[asdict(c) for c in chosen])
     snap["inputs"] = inputs
     return snap

@@ -7,10 +7,10 @@ import uuid
 import pytest
 
 from amemo import private, records
-from amemo.agents import chat, chat_files, providers
+from amemo.agents import accounts, chat, chat_files, providers
 from amemo.catalyst import adapters, orchestrator, recovery, tariffs
 from amemo.catalyst.dispatch import Connection
-from amemo.maintenance import executors
+from amemo.maintenance import executors, runner
 from amemo.records import Item
 from conftest import SERVICE_URL
 from test_agent_chat import PROFILE, SLOT, client  # noqa: F401
@@ -338,6 +338,30 @@ def test_first_pages_and_long_records_fit_before_queueing(dialogue_run, pg, monk
     assert result.status_code == 200, result.text
     assert recovery.tick(state.pool.connection, state.catalyst_registry, state.catalyst_owner, lambda: True)
     assert seen == [True]
+
+
+def test_open_file_job_keeps_history_and_stop_after_switch_to_key(dialogue_run, pg, monkeypatch):  # noqa: F811
+    http, state, body, _, _ = dialogue_run
+    thread = http.post(URL, json=body).json()["thread"]
+    for _ in range(2):
+        assert recovery.tick(state.pool.connection, state.catalyst_registry, state.catalyst_owner, lambda: True)
+    role = runner.Role("linker", "claude-code", "claude-opus-5-5", "settings", None)
+    monkeypatch.setattr(runner, "configured", lambda *_: {"linker": role})
+    body.update(thread=thread, client_key="with-page", intent="chat")
+    body["context"]["files"] = [upload(http, ("ж" * 8000).encode()).json()["id"]]
+    result = http.post(URL, json=body)
+    assert result.status_code == 200, result.text
+    accounts.add(pg, "claude", "New key", "fake-test-key")
+    history = http.get(URL + "/threads/" + thread)
+    assert history.status_code == 200, history.text
+    previous, current = history.json()["items"]
+    assert previous["job"]["state"] == "partial"
+    job = current["job"]
+    assert job["id"] == result.json()["id"] and job["held"] == "file_input_limit"
+    assert http.post(URL, json=body).status_code == 409
+    stopped = http.post(f"/api/v1/catalyst/jobs/{job['id']}/actions",
+                        json={"action": "cancel", "action_key": "stop", "expected_version": job["version"]})
+    assert stopped.json()["state"] == "cancelled"
 
 
 def test_selected_records_accept_only_text_and_jobs_keep_no_copy(dialogue_run, pg):  # noqa: F811

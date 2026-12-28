@@ -24,7 +24,7 @@ MAX_REPLANS = 3
 ACTIVE = ("queued", "running")
 # What changed under an open job that plans again by itself: its inputs, its connections or its settings.
 RENEWABLE = ("scope_changed", "selection_changed", "graph_changed", "finding_unavailable", "connection_required",
-             "settings_changed")
+             "settings_changed", "file_input_limit")
 TERMINAL = ("completed", "partial", "failed", "cancelled")
 READS_FILES = ("chat", "compare", "specialist")      # intents whose model reads the attached files
 WAITED = ("chat", "compare", "open", "specialist")   # intents whose answer the person waits for in the chat
@@ -349,7 +349,13 @@ def create(conn, registry, owner, body, *, dialogue_files=False):
         if intent == "research":
             from .research import require_start
             require_start(conn, owner, context)
-        snap = registry.snapshot(conn, owner, context, intent)
+        try:
+            snap = registry.snapshot(conn, owner, context, intent)
+        except Refused as exc:
+            # At creation the pages are too large. For an existing job the available input has changed.
+            if exc.code == "file_input_limit":
+                raise Refused(exc.code, 422) from exc
+            raise
         team_runtime.pin(conn, registry, owner, context, intent, snap)
         plan = build(registry, intent, snap, policy)
         team_runtime.check_roles(conn, owner, plan, snap)
@@ -406,7 +412,7 @@ def inspect(conn, registry, owner, job):
                         "steps": [] if edited else _steps(conn, row), "proposal": None}
             held = row["held"] or ("replan_limit" if row["replans"] >= MAX_REPLANS
                                    else exc.code if exc.code in ("connection_required", "selection_changed",
-                                                                 "finding_unavailable")
+                                                                 "finding_unavailable", "file_input_limit")
                                    else "input_changed")
             return {**receipt(row), **about(row), "held": held,
                     "steps": [] if edited else _steps(conn, row), "proposal": None}
@@ -1112,6 +1118,7 @@ def execute(connect, registry, ticket, live):
                     "browser_timeout", "site_blocked", "browser_unavailable", "document_too_large", "unsupported_document",
                     "redirect_limit", "unverified_citation", "source_unavailable", "selection_changed",
                     "connection_required", "graph_changed", "finding_unavailable", "browser_policy_changed",
+                    "file_input_limit",
                 ) else "executor_failed"
                 stored = conn.execute("SELECT response IS NOT NULL FROM catalyst_step WHERE attempt_id=%s",
                                       (attempt,)).fetchone()[0]
