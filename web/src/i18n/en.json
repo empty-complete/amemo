@@ -366,7 +366,6 @@
     "s_bundles": "Import and export"
   },
   "theme": {
-    "system": "Match system",
     "light": "Light",
     "dark": "Dark"
   },

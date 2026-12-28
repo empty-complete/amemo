@@ -38,7 +38,9 @@ function Rows({ anchor, go }: Pick<PageProps, "anchor" | "go">) {
   const session = useQuery(q.session());
   const waiting = session.isPending;
   if (!session.data && session.isError)
-    return <RegionState state="error" message={t("autoBackup.unread")} retry={() => void session.refetch()} />;
+    return (
+      <RegionState state="error" message={t("autoBackup.unread")} retry={() => void session.refetch()} />
+    );
   return (
     <>
       <Group title={t("settings.g_look")}>
@@ -52,11 +54,7 @@ function Rows({ anchor, go }: Pick<PageProps, "anchor" | "go">) {
           {waiting ? <Gray /> : <EffectsSelect />}
         </Row>
         {CORE_PLUGINS.map((id) => (
-          <Row
-            key={id}
-            label={t(`settings.core.${id}`)}
-            info={id === "map.home" && t("settings.map_hint")}
-          >
+          <Row key={id} label={t(`settings.core.${id}`)} info={id === "map.home" && t("settings.map_hint")}>
             {waiting ? <Gray of="switch" /> : <CoreToggle id={id} />}
           </Row>
         ))}

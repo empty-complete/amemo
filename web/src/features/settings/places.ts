@@ -316,7 +316,8 @@ export const SETTINGS: readonly Setting[] = [
     id: "library",
     at: "documents/library",
     words:
-      "zotero mendeley стиль стили styles csl гост apa ieee список литературы references коллекции collections",
+      "zotero mendeley стиль стили styles csl гост apa ieee список литературы " +
+      "references коллекции collections",
   },
   {
     id: "connections",
