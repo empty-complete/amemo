@@ -562,19 +562,6 @@
   flex: 1 1 auto;
   min-width: 0;
 }
-.projbind__confirm {
-  display: grid;
-  gap: var(--s-xs);
-  margin: 0;
-  padding: var(--s-xs) 0;
-  font-size: var(--t-label);
-}
-.projbind__confirm p {
-  margin: 0;
-}
-.projbind__status:empty {
-  display: none;
-}
 /* «Теги» (TagsSection) */
 .tags-set__head {
   --pad: 0px;

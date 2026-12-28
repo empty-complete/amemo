@@ -195,9 +195,7 @@ test("projects: the person of the local service binds a folder, replaces another
   const form = screen.getByRole("form", { name: "Папка для агентов" });
   await user.type(within(form).getByRole("textbox", { name: "Папка" }), "/home/ann/robot");
   await user.click(within(form).getByRole("button", { name: "Привязать" }));
-  expect(await within(form).findByRole("alert")).toHaveTextContent(
-    "Папка привязана к «Манипулятор». Привязать к «Основной» вместо него?",
-  );
+  expect(await within(form).findByRole("alert")).toHaveTextContent("Она уже пишет в кристалл «Манипулятор»");
   expect(db.projects[0]?.crystal).toBe(WORK);
   await user.click(within(form).getByRole("button", { name: "Писать сюда" }));
   await waitFor(() => expect(db.projects.map((p) => p.crystal_name)).toEqual(["Основной"]));
@@ -205,12 +203,11 @@ test("projects: the person of the local service binds a folder, replaces another
   const list = await screen.findByRole("list", { name: "Проекты" });
   const [row] = within(list).getAllByRole("listitem");
   await user.click(within(row as HTMLElement).getByRole("button", { name: "Отвязать" }));
-  expect(within(row as HTMLElement).getByRole("alert")).toHaveTextContent("Удалить .amemo.toml");
-  await user.click(
-    within(within(row as HTMLElement).getByRole("alert")).getByRole("button", { name: "Отвязать" }),
-  );
   await waitFor(() => expect(db.projects).toEqual([]));
-  expect(await screen.findByText("Папка отвязана.")).toBeInTheDocument();
+  const notice = await screen.findByText("robot отвязана");
+  const result = within(notice.closest(".settings__row") as HTMLElement);
+  await user.click(result.getByRole("button", { name: "Вернуть" }));
+  await waitFor(() => expect(db.projects[0]?.crystal).toBe(MAIN_CRYSTAL));
 });
 
 test("projects: without the local service there is nothing to bind", async () => {
@@ -276,11 +273,10 @@ test("projects: refusals in the person's language, and a stale project unbinds w
   await user.click(within(form).getByRole("button", { name: "Привязать" }));
   expect(await within(form).findByText("Папка не найдена.")).toBeInTheDocument();
   await user.click(within(form).getByRole("button", { name: "Отмена" }));
+  const guard = await screen.findByRole("dialog", { name: "Набранное пропадёт." });
+  await user.click(within(guard).getByText("Закрыть"));
   const [row] = within(screen.getByRole("list", { name: "Проекты" })).getAllByRole("listitem");
   await user.click(within(row as HTMLElement).getByRole("button", { name: "Отвязать" }));
-  await user.click(
-    within(within(row as HTMLElement).getByRole("alert")).getByRole("button", { name: "Отвязать" }),
-  );
   expect(await screen.findByText("Папка отвязана: файла .amemo.toml в ней уже нет.")).toBeInTheDocument();
 });
 

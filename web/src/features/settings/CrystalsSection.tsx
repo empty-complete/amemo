@@ -150,16 +150,16 @@ function Crystals({ page, go, back, become }: PageProps) {
               </Dropdown>
             )}
           </PageHead>
-          {canJoin && pending.length > 0 && (
-            <Group title={t("storage.waiting")}>
+          <Group title={t("storage.waiting")}>
+            {canJoin && pending.length > 0 && (
               <ul className="setlist">
                 {pending.map((c) => (
                   <WaitingToSend key={c.id} crystal={c} say={say} />
                 ))}
               </ul>
-            </Group>
-          )}
-          {person && !session?.role && <ProjectsBlock />}
+            )}
+            {person && !session?.role && <ProjectsBlock />}
+          </Group>
           {canJoin && <MyAsks />}
           <Group>
             <ul className="setlist" aria-label={t("crystals.list")}>

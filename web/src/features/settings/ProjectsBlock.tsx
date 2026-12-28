@@ -47,7 +47,6 @@ export function ProjectsBlock({ of, readOnly }: { of?: string; readOnly?: boolea
   const unbind = useMutation({ mutationFn: projectApi.unbind, onSettled: refresh });
   const restore = useMutation({ mutationFn: projectApi.bind, onSettled: refresh });
   const [binding, setBinding] = useState(false);
-  const [leaving, setLeaving] = useState<Project | null>(null);
   const [trusted, setTrusted] = useState<Project | null>(null);
   const [removed, setRemoved] = useState<Project | null>(null);
   const [status, say] = useState("");
@@ -77,6 +76,16 @@ export function ProjectsBlock({ of, readOnly }: { of?: string; readOnly?: boolea
       },
     );
   };
+  const detach = (p: Project) => {
+    clear();
+    const project = { root: p.root, crystal: p.crystal };
+    unbind.mutate(project, {
+      onSuccess: ({ file }) => {
+        if (file === "removed") setRemoved(project);
+        say(t(UNBOUND[file], { folder: p.root.split(/[\\/]/).pop() || p.root }));
+      },
+    });
+  };
   const failure = decide.error ?? unbind.error ?? restore.error ?? list.error;
   const closeForm = (text?: string) => {
     setBinding(false);
@@ -100,8 +109,8 @@ export function ProjectsBlock({ of, readOnly }: { of?: string; readOnly?: boolea
   return (
     <section className="crystals-set__projects" aria-label={t("crystals.projects_title")}>
       {projects.length > 0 ? (
-        <Group title={of ? undefined : t("storage.waiting")} short>
-          <PageHead>{add}</PageHead>
+        <>
+          {of && <PageHead>{add}</PageHead>}
           <ul className="setlist" aria-label={t("crystals.projects_title")}>
             {projects.map((p) => (
               <Item
@@ -129,10 +138,7 @@ export function ProjectsBlock({ of, readOnly }: { of?: string; readOnly?: boolea
                       size="sm"
                       variant="outline"
                       isDisabled={unbind.isPending}
-                      onPress={() => {
-                        clear();
-                        setLeaving({ root: p.root, crystal: p.crystal });
-                      }}
+                      onPress={() => detach(p)}
                     >
                       {t("crystals.project_unbind")}
                     </Button>
@@ -142,37 +148,10 @@ export function ProjectsBlock({ of, readOnly }: { of?: string; readOnly?: boolea
                     </Button>
                   )
                 }
-              >
-                {leaving?.root === p.root && leaving.crystal === p.crystal && (
-                  <div className="projbind__confirm" role="alert">
-                    <p>{t("crystals.project_unbind_confirm")}</p>
-                    <span className="settings__buttons">
-                      <Button
-                        size="sm"
-                        variant="danger"
-                        isPending={unbind.isPending}
-                        onPress={() =>
-                          unbind.mutate(leaving, {
-                            onSuccess: (r) => {
-                              setLeaving(null);
-                              if (r.file === "removed") setRemoved(leaving);
-                              say(t(UNBOUND[r.file] ?? "crystals.project_unbound"));
-                            },
-                          })
-                        }
-                      >
-                        {t("crystals.project_unbind")}
-                      </Button>
-                      <Button size="sm" variant="ghost" onPress={() => setLeaving(null)}>
-                        {t("crystals.project_cancel")}
-                      </Button>
-                    </span>
-                  </div>
-                )}
-              </Item>
+              />
             ))}
           </ul>
-        </Group>
+        </>
       ) : of && !list.isPending && !failure ? (
         <>
           <None>{t("storage.empty_folders")}</None>
@@ -180,23 +159,26 @@ export function ProjectsBlock({ of, readOnly }: { of?: string; readOnly?: boolea
         </>
       ) : null}
       {failure && <Fault role="alert">{errorText(failure, t("region.offline"))}</Fault>}
-      {status && <None>{status}</None>}
-      {trusted && (
-        <Button size="sm" variant="ghost" onPress={() => act(trusted, "withdraw")}>
-          {t("storage.undo")}
-        </Button>
-      )}
-      {removed && (
-        <Button
-          size="sm"
-          variant="ghost"
-          isPending={restore.isPending}
-          onPress={() =>
-            restore.mutate({ path: removed.root, crystal: removed.crystal }, { onSuccess: clear })
-          }
-        >
-          {t("storage.undo")}
-        </Button>
+      {status && (
+        <Row label={status} long>
+          {trusted && (
+            <Button size="sm" variant="ghost" onPress={() => act(trusted, "withdraw")}>
+              {t("storage.undo")}
+            </Button>
+          )}
+          {removed && (
+            <Button
+              size="sm"
+              variant="ghost"
+              isPending={restore.isPending}
+              onPress={() =>
+                restore.mutate({ path: removed.root, crystal: removed.crystal }, { onSuccess: clear })
+              }
+            >
+              {t("storage.undo")}
+            </Button>
+          )}
+        </Row>
       )}
       {of && binding && (
         <BindForm
@@ -223,8 +205,9 @@ function BindForm({
   onCancel: () => void;
 }) {
   const { t } = useTranslation();
-  const crystals = useQuery(q.crystals()).data?.crystals;
+  const [discard, ask] = useState(false);
   const [path, setPath] = useState("");
+  const cancel = () => (path ? ask(true) : onCancel());
   const picker = useFolderPicker();
   const bind = useMutation({
     mutationFn: projectApi.bind,
@@ -232,25 +215,36 @@ function BindForm({
   });
   const e = bind.error;
   const replace = e instanceof ApiError && ["binding_invalid", "binding_exists"].includes(e.code ?? "");
-  const why = e instanceof ApiError && e.code === "binding_invalid"
-    ? t("crystals.project_invalid")
-    : replace && e instanceof ApiError
-      ? t("crystals.project_exists", {
-          name: String(e.extra.bound_to ?? "?"),
-          target: crystals?.find((c) => c.id === crystal)?.name ?? "",
-        })
-      : e && bindError(e, t, t("region.offline"));
+  const why =
+    e instanceof ApiError && e.code === "binding_invalid"
+      ? t("crystals.project_invalid")
+      : replace && e instanceof ApiError
+        ? t("crystals.project_exists", { name: String(e.extra.bound_to ?? "?") })
+        : e && bindError(e, t, t("region.offline"));
   const edited = (value: string) => {
     setPath(value);
     bind.reset();
   };
   const typed = !picker.available || picker.failed;
   const valid = /^(?:\/|[a-z]:[\\/]|\\\\)/i.test(path.trim());
+  if (discard)
+    return (
+      <Window title={t("storage.lose_text")} onOpenChange={() => ask(false)}>
+        <WindowFoot>
+          <Button size="sm" variant="ghost" onPress={() => ask(false)}>
+            {t("storage.back")}
+          </Button>
+          <Button size="sm" variant="danger" onPress={onCancel}>
+            {t("storage.close")}
+          </Button>
+        </WindowFoot>
+      </Window>
+    );
   return (
     <Window
       title={t("storage.folder_window")}
       busy={bind.isPending}
-      onOpenChange={(open) => !open && onCancel()}
+      onOpenChange={(open) => !open && cancel()}
     >
       <form
         aria-label={t("storage.folder_window")}
@@ -296,7 +290,7 @@ function BindForm({
           </Row>
         </Group>
         <WindowFoot>
-          <Button size="sm" variant="ghost" isDisabled={bind.isPending} onPress={onCancel}>
+          <Button size="sm" variant="ghost" isDisabled={bind.isPending} onPress={cancel}>
             {t("crystals.project_cancel")}
           </Button>
           <Button type="submit" size="sm" isDisabled={!valid} isPending={bind.isPending}>

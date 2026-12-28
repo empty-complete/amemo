@@ -6389,15 +6389,12 @@ const scenes = {
     await form.locator(".setfault").waitFor();
     await shot(page, "73-projects-bind-replace", { form: await box(form) });
     await form.getByRole("button", { name: t("crystals.project_cancel") }).click();
+    const guard = page.getByRole("dialog", { name: t("storage.lose_text") });
+    await shot(page, "73-projects-discard-path", { guard: await box(guard) });
+    await guard.getByRole("button", { name: t("storage.close"), exact: true }).last().click();
     await folders(first.id);
     await row.getByRole("button", { name: t("crystals.project_unbind") }).click();
-    await row.getByText(t("crystals.project_unbind_confirm")).waitFor();
-    await shot(page, "73-projects-unbind-confirm", { row: await box(row) });
-    await row
-      .getByRole("alert")
-      .getByRole("button", { name: t("crystals.project_unbind") })
-      .click();
-    await block.getByText(t("crystals.project_unbound")).waitFor();
+    await block.getByRole("button", { name: t("storage.undo") }).waitFor();
     await shot(page, "73-projects-unbound", { block: await box(block) });
   },
   // 72. переезд в приложении для компьютера: рядом с путём — системное окно выбора папки (pick_folder). Окна здесь
