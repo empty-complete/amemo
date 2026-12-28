@@ -32,7 +32,7 @@ type Options = {
   onBusyChange?: (busy: boolean) => void;
   disabled?: boolean;
   /** A record offers the settings in a toast. Only an explicit finish may send an order. */
-  record?: { off: () => void; insert: boolean; resume?: () => void };
+  record?: { off: () => void; insert: boolean; resume?: () => boolean };
 };
 
 export function useDictation({
@@ -119,22 +119,23 @@ export function useDictation({
     if (kept.current) save(kept.current);
   }
   useImperativeHandle(ref, () => ({ finish: stop, cancel }));
-  // A record can be on the screen long before its editor. Opening it must not stop a running microphone.
+  // Offer on opening the editor. Ending a turn during a shared save is not another opening.
   const ready = record ? !!record.resume : phase === "idle";
   // biome-ignore lint/correctness/useExhaustiveDependencies: restore reads the current callbacks through refs
   useLayoutEffect(() => {
     if (!resumeKey || !ready) return;
     const restore = () => {
-      if (session.current || kept.current) return;
-      const waiting = interrupted.get(resumeKey);
-      const sound = waiting?.shift();
-      if (!sound) return;
-      if (!waiting?.length) interrupted.delete(resumeKey);
+      const waiting = interrupted.get(resumeKey) ?? [];
+      const sound = waiting[0];
+      if (!sound || session.current || kept.current) return;
+      const { record } = callbacks.current;
+      if (record && !record.resume?.()) return;
+      waiting.shift();
+      if (!waiting.length) interrupted.delete(resumeKey);
       kept.current = sound;
       setNotice("speech_recording_failed");
       setPhase("failed");
       again.current = () => void begin(sound);
-      callbacks.current.record?.resume?.();
     };
     returning.set(resumeKey, restore);
     restore();

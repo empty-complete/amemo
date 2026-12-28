@@ -14,6 +14,8 @@ import { resetSpeech } from "../../../mocks/speech";
 import { connectTeam, TEAM, TEAM_NAME } from "../../../mocks/team";
 import { renderWithApp } from "../../../test/render";
 import { N1, typedService } from "../../../test/typedService";
+import { SharedText } from "../../live/collab";
+import * as rooms from "../../live/Together";
 import { draftKey, loadDraft, saveDraft } from "../../write/drafts";
 import { fromPayload } from "../../write/proposal";
 import { flushAll, resetQueue } from "../../write/submitQueue";
@@ -322,6 +324,58 @@ test.each(["Done", "Ctrl", "Command"])("%s waits for the dictation and saves onc
   await waitFor(() => expect(seen.sent).toHaveLength(1));
   expect(seen.sent[0]?.payload.body).toEqual({ ru: text + " " + order });
   expect(seen.packets[0]).not.toHaveProperty("reason");
+});
+
+test("Done after failed recognition offers the sound only on reopening a shared editor", async () => {
+  connectTeam();
+  const { gate, release } = pause();
+  const shared = new SharedText({
+    crystal: TEAM,
+    record: N1,
+    room: "R",
+    key: "K",
+    me: { name: "Анна", color: "#000", colorLight: "#0003" },
+    slot: "ru",
+    post: async () => ({ ok: true, status: 200, json: null }),
+  });
+  shared.receive("room.open", { room: "R", fields: { kind: "note", label: { ru: title }, basis: "author" } });
+  shared.text.insert(0, text);
+  const save = vi.fn(async () => {
+    await gate;
+    shared.mine = false;
+    return "saved" as const;
+  });
+  const useTogether = rooms.useTogether;
+  const room = vi.spyOn(rooms, "useTogether").mockImplementation(function useRoom(input) {
+    const state = useTogether(input);
+    return input.open ? { ...state, shared, showing: true, body: text, save, keep: () => true } : state;
+  });
+  server.use(http.post("/api/v1/speech/transcribe", () => HttpResponse.error()));
+  try {
+    await open({ crystal: cloud });
+    fireEvent.keyDown(window, { code: "KeyE", ctrlKey: true });
+    await editor();
+    say();
+    await screen.findByText("Диктуйте");
+    const original = recorder;
+    press("Enter");
+    await screen.findByRole("button", { name: "Ещё раз" });
+    await userEvent.click(screen.getByRole("button", { name: "Готово" }));
+    await waitFor(() => expect(save).toHaveBeenCalledOnce());
+    expect(document.querySelector(".voice")).toBeNull();
+    release();
+    await screen.findByRole("heading", { name: title, level: 1 });
+    expect(screen.queryByText("Запись изменилась")).toBeNull();
+    fireEvent.keyDown(window, { code: "KeyE", ctrlKey: true });
+    await screen.findByRole("button", { name: "Ещё раз" });
+    expect(recorder).toBe(original);
+    press("Escape");
+  } finally {
+    release();
+    cleanup();
+    room.mockRestore();
+    shared.leave();
+  }
 });
 
 test.each(["tab", "pagehide"])("a dictation survives %s until the editor returns", async (how) => {

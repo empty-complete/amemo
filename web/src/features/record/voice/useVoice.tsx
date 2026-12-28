@@ -62,15 +62,16 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
   const canChange =
     !!turn && (!turn.draft || turn.source.editor) && !field?.source && model && !privateText(turn.source);
   const resume = () => {
-    if (!field) return;
+    if (turn || !field || field.view.dom.closest("[inert]")) return false;
     setTurn({ source: inEditor(writing, field), draft: true, mode: "insert" });
+    return true;
   };
   const speech = useDictation({
     resumeKey: enabled ? writing.editKey : undefined,
     disabled: !!turn?.words,
     record: {
       insert: turn?.mode === "insert",
-      resume: !turn && field && writable && writing.writing ? resume : undefined,
+      resume: field && writable && writing.writing ? resume : undefined,
       off: () => {
         setTurn(null);
         notice(t("voice.off"), { word: t("voice.enable"), press: () => settingsWindow.open("speech") });
