@@ -466,6 +466,8 @@ def _merge_lines(run: _Run, path: str, base: str, own: str, cloud: str) -> str:
     where_from = {"own": origins("own"), "cloud": origins("cloud")}
     changed = {side: {i for tag, i1, i2, _j1, _j2 in side_ops if tag != "equal" for i in range(i1, i2)}
                for side, side_ops in ops.items()}
+    removed = {side: {i for tag, i1, i2, _j1, _j2 in side_ops if tag == "delete" for i in range(i1, i2)}
+               for side, side_ops in ops.items()}
 
     owner: list[str | None] = []                                # for every unit of out: the place it stands in
     begins: list[tuple[int, str]] = []
@@ -492,6 +494,30 @@ def _merge_lines(run: _Run, path: str, base: str, own: str, cloud: str) -> str:
             return [pick["write"]] if pick["write"] else [], place
         return {"own": mine, "cloud": theirs, "both": wrote}[pick], place
 
+    given: set[int] = set()                                     # base units a taken piece can bring back
+
+    def left_by(side: str, lo: int, hi: int) -> list[str]:
+        """The units the other side kept of the base units lo..hi that side changed; each one in one piece alone."""
+        other = "own" if side == "cloud" else "cloud"
+        found = [i for i in range(lo, hi) if i not in changed[other] and i not in given]
+        given.update(found)
+        return [sides[other][_locate(ops[other], i, True, len(sides[other]))] for i in found]
+
+    def gone(side: str, j1: int, j2: int) -> list[tuple]:
+        """What side took out of the units j1..j2 of the other one, which kept it, as items of ordered: one for every
+        run of units that stand together on both sides."""
+        other = "own" if side == "cloud" else "cloud"
+        runs: list[list[int]] = []                              # a run of base units, and the unit of other after it
+        for j in range(j1, j2):
+            origin = where_from[other][j]
+            if origin[0] != "k" or origin[1] not in removed[side]:
+                continue
+            if runs and runs[-1][1:] == [origin[1], j]:
+                runs[-1][1:] = [origin[1] + 1, j + 1]
+            else:
+                runs.append([origin[1], origin[1] + 1, j + 1])
+        return [(0 if side == "cloud" else 1, lo, ("d", lo, hi), "") for lo, hi, _j in runs]
+
     def conflict(acc: list[str], where: str, base_text: str, mine: list[str], theirs: list[str]) -> None:
         if _words(mine) == _words([base_text]):              # own left it as the base was: the cloud's
             put(acc, *alone("cloud", where, base_text, mine, theirs))
@@ -515,7 +541,7 @@ def _merge_lines(run: _Run, path: str, base: str, own: str, cloud: str) -> str:
 
     def ordered(acc: list[str], where: str, items: list[tuple]) -> None:
         """Units of both sides in the order of the base: a kept base unit once; what both wrote at one point, the
-        cloud's first."""
+        cloud's first; what one side took out leaves only its place (gone)."""
         def at(item):
             origin = item[2]
             if origin[0] == "k":
@@ -523,6 +549,7 @@ def _merge_lines(run: _Run, path: str, base: str, own: str, cloud: str) -> str:
             return origin[1] - 0.5 if origin[1] == origin[2] else origin[1]
         done: set[int] = set()
         group: float | None = None
+        span = (0, 0)                                           # the base units the parts were written over
         cloud_part: list[str] = []
         own_part: list[str] = []
 
@@ -533,6 +560,11 @@ def _merge_lines(run: _Run, path: str, base: str, own: str, cloud: str) -> str:
             if group is not None and group % 1:               # added at one point: each side's own piece
                 theirs, whose["cloud"] = alone("cloud", where, "", [], theirs)
                 mine, whose["own"] = alone("own", where, "", [], mine)
+            elif bool(theirs) != bool(mine):                  # one side wrote over units the other one kept
+                side = "cloud" if theirs else "own"
+                left = left_by(side, *span)
+                found, whose[side] = alone(side, where, "\n".join(left), left, theirs or mine)
+                theirs, mine = (found, []) if side == "cloud" else ([], found)
             both = _apart(acc, theirs, mine)
             put(acc, both[:len(theirs)], whose.get("cloud"))
             put(acc, both[len(theirs):], whose.get("own"))
@@ -544,7 +576,13 @@ def _merge_lines(run: _Run, path: str, base: str, own: str, cloud: str) -> str:
                 group = at(item)
             origin = item[2]
             if origin[0] == "n":
+                span = origin[1:]
                 (cloud_part if item[0] == 0 else own_part).append(item[3])
+            elif origin[0] == "d":
+                flush()
+                side = "cloud" if item[0] == 0 else "own"
+                left = left_by(side, *origin[1:])
+                put(acc, *alone(side, where, "\n".join(left), left, []))
             elif origin[1] not in done:
                 flush()
                 done.add(origin[1])
@@ -582,23 +620,28 @@ def _merge_lines(run: _Run, path: str, base: str, own: str, cloud: str) -> str:
                  if not (where_from["cloud"][j][0] == "k" and where_from["cloud"][j][1] in changed["own"])]
             m_new = [x for x in m if x[2][0] == "n"]
             t_new = [x for x in t if x[2][0] == "n"]
+            out_of = gone("cloud", o1 + a1, o1 + a2) + gone("own", c1 + b1, c1 + b2)
             if not m and not t:
+                ordered(acc, where, out_of)
                 continue
             if _words([x[3] for x in m]) == _words([x[3] for x in t]):
+                ordered(acc, where, out_of)
                 put(acc, [x[3] for x in m])
             elif m_new and t_new:
                 if both:
+                    ordered(acc, where, out_of)
                     conflict(acc, where, base_text, [x[3] for x in m], [x[3] for x in t])
                 else:                                          # two additions, no base unit changed by both
-                    ordered(acc, where, m + t)
+                    ordered(acc, where, m + t + out_of)
                     added = True
             else:
-                wrote, removed = (m_new, b1 == b2) if m_new else (t_new, a1 == a2)
+                wrote, empty = (m_new, b1 == b2) if m_new else (t_new, a1 == a2)
                 touched = {i for x in wrote for i in range(x[2][1], x[2][2])}
-                if both and removed and touched & both:        # changed on one side, removed on the other
+                if both and empty and touched & both:          # changed on one side, removed on the other
+                    ordered(acc, where, out_of)
                     conflict(acc, where, base_text, [x[3] for x in m], [x[3] for x in t])
                 else:
-                    ordered(acc, where, m + t)
+                    ordered(acc, where, m + t + out_of)
         if added:
             run.out.both_added.append(f"{path}@{lo}")
 

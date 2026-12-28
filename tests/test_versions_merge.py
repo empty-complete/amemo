@@ -90,6 +90,15 @@ def test_what_both_added_at_one_point_is_each_ones_own_piece():
     assert left.body["body"]["ru"] == "x\ny\nмоё"
 
 
+@pytest.mark.parametrize("text, wrote", [("один\nДВА\nтри", "ДВА"), ("один\nтри", "")])
+def test_a_change_of_the_other_side_beside_ones_own_addition_is_named_too(text, wrote):
+    own = body("один\nдва\nмоё\nтри")
+    out = merge.merge3(body(), own, body(text), lay=True)
+    assert pieces(out) == ["один", ("cloud", "два", wrote), ("own", "", "моё"), "три"]
+    left = merge.merge3(body(), own, body(text), choices={out.taken[0].path: "own"})
+    assert left.done and left.body["body"]["ru"] == own["body"]["ru"]
+
+
 def test_a_place_stands_among_the_pieces_also_when_a_side_removed_it():
     out = merge.merge3(body(), body("один\nтри"), body("один\nДВА\nтри"), lay=True)
     assert pieces(out) == ["один", ("open", "", "ДВА"), "три"]
