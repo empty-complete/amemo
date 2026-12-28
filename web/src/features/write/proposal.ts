@@ -668,6 +668,9 @@ export function fromPayload(
   d.sources = ((p.sources ?? []) as DraftSource[]).map((x) => ({ ...x, selectors: x.selectors ?? [] }));
   d.basis = p.basis as Draft["basis"];
   if (stored) {
+    // the joined text is the whole text in every language: the stored «Решили» is not added to it
+    const apart = ownDescription(p) && hasText(p.description as LangString | null | undefined);
+    if (ownDescription(stored) && !apart) d.joined = (body ?? {}) as LangString;
     const was = fromPayload(stored, t, target, lang, slots);
     for (const key of Object.keys(was.values)) if (!(key in d.values)) d.values[key] = null;
     const there = new Set(own.map((q) => q.property));

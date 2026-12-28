@@ -471,6 +471,27 @@ test("leaving a deviation joins the edited decision once and keeps the other lan
   expect(saved(waits, mixed)).toEqual(saved(changed, mixed));
 });
 
+test.each([
+  ["changed", "Заменили", "Течь\n\nЗаменили"],
+  ["erased", "", "Течь"],
+])("a text joined with another's version is whole: «Решили» %s does not come back", (_, typed, ru) => {
+  const base = {
+    kind: "deviation",
+    body: { ru: "Течь", en: "Leak" },
+    description: { ru: "Закрыли", en: "Closed" },
+    basis: "author",
+  };
+  const note = withKind({ ...fromPayload(base, undefined, "atom"), decided: typed }, "note", base);
+  // both changed the English text, and the own one was chosen
+  const theirs = { ...base, body: { ru: "Течь", en: "Leak at the seam" } };
+  const body = { ru, en: "Leak\n\nClosed" };
+  for (const kind of ["note", "deviation"]) {
+    const joined = { kind, body, basis: "author" };
+    const draft = fromPayload(joined, undefined, "atom", undefined, typedSlots(note), theirs);
+    expect(saved(draft, theirs, kind)).toEqual(joined);
+  }
+});
+
 test("a draft of 0.1.0a19 keeps what was typed, gets the words of description and loses their copy", () => {
   const { ru } = APART.description;
   const old = { ...emptyDraft("note"), label: "Датчик М-2", summary: ru, body: "Набрано", revision: 1 };
