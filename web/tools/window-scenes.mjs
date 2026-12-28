@@ -425,33 +425,64 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
       await shot(page, "144-group-card", { dialog: await box(card) });
     },
 
-    // 145. «Виды записей», and a kind of one's own with two properties; nothing is saved
+    // 145. «Виды записей»: the list, a kind of one's own, a line taken out of it, a kind that has records and so is not
+    // deleted, and a kind out of the box; nothing is saved
     async "145-kinds"(page) {
-      await open(page, "/ui/kinds");
-      await page.locator(".catalogue__tile").first().waitFor();
-      await shot(page, "145-kinds", { tiles: await page.locator(".catalogue__tile").count() });
-      await open(page, "/ui/kinds?view=templates");
-      const fresh = page.getByRole("button", { name: t("kinds.new"), exact: true });
-      await fresh.waitFor();
-      await shot(page, "145-kinds-own");
-      await fresh.click();
-      const name = page.getByRole("textbox", { name: t("kinds.name"), exact: true });
-      await name.fill("Осмотр площадки");
-      for (const [i, property] of ["Что осмотрели", "Кто был"].entries()) {
-        await page.getByRole("button", { name: t("kinds.add_prop"), exact: true }).click();
-        await page
-          .getByRole("textbox", { name: t("kinds.prop_name"), exact: true })
-          .nth(i)
-          .fill(property);
-      }
-      await name.scrollIntoViewIfNeeded();
-      await shot(page, "145-kind-form");
-      const foot = page.locator(".kindspage .editor__foot");
-      await foot.scrollIntoViewIfNeeded();
-      await shot(page, "145-kind-form-foot", { foot: await box(foot) });
+      const line = (code, name) => ({
+        key: code,
+        path: `qualifiers[property=${code}]`,
+        type: "text",
+        label: { ru: name },
+      });
+      const own = {
+        code: "osmotr_ploshchadki",
+        pack: "mine",
+        label: { ru: "Осмотр площадки" },
+        target: "atom",
+        applies_to: "osmotr_ploshchadki",
+        family: "work",
+        form: [line("chto_osmotreli", "Что осмотрели"), line("kto_byl", "Кто был")],
+        body: "wanted",
+        widgets: ["sources", "links", "around"],
+        start: { ru: "Погода:\n\nЧто заметили:\n\nЧто сделать:" },
+        editable: true,
+        records: 12,
+        away: 0,
+        stamp: "sample",
+      };
+      await change(
+        page,
+        (u) => u.pathname === "/api/v1/templates",
+        (kinds) => [...kinds, own],
+      );
+      await page.route(
+        (u) => u.pathname === `/api/v1/packs/mine/templates/${own.code}`,
+        (route) => json(route, own),
+      );
+      const place = page.locator(".setwin .setview__page");
+      const rows = place.locator(".setlist li");
+      await open(page, "/ui/?settings=kinds");
+      await rows.first().waitFor();
+      await shot(page, "145-kinds", { rows: await rows.count() });
+      await open(page, `/ui/?settings=atoms/kinds/${own.code}`);
+      const text = place.getByRole("textbox", { name: t("kindpage.text"), exact: true });
+      await text.waitFor();
+      await shot(page, "145-kind-own", { text: await box(text) });
+      await place
+        .getByRole("button", { name: t("kindpage.remove", { name: "Кто был" }), exact: true })
+        .click();
+      await place.getByRole("button", { name: t("record.more"), exact: true }).click();
+      await shot(page, "145-kind-removed");
+      await row(page, t("kindpage.delete")).click();
+      const held = place.getByRole("alert");
+      await held.waitFor();
+      await shot(page, "145-kind-in-use", { held: await box(held) });
+      await open(page, "/ui/?settings=atoms/kinds/decision");
+      await text.waitFor();
+      await shot(page, "145-kind-shipped", { text: await box(text) });
     },
 
-    // 146. the kind of a new record: the list under its chip
+    // 146. the kind of a new record: one list by name under its chip
     async "146-kind-picker"(page) {
       await open(page, "/ui/new?kind=note");
       await page.locator(".editor__kind .kindbtn").click();
