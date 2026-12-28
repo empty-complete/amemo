@@ -198,6 +198,59 @@ def test_stop_interrupts_a_read_before_the_rest_of_the_body_arrives(site):
             s.finish.set()
 
 
+@pytest.mark.parametrize("stage", ["dns", "connect"])
+def test_stop_interrupts_lookup_or_first_connection_without_trying_another_address(stage, monkeypatch):
+    entered, finish, cancel = threading.Event(), threading.Event(), threading.Event()
+    tried = []
+
+    def stall():
+        entered.set()
+        finish.wait(5)
+
+    def lookup(host, port, **_):
+        if stage == "dns":
+            stall()
+        return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", (ip, port)) for ip in ("93.184.216.34", "8.8.8.8")]
+
+    def connect(sock, address):
+        tried.append(address)
+        if stage == "connect":
+            stall()
+        raise OSError
+
+    monkeypatch.setattr(socket, "getaddrinfo", lookup)
+    monkeypatch.setattr(socket.socket, "connect", connect)
+    with ThreadPoolExecutor(1) as pool:
+        model = own_model.Model("https://model.example/v1", KEY, NAME)
+        future = pool.submit(own_model.answer, model, "hello", cancel)
+        try:
+            assert entered.wait(2)
+            cancel.set()
+            with pytest.raises(chat.ChatError) as err:
+                future.result(timeout=1.5)
+            assert err.value.code == "cancelled"
+            assert tried == ([] if stage == "dns" else [("93.184.216.34", 443)])
+        finally:
+            finish.set()
+
+
+def test_stop_interrupts_a_tls_handshake():
+    cancel = threading.Event()
+    with socket.socket() as listener, ThreadPoolExecutor(1) as pool:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        listener.settimeout(3)
+        model = own_model.Model(f"https://127.0.0.1:{listener.getsockname()[1]}/v1", KEY, NAME)
+        future = pool.submit(own_model.answer, model, "hello", cancel)
+        with listener.accept()[0] as peer:
+            peer.settimeout(3)
+            assert peer.recv(1)  # TLS started, but the server gives no answer
+            cancel.set()
+            with pytest.raises(chat.ChatError) as err:
+                future.result(timeout=1.5)
+            assert err.value.code == "cancelled"
+
+
 def test_address_rules_and_deadlines():
     for host in ("127.0.0.1", "localhost", "[::1]"):
         assert own_model.Model(f"http://{host}:11434/v1", "", NAME).timeout == 300

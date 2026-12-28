@@ -361,41 +361,64 @@ def public_address(address: str) -> bool:
     return ip.is_global and not (ip.is_multicast or ip.is_reserved or ip.is_loopback or ip.is_link_local)
 
 
-def _resolve(host: str, port: int, timeout: float) -> list[str]:
+def _socket_call(call, timeout: float, cancel, *args, **kwargs):
+    """getaddrinfo и connect могут не прерваться по shutdown. В их потоке нет ни запроса, ни ключа."""
+    result: list = []
+
+    def run():
+        try:
+            result.append(call(*args, **kwargs))
+        except (OSError, UnicodeError) as exc:
+            result.append(exc)
+
+    if cancel is not None and cancel.is_set():
+        raise TimeoutError("the request was cancelled")
+    end = time.monotonic() + timeout
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    if cancel is None:
+        worker.join(timeout)
+    else:
+        while worker.is_alive() and (left := end - time.monotonic()) > 0 and not cancel.is_set():
+            worker.join(min(0.05, left))
+        if cancel.is_set():
+            raise TimeoutError("the request was cancelled")
+    if not result:
+        raise TimeoutError("the deadline of the request has passed")
+    if isinstance(result[0], Exception):
+        raise result[0]
+    return result[0]
+
+
+def _resolve(host: str, port: int, timeout: float, *, cancel=None) -> list[str]:
     """Все адреса имени, один раз (getaddrinfo), не дольше timeout: getaddrinfo своего срока не знает и идёт в
     отдельном потоке; адрес в URL — он сам."""
     try:
         return [str(ipaddress.ip_address(host))]
     except ValueError:
         pass
-    result: list = []
-
-    def look():
-        try:
-            result.append(socket.getaddrinfo(host, port, type=socket.SOCK_STREAM))
-        except (OSError, UnicodeError) as e:
-            result.append(e)
-    worker = threading.Thread(target=look, daemon=True)
-    worker.start()
-    worker.join(timeout)
-    if not result:
-        raise RemoteError(f"no connection to {host}: the name resolves too slowly", code="unreachable", status=503)
-    if isinstance(result[0], Exception):
-        raise RemoteError(f"no connection to {host}: the name does not resolve ({result[0]})", code="unreachable",
-                          status=503)
-    return list(dict.fromkeys(row[4][0] for row in result[0]))
+    try:
+        rows = _socket_call(socket.getaddrinfo, timeout, cancel, host, port, type=socket.SOCK_STREAM)
+    except TimeoutError:
+        raise RemoteError(f"no connection to {host}: the name resolves too slowly", code="unreachable",
+                          status=503) from None
+    except (OSError, UnicodeError) as e:
+        raise RemoteError(f"no connection to {host}: the name does not resolve ({e})", code="unreachable",
+                          status=503) from None
+    return list(dict.fromkeys(row[4][0] for row in rows))
 
 
 class _Pinned(http.client.HTTPSConnection):
     """HTTPS (на loopback также HTTP) ровно на проверенные адреса: имя второй раз не разрешается, сертификат
     сверяется с именем из URL (server_hostname). Следующий адрес пробуется, только когда соединение не установилось
-    (не после TLS и не после отправки запроса). Сырой сокет отдаётся сторожу сразу после соединения, до TLS;
-    отказ TLS закрывает его сразу."""
+    (не после TLS и не после отправки запроса). При «Стоп» сторож знает сокеты ещё до соединения и рукопожатия."""
 
-    def __init__(self, host: str, port: int, addresses: list[str], context, end: float, guard, *, plain=False):
+    def __init__(self, host: str, port: int, addresses: list[str], context, end: float, guard, *,
+                 plain=False, cancel=None):
         super().__init__(host, port, timeout=min(TIMEOUT, max(end - time.monotonic(), 0.001)), context=context)
         self._addresses, self._tls, self._end, self._guard = addresses, context, end, guard
         self._plain = plain
+        self._cancel = cancel
         if plain:
             self.default_port = 80
 
@@ -403,32 +426,39 @@ class _Pinned(http.client.HTTPSConnection):
         failed: OSError | None = None
         for address in self._addresses:
             left = self._end - time.monotonic()
-            if left <= 0:
+            if left <= 0 or (self._cancel is not None and self._cancel.is_set()):
                 break
             # сокет на сам адрес: create_connection разрешил бы его ещё раз через getaddrinfo
             family = socket.AF_INET6 if ipaddress.ip_address(address.split("%")[0]).version == 6 else socket.AF_INET
             sock = socket.socket(family, socket.SOCK_STREAM)
             try:
-                sock.settimeout(min(TIMEOUT, left))
-                sock.connect((address, self.port))
+                timeout = min(TIMEOUT, left)
+                sock.settimeout(timeout)
+                if self._cancel is None:
+                    sock.connect((address, self.port))
+                else:
+                    self._guard(sock)
+                    _socket_call(sock.connect, timeout, self._cancel, (address, self.port))
             except OSError as e:
                 sock.close()
                 failed = e
                 continue
             try:
-                self._guard(sock)
+                if self._cancel is None:
+                    self._guard(sock)
                 if self._plain:
                     self.sock = sock
                     return
-                # TLS — на остаток того же срока: сокет наследует таймаут, а сторож до конца рукопожатия не видит
-                # сокета TLS (detach), так что без этого рукопожатие шло бы ещё до TIMEOUT после соединения
+                # После detach сторожу нужен сам сокет TLS. При «Стоп» даём его до рукопожатия.
                 left = self._end - time.monotonic()
                 if left <= 0:
                     raise TimeoutError("the deadline of the request has passed")
                 sock.settimeout(min(TIMEOUT, left))
-                self.sock = self._tls.wrap_socket(sock, server_hostname=self.host)
-                # TLS забирает файл у сырого сокета (detach): сторож должен знать и новый, иначе срок его не закроет
+                options = {"do_handshake_on_connect": False} if self._cancel is not None else {}
+                self.sock = self._tls.wrap_socket(sock, server_hostname=self.host, **options)
                 self._guard(self.sock)
+                if self._cancel is not None:
+                    self.sock.do_handshake()
             except BaseException:
                 sock.close()
                 if self.sock is not None:
@@ -456,7 +486,7 @@ def checked(url: str, host: str, port: int, end: float, *, private: tuple[str, .
     Только при loopback местный адрес берётся из LOOPBACK без DNS и допускает HTTP. В срок end (time.monotonic)
     или по «Стоп» сторож закрывает сокет. Даёт соединение и список, непустой, когда сторож сработал."""
     local = loopback and host in LOOPBACK
-    addresses = LOOPBACK[host] if local else _resolve(host, port, max(end - time.monotonic(), 0.0))
+    addresses = LOOPBACK[host] if local else _resolve(host, port, max(end - time.monotonic(), 0.0), cancel=cancel)
     if not addresses:
         raise RemoteError(f"no connection to {host}: the name has no address", code="unreachable", status=503)
     if not local and host not in private and not all(public_address(a) for a in addresses):
@@ -467,7 +497,7 @@ def checked(url: str, host: str, port: int, end: float, *, private: tuple[str, .
     def guard(sock):
         with lock:
             sockets.append(sock)
-            if expired:
+            if expired or (cancel is not None and cancel.is_set()):
                 _shut(sock)
                 raise TimeoutError("the deadline of the request has passed")
 
@@ -486,7 +516,7 @@ def checked(url: str, host: str, port: int, end: float, *, private: tuple[str, .
     if left <= 0:
         raise RemoteError(f"no connection to {host}: the server answers too slowly", code="unreachable", status=503)
     connection = _Pinned(host, port, addresses, context or ssl.create_default_context(), end, guard,
-                         plain=local and urlsplit(url).scheme == "http")
+                         plain=local and urlsplit(url).scheme == "http", cancel=cancel)
     threading.Thread(target=watch, daemon=True).start()
     try:
         yield connection, expired
