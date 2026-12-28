@@ -408,6 +408,34 @@ def test_wsl_replaces_only_the_entry_shown_and_reports_a_partial_change(env, dis
     assert shown(env, state)[here]["state"] == "step"
 
 
+@pytest.mark.parametrize("program, headers", [("claude-code", "headers"), ("codex", "http_headers")])
+def test_wsl_http_confirmation_shows_only_the_address_and_names(env, distribution, program, headers):
+    folder, calls = distribution
+    state, here = Path(env["AMEMO_STATE"]), f"{program}@wsl:Debian"
+    url = "https://private:private@server.test:8443/mcp?token=private#private"
+    if program == "claude-code":
+        file = folder / ".claude.json"
+        entry = {"type": "http", "url": url, "env": {"ACCOUNT": "private"}, headers: {"Authorization": "private"}}
+        text = json.dumps({"mcpServers": {"amemo": entry}})
+    else:
+        file = folder / ".codex/config.toml"
+        file.parent.mkdir()
+        text = (f'[mcp_servers.amemo]\nurl = "{url}"\nenv = {{ ACCOUNT = "private" }}\n'
+                'http_headers = { Authorization = "private" }\nenv_http_headers = { Scope = "private" }\n')
+    file.write_text(text)
+    assert connections.connect(here, env, state_dir=state).left == "decide"
+    conflict = shown(env, state)[here]["conflict"]
+    shown_entry = json.loads(conflict["theirs"])
+    assert shown_entry["url"] == "https://server.test:8443/mcp" and "private" not in str(conflict)
+    assert shown_entry["env"] == ["ACCOUNT"] and shown_entry[headers] == ["Authorization"]
+    if program == "codex":
+        assert shown_entry["env_http_headers"] == ["Scope"]
+    file.write_text(text.replace('"private"', '"changed"'))
+    answer = connections.connect(here, env, state_dir=state, replace=True, shown=conflict["hash"])
+    assert answer.code == "changed" and answer.conflict["theirs"] == conflict["theirs"]
+    assert not any(a[0] in ("claude", "codex") for a in calls())
+
+
 def test_wsl_never_writes_past_an_unreadable_file_or_an_edit_during_the_press(env, distribution):
     folder, calls = distribution
     config = folder / ".claude.json"

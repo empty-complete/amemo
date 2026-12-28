@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Mapping
+from urllib.parse import urlsplit
 
 from ..portable import file_lock
 from . import hostpath, install, seen
@@ -264,13 +265,29 @@ def _plain(entry: dict) -> bool:
             and entry.get("type", "stdio") == "stdio" and entry.get("env", {}) == {})
 
 
+def _address(url: str) -> str:
+    """Адрес без имени, пароля и параметров запроса."""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return "…"
+    if not parts.hostname:
+        return "…"
+    return parts._replace(netloc=parts.netloc.rpartition("@")[2], query="", fragment="").geturl()
+
+
 def _conflict(entry: dict, command: str) -> dict:
     from .connections import shown_hash
 
-    # Настройки могут содержать ключи. Для сравнения важна вся запись, для экрана — только команда.
+    # Сравниваем всю запись, но у переменных и заголовков показываем только имена.
     theirs = {k: entry[k] for k in ("type", "command", "args") if k in entry}
-    for key in entry.keys() - theirs.keys():
-        theirs[key] = sorted(entry[key]) if key == "env" and isinstance(entry[key], dict) else "…"
+    for key, value in entry.items():
+        if key == "url" and isinstance(value, str):
+            theirs[key] = _address(value)
+        elif key in ("env", "headers", "http_headers", "env_http_headers") and isinstance(value, dict):
+            theirs[key] = sorted(value)
+        elif key not in theirs:
+            theirs[key] = "…"
     return {"theirs": json.dumps(theirs, ensure_ascii=False, default=str), "ours": command,
             "hash": shown_hash(json.dumps(entry, sort_keys=True, default=str))}
 
