@@ -9,10 +9,9 @@
 // A window whose dialog stays mounted and says isOpen itself needs no <Leaving>.
 //
 // Two edges are left as they are:
-//   - On its way out the dialog takes no press and no key, but its requests and timers go on for those 120 ms. To stop
-//     them every dialog would have to ask whether it still stays, and it would win nothing: an answer that comes in
-//     this time does what the same answer did a moment before the closing, and one that comes later meets a dialog
-//     that is gone, as with any other. What must not happen after the closing is cancelled by the press that closes.
+//   - On its way out the dialog takes no press and no key, but its requests and timers go on for those 120 ms. That
+//     changes nothing: a request outlives its dialog anyway and calls the same functions of the caller, and a timer
+//     has at most one more tick. A dialog that must not act once it is closed sees to it in its onClose.
 //   - Where the condition only switches one dialog for another, the old one goes at once and the new one comes. Two
 //     windows on the screen would darken the page twice and fight for the focus, and the eye is on the new one.
 import {

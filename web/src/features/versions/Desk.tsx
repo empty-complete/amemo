@@ -91,7 +91,9 @@ function Counter({ count, at, next }: Pick<ReturnType<typeof useChanges>, "count
   return (
     <Tip text={`${t("versions.next_change")} N`}>
       <Button className="golink vcount" onPress={next}>
-        <Swap>{at ? t("versions.change_at", { n: at, total: count }) : t("versions.changes", { count })}</Swap>
+        <Swap>
+          {at ? t("versions.change_at", { n: at, total: count }) : t("versions.changes", { count })}
+        </Swap>
         <Icon name="down" size={14} />
       </Button>
     </Tip>
