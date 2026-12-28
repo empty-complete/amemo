@@ -369,6 +369,31 @@ const sideways = (page) =>
       }),
   );
 
+/** Fields to type in that nobody sees: no edge and no ground of their own, nor of a box drawn close around them. */
+const bare = (page) =>
+  page.evaluate(() => {
+    const seen = (color) => !/^(transparent|rgba\(.*, 0\)|.*\/ 0\))$/.test(color);
+    const drawn = (el) => {
+      const s = getComputedStyle(el);
+      const edge = ["Top", "Bottom"].some(
+        (side) => parseFloat(s[`border${side}Width`]) > 0 && seen(s[`border${side}Color`]),
+      );
+      return edge || seen(s.backgroundColor) || s.boxShadow !== "none";
+    };
+    return [...document.querySelectorAll("input, textarea")]
+      .filter((el) => {
+        if (/^(checkbox|radio|file|hidden|range|color)$/.test(el.type) || !el.checkVisibility()) return false;
+        const { width, height } = el.getBoundingClientRect();
+        if (width < 40 || height < 10) return false;
+        for (let box = el; box && box !== document.body; box = box.parentElement) {
+          if (box.getBoundingClientRect().height > height + 120) return true;
+          if (drawn(box)) return false;
+        }
+        return true;
+      })
+      .map((el) => el.getAttribute("aria-label") ?? el.labels?.[0]?.textContent ?? el.placeholder ?? "");
+  });
+
 /** Words squeezed into a column of letters: five lines or more, none wider than 48 px. A picture of them comes out as
  * well as any other, so nobody sees the fault until somebody opens the picture. */
 const squeezed = (page) =>
@@ -566,12 +591,14 @@ async function shot(page, scene, extra = {}) {
     report.failed.push({ scene, error: `слова сжаты в столбик: ${words}` });
   const { backgrounds: bgs, ...layout } = measured;
   const past = await sideways(page);
+  const unseen = await bare(page);
   report.scenes.push({
     scene,
     file,
     url: page.url().replace(base, ""),
     ...layout,
     ...(past.length ? { sideways: past } : {}),
+    ...(unseen.length ? { bare: unseen } : {}),
     ...extra,
   });
   backgrounds.push({ scene, ...bgs });
@@ -8440,6 +8467,15 @@ if (report.failed.length) {
 }
 if (slow.size) {
   console.error(`без ответа дольше 4 с: ${JSON.stringify(report.slow)}`);
+  process.exitCode = 1;
+}
+// parts that are meant to go sideways: the strip of tabs, the sections of the search on a phone, a sheet of a table
+const RUNS_SIDEWAYS = ["div.strip ", "div.fwin__tabs ", "section.sheet__scroll "];
+const cutOff = report.scenes.flatMap((s) =>
+  (s.sideways ?? []).filter((x) => !RUNS_SIDEWAYS.some((r) => x.startsWith(r))).map((x) => `${s.scene} ${x}`),
+);
+if (cutOff.length) {
+  console.error(`прокрутка вбок: ${cutOff.join(", ")}`);
   process.exitCode = 1;
 }
 if (layoutFailures.length) {
