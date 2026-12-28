@@ -1,4 +1,9 @@
-/* The strip stays with the text, even when the page itself scrolls under it. */
+/* The idle microphone follows the last field. Only a recording needs a strip in view. */
+.voice-start {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--s-md);
+}
 .voice-anchor {
   position: fixed;
   z-index: 3;
@@ -18,10 +23,6 @@
 }
 .rec__page--still .voice-anchor {
   display: none;
-}
-.voice-anchor > .iconbtn {
-  background: var(--surface);
-  pointer-events: auto;
 }
 .voice {
   align-items: center;
@@ -105,6 +106,7 @@
   flex-basis: 100%;
 }
 @media print {
+  .voice-start,
   .voice-anchor {
     display: none;
   }

@@ -95,6 +95,7 @@ export function Strip({
   const box = useRef<HTMLDivElement>(null);
   const open = !!mode;
   useLayoutEffect(() => {
+    if (!open) return;
     const el = box.current;
     const column = el?.parentElement;
     if (!el || !column) return;
@@ -113,25 +114,23 @@ export function Strip({
     if (column.parentElement) size.observe(column.parentElement);
     window.visualViewport?.addEventListener("resize", place);
     window.visualViewport?.addEventListener("scroll", place);
-    if (open) {
-      if (!column.closest(".rec__page")?.contains(document.activeElement)) el.focus({ preventScroll: true });
-      if (travels())
-        play(
-          el,
-          [
-            { scale: "0.96", opacity: 0 },
-            { scale: "1", opacity: 1 },
-          ],
-          300,
-          "--sp-size",
-        );
-      else fadeIn(el);
-    }
+    if (!column.closest(".rec__page")?.contains(document.activeElement)) el.focus({ preventScroll: true });
+    if (travels())
+      play(
+        el,
+        [
+          { scale: "0.96", opacity: 0 },
+          { scale: "1", opacity: 1 },
+        ],
+        300,
+        "--sp-size",
+      );
+    else fadeIn(el);
     return () => {
       size.disconnect();
       window.visualViewport?.removeEventListener("resize", place);
       window.visualViewport?.removeEventListener("scroll", place);
-      if (open) fadeBehind(el, 200);
+      fadeBehind(el, 200);
     };
   }, [open]);
   const listening = speech.phase === "recording";
@@ -149,7 +148,7 @@ export function Strip({
   );
   if (!open)
     return (
-      <div ref={box} className="voice-anchor">
+      <div className="voice-start">
         <IconButton icon="mic" label={t("speech.idle")} placement="top" onPress={start} />
       </div>
     );
