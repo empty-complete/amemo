@@ -33,6 +33,7 @@ import { type FolderAt, fits, folderReason, leafOf, type Move, pathsOf } from ".
 import { failed } from "../../features/write/submitQueue";
 import { Icon, type IconName } from "../../ui/icons";
 import { Leaving } from "../../ui/Leaving";
+import { Wait } from "../../ui/motion/Wait";
 import { MOD_KEY } from "../../ui/platform";
 import { useFamily } from "../../ui/useFamily";
 import { recordMark } from "../tabs/names";
@@ -306,17 +307,17 @@ function TreeRecord({
   );
 }
 
-/** Pale rows while the first answer is awaited; they show only when it takes more than a moment. */
+/** Pale rows while the first answer is awaited. */
 function GreyRows({ count, depth }: { count: number; depth: number }) {
   const { t } = useTranslation();
   return (
-    <div className="fgrey" style={deep(depth)} role="status" aria-label={t("region.loading")}>
+    <Wait className="fgrey" style={deep(depth)} role="status" aria-label={t("region.loading")}>
       {["62%", "46%", "71%", "54%"].slice(0, count).map((width) => (
         <i key={width}>
           <b style={{ width }} />
         </i>
       ))}
-    </div>
+    </Wait>
   );
 }
 

@@ -99,11 +99,7 @@
   height: 56px;
   border-radius: 10px;
   background: var(--surface-secondary);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .skeleton-row {
-    animation: amemo-pulse 1.4s var(--ease) infinite;
-  }
+  animation: amemo-pulse 1.4s var(--ease) infinite;
 }
 @keyframes amemo-pulse {
   50% {

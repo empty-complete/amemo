@@ -142,7 +142,7 @@ export default function TalkPanel({ onClose, pressed }: { onClose: () => void; p
   else if (list.query.error && !talk) body = trouble(list.query.error, () => void list.query.refetch());
   else if (!ready || !talk)
     body = (
-      <p className="talk__wait" role="status">
+      <p className="talk__wait waits" role="status">
         {t("chat.loading")}
       </p>
     );

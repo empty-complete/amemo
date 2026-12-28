@@ -2,6 +2,7 @@ import { Button } from "@heroui/react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Cure } from "./Cure";
+import { Wait } from "./motion/Wait";
 import "./ui.css";
 
 type Props =
@@ -14,7 +15,7 @@ export function RegionState(props: Props) {
   const { t } = useTranslation();
   if (props.state === "loading") {
     return (
-      <div role="status" aria-live="polite" aria-label={t("region.loading")}>
+      <Wait role="status" aria-live="polite" aria-label={t("region.loading")}>
         {props.skeleton ?? (
           <div style={{ display: "grid", gap: 8 }}>
             {[0, 1, 2, 3, 4].map((i) => (
@@ -22,7 +23,7 @@ export function RegionState(props: Props) {
             ))}
           </div>
         )}
-      </div>
+      </Wait>
     );
   }
   if (props.state === "empty") {

@@ -156,6 +156,16 @@
   }
 }
 
+/* ---- the grey place of what is still asked (ui/motion/Wait.tsx): a quick answer has no flash ---- */
+.waits {
+  animation: waits 1ms 150ms backwards;
+}
+@keyframes waits {
+  from {
+    opacity: 0;
+  }
+}
+
 /* ---- windows (ui/Window.tsx) come out of the place of the press: it writes --from-x and --from-y, the way from the
    middle of the window. The dimmed page under a window that leaves takes no press. ---- */
 .modal-overlay {

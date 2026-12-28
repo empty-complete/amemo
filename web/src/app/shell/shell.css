@@ -515,12 +515,7 @@ html:where([data-w="slim"]) .agent-chat-panel {
 /* the title, the lines and the buttons lower right are those of a window (ui/window.css) */
 /* a grey box only when the answer of the server takes more than a moment (LinkWait) */
 .signin__box--wait {
-  animation: signin-wait 1ms 300ms backwards;
-}
-@keyframes signin-wait {
-  from {
-    opacity: 0;
-  }
+  animation: waits 1ms 300ms backwards;
 }
 .signin__box .title {
   margin: 0;

@@ -471,7 +471,9 @@ function MoleculeDialog({ id, recordRef, onClose }: { id: string; recordRef: str
   return (
     <Window title={v?.name ?? t("derived.group")} onOpenChange={(o) => !o && onClose()}>
       {!v ? (
-        <p className="muted">{m.isError ? fail(m.error) : t("derived.loading")}</p>
+        <p className={m.isError ? "muted" : "muted waits"}>
+          {m.isError ? fail(m.error) : t("derived.loading")}
+        </p>
       ) : (
         <>
           <p className="muted">
