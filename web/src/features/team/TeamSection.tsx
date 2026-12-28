@@ -6,7 +6,7 @@
 import { Button, Dropdown, Label } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { data, api as http } from "../../api/client";
 import { errorText } from "../../api/errors";
@@ -27,7 +27,7 @@ import { PassFace } from "../people/lazy";
 import { usePeopleOn } from "../people/store";
 import { Fault, Group, Item, None, PageRow, Row, Switch } from "../settings/Row";
 import { settingsWindow } from "../settings/store";
-import { remark, UNDO_MS } from "../write/submitQueue";
+import { enqueue, failed, undo, usePending } from "../write/submitQueue";
 import { TeamAsks } from "./Asks";
 import { Confirm } from "./Confirm";
 import {
@@ -712,58 +712,47 @@ function Devices({
   );
 }
 
-/** DELETE cannot restore the same code. Leave it intact until Undo expires or the page closes. */
+/** The shared queue owns Undo, including after Settings closes. The modal needs its own reachable button. */
 function useCancellation(api: TeamApi) {
   const { t } = useTranslation();
   const qc = useQueryClient();
-  const [hidden, setHidden] = useState(new Map<string, "undo" | "sending">());
-  const pending = useRef(new Map<string, { send: () => void; timer: ReturnType<typeof setTimeout> }>());
-  useEffect(() => {
-    const calls = pending.current;
-    const finish = () => {
-      for (const call of calls.values()) call.send();
-    };
-    window.addEventListener("pagehide", finish);
-    return () => {
-      window.removeEventListener("pagehide", finish);
-      finish();
-    };
-  }, []);
-  const reveal = (id: string) =>
-    setHidden((old) => {
-      const next = new Map(old);
-      next.delete(id);
-      return next;
-    });
+  const [sending, setSending] = useState(new Set<string>());
+  const pending = usePending().filter((p) => p.kind === "cancel-invitation");
+  const waiting = (id: string) => pending.find((p) => p.key === id);
   const cancel = (id: string) => {
-    if (pending.current.has(id)) return;
-    setHidden((old) => new Map(old).set(id, "undo"));
-    const send = async () => {
-      const call = pending.current.get(id);
-      if (!call) return;
-      clearTimeout(call.timer);
-      pending.current.delete(id);
-      setHidden((old) => new Map(old).set(id, "sending"));
-      try {
-        await api.cancel(id);
-      } catch (e) {
-        remark(teamError(e, t) || errorText(e, t("region.offline")));
-      } finally {
-        await qc.invalidateQueries({ queryKey: ["team"] });
-        reveal(id);
-      }
-    };
-    const timer = setTimeout(() => void send(), UNDO_MS);
-    pending.current.set(id, { send: () => void send(), timer });
+    if (waiting(id) || sending.has(id)) return;
+    const words = t("team.section.cancelled");
+    enqueue({
+      key: id,
+      kind: "cancel-invitation",
+      label: words,
+      what: words,
+      toast: words,
+      button: t("team.section.restore"),
+      about: [],
+      body: { proposals: [], links: [] },
+      run: async (keepalive) => {
+        setSending((old) => new Set(old).add(id));
+        try {
+          await api.cancel(id, keepalive);
+        } finally {
+          void qc.invalidateQueries({ queryKey: ["team"] }).finally(() => {
+            setSending((old) => {
+              const next = new Set(old);
+              next.delete(id);
+              return next;
+            });
+          });
+        }
+      },
+      onIssues: (_, message, error) => failed(teamError(error, t) || message),
+    });
   };
-  const undo = (id: string) => {
-    const call = pending.current.get(id);
-    if (!call) return;
-    clearTimeout(call.timer);
-    pending.current.delete(id);
-    reveal(id);
+  const restore = (id: string) => {
+    const item = waiting(id);
+    if (item) undo(item.id);
   };
-  return { hidden, cancel, undo };
+  return { waiting, sending, cancel, restore };
 }
 
 function Invitations({
@@ -798,7 +787,7 @@ function Invitations({
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const [open, setOpen] = useState(false);
-  const { hidden, cancel, undo } = useCancellation(api);
+  const { waiting, sending, cancel, restore } = useCancellation(api);
   const close = () => {
     setOpen(false);
     setMade(null);
@@ -903,7 +892,7 @@ function Invitations({
         ) : (
           <ul className="setlist">
             {unused.map((i) =>
-              hidden.has(i.id) ? (
+              waiting(i.id) || sending.has(i.id) ? (
                 <Item
                   key={i.id}
                   name={<span role="status">{t("team.section.cancelled")}</span>}
@@ -911,8 +900,8 @@ function Invitations({
                     <Button
                       size="sm"
                       variant="ghost"
-                      isPending={hidden.get(i.id) === "sending"}
-                      onPress={() => undo(i.id)}
+                      isPending={sending.has(i.id)}
+                      onPress={() => restore(i.id)}
                     >
                       {t("team.section.restore")}
                     </Button>

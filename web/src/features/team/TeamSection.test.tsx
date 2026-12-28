@@ -1,6 +1,6 @@
 // «Токены» и «Кто приглашает» in «Команда» (spec «Доступ», «Команда»): a member sees only their own invitations, the
 // box «Вошли за 7 дней» is there and goes when there are no such people, an older server says «Сервер старее.».
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import main from "../../i18n/ru.json";
@@ -11,6 +11,7 @@ import { renderWithApp } from "../../test/render";
 import { chooseValue, selectTrigger } from "../../test/select";
 import about from "../crystals/about/i18n/ru.json";
 import { shownId } from "../settings/identity/api";
+import { allSent } from "../write/submitQueue";
 import dialogs from "./i18n/ru.json";
 import { TeamSection } from "./TeamSection";
 
@@ -198,7 +199,7 @@ test("agent access protects the name and the key until the key itself is copied"
   await waitFor(() => expect(within(group).queryByText("Weather")).toBeNull());
 });
 
-test("cancelling an invitation can be undone until the page closes", async () => {
+test("Undo keeps the invitation and pagehide sends a queued cancellation with keepalive", async () => {
   const user = userEvent.setup();
   connectTeam({ role: "admin" });
   const { unmount } = await admin();
@@ -214,7 +215,16 @@ test("cancelling an invitation can be undone until the page closes", async () =>
   expect(team.invitations).toHaveLength(1);
   await cancel();
   unmount();
-  await waitFor(() => expect(team.invitations).toHaveLength(0));
+  const fetch = vi.spyOn(globalThis, "fetch");
+  try {
+    fireEvent(window, new Event("pagehide"));
+    await allSent();
+    expect(team.invitations).toHaveLength(0);
+    const sent = fetch.mock.calls.find(([r]) => r instanceof Request && r.method === "DELETE");
+    expect(sent?.[0]).toMatchObject({ keepalive: true });
+  } finally {
+    fetch.mockRestore();
+  }
 });
 
 test("large groups show five devices and five events before opening the full lists", async () => {
