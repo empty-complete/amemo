@@ -683,6 +683,11 @@ export default ({
     // a plain browser: the key asks for the code that `amemo identity` prints
     async "keys-door-code"(page) {
       const key = { state: "none", saved: null, made: null };
+      const own = { id: null, draft: {}, card: null, crystals: [], name_changed: false };
+      await page.route(
+        (u) => u.pathname === "/api/v1/people/me",
+        (route) => json(route, get(route) ? own : route.request().postDataJSON()),
+      );
       await identity(
         page,
         { ...LOCKED, id: null, shown: null, key, computers: [] },

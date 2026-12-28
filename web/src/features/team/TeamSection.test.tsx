@@ -162,7 +162,8 @@ test("«Токен для агента» is shown once with «Скопирова
   await admin();
   await user.click(await screen.findByRole("button", { name: new RegExp(W.ai_token) }));
   await user.click(await screen.findByRole("option", { name: "Claude" }));
-  const shown = await screen.findByRole("status");
+  const token = await screen.findByText("amt_mock-token-for-ai");
+  const shown = token.closest('[role="status"]') as HTMLElement;
   expect(shown).toHaveTextContent("Агент · Claude");
   expect(shown).toHaveTextContent("amt_mock-token-for-ai");
   expect(within(shown).getByRole("button", { name: W.copy })).toBeInTheDocument();

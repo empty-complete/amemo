@@ -235,6 +235,7 @@ test("one choice — one token for an agent: a second choice while the first run
   await user.click(menu);
   const again = screen.queryByRole("option", { name: "Codex" });
   if (again) await user.click(again);
-  expect(await screen.findByRole("status")).toHaveTextContent("Агент · Claude");
+  const token = await screen.findByText("amt_mock-token-for-ai");
+  expect(token.closest('[role="status"]')).toHaveTextContent("Агент · Claude");
   expect(made).toBe(1);
 });

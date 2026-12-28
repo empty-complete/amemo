@@ -903,7 +903,7 @@ test("an unfinished connection is listed with its reason and can be finished", a
   await waitFor(() => expect(finished).toBe("meteo"));
 });
 
-test("a member's icon, name and mark stay together, so the icon never sits alone on a narrow screen", async () => {
+test("a member's portrait, name and mark stay together in the same list item", async () => {
   connectTeam({ role: "admin" });
   await renderWithApp(
     <TeamSection
@@ -913,9 +913,9 @@ test("a member's icon, name and mark stay together, so the icon never sits alone
     />,
   );
   const name = await screen.findByText("Анна");
-  const who = name.closest(".teamrow__who") as HTMLElement;
+  const who = name.closest(".setitem") as HTMLElement;
   expect(who).not.toBeNull();
-  expect(who.querySelector("svg")).not.toBeNull();
+  await waitFor(() => expect(who.querySelector("canvas.pface")).not.toBeNull());
   expect(within(who).getByText("вы")).toBeInTheDocument();
 });
 
