@@ -114,7 +114,7 @@ export const handlersSpeech = [
   }),
   http.put("/api/v1/speech", async ({ request }) => {
     const body = (await request.json()) as { model?: string; language?: Speech["language"] };
-    if (body.model && !st.models.some((m) => m.id === body.model && m.installed))
+    if (body.model != null && !st.models.some((m) => m.id === body.model && m.installed))
       return refused(409, "speech_model_missing");
     st = { ...st, ...body };
     return HttpResponse.json(st);

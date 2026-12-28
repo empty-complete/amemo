@@ -14,7 +14,7 @@ export const speechSettings = queryOptions({
   queryKey: ["speech-settings"],
   queryFn: async () => data(await api.GET("/speech")),
 });
-export const setSpeech = async (body: { model?: string; language?: SpeechSettings["language"] }) =>
+export const setSpeech = async (body: { model?: string | null; language?: SpeechSettings["language"] }) =>
   data(await api.PUT("/speech", { body }));
 /** The facts of a pasted link before a download: size, licence, languages. A refusal comes as ApiError. */
 export const checkSpeech = async (link: string) =>

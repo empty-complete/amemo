@@ -1506,12 +1506,12 @@ paths:
     put:
       tags: [speech]
       operationId: setSpeechSettings
-      summary: Select an installed transcription model or spoken language (owner)
+      summary: Select an installed transcription model (null turns dictation off) or spoken language (owner)
       requestBody:
         required: true
         content:
           application/json:
-            schema: { type: object, minProperties: 1, additionalProperties: false, properties: { model: { type: string }, language: { type: string, enum: [auto, ru, en] } } }
+            schema: { type: object, minProperties: 1, additionalProperties: false, properties: { model: { type: [string, 'null'] }, language: { type: string, enum: [auto, ru, en] } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SpeechSettings" } } } }
         default: { $ref: "#/components/responses/Problem" }

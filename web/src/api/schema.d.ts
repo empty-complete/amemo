@@ -1781,7 +1781,7 @@ export interface paths {
         };
         /** Local dictation models, active language and current download (owner) */
         get: operations["getSpeechSettings"];
-        /** Select an installed transcription model or spoken language (owner) */
+        /** Select an installed transcription model (null turns dictation off) or spoken language (owner) */
         put: operations["setSpeechSettings"];
         post?: never;
         delete?: never;
@@ -18651,7 +18651,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    model?: string;
+                    model?: string | null;
                     /** @enum {string} */
                     language?: "auto" | "ru" | "en";
                 };

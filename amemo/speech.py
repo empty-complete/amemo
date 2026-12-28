@@ -239,7 +239,7 @@ class Speech:
         if not body or set(body) - {'model', 'language'}:
             raise SpeechError(422, 'speech_settings_invalid')
         with self.lock:
-            if 'model' in body and not self._ready(model_id(body['model'])):
+            if body.get('model') is not None and not self._ready(model_id(body['model'])):
                 raise SpeechError(409, 'speech_model_missing')
             if 'language' in body and body['language'] not in ('auto', 'ru', 'en'):
                 raise SpeechError(422, 'speech_settings_invalid')
