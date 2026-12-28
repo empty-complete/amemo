@@ -28,7 +28,7 @@
 | `amemo_review_claim`, `amemo_review_release`, `amemo_review_resolve` | Для проверяющего, который сверяет черновики с источниками |
 | `amemo_tasks(object?, limit?)` | Задачи агентам: свободные и взятые вами |
 | `amemo_task_claim(task?, kind?)`, `amemo_task_release(task)`, `amemo_task_done(task, result?)`, `amemo_task_cancel(task)` | Взять задачу на 30 минут, вернуть, закрыть с итогом, отменить свою |
-| `amemo_vocab(scheme)` | Коды словаря с подписями |
+| `amemo_vocab(scheme)` | Коды словаря с подписями; у вида ещё `start` — текст, с которого начинается новая запись, и `properties` — его поля |
 | `amemo_explore(read_ids?)` | Показать в чате панель с записями, которые открыл помощник |
 | `amemo_graph_roles(ref?, scope?, status?)`, `amemo_graph_bridge(ref, snapshot?, scope?, status?)` | Место записи в графе связей; чем подтверждён один переход |
 

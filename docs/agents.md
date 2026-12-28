@@ -29,7 +29,7 @@ hooks, the panel in the chat and Catalyst's background work; an agent does not n
 | `amemo_review_claim`, `amemo_review_release`, `amemo_review_resolve` | For the reviewer that checks drafts against sources |
 | `amemo_tasks(object?, limit?)` | Tasks for agents: open ones and those you hold |
 | `amemo_task_claim(task?, kind?)`, `amemo_task_release(task)`, `amemo_task_done(task, result?)`, `amemo_task_cancel(task)` | Take a task for 30 minutes, give it back, close it with the result, cancel your own |
-| `amemo_vocab(scheme)` | Vocabulary codes with labels |
+| `amemo_vocab(scheme)` | Vocabulary codes with labels; a kind also has `start`, the text a new record begins with, and `properties`, its fields |
 | `amemo_explore(read_ids?)` | Show a panel in the chat with the records the assistant opened |
 | `amemo_graph_roles(ref?, scope?, status?)`, `amemo_graph_bridge(ref, snapshot?, scope?, status?)` | The place of a record in the link graph; what supports one bridge |
 
