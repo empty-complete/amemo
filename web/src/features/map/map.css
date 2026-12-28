@@ -114,6 +114,18 @@
   justify-content: space-between;
   gap: var(--s-sm);
 }
+.home__card .mapcard__top {
+  margin: calc(-1 * var(--s-2xs)) calc(-1 * var(--s-xs)) 0 0;
+}
+.home__card .mapcard__top .iconbtn {
+  margin-left: auto;
+}
+@media (pointer: coarse) {
+  .home__card .mapcard__top .iconbtn {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+}
 .mapcard h3 {
   margin: 0;
   font-size: var(--t-section);

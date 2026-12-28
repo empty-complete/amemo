@@ -84,6 +84,22 @@ test("выбор атома показывает панель; «Открыть�
   expect(decodeURIComponent(router.state.location.pathname)).toBe(`/atom/${A3}`);
 });
 
+test("folding a floating card keeps its point selected and another press brings the card back", async () => {
+  const user = userEvent.setup();
+  await renderWithApp(<MemoryMap card="floating" centerRef={E3} height={440} />);
+  const point = await screen.findByRole("button", { name: "Погрешность влажности В-2: ±2 %" });
+  await user.click(point);
+  const card = screen.getByRole("region", { name: "Выбранная запись" });
+  const fold = within(card).getByRole("button", { name: "Свернуть панель: Выбранная запись" });
+  expect(fold).toHaveAttribute("aria-controls", card.id);
+  await user.click(fold);
+  expect(card).not.toBeInTheDocument();
+  expect(point).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("application")).toHaveFocus();
+  await user.click(point);
+  expect(screen.getByRole("region", { name: "Выбранная запись" })).toBeVisible();
+});
+
 test("подпись карты говорит, сколько атомов и как ходить", async () => {
   await renderWithApp(<MemoryMap centerRef={E3} height={440} />, `/atom/${E3}`);
   expect(
