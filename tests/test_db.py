@@ -37,7 +37,7 @@ MIGRATIONS = ["0001_core.sql", "0002_objects.sql", "0003_packs.sql", "0004_hub.s
               "0089_chat_talk.sql", "0090_chat_files.sql", "0091_model_runs.sql", "0092_background.sql",
               "0093_own_model.sql", "0094_needs.sql", "0095_catalyst_compares.sql", "0096_crystal_rights.sql",
               "0097_notes.sql", "0098_talk_note.sql", "0099_grant_rights.sql", "0100_link_review_link.sql",
-              "0101_tidy.sql", "0104_memory_beside.sql"]
+              "0101_tidy.sql", "0104_memory_beside.sql", "0106_catalyst_numbers.sql"]
 
 
 def test_migration_files_are_listed():
@@ -54,7 +54,7 @@ def test_migrate_applies_once(pg):
 
 def test_a_base_already_at_0101_takes_the_files_that_came_later(pg, tmp_path, monkeypatch):
     old = tmp_path / "sql"
-    names = ["0093_own_model.sql", "0098_talk_note.sql", "0104_memory_beside.sql"]
+    names = ["0093_own_model.sql", "0098_talk_note.sql", "0104_memory_beside.sql", "0106_catalyst_numbers.sql"]
     shutil.copytree(db.SQL_DIR, old, ignore=shutil.ignore_patterns(*names))
     with monkeypatch.context() as patch:
         patch.setattr(db, "SQL_DIR", old)
