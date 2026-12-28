@@ -4,14 +4,14 @@ import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
-import { agentName } from "../../ui/format";
+import { agentName, isCatalyst, programOf } from "../../ui/format";
 import type { IconName } from "../../ui/icons";
 import { sortCrystals } from "../crystals/choice";
 import { useKindVocab } from "../crystals/kindVocab";
 import { type KindGroup, kindGroupOf, kindGroups } from "../records/kindGroups";
 import { AUTHORS, PERIODS } from "../records/useFilterOptions";
 import { type Chip, type FilterOf, same } from "./chips";
-import { usePeople } from "./people";
+import { type Met, usePeople } from "./people";
 import "./i18n/load";
 
 export interface Option {
@@ -45,6 +45,21 @@ const SCOPE: Record<(typeof AUTHORS)[number], string> = {
   others: "picker.others",
 };
 
+/** Choosing a person never selects everybody who used the same program. */
+function writers(people: readonly Met[], lang: string) {
+  const programs = new Set<string>();
+  const authors: Option[] = [];
+  for (const p of people) {
+    const ids = p.writers.filter((id) => id.startsWith("person:"));
+    if (ids.length) authors.push(option("author", ids.join(","), p.shown, "user"));
+    for (const id of p.writers) {
+      if (id.startsWith("model:") && !isCatalyst(id)) programs.add(programOf(id));
+    }
+  }
+  for (const id of programs) authors.push(option("author", id, agentName(id, lang), "user"));
+  return authors;
+}
+
 export interface Named {
   options: Options;
   /** The name of a chip, also before the lists have come. */
@@ -68,9 +83,7 @@ export function useOptions(wanted: boolean, chips: readonly Chip[]): Named {
       ),
       author: [
         ...AUTHORS.map((v) => option("author", v, t(SCOPE[v]), v === "keeper" ? "catalyst" : "user")),
-        ...people
-          .filter((p) => p.writers.length)
-          .map((p) => option("author", p.writers.join(","), p.shown, "user")),
+        ...writers(people, lang),
       ],
       kind: groups.map((g) => option("kind", g.codes.join(","), g.label, "text", g.also)),
       tag: [...(tags ?? [])]

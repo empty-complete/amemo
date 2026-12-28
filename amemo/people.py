@@ -27,7 +27,7 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import authorship, names
+from . import authorship, identity, names
 from .ids import uuid7
 
 ID = re.compile(r"^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$")
@@ -315,11 +315,17 @@ def _met(conn, uids: list[str]) -> dict[str, list[dict]]:
 
 
 def _writers(conn, uids: list[str]) -> dict[str, list[str]]:
-    """Под какими именами писал здесь каждый uid: отбор по автору (authorship.check_scope) берёт их, а не uid."""
+    """Имена человека и отдельно его программ на сервере. У программы отбор один на всех участников."""
     rows = conn.execute(
-        "SELECT cs.person::text, array_agg(DISTINCT cs.agent) FROM changeset cs WHERE cs.person = ANY(%s::uuid[]) "
-        "AND left(cs.agent, 7) = 'person:' GROUP BY 1", ([u for u in uids if not ID.match(u)],)).fetchall()
-    return {uid: [name for name in found if authorship.WRITER.fullmatch(name)] for uid, found in rows}
+        "SELECT DISTINCT cs.person::text, cs.agent FROM changeset cs WHERE cs.person = ANY(%s::uuid[]) "
+        "AND (left(cs.agent, 7) = 'person:' OR cs.agent LIKE 'model:%%.%%')",
+        ([u for u in uids if not ID.match(u)],)).fetchall()
+    out: dict[str, list[str]] = {}
+    for uid, name in rows:
+        writer = identity.at_home(name)
+        if (writer != name or name.startswith("person:")) and authorship.WRITER.fullmatch(writer):
+            out.setdefault(uid, []).append(writer)
+    return out
 
 
 def _shown(p: dict) -> dict:

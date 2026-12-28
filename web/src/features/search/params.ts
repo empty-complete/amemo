@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { programOf } from "../../ui/format";
 import { crystalParam } from "../crystals/choice";
 
 export const list = z.preprocess(
@@ -7,13 +8,14 @@ export const list = z.preprocess(
 );
 
 /** Whose records, as the filter by author takes it: a part of them or one writer. */
-const AUTHOR = /^(mine|agents|keeper|others)$|^(person|model):./;
+const AUTHOR = /^(mine|agents|keeper|others)$|^(person|model):[a-z0-9_.-]+$/;
 /** Undefined — the address does not say; «all» and what nobody knows — everybody. */
 function authors(v: unknown) {
   if (v == null) return undefined;
   const words = (Array.isArray(v) ? v : [v]).flatMap((x) => String(x).split(","));
   // «ai» is in older addresses: agents and the keeper together
-  return words.flatMap((x) => (x === "ai" ? ["agents", "keeper"] : AUTHOR.test(x) ? [x] : []));
+  const ids = words.flatMap((x) => (x === "ai" ? ["agents", "keeper"] : AUTHOR.test(x) ? [programOf(x)] : []));
+  return [...new Set(ids)];
 }
 
 /** Параметры поиска в URL: проверены схемой, переживают перезагрузку и ссылку. */

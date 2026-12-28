@@ -14,6 +14,9 @@ test("the filters of an address: one value or several, an unknown one is no filt
 
 test("the authors: also of an older address; without them the choice of the program stands", () => {
   expect(searchParams.parse({}).author).toBeUndefined();
+  const programs = ["model:codex.anna", "model:codex.boris", "model:gpt-5.2", "person:a.b", "model:?"];
+  const chosen = searchParams.parse({ author: programs });
+  expect(chosen.author).toEqual(["model:codex", "model:gpt-5.2", "person:a.b"]);
   expect(searchParams.parse({ author: "all" }).author).toEqual([]);
   expect(searchParams.parse({ author: "ai" }).author).toEqual(["agents", "keeper"]);
   expect(searchParams.parse({ author: ["mine", "person:boris", "strangers"] }).author).toEqual([

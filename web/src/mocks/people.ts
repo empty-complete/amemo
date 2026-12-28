@@ -57,7 +57,7 @@ function sample(): Row[] {
       met: [KITCHEN, LAB],
       removed: false,
       card: { id: "MIWk068p_wGd5qA0PBueQGrRQOAKsOmCIFXuZpIT9LY", about: "Печёт хлеб" },
-      writers: ["person:boris"],
+      writers: ["model:codex", "person:boris"],
     },
     {
       who: "0193b000-0000-7000-8000-0000000000b3",

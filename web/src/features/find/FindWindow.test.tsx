@@ -228,6 +228,18 @@ test("«Открыть в новой вкладке»: the pages alone, and the 
   expect(decodeURIComponent(String(beside.mock.calls[0]?.[0]))).toMatch(new RegExp(`/atom/${SENSOR}$`));
 });
 
+test("a person and the program they use are separate author choices", async () => {
+  act(() => personPage.enable(true));
+  const { user, field } = await open();
+  const { result } = renderHook(() => useAuthors());
+  await user.type(field, "@");
+  await user.click(await row(/^Борис/));
+  expect(result.current[0]).toEqual(["person:boris"]);
+  await user.type(field, "@");
+  await user.click(await row(/^Codex/));
+  expect(result.current[0]).toEqual(["person:boris", "model:codex"]);
+});
+
 test("a person is found by their name and opens in a window of their own", async () => {
   const { result } = renderHook(() => usePersonPage());
   act(() => personPage.enable(true));

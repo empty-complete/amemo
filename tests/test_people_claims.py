@@ -164,6 +164,14 @@ def test_a_person_met_brings_the_names_the_filter_by_author_takes(kb):
     found = find.find(kb, "вентиль", author=row["writers"])["records"]["items"]
     assert [item["label"] for item in found] == ["Вентиль открыт"]
 
+    book = records.Item("atom", {"ref": "@c", "kind": "fact", "label": {"ru": "Вентиль закрыт"}})
+    made = records.commit(kb, [book], agent="model:codex.anna", crystal=a)
+    kb.execute("UPDATE changeset SET person = %s WHERE id = %s", (anna, made.changeset_id))
+    row, = people.listing(kb, None)["met"]
+    assert row["writers"] == ["model:codex", "person:anna"]
+    found = find.find(kb, "вентиль", author="model:codex")["records"]["items"]
+    assert [item["label"] for item in found] == ["Вентиль закрыт"]
+
 
 def _names(kb, person, crystal, kid: str) -> None:
     """Сервер кристалла назвал id этого человека."""

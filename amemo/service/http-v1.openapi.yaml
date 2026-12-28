@@ -10814,7 +10814,7 @@ components:
         label: { type: [string, "null"] }
         met: { type: array, items: { $ref: "#/components/schemas/PersonMet" } }
         removed: { type: boolean }
-        writers: { type: array, items: { type: string }, description: "In the list, for a person met: the names under which they wrote here (RevisionCredit.writer), what the filter author takes" }
+        writers: { type: array, items: { type: string }, description: "For a person met, their person IDs and the programs they used as a member, without the member suffix. Each program is a separate author filter across members" }
         also:
           type: array
           items:

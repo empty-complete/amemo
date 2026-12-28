@@ -10680,7 +10680,7 @@ export interface components {
             label: string | null;
             met: components["schemas"]["PersonMet"][];
             removed: boolean;
-            /** @description In the list, for a person met: the names under which they wrote here (RevisionCredit.writer), what the filter author takes */
+            /** @description For a person met, their person IDs and the programs they used as a member, without the member suffix. Each program is a separate author filter across members */
             writers?: string[];
             also: {
                 who: string;

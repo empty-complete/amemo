@@ -1,5 +1,6 @@
 import { delay, HttpResponse, http } from "msw";
 import type { components } from "../api/schema";
+import { isKeeper, programOf } from "../ui/format";
 import { accessHandlers } from "./access";
 import { byCrystal, crystalIdOf, crystalOf, unknownCrystal } from "./crystals";
 import { db, folderTree, MAIN_CRYSTAL } from "./db";
@@ -90,7 +91,7 @@ const SAME: Record<string, string[]> = { ai: ["agents", "keeper"], memory: ["kee
 
 /** Original-author class of a sample record, as the service gives it. */
 export function mockAuthor(agent: string | undefined): Author {
-  if (agent === "model:keeper") return "keeper";
+  if (isKeeper(agent)) return "keeper";
   if (agent === OTHER_PERSON) return "person";
   return agent?.startsWith("person:") ? "owner" : agent?.startsWith("model:") ? "agent" : "unknown";
 }
@@ -104,7 +105,8 @@ export function ofAuthors(chosen: readonly string[]): (agent: string | undefined
   return (agent) => {
     const author = mockAuthor(agent);
     if (library && author === "keeper") return false;
-    return !who.length || who.includes(AUTHOR_OF[author]) || (!!agent && who.includes(agent));
+    const named = !!agent && (who.includes(agent) || who.includes(programOf(agent)));
+    return !who.length || who.includes(AUTHOR_OF[author]) || named;
   };
 }
 
