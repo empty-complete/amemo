@@ -147,7 +147,7 @@ function enterBlock(view: EditorView, down: boolean) {
 export function paragraphEnd(view: EditorView, index: number) {
   const { blocks } = view.state.field(field);
   const paragraph = blocks.find((block, i) => i >= index && block.tag === "p") ?? blocks[index];
-  return paragraph ? view.state.doc.line(paragraph.first).to : 0;
+  return paragraph ? view.state.doc.line(paragraph.last).to : 0;
 }
 
 export const blockPreview = [
