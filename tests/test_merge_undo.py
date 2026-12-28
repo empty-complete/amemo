@@ -1,10 +1,11 @@
-"""Отмена объединения (план 2026-12-15-amemo-duplicates, задача 8, решение 6): одним новым пакетом, пока остающуюся
-запись не правили после объединения."""
+"""Отмена объединения (план 2026-12-15-amemo-duplicates, задача 8, решение 6): одним новым пакетом; из остающейся
+записи уходит только то, что добавило объединение и чего с тех пор никто не менял."""
 import psycopg
 import pytest
 
-from amemo import db, lookup, merges
-from merge_support import OWNER, PERSON, active_links, edit, link, owner_pair, put, retired_at, status
+from amemo import db, lookup, merges, records
+from amemo.catalyst import credits
+from merge_support import MODEL, OWNER, PERSON, active_links, edit, link, owner_pair, put, retired_at, status
 
 
 @pytest.fixture
@@ -23,6 +24,7 @@ def test_undo_returns_links_text_and_status(kb):
     assert status(kb, b) == "draft" and status(kb, a) == "draft"
     after = lookup.get(kb, "atom", a)
     assert after["summary_plain"] == before["summary_plain"] and after["revision"] == 3
+    assert credits.current_writer(kb, f"atm:{a}") == MODEL                # слова прежние — и автор у них прежний
     assert retired_at(kb, original) is not None                         # история цела: исходная связь — выведена
     assert active_links(kb, b) == [("used_in", b, c)]                     # и создана заново
     assert ("used_in", a, c) not in active_links(kb, a)
@@ -32,11 +34,54 @@ def test_undo_returns_links_text_and_status(kb):
         f"undo merge atm:{b} into atm:{a}"
 
 
-def test_undo_stops_after_the_survivor_is_edited(kb):
+def _words(kb, record_id) -> str:
+    return lookup.get(kb, "atom", record_id)["summary_plain"]["ru"]
+
+
+@pytest.mark.parametrize("later, left", [
+    ("Главный инженер проекта.\n\nПодписал акт приёмки.\n\nВышел на пенсию.",
+     "Главный инженер проекта.\n\nВышел на пенсию."),
+    ("Новый текст.", "Новый текст.")])
+def test_undo_after_a_later_edit_takes_out_only_what_the_merge_added(kb, later, left):
     a, b = owner_pair(kb)
     done = merges.merge(kb, a, b, agent=PERSON)
+    now = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (a,)).fetchone()[0]
+    edit(kb, a, {**now, "summary_plain": {"ru": later}}, agent=PERSON)
     assert merges.undoable(kb, done["id"]) == (True, None)
-    edit(kb, a, {**OWNER, "summary_plain": {"ru": "Новый текст."}}, agent=PERSON)
+    merges.undo(kb, done["id"], agent=PERSON)
+    assert _words(kb, a) == left and credits.current_writer(kb, f"atm:{a}") == PERSON
+    assert status(kb, b) == "draft" and _words(kb, b) == "Подписал акт приёмки."
+    assert not merges.may_repeat(kb, done["id"])                          # прежнего текста у A уже нет
+
+
+def test_undo_after_a_third_record_came_in(kb):
+    a, b = owner_pair(kb)
+    d, target = put(kb, {**OWNER, "summary_plain": {"ru": "Ведёт надзор."}}), put(kb, {"kind": "project",
+                                                                                      "label": {"ru": "Мост"}})
+    link(kb, "used_in", b, target)
+    link(kb, "used_in", d, target)
+    first, second = merges.merge(kb, a, b, agent=PERSON), merges.merge(kb, a, d, agent=PERSON)
+    merges.undo(kb, first["id"], agent=PERSON)
+    assert _words(kb, a) == "Главный инженер проекта.\n\nВедёт надзор."
+    assert status(kb, b) == "draft" and records.merged_into(kb, d) == a
+    assert ("used_in", a, target) in active_links(kb, a)                  # эта связь — и третьей записи тоже
+    merges.undo(kb, second["id"], agent=PERSON)
+    assert _words(kb, a) == "Главный инженер проекта." and status(kb, d) == "draft"
+
+
+def test_undo_keeps_a_status_that_was_set_later(kb):
+    a, b = owner_pair(kb)
+    done = merges.merge(kb, a, b, agent=PERSON)
+    records.set_status(kb, "atom", a, "verified", agent=PERSON)
+    merges.undo(kb, done["id"], agent=PERSON)
+    assert (status(kb, a), status(kb, b)) == ("verified", "draft")
+
+
+def test_undo_waits_for_a_revision_that_waits(kb):
+    a, b = owner_pair(kb)
+    done = merges.merge(kb, a, b, agent=PERSON)
+    records.commit(kb, [records.Item("atom", {**OWNER, "summary_plain": {"ru": "Новый текст."}}, a,
+                                     review_state="pending")], agent=MODEL)
     with pytest.raises(merges.MergeError) as e:
         merges.undo(kb, done["id"], agent=PERSON)
     assert e.value.code == "merge_not_undoable" and e.value.why == "edited_later"
@@ -112,4 +157,7 @@ def test_tag_renames_before_and_after_the_merge_are_not_edits(kb, equal):
     tags.rename(kb, "u", "v", agent=PERSON)
     assert merges.undoable(kb, done["id"]) == (True, None)
     edit(kb, a, {**body, "summary_plain": {"ru": "Новый текст."}, "tags": ["v"]}, agent=PERSON)
-    assert merges.undoable(kb, done["id"]) == (False, "edited_later")
+    assert merges.undoable(kb, done["id"]) == (True, None)
+    merges.undo(kb, done["id"], agent=PERSON)
+    after = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (a,)).fetchone()[0]
+    assert after["summary_plain"] == {"ru": "Новый текст."} and after["tags"] == ["v"]

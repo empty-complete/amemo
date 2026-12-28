@@ -3148,7 +3148,7 @@ def merge_records(conn: psycopg.Connection, *, survivor, retired, text=None, rev
 
 
 def merge_undo(conn: psycopg.Connection, merge_id, *, agent: str) -> dict:
-    """Отменить объединение, пока остающуюся запись не правили (человек)."""
+    """Отменить объединение (человек): позднейшие правки остающейся записи остаются."""
     _merge_person(agent, "undoes a merge")
     return merges.undo(conn, _str(merge_id, "id"), agent=agent)
 
@@ -3541,8 +3541,8 @@ def _revert_merge(conn: psycopg.Connection, cs: uuid.UUID, merge: dict, *, agent
                                 why="already_undone")
     with conn.transaction():
         undone = merges.undo(conn, live, agent=agent)
-        kept = None if merges.made_editions(conn, live) else way_back.keep(
-            conn, cs, {"merge": str(live), "ref": ref}, agent=agent)
+        kept = way_back.keep(conn, cs, {"merge": str(live), "ref": ref}, agent=agent) \
+            if merges.may_repeat(conn, live) else None
         links = conn.execute("SELECT count(*) FROM link WHERE changeset_id = (SELECT changeset_id FROM record_merge "
                              "WHERE id = %s) AND retired_by = %s", (live, undone["changeset_id"])).fetchone()[0]
     return {"changeset_id": str(undone["changeset_id"]), "reverted": str(cs), "retired": [],

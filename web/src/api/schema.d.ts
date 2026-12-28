@@ -4491,7 +4491,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Undo a merge in one new changeset while the survivor is unchanged: its text, the other record's status and the links come back. Person only; on a team server a member undoes only their own merges. 409 merge_not_undoable with why: already_undone, merged_again, edited_later, status_changed, edition_cited */
+        /** Undo a merge in one new changeset: the other record comes back with its status and links, and what the merge added and nobody changed since leaves the survivor; later edits stay. Person only; on a team server a member undoes only their own merges. 409 merge_not_undoable with why: already_undone, merged_again, edited_later, status_changed, edition_cited */
         post: operations["undoMerge"];
         delete?: never;
         options?: never;

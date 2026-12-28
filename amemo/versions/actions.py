@@ -3,7 +3,7 @@ own («Вести свою версию»), different, send, undo, and the bulk 
 
 Every action is a person's click: the library refuses any other agent (person_required), the service routes are
 person-only and off on a team server, and no MCP tool reaches them. No action raises a status: the record gets the
-lower of its own status and the other version's (merges.RANK), a bulk action at most needs_review, and no action
+lower of its own status and the other version's (ORDER), a bulk action at most needs_review, and no action
 makes a review item. Key, provenance, confidence, the private mark (scope.visibility) and the folder stay own.
 Revisions are written like a tag rename (amemo/tags.py): revision by revision, a bulk action in changesets of 200,
 stoppable and resumable; one undo takes back the whole action, its revisions and its answers.
@@ -21,7 +21,7 @@ from typing import Any
 
 import psycopg
 
-from .. import canon, cards, legacy_entities, merges, records
+from .. import canon, cards, legacy_entities, records
 from ..check import Proposal
 from ..check import level1
 from ..check.report import Report
@@ -35,6 +35,7 @@ from .store import PairFacts
 BATCH = 200                                  # records of one changeset of a bulk action (as a tag rename)
 RUN_MARK = "versions run "                   # changeset reason of a bulk action: «versions run <id>: …»
 OWN_FIELDS = store.OWN_FIELDS
+ORDER = ("draft", "needs_review", "auto_verified", "verified")      # statuses by how checked they are
 MODEL_TO_PLACE = {"mine": "own", "other": "cloud", "both": "both"}
 
 
@@ -61,9 +62,9 @@ def _record(conn, ref) -> uuid.UUID:
 
 
 def lower(a: str | None, b: str | None) -> str | None:
-    """The lower of two statuses by how checked they are (merges.RANK); a retired status is never chosen here."""
-    ranked = [s for s in (a, b) if s in merges.RANK]
-    return min(ranked, key=merges.RANK.__getitem__) if ranked else a
+    """The lower of two statuses by how checked they are (ORDER); a retired status is never chosen here."""
+    ranked = [s for s in (a, b) if s in ORDER]
+    return min(ranked, key=ORDER.index) if ranked else a
 
 
 # the bodies between the two sides are made by the store, one function for every caller (actions-6, actions-8)

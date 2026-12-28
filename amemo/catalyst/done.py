@@ -284,10 +284,10 @@ def _link_back(conn, id_: uuid.UUID, record: uuid.UUID, agent: str) -> dict:
     return {"others": others}
 
 
-def _merge_back(conn, id_: uuid.UUID, record: uuid.UUID, agent: str) -> dict:
+def _merge_back(conn, id_: uuid.UUID, record: uuid.UUID, agent: str) -> dict | bool:
     live = merges.standing(conn, id_) or id_
     merges.undo(conn, live, agent=agent)
-    return {"merge": str(live)}
+    return {"merge": str(live)} if merges.may_repeat(conn, live) else True
 
 
 def _words_back(conn, id_: uuid.UUID, record: uuid.UUID, agent: str) -> dict | bool:

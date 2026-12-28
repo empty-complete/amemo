@@ -155,14 +155,15 @@ def test_the_records_taken_apart_are_merged_again_until_one_of_them_changes(kb):
     assert status(kb, b) != "superseded" and merged(kb) == 0
 
 
-def test_a_merge_whose_record_was_edited_since_is_not_undone_by_half(kb):
+def test_a_merge_whose_record_was_edited_since_is_undone_and_the_edit_stays(kb):
     a, b = pair(kb)
     auto_on(kb)
     cs = batch_of(kb, duplicates.scan(kb)["merged"][0])
     edit(kb, a, {**OWNER, "summary_plain": {"ru": "Новый текст."}}, agent=PERSON)
-    with pytest.raises(merges.MergeError) as e:
-        api.revert_changeset(kb, cs, agent=PERSON)
-    assert e.value.why == "edited_later" and status(kb, b) == "superseded" and records.merged_into(kb, b) == a
+    out = api.revert_changeset(kb, cs, agent=PERSON)
+    assert out["undoable"] is False                       # the text the merge had written is no more: no way forward
+    assert status(kb, b) == "auto_verified" and records.merged_into(kb, b) is None
+    assert body(kb, a)["summary_plain"] == {"ru": "Новый текст."}
 
 
 def test_a_team_server_never_merges(kb):
