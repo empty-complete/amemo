@@ -312,7 +312,7 @@ and goes from the service, so a firewall must let it through only if you want th
 
 | Button | Address | What leaves |
 |---|---|---|
-| **Look up** on a card | `doi.org` and the registry of the DOI, `export.arxiv.org`, `openlibrary.org`, `api.crossref.org` | the DOI, arXiv number, ISBN or title of that card |
+| **Look up online** of a document, **Look up** of chosen ones | `doi.org` and the registry of the DOI, `export.arxiv.org`, `openlibrary.org`, `api.crossref.org` | the DOI, arXiv number, ISBN or title of that card |
 | **Retracted** → **Check** in **Documents** | `gitlab.com/crossref/retraction-watch-data` | nothing of yours: the list is downloaded and compared here; if it did not come, a second **Check** sends the DOIs of your cards to `api.crossref.org` |
 | **More styles** → **Download** in Settings → Documents → Bibliography | `raw.githubusercontent.com/citation-style-language/styles` | the name of the style |
 | **Download** in Settings → General → Dictation | `huggingface.co` and its file hosts `*.huggingface.co`, `*.hf.co`; for a GitHub link `api.github.com`, `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com` | the name of the model |

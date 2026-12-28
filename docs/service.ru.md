@@ -307,7 +307,7 @@ amemo ocr remove deu
 
 | Кнопка | Адрес | Что уходит |
 |---|---|---|
-| «В сети» на карточке | `doi.org` и реестр DOI, `export.arxiv.org`, `openlibrary.org`, `api.crossref.org` | DOI, номер arXiv, ISBN или название этой карточки |
+| «Найти в сети» у документа, «В сети» у выбранных | `doi.org` и реестр DOI, `export.arxiv.org`, `openlibrary.org`, `api.crossref.org` | DOI, номер arXiv, ISBN или название этой карточки |
 | «Отозванные» → «Проверить» в «Документах» | `gitlab.com/crossref/retraction-watch-data` | ничего вашего: список скачивается и сверяется здесь; если он не скачался, второе «Проверить» отправит DOI карточек в `api.crossref.org` |
 | «Ещё стили» → «Скачать» в «Настройки → Документы → Библиография» | `raw.githubusercontent.com/citation-style-language/styles` | имя стиля |
 | «Скачать» в «Настройки → Общие → Диктовка» | `huggingface.co` и его файловые серверы `*.huggingface.co`, `*.hf.co`; для ссылки GitHub `api.github.com`, `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com` | имя модели |

@@ -377,8 +377,9 @@ A cloud crystal was tried on a real server on the internet, but not yet between 
 - To the members: the id of a record after the pencil; your draft after **Together**; your Pass Card after **Show**.
 - To the model you chose for Catalyst: your question and the chat, the records and files it reads for an answer, a
   larger job or background work; with a note where it looks for requests, the names of similar records, people, folders
-  and tags; after **Catalyst** → **Ask** on a card, the first two pages and the last page of its file. A connected
-  agent gives its model what it reads from amemo, and the records that match your prompt.
+  and tags; after **Catalyst** → **Ask** on chosen documents or **Fill with Catalyst** on one, the first two pages and
+  the last page of the file. A connected agent gives its model what it reads from amemo, and the records that match
+  your prompt.
 - To the internet: a DOI, arXiv number, ISBN or title after **Look up**; the DOIs of your cards to Crossref, if the
   list of retracted works does not come and you press **Check** again; a **Search other people's crystals** query to
   the crystals you keep in brief; the search words you type in `/research` and `/literature_review` to Europe PMC, and a
