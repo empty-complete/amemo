@@ -180,6 +180,12 @@ jobs:
           }
           $lines | Set-Content -Encoding utf8NoBOM out/version.txt
           Get-ChildItem out | Format-Table Name, Length
+      - uses: actions/upload-artifact@v4                # the lock file for git is taken from here, not written by hand
+        with:
+          name: desktop-cargo-lock
+          path: desktop/src-tauri/Cargo.lock
+          if-no-files-found: error
+          retention-days: 14
       - name: cargo test (desktop app; after tauri build, which makes the pages it embeds)
         working-directory: desktop/src-tauri
         run: |
