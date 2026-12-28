@@ -353,6 +353,37 @@ test("«Отмена» of a joining from the history gives the page back: the pe
   await waitFor(() => expect(still()).toBeNull());
 });
 
+test.each<[string, string, () => Promise<unknown>]>([
+  ["a deed", take, () => waitFor(() => expect(calls("take")).toHaveLength(1))],
+  ["a joining", merge_mine, () => press(mainRu.versions.cancel)],
+])("%s from a row while one writes: what is typed goes out first, the writing is over", async (...way) => {
+  const [, name, done] = way;
+  versionsMock.state = "newer";
+  const before: string[][] = [];
+  server.use(
+    http.post("/api/v1/submit", () => {
+      before.push(writes().map((c) => c.path));
+      return HttpResponse.json({
+        changeset_id: ITEM,
+        complete: true,
+        records: [{ ref: VERSIONED, record_id: VERSIONED.slice(4) }],
+        queued: [],
+        report: {},
+      });
+    }),
+  );
+  await open("");
+  await press(/^5 версий/);
+  await press(P.edit);
+  await userEvent.type(await screen.findByRole("textbox", { name: mainRu.edit.title }), "!");
+  await press(say(V.menu_of, { code: R.lab3.slice(-7) }));
+  await pick(name);
+  await done();
+  await waitFor(() => expect(before).toEqual([[]]));
+  await waitFor(() => expect(document.querySelector(".rec__text")).toBeInTheDocument());
+  expect(screen.queryByRole("textbox", { name: mainRu.edit.title })).toBeNull();
+});
+
 test("«Вернуться» after the panel was folded opens the joining again, from the same text", async () => {
   Object.assign(versionsMock, { state: "apart_same", places: 1 });
   const { router } = await open(`?view=versions&at=${R.lab3}&step=merge&base=taken`);

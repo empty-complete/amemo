@@ -70,8 +70,8 @@ type Props = {
   onStand: (stand: Stand | null) => void;
   /** The text of the page is being written. */
   editing: boolean;
-  /** A version is chosen. */
-  onStep: () => void;
+  /** The writing ends, as by every way into the history. */
+  onLeave: () => void;
 };
 
 /** The named deeds, each with what becomes of the texts as its hint. */
@@ -159,7 +159,7 @@ function Opened({
   graph,
   onStand,
   editing,
-  onStep,
+  onLeave,
 }: Props & { versions: ReturnType<typeof useVersions>; graph: VersionGraph }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
@@ -194,6 +194,15 @@ function Opened({
   const { node: chosen, drawn, now } = versions;
   const writes = useRef(editing);
   writes.current = editing;
+  /** A step in the history: what is typed goes out first, and a version is chosen from now on. */
+  const begin = () => {
+    onLeave();
+    panel.step();
+  };
+  const toJoin = (what: JoinOf) => {
+    begin();
+    setJoining(what);
+  };
   const deeds = useDeeds({
     recordRef: ref,
     view,
@@ -210,7 +219,7 @@ function Opened({
       if (id) versions.pick(id);
       else versions.toNow();
     },
-    onJoin: setJoining,
+    onJoin: toJoin,
   });
   // biome-ignore lint/correctness/useExhaustiveDependencies: a press has opened the panel, or come back to it
   useEffect(() => {
@@ -256,7 +265,7 @@ function Opened({
 
   /** «Вернуться» of its toast, also after one has left the history. */
   const backTo = (was: JoinOf) => {
-    if (here.current) return setJoining(was);
+    if (here.current) return toJoin(was);
     const base = was.aim.kind === "merge" ? was.aim.base : undefined;
     const search = { view: "versions", at: was.node.id, step: "merge", ...(base && { base }) };
     void navigate({ to: "/atom/$ref", params: { ref: page }, search: search as never });
@@ -300,10 +309,18 @@ function Opened({
     if (next === chosen?.id) return;
     byKeys.current = !!keys;
     deeds.forget();
-    onStep();
+    begin();
     if (next === now?.id) versions.toNow();
     else versions.pick(next);
   };
+  /** The rows stand beside the text one writes: it is in the record, or waits beside it, before a deed. */
+  const after = (row: MenuRow): MenuRow => ({
+    ...row,
+    run: () => {
+      onLeave();
+      row.run?.();
+    },
+  });
   const menuOf = (n: VersionNode, inList: boolean): MenuRow[] => {
     const { named, rows } = deeds.deedsOf(n);
     const { copyLink } = deeds;
@@ -318,8 +335,8 @@ function Opened({
       },
     };
     const groups: MenuRow[][] = [
-      inList ? named.map(({ id: key, label, disabled, run }) => ({ id: key, label, disabled, run })) : [],
-      rows,
+      inList ? named.map(after) : [],
+      rows.map(after),
       inList && usual
         ? [{ id: "usual", label: t("versions.act.compare_usual"), run: () => versions.compare(undefined) }]
         : inList && chosen && n.has_text && n.id !== chosen.id
