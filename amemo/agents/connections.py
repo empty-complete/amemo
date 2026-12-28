@@ -1135,7 +1135,7 @@ def _disconnect(program: str, env: Mapping[str, str]) -> Result:
 
 
 def connect_all(env: Mapping[str, str], state_dir: Path | None = None, *, dry_run: bool = False,
-                family: str | None = None) -> list[Result]:
+                family: str | None = None, include_wsl: bool = True) -> list[Result]:
     """«Подключить всё»: каждую найденную программу из AUTO, которая не подключена, подключена не лучшим способом или
     ждёт «Исправить», и известные места в WSL. Кнопка семьи смотрит и в непроверенные дистрибутивы."""
     from . import families
@@ -1151,7 +1151,8 @@ def connect_all(env: Mapping[str, str], state_dir: Path | None = None, *, dry_ru
     with _held(lock):
         try:
             results = _connect_all(env, state_dir, programs, dry_run=dry_run, repair=family is None)
-            results += _connect_distros(env, state_dir, programs, discover=family is not None, dry_run=dry_run)
+            if include_wsl:
+                results += _connect_distros(env, state_dir, programs, discover=family is not None, dry_run=dry_run)
             if not dry_run and any(r.program == "claude-code" and r.ok for r in results):
                 keep_off(env, state_dir, False)
             return results

@@ -65,8 +65,12 @@ def register(sub, shared) -> None:
     p.add_argument("--dry-run", action="store_true", help="print the command without starting WSL")
 
 
+def _can_set_up_wsl(ctx) -> bool:
+    return ctx.is_person and ctx.settings.tokens is None
+
+
 def _person(ctx) -> None:
-    if not ctx.is_person or ctx.settings.tokens is not None:
+    if not _can_set_up_wsl(ctx):
         raise CliError("only the person on this computer can set up WSL connections", exit=USAGE,
                        code="person_required")
 
@@ -85,7 +89,7 @@ def run_disconnect(ctx, args) -> int:
 
 
 def run_connect(ctx, args) -> int:
-    from ...agents import connections, wsl
+    from ...agents import connections, families, wsl
 
     state = ctx.settings.state
     if args.program is None:
@@ -93,7 +97,7 @@ def run_connect(ctx, args) -> int:
         ctx.emit(data, lambda d: "\n".join([*map(_connection_line, d["programs"]), *_wsl_lines(d["families"])]))
         return 0
     inside = wsl.split(args.program)
-    if inside is not None or args.program == "all":
+    if inside is not None:
         _person(ctx)
     if args.program != "all" and args.program not in connections.BY_ID and \
             (inside is None or inside[1] not in wsl.names()):
@@ -108,8 +112,14 @@ def run_connect(ctx, args) -> int:
         result = connections.check(args.program, ctx.env, state)
         ctx.emit(result.to_json(), lambda d: f"{d['program']}: {d['reason']}" + (f" — {d['detail']}" if d["detail"] else ""))
         return 0 if result.ok else ENV
-    results = connections.connect_all(ctx.env, state, dry_run=args.dry_run) if args.program == "all" else \
-        [connections.connect(args.program, ctx.env, dry_run=args.dry_run, replace=args.replace, state_dir=state)]
+    if args.program == "all":
+        include_wsl = _can_set_up_wsl(ctx)
+        if not include_wsl and families.known_wsl(state):
+            ctx.note("Skipped WSL connections. Only the person on this computer can set them up.")
+        results = connections.connect_all(ctx.env, state, dry_run=args.dry_run, include_wsl=include_wsl)
+    else:
+        results = [connections.connect(args.program, ctx.env, dry_run=args.dry_run, replace=args.replace,
+                                       state_dir=state)]
     data = {"results": [r.to_json() for r in results], "dry_run": args.dry_run}
     ctx.emit(data, lambda d: "\n".join(_result_line(r, args.dry_run) for r in d["results"]) or "Nothing to connect.")
     return 0 if all(r.ok for r in results) else ENV

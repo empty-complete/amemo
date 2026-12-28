@@ -148,6 +148,13 @@ def _by_hand(row: Row, env: Mapping[str, str]) -> dict:
 
 # --- WSL ---
 
+def known_wsl(state_dir: Path | None) -> bool:
+    """Есть ли места WSL, помимо самих дистрибутивов, в которые ещё не заглядывали."""
+    log = seen.read(state_dir) if state_dir is not None else {}
+    inside, _ = _distros(state_dir, log, *connections.pressed(state_dir))
+    return bool(inside)
+
+
 def _distros(state_dir: Path | None, log: dict[str, dict], busy: set[str],
              failed: Mapping[str, connections.Result]) -> tuple[list[Place], list[Place]]:
     """Места программ внутри дистрибутивов и дистрибутивы, про которые ещё не известно, что в них. Здесь ничего не

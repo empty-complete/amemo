@@ -157,6 +157,7 @@ app’s first call. Until then only **Connect** in the app’s row adds a comman
 **WSL.** Each distribution has its own settings. Opening Apps reads the names from the Windows registry and leaves
 distributions asleep. **Check**, **Connect** and **Disconnect** can wake a distribution. **Connect all** for Claude
 or ChatGPT also checks distributions you haven’t looked in yet. The general `amemo connect all` uses known places.
+For agents and shared services it skips WSL and connects local programs only.
 
 For example, `amemo connect claude-code@wsl:Debian` asks Claude Code in Debian to add the Windows launcher.
 Restart the program there. Its first call (`amemo mcp --place wsl:Debian`) marks only that place as connected.

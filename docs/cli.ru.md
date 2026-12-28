@@ -45,7 +45,7 @@ amemo identity [adopt UID] [--name ИМЯ]   ваш постоянный id и �
 amemo token create|list|revoke            токены общей службы
 
 # агенты
-amemo connect [ПРОГРАММА|all]             список программ и подключение (all включает найденные места в WSL)
+amemo connect [ПРОГРАММА|all]             список и подключение (у агента и общей службы all пропускает WSL)
 amemo connect ПРОГРАММА@wsl:ИМЯ           подключить claude-code или codex в WSL (--dry-run покажет команду)
 amemo disconnect ПРОГРАММА@wsl:ИМЯ        отключить программу в WSL (--dry-run покажет команду)
 amemo install|uninstall АГЕНТ             подключить или отключить одного агента

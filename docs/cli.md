@@ -45,7 +45,7 @@ amemo identity [adopt UID] [--name NAME]  your permanent id and name
 amemo token create|list|revoke            tokens of a shared service
 
 # agents
-amemo connect [PROGRAM|all]               list or connect programs, including known WSL places with all
+amemo connect [PROGRAM|all]               list or connect programs (all skips WSL for agents and shared services)
 amemo connect PROGRAM@wsl:NAME            connect claude-code or codex in WSL (--dry-run prints the command)
 amemo disconnect PROGRAM@wsl:NAME         disconnect it in WSL (--dry-run prints the command)
 amemo install|uninstall AGENT             connect or disconnect one agent

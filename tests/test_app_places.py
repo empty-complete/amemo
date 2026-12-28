@@ -269,9 +269,27 @@ def test_the_command_line_previews_without_starting_wsl(env, capsys, distros, pr
     assert "codex mcp add amemo -- " in capsys.readouterr().out
     assert cli.main(["disconnect", "codex@wsl:work", "--dry-run"], env=env) == 0
     assert capsys.readouterr().out.strip() == "codex mcp remove amemo"
-    for action in (["connect", "all"], ["connect", "codex@wsl:work"], ["disconnect", "codex@wsl:work"]):
-        assert cli.main(action, env={**env, "AMEMO_AS_MODEL": "helper"}) == 2
     assert cli.main(["connect", "codex@wsl:nowhere"], env=env) == 2
+    assert calls() == []
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_connect_all_skips_only_wsl_for_agents_and_shared_services(env, home, tmp_path, capsys, distros, program,
+                                                                 shared):
+    calls = program("wsl.exe")
+    state = tmp_path / "state"
+    env["AMEMO_STATE"] = str(state)
+    env.update({"AMEMO_TOKENS": str(tmp_path / "tokens.toml")} if shared else {"AMEMO_AS_MODEL": "helper"})
+    assert cli.main(["connect", "all"], env=env) == 0
+    assert "WSL" not in capsys.readouterr().err
+    (home / ".cursor").mkdir()
+    assert wsl._keep("Debian", state, found=("claude-code", "codex"))
+    assert cli.main(["connect", "all"], env=env) == 0
+    output = capsys.readouterr()
+    assert "cursor: connected" in output.out and (home / ".cursor/mcp.json").exists()
+    assert output.err.count("Skipped WSL") == 1
+    for action in ("connect", "disconnect"):
+        assert cli.main([action, "codex@wsl:Debian"], env=env) == 2
     assert calls() == []
 
 
