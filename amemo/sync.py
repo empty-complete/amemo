@@ -3343,7 +3343,6 @@ def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: T
     Whole lost records leave with their files (store, review life-11): resent lists only records whose unit the
     server accepted; failed — the others, each with the code and the sentence of its refusal (a file that could not
     be read here is named by the server's file_missing)."""
-    from . import outgoing
     transport = transport or transport_for(conn, name)
     # сначала получить: ревизии, которые сервер ещё не успел подтвердить после переподключения, — не потеряны
     pull(conn, name, transport)
@@ -3387,78 +3386,130 @@ def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: T
                 failed.append({"ref": ref, "code": "not_sent",
                                "message": "a link of this record was not sent yet: it waits for the next exchange"})
     for atom_id, rev_id in lost_revisions(conn, remote):
-        payload, n, author = conn.execute(
-            "SELECT r.payload, r.n, c.agent FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
-            "WHERE r.id = %s", (rev_id,)).fetchone()
-        # the server's numbers (origin_n when renumbered here): its newest revision, and the one the lost revision
-        # was made from (the newest confirmed revision before it here). The lost text goes out from its own base, so
-        # a server that moved on meanwhile sees a divergence, never a silent overwrite
-        server_max, base = conn.execute(
-            "SELECT max(coalesce(r.origin_n, r.n)), max(coalesce(r.origin_n, r.n)) FILTER (WHERE r.n < %s) "
-            "FROM atom_revision r JOIN sync_known k ON k.ref = r.id AND k.confirmed WHERE r.atom_id = %s",
-            (n, atom_id)).fetchone()
-        if base is None:
-            # у записи нет ни одной ревизии, которую сервер подтвердил: не от чего править — не останавливаться,
-            # а сказать (текст остаётся здесь)
-            skipped.append(f"atm:{atom_id}")
-            continue
-        # ревизия уходит от своего автора: текст модели — моделью (X-Amemo-Agent), а не от человека у CLI; текст
-        # человека — без заголовка (человек на сервере — владелец токена)
-        sender = author if isinstance(author, str) and author.startswith("model:") else agent
-        headers = program_header(conn, remote, transport, sender)
-        # сначала — та же ревизия с её id и номером (сервер не ушёл вперёд: копия и сервер снова совпадают); иначе —
-        # обычной правкой от текущей ревизии сервера (станет его ревизией или расхождением)
-        # the same body every road sends (outgoing.wire through _unit_body): no import or origin fields, and a
-        # revision that may not leave (private record, <private> mark, …) is skipped with its reason
-        probe = {"id": uuid7(), "revisions": [rev_id], "links": []}
-        built, _, problem = _unit_body(conn, remote, probe)
-        if problem is not None:
-            skipped.append(f"atm:{atom_id}")
-            continue
-        record_out = {**built["records"][0], "base": base}
-        # the fields a card never sends: the server takes them from its revision `base` (sync_docs._with_home); those
-        # the lost text did not have are named, so it comes back as it was
-        names = home_there(conn, remote, atom_id, base) if cards.is_card(payload.get("kind"), payload) else []
-        gone = cards.home_gone(names, payload)
-        try:
-            require_card_home(conn, remote, [name for name in names if name not in gone], agent=agent)
-        except SyncError as e:
-            if e.code != "card_home_old":
-                raise
-            failed.append({"ref": f"atm:{atom_id}", "code": e.code, "message": str(e)})
-            continue
-        filled = bool(names) and keeps_home(conn, remote, agent=agent)
-        if filled:
-            record_out["home_removed"] = gone
-            _expect_filled(conn, remote, probe["wire_hashes"], rev_id, atom_id, base, record_out)
-        signed = _sign_lost(conn, remote, transport, rev_id, atom_id, base, record_out)
-        if signed is not None:
-            record_out["signature"] = signed
-        unit = {"id": str(uuid7()), "records": [record_out], "links": []}
-        same = False
-        if server_max is not None and server_max == base and base < n:
-            _keep_wire_hashes(conn, remote, probe["wire_hashes"])
-            answer = _call(transport, "POST", "/api/v1/sync/push", headers=headers, json_body={
-                "format": FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [unit],
-                "features": list(CLIENT_FEATURES)}).json()
-            same = any(u.get("state") == "accepted" for u in answer.get("units") or [])
-        if same:
-            conn.execute("UPDATE sync_known SET confirmed = true WHERE ref = %s", (rev_id,))
+        done, failure = _resend(conn, remote, transport, atom_id, rev_id, agent=agent)
+        if done:
+            sent.append(f"atm:{atom_id}")
+        elif failure is not None:
+            failed.append({"ref": f"atm:{atom_id}", **failure})
         else:
-            body = {"proposals": [{"target": "atom", "record_id": str(atom_id), "base_revision": base,
-                                   "payload": outgoing.wire(payload)[0],      # forward maps the ids to the server's
-                                   **({"home_removed": gone} if filled and gone else {})}],
-                    "reason": f"sent again after the server lost revision {rev_id}",
-                    "resent": True}            # an exchange, not a new text of a program (http_v1._write)
-            forward(conn, remote, "POST", "/api/v1/submit", body, agent=sender, transport=transport)
-            # сервер ушёл вперёд: текст стал его ревизией или расхождением, которое решает человек. Как только сервер
-            # прислал ревизию с тем же телом, местная ревизия с занятым номером не нужна — её снимают, и отложенная
-            # ревизия сервера с этим номером применяется: столкновение заканчивается, текст — на сервере
-            pull(conn, name, transport)
-            _drop_if_held(conn, remote, atom_id, rev_id)
-        sent.append(f"atm:{atom_id}")
+            skipped.append(f"atm:{atom_id}")
     pull(conn, name, transport)
     return {"name": name, "resent": sent, "skipped": skipped, "failed": failed}
+
+
+def _resend(conn, remote: Remote, transport, atom_id, rev_id, *, agent: str,
+            moved: bool = True) -> tuple[bool, dict | None]:
+    """Send one text the server lost, as its own writer's: (did it go, the refusal {code, message}). A text that may
+    not leave, or has no confirmed revision to stand on, stays here without a refusal. Under its own id and number
+    while the server has not moved on; else as an edit, which people there decide about (moved=False — not at all)."""
+    from . import outgoing
+    payload, n, author = conn.execute(
+        "SELECT r.payload, r.n, c.agent FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
+        "WHERE r.id = %s", (rev_id,)).fetchone()
+    # the server's numbers (origin_n when renumbered here): its newest revision, and the one the lost revision
+    # was made from (the newest confirmed revision before it here). The lost text goes out from its own base, so
+    # a server that moved on meanwhile sees a divergence, never a silent overwrite
+    server_max, base = conn.execute(
+        "SELECT max(coalesce(r.origin_n, r.n)), max(coalesce(r.origin_n, r.n)) FILTER (WHERE r.n < %s) "
+        "FROM atom_revision r JOIN sync_known k ON k.ref = r.id AND k.confirmed WHERE r.atom_id = %s",
+        (n, atom_id)).fetchone()
+    if base is None:
+        # у записи нет ни одной ревизии, которую сервер подтвердил: не от чего править — не останавливаться,
+        # а сказать (текст остаётся здесь)
+        return False, None
+    # ревизия уходит от своего автора: текст модели — моделью (X-Amemo-Agent), а не от человека у CLI; текст
+    # человека — без заголовка (человек на сервере — владелец токена)
+    sender = author if isinstance(author, str) and author.startswith("model:") else agent
+    headers = program_header(conn, remote, transport, sender)
+    # сначала — та же ревизия с её id и номером (сервер не ушёл вперёд: копия и сервер снова совпадают); иначе —
+    # обычной правкой от текущей ревизии сервера (станет его ревизией или расхождением)
+    # the same body every road sends (outgoing.wire through _unit_body): no import or origin fields, and a
+    # revision that may not leave (private record, <private> mark, …) is skipped with its reason
+    probe = {"id": uuid7(), "revisions": [rev_id], "links": []}
+    built, _, problem = _unit_body(conn, remote, probe)
+    if problem is not None:
+        return False, None
+    record_out = {**built["records"][0], "base": base}
+    # the fields a card never sends: the server takes them from its revision `base` (sync_docs._with_home); those
+    # the lost text did not have are named, so it comes back as it was
+    names = home_there(conn, remote, atom_id, base) if cards.is_card(payload.get("kind"), payload) else []
+    gone = cards.home_gone(names, payload)
+    try:
+        require_card_home(conn, remote, [name for name in names if name not in gone], agent=agent)
+    except SyncError as e:
+        if e.code != "card_home_old":
+            raise
+        return False, {"code": e.code, "message": str(e)}
+    filled = bool(names) and keeps_home(conn, remote, agent=agent)
+    if filled:
+        record_out["home_removed"] = gone
+        _expect_filled(conn, remote, probe["wire_hashes"], rev_id, atom_id, base, record_out)
+    signed = _sign_lost(conn, remote, transport, rev_id, atom_id, base, record_out)
+    if signed is not None:
+        record_out["signature"] = signed
+    unit = {"id": str(uuid7()), "records": [record_out], "links": []}
+    if server_max is not None and server_max == base and base < n:
+        _keep_wire_hashes(conn, remote, probe["wire_hashes"])
+        answer = _call(transport, "POST", "/api/v1/sync/push", headers=headers, json_body={
+            "format": FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [unit],
+            "features": list(CLIENT_FEATURES)}).json()
+        if any(u.get("state") == "accepted" for u in answer.get("units") or []):
+            conn.execute("UPDATE sync_known SET confirmed = true WHERE ref = %s", (rev_id,))
+            return True, None
+    if not moved:
+        return False, None
+    body = {"proposals": [{"target": "atom", "record_id": str(atom_id), "base_revision": base,
+                           "payload": outgoing.wire(payload)[0],              # forward maps the ids to the server's
+                           **({"home_removed": gone} if filled and gone else {})}],
+            "reason": f"sent again after the server lost revision {rev_id}",
+            "resent": True}                    # an exchange, not a new text of a program (http_v1._write)
+    forward(conn, remote, "POST", "/api/v1/submit", body, agent=sender, transport=transport)
+    # сервер ушёл вперёд: текст стал его ревизией или расхождением, которое решает человек. Как только сервер
+    # прислал ревизию с тем же телом, местная ревизия с занятым номером не нужна — её снимают, и отложенная
+    # ревизия сервера с этим номером применяется: столкновение заканчивается, текст — на сервере
+    pull(conn, remote.name, transport)
+    _drop_if_held(conn, remote, atom_id, rev_id)
+    return True, None
+
+
+def _lost_under(conn: psycopg.Connection, record, n: int, *, agent: str) -> list[uuid.UUID]:
+    """The texts of a record the server lost, from the newest one it has up to revision n here, the oldest first.
+    Nothing when agent wrote all of them: an edit over them holds only the words of its writer."""
+    if not _server_n(conn, record, n)[1]:
+        return []
+    rows = conn.execute(
+        "SELECT r.id, c.agent FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
+        "WHERE r.atom_id = %(a)s AND r.n <= %(n)s AND r.review_state <> 'declined' AND r.n > coalesce((SELECT "
+        "max(b.n) FROM atom_revision b JOIN sync_known k ON k.ref = b.id AND k.confirmed WHERE b.atom_id = %(a)s "
+        "AND b.n < %(n)s), 0) ORDER BY r.n", {"a": record, "n": n}).fetchall()
+    return [rev for rev, _ in rows] if any(writer != agent for _, writer in rows) else []
+
+
+def lost_first(conn: psycopg.Connection, remote: Remote, proposals: list, *, agent: str) -> bool:
+    """Before an edit of a person that stands on texts the server lost (restored from an older backup). When others —
+    a program, another member — wrote some of them, they go first, each as its own writer's (_resend), and the edit
+    then says only what the person wrote. False — one of them did not go by itself: the edit leaves with those words
+    too, and the person cannot sign it as its author."""
+    from . import rights
+    transport, whole = None, True
+    try:
+        for p in proposals:
+            record = _safe_uuid(str(p.get("record_id")).split(":")[-1]) if isinstance(p, dict) else None
+            for n in (p.get("base_revision"), p.get("restore_revision")) if record is not None else ():
+                if type(n) is not int or not _lost_under(conn, record, n, agent=agent):
+                    continue
+                with rights.exchanging(conn):
+                    if transport is None:      # what the server has not confirmed yet is not lost
+                        transport = transport_for(conn, remote.name)
+                        pull(conn, remote.name, transport)
+                    whole = all(_resend(conn, remote, transport, record, rev, agent=agent, moved=False)[0]
+                                for rev in _lost_under(conn, record, n, agent=agent)) and whole
+    except SyncError as e:
+        if e.state != "offline":
+            return False
+        raise SyncError(f"no connection to the team server: {e} — changing a record of a team crystal needs a "
+                        "connection", state="offline", code="needs_connection", status=409) from None
+    return whole
 
 
 def _expect_filled(conn, remote: Remote, hashes: dict, rev_id, atom_id, base: int, record_out: dict) -> None:

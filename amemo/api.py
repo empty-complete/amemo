@@ -4228,11 +4228,14 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
             proposals = [{k: v for k, v in p.items()
                           if not (k == "room_version" or k == "room") or (alone_ok and "room_version" in p)}
                          if isinstance(p, dict) else p for p in proposals]
+            # words of others that the server lost go first, as theirs: the person signs only what they wrote themselves
+            alone = shared_text or not agent.startswith("person:") or \
+                sync.lost_first(conn, remote, proposals, agent=agent)
             proposals = sync.card_edits(conn, remote, proposals, agent=agent)
             body = {"proposals": sync.server_numbers(conn, proposals), "links": links or [], "reason": reason,
                     **({"client_key": client_key} if client_key else {})}
             sign_as = None if shared_text else \
-                "author" if typed else "agent" if agent.startswith("model:") else "sender"
+                "author" if typed and alone else "agent" if agent.startswith("model:") else "sender"
             result = sync.forward(conn, remote, "POST", "/api/v1/submit", body, agent=agent, sign_as=sign_as)
             # sent from here, also a shared text (not signed): the copy that comes back is still this person's
             if isinstance(result, dict) and result.get("changeset_id"):
