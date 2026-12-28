@@ -95,11 +95,16 @@ test("П2.9: every literature key is in both languages", () => {
 });
 
 test("П2.9: a button label is at most two words", () => {
+  // Critics 16: say explicitly where the file will be removed.
+  const allowed = new Map([
+    ["docs_cloud.do.take_back", ["Убрать из облака", "Remove from the cloud"]],
+    ["docs_cloud.do.remove", ["Удалить у себя"]],
+  ]);
   const long = texts
     .filter((t) => isButton(t.key))
     .flatMap((t) =>
       all(t)
-        .filter((s) => words(s) > 2)
+        .filter((s) => words(s) > 2 && !allowed.get(t.key)?.includes(s))
         .map((s) => `${t.file} ${t.key}: ${s}`),
     );
   expect(long).toEqual([]);
