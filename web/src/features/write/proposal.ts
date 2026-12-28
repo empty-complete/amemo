@@ -70,6 +70,15 @@ export interface Untied {
   id: string;
   ref: string;
 }
+/** A record begun from a field of this text and not written yet (asked.ts). */
+export interface Asked {
+  /** The key of its own text. */
+  key: string;
+  /** The name typed in the field. */
+  label: string;
+  /** The field it goes into: `values.<key of the form>` or `links.<rel>`. */
+  at: string;
+}
 /** A value of the thing typed on its page: it becomes a parameter, a record of its own about the thing. */
 export interface TypedFact {
   property: string;
@@ -126,6 +135,11 @@ export interface Draft {
   beside?: string;
   /** A new record: the text its kind has put in, to the letter (drafts.withStart); not sent. */
   start?: string;
+  /** The records begun from the fields of this text: each goes into its field once it is written; not sent. */
+  asked?: Asked[];
+  /** A new record begun from a field of another text: the kinds that field takes, none: any, and the crystal of that
+   * text; not sent. */
+  wanted?: { kinds: string[]; crystal?: string };
   /** A stored record: who types, over what, and what became of the text. Absent in drafts of 0.1.0a19; not sent. */
   session?: Session;
   /** The text lies aside under a key of its own (session.setAside), why and since when. */

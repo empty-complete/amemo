@@ -12,6 +12,8 @@ export const NEW = `${PREFIX}new:`;
 export const ASIDE = "amemo.aside:";
 /** What was chosen in a joining that is not saved (versions/kept.ts). */
 export const JOINING = "amemo.joining:";
+/** The address of a record begun from a field of another text, until that one takes it (asked.ts). */
+export const MADE = "amemo.made:";
 
 export const draftKey = (mode: "new" | "edit", id: string | null) => `${PREFIX}${mode}:${id ?? "none"}`;
 /** The record of a text typed over it, or put aside from it. */
@@ -63,7 +65,7 @@ const emit = () => {
 export const onTexts = (fn: () => void) => {
   const elsewhere = (e: StorageEvent) => {
     const { key } = e;
-    if (key === null || [PREFIX, ASIDE, JOINING].some((of) => key.startsWith(of))) fn();
+    if (key === null || [PREFIX, ASIDE, JOINING, MADE].some((of) => key.startsWith(of))) fn();
   };
   subs.add(fn);
   window.addEventListener("storage", elsewhere);

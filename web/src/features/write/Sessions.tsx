@@ -1,11 +1,12 @@
 // The typed texts of this browser beyond their pages (land.ts). A closed window left some: they are ended here, or wait
 // for the person where others would see them. What nobody answered goes again by itself. Nothing is drawn.
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { auth, useAuthNeeded } from "../../api/auth";
 import { q } from "../../api/queries";
 import { i18n } from "../../app/i18n";
+import { inApp } from "../../app/shell/WindowControls";
 import { onTabs } from "../../app/tabs/ownDraft";
 import { tabs } from "../../app/tabs/store";
 import { tellTroubled } from "../../app/tabs/troubled";
@@ -14,6 +15,7 @@ import { recordPath } from "../record/ref";
 import { linkState, writeGate } from "../team/state";
 import { nameOf } from "../team-work/deviation";
 import { landWaitingWith, readRecord } from "./afterOwnSaves";
+import { sweepMade } from "./asked";
 import {
   ASIDE,
   authorOf,
@@ -30,13 +32,14 @@ import {
 } from "./drafts";
 import { alone, HAND, livingHands } from "./hands";
 import { endText, landText, leadTo, nextTry, onScreen, openWith, tellHeld, tryAgain } from "./land";
+import { openText } from "./openText";
 import { abandoned, rouse } from "./rest";
 import { keptWords, type Session, settle } from "./session";
 import { notice, usePending, wayOf } from "./submitQueue";
 
 /** How often texts of windows that are gone are looked for. */
 const SWEEP_MS = 120_000;
-/** How long a text the person took back is kept. */
+/** How long a text the person took back is kept, and the address of a record nobody took. */
 const ASIDE_MS = 7 * 24 * 3600_000;
 /** The texts of 0.1.0a19 were looked for. */
 const FOUND = "amemo.session.found";
@@ -103,6 +106,7 @@ function firstStart(): boolean {
 export default function Sessions() {
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const router = useRouter();
   const session = useQuery(q.session());
   const crystals = useQuery(q.crystals());
   const signin = useAuthNeeded();
@@ -124,10 +128,12 @@ export default function Sessions() {
   useEffect(
     () =>
       openWith((ref) => {
+        // begun from a field of another text, it opens beside: that text may stand on this very tab
+        if (inApp && ref.startsWith(NEW) && loadDraft(ref)?.wanted && openText(router, ref)) return;
         const place = ref.startsWith(NEW) ? goOn({ key: ref }) : null;
         void navigate(place && "search" in place ? { to: "/new", search: place.search } : recordPath(ref));
       }),
-    [navigate],
+    [navigate, router],
   );
   // its tab is closed, or shows another page
   useEffect(
@@ -183,6 +189,7 @@ export default function Sessions() {
     const sweep = () =>
       alone(async () => {
         sweepAside();
+        sweepMade(ASIDE_MS);
         const saved = await leftovers(qc, by);
         const [one] = saved;
         if (!one) return;

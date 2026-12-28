@@ -1,0 +1,36 @@
+// Opens the text of a new record beside the one it was begun from, or its record once it is written: the tab that
+// shows it, or a new one.
+import type { AnyRouter } from "@tanstack/react-router";
+import { inApp } from "../../app/shell/WindowControls";
+import { textAt } from "../../app/tabs/ownDraft";
+import { pageOf, tabs } from "../../app/tabs/store";
+import { goOn } from "../drafts/waiting";
+import { beside, toMain } from "../find/go";
+import { recordPath } from "../record/ref";
+import { nameOf } from "../team-work/deviation";
+import { laidDown } from "./asked";
+import { loadDraft } from "./drafts";
+
+/** false: there is neither. */
+export function openText(router: AnyRouter, key: string): boolean {
+  const draft = loadDraft(key);
+  const made = laidDown(key)?.ref ?? draft?.session?.made;
+  if (made) {
+    beside(router, recordPath(made), { go: true });
+    return true;
+  }
+  if (!draft) return false;
+  const place = goOn({ key });
+  if (!("search" in place)) return false;
+  // its address may have changed since: with another kind it has another form
+  const there = inApp && tabs.get().tabs.find((tab) => textAt(pageOf(tab)) === key);
+  if (there) {
+    tabs.show(there.id);
+    toMain();
+    return true;
+  }
+  const crystal = place.search.crystal ?? draft.wanted?.crystal;
+  const page = { to: "/new", search: { ...place.search, crystal } };
+  beside(router, page, { go: true, name: nameOf(draft), mark: "note" });
+  return true;
+}

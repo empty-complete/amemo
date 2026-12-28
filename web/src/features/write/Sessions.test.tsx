@@ -7,8 +7,9 @@ import views from "../../mocks/fixtures/records-b.json";
 import templates from "../../mocks/fixtures/templates.json";
 import { connectTeam, TEAM, TEAM_NAME } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
-import { ID, N1, typedService, watchWords } from "../../test/typedService";
-import { draftKey, holdKey, loadDraft, saveDraft } from "./drafts";
+import { ID, N1, typedService, VALUE, watchWords } from "../../test/typedService";
+import { laidDown, layDown } from "./asked";
+import { draftKey, holdKey, keysOf, loadDraft, MADE, ownDraftKey, saveDraft, saveText } from "./drafts";
 import { type Draft, emptyDraft, fromPayload, type Template } from "./proposal";
 import Sessions from "./Sessions";
 import { asideOf, type Session, type SessionState, touch } from "./session";
@@ -74,6 +75,36 @@ test("a window closed over the starting text of a kind alone leaves no record", 
   await start();
   await waitFor(() => expect([bare, begun].map(loadDraft)).toEqual([null, null]));
   expect(seen.sent.map((x) => x.payload.label)).toEqual([{ ru: "Трос М-2" }]);
+});
+
+const waits = (key: string) => ({ key, label: "Мачта 2", at: "values.about" });
+const made = { ref: VALUE, label: "Мачта 2", by: "" };
+
+test("a window closed over a text and a record begun from it: both are written, and tied", async () => {
+  const seen = typedService();
+  const mast = ownDraftKey("a1");
+  const session = { ...touch(undefined, of), hand: "gone", at: 1 };
+  saveDraft(mast, { ...emptyDraft(), label: "Мачта 2", wanted: { kinds: [] }, session });
+  lay("typing");
+  saveDraft(KEY, { ...(loadDraft(KEY) as Draft), asked: [waits(mast)] });
+  await start();
+  await waitFor(() => expect(loadDraft(KEY)).toBeNull());
+  expect(seen.sent.map((x) => x.payload.label)).toEqual([{ ru: "Мачта 2" }, { ru: TYPED }]);
+  expect(seen.sent[1]?.payload.about).toEqual([...views[N1].payload.about, VALUE]);
+  expect(keysOf(MADE)).toEqual([]);
+});
+
+test("the address of a record goes once no text waits for it, or after 7 days", async () => {
+  typedService();
+  const [asked, old, free] = [ownDraftKey("a1"), ownDraftKey("b2"), ownDraftKey("c3")];
+  layDown(asked, made);
+  saveText(`${MADE}b2`, JSON.stringify({ ...made, at: 1 }));
+  layDown(free, made);
+  saveDraft(KEY, { ...typed, asked: [asked, old].map(waits), session: touch(undefined, of) });
+  await start();
+  await waitFor(() => expect(laidDown(free)).toBeNull());
+  expect(laidDown(old)).toBeNull();
+  expect(laidDown(asked)).toMatchObject(made);
 });
 
 test.each<[SessionState, string, number]>([
