@@ -43,7 +43,7 @@ export function pieces(events: ChangeEvent[], filtered: ChangeEvent[]): Piece[] 
     // A revert affects the entire changeset, even when the time range or a filter hid a part.
     row.canTake =
       row.items.length > 1 &&
-      row.items.every((e) => e.whole_batch && (e.revision === 1) === (row.top.revision === 1)) &&
+      row.items.every((e) => e.whole_batch) &&
       events.filter((e) => e.changeset === id && e.type === "revision").length === row.items.length;
   }
   return out;
@@ -92,10 +92,12 @@ function Line({ row, name, live, visit }: { row: Piece; name: string; live: bool
   const open = visit.open.has(id);
   const all = visit.more.has(id);
   const many = items.length > 1;
-  const newly = items.every((e) => e.revision === 1);
+  const added = items.filter((e) => e.revision === 1).length;
+  const newly = added === items.length;
+  const label = newly ? "news.created" : added ? "news.mixed" : "news.edits";
   const heading = many ? (
     <button className="news-line" type="button" aria-expanded={open} onClick={() => visit.toggle(id)}>
-      {t(newly ? "news.created" : "news.edits")} <span>{items.length}</span> <Icon name="down" size={14} />
+      {t(label)} <span>{items.length}</span> <Icon name="down" size={14} />
     </button>
   ) : (
     <RecordLink event={top} />
@@ -121,6 +123,7 @@ function Line({ row, name, live, visit }: { row: Piece; name: string; live: bool
       open={live && row.canTake}
       n={items.length}
       remove={newly ? "records" : undefined}
+      mixed={newly ? 0 : added}
       take={take}
       undo={undo}
     >

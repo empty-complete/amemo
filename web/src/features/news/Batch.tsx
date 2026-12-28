@@ -20,6 +20,7 @@ export function Batch({
   heading,
   n,
   remove,
+  mixed,
   open,
   take,
   undo,
@@ -31,6 +32,7 @@ export function Batch({
   heading: ReactNode;
   n: number;
   remove?: "links" | "records";
+  mixed?: number;
   open: boolean;
   take: (signal: AbortSignal) => Promise<Restored>;
   undo: (id: string, signal: AbortSignal) => Promise<Restored>;
@@ -48,7 +50,9 @@ export function Batch({
       ? t("news.links", { count })
       : remove
         ? t("news.removeAsk", { records: t("news.records", { count }) })
-        : t("news.backAsk", { n: count });
+        : mixed
+          ? t("news.mixedAsk", { records: t("news.records", { count: mixed }), n: count - mixed })
+          : t("news.backAsk", { n: count });
   const start = (yes: boolean) =>
     void run("ask", async () => setAsk(yes ? { take, n, taken } : undefined));
   const perform = () =>

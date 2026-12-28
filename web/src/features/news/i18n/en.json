@@ -201,6 +201,8 @@
     "page": "p. {{n}}",
     "pages": "Page {{n}} of {{total}}",
     "created": "New records",
+    "mixed": "New records and edits",
+    "mixedAsk": "Remove {{records}} and undo {{n}}?",
     "edits": "Edits",
     "mergeOne": "merged",
     "acceptedEdit": "edit accepted",

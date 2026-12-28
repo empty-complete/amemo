@@ -1,6 +1,8 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
 import { i18n } from "../../app/i18n";
+import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { HOLD } from "../news/guard";
 import { ChangesPage, pieces, what } from "./ChangesPage";
@@ -37,13 +39,13 @@ test("only changes that put a record away or bring it back are visible", () => {
   expect(visibleEvent({ ...base, type: "review", review_state: "none" })).toBe(false);
 });
 
-test("a partial or mixed batch never offers to revert records the person did not see", () => {
+test("a whole mixed batch asks once about the new records and the edits", async () => {
   const make = (id: string, revision = 1): ChangeEvent => ({
     at: "2026-03-16T13:00:00Z",
     type: "revision",
     id,
     revision,
-    changeset: "batch",
+    changeset: "0193b7c2-5e1a-7d40-9f2e-0000000000c5",
     agent: "model:extractor",
     whole_batch: true,
   });
@@ -51,7 +53,16 @@ test("a partial or mixed batch never offers to revert records the person did not
   expect(pieces(rows, rows)[0]?.canTake).toBe(true);
   expect(pieces(rows, rows.slice(1))[0]?.canTake).toBe(false);
   const mixed = [...rows, make("d", 2)];
-  expect(pieces(mixed, mixed)[0]?.canTake).toBe(false);
+  expect(pieces(mixed, mixed)[0]?.canTake).toBe(true);
+  server.use(
+    http.get("/api/v1/changes", () =>
+      HttpResponse.json({ ref: null, since: null, until: null, events: mixed }),
+    ),
+  );
+  await renderWithApp(<ChangesPage who="model" since="ever" />, "/changes");
+  expect(await screen.findByRole("button", { name: "Новые записи и правки 4" })).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Вернуть всё" }));
+  expect(screen.getByText("Убрать 3 записи и вернуть 1?")).toBeVisible();
 });
 
 test("remove all asks in place and the new action ignores the second press", async () => {
