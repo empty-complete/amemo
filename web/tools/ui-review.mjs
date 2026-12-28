@@ -350,7 +350,8 @@ const squeezed = (page) =>
     for (let node = texts.nextNode(); node; node = texts.nextNode()) {
       const words = node.data.trim();
       const el = node.parentElement;
-      if (words.length < 12 || !el?.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      if (words.length < 12 || !el?.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+        continue;
       if (getComputedStyle(el).writingMode !== "horizontal-tb") continue;
       const range = document.createRange();
       range.selectNodeContents(node);

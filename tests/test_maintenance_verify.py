@@ -432,7 +432,7 @@ def test_an_open_source_changed_item_holds_the_other_items_of_the_record(kb, sto
 def test_what_the_old_rules_left_is_tidied_once_and_without_a_model(kb, store, docs, monkeypatch):
     """Старое сомнение и вопрос о файле, где цитаты на месте, закрыты; запись, о которой никого не спрашивают, — снова
     черновик. Опровергнутое, ушедшая цитата и статус, поставленный рукой человека, остаются."""
-    monkeypatch.setattr(tidy, "PORTION", 1)
+    monkeypatch.setattr(old_queue, "PORTION", 1)
     doubt, refuted, mine, standing = (send(kb, store, docs, n) for n in range(4))
     changed, gone = changed_note(kb, store, docs)
     old = person_item(kb, doubt, "semantic_doubt", outcome="uncertain")

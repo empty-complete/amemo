@@ -311,6 +311,8 @@ test("right click and Shift+F10 open the draft menu without submitting it", asyn
   const opener = within(row).getByRole("button", { name: /^Проверить крепление/ });
   await user.pointer({ target: opener, keys: "[MouseRight]" });
   expect(await screen.findByRole("menuitem", { name: "Удалить" })).toBeVisible();
+  // the menu takes the focus a frame later
+  await waitFor(() => expect(screen.getByRole("menu").contains(document.activeElement)).toBe(true));
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
   opener.focus();
