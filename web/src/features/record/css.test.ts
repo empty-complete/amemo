@@ -5,6 +5,11 @@ import { resolve } from "node:path";
 
 const src = (f: string) => readFileSync(resolve(process.cwd(), "src/features", f), "utf8");
 
+test("«Источники» новой записи и «Все поля» сохранённой отступают от последней строки", () => {
+  const css = src("write/write.css");
+  expect(css).toMatch(/\.rec \.bodyedit \+ :is\(\.widget, \.facts__all\)[^{]*\{\s*margin-top: var\(--s-lg\)/);
+});
+
 test("страница с текстом записи сама берёт его стили", () => {
   for (const f of [
     "record/RecordPage.tsx",

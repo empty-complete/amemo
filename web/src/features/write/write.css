@@ -336,6 +336,11 @@ textarea.fld {
 .rec .bodyedit {
   margin-top: calc(1.25rem + var(--turn-lead, 0px));
 }
+/* The next group keeps the gap when there are no filled rows with a margin of their own. */
+.rec .bodyedit + :is(.widget, .facts__all),
+.rec .bodyedit + .facts:empty + .facts__all {
+  margin-top: var(--s-lg);
+}
 .rec .rec__value ~ .bodyedit {
   margin-top: calc(0.5rem + var(--turn-lead, 0px));
 }
