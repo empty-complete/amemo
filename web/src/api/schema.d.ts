@@ -4157,6 +4157,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Запустить»: a block «html run» of a record, up to 200 KiB. src is the address of its frame, this service under the other name of this computer: good once, for a minute. Only the person in the session of the local app, from the page this service gave at its own address */
+        post: operations["runPage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/desktop/word": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The word with which the page calls the commands of the Windows app. Only the person in the session of the local app */
+        get: operations["getDesktopWord"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/review/queue": {
         parameters: {
             query?: never;
@@ -10689,6 +10723,8 @@ export interface components {
             owner?: boolean;
             /** @description the person of the local service (no tokens): a migration may read a folder on this machine by path */
             local?: boolean;
+            /** @description The port at which this service opens a page with scripts (POST /run) for its own interface; null — nowhere: a team server, a shared service */
+            run_port?: number | null;
             person?: components["schemas"]["PersonRef"] | null;
             /** @description Team server: the role of the signed-in member; null elsewhere */
             role?: components["schemas"]["TeamRole"] | null;
@@ -23423,6 +23459,60 @@ export interface operations {
                 };
                 content: {
                     "image/*": string;
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    runPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    html: string;
+                    /** @enum {string} */
+                    theme: "light" | "dark";
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        src: string;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getDesktopWord: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        word: string;
+                    };
                 };
             };
             default: components["responses"]["Problem"];

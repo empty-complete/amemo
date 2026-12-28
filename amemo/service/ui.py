@@ -18,7 +18,9 @@
 - путь с «..», «.», «%», «\\» или NUL в сегменте (в том числе закодированный обход — Starlette сопоставляет уже
   раскодированный путь) и путь через символическую ссылку — 404: отдаётся только обычный файл внутри папки сборки,
   по ссылкам служба не ходит, даже по ведущим внутрь;
-- у каждого ответа — X-Content-Type-Options: nosniff и CSP приложения: скрипты и запросы — только свои.
+- у каждого ответа — X-Content-Type-Options: nosniff и CSP приложения: скрипты и запросы — только свои. Рамка
+  (frame-src) — только страница со скриптами из записи (http_run) на двух своих адресах, и только там, где служба её
+  отдаёт (run_port).
 / ведёт на /ui/, если интерфейс установлен; /ui — на /ui/ (относительные пути сборки).
 """
 from __future__ import annotations
@@ -46,12 +48,35 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
        "font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; "
        "form-action 'self'")
 HEADERS = {"X-Content-Type-Options": "nosniff", "Content-Security-Policy": CSP}
+RUN = "/run/"
 IMMUTABLE = "public, max-age=31536000, immutable"
 _BAD = ("..", ".", "")
 
 
 def _missing(detail: str) -> problems.Problem:
     return problems.Problem(404, "not_found", detail)
+
+
+def run_port(request: Request) -> int | None:
+    """Порт, на котором эта служба открывает страницу со скриптами из записи (http_run), или None: сервер команды,
+    общая служба и служба не на 127.0.0.1 её не открывают."""
+    state = request.app.state
+    if state.team or state.tokens is not None or state.settings.host != "127.0.0.1":
+        return None
+    return state.settings.port
+
+
+def addresses(port: int) -> tuple[str, str]:
+    """Два своих адреса службы этого компьютера: у них разные cookie и разные страницы."""
+    return f"http://127.0.0.1:{port}", f"http://localhost:{port}"
+
+
+def headers(request: Request) -> dict[str, str]:
+    port = run_port(request)
+    if port is None:
+        return HEADERS
+    frames = " ".join(own + RUN for own in addresses(port))
+    return {**HEADERS, "Content-Security-Policy": f"{CSP}; frame-src {frames}"}
 
 
 def static_root() -> Path:
@@ -117,7 +142,7 @@ def built(root: Path, parts: list[str]) -> bool:
 def _index(request: Request, root: Path) -> Response:
     session.grant(request)          # cookie человека — только своей странице (Sec-Fetch-Site: same-origin)
     return FileResponse(root / INDEX, media_type="text/html; charset=utf-8",
-                        headers={**HEADERS, "Cache-Control": "no-cache"})
+                        headers={**headers(request), "Cache-Control": "no-cache"})
 
 
 def root_of(request: Request) -> Path:
@@ -153,7 +178,7 @@ def ui_file(request: Request) -> Response:
             raise _missing("no such interface file: the build was updated — reload the page")
         return _index(request, root)
     cache = IMMUTABLE if built(root, parts) else "no-cache"
-    return FileResponse(path, headers={**HEADERS, "Cache-Control": cache})
+    return FileResponse(path, headers={**headers(request), "Cache-Control": cache})
 
 
 def ui_root(request: Request) -> Response:

@@ -1417,6 +1417,7 @@
       "payload_too_large": "Too much data.",
       "person_in_chain": "The records refer to a person. Send their card.",
       "no_stream": "The connection broke. Open the record again.",
+      "port_taken": "Another program holds the port.",
       "person_required": "This is done in amemo on your own computer.",
       "private_mark": "The text has a private part.",
       "publish_instead": "Records go into a cloud crystal by publishing.",
@@ -2610,6 +2611,8 @@
     "picture_from": "Picture: {{address}}",
     "picture_show": "Show",
     "picture_failed": "The picture did not open",
+    "run": "Run",
+    "stop": "Stop",
     "callout": {
       "note": "Note",
       "info": "Info",
