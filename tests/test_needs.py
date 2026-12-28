@@ -426,7 +426,12 @@ def test_the_offer_to_tidy_counts_the_same_walls_as_the_pass_and_can_be_refused_
     runs.set_flags(kb, tidies=True)
     assert page(own())["items"] == []
     runs.set_flags(kb, tidies=False)
+    write(kb, body("A short note"), agent=PERSON)
+    assert needs._tidy(own())[0].n == 2
     needs.seen(own(), row["key"])
+    assert kb.execute("SELECT seen_at FROM need_mark WHERE person = %s AND key = 'tidy:old'",
+                      (own().person,)).fetchone()[0] is not None
+    needs.warm_tidy(own())
     assert page(own())["items"] == [] and len(tidy.waiting(kb)) == 2
 
 
@@ -451,7 +456,7 @@ def test_tidy_counts_only_in_the_background_and_reuses_zero_until_the_stamp_chan
     needs.warm_tidy(own())
     assert needs._tidy(own())[0].n == 1
     records.set_status(kb, "atom", record, "deprecated", agent=PERSON)
-    assert not needs._tidy(own()) and len(calls) == 2
+    assert needs._tidy(own())[0].n == 1 and len(calls) == 2
     needs.warm_tidy(own())
     assert needs._tidy(own())[0].n == 2
     rights.choose(kb, PERSON, "catalyst", seen=rights.version(kb, PERSON), sort="own", mode="read")
@@ -459,6 +464,11 @@ def test_tidy_counts_only_in_the_background_and_reuses_zero_until_the_stamp_chan
     needs.warm_tidy(own())
     needs.warm_tidy(own())
     assert needs._tidy(own())[0].n == 3 and len(calls) == 4
+    runs.set_flags(kb, paused=True)
+    needs.seen(own(), "tidy:old")                     # still offered in another window
+    runs.set_flags(kb, paused=False)
+    needs.warm_tidy(own())
+    assert not needs._tidy(own()) and len(calls) == 4
 
 
 def standing(kb, ids) -> list[tuple]:

@@ -700,16 +700,16 @@ class _WallCount:
 _wall_counts: dict[tuple, _WallCount] = {}
 
 
-def _wall_stamp(call: Call) -> tuple | None:
-    """One indexed lookup each for the newest revision and status (UUIDv7), and the version of the rights."""
+def _wall_stamp(call: Call, *, recount: bool) -> tuple | None:
+    """Only the background count needs the latest revision and status. A read checks rights and switches."""
     if call.server or not call.agent.startswith("person:"):
         return None
     from .maintenance import runner
     managed = bool(os.environ.get(runner.ENV["linker"], "").strip())
+    latest = (", (SELECT id FROM atom_revision ORDER BY id DESC LIMIT 1), "
+              "(SELECT id FROM status_log ORDER BY id DESC LIMIT 1)") if recount else ""
     return call.conn.execute(
-        "SELECT (SELECT id FROM atom_revision ORDER BY id DESC LIMIT 1), "
-        "(SELECT id FROM status_log ORDER BY id DESC LIMIT 1), "
-        "(SELECT epoch + right_edits FROM catalyst_policy_epoch WHERE owner = %s) "
+        f"SELECT (SELECT epoch + right_edits FROM catalyst_policy_epoch WHERE owner = %s){latest} "
         "FROM maintenance_state WHERE id = 1 AND enabled AND NOT paused AND run_when <> 'button' "
         "AND (linker IS NOT NULL OR %s) AND NOT tidies AND NOT EXISTS (SELECT 1 FROM need_mark "
         "WHERE person = %s AND key = 'tidy:old' AND seen_at IS NOT NULL)",
@@ -717,9 +717,9 @@ def _wall_stamp(call: Call) -> tuple | None:
 
 
 def warm_tidy(call: Call) -> None:
-    """Only the service's background loop counts. A changed stamp hides the old number until the next pass."""
+    """Keep the last count until the background loop has its replacement, unless rights have changed."""
     from .maintenance import tidy
-    stamp = _wall_stamp(call)
+    stamp = _wall_stamp(call, recount=True)
     key = call.owner, call.person, call.agent
     previous = _wall_counts.get(key)
     if stamp is None or (previous and previous.stamp == stamp):
@@ -735,7 +735,7 @@ def warm_tidy(call: Call) -> None:
 def _tidy(call: Call) -> list[Row]:
     """One offer, only on the owner's machine, while the switch is off."""
     saved = _wall_counts.get((call.owner, call.person, call.agent))
-    if not saved or not saved.n or saved.stamp != _wall_stamp(call):
+    if not saved or not saved.n or saved.stamp[:1] != _wall_stamp(call, recount=False):
         return []
     # The talk can be narrower than the background work. Never give it a count of the hidden records.
     visible = visibility.current()
@@ -1642,7 +1642,9 @@ def not_later(call: Call, key: str) -> None:
 
 def seen(call: Call, key: str) -> None:
     """Opened: news about one's own question or edit is read by that."""
-    marks = _members(call, key)
+    # The person can refuse an offer that has disappeared since the last background count.
+    own_offer = key == "tidy:old" and not call.server and call.agent.startswith("person:")
+    marks = [key] if own_offer else _members(call, key)
     if not CASES[_kind(key)].seen:
         raise NeedError("this question is answered, not read", code="bad_request", status=400)
     with call.conn.transaction():
