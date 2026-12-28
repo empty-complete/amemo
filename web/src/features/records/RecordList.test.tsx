@@ -439,6 +439,59 @@ test("while the service applies a filter the previous list and menu stay in plac
   expect(screen.queryByText(b.label, { selector: ".rowgrid__title" })).toBeNull();
 });
 
+test("Find keeps the focused subject and its matches while the new counts load", async () => {
+  const user = userEvent.setup();
+  const id = newId("atm");
+  const other = newId("atm");
+  const started = vi.fn();
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  server.use(
+    http.get("/api/v1/records/counts", async ({ request }) => {
+      const q = new URL(request.url).searchParams;
+      if (q.get("by") === "status") return HttpResponse.json({ status: { items: [], more: false } });
+      const chosen = q.get("subject") === id;
+      if (chosen) {
+        started();
+        await gate;
+      }
+      if (!q.has("q")) {
+        const items = [{ id: newId("atm"), name: "Река", n: 4 }];
+        return HttpResponse.json({ subject: { items, more: true } });
+      }
+      const items = [
+        { id, name: "Озеро", n: chosen ? 2 : 3 },
+        { id: other, name: "Озеро в лесу", n: 1 },
+      ];
+      return HttpResponse.json({ subject: { items, more: false } });
+    }),
+    http.get("/api/v1/records/:ref", async () => {
+      await gate;
+      return HttpResponse.json({ payload: { label: { ru: "Озеро" } } });
+    }),
+  );
+  await renderWithApp(<FilterHarness />);
+  await screen.findByText("30 записей");
+  await user.click(screen.getByRole("button", { name: "Фильтры" }));
+  await user.click(await screen.findByRole("option", { name: "О чём" }));
+  await user.type(await screen.findByRole("textbox", { name: "Найти" }), "озер");
+  const pressed = await screen.findByRole("option", { name: "Озеро" });
+  try {
+    pressed.focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(started).toHaveBeenCalled());
+    expect(screen.getByRole("option", { name: "Озеро ✓" })).toHaveFocus();
+    expect(pressed).toHaveTextContent("3");
+    expect(screen.getByRole("option", { name: "Озеро в лесу" })).toBeVisible();
+  } finally {
+    release();
+  }
+  await waitFor(() => expect(pressed).toHaveTextContent("2"));
+  expect(pressed).toHaveFocus();
+});
+
 test("a tick on the first page works while More is fetching the next page", async () => {
   const user = userEvent.setup();
   const [a, b] = db.records;

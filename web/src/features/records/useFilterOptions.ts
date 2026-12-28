@@ -67,7 +67,8 @@ export function useRecordCounts(query: Parameters<typeof q.recordCounts>[0], tex
   const typed = text.trim();
   const debounced = useDebounced(typed);
   const [asked, ask] = useState("");
-  const search = !!(query.by && cut && typed && !counts.isPlaceholderData);
+  // The previous counts still describe the open menu while a choice refreshes both requests.
+  const search = !!(query.by && cut && typed);
   const active = search && !!asked;
   const matches = useQuery({
     ...q.recordCounts({ ...query, by: active ? cut : "", q: active ? asked : undefined }),
