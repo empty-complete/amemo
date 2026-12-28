@@ -39,7 +39,7 @@ const WHICH = {
   ],
 };
 
-export default ({ t, open, shot, box, find, json }) => {
+export default ({ t, open, shot, box, find, json, versionRows }) => {
   /** The address of a record: the page asks /records/atm%3A<id>, the colon comes encoded. */
   const at = (url, ref, tail = "") => decodeURIComponent(url.pathname) === `/api/v1/records/${ref}${tail}`;
   /** The answer of the service to a GET, changed by `edit`. */
@@ -96,7 +96,7 @@ export default ({ t, open, shot, box, find, json }) => {
       await page.locator(".catline", { hasText: t("notes.waits") }).waitFor();
       await shot(page, "170-note-again");
       await press(line, t("notes.undo"));
-      await page.locator(".note__status", { hasText: t("notes.undone") }).waitFor();
+      await page.locator(".undo", { hasText: t("notes.undone") }).waitFor();
       await shot(page, "170-note-undone");
     },
 
@@ -147,11 +147,14 @@ export default ({ t, open, shot, box, find, json }) => {
         (url) => at(url, ref, "/versions"),
         (graph) => ({
           ...graph,
-          nodes: graph.nodes.map((n, i) => (i ? n : { ...n, who: CATALYST, did: ["link", "tag"] })),
+          nodes: graph.nodes.map((n, i) =>
+            i ? n : { ...n, who: CATALYST, event: null, did: ["link", "tag"] },
+          ),
         }),
       );
       await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=versions`);
-      await page.locator(".vrow__meta", { hasText: t("versions.did.link") }).waitFor();
+      const rows = await versionRows(page);
+      await rows.filter({ hasText: t("versions.did.link") }).first().waitFor();
       await shot(page, "173-note-version");
     },
   };

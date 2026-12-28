@@ -47,7 +47,7 @@ function Shell() {
 }
 function Atom() {
   const { ref } = useParams({ strict: false }) as { ref: string };
-  return <RecordPage recordRef={ref} view="human" />;
+  return <RecordPage recordRef={ref} />;
 }
 const List = () => <h1>Все записи</h1>;
 
@@ -78,7 +78,7 @@ async function writing() {
     </QueryClientProvider>,
   );
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("button", { name: /^Править,/ }));
+  await user.click(await screen.findByRole("button", { name: "Править" }));
   await title();
   return { user, mine: tabs.get().front };
 }

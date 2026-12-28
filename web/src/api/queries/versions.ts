@@ -45,17 +45,6 @@ export const versionsQ = {
           }),
         ),
     }),
-  compare: (ref: string, from: string, to: string) =>
-    queryOptions({
-      queryKey: ["versions", ref, "compare", from, to],
-      queryFn: async () =>
-        data(
-          await api.GET("/records/{ref}/versions/compare", {
-            params: { path: { ref }, query: { from, to } },
-          }),
-        ),
-      staleTime: 30_000,
-    }),
   /** Not cached between openings: a merge must start from the heads of now. */
   /** base "taken": the merge opened from the send window compares from the taken text, as the send does */
   mergePreview: (ref: string, other: string, base?: "taken") =>
@@ -149,18 +138,9 @@ export const versionsApi = {
     ),
   take: async (ref: string, revision: string, head: string) =>
     data(await api.POST("/records/{ref}/versions/take", { ...rec(ref), body: { revision, head } })),
+  /** «Оставить мою»: other — the text of the crystal one has seen; mine is not touched. */
   keep: async (ref: string, other: string) =>
     data(await api.POST("/records/{ref}/versions/keep", { ...rec(ref), body: { with: other } })),
-  /** «Отклонить и мою»: my record is put to the review and refuted there, the road that gives a record this status. */
-  reject: async (ref: string) => {
-    const { item_id: id } = data(await api.POST("/review/enqueue", { body: { ref, reason: "audit" } }));
-    return data(
-      await api.POST("/review/items/{id}/resolve", {
-        params: { path: { id } },
-        body: { outcome: "refuted" },
-      }),
-    );
-  },
   own: async (ref: string, from?: string) =>
     data(await api.POST("/records/{ref}/versions/own", { ...rec(ref), body: from ? { from } : {} })),
   /** digest: result.digest of the preview asked with these same choices (versionsQ.mergeResult); the place digest

@@ -19,9 +19,10 @@ import { Properties } from "../record/Properties";
 import { RecordText } from "../record/RecordText";
 import { kindLabel, recordPath } from "../records/RecordList";
 import { SourcePanel } from "../source/SourcePanel";
+import { compareText } from "../versions/changes";
 import { ProposalPane } from "../versions/lazy";
 import { DiffFields } from "./DiffFields";
-import { fieldDiff, wordDiff } from "./diff";
+import { fieldDiff } from "./diff";
 import { REASON_ICON } from "./reasons";
 
 // дубликаты грузятся при первом показе: в основном куске их нет (бюджет size-limit)
@@ -107,7 +108,7 @@ function Versions({ v }: { v: View }) {
     new: { version: number; text: string };
   } | null;
   if (!ver) return null;
-  const pieces = wordDiff(ver.old.text, ver.new.text);
+  const pieces = compareText(ver.old.text, ver.new.text);
   return (
     <section className="widget" aria-label={t("review.versions")}>
       <h2>

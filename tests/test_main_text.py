@@ -39,9 +39,9 @@ def test_the_text_is_body_then_description_and_nothing_twice(body, description, 
 
 
 def test_both_texts_of_a_deviation_are_read_under_their_names():
-    """«Не прошло» и «Решили» — как на странице записи, на языке читателя; список начинается с новой строки."""
-    assert search.main_text(DEVIATION, "ru") == "Не прошло: Не держит.\n\nРешили: Поставили М12."
-    assert search.main_text(DEVIATION, "en").startswith("Did not work: Не держит.\n\nDecided: ")
+    """«Что не так» и «Решили» — как на странице записи, на языке читателя; список начинается с новой строки."""
+    assert search.main_text(DEVIATION, "ru") == "Что не так: Не держит.\n\nРешили: Поставили М12."
+    assert search.main_text(DEVIATION, "en").startswith("What is wrong: Не держит.\n\nDecided: ")
     bare = DEVIATION | {"body": None, "description": {"ru": "- М12\n- капсула"}}
     assert search.main_text(bare, "ru") == "Решили:\n\n- М12\n- капсула"
     strings = Path(__file__).parents[1] / "web/src/i18n"
@@ -50,7 +50,7 @@ def test_both_texts_of_a_deviation_are_read_under_their_names():
         assert names == {"body": shown["failed"], "description": shown["decided"]}
     view = {"ref": "atm:a", "revision": 1, "recorded_at": "", "agent": "", "status": "draft", "about": [],
             "sources": [], "open_items": [], "payload": DEVIATION | {"summary_plain": DEVIATION["body"]}}
-    assert record_text(view).splitlines()[2:] == ["Не прошло: Не держит.", "", "Решили: Поставили М12."]
+    assert record_text(view).splitlines()[2:] == ["Что не так: Не держит.", "", "Решили: Поставили М12."]
 
 
 def test_a_first_paragraph_that_repeats_the_label_is_read_once():

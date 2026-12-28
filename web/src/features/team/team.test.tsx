@@ -481,7 +481,7 @@ test("a record not accepted: the server's reason and the three actions", async (
   connectTeam();
   db.placement[A3] = TEAM;
   team.records = [{ ref: A3, label: "x", state: "rejected", reason: "the kind is unknown", item: null }];
-  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
+  await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
   // the English reason is not inside the sentence: it waits behind «Подробнее»
   expect(await screen.findByText("Сервер не принял запись.")).toBeInTheDocument();
   expect(screen.getByText("the kind is unknown").closest(".teamraw")).not.toBeNull();
@@ -490,28 +490,22 @@ test("a record not accepted: the server's reason and the three actions", async (
   expect(screen.getByRole("button", { name: "Перенести в личный кристалл" })).toBeInTheDocument();
 });
 
-test.each([
-  ["unsent", ru.team.record.unsent_tip],
-  ["sent", ru.team.record.sent_tip],
-  ["lost", ru.team.record.lost_tip],
-  ["diverged", ru.team.record.diverged_tip],
-] as const)("a record %s says so on its page", async (state, text) => {
+test.each(["unsent", "sent", "diverged", "lost"] as const)("a record %s on its page", async (state) => {
   connectTeam();
   db.placement[A3] = TEAM;
-  team.records = [
-    {
-      ref: A3,
-      label: "x",
-      state,
-      reason: null,
-      item: state === "diverged" ? "0193b7c2-0000-7000-8000-00000000f001" : null,
-    },
-  ];
-  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
-  expect(await screen.findByText(text)).toBeInTheDocument();
-  if (state === "diverged")
-    expect(screen.getByRole("button", { name: "Сравнить тексты" })).toBeInTheDocument();
-  if (state === "lost") expect(screen.getByRole("button", { name: "Отправить снова" })).toBeInTheDocument();
+  const item = state === "diverged" ? "0193b7c2-0000-7000-8000-00000000f001" : null;
+  team.records = [{ ref: A3, label: "x", state, reason: null, item }];
+  const { client } = await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
+  expect(await screen.findByRole("heading", { level: 1 })).toBeInTheDocument();
+  if (state === "lost") {
+    expect(await screen.findByText(ru.team.record.lost_tip)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Отправить снова" })).toBeInTheDocument();
+    return;
+  }
+  // it passes by itself: the lists tell it, the page does not
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  expect(screen.queryByText(ru.team.record[`${state}_tip`])).toBeNull();
+  expect(screen.queryByRole("button", { name: "Отправить снова" })).toBeNull();
 });
 
 test.each([
@@ -530,14 +524,14 @@ test.each([
     http.post("*/api/v1/live", () => new HttpResponse(null, { status: 204 })),
     http.post("*/api/v1/submit", () => problem(409, "x", "no connection", "needs_connection")),
   );
-  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
-  const pencil = () => screen.getByRole("button", { name: /^(Править|Готово),/ });
+  await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
+  const pencil = () => screen.getByRole("button", { name: /^(Править|Готово)$/ });
   await waitFor(() => expect(pencil()).toBeEnabled());
-  const told = () => screen.queryByText(ru.team.record.needs_server) !== null;
+  const told = () => screen.queryByText(/^Нет сети, данные от/) !== null;
   await waitFor(() => expect(told()).toBe(state === "offline"));
   await user.click(pencil());
   await user.type(await screen.findByRole("textbox", { name: "Заголовок" }), " (замер)");
-  expect(pencil()).toHaveAccessibleName(/^Готово,/);
+  expect(pencil()).toHaveAccessibleName("Готово");
   await user.click(pencil());
   flushAll();
   expect(await screen.findByText(ru.session.offline)).toBeInTheDocument();
@@ -545,15 +539,15 @@ test.each([
   expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("(замер)");
 });
 
-test("a reader sees no write actions on a team record", async () => {
+test("a reader sees «только чтение» and no write actions on a team record", async () => {
   connectTeam({ role: "reader" });
   db.placement[A3] = TEAM;
-  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
-  expect(await screen.findByRole("heading", { level: 1 })).toBeInTheDocument();
-  await waitFor(() => expect(screen.queryByRole("button", { name: /^Править/ })).not.toBeInTheDocument());
+  await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
+  expect(await screen.findByText("только чтение")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Править" })).toBeNull();
 });
 
-test("«Своя версия» of a team record: one menu item, even for a reader, and the own version opens", async () => {
+test("«Скопировать в «Основной»» of a team record: even for a reader, and the own record opens", async () => {
   const user = userEvent.setup();
   connectTeam({ role: "reader" });
   db.placement[A3] = TEAM;
@@ -577,23 +571,23 @@ test("«Своя версия» of a team record: one menu item, even for a read
       });
     }),
   );
-  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
-  await user.click(await screen.findByRole("button", { name: main.record.more }));
+  await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
+  await user.click(await screen.findByRole("button", { name: "Ещё" }));
   await waitFor(() => expect(crystalReads).toBeGreaterThan(0));
   const before = crystalReads;
-  await user.click(await screen.findByRole("menuitem", { name: main.version.menu_own }));
+  await user.click(await screen.findByRole("menuitem", { name: "Скопировать в «Основной»" }));
   await waitFor(() => expect(asked).toEqual([A3]));
   // the new record is in the lists at once
   await waitFor(() => expect(crystalReads).toBeGreaterThan(before));
 });
 
-test("a personal record offers no «Своя версия»", async () => {
+test("a personal record offers no «Скопировать в «Основной»»", async () => {
   const user = userEvent.setup();
   connectTeam();
-  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
-  await user.click(await screen.findByRole("button", { name: main.record.more }));
+  await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
+  await user.click(await screen.findByRole("button", { name: "Ещё" }));
   await screen.findAllByRole("menuitem");
-  expect(screen.queryByRole("menuitem", { name: main.version.menu_own })).toBeNull();
+  expect(screen.queryByRole("menuitem", { name: "Скопировать в «Основной»" })).toBeNull();
 });
 
 // --- publish ---

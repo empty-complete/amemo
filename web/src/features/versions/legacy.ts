@@ -1,15 +1,12 @@
-// Until the service answers GET /records/{ref}/versions (plan part 3; today it says 501 not_ready), the screen draws
-// the record's own revisions from its history: one line, every revision a dot, comparing by the two texts and
-// «Взять эту» as the restore of a revision. Remove this file when part 3 is merged.
+// A service that does not know the versions (GET /records/{ref}/versions answers 501 not_ready): the screen draws the
+// record's own revisions from its history, one line of them, and «Вернуть этот текст» is an ordinary save.
 import type { VersionGraph, VersionNode } from "../../api/queries/versions";
 import type { components } from "../../api/schema";
 import type { ChangeEvent } from "../changes/event";
 
 type View = components["schemas"]["RecordView"];
 
-export const LEGACY = "legacy:";
-export const legacyId = (n: number) => `${LEGACY}${n}`;
-export const legacyN = (id: string) => (id.startsWith(LEGACY) ? Number(id.slice(LEGACY.length)) : null);
+export const legacyId = (n: number) => `legacy:${n}`;
 
 export function legacyGraph(
   view: View,
@@ -22,7 +19,7 @@ export function legacyGraph(
     .sort((a, b) => (b.revision ?? 0) - (a.revision ?? 0));
   const nodes: VersionNode[] = revisions.map((e) => {
     const n = e.revision as number;
-    const agent = e.credit?.writer ?? e.agent;
+    const agent = e.credit ? e.credit.writer : e.agent;
     return {
       id: legacyId(n),
       line: "mine",

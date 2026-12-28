@@ -126,8 +126,8 @@ other records.
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/card-dark.png"><img alt="The page of the object WS-100 automatic weather station: completeness and properties that are known, missing or in conflict" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/card-light.png"></picture>
-      <h3>Properties of an object</h3> A profile says which parameters an object needs. The page of the object shows what is known, what is missing and where values disagree. The list is built from the records on the fly, so it does not go stale.
+      <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/card-dark.png"><img alt="The page of the object WS-100 automatic weather station: its values with links to their records, and its links" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/card-light.png"></picture>
+      <h3>Properties of an object</h3> A profile says which parameters an object needs. The page of the object shows its values: each leads to the record it came from, and where records disagree both stand. An agent sees what is missing (<code>amemo_card</code>). The list is built from the records on the fly, so it does not go stale.
     </td>
     <td width="50%" valign="top">
       <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/agent-dark.png"><img alt="An agent session over MCP: amemo_search, amemo_get with the source quote, amemo_helpful" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/agent-light.png"></picture>
@@ -153,7 +153,7 @@ other records.
 - **Tags and links in the text.** Type `#tag` right in the text; tags filter the record list and the map, and Settings
   → Atoms → Tags renames and merges them. `[[Title]]` links the thought to another record, `@Name` marks a person.
 - **Duplicates.** **Find duplicates** in Review says how many similar pairs it found and opens them: **Merge**,
-  **Different** or **Later**. On a record page **More → Merge with…** does the same. A merge can be undone.
+  **Different** or **Later**. On a record page **More → Merge with a record** does the same. A merge can be undone.
 - **Search.** Settings → General: search by meaning; Settings → Documents: scans. <kbd>Ctrl</kbd>+<kbd>K</kbd>
   opens the search window: records, documents, people, pages and actions in one list; <kbd>/</kbd> there opens
   the filters.
@@ -224,9 +224,10 @@ rejects.
 
 <img alt="The review queue: J moves to the next item, Y confirms, and Confirmed appears" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/demo-review.gif" width="100%">
 
-**Gaps in the properties.** The page of an object shows what it lacks; you type the value right there.
+**The values of an object.** Everything known about an object is on its page; press a value to open the record it came
+from.
 
-<img alt="The WS-100 automatic weather station: Needed on a required field, 2.4 typed in, the value written, the completeness grows" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/demo-card.gif" width="100%">
+<img alt="The WS-100 automatic weather station: its values, a press on one opens the record it came from" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/demo-card.gif" width="100%">
 
 **The Memory Map.** Arrow keys follow the links, <kbd>Enter</kbd> opens the record, <kbd>Esc</kbd> clears the selection.
 
@@ -345,10 +346,11 @@ The server is installed from a ready Docker image. One person with several compu
 - **Your own records on the server.** Export records as a bundle, and the administrator imports it into the cloud
   crystal. When you connect, amemo recognises your records and shows each one once, without duplicates. An exchange
   never changes your text.
-- **Versions of one record.** If a record was changed in the cloud, its page says so. You decide: **Update mine**,
-  **Merge…**, **Keep mine** or **Send…**. Members accept a version that was sent, merge it or keep it as a branch.
-  **Versions** draws the graph of changes: press a dot to see how it differs from your current text. The previous text
-  stays in the versions, and an action can be undone. A reader compares and merges at home; a member can send a version.
+- **Versions of one record.** If a record was changed in the cloud, its page says **there is another text**. Press it:
+  the versions open beside, and the differences are marked right in the text. You decide: **Use this text**,
+  **Merge with mine…**, **Keep mine** or **More → Send a copy to**. Members accept a version that was sent, merge it
+  or do not accept it. The previous text stays in the versions, and an action can be undone. A reader compares and
+  merges at home; a member can send a version.
 - **Who edits.** When a member presses the pencil in a record of a cloud crystal, the others see **Anna is
   editing**; reading is told to nobody. **Together** opens one text with everyone's cursors; **Own version** makes
   your own record.
@@ -423,7 +425,7 @@ Record statuses, search recipes and the atom format are in the [library referenc
 
 - [x] A Windows app, a web UI, a CLI, an HTTP service and an MCP server.
 - [x] Several crystals on one computer; cloud crystals on your own server and team work.
-- [x] Versions of one record in your own and a cloud crystal: a graph of changes, comparing, merging.
+- [x] Versions of one record in your own and a cloud crystal: a list of versions, comparing, merging.
 - [x] Moving notes from Obsidian, Notion and Evernote.
 - [x] Connecting Claude Code, Claude Desktop, Codex, Gemini CLI, Cursor, Kimi Code, OpenCode and cloud chats.
 - [x] Catalyst: answers from your records, checking drafts, duplicates, deep revision, research, your own specialists.

@@ -45,7 +45,7 @@ test("recent links become ranked results after a pause and stale answers cannot 
   const field = screen.getByRole("textbox");
   field.focus();
   const recent = await screen.findByRole("link", { name: /Недавняя запись/ });
-  expect(recent).toHaveAttribute("href", `/atom/${encodeURIComponent(row("").ref)}?view=human`);
+  expect(recent).toHaveAttribute("href", `/atom/${encodeURIComponent(row("").ref)}`);
   fireEvent.change(field, { target: { value: "orch" } });
   fireEvent.change(field, { target: { value: "orchard" } });
   expect(screen.queryByRole("link")).toBeNull();

@@ -12,9 +12,10 @@ test("saving, comparing and restoring a thought keeps every version", async ({ p
     page.waitForResponse(
       (response) => response.request().method() === "POST" && response.url().endsWith("/api/v1/submit"),
     );
-  const save = async (name = "Готово") => {
+  /** end: «Записать» of a new record, «Готово» of a stored one. */
+  const save = async (end = "Готово") => {
     const req = submitted();
-    await page.getByRole("main").getByRole("button", { name, exact: true }).click();
+    await page.getByRole("main").getByRole("button", { name: end, exact: true }).click();
     const res = await req;
     expect(res.status()).toBe(200);
     return (await res.json()).records[0].ref as string;
@@ -26,35 +27,38 @@ test("saving, comparing and restoring a thought keeps every version", async ({ p
     return response.json();
   };
   await page.goto(`./atom/${ref}`);
-  await page.getByRole("button", { name: /Править,/ }).click();
+  await page.getByRole("button", { name: "Править", exact: true }).click();
   await editor.fill(next);
   await save();
   expect(await version()).toMatchObject({ revision: 2, payload: { body: { ru: next } } });
-  // the screen «Версии»: one line of own revisions
-  await page.getByRole("button", { name: "Версии", exact: true }).click();
-  const list = page.getByRole("listbox", { name: "Версии" });
-  await list.getByRole("option", { name: /^Моя 1\./ }).click();
-  const pane = page.locator(".vpane");
-  await expect(pane.locator("del").first()).toContainText("синий");
-  await expect(pane.locator("ins").first()).toContainText("красный");
-  // the service takes the dot (POST versions/take); an older service without versions routes saves it by /submit
+  // the versions stand beside the text, the newest first, and the column marks what the chosen one changed
+  await page.getByRole("button", { name: /^2 версии/ }).click();
+  const rows = page.getByRole("list", { name: "Версии, новые сверху" }).locator("[data-version]");
+  const text = page.locator(".rec__text");
+  await expect(rows).toHaveCount(2);
+  await expect(text.locator("del").first()).toContainText("красный");
+  await expect(text.locator("ins").first()).toContainText("синий");
+  await rows.nth(1).click();
+  await expect(text).toContainText(old);
+  // the service takes the version (POST versions/take); an older service without versions routes saves it by /submit
   const restore = page.waitForResponse(
     (r) =>
       r.request().method() === "POST" &&
       (r.url().endsWith("/versions/take") || r.url().endsWith("/api/v1/submit")),
   );
-  await pane.getByRole("button", { name: "Взять эту" }).click();
+  await page.getByRole("button", { name: "Вернуть этот текст" }).click();
   expect((await restore).status()).toBe(200);
   expect(await version()).toMatchObject({ revision: 3, agent: "person:e2e", payload: { body: { ru: old } } });
   expect(await version(2)).toMatchObject({ revision: 2, payload: { body: { ru: next } } });
   expect(await version(1)).toMatchObject({ revision: 1, payload: { body: { ru: old } } });
-  // an old link to a revision opens the same dot, compared with the current version
+  // an old link to a revision opens the same version with its own changes
   await page.goto(`./atom/${ref}?revision=2`);
-  await expect(page.getByRole("option", { name: /^Моя 2\./ })).toHaveAttribute("aria-selected", "true");
-  await expect(page.locator(".vpane ins").first()).toContainText("синий");
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(1)).toHaveAttribute("aria-current", "true");
+  await expect(text.locator("ins").first()).toContainText("синий");
   await page.goto(`./atom/${ref}`);
 
-  await page.getByRole("button", { name: /Править,/ }).click();
+  await page.getByRole("button", { name: "Править", exact: true }).click();
   await editor.fill("Заказать зелёный чехол.");
   /** Another save of the record while its editor is open here. */
   const meanwhile = async (body: string) => {
@@ -97,7 +101,7 @@ test("saving, comparing and restoring a thought keeps every version", async ({ p
 
   // the title here, the text by another: no place is disputed, and one press writes both (spec-27 live-5)
   await page.goto(`./atom/${ref}`);
-  await page.getByRole("button", { name: /Править,/ }).click();
+  await page.getByRole("button", { name: "Править", exact: true }).click();
   await page.getByRole("textbox", { name: "Заголовок" }).fill("Цвет нового чехла");
   await meanwhile("Заказать белый чехол.");
   await save();
@@ -127,10 +131,9 @@ test("a typed text outlives its window, and is written once", async ({ page, con
   ] as const) {
     const title = `Крышка бака, осмотр ${revision}`;
     await tab.goto(`./atom/${ref}`);
-    const pencil = tab.getByRole("button", { name: /Править,/ });
-    await pencil.click();
+    await tab.getByRole("button", { name: "Править", exact: true }).click();
     await tab.getByRole("textbox", { name: "Заголовок" }).fill(title);
-    if (ended) await tab.getByRole("button", { name: /^Готово,/ }).click();
+    if (ended) await tab.getByRole("button", { name: "Готово", exact: true }).click();
     await tab.close();
     tab = await context.newPage();
     await tab.goto("./records");

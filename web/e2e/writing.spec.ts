@@ -1,4 +1,4 @@
-import { expect, type Locator, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 
 const E3 = "atm:0193b7c2-5e1a-7d40-9f2e-000000000003";
 const N1 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000001e";
@@ -17,6 +17,16 @@ async function setEditorText(editor: Locator, text: string) {
   await editor.page().keyboard.insertText(text);
 }
 
+const pencil = (page: Page) => page.getByRole("button", { name: "Править", exact: true });
+const ready = (page: Page) => page.getByRole("button", { name: "Готово", exact: true });
+
+/** «Ещё» → «Сведения» of a record: the place beside it. */
+async function openDetails(page: Page) {
+  await page.getByRole("button", { name: "Ещё", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Сведения" }).click();
+  return page.getByRole("complementary", { name: "Сведения" });
+}
+
 test("N на странице объекта — новая заметка в полном редакторе, «О чём» — этот объект", async ({
   page,
   isMobile,
@@ -30,70 +40,29 @@ test("N на странице объекта — новая заметка в п
   await page.getByRole("textbox", { name: "Заголовок" }).fill("Нужен ли козырёк над В-2?");
   await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
   await page.waitForTimeout(WINDOW);
-  await expect(
-    page
-      .getByRole("region", { name: "Заметки и решения" })
-      .getByRole("link", { name: /Нужен ли козырёк над В-2\?/ }),
-  ).toBeVisible();
-});
-
-test("«Добавить заметку» у объекта: редактор с заголовком; брошенный — черновик «не записано»", async ({
-  page,
-}) => {
-  await page.goto(`./atom/${E3}`);
-  const add = page.getByRole("textbox", { name: "Добавить заметку" });
-  await add.fill("Временная мысль");
-  await add.press("Enter");
-  await expect(page).toHaveURL(/\/new\?/);
-  await expect(page.getByRole("textbox", { name: "Заголовок" })).toHaveValue("Временная мысль");
-  await page.goto(`./atom/${E3}`);
-  const notes = page.getByRole("region", { name: "Заметки и решения" });
-  await expect(notes.getByText("Временная мысль")).toBeVisible();
-  await expect(notes.getByText("не записано")).toBeVisible();
+  await page.getByRole("button", { name: /^Заметки 1/ }).click();
+  const notes = page.getByRole("list", { name: "Заметки" });
+  await expect(notes.getByRole("link", { name: /Нужен ли козырёк над В-2\?/ })).toBeVisible();
 });
 
 test("old /entity/ent: address opens the same record on the atom page", async ({ page }) => {
   await page.goto(`./entity/${E3.replace("atm:", "ent:")}`);
   await expect.poll(() => decodeURIComponent(page.url())).toContain(`/atom/${E3}`);
-  await expect(page.getByRole("region", { name: "Свойства" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Датчик влажности В-2" })).toBeVisible();
 });
 
-test("пустое поле карточки — значение; «Принять» умолчание — полоса полноты растёт", async ({ page }) => {
-  await page.goto(`./atom/${E3}`);
-  await expect(page.getByRole("region", { name: "Свойства" })).toBeVisible();
-  const cond = page.getByRole("region", { name: "Условия" });
-  await cond.getByRole("button", { name: "Нужно" }).click();
-  await cond.getByRole("textbox", { name: "Рабочая температура" }).fill("-40");
-  await cond.getByRole("textbox", { name: "Рабочая температура" }).press("Enter");
-  await page.getByRole("region", { name: "Опрос" }).getByRole("button", { name: "Принять" }).click();
-  await page.waitForTimeout(WINDOW);
-  await expect(cond.getByText("−40 °C")).toBeVisible();
-  await expect(page.getByRole("img", { name: /Известно 4 из 7/ })).toBeVisible();
-});
-
-test("правка своей записи: заголовок → новая ревизия", async ({ page }) => {
-  await page.goto(`./atom/${N1}`);
-  await page.getByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }).click();
-  await page.getByRole("textbox", { name: "Заголовок" }).fill("Проверить мачту после бури");
-  await page.getByRole("main").getByRole("button", { name: "Готово", exact: true }).click();
-  await page.waitForTimeout(WINDOW);
-  await expect(page.getByRole("heading", { level: 1, name: "Проверить мачту после бури" })).toBeVisible();
-  await expect(page.getByText("версия 2")).toBeVisible();
-});
-
-test("the pencil ends the edit: the typed text is there at once, and in the record after the time to undo", async ({
+test("«Готово» ends the writing: the typed text is there at once, and in the record after the time to undo", async ({
   page,
 }) => {
   await page.goto(`./atom/${N1}`);
-  const pencil = page.getByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ });
-  await pencil.click();
+  await pencil(page).click();
   await page.getByRole("textbox", { name: "Заголовок" }).fill("Проверить мачту после бури");
-  await page.getByRole("button", { name: /^Готово, (⌘|Ctrl\+)E$/ }).click();
+  await ready(page).click();
   const title = page.getByRole("heading", { level: 1, name: "Проверить мачту после бури" });
   await expect(title).toBeVisible();
   await expect(page.getByText("Сохранено", { exact: true })).toBeVisible();
   await page.waitForTimeout(WINDOW);
-  await expect(page.getByText("версия 2")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^2 версии/ })).toBeVisible();
   await page.reload();
   await expect(title).toBeVisible();
 });
@@ -103,20 +72,19 @@ for (const ended of [false, true])
     page,
   }) => {
     await page.goto(`./atom/${N1}`);
-    const pencil = page.getByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ });
-    await pencil.click();
+    await pencil(page).click();
     await page.getByRole("textbox", { name: "Заголовок" }).fill("Проверить мачту после бури");
-    if (ended) await page.getByRole("button", { name: /^Готово,/ }).click();
+    if (ended) await ready(page).click();
     await page.reload();
     await expect(page.getByRole("heading", { level: 1, name: "Проверить мачту после бури" })).toBeVisible();
     // one version, though the packet may have gone twice: as the window went, and at the start
-    await expect(page.getByText("версия 2")).toBeVisible();
+    await expect(page.getByRole("button", { name: /^2 версии/ })).toBeVisible();
     await expect(page.locator(".sessline")).toHaveCount(0);
   });
 
-test("правка: «Суть» — строка свойств; правая кнопка на выделении — меню оформления", async ({ page }) => {
+test("правка: «Суть» и текст; правая кнопка на выделении — меню оформления", async ({ page }) => {
   await page.goto(`./atom/${N1}`);
-  await page.getByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }).click();
+  await pencil(page).click();
   await page.getByRole("textbox", { name: "Суть" }).fill("Растяжки проверять после каждого шторма");
   const body = page.getByRole("textbox", { name: "Текст записи" });
   await setEditorText(body, "проверить растяжки");
@@ -134,48 +102,63 @@ test("правка: «Суть» — строка свойств; правая �
   await expect(body).toHaveText("**проверить растяжки**");
   // панели кнопок нет, как в Obsidian: оформление — меню по правой кнопке и клавиши
   await expect(page.getByRole("toolbar", { name: "Оформление" })).toHaveCount(0);
-  await page.getByRole("main").getByRole("button", { name: "Готово", exact: true }).click();
-  await page.waitForTimeout(WINDOW);
-  const props = page.getByRole("definition").filter({ hasText: "Растяжки проверять" });
-  await expect(props).toBeVisible();
-  await expect(page.locator(".prose strong", { hasText: "проверить растяжки" })).toBeVisible();
+  await ready(page).click();
+  const text = page.locator(".rec__text");
+  await expect(text.getByText("Растяжки проверять после каждого шторма")).toBeVisible();
+  await expect(text.locator("strong", { hasText: "проверить растяжки" })).toBeVisible();
 });
 
-const LONG = "The editor foot is in view over a long text and covers none of it (spec-27 live-7)";
-for (const place of [`atom/${N1}`, "new"])
-  test(`${LONG}: ${place}`, async ({ page, isMobile }) => {
-    if (isMobile) await page.setViewportSize({ width: 360, height: 740 });
-    await page.goto(`./${place}`);
-    const pencil = page.getByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ });
-    if (place !== "new") await pencil.click();
-    const body = page.getByRole("textbox", { name: "Текст записи" });
-    await setEditorText(body, Array.from({ length: 80 }, (_, i) => `строка ${i + 1}`).join("\n"));
-    const foot = page.locator(".editor__foot--stick");
-    const save = foot.getByRole("button", { name: place === "new" ? "Записать" : "Готово" });
-    // the cursor stands at the end of the text, and its line above the foot
-    const last = body.getByText("строка 80", { exact: true });
-    const clear = async () => {
-      const [line, bar] = [await last.boundingBox(), await foot.boundingBox()];
-      return !!line && !!bar && line.y + line.height <= bar.y;
-    };
-    await expect.poll(clear).toBe(true);
-    await expect(save).toBeInViewport({ ratio: 1 });
-    // at the beginning of the text too, with no line of it under the foot
-    await page.getByRole("textbox", { name: "Заголовок" }).focus();
-    await expect(page.getByRole("textbox", { name: "Заголовок" })).toBeInViewport();
-    await expect(save).toBeInViewport({ ratio: 1 });
-    await save.click({ trial: true });
-    const below = await foot.evaluate((el) => {
-      const box = el.getBoundingClientRect();
-      return !!document.elementFromPoint(box.left + 24, box.bottom + 4)?.closest(".cm-editor");
-    });
-    expect(below).toBe(false);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+/** Eighty lines in the open editor; the last of them, where the cursor stands. */
+async function typeLong(page: Page) {
+  const body = page.getByRole("textbox", { name: "Текст записи" });
+  await setEditorText(body, Array.from({ length: 80 }, (_, i) => `строка ${i + 1}`).join("\n"));
+  return body.getByText("строка 80", { exact: true });
+}
+const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+
+test("«Записать» of a new record is in view over a long text and covers none of it (spec-27 live-7)", async ({
+  page,
+  isMobile,
+}) => {
+  if (isMobile) await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto("./new");
+  const last = await typeLong(page);
+  const foot = page.locator(".editor__foot--stick");
+  const save = foot.getByRole("button", { name: "Записать" });
+  // the cursor stands at the end of the text, and its line above the foot
+  const clear = async () => {
+    const [line, bar] = [await last.boundingBox(), await foot.boundingBox()];
+    return !!line && !!bar && line.y + line.height <= bar.y;
+  };
+  await expect.poll(clear).toBe(true);
+  await expect(save).toBeInViewport({ ratio: 1 });
+  // at the beginning of the text too, with no line of it under the foot
+  await page.getByRole("textbox", { name: "Заголовок" }).focus();
+  await expect(page.getByRole("textbox", { name: "Заголовок" })).toBeInViewport();
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await save.click({ trial: true });
+  const below = await foot.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    return !!document.elementFromPoint(box.left + 24, box.bottom + 4)?.closest(".cm-editor");
   });
+  expect(below).toBe(false);
+  expect(await fits(page)).toBe(true);
+});
+
+test("«Готово» of a stored record is in view over a long text", async ({ page, isMobile }) => {
+  if (isMobile) await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto(`./atom/${N1}`);
+  await pencil(page).click();
+  await expect(await typeLong(page)).toBeInViewport();
+  await expect(ready(page)).toBeInViewport({ ratio: 1 });
+  await ready(page).click({ trial: true });
+  await expect(page.locator(".editor__foot")).toBeHidden();
+  expect(await fits(page)).toBe(true);
+});
 
 test("живой предпросмотр: разметка скрыта вне строки с курсором", async ({ page }) => {
   await page.goto(`./atom/${N1}`);
-  await page.getByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }).click();
+  await pencil(page).click();
   const body = page.getByRole("textbox", { name: "Текст записи" });
   await setEditorText(body, "## Растяжки\n\n**жирный** и [[Мачта]]");
   await page.getByRole("textbox", { name: "Заголовок" }).click();
@@ -188,47 +171,25 @@ test("живой предпросмотр: разметка скрыта вне 
   await expect(body).not.toContainText("## ");
 });
 
-test("версии: значок открывает экран, точка показывает отличие от текущей", async ({ page, isMobile }) => {
-  await page.goto(`./atom/${N1}`);
-  await page.getByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }).click();
-  await page.getByRole("textbox", { name: "Заголовок" }).fill("Проверить мачту после бури");
-  await page.getByRole("main").getByRole("button", { name: "Готово", exact: true }).click();
-  await page.waitForTimeout(WINDOW);
-  await expect(page.getByRole("heading", { level: 1, name: "Проверить мачту после бури" })).toBeVisible();
-  await page
-    .getByRole("button", { name: /^Версии/ })
-    .first()
-    .click();
+test("«5 версий»: the column is the chosen version with its changes marked; Esc returns to the record", async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto(`./atom/${A3}`);
+  await page.getByRole("button", { name: /^5 версий/ }).click();
   await expect(page).toHaveURL(/view=versions/);
-  const list = page.getByRole("listbox", { name: "Версии" });
-  await expect(list.getByRole("option").first()).toBeVisible();
-  await list.getByRole("option").last().click();
-  await expect(page.locator(".vpane__h")).toBeVisible();
-  // on a phone the pane covers the list: back to the list first
-  if (isMobile) await page.getByRole("button", { name: "К списку" }).click();
-  // Esc in the list returns to the record
-  await list.getByRole("option").last().press("Escape");
+  // on a phone the rows stand in a closed card over the title, and a choice closes it
+  if (isMobile) await page.getByRole("button", { name: /^Версии\s*5/ }).click();
+  const rows = page.getByRole("list", { name: "Версии, новые сверху" });
+  await expect(rows.locator('[aria-current="true"]')).toContainText("Нынешняя");
+  await rows.getByRole("button", { name: /^Анна/ }).click();
+  const text = page.locator(".rec__text");
+  await expect(text.locator("del")).toHaveText("часто");
+  await expect(text.locator("ins")).toHaveText("почти всегда");
+  await expect(page.getByRole("button", { name: "Взять этот текст" })).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(page).not.toHaveURL(/view=versions/);
-});
-
-test("запись модели — «Поставить на проверку» из меню «Ещё»", async ({ page }) => {
-  await page.goto(`./atom/${A3}`);
-  await page.getByRole("button", { name: "Ещё" }).click();
-  await page.getByRole("menuitem", { name: "Поставить на проверку" }).click();
-  await expect(page.getByText("Поставлено на проверку")).toBeVisible();
-});
-
-test("правка записи модели: новая ревизия, статус прежний", async ({ page }) => {
-  await page.goto(`./atom/${A3}`);
-  const status = page.locator(".note__bar").getByText("Ждёт проверки");
-  await expect(status).toBeVisible();
-  await page.getByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }).click();
-  await expect(page.getByText(/статус не изменится/)).toBeVisible();
-  await page.getByRole("textbox", { name: "Заголовок" }).fill("Погрешность влажности: ±2 %");
-  await page.getByRole("main").getByRole("button", { name: "Готово", exact: true }).click();
-  await page.waitForTimeout(WINDOW);
-  await expect(page.getByRole("heading", { level: 1, name: "Погрешность влажности: ±2 %" })).toBeVisible();
-  await expect(status).toBeVisible();
+  await expect(page.getByRole("button", { name: /^5 версий/ })).toBeVisible();
 });
 
 test("запись по шаблону пакета с источником-таблицей", async ({ page, isMobile }) => {
@@ -289,29 +250,24 @@ test("свой вид из конструктора — сразу в /new", asy
   await expect(page.getByRole("textbox", { name: "Что нашли" })).toBeVisible();
 });
 
-test("перенос в папку сохраняется, даже если сразу обновить страницу; «Отменить» возвращает", async ({
+test("другая папка сохраняется, даже если сразу обновить страницу; «Отменить» возвращает прежнюю", async ({
   page,
 }) => {
-  const move = async () => {
+  const move = async (from: string, to: string) => {
     await page.goto(`./atom/${N1}`);
-    await page.getByRole("button", { name: "Ещё" }).click();
-    await page.getByRole("menuitem", { name: "Перенести в папку" }).click();
-    await page.getByRole("radio", { name: "Архив" }).check({ force: true });
+    const details = await openDetails(page);
+    await details.getByRole("button", { name: from }).click();
     const done = page.waitForResponse((r) => r.request().method() === "PATCH" && r.url().endsWith("/folder"));
-    await page.getByRole("dialog").getByRole("button", { name: "Перенести в папку" }).click();
-    await expect(page.getByText("Перенесено в «Архив»")).toBeVisible();
+    await page.getByRole("menuitem", { name: to, exact: true }).click();
+    await expect(page.getByText("Изменено", { exact: true })).toBeVisible();
     await done;
   };
   const inArchive = () => page.getByRole("main").getByRole("link", { name: /Проверить крепление мачты/ });
-  await move();
+  await move("Без папки", "Архив");
   // не ждём окна отмены: перенос уже у службы
   await page.goto(`./records?folder=${encodeURIComponent("Архив")}`);
   await expect(inArchive()).toBeVisible();
-  await page.goto(`./atom/${N1}`);
-  await page.getByRole("button", { name: "Ещё" }).click();
-  await page.getByRole("menuitem", { name: "Перенести в папку" }).click();
-  await page.getByRole("radio", { name: "Без папки" }).check({ force: true });
-  await page.getByRole("dialog").getByRole("button", { name: "Перенести в папку" }).click();
+  await move("Архив", "Без папки");
   const back = page.waitForResponse(
     (r) => r.request().method() === "PATCH" && r.request().postData()?.includes("Архив") === true,
   );

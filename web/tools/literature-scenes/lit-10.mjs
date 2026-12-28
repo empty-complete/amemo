@@ -1,6 +1,8 @@
-// lit-10a. «Хранить копию» beside «Только в файле» on the source panel: every source of the record reads as a file
-// without text (a scan), so the button stands at the first one.
+// lit-10a. «Хранить копию» beside «Только в файле», at the source beside its record: every source of the record reads
+// as a file without text (a scan), so the button stands at the first one.
 // lit-10b. «Копии: …» and «Убрать копии» with its count in the settings; the backup with «С файлами» and the notice.
+import { openSource } from "./card.mjs";
+
 export default ({ t, open, openPlace, shot, find }) => ({
   async "lit10-only-in-file"(page) {
     await page.route(
@@ -17,16 +19,15 @@ export default ({ t, open, openPlace, shot, find }) => ({
     );
     // a record with a quote from a file of the sample: the first of the list may have no source at all
     await open(page, `/ui/atom/${await find("Ниже −40 °C показания Т-1")}`);
-    const panel = page.locator(".srcpanel").first();
-    await panel.getByRole("button", { name: t("docs.file.do.keep") }).waitFor({ timeout: 10_000 });
-    await panel.scrollIntoViewIfNeeded();
+    const source = await openSource(page);
+    await source.getByRole("button", { name: t("docs.file.do.keep") }).waitFor({ timeout: 10_000 });
     await shot(page, "lit10-only-in-file");
     await page.route(
       (url) => /\/api\/v1\/objects\/[^/]+\/versions\/\d+\/copy$/.test(url.pathname),
       (route) => route.fulfill({ json: {} }),
     );
-    await panel.getByRole("button", { name: t("docs.file.do.keep") }).click();
-    await panel.getByText(t("docs.file.kept")).waitFor();
+    await source.getByRole("button", { name: t("docs.file.do.keep") }).click();
+    await source.getByText(t("docs.file.kept")).waitFor();
     await shot(page, "lit10-copy-kept");
   },
   async "lit10-copies-settings"(page) {

@@ -10,7 +10,6 @@ const PLUGINS: Readonly<Record<string, string>> = {
   "sky.record": "map.record",
   "sky.entity": "map.entity",
 };
-const SIDE_TABS = new Set(["sky", "sky.record"]);
 
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
@@ -36,14 +35,6 @@ export function migrateStorage(store: Store) {
       "amemo.core.off",
       JSON.stringify([...new Set(off.map((id) => PLUGINS[String(id)] ?? String(id)))]),
     );
-  const side = parse(store.getItem("amemo.side"));
-  if (
-    side &&
-    typeof side === "object" &&
-    !Array.isArray(side) &&
-    SIDE_TABS.has(String((side as { tab?: unknown }).tab))
-  )
-    store.setItem("amemo.side", JSON.stringify({ ...side, tab: "map.record" }));
   store.setItem(DONE, "1");
 }
 

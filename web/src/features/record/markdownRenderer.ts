@@ -11,6 +11,7 @@ import MarkdownIt, {
 } from "markdown-it";
 import { i18n } from "../../app/i18n";
 import { MARKED, MEASURE, parseCallout, WIKI, wikiParts } from "../../ui/textMarks";
+import { MARKS } from "../versions/changes";
 
 type Katex = typeof import("katex").default;
 let katexP: Promise<Katex> | null = null;
@@ -354,6 +355,28 @@ function dress(frag: DocumentFragment) {
   }
 }
 
+const SIGN = new RegExp(`([${[...MARKS.del, ...MARKS.add].join("")}])`);
+/** Changed words between their signs (versions/changes.ts) become <del> and <ins>; the signs are not drawn. */
+function drawMarks(box: Node) {
+  let mark: HTMLElement | null = null;
+  for (const node of [...box.childNodes]) {
+    if (!(node instanceof Text)) {
+      if (mark) mark.append(node);
+      else drawMarks(node);
+      continue;
+    }
+    for (const part of node.data.split(SIGN)) {
+      if (part === MARKS.del[1] || part === MARKS.add[1]) mark = null;
+      else if (part === MARKS.del[0] || part === MARKS.add[0]) {
+        mark = document.createElement(part === MARKS.del[0] ? "del" : "ins");
+        node.before(mark);
+      } else if (part && mark) mark.append(part);
+      else if (part) node.before(part);
+    }
+    node.remove();
+  }
+}
+
 const MATHML = [
   "math",
   "semantics",
@@ -382,16 +405,18 @@ const MATHML = [
 /**
  * Markdown → очищенный DocumentFragment. KaTeX грузится, только если в тексте есть «$». breaks: перевод строки — новая
  * строка, как в правке; строки файла перенёс его автор, там это пробел, и цитата файла ищется в целом куске текста.
+ * marks: в тексте стоят знаки сравнения (markedText).
  */
 export async function renderMarkdown(
   src: string,
   resolve: Resolve = (to) => `#${encodeURIComponent(to)}`,
   breaks = true,
   firstLine?: number,
+  marks = false,
 ) {
   const katex = src.includes("$") ? await loadKatex().catch(() => null) : null;
   const md = build(resolve, katex, breaks);
-  if (!firstLine) return finished(md.render(src), breaks);
+  if (!firstLine) return finished(md.render(src), breaks, marks);
   const env = {};
   const tokens = md.parse(src, env);
   const fragment = finished(md.renderer.render(tokens, md.options, env), breaks);
@@ -402,8 +427,9 @@ export async function renderMarkdown(
   return fragment;
 }
 
-function finished(html: string, breaks: boolean) {
+function finished(html: string, breaks: boolean, marks = false) {
   const frag = clean(html);
+  if (marks) drawMarks(frag);
   if (breaks) dress(frag);
   // чужой адрес открывается вне приложения: страница записи остаётся на месте
   for (const a of frag.querySelectorAll<HTMLAnchorElement>("a[href]"))

@@ -10,7 +10,7 @@ const LAZY = new RegExp(
   [
     "AgentChat|CatalystPass|DocumentManage|ResourceDecision|ReviewPage|TeamBuilder|KeeperSettings",
     "MigrationFlow|OntologyWizard|MapCanvas|Map3D|layout-|physics-|markdownRenderer|RecordEditor",
-    "PdfPage|SourceView|BodyEditor|KindDrawer|codemirror|katex|force-graph|3d-force-graph|three|pdfjs",
+    "PdfPage|BodyEditor|KindDrawer|codemirror|katex|force-graph|3d-force-graph|three|pdfjs",
     "DictationSceneLive|ThinkingOrbLive|voice-ring|thinking-orbs|Versions-|yaml-",
     "PassCard|CardStep|CardWindow|KeyWindows|FindWindow|SearchResults",
     "features/find/(?:options|chips|recent|known|answer|people|actions|filters|i18n)",

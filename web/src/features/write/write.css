@@ -100,32 +100,21 @@
   outline: 0;
   border-bottom-color: var(--focus);
 }
-.recpage .title--edit {
-  padding: 0;
-  border: 0;
-  line-height: 1.2;
-  text-wrap: wrap;
-  overflow-wrap: anywhere;
-  hyphens: none;
-}
-.recpage .title--edit:focus-visible {
-  box-shadow: 0 1px var(--focus);
-}
 .editor__fields {
   display: contents;
 }
 
-.recpage .editor__kind,
-.recpage .editor__foot,
-.recpage .note__done {
+.rec .editor__kind,
+.rec .editor__foot,
+.rec__done {
   animation: edit-in var(--dur-micro) var(--ease);
 }
 /* Подложка поля выступает за слова на 14 px, не сдвигая их от края строки. */
-.recpage .props--edit .v:has(> .fld:only-child) {
+.rec .props--edit .v:has(> .fld:only-child) {
   position: relative;
   isolation: isolate;
 }
-.recpage .props--edit .v:has(> .fld:only-child)::before {
+.rec .props--edit .v:has(> .fld:only-child)::before {
   content: "";
   position: absolute;
   z-index: -1;
@@ -136,14 +125,14 @@
   opacity: 0;
   transition: opacity var(--dur-micro) var(--ease);
 }
-.recpage .props--edit .prop:is(:hover, :focus-within) .v::before {
+.rec .props--edit .prop:is(:hover, :focus-within) .v::before {
   opacity: 1;
 }
-.recpage .props--edit .prop .v > .fld:only-child {
+.rec .props--edit .prop .v > .fld:only-child {
   padding-inline: 0;
   background: transparent;
 }
-.recpage .props--edit .prop:not([data-invalid]) .v > .fld:only-child {
+.rec .props--edit .prop:not([data-invalid]) .v > .fld:only-child {
   border: 0;
 }
 @keyframes edit-in {
@@ -152,12 +141,12 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .recpage .editor__kind,
-  .recpage .editor__foot,
-  .recpage .note__done {
+  .rec .editor__kind,
+  .rec .editor__foot,
+  .rec__done {
     animation: none;
   }
-  .recpage .props--edit .v:has(> .fld:only-child)::before {
+  .rec .props--edit .v:has(> .fld:only-child)::before {
     transition: none;
   }
 }
@@ -351,6 +340,10 @@ textarea.fld {
 .editor:has(.cm--edit[data-width="wide"]) .editor__fields > :not(.bodyedit) {
   align-self: center;
   width: min(100%, var(--text-width));
+}
+/* the grey line begins with the sign it cuts off (record/page.css) */
+.editor:has(.cm--edit[data-width="wide"]) .editor__fields > .rec__meta {
+  width: calc(min(100%, var(--text-width)) + 1.125rem);
 }
 .toolbar {
   display: flex;
@@ -552,12 +545,18 @@ textarea.fld {
   border-top: 1px solid var(--separator);
   background: var(--background);
 }
+/* the text of a stored record: only the question of another comes here */
+.editor__foot:empty {
+  display: none;
+}
 /* on a wide window the note scrolls inside its padding, and the foot would stop above it, with the text showing
    through below: the same space stands after the text instead */
-.note:has(.editor__foot--stick) {
+.note:has(.editor__foot--stick),
+.rec__page:has(> .rec__col .editor__foot--stick:not(:empty)) {
   padding-bottom: 0;
 }
-.note:has(.editor__foot--stick)::after {
+.note:has(.editor__foot--stick)::after,
+.rec__page:not([data-tail]):has(> .rec__col .editor__foot--stick:not(:empty))::after {
   display: block;
   height: var(--s-xl);
   content: "";
@@ -568,7 +567,7 @@ textarea.fld {
   margin: 0;
 }
 /* «Записано · Отменить» of the save before stands above the foot, not over its buttons */
-body:has(.editor__foot--stick) .undo-stack {
+body:has(.editor__foot--stick:not(:empty)) .undo-stack {
   bottom: calc(var(--status-height, 32px) + 4.5rem);
 }
 /* a field reached with Tab stops above the foot; the text does it itself (BodyEditor) */
@@ -583,12 +582,6 @@ body:has(.editor__foot--stick) .undo-stack {
 }
 .editor__keys {
   font-size: var(--t-meta);
-}
-.note__status {
-  display: block;
-  margin-bottom: var(--s-sm);
-  color: var(--success);
-  font-size: var(--t-label);
 }
 
 .object-field {

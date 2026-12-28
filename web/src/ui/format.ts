@@ -175,6 +175,10 @@ export const MERGING_AGENT = "model:amemo-catalyst";
 export const isKeeper = (agent: string | null | undefined) => !!agent && programOf(agent) === KEEPER_AGENT;
 export const isCatalyst = (agent: string | null | undefined) => isKeeper(agent) || agent === MERGING_AGENT;
 
+/** amemo itself (an update, the import of links): the names model:amemo-… belong to the program (identity.py). */
+export const isAmemo = (agent: string | null | undefined) =>
+  !!agent?.startsWith("model:amemo-") && !isCatalyst(agent);
+
 /** The name of a client agent as people write it: «claude-code» → «Claude Code», «codex» → «Codex». */
 export function agentTitle(name: string): string {
   const known: Record<string, string> = {
@@ -235,6 +239,7 @@ export function agentName(
   if (!agent) return "";
   // единственное место имени Каталиста: внутреннее имя агента model:keeper не меняется
   if (isCatalyst(agent)) return lang.startsWith("en") ? "Catalyst" : "Каталист";
+  if (isAmemo(agent)) return "amemo";
   const [kind, name] = programOf(agent).split(":", 2);
   const shown = person?.name?.trim();
   if (kind === "model") {
@@ -244,6 +249,23 @@ export function agentName(
     return model ? `${client}, ${what}` : client;
   }
   return shown || (name ?? agent);
+}
+
+/** Who wrote, in a line of grey words: a person by name; a program by its own name, with the first name of the person it
+ * wrote for in brackets when that is another one than the reader (hint — the full name); «Каталист»; «amemo». */
+export function writerLine(
+  agent: string | null | undefined,
+  person: Person,
+  me: string | null | undefined,
+  lang = "ru",
+): { text: string; hint?: string } {
+  const name = person?.name?.trim() ?? "";
+  if (!agent?.startsWith("model:") || isCatalyst(agent) || isAmemo(agent))
+    return { text: agentName(agent, lang, person) || name };
+  const program = agentTitle(programOf(agent).slice("model:".length));
+  if (!name || person?.uid === me) return { text: program };
+  const first = name.split(/\s+/)[0] ?? name;
+  return { text: `${program} (${first})`, ...(first === name ? {} : { hint: `${program} (${name})` }) };
 }
 
 /** Money in US dollars from cents, as a person reads it: «$5», «$0,75». */

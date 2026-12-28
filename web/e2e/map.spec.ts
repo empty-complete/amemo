@@ -132,14 +132,6 @@ const pointOf = (w: Record<string, Point3>, id: string) =>
   w[id] ?? { x: Number.NaN, y: Number.NaN, z: Number.NaN };
 const shift = (a: Point3, b: Point3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
-/** The record page shows its neighbourhood map in the «Окрестность» tab of the side panel. */
-async function openNeighbourhood(page: Page) {
-  const tab = page.getByRole("tab", { name: "Окрестность" });
-  // on a narrow screen the panel stands below the record
-  await tab.scrollIntoViewIfNeeded();
-  await tab.click();
-}
-
 /** Ждём, пока карта уложится и вернёт экранные координаты атома. */
 async function placedNode(page: Page, id: string) {
   await expect
@@ -296,8 +288,7 @@ test("фильтр «Объекты» приглушает записи и по�
 
 test("клавиатура: фокус на карте, стрелка выбирает, Enter открывает", async ({ page, isMobile }) => {
   test.skip(isMobile, "клавиатура — на компьютере");
-  await page.goto(`./atom/${E3}`);
-  await openNeighbourhood(page);
+  await page.goto(`./?center=${E3}`);
   await placedNode(page, E3);
   await page.getByRole("application", { name: /^Карта памяти\./ }).focus();
   await page.keyboard.press("ArrowRight");
@@ -310,8 +301,7 @@ test("клавиатура: фокус на карте, стрелка выби�
 });
 
 test("глубина 1 уменьшает окрестность; главная загружает весь проект одним запросом", async ({ page }) => {
-  await page.goto(`./atom/${E3}`);
-  await openNeighbourhood(page);
+  await page.goto(`./?center=${E3}`);
   await placedNode(page, E3);
   const before = await page.evaluate(() => (window as unknown as { __amemoMap: Handle }).__amemoMap.count());
   await page.getByRole("radio", { name: "Глубина 1" }).click();
@@ -329,30 +319,15 @@ test("глубина 1 уменьшает окрестность; главная
   expect(new URLSearchParams(graphRequests[0]).get("limit")).toBe("all");
 });
 
-test("запись: «Окрестность» — вкладка правой панели, карту видно без прокрутки", async ({
-  page,
-  isMobile,
-}) => {
+test("запись: «Ещё» → «На карте» — карта вокруг неё", async ({ page }) => {
   await page.goto(`./atom/${A3}`);
-  const tab = page.getByRole("tab", { name: "Окрестность" });
-  // на узком экране панель стоит под записью
-  if (isMobile) await tab.scrollIntoViewIfNeeded();
-  await tab.click();
-  const w = page.getByRole("tabpanel", { name: "Окрестность" });
-  const memoryMap = w.getByRole("application", { name: /^Карта памяти\. 8 записей/ });
-  if (isMobile) await memoryMap.scrollIntoViewIfNeeded();
-  const canvas = memoryMap.locator("canvas").first();
-  await expect.poll(async () => (await canvas.boundingBox())?.height ?? 0).toBeGreaterThan(200);
-  await expect(canvas).toBeInViewport({ ratio: 0.9 });
-  const depth = w.getByRole("radio", { name: "Глубина 1" });
-  await depth.click();
-  await expect(depth).toBeChecked();
-  expect(
-    await page.evaluate(() => {
-      const root = document.documentElement;
-      return root.scrollWidth <= innerWidth && root.scrollHeight <= innerHeight;
-    }),
-  ).toBe(true);
+  await page.getByRole("button", { name: "Ещё", exact: true }).click();
+  await page.getByRole("menuitem", { name: "На карте" }).click();
+  await expect.poll(() => new URL(page.url()).searchParams.get("center")).toBe(A3);
+  const around = page.getByRole("application", { name: /^Карта памяти\. 8 записей/ });
+  await expect
+    .poll(async () => (await around.locator("canvas").first().boundingBox())?.height ?? 0)
+    .toBeGreaterThan(200);
 });
 
 test("Вписать оставляет поля для всех записей большого 2D-графа в узком окне", async ({ page }) => {
@@ -416,36 +391,8 @@ test("клавиша Вписать восстанавливает кадр по
   await expect.poll(async () => (await canvas.screenshot()).equals(framed)).toBe(true);
 });
 
-test("правая панель: ширина стрелками, свёрнутость и вкладка переживают перезагрузку", async ({
-  page,
-  isMobile,
-}) => {
-  test.skip(isMobile, "на узком экране панель стоит под записью, ширина не меняется");
-  await page.goto(`./atom/${A3}`);
-  const grip = page.getByRole("separator", { name: "Ширина панели", exact: true });
-  const before = Number(await grip.getAttribute("aria-valuenow"));
-  await grip.focus();
-  await page.keyboard.press("ArrowLeft");
-  await expect(grip).toHaveAttribute("aria-valuenow", String(before + 24));
-  await page.getByRole("tab", { name: "Окрестность" }).click();
-  await page.reload();
-  await expect(page.getByRole("tab", { name: "Окрестность" })).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("separator", { name: "Ширина панели", exact: true })).toHaveAttribute(
-    "aria-valuenow",
-    String(before + 24),
-  );
-  // the button of the column in the head has the same name: this one stands on the page
-  const main = page.getByRole("main");
-  await main.getByRole("button", { name: "Свернуть панель" }).click();
-  await page.reload();
-  await expect(page.getByRole("tab", { name: "Окрестность" })).toHaveCount(0);
-  await main.getByRole("button", { name: /^Развернуть панель/ }).click();
-  await expect(page.getByRole("tab", { name: "Окрестность" })).toBeVisible();
-});
-
 test("новая запись загорается атомом", async ({ page }) => {
-  await page.goto(`./atom/${E3}`);
-  await openNeighbourhood(page);
+  await page.goto(`./?center=${E3}`);
   await placedNode(page, E3);
   const before = await page.evaluate(() => (window as unknown as { __amemoMap: Handle }).__amemoMap.count());
   await page.evaluate((e3) => {

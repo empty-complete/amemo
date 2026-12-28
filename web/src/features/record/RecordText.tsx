@@ -1,5 +1,5 @@
 // Текст записи для чтения — один для всех видов, обычный Markdown без рамок (страница, «Проверка», чужой кристалл,
-// версия). У отклонения два своих поля: «Не прошло» и «Решили» стоят обычными заголовками, пустое не показано.
+// версия). У отклонения два своих поля: «Что не так» и «Решили» стоят обычными заголовками, пустое не показано.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -41,6 +41,7 @@ export function NamedText({
   name,
   text,
   firstLine,
+  was,
   target = wikiTarget,
   onSelection,
   pictures,
@@ -48,6 +49,7 @@ export function NamedText({
   name: string;
   text: string;
   firstLine?: number;
+  was?: string;
   target?: (to: string) => WikiTarget;
   onSelection?: OnTextSelection;
   pictures?: PicturePlace;
@@ -55,7 +57,14 @@ export function NamedText({
   return (
     <>
       <h2>{name}</h2>
-      <Body text={text} firstLine={firstLine} target={target} onSelection={onSelection} pictures={pictures} />
+      <Body
+        text={text}
+        was={was}
+        firstLine={firstLine}
+        target={target}
+        onSelection={onSelection}
+        pictures={pictures}
+      />
     </>
   );
 }
@@ -75,11 +84,14 @@ function firstLineOf(payload: unknown, lang: string) {
 
 export function RecordText({
   payload,
+  base,
   target = wikiTarget,
   onSelection,
   pictures,
 }: {
   payload: unknown;
+  /** Версия, с которой текст сравнен. */
+  base?: unknown;
   target?: (to: string) => WikiTarget;
   onSelection?: OnTextSelection;
   pictures?: PicturePlace;
@@ -88,11 +100,13 @@ export function RecordText({
   const textStyle = useTextStyle(payload, pictures);
   const lang = i18n.language;
   const whole = textOf(payload, lang);
-  if (!whole) return null;
-  if (!ownDescription(payload))
+  const before = base === undefined ? undefined : textOf(base, lang);
+  if (!whole && !before) return null;
+  if (!ownDescription(payload) || (base !== undefined && !ownDescription(base)))
     return (
       <Body
         text={whole}
+        was={before}
         firstLine={pictures?.own ? firstLineOf(payload, lang) : undefined}
         textStyle={textStyle}
         target={target}
@@ -100,20 +114,23 @@ export function RecordText({
         pictures={pictures}
       />
     );
-  const p = payload as { [field in TextField]?: LangString };
+  const field = (from: unknown, name: TextField) =>
+    pickText((from as { [field in TextField]?: LangString })[name], lang);
   return (
     <div className="prose" {...textAttributes(textStyle)}>
-      {FIELDS.map(([field, name]) => {
-        const text = pickText(p[field], lang);
+      {FIELDS.map(([name, word]) => {
+        const text = field(payload, name);
+        const was = base === undefined ? undefined : field(base, name);
         return (
-          text.trim() && (
+          (text.trim() || was?.trim()) && (
             <NamedText
-              key={field}
-              name={t(name)}
+              key={name}
+              name={t(word)}
               text={text}
-              firstLine={field === "body" ? 1 : undefined}
+              firstLine={name === "body" ? 1 : undefined}
+              was={was}
               target={target}
-              onSelection={onSelection && ((range, ambiguous) => onSelection(range, ambiguous, field))}
+              onSelection={onSelection && ((range, ambiguous) => onSelection(range, ambiguous, name))}
               pictures={pictures}
             />
           )

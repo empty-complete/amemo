@@ -40,6 +40,7 @@ export function typedService(
     ...more,
     revision: n,
     revision_id: revisionId(n),
+    version_count: revisions.length,
     payload: revisions[n - 1],
   });
   server.use(

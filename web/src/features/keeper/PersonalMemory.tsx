@@ -48,7 +48,7 @@ function MemoryEntry({ note, item }: { note: Note; item?: State["items"][number]
             {item.sources.map((s, i) => (
               <li key={s.ref}>
                 {/* the record by a link, never by its id */}
-                <Link to="/atom/$ref" params={{ ref: s.ref }} search={{ view: "human" }}>
+                <Link to="/atom/$ref" params={{ ref: s.ref }}>
                   {t("memory.source_n", { n: i + 1 })}
                 </Link>
               </li>

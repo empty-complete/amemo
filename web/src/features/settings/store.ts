@@ -62,7 +62,7 @@ export const useSettingsWindow = () => useSyncExternalStore(subscribe, () => ope
 export const useSettingsAsks = () => useSyncExternalStore(subscribe, () => asks);
 
 /** Плагины ядра — части экрана, которые выключаются в настройках; граф («карта») — тоже плагин. */
-export const CORE_PLUGINS = ["map.home", "map.record"] as const;
+export const CORE_PLUGINS = ["map.home"] as const;
 export type CorePlugin = (typeof CORE_PLUGINS)[number];
 
 const KEY = "amemo.core.off";
@@ -90,6 +90,3 @@ export function setCorePlugin(id: CorePlugin, on: boolean) {
 
 /** Включён ли плагин ядра (по умолчанию — да). */
 export const useCorePlugin = (id: CorePlugin) => useSyncExternalStore(subscribe, () => !off.has(id));
-
-/** Выключенные плагины ядра — для мест, где виджеты отбираются по своему переключателю (Widget.toggle). */
-export const useCoreOff = () => useSyncExternalStore(subscribe, () => off as ReadonlySet<string>);

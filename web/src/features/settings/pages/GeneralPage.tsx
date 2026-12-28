@@ -136,7 +136,6 @@ function CoreToggle({ id }: { id: CorePlugin }) {
 }
 
 export const MapHome = () => <CoreToggle id="map.home" />;
-export const MapRecord = () => <CoreToggle id="map.record" />;
 
 /** «Ctrl+Shift+K», «⌘K», «G R» → шаги последовательности, в каждом — клавиши сочетания. */
 export function keyChords(keys: string): string[][] {

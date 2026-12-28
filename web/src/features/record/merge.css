@@ -1,5 +1,4 @@
-/* Объединение записей: окно «Объединить с…» и полоса на странице записи (спецификация дубликатов). */
-.merge__pick,
+/* Объединение записей: окно с выбором и строка «Не дубликаты» в «Проверке» (спецификация дубликатов). */
 .merge__field {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -8,43 +7,6 @@
 .merge__lbl {
   color: var(--ink-2);
   font-size: var(--t-label);
-}
-.merge__found {
-  display: grid;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.merge__hit {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s-xs);
-  width: 100%;
-  min-height: 44px;
-  padding: var(--s-2xs) var(--s-xs);
-  border: 1px solid transparent;
-  border-radius: var(--field-radius);
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-}
-.merge__hit:hover {
-  border-color: var(--border);
-  background: var(--surface-secondary);
-}
-/* the name stays whole on a phone: the date goes to the next line when both do not fit (the dates are often equal,
-   the names are what differs) */
-.merge__name {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .mergebar {
@@ -66,9 +28,6 @@
 .merge__when {
   flex: none;
   font-size: var(--t-label);
-}
-.merge__hit > .firstline {
-  flex-basis: 100%;
 }
 .merge__conflicts {
   display: grid;

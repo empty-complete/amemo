@@ -1,5 +1,5 @@
 // «Управление документом» of a file (the source panel, the page of a file, sources in an edit): its records and their
-// graph, a new version, a recheck of a quote, an address and archiving. Until lit-17b it also made the side panel
+// graph, a new version, an address and archiving. Until lit-17b it also made the side panel
 // «Документы»; the page «Документы» lists the documents now.
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -113,9 +113,9 @@ function Connections({ doc, owner }: { doc: Doc; owner: string }) {
   );
 }
 
-type DocumentContext = { revision?: string; citedVersion?: number };
+type DocumentContext = { citedVersion?: number };
 
-function Actions({ doc, owner, revision, citedVersion }: { doc: Doc; owner: string } & DocumentContext) {
+function Actions({ doc, owner, citedVersion }: { doc: Doc; owner: string } & DocumentContext) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const params = { path: { id: doc.id } };
@@ -139,7 +139,6 @@ function Actions({ doc, owner, revision, citedVersion }: { doc: Doc; owner: stri
           "objects",
           "record",
           "review",
-          "document-candidates",
         ].includes(String(q.queryKey[0])),
     });
   };
@@ -183,19 +182,7 @@ function Actions({ doc, owner, revision, citedVersion }: { doc: Doc; owner: stri
       else setPreview(r);
     },
   });
-  const [checking, setChecking] = useState(false);
-  const candidates = useQuery({
-    queryKey: ["document-candidates", owner, doc.id, revision, doc.version],
-    enabled: checking && !!revision,
-    gcTime: 0,
-    queryFn: async () =>
-      data(
-        await api.GET("/documents/{id}/revisions/{revision}/candidates", {
-          params: { path: { id: doc.id, revision: revision ?? "" } },
-        }),
-      ),
-  });
-  const err = replace.error ?? preference.error ?? candidates.error;
+  const err = replace.error ?? preference.error;
   return (
     <section>
       <p>
@@ -216,22 +203,6 @@ function Actions({ doc, owner, revision, citedVersion }: { doc: Doc; owner: stri
       {doc.kind === "file" && (
         <>
           {citedVersion !== doc.version && <EditionLinks id={doc.id} version={doc.version} name={doc.name} />}
-          {revision && (
-            <button type="button" onClick={() => setChecking(true)}>
-              {t("documents.recheck")}
-            </button>
-          )}
-          {checking && candidates.data && !candidates.error && (
-            <ul>
-              {candidates.data.items.map((hit, i) => (
-                <li key={String(i)}>
-                  {hit
-                    ? t("documents.hit", { page: hit.page, start: hit.start, end: hit.end })
-                    : t("documents.ambiguous")}
-                </li>
-              ))}
-            </ul>
-          )}
           {doc.manage && (
             <FileButton chosen={file?.name} onFiles={(files) => setFile(files[0] ?? null)}>
               {t("documents.newfile")}

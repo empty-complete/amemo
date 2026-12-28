@@ -127,14 +127,16 @@ test("the next note is actually stored in the moved default folder", async ({ pa
 });
 
 for (const action of ["move", "inline rename"] as const) {
-  test(`the open versions screen displays the folder event from a sidebar ${action}`, async ({
+  test(`the open versions of a record tell of the folder event from a sidebar ${action}`, async ({
     page,
     branch,
   }) => {
-    // the screen «Версии» with its events (checks, statuses, folders and links) between the revisions
+    // in a narrower window the versions take the place of the sidebar
+    await page.setViewportSize({ width: 1440, height: 1400 });
+    // what changed no text (checks, statuses, folders and links) stands under one line, below the versions
     await page.goto(`./atom/${branch.record}?view=versions`);
-    await page.getByRole("checkbox", { name: "Checks and links" }).check({ force: true });
-    const events = page.locator(".vrow--event");
+    await page.getByRole("button", { name: /^Other changes/ }).click();
+    const events = page.locator(".vs__events > li");
     await expect(events.first()).toBeVisible();
     const before = await events.count();
     const renamed = action === "move" ? branch.moved : `${branch.name}-renamed`;

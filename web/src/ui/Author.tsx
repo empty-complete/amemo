@@ -6,8 +6,10 @@
 // format.ts. PersonName is the part with the name (net-4): the number among equal names, «Имя у меня», and a press
 // that opens the page of the person — only for the person of their own app.
 
+import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { q } from "../api/queries";
 import type { components } from "../api/schema";
 import { personPage, usePeopleOn } from "../features/people/store";
 import {
@@ -15,9 +17,11 @@ import {
   agentTitle,
   creditName,
   formatDate,
+  isAmemo,
   isCatalyst,
   isKeeper,
   programOf,
+  writerLine,
   writerTitle,
 } from "./format";
 import { AuthorMark } from "./ProviderMark";
@@ -88,6 +92,8 @@ export function Author({
         {agentName(agent, lang)}
       </span>
     );
+  // the program itself is no agent of somebody: its name without the bubble
+  if (isAmemo(agent)) return <span className={cls}>{agentName(agent, lang)}</span>;
   const client = agent?.startsWith("model:") ? programOf(agent).slice("model:".length) : null;
   const shown = name?.trim() || person?.name?.trim() || "";
   if (!client) {
@@ -117,6 +123,15 @@ export function Author({
       </span>
     </span>
   );
+}
+
+/** Who wrote, as grey words of a line (a record, a version): «Анна Белова», «Claude Code (Михаил)», «Каталист». */
+export function Writer({ agent, person }: { agent?: string | null; person?: Person }) {
+  const { i18n } = useTranslation();
+  const me = useQuery(q.session()).data?.person?.uid;
+  const name = personText(person);
+  const { text, hint } = writerLine(agent, name ? { uid: person?.uid ?? "", name } : null, me, i18n.language);
+  return <span title={hint}>{text}</span>;
 }
 
 /** A placeholder for the author inside a translated sentence: t(key, { who: AUTHOR_SLOT }) and then WithAuthor. */

@@ -13,7 +13,7 @@ import { IconButton } from "../../ui/IconButton";
 import { Leaving } from "../../ui/Leaving";
 import { pickText } from "../../ui/lang";
 import { landOwnSaves } from "../write/afterOwnSaves";
-import { UNDO_MS } from "../write/submitQueue";
+import { failed, remark, UNDO_MS } from "../write/submitQueue";
 import { CatalystLine, type Rec } from "./CatalystLine";
 import en from "./notes-i18n/en.json";
 import ru from "./notes-i18n/ru.json";
@@ -28,14 +28,7 @@ type S = components["schemas"];
 /** The names of what an undo left as it is now: more than these make no line. */
 const NAMED = 3;
 
-export default function CatalystNotes({
-  view,
-  onSaid,
-}: {
-  view: S["RecordView"];
-  /** One line of the page: «Как было», or why it did not go. */
-  onSaid: (text: string) => void;
-}) {
+export default function CatalystNotes({ view }: { view: S["RecordView"] }) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   // one deed at a time: a second press does nothing, and no button loses the focus by it
@@ -67,12 +60,11 @@ export default function CatalystNotes({
   const run = async (deed: () => Promise<unknown>) => {
     if (busy.current) return;
     busy.current = true;
-    onSaid("");
     try {
       await landOwnSaves(record);
       await deed();
     } catch (e) {
-      onSaid(errorText(e, t("region.offline")));
+      failed(errorText(e, t("region.offline")));
       // answered in another window, or the text is another one by now
       if (e instanceof ApiError) void qc.invalidateQueries({ queryKey: q.record(record).queryKey });
     } finally {
@@ -124,7 +116,7 @@ export default function CatalystNotes({
       setDone(null);
       setAnswered("");
       await qc.invalidateQueries();
-      onSaid(names.length ? t("notes.undone_but", { names: names.join(", ") }) : t("notes.undone"));
+      remark(names.length ? t("notes.undone_but", { names: names.join(", ") }) : t("notes.undone"));
     });
   const again = () =>
     run(async () => {

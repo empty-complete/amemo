@@ -1,0 +1,849 @@
+/* The page of a record (FINAL 2.3): a column of 680 with its tools in a bar that stays, and one place beside it. The
+   room of the page is data-room (room.ts): wide, narrow, phone. The text itself is .prose of record.css. */
+.main:has(> .main__in > .rec) {
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+.main__in:has(> .rec) {
+  max-width: none;
+  height: 100%;
+  padding: 0;
+}
+.rec {
+  --side: 3rem;
+  --word: 12.5rem;
+  --past: 2.25rem;
+  position: relative;
+  display: flex;
+  height: 100%;
+  min-height: 0;
+}
+.rec__page {
+  display: flow-root;
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  scrollbar-gutter: stable both-edges;
+  padding: 0 var(--side) 6rem;
+  font-size: var(--t-label);
+  line-height: 1.25rem;
+}
+.rec__col {
+  max-width: 42.5rem;
+  margin-inline: auto;
+}
+/* put away, joined or replaced: its words are grey, and all of them are here */
+.rec__page[data-gone] :is(.rec__title, .rec__value, .rec__text .prose, .title--edit, .cm--edit .cm-content) {
+  color: var(--muted);
+}
+
+/* the text of a kind may be wide (its Template.ui.style): it alone goes past the column, in reading and in writing */
+.rec__col:has(> .rec__text > .prose[data-width="wide"]) {
+  --in: max(0px, (100% - 42.5rem) / 2);
+}
+.rec__col:has(> .rec__text > .prose[data-width="wide"]),
+.rec__col:has(> .editor .cm--edit[data-width="wide"]) {
+  max-width: var(--text-wide);
+}
+.rec__col:has(> .rec__text > .prose[data-width="wide"]) > :not(.rec__text),
+.rec__col > .rec__text:has(> .prose[data-width="wide"]) > :not([data-width="wide"]) {
+  margin-inline: var(--in);
+}
+.rec__col:has(> .rec__text > .prose[data-width="wide"]) > .rec__meta {
+  margin-left: calc(var(--in) - 1.125rem);
+}
+
+/* from reading to writing and back (turn.ts): while the other side is measured in its own place, one sees the last
+   frame, which stands still */
+.rec__page[data-turn] > :not(.rec__bar),
+.rec__page--still > .rec__bar {
+  visibility: hidden;
+}
+.rec > .rec__page--still {
+  position: fixed;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+/* the copy has not even the fade of the mode «fade» */
+:root .rec > .rec__page--still,
+:root .rec > .rec__page--still *,
+:root .rec > .rec__page--still *::before,
+:root .rec > .rec__page--still *::after {
+  transition: none !important;
+  animation: none !important;
+}
+.rec__page[data-turn] ::details-content,
+.rec__page[data-turn] summary {
+  transition: none;
+}
+.rec__page[data-tail]::after {
+  content: "";
+  display: block;
+  height: var(--turn-tail);
+}
+
+/* the tools stand on the line of the title and stay while the text goes under them */
+.rec__bar {
+  position: sticky;
+  z-index: 4;
+  top: 0;
+  height: 3rem;
+  margin: 1.5rem calc(-1 * var(--side)) -3rem;
+  padding-inline: var(--side);
+  pointer-events: none;
+}
+.rec__bar[data-stuck] {
+  background: var(--background);
+  box-shadow: 0 1px 0 var(--separator);
+}
+.rec__row {
+  display: flex;
+  align-items: center;
+  max-width: 42.5rem;
+  height: 100%;
+  margin-inline: auto;
+}
+.rec__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rec__tools {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2xs);
+  margin-right: calc(-1 * var(--s-xs));
+  pointer-events: auto;
+}
+.rec__done {
+  margin-right: var(--s-xs);
+}
+
+/* the title gives the first of its lines to the tools */
+.rec__title {
+  margin: 0;
+  padding-block: 0.4375rem;
+  font-size: var(--t-title);
+  font-weight: 600;
+  line-height: 2.125rem;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+  text-wrap: wrap;
+}
+.rec__title:focus {
+  outline: none;
+}
+.rec__title::before {
+  content: "";
+  float: right;
+  width: 6.5rem;
+  height: 2.125rem;
+}
+.rec .title--edit {
+  padding-block: 0.4375rem;
+  padding-right: 6.5rem;
+  border: 0;
+  line-height: 2.125rem;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+  text-wrap: wrap;
+  hyphens: none;
+}
+.rec .title--edit:focus-visible {
+  box-shadow: 0 1px var(--focus);
+}
+
+/* three signs (FINAL 2.1): a thin line under words goes to another page, › opens beside, ⌄ opens in its place */
+:is(.rec__meta, .facts, .details, .near) a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, var(--muted) 62%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
+}
+:is(.rec__meta, .facts, .details, .near) a:hover {
+  text-decoration-color: currentColor;
+}
+:is(.golink, .morebtn, .smallbtn) {
+  display: inline-flex;
+  align-items: center;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.golink {
+  gap: var(--s-3xs);
+  min-width: 0;
+  min-height: 1.5rem;
+  padding: 0;
+  white-space: nowrap;
+}
+.golink > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:is(.golink, .morebtn, .line__top button) > svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+:is(.golink, .morebtn, .line__top button):hover > svg {
+  color: var(--foreground);
+}
+.golink > svg:last-child {
+  transition: translate var(--dur-micro) var(--ease);
+}
+/* the arrow moves the way it points: down when a menu opens */
+.golink[aria-haspopup] {
+  --golink-go: 0 2px;
+}
+.golink:hover > svg:last-child {
+  translate: var(--golink-go, 2px);
+}
+.morebtn {
+  gap: var(--s-2xs);
+  min-height: 2rem;
+  padding: 0;
+}
+.morebtn:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+.turns {
+  transition: rotate 320ms var(--sp-pop);
+}
+[aria-expanded="true"] > .turns {
+  rotate: 180deg;
+}
+.smallbtn {
+  flex-shrink: 0;
+  justify-content: center;
+  gap: var(--s-2xs);
+  height: 1.5rem;
+  padding: 0 var(--s-xs);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--foreground);
+  white-space: nowrap;
+}
+.smallbtn:hover:not(:disabled) {
+  background: var(--select);
+}
+.smallbtn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+:is(.golink, .morebtn, .smallbtn, .rec a, .line__top button):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* the grey line: «·» stands before a part, and the one at the beginning of a line is cut off */
+.rec__meta {
+  display: flex;
+  flex-wrap: wrap;
+  min-height: 1.5rem;
+  margin: -0.125rem 0 0 -1.125rem;
+  clip-path: inset(-4px -4px -4px 0.875rem);
+  color: var(--muted);
+  line-height: 1.5rem;
+}
+.meta__said {
+  display: contents;
+}
+.meta__part {
+  position: relative;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.375rem;
+  min-width: 0;
+  min-height: 1.5rem;
+  padding-left: 1.125rem;
+}
+.meta__part::before {
+  content: "·";
+  position: absolute;
+  left: 0.4375rem;
+}
+.meta__need {
+  gap: 0 var(--s-xs);
+}
+.rec__meta a,
+.meta__ink {
+  color: var(--foreground);
+}
+.meta__warn,
+.meta__warn > svg {
+  color: var(--warn);
+}
+/* what is asked or told under the grey line: a question before a deed, who writes now */
+.rec__under {
+  display: grid;
+  gap: var(--s-xs);
+  margin-top: var(--s-sm);
+}
+.rec__under:empty,
+.rec__under:has(> .catnotes:empty:only-child) {
+  display: none;
+}
+
+/* the large value of a fact, the text, its quote and its source */
+.rec__value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.75rem;
+  margin: 1rem 0 0;
+  font-size: var(--t-title);
+  line-height: 2.125rem;
+}
+.rec__value > [data-number] {
+  white-space: nowrap;
+}
+.rec__condition {
+  color: var(--muted);
+  font-size: var(--t-text);
+  line-height: var(--t-text-line);
+}
+.rec__text {
+  margin-top: 1.25rem;
+}
+.rec__value + .rec__text {
+  margin-top: 0.5rem;
+}
+.rec__text:empty {
+  display: none;
+}
+.rec__text > * + * {
+  margin-top: 1.25rem;
+}
+.rec__add {
+  gap: var(--s-xs);
+  min-height: var(--t-text-line);
+  font-size: var(--t-text);
+}
+.rec__sources {
+  margin-top: 1rem;
+}
+.rec__quote {
+  margin: 1.25rem 0 0;
+  color: var(--ink-2);
+  font-size: var(--t-text);
+  line-height: var(--t-text-line);
+  overflow-wrap: anywhere;
+}
+.rec__source:first-child > .rec__quote {
+  margin-top: 0.25rem;
+}
+.rec__quote[data-cut] {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+.rec__from {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--s-md);
+  min-height: 2rem;
+  margin: 0;
+}
+.rec__quote ~ .rec__from {
+  margin-top: 0.25rem;
+}
+.rec__from > .golink {
+  gap: var(--s-xs);
+  min-height: 2rem;
+  max-width: 100%;
+}
+.rec__from > .golink > svg:last-child {
+  margin-left: calc(-1 * var(--s-2xs));
+}
+.rec__bad,
+.rec__bad > svg {
+  color: var(--warn);
+}
+
+/* a text against another one: what came, what went, and the change one goes to */
+:is(.rec__col, .beside) ins {
+  background: color-mix(in oklab, var(--ok) 20%, transparent);
+  text-decoration: underline;
+  text-decoration-color: var(--ok);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
+}
+:is(.rec__col, .beside) del {
+  background: color-mix(in oklab, var(--bad) 18%, transparent);
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+.rec__col [data-at] {
+  outline: 2px solid var(--focus);
+  outline-offset: -1px;
+  border-radius: 1px;
+}
+
+/* word – value: one grid and one height for the values of a thing, its names, its code and a few links */
+.facts {
+  display: grid;
+  margin: 1.5rem 0 0;
+}
+.facts__row {
+  display: grid;
+  grid-template-columns: var(--word) minmax(0, 1fr);
+  align-items: center;
+  gap: 0 var(--s-md);
+  min-height: 2rem;
+}
+.facts__row > dt {
+  display: flex;
+  align-items: center;
+  align-self: start;
+  gap: var(--s-2xs);
+  min-width: 0;
+  min-height: 2rem;
+  color: var(--muted);
+}
+.facts__row > dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.875rem;
+  min-width: 0;
+  margin: 0;
+  padding-block: 0.375rem;
+  overflow-wrap: anywhere;
+}
+/* «Ещё 19 ⌄» ends the list of values: when it holds, its names, its code and its tags go on under it */
+.rec .facts + .facts {
+  margin-top: 0;
+}
+.rec .morebtn + .facts {
+  margin-top: var(--s-sm);
+}
+.links > .facts {
+  margin-top: 1.75rem;
+}
+.facts__row--links > dd {
+  display: grid;
+  grid-column: 2;
+  grid-template-columns: minmax(0, 1fr) auto var(--past);
+  align-items: center;
+  gap: 0 var(--s-md);
+  min-height: 2rem;
+  margin: 0 calc(-1 * var(--past)) 0 calc(-1 * var(--s-xs));
+  padding: 0 0 0 var(--s-xs);
+  border-radius: 8px;
+}
+.facts__row--links > dd:is(:hover, :focus-within) {
+  background: var(--quiet);
+}
+.facts__row--links > dd > a {
+  justify-self: start;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.facts__menu {
+  grid-column: 3;
+  width: 1.5rem;
+  height: 1.5rem;
+  opacity: 0;
+}
+.facts__row > dt > .facts__menu {
+  flex-shrink: 0;
+}
+.facts__row:is(:hover, :focus-within) > dt > .facts__menu,
+dd:is(:hover, :focus-within) > .facts__menu,
+.facts__menu[aria-expanded="true"] {
+  opacity: 1;
+}
+
+/* closed lines of links */
+.links > .line:first-child {
+  margin-top: 1.75rem;
+}
+.line {
+  border-top: 1px solid var(--separator);
+}
+.line__top {
+  position: relative;
+}
+.line__top > h2 {
+  margin: 0;
+  font-size: inherit;
+}
+.line__top h2 > button {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+}
+.line__top h2 > button > svg {
+  margin-left: auto;
+}
+.line__n,
+.line__tags {
+  color: var(--muted);
+  font-weight: 400;
+}
+.line__tags {
+  flex: 1;
+  min-width: 0;
+  margin-left: 0.375rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.line[data-open] .line__tags {
+  margin-right: 2.5rem;
+}
+.line__menu {
+  position: absolute;
+  top: 0.375rem;
+  right: 1.5rem;
+}
+.line .line__find {
+  width: 100%;
+  margin: var(--s-3xs) 0 0.375rem;
+}
+.line mark {
+  background: var(--mark);
+  color: inherit;
+}
+.line .muted {
+  margin: 0;
+  padding-block: 0.625rem;
+}
+/* the light of a row goes past the text on both sides: the fold does not cut it */
+.line > .unfold {
+  margin-inline: calc(-1 * var(--past));
+}
+.line > .unfold > * {
+  padding: 0 var(--past) 1rem;
+}
+.page__failed {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  margin: 0;
+  padding-block: 0.375rem;
+}
+
+/* the place beside */
+.beside {
+  position: relative;
+  z-index: 6;
+  flex: 0 0 clamp(21rem, 100% - 50.4rem, 25rem);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 0;
+  padding-top: 1.5rem;
+  border-left: 1px solid var(--separator);
+  background: var(--sidebar);
+  font-size: var(--t-label);
+  line-height: 1.25rem;
+}
+.beside__head {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--s-2xs);
+  height: 3rem;
+  padding: 0 1rem 0 1.5rem;
+}
+.beside__head > h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: inherit;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.beside__head > h2:focus {
+  outline: none;
+}
+.beside__in {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  padding: 0 1.5rem 1.5rem;
+}
+.beside__h3 {
+  margin: 1.5rem 0 0.25rem;
+  color: var(--muted);
+  font-size: inherit;
+  font-weight: 400;
+}
+.details {
+  display: grid;
+  margin: 0 0 1rem;
+}
+.details__row {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+  gap: 0 var(--s-md);
+  min-height: 2rem;
+}
+.details__row > :is(dt, dd) {
+  margin: 0;
+  padding-block: 0.375rem;
+  overflow-wrap: anywhere;
+}
+.details__row > dt {
+  color: var(--muted);
+}
+.details__choice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2xs);
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.details__choice > svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.details__choice[data-focus-visible] {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+.details__history {
+  display: grid;
+  gap: var(--s-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.details__history > li {
+  display: grid;
+}
+.near {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.near > li {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 var(--s-xs);
+  min-height: 2.5rem;
+}
+.near > li > a {
+  text-decoration: none;
+}
+.near > li > a:hover .near__title {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
+}
+.near__title,
+.near__why {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.near__why {
+  color: var(--muted);
+}
+.srcpage {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-sm);
+}
+.srcpage > * {
+  flex-shrink: 0;
+}
+.srcpage > :not(.smallbtn) {
+  align-self: stretch;
+}
+.srcpage > .srcpanel__view {
+  max-height: none;
+}
+/* a PDF fills the place and scrolls inside it; in a low window it keeps its height, and the place scrolls */
+.srcpage:has(> .srcpanel__view > .pdf:not([data-empty])) {
+  height: 100%;
+}
+.srcpage > .srcpanel__view:has(> .pdf:not([data-empty])) {
+  flex: 1 0 19rem;
+}
+.srcpage .srcpanel__other > .pdf:not([data-empty]) {
+  height: 24rem;
+}
+.srctext {
+  margin: 0;
+  color: var(--ink-2);
+  font: var(--t-meta) / 1.375rem var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.pickrec > .fld {
+  width: 100%;
+  margin-bottom: var(--s-xs);
+}
+
+/* narrow: the place stands over the page from the right, with a shadow */
+.rec:not([data-room="wide"]) > .beside {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: min(100%, 27rem);
+  box-shadow: var(--overlay-shadow);
+}
+
+/* a phone: the place is the whole page, every line is as high as a finger needs */
+.rec[data-room="phone"] {
+  --side: 1rem;
+  --word: 8.75rem;
+  --past: 1rem;
+}
+.rec[data-room="phone"] > .rec__page {
+  scrollbar-gutter: auto;
+  padding-bottom: 4rem;
+}
+.rec[data-room="phone"] .rec__bar {
+  margin-top: 0.5rem;
+}
+.rec[data-room="phone"] .rec__tools {
+  gap: 0;
+  margin-right: calc(-1 * var(--s-sm));
+}
+.rec[data-room="phone"] .rec__done {
+  height: 2.5rem;
+  margin-right: var(--s-sm);
+}
+.rec[data-room="phone"] :is(.rec__tools, .beside, .line__top) .iconbtn {
+  width: 2.5rem;
+  height: 2.5rem;
+}
+.rec[data-room="phone"] .rec__title::before {
+  width: 7.125rem;
+  height: 2rem;
+}
+.rec[data-room="phone"] .rec__title[data-long] {
+  font-size: 1.25rem;
+  line-height: 1.625rem;
+}
+.rec[data-room="phone"] .rec__meta {
+  line-height: 1.75rem;
+}
+/* the place, who and when, and what is needed take a line each */
+.rec[data-room="phone"] :is(.meta__place, .meta__need) {
+  flex-basis: 100%;
+}
+.rec[data-room="phone"] .meta__need > .smallbtn {
+  flex: 1 0 100%;
+  height: 2.75rem;
+  margin-top: var(--s-2xs);
+}
+.rec[data-room="phone"] :where(.facts) {
+  margin-top: 1rem;
+}
+.rec[data-room="phone"] :is(.facts__row, .facts__row > dt, .facts__row--links > dd, .details__row) {
+  min-height: 2.75rem;
+}
+.rec[data-room="phone"] :is(.facts__row > dt, .facts__row > dd, .details__row > dt, .details__row > dd) {
+  padding-block: 0.625rem;
+}
+.rec[data-room="phone"] .facts__row--links > dd {
+  padding-block: 0;
+}
+.rec[data-room="phone"] .facts__row--links > dd > a {
+  white-space: normal;
+}
+.rec[data-room="phone"] :is(.morebtn, .rec__from, .rec__from > .golink, .details__source, .near > li) {
+  min-height: 2.75rem;
+}
+.rec[data-room="phone"] .line__top h2 > button {
+  min-height: 3rem;
+}
+.rec[data-room="phone"] .line__menu {
+  top: 0.25rem;
+}
+.rec[data-room="phone"] .line__tags {
+  display: none;
+}
+.rec[data-room="phone"] .line__find {
+  height: 2.75rem;
+}
+.rec[data-room="phone"] > .beside {
+  width: 100%;
+  padding-top: 0.25rem;
+  border-left: 0;
+  box-shadow: none;
+}
+.rec[data-room="phone"] .beside__head {
+  padding: 0 var(--s-xs) 0 1rem;
+}
+.rec[data-room="phone"] .beside__in {
+  padding-inline: 1rem;
+}
+/* what a hover shows elsewhere is seen at once where nothing hovers */
+@media (hover: none) {
+  .facts__menu {
+    opacity: 1;
+  }
+}
+
+/* here the body scrolls (app/shell/shell.css): the page is as high as its text, and the place is over the window */
+@media (max-width: 60rem) {
+  .main:has(> .main__in > .rec) {
+    overflow: visible;
+  }
+  .main__in:has(> .rec),
+  .rec {
+    height: auto;
+  }
+  .rec__page {
+    overflow: visible;
+  }
+  .rec:not([data-room="wide"]) > .beside {
+    position: fixed;
+    bottom: var(--status-height, 0px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .turns,
+  .golink > svg:last-child {
+    transition: none;
+  }
+}
+@media print {
+  .rec__bar,
+  .beside {
+    display: none;
+  }
+}

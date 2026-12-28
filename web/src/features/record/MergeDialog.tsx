@@ -1,12 +1,11 @@
-// «Объединить с…» (спецификация дубликатов): вторая запись того же вида, какая остаётся (по умолчанию старшая) и
-// объединённый текст — предложенный службой, его можно править. Из очереди проверки вторая запись уже известна.
-// Старшая всегда стоит первой, откуда бы ни открыли окно, и строки не меняются местами при выборе.
+// Объединение двух записей (спецификация дубликатов): какая остаётся (по умолчанию старшая) и объединённый текст —
+// предложенный службой, его можно править. Старшая всегда стоит первой, откуда бы ни открыли окно, и строки не меняются
+// местами при выборе.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
-import { q } from "../../api/queries";
 import {
   createdAt,
   dup,
@@ -16,7 +15,7 @@ import {
   older,
   refreshAfterMerge,
 } from "../../api/queries/duplicates";
-import { FirstLine, twins } from "../../ui/FirstLine";
+import { FirstLine } from "../../ui/FirstLine";
 import { formatDate } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { Radios } from "../../ui/Radios";
@@ -32,7 +31,6 @@ type Part = "label" | "aliases" | "summary" | "long" | "decided";
 type Typed = { text: string; slot: string; over: string };
 /** Which value stays where the records differ, by field. */
 type Choices = Record<string, "survivor" | "retired">;
-const LIVE = ["draft", "needs_review", "auto_verified", "verified"];
 
 /** Слот языка, в котором человек правит текст: язык интерфейса, если он есть в названии, иначе первый. */
 function slotOf(value: Lang | undefined, lang: string): string {
@@ -79,71 +77,18 @@ function When({ ref_, fate }: { ref_: string; fate?: string | null }) {
   return words.length ? <span className="muted merge__when">{words.join(" · ")}</span> : null;
 }
 
-function Picker({
-  kind,
-  current,
-  crystal,
-  onPick,
-}: {
-  kind: string;
-  current: string;
-  /** Only records of this crystal merge with the current one. */
-  crystal?: string | null;
-  onPick: (r: Rec) => void;
-}) {
-  const { t } = useTranslation();
-  const [text, setText] = useState("");
-  const found = useQuery(q.search({ q: text, kind: [kind], status: LIVE, limit: 8, crystal }));
-  const items = (found.data?.items ?? []).filter((h) => h.ref !== current);
-  const same = twins(items.map((h) => h.label ?? h.ref));
-  return (
-    <div className="merge__pick">
-      <input
-        className="fld"
-        type="search"
-        // biome-ignore lint/a11y/noAutofocus: окно открыто ради этого поля
-        autoFocus
-        aria-label={t("merge.find")}
-        placeholder={t("merge.find")}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-      />
-      {text.trim() && found.isSuccess && items.length === 0 && <p className="muted">{t("merge.none")}</p>}
-      <ul className="merge__found">
-        {items.map((h) => (
-          <li key={h.ref}>
-            <button
-              type="button"
-              className="merge__hit"
-              onClick={() => onPick({ ref: h.ref, label: h.label ?? h.ref })}
-            >
-              <span className="merge__name">{h.label ?? h.ref}</span>
-              <When ref_={h.ref} />
-              {same.has(h.label ?? h.ref) && <FirstLine recordRef={h.ref} />}
-            </button>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
 export function MergeDialog({
   current,
   kind,
-  other: given,
+  other,
   reviewItem,
   onClose,
   onMerged,
-  crystal,
   edition,
 }: {
   current: Rec;
   kind: string;
-  /** The crystal of the current record. */
-  crystal?: string | null;
-  /** Вторая запись, если уже известна (пункт очереди «дубликат»). */
-  other?: Rec;
+  other: Rec;
   reviewItem?: string;
   onClose: () => void;
   onMerged?: (r: MergeResult) => void;
@@ -154,9 +99,8 @@ export function MergeDialog({
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const ids = useId();
-  const [other, setOther] = useState<Rec | undefined>(given);
   const [keep, setKeep] = useState<string | null>(null);
-  const pair = other ? [current, other].sort((a, b) => (older(a.ref, b.ref) === a.ref ? -1 : 1)) : [];
+  const pair = [current, other].sort((a, b) => (older(a.ref, b.ref) === a.ref ? -1 : 1));
   const survivor = keep ?? pair[0]?.ref ?? "";
   const retired = pair.find((r) => r.ref !== survivor)?.ref ?? "";
   const preview = useQuery(dup.preview(survivor, retired));
@@ -259,12 +203,6 @@ export function MergeDialog({
   const failed = preview.isError && (
     <p className="fielderr">{errorText(preview.error, t("region.offline"))}</p>
   );
-  if (!other)
-    return (
-      <Window title={t("merge.menu")} onOpenChange={(open) => !open && onClose()}>
-        <Picker kind={kind} current={current.ref} crystal={crystal} onPick={setOther} />
-      </Window>
-    );
   return (
     <Window
       title={edition ? t("docs.pair.do.edition") : t("merge.title")}

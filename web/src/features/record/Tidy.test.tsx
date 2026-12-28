@@ -36,7 +36,7 @@ test("the tidied text is shown at once, and the service hears of it after the ti
   const user = userEvent.setup();
   const ui = (
     <>
-      <RecordPage recordRef={N1} view="human" />
+      <RecordPage recordRef={N1} />
       <UndoToasts />
     </>
   );
@@ -59,26 +59,21 @@ test("the tidied text is shown at once, and the service hears of it after the ti
   await waitFor(() => expect(items()).toBe(2));
 });
 
-test.each<[string, () => void, string]>([
-  ["the text is tidy", () => writeBody("Проверено:\n\n- болты\n- сварка"), "Перенести в папку"],
-  [
-    "a typed text waits",
-    () => saveDraft(draftKey("edit", N1), { ...emptyDraft(), body: "Отвес" }),
-    "Перенести в папку",
-  ],
+test.each<[string, () => void]>([
+  ["the text is tidy", () => writeBody("Проверено:\n\n- болты\n- сварка")],
+  ["a typed text waits", () => saveDraft(draftKey("edit", N1), { ...emptyDraft(), body: "Отвес" })],
   [
     "the crystal is a cloud one",
     () => {
       connectTeam();
       db.placement[N1] = TEAM;
     },
-    "Своя версия",
   ],
-])("the line is not in the menu when %s", async (_when, arrange, other) => {
+])("the line is not in the menu when %s", async (_when, arrange) => {
   arrange();
   const user = userEvent.setup();
-  await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
+  await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
   await openMenu(user);
-  await screen.findByRole("menuitem", { name: other });
+  await screen.findByRole("menuitem", { name: "Сведения" });
   expect(screen.queryByRole("menuitem", ROW)).toBeNull();
 });

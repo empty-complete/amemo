@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import records from "../src/mocks/fixtures/records-b.json" with { type: "json" };
 
-test("the document count of the source opens the same twelve visible atoms in the list and the graph", async ({
+test("the document count of a file opens the same twelve visible atoms in the list and the graph", async ({
   page,
 }) => {
   const record = records["atm:0193b7c2-5e1a-7d40-9f2e-00000000000b"];
@@ -42,13 +42,12 @@ test("the document count of the source opens the same twelve visible atoms in th
       return Promise.resolve(Response.json(response));
     };
   }, docId);
-  await page.goto("./atom/" + record.ref);
-  // the side panel «Документы» is gone (lit-17b): the same count opens from «Управление документом» of the source
-  await page.getByRole("tab", { name: "Источник", exact: true }).click();
-  const manage = page.getByRole("button", { name: "Управление документом", exact: true });
+  // beside a record stands only the page of its source: the document is managed on the page of the file
+  await page.goto("./object/" + docId);
+  const source = page.locator(".objpage .foot");
+  const manage = source.getByRole("button", { name: "Управление документом", exact: true });
   await manage.click();
   await expect(manage).toHaveAttribute("aria-expanded", "true");
-  const source = page.getByRole("complementary", { name: "Источник" });
   await source.getByRole("button", { name: "12 записей" }).click();
   await expect(source.getByRole("link", { name: /^Visible / })).toHaveCount(12);
   await expect(
@@ -57,5 +56,4 @@ test("the document count of the source opens the same twelve visible atoms in th
   await source.getByRole("button", { name: "Граф" }).click();
   await expect(source.locator("circle[data-atom]")).toHaveCount(12);
   await expect(source.locator("line")).toHaveCount(10);
-  await expect(page.getByRole("tab", { name: "Документы" })).toHaveCount(0);
 });

@@ -325,3 +325,14 @@ test("a line that is only read goes after 2.4 s, one with a button after eight",
   act(() => void vi.advanceTimersByTime(UNDO_MS - BRIEF_MS));
   expect(lines.result.current).toEqual([]);
 });
+
+test("a deed refused by the page itself says why in its own words, and is not offered again as if offline", async () => {
+  const { LocalError } = await import("../../api/errors");
+  const { useFailures } = await import("./submitQueue");
+  const failures = renderHook(() => useFailures());
+  const revert = () => Promise.reject(new LocalError("Не записалось, текст у вас"));
+  undo(enqueue({ ...meta, label: "Вид", body: { proposals: [], links: [] }, apply: async () => {}, revert }));
+  await vi.waitFor(() => expect(failures.result.current).toHaveLength(1));
+  expect(failures.result.current[0]?.text).toBe("Не отменено. Не записалось, текст у вас");
+  expect(failures.result.current[0]?.go).toBeUndefined();
+});

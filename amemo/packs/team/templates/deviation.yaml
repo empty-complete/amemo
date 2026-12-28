@@ -11,7 +11,7 @@ fields:
   - path: body
     required: true
     severity: violation
-    message: {ru: "«Не прошло»: в body нет того, что случилось и почему.", en: "What did not work and why: body is empty."}
+    message: {ru: "«Что не так»: в body нет того, что случилось и почему.", en: "«What is wrong»: body is empty."}
   - path: description
     required: true
     severity: violation
