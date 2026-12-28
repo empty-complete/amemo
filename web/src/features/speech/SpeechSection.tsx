@@ -46,14 +46,15 @@ function useUpdate() {
   };
 }
 
-export function SpeechLanguage() {
+export function SpeechLanguage({ way }: { way?: string }) {
   const { t } = useTranslation();
   const result = useQuery(speechSettings);
-  const save = useMutation({ mutationFn: setSpeech, onSuccess: useUpdate(), onError: failed });
-  if (!result.data) return result.isError ? <span>{t("speech.failed")}</span> : <Gray />;
-  return (
+  const save = useMutation({ mutationFn: setSpeech, onSuccess: useUpdate() });
+  const name = t("speech.language");
+  const fault = save.error ? refusalWords(save.error) : result.isError && t("speech.failed");
+  const control = result.data ? (
     <Select
-      label={t("speech.language")}
+      label={name}
       value={result.data.language}
       disabled={save.isPending}
       onChange={(v) => save.mutate({ language: v as SpeechSettings["language"] })}
@@ -62,6 +63,14 @@ export function SpeechLanguage() {
       <option value="ru">Русский</option>
       <option value="en">English</option>
     </Select>
+  ) : (
+    <Gray />
+  );
+  if (way) return <Item name={name} state={way} action={control} fault={fault} />;
+  return (
+    <Row label={name} fault={fault}>
+      {control}
+    </Row>
   );
 }
 
@@ -128,9 +137,7 @@ export function SpeechSection() {
     <>
       <PageHead lead={t("speech.privacy")} />
       <Group>
-        <Row label={t("speech.language")}>
-          <SpeechLanguage />
-        </Row>
+        <SpeechLanguage />
       </Group>
       <Group title={t("speech.models")} info={t("speech.hint")} short>
         {result.data ? (

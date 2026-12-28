@@ -14,7 +14,7 @@ export const find: SearchRow[] = [
     at: "general/dictation",
     label: "speech.language",
     words: "голос микрофон spoken language microphone",
-    control: SpeechLanguage,
+    result: SpeechLanguage,
   },
   {
     id: "speech-models",

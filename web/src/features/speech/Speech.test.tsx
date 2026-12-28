@@ -6,6 +6,7 @@ import { changeLocale } from "../../app/i18n";
 import { TopBar } from "../../app/shell/TopBar";
 import en from "../../i18n/en.json";
 import { db } from "../../mocks/db";
+import { problem } from "../../mocks/documents";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { DraftsOrHome } from "../../test/drafts";
@@ -321,6 +322,17 @@ it("asks for the words while the person speaks as a part, and for the last ones 
   await transcribe(new Blob(), signal, true);
   await transcribe(new Blob(), signal);
   expect(asked).toEqual(["?part=1", ""]);
+});
+
+it("keeps a refused language on the old choice with the fault under its row", async () => {
+  state();
+  server.use(http.put("/api/v1/speech", () => problem(422, "speech_settings_invalid")));
+  await renderWithApp(<SpeechSection />);
+  const button = await screen.findByRole("button", { name: /Speech language$/ });
+  await chooseValue(userEvent.setup(), "Speech language", "ru");
+  const row = within(button.closest(".settings__row") as HTMLElement);
+  expect(await row.findByRole("alert")).toHaveTextContent(en.speech.errors.speech_settings_invalid);
+  expect(selectTrigger("Speech language")).toHaveTextContent("Automatic");
 });
 
 it("only downloads the custom repository on explicit request and saves the language", async () => {
