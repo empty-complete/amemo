@@ -32,6 +32,7 @@ const CALM = new Set([
   "drafts.reason.private",
   "drafts.reason.public_saved",
   "session.held",
+  "session.held_new",
   "session.offline",
   "session.undone",
   "session.removed",

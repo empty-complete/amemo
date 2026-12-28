@@ -44,9 +44,12 @@ import {
   withoutBeside,
   withSummary,
 } from "./proposal";
+import { hasPrivate } from "./quickDrafts";
 import {
+  asideOf,
   asRead,
   differs,
+  heldWords,
   keyOf,
   note,
   notSaved,
@@ -59,7 +62,7 @@ import {
   touch,
   whyNot,
 } from "./session";
-import { type Batch, failed, lands, noAnswer, post, say, wayOf } from "./submitQueue";
+import { type Batch, failed, lands, noAnswer, post, remark, say, wayOf } from "./submitQueue";
 import { settleLinks, untie } from "./ties";
 import { submitBatch, WRITTEN } from "./useSubmit";
 import { factProposals } from "./valueText";
@@ -99,6 +102,8 @@ export interface Known {
   waitLabels?: () => Promise<Record<string, string>>;
   /** The name of a crystal others see, for the toast of a press. */
   name?: string;
+  /** The text is joined with what others wrote: what the toast says, and the text as it was before. */
+  joined?: { toast: string; former: Draft };
 }
 
 /** written: the service has it. silent: nobody answered, it goes again by itself. kept: it waits for the person. */
@@ -131,6 +136,16 @@ export const leadTo = (ref: string) => {
   const open = opens;
   return open ? { word: i18n.t("session.open"), press: () => open(ref) } : undefined;
 };
+
+/** A text kept back by leaving for another page: the line of its own page is not seen there. One that goes on with
+ * somebody in its room needs no word. */
+export function tellHeld(key: string) {
+  const left = loadDraft(key);
+  const ref = key.startsWith(NEW) ? key : refOf(key);
+  const way = leadTo(ref);
+  if (!way || left?.session?.state !== "held" || left.session.room?.others || pages.has(ref)) return;
+  say(ref, heldWords(nameOf(left)), way.word, way.press);
+}
 
 /** The name of the crystal when others see it, "" when that is not known; null: it is one's own. */
 export function othersSee(qc: QueryClient, crystal: string | null): string | null {
@@ -165,7 +180,7 @@ async function join(
   ref: string,
   { payload, typed, start }: { payload: Record<string, unknown>; typed: Draft; start: From },
 ): Promise<{ go: CaughtUp } | { ask: Draft }> {
-  // begun over an older record than the editor opened with (an «Исходник» mended in it): it is compared now
+  // begun over another revision than the one its editor stood on: the person joins it
   if (typed.revision && typed.revision !== start.n) return { ask: typed };
   const now = await readRecord(qc, ref);
   if (now.revision === start.n) return { go: {} };
@@ -375,7 +390,7 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
       keep({ state: "apart", sent: undefined, silent: undefined });
       const page = pages.get(ref);
       if (page?.onApart) page.onApart(draft, issues);
-      else failed(notSaved(draft.label, i18n.t("session.changed")), leadTo(ref));
+      else failed(notSaved(draft.label, i18n.t("session.moved")), leadTo(ref));
       return end("kept");
     };
     const refused = (list: CheckIssue[], message: string, form?: Template) => {
@@ -389,7 +404,8 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
     };
     const written = (answer: Submitted, over?: number, alone = false) => {
       const made = alone ? undefined : madeOf(answer);
-      const hid = answer.warnings?.some((w) => w.code === "private_removed") || undefined;
+      const cut = answer.warnings?.some((w) => w.code === "private_removed");
+      const hid = cut || loadDraft(key)?.session?.hid;
       const gone = { sent: undefined, silent: undefined };
       note(key, was, { state: "written", written: made?.revision_id, over, hid, ...gone });
       tell("written");
@@ -477,14 +493,25 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
       const common = {
         key: keyOf(was),
         now,
-        toast: savedWords(text.label, { seen: name, here: pages.has(ref) }),
+        toast: known.joined?.toast ?? savedWords(text.label, { seen: name, here: pages.has(ref) }),
         taken,
       };
-      /** «Отменить»: the text lies aside, and «Вернуть» sends it as before. */
+      /** «Отменить»: the text lies aside, and «Вернуть» sends it as before. Where others read, only the sending is
+       * taken back: the page shows the text on, and «Отправить» stands in its line. Of a joined text it is the
+       * joining: the text of before waits for it again. */
       const undone = (send: () => void) => () => {
         const other = loadDraft(key)?.session;
-        const back = other && sameText(other, was) ? setAside(key, draftMark(key), "undone") : null;
+        const its = !!other && sameText(other, was);
+        const former = known.joined?.former;
+        const stays = its && !former && othersSee(qc, was.crystal) !== null;
+        if (stays) keep({ state: "held", sent: undefined, silent: undefined });
+        else if (its && former) {
+          saveDraft(key, former);
+          dropDraft(asideOf(key, was.id));
+        }
+        const back = its && !former && !stays ? setAside(key, draftMark(key), "undone") : null;
         tell("undone");
+        if (its && !back) remark(i18n.t("session.undone"));
         if (!back) return;
         say(ref, i18n.t("session.undone"), i18n.t("session.back"), () => {
           if (back()) send();
@@ -525,7 +552,7 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
       if (!there()) return end("gone");
       if (!packed) return unanswered();
       const { draft, form, proposal, sent, meta } = packed;
-      const asIs = { go: {} };
+      const asIs: { go: CaughtUp } = { go: {} };
       const joined = found.start.id
         ? await within(
             join(qc, ref, { payload: proposal.payload, typed: draft, start: found.start }).catch(() => asIs),
@@ -538,6 +565,8 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
       if ("ask" in joined) return apart(joined.ask, null);
       const room = was.room ? { room: was.room.id } : {};
       const going: Proposal = { ...proposal, ...joined.go, ...room };
+      // the joining took them out already, and the save has nothing left to warn of
+      const hid = (joined.go.payload && hasPrivate(proposal.payload)) || undefined;
       const send = (): string =>
         submitBatch(
           qc,
@@ -551,7 +580,7 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
           {
             ...meta,
             ...common,
-            onSend: (body) => keep({ sent: { key: keyOf(was), body } }),
+            onSend: (body) => keep({ sent: { key: keyOf(was), body }, hid }),
             onDone: (answer) => written(answer, going.base_revision),
             onIssues: (list, message, e) => (mute(e) ? unanswered(e) : refused(list, message, form)),
             onUndo: undone(send),

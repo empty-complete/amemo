@@ -26,6 +26,7 @@ import {
 } from "../write/session";
 import { packetOf, usePending, wayOf } from "../write/submitQueue";
 import { within } from "../write/within";
+import { useSince } from "./since";
 
 type View = components["schemas"]["RecordView"];
 type LinkView = { direction: string; rel: string; other: { ref: string } };
@@ -121,6 +122,8 @@ export interface Typed {
   name?: string;
   /** A page of a server. */
   server: boolean;
+  /** Who has written the record since the text was begun. */
+  since: string[];
 }
 
 /** The text that waits over a record. writing: its editor is open, which holds the text itself. */
@@ -189,7 +192,8 @@ export function useTyped(saved: View | undefined, writing = false): Typed {
     else if (!says && !draft.session?.sent && waitsHere) dropDraft(key, mark);
   }, [key, saved, draft, state, says, waitsHere, mark]);
 
-  const about = { key, mark, can, seen, name, server };
+  const since = useSince(saved, draft?.revision);
+  const about = { key, mark, can, seen, name, server, since };
   // the open editor holds the text itself, and the browser does not
   const alone = writing && full ? "full" : null;
   if (!draft || !saved) return { ...about, draft: null, shown: false, waits: alone };
@@ -216,7 +220,7 @@ export function useFresh(key: string | null, crystal: string | null): Typed {
   const server = !!who?.role;
   const seen = server || !!home?.remote || !list;
   const name = server || home?.remote ? home?.name : undefined;
-  const about = { key, mark, can: !!who?.can_write, seen, name, server };
+  const about = { key, mark, can: !!who?.can_write, seen, name, server, since: [] };
   if (!draft) return { ...about, draft: null, shown: false, waits: null };
   const away =
     !!draft.session?.silent?.away ||

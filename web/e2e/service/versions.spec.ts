@@ -78,21 +78,22 @@ test("saving, comparing and restoring a thought keeps every version", async ({ p
     expect(concurrent.status()).toBe(200);
   };
   await meanwhile("Заказать жёлтый чехол.");
-  // both changed the one line: the comparison opens in the same press, and nothing is written
+  // both changed the one line: nothing is written, and the typed text stands on the page with a line over it
   await page.getByRole("main").getByRole("button", { name: "Готово", exact: true }).click();
-  const conflict = page.getByRole("region", { name: "Сверьте черновик с записью" });
-  await expect(conflict.locator("del").first()).toContainText("жёлтый");
-  await expect(conflict.locator("ins").first()).toContainText("зелёный");
+  const line = page.locator(".sessline");
+  await expect(line).toContainText("Есть правка");
+  await expect(text).toContainText("зелёный");
   expect(await version()).toMatchObject({ revision: 4, payload: { body: { ru: "Заказать жёлтый чехол." } } });
-  // «Продолжить» merges three texts (the draft started at 3, the saved 4, the draft): both changed the one line, so
-  // the merge step asks; it is never the stale draft stamped with revision 4
-  await conflict.getByRole("button", { name: "Продолжить", exact: true }).click();
-  const step = page.locator(".vmerge");
+  // «Объединить…» lays three texts along each other (the draft started at 3, the saved 4, the draft) and asks; it is
+  // never the stale draft stamped with revision 4
+  await line.getByRole("button", { name: "Объединить…" }).click();
+  const join = page.locator(".join");
+  await expect(join.getByRole("radio", { name: /жёлтый/ })).toBeVisible();
   // the label of a choice lies over its radio (react-aria): click the radio itself, as ui-review does
-  await step.getByRole("radio", { name: /^Моё/ }).first().click({ force: true });
-  await step.getByRole("button", { name: "Продолжить", exact: true }).click();
-  await expect(editor).toHaveText("Заказать зелёный чехол.");
-  await save();
+  await join.getByRole("radio", { name: /^Моё/ }).click({ force: true });
+  const joined = submitted();
+  await page.getByRole("main").getByRole("button", { name: "Сохранить", exact: true }).click();
+  expect((await joined).status()).toBe(200);
   expect(await version()).toMatchObject({
     revision: 5,
     payload: { body: { ru: "Заказать зелёный чехол." } },

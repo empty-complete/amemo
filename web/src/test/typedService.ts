@@ -81,6 +81,26 @@ export function typedService(
   return seen;
 }
 
+/** What another wrote as the second revision is joined with the typed text, and no place is disputed. As the service
+ * does it, what stands in <private>…</private> is taken out without a word. */
+export function noDispute() {
+  server.use(
+    http.post("/api/v1/records/:ref/versions/draft/preview", async ({ request }) => {
+      const asked = JSON.stringify(await request.json()).replace(/<private>.*?<\/private>/g, "");
+      return HttpResponse.json({
+        base: null,
+        digest: "sha256:draft",
+        heads: { mine: revisionId(1), other: revisionId(2) },
+        joined: 1,
+        places: [],
+        result: { payload: JSON.parse(asked).payload, changes: [], digest: "sha256:joined", open: 0 },
+        status: "draft",
+        exposes: { chats: [], catalyst: false },
+      });
+    }),
+  );
+}
+
 /** The answer: how often a title typed over a record was neither in this browser nor in the record, from now on. */
 export function watchWords(seen: Service, title: string): () => number {
   let lost = 0;

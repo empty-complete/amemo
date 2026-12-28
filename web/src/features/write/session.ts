@@ -40,7 +40,7 @@ export type SessionState =
   | "held"
   /** The service did not take it. */
   | "refused"
-  /** Another changed the same place: the person compares. */
+  /** Another changed the same place: the person joins the two. */
   | "apart"
   /** Typed beside a shared text («Вместе»), which is kept and shown by itself. */
   | "shared";
@@ -134,7 +134,7 @@ export function takeUp(key: string) {
     saveDraft(key, { ...draft, session: { ...s, state, hand: HAND, silent: undefined } });
 }
 
-/** Leaving never sends it while no letter comes: a text of 0.1.0a19, one that was refused, one that is compared. */
+/** Leaving never sends it while no letter comes: a text of 0.1.0a19, one that was refused, one that is to be joined. */
 export const onlyPressed = (d: Draft) =>
   !d.session || ["refused", "apart", "shared"].includes(d.session.state);
 
@@ -261,6 +261,10 @@ export const keptWords = (titles: string[]) =>
     ? i18n.t("session.kept_title", { title: cut(titles[0]) })
     : i18n.t("session.kept", { n: titles.length });
 
+/** The text was not sent, and its page is left. */
+export const heldWords = (title: string) =>
+  title.trim() ? i18n.t("session.held_left", { title: cut(title) }) : i18n.t("session.held");
+
 /** What the toast of a save says. seen: the crystal others see the text in; here: its record is on the screen. */
 export function savedWords(title: string, { seen, here }: { seen?: string | null; here: boolean }): string {
   if (seen) return i18n.t("session.saved_seen", { crystal: seen });
@@ -285,8 +289,9 @@ export type Waits =
   | "old"
   | "full";
 
-/** What the one button of a line does: go sends the text as it is, open opens its editor or the comparison. */
-export type Act = "go" | "open" | "signin" | "own" | "copy";
+/** What the one button of a line does: go sends the text as it is, open opens its editor, join joins it with the text
+ * saved meanwhile. */
+export type Act = "go" | "open" | "join" | "signin" | "own" | "copy";
 
 export interface SessionWords {
   /** The key of the sentence. */
@@ -347,7 +352,7 @@ export function standing(
 export function sessionLine(waits: Waits, why?: string, at = { seen: false, server: false }): SessionWords {
   const save = { word: at.seen ? "session.send" : "session.save", does: "go" } as const;
   const again = { word: "session.again", does: "go" } as const;
-  const compare = { word: "session.compare", does: "open" } as const;
+  const compare = { word: "session.compare", does: "join" } as const;
   switch (waits) {
     case "saving":
       return { text: "session.saving", act: null, sign: false, drop: false };

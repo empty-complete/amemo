@@ -234,8 +234,11 @@ export function NewRecord({
       // read first: the page of the record comes in the place of this one without a word between them
       await qc.prefetchQuery(q.record(made));
       if (!here) return;
+      const focused = !!document.activeElement?.closest(".rec__tools");
       await navigate({ ...recordPath(made), replace: true });
       dropDraft(key);
+      if (!focused) return;
+      requestAnimationFrame(() => document.querySelector<HTMLElement>(".rec__tools button")?.focus());
     };
     void go();
     return () => {

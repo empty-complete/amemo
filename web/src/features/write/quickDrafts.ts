@@ -236,6 +236,9 @@ export function privateRanges(text: string): [number, number][] {
   return out;
 }
 
+/** A text or a record with something in <private>…</private>: the service takes it out without a word when it joins. */
+export const hasPrivate = (value: object) => privateRanges(JSON.stringify(value)).length > 0;
+
 export function publicDraftText(draft: QuickDraft | null): string {
   // A service redaction of our public copy means the editor cannot identify all private spans.
   return draft && !draft.privateRemoved ? publicText(draft.text) : "";

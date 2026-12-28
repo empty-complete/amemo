@@ -1,6 +1,5 @@
-// The tools of the page of a record (FINAL 2.4): the pencil and «⋯»; while one writes «Готово» alone, and over a
-// comparison the pencil, which closes it.
-import type { ReactNode } from "react";
+// The tools of the page of a record (FINAL 2.4): the pencil and «⋯»; while one writes «Готово» alone.
+import { type ReactNode, useEffect, useRef } from "react";
 import { Button } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { IconButton, Tip } from "../../ui/IconButton";
@@ -22,15 +21,23 @@ export function Tools({
   /** It cannot be changed just now. */
   shut: boolean;
   editing: boolean;
-  /** «Готово» writes what is typed; without it the pencil only closes a comparison. */
+  /** The editor is here: «Готово» writes what is typed. */
   finishing: boolean;
-  /** The pencil waits for one's own save. */
+  /** The pencil waits for one's own save, or for the text one is to write over. */
   opening: boolean;
   onToggle: () => void;
   /** «⋯». */
   children?: ReactNode;
 }) {
   const { t } = useTranslation();
+  const pencil = useRef<HTMLButtonElement>(null);
+  const wrote = useRef(finishing);
+  useEffect(() => {
+    // the editor goes and takes the focus with it
+    const lost = wrote.current && !finishing && document.activeElement === document.body;
+    if (lost) pencil.current?.focus({ preventScroll: true });
+    wrote.current = finishing;
+  }, [finishing]);
   if (finishing)
     return (
       <Tip text={`${MOD}E`}>
@@ -43,6 +50,7 @@ export function Tools({
     <>
       {(writes || editing) && (
         <IconButton
+          ref={pencil}
           icon="pencil"
           label={t("page.edit")}
           aria-pressed={editing || undefined}

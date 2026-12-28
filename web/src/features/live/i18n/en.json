@@ -9,8 +9,6 @@
     "in_crystal": "{{name}} is editing in crystal “{{crystal}}”",
     "open": "Open",
     "own": "Own version",
-    "changed": "The record changed: {{name}}",
-    "merge": "Merge",
     "someone": "Someone",
     "together": "Together",
     "no": "No",

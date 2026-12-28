@@ -362,6 +362,8 @@ export function useTurn(
   writing: boolean,
   change: (next: boolean) => void,
   enabled: boolean,
+  /** Another screen stands in the place of the page for a while (the joining). */
+  away = false,
 ) {
   const ref = useRef<HTMLElement>(null);
   const turn = useRef<Turn>({ page, draft });
@@ -381,11 +383,17 @@ export function useTurn(
     },
     [change],
   );
+  /** The page goes for that screen: it comes back where it stood. */
+  const leave = useCallback(() => {
+    if (ref.current) remember(ref.current, turn.current);
+    turn.current.restored = false;
+  }, []);
   useEffect(() => {
     if (!enabled || !window.requestIdleCallback) return;
     const id = window.requestIdleCallback(preloadEditor);
     return () => window.cancelIdleCallback(id);
   }, [enabled]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the page that comes back is another element
   useLayoutEffect(() => {
     const note = ref.current;
     if (!note) return;
@@ -395,11 +403,11 @@ export function useTurn(
     here.draft = draft;
     turns.set(note, here);
     return () => {
-      remember(note, here);
+      if (note.isConnected) remember(note, here);
       release(note, here);
       turns.delete(note);
     };
-  }, [page, draft]);
+  }, [page, draft, away]);
   useLayoutEffect(() => {
     const note = ref.current;
     const here = turn.current;
@@ -419,5 +427,5 @@ export function useTurn(
     }, HOLD_MS);
     if (scrollBox(note) === note) frame.copy.scrollTop = positions.get(here.page)?.top ?? 0;
   }, [writing]);
-  return { ref, setEditing, keyboard };
+  return { ref, setEditing, keyboard, leave };
 }

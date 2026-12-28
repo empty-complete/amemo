@@ -55,7 +55,7 @@ export function TitleOffer({ recordRef, offer }: { recordRef: string; offer: Pro
   const refused = (e: unknown) => {
     read();
     const late = e instanceof ApiError && ["stale_revision", "proposal_closed"].includes(e.code ?? "");
-    return late ? new LocalError(t("session.changed")) : e;
+    return late ? new LocalError(t("session.moved")) : e;
   };
 
   const take = (choice: number) => {
@@ -75,7 +75,7 @@ export function TitleOffer({ recordRef, offer }: { recordRef: string; offer: Pro
       const to = { params: { path: { id: last } }, body: {} };
       const made = data(await api.POST("/changesets/{id}/revert", to));
       // somebody has written since: nothing was turned
-      if (!made.restored.length) throw new LocalError(t("session.changed"));
+      if (!made.restored.length) throw new LocalError(t("session.moved"));
       last = made.changeset_id;
     };
     hide();

@@ -58,7 +58,7 @@ const titleOf = ({ label, summary, body, deviation: d }: Draft) =>
 function reasonOf(key: string, s: Session, lives: Lives): string | null {
   if (s.state === "written" || s.state === "shared" || keyInUse(key)) return null;
   if (wayOf(idOf(key))) return null;
-  const waits = SAYS[s.state];
+  const waits = s.state === "held" && key.startsWith(NEW) ? "session.held_new" : SAYS[s.state];
   if (waits) return s.state === "refused" && !s.why ? "session.failed" : waits;
   if (s.hand === HAND ? rests(key) : lives(s)) return null;
   if (s.state === "ended") return s.silent ? "session.offline" : null;

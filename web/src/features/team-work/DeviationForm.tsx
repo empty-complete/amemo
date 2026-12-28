@@ -21,7 +21,7 @@ import {
   saveDraft,
 } from "../write/drafts";
 import { HAND } from "../write/hands";
-import { landText, leadTo } from "../write/land";
+import { landText, leadTo, tellHeld } from "../write/land";
 import type { Draft } from "../write/proposal";
 import type { EditorSession, Ending } from "../write/RecordEditor";
 import { notSaved, onlyPressed, type Session, setAside, touch } from "../write/session";
@@ -219,6 +219,7 @@ export function DeviationForm({
     keep(text, { state: held ? "held" : "ended" });
     close(true);
     if (!held) void landText(qc, key, { name: seen ? crystal?.name : undefined });
+    else if (!onScreen.current) tellHeld(key);
     return true;
   };
   const endNow = useRef(end);

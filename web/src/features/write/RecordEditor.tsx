@@ -43,7 +43,7 @@ import {
 import { PropertyEditor } from "./fields";
 import { HAND } from "./hands";
 import { KindPicker } from "./KindPicker";
-import { endText, type From, landText } from "./land";
+import { endText, type From, landText, tellHeld } from "./land";
 import { fetchMentions, useMentionKind } from "./mentionKind";
 import { pack, storedTags, tagsOf } from "./pack";
 import { withPasted } from "./pasted";
@@ -108,9 +108,8 @@ function AsideText({ name, text, textStyle }: { name: string; text: string; text
   );
 }
 
-/** How the text of a record ends: a press, leaving its editor in any way, or another deed that has taken it.
- * compared: it does not end, the comparison is to take the place of the editor. */
-export type Ending = "press" | "leave" | "taken" | "compared";
+/** How the text of a record ends: a press, leaving its editor in any way, or another deed that has taken it. */
+export type Ending = "press" | "leave" | "taken";
 /** What the page of a record, stored or new, gives its editor: the text typed there ends by itself (land.ts). */
 export interface EditorSession {
   of: SessionOf;
@@ -122,7 +121,7 @@ export interface EditorSession {
   seen: boolean;
   /** The name of a crystal others see, for the toast of a press. */
   name?: string;
-  /** The editor puts its end here. False, of a comparison: the open «Исходник» cannot be read, and says so. */
+  /** The editor puts its end here. */
   end: RefObject<((how: Ending) => boolean) | null>;
   /** The comparison, or the forms that load, stand in the place of the editor: its text is not left. */
   stays: RefObject<boolean>;
@@ -448,7 +447,7 @@ export function RecordEditor(p: RecordEditorProps) {
     if (sharedText && stamp) countTags(latest.current.body, sharedText.fields.tags);
   }, [sharedText, stamp, countTags]);
   // another wrote the text with everything changed here: the ordinary draft says nothing new, and would only ask to
-  // be compared at the next opening
+  // be joined at the next opening
   const sentLinks = useRef<Draft["links"]>(undefined);
   /** Links picked in the form go with this person's own save alone: a shared text does not hold them. */
   const linksWait = () => {
@@ -725,6 +724,7 @@ export function RecordEditor(p: RecordEditorProps) {
       });
     } else dropDraft(p.draftKey);
     if (onScreen.current) p.onCancel();
+    else tellHeld(p.draftKey);
   };
   /** «Готово» of a shared text writes it, and leaves it. */
   const finish = async (text: SharedText) => {
@@ -741,8 +741,6 @@ export function RecordEditor(p: RecordEditorProps) {
    * after it. */
   const end = (how: Ending): boolean => {
     const { session, draftKey: key } = p;
-    // what is typed in «Исходник» goes into the text first
-    if (how === "compared") return !source || !!fromSource();
     if (sharedText && how !== "taken") {
       if (how === "press") void finish(sharedText);
       else leaveRoom(sharedText);
@@ -798,6 +796,7 @@ export function RecordEditor(p: RecordEditorProps) {
     close();
     const known = { start, name, forms: templates.data, labels: { ...labels, ...p.labels } };
     if (!held) void landText(qc, key, { ...known, waitLabels: p.waitLabels });
+    else if (!onScreen.current) tellHeld(key);
     return true;
   };
   const press = () => void end("press");

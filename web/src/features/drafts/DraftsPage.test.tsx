@@ -470,7 +470,7 @@ test("a text left in the room of a shared one is one row, and goes with the copy
   );
   saveDraft(over("r1"), text("Мачта вместе", { state: "held", room: { id: "R" } }));
   await renderWithApp(<DraftsOrHome />, "/drafts");
-  expect(await draftRow("Мачта вместе")).toHaveTextContent("Видно только вам");
+  expect(await draftRow("Мачта вместе")).toHaveTextContent("Правки видны только вам");
   expect(screen.queryByText("Не сохранено: общий текст")).toBeNull();
   await deleteDraft("Мачта вместе");
   await waitFor(() => expect(deleted).toEqual(["atm:r1"]));
@@ -494,17 +494,19 @@ test("the texts of records that wait are in the list, each with its reason", asy
   saveDraft(over("r5"), text("Записано", { state: "written" }));
   saveDraft(over("r6"), text("Чужое", { state: "held", by: "another" }));
   saveDraft(over("r7"), text("Пишется сейчас", {}));
+  saveDraft(draftKey("new", null), text("Ещё не запись", { state: "held" }));
   const free = holdKey(over("r7"));
   await renderWithApp(<DraftsOrHome />, "/drafts");
   const why = async (label: string, words: string) => expect(await draftRow(label)).toHaveTextContent(words);
   await why("Отказано", "Не сохранилось: нет названия");
-  await why("Для всех", "Видно только вам");
+  await why("Для всех", "Правки видны только вам");
+  await why("Ещё не запись", "Видно только вам");
   await why("Из прежней версии", "Не сохранено");
   await why("Отменённое", "Отменено");
   // only what failed has the warning colour
   const failed = [...document.querySelectorAll(".drafts__failed")].map((x) => x.textContent);
   expect(failed.sort()).toEqual(["Не сохранено", "Не сохранилось"]);
-  expect(screen.getByText("4 черновика")).toBeVisible();
+  expect(screen.getByText("5 черновиков")).toBeVisible();
   act(free);
   await why("Пишется сейчас", "Не сохранено");
 });

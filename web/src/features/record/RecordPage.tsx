@@ -13,7 +13,7 @@ import { wholeText } from "../../ui/textOf";
 import { RecordSyncBanner } from "../team/RecordSync";
 import { usePlaceAbout } from "../team-work/allowed";
 import { answerOf } from "../team-work/answer";
-import { VersionsView } from "../versions/lazy";
+import { Joining, VersionsView } from "../versions/lazy";
 import { Blanks } from "../write/Blanks";
 import { arriveOwn } from "./arrival";
 import { useBeside } from "./Beside";
@@ -81,6 +81,13 @@ function Note({ view: saved }: { view: View }) {
     if (!editing) writing.openEditor();
   };
   const filling = useRef(false);
+  const onPage = useRef(true);
+  useEffect(() => {
+    onPage.current = true;
+    return () => {
+      onPage.current = false;
+    };
+  }, []);
   useEffect(() => {
     if (asked) begin.current();
   }, [asked]);
@@ -113,6 +120,7 @@ function Note({ view: saved }: { view: View }) {
     <SessionLine
       typed={waiting}
       onOpen={writing.openEditor}
+      onJoin={() => void writing.openJoin()}
       onOwn={writing.takeOwnText}
       onGo={writing.editing ? writing.toggle : undefined}
     />
@@ -120,6 +128,31 @@ function Note({ view: saved }: { view: View }) {
   // an answer stays in the place of its question for a moment, when nothing else is left there
   const noted = useRef(false);
   noted.current ||= !!saved.catalyst || !!saved.marks?.length;
+  const { joining } = writing;
+  if (joining)
+    return (
+      <Suspense fallback={<Still recordRef={ref} />}>
+        <Joining
+          aim={joining.aim}
+          title={joining.title}
+          home={saved.crystal?.id}
+          onDone={() => {
+            joining.close();
+            requestAnimationFrame(() => document.querySelector<HTMLElement>(".rec__tools button")?.focus());
+          }}
+          onCancel={() => {
+            joining.close();
+            // back to the button that opened it
+            requestAnimationFrame(() => document.querySelector<HTMLElement>(".sessline .smallbtn")?.focus());
+          }}
+          onBack={() => {
+            if (onPage.current) return void writing.openJoin();
+            arriveOwn(ref, "join");
+            void navigate(recordPath(ref));
+          }}
+        />
+      </Suspense>
+    );
   const meta = (
     <>
       <Meta

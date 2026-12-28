@@ -29,7 +29,7 @@ import {
   refOf,
 } from "./drafts";
 import { alone, HAND, livingHands } from "./hands";
-import { endText, landText, leadTo, nextTry, onScreen, openWith, tryAgain } from "./land";
+import { endText, landText, leadTo, nextTry, onScreen, openWith, tellHeld, tryAgain } from "./land";
 import { abandoned, rouse } from "./rest";
 import { keptWords, type Session, settle } from "./session";
 import { notice, usePending, wayOf } from "./submitQueue";
@@ -133,7 +133,7 @@ export default function Sessions() {
   useEffect(
     () =>
       tabs.subscribe(() => {
-        for (const key of abandoned()) void endText(qc, key, "leave");
+        for (const key of abandoned()) void endText(qc, key, "leave").then(() => tellHeld(key));
       }),
     [qc],
   );

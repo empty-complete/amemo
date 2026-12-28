@@ -9,8 +9,16 @@ import me from "../../mocks/fixtures/session.json";
 import templates from "../../mocks/fixtures/templates.json";
 import { server } from "../../mocks/node";
 import { connectTeam, remote, TEAM, TEAM_NAME } from "../../mocks/team";
-import { ID, N1, revisionId, type Service, typedService, watchWords } from "../../test/typedService";
-import { authorOf, draftKey, loadDraft, saveDraft } from "./drafts";
+import {
+  ID,
+  N1,
+  noDispute,
+  revisionId,
+  type Service,
+  typedService,
+  watchWords,
+} from "../../test/typedService";
+import { ASIDE, authorOf, draftKey, keysOf, loadDraft, saveDraft } from "./drafts";
 import { HAND, livingHands } from "./hands";
 import { endText, type Fate, landText, nextTry, tryAgain } from "./land";
 import { type Draft, fromPayload, type Template } from "./proposal";
@@ -148,6 +156,18 @@ test("a text left in the room of a shared one goes out as such: its letters may 
   saveDraft(KEY, { ...left, label: `${TYPED} М-2`, session });
   expect(await endText(known(), KEY, "press", {}, true)).toBe("written");
   expect(seen.sent).toMatchObject([{ payload: { label: { ru: `${TYPED} М-2` } }, room: "R" }]);
+});
+
+test("joined by itself without what stands in <private>…</private>: the typed words stay aside", async () => {
+  const seen = typedService({}, [views[N1].payload, views[N1].payload]);
+  noDispute();
+  lay();
+  const body = "Хомуты <private>у Бориса</private> затянуты.";
+  saveDraft(KEY, { ...(loadDraft(KEY) as Draft), body });
+  expect(await landText(known(), KEY, {}, true)).toBe("written");
+  await gone();
+  expect(seen.sent).toMatchObject([{ base_revision: 2, payload: { body: { ru: "Хомуты  затянуты." } } }]);
+  expect(keysOf(ASIDE).map((key) => loadDraft(key)?.body)).toEqual([body]);
 });
 
 test("links alone wait as a text does when nobody answers, and go again as they were", async () => {
