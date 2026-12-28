@@ -7,6 +7,7 @@ import { q } from "../../../api/queries";
 import { useHotkeys } from "../../../app/keys";
 import { MAIN_CRYSTAL } from "../../../mocks/db";
 import session from "../../../mocks/fixtures/session.json";
+import templates from "../../../mocks/fixtures/templates.json";
 import { server } from "../../../mocks/node";
 import { rightsMock } from "../../../mocks/rights";
 import { resetSpeech } from "../../../mocks/speech";
@@ -39,6 +40,14 @@ const asked = vi.fn();
 let recorder: { stop: () => void };
 const answer = { edits: [{ before: "12", after: "14" }], numbers: ["12 → 14"], negations: [] };
 const spoken = "/api/v1/records/:ref/spoken";
+
+function pause() {
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { gate, release };
+}
 
 function Page({ versions = false }: { versions?: boolean }) {
   useHotkeys({ focusSearch: () => {} });
@@ -179,6 +188,16 @@ test.each(["12 м", "**12 метров до берега**"])("one mark can show
   expect(document.querySelector(".voice-preview")).not.toHaveTextContent("**");
 });
 
+test("an edit with no mark shows the source even beside a visible edit", async () => {
+  await open({ body: "## Длина\n\nПроверить 12 метров." });
+  const edits = [{ before: "##", after: "###" }, ...answer.edits];
+  server.use(http.post(spoken, () => HttpResponse.json({ ...answer, edits })));
+  say();
+  await screen.findByText("Что изменить?");
+  press("Enter");
+  await waitFor(() => expect(document.querySelector(".voice-preview__plain ins")).toHaveTextContent("###"));
+});
+
 test("Tab changes dictation into an order over the draft, both warnings are spoken, one undo", async () => {
   const { seen } = await open();
   fireEvent.keyDown(window, { code: "KeyE", ctrlKey: true });
@@ -270,10 +289,7 @@ test("dictation follows the caret past new letters without replacing newly marke
 
 test.each(["Done", "Ctrl", "Command"])("%s waits for the dictation and saves once", async (how) => {
   const { seen } = await open({ model: false });
-  let release = () => {};
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { gate, release } = pause();
   server.use(
     http.post("/api/v1/speech/transcribe", async () => {
       await gate;
@@ -380,10 +396,7 @@ test("an order survives replacement of the field only with the same title and te
 test.each(["Escape", "Stop", "leave"])("%s aborts a pending order, even if the answer comes", async (how) => {
   const { seen, unmount } = await open();
   const cancelled = vi.fn();
-  let release = () => {};
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { gate, release } = pause();
   const started = vi.fn();
   server.use(
     http.post(spoken, async ({ request }) => {
@@ -493,6 +506,32 @@ test("the versions face keeps Ctrl+R without starting speech", async () => {
   await renderWithApp(<Page versions />, `/atom/${N1}?view=versions`);
   await waitFor(() => expect(say()).toBe(false));
   expect(document.querySelector(".voice")).toBeNull();
+});
+
+test("access ends after recognition but before the form loads: the words stay here", async () => {
+  connectTeam();
+  const { gate, release } = pause();
+  server.use(
+    http.get("/api/v1/templates", async () => {
+      await gate;
+      return HttpResponse.json(templates);
+    }),
+  );
+  try {
+    const { client, seen } = await open({ crystal: cloud, model: false });
+    say();
+    await screen.findByText("Диктуйте");
+    press("Enter");
+    // The microphone is idle and cannot start again while the recognised words wait for the field.
+    expect(await screen.findByRole("button", { name: "Сказать" })).toBeDisabled();
+    connectTeam({ role: "reader" });
+    await act(() => client.invalidateQueries({ queryKey: q.crystals().queryKey }));
+    await screen.findByText("Эту запись нельзя править.");
+    expect(loadDraft(key)).toMatchObject({ body: text + " " + order, session: { state: "held" } });
+    expect(seen.sent).toEqual([]);
+  } finally {
+    release();
+  }
 });
 
 test("losing access closes the strip with a reason and keeps the dictated draft", async () => {
