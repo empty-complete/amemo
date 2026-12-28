@@ -1,7 +1,10 @@
 """Список литературы: служба и инструмент (литература 8.4, lit-23b; П8.29, П8.30, П11.7). Тесты идут только в CI."""
+from pathlib import Path
+
 import pytest
 
 from amemo import exchange, folders, merges, objects, reference_list
+from amemo.cite import styles as cite_styles
 from amemo.ids import uuid7
 from amemo.service import http_references
 from test_mcp import call, connect, sync
@@ -126,14 +129,15 @@ def test_p8_29_p11_7_the_tool_gives_the_list_of_the_window_and_refuses_a_removed
     note, card, _ = setup(kb, store, docs)
     lone = note_without_a_card(kb, store, docs)
     window = start(person=True).post(f"{V1}/references/list", json={"refs": [note], "style": "apa"}).json()
-    kb.execute("INSERT INTO bib_style (id, origin, removed_at) VALUES ('ieee', 'shipped', now())")
+    cite_styles.add(kb, (Path(__file__).parent / "fixtures" / "csl" / "nature.csl").read_bytes())
+    cite_styles.remove(kb, "nature")
 
     async def main():
         async with connect(env) as client:
             error, same = await call(client, "amemo_references", refs=[note], style="apa")
             assert not error and same["lines"] == window["lines"] and same["text"] == window["text"]
-            error, refused = await call(client, "amemo_references", refs=[note], style="ieee")
-            assert error and refused["code"] == "style_unknown" and "ieee" not in refused["styles"]
+            error, refused = await call(client, "amemo_references", refs=[note], style="nature")
+            assert error and refused["code"] == "style_unknown" and "nature" not in refused["styles"]
             # a file of the cards names what is not in it, as the list does
             error, file = await call(client, "amemo_references", refs=[note, lone], format="bibtex")
             assert not error and (file["count"], file["missing"], file["left"]) == (1, [], ["other.md"])

@@ -144,7 +144,7 @@ TABLE: list[tuple[str, list[str]]] = [
         "tests/test_style_fetch.py::test_p8_26_a_missing_file_is_nothing_found_and_no_redirect_is_followed",
         "tests/test_style_fetch.py::test_p8_26_download_is_one_request_a_file_to_the_csl_repository"]),
     ("стиль последнего выбора убран", [
-        "tests/test_styles.py::test_p8_22_the_last_choice_removed_opens_on_elsevier_and_without_it_on_the_first"]),
+        "tests/test_styles.py::test_p8_22_the_last_added_style_removed_opens_on_the_shipped_default"]),
     ("программа просит убранный стиль", [
         "tests/test_references_api.py::test_p8_29_p11_7_the_tool_gives_the_list_of_the_window_and_refuses_a_removed_style"]),
     ("стиль не печатает обозначение стандарта", [

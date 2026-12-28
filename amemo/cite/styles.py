@@ -80,13 +80,12 @@ def _rows(conn) -> list[tuple]:
 
 
 def choices(conn=None) -> list[dict]:
-    """Стили таблицы по порядку: из коробки (кроме убранных), потом добавленные человеком."""
+    """Стили из коробки видны и после обновления с a19. Убрать можно только добавленные человеком."""
     rows = _rows(conn)
-    removed = {r[0] for r in rows if r[1] == "shipped" and r[5] is not None}
     added = {r[0]: r for r in rows if r[1] == "added" and r[5] is None}
     out = []
     for s in SHIPPED:
-        if s.id in added or s.id in removed:
+        if s.id in added:
             continue
         out.append({"id": s.id, "origin": "shipped", "name": s.name, "name_en": s.name_en, "updated": s.updated,
                     "purpose": s.purpose, "sorts": s.sorts, "own_locale": s.own_locale})
