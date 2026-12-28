@@ -7,7 +7,9 @@ import pytest
 from amemo import api, crystals, db, enrichment, folders, sync_docs
 from amemo.catalyst import credits
 from amemo.versions import view
+from ontology_support import schema, uploaded
 from requests_support import OWNER, Model, head, links, make, named, open_marks, package, read, say, text, write
+from test_crystal_ontology import install
 
 NOTE = ("Запас троса двадцать процентов, это Анна сказала. Свяжи с канатной дорогой. "
         "Поставь тег расчёт и положи в папку Расчёты.")
@@ -103,6 +105,20 @@ def test_kind_and_crystal_come_back_too(kb, store):
     assert kb.execute(where, (note,)).fetchone() == ("question", work, "question")
     api.revert_changeset(kb, package(kb, note)[0], agent=OWNER)
     assert kb.execute(where, (note,)).fetchone() == ("note", home, None)
+
+
+def test_a_crystal_that_lacks_the_kind_is_left_out_and_the_other_words_are_done(kb, store):
+    crystals.create(kb, "Работа", agent=OWNER)
+    note = write(kb, store, "Крюк на мачте ржавый. Запиши как обход. Перенеси в кристалл Работа.")
+    home = kb.execute("SELECT crystal FROM atom WHERE id = %s", (note,)).fetchone()[0]
+    doc = schema(kb, home)
+    doc["concepts"].append({"scheme": "kind", "code": "round", "family": "work", "label": {"ru": "обход"}})
+    install(kb, home, uploaded(doc))
+    assert read(kb, Model(lambda n, data: [
+        say("kind", "Запиши как обход", to=named(data, "обход", "kinds", "name")),
+        say("crystal", "Перенеси в кристалл Работа", to=named(data, "Работа", "crystals", "name"))])) == 1
+    assert "Перенеси в кристалл Работа" in text(kb, note) and "Запиши" not in text(kb, note)
+    assert kb.execute("SELECT kind, crystal FROM atom WHERE id = %s", (note,)).fetchone() == ("round", home)
 
 
 def test_a_link_he_was_denied_before_is_made_when_asked(kb, store):

@@ -55,11 +55,12 @@ CRYSTALS_LOCK = 0x616D656D00000006  # ключ pg_advisory_xact_lock имён к
 
 
 class CrystalError(ValueError):
-    """Неверное имя или действие с кристаллом. code: invalid, exists, not_found, retired, main."""
+    """Неверное имя или действие с кристаллом. code: invalid, exists, not_found, retired, main, kind_missing;
+    extra — fields of the answer beside the words (refuse_kinds)."""
 
-    def __init__(self, message: str, *, code: str):
+    def __init__(self, message: str, *, code: str, extra: dict | None = None):
         super().__init__(message)
-        self.code = code
+        self.code, self.extra = code, extra or {}
 
 
 def main_id(conn: psycopg.Connection) -> uuid.UUID | None:
@@ -345,6 +346,7 @@ def move(conn: psycopg.Connection, crystal_id, refs: list[str], *, agent: str) -
         before = dict(conn.execute("SELECT id, crystal FROM atom WHERE id = ANY(%s::uuid[])", (ids,)).fetchall())
         moving = [(record_id, before[record_id]) for _, record_id in unique if before[record_id] != crystal_id]
         _refuse_versions(conn, [record_id for record_id, _ in moving], crystal_id)
+        refuse_kinds(conn, [record_id for record_id, _ in moving], crystal_id)
         if moving:
             _carry(conn, moving, crystal_id, agent=agent, person=person, at=at)
     return [{"ref": f"atm:{record_id}", "from": str(before[record_id]), "to": str(crystal_id),
@@ -363,6 +365,26 @@ def _refuse_versions(conn: psycopg.Connection, atoms: list, crystal_id) -> None:
     if clash:
         raise CrystalError("the crystal already has a version of " + ", ".join(f"atm:{r[0]}" for r in clash)
                            + ": compare the versions instead of moving", code="version_there")
+
+
+def refuse_kinds(conn: psycopg.Connection, atoms: Iterable, crystal_id, *, kind: str | None = None) -> None:
+    """A crystal takes only records of the kinds its schema has: kind_missing names the first one it lacks. kind — the
+    kind the records get before they move."""
+    row = conn.execute(
+        "SELECT r.kind, cr.name, (SELECT k.body -> 'label' FROM crystal_ontology o JOIN ontology_code k "
+        "ON k.snapshot = o.snapshot AND k.scheme = 'kind' AND k.code = r.kind WHERE o.crystal = r.crystal) "
+        "FROM (SELECT id, crystal, coalesce(%s::text, kind) AS kind FROM atom WHERE id = ANY(%s::uuid[])) r "
+        "JOIN crystal cr ON cr.id = %s JOIN crystal_ontology t ON t.crystal = cr.id WHERE NOT EXISTS (SELECT 1 FROM "
+        "ontology_code c WHERE c.snapshot = t.snapshot AND c.scheme = 'kind' AND c.code = r.kind) "
+        "ORDER BY r.kind, r.id LIMIT 1", (kind, list(atoms), crystal_id)).fetchone()
+    if row is None:
+        return
+    from .ontology import own
+
+    code, name, label = row
+    raise CrystalError(f"the crystal «{name}» has no kind {code!r}: add this kind there first", code="kind_missing",
+                       extra={"crystal": name, "kind": code, **({"kind_label": label} if label else {}),
+                              **({"own": True} if as_id(crystal_id) in own.homes(conn) else {})})
 
 
 def merge(conn: psycopg.Connection, crystal_id, into, *, agent: str) -> dict:
@@ -387,6 +409,7 @@ def merge(conn: psycopg.Connection, crystal_id, into, *, agent: str) -> dict:
         last = records._lock_many(conn, [("atom", record_id) for record_id in atoms])
         at = max(_now(), last) if last else _now()
         _refuse_versions(conn, atoms, target)
+        refuse_kinds(conn, atoms, target)
         if atoms:
             _carry(conn, [(record_id, source) for record_id in atoms], target, agent=agent, person=person, at=at)
         conn.execute("UPDATE crystal SET retired_at = %s, merged_into = %s WHERE id = %s", (at, target, source))

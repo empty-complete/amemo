@@ -157,8 +157,14 @@ def _prepare(conn, p: _Plan, act: Act) -> None:
                                           p.crystal))
     elif act.do == "crystal":
         crystals._refuse_versions(conn, [p.job.record], act.to)
+        crystals.refuse_kinds(conn, [p.job.record], act.to, kind=_kind_to_be(p))
     elif act.do == "folder" and not folders.exists(conn, act.to):
         raise folders.FolderError("no such folder", code="not_found")
+
+
+def _kind_to_be(p: _Plan) -> str:
+    """A record gets its new kind before it moves (_carry_out)."""
+    return next((a.to for a in p.job.acts if a.do == "kind" and not a.already), p.kind)
 
 
 def _text(body: dict, slot: str) -> str:
