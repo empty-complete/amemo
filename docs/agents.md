@@ -319,10 +319,10 @@ The first agent you connect turns this work on; if you turned it off yourself, i
 a day, in a quiet minute while the amemo app for Windows is open; days on which the computer was off are caught up by
 one pass. In `PUT /api/v1/maintenance` the field `when` changes that: `now` (also after a new record), `day`, `week` or
 `button`. `POST /api/v1/maintenance/stop` ends the running pass: what is done stays, and the next pass goes on from
-there. Without the app run `amemo maintain now`, for example from cron. Larger jobs from the chat (`/deep_revision`,
-`/research`, `/literature_review`) are not started by this command: they need the open app for Windows. If a pass was
-interrupted or did not read every changed record, the next one reads them again. Each run gets a short-lived credential
-in its environment only; it is never written to settings, logs or backups.
+there. Without the app run `amemo maintain now`, for example from cron. Larger jobs from the talk with
+Catalyst (a check of the records, a search on the internet, a review of articles) are not started by this command: they
+need the open app for Windows. If a pass was interrupted or did not read every changed record, the next one reads them
+again. Each run gets a short-lived credential in its environment only; it is never written to settings, logs or backups.
 
 **Requests in notes.** A request typed in the note itself (“link it to the cable car”, “tag it load”, “put it into
 Loads”) is read about half a minute after the note is saved, while the service runs; `when` does not hold it. Notes
