@@ -85,5 +85,8 @@ export function wordsOfCondition(v: Quantity): Condition | null {
 export const withCondition = (v: Quantity, text: string): Quantity =>
   ({
     ...v,
-    qualifiers: ((v as { qualifiers?: Condition[] }).qualifiers ?? []).map((x) => ({ ...x, value_text: text })),
+    qualifiers: ((v as { qualifiers?: Condition[] }).qualifiers ?? []).map((x) => ({
+      ...x,
+      value_text: text,
+    })),
   }) as Quantity;

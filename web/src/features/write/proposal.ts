@@ -19,6 +19,7 @@ import { namedLinks, wikiTitles } from "../../ui/textMarks";
 import { oneText, sameText, wholeText } from "../../ui/textOf";
 import { same } from "../live/fields";
 import type { Deviation } from "../team-work/deviation";
+import { type Bib, putCard, type TypedCard } from "./card";
 import type { Session } from "./session";
 import { bodyTags } from "./tokens";
 
@@ -112,6 +113,8 @@ export interface Draft {
   untied?: Untied[];
   /** Values of the thing that go with it as records of their own. */
   facts?: TypedFact[];
+  /** The bibliography of a document, typed on its page: the whole block. */
+  card?: TypedCard;
   /** What a deviation says besides its text: it has a form of its own (team-work/DeviationForm.tsx). */
   deviation?: Deviation;
   /** What was pasted into the text (pasted.ts): the places of these pieces go with the save. */
@@ -409,6 +412,7 @@ export function toProposal(
     payload.basis = d.basis ?? (payload.basis as string | undefined) ?? "author";
   }
   if (d.derived_from?.length) payload.derived_from = d.derived_from;
+  if (d.card && d.kind === "document") putCard(payload, d.card);
   // новой записи — имя в пакете: связи ссылаются на него, проверка ищет его в payload.ref
   if (!opts.recordId) payload.ref = NEW_REF;
   else delete payload.ref;
@@ -452,9 +456,10 @@ export function withSummary<T extends { proposals: Proposal[] }>(body: T): T {
   return {
     ...body,
     proposals: body.proposals.map((p) => {
-      const pl = p.payload as { label?: LangString; summary_plain?: LangString };
+      const pl = p.payload as { label?: LangString; summary_plain?: LangString; bib?: unknown };
       if (p.restore_revision || p.target !== "atom" || hasText(pl.summary_plain) || !hasText(pl.label))
         return p;
+      if (pl.bib) return p; // a card of a document says what it is by its bibliography
       return { ...p, payload: { ...p.payload, summary_plain: { ...pl.label } } };
     }),
   };
@@ -499,7 +504,10 @@ export function saysNothingNew(
   const sent = withSummary({ proposals: [proposal] }).proposals[0]?.payload ?? mine;
   const keys = new Set([...Object.keys(was), ...Object.keys(mine)]);
   keys.delete("ref");
-  return [...keys].every((k) => same(mine[k], was[k]) || same(sent[k], now[k]));
+  // the service gives every card a key of its own
+  const cite = { "citation-key": (now.bib as Bib | undefined)?.["citation-key"] };
+  const kept = (k: string) => (k === "bib" && sent.bib ? { ...cite, ...(sent.bib as Bib) } : sent[k]);
+  return [...keys].every((k) => same(mine[k], was[k]) || same(kept(k), now[k]));
 }
 
 export interface FieldIssues {
@@ -597,6 +605,8 @@ export function fromPayload(
     for (const key of Object.keys(was.values)) if (!(key in d.values)) d.values[key] = null;
     const there = new Set(own.map((q) => q.property));
     d.removed = was.extra.map((x) => x.property).filter((x) => !there.has(x));
+    if (p.bib && !(same(p.bib, stored.bib) && same(p.bib_en, stored.bib_en)))
+      d.card = { bib: p.bib as Bib, en: (p.bib_en as Bib | null | undefined) ?? {} };
   }
   return d;
 }
