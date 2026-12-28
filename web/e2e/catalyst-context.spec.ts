@@ -29,6 +29,8 @@ test("two records go with a question by their names, from the keyboard", async (
   await field.pressSequentially("чем различаются?");
   await field.press("Control+Enter");
   await expect(field).toHaveValue("");
+  // the field is empty at once, the question goes out a moment later
+  await expect.poll(async () => (await questions(page)).length).toBe(1);
   const [question] = await questions(page);
   expect(question?.message).toContain(first);
   expect(new Set(question?.seen).size).toBe(2);
