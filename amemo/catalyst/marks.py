@@ -164,8 +164,11 @@ def _new_person(conn, crystal, name: str, body) -> NewPerson:
 
 
 def _others(conn, new: NewPerson, known: Iterable[uuid.UUID], *, agent: str) -> None:
-    """The person saw these and made another one: Catalyst joins no two of them (duplicates)."""
-    for one in dict.fromkeys(known):
+    """The person saw these and made another one: Catalyst joins no two of them (duplicates). Own records alone: the
+    copy of a cloud crystal is never joined, and a mark would keep it here after that crystal is turned off. An option
+    may be gone by now."""
+    for one, in conn.execute(f"SELECT a.id FROM atom a WHERE a.id = ANY(%s::uuid[]) AND {access.own_sql('a')} "
+                             "ORDER BY a.id", (list(known),)).fetchall():
         duplicates.mark_distinct(conn, one, new.id, agent=agent)
 
 
