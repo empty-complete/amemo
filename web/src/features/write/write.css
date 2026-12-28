@@ -347,7 +347,6 @@ textarea.fld {
 }
 .fld.fld--text {
   display: block;
-  resize: none;
   font-size: var(--t-text);
   line-height: var(--t-text-line);
 }
