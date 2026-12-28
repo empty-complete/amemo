@@ -14,13 +14,14 @@ import subprocess
 import sys
 import time
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from socketserver import BaseRequestHandler, TCPServer
 from threading import Thread
 
 import pytest
 
-from amemo import cli, crystals, db, embed, objects, records, rights
+from amemo import cli, crystals, db, embed, objects, records, review, rights
 from amemo.agents import hooks, install, platforms
 from amemo.records import Item
 from conftest import FakeProvider
@@ -585,15 +586,15 @@ def test_prompt_line_names_the_first_source(kb, env):
     ("verified", None, "written or confirmed by a person"),
     ("auto_verified", "СП 50.pdf", "compared with its source; source: СП 50.pdf"),
     ("auto_verified", "", "compared with its source"),                    # источник есть, только без имени
-    ("auto_verified", None, "not compared with a source"),
     ("needs_review", None, "disputed or not settled"), ("draft", None, "not compared with a source")])
 def test_review_status_keeps_user_labels(status, source, expected):
     assert hooks._line("atm:example", "Моя заметка", "Мой тип", status, source=source) == (
         f"- atm:example — «Моя заметка» (Мой тип; {expected})")
 
 
-def test_a_thing_without_a_source_is_not_told_as_compared(kb, env, tmp_path):
-    """Прошедшая автопроверку запись сравнена, только если у неё есть источник; у вещи статуса в строке нет."""
+def test_only_the_text_that_was_compared_is_told_as_compared(kb, env, tmp_path):
+    """auto_verified переживает правку: слова человека — его, слова программы не сравнивал никто, и без ответа о тексте
+    он тоже не сравнен. У вещи статуса в строке нет."""
     letter = objects.message(kb, "Письмо о креплении")
     sourced = atom("sourced", project="@alpha", status="auto_verified", codes=["ВН-48"], label="Кронштейн ВН-48")
     sourced.payload["sources"] = [{"object": letter.ref, "object_version": 1,
@@ -606,10 +607,21 @@ def test_a_thing_without_a_source_is_not_told_as_compared(kb, env, tmp_path):
     lines = {f"- {refs['@sourced']} — «Кронштейн ВН-48» (fact; compared with its source; source: Письмо о креплении, "
              "page 12)", f"- {refs['@bare']} — «Кронштейн ВН-49» (fact; not compared with a source)",
              f"- {refs['@thing']} — «Паспорт ВН-50» (document)"}
+    record = uuid.UUID(refs["@sourced"][4:])
+    revision, payload = kb.execute("SELECT id, payload FROM atom_current WHERE atom_id = %s", (record,)).fetchone()
+    with kb.transaction():
+        item = review.insert_item(kb, "atom", record, revision, "semantic", changeset_id=None, details={}, agent=AGENT,
+                                  at=datetime.now(timezone.utc))
+    review.resolve(kb, item["id"], "confirmed", confidence=0.9, agent="model:verifier")
     start = hooks.run("SessionStart", event("SessionStart", cwd=str(git_folder(tmp_path, "alpha"))), env)
     asked = hooks.run("UserPromptSubmit", event("UserPromptSubmit", prompt="Что с ВН-48, ВН-49 и ВН-50?"), env)
     for text in (context(start, "SessionStart"), context(asked, "UserPromptSubmit")):
         assert {line for line in text.splitlines() if line.startswith("- atm:")} == lines
+    for agent, words in ((OWNER, "written or confirmed by a person"), (AGENT, "not compared with a source")):
+        records.commit(kb, [Item("atom", {**payload, "summary_plain": {"ru": f"Правка {agent}"}}, record)], agent=agent)
+        asked = hooks.run("UserPromptSubmit", event("UserPromptSubmit", prompt="Что с ВН-48?"), env)
+        assert f"«Кронштейн ВН-48» (fact; {words}; source: Письмо о креплении" in context(asked, "UserPromptSubmit")
+    assert kb.execute("SELECT status FROM atom WHERE id = %s", (record,)).fetchone()[0] == "auto_verified"
 
 
 def test_place_in_a_source_reads_in_words():

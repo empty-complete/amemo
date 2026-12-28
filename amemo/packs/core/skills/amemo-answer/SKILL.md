@@ -33,7 +33,7 @@ Zotero, styles, copies and sending to a cloud crystal are theirs.
 **Say how far a record can be trusted.** The status is about a claim or a thought, not about a thing or the card of a
 document. In an answer say it in plain words:
 - `verified` — written or confirmed by a person.
-- `auto_verified` with a source — compared with its source.
+- `auto_verified` with a source — compared with its source; an edit made since is not.
 - `auto_verified` without a source, `draft` — not compared with a source. Use it, say so when the answer rests on it, and
   open the source when a number matters.
 - `needs_review` — disputed or not settled. Open its source and show both sides.

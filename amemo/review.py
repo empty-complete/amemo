@@ -412,6 +412,16 @@ def refutation_sql(record: str, n: str) -> str:
                                   "ORDER BY rs.changed_at DESC, rs.id DESC LIMIT 1), false) THEN rf.place END")
 
 
+def proof_sql(record: str, n: str) -> str:
+    """SQL-выражение: на чём стоит текст записи (её ревизия с номером n) — 'compared' (последний ответ о нём — модель
+    сравнила его с источником и подтвердила), 'person' (последним его писал человек: сам собой такой текст не
+    сравнивается) или NULL. Статус auto_verified переживает правку, поэтому «сравнено с источником» говорят по этому
+    ответу, а не по статусу (agents.hooks, anthology). record и n — выражения из кода."""
+    agreed = _answer_sql(record, n, "rf.outcome = 'confirmed' AND rf.method = 'llm_judge'")
+    return (f"(CASE WHEN {agreed} THEN 'compared' "
+            f"WHEN starts_with({authorship.text_agent_sql(record, n)}, 'person:') THEN 'person' END)")
+
+
 def refutations(conn, revisions: Sequence) -> dict[uuid.UUID, tuple[int, str]]:
     """Помеченные из этих ревизий (refutation_sql): ревизия → (номер источника, слова документа, что говорят другое)."""
     return {revision: (place.get("source"), place["quote"]) for revision, place in conn.execute(

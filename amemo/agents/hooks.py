@@ -98,7 +98,7 @@ _SESSION_ID = re.compile(r"[A-Za-z0-9_.-]{1,128}")
 
 STATUSES = ("verified", "auto_verified", "needs_review", "draft")     # порядок показа: проверенное раньше
 PROJECT_STATUSES = ("verified", "auto_verified")      # черновик проекта по имени папки не выбирается
-# «сравнено» — только у записи с источником (_line); те же слова в навыке amemo-answer
+# auto_verified говорится словами о нынешнем тексте (_told); те же слова в навыке amemo-answer
 STATUS_TEXT = {"verified": "written or confirmed by a person", "auto_verified": "compared with its source",
                "needs_review": "disputed or not settled", "draft": "not compared with a source"}
 
@@ -313,10 +313,8 @@ def _text(value) -> str | None:
 
 
 def _line(ref: str, label, kind: str | None, status: str | None, summary=None, source: str | None = None) -> str:
-    """Строка записи: ссылка, название, в скобках — вид, статус (None — не говорится) и источник (source — готовый
-    текст из _sources; None — источника нет), после двоеточия — суть."""
-    if status == "auto_verified" and source is None:
-        status = "draft"                  # автопроверку прошла, а сравнивать было не с чем
+    """Строка записи: ссылка, название, в скобках — вид, статус (из _told; None — не говорится) и источник (source —
+    готовый текст из _sources; None — источника нет), после двоеточия — суть."""
     what = _safe("; ".join(part for part in (kind, STATUS_TEXT.get(status, status)) if part))
     if source:
         what = "; ".join(part for part in (what, f"source: {source}") if part)
@@ -325,6 +323,20 @@ def _line(ref: str, label, kind: str | None, status: str | None, summary=None, s
     gist = gist if gist is None or len(gist) <= SUMMARY_MAX else gist[:SUMMARY_MAX - 1] + "…"
     return (f"- {ref} — «{name}»" + (f" ({what})" if what else "")
             + (f": {gist}" if gist and gist != name else ""))
+
+
+def _told(conn, statuses: dict[str, str | None]) -> dict[str, str | None]:
+    """Статусы записей (ссылка atm:… → статус), какими о них говорит строка: auto_verified остаётся только у текста,
+    который сравнили с источником; правка человека — его слова, остальное не сравнивали (review.proof_sql)."""
+    ids = [ref.split(":", 1)[1] for ref, status in statuses.items() if status == "auto_verified"]
+    if not ids:
+        return statuses
+    from .. import review
+
+    as_ = {"compared": "auto_verified", "person": "verified", None: "draft"}
+    rows = conn.execute(f"SELECT c.atom_id, {review.proof_sql('c.atom_id', 'c.n')} FROM atom_current c "
+                        "WHERE c.atom_id = ANY(%s::uuid[])", (ids,)).fetchall()
+    return {**statuses, **{f"atm:{atom_id}": as_[proof] for atom_id, proof in rows}}
 
 
 def _summaries(conn, refs: list[str]) -> dict[str, object]:
@@ -505,9 +517,10 @@ def _project_lines(conn, name: str) -> list[str]:
     if not atoms:
         return []
     places, things = _sources(conn, [f"atm:{atom[0]}" for atom in atoms]), vocab.object_kinds(conn)
+    told = _told(conn, {f"atm:{atom_id}": None if kind in things else status for atom_id, kind, status, *_ in atoms})
     return ["", FRAME, f"Project {ref}:", *(
-        _line(f"atm:{atom_id}", label, kind, None if kind in things else status, summary, places.get(f"atm:{atom_id}"))
-        for atom_id, kind, status, label, summary in atoms)]
+        _line(f"atm:{atom_id}", label, kind, told[f"atm:{atom_id}"], summary, places.get(f"atm:{atom_id}"))
+        for atom_id, kind, _, label, summary in atoms)]
 
 
 def _records(env: Mapping[str, str], event: str, find: Callable):
@@ -699,14 +712,12 @@ def prompt_submit(conn, prompt, session=None, env: Mapping[str, str] | None = No
     labels = lookup.labels(conn, refs)
     gists = _summaries(conn, refs)
     places, things = _sources(conn, refs), vocab.object_kinds(conn)
+    # запись закрыли между поиском и подписью — подписи нет
+    known = {ref: labels[ref] for ref in refs if labels.get(ref) is not None}
+    told = _told(conn, {ref: None if i.get("kind") in things else i.get("status") for ref, i in known.items()})
     lines = [FRAME]
-    for ref in refs:
-        info = labels.get(ref)
-        if info is None:                  # запись закрыли между поиском и подписью
-            continue
-        kind = info.get("kind")
-        lines.append(_line(ref, info.get("label"), kind, None if kind in things else info.get("status"),
-                           gists.get(ref), places.get(ref)))
+    for ref, info in known.items():
+        lines.append(_line(ref, info.get("label"), info.get("kind"), told[ref], gists.get(ref), places.get(ref)))
     if len(lines) == 1:
         return ""
     lines.append("Use amemo_get with the reference to read the full record. To mark a helpful record with "

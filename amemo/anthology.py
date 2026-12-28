@@ -1,8 +1,8 @@
 """Антология — подборка проверенного и предпочтительного с читаемым отчётом (подпроект 5, часть F).
 
-Отбор: действующие записи со статусом verified и записи программ, сравнённые с источником: auto_verified, у которых
-источник есть (условия отбора — как у bundle.Selection, статусы заменяются на эти). Атомы с rank deprecated не
-входят. Если у одного объекта одна величина (параметр) записана несколькими атомами и среди них есть preferred, в
+Отбор: действующие записи со статусом verified и те auto_verified, чей нынешний текст сравнили с источником или
+последним писал человек (условия отбора — как у bundle.Selection, статусы заменяются на эти). Атомы с rank deprecated
+не входят. Если у одного объекта одна величина (параметр) записана несколькими атомами и среди них есть preferred, в
 антологию идут только preferred — у получателя не будет двух значений там, где база уже выбрала одно.
 
 Подборка пишется тем же bundle.export (формат amem.bundle/1, импорт — bundle.import_). Отчёт — самодостаточная
@@ -20,12 +20,12 @@ from pathlib import Path
 
 import psycopg
 
-from . import bundle, lang, lookup, vocab
+from . import bundle, lang, lookup, review, vocab
 from .bundle import BundleError, Selection
 
 ANTHOLOGY_STATUSES = ("verified", "auto_verified")
-# auto_verified без источника — только прошла автопроверку: сравнивать её было не с чем
-_STANDS = "rec.status = 'verified' OR EXISTS (SELECT 1 FROM source st WHERE st.atom_revision_id = r.id)"
+# auto_verified сам по себе — только пройденная автопроверка или сравнение прежнего текста
+_STANDS = f"rec.status = 'verified' OR {review.proof_sql('rec.id', 'r.n')} IS NOT NULL"
 
 
 # что нужно отбору от записи: тел тысяч записей ради ранга он не читает

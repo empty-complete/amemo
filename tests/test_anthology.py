@@ -1,6 +1,7 @@
 """Антология: отбор verified и сравнённого с источником + preferred, подборка amem.bundle/1 и HTML-отчёт (подпроект 5,
 часть F)."""
 import os
+import uuid
 from pathlib import Path
 
 import pytest
@@ -73,7 +74,7 @@ def test_export_writes_bundle_and_report(world, tmp_path):
 
 
 def test_the_report_takes_records_compared_with_a_source(world, store, docs, tmp_path):
-    """Запись программы входит, когда её сравнили с источником; прошедшая только автопроверку — нет."""
+    """Запись программы входит, пока в ней сравнённый текст или текст человека; одного статуса мало."""
     pg, refs = world
     made = check.submit(pg, store, docs, [
         Proposal("atom", atom("@told", label={"ru": "Вес датчика"}, summary_plain={"ru": "Датчик весит три кило."},
@@ -89,6 +90,13 @@ def test_the_report_takes_records_compared_with_a_source(world, store, docs, tmp
     assert anthology.count(pg, bundle.Selection())["records"] == len(got)
     made = anthology.export(pg, store=None, folder=tmp_path / "anthology.zip", agent=PERSON)
     assert made["manifest"]["selection"]["statuses"] == ["verified", "auto_verified"] and told in made["refs"]
+    record = uuid.UUID(told[4:])
+    payload = pg.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (record,)).fetchone()[0]
+    for agent, stays in ((MODEL, False), (PERSON, True)):       # правка статус не меняет
+        edited = {**payload, "summary_plain": {"ru": f"Правка {agent}"}}
+        records.commit(pg, [records.Item("atom", edited, record)], agent=agent)
+        assert (told in anthology.select(pg)) is stays
+    assert pg.execute("SELECT status FROM atom WHERE id = %s", (record,)).fetchone()[0] == "auto_verified"
 
 
 def test_empty_anthology_refuses(world, tmp_path):
