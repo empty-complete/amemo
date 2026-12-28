@@ -313,6 +313,8 @@ html[data-keyboard] .shell > .keeper-status {
   left: 0.4375rem;
 }
 .meta__need {
+  flex-shrink: 0;
+  max-width: 100%;
   gap: 0 var(--s-xs);
 }
 .meta__tail:empty {

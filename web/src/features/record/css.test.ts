@@ -61,3 +61,7 @@ test("в правке у выноски те же цвет и знак, что �
 test("панель на телефоне занимает окно до нижней полосы", () => {
   expect(src("record/page.css")).toMatch(/\.beside \{\s*position: fixed;\s*align-self: stretch;/);
 });
+
+test("у места записи уступает ширина, у вопроса о совместном письме нет", () => {
+  expect(src("record/page.css")).toMatch(/\.meta__need \{\s*flex-shrink: 0;/);
+});
