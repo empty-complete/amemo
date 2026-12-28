@@ -107,8 +107,10 @@ async function answer(row: Need, action: Action, signal: AbortSignal): Promise<A
         // The wait has already been accepted. A missing time does not reopen the question.
         if (receipt.state === "waiting_budget") {
           const current = await currentJob(row, signal).catch(() => undefined);
-          const retry = current?.state === "waiting_budget" && current.proposal?.retry;
-          if (retry) return { action, until: new Date(retry * 1000).toISOString() };
+          if (current?.state === "waiting_budget" && current.proposal) {
+            const { retry, late } = current.proposal;
+            return { action, wait: { retry, late } };
+          }
         }
         return { action };
       }

@@ -99,6 +99,8 @@
     "stop": "Stop",
     "held": "Waiting",
     "until": "Waits until {{time}}",
+    "tooLate": "The limit is back {{when}}, the work does not wait that long",
+    "noRetry": "The limit resets too late",
     "backup": "Backup failed",
     "last": "Last one: {{when}}",
     "never": "No backups yet",

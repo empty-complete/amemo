@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react";
 import { auth } from "../../api/auth";
 import { api, data } from "../../api/client";
 import { usePagePlace } from "../../app/tabs/memory";
-import type { Need, S } from "./kinds";
+import type { Need, S, Wait } from "./kinds";
 
 export const needs = queryOptions({
   queryKey: ["needs"],
@@ -24,7 +24,7 @@ export type Answer = {
   who?: string;
   together?: string;
   when?: string;
-  until?: string;
+  wait?: Wait;
   grant?: string;
 };
 

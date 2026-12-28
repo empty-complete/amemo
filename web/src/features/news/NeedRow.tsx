@@ -297,7 +297,7 @@ export function NeedRow({ row, visit, id, inside, atRecord }: RowProps) {
   const result = (a: Answer) => {
     if (a.when) return when(a.when, t, lang).replace(/^./, (c) => c.toUpperCase());
     if (a.action === "waiting") return t("news.waiting");
-    return [outcome(row, a.action, t, lang, a.until), a.who].filter(Boolean).join(" · ");
+    return [outcome(row, a.action, t, lang, a.wait), a.who].filter(Boolean).join(" · ");
   };
   const ask = code ? t("news.code", { host: code.host }) : said?.when ? t("news.copiedAt") : v.question;
   const full = v.name.length > 60 && (inside || ask.includes(cut(v.name))) ? v.name : "";

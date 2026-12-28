@@ -142,7 +142,7 @@ export function NewsPage({ item }: { item?: string }) {
         (group && openItems(group, visit.answers).length) ||
         rows.filter((r) => openItems(r, visit.answers).length).length;
       if (current && answer) {
-        const word = outcome(current, answer.action, t, i18n.language, answer.until);
+        const word = outcome(current, answer.action, t, i18n.language, answer.wait);
         say(`${word}. ${n ? t("news.left", { n }) : t("news.none")}`);
       } else if (!answer) say(`${t("news.undone")}. ${t("news.wait", { n })}`);
     }

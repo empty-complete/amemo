@@ -6,6 +6,7 @@ import "./i18n/load";
 
 export type S = components["schemas"];
 export type Need = S["Need"];
+export type Wait = Pick<S["CatalystProposal"], "retry" | "late">;
 export type Kind = keyof S["NeedValues"];
 export type Place = S["NeedPlace"];
 export type Side = NonNullable<S["NeedValues"]["two_values"]>["sides"][number];
@@ -32,10 +33,11 @@ export const together = (text: string) =>
     .replace(/(^|\s)(в|к|с|у|о|из|на|по|от|до|за|для) (?=\p{L})/giu, "$1$2\u00a0")
     .replace(/(\p{L})\/(?=\p{L})/gu, "$1/\u2060");
 
+const today = (at: string) => new Date(at).toDateString() === new Date().toDateString();
+
 export function when(at: string | null, t: TFunction, lang: string) {
   if (!at) return "";
-  const today = new Date(at).toDateString() === new Date().toDateString();
-  const day = today ? t("changes.today").toLocaleLowerCase(lang) : dayText(at, lang);
+  const day = today(at) ? t("changes.today").toLocaleLowerCase(lang) : dayText(at, lang);
   return `${day}, ${formatTime(at, lang)}`;
 }
 
@@ -319,8 +321,13 @@ export function describe(row: Need, t: TFunction, lang: string, inside = false) 
 export const choice = (row: Need, action: string) =>
   row.kind === "rule" ? (action === "right" ? "left" : "right") : action;
 
-export function outcome(row: Need, action: string | null, t: TFunction, lang: string, until?: string) {
-  if (until) return t("news.until", { time: formatTime(until, lang) });
+export function outcome(row: Need, action: string | null, t: TFunction, lang: string, wait?: Wait) {
+  if (wait?.retry) {
+    const at = new Date(wait.retry * 1000).toISOString();
+    if (wait.late) return t("news.tooLate", { when: when(at, t, lang) });
+    return t("news.until", { time: today(at) ? formatTime(at, lang) : when(at, t, lang) });
+  }
+  if (wait?.late) return t("news.noRetry");
   if (action === "finished") return t("news.finished");
   if (action === "stopped") return t("news.stopped");
   if (action === "both") return t(values(row, "two_values").sides.length === 2 ? "news.both" : "news.all");

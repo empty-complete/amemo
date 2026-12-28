@@ -4,6 +4,7 @@ import { i18n } from "../../app/i18n";
 import { problem } from "../../mocks/documents";
 import { needsMock } from "../../mocks/needs";
 import { server } from "../../mocks/node";
+import { dayText } from "../../ui/format";
 import { decide } from "./actions";
 import { type Need, outcome, values } from "./kinds";
 import { Visit } from "./state";
@@ -55,7 +56,7 @@ test.each([
   expect(visit.answers[row.key]).toEqual({ action });
 });
 
-test("waiting for a subscription shows the next try in local time", async () => {
+async function waitForLimit(date?: Date, late = false) {
   const { act, row, visit, id } = paid();
   const proposal = {
     id: values(row, "paid").proposal,
@@ -64,7 +65,8 @@ test("waiting for a subscription shows the next try in local time", async () => 
     clients: ["codex-api"],
     cost: 28,
     waiting: "subscription",
-    retry: new Date(2026, 11, 28, 18, 40).getTime() / 1000,
+    retry: date && date.getTime() / 1000,
+    late,
   };
   const receipt = { id, state: "waiting_budget", version: 5 };
   server.use(
@@ -72,5 +74,23 @@ test("waiting for a subscription shows the next try in local time", async () => 
     http.get("*/api/v1/catalyst/jobs/:id", () => HttpResponse.json({ ...receipt, steps: [], proposal })),
   );
   await act("left");
-  expect(outcome(row, "left", i18n.t, "ru", visit.answers[row.key]?.until)).toBe("Ждёт до 18:40");
+  return outcome(row, "left", i18n.t, "ru", visit.answers[row.key]?.wait);
+}
+
+test("waiting for a subscription shows the day only for a later date", async () => {
+  const date = new Date();
+  date.setHours(18, 40, 0, 0);
+  expect(await waitForLimit(date)).toBe("Ждёт до 18:40");
+  date.setDate(date.getDate() + 1);
+  expect(await waitForLimit(date)).toBe(`Ждёт до ${dayText(date, "ru")}, 18:40`);
+});
+
+test("a limit beyond the deadline never promises another try", async () => {
+  const date = new Date();
+  date.setDate(date.getDate() + 3);
+  date.setHours(18, 40, 0, 0);
+  expect(await waitForLimit(date, true)).toBe(
+    `Лимит вернётся ${dayText(date, "ru")}, 18:40, работа столько не ждёт`,
+  );
+  expect(await waitForLimit(undefined, true)).toBe("Лимит вернётся слишком поздно");
 });
