@@ -12467,7 +12467,7 @@ export interface components {
         };
         ChangeEvent: {
             crystal?: components["schemas"]["CrystalRef"];
-            /** @description All revisions of this changeset are in the feed */
+            /** @description All revisions are in the feed and the connected crystal permits a revert by this member */
             whole_batch?: boolean;
             /** @description A status change brought the record back into use */
             returned?: boolean;

@@ -640,6 +640,26 @@ def test_one_row_of_a_group_goes_back_and_the_others_stay_answered(own):
     assert refused() == "changed_since"
 
 
+def test_feed_offers_only_batches_the_member_can_revert(own):
+    kb = own().conn
+    record = write(kb, body("Кабина"), agent=PERSON)
+    ref = f"atm:{record}"
+    crystal = cloud(kb, ref)
+    author, = kb.execute("SELECT c.person FROM atom_revision v JOIN changeset c ON c.id = v.changeset_id "
+                         "WHERE v.atom_id = %s", (record,)).fetchone()
+    assert author
+
+    def offered(role, member):
+        kb.execute("UPDATE remote SET role = %s, member = %s WHERE crystal = %s", (role, member, crystal))
+        events = api.changes(kb)["events"]
+        return next(e["whole_batch"] for e in events if e["type"] == "revision" and e["ref"] == ref)
+
+    assert not offered("reader", author)
+    assert not offered("member", uuid7())
+    assert offered("member", author)
+    assert offered("admin", uuid7())
+
+
 def test_a_record_that_went_into_a_cloud_crystal_since_the_answer_stays(own):
     kb = own().conn
     ids = [changed(kb)[0] for _ in range(4)]

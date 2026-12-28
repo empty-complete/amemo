@@ -1076,8 +1076,11 @@ def _feed_places(conn: psycopg.Connection, events: list[dict]) -> None:
     batches = {e["changeset"] for e in events if e["type"] == "revision" and e.get("changeset")}
     # Лимит, срок или права могли отсечь часть записей. Не выдаём ни их число, ни ссылки.
     whole = {str(cs) for cs, in conn.execute(
-        "SELECT changeset_id FROM atom_revision WHERE changeset_id = ANY(%s::uuid[]) "
-        "GROUP BY changeset_id HAVING bool_and(id = ANY(%s::uuid[]))",
+        "SELECT v.changeset_id FROM atom_revision v JOIN changeset cs ON cs.id = v.changeset_id "
+        "JOIN atom a ON a.id = v.atom_id LEFT JOIN remote r ON r.crystal = a.crystal "
+        "WHERE v.changeset_id = ANY(%s::uuid[]) GROUP BY v.changeset_id "
+        "HAVING bool_and(v.id = ANY(%s::uuid[])) AND bool_and(r.id IS NULL OR "
+        "coalesce(r.role = 'admin' OR (r.role = 'member' AND r.member = cs.person), false))",
         (list(batches), list(seen)))} if batches else set()
     for event in events:
         if place := places.get(event.get("ref", "")[4:]):
