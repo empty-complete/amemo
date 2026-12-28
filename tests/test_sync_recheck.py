@@ -706,10 +706,12 @@ def test_a_based_unit_takes_only_the_next_number_and_only_from_the_current_revis
 # --- M2 (остаток): сервер ушёл вперёд — столкновение заканчивается расхождением, которое решает человек ---
 
 def _lost_revision(member, record_id, label, agent=None):
-    """Ревизия, которую сервер знал до восстановления и потерял: в копии она есть, у сервера — нет."""
+    """Ревизия, которую сервер знал до восстановления и потерял: в копии она есть, у сервера — нет. label — название
+    или весь текст."""
     from amemo import records
+    body = doc(label) if isinstance(label, str) else label
     with sync.applying(member.conn, member.crystal):
-        lost = records.commit(member.conn, [records.Item("atom", doc(label), record_id, checkpoint=True)],
+        lost = records.commit(member.conn, [records.Item("atom", body, record_id, checkpoint=True)],
                               agent=agent or member.agent).revisions[0].revision_id
         member.conn.execute("INSERT INTO sync_known (ref, remote, kind, confirmed) SELECT %s, id, 'revision', false "
                             "FROM remote", (lost,))

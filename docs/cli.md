@@ -118,7 +118,8 @@ copy on this computer is removed; `--move-to CRYSTAL` takes the records that wer
 `--on` makes the copy again. `--resend-lost` sends again the revisions a server lost when it was restored from a
 backup; a version that waited for a decision waits there again, and so does an edit of a program over the text of a
 person. A waiting version stays here when it would not wait there, when another version of yours already waits there,
-and when another member wrote it: it leaves from their own computer. The answer names each such record.
+and when another member wrote it: it leaves from their own computer. A text the server refuses stays here too, and
+the others still go. The answer names each such record.
 `amemo remote list --check` asks each server for the role and the state of the connection.
 
 `amemo search --about atm:…` keeps to a record and its parts; `--author` chooses whose records: `mine`, `agents`,

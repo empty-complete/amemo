@@ -3603,7 +3603,8 @@ def _resend(conn, remote: Remote, transport, atom_id, rev_id, *, agent: str,
     (_waits_there); else as an edit, which people there decide about. moved=False — the text goes before another one:
     only under its own number, and never one that was not the main text (waiting or declined) or would not become it
     there: the text after it would then stand beside the main one. A version that waits for a decision goes only where
-    it waits again, never as the main text."""
+    it waits again, never as the main text. A program marks no card as right: its lost text goes without the mark that
+    stands here, and one the server refuses over a checked card stays here with the refusal."""
     from . import outgoing
     payload, n, author, state, mine = conn.execute(
         "SELECT r.payload, r.n, c.agent, r.review_state, c.agent = %s OR c.person = (SELECT m.member FROM remote m "
@@ -3656,8 +3657,9 @@ def _resend(conn, remote: Remote, transport, atom_id, rev_id, *, agent: str,
     built, _, problem = _unit_body(conn, remote, probe)
     if problem is not None:
         return False, None
-    # same goes only with a new record
-    record_out = {k: v for k, v in built["records"][0].items() if k != "same"} | {"base": base}
+    # same goes only with a new record, and checked only with the words of a person: a program marks no card as right
+    record_out = {k: v for k, v in built["records"][0].items()
+                  if k != "same" and not (program and k == "checked")} | {"base": base}
     # the fields a card never sends: the server takes them from its revision `base` (sync_docs._with_home); those
     # the lost text did not have are named, so it comes back as it was. A proposal never has them and cannot name them:
     # a divergence that would go as one stays here, and an older server would erase them when it accepts one
@@ -3681,8 +3683,11 @@ def _resend(conn, remote: Remote, transport, atom_id, rev_id, *, agent: str,
         _expect_filled(conn, remote, probe["wire_hashes"], rev_id, atom_id, base, record_out)
     # the server takes only its next number (records._write_revision). A waiting version goes under a new id: its old
     # question here would stand in the way of the one the server asks now (review_item_open). So does a text that waits
-    # there: under its own id it would stay the main text here, whatever people decide there
-    if state != "pending" and server_max == base == n - 1:
+    # there: under its own id it would stay the main text here, whatever people decide there. A card of a program that
+    # waits there goes by the edit below: the check there gives it the origins and the cite key again, which never
+    # leave, so the text that comes back is this very one
+    if state != "pending" and server_max == base == n - 1 and not (
+            waits and cards.is_card(payload.get("kind"), payload)):
         there = _state(conn, remote, transport)
         signed = _sign_lost(conn, remote, there, rev_id, atom_id, base, record_out)
         if signed is not None:
@@ -3709,7 +3714,13 @@ def _resend(conn, remote: Remote, transport, atom_id, rev_id, *, agent: str,
                            **({"home_removed": gone} if filled and gone else {})}],
             "reason": f"sent again after the server lost revision {rev_id}",
             "resent": True}                    # an exchange, not a new text of a program (http_v1._write)
-    forward(conn, remote, "POST", "/api/v1/submit", body, agent=sender, transport=transport)
+    try:
+        forward(conn, remote, "POST", "/api/v1/submit", body, agent=sender, transport=transport)
+    except SyncError as e:
+        if e.status != 422:
+            raise
+        # the check there refused this text (a program over a card a person marked as right): the others still go
+        return False, {"code": e.code, "message": str(e)}
     # сервер ушёл вперёд: текст стал его ревизией или расхождением, которое решает человек. Как только сервер
     # прислал ревизию с тем же телом, местная ревизия с занятым номером не нужна — её снимают, и отложенная
     # ревизия сервера с этим номером применяется: столкновение заканчивается, текст — на сервере

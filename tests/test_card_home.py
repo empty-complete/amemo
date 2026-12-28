@@ -9,7 +9,7 @@ import pytest
 from amemo import api, cards, records, sync, sync_docs, text_signatures
 from amemo.ids import uuid7
 from amemo.versions.errors import VersionError
-from sync_support import outgoing, publish
+from sync_support import doc, outgoing, publish
 from test_card_sync import _card_and_note, _cards_of_work, _person_edit, _send_cards
 from test_cards_exchange import card_payload
 from test_service_write import V1
@@ -314,6 +314,58 @@ def test_a_lost_version_of_a_card_goes_again_as_a_version_and_takes_no_field_out
                                          "AND reason = 'divergence'", (held,)).fetchall()
     # a version, not an edit whose text says that the abstract and the note were taken out (review._whole)
     assert details["proposal"] is True and details["base_revision"] == 2 and "card_whole" not in details
+
+
+def test_a_lost_card_a_program_made_of_a_checked_record_waits_again_with_its_origins(two):
+    from amemo.cite import citekeys
+    from test_sync_recheck import _lost_revision, _texts, rid
+    a, server = two["a"], two["server"]
+    record_id, last = rid(a.write(doc("Отчёт"))), rid(a.write(doc("Последняя")))
+    a.exchange()
+    bib = card_payload()["bib"]                                     # as the server wrote it: origins and a cite key
+    _lost_revision(a, record_id, cards.named({**doc("Отчёт"), "bib": {**bib, "citation-key": citekeys.make(bib, ())},
+                                              "bib_by": dict.fromkeys(bib, "agent")}, None), agent="model:claude")
+    _lost_revision(a, last, "Последняя, правка")
+    assert a.conn.execute("SELECT status FROM atom WHERE id = %s", (record_id,)).fetchone()[0] == "verified"
+    done = sync.resend_lost(a.conn, a.name, agent=a.agent, transport=a.transport)
+    assert (set(done["resent"]), done["failed"]) == ({f"atm:{record_id}", f"atm:{last}"}, [])
+    assert _texts(server, record_id) == _texts(a.conn, record_id) == [("Отчёт", "none"), (bib["title"], "pending")]
+    assert server.execute("SELECT status FROM atom WHERE id = %s", (record_id,)).fetchone()[0] == "verified"
+    assert sync.summary(a.conn, a.crystal)["lost"] == 0
+
+
+def test_a_lost_text_of_a_program_never_brings_the_mark_of_a_person_to_a_card(two):
+    from test_sync_recheck import _lost_revision, rid
+    a, server = two["a"], two["server"]
+    card_id, last = rid(a.write(card_payload())), rid(a.write(doc("Последняя")))
+    a.exchange()
+
+    def lose(edition: str) -> uuid.UUID:
+        """A person marked the card as right, and the server lost the words of a program after them."""
+        records.set_status(server, "atom", card_id, "verified", agent="person:anna")
+        a.exchange()
+        body = a.conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (card_id,)).fetchone()[0]
+        _lost_revision(a, last, f"Последняя, правка {edition}")
+        return _lost_revision(a, card_id, {**body, "bib": {**body["bib"], "edition": edition}}, agent="model:claude")
+
+    def states() -> list[str]:
+        return [conn.execute("SELECT status FROM atom WHERE id = %s", (card_id,)).fetchone()[0]
+                for conn in (server, a.conn)]
+
+    lost = lose("2")
+    assert states() == ["verified", "verified"]
+    done = sync.resend_lost(a.conn, a.name, agent=a.agent, transport=a.transport)
+    assert (set(done["resent"]), done["failed"]) == ({f"atm:{card_id}", f"atm:{last}"}, [])
+    assert server.execute("SELECT id FROM atom_current WHERE atom_id = %s", (card_id,)).fetchone()[0] == lost
+    assert states() == ["auto_verified", "auto_verified"]           # nobody checked these words: a draft again
+
+    lost = lose("3")
+    page(two, card_id, publisher="Стройиздат")                      # the server has moved on: only an edit can go
+    done = sync.resend_lost(a.conn, a.name, agent=a.agent, transport=a.transport)
+    assert [(f["ref"], f["code"]) for f in done["failed"]] == [(f"atm:{card_id}", "check_rejected")]
+    assert done["resent"] == [f"atm:{last}"]
+    assert a.conn.execute("SELECT 1 FROM atom_revision WHERE id = %s", (lost,)).fetchone() is not None
+    assert states()[0] == "verified" and there(two, card_id)[1]["bib"].get("edition") == "2"
 
 
 def test_own_cards_leave_the_fields_of_the_cloud_card_and_wait_for_an_older_server(two, monkeypatch):
