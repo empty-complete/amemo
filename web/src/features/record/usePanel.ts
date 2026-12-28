@@ -91,7 +91,7 @@ export function usePanel({
   room: Room;
   /** What has something to show; undefined: not known yet. */
   has: Record<Name, boolean | undefined>;
-  /** The address names the versions. */
+  /** The address names the versions, or one of them stands there. */
   asked: boolean;
   /** Two texts are joined in the place of the page. */
   away: boolean;

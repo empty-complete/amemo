@@ -125,7 +125,8 @@ function Note({
       source: !!firstPaper(shown),
       around: near.state === "wait" ? undefined : around,
     },
-    asked: address.asked,
+    // a version chosen in the rows stands here before its address comes: «Исходник» opened meanwhile stays
+    asked: address.asked || !!stand?.old,
     away: !!joining || joins,
     paper: firstPaper(shown),
   });
