@@ -83,11 +83,11 @@ test("связи пишутся вместе с текстом: убранная
   expect(found).toHaveLength(1);
   expect(found[0]).toHaveTextContent("Точка росы по формуле Магнуса");
   expect(found[0]?.querySelector(".firstline")).not.toBeEmptyDOMElement();
-  const search = screen.getByRole("searchbox", { name: "Найти запись" });
+  const search = screen.getByPlaceholderText("Найти запись");
   await user.type(search, "росы");
   await user.click(await screen.findByRole("button", { name: "Стереть" }));
   expect(search).toHaveValue("");
-  await user.click(found[0] as HTMLElement);
+  await user.click(await screen.findByRole("menuitem", { name: /Точка росы по формуле Магнуса/ }));
   const added = await screen.findByRole("link", { name: "Точка росы по формуле Магнуса" });
   await waitFor(() => expect(added).toHaveFocus());
 
