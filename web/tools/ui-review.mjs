@@ -341,6 +341,26 @@ const probe = (page) =>
     };
   });
 
+/** Words squeezed into a column of letters: five lines or more, none wider than 48 px. A picture of them comes out as
+ * well as any other, so nobody sees the fault until somebody opens the picture. */
+const squeezed = (page) =>
+  page.evaluate(() => {
+    const found = [];
+    const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+      const words = node.data.trim();
+      const el = node.parentElement;
+      if (words.length < 12 || !el?.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      if (getComputedStyle(el).writingMode !== "horizontal-tb") continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 1);
+      const rows = new Set(rects.map((r) => Math.round(r.top)));
+      if (rows.size >= 5 && Math.max(...rects.map((r) => r.width)) < 48) found.push(words.slice(0, 60));
+    }
+    return found;
+  });
+
 /** Снимок с замерами: NN-<сцена>-<тема>-<размер>.png */
 /** Открыть «Настройки → Каталист» и дождаться провайдеров. */
 async function openKeeper(page) {
@@ -513,6 +533,8 @@ async function shot(page, scene, extra = {}) {
   await page.waitForTimeout(250);
   await page.screenshot({ path: join(out, file) });
   const measured = await probe(page);
+  for (const words of await squeezed(page))
+    report.failed.push({ scene, error: `слова сжаты в столбик: ${words}` });
   const { backgrounds: bgs, ...layout } = measured;
   report.scenes.push({ scene, file, url: page.url().replace(base, ""), ...layout, ...extra });
   backgrounds.push({ scene, ...bgs });
