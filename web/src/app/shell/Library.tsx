@@ -627,12 +627,7 @@ export function Library() {
   };
   const { dropProps, isDropTarget } = useTreeDrop(area, null);
   // with one crystal, which has no row of its own, the heading takes a nested folder out to the top
-  const heading = useTreeDrop(
-    head,
-    null,
-    (from) => !several && !!take && fits(from.path, ""),
-    take,
-  );
+  const heading = useTreeDrop(head, null, (from) => !several && !!take && fits(from.path, ""), take);
   const of = menu?.of;
   const inCrystal = of?.on === "folder" ? (of.crystal ?? main?.id) : null;
   const places = useQuery({ ...q.folders({ crystal: inCrystal }), enabled: of?.on === "folder" });

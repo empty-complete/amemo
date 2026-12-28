@@ -247,6 +247,7 @@ function Picker({
         aria-label={label}
         isDisabled={!!why}
         render={(props, { isSelected }) => (
+          // biome-ignore lint/a11y/useAriaPropsSupportedByRole: the role of a row comes with props
           <div {...props} aria-selected={isSelected} aria-disabled={!!why || undefined} />
         )}
       >

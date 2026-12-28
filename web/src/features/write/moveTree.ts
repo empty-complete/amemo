@@ -103,7 +103,12 @@ export function moveTree(
   const placing = "place" in of;
   const from = "folder" in of ? of.folder.path : undefined;
   const here = currentFolder(of);
-  const top = placing ? undefined : moveRoot(of, branches.map((b) => b.crystal));
+  const top = placing
+    ? undefined
+    : moveRoot(
+        of,
+        branches.map((b) => b.crystal),
+      );
   const common = placing || top ? [] : branches.slice(1).map((b) => new Set(pathsOf(b.folders)));
   const open = new Set<string>();
   let count = 0;
