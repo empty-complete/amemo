@@ -385,6 +385,7 @@ def test_no_answer_to_a_program_names_what_is_closed_to_it(start, kb):
     text = f"Рама своя, см. {hidden}"
     mine = f"atm:{write(kb, note(text, about=[hidden]))}"
     client, home = start(), crystals.main_id(kb)
+    assert asked(client, "/records/counts", {"by": "subject"})["subject"] == {"items": [], "more": False}
     for path, route in ((f"/records/{mine}", "/records/{ref}"), (f"/records/{mine}/history", "/records/{ref}/history"),
                         ("/records", None), ("/graph", None), ("/changes", None)):
         shown = json.dumps(asked(client, path, route=route), ensure_ascii=False)

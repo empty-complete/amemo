@@ -162,6 +162,24 @@ def test_a_site_or_a_key_has_rights_of_its_own_and_a_new_crystal_is_closed_to_it
         rights.listing(kb, OWNER, key)
 
 
+def test_counts_follow_the_key_when_a_crystal_is_opened_or_closed(kb):
+    home, diary = crystals.main_id(kb), own_crystal(kb, "diary")
+    key = give(kb, {home: "read", diary: "deny"})
+    write(kb, note("Рама", tags=["рама"]))
+    write(kb, note("Арка", tags=["арка"]), crystal=diary)
+
+    def tags():
+        with rights.using(kb, rights.of(kb, OWNER, (key,))):
+            page = api.record_counts(kb, by="tag", q="А")["tag"]
+            return {r["id"] for r in page["items"]}
+
+    assert tags() == {"рама"}
+    choose(kb, key, "read", crystal=diary)
+    assert tags() == {"рама", "арка"}
+    choose(kb, key, "deny", crystal=home)
+    assert tags() == {"арка"}
+
+
 def test_an_own_crystal_that_becomes_a_cloud_one_falls_to_the_choice_for_cloud_ones(kb):
     home = own_crystal(kb, "home")
     key, by_name = give(kb, {home: "service"}), give(kb, {home: "service"}, own="read")
