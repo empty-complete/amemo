@@ -105,6 +105,21 @@ def test_check_asks_only_for_search_and_never_relies_on_the_list(site, caplog, m
     assert KEY not in repr(own_model.Model(url, KEY, NAME))
 
 
+def test_missing_model_messages_are_recognized_but_never_repeated(site, caplog):
+    s = site()
+    for status, message, result in ((400, "x is not a valid model ID", "no_model"),
+                                    (422, "Model x does not exist", "no_model"),
+                                    (400, "MODEL x NOT FOUND", "no_model"),
+                                    (422, "Invalid request", "silent")):
+        s.status, s.reply = status, {"error": {"code": status, "message": f"{message} ({KEY})"}}
+        assert own_model.check(s.url, KEY, NAME) == {"result": result, "models": [NAME]}
+        with pytest.raises(chat.ChatError) as err:
+            own_model.answer(own_model.Model(s.url, KEY, NAME), "hello")
+        assert err.value.code == "own_" + result
+        assert KEY not in str(err.value) and message not in str(err.value)
+        assert KEY not in caplog.text and message not in caplog.text
+
+
 def test_thoughts_never_reach_the_answer_and_a_familiar_name_has_no_known_price(site, pg):
     db.prepare(pg)
     s = site()

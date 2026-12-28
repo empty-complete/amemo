@@ -145,17 +145,26 @@ def _usage(data):
                                        "output_tokens_details": row.get("completion_tokens_details")})
 
 
+def _missing_model(error):
+    """Some providers give only the HTTP status as their code. Their message may contain the key."""
+    if not isinstance(error, dict):
+        return False
+    if error.get("code") in ("model_not_found", "invalid_model"):
+        return True
+    message = error.get("message")
+    return isinstance(message, str) and re.search(
+        r"\bnot a valid model\b|\bmodel\b.{0,512}\b(?:not found|does not exist)\b", message, re.I) is not None
+
+
 def _ask(model, prompt, end, cancel=None):
     started = spending.now()
     status, data = _request(model, end, prompt=prompt, cancel=cancel)
     text = _text(data, model.key) if status == 200 else ""
-    error = data.get("error")
-    code = error.get("code") if isinstance(error, dict) else None
     if cancel and cancel.is_set():
         reason = "cancelled"
     elif status in (401, 403):
         reason = "own_key_refused"
-    elif status == 404 or (status in (400, 422) and code in ("model_not_found", "invalid_model")):
+    elif status == 404 or (status in (400, 422) and _missing_model(data.get("error"))):
         reason = "own_no_model"
     else:
         reason = None if text else "own_silent"
