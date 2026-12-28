@@ -123,6 +123,10 @@ test("источник открывается рядом, вложение — �
   expect(
     await within(file).findByText(/PDF, страница 1 .*\/versions\/3\/content\?now=1$/),
   ).toBeInTheDocument();
+  expect(within(file).getByRole("link", { name: "Схема щита.pdf" })).toHaveAttribute(
+    "href",
+    expect.stringMatching(/\/object\/0193b7c2-5e1a-7d40-9f2e-0000000000a1$/),
+  );
   expect(screen.getAllByRole("complementary")).toHaveLength(1);
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());

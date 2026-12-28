@@ -15,7 +15,8 @@ import "./i18n/load";
 type View = components["schemas"]["RecordView"];
 type Source = components["schemas"]["SourceView"];
 
-const bare = (object: string) => object.replace(/^obj:/, "");
+/** The id of a file without its prefix. */
+export const bare = (object: string) => object.replace(/^obj:/, "");
 
 /** A verdict that needs no word here: the page shows the quote, or its nearest words. */
 const QUIET = new Set<Source["verdict"]>([null, "ok", "moved", "fuzzy"]);

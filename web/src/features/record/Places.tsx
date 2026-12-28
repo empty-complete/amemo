@@ -6,7 +6,7 @@ import type { components } from "../../api/schema";
 import { launchContext } from "../chat/context";
 import { Beside } from "./Beside";
 import { Near } from "./Near";
-import { SourcePage, useTakeQuote } from "./SourcePage";
+import { bare, SourcePage, useTakeQuote } from "./SourcePage";
 import { type Attached, sourceName } from "./Sources";
 import { CopySource, SourceText } from "./SourceText";
 import type { useNoteContext } from "./useNoteContext";
@@ -49,32 +49,35 @@ export function PlaceBeside({
   const ask = (file: Attached) => {
     if (!context) return;
     const { label: name, object_version: version } = file;
-    const object = file.object.replace(/^obj:/, "");
+    const object = bare(file.object);
     launchContext(context.scope, [...context.entries, { kind: "document", object, version, name }]);
   };
+  /** The name in the head leads to the page of the file: there it is opened, saved and managed. */
+  const toFile = (id: string, name: string) => (
+    <Link to="/object/$id" params={{ id }}>
+      {name}
+    </Link>
+  );
   switch (place.is) {
     case "source": {
       // as the record has it now: a quote taken here is its quote at once
       const now = place.n === undefined ? undefined : view.sources[place.n];
       const source = now?.object === place.source.object ? now : place.source;
       const name = sourceName(source, t);
-      const document = (
-        <Link to="/object/$id" params={{ id: source.object }}>
-          {name}
-        </Link>
-      );
       return (
-        <Beside name={name} heading={document} onClose={onClose}>
+        <Beside name={name} heading={toFile(source.object, name)} onClose={onClose}>
           <SourcePage source={source} onTake={may ? take : undefined} />
         </Beside>
       );
     }
-    case "file":
+    case "file": {
+      const { file } = place;
       return (
-        <Beside name={place.file.label} onClose={onClose}>
-          <SourcePage file={place.file} onAsk={owner && context ? ask : undefined} />
+        <Beside name={file.label} heading={toFile(bare(file.object), file.label)} onClose={onClose}>
+          <SourcePage file={file} onAsk={owner && context ? ask : undefined} />
         </Beside>
       );
+    }
     case "details":
       return (
         <Beside name={t("page.details")} onClose={onClose}>
