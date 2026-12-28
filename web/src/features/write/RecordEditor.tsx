@@ -11,6 +11,7 @@ import { MOD } from "../../ui/platform";
 import { RegionState } from "../../ui/RegionState";
 import { ownDescription, wholePieces, wholeText } from "../../ui/textOf";
 import { Window, WindowFoot } from "../../ui/Window";
+import { afterTurn } from "../record/turn";
 import { crossRef, PublishOffer } from "../team/PublishOffer";
 import { useAllowedKinds, useKindsOf } from "../team-work/allowed";
 import { AsideText } from "../team-work/RecordParts";
@@ -786,11 +787,14 @@ export function RecordEditor(p: RecordEditorProps) {
   // «Исправить»: straight to what the service did not take
   const faulty = p.session && templates.data ? issues : null;
   useEffect(() => {
-    if (!faulty) return;
-    const fields = ["input", "textarea", "button"].map((x) => `[data-invalid] ${x}`);
-    const at = root.current?.querySelector<HTMLElement>(['[aria-invalid="true"]', ...fields].join());
-    if (at) at.focus();
-    else if (faulty.body) editor.current?.focus();
+    const form = root.current;
+    if (!faulty || !form) return;
+    return afterTurn(form, () => {
+      const fields = ["input", "textarea", "button"].map((x) => `[data-invalid] ${x}`);
+      const at = form.querySelector<HTMLElement>(['[aria-invalid="true"]', ...fields].join());
+      if (at) at.focus();
+      else if (faulty.body) editor.current?.focus();
+    });
   }, [faulty]);
 
   useEffect(() => {

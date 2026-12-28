@@ -27,6 +27,7 @@ type Turn = {
   frame?: Frame;
   editor?: EditorView;
   keyboard?: boolean;
+  focus?: () => void;
   restored?: boolean;
 };
 
@@ -222,6 +223,20 @@ export function readingReady(text: HTMLElement) {
   if (body === outer || body === text) show(note, turn, body);
 }
 
+/** A hidden field cannot receive focus. The first lazy editor may not even have mounted yet. */
+export function afterTurn(root: HTMLElement, focus: () => void) {
+  const note = root.closest<HTMLElement>(".note");
+  const turn = note && turns.get(note);
+  if (!turn || (!turn.frame?.writing && (turn.editor || !root.querySelector(".bodyedit")))) {
+    focus();
+    return;
+  }
+  turn.focus = focus;
+  return () => {
+    if (turn.focus === focus) turn.focus = undefined;
+  };
+}
+
 /** Heights from the last reading frame are available before CodeMirror builds its first viewport. */
 export function readingRows(host: HTMLElement) {
   const note = host.closest<HTMLElement>(".note");
@@ -271,8 +286,14 @@ export function editorReady(view: EditorView, firstParagraph?: (line: number) =>
         }
         if (at && !at.drawn) release(note, turn);
         else show(note, turn, view.contentDOM);
-        if (turn.keyboard) queueMicrotask(() => turn.editor === view && view.focus());
-        turn.keyboard = false;
+        // A field named by the service takes precedence over the keyboard shortcut.
+        queueMicrotask(() => {
+          if (turn.editor !== view || turn.frame) return;
+          if (turn.focus) turn.focus();
+          else if (turn.keyboard) view.focus();
+          turn.focus = undefined;
+          turn.keyboard = false;
+        });
       },
     });
   };

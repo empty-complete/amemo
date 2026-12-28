@@ -241,3 +241,42 @@ test("a deep list and table stay in view when the editor draws only part of the 
   await open(page, "light", parts.join("\n\n"));
   await keepLine(page, "Обход 48");
 });
+
+for (const field of ["label", "body"])
+  test(`Fix focuses the refused ${field} on the first opening of the editor`, async ({ page }) => {
+    await page.addInitScript(
+      ({ ref, field }) => {
+        const at = Date.now();
+        const draft = {
+          target: "atom",
+          kind: "note",
+          label: "Маршрут",
+          summary: "",
+          body: "К реке",
+          whole: true,
+          revision: 1,
+          values: {},
+          extra: [],
+          sources: [],
+          session: {
+            id: "refused-field",
+            by: "",
+            crystal: null,
+            base: null,
+            began: at,
+            at,
+            state: "refused",
+            why: "нужно уточнить",
+            issues: { [field]: "Уточните", fields: {}, other: [], sources: {} },
+          },
+        };
+        localStorage.setItem(`amemo.draft:edit:${ref}`, JSON.stringify(draft));
+      },
+      { ref: REF, field },
+    );
+    await open(page, "light", "По тропе");
+    await expect(page.locator(reader).getByText("К реке")).toBeVisible();
+    await page.getByRole("button", { name: "Исправить" }).click();
+    const name = field === "label" ? "Заголовок" : "Текст записи";
+    await expect(page.getByRole("textbox", { name, exact: true })).toBeFocused();
+  });
