@@ -20,6 +20,7 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
+import { useWidth } from "../../app/shell/width";
 import { Icon } from "../../ui/icons";
 import { langOf } from "../../ui/lang";
 import { useReducedMotion } from "../../ui/motion/effects";
@@ -358,10 +359,31 @@ export function MemoryMap(props: MemoryMapProps) {
     host.current?.focus({ preventScroll: true });
   };
   const carded = card && !!activeModel && !!node;
+  const slim = useWidth() === "slim";
+  const aboveCard = slim && props.card === "floating" && carded;
   const hadCard = useRef(false);
   useLayoutEffect(() => {
     hadCard.current = carded;
   }, [carded]);
+  const aboveId = aboveCard ? node?.id : null;
+  // Both renderers centre on the part of the map left above the card, also after its links unfold.
+  useLayoutEffect(() => {
+    const map = host.current;
+    const panel = map?.parentElement?.querySelector<HTMLElement>(".home__card");
+    if (!aboveId || !map || !panel) return;
+    const size = () => {
+      const covered = panel.offsetHeight + Number.parseFloat(getComputedStyle(panel).bottom);
+      map.style.setProperty("--map-covered", `${covered}px`);
+    };
+    size();
+    const observer = new ResizeObserver(size);
+    observer.observe(panel);
+    observer.observe(map);
+    return () => {
+      observer.disconnect();
+      map.style.removeProperty("--map-covered");
+    };
+  }, [aboveId]);
   // выбранный атом — место для «N»: запись о ней
   useEffect(() => {
     placeStore.setMapNode(node ? { ref: node.id, label: node.label } : null);
@@ -431,7 +453,7 @@ export function MemoryMap(props: MemoryMapProps) {
       const next = arrowNeighbour(from, neighbours, pos, e.key);
       if (next) {
         select(next);
-        canvas.current?.focus(next);
+        if (!aboveCard) canvas.current?.focus(next);
       }
     } else if (e.key === "Enter" && selected) {
       e.preventDefault();
@@ -507,6 +529,7 @@ export function MemoryMap(props: MemoryMapProps) {
           reducedMotion={reduced}
           onSelect={select}
           onOpen={open}
+          aboveCard={aboveCard}
           labelModel={activeModel ?? model}
           labelMax={labelMax}
           sessionKey={sessionKey}
@@ -668,7 +691,7 @@ export function MemoryMap(props: MemoryMapProps) {
           onAround={props.onAround}
           onFollow={(id) => {
             select(id);
-            canvas.current?.focus(id);
+            if (!aboveCard) canvas.current?.focus(id);
             host.current?.focus({ preventScroll: true });
           }}
         />

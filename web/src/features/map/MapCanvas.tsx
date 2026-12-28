@@ -38,6 +38,7 @@ export interface MapCanvasProps {
   /** Visible graph for labels, while the full graph keeps its coordinates. */
   labelModel: MapModel;
   selected: string | null;
+  aboveCard?: boolean;
   /** Nodes outside the author scope: kept in the layout, neither drawn nor picked, with their links. */
   hidden?: Set<string>;
   /** Highlighted named group: visible members and the keys (linkKey) of the real links among them. */
@@ -219,7 +220,7 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
       if (center) g.centerAt(center.x, center.y);
       // пока карту не трогали руками, после смены размера вписываем заново
       clearTimeout(resizeT);
-      if (!touched.current)
+      if (!touched.current && !live.current.aboveCard)
         resizeT = setTimeout(() => fitCapped(g, true, fit.current, live.current.hidden), 60);
     });
     ro.observe(el);
@@ -297,12 +298,23 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
     }
     if (added.length || (!prev.size && !live.current.initialCamera)) {
       const t = setTimeout(
-        () => fitCapped(g, props.reducedMotion, fit.current, live.current.hidden),
+        () => {
+          if (!live.current.aboveCard) fitCapped(g, props.reducedMotion, fit.current, live.current.hidden);
+        },
         props.reducedMotion ? 0 : 900,
       );
       return () => clearTimeout(t);
     }
   }, [props.model, props.reducedMotion, props.sessionKey]);
+
+  useEffect(() => {
+    if (!props.aboveCard || !props.selected) return;
+    const n = nodes.current.get(props.selected);
+    if (n?.x == null || n.y == null) return;
+    needFit.current = false;
+    touched.current = true;
+    fg.current?.centerAt(n.x, n.y, props.reducedMotion ? 0 : 300);
+  }, [props.aboveCard, props.selected, props.reducedMotion]);
 
   useEffect(() => {
     linkStyle.current = linkStyles(props.colors);

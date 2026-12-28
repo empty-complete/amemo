@@ -130,10 +130,16 @@
   .home__keys {
     display: none;
   }
-  .home__card {
-    top: auto;
-    bottom: var(--s-xs);
-  }
+}
+[data-w="slim"] .home__card {
+  top: auto;
+  bottom: var(--s-xs);
+  margin: 0;
+  max-height: 40%;
+  overscroll-behavior: contain;
+}
+[data-w="slim"] .home .memory-map__canvas {
+  bottom: var(--map-covered, 0px);
 }
 @media (pointer: coarse) {
   .home__actions button,
