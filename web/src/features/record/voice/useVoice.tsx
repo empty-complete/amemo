@@ -85,7 +85,7 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
     return () => el.removeEventListener("pointerdown", remember, true);
   });
   const start = (picked?: Target | null) => {
-    if (turn || !enabled) return;
+    if (turn || !enabled || writing.joining) return;
     if (!writable || (writing.writing && !field && !page.current?.querySelector(".bodyedit")))
       return failed(t("error.code.record_read_only"));
     let source = picked;

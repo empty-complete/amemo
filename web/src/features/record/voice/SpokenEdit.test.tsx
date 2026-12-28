@@ -38,11 +38,11 @@ let recorder: { stop: () => void };
 const answer = { edits: [{ before: "12", after: "14" }], numbers: ["12 → 14"], negations: [] };
 const spoken = "/api/v1/records/:ref/spoken";
 
-function Page() {
+function Page({ versions = false }: { versions?: boolean }) {
   useHotkeys({ focusSearch: () => {} });
   return (
     <>
-      <RecordPage recordRef={N1} />
+      <RecordPage recordRef={N1} view={versions ? "versions" : undefined} />
       <UndoToasts />
     </>
   );
@@ -338,6 +338,13 @@ test("disabled speech offers its settings without opening the editor", async () 
   await screen.findByText("Диктовка выключена");
   expect(screen.getByRole("button", { name: "Включить" })).toBeInTheDocument();
   expect(document.querySelector(".editor")).toBeNull();
+});
+
+test("the versions face keeps Ctrl+R without starting speech", async () => {
+  typedService();
+  await renderWithApp(<Page versions />, `/atom/${N1}?view=versions`);
+  await waitFor(() => expect(say()).toBe(false));
+  expect(document.querySelector(".voice")).toBeNull();
 });
 
 test("a local reader keeps Ctrl+R, a server page leaves it and offers no menu row", async () => {

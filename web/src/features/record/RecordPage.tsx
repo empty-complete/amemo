@@ -2,14 +2,16 @@
 // place beside. Each part is a file of its own; here is only which of them stands and what opens what.
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useRef } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
+import { bindVoice } from "../../app/keys";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { wholeText } from "../../ui/textOf";
+import { hasSpeech } from "../speech/api";
 import { RecordSyncBanner } from "../team/RecordSync";
 import { usePlaceAbout } from "../team-work/allowed";
 import { answerOf } from "../team-work/answer";
@@ -329,6 +331,10 @@ export function RecordPage({
   if (!versions) read.current = true;
   const rec = useQuery({ ...q.record(recordRef), enabled: !versions });
   const session = useQuery(q.session());
+  const reserve = versions && hasSpeech(session.data);
+  useLayoutEffect(() => {
+    if (reserve) return bindVoice({ start: () => {}, press: () => undefined });
+  }, [reserve]);
   if (versions)
     return (
       <Suspense fallback={<Still recordRef={recordRef} />}>
