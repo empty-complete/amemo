@@ -65,6 +65,8 @@ export interface Pending {
   onSend?: (body: Batch) => void;
   /** Only to be read («Скопировано»): a short time, and nothing to undo. */
   brief?: boolean;
+  /** Pressed in the panel of the talk: the line stands there, over the field, while the panel is open. */
+  talk?: boolean;
   onDone?: (r: Submitted) => void;
   onIssues?: (issues: CheckIssue[], message: string, error: unknown) => void;
   /** «Отменить»: the packet did not go out. */
@@ -306,8 +308,9 @@ export function enqueue(p: Omit<Pending, "id" | "stop">, node?: Omit<MapNode, "i
 }
 
 /** A line about what was done with the text of a record, and the button that takes it back («Отменено · Вернуть»). */
-export function say(ref: string, toast: string, button: string, press: () => void) {
+export function say(ref: string, toast: string, button: string, press: () => void, talk = false) {
   enqueue({
+    talk,
     label: toast,
     what: toast,
     kind: "",
@@ -321,8 +324,9 @@ export function say(ref: string, toast: string, button: string, press: () => voi
 }
 
 /** A line that only says what was done. */
-export function remark(toast: string) {
+export function remark(toast: string, talk = false) {
   enqueue({
+    talk,
     label: toast,
     what: toast,
     kind: "",

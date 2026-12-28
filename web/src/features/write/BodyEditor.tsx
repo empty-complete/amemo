@@ -20,7 +20,8 @@ export interface BodyEditorApi {
   wrap: (before: string, after?: string) => void;
   line: (prefix: string) => void;
   heading: (level: number) => void;
-  focus: () => void;
+  /** at: a point of the window, the cursor stands at the letter there; or the end of the text. */
+  focus: (at?: { x: number; y: number } | "end") => void;
   /** Выделенный текст («» — ничего не выделено). */
   selection: () => string;
   cut: (onWriteFailed: () => void) => Promise<void>;
@@ -350,7 +351,14 @@ const BodyEditor = forwardRef<
       v.dispatch({ selection: { anchor: 0, head: v.state.doc.length } });
       v.focus();
     },
-    focus: () => view.current?.focus(),
+    focus: (at) => {
+      const v = view.current;
+      if (at && v) {
+        const anchor = at === "end" ? v.state.doc.length : v.posAtCoords(at, false);
+        v.dispatch({ selection: { anchor } });
+      }
+      v?.focus();
+    },
     state: () => {
       const v = view.current;
       if (!v) return null;
