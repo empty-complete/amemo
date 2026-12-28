@@ -118,10 +118,11 @@ function useExport() {
         }),
       );
       const summary = out.summary as Summary;
+      const html = reading && !files;
       const name = crystal
         ? crystal.name.replace(/[^\p{L}\p{N} _.-]/gu, "_") + ".zip"
-        : "amemo-" + out.id + (reading ? ".html" : ".zip");
-      const url = reading ? out.report : out.download;
+        : "amemo-" + out.id + (html ? ".html" : ".zip");
+      const url = html ? out.report : out.download;
       if (!url) throw new Error();
       if (signal.aborted || !(await saveFile(url, name, { signal }, true))) return;
       const left = [

@@ -49,6 +49,26 @@ test("export counts records, includes private ones by choice and names omissions
   saved.mockRestore();
 });
 
+test("Reading saves HTML alone or a single archive with the report and documents", async () => {
+  const user = userEvent.setup();
+  const saved = vi.spyOn(auth, "saveFile").mockResolvedValue(true);
+  server.use(
+    http.post("/api/v1/bundles/count", () => HttpResponse.json({ records: 2, private: 0, outdated: 0 })),
+    http.post("/api/v1/bundles/export", () =>
+      HttpResponse.json({ id: "b2", summary: {}, download: "/archive", report: "/page" }),
+    ),
+  );
+  await renderWithApp(<ExportPage />);
+  await choose(user, "Для чего", "Чтение");
+  await user.click(await screen.findByRole("button", { name: "Выгрузить 2" }));
+  await screen.findByText("Сохранено: amemo-b2.html");
+  await user.click(screen.getByRole("switch", { name: "Вместе с документами" }));
+  await user.click(await screen.findByRole("button", { name: "Выгрузить 2" }));
+  await screen.findByText("Сохранено: amemo-b2.zip");
+  expect(saved.mock.calls.map(([url]) => url)).toEqual(["/page", "/archive"]);
+  saved.mockRestore();
+});
+
 test("including outdated records alone never grants access to private ones", async () => {
   const user = userEvent.setup();
   const counted: unknown[] = [];
