@@ -23,6 +23,8 @@ def test_the_wish_and_the_answer(client, pg, store):
 
     rows = client.get(f"{V1}/records").json()["items"]
     assert {row["ref"]: row.get("asks", False) for row in rows} == {f"atm:{note}": True, f"atm:{other}": False}
+    hits = client.get(f"{V1}/search", params={"q": "Тимур"}).json()["items"]
+    assert [row["ref"] for row in hits if row.get("asks")] == [f"atm:{note}"]
     [asked] = client.get(page).json()["marks"]
     assert asked == {"id": str(mark), "kind": "who", "state": "open", "word": "Тимур", "name": "Тимур", "options": []}
 
@@ -50,6 +52,8 @@ def test_a_program_sees_no_question_and_answers_none(client, serve, pg, store):
     shown = program.get(page)
     assert shown.status_code == 200 and "marks" not in shown.json()
     assert all("asks" not in row for row in program.get(f"{V1}/records").json()["items"])
+    hits = program.get(f"{V1}/search", params={"q": "Тимур"}).json()["items"]
+    assert hits and all("asks" not in hit for hit in hits)
     for path, body in ((f"{page}/marks", {"kind": "again"}), (f"{V1}/marks/{mark}/answer", {"answer": "new"}),
                        (f"{page}/person", {"person": f"atm:{note}"})):
         refused = program.post(path, json=body)

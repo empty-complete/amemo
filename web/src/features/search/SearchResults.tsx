@@ -190,7 +190,7 @@ function Results({ params }: { params: SearchParams }) {
     removed.current = null;
   });
   const crystal = params.crystal.length === 1 ? params.crystal[0] : undefined;
-  const needs = useRowNeeds(null, crystal, review && shown.length > 0);
+  const needs = useRowNeeds(null, crystal, review && shown.length > 0, shown);
   const row = (hit: Hit) => {
     const need = needs.get(hit.ref);
     const kind = hit.kind ?? hit.entity_class;

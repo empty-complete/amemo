@@ -11684,6 +11684,7 @@ components:
         snippet: { type: string }
         status: { $ref: "#/components/schemas/Status" }
         merged: { type: boolean }
+        asks: { type: boolean, description: "Catalyst asks something at this record (from 0.1.0a20); absent — no" }
         review_state: { $ref: "#/components/schemas/ReviewState" }
         kind: { type: string }
         entity_class: { type: string }

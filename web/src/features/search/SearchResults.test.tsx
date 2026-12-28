@@ -75,6 +75,16 @@ test("rows highlight the title or the text and show a value or a kind", async ()
   expect(screen.getByRole("menuitem", { name: "Скопировать ссылку" })).toBeVisible();
 });
 
+test("a question on a record also stands once on its search hit", async () => {
+  const record = db.records.find((row) => row.ref === search.items[0]?.ref);
+  if (!record) throw new Error("Missing sample");
+  record.asks = true;
+  await open("погрешность");
+  const link = await screen.findByRole("link", { name: /^Погрешность влажности/ });
+  expect(within(link).getByText("Есть вопрос")).toBeVisible();
+  expect(link.querySelectorAll(".rowgrid__need")).toHaveLength(1);
+});
+
 test("putting a hit away removes it from this person's recent things and the results", async () => {
   db.session.local = true;
   const owner = JSON.stringify([session.base, session.agent]);

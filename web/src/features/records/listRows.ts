@@ -94,7 +94,7 @@ export function useRowNeeds(
   folder: string | null,
   crystal: string | undefined,
   enabled: boolean,
-  rows: readonly Summary[] = [],
+  rows: readonly Pick<Summary, "ref" | "asks">[],
 ) {
   const questions = useOpenReviews(folder, crystal, enabled);
   // A missing quote can be quiet. Ask for warnings by reason without paging through all semantic checks.

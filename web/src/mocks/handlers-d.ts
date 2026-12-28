@@ -298,6 +298,7 @@ export const handlersD = [
         snippet: r.label,
         status: r.status,
         review_state: "none",
+        asks: r.asks,
         kind: r.kind_or_class,
         about: r.about ?? [],
         score: 1 - i / 100,
