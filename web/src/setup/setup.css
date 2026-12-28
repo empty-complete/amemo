@@ -79,7 +79,7 @@
   align-items: center;
   gap: var(--s-xs);
   font-size: var(--t-section);
-  font-weight: 500;
+  font-weight: 600;
 }
 .wz__brand img {
   border-radius: 7px;
@@ -111,7 +111,7 @@
 .wz__rail li[data-state="current"] {
   background: var(--select);
   color: var(--foreground);
-  font-weight: 500;
+  font-weight: 600;
 }
 .wz__rail li[data-state="next"] {
   color: var(--muted);
@@ -306,7 +306,7 @@ li[data-state="done"] .wz__num-dot {
 }
 .wz__row-title {
   margin: 0;
-  font-weight: 500;
+  font-weight: 600;
 }
 /* программа, в которой amemo уже есть */
 .wz__found {
@@ -523,7 +523,7 @@ li[data-state="done"] .wz__num-dot {
   flex: 1;
 }
 .wz__primary {
-  font-weight: 500; /* вариант primary HeroUI — заливка accent, то есть press */
+  font-weight: 600; /* вариант primary HeroUI — заливка accent, то есть press */
 }
 
 @media (max-width: 52rem) {

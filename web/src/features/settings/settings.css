@@ -59,7 +59,7 @@
 }
 .setview__sec[aria-current="page"] {
   color: var(--foreground);
-  font-weight: 500;
+  font-weight: 600;
 }
 /* the mark of the open place slides to the new one (SelectionPill sets its place and size) */
 .setview__menu > .setview__mark {
@@ -313,9 +313,6 @@
     padding-inline: 0;
     border-radius: 0;
     color: var(--foreground);
-  }
-  .setview__sec[aria-current="page"] {
-    font-weight: inherit;
   }
   .setview__menu li + li {
     border-top: 1px solid var(--separator);

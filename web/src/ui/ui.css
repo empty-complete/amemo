@@ -8,7 +8,7 @@
   background: var(--press);
   color: var(--press-ink);
   font-size: var(--t-label);
-  font-weight: 500;
+  font-weight: 600;
   text-decoration: none;
 }
 .pillbtn:hover {
@@ -32,7 +32,7 @@
   padding: 0 var(--s-xs);
   border-radius: 6px;
   font-size: var(--t-meta);
-  font-weight: 500;
+  font-weight: 400;
   color: var(--foreground);
   white-space: nowrap;
 }
@@ -433,7 +433,7 @@
 .crysel__btn[data-active] {
   background: var(--select);
   color: var(--foreground);
-  font-weight: 500;
+  font-weight: 600;
 }
 /* the icon form: a square icon button with the same states */
 .crysel__btn.crysel__btn--icon {
@@ -564,7 +564,7 @@
   padding: var(--s-2xs) var(--s-xs) 0;
   color: var(--muted);
   font-size: var(--t-meta);
-  font-weight: 500;
+  font-weight: 600;
 }
 
 /* Check (ui/Check.tsx): a drawn box; the ring only for the keyboard */
@@ -679,7 +679,7 @@ input[type="number"]::-webkit-outer-spin-button {
   color: var(--muted);
   font: inherit;
   font-size: var(--t-label);
-  font-weight: 500;
+  font-weight: 600;
   text-align: start;
   cursor: pointer;
   outline: none;
@@ -729,7 +729,7 @@ input[type="number"]::-webkit-outer-spin-button {
 .uicheck--chip[data-selected] {
   background: var(--select);
   color: var(--foreground);
-  font-weight: 500;
+  font-weight: 600;
 }
 .uicheck--chip[data-focus-visible] {
   box-shadow: inset 0 0 0 2px var(--focus);
@@ -916,7 +916,7 @@ input[type="number"]::-webkit-outer-spin-button {
 .choicebar__n {
   flex: none;
   font-size: var(--t-label);
-  font-weight: 500;
+  font-weight: 600;
 }
 .choicebar__deeds {
   flex: 1;

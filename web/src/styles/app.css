@@ -21,11 +21,14 @@ body {
   font-size: var(--t-body);
   line-height: 1.5;
   font-synthesis: none;
-  -webkit-font-smoothing: antialiased;
   caret-color: var(--focus);
 }
 /* Tailwind resets a heading to the text size: the name of a page is never smaller than its title size */
 @layer base {
+  b,
+  strong {
+    font-weight: 600;
+  }
   h1 {
     font-size: var(--t-title);
     line-height: 1.25;
@@ -143,7 +146,7 @@ mark {
   box-shadow: var(--overlay-shadow);
   font-size: var(--t-meta);
   line-height: 18px;
-  font-weight: 500;
+  font-weight: 400;
   overflow-wrap: anywhere;
   pointer-events: none;
 }

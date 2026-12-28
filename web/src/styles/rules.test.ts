@@ -18,6 +18,16 @@ const rules = files(".css").flatMap(({ file, text }) =>
 );
 const where = (bad: typeof rules) => bad.map((r) => `${r.file}: ${r.name}`);
 
+test("type has only two weights, including classes, SVG and canvas labels", () => {
+  const weight = /font-weight:\s*(?![46]00\b)\S|font:\s*(?![46]00\b)(?:\d{3}\b|bold)/;
+  expect(where(rules.filter((r) => weight.test(r.body) || r.body.includes("antialiased")))).toEqual([]);
+  const utility = /\bfont-(?:thin|extralight|light|medium|bold|extrabold|black)\b|font-\[(?![46]00\])\d/;
+  const inline = /(?:fontWeight|font-weight)\s*[:=]\s*[{'" ]*(?![46]00\b)(?:\d|bold)/;
+  const canvas = /\.font\s*=\s*['"`](?![46]00\b)(?:\d{3}\b|bold)/;
+  const bad = files(".tsx").filter(({ text: t }) => utility.test(t) || inline.test(t) || canvas.test(t));
+  expect(bad.map(({ file }) => file)).toEqual([]);
+});
+
 test("the app draws its own hints, including on links and buttons", () => {
   const native = /<(?:[a-z][\w-]*|Link|Button)\b(?:[^<>]|=>)*?\stitle\s*=|<title>/;
   const bad = files(".tsx").filter(({ text }) => native.test(text));
