@@ -1,7 +1,8 @@
 // Кнопка-значок с подсказкой (спецификация макета: IconButton 32×32 и Tooltip). Подсказка — тот же текст, что
 // и aria-label; всплывает при наведении и при фокусе с клавиатуры, под кнопкой.
-import type { ReactNode, Ref } from "react";
+import { type ReactNode, type Ref, useEffect, useState } from "react";
 import { Button, type ButtonProps, Tooltip, type TooltipProps, TooltipTrigger } from "react-aria-components";
+import { flushSync } from "react-dom";
 import { Icon, type IconName } from "./icons";
 import "./ui.css";
 
@@ -35,6 +36,19 @@ export function IconButton({
   );
 }
 
+/** A key ends the hint and goes on: the library keeps the Esc that closes one to itself, and a window under a resting
+ * pointer, or the text in writing, would need a second one. */
+export function useHintState() {
+  const [isOpen, onOpenChange] = useState(false);
+  useEffect(() => {
+    if (!isOpen) return;
+    const off = () => flushSync(() => onOpenChange(false));
+    window.addEventListener("keydown", off, true);
+    return () => window.removeEventListener("keydown", off, true);
+  }, [isOpen]);
+  return { isOpen, onOpenChange };
+}
+
 /** Подсказка над любым элементом React Aria (кнопка, переключатель): тёмная плашка, текст в одну строку. */
 export function Tip({
   text,
@@ -51,6 +65,7 @@ export function Tip({
 }) {
   return (
     <TooltipTrigger
+      {...useHintState()}
       delay={400}
       closeDelay={0}
       isDisabled={isDisabled}

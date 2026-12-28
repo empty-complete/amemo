@@ -23,6 +23,13 @@ test("a letter that comes while the former one is being drawn stays in the text"
   expect(shown()?.state.doc.toString()).toBe("он");
 });
 
+test("Esc right after a letter goes on to the page: no list of names stands yet", () => {
+  render(<Typing />);
+  act(() => shown()?.dispatch({ changes: { from: 0, insert: "м" }, userEvent: "input.type" }));
+  const text = document.querySelector(".cm-content") as HTMLElement;
+  expect(fireEvent.keyDown(text, { key: "Escape", keyCode: 27 })).toBe(true);
+});
+
 test("the hint of an empty editor follows its words: the name of the @ kind may come later", () => {
   const editor = (placeholder: string) => (
     <BodyEditor value="" onChange={() => {}} label="Текст" placeholder={placeholder} suggest={none} />

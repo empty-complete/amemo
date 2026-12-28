@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { IconButton } from "./IconButton";
 
@@ -12,6 +12,19 @@ test("an icon button is named by its label and shows the same text as a tooltip 
   expect(await screen.findByRole("tooltip")).toHaveTextContent("Запомнить");
   await userEvent.keyboard("{Enter}");
   expect(onPress).toHaveBeenCalledTimes(1);
+});
+
+test("Esc ends the hint and goes on to what stands under it", async () => {
+  const heard = vi.fn();
+  const hear = (e: KeyboardEvent) => heard(e.key, e.defaultPrevented);
+  document.body.addEventListener("keydown", hear);
+  onTestFinished(() => document.body.removeEventListener("keydown", hear));
+  render(<IconButton icon="remember" label="Запомнить" />);
+  await userEvent.tab();
+  await screen.findByRole("tooltip");
+  await userEvent.keyboard("{Escape}");
+  expect(heard).toHaveBeenLastCalledWith("Escape", false);
+  await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
 });
 
 test("a disabled icon button keeps its name and does not act", async () => {
