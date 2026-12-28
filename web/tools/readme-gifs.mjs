@@ -206,7 +206,7 @@ const scenes = {
     await click(page, source);
     await page.locator(".textLayer mark, mark.q").first().waitFor({ timeout: 20_000 });
     await pause(page, 2600);
-    // the menu of the window: the card of an object has a button of the same name
+    // The window menu and the record card have buttons with the same name.
     const bar = page.getByRole("banner");
     await click(page, bar.getByRole("button", { name: t("nav.menu"), exact: true }));
     await click(page, page.getByRole("menuitemcheckbox", { name: t("menu.dark"), exact: true }));
@@ -229,7 +229,7 @@ const scenes = {
     await pause(page, 2800);
     return start;
   },
-  // объект: его значения строками, нажатие на значение открывает запись, из которой оно взято
+  // Each property value opens the record it came from.
   async card(page) {
     await page.goto(`${base}/ui/atom/${card}`);
     const value = page.locator(".facts__go").first();

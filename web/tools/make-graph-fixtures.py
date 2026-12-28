@@ -1,4 +1,4 @@
-"""Образцы графа для части C (небо): обзор базы, окрестности объекта и записи, большая база.
+"""Образцы графа для части C (небо): обзор базы, окрестности записей, большая база.
 
 Запуск из web/: python3 tools/make-graph-fixtures.py
 """
@@ -78,7 +78,7 @@ base = {"ref": None, "nodes": [node(r) for r in sorted(recs, key=lambda r: -deg[
         "truncated": False, "total": len(recs)}
 
 rnd = random.Random(7)
-objs = [{"ref": f"ent:big-{i:02d}", "label": f"Объект {i + 1}", "kind_or_class": "artifact", "family": "object",
+objs = [{"ref": f"ent:big-{i:02d}", "label": f"Датчик {i + 1}", "kind_or_class": "artifact", "family": "object",
          "status": "verified", "pending": False, "degree": 0} for i in range(12)]
 atoms = []
 big_edges = [{"src": f"ent:big-{i:02d}", "dst": "ent:big-00", "rel": "part_of", "confidence": None} for i in range(1, 12)]

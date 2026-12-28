@@ -15,7 +15,7 @@ GitHub theme with `<picture>`.
 | `map` | `/?view=map` (en) or `/?view=map&center=` (ru) | The whole crystal as the Memory Map |
 | `record` | `/atom/:ref` | A record with its value and body; the PDF page with the quote highlighted |
 | `review` | `/news` | Three questions on the New page |
-| `card` | `/atom/:ref` | The page of an object: completeness and properties (known, missing, conflict) |
+| `card` | `/atom/:ref` | The page of a record: completeness and properties (known, missing, conflict) |
 | `documents` | `/documents` | Documents with the state of their file, some of them chosen, the List and Export buttons |
 | `crystals` | `/settings`, section Crystals | The list of crystals, Connect a crystal, moving from another app, projects |
 | `crystal-page` | `/crystal/:id` | The page About of a cloud crystal: what it is about, topics, a neighbour (used in `docs/team-server.md`) |
