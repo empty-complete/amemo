@@ -16,6 +16,7 @@ import {
 } from "../../api/queries/duplicates";
 import type { components } from "../../api/schema";
 import { More } from "../../ui/More";
+import { Radios } from "../../ui/Radios";
 import { RegionState } from "../../ui/RegionState";
 import { Window, WindowFoot } from "../../ui/Window";
 import { arriveCorrection } from "../record/arrival";
@@ -177,36 +178,35 @@ function Pair({
         {t("docs.care.progress", { done: index, total })}
         {both && ` · ${t("docs.pair.both")}`}
       </p>
-      <table className="docs-compare">
-        <thead>
-          <tr>
-            <th />
-            {[a, b].map((ref) => (
-              <th key={ref} scope="col">
-                <label>
-                  <input
-                    type="radio"
-                    name={item.id}
-                    checked={survivor === ref}
-                    disabled={answer.isPending}
-                    onChange={() => setKeep(ref)}
-                  />
-                  {t(survivor === ref ? "docs.pair.stays" : "docs.pair.joins")}
-                </label>
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {["name", "authors", "year", "file", "records"].map((key, i) => (
-            <tr key={key} data-diff={left[i] !== right[i] || undefined}>
-              <th scope="row">{t(`docs.pair.${key}`)}</th>
-              <td>{left[i] || "—"}</td>
-              <td>{right[i] || "—"}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <Radios row label={t("docs.pair.title")} value={survivor} onChange={(v) => setKeep(v)}>
+        {(radio) => (
+          <table className="docs-compare">
+            <thead>
+              <tr>
+                <th />
+                {[a, b].map((ref) => (
+                  <th key={ref} scope="col">
+                    {radio({
+                      value: ref,
+                      label: t(survivor === ref ? "docs.pair.stays" : "docs.pair.joins"),
+                      disabled: answer.isPending,
+                    })}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {["name", "authors", "year", "file", "records"].map((key, i) => (
+                <tr key={key} data-diff={left[i] !== right[i] || undefined}>
+                  <th scope="row">{t(`docs.pair.${key}`)}</th>
+                  <td>{left[i] || "—"}</td>
+                  <td>{right[i] || "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Radios>
       {answer.error && <p role="alert">{errorText(answer.error, t("region.offline"))}</p>}
       <WindowFoot>
         <Button

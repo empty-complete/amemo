@@ -193,15 +193,13 @@
 .docs-row__sign > * {
   grid-area: 1 / 1;
 }
-.docs-row__sign input {
+.docs-row__sign .uicheck {
   opacity: 0;
-  cursor: pointer;
-  accent-color: var(--press);
 }
-.docs-row:is(:hover, :focus-within, [data-selecting]) .docs-row__sign input {
+.docs-row:is(:hover, :focus-within, [data-selecting]) .docs-row__sign .uicheck {
   opacity: 1;
 }
-.docs-row:is(:hover, :focus-within, [data-selecting]) .docs-row__sign:has(input) svg {
+.docs-row:is(:hover, :focus-within, [data-selecting]) .docs-row__sign:has(.uicheck) > svg {
   visibility: hidden;
 }
 .docs-row__by,
@@ -433,10 +431,6 @@
 .docs-compare th:first-child {
   width: 20%;
   color: var(--muted);
-}
-.docs-compare input {
-  accent-color: var(--press);
-  margin-inline-end: var(--s-xs);
 }
 .docs-compare tr[data-diff] td {
   font-weight: 600;

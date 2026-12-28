@@ -41,7 +41,7 @@ export async function openFile(page: Page, name: string | RegExp) {
 /** Puts the row named name into the choice of the bar (on) or takes it out, by its box as a person presses it. */
 export async function chooseRow(page: Page, name: string, on = true) {
   const box = docRow(page, name).getByRole("checkbox", { name, exact: true });
-  await box.setChecked(on);
+  if ((await box.isChecked()) !== on) await docRow(page, name).locator(".uicheck").click();
 }
 
 /** «Путь» and «Добавить» on «Документы» (the page is open), for one file. */

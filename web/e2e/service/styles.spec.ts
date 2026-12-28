@@ -7,7 +7,7 @@ test("the style list previews references and selects an imported style", async (
   const set = await openPlace(page, "documents/library/style");
   const row = (name: string) => set.locator(".style-example").filter({ hasText: name }).first();
   await expect(row("IEEE").locator("small")).toContainText("2020");
-  await row("IEEE").getByRole("radio").check();
+  await row("IEEE").locator(".uicheck").click();
   await expect(row("IEEE").getByRole("radio")).toBeChecked();
   const picker = page.waitForEvent("filechooser");
   await set.getByRole("button", { name: "Выбрать", exact: true }).click();

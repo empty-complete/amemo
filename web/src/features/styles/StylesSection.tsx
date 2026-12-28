@@ -1,10 +1,10 @@
 // One radio group across all the headings. The service prints each example with the actual formatter.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { type StyleTable, styleApi } from "../../api/references";
 import { More } from "../../ui/More";
+import { Radios } from "../../ui/Radios";
 import { RegionState } from "../../ui/RegionState";
 import { styleName } from "../references/StyleSelect";
 import { styleGroups, typeset } from "../references/styleGroups";
@@ -18,7 +18,6 @@ import "./styles.css";
 export default function StylesSection() {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
-  const name = useId();
   const language = i18n.language === "en" ? "en" : "ru";
   const table = useQuery({
     queryKey: ["style-examples", language],
@@ -57,29 +56,35 @@ export default function StylesSection() {
   return (
     <>
       <p className="muted">{t("styles.preview")}</p>
-      {styleGroups(table.data.styles).map(({ key, items }) => (
-        <Group key={key} title={t(`styles.${key}`)}>
-          {items.map((s) => (
-            <div className="style-example" key={s.id}>
-              <label>
-                <input
-                  type="radio"
-                  name={name}
-                  checked={table.data.last === s.id}
-                  onChange={() => change.mutate(() => styleApi.use(s.id))}
-                />
-                <span>
-                  {styleName(t, s, language)}
-                  {s.example && <small>{typeset(s.example)}</small>}
-                </span>
-              </label>
-              {s.origin === "added" && table.data.styles.length > 1 && (
-                <More deeds={[{ id: "remove", label: t("styles.do.remove"), run: () => remove(s.id) }]} />
-              )}
-            </div>
-          ))}
-        </Group>
-      ))}
+      <Radios
+        row
+        label={t("styles.preview")}
+        value={table.data.last ?? null}
+        onChange={(id) => change.mutate(() => styleApi.use(id))}
+      >
+        {(radio) =>
+          styleGroups(table.data.styles).map(({ key, items }) => (
+            <Group key={key} title={t(`styles.${key}`)}>
+              {items.map((s) => (
+                <div className="style-example" key={s.id}>
+                  {radio({
+                    value: s.id,
+                    label: (
+                      <span>
+                        {styleName(t, s, language)}
+                        {s.example && <small>{typeset(s.example)}</small>}
+                      </span>
+                    ),
+                  })}
+                  {s.origin === "added" && table.data.styles.length > 1 && (
+                    <More deeds={[{ id: "remove", label: t("styles.do.remove"), run: () => remove(s.id) }]} />
+                  )}
+                </div>
+              ))}
+            </Group>
+          ))
+        }
+      </Radios>
       <Group>
         <Row label={t("styles.file")} info={t("styles.file_info")}>
           <AddStyle disabled={change.isPending} onAdded={added} />

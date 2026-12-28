@@ -11,9 +11,6 @@
   min-height: var(--set-row, 3.5rem);
   padding-block: var(--s-xs);
 }
-.style-example input {
-  accent-color: var(--press);
-}
 .style-example small {
   display: block;
   margin-top: var(--s-2xs);

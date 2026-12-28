@@ -2,6 +2,7 @@ import { Button } from "@heroui/react";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { Check } from "../../ui/Check";
 import { Sign } from "../../ui/InfoTip";
 import { Icon, type IconName } from "../../ui/icons";
 import { recordPath } from "../record/ref";
@@ -50,6 +51,7 @@ export function DocumentRow({
   const { t } = useTranslation();
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const held = useRef(false);
+  const shift = useRef(false);
   const cancel = () => clearTimeout(timer.current);
   useEffect(() => () => clearTimeout(timer.current), []);
   const icon = doc.kind === "web" ? "link" : (TYPE_ICONS[doc.type ?? ""] ?? "file");
@@ -82,14 +84,27 @@ export function DocumentRow({
         }
       }}
     >
-      <span className="docs-row__sign">
+      <span
+        className="docs-row__sign"
+        onClickCapture={(e) => {
+          if (e.shiftKey) shift.current = true;
+        }}
+        onPointerDownCapture={(e) => {
+          shift.current = e.shiftKey;
+        }}
+        onKeyDownCapture={(e) => {
+          shift.current = e.shiftKey;
+        }}
+      >
         <Icon name={icon} size={16} />
         {!onRestore && (
-          <input
-            type="checkbox"
-            aria-label={doc.label}
+          <Check
+            label={doc.label}
             checked={chosen}
-            onChange={(e) => onChoose(e.target.checked, (e.nativeEvent as MouseEvent).shiftKey)}
+            onChange={(on) => {
+              onChoose(on, shift.current);
+              shift.current = false;
+            }}
           />
         )}
       </span>

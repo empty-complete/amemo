@@ -318,13 +318,13 @@ async function documentsPage(page, state, { t, open, openMenu, phone }) {
   if (state === "list-add") await add();
   if (state === "list-more") await more();
   if (state.startsWith("list-chosen") || state === "list-fill" || state === "list-send") {
-    for (let i = 0; i < 3; i++) await rows.nth(i).getByRole("checkbox").check();
+    for (let i = 0; i < 3; i++) await rows.nth(i).locator(".uicheck").click();
     if (state !== "list-chosen") await press(bar, "docs.do.more");
     if (state === "list-fill" || state === "list-send") await choose("docs.page." + state.slice(5));
   }
   if (kind === "twins" || kind === "changed") {
     await press(care, "docs.care.see");
-    if (state === "twins-swap") await box.getByRole("radio").last().check();
+    if (state === "twins-swap") await box.locator(".docs-compare .uicheck").last().click();
     if (state === "changed-answered") await press(box, "docs.pair.leave");
   }
   if (kind === "link") {
