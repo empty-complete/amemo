@@ -79,7 +79,10 @@ test("a long answer without a chat model scrolls, its last button takes a click"
   for (let i = 0; i < 20; i++) await page.mouse.wheel(0, 600);
   const atEnd = () => log.evaluate((el) => Math.ceil(el.scrollTop + el.clientHeight) >= el.scrollHeight - 1);
   await expect.poll(atEnd).toBe(true);
-  // An extra line under the last card keeps the end in sight, even after the opening position is released.
+  // Only the figure under a card is out of sight. A growing card still follows the end.
+  await log.evaluate((el) => {
+    el.scrollTop -= 44;
+  });
   const row = log.locator("[data-turn]").last();
   await row.evaluate((el) => {
     el.style.paddingBottom = "2rem";
@@ -105,4 +108,58 @@ test("a long answer without a chat model scrolls, its last button takes a click"
   expect(at.y + at.height).toBeLessThanOrEqual(area.y + area.height + 1);
   await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
   await expect(last).toHaveAttribute("aria-expanded", "true");
+});
+
+test("the figure below a note stays in the log when writing fails", async ({ page }) => {
+  await page.addInitScript(() => {
+    const real = window.fetch;
+    const thread = crypto.randomUUID();
+    const now = new Date().toISOString();
+    const talk = { id: thread, title: "Мачта", created_at: now, updated_at: now };
+    const turn = { thread, task: "ask", created_at: now, answered_at: now, sources: [], followups: [] };
+    const offer = {
+      id: crypto.randomUUID(),
+      how: "folded",
+      title: "Иней на мачте",
+      text: "Утром сверить влажность.",
+      links: [],
+      crystal: null,
+      folder: null,
+      record: null,
+      state: "offered",
+    };
+    const turns = [
+      {
+        ...turn,
+        id: crypto.randomUUID(),
+        created_at: new Date(Date.now() - 60000).toISOString(),
+        question: "Что было?",
+        answer: "На мачте снова иней. ".repeat(200),
+      },
+      { ...turn, id: crypto.randomUUID(), question: "Запиши про иней", answer: offer.text, offer },
+    ];
+    const replies: Record<string, unknown> = {
+      "/api/v1/chat/threads/linker": { threads: [talk] },
+      "/api/v1/chat/conversations/linker": { thread: talk, turns, unanswered: [] },
+      [`/api/v1/catalyst/dialogue/threads/${thread}`]: { items: [] },
+    };
+    window.fetch = (input, init) => {
+      const path = new URL(input instanceof Request ? input.url : String(input), location.origin).pathname;
+      if (path.endsWith("/note")) return Promise.reject(new TypeError("Failed to fetch"));
+      return path in replies ? Promise.resolve(Response.json(replies[path])) : real(input, init);
+    };
+  });
+  await page.goto("./");
+  await (await openColumn(page)).locator(".sidebar__keeper").click();
+  const log = page.locator("#agent-chat-panel .talk__log");
+  const save = log.locator(".tnote__yes");
+  await expect(save).toBeVisible();
+  await log.evaluate((el) => {
+    el.dispatchEvent(new Event("wheel"));
+    el.scrollTop = el.scrollHeight - el.clientHeight - 44;
+  });
+  await expect(log.locator(".him")).not.toBeInViewport({ ratio: 1 });
+  await save.click();
+  await expect(log.locator(".tnote").getByRole("alert")).toBeVisible();
+  await expect(log.locator(".him")).toBeInViewport({ ratio: 1 });
 });

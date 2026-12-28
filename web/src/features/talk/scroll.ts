@@ -163,7 +163,7 @@ export function useScroll(
         if (gap <= FAR && now.view < was.view) box.scrollTop += was.view - now.view;
       }
       // The end mark is above the bottom padding. Keep it in sight through every frame of a growing card.
-      if (!hold.current && !centered.current && locked.current === null && gap <= 1 && bottom > was.end)
+      if (!hold.current && !centered.current && locked.current === null && gap <= FAR && bottom > was.end)
         box.scrollTop = Math.max(box.scrollTop, bottom + FADE - now.view);
       const came = now.last !== was.last || now.tall > was.tall + 1;
       const far = bottom - box.scrollTop - now.view > FAR;
@@ -228,7 +228,9 @@ export function useScroll(
         const box = log.current;
         if (!box || hold.current) return;
         const over = el.offsetTop - 20;
-        const under = el.offsetTop + el.offsetHeight + FADE - box.clientHeight;
+        const bottom = el.offsetTop + el.offsetHeight;
+        const last = end.current?.offsetTop ?? bottom;
+        const under = (last >= bottom && last - bottom <= FAR ? last : bottom) + FADE - box.clientHeight;
         if (box.scrollTop > over || box.scrollTop < under) go(Math.min(over, under));
       },
     }),
