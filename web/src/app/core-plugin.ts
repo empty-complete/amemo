@@ -11,6 +11,8 @@ import { collapseAll, folderMaker } from "./shell/folderTree";
 import { sidebarStore } from "./shell/sidebarRail";
 import { inApp } from "./shell/WindowControls";
 import { widthNow } from "./shell/width";
+import { newTab, reopenTab } from "./tabs/deeds";
+import { tabs } from "./tabs/store";
 import { isDark, toggleTheme } from "./theme";
 import { zoom } from "./zoom";
 
@@ -56,6 +58,24 @@ export const corePlugin: Plugin = {
       words: "создать добавить написать редактор create add write editor",
       keys: "N",
       run: () => placeStore.openQuick(),
+    },
+    {
+      id: "amemo.tab",
+      title: { ru: "Новая вкладка", en: "New tab" },
+      icon: "plus",
+      words: "открыть страница open page",
+      keys: `${MOD}T`,
+      when: () => inApp,
+      run: newTab,
+    },
+    {
+      id: "amemo.tab.back",
+      title: { ru: "Вернуть вкладку", en: "Reopen closed tab" },
+      icon: "history",
+      words: "закрытая страница открыть снова closed page again",
+      keys: `${MOD}Shift+T`,
+      when: () => inApp && !!tabs.get().closed.length,
+      run: reopenTab,
     },
     {
       id: "amemo.folder",

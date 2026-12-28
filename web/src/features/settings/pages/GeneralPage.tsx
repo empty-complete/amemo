@@ -164,7 +164,18 @@ type KeyRow = [keys: string, what: string];
 function Keys() {
   const { t, i18n } = useTranslation();
   const lang = i18n.language.startsWith("en") ? "en" : "ru";
+  // у браузера свои вкладки
+  const pages: KeyRow[] = [
+    [`${MOD}T`, t("menu.new_tab")],
+    [`${MOD}W`, t("tabs.close")],
+    [`${MOD}Shift+T`, t("settings.key_tab_back")],
+    [`${MOD}Tab`, t("settings.key_tab_next")],
+    [`${MOD}Shift+Tab`, t("settings.key_tab_previous")],
+    [`${MOD}1–9`, t("settings.key_tab_number")],
+    ["Alt+← →", t("settings.key_walk")],
+  ];
   const groups: [string, KeyRow[]][] = [
+    ...(inApp ? ([[t("tabs.title"), pages]] as [string, KeyRow[]][]) : []),
     [
       t("settings.keys_everywhere"),
       [
@@ -177,7 +188,7 @@ function Keys() {
             ] as KeyRow[])
           : []),
         ...[...registry.commands.values()].flatMap(
-          (c): KeyRow[] => (c.keys ? [[c.keys, c.title[lang]]] : []),
+          (c): KeyRow[] => (c.keys && !c.id.startsWith("amemo.tab") ? [[c.keys, c.title[lang]]] : []),
         ),
       ],
     ],

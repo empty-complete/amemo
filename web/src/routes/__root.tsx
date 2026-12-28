@@ -10,6 +10,7 @@ import { Sidebar } from "../app/shell/Sidebar";
 import { SignIn } from "../app/shell/SignIn";
 import { useSidebarRail } from "../app/shell/sidebarRail";
 import { TopBar } from "../app/shell/TopBar";
+import { inApp } from "../app/shell/WindowControls";
 import { useRem, useWidth, widthNow } from "../app/shell/width";
 import { useShownTab } from "../app/tabs/memory";
 import { tabs } from "../app/tabs/store";
@@ -127,6 +128,8 @@ function Shell() {
   const tab = useShownTab();
   const narrow = useWidth() !== "wide";
   const column = useMenuOpen() && narrow;
+  // the page of the open tab; in a narrow window a button stands for the strip, and there is no tab to name
+  const panel = inApp && !narrow && { role: "tabpanel", id: "page", "aria-labelledby": `tab-${tab}` };
   const chatEntry = useRef<string>(undefined);
   useEffect(
     () =>
@@ -193,7 +196,7 @@ function Shell() {
         {/* one sheet: the page, and Catalyst's panel when it is open */}
         <div className="leaf" inert={column}>
           <main className="main" id="main" tabIndex={-1} inert={narrow && chatOpen}>
-            <div className="main__in">
+            <div className="main__in" {...panel}>
               <DocsNotice />
               {/* another tab is another page, also when both show the same kind of page */}
               <Outlet key={tab} />

@@ -40,6 +40,7 @@ test("F10 opens the whole menu of the program and closes it", async () => {
   await screen.findByRole("menuitem", { name: /^Обновления/ });
   expect(rows()).toEqual([
     "Новая запись N",
+    "Новая вкладка Ctrl T",
     "Крупнее Ctrl +",
     "Мельче Ctrl −",
     "Обычный размер Ctrl 0",

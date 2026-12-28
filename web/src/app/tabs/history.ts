@@ -7,6 +7,7 @@ import {
   type HistoryLocation,
   type RouterHistory,
 } from "@tanstack/react-router";
+import { covered } from "../covered";
 import { inApp } from "../shell/WindowControls";
 import { HOME, type PlaceState, pageOf, type Tabs, tabs } from "./store";
 
@@ -73,11 +74,13 @@ export function browserHistory(tabs: Tabs): RouterHistory {
 export const openHistory = () => (inApp ? tabHistory(tabs) : browserHistory(tabs));
 
 /** Alt+←, Alt+→ and the side buttons of the mouse, as ever. The window has one entry: its own «back» would
- * leave amemo for the page of the setup. */
+ * leave amemo for the page of the setup. So they are always taken from it, also when there is nowhere to go;
+ * under a window (find, settings) the page stays where it is. */
 export function watchBack(history: RouterHistory) {
   if (!inApp) return;
   const walk = (event: Event, back: boolean) => {
     event.preventDefault();
+    if (covered()) return;
     if (back) history.back();
     else history.forward();
   };

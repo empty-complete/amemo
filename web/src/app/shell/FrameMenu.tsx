@@ -96,14 +96,15 @@ export function FrameMenu({
     spoken?.setAttribute("data-lit", "");
     return () => spoken?.removeAttribute("data-lit");
   }, [spoken]);
+  // gone first, and the focus back at its thing: what is opened next returns the focus there too
+  const leave = () => {
+    flushSync(onClose);
+    el?.focus({ preventScroll: true });
+  };
   const press = (row: MenuRow, key: boolean) => {
     byKey.current = key;
     if (row.off) return;
-    if (!row.stays && !row.into) {
-      // gone first, and the focus back at its thing: what the row opens returns the focus there too
-      flushSync(onClose);
-      el?.focus({ preventScroll: true });
-    }
+    if (!row.stays && !row.into) leave();
     row.run();
   };
   return (
@@ -117,7 +118,14 @@ export function FrameMenu({
       containerPadding={8}
       className={className ? `crymenu fmenu ${className}` : "crymenu fmenu"}
     >
-      <Rows key={shown.view} label={shown.label} rows={shown.rows} byKey={byKey.current} onPress={press} />
+      <Rows
+        key={shown.view}
+        label={shown.label}
+        rows={shown.rows}
+        byKey={byKey.current}
+        onPress={press}
+        onLeave={leave}
+      />
     </Popover>
   );
 }
@@ -128,16 +136,21 @@ function roleOf({ current, checked }: MenuRow) {
   return { role: "menuitem" };
 }
 
+/** With Ctrl these open a window (keys.ts): the menu gives its place to it, and the key goes on. */
+const WINDOWS = ["KeyK", "KeyP", "KeyT", "Comma"];
+
 function Rows({
   label,
   rows,
   byKey,
   onPress,
+  onLeave,
 }: {
   label: string;
   rows: MenuRows;
   byKey: boolean;
   onPress: (row: MenuRow, byKey: boolean) => void;
+  onLeave: () => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const all = () => [...(box.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? [])];
@@ -173,7 +186,8 @@ function Rows({
       const letter = e.key.toLocaleLowerCase();
       const after = [...items.slice(at + 1), ...items.slice(0, at + 1)];
       after.find((el) => el.textContent?.toLocaleLowerCase().startsWith(letter))?.focus();
-    } else return;
+    } else if (!plain && WINDOWS.includes(e.code)) return onLeave();
+    else return;
     e.preventDefault();
     e.stopPropagation();
   };

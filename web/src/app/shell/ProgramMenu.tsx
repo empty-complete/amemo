@@ -8,6 +8,7 @@ import { Icon } from "../../ui/icons";
 import { useDarkTheme } from "../../ui/motion/effects";
 import { MOD_KEY } from "../../ui/platform";
 import { quit } from "../quit";
+import { useTabRows } from "../tabs/TabList";
 import { toggleTheme } from "../theme";
 import { useZoom, zoom } from "../zoom";
 import { atButton, FrameMenu, type MenuPlace, type MenuRow, type MenuRows } from "./FrameMenu";
@@ -37,6 +38,7 @@ export function ProgramMenu() {
         },
       ]
     : [];
+  const pages = useTabRows();
   const sizes: MenuRow[] = [
     {
       id: "bigger",
@@ -86,7 +88,7 @@ export function ProgramMenu() {
   const look: MenuRow = { id: "dark", label: t("menu.dark"), checked: dark, run: toggleTheme };
   const away: MenuRow = { id: "quit", label: t("menu.quit"), run: () => void quit() };
   const rows: MenuRows = inApp
-    ? [...deeds, ...(deeds.length ? ["-" as const] : []), ...sizes, look, "-", ...own, "-", away]
+    ? [...deeds, ...pages, "-", ...sizes, look, "-", ...own, "-", away]
     : [...deeds, look, ...own];
 
   return (

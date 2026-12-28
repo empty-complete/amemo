@@ -9,6 +9,7 @@ import { Icon, type IconName } from "../../ui/icons";
 import { FirstRun } from "../first/FirstRun";
 import { useHotkeys } from "../keys";
 import { useTabs } from "../tabs/store";
+import { TabStrip } from "../tabs/TabStrip";
 import { findWindow } from "./find";
 import { foldColumn } from "./fold";
 import { menuStore, useMenuOpen } from "./menu";
@@ -117,11 +118,18 @@ export function TopBar() {
       {/* on a phone the button stands before the sign: the eye and Tab go the same way */}
       {slim ? [foldButton, ...parts] : [...parts, foldButton]}
       {inApp && !slim && <Steps />}
+      {inApp && <TabStrip />}
       <span className="bar__gap" {...dragRegion} />
       {/* the place of Catalyst on a phone, which has no status bar (features/statusbar fills it) */}
       <span id="status-keeper" />
       {width !== "wide" && !(slim && over) && (
-        <HeadButton icon="search" label={t("nav.find")} keys="Control+K Meta+K" onPress={findWindow.open} />
+        <HeadButton
+          icon="search"
+          label={t("nav.find")}
+          keys="Control+K Meta+K"
+          className="bar__find"
+          onPress={findWindow.open}
+        />
       )}
       {(width === "mid" || (slim && !inApp)) && !off.has("write") && (
         <HeadButton

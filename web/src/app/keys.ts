@@ -6,6 +6,7 @@ import { covered } from "./covered";
 import { foldColumn } from "./shell/fold";
 import { collapseAll, treePick } from "./shell/folderTree";
 import { inApp } from "./shell/WindowControls";
+import { closeTab, newTab, nextTab, reopenTab, tabAt } from "./tabs/deeds";
 import { zoom } from "./zoom";
 
 function inField(el: Element | null) {
@@ -19,6 +20,18 @@ export function primaryModifier(e: KeyboardEvent) {
 /** G, затем буква — на страницу. */
 const PAGES = { KeyH: "/", KeyN: "/news", KeyR: "/review", KeyC: "/changes" } as const;
 
+/** Клавиша вкладок и что она делает. */
+function ofTabs(e: KeyboardEvent): (() => void) | undefined {
+  if (e.code === "Tab") return () => nextTab(e.shiftKey ? -1 : 1);
+  if (e.code === "KeyT") return e.shiftKey ? reopenTab : newTab;
+  if (e.shiftKey) return undefined;
+  if (e.code === "KeyW") return () => closeTab();
+  if (e.code === "PageDown") return () => nextTab(1);
+  if (e.code === "PageUp") return () => nextTab(-1);
+  const n = Number(/^(?:Digit|Numpad)([1-9])$/.exec(e.code)?.[1]);
+  return n ? () => tabAt(n) : undefined;
+}
+
 /** Клавиши окна программы: в браузере они его собственные. Что на клавише — или ничего, если она не наша. */
 function ofProgram(e: KeyboardEvent, find: () => void): (() => void) | undefined {
   if (e.code === "F10" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey)
@@ -26,6 +39,12 @@ function ofProgram(e: KeyboardEvent, find: () => void): (() => void) | undefined
       if (!covered()) document.querySelector<HTMLElement>(".bar__dots")?.click();
     };
   if (e.metaKey === e.ctrlKey || e.altKey) return undefined;
+  const tab = ofTabs(e);
+  // над страницей окно: вкладок под ним не видно
+  if (tab)
+    return () => {
+      if (!covered()) tab();
+    };
   // «+» стоит на клавише «=» с Shift и без него
   if (e.code === "Equal" || e.code === "NumpadAdd") return () => zoom.step(1);
   if (e.shiftKey) return undefined;

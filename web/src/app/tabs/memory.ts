@@ -1,7 +1,11 @@
-// What a page keeps for the way back to it, in its own step of the tab (store.ts): small values by name, and
-// its scroll. Only the page in front is drawn: whatever it does not keep here is gone when it leaves.
+// What a page keeps for the way back to it, in its own step of the tab (store.ts): small values by name, its
+// scroll and the place of the focus. Only the page in front is drawn: whatever it does not keep here is gone when
+// it leaves.
 import { type AnyRouter, type ParsedLocation, useRouter, useRouterState } from "@tanstack/react-router";
 import { useCallback, useState, useSyncExternalStore } from "react";
+import { motion, play } from "../../ui/motion/chips";
+import { covered } from "../covered";
+import { inApp } from "../shell/WindowControls";
 import { type PlaceState, tabs } from "./store";
 
 /** The step this page stands on. While the next page loads, the old one is still drawn, on its own step. */
@@ -86,6 +90,55 @@ function putBack(key: string | undefined) {
   waiting = stop;
 }
 
+/** The place of the focus among the values of a page: the thing is found again by its address, or by its number
+ * among those of its kind. */
+const FOCUS = "page.focus";
+type Spot = { css: string; n: number };
+
+function keepFocus(key: string | undefined) {
+  const main = document.getElementById("main");
+  const el = document.activeElement;
+  if (!main || !el || el === main || !main.contains(el)) return;
+  const href = el.getAttribute("href");
+  const css = href ? `a[href=${JSON.stringify(href)}]` : el.localName;
+  const n = [...main.querySelectorAll(css)].indexOf(el);
+  tabs.keep(key, { memory: { [FOCUS]: { css, n } satisfies Spot } });
+}
+
+/** The keys go on from the page that came: from where they stood in it, else from its heading. */
+function putFocus(key: string | undefined) {
+  const main = document.getElementById("main");
+  if (!main) return;
+  let spot = tabs.entry(key)?.memory?.[FOCUS] as Spot | undefined;
+  const until = performance.now() + WAIT_MS;
+  let given: Element | null = null;
+  const look = () => {
+    const now = document.activeElement;
+    // the page took it for its own field, or somebody went on from there
+    if (given ? now !== given && now !== document.body : main.contains(now)) return;
+    const thing = spot && main.querySelectorAll<HTMLElement>(spot.css)[spot.n];
+    const head = thing ?? main.querySelector<HTMLElement>("h1");
+    if (head && !thing && !head.hasAttribute("tabindex")) head.tabIndex = -1;
+    const next = head ?? main;
+    if (next !== given) next.focus({ preventScroll: true });
+    given = document.activeElement;
+    // the thing there takes no focus now
+    if (thing && given !== thing) {
+      spot = undefined;
+      return look();
+    }
+    // the page may still be growing
+    if ((spot ? !thing : !head) && performance.now() < until) requestAnimationFrame(look);
+  };
+  look();
+}
+
+/** The next page that comes leaves the focus where it is: in the strip, where the tabs are closed one by one. */
+let stays = false;
+export const keepFocusHere = () => {
+  stays = true;
+};
+
 let shown: string | undefined;
 const subs = new Set<() => void>();
 const subscribe = (f: () => void) => {
@@ -101,20 +154,42 @@ export const useShownTab = () => useSyncExternalStore(subscribe, () => shown ?? 
 /** Once, for the router of the application: every step gets its scroll back, a new one begins at the top. */
 export function watchPages(router: AnyRouter) {
   let page: ParsedLocation | undefined;
-  router.subscribe("onBeforeNavigate", ({ fromLocation }) => keepScroll(fromLocation?.state.__TSR_key));
+  let tab: string | undefined;
+  router.subscribe("onBeforeNavigate", ({ fromLocation }) => {
+    const key = fromLocation?.state.__TSR_key;
+    keepScroll(key);
+    if (inApp) keepFocus(key);
+  });
   router.subscribe("onLoad", ({ toLocation }) => {
     shown = tabs.tabOf(toLocation.state.__TSR_key)?.id;
     for (const f of subs) f();
   });
   router.subscribe("onRendered", ({ toLocation }) => {
     const was = page;
+    const key = toLocation.state.__TSR_key;
+    const turned = inApp && !!tab && tab !== shown;
     page = toLocation;
+    tab = shown;
     // the same page under a rewritten address stays where it is
     if (was?.pathname === toLocation.pathname && tabs.stays(was.state, toLocation.state)) return;
-    putBack(toLocation.state.__TSR_key);
+    putBack(key);
+    if (turned) arrive(key);
+    // ← in this tab: the row that was pressed, unless something else has the focus
+    else if (inApp && document.activeElement === document.body && tabs.entry(key)?.memory?.[FOCUS])
+      putFocus(key);
   });
   window.addEventListener("pagehide", () => {
     keepScroll(page?.state.__TSR_key);
     tabs.flush();
   });
+}
+
+/** Another tab is in front. What lies over the page (a window, the list of tabs) keeps the focus. */
+function arrive(key: string | undefined) {
+  const here = document.querySelector<HTMLElement>("#main > *");
+  if (here && motion() !== "still" && !document.hidden && typeof here.animate === "function")
+    play(here, [{ opacity: 0 }, { opacity: 1 }], 140, "--ease");
+  const held = stays || covered() || !!document.activeElement?.closest('[role="menu"]');
+  stays = false;
+  if (!held) putFocus(key);
 }

@@ -1,4 +1,4 @@
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import { forwardRef, type KeyboardEvent, useContext, useEffect, useMemo, useState } from "react";
 import {
   ComboBox,
@@ -16,6 +16,8 @@ import { useTranslation } from "react-i18next";
 import type { components } from "../../api/schema";
 import type { Command } from "../../app/plugin";
 import { registry } from "../../app/registry-instance";
+import { openBeside } from "../../app/tabs/deeds";
+import { markAt } from "../../app/tabs/names";
 import { Icon } from "../../ui/icons";
 import { KindChip } from "../../ui/KindChip";
 import { MOD_KEY } from "../../ui/platform";
@@ -48,14 +50,21 @@ function OpenOnHits({ hits, settled }: { hits: readonly unknown[]; settled: bool
   return null;
 }
 
-/** Поле поиска и командная строка: записи по запросу и команды реестра; Enter без выбора — все результаты.
- * onDone: выбор сделан, окно с полем закрывается. */
-export const CommandField = forwardRef<HTMLInputElement, { onDone?: () => void }>(function CommandField(
-  { onDone },
+interface FieldProps {
+  /** Выбор сделан: окно с полем закрывается. */
+  onDone?: () => void;
+  /** Найденное открывается в новой вкладке. */
+  beside?: boolean;
+}
+
+/** Поле поиска и командная строка: записи по запросу и команды реестра; Enter без выбора — все результаты. */
+export const CommandField = forwardRef<HTMLInputElement, FieldProps>(function CommandField(
+  { onDone, beside },
   ref,
 ) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
+  const router = useRouter();
   const lang = i18n.language.startsWith("en") ? "en" : "ru";
   const [text, setText] = useState("");
   const kinds = useKindVocab();
@@ -108,6 +117,11 @@ export const CommandField = forwardRef<HTMLInputElement, { onDone?: () => void }
     },
   ].filter((s) => s.items.length);
 
+  const open = (to: object, name?: string) => {
+    if (!beside) return void navigate(to as never);
+    const href = router.buildLocation(to as never).publicHref;
+    openBeside(href, { go: true, name, mark: markAt(href) });
+  };
   const all = sections.flatMap((s) => s.items);
   const pick = (key: Key | null) => {
     const it = all.find((i) => i.id === key);
@@ -115,14 +129,14 @@ export const CommandField = forwardRef<HTMLInputElement, { onDone?: () => void }
     setText("");
     setMine(false);
     onDone?.();
-    if (it.kind === "record") navigate(recordPath(it.hit.ref));
-    else it.cmd.run({ navigate: (to) => navigate({ to: to as never }) });
+    if (it.kind === "record") open(recordPath(it.hit.ref), it.hit.label ?? undefined);
+    else it.cmd.run({ navigate: (to) => open({ to }, it.cmd.title[lang]) });
   };
   const toResults = () => {
     const v = text.trim();
     if (!v && !mine) return;
     onDone?.();
-    navigate({
+    open({
       to: "/search",
       search: { q: v, kind: [], status: [], limit: 10, author: mine ? "mine" : "all" },
     });
