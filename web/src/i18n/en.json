@@ -1095,9 +1095,6 @@
     "text_here": "The text in the editor stays here."
   },
   "updates": {
-    "state_ready": "Update installed",
-    "state_restarting": "Restarting the service",
-    "state_failed": "Update failed",
     "reload_text": "amemo was updated to {{v}} — reload the page",
     "reload": "Reload"
   },
