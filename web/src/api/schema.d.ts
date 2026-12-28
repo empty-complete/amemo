@@ -23182,7 +23182,7 @@ export interface operations {
                     client_key?: string;
                     /**
                      * Format: uuid
-                     * @description Crystal of the new records of the batch (GET /crystals); without it — the personal inbox for the owner, the agent inbox for external clients, or the main crystal on a team server. An edited record stays in its crystal. No such crystal — 404 crystal_not_found, a merged one — 409 crystal_retired
+                     * @description Crystal of the new records of the batch (GET /crystals); without it — the personal inbox for the owner, the agent inbox for external clients, or the main crystal on a team server. An edited record stays in its crystal. Links alone (proposals: []) go where the records they start at lie. No such crystal — 404 crystal_not_found, a merged one — 409 crystal_retired
                      */
                     crystal?: string | null;
                     /** @description Team server: a revision this server lost, sent again by the exchange; how it is written is not judged a second time */

@@ -376,6 +376,25 @@ def test_a_link_not_sent_yet_is_still_offered_for_withdrawal(two):
     assert "cloud" not in link
 
 
+def test_a_withdrawn_link_not_sent_yet_is_brought_back_and_leaves_with_the_exchange(two):
+    # «Убрать связь», then «Отменить»: the link comes back alone and names no crystal
+    a, server = two["a"], two["server"]
+    a.transport.cut = True
+    made = a.write(doc("Пятая", ref="@p"), doc("Шестая", ref="@q"),
+                   links=[{"rel": "see_also", "src": "@p", "dst": "@q"}])
+    src, dst = (f"atm:{r['record_id']}" for r in made["records"])
+    [link] = api.links(a.conn, src)
+    api.link_withdraw(a.conn, link["id"], agent=a.agent, can_write=True, owner=a.agent, reason="Связь убрана")
+    assert api.links(a.conn, src) == []
+    api.submit(a.conn, a.store, None, agent=a.agent, proposals=[], links=[{"rel": "see_also", "src": src, "dst": dst}])
+    assert [x["rel"] for x in api.links(a.conn, src)] == ["see_also"]
+    a.transport.cut = False
+    a.exchange()
+    ends = [src.removeprefix("atm:"), dst.removeprefix("atm:")]
+    assert server.execute("SELECT count(*) FROM link WHERE rel = 'see_also' AND retired_at IS NULL "
+                          "AND src_atom::text = ANY(%s) AND dst_atom::text = ANY(%s)", (ends, ends)).fetchone()[0] == 1
+
+
 def test_a_folder_with_cloud_records_is_renamed_on_the_server_only(member_app, two):
     known_record_in_a_folder(two)
     renamed = member_app.patch(f"{V1}/folders/{FOLDER}", json={"path": "Другие проекты"}, headers=PERSON)

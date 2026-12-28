@@ -47,10 +47,11 @@ function useRefresh(ref: string) {
   };
 }
 
-/** The veto goes, and the link is made again: the service brings nothing back by itself. */
+/** The link is made again (the service brings nothing back by itself), and only then its mark goes: a refused link stays
+ * among «Убранные связи» with its way back. */
 async function restore(veto: string, link: { rel: string; src: string; dst: string; note?: LangString }) {
-  data(await api.POST("/link-vetoes/{id}/restore", { params: { path: { id: veto } } }));
   data(await api.POST("/submit", { body: { proposals: [], links: [link] } }));
+  data(await api.POST("/link-vetoes/{id}/restore", { params: { path: { id: veto } } }));
 }
 
 /** «Убрать связь»; undefined: this link is not theirs to take away here. */
@@ -76,10 +77,16 @@ export function useUnlink(ref: string): (link: LinkView | undefined) => (() => v
         }
       };
       const back = async () => {
-        await restore(veto, { rel: link.rel, src, dst, ...note });
+        try {
+          await restore(veto, { rel: link.rel, src, dst, ...note });
+        } catch (e) {
+          refresh();
+          throw e;
+        }
         // it is another link now: the next «Вернуть» takes that one away
-        const now = data(await api.GET("/records/{ref}/links", { params: { path: { ref } } }));
-        id = now.find((l) => l.rel === link.rel && l.other.ref === link.other.ref)?.id ?? id;
+        const now = await api.GET("/records/{ref}/links", { params: { path: { ref } } }).catch(() => null);
+        const made = now?.data?.find((l) => l.rel === link.rel && l.other.ref === link.other.ref);
+        id = made?.id ?? id;
       };
       deed({ ref, toast: words, run, back, onDone: refresh });
     };

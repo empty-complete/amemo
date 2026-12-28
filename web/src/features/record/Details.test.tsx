@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import type { components } from "../../api/schema";
 import views from "../../mocks/fixtures/records-b.json";
+import { problem } from "../../mocks/handlers-b";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { waitingSave } from "../../test/waitingSave";
@@ -174,11 +175,12 @@ test("папку выбирают в меню, прежняя возвращае
   expect(await beside.findByRole("button", { name: "Без папки" })).toBeInTheDocument();
 });
 
-test("связь, убранную раньше, возвращают отсюда: метка снимается, связь создаётся снова", async () => {
+test("связь, убранную раньше, возвращают отсюда: создаётся связь, потом снимается метка; отказ не теряет её", async () => {
   const user = userEvent.setup();
   const calls: unknown[] = [];
   const veto = { veto_id: "v-1", rel: "see_also", src: A3, dst: SENSOR, owner: "person:anna", reason: "" };
   let gone = [{ ...veto, created_at: AT, lifted_at: null, lifted_by: null }];
+  let refuses = true;
   server.use(
     http.get("/api/v1/link-vetoes", () => HttpResponse.json({ items: gone, total: gone.length })),
     http.post("/api/v1/link-vetoes/:id/restore", ({ params }) => {
@@ -188,6 +190,7 @@ test("связь, убранную раньше, возвращают отсюд
     }),
     http.post("/api/v1/submit", async ({ request }) => {
       calls.push(((await request.json()) as { links: unknown }).links);
+      if (refuses) return problem(503, "the service is ill");
       return HttpResponse.json({
         changeset_id: "01a2a2af-ae78-7294-96cc-f3458fa7c64b",
         complete: true,
@@ -200,7 +203,13 @@ test("связь, убранную раньше, возвращают отсюд
   const beside = await details(user);
   const list = within(await beside.findByRole("list", { name: "Убранные связи" }));
   expect(await list.findByRole("link", { name: "Датчик влажности В-2" })).toBeInTheDocument();
+  const link = [{ rel: "see_also", src: A3, dst: SENSOR }];
+  await user.click(list.getByRole("button", { name: "Вернуть" }));
+  expect(await screen.findByRole("alert")).toBeInTheDocument();
+  expect(calls).toEqual([link]);
+  expect(list.getByRole("link", { name: "Датчик влажности В-2" })).toBeInTheDocument();
+  refuses = false;
   await user.click(list.getByRole("button", { name: "Вернуть" }));
   await waitFor(() => expect(beside.queryByText("Убранные связи")).toBeNull());
-  expect(calls).toEqual(["v-1", [{ rel: "see_also", src: A3, dst: SENSOR }]]);
+  expect(calls).toEqual([link, link, "v-1"]);
 });

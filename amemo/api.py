@@ -3996,6 +3996,24 @@ def _no_forged_origin(payload, record_id, where: str) -> None:
                          "bundle import, not by a new record")
 
 
+def _links_home(conn: psycopg.Connection, links) -> uuid.UUID | None:
+    """The connected crystal of a batch of links alone that names none (a link brought back from «Отменить»): the one
+    where every record they start at lies. None — no such crystal, or an end is not here: the batch goes on as it came."""
+    from . import sync
+
+    if not isinstance(links, list) or conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is None:
+        return None
+    homes = set()
+    for link in links:
+        try:
+            _, src = records.resolve(conn, link.get("src") if isinstance(link, dict) else None)
+        except records.RecordError:
+            return None
+        homes.add(conn.execute("SELECT crystal FROM atom WHERE id = %s", (src,)).fetchone()[0])
+    home = homes.pop() if len(homes) == 1 else None
+    return home if home is not None and sync.by_crystal(conn, home) is not None else None
+
+
 def _sync_route(conn: psycopg.Connection, crystal, proposals, links):
     """Куда идёт пачка, если она пишет в подключённый командный кристалл (спецификация синхронизации, «Отправка
     изменений»): (remote, True) — правка записи, которую знает сервер: пачка уходит на сервер; (remote, False) —
@@ -4107,6 +4125,8 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
         # облачный вызов: правка видимой записи не теряет ссылок на скрытые записи, которых чат не видел (NEW-8)
         from . import cloud_scope
         proposals = cloud_scope.keep_hidden(conn, proposals)
+    if crystal is None and proposals == [] and not routed:
+        crystal = _links_home(conn, links)
     if crystal is not None:
         crystals.require_active(conn, crystal)
         # подключённый командный кристалл с ролью reader или отозванной связью: запись отказывает здесь, а не только

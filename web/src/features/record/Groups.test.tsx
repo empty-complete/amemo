@@ -244,6 +244,7 @@ test("связь убирают из «⋯» её строки, без вопр�
       return HttpResponse.json({ veto_id: String(params.id), restored: true });
     }),
     http.post("/api/v1/submit", () => {
+      calls.push("submit");
       // the link is made again: it has another id
       now = [link("l-2")];
       return HttpResponse.json({
@@ -265,7 +266,7 @@ test("связь убирают из «⋯» её строки, без вопр�
   expect(within(await row()).getByRole("link", title)).toBeInTheDocument();
   await user.click(await screen.findByRole("button", { name: "Вернуть" }));
   await waitFor(() => expect(screen.queryByText("Связано с")).toBeNull());
-  expect(calls).toEqual(["withdraw l-1", "restore v-1", "withdraw l-2"]);
+  expect(calls).toEqual(["withdraw l-1", "submit", "restore v-1", "withdraw l-2"]);
 });
 
 test("связь, которая есть на сервере, здесь не убирают: ни строки, ни молчаливого отказа", async () => {
