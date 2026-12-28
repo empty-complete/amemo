@@ -376,7 +376,11 @@
       "busy": "Service is busy",
       "left_out": "{{count}} left out",
       "no_paths": "{{count}} without a path",
-      "fill_limit": "Catalyst reads up to 40 cards at a time."
+      "fill_limit": "Catalyst reads up to 40 cards at a time.",
+      "looking_one": "Looking up {{count}} card in catalogues",
+      "looking_few": "Looking up {{count}} cards in catalogues",
+      "looking_many": "Looking up {{count}} cards in catalogues",
+      "looking_other": "Looking up {{count}} cards in catalogues"
     },
     "care": {
       "clear": "All is well",
