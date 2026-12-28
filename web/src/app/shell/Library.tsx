@@ -37,7 +37,7 @@ import { recordMark } from "../tabs/names";
 import { linkBeside } from "../tabs/openBeside";
 import { asksMenu, atButton, FrameMenu, type MenuPlace, type MenuRows, underRow } from "./FrameMenu";
 import { foldColumn } from "./fold";
-import { type FolderAt, fits, pathsOf, useFolderMove, wordsOf } from "./folderMove";
+import { type FolderAt, fits, leafOf, pathsOf, useFolderMove, wordsOf } from "./folderMove";
 import {
   collapseAll,
   folderMaker,
@@ -344,7 +344,12 @@ function TreeRecords({ folder, depth, ask }: { folder: string; depth: number; as
       ))}
       {more > 0 && (
         <li className="folder-row" style={deep(depth)}>
-          <Link className="fmore" to="/records" search={listSearch(view, folder) as never}>
+          <Link
+            className="fmore"
+            to="/records"
+            search={listSearch(view, folder) as never}
+            data-title={folder === "-" ? t("folders.unfiled") : leafOf(folder)}
+          >
             <span>{t("tree.more", { n: number(more) })}</span>
           </Link>
         </li>
@@ -547,6 +552,7 @@ function CrystalBranch({
           activeOptions={{ exact: true }}
           aria-current={current ? "true" : undefined}
           aria-keyshortcuts="Shift+F10"
+          data-mark={c.remote ? "cloud" : "crystal"}
           data-tip=""
           onClick={(e) => {
             // opened beside, it is only an address
@@ -861,7 +867,7 @@ export function Library() {
         activeOptions={{ exact: true }}
       >
         <Icon name="stack" />
-        <span>{t("folders.all")}</span>{" "}
+        <span data-name>{t("folders.all")}</span>{" "}
         {!!shown.data?.total && <span className="n">{number(shown.data.total)}</span>}
       </Link>
       <DraftsEntry />
@@ -903,7 +909,7 @@ export function Library() {
             search={{ author: "memory", ...(several && chosen ? { crystal: chosen } : {}) } as never}
           >
             <Icon name="chat" />
-            <span>{t("library.catalyst")}</span> <span className="n">{number(keeper)}</span>
+            <span data-name>{t("library.catalyst")}</span> <span className="n">{number(keeper)}</span>
           </Link>
         )}
       </div>

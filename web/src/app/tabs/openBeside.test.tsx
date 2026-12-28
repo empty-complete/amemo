@@ -30,20 +30,28 @@ test("Ctrl and the middle button open behind this page, Ctrl+Shift in front; not
       <a href="/ui/atom/atm:1" data-mark="thing">
         <small>Проект</small> <span className="ttl">Мачта</span>
       </a>
-      <a href="/ui/news">Новое</a>
+      <a href="/ui/news">
+        <span data-name>Новое</span> <small>3</small>
+      </a>
+      <a href="/ui/records?folder=north" data-title="Север">
+        Ещё 12
+      </a>
       <a href="/ui/records?tag=wind">#wind</a>
     </>,
   );
   const home = ["/ui/", undefined, undefined];
   const mast = ["/ui/atom/atm:1", "Мачта", "thing"];
   const news = ["/ui/news", "Новое", "bell"];
+  const north = ["/ui/records?folder=north", "Север", "folder"];
   expect(fireEvent.click(link("Проект Мачта"), { ctrlKey: true })).toBe(false);
-  expect(middle(link("Новое"))).toEqual([false, false]);
-  expect(middle(link("Новое"))).toEqual([false, false]);
+  expect(middle(link("Новое 3"))).toEqual([false, false]);
+  expect(middle(link("Новое 3"))).toEqual([false, false]);
+  middle(link("Ещё 12"));
   expect(row()).toEqual([
     [...home, true],
     [...mast, false],
     [...news, false],
+    [...north, false],
   ]);
   fireEvent.click(link("#wind"), { ctrlKey: true, shiftKey: true });
   expect(row()).toEqual([
@@ -51,6 +59,7 @@ test("Ctrl and the middle button open behind this page, Ctrl+Shift in front; not
     ["/ui/records?tag=wind", "#wind", "tag", true],
     [...mast, false],
     [...news, false],
+    [...north, false],
   ]);
 });
 

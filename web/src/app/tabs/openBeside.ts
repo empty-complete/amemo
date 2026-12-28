@@ -20,10 +20,11 @@ export function linkBeside(link: Element, go = false) {
   if (!(link instanceof HTMLAnchorElement)) return false;
   const href = pageAt(link);
   if (!href) return false;
-  // of a row its title, without the kind, the place and the time that stand beside it
+  // of a row its title, without the kind, the place, the number and the time that stand beside it
   const title = link.querySelector("[data-name], .rowgrid__title, .ttl") ?? link;
+  const name = link.dataset.title ?? title.textContent?.trim();
   const mark = (link.dataset.mark as IconName | undefined) ?? markAt(href);
-  openBeside(href, { go, name: title.textContent?.trim() || undefined, mark });
+  openBeside(href, { go, name: name || undefined, mark });
   return true;
 }
 

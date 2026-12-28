@@ -11,7 +11,7 @@ export function DraftsEntry() {
   return (
     <Link className="library__all library__drafts" to="/drafts">
       <Icon name="text" />
-      <span>{t("drafts.title")}</span> <span className="n">{rows.length}</span>
+      <span data-name>{t("drafts.title")}</span> <span className="n">{rows.length}</span>
     </Link>
   );
 }
