@@ -978,10 +978,11 @@ def _sources(conn: psycopg.Connection, target: str, revision_id, *, current=Fals
         for row in rows:
             if row["position"] in places:
                 version, page = places[row["position"]]
-                if review.cited_page(row) == page or not any(s["type"] == "page" for s in row.get("selectors") or []):
+                if review.cited_page(row) == page:
                     continue
                 row.update(object_version=version, page=page, anchor=row["quote"], verdict="moved")
-                row["selectors"] = [{**s, "value": str(page)} if s["type"] == "page" else s for s in row["selectors"]]
+                row["selectors"] = [{**s, "value": str(page)} if s["type"] == "page" else s
+                                    for s in row.get("selectors") or []]
                 row.pop("prefix", None)
                 row.pop("suffix", None)
     ids = list(dict.fromkeys(row["object"].split(":", 1)[1] for row in rows))
@@ -3486,7 +3487,9 @@ def review_item(conn: psycopg.Connection, item_id, *, owner=True) -> dict:
         view["versions"] = {"objects": objects_}
         if owner:
             cited = lookup.revision_sources(conn, t, row["revision_id"])
-            files = [{"object": oid} for oid in dict.fromkeys(s["object"].removeprefix("obj:") for s in cited)]
+            files = [{"object": str(oid)} for oid, in conn.execute(
+                "SELECT x.object_id FROM review_item ri CROSS JOIN LATERAL (" + review.CHANGED_FILES
+                + ") x WHERE ri.id = %s ORDER BY x.object_id", (row["id"],))]
             view["changed_quotes"] = _changed_quotes(conn, files, cited)
     return view
 

@@ -138,9 +138,14 @@ def close_stale(conn, target: str, record_id: uuid.UUID, *, at: datetime) -> int
 # One revision can cite several files, including one that changed after the question was opened.
 CHANGED_FILES = (
     "SELECT DISTINCT s.object_id FROM source s "
-    "JOIN LATERAL (SELECT max(n) AS n FROM object_version v WHERE v.object_id = s.object_id) newest ON true "
+    "JOIN LATERAL (SELECT n, digest FROM object_version v WHERE v.object_id = s.object_id "
+    "ORDER BY v.n DESC LIMIT 1) newest ON true "
+    "JOIN object_version cited ON cited.object_id = s.object_id AND cited.n = s.object_version "
+    "LEFT JOIN object_text_equal a ON a.digest = cited.digest "
+    "LEFT JOIN object_text_equal b ON b.digest = newest.digest "
     "LEFT JOIN doc_quote_location l ON l.source_id = s.id AND l.version = newest.n "
     "WHERE s.atom_revision_id = ri.atom_revision_id AND s.object_version < newest.n "
+    "AND coalesce(a.same_as, cited.digest) IS DISTINCT FROM coalesce(b.same_as, newest.digest) "
     "AND nullif(btrim(s.quote), '') IS NOT NULL AND l.source_id IS NULL")
 
 
@@ -258,15 +263,21 @@ def on_new_version(conn, object_id: uuid.UUID, n: int, *, agent: str, at: dateti
         "AND nullif(btrim(s.quote), '') IS NOT NULL "
         "GROUP BY v.atom_id, v.id ORDER BY v.id",
         {"obj": object_id, "n": n, "closing": list(CLOSING_STATUSES)}).fetchall()
+    standing = []
     doc = _version_text(conn, object_id, n) if rows else None
     for record_id, revision_id, old in rows:
         if _stands(conn, doc, revision_id, object_id, n):
+            standing.append(revision_id)
             continue
         item = insert_item(conn, "atom", record_id, revision_id, "source_changed", changeset_id=None,
                            details=source_changed_details([(object_id, old, n)]),
                            agent=agent, at=at)
         if item is not None:
             out.append(item)
+    if standing:
+        conn.execute("UPDATE review_item ri SET state = 'obsolete', closed_at = %s "
+                     "WHERE ri.reason = 'source_changed' AND ri.state = ANY(%s) AND ri.atom_revision_id = ANY(%s) "
+                     "AND NOT EXISTS (" + CHANGED_FILES + ")", (at, list(OPEN), standing))
     return out
 
 
