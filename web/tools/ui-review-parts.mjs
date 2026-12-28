@@ -59,7 +59,7 @@ const SECONDS = {
   "108-person-card": 7,
   "109-team-outside-cards": 7,
   "115-access-closed": 14,
-  "116-typed-text": 24,
+  "116-typed-text": 32,
   "117-typed-cloud": 14,
   "118-owner-hand-over": 11,
   "119-rights-crystals": 13,
@@ -217,6 +217,7 @@ const SECONDS = {
   "193-line-ask": 18,
   "194-line-news": 20,
   "195-record-new-lost": 7,
+  "196-record-gone": 9,
 };
 const DEFAULT = 8;
 

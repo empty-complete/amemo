@@ -148,6 +148,7 @@ export default ({ base, t, open, shot, box, find, json, phone, versionRows, vers
       async (route) => {
         if (route.request().method() !== "GET") return route.fallback();
         if (now.fails) return json(route, { code: "internal", title: "internal", status: 500 }, 500);
+        if (now.gone) return json(route, { code: "not_found", title: "not found", status: 404 }, 404);
         const real = await route.fetch({ url: `${base}/api/v1/records/${encodeURIComponent(note)}` });
         const view = await real.json();
         for (const key of ["versions", "version_count", "merge", "catalyst", "marks", "about", "ancestors"])
@@ -719,6 +720,34 @@ export default ({ base, t, open, shot, box, find, json, phone, versionRows, vers
       await line.getByText(t("session.lost"), { exact: true }).waitFor();
       const own = page.locator(".rec__done").filter({ hasText: t("session.own") });
       await shot(page, "195-record-new-lost", { line: await box(line), own: await box(own) });
+    },
+
+    // 196. a record that is not there any more when its page is opened anew: the text typed over it stands on the page
+    // with the reason, and goes home by one press
+    async "196-record-gone"(page) {
+      const ref = atom(18);
+      const now = {
+        payload: {
+          kind: "note",
+          label: ru("Связь на трассе"),
+          body: ru("Рация слышна до опоры 11, дальше связи нет."),
+        },
+        view: { crystal: team.crystal },
+      };
+      await team.fake(page, { states: [{ state: "in_sync", role: "member" }] });
+      await serve(page, ref, now);
+      await team.editors(page, ref, { people: [], events: [], refuses: null });
+      await show(page, ref);
+      await write(page);
+      await page.getByRole("textbox", { name: t("edit.title") }).fill("Связь на трассе и у опор");
+      await page.keyboard.press("Escape");
+      await page.locator(".title--edit").waitFor({ state: "detached" });
+      now.gone = true;
+      await show(page, ref);
+      const line = page.locator(".rec__meta .sessline");
+      await line.getByText(t("session.lost"), { exact: true }).waitFor();
+      const own = page.locator(".rec__done").filter({ hasText: t("session.own") });
+      await shot(page, "196-record-gone", { line: await box(line), own: await box(own) });
     },
   };
 };

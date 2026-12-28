@@ -4071,6 +4071,23 @@ const scenes = {
     const at = (view) => `/ui/atom/${encodeURIComponent(ref)}?view=${view}`;
     const lay = await typedText(page, ref, true);
     const line = page.locator(".rec__meta .sessline");
+    // sent, and the answer is late
+    let answer = () => {};
+    const late = new Promise((come) => {
+      answer = come;
+    });
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/submit"),
+      (route) => late.then(() => route.abort()).catch(() => {}),
+    );
+    await lay({ state: "ended", silent: { times: 1, at: Date.now() } });
+    await open(page, at("human"), 600);
+    // the page may have sent it by itself already
+    const again = line.getByRole("button", { name: t("session.again"), exact: true });
+    await again.click({ timeout: 3000 }).catch(() => {});
+    await line.getByText(t("session.saving"), { exact: true }).waitFor();
+    await shot(page, "116-typed-saving", { line: await box(line) });
+    answer();
     for (const [name, view, now, word] of [
       ["old", "human", null, "again"],
       ["refused", "human", { state: "refused", why: t("session.why.source") }, "fix"],
