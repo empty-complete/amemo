@@ -467,6 +467,14 @@ export default ({ base, t, open, shot, box, find, json, phone, versionRows, vers
     // 187. a method with steps, a list to tick and a picture that is not asked for by itself
     async "187-record-method"(page) {
       const payload = { kind: "method", label: ru("Утренний осмотр каната"), body: ru(STEPS) };
+      // the base has no such record, and no site is asked: the picture waits for a press
+      await page.route(
+        (url) => url.pathname === "/api/v1/pictures",
+        (route) => {
+          const { urls } = route.request().postDataJSON();
+          return json(route, { items: urls.map((url) => ({ url, state: "ask", src: null })) });
+        },
+      );
       await both(page, atom(8), { payload }, "187-record-method", ".pic__row");
     },
 

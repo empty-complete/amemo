@@ -60,12 +60,63 @@ export async function awayFile(page, ref) {
   );
 }
 
+/** The page of an invented card: its record in the shape of a stored one of the sample, whose crystal and rights it
+ * takes, and nothing that hangs on it. The colon of `atm:` comes encoded. */
+export async function fakeRecord(page, ref, own) {
+  const under = (url, tail = "") => decodeURIComponent(url.pathname) === `/api/v1/records/${ref}${tail}`;
+  await page.route(
+    (url) => under(url),
+    async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const records = `${new URL(route.request().url()).origin}/api/v1/records`;
+      const { items } = await (await route.fetch({ url: `${records}?limit=1` })).json();
+      const real = await route.fetch({ url: `${records}/${encodeURIComponent(items[0].ref)}` });
+      const view = await real.json();
+      for (const key of ["versions", "version_count", "merge", "catalyst", "marks", "about", "ancestors"])
+        delete view[key];
+      const json = { ...view, attachments: [], revision_id: REVISION, ...own, ref };
+      return route.fulfill({ json });
+    },
+  );
+  const answer = (match, json) =>
+    page.route(match, (route) =>
+      route.request().method() === "GET" ? route.fulfill({ json }) : route.fallback(),
+    );
+  const { kind, label } = own.payload;
+  await answer((url) => under(url, "/links"), []);
+  await answer((url) => under(url, "/history"), { ref, events: [] });
+  await answer((url) => under(url, "/properties"), {
+    format: "amem.card/2",
+    record: { ref, label: label.ru, kind },
+    fields: [],
+    extra: [],
+    summary: {},
+  });
+  await answer((url) => under(url, "/derived"), {
+    ref,
+    revision: 1,
+    text: "",
+    can_edit: false,
+    as_parent: [],
+    as_child: null,
+    molecules: [],
+    labels: {},
+  });
+  await answer((url) => url.pathname === "/api/v1/similar" && url.searchParams.get("ref") === ref, {
+    items: [],
+  });
+  await answer((url) => url.pathname === "/api/v1/records" && url.searchParams.get("about") === ref, {
+    items: [],
+    next_cursor: null,
+    kinds: [],
+  });
+}
+
 /** The answers of the service about the card: `state` — where its file is, `cloud` — what a cloud crystal says. */
 export async function fakeCard(page, { state = "in_place", cloud } = {}) {
   const answer = (match, body) => page.route(match, (route) => route.fulfill({ json: body }));
   const file = { size: 1_843_200, digest: DIGEST, state };
-  await answer((url) => url.pathname.includes("/api/v1/records/") && url.pathname.includes(CARD), {
-    ref: `atm:${CARD}`,
+  await fakeRecord(page, `atm:${CARD}`, {
     target: "atom",
     revision: 2,
     payload: { kind: "document", label: { ru: BIB.title }, bib: BIB, sources: [] },
