@@ -152,11 +152,10 @@
 .recsync__text {
   flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
-/* «Подробнее» on the line of its sentence */
-.recsync__line .uifold__trigger {
-  min-height: 20px;
-  line-height: 20px;
+.recsync[data-state="rejected"] .recsync__line {
+  color: var(--bad);
 }
 .recsync__acts {
   display: flex;

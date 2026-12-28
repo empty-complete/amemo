@@ -1,0 +1,8 @@
+{
+  "team": {
+    "record": {
+      "server_missing": "The server does not have this version",
+      "fix": "Fix"
+    }
+  }
+}

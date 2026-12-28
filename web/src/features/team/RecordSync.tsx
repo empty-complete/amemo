@@ -7,12 +7,11 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { refreshTeam, remoteApi, stayed, teamQ } from "../../api/queries/team";
-import { Icon } from "../../ui/icons";
+import { More } from "../../ui/More";
 import { MoveCrystalDialog } from "../crystals/MoveCrystalDialog";
 import { RecordMark, recordTip } from "./marks";
-import { RawDetails } from "./RawDetails";
 import { useRemoteOf, writeGate } from "./state";
-import { readable, teamError } from "./words";
+import { teamError } from "./words";
 import "./team.css";
 
 /** The team side of a record: its crystal's remote, its own state, and what writing allows now. */
@@ -69,34 +68,30 @@ export function RecordSyncBanner({
   return (
     <div className="recsync" data-state={rec.state}>
       <p className="recsync__line">
-        {/* rejected: the red icon only, the sentence after it says what happened */}
-        <RecordMark rec={rec} compact={refused} />
-        <span className="recsync__text">
-          {!refused
-            ? recordTip(t, rec)
-            : rec.reason && !readable(rec.reason)
-              ? t("team.record.rejected_plain")
-              : t("team.record.rejected_text", {
-                  reason: rec.reason || t("team.record.rejected_no_reason"),
-                })}
-        </span>
-        {refused && <RawDetails text={rec.reason} />}
+        <RecordMark rec={rec} />
+        <span className="recsync__text">{recordTip(t, rec)}</span>
       </p>
       <div className="recsync__acts">
-        {refused && (
-          <Button size="sm" variant="ghost" onPress={onEdit}>
-            <Icon name="pencil" />
-            {t("team.record.edit_resend")}
-          </Button>
-        )}
-        <Button size="sm" variant="ghost" isPending={busy} onPress={() => void resend()}>
-          <Icon name="upload" />
-          {t("team.record.resend")}
-        </Button>
-        {refused && (
-          <Button size="sm" variant="ghost" onPress={() => setMoving(true)}>
-            <Icon name="moveTo" />
-            {t("team.record.move_personal")}
+        {refused ? (
+          <>
+            <Button size="sm" isDisabled={busy} onPress={onEdit}>
+              {t("team.record.fix")}
+            </Button>
+            <More
+              deeds={[
+                { id: "resend", label: t("team.record.resend"), disabled: busy, run: () => void resend() },
+                {
+                  id: "move",
+                  label: t("team.record.move_personal"),
+                  disabled: busy,
+                  run: () => setMoving(true),
+                },
+              ]}
+            />
+          </>
+        ) : (
+          <Button size="sm" isPending={busy} onPress={() => void resend()}>
+            {t("team.record.resend")}
           </Button>
         )}
       </div>

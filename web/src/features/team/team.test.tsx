@@ -210,7 +210,7 @@ test("«Отправить снова» says that some versions stay here, on th
       HttpResponse.json({ name: "meteo", resent: [OTHER], skipped: [A3], failed: [] }),
     ),
   );
-  const { unmount } = await renderWithApp(<CrystalsSection />);
+  const { unmount } = await renderWithApp(<SettingsView initial={`storage/c-${TEAM}`} />);
   await user.click(within(await teamRow()).getByRole("button", { name: "Отправить снова" }));
   expect(await screen.findByText(ru.team.do.stayed)).toBeInTheDocument();
   expect(screen.queryByText(ru.team.do.resent)).toBeNull();
@@ -550,17 +550,23 @@ test("what «Отправить» sent before the question of the own records is
 
 // --- records ---
 
-test("a record not accepted: the server's reason and the three actions", async () => {
+test("a rejected record shows the reason and Fix, with resend and move under More", async () => {
+  const user = userEvent.setup();
   connectTeam();
   db.placement[A3] = TEAM;
   team.records = [{ ref: A3, label: "x", state: "rejected", reason: "the kind is unknown", item: null }];
   await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
-  // the English reason is not inside the sentence: it waits behind «Подробнее»
-  expect(await screen.findByText("Сервер не принял запись.")).toBeInTheDocument();
-  expect(screen.getByText("the kind is unknown").closest(".teamraw")).not.toBeNull();
-  expect(screen.getByRole("button", { name: "Исправить" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Отправить снова" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Перенести в личный кристалл" })).toBeInTheDocument();
+  const reason = await screen.findByText("Сервер не принял запись: the kind is unknown");
+  expect(reason).toBeVisible();
+  const banner = reason.closest<HTMLElement>(".recsync");
+  if (!banner) throw new Error("no sync banner");
+  expect(banner.querySelector('.roundsign[data-tone="error"]')).toBeInTheDocument();
+  expect(within(banner).getByRole("button", { name: "Исправить" })).toHaveClass("button--primary");
+  expect(within(banner).queryByRole("button", { name: "Отправить снова" })).toBeNull();
+  await user.click(within(banner).getByRole("button", { name: "Ещё" }));
+  expect(await screen.findByRole("menuitem", { name: "Перенести в личный кристалл" })).toBeVisible();
+  await user.click(screen.getByRole("menuitem", { name: "Отправить снова" }));
+  await waitFor(() => expect(banner).not.toBeInTheDocument());
 });
 
 test.each(["unsent", "sent", "diverged", "lost"] as const)("a record %s on its page", async (state) => {
@@ -571,7 +577,7 @@ test.each(["unsent", "sent", "diverged", "lost"] as const)("a record %s on its p
   const { client } = await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
   expect(await screen.findByRole("heading", { level: 1 })).toBeInTheDocument();
   if (state === "lost") {
-    expect(await screen.findByText(ru.team.record.lost_tip)).toBeInTheDocument();
+    expect(await screen.findByText("На сервере нет этой версии")).toBeVisible();
     expect(screen.getByRole("button", { name: "Отправить снова" })).toBeInTheDocument();
     return;
   }
