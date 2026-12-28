@@ -19,7 +19,7 @@ export function legacyGraph(
     .sort((a, b) => (b.revision ?? 0) - (a.revision ?? 0));
   const nodes: VersionNode[] = revisions.map((e) => {
     const n = e.revision as number;
-    const agent = e.credit?.writer ?? e.agent;
+    const agent = e.credit ? e.credit.writer : e.agent;
     return {
       id: legacyId(n),
       line: "mine",

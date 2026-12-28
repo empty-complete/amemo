@@ -50,7 +50,8 @@ export function dayWord(at: string, t: TFunction, lang: string): string {
 
 /** Who wrote the text on the page and when. An update of amemo that only changed its form is looked through. */
 function useWritten(view: View): { agent?: string | null; person?: Person; at: string } {
-  const agent = view.credit?.writer ?? view.agent;
+  // a writer the credit does not know stays unknown: the one who brought the record did not write it
+  const agent = view.credit ? view.credit.writer : view.agent;
   const form = isAmemo(agent);
   const graph = useQuery({ ...versionsQ.graph(view.ref), enabled: form }).data;
   const node = graph && visible(graph.nodes, ownLine(graph, view.ref)?.head);
