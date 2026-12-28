@@ -110,7 +110,10 @@ class CaptureWork:
             st, target = runs.state(conn), None
             if st["run_when"] == "now" and not st["links_weekly"]:
                 with scope.operation(conn, self.app.state.settings.agent, service=True):
-                    target = next_capture(conn)
+                    # with «Связующий» switched off a pass leaves the new text unread, so it would wake the next
+                    # one, and so on: only the pass of the day is left
+                    if runner._helper(conn, "linker")[0]:
+                        target = next_capture(conn)
             if target is None:
                 if not (when.due(st, datetime.now(timezone.utc))
                         and self.app.state.activity.calm_for(CALM_SECONDS)):

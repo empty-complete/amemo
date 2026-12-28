@@ -135,6 +135,25 @@ def test_the_pass_of_the_day_waits_for_a_calm_minute_and_comes_once(work, pg, st
     assert work.passes == [1]
 
 
+def test_a_switched_off_linker_leaves_only_the_pass_of_the_day(work, pg, store, docs, monkeypatch):
+    from amemo.catalyst import resources
+    runs.set_flags(pg, enabled=True)
+    runs.set_when(pg, "now")
+    api.submit(pg, store, docs, agent="person:ann", proposals=note("A thought"))
+    owner = resources.owner_of(pg, "person:ann")
+    pg.execute("INSERT INTO catalyst_team (owner) VALUES (%s)", (owner,))
+    pg.execute("INSERT INTO catalyst_role_state (owner, role_id, archived) VALUES (%s, 'linker', true)", (owner,))
+    work._step()
+    assert work.passes == []                         # a pass would leave the text unread and be woken by it again
+    monkeypatch.setattr(work.app.state.activity, "calm_for", lambda seconds: True)
+    work._step()
+    work._step()
+    assert work.passes == [1]
+    pg.execute("UPDATE catalyst_role_state SET archived = false")
+    work._step()
+    assert work.passes == [1, 1]                     # switched on again he goes to what was left
+
+
 def test_nothing_starts_while_the_week_is_full(work, pg, monkeypatch):
     from amemo.catalyst import ceiling
     from amemo.maintenance import executors
