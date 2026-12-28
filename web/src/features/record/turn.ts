@@ -1,0 +1,293 @@
+// The last frame stays still while the other face is being drawn. Never keep a second live editor:
+// leaving the page, the shared room and the end of the session must each have just one listener.
+import type { EditorView } from "@codemirror/view";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { loadDraft } from "../write/drafts";
+
+export function preloadEditor() {
+  // A failed preload must not interrupt reading. The editor itself has the page's error boundary.
+  void import("../write/BodyEditor").catch(() => {});
+}
+
+type Position = { top: number; head?: number };
+type Caret = { source: string; offset: number; y: number };
+type Frame = {
+  copy: HTMLElement;
+  writing: boolean;
+  block: number;
+  y: number;
+  caret?: Caret;
+  folds: boolean[];
+  sizes: Map<string, number>;
+};
+type Turn = {
+  page: string;
+  draft: string;
+  frame?: Frame;
+  editor?: EditorView;
+  keyboard?: boolean;
+  restored?: boolean;
+};
+
+const turns = new WeakMap<HTMLElement, Turn>();
+// Only coordinates, in this window. A text taken up again may have come from a different tab.
+const positions = new Map<string, Position>();
+const session = (turn: Turn) => loadDraft(turn.draft)?.session?.id;
+
+function scrollBox(note: HTMLElement) {
+  if (getComputedStyle(note).overflowY !== "visible") return note;
+  const main = note.closest("main");
+  return main && getComputedStyle(main).overflowY !== "visible" ? main : document.body;
+}
+
+function remember(note: HTMLElement, turn: Turn) {
+  const id = session(turn);
+  const saved = positions.get(id ?? turn.page) ?? positions.get(turn.page);
+  const head = turn.editor?.state.selection.main.head ?? saved?.head;
+  const pos = { top: scrollBox(note).scrollTop, head };
+  positions.set(turn.page, pos);
+  if (id) positions.set(id, pos);
+  while (positions.size > 128) positions.delete(positions.keys().next().value ?? "");
+}
+
+const read = ":scope > .prose";
+const edit = ":scope > .editor .bodyedit .cm-content";
+
+function blocks(text: HTMLElement, writing: boolean) {
+  return [...text.querySelectorAll<HTMLElement>(writing ? ":scope > [data-block]" : ":scope > *")];
+}
+
+function words(block: HTMLElement) {
+  return block.classList.contains("cm-block") ? (block.firstElementChild ?? block) : block;
+}
+
+/** A rendered block may start below a gap even when there is no empty line in the source. */
+function top(block: HTMLElement) {
+  const y = words(block).getBoundingClientRect().top;
+  return block.classList.contains("cm-line") ? y + Number.parseFloat(getComputedStyle(block).paddingTop) : y;
+}
+
+/** Visible words in source order. The same words can occur in more than one cell or list item. */
+export function* renderedWords(box: HTMLElement, source: string) {
+  const texts = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+  let start = 0;
+  while (texts.nextNode()) {
+    const node = texts.currentNode as Text;
+    if (!node.data.trim() || node.parentElement?.closest("[data-drawn], .katex-mathml")) continue;
+    const from = source.indexOf(node.data, start);
+    if (from < 0) continue;
+    yield { node, from };
+    start = from + node.length;
+  }
+}
+
+/** A link with its address out can wrap onto another line. Anchor the letter, if it is still visible. */
+function atCaret(block: HTMLElement, caret: Caret) {
+  for (const { node, from } of renderedWords(block, caret.source)) {
+    const offset = caret.offset - from;
+    if (offset < 0 || offset > node.length) continue;
+    const range = document.createRange();
+    const at = Math.min(offset, node.length - 1);
+    range.setStart(node, at);
+    range.setEnd(node, at + 1);
+    const rect = range.getBoundingClientRect();
+    if (rect.height) return rect.top - caret.y;
+  }
+}
+
+function snapshot(note: HTMLElement, turn: Turn, writing: boolean) {
+  const text = note.querySelector<HTMLElement>(writing ? read : edit);
+  if (!text || !text.clientWidth) return;
+  const box = scrollBox(note);
+  const edge = Math.max(0, box.getBoundingClientRect().top);
+  const list = blocks(text, !writing);
+  const first = list.findIndex((el) => words(el).getBoundingClientRect().bottom > edge);
+  const cursor = turn.editor;
+  let index = Math.max(0, first);
+  let caret: Caret | undefined;
+  if (!writing && cursor?.hasFocus) {
+    const head = cursor.state.selection.main.head;
+    const rect = cursor.coordsAtPos(head);
+    const at = list.findLastIndex((el) => cursor.posAtDOM(el) <= head);
+    const line = list[at];
+    if (line && rect && rect.top >= edge && rect.bottom <= edge + box.clientHeight) {
+      index = at;
+      const from = cursor.posAtDOM(line);
+      const source = cursor.state.sliceDoc(from, cursor.state.doc.lineAt(head).to);
+      caret = { source, offset: head - from, y: rect.top };
+    }
+  }
+  const block = list[index];
+  const sizes = new Map<string, number>();
+  for (const pic of text.querySelectorAll<HTMLElement>(".pic[data-state]"))
+    sizes.set(pic.dataset.src ?? "", pic.getBoundingClientRect().height);
+  const rect = note.getBoundingClientRect();
+  const copy = note.cloneNode(true) as HTMLElement;
+  copy.inert = true;
+  copy.setAttribute("aria-hidden", "true");
+  copy.removeAttribute("aria-labelledby");
+  copy.classList.add("note--still");
+  for (const el of copy.querySelectorAll("[id]")) el.removeAttribute("id");
+  Object.assign(copy.style, {
+    left: `${rect.left}px`,
+    top: `${rect.top}px`,
+    width: `${rect.width}px`,
+    height: `${rect.height}px`,
+  });
+  return {
+    copy,
+    writing,
+    caret,
+    block: Number(block?.dataset.block ?? index),
+    y: block ? top(block) : text.getBoundingClientRect().top,
+    folds: [...text.querySelectorAll("details")].map((el) => el.open),
+    sizes,
+  };
+}
+
+function release(note: HTMLElement, turn: Turn) {
+  turn.frame?.copy.remove();
+  turn.frame = undefined;
+  note.removeAttribute("data-turn");
+}
+
+/** The fields can still take more room than their reading rows. Keep the line in the same place
+ * by moving the pane, including on a phone where it is the body that scrolls. */
+function show(note: HTMLElement, turn: Turn, text: HTMLElement) {
+  const box = scrollBox(note);
+  const frame = turn.frame;
+  if (!frame) {
+    if (!turn.restored) {
+      turn.restored = true;
+      const pos = positions.get(session(turn) ?? turn.page) ?? positions.get(turn.page);
+      if (pos) box.scrollTop = pos.top;
+    }
+    return;
+  }
+  const { writing, folds, sizes } = frame;
+  [...text.querySelectorAll("details")].forEach((el, i) => {
+    if (folds[i] !== undefined) el.open = folds[i];
+  });
+  // Pictures are portals. Leave their measured room for them until the portal has mounted.
+  for (const pic of text.querySelectorAll<HTMLElement>(".pic")) {
+    const height = sizes.get(pic.dataset.src ?? "");
+    if (height) pic.style.setProperty("--held-picture", `${height}px`);
+  }
+  const line = writing
+    ? text.querySelector<HTMLElement>(`:scope > [data-block="${frame.block}"]`)
+    : blocks(text, false)[frame.block];
+  const y = line ? top(line) : text.getBoundingClientRect().top;
+  const shift = line && frame.caret && atCaret(line, frame.caret);
+  const wanted = box.scrollTop + (shift ?? y - frame.y);
+  if (wanted > box.scrollHeight - box.clientHeight) {
+    // A short note may not even fill the pane. Measure the unused space before trimming the extra room.
+    const height = Math.ceil(wanted + box.clientHeight);
+    note.dataset.tail = "";
+    note.style.setProperty("--turn-tail", `${height}px`);
+    const spare = box.scrollHeight - box.clientHeight - wanted;
+    note.style.setProperty("--turn-tail", `${Math.ceil(height - spare)}px`);
+  }
+  if (writing && wanted < 0) note.style.setProperty("--turn-lead", `${-wanted}px`);
+  box.scrollTop = wanted;
+  release(note, turn);
+  turn.restored = true;
+}
+
+/** Called after the cleaned fragment has replaced the old text. */
+export function readingReady(text: HTMLElement) {
+  const note = text.closest<HTMLElement>(".note");
+  const turn = note && turns.get(note);
+  const outer = text.closest<HTMLElement>(".note > .prose");
+  if (!note || !turn || turn.frame?.writing || !outer) return;
+  show(note, turn, outer);
+}
+
+/** Wait for CodeMirror to measure the real lines, including its block widgets. */
+export function editorReady(view: EditorView, firstParagraph?: (block: number) => number) {
+  const note = view.dom.closest<HTMLElement>(".note");
+  const turn = note && turns.get(note);
+  if (!note || !turn) return;
+  turn.editor = view;
+  const pos = positions.get(session(turn) ?? turn.page) ?? positions.get(turn.page);
+  if (firstParagraph) {
+    const head = pos?.head ?? firstParagraph(turn.frame?.block ?? 0);
+    view.dispatch({ selection: { anchor: Math.min(head, view.state.doc.length) } });
+  }
+  view.requestMeasure({
+    read: () => view.contentDOM.isConnected,
+    write: (here) => {
+      if (!here || turn.editor !== view) return;
+      show(note, turn, view.contentDOM);
+      if (turn.keyboard) queueMicrotask(() => turn.editor === view && view.focus());
+      turn.keyboard = false;
+    },
+  });
+  return () => {
+    if (turn.editor !== view) return;
+    if (note.isConnected && !turn.frame) remember(note, turn);
+    turn.editor = undefined;
+  };
+}
+
+export function useTurn(
+  page: string,
+  draft: string,
+  writing: boolean,
+  change: (next: boolean) => void,
+  enabled: boolean,
+) {
+  const ref = useRef<HTMLElement>(null);
+  const turn = useRef<Turn>({ page, draft });
+  const keyboard = useCallback(() => {
+    turn.current.keyboard = true;
+  }, []);
+  const setEditing = useCallback(
+    (next: boolean) => {
+      const note = ref.current;
+      const here = turn.current;
+      if (note) {
+        release(note, here);
+        remember(note, here);
+        here.frame = snapshot(note, here, next);
+      }
+      change(next);
+    },
+    [change],
+  );
+  useEffect(() => {
+    if (!enabled || !window.requestIdleCallback) return;
+    const id = window.requestIdleCallback(preloadEditor);
+    return () => window.cancelIdleCallback(id);
+  }, [enabled]);
+  useLayoutEffect(() => {
+    const note = ref.current;
+    if (!note) return;
+    const here = turn.current;
+    if (here.page !== page) here.restored = false;
+    here.page = page;
+    here.draft = draft;
+    turns.set(note, here);
+    return () => {
+      remember(note, here);
+      release(note, here);
+      turns.delete(note);
+    };
+  }, [page, draft]);
+  useLayoutEffect(() => {
+    const note = ref.current;
+    const here = turn.current;
+    const frame = here.frame;
+    if (!note || !frame || frame.writing !== writing) return;
+    note.removeAttribute("data-tail");
+    note.style.removeProperty("--turn-tail");
+    note.style.removeProperty("--turn-lead");
+    if (!note.querySelector(writing ? ":scope > .editor .bodyedit" : read)) {
+      release(note, here);
+      return;
+    }
+    note.dataset.turn = "";
+    note.after(frame.copy);
+    if (scrollBox(note) === note) frame.copy.scrollTop = positions.get(here.page)?.top ?? 0;
+  }, [writing]);
+  return { ref, setEditing, keyboard };
+}

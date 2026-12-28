@@ -8,9 +8,10 @@ import { Compartment, EditorSelection, EditorState, type Extension } from "@code
 import { EditorView, keymap, placeholder as ph } from "@codemirror/view";
 import { forwardRef, lazy, Suspense, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { pictureAddresses } from "../record/markdownRenderer";
+import { editorReady } from "../record/turn";
 import { markdownStyle } from "../text/markdownStyle";
 import { type TextStyle, textAttributes } from "../text/textStyle";
-import { blockPreview } from "./blockPreview";
+import { blockPreview, paragraphEnd } from "./blockPreview";
 import { livePreview } from "./livePreview";
 
 const Pictures = lazy(() => import("../record/Pictures").then((m) => ({ default: m.Pictures })));
@@ -277,9 +278,12 @@ const BodyEditor = forwardRef<
       seen.observe(v.contentDOM, { childList: true, subtree: true });
       pictures();
     }
+    const first = p.shared ? undefined : (index: number) => paragraphEnd(v, index);
+    const leave = p.record ? editorReady(v, first) : undefined;
     if (landed?.focused) v.focus();
     live.current.onReady?.();
     return () => {
+      leave?.();
       seen.disconnect();
       view.current = null;
       v.destroy();

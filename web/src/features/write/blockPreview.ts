@@ -3,6 +3,7 @@
 import { type EditorState, type Range, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, keymap, WidgetType } from "@codemirror/view";
 import { type MarkdownBlock, markdownBlocks } from "../record/markdownRenderer";
+import { renderedWords } from "../record/turn";
 
 const focus = StateEffect.define<boolean>();
 
@@ -29,16 +30,7 @@ function margins(tag: string) {
 function atClick(box: HTMLElement, src: string, event: MouseEvent) {
   const at = document.caretPositionFromPoint?.(event.clientX, event.clientY);
   if (!at || !box.contains(at.offsetNode)) return 0;
-  const texts = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
-  let start = 0;
-  while (texts.nextNode()) {
-    const node = texts.currentNode as Text;
-    if (!node.data.trim() || node.parentElement?.closest("[data-drawn]")) continue;
-    const pos = src.indexOf(node.data, start);
-    if (pos < 0) continue;
-    if (node === at.offsetNode) return pos + at.offset;
-    start = pos + node.length;
-  }
+  for (const { node, from } of renderedWords(box, src)) if (node === at.offsetNode) return from + at.offset;
   return 0;
 }
 
@@ -149,6 +141,13 @@ function enterBlock(view: EditorView, down: boolean) {
   const anchor = Math.min(target.to, target.from + cursor.head - line.from);
   view.dispatch({ selection: { anchor }, scrollIntoView: true });
   return true;
+}
+
+/** Ctrl+E начинает с конца первого видимого абзаца, если здесь ещё не писали. */
+export function paragraphEnd(view: EditorView, index: number) {
+  const { blocks } = view.state.field(field);
+  const paragraph = blocks.find((block, i) => i >= index && block.tag === "p") ?? blocks[index];
+  return paragraph ? view.state.doc.line(paragraph.first).to : 0;
 }
 
 export const blockPreview = [

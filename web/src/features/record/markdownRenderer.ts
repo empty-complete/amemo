@@ -445,12 +445,14 @@ export function markdownBlocks(src: string): MarkdownBlock[] {
     while (last > first && !lines[last - 1]?.trim()) last--;
     const part = tokens.slice(start, i + 1);
     const inline = part[1];
+    const words = inline?.children ?? [];
     const plain =
       head.tag === "p" &&
-      inline?.content === lines.slice(first - 1, last).join("\n") &&
-      !!inline.children?.every((t) => t.type === "text" || t.type === "softbreak");
-    const picture =
-      head.tag === "p" && inline?.children?.length === 1 && inline.children[0]?.type === "image";
+      words.every((t) => t.type === "text" || t.type === "softbreak") &&
+      !/\t| {2}/.test(inline?.content ?? "") &&
+      words.map((t) => (t.type === "softbreak" ? "\n" : t.content)).join("") ===
+        lines.slice(first - 1, last).join("\n");
+    const picture = head.tag === "p" && words.length === 1 && words[0]?.type === "image";
     const tag = picture ? "picture" : head.tag || head.type;
     blocks.push({ first, last, tag, plain, draw: drawing(part) });
   }

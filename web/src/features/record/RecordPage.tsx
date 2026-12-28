@@ -99,6 +99,7 @@ import { wikiTarget } from "./ref";
 import { SessionLine } from "./SessionLine";
 import { SidePanel } from "./SidePanel";
 import { TitleProposal } from "./TitleProposal";
+import { preloadEditor, useTurn } from "./turn";
 import { dropSaid, useOverlay, useTyped } from "./typed";
 import { versionsTip } from "./versionsTip";
 import { AttachmentsWidget, LinksWidget, SimilarWidget, SourcesWidget } from "./Widgets";
@@ -319,7 +320,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const [arrival] = useState(() => takeOwn(saved.ref));
   const place = usePagePlace().__TSR_key;
   // the tab was behind another one with its editor open (write/rest.ts)
-  const [editing, setEditing] = useState(() => !!arrival || rested(place));
+  const [editing, changeEditing] = useState(() => !!arrival || rested(place));
   const templates = useQuery({
     ...q.templates("atom", saved.crystal?.id),
     enabled: person,
@@ -328,6 +329,9 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   // as if nothing was saved. The open editor holds its text itself, and is counted from the stored one
   const writing = editing && !!templates.data;
   const waiting = useTyped(saved, writing);
+  const editKey = waiting.key ?? draftKey("edit", saved.ref);
+  const turn = useTurn(`${place}/${editKey}`, editKey, writing, changeEditing, person);
+  const { setEditing } = turn;
   const newer = useOverlay(saved, waiting);
   const over = writing ? null : newer;
   const view = over ?? saved;
@@ -484,10 +488,13 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const cardForm = useRef(false);
   const refusedText = useRef(false);
   refusedText.current = !!rejected && !editing;
-  const onCardForm = useCallback((open: boolean) => {
-    cardForm.current = open;
-    if (!open && refusedText.current) setEditing(true);
-  }, []);
+  const onCardForm = useCallback(
+    (open: boolean) => {
+      cardForm.current = open;
+      if (!open && refusedText.current) setEditing(true);
+    },
+    [setEditing],
+  );
   useEffect(() => {
     if (editing || mode !== "human") cardForm.current = false;
   }, [editing, mode]);
@@ -495,7 +502,6 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const tpl = templates.data?.find((x) => x.code === kindCode);
   // a draft may have another kind than the stored text: its fields are those of its own form
   const formOf = (code: string) => templates.data?.find((x) => x.code === code) ?? tpl;
-  const editKey = waiting.key ?? draftKey("edit", saved.ref);
   /** The draft of this browser. One begun in 0.1.0a19 gets the words that stood outside its text field then; a draft
    * of another revision gets them where it is compared (toProposal). */
   const typedDraft = () => {
@@ -636,7 +642,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     if (opening?.n == null || saved.revision < opening.n) return;
     setOpening(null);
     setEditing(true);
-  }, [opening, saved.revision]);
+  }, [opening, saved.revision, setEditing]);
   const saveWaits = useRef<(() => boolean) | null>(null);
   const toggle = useRef(() => {});
   toggle.current = () => {
@@ -710,19 +716,21 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const waitsHere = useRef(false);
   waitsHere.current = !!waiting.draft && !["written", "shared"].includes(waiting.draft.session?.state ?? "");
   useEffect(() => holdSignIn(() => waitsHere.current), []);
+  const byKey = turn.keyboard;
   useEffect(() => {
     if (!person) return;
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.code === "KeyE") {
         e.preventDefault();
         // an open editor closes also when the record cannot be changed any more
+        if (!shut && !editing) byKey();
         if (!shut || editing) toggle.current();
       }
     };
     // захват: Ctrl+E переключает чтение и правку и тогда, когда фокус в тексте редактора
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [person, shut, editing]);
+  }, [person, shut, editing, byKey]);
   const { copy, message } = useCopy(t("record.copy_failed"));
   // «Поправить оформление»: counted when «⋯» opens, and offered only for a text that has something to tidy. Not
   // while a typed text waits; a text of a cloud crystal is changed in the editor, with its author's signature
@@ -856,6 +864,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   return (
     <div className="recpage">
       <article
+        ref={turn.ref}
         className={view.status === "superseded" ? "note note--superseded" : "note"}
         aria-labelledby="rec-title"
       >
@@ -873,9 +882,14 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                   aria-pressed={together.showing || conflict ? editing : undefined}
                   isDisabled={shut && !editing}
                   isPending={!!opening}
+                  onHoverStart={preloadEditor}
                   onPress={() => toggle.current()}
                 >
-                  {finishing ? <span>{t("edit.done")}</span> : <Icon name="pencil" />}
+                  {finishing ? (
+                    <span className="note__done">{t("edit.done")}</span>
+                  ) : (
+                    <Icon name="pencil" />
+                  )}
                 </Button>
               </Tip>
             )}

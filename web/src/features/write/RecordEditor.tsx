@@ -944,7 +944,9 @@ export function RecordEditor(p: RecordEditorProps) {
                     ref={editor}
                     value={d.body}
                     textStyle={tpl?.style}
-                    record={p.session && p.recordId ? { id: p.recordId, text: wholeText(p.base) } : undefined}
+                    record={
+                      p.session && p.recordId ? { id: p.recordId, text: wholeText(p.base, lang) } : undefined
+                    }
                     onSelection={p.onBodySelection}
                     onReady={ready}
                     onChange={(v) =>

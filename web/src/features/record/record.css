@@ -30,6 +30,29 @@
   max-width: var(--text-width);
   margin-inline: auto;
 }
+/* Пока другая сторона измеряется на своём месте, виден последний неподвижный кадр. */
+.note[data-turn] > :not(.note__bar),
+.note--still > .note__bar {
+  visibility: hidden;
+}
+.recpage > .note--still {
+  position: fixed;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.note--still * {
+  animation: none;
+}
+.note[data-turn] ::details-content,
+.note[data-turn] summary {
+  transition: none;
+}
+.recpage > .note[data-tail]::after {
+  content: "";
+  display: block;
+  height: var(--turn-tail);
+}
 .note__bar {
   display: flex;
   align-items: center;
@@ -146,6 +169,13 @@ h1.title {
 }
 .prop:has(.gist) .k {
   min-height: 32px;
+}
+.recpage h1.title {
+  font-weight: 600;
+  hyphens: none;
+}
+.recpage :is(h1.title, .gist) {
+  text-wrap: wrap;
 }
 .gist {
   padding-block: var(--s-2xs);
@@ -499,6 +529,11 @@ summary.callout__head::after {
   font-size: var(--t-label);
   line-height: 1.25rem;
   overflow-wrap: anywhere;
+}
+/* A picture drawn on the other face already has a measured height, even before its portal opens. */
+.pic[style]:not([data-state]) {
+  display: block;
+  min-height: var(--held-picture);
 }
 /* without words the text gives the address: the row has it already, a picture needs none */
 .pic[data-words=""]:is([data-state="ask"], [data-state="here"]) > .pic__words {

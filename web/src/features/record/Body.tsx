@@ -5,6 +5,7 @@ import { renderedRange } from "../chat/context";
 import { type TextStyle, textAttributes } from "../text/textStyle";
 import { renderMarkdown } from "./markdown";
 import type { PicturePlace } from "./Pictures";
+import { readingReady } from "./turn";
 import { reachWide } from "./wide";
 
 const Pictures = lazy(() => import("./Pictures").then((m) => ({ default: m.Pictures })));
@@ -46,6 +47,7 @@ export function Body({
       ref.current.replaceChildren(frag);
       setSpots((was) => (found.length || was.length ? found : was));
       end = reachWide(ref.current);
+      readingReady(ref.current);
     });
     return () => {
       live = false;
