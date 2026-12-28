@@ -110,6 +110,21 @@ test("successive shortcuts keep both local drafts across remount, independent of
   expect(db.submits).toBe(0);
 });
 
+test("two windows with one draft: once the other types on, what is here is a draft of its own", async () => {
+  await renderWithApp(<TopBar />);
+  const field = await startCapture();
+  fireEvent.change(field, { target: { value: "Трос" } });
+  const [mine] = readQuickDrafts();
+  if (!mine) throw new Error("Missing draft");
+  const key = `amemo.capture:${mine.id}`;
+  window.localStorage.setItem(key, JSON.stringify({ ...mine, text: "Трос и скоба" }));
+  fireEvent(window, new StorageEvent("storage", { key }));
+  expect(field).toHaveValue("Трос");
+  fireEvent.change(field, { target: { value: "Трос и блок" } });
+  const texts = readQuickDrafts().map((d) => d.text);
+  expect(texts.sort()).toEqual(["Трос и блок", "Трос и скоба"]);
+});
+
 test("Ctrl+K over the sheet, as over any other window, opens no search and the thought stays", async () => {
   const asked = renderHook(() => useFindWindow()).result;
   await renderWithApp(<TopBar />);

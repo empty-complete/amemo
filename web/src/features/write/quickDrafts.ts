@@ -78,6 +78,15 @@ export function onDraftsChange(f: () => void) {
   };
 }
 
+/** Another window writes this draft, or has taken it away: a copied tab opens with the same one. */
+export function onTaken(id: string, f: () => void) {
+  const other = (e: StorageEvent) => {
+    if (e.key === PREFIX + id) f();
+  };
+  window.addEventListener("storage", other);
+  return () => window.removeEventListener("storage", other);
+}
+
 export function storeQuickDraft(d: QuickDraft) {
   met.add(d.id);
   let updated = new Date().toISOString();
