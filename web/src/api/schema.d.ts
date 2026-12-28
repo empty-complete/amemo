@@ -28605,7 +28605,7 @@ export interface operations {
             content: {
                 "application/json": {
                     /**
-                     * @description resend — send the refused records refs again (a new unit) and exchange; resend_lost — send again the revisions the server lost (only a person); adopt_ontology — after a stop on ontology_changed take the server's schema, unsent changes keep their own and go to the server's check (only a person)
+                     * @description resend — send the refused records refs again (a new unit) and exchange; resend_lost — send again the revisions the server lost (only a person): a version that waited for a decision waits there again and never becomes the main text by this; one that would not wait stays here (skipped); adopt_ontology — after a stop on ontology_changed take the server's schema, unsent changes keep their own and go to the server's check (only a person)
                      * @enum {string}
                      */
                     action: "now" | "enable" | "disable" | "resend" | "resend_lost" | "adopt_ontology";

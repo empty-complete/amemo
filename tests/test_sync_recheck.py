@@ -807,6 +807,80 @@ def test_a_waiting_version_the_server_lost_does_not_go_before_an_edit(two):
     assert a.conn.execute("SELECT review_state FROM atom_revision WHERE id = %s", (waiting,)).fetchone() == ("pending",)
 
 
+def _lost_waiting(member, record_id, label, *, agent=None, reason="divergence", **details):
+    """Версия, которая ждала решения на сервере до восстановления: она и её вопрос остались только в копии."""
+    from amemo import records, review
+    agent = agent or member.agent
+    with sync.applying(member.conn, member.crystal):
+        made = records.commit(member.conn, [records.Item("atom", doc(label), record_id, review_state="pending",
+                                                         checkpoint=True)], agent=agent)
+        lost = made.revisions[0].revision_id
+        review.insert_item(member.conn, "atom", record_id, lost, reason, changeset_id=made.changeset_id,
+                           details=details, agent=agent, at=records._now())
+        member.conn.execute("INSERT INTO sync_known (ref, remote, kind, confirmed) SELECT %s, id, 'revision', false "
+                            "FROM remote", (lost,))
+    return lost
+
+
+def _texts(conn, record_id):
+    return conn.execute("SELECT payload->'label'->>'ru', review_state FROM atom_revision WHERE atom_id = %s ORDER BY n",
+                        (record_id,)).fetchall()
+
+
+def test_a_waiting_version_sent_again_waits_again_beside_the_text_it_diverged_from(two):
+    """Сервер потерял принятую правку и расхождение с ней: «Отправить снова» не делает расхождение основным текстом."""
+    from amemo.versions import family
+    a, server = two["a"], two["server"]
+    record_id = rid(a.write(doc("Общая")))
+    a.exchange()
+    with sync.applying(a.conn, a.crystal):                 # знак «та же вещь» не мешает отправить правку
+        a.conn.execute("UPDATE atom SET same = %s WHERE id = %s", ([family.mark(uuid.uuid4())], record_id))
+    _lost_revision(a, record_id, "Принятая правка")
+    waiting = _lost_waiting(a, record_id, "Расхождение", base_revision=1, current_revision=2)
+    done = sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport)
+    assert (done["resent"], done["skipped"], done["failed"]) == ([f"atm:{record_id}"], [], [])
+    assert _texts(server, record_id) == [("Общая", "none"), ("Принятая правка", "none"), ("Расхождение", "pending")]
+    assert a.conn.execute("SELECT 1 FROM atom_revision WHERE id = %s", (waiting,)).fetchone() is None
+    assert _texts(a.conn, record_id) == _texts(server, record_id)
+    summary = sync.summary(a.conn, a.crystal)
+    assert summary["parked"] == 0 and summary["lost"] == 0 and summary["diverged"] == 1
+
+
+def test_a_lost_proposal_over_the_main_text_goes_as_a_proposal_and_puts_no_newer_one_away(two):
+    a, server = two["a"], two["server"]
+    record_id = rid(a.write(doc("Общая")))
+    a.exchange()
+    first = server.execute("SELECT id FROM atom_revision WHERE atom_id = %s", (record_id,)).fetchone()[0]
+    base = {"proposal": True, "base_revision": 1, "base_revision_id": str(first)}
+    _lost_waiting(a, record_id, "Моя версия", **base)
+    done = sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport)
+    assert (done["resent"], done["skipped"], done["failed"]) == ([f"atm:{record_id}"], [], [])
+    waits = [("Общая", "none"), ("Моя версия", "pending")]
+    assert _texts(server, record_id) == waits and _texts(a.conn, record_id) == waits
+    assert server.execute("SELECT details->>'proposal', state FROM review_item WHERE record_id = %s",
+                          (record_id,)).fetchall() == [("true", "queued")]
+    # на сервере уже ждёт моя версия: ещё одна сняла бы её — она остаётся здесь
+    older = _lost_waiting(a, record_id, "Прежняя версия", **base)
+    done = sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport)
+    assert (done["resent"], done["skipped"]) == ([], [f"atm:{record_id}"])
+    assert _texts(server, record_id) == waits
+    assert a.conn.execute("SELECT review_state FROM atom_revision WHERE id = %s", (older,)).fetchone() == ("pending",)
+
+
+def test_a_waiting_text_of_a_program_goes_again_only_where_it_waits(two):
+    """Поверх текста человека сервер снова оставит её ждать, поверх текста программы — сделал бы основной."""
+    a, server = two["a"], two["server"]
+    of_person, of_program = rid(a.write(doc("Человек"))), _of_a_program(a, "Программа")
+    a.exchange()
+    for record_id in (of_person, of_program):
+        _lost_waiting(a, record_id, "Правка модели", agent="model:claude", reason="edit")
+    done = sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport)
+    assert (done["resent"], done["skipped"], done["failed"]) == ([f"atm:{of_person}"], [f"atm:{of_program}"], [])
+    assert _texts(server, of_person) == [("Человек", "none"), ("Правка модели", "pending")]
+    assert _texts(server, of_program) == [("Программа", "none")]
+    assert _texts(a.conn, of_program) == [("Программа", "none"), ("Правка модели", "pending")]
+
+
 def test_resend_lost_pulls_first_and_resends_nothing_the_server_has(two):
     a, server = two["a"], two["server"]
     record_id = rid(a.write(doc("Есть на сервере")))

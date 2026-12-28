@@ -3494,7 +3494,7 @@ def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: T
     """Отправить снова ревизии, которые сервер потерял: все такие тексты записи по порядку, каждый — своей ревизией от
     своего автора. Если сервер ушёл вперёд, уходит только последний — правкой от той ревизии, что у сервера есть (она
     станет ревизией сервера или расхождением). Здесь ревизия остаётся как была (её текст не удаляется) и перестаёт
-    числиться потерянной.
+    числиться потерянной. Версия, которую никто не решил, уходит последней и снова ждёт решения (_waiting_again).
 
     Whole lost records leave with their files (store, review life-11): resent lists only records whose unit the
     server accepted; failed — the others, each with the code and the sentence of its refusal (a file that could not
@@ -3542,18 +3542,20 @@ def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: T
                 failed.append({"ref": ref, "code": "not_sent",
                                "message": "a link of this record was not sent yet: it waits for the next exchange"})
     for atom_id, rev_id in lost_revisions(conn, remote):
-        n = conn.execute("SELECT n FROM atom_revision WHERE id = %s", (rev_id,)).fetchone()[0]
-        for earlier in _lost_under(conn, atom_id, n)[:-1]:
-            # each text goes as its own revision; when one cannot, its words leave within the newest one, as before
-            if not _resend(conn, remote, transport, atom_id, earlier, agent=agent, moved=False)[0]:
-                break
-        done, failure = _resend(conn, remote, transport, atom_id, rev_id, agent=agent)
-        if done:
-            sent.append(f"atm:{atom_id}")
-        elif failure is not None:
-            failed.append({"ref": f"atm:{atom_id}", **failure})
-        else:
-            skipped.append(f"atm:{atom_id}")
+        n, state = conn.execute("SELECT n, review_state FROM atom_revision WHERE id = %s", (rev_id,)).fetchone()
+        texts, ref = _lost_under(conn, atom_id, n) or [rev_id], f"atm:{atom_id}"
+        # a version that waits for a decision holds no words of the texts before it: they go first, on their own
+        for part in [texts[:-1], texts[-1:]] if state == "pending" and len(texts) > 1 else [texts]:
+            for earlier in part[:-1]:
+                # each text goes as its own revision; when one cannot, its words leave within the newest one, as before
+                if not _resend(conn, remote, transport, atom_id, earlier, agent=agent, moved=False)[0]:
+                    break
+            done, failure = _resend(conn, remote, transport, atom_id, part[-1], agent=agent)
+            into = sent if done else skipped
+            if failure is not None:
+                failed.append({"ref": ref, **failure})
+            elif ref not in into:
+                into.append(ref)
     pull(conn, name, transport)
     return {"name": name, "resent": sent, "skipped": skipped, "failed": failed}
 
@@ -3564,7 +3566,8 @@ def _resend(conn, remote: Remote, transport, atom_id, rev_id, *, agent: str,
     not leave, or has no confirmed revision to stand on, stays here without a refusal. Under its own id and number
     while the server has not moved on; else as an edit, which people there decide about. moved=False — the text goes
     before another one: only under its own number, and never one that was not the main text (waiting or declined) or
-    would not become it there (_waits_there): the text after it would then stand beside the main one."""
+    would not become it there (_waits_there): the text after it would then stand beside the main one. A version that
+    waits for a decision goes only where it waits again, never as the main text."""
     from . import outgoing
     payload, n, author, state = conn.execute(
         "SELECT r.payload, r.n, c.agent, r.review_state FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
@@ -3584,6 +3587,17 @@ def _resend(conn, remote: Remote, transport, atom_id, rev_id, *, agent: str,
         return False, None
     if not moved and author.startswith("model:") and _waits_there(conn, atom_id, base, payload):
         return False, None
+    parent = None
+    if state == "pending":
+        began = _began_from(conn, rev_id)
+        if began is None:
+            return False, None
+        # from the text it began from, not from the newest one: over an older text the server keeps it as a divergence
+        parent, base, main = began
+        if not main or (author.startswith("model:") and _waits_there(conn, atom_id, base, payload)):
+            parent = None
+        elif author.startswith("model:"):
+            return False, None                 # the server would make it the main text, and only a person proposes
     # ревизия уходит от своего автора: текст модели — моделью (X-Amemo-Agent), а не от человека у CLI; текст
     # человека — без заголовка (человек на сервере — владелец токена)
     sender = author if isinstance(author, str) and author.startswith("model:") else agent
@@ -3596,10 +3610,14 @@ def _resend(conn, remote: Remote, transport, atom_id, rev_id, *, agent: str,
     built, _, problem = _unit_body(conn, remote, probe)
     if problem is not None:
         return False, None
-    record_out = {**built["records"][0], "base": base}
+    # same goes only with a new record
+    record_out = {k: v for k, v in built["records"][0].items() if k != "same"} | {"base": base}
     # the fields a card never sends: the server takes them from its revision `base` (sync_docs._with_home); those
     # the lost text did not have are named, so it comes back as it was
     names = home_there(conn, remote, atom_id, base) if cards.is_card(payload.get("kind"), payload) else []
+    if parent is not None:
+        return (False, None) if names else _waiting_again(conn, remote, transport, atom_id, rev_id, parent, base,
+                                                          record_out, agent=agent)
     gone = cards.home_gone(names, payload)
     try:
         require_card_home(conn, remote, [name for name in names if name not in gone], agent=agent)
@@ -3611,7 +3629,9 @@ def _resend(conn, remote: Remote, transport, atom_id, rev_id, *, agent: str,
     if filled:
         record_out["home_removed"] = gone
         _expect_filled(conn, remote, probe["wire_hashes"], rev_id, atom_id, base, record_out)
-    if server_max == base == n - 1:            # the server takes only its next number (records._write_revision)
+    # the server takes only its next number (records._write_revision). A waiting version goes under a new id: its old
+    # question here would stand in the way of the one the server asks now (review_item_open)
+    if state != "pending" and server_max == base == n - 1:
         there = _state(conn, remote, transport)
         signed = _sign_lost(conn, remote, there, rev_id, atom_id, base, record_out)
         if signed is not None:
@@ -3635,6 +3655,65 @@ def _resend(conn, remote: Remote, transport, atom_id, rev_id, *, agent: str,
     # сервер ушёл вперёд: текст стал его ревизией или расхождением, которое решает человек. Как только сервер
     # прислал ревизию с тем же телом, местная ревизия с занятым номером не нужна — её снимают, и отложенная
     # ревизия сервера с этим номером применяется: столкновение заканчивается, текст — на сервере
+    pull(conn, remote.name, transport)
+    _drop_if_held(conn, remote, atom_id, rev_id)
+    return True, None
+
+
+def _began_from(conn: psycopg.Connection, rev_id) -> tuple[uuid.UUID, int, bool] | None:
+    """The revision a waiting version was made from, when the server has it: (its id here, its number there, whether
+    it is the main text there). A divergence names it; an edit of a program stands on the main text before it."""
+    row = conn.execute(
+        "SELECT b.id, coalesce(b.origin_n, b.n), b.id = (SELECT m.id FROM atom_revision m JOIN sync_known k "
+        "ON k.ref = m.id AND k.confirmed WHERE m.atom_id = b.atom_id AND m.review_state NOT IN ('pending', 'declined') "
+        "ORDER BY coalesce(m.origin_n, m.n) DESC LIMIT 1), "
+        "EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = b.id AND k.confirmed) "
+        "FROM atom_revision r JOIN atom_revision b ON b.atom_id = r.atom_id LEFT JOIN LATERAL ("
+        "SELECT i.details FROM review_item i WHERE i.atom_revision_id = r.id AND i.reason = 'divergence' "
+        "ORDER BY i.created_at DESC, i.id DESC LIMIT 1) q ON true WHERE r.id = %s AND CASE "
+        "WHEN q.details ? 'base_revision_id' THEN q.details->>'base_revision_id' IN (b.id::text, b.origin::text) "
+        "WHEN q.details ? 'base_revision' THEN q.details->>'base_revision' = b.n::text "
+        "ELSE b.n < r.n AND b.review_state NOT IN ('pending', 'declined') END ORDER BY b.n DESC LIMIT 1",
+        (rev_id,)).fetchone()
+    return (row[0], row[1], bool(row[2])) if row is not None and row[3] else None
+
+
+def _waiting_again(conn: psycopg.Connection, remote: Remote, transport, atom_id, rev_id, parent, base: int,
+                   record_out: dict, *, agent: str) -> tuple[bool, dict | None]:
+    """Send a waiting version of a person that began from parent, the main text of the server (its number base): as a
+    proposal, which a member decides about — an edit would replace the main text without a word. An open proposal of
+    this person there would be put away for it: then it stays here."""
+    from .sync_ids import Ids
+    from .versions import store
+    there = _state(conn, remote, transport)
+    if "propose" not in (there.get("features") or []) or conn.execute(
+            "SELECT 1 FROM review_item i JOIN sync_known k ON k.ref = i.atom_revision_id AND k.confirmed "
+            "JOIN atom_revision r ON r.id = i.atom_revision_id JOIN changeset c ON c.id = r.changeset_id "
+            "WHERE i.record_id = %s AND i.reason = 'divergence' AND i.state IN ('queued', 'claimed') "
+            "AND i.details->>'proposal' = 'true' AND c.agent = %s", (atom_id, agent)).fetchone():
+        return False, None
+    ids, again = Ids(conn, remote.id, remote.crystal), uuid7()
+    signed = _sign_lost(conn, remote, there, rev_id, atom_id, base, record_out)
+    unit = {"id": str(uuid7()), "reason": f"sent again after the server lost revision {rev_id}", "links": [],
+            "records": [{"id": record_out["id"], "revision": str(again), "n": record_out["n"],
+                         "payload": record_out["payload"], "propose": True, "parent": str(ids.revision_wire(parent)),
+                         **({"signature": signed} if signed is not None else {})}]}
+    answer = _call(transport, "POST", "/api/v1/sync/push",
+                   json_body=push_body(conn, remote, [unit], there)).json()
+    got = next((u for u in answer.get("units") or [] if u.get("id") == unit["id"]), {})
+    if got.get("state") != "accepted":
+        issue = ((got.get("report") or {}).get("issues") or [{}])[0]
+        return False, {"code": issue.get("code") or "not_sent",
+                       "message": issue.get("message") or "the server did not take the version"}
+    # my last answer about a pair of versions, «send», names the proposal that waits now: its outcome moves my base
+    # (versions.store.settle_sent)
+    pairs = [r[0] for r in conn.execute("SELECT DISTINCT pair FROM version_answer WHERE proposal = %s",
+                                        (ids.revision_wire(rev_id),)).fetchall()]
+    for pair_id, said in store.answers(conn, pairs).items():
+        last, pair = next((x for x in reversed(said) if x.undone_at is None), None), store.pair_by_id(conn, pair_id)
+        if last is not None and last.proposal == ids.revision_wire(rev_id) and pair is not None:
+            store.answer(conn, pair, "send", agent=agent, mine_before=last.mine_before, mine_after=last.mine_after,
+                         proposal=again)
     pull(conn, remote.name, transport)
     _drop_if_held(conn, remote, atom_id, rev_id)
     return True, None
