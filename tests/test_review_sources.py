@@ -84,6 +84,15 @@ def test_changed_quotes_leave_out_a_quote_that_still_stands(kb, store, docs, mon
     assert [(q["quote"], q["version"]) for q in changes] == [("КБ-14", 2)]
 
 
+def test_a_short_number_needs_the_same_words_on_the_same_page():
+    from amemo import api, sources
+
+    before = sources.DocText.of(["Прогиб — 1/200 пролёта."])
+    line = "Прогиб — 1/250 пролёта."
+    assert api._changed_number(before, sources.DocText.of([line]), 1, "1/200") == "1/250"
+    assert api._changed_number(before, sources.DocText.of([line + "\n" + line]), 1, "1/200") is None
+
+
 def test_pending_edit_on_old_version_is_queued_too(kb, store, docs):
     write(docs, V1)
     first = send(kb, store, docs, note_atom()).records[0]

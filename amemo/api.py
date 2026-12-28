@@ -3482,9 +3482,11 @@ def _changed_quotes(conn, changed, cited):
     out = []
     for obj in changed:
         oid = obj["object"]
-        n = conn.execute("SELECT max(n) FROM object_version WHERE object_id = %s", (oid,)).fetchone()[0]
-        if not n:
+        latest = conn.execute("SELECT n, digest FROM object_version WHERE object_id = %s ORDER BY n DESC LIMIT 1",
+                              (oid,)).fetchone()
+        if not latest:
             continue
+        n, digest = latest
         doc = review._version_text(conn, oid, n)
         for source in cited:
             if source["object"].removeprefix("obj:") != oid or source["object_version"] >= n:
@@ -3495,10 +3497,31 @@ def _changed_quotes(conn, changed, cited):
             match = sources.find_quote(doc, quote, source.get("page")) if doc else None
             if match and match.verdict in ("ok", "moved"):
                 continue
-            out.append({"object": oid, "version": n, "quote": quote,
+            anchor = (match.anchor or None) if match else None
+            if not anchor and doc and source.get("page") and re.fullmatch(r"\d+(?:[.,/]\d+)?", quote):
+                old = review._version_text(conn, oid, source["object_version"])
+                if old:
+                    anchor = _changed_number(old, doc, source["page"], quote)
+            out.append({"object": oid, "version": n, "digest": digest, "quote": quote,
                         "page": (match.page if match else None) or source.get("page"),
-                        "anchor": (match.anchor or None) if match else None})
+                        "anchor": anchor})
     return out
+
+
+def _changed_number(old, new, page: int, quote: str) -> str | None:
+    """Короткое число: только единственная строка с теми же словами до и после него."""
+    if not 1 <= page <= min(len(old.pages), len(new.pages)):
+        return None
+    text = old.pages[page - 1]
+    if text.count(quote) != 1:
+        return None
+    line = next(line for line in text.splitlines() if quote in line)
+    left, right = line.split(quote)
+    if not (left + right).strip():
+        return None
+    pattern = re.compile(re.escape(left) + r"(\d+(?:[.,/]\d+)?)" + re.escape(right))
+    hits = [hit.group(1) for line in new.pages[page - 1].splitlines() if (hit := pattern.fullmatch(line))]
+    return hits[0] if len(hits) == 1 else None
 
 
 def _duplicate_pair(conn: psycopg.Connection, row: dict) -> dict | None:
