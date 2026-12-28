@@ -98,11 +98,11 @@
   white-space: nowrap;
   cursor: pointer;
 }
-.setview__sec > span {
+.setview__sec > span:not(.cr) {
   flex: 1;
   min-width: 0;
 }
-.setview__sec > svg {
+.setview__sec > :is(svg, .cr) {
   color: var(--muted);
 }
 .setview__sec > .setview__chev {
@@ -117,7 +117,7 @@
   }
 }
 .setview__sec[aria-current="page"],
-.setview__sec[aria-current="page"] > svg {
+.setview__sec[aria-current="page"] > :is(svg, .cr) {
   color: var(--foreground);
 }
 /* the mark of the open place slides to the new one (SelectionPill sets its place and size) */
@@ -159,6 +159,10 @@
 /* the heading takes the focus of a new place, it is not a control */
 :is(.setview__bar, .setpage__head) > h2:focus {
   outline: none;
+}
+/* the figure of Catalyst is as wide as his line is high */
+:is(.setview__bar, .setpage__head) > h2 > .cr {
+  margin: -0.25rem 0.5rem -0.25rem -0.25rem;
 }
 /* the way back to the page above, on a phone also to the list of places */
 .setpage__back {

@@ -7,6 +7,7 @@ import { server } from "../../mocks/node";
 import { connectTeam, TEAM } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
 import { selectTrigger } from "../../test/select";
+import { crystalSignals } from "../../ui/crystal/signals";
 import { keyChords } from "./pages/GeneralPage";
 import { SettingsView } from "./SettingsView";
 import SettingsWindow from "./SettingsWindow";
@@ -14,7 +15,10 @@ import { kindPlace, settingsWindow, teamOf } from "./store";
 
 afterEach(() => {
   vi.restoreAllMocks();
-  act(() => settingsWindow.close());
+  act(() => {
+    settingsWindow.close();
+    crystalSignals.reset();
+  });
 });
 
 const menu = () => within(screen.getByRole("navigation", { name: "Разделы настроек" }));
@@ -45,6 +49,19 @@ test("the menu: seven places in their order, the open one is marked", async () =
   expect(screen.getByRole("region", { name: "Общие" })).toBeInTheDocument();
   expect(menu().getByRole("button", { name: "Общие" })).toHaveAttribute("aria-current", "page");
   expect(menu().getByRole("button", { name: "Профиль" })).not.toHaveAttribute("aria-current");
+});
+
+test("«Каталист» is his figure: with its circle in the menu, alive before his name", async () => {
+  await renderWithApp(<SettingsView initial="keeper" />);
+  const place = await menu().findByRole("button", { name: "Каталист" });
+  const sign = place.querySelector(".cr");
+  expect(sign).toHaveAttribute("data-motion", "off");
+  expect(sign).not.toHaveAttribute("data-dot");
+  const title = await screen.findByRole("heading", { name: "Каталист", level: 2 });
+  expect(title.querySelector(".cr")).toHaveAttribute("data-motion", "all");
+  act(() => crystalSignals.set({ dot: "new" }));
+  expect(menu().getByRole("button", { name: "Каталист, есть сообщение" })).toBe(place);
+  expect(sign).toHaveAttribute("data-dot", "new");
 });
 
 test("«Профиль» is the person: the name and who is signed in; no language and no version", async () => {

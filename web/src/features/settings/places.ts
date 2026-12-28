@@ -45,7 +45,8 @@ export interface Page {
 
 export interface Place {
   id: SectionId;
-  icon: IconName;
+  /** catalyst — his own outline */
+  icon: IconName | "catalyst";
   title: string;
   needs?: readonly Need[];
   aliases?: readonly string[];
@@ -89,7 +90,7 @@ export const PLACES: readonly Place[] = [
   },
   {
     id: "keeper",
-    icon: "chat",
+    icon: "catalyst",
     title: "keeper.title",
     needs: ["catalyst"],
     aliases: ["agents", "linking"],

@@ -11,7 +11,6 @@ import { widthNow } from "../../app/shell/width";
 import { reopenTab } from "../../app/tabs/deeds";
 import { tabs } from "../../app/tabs/store";
 import { isDark, toggleTheme } from "../../app/theme";
-import type { IconName } from "../../ui/icons";
 import { MOD } from "../../ui/platform";
 import { personPage } from "../people/store";
 import { useNeeds } from "../settings/needs";
@@ -141,7 +140,7 @@ export function useActions(ask: (() => void) | null): Action[] {
       { run: () => ask?.() },
     );
     const settings = t("settings.title");
-    const place = (spot: Spot, icon: IconName, title: string, needs?: readonly Need[]): Action[] => {
+    const place = (spot: Spot, icon: Command["icon"], title: string, needs?: readonly Need[]): Action[] => {
       const at = addressOf(spot);
       // «Люди» and «Виды записей» stand above by themselves
       if (!allows(met, needs) || at === "profile/people" || at === "atoms/kinds") return [];

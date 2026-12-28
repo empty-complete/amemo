@@ -4,6 +4,8 @@ import { Button } from "@heroui/react";
 import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SelectionPill } from "../../ui/amorph/SelectionPill";
+import { CatalystCrystal } from "../../ui/crystal/CatalystCrystal";
+import { useCrystalDot } from "../../ui/crystal/signals";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
@@ -60,6 +62,7 @@ export function SettingsView({
   const { t } = useTranslation();
   const { met, known } = useNeeds();
   const { lost, again } = useLost();
+  const dot = useCrystalDot();
   const turn = useTurn(initial);
   const phone = usePhone();
   const [at, setAt] = useState<At>(() => ({ spot: resolve(initial) }));
@@ -151,6 +154,8 @@ export function SettingsView({
   const heading = (
     // the page of a kind draws its name itself, as a title one writes in
     <h2 id={title} tabIndex={-1} className={kind && !finding ? "sr-only" : undefined}>
+      {/* he stands before his name, alive */}
+      {!finding && !page && place.icon === "catalyst" && <CatalystCrystal size={32} decorative />}
       {words ?? <KindName code={kind ?? ""} />}
     </h2>
   );
@@ -219,9 +224,14 @@ export function SettingsView({
                   data-sec={x.id}
                   data-pill-key={x.id}
                   aria-current={!finding && x.id === spot.section ? "page" : undefined}
+                  aria-label={x.icon === "catalyst" && dot ? t("settings.says") : undefined}
                   onClick={() => go({ section: x.id }, onPhone() ? "h2" : undefined)}
                 >
-                  <Icon name={x.icon} />
+                  {x.icon === "catalyst" ? (
+                    <CatalystCrystal state="idle" size={16} still decorative dot={dot} />
+                  ) : (
+                    <Icon name={x.icon} />
+                  )}
                   <span>{t(x.title)}</span>
                   <Icon name="chev" className="setview__chev" />
                 </button>
