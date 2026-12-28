@@ -1135,15 +1135,62 @@ test("the two texts of a deviation keep their names in writing", async () => {
   expect(loadDraft("deviation-words")?.decided).toBeUndefined();
 });
 
-test("the decision moves into the live text as soon as the kind changes", async () => {
-  const base = { kind: "deviation", body: { ru: "до общего" }, description: { ru: "Заменили" } };
+// typed: in the other language, before the shared text opened
+test.each([
+  ["", "общий #отвес\n\nЗаменили\n\nReplaced", ""],
+  ["Leaks", "общий #отвес\n\nЗаменили", "Leaks\n\nReplaced"],
+])("the decision moves into the live text as soon as the kind changes (%j)", async (typed, live, beside) => {
+  const words = { ru: "Заменили", en: "Replaced" };
+  const base = { kind: "deviation", body: { ru: "до общего" }, description: words };
   const initial = fromPayload(base, undefined, "atom");
-  const fields = { kind: base.kind, description: base.description };
+  const fields = { kind: base.kind, description: words };
   const { shared } = await besideBoris({}, { initial, base }, fields);
+  if (typed) shared.beside = { slot: "en", text: typed };
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: /^Вид:/ }));
   await user.click(await screen.findByRole("button", { name: "Заметка" }));
-  expect(shared.text.toString()).toBe("общий #отвес\n\nЗаменили");
+  expect(shared.text.toString()).toBe(live);
+  expect(shared.beside?.text ?? "").toBe(beside);
+  shared.leave();
+});
+
+// aside: the own «Решили» that gave way before, and waits in «Не вошло»
+test.each([
+  [undefined, "Новое"],
+  [{ ru: "Своё" }, "Своё"],
+])("«Решили» another types after the kind changed here is read under the text (%j)", async (aside, said) => {
+  const words = { ru: "Закрыли" };
+  const base = { kind: "deviation", body: { ru: "до общего" }, description: words };
+  const initial = fromPayload(base, undefined, "atom");
+  const onAlone = vi.fn();
+  const inRoom = { kind: base.kind, description: words };
+  const { shared, room } = await besideBoris({}, { initial, base, onAlone }, inRoom);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: /^Вид:/ }));
+  await user.click(await screen.findByRole("button", { name: "Заметка" }));
+  expect(screen.queryByRole("region", { name: "Описание" })).toBeNull();
+  room("room.set", { key: "description", value: { ru: "Новое" }, version: 2, from: 2 });
+  const part = await screen.findByRole("region", { name: "Описание" });
+  expect(await within(part).findByText("Новое")).toBeInTheDocument();
+  if (aside) shared.aside.description = aside;
+  act(() => shared.end("closed"));
+  await waitFor(() => expect(onAlone).toHaveBeenCalledTimes(1));
+  // the words wait there for their place in the text (upgraded)
+  const left = { kind: "note", body: "общий #отвес\n\nЗакрыли", decided: said };
+  expect(loadDraft("beside-boris")).toMatchObject(left);
+  shared.leave();
+});
+
+test("the texts of a joining are left with what another changed in them", async () => {
+  const joined = { said: [], was: [], texts: { ru: "до общего", en: "Leak" } };
+  const initial = { ...emptyDraft(), label: "Мачта", body: "до общего", joined };
+  const onAlone = vi.fn();
+  const en = "Leak at the seam";
+  const { shared, title } = await besideBoris({}, { initial, onAlone }, { body: { en } });
+  await userEvent.setup().type(title, " М-2");
+  act(() => shared.end("closed"));
+  await waitFor(() => expect(onAlone).toHaveBeenCalledTimes(1));
+  expect(loadDraft("beside-boris")?.joined?.texts).toEqual({ ru: "общий #отвес", en });
   shared.leave();
 });
 

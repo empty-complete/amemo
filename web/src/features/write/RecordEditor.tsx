@@ -16,11 +16,11 @@ import { Keyboard, Menu, MenuItem, Popover, Separator, SubmenuTrigger } from "re
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
-import { type Lang, pickText } from "../../ui/lang";
+import { type Lang, type LangString, pickText } from "../../ui/lang";
 import { useHeld } from "../../ui/motion/useHeld";
 import { MOD } from "../../ui/platform";
 import { RegionState } from "../../ui/RegionState";
-import { ownDescription, wholePieces, wholeText } from "../../ui/textOf";
+import { ownDescription, wholePieces, wholeText, withDecision } from "../../ui/textOf";
 import type { Arrival } from "../record/arrival";
 import { afterTurn, sourceOpened } from "../record/turn";
 import { crossRef, PublishOffer } from "../team/PublishOffer";
@@ -56,12 +56,14 @@ import { withPasted } from "./pasted";
 import {
   type Draft,
   type DraftSource,
+  decisionLeft,
   type FieldIssues,
   fieldsOf,
   type Template,
   typedBeside,
   wikiKey,
   withKind,
+  withWords,
 } from "./proposal";
 import { type Parts, RecordForm } from "./RecordForm";
 import { SameNameHint } from "./SameNameHint";
@@ -91,7 +93,7 @@ import "./write.css";
 import { useCrystal } from "../crystals/choice";
 import { useKindVocab } from "../crystals/kindVocab";
 import type { Ended, SharedText } from "../live/collab";
-import { partAside, slotText } from "../live/fields";
+import { same, slotText } from "../live/fields";
 import { HeldBy } from "../live/HeldBy";
 import { Left } from "../live/Left";
 import type { Together } from "../live/Together";
@@ -388,7 +390,7 @@ export function RecordEditor(p: RecordEditorProps) {
   const formOf = (kind: string) => templates.data?.find((x) => x.code === kind);
   const tpl = formOf(d.kind);
   // A missing field can also mean the editor is still loading. Only this form knows the difference.
-  const joined = ownDescription(p.base) && !ownDescription(d);
+  const joined = !!d.joined || (ownDescription(p.base) && !ownDescription(d));
   const noBody = tpl?.body === "none" && !joined;
   const onEditor = p.voice?.onEditor;
   useEffect(() => {
@@ -404,10 +406,6 @@ export function RecordEditor(p: RecordEditorProps) {
   // A room of 0.1.0a19 may keep a part of the text beside it.
   const held: Record<string, unknown> = sharedText?.fields ?? p.base ?? {};
   const decided = !!p.recordId && ownDescription(d);
-  const apart = !!sharedText && partAside(held);
-  const inSlot = sharedText?.slot ?? d.slots?.body ?? lang;
-  const words = apart ? wholePieces({ ...held, body: d.body }, inSlot) : [];
-  const aside = words.find((x) => x.field === "description")?.text;
   // the ordinary text of before, while a shared one is on the screen. A shared text that leaves an editor that stays
   // open gives it back: left here, the shared one would go into the room a second time (read-15 live-editor-1)
   const [before, setBefore] = useState<string | null>(null);
@@ -471,6 +469,11 @@ export function RecordEditor(p: RecordEditorProps) {
     for (const key of chosen) plain.current = withField(plain.current, key, sharedText.fields, tpl);
     settleDraft(sharedText, dirty.current || sharedText.wrote || goesAlone(latest.current));
   });
+  // the words of the room that are not in the live text: of a room of 0.1.0a19, or typed into «Решили» by another after
+  // the kind was changed here
+  const theirs = sharedText && !ownDescription(d) ? fields.left(d) : undefined;
+  const words = theirs ? wholePieces({ body: d.body, description: theirs }, sharedText?.slot) : [];
+  const aside = words.find((x) => x.field === "description")?.text;
   /** A field waits while another person is in it, and without a connection. */
   const fieldWaits = (key: string) => fields.shut || !!fields.holder(key);
   // the editor stays open over many saves of a shared text: a #tag of the text that once stood in the field is
@@ -683,7 +686,7 @@ export function RecordEditor(p: RecordEditorProps) {
       return latest.current;
     }
     try {
-      const next = withSource(d, text);
+      const next = withSource(d, text, p.base);
       inSource.current = { text, made: text };
       change(next);
       setSource(false);
@@ -849,6 +852,15 @@ export function RecordEditor(p: RecordEditorProps) {
     let left = slotted(text.text.toString(), slot);
     const base = cardBegan(left, p.session.start, text.fields) ?? text.base;
     for (const key of Object.keys(text.aside)) left = withField(left, key, text.aside, tpl);
+    // «Решили» has no place in this kind: the own words of «Не вошло», or those another typed since, go into the text
+    const own = decisionLeft(text.aside.description, left.joined);
+    if (!ownDescription(left)) left = withWords(left, { ...fields.left(left), ...own }, slot);
+    if (left.joined?.texts) {
+      // the texts of a joining are in the room since, with what the others changed in them
+      const { body } = fields.own(latest.current);
+      const texts = (same(body, text.start.body) ? text.fields.body : body) as LangString | undefined;
+      left = { ...left, joined: { ...left.joined, texts: { ...texts, [slot]: left.body } } };
+    }
     const over = base?.n ? { id: base.id, n: base.n } : null;
     if (over) left = { ...left, revision: over.n };
     const room = { id: o.room, ...(others ? { others } : {}) };
@@ -966,7 +978,7 @@ export function RecordEditor(p: RecordEditorProps) {
     const { text: typedSource, made } = inSource.current;
     if (source && typedSource !== made) {
       try {
-        text = withSource(text, typedSource);
+        text = withSource(text, typedSource, p.base);
       } catch {
         keep(text, { state: "refused", why: t("session.why.unread"), source: typedSource });
         return close(!fresh);
@@ -1120,12 +1132,28 @@ export function RecordEditor(p: RecordEditorProps) {
         const has = (at: string) =>
           at.startsWith("links.") || fieldsOf(nt).some((f) => at === `values.${f.key}`);
         const asked = (d.asked ?? []).filter((a) => has(a.at));
-        const next = withAsked({ ...withKind(d, nt.code), values: keep }, asked);
+        // what was typed in the other language before the shared text opened takes its part of «Решили» too
+        const beside = sharedText?.beside;
+        const texts = {
+          ...(held.body as LangString | undefined),
+          ...(beside && { [beside.slot]: beside.text }),
+        };
+        // the words the form was counted from: what the room got since is of another, and stays there
+        const over = sharedText
+          ? { ...held, body: texts, description: fields.left(d, sharedText.start) }
+          : held;
+        const live = sharedText?.slot as Lang | undefined;
+        const kind = withKind(d, nt.code, over, live);
+        const next = withAsked({ ...kind, values: keep }, asked);
         // A shared editor follows the room, never the value prop.
         if (sharedText && next.body !== d.body) {
           const why = sharedText.carry(d.body, next.body);
           if (why) return remark(t(`live.why.${why}`));
         }
+        const said = next.joined !== d.joined && next.joined?.said.at(-1);
+        if (beside && live && said)
+          beside.text =
+            withDecision({ ...texts, [live]: d.body }, said, live)[beside.slot as Lang] ?? beside.text;
         if (p.recordId) return change(next);
         change(started(next, nt));
         if (source && !inSourceTyped()) makeSource();

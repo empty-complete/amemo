@@ -11,7 +11,7 @@ import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { api } from "../../api/client";
 import { ApiError } from "../../api/errors";
-import { oneText, ownDescription } from "../../ui/textOf";
+import { oneText, ownDescription, wholeText } from "../../ui/textOf";
 import type { Landing, SharedText } from "./collab";
 import { userOf } from "./cursors";
 import { anyText, asRoom, partAside, slotText } from "./fields";
@@ -46,7 +46,8 @@ export interface TogetherInput {
   /** The body the editor opened with, when that is the text of the copy left here: back in its room, only what is
    * typed over it since goes in. */
   began?: string;
-  /** The ordinary draft as it is now: the payload of base with the typed text, the whole of it (ui/textOf). */
+  /** The ordinary draft as it is now: the payload of base with the typed text, the whole of it (ui/textOf), of the
+   * kind chosen there; the texts in the other languages have what a change of the kind put into them. */
   draft: () => Record<string, unknown>;
   /** The editor is open, and this person may write. */
   enabled: boolean;
@@ -131,6 +132,16 @@ export function failure(a: { status: number; code?: string } | null): string {
 /** The others who edit the record: only they can be asked, not my own other computer. */
 const editors = (people: LivePerson[] | undefined, you: string | undefined) =>
   (people ?? []).filter((p) => p.uid !== you);
+
+/** Whether the text of the room, in another language than this screen, still waits for what the ordinary draft put into
+ * it: only a change of the kind writes there, with the words of «Решили». Where another changed those in the room, or
+ * the text has them already, nothing is put in. */
+function movedThere(inst: SharedText, stored: Record<string, unknown> | undefined): boolean {
+  const said = slotText(stored, inst.slot, "description");
+  if (said !== slotText(inst.fields, inst.slot, "description")) return false;
+  const live = inst.text.toString();
+  return said ? wholeText({ body: live, description: said }) !== live : !inst.o.kept;
+}
 
 /** The copy of a shared text for this computer, with the letters another tab of this browser kept. */
 const copyOf = (inst: SharedText) => (other: Kept | null) => {
@@ -229,25 +240,30 @@ export function useTogether(i: TogetherInput): Together {
     if (current.current !== inst || shown.current === inst || inst.state !== "open") return;
     if (!now.enabled || now.fresh === false) return;
     // the text field of the editor holds all the words of the record, those of description too
-    const base = now.base?.payload && oneText(now.base.payload);
+    const stored = now.base?.payload;
+    const base = stored && oneText(stored);
     const opened = slotText(base, now.slot);
-    const text = slotText(now.draft(), now.slot);
+    const draft = now.draft();
+    const text = slotText(draft, now.slot);
     // no editor on the screen yet: the ordinary draft is all there is
     const here = typed.current ? typed.current() : { text, anchor: 0, head: 0, focused: false };
     if (!here) return; // «Исходник» is open: once it closes
-    // the room keeps the words of description beside its text: a change of them here has no place in it
+    // the room keeps the words of description beside its text: a change of them here has no place in it, and a kind
+    // with a field of that name would take them for its own
     const from = (inst.o.kept && !went.current && now.began) || opened;
-    if (partAside(inst.fields) && here.text !== from) return giveUp("failed");
+    const takes = !!stored && partAside(stored) && ownDescription(draft);
+    if (partAside(inst.fields) && (here.text !== from || takes)) return giveUp("failed");
     shown.current = inst;
     went.current = true;
     // a room in another language of the body: this text is another field, and goes with the other ones at the save.
     // A record without a text has one only, in the language the room gave it
     const one = inst.slot === now.slot || !anyText(base);
     const own = one ? opened : here.text;
-    if (one) {
-      const why = inst.carry(from, here.text);
-      if (why) return giveUp(why);
-    }
+    const other = !one && movedThere(inst, stored);
+    const why = one
+      ? inst.carry(from, here.text)
+      : other && inst.carry(slotText(base, inst.slot), slotText(draft, inst.slot));
+    if (why) return giveUp(why);
     if (!one && here.text !== from) inst.beside = { slot: now.slot, text: here.text };
     inst.land(here.text, here);
     // first the copy with these letters, then the ordinary draft without them
@@ -612,14 +628,13 @@ export function useTogether(i: TogetherInput): Together {
     const stored = input.current.base?.payload;
     const own = { ...payload };
     if (!stored) return own;
-    // On leaving a deviation the form moved the other language's decision into its text too.
-    const joined = ownDescription(stored) && !ownDescription(payload);
-    const fields = joined ? payload : asRoom(stored, inst.fields);
+    // With a change of the kind, there and back too, the form moved «Решили» into the text of the other language.
+    const fields = ownDescription(stored) ? payload : asRoom(stored, inst.fields);
     const body = { ...((fields.body as Record<string, unknown> | undefined) ?? {}) };
     // its language is the one it was opened in, whatever the screen speaks now
     const was = onScreen?.text === inst ? onScreen : null;
     const opened = was && slotText(oneText(stored), was.slot);
-    if (was && inst.slot !== was.slot && was.body !== opened) body[was.slot] = was.body;
+    if (was && inst.slot !== was.slot && was.body !== opened) body[was.slot] = inst.beside?.text ?? was.body;
     if (Object.keys(body).length) own.body = body;
     else delete own.body;
     return own;

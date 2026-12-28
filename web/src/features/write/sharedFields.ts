@@ -5,15 +5,20 @@
 // вошло» (collab.ts).
 import { type RefObject, useCallback, useEffect, useRef } from "react";
 import { isDay } from "../../ui/day";
-import { oneText, ownDescription } from "../../ui/textOf";
+import type { Lang, LangString } from "../../ui/lang";
+import { ownDescription } from "../../ui/textOf";
 import type { RoomPerson, SharedText } from "../live/collab";
 import { fieldPlan, inRoom, same, withoutSlot } from "../live/fields";
 import {
   type Draft,
+  decisionLeft,
+  draftTexts,
   type FormField,
   fieldsOf,
   fromPayload,
   isEmpty,
+  type Joined,
+  putDecided,
   storedValues,
   type Template,
   toProposal,
@@ -32,16 +37,17 @@ export function storedKeys(f: FormField): string[] {
   return f.type === "period" ? ["valid_from", "valid_to"] : [f.path];
 }
 
-/** What this person changed in the form, over the fields it was filled from (start). A field the form only spells
- * another way is not a change. gone: emptied fields whose value start has no longer (toProposal). A typed bibliography
+/** What this person changed in the form, over the fields it was filled from (from). A field the form only spells
+ * another way is not a change. gone: emptied fields whose value from has no longer (toProposal). A typed bibliography
  * is none of them: it goes by itself after the text (afterShared.ts). */
 export function ownFields(
   d: Draft,
   t: Template | undefined,
-  start: Payload,
+  from: Payload,
   gone?: ReadonlySet<string>,
   slot?: string,
 ): Payload {
+  const start = d.joined && slot ? decisionMoved(d, from, slot) : from;
   const made = (x: Draft) => toProposal(x, t, { recordId: "form", base: start, gone }).proposal.payload;
   const [typed, untouched] = [
     made({ ...d, card: undefined }),
@@ -49,15 +55,27 @@ export function ownFields(
   ];
   const out = { ...start };
   for (const key of new Set([...Object.keys(typed), ...Object.keys(untouched)])) {
-    if (key === "body" || same(typed[key], untouched[key])) continue;
+    // «Решили» goes by the kind of the form, which the room may not have yet (putDecided)
+    if (key === "body" || key === "description" || same(typed[key], untouched[key])) continue;
     if (typed[key] === undefined) delete out[key];
     else out[key] = typed[key];
   }
-  // The live text took its decision already. Move the other language with the fields of the room.
-  if (slot && ownDescription(start) && !ownDescription(d))
-    return withoutSlot(oneText({ ...out, description: start.description }), slot);
+  putDecided(out, d);
   return out;
 }
+
+/** The fields without the words of «Решили» that a change of the kind moved into the texts (Draft.joined); what
+ * another typed there stays. The live text took its own already, the text in the other language goes with the fields. */
+function decisionMoved(d: Draft, from: Payload, slot: string): Payload {
+  const { description, ...rest } = from;
+  const left = decisionLeft(description, d.joined);
+  const out = left ? { ...rest, description: left } : rest;
+  return ownDescription(from) ? withoutSlot({ ...out, body: draftTexts(d, from, slot as Lang) }, slot) : out;
+}
+
+/** The draft over a room that has none of its moved words any more (gone): the same words there are typed anew. */
+const anew = (d: Draft, gone: Joined | undefined): Draft =>
+  d.joined && d.joined === gone ? { ...d, joined: { ...d.joined, was: [] } } : d;
 
 /** What goes to the others by itself: all but a day typed halfway, or one there is not. The save of another would be
  * refused for it, so it stays here with its mark, and goes with the own save alone. */
@@ -72,7 +90,7 @@ function forOthers(mine: Payload, start: Payload): Payload {
 
 /** The draft with one field of the record as it stands in payload; the rest is as it was typed. */
 export function withField(d: Draft, key: string, payload: Payload, t: Template | undefined): Draft {
-  const record = key === "description" ? { kind: d.kind, ...payload } : payload;
+  const record = key === "description" ? { ...payload, kind: d.kind } : payload;
   const from = fromPayload(record, t, d.target, undefined, d.slots);
   const values = { ...d.values };
   // null, not absent: an absent value of the form keeps the one it was opened with (toProposal)
@@ -138,6 +156,9 @@ export interface SharedFields {
   changed: () => void;
   /** The fields as a save sends them. */
   own: (d: Draft) => Payload;
+  /** The words in «Решили» of the room that this form did not move into the text: another typed them. from: the same
+   * of other fields. */
+  left: (d: Draft, from?: Payload) => LangString | undefined;
   /** Something changed here is not in the shared text. */
   rest: () => boolean;
   /** Sends it before this person leaves; false: something of it stays here only. */
@@ -160,6 +181,7 @@ export function useSharedFields(
   // fields emptied here, with the stored values of the property before and after. The start of the form goes on to
   // what was sent, and there the next value of the property would look like one this person takes away too (read-25)
   const emptied = useRef(new Map<string, { from: unknown[]; to: unknown[] }>());
+  const letGo = useRef<Joined | undefined>(undefined); // the moved «Решили» the room has no longer (anew)
 
   const count = useCallback((d: Draft, start: Payload) => {
     const { template: t } = now.current;
@@ -167,7 +189,8 @@ export function useSharedFields(
       const out = emptied.current.get(f.key);
       return out && same(out.to, storedValues(f, start));
     });
-    return ownFields(d, t, start, new Set(gone.map((f) => f.key)), now.current.shared?.slot);
+    const keys = new Set(gone.map((f) => f.key));
+    return ownFields(anew(d, letGo.current), t, start, keys, now.current.shared?.slot);
   }, []);
 
   const own = useCallback(
@@ -190,6 +213,14 @@ export function useSharedFields(
   const pull = useCallback(() => {
     const text = now.current.shared;
     if (!text?.opened) return;
+    const { joined } = latest.current;
+    const decision = text.fields.description;
+    if (joined && !text.going.has("description") && same(decisionLeft(decision, joined), decision)) {
+      // another took the moved words out of the room, or put others in their place: nothing is left to take out here
+      if (letGo.current !== joined && !ownDescription(latest.current))
+        text.start.description = structuredClone(decision);
+      letGo.current = joined;
+    }
     // a value that gave way, as the form has it now: counted over the start of before, which knows what was typed
     const late: Payload = {};
     for (const key of text.taken.keys()) {
@@ -322,6 +353,7 @@ export function useSharedFields(
     shut: !!shared?.opened && !open,
     changed,
     own,
+    left: (d, from = shared?.fields) => decisionLeft(from?.description, anew(d, letGo.current).joined),
     rest,
     flush,
   };

@@ -445,21 +445,66 @@ test("leaving a deviation joins the edited decision once and keeps the other lan
     description: { ru: "Закрыли", en: "Closed" },
   };
   const d = fromPayload(base, undefined, "atom", "ru");
-  const note = withKind({ ...d, decided: "Заменили" }, "note");
+  const note = withKind({ ...d, decided: "Заменили" }, "note", base);
   expect(note.body).toBe("Течь\n\nЗаменили");
   expect(note.decided).toBeUndefined();
   for (const kind of ["note", "sensor_reading"]) {
-    const out = saved(withKind(note, kind), base, kind);
+    const out = saved(withKind(note, kind, base), base, kind);
     expect(out.body).toEqual({ ru: note.body, en: "Leak\n\nClosed" });
     expect(out).not.toHaveProperty("description");
   }
   expect(saved({ ...note, body: "Течь" }, base).body).toMatchObject({ ru: "Течь" });
+  // there and back: the words stand once, in the texts
+  const back = saved(withKind(note, "deviation", base), base, "deviation");
+  expect(back.body).toEqual({ ru: note.body, en: "Leak\n\nClosed" });
+  expect(back).not.toHaveProperty("description");
   const old = { ...d, kind: "note", decided: undefined };
   expect(upgraded(old, base).body).toBe("Течь\n\nЗакрыли");
   const mixed = { ...base, body: { ru: "Течь" } };
   const english = fromPayload(mixed, undefined, "atom", "en");
-  const changed = withKind({ ...english, decided: "Replaced" }, "note");
-  expect(saved(changed, mixed).body).toEqual({ ru: "Течь\n\nЗакрыли", en: "Течь\n\nReplaced" });
+  // the text has one language: the decision in both stands at its end, where it is seen before the save
+  const changed = withKind({ ...english, decided: "Replaced" }, "note", mixed);
+  expect(changed.body).toBe("Течь\n\nЗакрыли\n\nReplaced");
+  expect(saved(changed, mixed).body).toEqual({ ru: changed.body });
+  // without the record at hand («Исходник» read anew) the words wait for it
+  const waits = withKind({ ...english, decided: "Replaced" }, "note");
+  expect(saved(waits, mixed)).toEqual(saved(changed, mixed));
+});
+
+test("a moved «Решили» goes into the texts of the revision it is saved over, and takes nothing of another", () => {
+  const base = {
+    kind: "deviation",
+    body: { ru: "Течь", en: "Leak" },
+    description: { ru: "Закрыли", en: "Closed" },
+  };
+  const note = withKind(fromPayload(base, undefined, "atom"), "note", base);
+  const next = { ...base, body: { ru: "Течь", en: "Leak at the seam" } };
+  const out = saved(note, next);
+  expect(out.body).toEqual({ ru: "Течь\n\nЗакрыли", en: "Leak at the seam\n\nClosed" });
+  expect(out).not.toHaveProperty("description");
+  const theirs = { ...next, description: { ...base.description, ru: "Новое" } };
+  expect(saved(note, theirs).description).toEqual({ ru: "Новое" });
+});
+
+test.each([
+  ["changed", "Заменили", "Течь\n\nЗаменили"],
+  ["erased", "", "Течь"],
+])("a text joined with another's version is whole: «Решили» %s does not come back", (_, typed, ru) => {
+  const base = {
+    kind: "deviation",
+    body: { ru: "Течь", en: "Leak" },
+    description: { ru: "Закрыли", en: "Closed" },
+    basis: "author",
+  };
+  const note = withKind({ ...fromPayload(base, undefined, "atom"), decided: typed }, "note", base);
+  // both changed the English text, and the own one was chosen
+  const theirs = { ...base, body: { ru: "Течь", en: "Leak at the seam" } };
+  const body = { ru, en: "Leak\n\nClosed" };
+  for (const kind of ["note", "deviation"]) {
+    const joined = { kind, body, basis: "author" };
+    const draft = fromPayload(joined, undefined, "atom", undefined, typedSlots(note), theirs);
+    expect(saved(draft, theirs, kind)).toEqual(joined);
+  }
 });
 
 test("a draft of 0.1.0a19 keeps what was typed, gets the words of description and loses their copy", () => {
