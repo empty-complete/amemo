@@ -14,10 +14,10 @@ type MapSelection = {
 export const legacyMap = (address: object) => "f" in address;
 
 // Existing links can open a scoped or centred map without an explicit view parameter.
-export function showsMap(s: MapSelection, address: object = s) {
+export function showsMap(s: MapSelection) {
   return (
     s.view === "map" ||
-    legacyMap(address) ||
+    legacyMap(s) ||
     !!(
       s.center ||
       s.project ||

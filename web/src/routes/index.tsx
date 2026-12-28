@@ -39,7 +39,7 @@ export const Route = createFileRoute("/")({
     const { t } = useTranslation();
     // Existing links can open a scoped or centred map without an explicit view parameter.
     const model = useCorePlugin("map.home");
-    const map = useLocation({ select: (at) => showsMap(s, at.search) });
+    const map = showsMap(s);
     const [name, mark] = !map
       ? (["nav.capture", "note"] as const)
       : model
