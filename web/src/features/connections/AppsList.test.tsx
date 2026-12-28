@@ -30,6 +30,13 @@ afterEach(() => {
   resetApps();
 });
 const gone = (role: string) => waitFor(() => expect(screen.queryByRole(role)).toBeNull());
+/** The next opening of the access ends in a fault of the service. */
+function startFails() {
+  const down = { type: "about:blank", title: "internal", status: 500, code: "internal" };
+  server.use(
+    http.post("/api/v1/cloud-access/start", () => HttpResponse.json(down, { status: 500 }), { once: true }),
+  );
+}
 
 test("[Подключить всё] of a family: programs, a sleeping distribution, last the site", async () => {
   const user = userEvent.setup();
@@ -256,10 +263,7 @@ test("Tailscale gave no address: the own one is open again after [Вернуть
   const own = { address: "https://amemo.example.org", connector_url: "https://amemo.example.org/mcp" };
   cloudMock.open();
   cloudMock.set({ ...own, own_address: true });
-  const down = { type: "about:blank", title: "internal", status: 500, code: "internal" };
-  server.use(
-    http.post("/api/v1/cloud-access/start", () => HttpResponse.json(down, { status: 500 }), { once: true }),
-  );
+  startFails();
   await appsPage();
   await menu(user, "Адрес MCP", "Адрес Tailscale");
   expect(await screen.findByText("Адрес сменился")).toBeInTheDocument();
@@ -269,9 +273,15 @@ test("Tailscale gave no address: the own one is open again after [Вернуть
   expect(cloudMock.now()).toMatchObject({ enabled: true, ...own });
 });
 
-test("an address nobody answers at is not kept: the earlier one is back when the window closes", async () => {
+test.each([
+  [
+    "По нему отвечает не этот amemo.",
+    () => cloudMock.starts({ state: "error", detail: "the address does not answer as this amemo" }),
+  ],
+  ["Внутренняя ошибка службы.", startFails],
+])("«%s»: the address is not kept, the earlier one is back when the window closes", async (said, trouble) => {
   const user = userEvent.setup();
-  cloudMock.starts({ state: "error", detail: "the address does not answer as this amemo" });
+  trouble();
   cloudMock.set({ one_button: false });
   await appsPage();
   await press(user, "Подключить, Claude Cloud");
@@ -279,7 +289,8 @@ test("an address nobody answers at is not kept: the earlier one is back when the
   const own = await screen.findByRole("dialog", { name: "Свой адрес" });
   await user.type(within(own).getByRole("textbox", { name: "Адрес" }), "amemo.example.org");
   await user.click(within(own).getByRole("button", { name: "Сохранить" }));
-  expect(await within(own).findByRole("alert")).toHaveTextContent("По нему отвечает не этот amemo.");
+  expect(await within(own).findByRole("alert")).toHaveTextContent(said);
+  expect(cloudMock.now().address).toBe("https://amemo.example.org");
   await user.click(within(own).getByRole("button", { name: "Отмена" }));
   expect(within(own).getByText("Набранное пропадёт.")).toBeInTheDocument();
   // a second «no» is [Назад]
