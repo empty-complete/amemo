@@ -10,6 +10,7 @@ import json
 import re
 import time
 from dataclasses import dataclass, field
+from datetime import timezone
 from threading import Lock
 from urllib.parse import urlsplit
 
@@ -119,9 +120,17 @@ def _text(data, key):
         return ""
     if not isinstance(text, str):
         return ""
-    text = text.strip()
-    while text.startswith("<think>"):
-        text = text.partition("</think>")[2].strip()
+    start = 0
+    while True:
+        while start < len(text) and text[start].isspace():
+            start += 1
+        if not text.startswith("<think>", start):
+            break
+        end = text.find("</think>", start + len("<think>"))
+        if end == -1:
+            return ""
+        start = end + len("</think>")
+    text = text[start:].rstrip()
     if not text or len(text) > chat.ANSWER_LIMIT or chat._broken(text) or (key and key in text):
         return ""
     return text
@@ -190,7 +199,7 @@ def read(conn):
     address, key, name, result, checked, active = row
     hint = accounts.hint(key) if len(key) > 4 else ("…" if key else None)
     return {"model": {"address": address, "hint": hint, "name": name, "result": result,
-                      "checked_at": checked.isoformat(), "active": active}}
+                      "checked_at": checked.astimezone(timezone.utc).isoformat(), "active": active}}
 
 
 def selected(conn):

@@ -108,7 +108,7 @@ def test_check_asks_only_for_search_and_never_relies_on_the_list(site, caplog, m
 def test_thoughts_never_reach_the_answer_and_a_familiar_name_has_no_known_price(site, pg):
     db.prepare(pg)
     s = site()
-    s.reply = reply("  <think>\nprivate thought\n</think>\n The answer. ")
+    s.reply = reply("  <think>\nprivate thought\n</think>\n <think>more</think> The answer. ")
     with spending.journal(pg, asked=True, purpose="answer"):
         assert own_model.answer(own_model.Model(s.url, KEY, "gpt-5.4"), "one question") == "The answer."
     assert s.calls[0][2]["messages"] == [{"role": "user", "content": "one question"}]
@@ -123,7 +123,7 @@ def test_broken_empty_oversized_and_redirected_answers_never_repeat_the_key(site
     model = own_model.Model(s.url, KEY, NAME)
     monkeypatch.setattr(own_model, "ANSWER_BYTES", 512)
     for data, missing in ((b"{", 0), (reply("abc"), 7), (reply("x" * 513), 0), (reply(KEY), 0),
-                          (reply("<think>unfinished"), 0), ({"choices": []}, 0)):
+                          (reply("<think>finished</think> <think>unfinished"), 0), ({"choices": []}, 0)):
         s.reply, s.missing = data, missing
         with pytest.raises(chat.ChatError) as err:
             own_model.answer(model, "hello")
@@ -221,8 +221,10 @@ def test_a_turn_without_search_stays_marked_after_the_model_changes(site, pg, mo
     s, checks = site(), own_model.Checks()
     body = {"address": s.url, "name": NAME}
     s.reply = reply("No JSON")
-    checks.test(pg, body)
-    checks.save(pg, body)
+    checked = checks.test(pg, body)
+    with pg.transaction():
+        pg.execute("SET LOCAL TIME ZONE 'Asia/Tokyo'")
+        assert checks.save(pg, body)["model"]["checked_at"] == checked["checked_at"]
     monkeypatch.setattr(chat.memory, "recall", lambda *a, **kw: pytest.fail("memory search"))
     monkeypatch.setattr(chat, "_search", lambda *a, **kw: pytest.fail("record search"))
     s.reply = reply("<think>hidden</think> From this conversation.")
