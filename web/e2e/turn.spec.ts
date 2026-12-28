@@ -272,10 +272,13 @@ for (const kind of ["note", "deviation"])
 test("a text made of two fields keeps its pane scroll without guessing a block", async ({ page }) => {
   const lines = Array.from({ length: 60 }, (_, i) => `Стоянка ${i + 1}`);
   await open(page, "light", lines.join("\n\n"), { payload: { description: { ru: "Продолжение" } } });
-  await page
-    .locator(reader)
-    .getByText("Стоянка 30")
-    .evaluate((el) => el.scrollIntoView());
+  // the text is drawn once more when its links are known: a line taken before that is no longer on the page
+  const line = page.locator(reader).getByText("Стоянка 30");
+  await expect(async () => {
+    await line.evaluate((el) => el.scrollIntoView());
+    await page.waitForTimeout(100);
+    await expect(line).toBeInViewport({ timeout: 100 });
+  }).toPass();
   const scroll = () => page.locator(note).evaluate((el) => el.scrollTop + document.body.scrollTop);
   const before = await scroll();
   expect(before).toBeGreaterThan(0);
