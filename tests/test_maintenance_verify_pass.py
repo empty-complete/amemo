@@ -50,7 +50,7 @@ def fill(conn, store, docs, semantic=12, warnings=8):
 class Agent:
     """Подставной Каталист: связыватель и рецензент ничего не делают, проверяющий отвечает на всю порцию."""
 
-    def __init__(self, kb, fail_verifier=False, after=None):
+    def __init__(self, kb, fail_verifier=None, after=None):
         self.kb, self.seen, self.fail, self.after = kb, [], fail_verifier, after
         self.shown = []                                    # the progress at the start of each portion
 
@@ -67,7 +67,7 @@ class Agent:
                 cursor = page["next"]
         if role == "verifier":
             if self.fail:
-                return SimpleNamespace(state="failed", reason="timeout", stdout="", detail=None)
+                return SimpleNamespace(state="failed", reason=self.fail, stdout="", detail=None)
             self.shown.append((progress.progress(self.kb)["total"], progress.progress(self.kb)["seen"]))
             for item in verify.queue(self.kb, principal=p)["items"]:
                 verify.record(self.kb, principal=p, item=item["item"], outcome="confirmed", confidence=0.95,
@@ -145,6 +145,18 @@ def test_an_old_debt_takes_half_of_the_day_and_leaves_the_rest_to_the_links(kb, 
     assert agent.shown == [(6, 0), (6, 3)]
 
 
+@pytest.mark.parametrize("reason, roles, result", [
+    ("auth_required", ["verifier"], "failed"), ("timeout", ["verifier", "linker", "reviewer"], "done")])
+def test_a_program_that_cannot_work_is_started_once(kb, store, docs, monkeypatch, reason, roles, result):
+    """Старый долг идёт первым: программа без входа не справится и со связями; истёкшее время им не мешает."""
+    fill(kb, store, docs, warnings=0)
+    monkeypatch.setattr(runner, "OLD_DEBT", 1)
+    agent = Agent(kb, fail_verifier=reason)
+    out = go(kb, agent)
+    assert [s["role"] for s in agent.seen] == roles
+    assert out["result"] == runs.state(kb)["last_result"] == result and reason in out["reasons"]
+
+
 @pytest.mark.parametrize("change, result", [({"catalyst_verifies": False}, "done"), ({"paused": True}, "partial")])
 def test_the_switches_are_read_again_before_each_portion(kb, store, docs, change, result):
     fill(kb, store, docs, warnings=0)
@@ -158,7 +170,7 @@ def test_the_switches_are_read_again_before_each_portion(kb, store, docs, change
 def test_one_record_is_compared_outside_of_the_passes(kb, store, docs):
     """«Перепроверить»: один запуск ради одной записи, хотя сверка выключена; обходом он не считается."""
     made = fill(kb, store, docs, semantic=3, warnings=0)
-    go(kb, Agent(kb, fail_verifier=True))
+    go(kb, Agent(kb, fail_verifier="timeout"))
     runs.set_flags(kb, catalyst_verifies=False)
     before = runs.state(kb)
     ref = f"atm:{made[2].records[0]['record_id']}"
@@ -187,7 +199,7 @@ def test_turned_off_means_no_verifier_run(kb, store, docs):
 
 def test_a_failed_batch_stops_the_stage_and_changes_nothing(kb, store, docs):
     fill(kb, store, docs, semantic=12, warnings=0)
-    agent = Agent(kb, fail_verifier=True)
+    agent = Agent(kb, fail_verifier="timeout")
     out = go(kb, agent)
     assert [s["role"] for s in agent.seen].count("verifier") == 1
     assert out["verifier"]["state"] == "failed" and "timeout" in out["reasons"]

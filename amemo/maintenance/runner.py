@@ -728,6 +728,13 @@ def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, 
             # for it takes half
             half = max(1, resources.background_left(conn, runs.owner()) // 2) if scheduled else None
             _compared(out, compare(most=half))
+            down = out["verifier"]["reason"]
+            if reasonless(down) in CLIENT_DOWN and reasonless(down) not in WAITS:
+                # the links go by the same program and model: it will not manage them either, no run is spent on it
+                out["result"] = "failed"
+                out["linker"] = {"state": "skipped", "reason": down}
+                out["reviewer"] = {"state": "skipped", "reason": "linker_incomplete"}
+                return _end(conn, out, started_at=end)
             _renew(conn, holder)
         since = st["checkpoint"].isoformat() if st["checkpoint"] else "the beginning (backfill)"
         read = linker.problem is not None or scan.waiting(conn, st["checkpoint"], end)
