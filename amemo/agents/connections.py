@@ -1070,9 +1070,13 @@ def _disconnect(program: str, env: Mapping[str, str]) -> Result:
         return _refusal(program, e)
 
 
-def connect_all(env: Mapping[str, str], state_dir: Path | None = None, *, dry_run: bool = False) -> list[Result]:
+def connect_all(env: Mapping[str, str], state_dir: Path | None = None, *, dry_run: bool = False,
+                family: str | None = None) -> list[Result]:
     """«Подключить всё»: каждую найденную программу из AUTO, которая не подключена, подключена не лучшим способом или
-    ждёт «Исправить» (части amemo пропали или от другой версии). Сайты и дистрибутивы WSL — отдельно, по кнопке."""
+    ждёт «Исправить», и известные места в WSL. Кнопка семьи смотрит и в непроверенные дистрибутивы."""
+    from . import families
+
+    programs = AUTO if family is None else dict(families.FAMILIES)[family]
     try:
         lock = connect_lock(env, state_dir) if not dry_run else contextlib.nullcontext()
         lock.__enter__()
@@ -1082,7 +1086,8 @@ def connect_all(env: Mapping[str, str], state_dir: Path | None = None, *, dry_ru
         return [Result("all", False, error=f"cannot take the connect lock: {e}", code="no_write")]
     with _held(lock):
         try:
-            results = _connect_all(env, state_dir, dry_run=dry_run)
+            results = _connect_all(env, state_dir, programs, dry_run=dry_run, repair=family is None)
+            results += _connect_distros(env, state_dir, programs, discover=family is not None, dry_run=dry_run)
             if not dry_run and any(r.program == "claude-code" and r.ok for r in results):
                 keep_off(env, state_dir, False)
             return results
@@ -1090,10 +1095,15 @@ def connect_all(env: Mapping[str, str], state_dir: Path | None = None, *, dry_ru
             forget_plugins()
 
 
-def _connect_all(env: Mapping[str, str], state_dir: Path | None, *, dry_run: bool) -> list[Result]:
+def _connect_all(env: Mapping[str, str], state_dir: Path | None, programs: tuple[str, ...], *,
+                 dry_run: bool, repair: bool) -> list[Result]:
     results, wanted = [], []
-    for current in rows(env, state_dir):
-        if not current.installed or current.kind == "cloud":
+    log = seen.read(state_dir) if state_dir else {}
+    for program in PROGRAMS:
+        if program.id not in programs or program.kind == "cloud":
+            continue
+        current = row(program, env, log)
+        if not current.installed or (not repair and current.state in ("connected", "never_called", "old_version")):
             continue
         if current.conflict is not None:          # the person's own description: never replaced by one button
             results.append(Result(current.id, False, left="decide",
@@ -1109,6 +1119,35 @@ def _connect_all(env: Mapping[str, str], state_dir: Path | None, *, dry_run: boo
             result = _noted(_connect(current.id, env), state_dir)
             _fresh(current, result, state_dir)
             results.append(result)
+    return results
+
+
+def _connect_distros(env: Mapping[str, str], state_dir: Path | None, programs: tuple[str, ...], *,
+                     discover: bool, dry_run: bool) -> list[Result]:
+    wanted = [p for p in programs if p in wsl.PROGRAMS]
+    if not wanted:
+        return []
+    known = wsl.looked(state_dir)
+    log = seen.read(state_dir) if state_dir else {}
+    results = []
+    for distro in wsl.names():
+        entry = known.get(distro, {})
+        todo = [p for p in wanted if p not in entry.get("waiting", ()) and
+                not _last_seen(BY_ID[p], log, seen.WSL + distro)[0]]
+        found = entry.get("programs", ())
+        if todo and discover and not dry_run and not entry.get("at"):
+            with running(state_dir, [seen.WSL + distro]):
+                looked = wsl.look(distro, env, state_dir)
+            if looked.reason:
+                results.append(Result(seen.WSL + distro, False, code=looked.reason, error=looked.detail))
+                continue
+            found = looked.found
+        for program in todo:
+            if program not in found:
+                continue
+            with running(state_dir, [wsl.place(program, distro)]):
+                result = _connect_wsl(program, distro, env, state_dir, dry_run=dry_run)
+                results.append(result if dry_run else _noted(result, state_dir))
     return results
 
 

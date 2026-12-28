@@ -161,7 +161,8 @@ def test_a_hand_written_opencode_entry_is_the_persons_connection(env, home, mine
     assert json.loads(config.read_text())["mcp"]["servers"]["amemo"] == mine
 
 
-def test_missing_and_old_parts_of_amemo_are_named_and_put_back_by_connect_all(env, home):
+def test_missing_and_old_parts_of_amemo_are_named_and_put_back_by_connect_all(env, home, monkeypatch):
+    monkeypatch.setattr(connections.wsl, "names", lambda: [])
     (home / ".codex").mkdir()
     install.install("codex", env)
     (home / ".codex" / "AGENTS.md").unlink()
@@ -169,6 +170,7 @@ def test_missing_and_old_parts_of_amemo_are_named_and_put_back_by_connect_all(en
     skill.write_text("of another version", encoding="utf-8")
     row = connections.row(connections.BY_ID["codex"], env)
     assert row.state == "never_called" and row.actions[0] == "fix" and "missing: AGENTS.md block" in row.detail
+    assert connections.connect_all(env, family="chatgpt") == []            # the family skips configured programs
     results = {r.program: r for r in connections.connect_all(env)}
     assert results["codex"].ok and results["codex"].changed
     row = connections.row(connections.BY_ID["codex"], env)
@@ -494,7 +496,7 @@ def test_http_disconnect_removes_only_what_amemo_wrote_and_keeps_the_backup(app,
     assert cloud["results"][0]["ok"] is False
 
 
-def test_http_gives_places_and_only_a_look_starts_wsl(app, home, env, monkeypatch):
+def test_http_gives_places_and_only_the_person_can_wake_wsl(app, home, env, monkeypatch):
     from contract import check as contract_check
 
     from amemo.agents import hostpath, wsl
@@ -507,10 +509,18 @@ def test_http_gives_places_and_only_a_look_starts_wsl(app, home, env, monkeypatc
     places = {p["id"]: p for family in listed["families"] for p in family["places"]}
     assert places["cursor"]["action"] == "connect" and listed["connect_all"] == ["cursor"]
     assert places["wsl:Debian"]["state"] == "unchecked" and "wsl:docker-desktop" not in places
+    assert looks == []
+    for path, body in (("connect", {"program": "all", "family": "chatgpt"}),
+                       ("connect", {"program": "codex@wsl:Debian"}), ("disconnect", {"program": "codex@wsl:Debian"})):
+        refused = app.post(f"{V1}/connections/{path}", json=body, headers={**PERSON, "X-Amemo-Agent": "model:helper"})
+        assert refused.status_code == 403 and refused.json()["code"] == "person_required"
+    for body in ({"program": "codex", "family": "chatgpt"}, {"program": "all", "family": "wsl"},
+                 {"program": "all", "family": None}, {"program": "codex@wsl:Debian", "replace": True}):
+        assert app.post(f"{V1}/connections/connect", json=body, headers=PERSON).status_code == 400
     command = contract_check(app.post(f"{V1}/connections/connect", json={"program": "codex@wsl:Debian"},
                                       headers=PERSON), "/connections/connect", "post")["results"][0]
     assert command["left"] == "command" and "--place wsl:Debian" in command["command"] and not command["changed"]
-    assert looks == []
+    assert command["code"] == "no_wsl" and looks == []
     found = contract_check(app.post(f"{V1}/connections/look", json={"place": "wsl:Debian"}, headers=PERSON),
                            "/connections/look", "post")
     assert looks == ["Debian"] and found["found"] == ["codex@wsl:Debian"]
@@ -520,6 +530,20 @@ def test_http_gives_places_and_only_a_look_starts_wsl(app, home, env, monkeypatc
     refused = app.post(f"{V1}/connections/look", json={"place": "wsl:Debian"},
                        headers={**PERSON, "X-Amemo-Agent": "model:helper"})
     assert refused.status_code == 403 and looks == ["Debian"]
+    calls = []
+
+    def connect(program, name, env, state, *, replace, shown):
+        calls.append((program, name, replace, shown))
+        return connections.Result(wsl.place(program, name), True, True, left="restart")
+
+    monkeypatch.setattr(wsl, "connect", connect)
+    done = contract_check(app.post(f"{V1}/connections/connect", json={"program": "all", "family": "chatgpt"},
+                                   headers=PERSON), "/connections/connect", "post")
+    assert [r["program"] for r in done["results"]] == ["codex@wsl:Debian"] and looks == ["Debian"] * 2
+    assert calls == [("codex", "Debian", False, None)]
+    replace = {"program": "codex@wsl:Debian", "replace": True, "shown": "sha256:shown"}
+    assert app.post(f"{V1}/connections/connect", json=replace, headers=PERSON).status_code == 200
+    assert calls[-1] == ("codex", "Debian", True, "sha256:shown")
 
 
 def test_http_refuses_a_model_and_an_agent_header(app):

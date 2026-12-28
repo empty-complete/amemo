@@ -1758,7 +1758,7 @@ paths:
     post:
       tags: [connections]
       operationId: connectPrograms
-      summary: Connect one program, or every program found ("all"), the best way for it (person in the app)
+      summary: Connect one place or all eligible places, optionally in one family (person in the app)
       requestBody:
         required: true
         content:
@@ -1767,7 +1767,8 @@ paths:
               type: object
               required: [program]
               properties:
-                program: { type: string, description: "a program id, \"all\", or a place in WSL (claude-code@wsl:Debian): amemo starts nothing there, the answer is one command for the person (left command)" }
+                program: { type: string, description: "A program id, all, or a WSL place (claude-code@wsl:Debian). In WSL the program adds the server itself. A failed command is returned for manual use" }
+                family: { type: string, enum: [claude, chatgpt, others], description: "Only with all. Claude and ChatGPT also look in unchecked WSL distributions. Without a family only known WSL places are included" }
                 replace: { type: boolean, default: false, description: "replace an amemo entry the person wrote; one program only, after a confirmation that showed both texts" }
                 shown: { type: string, description: "with replace: conflict.hash of the text the person saw; a different file is not replaced" }
       responses:
@@ -1781,7 +1782,7 @@ paths:
     post:
       tags: [connections]
       operationId: disconnectProgram
-      summary: "Remove from one program only what amemo wrote into its settings (its MCP server, hooks and skills; for Claude Code also the amemo plugin and the amemo catalogue amemo added). The .amemo-backup copy made when connecting stays. Only programs amemo connects (actions holds disconnect). A place in WSL: the answer is the command to run there; person in the app"
+      summary: "Remove from one program only what amemo wrote into its settings (its MCP server, hooks and skills; for Claude Code also the amemo plugin and the amemo catalogue amemo added). The .amemo-backup copy made when connecting stays. Only programs amemo connects (actions holds disconnect). In WSL the program removes its own entry or plugin. A failed command is returned for manual use. Person in the app"
       requestBody:
         required: true
         content:
@@ -1815,7 +1816,7 @@ paths:
     post:
       tags: [connections]
       operationId: lookIntoDistribution
-      summary: "Look whether Claude Code or Codex is in a WSL distribution of this computer; may wake the distribution, reads only (person in the app). Nothing else starts wsl.exe"
+      summary: "Look whether Claude Code or Codex is in a WSL distribution of this computer; may wake the distribution, reads only (person in the app)"
       requestBody:
         required: true
         content:
@@ -10163,7 +10164,7 @@ components:
         checked_at: { type: string }
         programs: { type: array, items: { $ref: "#/components/schemas/ConnectionRow" } }
         families: { type: array, items: { $ref: "#/components/schemas/ConnectionFamily" }, description: "The page «Приложения»: places grouped by family, only what is found; a family without places is left out" }
-        connect_all: { type: array, items: { type: string }, description: "Places of this computer that are not connected and that connect with \"all\" sets up; the Claude app with an amemo plugin of the account (note account_copy) is left to its own button" }
+        connect_all: { type: array, items: { type: string }, description: "Unconnected local and known WSL places eligible for all. The Claude app with an account plugin (note account_copy) needs its own button" }
     ConnectionsDone:
       type: object
       description: "Connections after an action, with what each connection did"
@@ -10222,9 +10223,9 @@ components:
           enum: [not_connected, connecting, waiting, step, connected, failed, choose, unchecked, restored]
           description: "waiting — written, the program has not called yet; step — one step is left to the person (step); connected — only after a real call; choose — the person described amemo there (conflict); unchecked — a WSL distribution nobody looked into, or nothing was found there (reason nothing_found); restored — a restore of a backup switched the access off"
         does: { type: [string, "null"], enum: [plugin, settings, ask, link, command, address, look, null], description: "What the press does: installs the plugin, writes the settings, makes the program ask the person, gives a link or a command, opens the internet address, looks into the distribution" }
-        action: { type: [string, "null"], enum: [connect, show, retry, repair, choose, look, renew, null], description: "The button. connect, retry and repair — POST /connections/connect for local places, the internet address when does is address; choose — the same with replace; look — POST /connections/look; renew — give the access again" }
+        action: { type: [string, "null"], enum: [connect, show, retry, repair, choose, look, renew, null], description: "The button. connect, retry and repair — POST /connections/connect for local and WSL places, the internet address when does is address; choose — the same with replace; look — POST /connections/look; renew — give the access again" }
         menu: { type: array, items: { type: string, enum: [check, look, crystals, disconnect] }, description: "crystals: the rights of the place, GET /rights with its program or with grant:{id} for each id of grants; look: POST /connections/look for the distribution of a WSL place (wsl:{where}); disconnect: POST /connections/disconnect for local and WSL places, DELETE /cloud-access/grants/{id} for each id of grants for the others" }
-        reason: { type: [string, "null"], enum: [unreadable, by_hand, other_entry, changed, unclear, no_write, refused, github, busy, not_here, parts, old_plugin, twice, two_servers, no_command, looking, nothing_found, address_closed, address_wait, address_down, address_changed, null] }
+        reason: { type: [string, "null"], enum: [unreadable, by_hand, other_entry, changed, unclear, no_write, refused, github, busy, no_wsl, timeout, wsl_failed, not_here, parts, old_plugin, twice, two_servers, no_command, looking, nothing_found, address_closed, address_wait, address_down, address_changed, null] }
         detail: { type: [string, "null"], description: "What the system said about the reason, in English" }
         last_seen: { type: [string, "null"] }
         write: { type: [boolean, "null"], description: "An access: true — reads and writes, false — only reads" }
@@ -10268,13 +10269,13 @@ components:
       type: object
       required: [program, ok, changed, left, error, notes, code, command]
       properties:
-        program: { type: string, description: "The id of the program or of its place in WSL" }
+        program: { type: string, description: "The program or WSL place id, or wsl:NAME if discovery failed" }
         ok: { type: boolean }
         changed: { type: boolean, description: "Something was really written" }
         left: { type: [string, "null"], enum: [upload_plugin, restart, decide, command, link, null], description: "The step left to the person; command and link — command holds the text. upload_plugin is not sent since 0.1.0a20" }
         error: { type: [string, "null"] }
         notes: { type: array, items: { type: string } }
-        code: { type: [string, "null"], enum: [unreadable, by_hand, other_entry, changed, unclear, no_write, refused, github, busy, not_here, null], description: "The reason of a failure" }
+        code: { type: [string, "null"], enum: [unreadable, by_hand, other_entry, changed, unclear, no_write, refused, github, busy, no_wsl, timeout, wsl_failed, not_here, null], description: "The reason of a failure" }
         command: { type: [string, "null"], description: "left command — run it in the terminal of the distribution; left link — open it" }
     ConnectionCheck:
       type: object

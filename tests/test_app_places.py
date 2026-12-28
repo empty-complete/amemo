@@ -385,6 +385,40 @@ def test_wsl_never_writes_past_an_unreadable_file_or_an_edit_during_the_press(en
     assert not any(a[0] == "claude" for a in calls())
 
 
+def test_family_discovers_only_on_request_and_keeps_going_after_a_timeout(env, home, distribution, monkeypatch):
+    folder, calls = distribution
+    state = Path(env["AMEMO_STATE"])
+    (home / ".cursor").mkdir()
+    (home / ".codex").mkdir()
+    original = wsl.look
+
+    def look(name, env, state):
+        return wsl.Look(reason="timeout") if name == "Debian" else original(name, env, state)
+
+    monkeypatch.setattr(wsl, "look", look)
+    assert [r.program for r in connections.connect_all(env, state, family="others")] == ["cursor"]
+    assert [r.program for r in connections.connect_all(env, state, dry_run=True)] == ["codex"] and not calls()
+    results = connections.connect_all(env, state, family="chatgpt")
+    assert [(r.program, r.code) for r in results] == [
+        ("codex", None), ("wsl:Debian", "timeout"), ("codex@wsl:work", None)]
+    assert calls()[-1] == ["codex", "mcp", "add", "amemo", "--", "/disks/c/Мои программы/amemo.exe",
+                           "mcp", "--agent", "model:codex", "--place", "wsl:work"]
+    assert connections.summary(env, state)["connect_all"] == ["claude-code@wsl:work"]
+    before = len(calls())
+    preview, = connections.connect_all(env, state, dry_run=True)
+    assert preview.program == "claude-code@wsl:work" and preview.left == "command" and len(calls()) == before
+    result, = connections.connect_all(env, state)
+    assert result.program == preview.program and result.changed and not any(a == LOOK for a in calls())
+    assert connections.connect_all(env, state) == []
+    config = folder / ".codex/config.toml"
+    config.write_text('[mcp_servers.amemo]\ncommand = "other"\n')
+    assert connections.disconnect("codex@wsl:work", env, state).code == "other_entry"
+    result = connections.connect("codex@wsl:work", env, state_dir=state)
+    assert result.left == "decide" and not result.changed and "other" in config.read_text()
+    assert connections.connect(result.program, env, state_dir=state, replace=True, shown=result.conflict["hash"]).ok
+    assert calls()[-2] == ["codex", "mcp", "remove", "amemo"]
+
+
 def test_wsl_run_uses_bytes_a_deadline_and_no_console_and_keeps_the_command_on_failure(env, program, monkeypatch):
     program("wsl.exe")
     monkeypatch.setattr(connections.install, "amemo_command", lambda env: ([r"C:\Путь с пробелами\amemo.exe"], None))
