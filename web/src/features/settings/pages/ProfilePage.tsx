@@ -53,20 +53,18 @@ function Me({ go }: Pick<PageProps, "go">) {
       <Group>
         {session ? (
           <>
-            <Row label={t("settings.who")}>
-              <span className="setvalue">
-                {agentName(
-                  session.agent,
-                  i18n.language,
-                  // Session.person is the reader's own only on their local service or on a team server
-                  session.local || session.role ? session.person : undefined,
-                )}
-              </span>
-              {token && <Leave onServer={!session.local && !!session.role} />}
+            <Row
+              label={t("settings.who")}
+              value={agentName(
+                session.agent,
+                i18n.language,
+                // Session.person is the reader's own only on their local service or on a team server
+                session.local || session.role ? session.person : undefined,
+              )}
+            >
+              {!!token && <Leave onServer={!session.local && !!session.role} />}
             </Row>
-            <Row label={t("settings.service")}>
-              <span className="setvalue">{session.base_name || t("settings.base_unnamed")}</span>
-            </Row>
+            <Row label={t("settings.service")} value={session.base_name || t("settings.base_unnamed")} />
           </>
         ) : (
           // a token the service does not take: the way out stays

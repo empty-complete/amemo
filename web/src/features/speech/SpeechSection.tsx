@@ -131,7 +131,7 @@ export function SpeechSection() {
         </ul>
         <Fold className="setblock" level={4} summary={t("speech.custom")}>
           <form onSubmit={submit}>
-            <Row label={t("speech.repository")} long hint={refused ? bad(refused) : undefined}>
+            <Row label={t("speech.repository")} hint={refused ? bad(refused) : undefined}>
               <input
                 className="fld"
                 aria-label={t("speech.repository")}

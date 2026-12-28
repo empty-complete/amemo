@@ -71,6 +71,7 @@
 /* «Компьютеры» (net-6): one row per computer, the buttons at its end */
 .keycomp {
   display: flex;
+  flex: 1 0 100%;
   flex-direction: column;
   gap: 0.25rem;
   margin: 0;

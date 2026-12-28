@@ -94,7 +94,10 @@ function Alone({ place }: { place: Place }) {
     setBusy(false);
   };
   return (
-    <Row label={t(leaving(place) ? "people.card.leaves" : "people.card.old", { crystals: place.crystal })}>
+    <Row
+      long
+      label={t(leaving(place) ? "people.card.leaves" : "people.card.old", { crystals: place.crystal })}
+    >
       <Button
         size="sm"
         variant="outline"
@@ -130,7 +133,7 @@ function Claims({ shown, onMe }: { shown: boolean; onMe: () => void }) {
     }
   };
   return (
-    <Row label={t("people.card.claims")}>
+    <Row long label={t("people.card.claims")}>
       {password !== null && (
         <input
           className="fld"
@@ -205,12 +208,15 @@ export default function Card({ name }: { name: string }) {
         <PassCard {...ownFace(own, name)} />
       </div>
       <Group>
-        <Row label={t("people.card.title")} info={t("people.card.tip")}>
-          <span className="setvalue people__places">
-            {value.map((line) => (
-              <span key={line}>{line}</span>
-            ))}
-          </span>
+        <Row
+          label={t("people.card.title")}
+          info={t("people.card.tip")}
+          value={value.map((line) => (
+            <span key={line} className="people__place" data-part>
+              {line}
+            </span>
+          ))}
+        >
           {signed ? (
             <Button size="sm" variant="outline" onPress={() => setOpen("edit")}>
               {t("people.card.edit")}
@@ -230,6 +236,7 @@ export default function Card({ name }: { name: string }) {
         </Row>
         {old && (
           <Row
+            long
             label={t(age < YEAR ? "people.card.year_soon" : "people.card.year")}
             tone="warning"
             info={t("people.card.year_tip")}
@@ -240,7 +247,7 @@ export default function Card({ name }: { name: string }) {
           </Row>
         )}
         {signed && own.name_changed && (
-          <Row label={t("people.card.name_changed")}>
+          <Row long label={t("people.card.name_changed")}>
             <Button size="sm" variant="outline" onPress={() => setOpen("edit")}>
               {t("people.card.update")}
             </Button>
@@ -248,7 +255,7 @@ export default function Card({ name }: { name: string }) {
         )}
         {(own.claims ?? 0) > 0 && <Claims shown={shown} onMe={() => setOpen("enter")} />}
         {own.before?.map((b) => (
-          <Row key={b.id} label={t("people.card.were", { name: b.name ?? name, id: shortId(b.id) })}>
+          <Row key={b.id} long label={t("people.card.were", { name: b.name ?? name, id: shortId(b.id) })}>
             <Button size="sm" variant="outline" onPress={() => void yes(b.id)}>
               {t("people.card.yes")}
             </Button>
@@ -259,14 +266,14 @@ export default function Card({ name }: { name: string }) {
         ))}
         {claimed.length > 0 && <Row label={t("people.card.put_id")} />}
         {held && (
-          <Row label={t("people.card.held")} tone="warning" info={t("people.card.held_tip")}>
+          <Row long label={t("people.card.held")} tone="warning" info={t("people.card.held_tip")}>
             <Button size="sm" variant="outline" onPress={() => setOpen("remove")}>
               {t("people.card.remove")}
             </Button>
           </Row>
         )}
         {left.length > 0 && !held && (
-          <Row label={t("people.card.leaves", { crystals: left.map((c) => c.crystal).join(", ") })}>
+          <Row long label={t("people.card.leaves", { crystals: left.map((c) => c.crystal).join(", ") })}>
             <Button size="sm" variant="outline" onPress={() => setOpen("remove")}>
               {t("people.card.remove")}
             </Button>

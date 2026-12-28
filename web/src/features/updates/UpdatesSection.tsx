@@ -16,9 +16,7 @@ export function VersionRow({ shown }: { shown?: boolean }) {
   const session = useQuery(q.session());
   if (!session.data) return null;
   return (
-    <Row ref={shown ? intoView : undefined} label={t("updates.row")}>
-      <span className="setvalue">{session.data.amem_version}</span>
-    </Row>
+    <Row ref={shown ? intoView : undefined} label={t("updates.row")} value={session.data.amem_version} />
   );
 }
 
@@ -130,6 +128,7 @@ function Updates({ s, shown }: { s: UpdateStatus; shown?: boolean }) {
         label={t("updates.row")}
         info={details ? <span className="upd__raw">{details}</span> : about}
         tone={details ? "warning" : "info"}
+        value={s.current}
         hint={
           problem ? (
             <span className="fielderr upd__raw" role="alert">
@@ -140,7 +139,6 @@ function Updates({ s, shown }: { s: UpdateStatus; shown?: boolean }) {
           )
         }
       >
-        <span className="setvalue">{s.current}</span>
         {button()}
       </Row>
       {/* обновлениями ведает приложение для Windows или настройка службы: переключатель не действует */}

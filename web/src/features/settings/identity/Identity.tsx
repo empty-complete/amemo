@@ -160,27 +160,25 @@ export function Identity() {
           {t("identity.before", { id: was.map((w) => w.shown.slice(0, 4)).join(", ") })}
         </span>
       )}
-      <div className="settings__row">
-        <span>
-          <span className="settings__label">
-            {t("identity.key")}
-            {state === "open" && (
-              <InfoTip tone="warning" label={t("identity.why_save")}>
-                {t("identity.only_here")}
-              </InfoTip>
-            )}
-            {state === "missing" && (
-              <InfoTip tone="warning" label={t("identity.missing")}>
-                {t("identity.bring_key")}
-              </InfoTip>
-            )}
-            {state === "no_work" && <InfoTip>{t("identity.cannot_sign")}</InfoTip>}
-          </span>
+      <div className="settings__row" data-value>
+        <span className="settings__label">
+          {t("identity.key")}
+          {state === "open" && (
+            <InfoTip tone="warning" label={t("identity.why_save")}>
+              {t("identity.only_here")}
+            </InfoTip>
+          )}
+          {state === "missing" && (
+            <InfoTip tone="warning" label={t("identity.missing")}>
+              {t("identity.bring_key")}
+            </InfoTip>
+          )}
+          {state === "no_work" && <InfoTip>{t("identity.cannot_sign")}</InfoTip>}
+        </span>
+        <span className="setvalue settings__key-state" data-state={state} data-tip="">
+          {words[state]}
         </span>
         <span className="settings__ctl">
-          <span className="settings__key-state" data-state={state}>
-            {words[state]}
-          </span>
           {state === "none" && !elsewhere && (
             <>
               <Button size="sm" isPending={make.isPending} onPress={() => make.mutate(false)}>

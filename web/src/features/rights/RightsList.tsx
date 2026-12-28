@@ -141,7 +141,7 @@ function Lists({
   const own = isProgram(who) ? "rights.program_info" : "rights.own_info";
   return (
     <div ref={root}>
-      <Group>
+      <Group short>
         {SORTS.map((sort) => {
           const all = rights.crystals.filter((c) => c.sort === sort);
           if (sort === "cloud" && !all.length) return null;
@@ -170,7 +170,7 @@ function Lists({
         })}
       </Group>
       {(shown.length > 0 || others.length > 0 || gone) && (
-        <Group title={t("rights.apart")}>
+        <Group short title={t("rights.apart")}>
           {long && (
             <div className="setblock">
               <input
@@ -191,6 +191,7 @@ function Lists({
                 <Row
                   key={c.id}
                   ref={leftRow}
+                  long
                   label={c.name}
                   hint={
                     refused(c.id) || (
@@ -214,6 +215,7 @@ function Lists({
                 <Row
                   key={c.id}
                   ref={c.id === left?.crystal ? leftRow : undefined}
+                  long
                   label={c.name}
                   hint={refused(c.id) || place(c)}
                 >
