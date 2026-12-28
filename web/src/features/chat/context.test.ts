@@ -1,5 +1,5 @@
 import { HttpResponse, http } from "msw";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { server } from "../../mocks/node";
 import { renderMarkdown } from "../record/markdown";
 import {
@@ -178,4 +178,14 @@ it("puts the words of the search after what already stands in the field, and onc
   launchWords(owner, "ветер");
   takeWords(owner, key);
   expect(draft(key).text).toBe("Почему?\nветер");
+});
+
+it("a new load of the page keeps the words of the field, once", async () => {
+  const owner = ownerKey("vault", "reload");
+  writeDraft(owner, draftKey(owner, null), "Half a question");
+  window.dispatchEvent(new Event("pagehide"));
+  vi.resetModules();
+  const next = await import("./context");
+  expect(next.draft(draftKey(owner, null)).text).toBe("Half a question");
+  expect(sessionStorage.getItem("amemo.chat.drafts")).toBeNull();
 });

@@ -609,10 +609,14 @@ export function AgentChat({
     const saved = selectedThreads.get(ownerId);
     const key = draftKey(ownerId, null);
     const unsent = draft(key);
-    const resume = saved === null && (!!unsent.text || !!unsent.entries?.length || deliveryPending(key));
+    // после перезагрузки страницы (saved ещё нет) первым открывается чат, в поле которого есть текст
+    const typed = (id: string) => !!draft(draftKey(ownerId, id)).text;
+    const resume =
+      (saved === null && (!!unsent.text || !!unsent.entries?.length || deliveryPending(key))) ||
+      (saved === undefined && !!unsent.text);
     // Пока панель была закрыта, первый ответ мог добавить чат в начало списка.
     if (!resume && saved === null && refreshing) return;
-    const found = initial.threads.find((t) => t.id === saved);
+    const found = initial.threads.find((t) => (saved === undefined ? typed(t.id) : t.id === saved));
     openTalk(resume ? null : (found?.id ?? initial.threads[0]?.id ?? null));
   }, [owner, ownerId, ready, initial, refreshing, openTalk]);
   const result = useResult(ownerId);

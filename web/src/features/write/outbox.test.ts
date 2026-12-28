@@ -1,5 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import { HttpResponse, http } from "msw";
+import { problem } from "../../mocks/documents";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { drainOutbox, noteBatch } from "./outbox";
@@ -95,4 +96,12 @@ test("a changed login sends nothing, a refusal returns the thought to drafts onl
   expect(attempts).toBe(1);
   expect(readQuickDrafts()[0]).toMatchObject({ text: queued.text, refused: true });
   expect(readQuickDrafts()[0]?.delivery).toBeUndefined();
+});
+
+test("a window out of date keeps the thought in the queue: it goes after a new load", async () => {
+  storeQuickDraft(queued);
+  server.use(http.post("/api/v1/submit", () => problem(403, "session_old")));
+  await drainOutbox(new QueryClient(), scope);
+  expect(readQuickDrafts()[0]).toMatchObject({ text: queued.text, delivery: "queued" });
+  expect(readQuickDrafts()[0]?.refused).toBeUndefined();
 });

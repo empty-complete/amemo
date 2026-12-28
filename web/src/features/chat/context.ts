@@ -118,6 +118,30 @@ export const draftKey = (owner: string, thread: string | null) => JSON.stringify
 export const visible = (owner: string) => candidates.get(owner) ?? empty;
 const blank: Draft = { text: "", entries: null, scroll: 0, scoped: false };
 export const draft = (key: string) => drafts.get(key) ?? blank;
+/** The page may load anew («Обновить»): what stands in the fields waits in the storage of this tab, once. */
+const KEPT = "amemo.chat.drafts";
+export function keepDrafts() {
+  const typed = [...drafts].filter(([, d]) => d.text.trim());
+  try {
+    if (typed.length) sessionStorage.setItem(KEPT, JSON.stringify(typed));
+    else sessionStorage.removeItem(KEPT);
+  } catch {
+    // no storage, or no room in it: the text lives until the page goes
+  }
+}
+export function takeDrafts() {
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(KEPT) ?? "[]") as [string, Draft][];
+    sessionStorage.removeItem(KEPT);
+    for (const [key, d] of kept) if (!drafts.has(key)) drafts.set(key, d);
+  } catch {
+    // nothing was kept
+  }
+}
+if (typeof window !== "undefined") {
+  takeDrafts();
+  window.addEventListener("pagehide", keepDrafts);
+}
 export function updateDraft(key: string, patch: Partial<Draft>) {
   drafts.set(key, { ...draft(key), ...patch });
   emit();

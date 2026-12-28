@@ -59,6 +59,7 @@ test.each<[Service["answers"], Fate, SessionState]>([
   ["unlinked", "silent", "ended"],
   ["away", "silent", "ended"],
   ["signin", "silent", "ended"],
+  ["old", "silent", "ended"],
 ])("the answer is «%s»: the text is %s, and its words are always somewhere", async (answers, fate, state) => {
   const seen = typedService();
   seen.answers = answers;
