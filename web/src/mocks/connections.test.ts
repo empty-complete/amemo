@@ -1,5 +1,5 @@
 import type { components, operations } from "../api/schema";
-import { resetConnections } from "./connections";
+import { resetConnections, SAMPLES } from "./connections";
 
 async function post(
   body: operations["connectPrograms"]["requestBody"]["content"]["application/json"],
@@ -15,6 +15,17 @@ async function post(
 }
 
 afterEach(() => resetConnections());
+
+test("the Claude app manifest confirms an upload or leaves its update to the person", async () => {
+  const app = SAMPLES.waiting()[0].programs?.find((r) => r.id === "claude-desktop");
+  if (!app) throw new Error("Missing Claude app sample");
+  const place = async (state: "connected" | "old_version") => {
+    resetConnections({ programs: [{ ...app, state, way: "upload", actions: ["check"] }] });
+    return (await post({ program: "all" })).families[0]?.places[0];
+  };
+  expect(await place("connected")).toMatchObject({ state: "connected", last_seen: null });
+  expect(await place("old_version")).toMatchObject({ state: "failed", reason: "old_plugin", action: null });
+});
 
 test("a family looks in WSL, all uses known places, disconnect keeps the place", async () => {
   resetConnections({ programs: [] });

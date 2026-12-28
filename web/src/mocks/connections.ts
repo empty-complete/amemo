@@ -215,11 +215,13 @@ function local(r: Row, windows: boolean): Place {
       ? place({ ...own, action: "connect" })
       : place({ ...own, state: "failed", action: "retry", reason: "no_write", detail });
   }
+  if (r.state === "old_version" && r.way === "upload")
+    return place({ ...own, state: "failed", reason: "old_plugin", menu: inMenu(r), last_seen });
   const old = r.actions.includes("update_plugin");
   const reason = old ? "old_plugin" : r.actions.includes("fix") ? "parts" : null;
   return place({
     ...own,
-    state: last_seen ? "connected" : "waiting",
+    state: r.state === "connected" || last_seen ? "connected" : "waiting",
     action: reason && "repair",
     menu: inMenu(r),
     reason,

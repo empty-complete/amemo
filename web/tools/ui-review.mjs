@@ -1676,7 +1676,9 @@ function placeOf(r) {
   }
   if (r.state === "not_connected") return { ...at, state: "not_connected", action: "connect" };
   const menu = ["check", "crystals", "disconnect"].filter((x) => x === "crystals" || r.actions.includes(x));
-  return { ...at, state: r.last_seen ? "connected" : "waiting", menu };
+  if (r.state === "old_version" && r.way === "upload")
+    return { ...at, state: "failed", reason: "old_plugin", menu };
+  return { ...at, state: r.state === "connected" || r.last_seen ? "connected" : "waiting", menu };
 }
 function wslPlaces() {
   const at = { ...PLACE, program: "claude-code", kind: "wsl", name: "Claude Code" };
