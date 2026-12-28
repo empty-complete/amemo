@@ -341,7 +341,8 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, pro
         with conn.transaction():
             from ..ontology import registry
             for home, generation in sorted(batch.generations.items(), key=lambda pair: str(pair[0])):
-                if registry.state(conn, home, locked=True)['generation'] != generation:
+                # a new name or a starting text of a kind, saved meanwhile, is no other rule
+                if not registry.covers_since(conn, home, generation):
                     report.add(1, 'violation', 'schema', 'crystal', 'Ontology changed during validation.')
                     return _reject(conn, report, batch, levels, degraded=degraded, agent=agent, activity=activity, reason=reason)
             written = _write(conn, batch, plans, checks, report, levels, degraded, agent=agent, activity=activity,
