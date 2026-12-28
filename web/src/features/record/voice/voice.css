@@ -98,6 +98,7 @@
 }
 .rec[data-room="phone"] .voice:has(.pillbtn) {
   flex-wrap: wrap;
+  padding-block: var(--s-xs);
   justify-content: flex-end;
 }
 .rec[data-room="phone"] .voice:has(.pillbtn) .voice__words {
