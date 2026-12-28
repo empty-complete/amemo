@@ -133,15 +133,20 @@ export function linesOf({ view, typed, ids }: Sheet): Line[] {
   ];
 }
 
-/** What of the typed is not in the stored kind. */
-function rest(typed: Typed, view: Template | undefined): Typed {
+/** What of the typed is not in the stored kind. asked — a save whose answer has not come: the service may have it
+ * already, so an old value put back over it is something typed as well. */
+function rest(typed: Typed, view: Template | undefined, asked?: Typed): Typed {
   const { lang, name, text } = typed;
   const stored = new Map(storedOf(view, lang).map((x) => [x.path, x.name]));
+  const names = Object.entries(typed.names).filter(
+    ([path, x]) => asked?.names[path] !== undefined || stored.get(path) !== x,
+  );
+  const there = text === undefined || kept(text) === startOf(view, lang);
   return {
     ...typed,
-    name: name === nameOf(view, lang) ? undefined : name,
-    text: text !== undefined && kept(text) === startOf(view, lang) ? undefined : text,
-    names: Object.fromEntries(Object.entries(typed.names).filter(([path, x]) => stored.get(path) !== x)),
+    name: asked?.name === undefined && name === nameOf(view, lang) ? undefined : name,
+    text: asked?.text === undefined && there ? undefined : text,
+    names: Object.fromEntries(names),
   };
 }
 
@@ -186,6 +191,8 @@ function makePage(first: string, qc: QueryClient): OpenKind {
   let over = false;
   /** the field that was changed last */
   let last = NAME;
+  /** what the last save took along, until it is known what the service has */
+  let asked: Typed | undefined;
   let running: Promise<void> | undefined;
   let next: Save | undefined;
 
@@ -222,7 +229,7 @@ function makePage(first: string, qc: QueryClient): OpenKind {
   };
   const change = (at: string, patch: Partial<Typed>) => {
     last = at;
-    const typed = rest({ ...sheet.typed, ...patch }, sheet.view);
+    const typed = rest({ ...sheet.typed, ...patch }, sheet.view, asked);
     set({ typed, said: sheet.said?.at === at ? undefined : sheet.said });
     keep();
   };
@@ -256,6 +263,7 @@ function makePage(first: string, qc: QueryClient): OpenKind {
     }
     const left = rest({ ...typed, name: typed.name?.trim(), names, gone, added }, view);
     const start = startOf(view, lang);
+    asked = undefined;
     set({ view, ids, typed: left, text: left.text ?? (kept(text) === start ? text : start) });
     keep();
   };
@@ -433,6 +441,7 @@ function makePage(first: string, qc: QueryClient): OpenKind {
       added,
       code: undefined,
     };
+    asked = undefined;
     set({ view: answer, ids, typed: rest(left, answer), said: undefined });
     keep();
   };
@@ -449,6 +458,7 @@ function makePage(first: string, qc: QueryClient): OpenKind {
     const at = how.at ?? last;
     const bad = wrong(what);
     if (bad) return say(bad.at, bad.words);
+    asked = what.typed;
     try {
       const { name } = what;
       const kinds = name || !sheet.view ? await library() : [];
@@ -530,7 +540,7 @@ function makePage(first: string, qc: QueryClient): OpenKind {
     // a new line that was taken away can be brought back as long as the page stands
     const stays = (x: Added) => !left(x.id) || (!!x.name.trim() && (id !== undefined || !x.gone));
     const name = typed.name?.trim() ? typed.name : undefined;
-    set({ typed: rest({ ...typed, name, names, gone, added: typed.added.filter(stays) }, view) });
+    set({ typed: rest({ ...typed, name, names, gone, added: typed.added.filter(stays) }, view, asked) });
     keep();
   };
 

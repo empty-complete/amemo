@@ -80,6 +80,20 @@ function watch(): Sent[] {
   server.use(...saves);
   return sent;
 }
+/** The saves wait until what it gives back is called. */
+function hold(): () => void {
+  let answer = () => {};
+  const held = new Promise<void>((ok) => {
+    answer = ok;
+  });
+  server.use(
+    http.put(OWN, async () => {
+      await held;
+      return undefined;
+    }),
+  );
+  return answer;
+}
 const signedIn = (more: object) =>
   server.use(http.get("*/api/v1/session", () => HttpResponse.json({ ...session, ...more })));
 const asLocalPerson = () => signedIn({ local: true, person: db.person });
@@ -232,16 +246,7 @@ test("«+ Свойство»: a line without a name goes, a name gets a known co
 
 test("one request at a time: the second waits for the first and carries its stamp", async () => {
   const code = ownKind();
-  let answer = () => {};
-  const held = new Promise<void>((ok) => {
-    answer = ok;
-  });
-  server.use(
-    http.put(OWN, async () => {
-      await held;
-      return undefined;
-    }),
-  );
+  const answer = hold();
   const sent = watch();
   const { user } = await open(code);
   await user.type(await title(), " с мачты");
@@ -456,6 +461,31 @@ test("a mark <private> and a text over 20 000 characters are said and not sent",
   await page.save();
   expect(page.read().said).toBeUndefined();
   expect(sent).toHaveLength(1);
+});
+
+test("an old value put back while its save is on the way is saved after it", async () => {
+  const code = ownKind();
+  const answer = hold();
+  const sent = watch();
+  const page = openKind(code, client(), stored(code));
+  const fill = (name: string, text: string, line: string) => {
+    page.call(name);
+    page.write(text);
+    page.rename({ id: PRESSURE.path, path: PRESSURE.path, name: "" }, line);
+  };
+  fill("Осмотр", "Ветер", "Атмосфера");
+  const saved = page.save();
+  await waitFor(() => expect(sent).toHaveLength(1));
+  fill("Наблюдение", "Погода:", "Давление");
+  // the window may be closed before the answer comes
+  expect(draft(code)).toContain("Погода:");
+  void page.save();
+  answer();
+  await saved;
+  expect(sent.map((x) => x.body.label?.ru)).toEqual(["Осмотр", "Наблюдение"]);
+  const { label, start, form } = stored(code);
+  expect([label.ru, start?.ru, form[1]?.label.ru]).toEqual(["Наблюдение", "Погода:", "Давление"]);
+  expect(draft(code)).toBeNull();
 });
 
 test("a new kind whose answer was lost is not made twice", async () => {
