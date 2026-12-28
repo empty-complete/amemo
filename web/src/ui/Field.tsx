@@ -1,6 +1,7 @@
 // A field of a form: its name over it and, after the press of the button, one red line under it with what is wrong.
 // The button is not dead without a reason: it presses, the reason stands here and the cursor is in the field.
 import { type ReactNode, useEffect, useId } from "react";
+import { InfoTip } from "./InfoTip";
 import "./ui.css";
 
 /** What is wrong with a field. A new object for every press: the cursor goes to the field each time. */
@@ -12,10 +13,13 @@ export type Wrong = {
 
 export function Field({
   label,
+  info,
   wrong,
   children,
 }: {
   label: string;
+  /** What the small mark after the name says. */
+  info?: string;
   wrong?: Wrong | null;
   /** The input, with the attributes given to it. */
   children: (input: {
@@ -30,7 +34,10 @@ export function Field({
   }, [wrong, id]);
   return (
     <div className="uifield">
-      <label htmlFor={id}>{label}</label>
+      <span className="uifield__name">
+        <label htmlFor={id}>{label}</label>
+        {info && <InfoTip>{info}</InfoTip>}
+      </span>
       {children({
         id,
         "aria-invalid": wrong ? true : undefined,

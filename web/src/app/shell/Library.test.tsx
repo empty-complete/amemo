@@ -1,6 +1,7 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
+import { auth } from "../../api/auth";
 import { folderApi } from "../../api/folders";
 import { savedScope, saveScope } from "../../features/map/prefs";
 import { MoveDialog } from "../../features/write/MoveDialog";
@@ -63,6 +64,16 @@ test("меню правой кнопки уходит со своими пунк
   expect(names()).toEqual(items);
   await leave.done();
   expect(screen.queryByRole("menu")).toBeNull();
+});
+
+test("signed out, the tree is grey: no names behind the window of the sign-in", async () => {
+  await renderWithApp(<Library />);
+  const folder = { name: "Раскрыть «Архив»" };
+  await within(nav()).findByRole("button", folder);
+  onTestFinished(() => act(auth.clear));
+  act(auth.require);
+  expect(within(nav()).queryByRole("button", folder)).toBeNull();
+  expect(within(nav()).getByRole("status", { name: "Загрузка" })).toBeInTheDocument();
 });
 
 test("a folder moves by its menu alone, from the keyboard: a taken name stays, the branch stays open", async () => {

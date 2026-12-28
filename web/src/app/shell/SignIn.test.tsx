@@ -102,7 +102,11 @@ test("no drafts: no list", () => {
   act(() => auth.require());
   const box = within(screen.getByRole("dialog", { name: "Вход" }));
   expect(box.getByLabelText("Ключ доступа")).toHaveFocus();
-  expect(box.getByText("Его даёт владелец.")).toBeVisible();
+  // who gives the key is said by the small mark, not by a line of its own
+  expect(box.getByRole("button", { name: "Подсказка" })).toHaveAccessibleDescription(
+    "Его даёт тот, у кого служба.",
+  );
+  expect(box.getByRole("button", { name: "Войти" })).toBeDisabled();
   expect(screen.queryByRole("region")).toBeNull();
 });
 
@@ -119,9 +123,8 @@ test("a key that did not work: one red line under its field, gone with the next 
   expect(screen.queryByRole("dialog")).toBeNull();
   act(() => auth.require());
   const field = screen.getByLabelText("Ключ доступа");
-  expect(screen.getByRole("alert")).toHaveTextContent("Ключ не подошёл. Попросите новый.");
+  expect(screen.getByRole("alert")).toHaveTextContent("Ключ не подошёл.");
   expect(field).toHaveAttribute("aria-describedby", screen.getByRole("alert").id);
-  expect(screen.queryByText("Его даёт владелец.")).toBeNull();
   await user.type(field, "a");
   expect(screen.queryByRole("alert")).toBeNull();
 });
@@ -218,7 +221,7 @@ test("an editor with unsaved text stays usable: the sign-in waits in a corner an
     await userEvent.type(within(box).getByLabelText("Ключ доступа"), "old");
     await userEvent.click(within(box).getByRole("button", { name: "Войти" }));
     act(() => auth.require());
-    expect(screen.getByRole("alert")).toHaveTextContent("Ключ не подошёл. Попросите новый.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Ключ не подошёл.");
     expect(screen.getByLabelText("Ключ доступа")).not.toHaveFocus();
   } finally {
     release();

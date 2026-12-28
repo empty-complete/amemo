@@ -14,6 +14,7 @@ import {
 } from "react";
 import { type DropItem, type TextDropItem, useDrag, useDrop } from "react-aria";
 import { useTranslation } from "react-i18next";
+import { useAuthNeeded } from "../../api/auth";
 import { folderApi } from "../../api/folders";
 import { q, type TreeAuthor } from "../../api/queries";
 import type { components } from "../../api/schema";
@@ -627,6 +628,7 @@ export function Library() {
   // Catalyst's own notes: a node of their own under the tree, in the chosen crystal
   const keeperTree = useQuery(q.folders({ crystal: several ? chosen : null, author }));
   const keeper = !writers.length || writers.includes("keeper") ? (keeperTree.data?.keeper ?? 0) : 0;
+  const signedOut = useAuthNeeded();
   const session = useQuery(q.session());
   const person = !!session.data?.agent.startsWith("person:");
   const canWrite = !useOff().has("write");
@@ -874,7 +876,8 @@ export function Library() {
           if (more.current) ask({ el: more.current, byKey: false }, { on: "library" });
         }}
       >
-        {shown.isPending ? (
+        {/* signed out: behind the window of the sign-in no names are left to read */}
+        {shown.isPending || signedOut ? (
           <GreyRows count={4} depth={0} />
         ) : several ? (
           <ul className="crystals-tree">

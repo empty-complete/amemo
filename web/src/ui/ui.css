@@ -831,6 +831,15 @@ input[type="number"]::-webkit-outer-spin-button {
   color: var(--ink-2);
   font-size: var(--t-label);
 }
+.uifield__name {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3xs);
+}
+/* the mark does not push the field away from its name */
+.uifield__name > .infotip {
+  margin-block: -0.25rem;
+}
 .uifield [aria-invalid] {
   border-color: var(--danger);
 }
