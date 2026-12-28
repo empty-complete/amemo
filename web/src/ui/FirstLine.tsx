@@ -22,10 +22,10 @@ export function twins(names: readonly string[]): ReadonlySet<string> {
   return new Set(names.filter((name, i) => names.indexOf(name) !== i));
 }
 
-export function FirstLine({ recordRef }: { recordRef: string }) {
+export function FirstLine({ recordRef, fallback }: { recordRef: string; fallback?: string }) {
   const { i18n } = useTranslation();
   const record = useQuery(q.record(recordRef));
-  const line = firstLine(record.data?.payload, i18n.language);
+  const line = firstLine(record.data?.payload, i18n.language) || fallback;
   return line ? (
     <span className="firstline" data-tip="">
       {line}

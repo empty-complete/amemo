@@ -926,9 +926,25 @@ dd:is(:hover, :focus-within) > .facts__menu,
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.pickrec {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin-bottom: var(--s-xs);
+}
 .pickrec > .fld {
   width: 100%;
-  margin-bottom: var(--s-xs);
+  padding-right: 2.75rem;
+}
+.pickrec input::-webkit-search-cancel-button {
+  display: none;
+}
+.pickrec > .iconbtn {
+  position: absolute;
+  right: var(--s-2xs);
+}
+.pickrec__words {
+  min-width: 0;
 }
 
 /* a phone: the panel is the whole page, every line is as high as a finger needs */

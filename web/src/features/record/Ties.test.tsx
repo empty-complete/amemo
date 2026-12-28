@@ -80,7 +80,13 @@ test("связи пишутся вместе с текстом: убранная
   await user.click(screen.getByRole("button", { name: "Связать с…" }));
   const found = await screen.findAllByRole("menuitem");
   // one that is linked already is not offered
-  expect(found.map((x) => x.textContent)).toEqual(["Точка росы по формуле Магнуса"]);
+  expect(found).toHaveLength(1);
+  expect(found[0]).toHaveTextContent("Точка росы по формуле Магнуса");
+  expect(found[0]?.querySelector(".firstline")).not.toBeEmptyDOMElement();
+  const search = screen.getByRole("searchbox", { name: "Найти запись" });
+  await user.type(search, "росы");
+  await user.click(await screen.findByRole("button", { name: "Стереть" }));
+  expect(search).toHaveValue("");
   await user.click(found[0] as HTMLElement);
   const added = await screen.findByRole("link", { name: "Точка росы по формуле Магнуса" });
   await waitFor(() => expect(added).toHaveFocus());
