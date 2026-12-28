@@ -524,7 +524,7 @@ function noAccess() {
         revision_id: revisionId(2),
         changeset_id: null,
         answer: null,
-        status: "draft",
+        status: "needs_review",
       });
     }),
   );
@@ -547,6 +547,8 @@ test("where one may write no more, «Взять себе» makes an own record o
   const payload = expect.objectContaining({ label: { ru: TYPED } });
   expect(seen.made).toEqual([{ payload, base: revisionId(1) }]);
   expect(keysOf(ASIDE)).toEqual([]);
+  // nobody asks about such a record, and nothing is promised
+  expect(await screen.findByText("Это отдельная запись. Другие её не увидят.")).toBeInTheDocument();
 });
 
 /** The window was closed over «Исходник», where one part was replaced; the fields are those of before. */
