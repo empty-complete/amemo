@@ -572,12 +572,14 @@ def work(conn, owner: str, generate: Callable[[str, int], str], *, provider=None
     return done
 
 
-def asker(conn, client: str, model: str, env, *, effort: str = "low", cancel=None) -> Callable[[str, int], str]:
-    """The connected model, with the least effort: it only points at words. Its run goes into the journal."""
+def asker(conn, client: str, model: str, env, *, effort: str = "low", cancel=None, asked: bool = True,
+          ref_kind: str | None = None) -> Callable[[str, int], str]:
+    """The connected model, with the least effort: it only points at words. Its run goes into the journal: asked — the
+    person started it, ref_kind — «pass» for a pass, whose own share of the week it counts in (ceiling)."""
     from ..agents import chat
     from . import spending
 
     def generate(prompt: str, items: int) -> str:
-        with spending.journal(conn, asked=True, purpose=PURPOSE, items=items):
+        with spending.journal(conn, asked=asked, purpose=PURPOSE, items=items, ref_kind=ref_kind):
             return chat.completion(client, model, prompt, env, effort=effort, cancel=cancel)
     return generate

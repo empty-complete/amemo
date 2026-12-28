@@ -3,11 +3,13 @@ from datetime import timedelta
 
 import pytest
 
-from amemo.agents import accounts
+from amemo.agents import accounts, chat
 from amemo.catalyst import spending
 from amemo.catalyst.ceiling import held
 from amemo.ids import uuid7
 from amemo.maintenance import runs
+from amemo.maintenance.executors import Result, Usage
+from requests_support import OWNER, Model, write
 from test_catalyst_usage import MINE, SILENT, add, read
 from test_maintenance_runner import SAME_CLI, go, kb  # noqa: F401 — kb is a fixture
 
@@ -19,11 +21,16 @@ def account(monkeypatch):
     monkeypatch.setattr(spending, "account", lambda *_: MINE)
 
 
+def priced(conn):
+    """The week before: 4 points for a run of 1420, five times."""
+    for n in range(5):
+        read(conn, 200 - 2 * n, 4 * n, left=-68)
+        add(conn, 199.5 - 2 * n)
+        read(conn, 199 - 2 * n, 4 * n + 4, left=-68)
+
+
 def test_the_part_of_the_passes_is_held_only_where_it_can_be_told(kb):  # noqa: F811
-    for n in range(5):                          # the week before: 4 points for a run of 1420, five times
-        read(kb, 200 - 2 * n, 4 * n, left=-68)
-        add(kb, 199.5 - 2 * n)
-        read(kb, 199 - 2 * n, 4 * n + 4, left=-68)
+    priced(kb)
     read(kb, 10, 10)
     add(kb, 9, ref_kind="pass", ref=uuid7(), weight=4000, asked=True)
     read(kb, 8, 30)
@@ -68,3 +75,32 @@ def test_only_the_pass_nobody_asked_for_waits(kb, monkeypatch):  # noqa: F811
     assert told["held"]["reason"] == "week_full" and told["held"]["until"]
     out, spawn, _ = go(kb, SAME_CLI)
     assert out["result"] == "done" and len(spawn.seen) == 2
+
+
+def test_the_notes_a_pass_reads_count_in_its_part_of_the_week(kb, store, monkeypatch):  # noqa: F811
+    from amemo.catalyst import recovery
+
+    notes = Model()
+
+    def answer(client, model, prompt, _env, **_more):                    # 2000 of weight: 5.6 points
+        spending.note(client, model, spending.now(), Result("done", None, usage=Usage(0, 0, 0, 100)))
+        return notes(prompt, 1)
+
+    monkeypatch.setenv("AMEMO_BACKEND", "none")
+    monkeypatch.setattr(chat, "completion", answer)
+    monkeypatch.setattr(recovery, "live", lambda: True)
+    monkeypatch.setattr(recovery, "credential_live", lambda *_: True)
+    priced(kb)
+    read(kb, 10, 10)
+    add(kb, 9, ref_kind="pass", ref=uuid7(), weight=2000)
+    read(kb, 8, 30)
+    write(kb, store, "Менять трос весной.")
+    out, spawn, _ = go(kb, SAME_CLI, owner=OWNER)
+    assert out["requests"]["read"] == 1 and len(spawn.seen) == 2
+    assert held(kb, *OPUS) is None                                       # the person started this pass
+    write(kb, store, "Осмотр опор в марте.")
+    out, spawn, _ = go(kb, SAME_CLI, owner=OWNER, scheduled=True)
+    assert out["requests"] == {"state": "done", "reason": None, "read": 1}
+    assert spawn.seen == [] and (out["result"], out["reasons"]) == ("skipped", ["week_share"])
+    assert kb.execute("SELECT asked, ref_kind FROM model_run WHERE purpose = 'requests' ORDER BY started_at, id"
+                      ).fetchall() == [(True, "pass"), (False, "pass")]

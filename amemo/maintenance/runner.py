@@ -643,10 +643,10 @@ def _requests_stage(conn, *, linker: Role, reviewer: Role, strict: bool, flags, 
 
     # the second look: the other model when the person has turned it on, else the same one with a step more effort
     other = strict and reviewer.problem is None
-    second = ask or requests.asker(conn, *((reviewer.client, reviewer.model) if other else
-                                           (linker.client, linker.model)), env, effort="low" if other else "medium",
-                                   cancel=wish)
-    ask = ask or requests.asker(conn, linker.client, linker.model, env, cancel=wish)
+    asker = partial(requests.asker, conn, env=env, cancel=wish, asked="desktop_session" not in flags, ref_kind="pass")
+    second = ask or (asker(reviewer.client, reviewer.model) if other else
+                     asker(linker.client, linker.model, effort="medium"))
+    ask = ask or asker(linker.client, linker.model)
     try:
         read = requests.work(conn, runs.owner(), ask, second=second, provider=provider, turns=NOTE_TURNS, stop=over)
     except (api.Forbidden, api.Conflict, LeaseLost):
