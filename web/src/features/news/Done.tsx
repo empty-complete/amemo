@@ -32,12 +32,14 @@ function useUndo() {
 
 function Thing({
   visit,
+  index,
   day,
   row,
   group,
   all,
 }: {
   visit: Visit;
+  index: number;
   day: string;
   row: S["CatalystDoneRow"];
   group: Group["group"];
@@ -72,7 +74,7 @@ function Thing({
         const out = await take({ key: row.key }, signal);
         if (signal.aborted) return;
         keep();
-        visit.receipt(row.key, out, { day, group, rows: [row] });
+        visit.receipt(row.key, out, { day, group, rows: [row], index });
       }
       refresh(client);
     });
@@ -123,13 +125,16 @@ function Section({ day, entry, visit }: { day: string; entry: Group; visit: Visi
   const n = current?.n ?? (query.isSuccess ? 0 : entry.n);
   const expected = active.length === n ? { keys: active.map((row) => row.key) } : { expected: n };
   const kept = visit.receipts.get(id)?.taken;
-  const rows = new Map(active.map((row) => [row.key, row]));
-  for (const { taken } of visit.receipts.values()) {
-    if (taken?.day === day && taken.group === group) {
-      for (const row of taken.rows) rows.set(row.key, row);
-    }
+  const shown = [...active];
+  const present = new Set(active.map((row) => row.key));
+  const held = [...visit.receipts.values()].flatMap(({ taken }) =>
+    taken?.day === day && taken.group === group ? [taken] : [],
+  );
+  for (const { rows, index } of held.sort((a, b) => (a.index ?? 0) - (b.index ?? 0))) {
+    // A row in the first eight keeps its undo above the fold after a refresh.
+    const extra = rows.filter((row) => !present.has(row.key));
+    shown.splice(index ?? shown.length, 0, ...extra);
   }
-  const shown = [...rows.values()];
   const covered = new Set(kept?.rows.map((row) => row.key));
   const heading = (
     <button className="news-line" type="button" aria-expanded={open} onClick={() => visit.toggle(id)}>
@@ -162,9 +167,10 @@ function Section({ day, entry, visit }: { day: string; entry: Group; visit: Visi
                 <Failed retry={() => void query.refetch()} />
               ) : (
                 <ul>
-                  {shown.slice(0, visit.more.has(id) ? undefined : 8).map((row) => (
+                  {shown.slice(0, visit.more.has(id) ? undefined : 8).map((row, index) => (
                     <Thing
                       key={row.key}
+                      index={index}
                       visit={visit}
                       day={day}
                       row={row}

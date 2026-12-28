@@ -338,3 +338,21 @@ test("a new link between presses requires a new question", async () => {
   expect(await screen.findByText("Убрать 9 связей?")).toBeVisible();
   expect(needsMock.gone.size).toBe(0);
 });
+
+test("a link taken back in a long list stays in the first eight with its undo", async () => {
+  needsMock.show("usual");
+  const user = userEvent.setup();
+  const link = needsMock.done.find((item) => item.group === "linked");
+  if (!link) throw new Error("missing link");
+  needsMock.done.push({ ...link, row: { ...link.row, key: "linked:last" } });
+  const visit = new Visit();
+  visit.open.add("done");
+  visit.open.add(link.day + "/linked");
+  const first = await renderWithApp(<Done visit={visit} fresh={0} />);
+  await user.click((await screen.findAllByRole("button", { name: "Убрать" }))[0] as HTMLElement);
+  await screen.findByRole("button", { name: "Отменить" });
+  first.unmount();
+  await renderWithApp(<Done visit={visit} fresh={0} />);
+  await screen.findByRole("button", { name: "Ещё 1" });
+  expect(screen.getByRole("button", { name: "Отменить" })).toBeVisible();
+});
