@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "service",
-  "description": "The amemo web UI served by amemo serve on 127.0.0.1: window controls, single-use owner-approved document tickets (open, show in folder), external web pages opened in the browser the native folder dialog of the settings, the dialog of «Добавить» on the documents page (a ticket, never a path) «Обновить» (update now) and the door of the keys folder (key_door), which the addresses of the private key want.",
+  "description": "The amemo web UI served by amemo serve on 127.0.0.1: window controls, single-use owner-approved document tickets (open, show in folder), external web pages opened in the browser the native folder dialog of the settings, the dialog of «Добавить» on the documents page (a ticket, never a path), «Обновить» (update now), «Выйти из amemo» (quit), the zoom of the page and the door of the keys folder (key_door), which the addresses of the private key want.",
   "windows": ["main"],
   "remote": { "urls": ["http://127.0.0.1:*/*"] },
   "permissions": [
@@ -12,9 +12,12 @@
     "allow-pick-folder",
     "allow-pick-documents",
     "allow-update-now",
+    "allow-quit-app",
+    "core:webview:allow-set-webview-zoom",
     "core:window:allow-close",
     "core:window:allow-minimize",
     "core:window:allow-toggle-maximize",
+    "core:window:allow-internal-toggle-maximize",
     "core:window:allow-start-dragging",
     "core:window:allow-is-maximized"
   ]

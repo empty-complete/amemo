@@ -1,5 +1,6 @@
 // The left column collapsed to an icon rail (desktop only): one flag for every screen, kept on this device.
 import { useSyncExternalStore } from "react";
+import { useWidth } from "./width";
 
 const KEY = "amemo.sidebar.rail";
 
@@ -54,18 +55,8 @@ if (typeof window !== "undefined")
 export const useSidebarRail = () =>
   useSyncExternalStore(sidebarStore.subscribe, sidebarStore.get, sidebarStore.get);
 
-/** The rail is drawn only in a wide window (sidebar.css, min-width 60.001rem); a phone ignores the saved flag. */
-const NARROW = "(max-width: 60rem)";
-function subscribeNarrow(f: () => void) {
-  const mq = typeof window.matchMedia === "function" ? window.matchMedia(NARROW) : null;
-  mq?.addEventListener?.("change", f);
-  return () => mq?.removeEventListener?.("change", f);
-}
-const narrow = () => typeof window.matchMedia === "function" && window.matchMedia(NARROW).matches;
-
-/** The column is drawn as the icon rail now: the saved flag in a wide window. */
+/** The column is drawn as the strip of icons now: the saved flag in a wide window; a narrow one ignores it. */
 export function useRailDrawn(): boolean {
   const rail = useSidebarRail();
-  const isNarrow = useSyncExternalStore(subscribeNarrow, narrow, () => false);
-  return rail && !isNarrow;
+  return useWidth() === "wide" && rail;
 }

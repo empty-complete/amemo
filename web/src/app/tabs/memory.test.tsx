@@ -155,6 +155,25 @@ test("closing the window keeps the scroll of the open page", async () => {
   expect(JSON.parse(localStorage.getItem("amemo.tabs") ?? "").people[0].tabs[0].entries[1].top).toBe(120);
 });
 
+test("the keys go on from the page that came: from its heading, or from where they stood in it", async () => {
+  const { go } = await start();
+  await go("/ui/news");
+  words().focus();
+  const first = tabs.get().front;
+  await act(() => tabs.show(tabs.open("/ui/drafts").id));
+  await waitFor(() => expect(screen.getByRole("heading", { name: "/drafts" })).toHaveFocus());
+  await act(() => tabs.show(first));
+  await waitFor(() => expect(words()).toHaveFocus());
+  expect(screen.getByRole("heading")).toHaveTextContent("/news");
+  // what lies over the page keeps the focus
+  const over = document.body.appendChild(document.createElement("div"));
+  over.className = "modal-overlay";
+  onTestFinished(() => over.remove());
+  await act(() => tabs.show(tabs.open("/ui/drafts").id));
+  await screen.findByRole("heading", { name: "/drafts" });
+  expect(document.body).toHaveFocus();
+});
+
 test("a page names its tab and the window", async () => {
   const { go } = await start();
   await go("/ui/news");
@@ -173,6 +192,15 @@ test("Alt+← and the side buttons of the mouse walk the tab, not the window", a
   await screen.findByRole("heading", { name: "/" });
   fireEvent.mouseUp(document.body, { button: 4 });
   await screen.findByRole("heading", { name: "/news" });
+  // the page under a window stays where it is
+  const over = document.body.appendChild(document.createElement("div"));
+  over.className = "modal-overlay";
+  expect(fireEvent.mouseUp(document.body, { button: 3 })).toBe(false);
+  // also when that window keeps its keys to itself, as the quick note does
+  over.addEventListener("keydown", (event) => event.stopPropagation());
+  expect(fireEvent.keyDown(over, { key: "ArrowLeft", altKey: true })).toBe(false);
+  over.remove();
+  expect(pageOf(tabs.front()).href).toBe("/ui/news");
   fireEvent.mouseUp(document.body, { button: 3 });
   await screen.findByRole("heading", { name: "/" });
   expect(pageOf(tabs.front()).href).toBe("/ui/");

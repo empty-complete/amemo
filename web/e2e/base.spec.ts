@@ -1,10 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { openSearch } from "./find";
+import { openColumn } from "./frame";
 
 const labels = {
   ru: {
     title: "О кристалле",
-    menu: "Меню",
     scope: "Весь кристалл",
     details: "Служебные сведения",
     packs: "Пакеты",
@@ -14,7 +14,6 @@ const labels = {
   },
   en: {
     title: "About this crystal",
-    menu: "Menu",
     scope: "Entire crystal",
     details: "Technical details",
     packs: "Packs",
@@ -30,7 +29,7 @@ for (const locale of ["ru", "en"] as const) {
     await page.addInitScript((lang) => localStorage.setItem("amemo.locale", lang), locale);
     if (isMobile) await page.setViewportSize({ width: 320, height: 640 });
     await page.goto("./");
-    if (isMobile) await page.getByRole("button", { name: copy.menu, exact: true }).click();
+    await openColumn(page);
     // Settings → Crystals lists the crystals; the composition of the vault is on its own page
     await page.getByRole("button", { name: copy.profile }).click();
     const settings = page.getByRole("dialog");

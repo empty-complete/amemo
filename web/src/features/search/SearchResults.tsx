@@ -7,7 +7,6 @@ import { type MouseEvent, useEffect, useLayoutEffect, useMemo, useRef, useState 
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
-import { usePageName } from "../../app/tabs/names";
 import { tabs } from "../../app/tabs/store";
 import { FilterChip } from "../../ui/FilterPill";
 import { formatValue, plainPreview } from "../../ui/format";
@@ -103,7 +102,6 @@ function Results({ params }: { params: SearchParams }) {
     // other filters for the same words: the rows stay till the next ones have come
     placeholderData: (rows, before) => (before?.queryKey[2].q === q ? rows : undefined),
   });
-  usePageName(q, "search");
   useWordsHere(q, chips);
 
   const set = (patch: Partial<SearchParams>, replace = false) =>
@@ -202,7 +200,13 @@ function Results({ params }: { params: SearchParams }) {
     const line = hit.place ?? (rest ? { text: rest, marks: marksOf(rest, q) } : null);
     return {
       id: hit.ref,
-      source: { ref: hit.ref, label: title, status: hit.status, crystal: hit.crystal },
+      source: {
+        ref: hit.ref,
+        label: title,
+        status: hit.status,
+        crystal: hit.crystal,
+        kind_or_class: kind ?? undefined,
+      },
       title,
       heading: <Lit text={title} marks={letters} />,
       snippet: line && <Lit text={line.text} marks={line.marks} />,

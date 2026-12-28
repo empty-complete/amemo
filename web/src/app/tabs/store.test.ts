@@ -52,8 +52,9 @@ test("a rewritten address is the same step with its values, another page in it b
 test("closing brings the tab seen before to the front, «reopen» takes one closing back", () => {
   const tabs = open();
   const home = tabs.get().front;
-  const a = tabs.open("/ui/a").id;
+  // several opened behind keep the order of the presses
   const b = tabs.open("/ui/b").id;
+  const a = tabs.open("/ui/a").id;
   expect(row(tabs)).toEqual([HOME, "/ui/b", "/ui/a"]);
   tabs.show(a);
   tabs.push("/ui/a/more");

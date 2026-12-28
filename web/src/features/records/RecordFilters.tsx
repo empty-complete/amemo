@@ -3,6 +3,7 @@ import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { Button, Dialog, DialogTrigger, ListBox, ListBoxItem, Popover } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { AWAY, q, type RecordFilter, recordQuery, VERSIONS_ROWS } from "../../api/queries";
+import { authorOf, treeAuthor, type Writer, writersOf } from "../../app/shell/folderTree";
 import { FilterChip } from "../../ui/FilterPill";
 import { agentName } from "../../ui/format";
 import { Icon } from "../../ui/icons";
@@ -19,12 +20,10 @@ import { PERIODS, useRecordCounts } from "./useFilterOptions";
 import "../palette/palette.css";
 
 /** Whose records, when only some authors are listed («Все» of the library and Catalyst's node are no filter). */
-export const oneAuthor = (f: RecordFilter) =>
-  f.author === "library,keeper"
-    ? "keeper"
-    : f.author === "mine" || f.author === "agents" || f.author === "keeper"
-      ? f.author
-      : undefined;
+export const oneAuthor = (f: RecordFilter) => {
+  const author = authorOf(writersOf(f.author));
+  return author === "all" ? undefined : author;
+};
 
 export const hasFilter = (f: RecordFilter) =>
   !!(
@@ -320,7 +319,11 @@ export function RecordFilters({
         return `#${key}`;
     }
   };
-  const author = oneAuthor(value);
+  const scope = writersOf(oneAuthor(value));
+  const without = (who: Writer) => {
+    const rest = authorOf(scope.filter((w) => w !== who));
+    apply({ author: rest === "all" ? undefined : treeAuthor(rest) }, true);
+  };
   return (
     <>
       <DialogTrigger
@@ -398,11 +401,12 @@ export function RecordFilters({
         </Popover>
       </DialogTrigger>
       <div className="recfilters">
-        {author && (
-          <FilterChip onRemove={() => apply({ author: undefined }, true)}>
-            {t(`search.scope_${author}`)}
+        {/* chosen in the column, not in this menu: the list says whose records it holds */}
+        {scope.map((who) => (
+          <FilterChip key={who} onRemove={() => without(who)}>
+            {t(`search.scope_${who}`)}
           </FilterChip>
-        )}
+        ))}
         {value.words && (
           <FilterChip onRemove={() => apply({ words: undefined }, true)}>{value.words}</FilterChip>
         )}
@@ -428,7 +432,7 @@ export function RecordFilters({
               <button
                 type="button"
                 className="record-filter__edit"
-                title={text}
+                data-tip=""
                 onClick={() => {
                   enter(n);
                   show(true);

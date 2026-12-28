@@ -1,5 +1,6 @@
 // What narrows a search: crystals, authors, kinds, tags and the time of the last change. Several of one kind mean
 // any of them, tags mean all of them, the time is one.
+import { authorOf, treeAuthor, WRITERS, writersOf } from "../../app/shell/folderTree";
 import { type KindGroup, kindGroupOf } from "../records/kindGroups";
 import { periodStart } from "../records/useFilterOptions";
 
@@ -29,6 +30,9 @@ const some = (chips: readonly Chip[], of: FilterOf) => {
   const values = chips.filter((c) => c.of === of).flatMap(parts);
   return values.length ? values : undefined;
 };
+/** The column over the tree has a word for each of these authors. */
+export const inColumn = (authors: readonly string[]) =>
+  authors.every((x) => WRITERS.some((writer) => writer === x));
 export const authorsOf = (chips: readonly Chip[]) =>
   chips.filter((c) => c.of === "author").map((c) => c.value);
 /** An author is a choice for the whole program and narrows records and documents only. */
@@ -74,18 +78,17 @@ export function fromSearch(search: ChipSearch, groups: readonly KindGroup[]): Ch
   ];
 }
 
-/** «Все записи» has a single author in the column. Its writers filter takes the other combinations. */
+/** «Все записи»: the authors of the column stand in the address as there; the filter of writers takes the others. */
 export function toRecords(chips: readonly Chip[]): Record<string, unknown> {
   const { crystal = [], kind, tag, period } = toSearch(chips);
   const authors = some(chips, "author") ?? [];
-  const [only] = authors;
-  const column = authors.length === 1 && !!only && ["mine", "agents", "keeper"].includes(only);
+  const column = inColumn(authors);
   return {
     ...(crystal.length > 1 ? { crystals: crystal } : { crystal: crystal[0] }),
     ...(kind ? { kind, target: "atom" } : {}),
     tag,
     period,
-    ...(column ? { author: only === "keeper" ? "library,keeper" : only } : {}),
+    ...(authors.length && column ? { author: treeAuthor(authorOf(writersOf(authors.join()))) } : {}),
     ...(authors.length && !column ? { writers: authors } : {}),
   };
 }

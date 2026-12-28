@@ -214,7 +214,8 @@
   padding-inline: var(--list-inset);
   position: sticky;
   z-index: 2;
-  top: 0;
+  /* in a narrow window under the head of the program (app/shell/shell.css) */
+  top: var(--page-top, 0px);
   display: flex;
   align-items: center;
   flex-wrap: wrap;

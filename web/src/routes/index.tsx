@@ -1,6 +1,7 @@
 import { createFileRoute, useLocation } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
+import { usePageName } from "../app/tabs/names";
 import { tabs } from "../app/tabs/store";
 import { crystalParam } from "../features/crystals/choice";
 import { CaptureHome } from "../features/home/CaptureHome";
@@ -47,7 +48,14 @@ export const Route = createFileRoute("/")({
     const { t } = useTranslation();
     // Existing links can open a scoped or centred map without an explicit view parameter.
     const model = useCorePlugin("map.home");
-    if (!showsMap(s)) return <CaptureHome />;
+    const map = showsMap(s);
+    const [name, mark] = !map
+      ? (["nav.capture", "note"] as const)
+      : model
+        ? (["map.name", "mapNodes"] as const)
+        : (["folders.all", "stack"] as const);
+    usePageName(t(name), mark);
+    if (!map) return <CaptureHome />;
     if (!model) return <RecordList folder={null} title={t("folders.all")} />;
     return (
       <HomeMap

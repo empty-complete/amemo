@@ -86,13 +86,13 @@ afterEach(() => {
 test("the library shows «Черновики» under «Все записи» only while there is a draft", async () => {
   const view = await renderWithApp(<Library />);
   const library = await screen.findByRole("region", { name: "Библиотека" });
-  await within(library).findByRole("link", { name: "Все записи" });
+  await within(library).findByRole("link", { name: /^Все записи/ });
   expect(within(library).queryByRole("link", { name: /^Черновики \d/ })).toBeNull();
   draft("Проверить датчик В-2");
   const entry = await within(library).findByRole("link", { name: "Черновики 1" });
   expect(entry).toHaveAttribute("href", "/drafts");
   // directly below «Все записи»
-  expect(within(library).getByRole("link", { name: "Все записи" }).nextElementSibling).toBe(entry);
+  expect(within(library).getByRole("link", { name: /^Все записи/ }).nextElementSibling).toBe(entry);
   view.unmount();
 });
 
@@ -101,7 +101,7 @@ test("the draft being typed in the home field does not count", async () => {
   sessionStorage.setItem(`amemo.home:${scope}`, typed.id);
   await renderWithApp(<Library />);
   const library = await screen.findByRole("region", { name: "Библиотека" });
-  await within(library).findByRole("link", { name: "Все записи" });
+  await within(library).findByRole("link", { name: /^Все записи/ });
   expect(within(library).queryByRole("link", { name: /^Черновики \d/ })).toBeNull();
 });
 

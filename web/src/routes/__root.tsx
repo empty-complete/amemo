@@ -3,11 +3,14 @@ import { createRootRoute, Outlet, useRouter, useRouterState } from "@tanstack/re
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../api/queries";
-import { menuStore } from "../app/shell/menu";
+import { Hints } from "../app/shell/Hint";
+import { menuStore, useMenuOpen } from "../app/shell/menu";
 import { Sidebar } from "../app/shell/Sidebar";
 import { SignIn } from "../app/shell/SignIn";
 import { useSidebarRail } from "../app/shell/sidebarRail";
 import { TopBar } from "../app/shell/TopBar";
+import { inApp } from "../app/shell/WindowControls";
+import { useRem, useWidth, widthNow } from "../app/shell/width";
 import { useShownTab } from "../app/tabs/memory";
 import { tabs } from "../app/tabs/store";
 import { DefaultNames } from "../features/crystals/DefaultNames";
@@ -75,6 +78,23 @@ function TabsOwner() {
   return null;
 }
 
+/** The edge of Catalyst's panel. Until a person drags it, a window that is not wide gives it less. */
+function ChatGrip() {
+  const { t } = useTranslation();
+  const initial = useRem() < 75 ? 320 : 400;
+  return (
+    <ColumnGrip
+      key={initial}
+      name="--keeper-w"
+      label={t("chat.width")}
+      min={300}
+      max={720}
+      initial={initial}
+      side="left"
+    />
+  );
+}
+
 const BARE = ["/join", "/about"];
 
 export const Route = createRootRoute({
@@ -93,11 +113,15 @@ function Shell() {
   const router = useRouter();
   const rail = useSidebarRail();
   const tab = useShownTab();
+  const narrow = useWidth() !== "wide";
+  const column = useMenuOpen() && narrow;
+  // the page of the open tab; in a narrow window a button stands for the strip, and there is no tab to name
+  const panel = inApp && !narrow && { role: "tabpanel", id: "page", "aria-labelledby": `tab-${tab}` };
   const chatEntry = useRef<string>(undefined);
   useEffect(
     () =>
       router.subscribe("onBeforeNavigate", ({ fromLocation, toLocation }) => {
-        if (!centered && !window.matchMedia("(max-width: 60rem)").matches) return;
+        if (!centered && widthNow() === "wide") return;
         // Back can arrive while the record is still loading. In that case the
         // last resolved URL is already the map, but the chat needs restoring.
         if (chatEntry.current && toLocation.state.__TSR_key === chatEntry.current) setChatOpen(true);
@@ -120,68 +144,77 @@ function Shell() {
     window.addEventListener("amemo:dialogue-context", open);
     return () => window.removeEventListener("amemo:dialogue-context", open);
   }, []);
+  // in a narrow window the column comes over the page in the place of the panel
+  useEffect(() => {
+    if (!column) return;
+    chatEntry.current = undefined;
+    setChatOpen(false);
+  }, [column]);
   function closeChat() {
     chatEntry.current = undefined;
     setChatOpen(false);
-    requestAnimationFrame(() =>
-      (opener.current?.isConnected && opener.current.getClientRects().length
-        ? opener.current
-        : [...document.querySelectorAll<HTMLElement>(".sidebar__keeper, .bar__menu")].find(
-            (el) => el.getClientRects().length,
-          )
-      )?.focus(),
-    );
+    requestAnimationFrame(() => {
+      // the closed column of a narrow window keeps its place, but nothing in it is seen
+      const seen = (el: HTMLElement | null) =>
+        !!el?.getClientRects().length && getComputedStyle(el).visibility !== "hidden";
+      const others = document.querySelectorAll<HTMLElement>(".sidebar__keeper, .bar__menu");
+      [opener.current, ...others].find(seen)?.focus();
+    });
   }
   return (
     <div className="shell" data-sidebar={rail ? "rail" : undefined}>
-      <TopBar
-        onMenu={() => {
-          chatEntry.current = undefined;
-          setChatOpen(false);
-        }}
-      />
+      <button type="button" className="skip" onClick={() => document.getElementById("main")?.focus()}>
+        {t("nav.skip")}
+      </button>
+      <TopBar />
       <ReloadBanner />
       <div className="body" data-chat={chatOpen ? (centered ? "center" : "side") : undefined}>
         <Sidebar chatOpen={chatOpen} onChat={() => (chatOpen ? closeChat() : openChat())} />
-        <main className="main" id="main">
-          <div className="main__in">
-            <DocsNotice />
-            {/* another tab is another page, also when both show the same kind of page */}
-            <Outlet key={tab} />
-          </div>
-        </main>
-        {chatOpen && (
-          <aside
-            id="agent-chat-panel"
-            className="agent-chat-panel"
-            aria-label={t("chat.title")}
-            onClickCapture={(event) => {
-              // Touch and keyboard navigation may move focus before the router
-              // fires. Save the actual originating entry while it is still active.
-              const link = event.target instanceof Element && event.target.closest("a[href]");
-              if (!link || link.hasAttribute("download") || link.getAttribute("target") === "_blank") return;
-              if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey)
-                chatEntry.current = router.state.location.state.__TSR_key;
-            }}
-          >
-            {!centered && (
-              <ColumnGrip
-                name="--keeper-w"
-                label={t("chat.width")}
-                min={300}
-                max={720}
-                initial={400}
-                side="left"
-              />
-            )}
-            <Suspense fallback={null}>
-              <AgentChat onClose={closeChat} centered={centered} onLayout={() => setCentered(!centered)} />
-            </Suspense>
-          </aside>
-        )}
+        {/* a press beside the narrow column or the panel; the keyboard has Esc and their own buttons */}
+        <button
+          type="button"
+          className="veil"
+          tabIndex={-1}
+          aria-hidden="true"
+          // the focus stays where it is, and goes back from there
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => (column ? menuStore.set(false) : closeChat())}
+        />
+        {/* one sheet: the page, and Catalyst's panel when it is open */}
+        <div className="leaf" inert={column}>
+          <main className="main" id="main" tabIndex={-1} inert={narrow && chatOpen}>
+            <div className="main__in" {...panel}>
+              <DocsNotice />
+              {/* another tab is another page, also when both show the same kind of page */}
+              <Outlet key={tab} />
+            </div>
+          </main>
+          {chatOpen && (
+            <aside
+              id="agent-chat-panel"
+              className="agent-chat-panel"
+              aria-label={t("chat.title")}
+              onClickCapture={(event) => {
+                // Touch and keyboard navigation may move focus before the router
+                // fires. Save the actual originating entry while it is still active.
+                const link = event.target instanceof Element && event.target.closest("a[href]");
+                if (!link || link.hasAttribute("download") || link.getAttribute("target") === "_blank")
+                  return;
+                if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey)
+                  chatEntry.current = router.state.location.state.__TSR_key;
+              }}
+            >
+              {!centered && <ChatGrip />}
+              <Suspense fallback={null}>
+                <AgentChat onClose={closeChat} centered={centered} onLayout={() => setCentered(!centered)} />
+              </Suspense>
+            </aside>
+          )}
+        </div>
       </div>
       <StatusBar onChat={openChat} />
       <UndoToasts />
+      <Hints />
       <SettingsLazy />
       <FindLazy />
       {/* inside the router: the summary of the connect dialog holds router links */}

@@ -1,6 +1,7 @@
 // The search window from outside: who opens it and with which words. The window is a piece that comes later than the
 // program (FindLazy.tsx): what is typed before it has come waits here and stands in its field afterwards.
 import { useEffect, useSyncExternalStore } from "react";
+import { cover } from "../../app/covered";
 import type { Chip } from "./chips";
 
 export interface Words {
@@ -37,9 +38,6 @@ const subscribe = (f: () => void) => {
   };
 };
 
-/** Another window that is open now; one that leaves does not count. */
-const over = () => [...document.querySelectorAll(".modal-overlay:not([inert])")].at(-1);
-
 function early(e: KeyboardEvent) {
   if (e.isComposing || e.keyCode === 229) return;
   const held = (e.ctrlKey || e.metaKey || e.altKey) && !e.getModifierState("AltGraph");
@@ -55,7 +53,7 @@ const listen = (on: boolean) =>
 
 /** Over another window it does not open: that one is answered first. */
 function ask(tab: boolean) {
-  if (asked || over()) return;
+  if (asked || cover()) return;
   turn += 1;
   asked = { ...((!tab && here) || NOTHING), tab, turn };
   typed = null;
@@ -76,14 +74,14 @@ export const findWindow = {
     asked = null;
     emit();
   },
-  /** Ctrl+K: opens and closes; with the settings open it is their own field. */
+  /** Ctrl+K: opens and closes; with the settings open, also over the search, it is their own field. */
   key() {
-    if (asked) return findWindow.close();
-    const top = over();
-    if (!top) return findWindow.open();
-    const field = top.querySelector<HTMLInputElement>(".setview__nav input");
-    field?.focus();
-    field?.select();
+    const field = cover()?.querySelector<HTMLInputElement>(".setview__nav input");
+    if (field) {
+      field.focus();
+      field.select();
+    } else if (asked) findWindow.close();
+    else findWindow.open();
   },
   /** The window has come and takes the keys; what was typed for it, null — nothing. */
   arrived(window: number) {
@@ -97,9 +95,9 @@ export const findWindow = {
   left(window: number) {
     if (drawn !== window) return;
     drawn = 0;
-    const run = after;
+    // not inside the effect that tells it: a deed may draw at once (app/shell/fold.ts)
+    if (after) queueMicrotask(after);
     after = undefined;
-    run?.();
   },
 };
 

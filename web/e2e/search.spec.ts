@@ -101,7 +101,9 @@ test("отмена снятия фильтра автора возвращает
   const mine = page.getByRole("button", { name: "Чьи записи: Я" });
   const chip = page.getByRole("main").getByRole("button", { name: "Убрать фильтр «Я»" });
   await all.click();
-  await page.getByRole("option", { name: "Я", exact: true }).click();
+  // the menu stays: several authors are chosen at once
+  await page.getByRole("menuitemcheckbox", { name: "Я" }).click();
+  await page.keyboard.press("Escape");
   await expect(mine).toBeVisible();
   await chip.click();
   await expect(all).toBeVisible();

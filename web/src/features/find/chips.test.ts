@@ -44,6 +44,12 @@ test("«Все записи» gets the column author or all the names a person w
     crystal: "a",
     author: "library,keeper",
   });
+  // several stand in the column too; with a person among them they are the filter of the page
+  const both = toRecords([chip("author", "agents"), chip("author", "mine")]);
+  expect(both).toMatchObject({ author: "mine,agents" });
+  expect(both.writers).toBeUndefined();
+  const mixed = toRecords([chip("author", "mine"), chip("author", "person:boris")]);
+  expect(mixed.writers).toEqual(["mine", "person:boris"]);
   const person = toRecords([chip("author", "person:boris,person:bob")]);
   expect(person.writers).toEqual(["person:boris", "person:bob"]);
   expect(person.author).toBeUndefined();

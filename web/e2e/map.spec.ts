@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { openColumn } from "./frame";
 import { MOCK_APP, stillProfile } from "./russian-profile";
 import { chooseValue, selectButton } from "./select";
 
@@ -8,14 +9,9 @@ const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
 test.describe("English memory map", () => {
   test.use({ storageState: stillProfile(MOCK_APP) });
 
-  test("opening the Memory Map from Home leaves its secondary controls collapsed", async ({
-    page,
-    isMobile,
-  }) => {
+  test("opening the Memory Map from Home leaves its secondary controls collapsed", async ({ page }) => {
     await page.goto("./");
-    // on a phone the map is in the menu
-    if (isMobile) await page.locator(".bar__menu").click();
-    await page.getByRole("link", { name: "Memory Map", exact: true }).click();
+    await (await openColumn(page)).getByRole("link", { name: "Memory Map", exact: true }).click();
     await expect(page.locator(".home__line")).toHaveText("30 records · 35 links");
     const filters = page.getByRole("button", { name: "Filters", exact: true });
     await expect(filters).toHaveAttribute("aria-expanded", "false");

@@ -1,7 +1,10 @@
 // The Windows desktop app (Tauri) around the web UI: its commands are reached through window.__TAURI__. A link with
 // target=_blank and window.open reach the shell's new-window hook, which opens a web page in the person's browser;
 // open_link does the same and also says when the browser did not open.
-type Bridge = { core: { invoke: (op: string, args: Record<string, string>) => Promise<unknown> } };
+type Bridge = {
+  core: { invoke: (op: string, args: Record<string, string>) => Promise<unknown> };
+  webview?: { getCurrentWebview: () => { setZoom: (scale: number) => Promise<void> } };
+};
 
 /** The desktop app's bridge, or undefined in a browser. */
 export function desktop(): Bridge | undefined {
@@ -18,4 +21,14 @@ export async function openLink(url: string): Promise<void> {
 export async function updateNow(): Promise<string | null> {
   const found = await desktop()?.core.invoke("update_now", {});
   return typeof found === "string" ? found : null;
+}
+
+/** The whole page larger or smaller, 1 is as it was made. Only the app can: a browser has its own zoom. */
+export async function setZoom(scale: number): Promise<void> {
+  await desktop()?.webview?.getCurrentWebview().setZoom(scale);
+}
+
+/** «Выйти из amemo»: the app stops the service and the base, and closes. */
+export async function quitApp(): Promise<void> {
+  await desktop()?.core.invoke("quit_app", {});
 }

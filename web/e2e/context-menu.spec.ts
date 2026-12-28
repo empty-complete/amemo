@@ -72,12 +72,12 @@ for (const desktopShell of [true, false]) {
 
     const tree = page.getByRole("navigation", { name: "Разделы" });
     await tree.getByRole("link", { name: "Архив 1", exact: true }).click({ button: "right" });
-    await expect(page.getByRole("menuitem", { name: "Открыть списком" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Открыть в новой вкладке" })).toBeVisible();
     await page.keyboard.press("Escape");
     await tree
       .getByRole("link", { name: "Проверить крепление мачты после ветра" })
       .click({ button: "right" });
-    await expect(page.getByRole("menuitem", { name: "Перенести в папку…" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Перенести в папку" })).toBeVisible();
 
     await page.goto("./new");
     expect(await allowsNativeMenu(page.getByRole("textbox", { name: "Заголовок" }))).toBe(true);

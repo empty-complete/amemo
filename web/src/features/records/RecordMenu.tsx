@@ -6,10 +6,12 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
+import { openBeside } from "../../app/tabs/deeds";
+import { markAt, recordMark } from "../../app/tabs/names";
 import type { Deed } from "../../ui/ChoiceBar";
 import { Tip } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
-import { openBehind } from "../../ui/RowGrid";
+import { useFamily } from "../../ui/useFamily";
 import { Window, WindowFoot } from "../../ui/Window";
 import { useCrystal } from "../crystals/choice";
 import { recordPath } from "../record/ref";
@@ -43,7 +45,7 @@ function RowMenu({ deeds, disabled }: { deeds: Deed[]; disabled?: boolean }) {
   );
 }
 
-type Target = Pick<Summary, "ref" | "label" | "crystal" | "status" | "folder">;
+type Target = Pick<Summary, "ref" | "label" | "crystal" | "status" | "folder"> & { kind_or_class?: string };
 type WindowChoice = { mode: "tag" | "folder"; rows: Target[] };
 
 export function useRecordMenu({
@@ -63,6 +65,7 @@ export function useRecordMenu({
 }) {
   const { t } = useTranslation();
   const router = useRouter();
+  const family = useFamily();
   const qc = useQueryClient();
   const { crystals, ready } = useCrystal();
   const { data: session } = useQuery(q.session());
@@ -152,14 +155,15 @@ export function useRecordMenu({
     return result;
   };
   const forRow = (r: Target): Deed[] => {
-    const path = () => router.buildLocation(recordPath(r.ref)).href;
+    const path = () => router.buildLocation(recordPath(r.ref)).publicHref;
+    const kind = r.kind_or_class;
     return [
       {
         id: "open",
-        label: t("recordList.open"),
+        label: t("tabs.open_beside"),
         run: () => {
-          openBehind(path(), r.label);
-          remark(t("grid.opened", { title: r.label }));
+          const mark = kind ? recordMark(kind, family(kind)) : markAt(path());
+          openBeside(path(), { name: r.label, mark });
         },
       },
       {

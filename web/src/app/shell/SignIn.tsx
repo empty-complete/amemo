@@ -9,7 +9,7 @@ import { Field, type Wrong } from "../../ui/Field";
 import { Icon } from "../../ui/icons";
 import { useCopy } from "../../ui/useCopy";
 
-/** «Вход»: служба ответила 401 — нужен ключ доступа, его даёт владелец (amemo token create). Поверх интерфейса,
+/** «Вход»: служба ответила 401 — нужен ключ доступа, его даёт тот, у кого служба (amemo token create). Поверх интерфейса,
  * пока не войдёте; после входа запросы повторяются. */
 export function SignIn() {
   const { t } = useTranslation();
@@ -42,7 +42,7 @@ export function SignIn() {
         </h1>
         {aside && <p className="muted">{t("signin.text_here")}</p>}
         {/* a field told that it is wrong takes the focus: not from the editor */}
-        <Field label={t("signin.token")} wrong={aside ? null : rejected}>
+        <Field label={t("signin.token")} info={t("signin.why")} wrong={aside ? null : rejected}>
           {(field) => (
             <>
               <input
@@ -58,7 +58,6 @@ export function SignIn() {
                   setRejected(null);
                 }}
               />
-              {!aside && !rejected && <p className="muted">{t("signin.why")}</p>}
               {aside && rejected && (
                 <p className="fielderr" role="alert">
                   {rejected.text}

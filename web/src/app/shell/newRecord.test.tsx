@@ -127,7 +127,7 @@ test("N where a crystal is only looked at writes where the field says, and the e
 test("the menu of a folder writes into the crystal of its branch, the crumb leads there too", async () => {
   const { folder } = await folderOfWork();
   fireEvent.contextMenu(folder);
-  await userEvent.click(await screen.findByRole("menuitem", { name: "Новая заметка" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Новая запись" }));
   const note = within(await screen.findByRole("article", { name: "Новая запись" }));
   expect(note.getByRole("link", { name: "Проекты" })).toHaveAttribute(
     "href",

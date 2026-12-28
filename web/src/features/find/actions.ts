@@ -4,11 +4,13 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import type { Command, Text } from "../../app/plugin";
 import { registry } from "../../app/registry-instance";
+import { foldColumn } from "../../app/shell/fold";
 import { collapseAll } from "../../app/shell/folderTree";
-import { sidebarStore } from "../../app/shell/sidebarRail";
 import { inApp } from "../../app/shell/WindowControls";
+import { widthNow } from "../../app/shell/width";
+import { reopenTab } from "../../app/tabs/deeds";
 import { tabs } from "../../app/tabs/store";
-import { applyTheme, readTheme, resolveTheme } from "../../app/theme";
+import { isDark, toggleTheme } from "../../app/theme";
 import type { IconName } from "../../ui/icons";
 import { MOD } from "../../ui/platform";
 import { personPage } from "../people/store";
@@ -28,8 +30,6 @@ export interface Action extends Command {
   within?: string;
 }
 
-const NARROW = "(max-width: 60rem)";
-const isDark = () => resolveTheme(readTheme()) === "dark";
 const text = (ru: string, en: string): Text => ({ ru, en });
 
 type More = Partial<Omit<Action, "id" | "title" | "icon">>;
@@ -55,18 +55,18 @@ const DO: Action[] = [
   }),
   action("reopen", text("Вернуть вкладку", "Reopen closed tab"), "history", "закрытая вкладка undo", {
     when: () => inApp && tabs.get().closed.length > 0,
-    run: () => void tabs.reopen(),
+    run: reopenTab,
   }),
   action("dark", text("Тёмная тема", "Dark theme"), "theme", "тема ночь светлая вид dark light night", {
     on: isDark,
-    run: () => applyTheme(isDark() ? "light" : "dark"),
+    run: toggleTheme,
   }),
   action(
     "sidebar",
     text("Свернуть панель", "Collapse sidebar"),
     "sidebar",
     "развернуть боковая колонка меню sidebar",
-    { when: () => !window.matchMedia?.(NARROW).matches, run: sidebarStore.toggle },
+    { when: () => widthNow() === "wide", run: foldColumn },
   ),
   action("fold", text("Свернуть все папки", "Collapse all folders"), "folder", "", {
     keys: "Shift+C",
@@ -112,8 +112,8 @@ const PLACE_WORDS: Record<string, string> = {
   "general/dictation": "голос микрофон voice dictation",
   "general/keys": "сочетания горячие клавиши hotkeys keyboard",
 };
-/** These three commands stand here under other names. */
-const RENAMED = ["amemo.capture", "amemo.new", "amemo.changes"];
+/** The quick note has Ctrl+N and buttons of its own; here a new record is one row. */
+const LEFT_OUT = "amemo.capture";
 /** What stands before anything is typed, and what of it is a page for a new tab. */
 export const FIRST = ["find.new", "find.ask", "find.settings"];
 export const FIRST_PAGES = ["find.home", "find.map", "find.news", "find.documents"];
@@ -157,7 +157,7 @@ export function useActions(ask: (() => void) | null): Action[] {
     ]);
     const deeds = ask ? [...DO.slice(0, 1), catalyst, ...DO.slice(1)] : DO;
     const mine = [...deeds, ...GO].filter((x) => !hidden.has(x.id));
-    const theirs = [...registry.commands.values()].filter((c) => !RENAMED.includes(c.id));
+    const theirs = [...registry.commands.values()].filter((c) => c.id !== LEFT_OUT);
     const twin = (x: Action) => theirs.find((c) => c.title.ru === x.title.ru);
     const known = mine.map((x) => {
       const c = twin(x);

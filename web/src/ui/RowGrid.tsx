@@ -12,10 +12,10 @@ import {
 import { type DragItem, useDrag } from "react-aria";
 import { useTranslation } from "react-i18next";
 import type { components } from "../api/schema";
-import { inApp } from "../app/shell/WindowControls";
-import { tabs } from "../app/tabs/store";
+import { recordMark } from "../app/tabs/names";
 import { dayText } from "./format";
-import { Icon } from "./icons";
+import { Icon, type IconName } from "./icons";
+import { useFamily } from "./useFamily";
 import "./i18n/load";
 import "./ui.css";
 import "./rows.css";
@@ -46,13 +46,14 @@ export type RowOpen = Pick<
   | "onFocus"
   | "onKeyDown"
   | "onContextMenu"
-  | "onAuxClick"
   | "onPointerDown"
   | "onPointerMove"
   | "onPointerUp"
   | "onPointerCancel"
 > & {
   className: string;
+  /** What the tab of a record opened beside wears until its page tells (app/tabs/openBeside.ts). */
+  "data-mark"?: IconName;
   onClick: (e: MouseEvent<HTMLElement>) => void;
   children: ReactNode;
 };
@@ -63,11 +64,6 @@ type Common<R> = {
   drag?: (row: R) => DragItem[];
   after?: (row: R) => ReactNode;
 };
-
-export function openBehind(href: string, name: string) {
-  if (inApp) tabs.open(href, { name, mark: "file" });
-  else window.open(href, "_blank", "noopener");
-}
 
 export function RowGrid<R extends GridRow>({
   id,
@@ -94,9 +90,8 @@ export function RowGrid<R extends GridRow>({
   "aria-label"?: string;
   "aria-labelledby"?: string;
 }) {
-  const { t } = useTranslation();
+  const family = useFamily();
   const [active, setActive] = useState("");
-  const [said, say] = useState("");
   const here = rows.some((r) => r.id === active) ? active : rows[0]?.id;
   const anchor = useRef<string | null>(null);
   if (!choosing) anchor.current = null;
@@ -111,44 +106,39 @@ export function RowGrid<R extends GridRow>({
     onSelect?.(next);
   };
   return (
-    <>
-      <ul
-        id={id}
-        className="rowgrid"
-        aria-label={label}
-        aria-labelledby={labelledBy}
-        aria-busy={wait > 0 || undefined}
-        data-tick={onSelect ? "" : undefined}
-        data-choosing={choosing || undefined}
-        data-links={links || undefined}
-        data-about={rows.some((r) => r.about || r.place) || undefined}
-        data-kind={rows.some((r) => r.kind || r.value) || undefined}
-        data-time={rows.some((r) => r.at) || undefined}
-        data-menu={menu ? "" : undefined}
-      >
-        {rows.map((row, i) => (
-          <Row
-            key={row.id}
-            row={row}
-            index={i}
-            active={row.id === here}
-            activate={() => setActive(row.id)}
-            announce={() => say(t("grid.opened", { title: row.title }))}
-            selected={!!selected?.has(row.id)}
-            choosing={choosing}
-            onPick={onSelect && ((range) => pick(row.id, range))}
-            open={open}
-            menu={choosing ? undefined : menu}
-            drag={row.canDrag === false ? undefined : drag}
-            after={after}
-          />
-        ))}
-        {greyRows(wait)}
-      </ul>
-      <span className="sr-only" aria-live="polite">
-        {said}
-      </span>
-    </>
+    <ul
+      id={id}
+      className="rowgrid"
+      aria-label={label}
+      aria-labelledby={labelledBy}
+      aria-busy={wait > 0 || undefined}
+      data-tick={onSelect ? "" : undefined}
+      data-choosing={choosing || undefined}
+      data-links={links || undefined}
+      data-about={rows.some((r) => r.about || r.place) || undefined}
+      data-kind={rows.some((r) => r.kind || r.value) || undefined}
+      data-time={rows.some((r) => r.at) || undefined}
+      data-menu={menu ? "" : undefined}
+    >
+      {rows.map((row, i) => (
+        <Row
+          key={row.id}
+          row={row}
+          index={i}
+          active={row.id === here}
+          activate={() => setActive(row.id)}
+          mark={row.kind && recordMark(row.kind.code, family(row.kind.code))}
+          selected={!!selected?.has(row.id)}
+          choosing={choosing}
+          onPick={onSelect && ((range) => pick(row.id, range))}
+          open={open}
+          menu={choosing ? undefined : menu}
+          drag={row.canDrag === false ? undefined : drag}
+          after={after}
+        />
+      ))}
+      {greyRows(wait)}
+    </ul>
   );
 }
 
@@ -168,7 +158,7 @@ function Row<R extends GridRow>({
   index,
   active,
   activate,
-  announce,
+  mark,
   selected,
   choosing,
   onPick,
@@ -181,7 +171,7 @@ function Row<R extends GridRow>({
   index: number;
   active: boolean;
   activate: () => void;
-  announce: () => void;
+  mark?: IconName;
   selected: boolean;
   choosing: boolean;
   onPick?: (range: boolean) => void;
@@ -209,14 +199,6 @@ function Row<R extends GridRow>({
     timer.current = undefined;
   };
   useEffect(() => () => clearTimeout(timer.current), []);
-  const behind = (e: MouseEvent<HTMLElement>) => {
-    if (!(e.currentTarget instanceof HTMLAnchorElement)) return;
-    if (inApp) {
-      e.preventDefault();
-      openBehind(e.currentTarget.getAttribute("href") ?? "", row.title);
-    }
-    announce();
-  };
   const merged = row.merged;
   const away = merged || ["rejected", "deprecated", "superseded"].includes(row.state ?? "");
   return (
@@ -253,20 +235,18 @@ function Row<R extends GridRow>({
       )}
       {open(row, {
         className: "rowgrid__open",
+        "data-mark": mark,
         tabIndex: active ? 0 : -1,
         onFocus: activate,
         onClick: (e) => {
           if (held.current) {
             held.current = false;
             e.preventDefault();
-          } else if (e.ctrlKey || e.metaKey) behind(e);
-          else if (onPick && (choosing || e.shiftKey)) {
+          } else if (onPick && (choosing || e.shiftKey) && !e.ctrlKey && !e.metaKey) {
+            // with Ctrl/⌘ a link opens beside this page (app/tabs/openBeside.ts, or the browser)
             e.preventDefault();
             onPick(e.shiftKey);
           }
-        },
-        onAuxClick: (e) => {
-          if (e.button === 1) behind(e);
         },
         onKeyDown: (e) => {
           const key = e.key;
@@ -311,7 +291,7 @@ function Row<R extends GridRow>({
         children: (
           <>
             <span className="rowgrid__head">
-              <span className="rowgrid__title" title={row.title}>
+              <span className="rowgrid__title" data-tip="">
                 {row.heading ?? row.title}
               </span>
               {away ? (
@@ -322,16 +302,12 @@ function Row<R extends GridRow>({
               {row.mark}
             </span>
             {(row.about || row.place) && (
-              <span className="rowgrid__about" title={row.about}>
+              <span className="rowgrid__about" data-tip="">
                 {row.about ?? row.place}
               </span>
             )}
             {(row.value || row.kind) && (
-              <span
-                className="rowgrid__kind"
-                data-value={!!row.value || undefined}
-                title={row.value ?? row.kind?.word}
-              >
+              <span className="rowgrid__kind" data-value={!!row.value || undefined} data-tip="">
                 {row.value || row.kind?.word}
               </span>
             )}
@@ -339,7 +315,7 @@ function Row<R extends GridRow>({
               <time
                 className="rowgrid__time"
                 dateTime={row.at}
-                title={new Date(row.at).toLocaleString(i18n.language)}
+                data-tip={new Date(row.at).toLocaleString(i18n.language)}
               >
                 {dayText(row.at, i18n.language, { month: "short" })}
               </time>
