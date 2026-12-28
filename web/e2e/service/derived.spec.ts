@@ -6,6 +6,7 @@ import {
   test,
 } from "@playwright/test";
 import { tick } from "../check";
+import { ofParts, relation } from "./parts";
 
 // the shared machine can be heavily loaded: assertions wait longer than the 5 s default
 const expect = baseExpect.configure({ timeout: 20_000 });
@@ -45,10 +46,15 @@ async function seed(page: Page, tag: string): Promise<Made> {
         atom("question", `Какое покрытие выбрать ${tag}`, "Какое покрытие выбрать?"),
         atom("answer", `Второе покрытие ${tag}`, "Второе покрытие держится дольше."),
         atom("note", `Наблюдение после дождя ${tag}`, "После дождя первое покрытие вздулось."),
+        atom("bolt", `Болт крепления ${tag}`, "Болт держит крепление у опоры."),
+        atom("price", `Цена покрытия ${tag}`, "Сколько стоит покрытие на метр?"),
       ],
       links: [
         { rel: "answers", src: "@answer", dst: "@question" },
         { rel: "refines", src: "@note", dst: "@question" },
+        // a record with parts has the line «Состоит из», whose menu splits it and makes a group
+        { rel: "part_of", src: "@bolt", dst: "@parent" },
+        { rel: "part_of", src: "@price", dst: "@question" },
       ],
     },
   });
@@ -58,18 +64,18 @@ async function seed(page: Page, tag: string): Promise<Made> {
 }
 
 async function more(page: Page, item: RegExp) {
-  await page.getByRole("button", { name: /^(Ещё|More)$/ }).click();
-  await page.getByRole("menuitem", { name: item }).click();
+  await ofParts(page, item);
   return page.getByRole("dialog");
 }
 
-test("split: preview exact fragments, apply, child link to parent, Back, undo with retained edits", async ({
+test("split: preview exact fragments, apply, part and whole link each other, Back, undo keeps edits", async ({
   page,
 }, info) => {
   const made = await seed(page, `s${Date.now()}`);
   await page.goto(`./atom/${made.parent}`);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Части и группы" })).toHaveCount(0);
+  const parts = relation(page, "Состоит из").getByRole("link");
+  await expect(parts).toHaveCount(1);
   const dialog = await more(page, /Разделить на части/);
   const fragments = dialog.getByRole("list", { name: "Фрагменты исходного текста" });
   await expect(fragments.getByText("Проверить крепление.")).toBeVisible();
@@ -89,13 +95,10 @@ test("split: preview exact fragments, apply, child link to parent, Back, undo wi
   const childName = (await childLink.textContent()) ?? "";
   await childLink.click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(childName);
-  const childSection = page.getByRole("region", { name: "Части и группы" });
-  await expect(childSection).toContainText("Часть записи");
-  await expect(childSection.locator("q")).toBeVisible();
+  await expect(relation(page, "Входит в").getByRole("link", { name: /^Крепление/ })).toBeVisible();
   await page.screenshot({ path: info.outputPath("split-child.png") });
   await page.goBack();
-  const section = page.getByRole("region", { name: "Части и группы" });
-  await expect(section).toContainText(/Разделена на 2 части из версии 1/);
+  await expect(parts).toHaveCount(3);
   // the owner edits a child after the split; the undo report surfaces that edit
   const child = await page.request.get(`/api/v1/records/${made.parent}/derived`);
   const op = (await child.json()).as_parent[0];
@@ -122,10 +125,12 @@ test("split: preview exact fragments, apply, child link to parent, Back, undo wi
   });
   expect(edit.status(), await edit.text()).toBe(200);
   await page.reload();
-  await expect(section).toContainText("Изменена после разделения");
-  await section.getByRole("button", { name: "Отменить разделение" }).click();
-  await expect(section).toContainText(/Разделение отменено: 2 части/);
-  await expect(section).toContainText(/Правки после разделения остаются в истории/);
+  await expect(parts).toHaveCount(3);
+  await ofParts(page, /Отменить разделение/);
+  const toast = page.getByText(/^Разделение отменено: 2 части/);
+  await expect(toast).toBeVisible();
+  await expect(toast).toContainText("Правки после разделения остаются в истории");
+  await expect(parts).toHaveCount(1);
   await page.screenshot({ path: info.outputPath("split-undone.png") });
 });
 
@@ -228,10 +233,11 @@ for (const lang of ["ru", "en"] as const) {
       group.getByRole("button", { name: en ? "Dissolve group" : "Распустить группу" }),
     ).toBeVisible();
     await group.getByRole("button", { name: en ? "Close" : "Закрыть" }).click();
-    const section = page.getByRole("region", { name: en ? "Parts and groups" : "Части и группы" });
-    await expect(section).toContainText(en ? "3 records" : "3 записи");
+    // the group has its row in the same menu
+    await ofParts(page, en ? /^Coating$/ : /^Покрытие$/);
+    await expect(group).toContainText(en ? "3 records" : "3 записи");
     const before = page.url();
-    await section.getByRole("link", { name: en ? "Show on map" : "Показать на карте" }).click();
+    await group.getByRole("link", { name: en ? "Show on map" : "Показать на карте" }).click();
     await expect(page).toHaveURL(/molecule=/);
     expect(new URL(page.url()).searchParams.get("center")).toBe(made.question);
     await page.goBack();

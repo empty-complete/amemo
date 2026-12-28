@@ -47,17 +47,25 @@ test("главная: карта и поиск по базе", async ({ page }) 
   expect(problems).toEqual([]);
 });
 
-test("запись: свойства, путь по part_of, цитата подсвечена на странице PDF, формула", async ({ page }) => {
+test("запись: место, значение, формула, цитата на странице PDF рядом, «Сведения»", async ({ page }) => {
   const problems = watch(page);
   await page.goto(`./atom/${await refOf(page, "Погрешность влажности В-2")}`);
   await expect(
     page.getByRole("heading", { level: 1, name: "Погрешность влажности В-2: ±2 %" }),
   ).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "О чём" })).toContainText("Метеостанция МС-1");
-  await expect(page.locator(".textLayer mark, mark.q").first()).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByText("Цитата найдена").first()).toBeVisible();
-  await expect(page.locator(".katex").first()).toBeVisible();
-  await expect(page.getByText("Параметр", { exact: true }).first()).toBeVisible();
+  const place = page.locator(".meta__place");
+  await expect(place.getByRole("link", { name: "Датчик влажности В-2" })).toBeVisible();
+  await expect(page.locator(".rec__value")).toContainText("±2");
+  await expect(page.locator(".rec__text .katex").first()).toBeVisible();
+  const source = /Руководство_МС-1\.pdf, стр\. 12$/;
+  await page.getByRole("button", { name: source }).click();
+  const beside = page.getByRole("complementary", { name: source });
+  await expect(beside.locator(".textLayer mark").first()).toBeVisible({ timeout: 15_000 });
+  await axe(page);
+  await page.getByRole("button", { name: "Ещё", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Сведения" }).click();
+  const details = page.getByRole("complementary", { name: "Сведения" });
+  await expect(details.getByText("Параметр", { exact: true })).toBeVisible();
   await axe(page);
   expect(problems).toEqual([]);
 });
@@ -163,24 +171,20 @@ test("очередь по документам: пункт знает докум
   expect(problems).toEqual([]);
 });
 
-test("карточка по профилю пакета-образца: группы словами, «спросить», умолчание к принятию", async ({
+test("вещь по профилю пакета-образца: только известные значения, каждое ведёт к своей записи", async ({
   page,
 }) => {
   const problems = watch(page);
   await page.goto(`./atom/${await refOf(page, "Датчик влажности В-2")}`);
-  await expect(page.getByRole("region", { name: "Свойства" })).toBeVisible();
-  const measure = page.getByRole("region", { name: "Измерение", exact: true });
-  await expect(measure).toContainText(/диапазон влажности/i);
-  const env = page.getByRole("region", { name: "Условия работы", exact: true });
-  await expect(env).toContainText("спросить: изготовитель");
-  await expect(env).toContainText("нужно, если площадка зимой ниже −30 °C");
-  await expect(env).toContainText("паспорт");
-  await expect(env.getByRole("button", { name: "Принять" })).toBeVisible();
+  const range = page.locator(".facts__row").filter({ hasText: /диапазон влажности/i });
+  await expect(range.getByRole("link")).toHaveAttribute("href", /\/atom\//);
+  // чего в базе нет, страница не перечисляет
+  await expect(page.getByText(/спросить|нужно, если/)).toHaveCount(0);
   await axe(page);
   expect(problems).toEqual([]);
 });
 
-test("папки: создать, перенести запись из меню, переименовать, удалить пустую", async ({ page }) => {
+test("папки: создать, перенести запись из «Сведений», переименовать, удалить пустую", async ({ page }) => {
   const problems = watch(page);
   const ref = await refOf(page, "Проверить растяжки мачты после ветра");
   await page.goto("./records");
@@ -193,13 +197,12 @@ test("папки: создать, перенести запись из меню,
   await expect(nav.getByRole("link", { name: "Обходы 0", exact: true })).toBeVisible();
 
   await page.goto(`./atom/${ref}`);
-  await page.getByRole("button", { name: "Ещё" }).click();
-  await page.getByRole("menuitem", { name: "Перенести в папку" }).click();
-  const destination = page.getByRole("radio", { name: "Обходы", exact: true });
-  await destination.press("Space");
-  await expect(destination).toBeChecked();
-  await page.getByRole("dialog").getByRole("button", { name: "Перенести в папку" }).click();
-  await page.waitForTimeout(WINDOW);
+  await page.getByRole("button", { name: "Ещё", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Сведения" }).click();
+  const details = page.getByRole("complementary", { name: "Сведения" });
+  await details.getByRole("button", { name: "Без папки" }).click();
+  await page.getByRole("menuitem", { name: "Обходы", exact: true }).click();
+  await expect(details.getByRole("button", { name: "Обходы" })).toBeVisible();
   await page.goto(`./records?folder=${encodeURIComponent("Обходы")}`);
   await expect(page.getByRole("link", { name: /Проверить растяжки мачты/ })).toBeVisible();
 

@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
+import { relation } from "./parts";
 
-// Schemas and kinds through the app: a question is answered with a decision (new or picked), and a crystal with
+// Schemas and kinds through the app: a question is answered with a decision (new or already there), and a crystal with
 // the built-in «Исследование» lists its own kinds and asks for its link with a picker in the record form.
 
 const submitted = (page: Page) =>
@@ -34,19 +35,19 @@ const MAST = `Мачта метеостанции ${Date.now().toString(36)}`;
 
 const words = (label: string) => ({ label: { ru: label }, summary_plain: { ru: label } });
 
-test("an open question is answered by a new decision and by a picked one", async ({ page }, testInfo) => {
+test("an open question is answered by a new decision and by one that is already there", async ({ page }, testInfo) => {
   test.setTimeout(90_000);
   await page.goto("./");
   const first = await write(page, { kind: "question", ...words("Какой клей для фасада?") });
   const second = await write(page, { kind: "question", ...words("Нужен ли второй слой?") });
   const existing = await write(page, { kind: "decision", ...words("Второй слой не нужен") });
 
-  // «Ответить» → «Новое решение»: the form of a decision with the link already set
+  // «Ответить»: the form of a decision with the link already set
   await page.goto(`./atom/${first}`);
-  await expect(page.locator(".tw-state[data-state=open]")).toBeVisible();
+  const answer = page.getByRole("button", { name: "Ответить", exact: true });
+  await expect(answer).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("ru-question-open.png") });
-  await page.getByRole("button", { name: "Ответить" }).click();
-  await page.getByRole("menuitem", { name: "Новое решение" }).click();
+  await answer.click();
   await expect(page).toHaveURL(/\/new\?.*answers=/);
   const link = page.locator(".prop").filter({ hasText: "отвечает на" });
   await expect(link.locator(".pill")).toContainText("Какой клей для фасада?");
@@ -58,25 +59,20 @@ test("an open question is answered by a new decision and by a picked one", async
   const body = reply.request().postDataJSON();
   expect(body.links).toContainEqual(expect.objectContaining({ rel: "answers", dst: first }));
   await page.goto(`./atom/${first}`);
-  await expect(page.locator(".tw-state[data-state=closed]")).toContainText("Клей на полиуретане");
-  await expect(page.getByRole("button", { name: "Ответить" })).toHaveCount(0);
+  await expect(relation(page, "Ответ").getByRole("link", { name: "Клей на полиуретане" })).toBeVisible();
+  await expect(answer).toHaveCount(0);
 
-  // «Ответить» → «Выбрать решение»: a press on a record writes the link alone
+  // a decision that is already there closes the question by its link alone
   await page.goto(`./atom/${second}`);
-  await page.getByRole("button", { name: "Ответить" }).click();
-  await page.getByRole("menuitem", { name: "Выбрать решение" }).click();
-  const dialog = page.getByRole("dialog", { name: "Какая запись отвечает?" });
-  await dialog.getByRole("combobox").fill("Второй слой");
-  const row = dialog.getByRole("option", { name: "Второй слой не нужен" });
-  await row.waitFor();
-  await page.screenshot({ path: testInfo.outputPath("ru-question-pick.png") });
-  const linked = submitted(page);
-  await row.click();
-  expect((await linked).status()).toBe(200);
-  await expect(page.locator(".tw-state[data-state=closed]")).toContainText("Второй слой не нужен");
-  const links = await (await page.request.get(`/api/v1/records/${second}/links`)).json();
-  expect(links).toContainEqual(expect.objectContaining({ rel: "answers", direction: "in" }));
-  expect(existing).toBeTruthy();
+  await expect(answer).toBeVisible();
+  const linked = await page.request.post("/api/v1/submit", {
+    headers: { Origin: new URL(page.url()).origin },
+    data: { proposals: [], links: [{ rel: "answers", src: existing, dst: second }] },
+  });
+  expect(linked.ok(), await linked.text()).toBe(true);
+  await page.reload();
+  await expect(relation(page, "Ответ").getByRole("link", { name: "Второй слой не нужен" })).toBeVisible();
+  await expect(answer).toHaveCount(0);
 });
 
 test("a crystal with «Исследование» shows its own kinds and asks for its link", async ({

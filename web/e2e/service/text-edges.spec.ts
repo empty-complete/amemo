@@ -11,7 +11,7 @@ const TEXT = "Ветер рвёт чехол, поэтому снимаем ег
 const RUN = Date.now().toString(36);
 const words = (label: string) => ({
   label: { ru: `${label} ${RUN}` },
-  summary_plain: { ru: label },
+  summary_plain: { ru: `${label} ${RUN}` },
   body: { ru: TEXT },
 });
 
@@ -31,12 +31,11 @@ async function write(page: Page, payload: Record<string, unknown>, links: Record
   return (await res.json()).records[0].ref as string;
 }
 
-/** The left edge of an element as the eye takes it: of a ground, its side; of a text, its first letter. */
+/** The left edge of an element as the eye takes it: its first letter. */
 const edge = (at: Locator) =>
   at.first().evaluate((el) => {
-    const side = el.getBoundingClientRect().left;
-    if (el.matches(".tw-band, .tw-state, .vpane")) return side;
-    if (el instanceof HTMLTextAreaElement) return side + Number.parseFloat(getComputedStyle(el).paddingLeft);
+    if (el instanceof HTMLTextAreaElement)
+      return el.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(el).paddingLeft);
     const letters = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     while (letters.nextNode()) {
       if (!letters.currentNode.textContent?.trim()) continue;
@@ -77,31 +76,32 @@ test("the four kinds show one text on one left edge: reading, editor, versions",
     question: await write(page, { kind: "question", ...words("Когда снимать чехол?") }),
     note: await write(page, { kind: "note", ...words("Чехол и ветер") }),
   };
-  const title = page.locator("h1.title");
-  const read = page.locator(".note > .prose");
+  const title = page.locator("h1.rec__title");
+  const line = page.locator(".rec__meta");
+  const read = page.locator(".rec__text");
 
   for (const [kind, ref] of Object.entries(made)) {
     await page.goto(`./atom/${ref}`);
     // a deviation has a second text of its own, «Решили»
     await expect(read.locator("p")).toHaveText(kind === "deviation" ? [TEXT, "Сняли в октябре."] : [TEXT]);
-    await oneEdge(title, read, read.locator("p"));
+    await oneEdge(title, line, read, read.locator("p"));
     const said = await read.innerText();
 
-    await page.getByRole("button", { name: /^Править, / }).click();
+    await page.getByRole("button", { name: "Править", exact: true }).click();
     const typed = page.locator(".cm--edit .cm-line", { hasText: TEXT });
     await expect(typed).toHaveText(TEXT);
     await oneEdge(page.locator(".title--edit"), typed);
 
+    // a version is read in the same column, with its rows beside it
     await page.goto(`./atom/${ref}?revision=1`);
-    const whole = page.locator(".vwhole > .prose");
-    await expect.poll(() => whole.innerText()).toBe(said);
-    await oneEdge(page.locator(".vpane"), page.locator(".vwhole dt"), whole, whole.locator("p"));
+    await expect(page.getByRole("list", { name: "Версии, новые сверху" })).toBeVisible();
+    await expect.poll(() => read.innerText()).toBe(said);
+    await oneEdge(title, read, read.locator("p"));
   }
 
-  await page.goto(`./atom/${made.question}`);
-  await oneEdge(title, page.locator(".tw-state"));
+  // the words of the links stand there too
   await page.goto(`./atom/${was}`);
-  await oneEdge(title, page.locator(".note > .tw-band"), read);
+  await oneEdge(title, line, read, page.locator(".facts dt"));
 });
 
 // The same text outside the page of a record. Each address is opened by itself: no other page has brought its styles
