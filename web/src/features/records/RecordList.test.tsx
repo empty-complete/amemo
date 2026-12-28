@@ -273,6 +273,20 @@ function FilterHarness({ initial = {} }: { initial?: RecordFilter }) {
   );
 }
 
+test("several author groups from search keep their names and matching records", async () => {
+  const [a, b, c] = active();
+  if (!a || !b || !c) throw new Error("нет образцов");
+  a.agent = "model:codex.anna";
+  b.agent = "person:boris";
+  c.agent = "person:anna";
+  await renderWithApp(<FilterHarness initial={{ writers: ["agents", "others"] }} />);
+  expect(await screen.findByText(a.label, { selector: ".rowgrid__title" })).toBeVisible();
+  expect(screen.getByText(b.label, { selector: ".rowgrid__title" })).toBeVisible();
+  expect(screen.queryByText(c.label, { selector: ".rowgrid__title" })).toBeNull();
+  expect(screen.getByText("Агенты")).toBeVisible();
+  expect(screen.getByText("Другие")).toBeVisible();
+});
+
 test("filters count matches, stay open, keep only visible choices and undo a chip removal", async () => {
   const user = userEvent.setup();
   const [a, b] = db.records;

@@ -74,8 +74,7 @@ export function fromSearch(search: ChipSearch, groups: readonly KindGroup[]): Ch
   ];
 }
 
-/** The same choice on «Все записи». That page knows one crystal and one author of the column for now; the lists of
- * them (crystals, writers) it reads as soon as it has them, and leaves alone till then. */
+/** «Все записи» has a single author in the column. Its writers filter takes the other combinations. */
 export function toRecords(chips: readonly Chip[]): Record<string, unknown> {
   const { crystal = [], kind, tag, period } = toSearch(chips);
   const authors = some(chips, "author") ?? [];

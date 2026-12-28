@@ -4,7 +4,7 @@ import { AWAY, q, type RecordFilter } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { formatValue, isCatalyst, KEEPER_AGENT, MERGING_AGENT, programOf } from "../../ui/format";
 import type { GridRow } from "../../ui/RowGrid";
-import { listStart } from "./useFilterOptions";
+import { AUTHORS, listStart } from "./useFilterOptions";
 
 export type Summary = components["schemas"]["RecordSummary"];
 
@@ -30,12 +30,22 @@ export function asRow(r: Summary, kind: string, lang: string, hideAbout = false)
   };
 }
 
+const authorOf: Record<NonNullable<Summary["author"]>, string> = {
+  owner: "mine",
+  agent: "agents",
+  keeper: "keeper",
+  person: "others",
+  unknown: "others",
+};
+
 /** The service handles a single crystal and a single subject itself, including older links. */
 export function matches(f: RecordFilter) {
   const since = f.period && listStart(f.period);
   const words = f.words?.trim().toLocaleLowerCase();
   return (r: Summary) =>
-    (!f.writers?.length || f.writers.includes(writer(r))) &&
+    (!f.writers?.length ||
+      f.writers.includes(writer(r)) ||
+      (r.author && f.writers.includes(authorOf[r.author]))) &&
     (!f.crystals?.length || (!!r.crystal && f.crystals.includes(r.crystal.id))) &&
     (!f.subjects?.length || r.about?.some((a) => f.subjects?.includes(a.ref))) &&
     (!since || new Date(r.recorded_at) >= since) &&
@@ -48,7 +58,9 @@ export const writerId = (id: string) => /^(person|model):[a-z0-9_.-]+$/.test(id)
 export function useListRows(folder: string | null, f: RecordFilter, take: number | "counts", enabled = true) {
   const { writers, crystals, subjects, period, words, ...rest } = f;
   // The service adds writer ids together. A narrower library scope needs their intersection instead.
-  const direct = (!f.author || f.author === "all" || f.author === "library") && writers?.every(writerId);
+  const direct =
+    (!f.author || f.author === "all" || f.author === "library") &&
+    writers?.every((id) => writerId(id) || AUTHORS.some((scope) => scope === id));
   const names = writers?.includes(KEEPER_AGENT) ? [...writers, MERGING_AGENT] : writers;
   const server = direct && names?.length ? { ...rest, writers: names } : rest;
   const local = !!((!direct && writers?.length) || crystals?.length || subjects?.length || period || words);
