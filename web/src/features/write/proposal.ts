@@ -119,7 +119,7 @@ export interface Draft {
   deviation?: Deviation;
   /** What was pasted into the text (pasted.ts): the places of these pieces go with the save. */
   pasted?: string[];
-  /** A new record: the key of the draft this one was put beside (drafts.saveBeside); not sent. */
+  /** A new record with a key of its own: the key of the place it was begun at; not sent. */
   beside?: string;
   /** A stored record: who types, over what, and what became of the text. Absent in drafts of 0.1.0a19; not sent. */
   session?: Session;

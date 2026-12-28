@@ -111,13 +111,6 @@ export function saveDraft(key: string, d: Draft) {
   emit();
 }
 
-/** Another text lies under the key of its place: this one gets a draft of its own that remembers the place. */
-export function saveBeside(key: string, d: Draft): string {
-  const id = newDraftId();
-  saveDraft(ownDraftKey(id), { ...d, beside: key });
-  return id;
-}
-
 /** The keys of the texts under a prefix, in the browser and in this window. */
 export function keysOf(prefix: string): string[] {
   let stored: string[] = [];
@@ -161,7 +154,7 @@ export const oldTexts = (): string[] =>
     return !!left && !left.session && (key.startsWith(EDIT) || hasText(left));
   });
 
-/** The drafts put aside from this key by saveBeside: nothing else in the interface would show them. */
+/** The new texts of this place that have a key of their own (Draft.beside), each with its id. */
 export function draftsBeside(key: string): { id: string; draft: Draft }[] {
   return keysOf(OWN).flatMap((k) => {
     const draft = loadDraft(k);
