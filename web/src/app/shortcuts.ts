@@ -66,41 +66,44 @@ export const shortcuts = {
 };
 
 const k = shortcuts;
-export const groups = {
+type Entry = { keys: string; appOnly?: boolean };
+const appOnly = (keys: string): Entry => ({ keys, appOnly: true });
+
+export const groups: Record<string, Record<string, Entry>> = {
   everywhere: {
-    capture: k.capture.keys,
-    find: k.find.keys,
-    full: k.full.keys,
-    settings: k.settings.keys,
-    menu: k.menu.keys,
-    fold: k.fold.keys,
-    size: `${k.larger.keys} ${k.smaller.face}`,
-    home: k.home.keys,
-    news: k.news.keys,
-    changes: k.changes.keys,
-    folders: k.folders.keys,
+    capture: k.capture,
+    find: k.find,
+    full: k.full,
+    settings: k.settings,
+    menu: appOnly(k.menu.keys),
+    fold: k.fold,
+    size: appOnly(`${k.larger.keys} ${k.smaller.face}`),
+    home: k.home,
+    news: k.news,
+    changes: k.changes,
+    folders: k.folders,
   },
   tabs: {
-    fresh: k.fresh.keys,
-    close: k.close.keys,
-    reopen: k.reopen.keys,
-    next: k.next.keys,
-    number: `${k.number.keys}…${k.last.face}`,
-    walk: `${k.back.keys} ${k.forward.face}`,
+    fresh: appOnly(k.fresh.keys),
+    close: appOnly(k.close.keys),
+    reopen: appOnly(k.reopen.keys),
+    next: appOnly(k.next.keys),
+    number: appOnly(`${k.number.keys}…${k.last.face}`),
+    walk: appOnly(`${k.back.keys} ${k.forward.face}`),
   },
   record: {
-    edit: k.edit.keys,
-    save: k.save.keys,
-    voice: k.voice.keys,
-    source: k.source.keys,
-    link: k.link.keys,
-    bold: k.bold.keys,
-    italic: k.italic.keys,
+    edit: k.edit,
+    save: k.save,
+    voice: k.voice,
+    source: k.source,
+    link: k.link,
+    bold: k.bold,
+    italic: k.italic,
   },
   map: {
-    depth: k.depth.map((x) => x.face).join(" "),
-    screen: k.screen.keys,
-    record: k.record.keys,
+    depth: { keys: k.depth.map((x) => x.face).join(" ") },
+    screen: k.screen,
+    record: k.record,
   },
-  catalyst: { line: k.line.keys },
+  catalyst: { line: k.line },
 };

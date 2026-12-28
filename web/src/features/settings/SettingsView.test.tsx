@@ -15,7 +15,16 @@ import { SettingsView } from "./SettingsView";
 import SettingsWindow from "./SettingsWindow";
 import { kindPlace, settingsWindow, teamOf } from "./store";
 
+const shell = vi.hoisted(() => ({ desktop: false }));
+vi.mock("../../app/shell/WindowControls", async (original) => ({
+  ...(await original<object>()),
+  get inApp() {
+    return shell.desktop;
+  },
+}));
+
 afterEach(() => {
+  shell.desktop = false;
   vi.restoreAllMocks();
   act(() => {
     settingsWindow.close();
@@ -403,11 +412,23 @@ test("key chords split into keys, without a doubled plus", () => {
   expect(keyChords("Shift+C")).toEqual([["Shift", "C"]]);
 });
 
-test("Shortcuts use the five groups and the editor, map and Catalyst bindings", async () => {
+test("a browser leaves the tabs, F10 and zoom to the browser", async () => {
+  await renderWithApp(<SettingsView initial="hotkeys" />);
+  const region = screen.getByRole("region", { name: "Сочетания клавиш" });
+  expect(within(region).queryByRole("group", { name: "Вкладки" })).toBeNull();
+  expect(within(region).queryByText("F10")).toBeNull();
+  expect(within(region).queryByText("Крупнее, мельче")).toBeNull();
+  expect(within(region).getByText("Свернуть панель")).toBeVisible();
+});
+
+test("desktop shortcuts use five groups including tabs, F10 and zoom", async () => {
+  shell.desktop = true;
   await renderWithApp(<SettingsView initial="hotkeys" />);
   const region = screen.getByRole("region", { name: "Сочетания клавиш" });
   expect(region.textContent).not.toContain("++");
   expect(within(region).getAllByRole("group")).toHaveLength(5);
+  expect(within(region).getByText("F10")).toBeVisible();
+  expect(within(region).getByText("Крупнее, мельче")).toBeVisible();
   expect(within(region).getByRole("group", { name: "Карта" })).toHaveTextContent("Глубина123");
   expect(within(region).getByRole("group", { name: "Каталист" })).toHaveTextContent("Новая строкаShiftEnter");
   expect(within(region).getByRole("group", { name: "Вкладки" })).toHaveTextContent("Вернуть вкладку");

@@ -276,7 +276,12 @@ export default ({ t, open, openPlace, shot, phone, base }) => {
     }
     if (name.startsWith("general-dictation") || name.startsWith("general-model"))
       return models(page, name, link);
-    if (name === "general-keys") return openPlace(page, "general/keys");
+    if (name === "general-keys") {
+      await page.addInitScript(() => {
+        Object.assign(window, { __TAURI__: { window: { getCurrentWindow: () => ({}) } } });
+      });
+      return openPlace(page, "general/keys");
+    }
     const query = { "general-backup-find": "бэкап", "general-search": "ди", "general-search-none": "погода" };
     if (name === "settings-menu" || query[name]) {
       await open(page, "/ui/?settings=menu");

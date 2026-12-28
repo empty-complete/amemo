@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../../api/queries";
 import { changeLocale, type Locale } from "../../../app/i18n";
+import { inApp } from "../../../app/shell/WindowControls";
 import { groups } from "../../../app/shortcuts";
 import { applyTheme, readTheme, type Theme } from "../../../app/theme";
 import {
@@ -210,9 +211,11 @@ function Keys() {
     <>
       {Object.entries(groups).map(([group, entries]) => {
         if (group === "catalyst" && !met.has("catalyst")) return null;
-        const rows = Object.entries(entries).flatMap(([id, keys]): KeyRow[] =>
-          id === "voice" && !met.has("speech") ? [] : [[keys, t(`shortcut.${id}`)]],
-        );
+        const rows = Object.entries(entries).flatMap(([id, entry]): KeyRow[] => {
+          if ((entry.appOnly && !inApp) || (id === "voice" && !met.has("speech"))) return [];
+          return [[entry.keys, t(`shortcut.${id}`)]];
+        });
+        if (!rows.length) return null;
         return (
           <Group key={group} title={t(`shortcut.group.${group}`)} dense>
             <KeyTable rows={rows} />
