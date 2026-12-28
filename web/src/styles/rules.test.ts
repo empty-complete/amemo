@@ -102,6 +102,14 @@ test("inputs and button fields share a touch height, including the narrower row 
   expect(cross?.body).toContain("height: 1.5rem");
 });
 
+test("property names and values share a quiet field only while the row is idle and valid", () => {
+  const quiet = rules.find((r) => r.file === "ui/field.css" && r.name.includes(".props--edit, .kindpage"));
+  expect(quiet?.name).toContain(".prop:not(:hover, :focus-within, [data-invalid])");
+  expect(quiet?.name).toContain('.fld:not([aria-invalid="true"])');
+  expect(quiet?.body).toContain("border-color: transparent");
+  expect(quiet?.body).toContain("background: transparent");
+});
+
 test("the frame takes no border from the status line: on a phone the line of trouble has one", () => {
   const frame = rules.filter((r) => /\.keeper-status$/.test(r.name));
   expect(frame.length).toBeGreaterThan(0);

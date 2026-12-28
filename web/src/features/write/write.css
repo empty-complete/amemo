@@ -211,6 +211,10 @@ body:has(.talk) .undo-stack__talk {
 .prop:has(.fld--gist) .k {
   min-height: 32px;
 }
+.props--edit .fld--gist {
+  min-height: var(--field-height, 1.75rem);
+  padding-block: var(--s-3xs);
+}
 .refs,
 .qty {
   display: inline-flex;
