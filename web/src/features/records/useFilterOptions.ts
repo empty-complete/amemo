@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
 import { LIVE, q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import type { ChipGroup, ChipOption } from "../../ui/ChipField";
-import { langOf, pickText } from "../../ui/lang";
+import { type LangString, langOf, pickText } from "../../ui/lang";
 import { sortCrystals } from "../crystals/choice";
 import { useKindVocab } from "../crystals/kindVocab";
 import { useDebounced } from "../write/Suggest";
@@ -213,7 +213,8 @@ export function useFilterOptions({
         count: p.n,
       })),
       ...missing.map((id, i) => {
-        const name = pickText(names[i]?.data?.payload.label, lang) || (names[i]?.isLoading ? "…" : id);
+        const payload = names[i]?.data?.payload as { label?: LangString } | undefined;
+        const name = pickText(payload?.label, lang) || (names[i]?.isLoading ? "…" : id);
         return { id: `project:${id}`, text: name, chip: t("picker.project", { name }), rare: true };
       }),
     ],

@@ -98,6 +98,7 @@ test("project names and numbers come together when the picker opens", async () =
 test("typing in the shared picker searches only groups with more values", async () => {
   const user = userEvent.setup();
   const calls: string[] = [];
+  const start = { project: ["atm:west"] };
   server.use(
     http.get("*/api/v1/records/counts", ({ request }) => {
       const params = new URL(request.url).searchParams;
@@ -110,12 +111,15 @@ test("typing in the shared picker searches only groups with more values", async 
       const items = [{ id: "atm:south", name: "Юг", n: 1 }];
       return HttpResponse.json({ tag, project: { items, more: true } });
     }),
+    http.get("*/api/v1/records/:ref", () => HttpResponse.json({ payload: { label: { ru: "Запад" } } })),
   );
-  await serve({ fields: ["project", "tag"] }).shown;
+  await serve({ fields: ["project", "tag"], start }).shown;
+  await waitFor(() => expect(chips()).toEqual(["Проект: Запад"]));
   await user.click(field());
   await screen.findByRole("option", { name: /Юг/ });
   await user.paste("исток");
   expect(await screen.findByRole("option", { name: /Исток/ })).toBeVisible();
+  expect(chips()).toEqual(["Проект: Запад"]);
   expect(calls).toEqual(["tag,project null", "project исток"]);
 });
 
