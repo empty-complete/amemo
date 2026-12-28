@@ -20,6 +20,7 @@ export type Answer = {
   who?: string;
   together?: string;
   when?: string;
+  until?: string;
   grant?: string;
 };
 

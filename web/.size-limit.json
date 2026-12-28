@@ -46,10 +46,7 @@
       "!python/amemo_web/dist/assets/ResourceDecision-*.js",
       "!python/amemo_web/dist/assets/ReviewPage-*.js",
       "!python/amemo_web/dist/assets/MergeDialog-*.js",
-      "!python/amemo_web/dist/assets/DuplicatePair-*.js",
       "!python/amemo_web/dist/assets/DuplicatePairs-*.js",
-      "!python/amemo_web/dist/assets/DuplicateDecide-*.js",
-      "!python/amemo_web/dist/assets/ClearPairs-*.js",
       "!python/amemo_web/dist/assets/news-*.js",
       "!python/amemo_web/dist/assets/DeviationForm-*.js",
       "!python/amemo_web/dist/assets/KindsDialog-*.js",
@@ -97,13 +94,11 @@
     "gzip": true
   },
   {
-    "name": "Очередь проверки и диалоги дубликатов по запросу",
+    "name": "Сравнение версий и диалоги дубликатов по запросу",
     "path": [
       "python/amemo_web/dist/assets/ReviewPage-*.js",
       "python/amemo_web/dist/assets/MergeDialog-*.js",
-      "python/amemo_web/dist/assets/DuplicatePair-*.js",
-      "python/amemo_web/dist/assets/DuplicateDecide-*.js",
-      "python/amemo_web/dist/assets/ClearPairs-*.js"
+      "python/amemo_web/dist/assets/DuplicatePairs-*.js"
     ],
     "limit": "32 kB",
     "gzip": true

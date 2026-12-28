@@ -111,8 +111,15 @@ async function answer(row: Need, action: Action, signal: AbortSignal): Promise<A
         }
         break;
       case "paid": {
-        await job(row, yes ? "confirm" : "wait", signal);
-        return { action, undo: yes ? "stop" : null };
+        const receipt = await job(row, yes ? "confirm" : "wait", signal);
+        if (yes) return { action, undo: "stop" };
+        // The wait has already been accepted. A missing time does not reopen the question.
+        if (receipt.state === "waiting_budget") {
+          const current = await currentJob(row, signal).catch(() => undefined);
+          const retry = current?.state === "waiting_budget" && current.proposal?.retry;
+          if (retry) return { action, until: new Date(retry * 1000).toISOString() };
+        }
+        return { action };
       }
       case "login": {
         const client = values(row, "login").id;

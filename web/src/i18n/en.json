@@ -988,7 +988,7 @@
     "gone": "#{{tag}} is gone",
     "links": "Catalyst links with this tag removed: {{count}}.",
     "skip": {
-      "pending": "Awaiting your review, the tag stays: {{count}}",
+      "pending": "Awaiting your decision in New, the tag stays: {{count}}",
       "invalid": "Could not be changed: {{count}}",
       "team": "\"{{crystal}}\" is a cloud crystal, the tag stays: {{count}}"
     }

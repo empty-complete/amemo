@@ -1,11 +1,13 @@
 import { QueryClient } from "@tanstack/react-query";
 import { HttpResponse, http } from "msw";
+import { i18n } from "../../app/i18n";
 import { problem } from "../../mocks/documents";
 import { needsMock } from "../../mocks/needs";
 import { server } from "../../mocks/node";
 import { decide } from "./actions";
-import { type Need, values } from "./kinds";
+import { type Need, outcome, values } from "./kinds";
 import { Visit } from "./state";
+import "./i18n/load";
 
 function paid() {
   needsMock.show("paid");
@@ -40,4 +42,24 @@ test.each(["running", "completed"])("stop reads the job after it starts (%s)", a
   await act("undo");
   expect(sent).toEqual(state === "running" ? [4, 7, 9] : [4]);
   expect(visit.answers[row.key]).toEqual({ action: state === "running" ? "stopped" : "finished" });
+});
+
+test("waiting for a subscription shows the next try in local time", async () => {
+  const { act, row, visit, id } = paid();
+  const proposal = {
+    id: values(row, "paid").proposal,
+    step: "dialectician",
+    switch: "provider_limit",
+    clients: ["codex-api"],
+    cost: 28,
+    waiting: "subscription",
+    retry: new Date(2026, 11, 28, 18, 40).getTime() / 1000,
+  };
+  const receipt = { id, state: "waiting_budget", version: 5 };
+  server.use(
+    http.post("*/api/v1/catalyst/jobs/:id/actions", () => HttpResponse.json(receipt)),
+    http.get("*/api/v1/catalyst/jobs/:id", () => HttpResponse.json({ ...receipt, steps: [], proposal })),
+  );
+  await act("left");
+  expect(outcome(row, "left", i18n.t, "ru", visit.answers[row.key]?.until)).toBe("Ждёт до 18:40");
 });

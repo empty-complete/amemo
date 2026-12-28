@@ -318,7 +318,8 @@ export function describe(row: Need, t: TFunction, lang: string, inside = false) 
 export const choice = (row: Need, action: string) =>
   row.kind === "rule" ? (action === "right" ? "left" : "right") : action;
 
-export function outcome(row: Need, action: string | null, t: TFunction, lang: string) {
+export function outcome(row: Need, action: string | null, t: TFunction, lang: string, until?: string) {
+  if (until) return t("news.until", { time: formatTime(until, lang) });
   if (action === "finished") return t("news.finished");
   if (action === "stopped") return t("news.stopped");
   if (action === "both") return t(values(row, "two_values").sides.length === 2 ? "news.both" : "news.all");
