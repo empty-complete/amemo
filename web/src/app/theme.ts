@@ -26,7 +26,7 @@ let coming: Shown | null = null;
 function put() {
   if (!coming) return;
   const root = document.documentElement;
-  // части со своим переходом цвета пришли бы позже остальных: на этот кадр переходов нет (styles/move.css)
+  // части со своим переходом цвета пришли бы позже остальных: в этот кадр ни один не начнётся (styles/move.css)
   root.dataset.theming = "";
   root.dataset.theme = coming;
   root.classList.remove("light", "dark");

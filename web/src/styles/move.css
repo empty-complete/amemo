@@ -128,12 +128,14 @@
   animation: none !important;
 }
 
-/* ---- the other theme (app/theme.ts): the whole page fades over at once. No part of it has a transition of its own at
-   that moment: its ground would come after the rest. ---- */
+/* ---- the other theme (app/theme.ts): the whole page fades over at once. No part of it begins a transition of its
+   own at that moment: its ground would come after the rest. One that runs goes on: the menu that asked for the
+   theme is just closing, and React Aria waits for its end. ---- */
 :root[data-theming] *,
 :root[data-theming] *::before,
 :root[data-theming] *::after {
-  transition: none !important;
+  transition-duration: 0s !important;
+  transition-delay: 0s !important;
 }
 ::view-transition-group(root),
 ::view-transition-old(root),
