@@ -227,7 +227,7 @@ const changed = (things: { key: string; refs: { ref: string }[] }[]): S["NeedUnd
 export const handlersNeeds = [
   ...[700, 701].flatMap((n) => [
     http.get("*/api/v1/objects/:id", ({ params }) => {
-      if (params.id !== "obj:" + id(n)) return;
+      if (params.id !== id(n)) return;
       return HttpResponse.json({
         id: id(n),
         kind: "file",
@@ -237,7 +237,7 @@ export const handlersNeeds = [
       } satisfies S["ObjectView"]);
     }),
     http.get("*/api/v1/objects/:id/versions/:n/text", ({ params }) => {
-      if (params.id !== "obj:" + id(n)) return;
+      if (params.id !== id(n)) return;
       return HttpResponse.json({ pages: [n === 700 ? "до 12 м/с" : "остановка при 15 м/с"] });
     }),
   ]),

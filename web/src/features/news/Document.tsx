@@ -5,11 +5,20 @@ import { useTranslation } from "react-i18next";
 import { contentUrl, q } from "../../api/queries";
 import { AuthedImg } from "../../ui/FileLink";
 import { Icon } from "../../ui/icons";
+import { useDocumentNames } from "../source/documentNames";
 import { TextFragment } from "../source/TextFragment";
 import type { Place } from "./kinds";
 import "../source/source.css";
 
 const PdfPage = lazy(() => import("../source/PdfPage"));
+
+function usePlace(place: Place) {
+  const id = place.object.replace(/^obj:/, "");
+  const source = { object: id, object_name: place.title ?? undefined };
+  const name = useDocumentNames([source])(source);
+  const file = useQuery(q.object(id));
+  return { id, name, file };
+}
 
 export function Citation({
   place,
@@ -21,9 +30,8 @@ export function Citation({
   brief?: boolean;
 }) {
   const { t } = useTranslation();
-  const name = place.title || place.object;
+  const { name, file } = usePlace(place);
   const short = name.length > 16 && name.includes(" ") ? `${name.split(" ")[0]}…` : name;
-  const file = useQuery(q.object(place.object));
   const page = place.page && (place.page > 1 || (file.data?.pages ?? 0) > 1) ? place.page : null;
   const suffix = page ? `, ${t("news.page", { n: page })}` : "";
   return (
@@ -55,7 +63,7 @@ export function Document({
   children?: ReactNode;
 }) {
   const { t } = useTranslation();
-  const file = useQuery(q.object(place.object));
+  const { id, name, file } = usePlace(place);
   const [page, set] = useState(place.page ?? 1);
   const n = place.version ?? file.data?.versions.at(-1)?.n ?? 1;
   const total = file.data?.pages ?? 0;
@@ -74,9 +82,9 @@ export function Document({
   }, [close]);
   const quotes = place.quote && page === (place.page ?? 1) ? [place.quote] : [];
   return (
-    <aside className="news-document" aria-label={place.title ?? place.object}>
+    <aside className="news-document" aria-label={name}>
       <header>
-        <strong data-tip="">{place.title}</strong>
+        <strong data-tip="">{name}</strong>
         <button type="button" ref={x} aria-label={t("news.close")} onClick={close}>
           <Icon name="close" />
         </button>
@@ -108,16 +116,16 @@ export function Document({
         ) : pdf ? (
           <Suspense fallback={null}>
             <PdfPage
-              url={contentUrl(place.object, n)}
+              url={contentUrl(id, n)}
               page={page}
               quotes={quotes}
-              onOpen={() => void navigate({ to: "/object/$id", params: { id: place.object } })}
+              onOpen={() => void navigate({ to: "/object/$id", params: { id } })}
             />
           </Suspense>
         ) : file.data.media_type?.startsWith("image/") ? (
-          <AuthedImg className="objimg" src={contentUrl(place.object, n)} alt={place.title ?? ""} />
+          <AuthedImg className="objimg" src={contentUrl(id, n)} alt={name} />
         ) : (
-          <TextFragment id={place.object} version={n} page={page} quotes={quotes} />
+          <TextFragment id={id} version={n} page={page} quotes={quotes} />
         )}
       </div>
       {children && <footer>{children}</footer>}

@@ -1,9 +1,11 @@
 import { act, fireEvent, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
 import { i18n } from "../../app/i18n";
 import { autobackupMock } from "../../mocks/autobackup";
 import { samples } from "../../mocks/needSamples";
 import { NEED_KINDS, needsMock } from "../../mocks/needs";
+import { server } from "../../mocks/node";
 import { rightsMock } from "../../mocks/rights";
 import { renderWithApp } from "../../test/render";
 import { settingsWindow } from "../settings/store";
@@ -40,6 +42,24 @@ test("a document without a certain value quotes the claim and never invents a se
   expect(view.question).toContain(claim);
   expect(view.buttons.map((b) => b.label)).toEqual(["Оставить", "Убрать запись"]);
   expect(view.facts[0]?.place).toEqual(row.place);
+});
+
+test("a web citation and its open document use the address when there is no title", async () => {
+  needsMock.show("refuted");
+  const row = needsMock.rows[0] as Need;
+  const url = "https://example.org/tower";
+  row.place = { object: "obj:tower", title: null, version: 1, page: null, quote: null };
+  server.use(
+    http.get("/api/v1/objects/tower", () => HttpResponse.json({ kind: "web", url, versions: [] })),
+    http.get("/api/v1/objects/tower/versions/1/text", () => HttpResponse.json({ pages: [] })),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<NewsPage />);
+  const cite = await screen.findByRole("button", { name: url });
+  expect(cite).toHaveAttribute("data-whole", url);
+  await user.click(cite);
+  const panel = await screen.findByRole("complementary", { name: url });
+  expect(within(panel).getByText(url)).toBeVisible();
 });
 
 test("questions answered together can be undone separately, an earlier choice stands", () => {
