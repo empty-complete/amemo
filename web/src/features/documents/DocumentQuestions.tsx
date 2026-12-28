@@ -21,6 +21,7 @@ import { RegionState } from "../../ui/RegionState";
 import { Window, WindowFoot } from "../../ui/Window";
 import { arriveCorrection } from "../record/arrival";
 import { recordPath } from "../record/ref";
+import { Fault } from "../settings/Row";
 import { enqueue, failed, remark, say } from "../write/submitQueue";
 import { useSubmit } from "../write/useSubmit";
 import { names, nameText, yearOf } from "./card/bib";
@@ -69,7 +70,7 @@ export default function DocumentQuestions({ kind, close }: { kind: Kind; close: 
       onOpenChange={(open) => !open && close()}
     >
       {list.isPending && <RegionState state="loading" />}
-      {list.error && <p role="alert">{errorText(list.error, t("region.offline"))}</p>}
+      {list.error && <Fault role="alert">{errorText(list.error, t("region.offline"))}</Fault>}
       {finished && <p>{t("docs.pair.empty")}</p>}
       {pair && current && (
         <Pair
@@ -161,7 +162,7 @@ function Pair({
     if (missing) skip();
   }, [missing, skip]);
   if (missing) return null;
-  if (error) return <p role="alert">{errorText(error, t("region.offline"))}</p>;
+  if (error) return <Fault role="alert">{errorText(error, t("region.offline"))}</Fault>;
   if (!first.data || !second.data) return <RegionState state="loading" />;
   const values = (card: DocumentCard) => [
     card.label,
@@ -207,7 +208,7 @@ function Pair({
           </table>
         )}
       </Radios>
-      {answer.error && <p role="alert">{errorText(answer.error, t("region.offline"))}</p>}
+      {answer.error && <Fault role="alert">{errorText(answer.error, t("region.offline"))}</Fault>}
       <WindowFoot>
         <Button
           size="sm"
@@ -228,7 +229,7 @@ function Pair({
 function Changed({ item, setDone }: { item: Item; setDone: (done: boolean) => void }) {
   const query = useQuery(q.reviewItem(item.id));
   const { t } = useTranslation();
-  if (query.error) return <p role="alert">{errorText(query.error, t("region.offline"))}</p>;
+  if (query.error) return <Fault role="alert">{errorText(query.error, t("region.offline"))}</Fault>;
   if (!query.data) return <RegionState state="loading" />;
   return <Quotes view={query.data} setDone={setDone} />;
 }

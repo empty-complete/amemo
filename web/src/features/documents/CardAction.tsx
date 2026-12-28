@@ -8,6 +8,7 @@ import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { RegionState } from "../../ui/RegionState";
 import { Window, WindowFoot } from "../../ui/Window";
+import { Fault } from "../settings/Row";
 import { remark } from "../write/submitQueue";
 import { Lookup, recipientLine } from "./Lookup";
 
@@ -99,7 +100,7 @@ export function CardAction({ cards, action, close, done }: Props) {
       {!accepted && files > 0 && <p>{t("docs.page.pages", { count: files })}</p>}
       {recipients.map((r) => <p key={r.to}>{recipientLine(t, r, false)}</p>)}
       {empty && <p>{t("docs.lookup.nothing")}</p>}
-      {error && <p role="alert">{errorText(error, t("region.offline"))}</p>}
+      {error && <Fault role="alert">{errorText(error, t("region.offline"))}</Fault>}
       <WindowFoot>
         <Button size="sm" variant="outline" isDisabled={submit.isPending} onPress={close}>
           {t("docs.page.cancel")}

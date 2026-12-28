@@ -29,7 +29,7 @@ test("retry compares locally and does not send the DOIs", async () => {
   );
   await renderWithApp(<Retractions onClose={() => {}} />);
   await user.click(await screen.findByRole("button", { name: "Проверить" }));
-  expect(await screen.findByText("Нет связи")).toBeInTheDocument();
+  expect(await screen.findByRole("alert")).toHaveTextContent("Сервис занят");
   await user.click(screen.getByRole("button", { name: "Повторить" }));
   expect(await screen.findByText("Отозванных нет")).toBeInTheDocument();
   expect(screen.getByText("Сравнили 40 документов с номером DOI")).toBeInTheDocument();

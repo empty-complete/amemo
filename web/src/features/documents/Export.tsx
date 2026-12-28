@@ -8,7 +8,7 @@ import { errorText } from "../../api/errors";
 import { keep, recall } from "../../ui/remember";
 import { Select } from "../../ui/Select";
 import { Window, WindowFoot } from "../../ui/Window";
-import { Group, Row, Switch } from "../settings/Row";
+import { Fault, Group, Row, Switch } from "../settings/Row";
 import { remark } from "../write/submitQueue";
 import "./i18n/load";
 
@@ -85,7 +85,7 @@ export default function Export({
           />
         </Row>
       </Group>
-      {save.error && <p role="alert">{errorText(save.error, t("region.offline"))}</p>}
+      {save.error && <Fault role="alert">{errorText(save.error, t("region.offline"))}</Fault>}
       <WindowFoot>
         <Button size="sm" isPending={save.isPending} onPress={() => save.mutate()}>
           {t("docs.page.save")}

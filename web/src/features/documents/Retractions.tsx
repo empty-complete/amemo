@@ -5,9 +5,11 @@ import { Link } from "@tanstack/react-router";
 import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
+import { ApiError, errorText } from "../../api/errors";
 import { Icon } from "../../ui/icons";
 import { Window, WindowFoot } from "../../ui/Window";
 import { recordPath } from "../record/ref";
+import { Fault } from "../settings/Row";
 import { useDocument } from "./card/query";
 import "./i18n/load";
 
@@ -36,6 +38,7 @@ export function Retractions({ onClose }: { onClose: () => void }) {
       void client.invalidateQueries({ queryKey: ["document-card"] });
     },
   });
+  const code = check.error instanceof ApiError ? check.error.code : null;
   const done = check.data;
   const count = done?.retracted.length ?? 0;
   const close = () => {
@@ -53,7 +56,13 @@ export function Retractions({ onClose }: { onClose: () => void }) {
           {done.retracted.map((id) => <Retracted key={id} id={id} />)}
         </>
       ) : check.error ? (
-        <p role="alert">{t("docs.page.offline")}</p>
+        <Fault role="alert">
+          {code === "lookup_busy"
+            ? t("docs.page.busy")
+            : code === "lookup_offline"
+              ? t("docs.page.offline")
+              : errorText(check.error, t("docs.page.offline"))}
+        </Fault>
       ) : (
         <p role="status">{t(check.isPending ? "docs.retract.wait" : "docs.retract.list")}</p>
       )}

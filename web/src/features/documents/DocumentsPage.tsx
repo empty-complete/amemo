@@ -13,6 +13,7 @@ import { useReferenceWindow } from "../references/open";
 import { settingsWindow } from "../settings/store";
 import { AddDocument } from "./AddDocument";
 import { addAll } from "./addBytes";
+import { Fault } from "../settings/Row";
 import { Care } from "./Care";
 import { ReadFault } from "./ReadFault";
 import { DocumentRow } from "./DocumentRow";
@@ -199,11 +200,11 @@ export function DocumentsPage() {
       )}
       {dropped.data?.cut && <p role="status">{t("error.partly")}</p>}
       {dropped.data?.refused.map((r) => (
-        <p key={r.name} role="alert">
+        <Fault key={r.name} role="alert">
           {r.name}: {errorText(r.error, t("chat.offline"))}
-        </p>
+        </Fault>
       ))}
-      {dropped.error && <p role="alert">{errorText(dropped.error, t("chat.offline"))}</p>}
+      {dropped.error && <Fault role="alert">{errorText(dropped.error, t("chat.offline"))}</Fault>}
       {selecting ? (
         <SelectionBar
           rows={[...chosen.values()]}

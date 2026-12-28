@@ -7,7 +7,7 @@ import { ApiError, errorText, problemFromResponse } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { RegionState } from "../../ui/RegionState";
 import { Window, WindowFoot } from "../../ui/Window";
-import { Group, Row } from "../settings/Row";
+import { Fault, Group, Row } from "../settings/Row";
 import { failed, remark, say } from "../write/submitQueue";
 import { askRowsAgain } from "./useDocuments";
 import "./i18n/load";
@@ -91,7 +91,7 @@ export default function Import({ initial: file, onClose }: { initial: File; onCl
         )}
       </Group>
       {inspect.isPending && <RegionState state="loading" />}
-      {error && <p role="alert">{errorText(error, t("region.offline"))}</p>}
+      {error && <Fault role="alert">{errorText(error, t("region.offline"))}</Fault>}
       <WindowFoot>
         {preview?.new ? (
           <Button size="sm" isPending={run.isPending} onPress={() => run.mutate()}>
