@@ -738,7 +738,7 @@ export function chatHandlers(sample?: Talk, scene: OwnModelScene = {}) {
     }),
     http.get(`${path}/turns/:id/events`, ({ params }) => {
       const asking = inWork();
-      if (asking?.id !== params.id) return problem(404, "no_turn");
+      if (!asking || asking.id !== params.id) return problem(404, "no_turn");
       return HttpResponse.json({ stage: asking.stage ?? "working", text: "" });
     }),
     http.post(`${path}/turns/:id/note`, async ({ params, request }) => {
