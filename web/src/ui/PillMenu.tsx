@@ -105,7 +105,7 @@ export function PillMenu<T extends PillMenuItem>({
                 ) : (
                   <>
                     <span className="crymenu__name">{item.name}</span>
-                    {isSelected && <Icon name="check" />}
+                    {isSelected && <Icon name="tick" />}
                   </>
                 )
               }

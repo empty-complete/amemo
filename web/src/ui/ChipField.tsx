@@ -277,7 +277,7 @@ export function ChipField({
                   </span>
                   {allowsRemoving && (
                     <Button slot="remove" aria-label={t("chips.remove")} className="chipfield__x">
-                      <Icon name="cross" size={12} />
+                      <Icon name="close" size={12} />
                     </Button>
                   )}
                 </>

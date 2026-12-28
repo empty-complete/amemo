@@ -454,14 +454,14 @@
   width: 228px;
   max-width: calc(100vw - 16px);
   padding: var(--s-2xs);
-  border-radius: 14px;
+  border-radius: 0.625rem;
   background: var(--overlay);
   color: var(--overlay-foreground);
   box-shadow: var(--overlay-shadow);
   outline: none;
 }
 .crymenu__list {
-  max-height: 270px;
+  max-height: 17rem;
   overflow-y: auto;
   outline: none;
 }
@@ -469,18 +469,23 @@
   display: flex;
   align-items: center;
   gap: var(--s-xs);
-  min-height: 36px;
-  padding: var(--s-2xs) var(--s-xs);
-  border-radius: var(--radius);
+  min-height: 2.25rem;
+  padding: 0.375rem 0.625rem;
+  border-radius: 0.4375rem;
   color: var(--foreground);
   font-size: var(--t-label);
-  line-height: 20px;
+  line-height: 1.25rem;
   cursor: pointer;
   outline: none;
 }
 .crymenu__item[data-focused],
 .crymenu__item[data-hovered] {
-  background: var(--surface-secondary);
+  background: var(--select);
+}
+@media (max-width: 40rem) {
+  .crymenu__item {
+    min-height: 2.75rem;
+  }
 }
 /* the global focus outline (app.css) is drawn outside the entry and the scrolling list cuts it: opened with the pointer
    only the background shows; with the keyboard an inset ring that fits the entry, as on .crysel__btn */
@@ -511,21 +516,48 @@
   border-color: var(--danger);
 }
 
-/* Select (ui/Select.tsx): a form field like .fld or a filter pill like .crysel__btn; the menu is .crymenu */
+/* Select (ui/Select.tsx): the face of a button, or a filter pill like .crysel__btn; the menu is .crymenu */
 .uisel {
   display: inline-flex;
   min-width: 0;
   max-width: 100%;
 }
-.uisel__field {
+/* two classes: it is a .fld by its place in a form, not by its look */
+.uisel .uisel__field {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: var(--s-2xs);
   width: 100%;
-  text-align: start;
+  padding: 0 var(--s-xs);
+  border-color: var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--foreground);
+  font-size: var(--t-label);
+  font-weight: 600;
   cursor: pointer;
 }
-.uisel__field[data-focus-visible] {
+.uisel .uisel__field[data-hovered] {
+  background: var(--select);
+}
+/* the words stand in the true middle and give way to the arrow only when they are long */
+.uisel__field::before,
+.uisel__field::after {
+  content: "";
+  flex: 1 1 0;
+  min-width: 0;
+}
+.uisel__field::after {
+  min-width: 1.5rem;
+}
+.uisel__field > .uisel__value {
+  flex: 0 1 auto;
+}
+.uisel__field > .uisel__chev {
+  position: absolute;
+  inset: calc(50% - 0.5rem) 0.5625rem auto auto;
+}
+.uisel .uisel__field[data-focus-visible] {
   outline: 2px solid var(--focus);
   outline-offset: 0;
   border-color: transparent;
@@ -546,8 +578,13 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* the name itself is what is cut, so the hint of the program finds it (app/shell/Hint.tsx) */
+.uisel__value > .crymenu__name {
+  display: block;
+}
 .uisel__chev {
   color: var(--muted);
+  transition: rotate 320ms var(--sp-pop);
 }
 .uisel[data-open] .uisel__chev {
   rotate: 180deg;
@@ -558,10 +595,10 @@
   max-width: min(360px, calc(100vw - 16px));
 }
 .uisel__header {
-  padding: var(--s-2xs) var(--s-xs) 0;
+  padding: var(--s-xs) 0.625rem var(--s-3xs);
   color: var(--muted);
   font-size: var(--t-meta);
-  font-weight: 500;
+  line-height: 1.125rem;
 }
 
 /* Check (ui/Check.tsx): a drawn box; the ring only for the keyboard */
@@ -876,11 +913,31 @@ input[type="number"]::-webkit-outer-spin-button {
 .uifield [aria-invalid] {
   border-color: var(--danger);
 }
+/* the red words of a fault never stand without the round sign (ui/InfoTip.tsx), which is drawn before them */
 .fielderr,
 .modal__in .fielderr {
+  position: relative;
   margin: 0;
-  color: var(--danger);
-  font-size: var(--t-meta);
+  padding-inline-start: 1.625rem;
+  color: var(--bad);
+  font-size: var(--t-label);
+  line-height: 1.25rem;
+}
+:is(span, small).fielderr {
+  display: inline-block;
+  max-width: 100%;
+}
+.fielderr:not(:empty)::before {
+  content: "!" / "";
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 50%;
+  background: var(--bad);
+  color: var(--bad-ink);
+  font: 400 1.25rem / 1 "amemo Marks";
+  text-align: start;
 }
 
 /* The first line of a record under its name (ui/FirstLine.tsx) */

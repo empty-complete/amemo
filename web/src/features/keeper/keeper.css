@@ -38,7 +38,7 @@
   justify-content: space-between;
 }
 .keeper-set__stale {
-  grid-column: 1 / -1;
+  flex: 1 0 100%;
 }
 .kprov {
   gap: var(--s-2xs);
@@ -141,11 +141,21 @@
   gap: var(--s-3xs);
 }
 
-/* выбор агента (Select со значками провайдеров): выглядит как остальные поля */
+/* выбор агента (Select со значками провайдеров): выглядит как остальные списки (ui/Select.tsx) */
 .agentsel {
   display: flex;
   flex: 1 1 100%;
   min-width: 0;
+}
+.agentsel > .agentsel__btn {
+  border-color: var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--foreground);
+  font-weight: 600;
+}
+.agentsel > .agentsel__btn[data-hovered] {
+  background: var(--select);
 }
 .agentsel__btn {
   display: inline-flex;
@@ -176,6 +186,7 @@
 .agentsel__chev {
   flex-shrink: 0;
   color: var(--muted);
+  transition: rotate 320ms var(--sp-pop);
 }
 .agentsel[data-open] .agentsel__chev {
   rotate: 180deg;
@@ -214,6 +225,7 @@
   flex-shrink: 0;
   color: var(--muted);
   font-size: var(--t-meta);
+  font-weight: 400;
 }
 .agentsel__value .modelsel__id {
   margin-inline-start: auto;
