@@ -161,14 +161,36 @@ test("без отметки на открытой странице замени�
   expect(screen.queryByRole("button", { name: "Взять эту цитату" })).toBeNull();
 });
 
-test("плохая цитата говорит о себе; «Взять эту цитату» ставит слова со страницы, и это отменяется", async () => {
+test.each(["page", "sheet"])("«Взять эту цитату» меняет слова и место, с отменой (%s)", async (kind) => {
   const user = userEvent.setup();
-  const near = "Погрешность ±2 % при влажности от 10 до 90 %";
+  const sheet = kind === "sheet";
+  const near = sheet ? "97 87" : "Погрешность ±2 % при влажности от 10 до 90 %";
   const [source] = views[A3].sources;
-  const text = { ...source, object_name: "Прибор.txt", media_type: "text/plain", verdict: "fuzzy" };
-  serve(views[A3], { review_state: "none", sources: [{ ...text, anchor: near }] });
-  server.use(http.get("/api/v1/objects/:id/versions/:n/text", () => HttpResponse.json({ pages: [near] })));
-  const sent: { sources?: { quote?: string }[] }[] = [];
+  const book = objects["0193b7c2-5e1a-7d40-9f2e-0000000000a2"];
+  const file = sheet
+    ? {
+        object: book.id,
+        object_name: "Замеры.xlsx",
+        media_type: book.media_type,
+        selectors: [
+          { type: "sheet", value: "Т-1" },
+          { type: "range", value: "B4:C4" },
+        ],
+      }
+    : { object_name: "Прибор.txt", media_type: "text/plain" };
+  const payload = views[A3].payload;
+  serve(views[A3], {
+    review_state: "none",
+    payload: { ...payload, sources: [{ ...payload.sources[0], ...file }] },
+    sources: [{ ...source, ...file, verdict: "fuzzy", page: sheet ? 2 : 5, anchor: near }],
+  });
+  server.use(
+    http.get("/api/v1/objects/:id/versions/:n/text", ({ request }) => {
+      const page = new URL(request.url).searchParams.get("page");
+      return HttpResponse.json({ pages: page === "5" ? [near] : [] });
+    }),
+  );
+  const sent: { sources?: { quote?: string; selectors?: unknown[] }[] }[] = [];
   server.use(
     http.post("/api/v1/submit", async ({ request }) => {
       const { proposals } = (await request.json()) as { proposals: { payload: (typeof sent)[number] }[] };
@@ -191,20 +213,28 @@ test("плохая цитата говорит о себе; «Взять эту 
   );
   await user.click(await screen.findByRole("button", { name: "Цитата не совпадает" }));
   const take = await screen.findByRole("button", { name: "Взять эту цитату" });
-  expect(document.querySelector(".textfrag mark")).toHaveTextContent(near);
+  const mark = () => document.querySelector(sheet ? "td[data-cited]" : ".textfrag mark");
+  expect(mark()).toHaveTextContent(sheet ? "97" : near);
   expect(take.previousElementSibling).toHaveTextContent(near);
   await user.click(take);
   const quote = () => document.querySelector(".rec__quote");
   expect(quote()).toHaveTextContent(near);
+  const name = sheet ? "Замеры.xlsx, лист В-2" : "Прибор.txt, стр. 5";
+  expect(screen.getByRole("button", { name })).toBeVisible();
+  await waitFor(() => expect(mark()).toHaveTextContent(sheet ? "97" : near));
   expect(screen.queryByRole("button", { name: "Цитата не совпадает" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Взять эту цитату" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Отменить" }));
   expect(quote()).toHaveTextContent("Погрешность ±2 % в диапазоне от 10 до 90 %");
+  const before = sheet ? "Замеры.xlsx, лист Т-1, B4:C4" : "Прибор.txt, стр. 12";
+  expect(screen.getByRole("button", { name: before })).toBeVisible();
   expect(sent).toEqual([]);
   await user.click(await screen.findByRole("button", { name: "Вернуть" }));
   act(flushAll);
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]?.sources?.map((x) => x.quote)).toEqual([near]);
+  const place = sheet ? { type: "sheet", value: "В-2" } : { type: "page", value: "5" };
+  expect(sent[0]?.sources?.[0]?.selectors).toEqual([place]);
 });
 
 test("«В документе другое»: the words of the document under the mark, a press shows them on its page", async () => {

@@ -32,6 +32,7 @@ const KeepCopy = lazy(() => import("./KeepCopy"));
 type Source = components["schemas"]["SourceView"];
 /** Opens the document itself; behind: in a tab behind this one. */
 type OpenDocument = (behind: boolean) => void;
+type MarkedAction = (sheet?: string) => ReactNode;
 type Selector = { type: string; value?: unknown; label?: string };
 type Verdict = NonNullable<Source["verdict"]> | "none";
 
@@ -116,11 +117,11 @@ function Viewer({
   looking: boolean;
   at?: string;
   onOpen?: OpenDocument;
-  whenMarked?: ReactNode;
+  whenMarked?: MarkedAction;
 }) {
   const { t } = useTranslation();
   // слайд презентации — её страница (так же считает проверка службы)
-  const found = s.verdict === "fuzzy" ? s.page : undefined;
+  const found = s.verdict === "fuzzy" || s.verdict === "moved" ? s.page : undefined;
   const page = found || Number(sel(s, "page")?.value ?? sel(s, "slide")?.value ?? 0) || undefined;
   const kind = fileKind(s);
   const quotes = useMemo(() => (s.quote ? [s.quote] : []), [s.quote]);
@@ -134,9 +135,10 @@ function Viewer({
     );
   }
   const url = at ?? contentUrl(s.object, s.object_version);
+  const action = whenMarked?.();
   const sheet = (
     <Suspense fallback={<RegionState state="loading" />}>
-      <PdfPage url={url} page={page ?? 1} quotes={quotes} onOpen={onOpen} whenMarked={whenMarked} />
+      <PdfPage url={url} page={page ?? 1} quotes={quotes} onOpen={onOpen} whenMarked={action} />
     </Suspense>
   );
   if (kind === "image" && !away)
@@ -171,14 +173,14 @@ function Viewer({
     if (away) return null;
     return looking ? <RegionState state="loading" /> : <SheetSource s={s} whenMarked={whenMarked} />;
   }
-  const props = { id: s.object, version: s.object_version, quotes, whenMarked };
+  const props = { id: s.object, version: s.object_version, quotes, whenMarked: action };
   if (kind === "md") return <MarkdownView {...props} />;
   const text = <TextFragment {...props} page={page} />;
   if (kind === "docx" && !away) {
     if (looking) return <RegionState state="loading" />;
     return (
       <Suspense fallback={<RegionState state="loading" />}>
-        <DocxView url={url} quotes={quotes} fallback={text} whenMarked={whenMarked} />
+        <DocxView url={url} quotes={quotes} fallback={text} whenMarked={action} />
       </Suspense>
     );
   }
@@ -186,7 +188,7 @@ function Viewer({
 }
 
 /** Лист или диапазон таблицы: тот же просмотр, что на странице объекта; процитированные ячейки подсвечены. */
-function SheetSource({ s, whenMarked }: { s: Source; whenMarked?: ReactNode }) {
+function SheetSource({ s, whenMarked }: { s: Source; whenMarked?: MarkedAction }) {
   const { t } = useTranslation();
   const o = useQuery(q.object(s.object));
   const names = useSheetNames(s.object, o.data ? s.object_version : undefined, o.data?.sheets);
@@ -195,7 +197,8 @@ function SheetSource({ s, whenMarked }: { s: Source; whenMarked?: ReactNode }) {
   if (o.isPending || names.pending) return <RegionState state="loading" />;
   const sheets = names.names;
   if (!sheets.length) return <p className="muted">{t("source.no_preview")}</p>;
-  const found = s.verdict === "fuzzy" && s.page ? sheets[s.page - 1] : undefined;
+  const checked = s.verdict === "fuzzy" || s.verdict === "moved";
+  const found = checked && s.page ? sheets[s.page - 1] : undefined;
   const name = found ?? (sheet || (sheets[0] ?? ""));
   return (
     <SheetPreview
@@ -204,8 +207,8 @@ function SheetSource({ s, whenMarked }: { s: Source; whenMarked?: ReactNode }) {
       version={s.object_version}
       sheets={sheets}
       cited={[{ sheet: name, range: sheet && sheet !== name ? "" : range }]}
-      anchor={s.verdict === "fuzzy" ? s.anchor : undefined}
-      whenMarked={whenMarked}
+      anchor={s.verdict === "fuzzy" ? s.anchor : checked || !range ? s.quote : undefined}
+      whenMarked={whenMarked?.(name)}
     />
   );
 }
@@ -402,7 +405,7 @@ export function SourceSight({
   /** The address of the file, when it is not that of the cited version. */
   at?: string;
   onOpen?: OpenDocument;
-  whenMarked?: ReactNode;
+  whenMarked?: MarkedAction;
 }) {
   const { here, away, looking, around } = now;
   const near = onOpen && here && !away && s.verdict === "fuzzy" && s.anchor;
@@ -419,7 +422,7 @@ export function SourceSight({
           <Viewer
             key={name ?? s.object}
             s={near ? { ...s, quote: near } : s}
-            whenMarked={near && whenMarked}
+            whenMarked={near ? whenMarked : undefined}
             here={here}
             away={away}
             looking={looking}
