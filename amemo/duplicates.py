@@ -1,5 +1,7 @@
 """Дубликаты записей (спецификация 2026-12-15-amemo-duplicates-design, план 2026-12-15-amemo-duplicates):
 кандидаты по названию, пары во всём кристалле, автоматическое объединение явных дубликатов и решение «это разные».
+Остальные пары обход и связыватель отмечают пунктом duplicate, а решает о них Каталист — но только о таких, которые
+служба и сама дала бы объединить (judge_blocker, a20 «маркеры»).
 
 Дубликат — две действующие записи одного вида и одного кристалла, вид которых называет вещь (vocab.naming), совпавшие
 по признакам 1–3 (amemo/names.py). Кандидаты ищутся по таблице record_name (ключи названий текущих ревизий) одним
@@ -10,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 import time
 import uuid
@@ -21,6 +24,7 @@ from . import authorship, cards, lang, names, search, visibility, vocab
 from .ids import uuid7
 from .maintenance import access
 
+log = logging.getLogger(__name__)
 LIVE = ("draft", "needs_review", "auto_verified", "verified")
 ROWS_MAX = 500          # строк кандидатов из индекса на одно тело, не больше: частое имя не замедляет запись
 
@@ -185,6 +189,7 @@ def mark_distinct(conn: psycopg.Connection, a, b, *, agent: str, reason: str | N
 
 CATALYST = "model:amemo-catalyst"      # агент самой программы (identity.SERVICE_PREFIX): клиент им не назовётся
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
+_UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 TEXTS = ("label", "summary_plain", "body", "description")
 SINGLE = ("edition_of", "valid_from", "valid_to")
 
@@ -209,10 +214,59 @@ SEARCH_BATCH = 2000      # кандидатов из курсора за раз:
 POSITION_KEY = "duplicates_position"     # meta: последняя проверенная пара кандидатов прерванного поиска (E1)
 
 
-def _candidates_sql(part: str | None = None) -> str:
+ANSWERED = "7 days"      # пару, о которой Каталист уже ответил, спрашивают снова не раньше (и только о новом тексте)
+
+
+def _item_sql(lo: str, hi: str) -> str:
+    """SQL: строка review_item i — пункт duplicate пары lo < hi, с какой бы стороны он ни стоял."""
+    return (f"i.reason = 'duplicate' AND ((i.record_id = {hi} AND i.details->>'pair' = 'atm:' || {lo}) "
+            f"OR (i.record_id = {lo} AND i.details->>'pair' = 'atm:' || {hi}))")
+
+
+def _taken_back_sql(lo: str, hi: str, since: str) -> str:
+    """SQL: «это разные» пары сняли позже since — пара снова открыта."""
+    return (f"EXISTS (SELECT 1 FROM distinct_pair t WHERE t.a = {lo} AND t.b = {hi} AND t.withdrawn_at > {since} "
+            f"AND t.withdrawn_by LIKE 'person:%%')")
+
+
+def _asked_sql(lo: str, hi: str, answered: str = "recent") -> str:
+    """SQL: о паре lo < hi сейчас не спрашивают — человек сказал «это разные», её пункт открыт или на него ответили.
+    answered — какие ответы считать: recent — не старше ANSWERED (обход и propose), all — любой (сервер команды), none —
+    никакой (разговор: человек находит любую пару)."""
+    done = {"recent": f"i.state = 'done' AND i.closed_at > now() - interval '{ANSWERED}' "
+                      f"AND NOT {_taken_back_sql(lo, hi, 'i.closed_at')}",
+            "all": "i.state = 'done'", "none": "FALSE"}[answered]
+    return (f"(EXISTS (SELECT 1 FROM distinct_pair d WHERE d.a = {lo} AND d.b = {hi} AND d.withdrawn_at IS NULL "
+            f"AND d.agent LIKE 'person:%%') OR EXISTS (SELECT 1 FROM review_item i WHERE {_item_sql(lo, hi)} "
+            f"AND (i.state IN ('queued', 'claimed') OR ({done}))))")
+
+
+def _nothing_new(conn, a, b) -> bool:
+    """О паре уже ответили, и ни у одной из двух с тех пор нет нового текста. Переименованный тег и новое оформление —
+    не новый текст (authorship.text_revision_sql); принятая позже правка нова с того часа, как её приняли."""
+    lo, hi = ordered(a, b)
+    return conn.execute(
+        f"SELECT EXISTS (SELECT 1 FROM review_item i WHERE {_item_sql('%(lo)s::uuid', '%(hi)s::uuid')} "
+        "AND i.state = 'done' AND i.closed_at >= (SELECT max(greatest(t.recorded_at, t.reviewed_at)) "
+        "FROM atom_current c JOIN atom_revision t ON t.id = "
+        f"coalesce({authorship.text_revision_sql('c.atom_id', 'c.n')}, c.id) "
+        "WHERE c.atom_id = ANY(ARRAY[%(lo)s::uuid, %(hi)s::uuid])) "
+        f"AND NOT {_taken_back_sql('%(lo)s::uuid', '%(hi)s::uuid', 'i.closed_at')})",
+        {"lo": lo, "hi": hi}).fetchone()[0]
+
+
+def settled(conn, a, b) -> bool:
+    """Пара решена, и её пока не поднимает ни обход, ни связыватель: ответ человека, свежий ответ или ответ об этих
+    же текстах."""
+    lo, hi = ordered(a, b)
+    return conn.execute(f"SELECT {_asked_sql('%(lo)s::uuid', '%(hi)s::uuid')}",
+                        {"lo": lo, "hi": hi}).fetchone()[0] or _nothing_new(conn, a, b)
+
+
+def _candidates_sql(part: str | None = None, answered: str = "recent") -> str:
     """Кандидаты в пары — записи одного вида и кристалла с общим ключом имени, по порядку id: один запрос на весь
     поиск, читается курсором на сервере (D1: страницы с LIMIT повторяли бы соединение целиком). part — продолжение
-    прерванного поиска (E1): after — после пары %(a)s, %(b)s."""
+    прерванного поиска (E1): after — после пары %(a)s, %(b)s. answered — см. _asked_sql."""
     bound = {None: "", "after": "AND (k1.record_id, k2.record_id) > (%(a)s::uuid, %(b)s::uuid) "}[part]
     return (
         "SELECT DISTINCT k1.record_id, k2.record_id FROM atom a1 "
@@ -224,11 +278,7 @@ def _candidates_sql(part: str | None = None) -> str:
         f"AND {access.revision_sql('(SELECT v.id FROM atom_current v WHERE v.atom_id=a1.id)')} "
         f"AND {access.revision_sql('(SELECT v.id FROM atom_current v WHERE v.atom_id=a2.id)')} "
         f"AND {access.writable_sql('a1')} "
-        "AND NOT EXISTS (SELECT 1 FROM distinct_pair d WHERE d.a = k1.record_id AND d.b = k2.record_id "
-        "  AND d.withdrawn_at IS NULL AND d.agent LIKE 'person:%%') "
-        "AND NOT EXISTS (SELECT 1 FROM review_item i WHERE i.reason = 'duplicate' AND i.state <> 'obsolete' "
-        "  AND ((i.record_id = k2.record_id AND i.details->>'pair' = 'atm:' || k1.record_id) "
-        "    OR (i.record_id = k1.record_id AND i.details->>'pair' = 'atm:' || k2.record_id))) "
+        f"AND NOT {_asked_sql('k1.record_id', 'k2.record_id', answered)} "
         + bound + "ORDER BY 1, 2")
 
 
@@ -256,7 +306,8 @@ def _ruled(conn: psycopg.Connection, rows, namings: dict) -> list[dict]:
         if rule is None:
             continue
         older, newer = sorted((x, y), key=lambda i: (info[i][2], str(i)))
-        out.append({"older": older, "newer": newer, "kind": info[x][1], "rule": rule})
+        out.append({"older": older, "newer": newer, "kind": info[x][1], "rule": rule, "at": (x, y),
+                    "bodies": (info[older][3], info[newer][3], namings[key])})
     return out
 
 
@@ -277,13 +328,14 @@ def _position(conn) -> tuple[str, str] | None:
     return (str(after[0]), str(after[1])) if isinstance(after, list) and len(after) == 2 else None
 
 
-def find(conn: psycopg.Connection, *, want: int = PAIRS_MAX, accept=None,
-         seconds: float | None = None, resume: bool = False) -> tuple[list[dict], bool]:
-    """Пары действующих записей одного вида и кристалла (не командной копии), совпавшие по признакам 1–3, ещё не
-    предложенные (открытого или решённого пункта duplicate нет) и не решённые человеком как разные:
-    [{older, newer, kind, rule}] — older раньше создана (затем меньший id). Один и тот же поиск у кнопки «Найти
-    дубликаты» (scan) и у чата (D0): кандидаты читаются по порядку одним запросом, признак проверяется пачками, пока
-    не наберётся want пар (accept — свой отбор вызывающего) или кандидаты не кончатся.
+def find(conn: psycopg.Connection, *, want: int = PAIRS_MAX, accept=None, seconds: float | None = None,
+         resume: bool = False, answered: str = "recent") -> tuple[list[dict], bool]:
+    """Пары действующих записей одного вида и кристалла (не командной копии), совпавшие по признакам 1–3, о которых
+    сейчас можно спросить (_asked_sql; answered — какие отвеченные пары пропускать): [{older, newer, kind, rule}] —
+    older раньше создана (затем меньший id). Один и тот же поиск у кнопки «Найти дубликаты» (scan) и у чата (D0):
+    кандидаты читаются по порядку одним запросом, признак проверяется пачками, пока не наберётся want пар (accept —
+    свой отбор вызывающего: ему в паре видны и оба тела, bodies) или кандидаты не кончатся. Срок смотрят после каждой
+    пары, которую отбирал вызывающий.
 
     Ответ — (пары, cut): cut — поиск прерван по времени (seconds), и часть записей не проверена; тогда нельзя
     говорить, что дубликатов нет.
@@ -311,20 +363,28 @@ def find(conn: psycopg.Connection, *, want: int = PAIRS_MAX, accept=None,
             conn.execute("SELECT set_config('statement_timeout', %s, true)", (str(int(seconds * 1000)),))
             for part, mark in parts:
                 with conn.cursor(name=f"amemo_pairs_{uuid.uuid4().hex}") as cursor:
-                    cursor.execute(_candidates_sql(part), {"live": list(LIVE), "a": mark and mark[0],
-                                                           "b": mark and mark[1]})
+                    cursor.execute(_candidates_sql(part, answered), {
+                        "live": list(LIVE), "a": mark and mark[0], "b": mark and mark[1]})
                     while len(out) < want:
                         rows = cursor.fetchmany(SEARCH_BATCH)
                         if not rows:
                             finished = True
                             break
                         for pair in _ruled(conn, rows, namings):
-                            if accept is None or accept(pair):
+                            taken = accept is None or accept(pair)
+                            last = pair.pop("at")
+                            pair.pop("bodies")
+                            if taken:
                                 out.append(pair)
-                                if len(out) == want:
-                                    break
+                            if len(out) == want:
+                                break
+                            if last != rows[-1] and time.monotonic() - started > seconds:
+                                cut = True
+                                break
+                        if cut or len(out) >= want:
+                            break
                         last = rows[-1]
-                        if len(out) < want and time.monotonic() - started > seconds:
+                        if time.monotonic() - started > seconds:
                             cut = True
                             break
                 if cut or len(out) >= want:
@@ -383,8 +443,9 @@ def _numbers(payload: dict) -> set[str]:
     return {n.replace(",", ".") for t in texts for n in _NUMBER.findall(t)}
 
 
-def contradiction(conn, a, b) -> str | None:
-    """Почему тексты пары, возможно, противоречат (условие з): contradicts, values, field, numbers; None — нет."""
+def contradiction(conn, a, b, *, numbers: bool = True) -> str | None:
+    """Почему тексты пары, возможно, противоречат (условие з): contradicts, values, field, numbers; None — нет.
+    numbers=False — без чисел в словах: что они значат, решает тот, кто читает обе записи."""
     if conn.execute("SELECT 1 FROM link WHERE rel = 'contradicts' AND retired_at IS NULL AND ((src_atom = %s AND "
                     "dst_atom = %s) OR (src_atom = %s AND dst_atom = %s))", (a, b, b, a)).fetchone():
         return "contradicts"
@@ -402,7 +463,7 @@ def contradiction(conn, a, b) -> str | None:
         return "values"
     if any(pa.get(f) is not None and pb.get(f) is not None and pa[f] != pb[f] for f in SINGLE):
         return "field"
-    na, nb = _numbers(pa), _numbers(pb)
+    na, nb = (_numbers(pa), _numbers(pb)) if numbers else (set(), set())
     if na and nb and not (na <= nb or nb <= na):
         return "numbers"
     return None
@@ -535,10 +596,12 @@ def payload_blocker(pa: dict, pb: dict, naming: str) -> str | None:
     return None
 
 
-def _org_links(conn, record_id) -> set:
-    """Куда человек входит (действующие связи part_of от него): организация, отдел, проект."""
+def _org_links(conn, record_id, *, hidden: bool = False) -> set:
+    """Куда человек входит (действующие связи part_of от него): организация, отдел, проект. hidden — и те, что вызову не
+    видны: для решения, а не для ответа."""
+    seen = "TRUE" if hidden else visibility.record_sql("link.dst_atom")
     return {r[0] for r in conn.execute("SELECT dst_atom FROM link WHERE rel = 'part_of' AND src_atom = %s "
-                                       f"AND retired_at IS NULL AND {visibility.record_sql('link.dst_atom')}", (record_id,))}
+                                       f"AND retired_at IS NULL AND {seen}", (record_id,))}
 
 
 def clear_blocker(conn: psycopg.Connection, older, newer) -> str | None:
@@ -584,6 +647,236 @@ def clear_blocker(conn: psycopg.Connection, older, newer) -> str | None:
     return f"contradiction:{why}" if why else None
 
 
+# --- пара для Каталиста: что служба должна видеть кроме его слова и что запрещает объединение ---
+
+def _about(conn, *payloads) -> list[set[str]]:
+    """«О чём» каждого тела, без файлов; запись, вошедшая в другую, — та, что осталась."""
+    refs = [{r.split(":", 1)[-1] for r in p.get("about") or [] if isinstance(r, str) and not r.startswith("obj:")}
+            for p in payloads]
+    leads = dict(conn.execute("SELECT src_atom::text, dst_atom::text FROM link WHERE rel = 'merged_into' "
+                              "AND retired_at IS NULL AND src_atom = ANY(%s::uuid[])",
+                              ([r for r in set().union(*refs) if _UUID.fullmatch(r)],)).fetchall()) if any(refs) else {}
+    return [{leads.get(r, r) for r in found} for found in refs]
+
+
+def _needs(pa: dict, pb: dict, naming: str, rule: str) -> str | None:
+    """Что нужно кроме ответа «одно и то же», по названиям двух тел: nothing — ничего, common — общий факт, strong —
+    сильный (_fact); None — названия больше не сходятся."""
+    by = names.rule(pa, pb, naming)
+    if by is None:
+        return {"person": "strong", "thing": "common"}.get(naming) if rule == "meaning" else None
+    if naming == "thing":
+        return "nothing" if strict_labels(pa) & strict_labels(pb) else "common"
+    la, lb = names.labels(pa), names.labels(pb)
+    if by == "initials":
+        met = [(x, y) for x in la for y in lb if names.same_person(x, y)]
+    elif by == "other_name":
+        met = [(x, x) for x in set(la) & set(names.aliases(pb)) | set(lb) & set(names.aliases(pa))]
+    else:
+        met = [(x, x) for x in set(la) & set(lb)]
+
+    def words(name: str) -> tuple[int, int]:
+        split = name.split()
+        return len(split), sum(len(w) >= 2 for w in split)
+
+    if by == "same_name" and any(n >= 3 and whole == n for n, whole in (words(x) for x, _ in met)):
+        return "nothing"                      # фамилия, имя и отчество целиком
+    enough = [all(whole >= 2 or (whole and n >= 3) for n, whole in (words(x), words(y))) for x, y in met]
+    return "common" if any(enough) else "strong"          # фамилия с одним инициалом или одна — мало
+
+
+def _fact(conn, rows: tuple, about: list[set], orgs: list[set]) -> str | None:
+    """Самый сильный общий факт двух карточек, который видит служба: strong — один код или номер, связь same_as или одно
+    и то же процитированное место; common — один файл, одно «о чём», одно место работы; None — нет."""
+    (a, ra, pa), (b, rb, pb) = rows
+    xa, xb = (p.get("external_ids") if isinstance(p.get("external_ids"), dict) else {} for p in (pa, pb))
+    if any(xa[k] == xb[k] for k in set(xa) & set(xb)) or set(pa.get("codes") or []) & set(pb.get("codes") or []):
+        return "strong"
+    if conn.execute(
+            "SELECT EXISTS (SELECT 1 FROM link WHERE retired_at IS NULL AND rel = 'same_as' "
+            "AND (src_atom, dst_atom) IN ((%(a)s, %(b)s), (%(b)s, %(a)s))) "
+            "OR EXISTS (SELECT 1 FROM source x JOIN source y ON y.object_id = x.object_id AND y.quote = x.quote "
+            "AND y.page IS NOT DISTINCT FROM x.page WHERE x.atom_revision_id = %(ra)s AND y.atom_revision_id = %(rb)s "
+            "AND x.quote <> '')", {"a": a, "b": b, "ra": ra, "rb": rb}).fetchone()[0]:
+        return "strong"
+    return "common" if _source_objects(pa) & _source_objects(pb) or about[0] & about[1] or orgs[0] & orgs[1] else None
+
+
+def _unfit(pa: dict, pb: dict, naming: str, rule: str, kind: str) -> str | None:
+    """Чем два тела уже не пара для Каталиста: первая, дешёвая часть judge_blocker, без запросов."""
+    from . import merges
+    if cards.is_card(kind, pa) or cards.is_card(kind, pb):
+        return "card"                         # карточки документов — «Порядок в документах» (card_pairs)
+    if any((p.get("scope") or {}).get("visibility") == "private" for p in (pa, pb)):
+        return "private"
+    if _needs(pa, pb, naming, rule) is None:
+        return "label"
+    if naming == "person" and any(names.unlike(x, y) for x in names.labels(pa) + names.aliases(pa)
+                                  for y in names.labels(pb) + names.aliases(pb)):
+        return "names"
+    conflicts = merges.plan(pa, pb, "", "", merges.SURENESS)["conflicts"]
+    if conflicts:
+        return f"conflict:{conflicts[0]['field']}"
+    ca, cb = set(pa.get("codes") or []), set(pb.get("codes") or [])
+    if ca and cb and not ca & cb:
+        return "codes"
+    fa, fb = _source_objects(pa), _source_objects(pb)
+    if naming == "thing" and fa and fb and not fa & fb:
+        return "files"
+    return None
+
+
+def _family(conn, record_id) -> list[str]:
+    """Карточка и всё, что действующими объединениями вошло в неё, видно это вызову или нет (одного шага довольно:
+    объединение переносит прежние merged_into)."""
+    return [str(record_id), *(str(r[0]) for r in conn.execute(
+        "SELECT src_atom FROM link WHERE rel = 'merged_into' AND dst_atom = %s AND retired_at IS NULL", (record_id,)))]
+
+
+def _parted(conn, a, b) -> str | None:
+    """Кто развёл две семьи карточек: person — человек («это разные» или отменённое объединение любых двух из них),
+    program — только программа или Каталист; None — никто."""
+    found = [r[0] for r in conn.execute(
+        "SELECT agent LIKE 'person:%%' FROM distinct_pair WHERE withdrawn_at IS NULL "
+        "AND ((a = ANY(%(x)s::uuid[]) AND b = ANY(%(y)s::uuid[])) "
+        "OR (a = ANY(%(y)s::uuid[]) AND b = ANY(%(x)s::uuid[]))) "
+        "UNION ALL SELECT true FROM record_merge WHERE undone_at IS NOT NULL "
+        "AND ((survivor = ANY(%(x)s::uuid[]) AND retired = ANY(%(y)s::uuid[])) "
+        "OR (survivor = ANY(%(y)s::uuid[]) AND retired = ANY(%(x)s::uuid[])))",
+        {"x": _family(conn, a), "y": _family(conn, b)})]
+    return None if not found else "person" if any(found) else "program"
+
+
+def stays(conn: psycopg.Connection, older, newer, pa: dict, pb: dict) -> tuple[uuid.UUID, uuid.UUID]:
+    """(остаётся, уходит): остаётся та, которую писал, правил или проверял человек; затем та, у которой есть версия в
+    облачном кристалле; та, чей текст держит целые абзацы другой; с более полным названием; старшая."""
+    from . import merges
+    versions = _with_versions(conn, older, newer)
+
+    def rank(record, mine: dict, theirs: dict) -> tuple:
+        name = max(((sum(len(w) >= 2 for w in x.split()), len(x.split()), len(x)) for x in names.labels(mine)),
+                   default=(0, 0, 0))
+        return _touched_by_person(conn, record), record in versions, merges.holds_text(mine, theirs), name
+    return (newer, older) if rank(newer, pb, pa) > rank(older, pa, pb) else (older, newer)
+
+
+def _with_versions(conn, *ids) -> set:
+    """Те из записей, у которых есть версия в облачном кристалле (amemo/versions)."""
+    return {r[0] for r in conn.execute("SELECT mine FROM version_pair WHERE mine = ANY(%s::uuid[]) "
+                                       "AND different IS NULL", ([str(x) for x in ids],))}
+
+
+def _meeting_links(conn, survivor, retired) -> bool:
+    """Одинаковые связи двух карточек, обе не машинные, с разными словами: одни из них объединение потеряло бы."""
+    from .link_review import PUBLISHER
+    symmetric = {r[0] for r in conn.execute(
+        "SELECT code FROM concept WHERE scheme = 'rel' AND (data->>'symmetric')::boolean IS TRUE")}
+    said: dict = {survivor: {}, retired: {}}
+    for rel, src, dst, note, qualifiers in conn.execute(
+            "SELECT rel, src_atom, dst_atom, note, qualifiers FROM link WHERE retired_at IS NULL AND agent <> %s "
+            "AND (src_atom = ANY(%s::uuid[]) OR dst_atom = ANY(%s::uuid[]))",
+            (PUBLISHER, [str(survivor), str(retired)], [str(survivor), str(retired)])):
+        for card, other, side in ((src, dst, "to"), (dst, src, "from")):
+            if card in said:
+                said[card][rel, other, None if rel in symmetric else side] = [note, qualifiers]
+    return any(words != [None, None] and said[survivor].get(key, words) != words
+               for key, words in said[retired].items())
+
+
+def _waits_for_person(conn, *ids) -> bool:
+    """У карточки есть вопрос человеку или текст, который ждёт его решения."""
+    from . import review
+    return conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM atom_revision w JOIN atom_current c ON c.atom_id = w.atom_id "
+        "WHERE w.atom_id = ANY(%(ids)s::uuid[]) AND w.review_state = 'pending' AND w.n > c.n) "
+        "OR EXISTS (SELECT 1 FROM review_item ri WHERE ri.record_id = ANY(%(ids)s::uuid[]) "
+        f"AND ri.state IN ('queued', 'claimed') AND ri.reason <> 'duplicate' AND {review.lane_sql()} = 'person')",
+        {"ids": [str(x) for x in ids]}).fetchone()[0]
+
+
+def _hidden_on(conn, survivor, retired) -> bool:
+    """На уходящей карточке висит связь, которой этот вызов не видит, или у пары есть невидимый ему пункт проверки."""
+    from . import review
+    if visibility.current() is None:
+        return False
+    return conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM link l WHERE l.retired_at IS NULL AND %(b)s IN (l.src_atom, l.dst_atom) "
+        f"AND NOT ({visibility.edge_sql('l.src_atom', 'l.dst_atom')} AND {access.references_sql('l.qualifiers')} "
+        f"AND {access.references_sql('l.note')})) OR EXISTS (SELECT 1 FROM review_item ri "
+        "WHERE ri.state IN ('queued', 'claimed') AND (ri.record_id = ANY(%(ids)s::uuid[]) "
+        f"OR ri.details->>'pair' = ANY(%(refs)s)) AND NOT {review.visible_item()})",
+        {"b": retired, "ids": [str(survivor), str(retired)],
+         "refs": [f"atm:{survivor}", f"atm:{retired}"]}).fetchone()[0]
+
+
+def judge_blocker(conn: psycopg.Connection, older, newer, rule: str, *, bodies: tuple | None = None) -> str | None:
+    """Почему пару нельзя дать Каталисту и объединить по его слову; None — можно, если он ответит «одно и то же». Одно
+    правило на три места: обход (accept у find), предложение связывателя и merges.merge под блокировкой. Сначала два
+    тела (bodies — уже прочитанные обходом: (старшей, новой, как вид называет вещь)), затем запросы.
+
+    Два человека одного документа бывают однофамильцами, поэтому одного его слова мало: чем слабее сходятся названия,
+    тем более сильный общий факт должна видеть служба (_needs, _fact). А слово человека, противоречие и всё, чего
+    Каталист не видит или не вправе менять, запрещает объединение, что бы он ни ответил. Скрытое считается, но названо
+    только словом hidden."""
+    if bodies is not None and (why := _unfit(*bodies, rule, "")):
+        return why
+    if _team(conn):
+        return "team"
+    rows = {r[0]: r for r in conn.execute(
+        f"SELECT a.id, c.id, c.payload, a.kind, a.crystal, a.status, {access.writable_sql('a')}, "
+        "amemo_catalyst_public(c.payload) FROM atom a "
+        f"JOIN atom_current c ON c.atom_id = a.id WHERE c.atom_id = ANY(%s::uuid[]) AND {visibility.sql('a')} "
+        f"AND {access.references_sql('c.payload')}", ([str(older), str(newer)],))}
+    if len(rows) < 2:
+        return "missing"
+    a, b = rows[older], rows[newer]
+    (pa, kind), pb = a[2:4], b[2]
+    for why, same in (("kind", a[3] == b[3]), ("crystal", a[4] == b[4]), ("read_only", a[6] and b[6]),
+                      ("status", a[5] in LIVE and b[5] in LIVE), ("private", a[7] and b[7])):
+        if not same:
+            return why
+    naming = vocab.naming(conn, kind, crystal=a[4])
+    if naming == "none":
+        return "kind"
+    if (why := _unfit(pa, pb, naming, rule, kind)) is not None:
+        return why
+    about = _about(conn, pa, pb)
+    if str(newer) in about[0] or str(older) in about[1]:
+        return "linked:about"
+    if naming == "thing" and about[0] and about[1] and not about[0] & about[1]:
+        return "about"
+    if linked := _linked_otherwise(conn, older, newer):
+        return f"linked:{linked}"
+    if why := contradiction(conn, older, newer, numbers=False):
+        return f"contradiction:{why}"
+    parted = _parted(conn, older, newer)
+    if parted == "person":
+        return "person"
+    orgs = [_org_links(conn, x, hidden=True) if naming == "person" else set() for x in (older, newer)]
+    if orgs[0] and orgs[1] and not orgs[0] & orgs[1]:
+        shown = _org_links(conn, older) | _org_links(conn, newer)
+        return "organization" if orgs[0] | orgs[1] == shown else "hidden"
+    survivor, retired = stays(conn, older, newer, pa, pb)
+    if retired in _with_versions(conn, retired):
+        return "versions"
+    if _hidden_on(conn, survivor, retired):
+        return "hidden"
+    if _waits_for_person(conn, older, newer):
+        return "waits"
+    if _meeting_links(conn, survivor, retired):
+        return "link_words"
+    need = "strong" if parted else _needs(pa, pb, naming, rule)
+    fact = _fact(conn, ((older, a[1], pa), (newer, b[1], pb)), about, orgs)
+    if need == "strong" and fact != "strong":
+        return "strong_fact"
+    if need == "common" and fact is None:
+        # равные названия двух карточек без источников: ничего и не могло бы их ни связать, ни развести
+        alike = names.rule(pa, pb, naming) == "same_name" and not (pa.get("sources") or pb.get("sources"))
+        if not alike or (about[0] and about[1]):
+            return "fact"
+    return None
+
+
 def auto_setting(conn: psycopg.Connection) -> bool:
     """«Каталист объединяет явные дубликаты» (условие а): настройка обслуживания; на сервере команды — никогда."""
     from . import team
@@ -594,52 +887,107 @@ def auto_setting(conn: psycopg.Connection) -> bool:
 
 
 def _open_item(conn, older, newer) -> bool:
-    return conn.execute("SELECT 1 FROM review_item WHERE reason = 'duplicate' AND state IN ('queued', 'claimed') "
-                        "AND ((record_id = %s AND details->>'pair' = %s) OR (record_id = %s AND details->>'pair' = %s))",
-                        (newer, f"atm:{older}", older, f"atm:{newer}")).fetchone() is not None
+    lo, hi = ordered(older, newer)
+    return conn.execute(f"SELECT EXISTS (SELECT 1 FROM review_item i WHERE {_item_sql('%(lo)s::uuid', '%(hi)s::uuid')} "
+                        "AND i.state IN ('queued', 'claimed'))", {"lo": lo, "hi": hi}).fetchone()[0]
+
+
+def _claim(conn, older, newer) -> dict | None:
+    """Утверждение программы или Каталиста «это разные», которое стоит у пары: Каталист читает его причину."""
+    mark = distinct_mark(conn, older, newer)
+    return {k: mark[k] for k in ("id", "agent", "reason")} if mark else None
+
+
+def _own_trouble(conn, what: str, call):
+    """call() для одной пары: её сбой — её собственный и поиска не кончает (None). Срок запроса и обрыв связи общие."""
+    try:
+        with conn.transaction():
+            return call()
+    except psycopg.errors.QueryCanceled:
+        raise
+    except Exception:                         # noqa: BLE001 — остальные пары идут дальше
+        if conn.closed:
+            raise
+        log.exception("a pair of duplicates: %s failed", what)
+        return None
+
+
+def _close_unfit(conn, at) -> None:
+    """Закрыть (obsolete) открытые пункты обхода и связывателя, чью пару Каталисту уже не дать: одна открытая строка
+    ревизии заслоняла бы остальные пары её карточки. Пункты проверки пакета (changeset_id) и карточек документов — не
+    его."""
+    from . import review
+    for item, newer, kind, body, pair, rule in conn.execute(
+            "SELECT ri.id, ri.record_id, a.kind, c.payload, ri.details->>'pair', ri.details->>'rule' "
+            "FROM review_item ri JOIN atom a ON a.id = ri.record_id LEFT JOIN atom_current c ON c.atom_id = a.id "
+            "WHERE ri.reason = 'duplicate' AND ri.state = ANY(%s) AND ri.changeset_id IS NULL "
+            f"AND {review.visible_item()} ORDER BY ri.created_at, ri.id", (list(review.OPEN),)).fetchall():
+        older = str(pair or "").removeprefix("atm:")
+        if cards.is_card(kind, body):
+            continue
+
+        def close(item=item, newer=newer, older=older, rule=rule):
+            if not _UUID.fullmatch(older) or judge_blocker(conn, uuid.UUID(older), newer, rule) is not None:
+                conn.execute("UPDATE review_item SET state = 'obsolete', closed_at = greatest(%s, created_at), "
+                             "claimed_by = NULL, claimed_until = NULL WHERE id = %s AND state = ANY(%s)",
+                             (at, item, list(review.OPEN)))
+        _own_trouble(conn, "the look at an open item", close)
 
 
 def scan(conn: psycopg.Connection, *, agent: str = CATALYST, auto: bool | None = None) -> dict:
-    """Обход (план, раздел 10): пары признаков 1–3; явные дубликаты объединяются (auto, по умолчанию — настройка),
-    остальные встают в очередь пунктами duplicate. Ответ: pairs, merged [{id, survivor, retired}], queued
-    [{id, record, pair, rule}], skipped (пара уже в очереди или запись занята)."""
+    """Обход (план, раздел 10; a20 «маркеры»): сначала закрываются пункты пар, которые Каталисту уже не дать, затем —
+    пары признаков 1–3. Явные дубликаты объединяются (auto, по умолчанию — настройка); остальные, о которых можно
+    спросить (judge_blocker) и ещё не отвечено (settled), получают пункт duplicate — его читает Каталист. Ответ:
+    pairs, merged [{id, survivor, retired}], queued [{id, record, pair, rule}], skipped (пункт не поставлен). На
+    сервере команды Каталиста нет: там, как прежде, пункт получает каждая ещё не предложенная пара."""
     from . import merges, records
     records._require_autocommit(conn)
+    team = _team(conn)
     # явное auto=True (команда владельца) не обходит сервер команды; auto=None — настройка
-    auto = auto_setting(conn) if auto is None else (auto and not _team(conn))
-    found, cut = find(conn, want=PAIRS_MAX + 1, resume=True)
+    auto = auto_setting(conn) if auto is None else (auto and not team)
+    if not team:
+        _close_unfit(conn, records._now())
+
+    def fits(pair: dict) -> bool:
+        older, newer = pair["older"], pair["newer"]
+        if judge_blocker(conn, older, newer, pair["rule"], bodies=pair["bodies"]) is not None \
+                and not (auto and auto_blocker(conn, pair) is None):
+            return False
+        return not _nothing_new(conn, older, newer)
+
+    found, cut = find(conn, want=PAIRS_MAX + 1, resume=True, answered="all" if team else "recent",
+                      accept=None if team else lambda pair: _own_trouble(conn, "the look at it", lambda: fits(pair)))
     # есть ещё пары или проверена только часть записей (D0): человеку — «найдите снова», а не «дубликатов нет»
     stopped = len(found) > PAIRS_MAX or cut
     found = found[:PAIRS_MAX]
     out = {"pairs": len(found), "merged": [], "queued": [], "clear": 0, "skipped": 0, "stopped": stopped}
     gone: set = set()
+
+    def join(pair: dict) -> dict | None:
+        try:
+            return merges.merge(conn, pair["older"], pair["newer"], agent=agent, auto=True, rule="same_name")
+        except merges.MergeError:
+            return None                       # под блокировкой пара оказалась не явной
+
+    def queue(pair: dict) -> dict | None:
+        older, newer = pair["older"], pair["newer"]
+        records._ensure_agent(conn, agent)
+        records._lock_many(conn, [("atom", x) for x in sorted([older, newer])])
+        if not team and judge_blocker(conn, older, newer, pair["rule"]) is not None:
+            return None                       # ждала только как явная
+        return queue_pair(conn, older, newer, pair["rule"], agent=agent, claim=_claim(conn, older, newer))
+
     for pair in found:
         older, newer = pair["older"], pair["newer"]
         if older in gone or newer in gone:
             continue
-        mark = distinct_mark(conn, older, newer)          # здесь — только утверждение модели (H3 рецензии)
-        claim = None
-        if mark is not None:
-            if proposed_before(conn, older, newer):       # человеку пару с утверждением модели предлагают один раз
-                out["skipped"] += 1
-                continue
-            claim = {"id": mark["id"], "agent": mark["agent"], "reason": mark["reason"]}
-        if auto and auto_blocker(conn, pair) is None:
-            try:
-                done = merges.merge(conn, older, newer, agent=agent, auto=True, rule="same_name")
-            except merges.MergeError:
-                done = None                   # под блокировкой пара оказалась не явной — её только предлагают
+        if auto and _own_trouble(conn, "the look at it", lambda: auto_blocker(conn, pair) or "clear") == "clear":
+            done = _own_trouble(conn, "the merge", lambda: join(pair))
             if done is not None:
                 gone.add(newer)
                 out["merged"].append({"id": done["id"], "survivor": done["survivor"], "retired": done["retired"]})
                 continue
-        if _open_item(conn, older, newer):
-            out["skipped"] += 1
-            continue
-        with conn.transaction():
-            records._ensure_agent(conn, agent)
-            records._lock_many(conn, [("atom", older), ("atom", newer)])
-            item = queue_pair(conn, older, newer, pair["rule"], agent=agent, claim=claim)
+        item = _own_trouble(conn, "the item", lambda: queue(pair))
         if item is None:
             out["skipped"] += 1
         else:
@@ -670,7 +1018,8 @@ class ProposeError(ValueError):
 
 def propose(conn: psycopg.Connection, a, b, why: str, *, agent: str = CATALYST) -> dict:
     """Пара по смыслу (признак 4), в которой Каталист уверен: пункт duplicate с rule meaning и его фразой why.
-    Объединяет только человек. Ответ: {item: id | None} — None, такой открытый пункт уже есть."""
+    Решает Каталист в другом прогоне. Ответ: {item: id | None} — None: такой пункт уже открыт, или службе не видно
+    того, без чего пару не дать (judge_blocker)."""
     from . import records
     records._require_autocommit(conn)
     x, y = (records.resolve(conn, ref)[1] for ref in (a, b))
@@ -697,13 +1046,17 @@ def propose(conn: psycopg.Connection, a, b, why: str, *, agent: str = CATALYST) 
                            code="names_nothing")
     if team_copy(conn, home_x):
         raise ProposeError("the records belong to a connected team crystal", code="team_copy")
-    if distinct(conn, x, y):
-        raise ProposeError("the owner said these are different", code="distinct")
     older, newer = sorted((x, y), key=lambda i: (rows[i][4], str(i)))
     with conn.transaction():
         records._ensure_agent(conn, agent)
-        records._lock_many(conn, [("atom", older), ("atom", newer)])
-        item = queue_pair(conn, older, newer, "meaning", agent=agent, why=text)
+        records._lock_many(conn, [("atom", x) for x in sorted([older, newer])])
+        item = None
+        if not _open_item(conn, older, newer):
+            if settled(conn, older, newer):
+                raise ProposeError("this pair is decided already and neither text is new", code="distinct")
+            if judge_blocker(conn, older, newer, "meaning") is None:
+                item = queue_pair(conn, older, newer, "meaning", agent=agent, why=text,
+                                  claim=_claim(conn, older, newer))
     return {"item": str(item["id"]) if item else None, "record": f"atm:{newer}", "pair": f"atm:{older}"}
 
 
@@ -810,10 +1163,3 @@ def marks_of(conn: psycopg.Connection, record_id, *, lang_: str | None = None) -
                                                    else None},
                     "reason": reason, "agent": agent, "by_person": agent.startswith("person:")})
     return out
-
-
-def proposed_before(conn: psycopg.Connection, a, b) -> bool:
-    """Пару уже предлагали человеку (пункт duplicate этой пары в любом состоянии)."""
-    return conn.execute("SELECT 1 FROM review_item WHERE reason = 'duplicate' AND ((record_id = %s AND "
-                        "details->>'pair' = %s) OR (record_id = %s AND details->>'pair' = %s))",
-                        (a, f"atm:{b}", b, f"atm:{a}")).fetchone() is not None

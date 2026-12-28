@@ -1,10 +1,18 @@
 """Doubles that Catalyst decides himself (a20): what the service must see besides his word, what forbids a join, how the
 join leaves the words of a person alone, and the way back."""
 import pytest
+from psycopg.types.json import Jsonb
 
-from amemo import db, merges
+from amemo import db, duplicates, merges, objects, records, tags
+from amemo.catalyst import scope
 from amemo.link_review import PUBLISHER
-from merge_support import OWNER, PERSON, active_links, link, put, retired_at, status
+from amemo.maintenance import runs
+from check_support import MD, PDF
+from maintenance_support import cloud
+from merge_support import OWNER, PERSON, active_links, edit, link, put, retired_at, status
+from versions_support import cloud_crystal, twin
+
+WHY = "Both sign the same reports of one site."
 
 
 @pytest.fixture
@@ -12,6 +20,196 @@ def kb(pg):
     db.prepare(pg)
     return pg
 
+
+def named(kb, name, kind="person", **body):
+    return put(kb, {"kind": kind, "label": {"ru": name}, **body})
+
+
+def found(kb) -> set:
+    """The older card of every pair one search has marked for Catalyst."""
+    return {q["pair"] for q in duplicates.scan(kb)["queued"]}
+
+
+def answered(kb) -> None:
+    kb.execute("UPDATE review_item SET state = 'done', closed_at = now() WHERE reason = 'duplicate' "
+               "AND state = 'queued'")
+
+
+# --- which pairs he is given ---
+
+def test_what_the_service_must_see(kb, store, docs):
+    """The table of proofs, a line each: two names, two bodies, the fact that is there, and is Catalyst asked."""
+    one, other = ({"sources": [{"object": f"obj:{v.object_id}", "object_version": v.n}]}
+                  for v in (objects.ingest(kb, store, docs, path, agent=PERSON) for path in (MD, PDF)))
+    quoted = {"sources": [one["sources"][0] | {"quote": "Кронштейн"}]}
+    bridge, tunnel = ({"about": [f"atm:{named(kb, name, 'project')}"]} for name in ("Мост", "Тоннель"))
+    lines = [
+        # equal and in full: nothing more is needed
+        ("Абрамов Кирилл Ильич", "Абрамов Кирилл Ильич", one, other, True),
+        # two words, initials, another name: one common fact, or two equal names without any source
+        ("Лебедев К.Н.", "Лебедев К.Н.", {}, {}, True),
+        ("Волков К.Н.", "Волков К.Н.", one, other, False),
+        ("Глебов К.Н.", "Глебов К.Н.", one, one, True),
+        ("Демин К.Н.", "Демин К.Н.", bridge, bridge, True),
+        ("Ершов К.Н.", "Ершов К.Н.", bridge, tunnel, False),
+        ("Жуков Пётр Сергеевич", "Жуков П.С.", {}, {}, False),
+        ("Зайцев Пётр Сергеевич", "Зайцев П.С.", bridge, bridge, True),
+        ("Исаев Пётр", "Лаптев Фёдор", {}, {"aliases": ["Исаев Пётр"]}, False),
+        # a surname with one initial: a common project is not enough, the same quoted place is
+        ("Карпов П.", "Карпов П.", bridge, bridge, False),
+        ("Макаров П.", "Макаров П.", quoted, quoted, True),
+    ]
+    pairs = {(x, i): named(kb, x, **a) for i, (x, _, a, _, _) in enumerate(lines)}
+    for _, y, _, b, _ in lines:
+        named(kb, y, **b)
+    things = {name: named(kb, name, "organization", **a) for name, a in (("ООО Ромашка", {}), ("Анкер-10", one))}
+    named(kb, "ооо ромашка", "organization")
+    named(kb, "Анкер 10", "organization")
+    linked = named(kb, "Лосев П.")
+    link(kb, "same_as", linked, named(kb, "Лосев П."))
+    marked = found(kb)
+    assert [(x, f"atm:{pairs[x, i]}" in marked) for i, (x, *_) in enumerate(lines)] == [
+        (x, wanted) for x, *_, wanted in lines]
+    assert {name: f"atm:{ref}" in marked for name, ref in things.items()} == {"ООО Ромашка": True, "Анкер-10": False}
+    assert f"atm:{linked}" in marked
+
+
+def test_what_forbids_a_join(kb):
+    """Each of these has the proof, one full name and one project, and something that no answer of his outweighs."""
+    bridge, tunnel = (f"atm:{named(kb, name, 'project')}" for name in ("Мост", "Тоннель"))
+    firms = [named(kb, name, "organization") for name in ("СМУ-1", "СМУ-2")]
+    got, wanted = {}, {}
+
+    def two(surname, why, one=None, second=None):
+        a, b = (named(kb, f"{surname} Пётр Ильич", **{"about": [bridge], **(body or {})}) for body in (one, second))
+        wanted[surname] = why
+        got[surname] = lambda: duplicates.judge_blocker(kb, a, b, "same_name")
+        return a, b
+
+    free, _ = two("Абрамов", None)
+    a, b = two("Белов", "person")
+    duplicates.mark_distinct(kb, a, b, agent=PERSON, reason="Отец и сын.")
+    # a third card: the person parted it from the first, then joined it into the second
+    a, b = two("Волков", "person")
+    c = named(kb, "Волков Пётр Ильич")
+    duplicates.mark_distinct(kb, a, c, agent=PERSON, reason="Отец и сын.")
+    merges.merge(kb, b, c, agent=PERSON)
+    # the same with a join they took back
+    a, b = two("Глебов", "person")
+    c = named(kb, "Глебов Пётр Ильич")
+    merges.undo(kb, merges.merge(kb, a, c, agent=PERSON)["id"], agent=PERSON)
+    merges.merge(kb, b, c, agent=PERSON)
+    link(kb, "see_also", *two("Демин", "linked:see_also"))
+    link(kb, "contradicts", *two("Ершов", "contradiction:contradicts"))
+    two("Жуков", "names", {"aliases": ["Жуков Сергей Ильич"]})
+    for person, firm in zip(two("Зайцев", "organization"), firms):
+        link(kb, "part_of", person, firm)
+    two("Исаев", "conflict:valid_from", {"valid_from": "2024-01-01"}, {"valid_from": "2025-01-01"})
+    two("Карпов", "private", {"scope": {"visibility": "private"}}, {"scope": {"visibility": "private"}})
+    _, b = two("Лосев", "waits")
+    records.commit(kb, [records.Item("atom", {**OWNER, "label": {"ru": "Лосев Пётр Ильич"}}, b,
+                                     review_state="pending")], agent="model:other")
+    _, b = two("Макаров", "status")
+    records.set_status(kb, "atom", b, "rejected", agent=PERSON)
+    for person, note in zip(two("Носов", "link_words"), ("Вёл расчёт.", "Принимал работы.")):
+        records.commit(kb, [], [{"rel": "used_in", "src": f"atm:{person}", "dst": bridge, "note": note}], agent=PERSON)
+    x, y = (named(kb, "Ромашка", "organization", about=[ref]) for ref in (bridge, tunnel))
+    assert {surname: why() for surname, why in got.items()} == wanted
+    assert duplicates.judge_blocker(kb, x, y, "same_name") == "about"
+    assert found(kb) == {f"atm:{free}"}
+
+
+def test_a_hidden_member_still_forbids_and_a_hidden_link_too(kb):
+    secret = named(kb, "Тайный проект", "project")
+    a, b, c = (named(kb, "Абрамов Кирилл Ильич") for _ in range(3))
+    duplicates.mark_distinct(kb, a, c, agent=PERSON, reason="Отец и сын.")
+    merges.merge(kb, b, c, agent=PERSON)
+    d, e = (named(kb, "Белов Кирилл Ильич") for _ in range(2))
+    link(kb, "used_in", e, secret)
+    assert duplicates.judge_blocker(kb, d, e, "same_name") is None
+    seen = frozenset(r[0] for r in kb.execute("SELECT id FROM atom WHERE NOT id = ANY(%s)", ([c, secret],)))
+    with scope.operation(kb, runs.owner(), selection=scope.Selection(atoms=seen), service=True):
+        assert duplicates.judge_blocker(kb, a, b, "same_name") == "person"
+        assert duplicates.judge_blocker(kb, d, e, "same_name") == "hidden"
+
+
+def test_a_settled_pair_stays_settled(kb, monkeypatch):
+    """An answer holds for a week and for as long as neither text is new, at both doors: the search and the linker."""
+    body = {"kind": "person", "label": {"ru": "Лебедев К.Н."}, "tags": ["вода"]}
+    a, b = put(kb, body), put(kb, body)
+
+    def asked():
+        try:
+            by_linker = duplicates.propose(kb, f"atm:{a}", f"atm:{b}", WHY)["item"] is not None
+        except duplicates.ProposeError as e:
+            assert e.code == "distinct"
+            by_linker = False
+        answered(kb)
+        return by_linker
+
+    assert found(kb) == {f"atm:{a}"} and duplicates.propose(kb, f"atm:{a}", f"atm:{b}", WHY)["item"] is None
+    answered(kb)
+    assert found(kb) == set() and not asked()
+    monkeypatch.setattr(duplicates, "ANSWERED", "0 seconds")             # a week has gone by
+    tags.rename(kb, "вода", "насосы", agent=PERSON)                      # and a renamed tag is no new text
+    assert found(kb) == set() and not asked()
+    edit(kb, b, {**body, "tags": ["насосы"], "aliases": ["Лебедев Кирилл"]})
+    monkeypatch.setattr(duplicates, "ANSWERED", "7 days")
+    assert found(kb) == set() and not asked()                            # a new text, but the answer is of today
+    monkeypatch.setattr(duplicates, "ANSWERED", "0 seconds")
+    assert found(kb) == {f"atm:{a}"}
+    answered(kb)
+    monkeypatch.setattr(duplicates, "ANSWERED", "7 days")
+    duplicates.mark_distinct(kb, a, b, agent=PERSON, reason="Отец и сын.")
+    assert found(kb) == set() and not asked()
+    duplicates.withdraw_distinct(kb, duplicates.distinct_mark(kb, a, b)["id"], agent=PERSON)
+    assert found(kb) == {f"atm:{a}"}                                     # taken back: open at once
+
+
+def test_a_programs_different_needs_a_strong_fact(kb):
+    a, b = (named(kb, "Абрамов Кирилл Ильич") for _ in range(2))
+    duplicates.mark_distinct(kb, a, b, agent="model:cowork", reason="Two engineers of one firm.")
+    assert found(kb) == set()                                            # one full name is no longer enough
+    link(kb, "same_as", a, b)
+    [queued] = duplicates.scan(kb)["queued"]
+    details = kb.execute("SELECT details FROM review_item WHERE id = %s", (queued["id"],)).fetchone()[0]
+    assert details["claim"]["reason"] == "Two engineers of one firm."
+
+
+def test_an_unfit_row_is_closed_and_a_bad_pair_does_not_end_the_search(kb, monkeypatch):
+    a, b = (named(kb, "Лебедев К.Н.") for _ in range(2))
+    assert found(kb) == {f"atm:{a}"}
+    link(kb, "see_also", a, b)
+    broken, _, good, _ = (named(kb, name) for name in ("Абрамов К.Н.", "Абрамов К.Н.", "Белов К.Н.", "Белов К.Н."))
+    judge = duplicates.judge_blocker
+
+    def judged(conn, older, newer, rule, **kw):
+        if older == broken:
+            conn.execute("SELECT 1 / 0")
+        return judge(conn, older, newer, rule, **kw)
+
+    monkeypatch.setattr(duplicates, "judge_blocker", judged)
+    assert found(kb) == {f"atm:{good}"}
+    assert kb.execute("SELECT state FROM review_item WHERE record_id = %s", (b,)).fetchall() == [("obsolete",)]
+
+
+def test_server_and_cloud_copy_are_left_alone(kb):
+    a, b = (named(kb, "Абрамов Кирилл Ильич") for _ in range(2))
+    cloud(kb, f"atm:{a}", f"atm:{b}")
+    assert duplicates.judge_blocker(kb, a, b, "same_name") == "read_only" and found(kb) == set()
+    c, d = (named(kb, "Белов Кирилл Ильич") for _ in range(2))
+    lab = cloud_crystal(kb)
+    twin(kb, d, lab)
+    assert duplicates.judge_blocker(kb, c, d, "same_name") is None       # the one with a version in the cloud stays
+    twin(kb, c, lab)
+    assert duplicates.judge_blocker(kb, c, d, "same_name") == "versions"
+    # a team server has no Catalyst: there every pair of names is put before its members, as before
+    e, f = (named(kb, name) for name in ("Карпов П.", "Карпов П."))
+    kb.execute("INSERT INTO meta (key, value) VALUES ('team', %s)", (Jsonb({"since": "2026-12-15T00:00:00Z"}),))
+    assert duplicates.judge_blocker(kb, e, f, "same_name") == "team" and f"atm:{e}" in found(kb)
+
+
+# --- the join ---
 
 def test_a_persons_link_wins_over_a_machine_link(kb):
     a, b, target = put(kb, OWNER), put(kb, OWNER), put(kb, {"kind": "project", "label": {"ru": "Мост"}})

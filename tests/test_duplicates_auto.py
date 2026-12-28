@@ -238,8 +238,7 @@ def test_two_notes_with_one_title_are_not_found(kb):
 
 
 def test_initials_only_are_proposed_one_by_one(kb):
-    put(kb, dict(OWNER))
-    put(kb, {"kind": "person", "label": {"ru": "В. В. Пальчиковский"}})
+    pair(kb, {}, {"label": {"ru": "В. В. Пальчиковский"}})
     out = duplicates.scan(kb)
     assert out["clear"] == 0 and [q["rule"] for q in out["queued"]] == ["initials"]
 

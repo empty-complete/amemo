@@ -48,6 +48,7 @@ RULES = ("same_name", "other_name", "initials", "meaning", "chosen")
 CATALYST = "model:amemo-catalyst"      # агент самой программы (identity.SERVICE_PREFIX): клиент им не назовётся
 # порядок статусов: объединение моделью не поднимает статус остающейся выше меньшего из двух; ниже всех — спорная
 RANK = {"needs_review": 0, "draft": 1, "auto_verified": 2, "verified": 3}
+SURENESS = {"confidence": "survivor"}         # уверенность программы в тексте — не о самой вещи: споров о ней нет
 MODEL_OK = ("auto_verified", "verified")      # объединяет модель только уже проверенное (решение 7, C1 рецензии)
 
 
@@ -166,6 +167,14 @@ def _merge_text(va, vb):
         elif not set(_paragraphs(text)) <= set(_paragraphs(mine)):
             out[slot] = f"{mine}\n\n{text}"
     return out
+
+
+def holds_text(a: dict, b: dict) -> bool:
+    """Все абзацы текста B (summary_plain, body, description) стоят в тексте A целиком."""
+    a, b = search.one_text(a), search.one_text(b)
+    return all(set(_paragraphs(text)) <= set(_paragraphs(_text_slots(a.get(field)).get(slot, "")))
+               for field in ("summary_plain", "body", "description")
+               for slot, text in _text_slots(b.get(field)).items())
 
 
 def _value_name(v) -> str:

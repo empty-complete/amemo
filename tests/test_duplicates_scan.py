@@ -47,13 +47,14 @@ def clear_pair(kb):
 
 
 @pytest.mark.parametrize("merges, seen", [
-    (True, {"pairs": 2, "merged": 1, "queued": 1, "clear": 0}),
-    (False, {"pairs": 2, "merged": 0, "queued": 2, "clear": 1})])
+    (True, {"pairs": 2, "merged": 1, "queued": 1, "clear": 0, "stopped": False}),
+    (False, {"pairs": 2, "merged": 0, "queued": 2, "clear": 1, "stopped": False})])
 def test_the_pass_merges_the_clear_pair_before_the_agents_and_only_proposes_the_other(kb, merges, seen):
     runs.set_flags(kb, auto_merge=merges)
     clear_pair(kb)
-    put(kb, {"kind": "organization", "label": {"ru": "ООО Ромашка"}})
-    put(kb, {"kind": "organization", "label": {"ru": "Ромашка"}, "aliases": ["ООО «Ромашка»"]})
+    about = [f"atm:{put(kb, {'kind': 'project', 'label': {'ru': 'Мост'}})}"]
+    put(kb, {"kind": "organization", "label": {"ru": "ООО Ромашка"}, "about": about})
+    put(kb, {"kind": "organization", "label": {"ru": "Ромашка"}, "aliases": ["ООО «Ромашка»"], "about": about})
     assert runner._duplicates(kb) == seen
 
 

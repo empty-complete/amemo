@@ -5,6 +5,7 @@ import uuid
 import pytest
 
 from amemo import api, check, db, duplicates, records
+from merge_support import link
 
 MODEL, PERSON = "model:cowork", "person:owner"
 OWNER = {"kind": "person", "label": {"ru": "Пальчиковский В.В."}}
@@ -184,14 +185,15 @@ def test_h3_only_a_record_the_check_names_can_be_declared(kb, store):
                for i in e.value.issues)
 
 
-def test_h3_a_model_claim_is_proposed_to_a_person_once_and_a_person_withdraws_it(kb, store):
+def test_h3_a_model_claim_stands_until_a_strong_fact_and_a_person_withdraws_it(kb, store):
     ref = first(kb, store)
     new = declare(kb, store, ref)["records"][0]["record_id"]
     old = ref[4:]
     mark = duplicates.distinct_mark(kb, old, new)
     assert mark["agent"] == MODEL and not mark["by_person"]
-    out = duplicates.scan(kb)
-    [q] = out["queued"]
+    assert duplicates.scan(kb)["queued"] == []                          # одного имени против утверждения мало
+    link(kb, "same_as", old, new)
+    [q] = duplicates.scan(kb)["queued"]
     details = kb.execute("SELECT details FROM review_item WHERE id = %s", (q["id"],)).fetchone()[0]
     assert details["claim"]["reason"] == WHY
     kb.execute("UPDATE review_item SET state = 'done', closed_at = now() WHERE id = %s", (q["id"],))
@@ -199,7 +201,7 @@ def test_h3_a_model_claim_is_proposed_to_a_person_once_and_a_person_withdraws_it
     with pytest.raises(records.RecordError):
         duplicates.withdraw_distinct(kb, mark["id"], agent=MODEL)
     duplicates.withdraw_distinct(kb, mark["id"], agent=PERSON)
-    assert not duplicates.distinct(kb, old, new)
+    assert not duplicates.distinct(kb, old, new) and duplicates.scan(kb)["pairs"] == 1
 
 
 def test_h3_a_person_decision_is_final_until_that_person_withdraws_it(kb, store):

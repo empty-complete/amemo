@@ -481,7 +481,8 @@ def _tidied(conn) -> dict | None:
 
 def _duplicates(conn) -> dict:
     """Задача обхода «дубликаты» (спецификация 2026-12-15-amemo-duplicates-design): пары признаков 1–3, явные
-    объединяются (настройка auto_merge), остальные — в очередь. Сбой не останавливает обход: он в итоге."""
+    объединяются (настройка auto_merge), остальные, о которых стоит спросить, — в очередь. stopped — просмотрена часть
+    записей, дальше — следующий обход. Сбой не останавливает обход: он в итоге."""
     from .. import duplicates, team
     if team.initialised(conn):                  # Каталист на сервере команды выключен; пары там ставит человек
         return {"skipped": "team"}
@@ -490,7 +491,7 @@ def _duplicates(conn) -> dict:
     except Exception as e:                       # noqa: BLE001 — итог прохода, а не падение
         return {"error": type(e).__name__}
     return {"pairs": found["pairs"], "merged": len(found["merged"]), "queued": len(found["queued"]),
-            "clear": found["clear"]}
+            "clear": found["clear"], "stopped": found["stopped"]}
 
 
 def _catch_up(conn) -> None:
