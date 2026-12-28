@@ -48,6 +48,11 @@ test("a conflict waits for confirmation and a failed command can be copied", asy
   expect(first.results).toMatchObject([{ left: "command", code: "refused" }, { left: "decide" }]);
   expect(first.families[0]?.places[0]?.step?.text).toContain("claude mcp add");
   expect(first.families[1]?.places[0]?.state).toBe("choose");
+  const left = await post({ program }, "disconnect");
+  expect(left.results).toMatchObject([
+    { code: "other_entry", left: "command", command: "codex mcp remove amemo" },
+  ]);
+  expect(left.families[1]?.places[0]).toMatchObject({ action: "connect", step: null });
   const stale = await post({ program, replace: true, shown: "sha256:stale" });
   expect(stale.results).toMatchObject([{ changed: false, code: "changed", left: "decide" }]);
   const done = await post({ program, replace: true, shown: "sha256:shown" });

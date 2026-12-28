@@ -162,7 +162,9 @@ For example, `amemo connect claude-code@wsl:Debian` asks Claude Code in Debian t
 Restart the program there. Its first call (`amemo mcp --place wsl:Debian`) marks only that place as connected.
 Use `amemo disconnect claude-code@wsl:Debian` to remove it. Add `--dry-run` to either command to preview it
 without waking Debian. If the command fails, amemo shows the command for the distribution’s terminal.
-An existing entry with different settings stays until you explicitly choose to replace it. For one WSL place,
+amemo recognises its entry by the agent and distribution in the arguments. **Connect** updates a moved launcher,
+asking first if you added settings. **Disconnect** removes that entry, including additions. Other entries stay
+until you explicitly choose to replace them. For one WSL place,
 `amemo connect` with `--replace` asks the program to remove that entry before adding the new one.
 
 **Shared computer.** The plugin and the programs connected by address (Gemini CLI, Cursor, Kimi Code, VS Code) call

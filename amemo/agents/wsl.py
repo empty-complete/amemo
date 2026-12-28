@@ -74,9 +74,13 @@ def _add(program: str, launcher: str, args: list[str]) -> str:
     return f"claude mcp add --transport stdio --scope user amemo -- {run}"
 
 
+def _arguments(program: str, distro: str) -> list[str]:
+    return ["mcp", "--agent", f"model:{program}", "--place", seen.WSL + distro]
+
+
 def _command(program: str, distro: str, env: Mapping[str, str]) -> tuple[str, list[str]]:
     command, _ = install.amemo_command(env)
-    return command[0], [*command[1:], "mcp", "--agent", f"model:{program}", "--place", seen.WSL + distro]
+    return command[0], [*command[1:], *_arguments(program, distro)]
 
 
 def connect_command(program: str, distro: str, env: Mapping[str, str]) -> str:
@@ -210,10 +214,12 @@ file={_FILES[program]}
 """
 
 
-def _inspect(program: str, distro: str, env: Mapping[str, str], exe: str,
+def _inspect(program: str, distro: str, env: Mapping[str, str], exe: str | None,
              run: Callable) -> tuple[str, dict | None, str]:
+    # При отключении путь запускателя не нужен.
+    launcher_path = f"$(wslpath {shlex.quote(exe)})" if exe is not None else "-"
     script = _start(program) + f"""\
-launcher=$(wslpath {shlex.quote(exe)}) || exit 1
+launcher={launcher_path} || exit 1
 [ -n "$launcher" ] || exit 1
 printf 'amemo:settings\\n%s\\n' "$launcher"
 if [ -e "$file" ] || [ -L "$file" ]; then
@@ -246,10 +252,16 @@ fi
     return launcher, servers.get("amemo"), guard
 
 
-def _ours(entry: dict, launcher: str, args: list[str]) -> bool:
-    """Чужие параметры (в том числе переменные среды) не убираем вместе со своей командой."""
-    return (entry.keys() <= {"command", "args", "type", "env"} and entry.get("command") == launcher
-            and entry.get("args") == args and entry.get("type", "stdio") == "stdio" and entry.get("env", {}) == {})
+def _ours(entry: dict, program: str, distro: str) -> bool:
+    """Запускатель мог переехать, место и агент остаются в аргументах."""
+    args = _arguments(program, distro)
+    return entry.get("args") in (args, ["-m", "amemo.cli", *args])
+
+
+def _plain(entry: dict) -> bool:
+    """Если человек дополнил запись, замена требует подтверждения."""
+    return (entry.keys() <= {"command", "args", "type", "env"}
+            and entry.get("type", "stdio") == "stdio" and entry.get("env", {}) == {})
 
 
 def _conflict(entry: dict, command: str) -> dict:
@@ -257,6 +269,8 @@ def _conflict(entry: dict, command: str) -> dict:
 
     # Настройки могут содержать ключи. Для сравнения важна вся запись, для экрана — только команда.
     theirs = {k: entry[k] for k in ("type", "command", "args") if k in entry}
+    for key in entry.keys() - theirs.keys():
+        theirs[key] = sorted(entry[key]) if key == "env" and isinstance(entry[key], dict) else "…"
     return {"theirs": json.dumps(theirs, ensure_ascii=False, default=str), "ours": command,
             "hash": shown_hash(json.dumps(entry, sort_keys=True, default=str))}
 
@@ -283,8 +297,11 @@ def connect(program: str, distro: str, env: Mapping[str, str], state: Path | Non
     exe, args = _command(program, distro, env)
     try:
         launcher, entry, guard = _inspect(program, distro, env, exe, run)
-        changed = entry is None or not _ours(entry, launcher, args)
-        conflict = _conflict(entry, command) if changed and entry is not None else None
+        conflict = None
+        if entry is not None and (not _ours(entry, program, distro) or not _plain(entry)):
+            conflict = _conflict(entry, command)
+        changed = (conflict is not None or entry is None or entry.get("command") != launcher
+                   or entry.get("args") != args)
         if replace and shown is not None and (conflict or {}).get("hash") != shown:
             return Result(here, False, left="decide", code="changed", error="the entry changed", conflict=conflict)
         if conflict and not replace:
@@ -313,11 +330,10 @@ def disconnect(program: str, distro: str, env: Mapping[str, str], state: Path | 
         if plugin:
             _apply(program, distro, env, run, command, ":")
         else:
-            exe, args = _command(program, distro, env)
-            launcher, entry, guard = _inspect(program, distro, env, exe, run)
+            _, entry, guard = _inspect(program, distro, env, None, run)
             if entry is not None:
-                if not _ours(entry, launcher, args):
-                    return Result(here, False, code="other_entry", error="the amemo entry has another command")
+                if not _ours(entry, program, distro):
+                    raise _Failure("other_entry", "the amemo entry has another command")
                 _apply(program, distro, env, run, command, guard)
                 changed = True
     except _Failure as e:

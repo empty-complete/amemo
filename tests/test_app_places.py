@@ -362,6 +362,29 @@ def test_a_failed_wsl_disconnect_clears_waiting_and_keeps_the_command_only_in_th
     assert here not in connections.pressed(state)[1]
 
 
+def test_wsl_recognises_a_moved_launcher_and_asks_before_replacing_extra_settings(env, distribution):
+    folder, calls = distribution
+    state, here = Path(env["AMEMO_STATE"]), "codex@wsl:Debian"
+    file = folder / ".codex/config.toml"
+    file.parent.mkdir()
+    old = ('[mcp_servers.amemo]\ncommand = "/old/amemo.exe"\n'
+           'args = ["mcp", "--agent", "model:codex", "--place", "wsl:Debian"]\n')
+    file.write_text(old)
+    moved = connections.connect(here, env, state_dir=state)
+    assert moved.ok and moved.changed and "/old/" not in file.read_text()
+    assert [a[1:3] for a in calls() if a[0] == "codex"] == [["mcp", "remove"], ["mcp", "add"]]
+    for extra in ('startup_timeout_sec = 10', 'env = {SECRET = "private"}'):
+        file.write_text(old + extra)
+        answer = connections.connect(here, env, state_dir=state)
+        assert answer.left == "decide" and extra.split()[0] in answer.conflict["theirs"]
+        assert "private" not in str(answer.conflict) and file.read_text() == old + extra
+        assert connections.disconnect(here, env, state).changed and not file.exists()
+    file.write_text(old.replace("wsl:Debian", "wsl:work"))
+    other = connections.disconnect(here, env, state)
+    assert (other.code, other.left, other.command) == ("other_entry", "command", "codex mcp remove amemo")
+    assert file.exists() and shown(env, state)[here]["step"] is None
+
+
 def test_wsl_replaces_only_the_entry_shown_and_reports_a_partial_change(env, distribution):
     folder, calls = distribution
     state, here = Path(env["AMEMO_STATE"]), "claude-code@wsl:Debian"
@@ -371,7 +394,10 @@ def test_wsl_replaces_only_the_entry_shown_and_reports_a_partial_change(env, dis
     assert connections.connect(here, env, state_dir=state).left == "decide"
     conflict = shown(env, state)[here]["conflict"]
     assert "other" in conflict["theirs"] and "private" not in str(conflict) and "mcp add" in conflict["ours"]
-    assert connections.disconnect(here, env, state).code == "other_entry"
+    other = connections.disconnect(here, env, state)
+    assert (other.code, other.left) == ("other_entry", "command")
+    assert other.command == wsl.disconnect_command("claude-code")
+    assert file.read_text() == old
     file.write_text(old.replace("other", "new"))
     changed = connections.connect(here, env, state_dir=state, replace=True, shown=conflict["hash"])
     assert changed.code == "changed" and not any(a[0] == "claude" for a in calls())

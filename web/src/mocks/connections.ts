@@ -474,23 +474,20 @@ export const handlersConnections = [
     const there = wslPlace(program);
     if (there) {
       const { distro, program: id } = there;
-      if (distro.conflicts?.[id]) {
-        const done = result(program, { ok: false, code: "other_entry", error: "another command" });
-        return HttpResponse.json({ ...answer(), results: [done] });
-      }
+      const other = distro.conflicts?.[id];
       const changed = Boolean(distro.seen?.[id] || distro.waiting?.includes(id));
       delete distro.seen?.[id];
       delete refused[program];
       distro.waiting = (distro.waiting ?? []).filter((p) => p !== id);
       distro.known = [...new Set([...(distro.known ?? []), id])];
-      if (around.fail.includes(program)) {
+      if (other || around.fail.includes(program)) {
         const command = id === "codex" ? "codex mcp remove amemo" : "claude mcp remove --scope user amemo";
         const done = result(program, {
           ok: false,
           left: "command",
           command,
-          code: "refused",
-          error: "the command failed",
+          code: other ? "other_entry" : "refused",
+          error: other ? "the amemo entry has another command" : "the command failed",
         });
         return HttpResponse.json({ ...answer(), results: [done] });
       }
