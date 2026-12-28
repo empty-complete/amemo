@@ -19,7 +19,7 @@ import { ConnectDialog, MyAsks, TeamSection } from "../team/lazy";
 import { RemoteRow, SignIn } from "../team/RemoteRow";
 import { linkState, STOPPED, writeGate } from "../team/state";
 import { UnfinishedRow } from "../team/Unfinished";
-import { accessKey } from "../team/words";
+import { accessKey, loginHint } from "../team/words";
 import { AgentRow, canBind, FolderRow, KindsRow, RecordsRow } from "./CrystalRows";
 import { MergeDialog } from "./MergeDialog";
 import { PageHead } from "./PageHead";
@@ -176,6 +176,7 @@ function Crystals({ page, go, become }: PageProps) {
                               ? count
                               : t("storage.empty")
                     }
+                    why={expired && loginHint(t, r?.key)}
                     fault={expired ? t("storage.expired") : state === "offline" && t("storage.offline")}
                     action={
                       canJoin && (expired || state === "detached") ? (

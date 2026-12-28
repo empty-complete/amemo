@@ -146,6 +146,23 @@ test("signing back in from the list tries the key, then names this crystal", asy
   expect(within(dialog).getByText(ru.team.ask_invite)).toBeVisible();
 });
 
+test("closed access asks for a new link without trying the refused key again", async () => {
+  connectTeam({ state: "revoked", key: "closed" });
+  await renderWithApp(<SettingsView initial={`storage/c-${TEAM}`} />);
+  await userEvent.click(await screen.findByRole("button", { name: "Войти" }));
+  expect(await screen.findByText(ru.team.ask_invite)).toBeVisible();
+});
+
+test("the restored server is explained under the exchange warning in both places", async () => {
+  connectTeam({ state: "revoked", key: "restored" });
+  await renderWithApp(<SettingsView initial="storage" />);
+  const mark = { description: ru.team.restored };
+  expect(await screen.findByRole("button", mark)).toHaveAttribute("aria-expanded", "false");
+  await userEvent.click(screen.getByRole("button", { name: "Метеостанция" }));
+  expect(within(await teamRow()).getByRole("button", mark)).toHaveAttribute("aria-expanded", "false");
+  expect(screen.getAllByRole("button", { name: "Войти" })).toHaveLength(1);
+});
+
 test("a crystal in brief takes a new address too, and a refused key opens the code window on it", async () => {
   const user = userEvent.setup();
   connectTeam({ sync: false, state: null });
