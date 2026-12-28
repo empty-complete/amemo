@@ -447,7 +447,7 @@ function Note({ view: saved, address }: { view: View; address: Asked }) {
             phone={phone}
             rows={!!rows}
             covered={!!panel.over}
-            draft={waiting.key}
+            draft={waiting.key ?? undefined}
             toNow={toNow}
             onStand={onStand}
             editing={editing}

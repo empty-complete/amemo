@@ -43,7 +43,7 @@ function service(ref: string) {
   const first = record.payload;
   const texts = [first];
   const done = () => {
-    texts.push({ ...first, label: { ru: PUT } } as typeof first);
+    texts.push({ ...first, label: { ru: PUT } } as unknown as typeof first);
     return HttpResponse.json({
       ref,
       revision: texts.length,
