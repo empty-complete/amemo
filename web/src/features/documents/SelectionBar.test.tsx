@@ -122,3 +122,29 @@ test("planning a fill names both destinations and cancellation sends nothing", a
   expect(close).toHaveBeenCalledOnce();
   expect(requests).toEqual([{ cards }, { cards }]);
 });
+
+test("when catalogues fail only the lookup is retried", async () => {
+  const calls: string[] = [];
+  server.use(
+    http.post("*/api/v1/documents/fill", async ({ request }) => {
+      if (((await request.json()) as { ask?: boolean }).ask) calls.push("fill");
+      return HttpResponse.json({ files: 1 });
+    }),
+    http.post("*/api/v1/documents/lookup", async ({ request }) => {
+      if (((await request.json()) as { search?: boolean }).search) {
+        calls.push("lookup");
+        if (calls.length === 2) return HttpResponse.json({}, { status: 503 });
+        return HttpResponse.json({ job: { id: "job" } });
+      }
+      return HttpResponse.json({ recipients: [{ to: "doi", count: 1 }] });
+    }),
+  );
+  const cards = [row(1).id, row(2).id];
+  await renderWithApp(<CardAction cards={cards} action="fill" close={() => {}} done={() => {}} />);
+  await screen.findByText(/doi\.org/);
+  await userEvent.click(screen.getByRole("button", { name: "Заполнить" }));
+  await screen.findByRole("alert");
+  expect(screen.getByText(/Каталист заполняет/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Повторить" }));
+  await waitFor(() => expect(calls).toEqual(["fill", "lookup", "lookup"]));
+});

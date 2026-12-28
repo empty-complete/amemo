@@ -22,6 +22,7 @@ export function CardAction({ cards, action, close, done }: Props) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const [job, setJob] = useState<string>();
+  const [accepted, setAccepted] = useState(false);
   const send = action === "send";
   const count = cards.length;
   const limit = 40;
@@ -47,7 +48,10 @@ export function CardAction({ cards, action, close, done }: Props) {
         const result = data(await api.POST("/zotero/send", { body }));
         return result.not_sent ? t("zotero.send.not_sent", { count: result.not_sent }) : t("docs.page.sent");
       }
-      if (files) data(await api.POST("/documents/fill", { body: { cards, ask: true } }));
+      if (files && !accepted) {
+        data(await api.POST("/documents/fill", { body: { cards, ask: true } }));
+        setAccepted(true);
+      }
       if (recipients.length) {
         const response = data(await api.POST("/documents/lookup", { body: { cards, search: true } }));
         if (cards.length === 1) {
@@ -91,7 +95,8 @@ export function CardAction({ cards, action, close, done }: Props) {
     >
       {tooMany && <p>{t("docs.at_most", { most: limit })}</p>}
       {!send && !tooMany && plan.isPending && <RegionState state="loading" />}
-      {files > 0 && <p>{t("docs.page.pages", { count: files })}</p>}
+      {accepted && <p role="status">{t("docs.page.filling", { count })}</p>}
+      {!accepted && files > 0 && <p>{t("docs.page.pages", { count: files })}</p>}
       {recipients.map((r) => <p key={r.to}>{recipientLine(t, r, false)}</p>)}
       {empty && <p>{t("docs.lookup.nothing")}</p>}
       {error && <p role="alert">{errorText(error, t("region.offline"))}</p>}
@@ -105,7 +110,7 @@ export function CardAction({ cards, action, close, done }: Props) {
           isPending={submit.isPending}
           onPress={() => submit.mutate()}
         >
-          {t(send ? "docs.page.do_send" : "docs.page.do_fill")}
+          {t(send ? "docs.page.do_send" : accepted ? "docs.page.retry" : "docs.page.do_fill")}
         </Button>
       </WindowFoot>
     </Window>
