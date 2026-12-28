@@ -179,17 +179,38 @@ def decided(conn, batch, record=None) -> dict[uuid.UUID, list[Decided]]:
     return out
 
 
+def _confirmed_since(conn, record_id, those: list[Decided]) -> bool:
+    """Запись подтвердили ещё раз позже этих решений («Перепроверить», другая порция), и то решение не снято: статус
+    стоит уже на нём."""
+    return conn.execute(
+        "SELECT 1 FROM verification v JOIN review_item ri ON ri.id = v.review_item_id WHERE ri.record_id = %s "
+        "AND v.outcome = 'confirmed' AND v.created_at > %s AND v.id <> ALL(%s::uuid[]) AND NOT EXISTS "
+        "(SELECT 1 FROM review_item u WHERE u.record_id = ri.record_id AND u.details->>'undo_of' = v.id::text) LIMIT 1",
+        (record_id, those[-1].at, [d.verification for d in those])).fetchone() is not None
+
+
+def _make_room(conn, revision_id, reason: str, at: datetime) -> None:
+    """Закрыть открытый пункт о том же, на его место встанет тихий (undo_of): второй открытый с той же причиной база не
+    примет, и решение осталось бы неснятым. Он там после «Перепроверить» без ответа или после отмены другого вердикта;
+    закрытый помнит свой undo_of. Вопрос человеку остаётся."""
+    row = conn.execute("SELECT id FROM review_item WHERE atom_revision_id = %s AND reason = %s AND state = ANY(%s)",
+                       (revision_id, reason, list(review.OPEN))).fetchone()
+    if row is not None and review.lane(conn, row[0]) != "person":
+        review._close(conn, row[0], "obsolete", at)
+
+
 def take_back(conn, record_id, those: list[Decided], *, agent: str) -> dict[uuid.UUID, uuid.UUID] | None:
     """Снять решения с одной записи, в транзакции вызывающего: статус — какой был до первого, вопросы, которые решения
     задали сами, закрыты, решённое и попутно закрытое спрашивается заново (undo_of) о нынешнем тексте. Решения одной
     записи снимаются вместе: второе застало статус, который оставило первое. Ответ — прежний пункт → новый; None —
-    запись с тех пор меняли или на вопрос решения уже ответил человек: она остаётся, как есть."""
+    запись с тех пор меняли, подтвердили ещё раз или на вопрос решения уже ответил человек: она остаётся, как есть."""
     records._ensure_agent(conn, agent)
     last = records._lock(conn, "atom", record_id)
     ids, end = [str(d.verification) for d in those], those[-1]
     answered = conn.execute("SELECT 1 FROM review_item WHERE record_id = %s AND state = 'done' "
                             "AND details->>'verification' = ANY(%s) LIMIT 1", (record_id, ids)).fetchone()
-    if answered or changed_since(conn, record_id, end.after, end.revision, end.at):
+    if (answered or changed_since(conn, record_id, end.after, end.revision, end.at)
+            or _confirmed_since(conn, record_id, those)):
         return None
     at = max(datetime.now(timezone.utc), last)
     conn.execute("UPDATE review_item SET state = 'obsolete', closed_at = %s WHERE record_id = %s AND state = ANY(%s) "
@@ -206,6 +227,8 @@ def take_back(conn, record_id, those: list[Decided], *, agent: str) -> dict[uuid
             if item not in asked:
                 continue
             reason, details, changeset = asked[item]
+            if item == one.item:
+                _make_room(conn, text, reason, at)
             made = review.insert_item(conn, "atom", record_id, text, reason, changeset_id=changeset,
                                       details={**(details or {}), "undo_of": str(one.verification)}, agent=agent, at=at)
             if made:

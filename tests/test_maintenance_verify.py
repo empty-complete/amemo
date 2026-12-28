@@ -194,6 +194,33 @@ def test_a_record_of_a_portion_goes_back_whole_from_what_catalyst_did(kb, store,
     assert status(kb, s) == "draft" and done.view(kb) == {"days": []}
 
 
+def test_a_verdict_goes_back_while_the_record_waits_to_be_compared_again(kb, store, docs):
+    """«Перепроверить» осталось без ответа, а человек возвращает прежний вердикт: из списка он уходит, и запись больше
+    не сравнивается."""
+    s = send(kb, store, docs, 1)
+    one_verdict(kb, s, "confirmed", PLACE)
+    asked = verify.ask(kb, f"atm:{s.records[0]['record_id']}", agent="person:ann")["item"]
+    [group] = done.view(kb)["days"][0]["groups"]
+    assert done.undo(kb, agent="person:ann", key=group["rows"][0]["key"]) == {"undone": 1, "skipped": []}
+    assert (status(kb, s), item_state(kb, asked), done.view(kb), verify.open_count(kb)) == (
+        "draft", "obsolete", {"days": []}, 0)
+
+
+def test_of_two_comparings_of_a_record_the_older_one_stands_under_the_newer(kb, store, docs):
+    s = send(kb, store, docs, 1)
+    ref = f"atm:{s.records[0]['record_id']}"
+    one_verdict(kb, s, "confirmed", PLACE)
+    again = verify.ask(kb, ref, agent="person:ann")["item"]
+    one_verdict(kb, s, "confirmed", PLACE, item=again, only=again)
+    [day] = done.view(kb)["days"]
+    older = day["groups"][0]["rows"][1]["key"]
+    assert done.undo(kb, agent="person:ann", key=older) == {
+        "undone": 0, "skipped": [{"key": older, "ref": ref, "code": "changed_since"}]}
+    assert status(kb, s) == "auto_verified"
+    assert done.undo(kb, agent="person:ann", day=day["day"], group="compared") == {"undone": 2, "skipped": []}
+    assert (status(kb, s), done.view(kb), verify.open_count(kb)) == ("draft", {"days": []}, 0)
+
+
 def test_an_unfinished_run_changes_nothing(kb, store, docs):
     s = send(kb, store, docs, 1)
     p = verifier(kb, 1)
