@@ -8,7 +8,6 @@
     "offline": "No connection",
     "changed": "Not undone: the record has changed",
     "answered": "Answered",
-    "wait": "Waiting for an answer: {{n}}",
     "left": "{{n}} left.",
     "new": "New question: {{q}}",
     "undo": "Undo",

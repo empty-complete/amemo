@@ -144,7 +144,7 @@ export function NewsPage({ item }: { item?: string }) {
       if (current && answer) {
         const word = outcome(current, answer.action, t, i18n.language, answer.wait);
         say(`${word}. ${n ? t("news.left", { n }) : t("news.none")}`);
-      } else if (!answer) say(`${t("news.undone")}. ${t("news.wait", { n })}`);
+      } else if (!answer) say(`${t("news.undone")}. ${t("nav.wait", { n })}`);
     }
   }, [rows, visit, list.data, i18n.language, item, t, resolved]);
   useEffect(() => {
@@ -167,7 +167,7 @@ export function NewsPage({ item }: { item?: string }) {
       ) : !rows.length && !notice ? (
         <p className="news-empty">{t("news.empty")}</p>
       ) : (
-        <ul className="needs" aria-label={t("news.wait", { n: count })}>
+        <ul className="needs" aria-label={t("nav.wait", { n: count })}>
           {rows.map((row) => (
             <NeedRow key={row.key} row={row} id={id} visit={visit} />
           ))}

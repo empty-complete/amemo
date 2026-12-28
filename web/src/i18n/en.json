@@ -217,6 +217,7 @@
     "collapse": "Collapse sidebar",
     "expand": "Expand sidebar",
     "news": "New",
+    "wait": "Waiting for an answer: {{n}}",
     "documents": "Documents",
     "find": "Find",
     "quick": "Quick note",

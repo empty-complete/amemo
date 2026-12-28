@@ -201,9 +201,14 @@ html:not([data-w="wide"]) .news-back {
   position: absolute;
   inset: -2px 0;
 }
-.news-short,
-.news-cite[data-brief] [data-name] {
+.news-short {
   display: none;
+}
+/* the whole name stays for a reader of the screen: it is the name of the button */
+.news-cite[data-brief] [data-name] {
+  position: absolute;
+  width: 1px;
+  clip-path: inset(50%);
 }
 .news-cite[data-brief] .news-short {
   display: inline;
@@ -402,7 +407,9 @@ html:not([data-w="wide"]) .news-back {
     max-width: 100%;
   }
   .news-cite [data-name] {
-    display: none;
+    position: absolute;
+    width: 1px;
+    clip-path: inset(50%);
   }
   .news-short {
     display: inline;

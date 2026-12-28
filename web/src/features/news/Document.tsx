@@ -31,13 +31,14 @@ export function Citation({
       type="button"
       className="news-cite"
       data-brief={brief || undefined}
-      aria-label={name + suffix}
       data-tip=""
       data-whole={name}
       onClick={(e) => onOpen(place, e.currentTarget)}
     >
       <span data-name="">{name}</span>
-      <span className="news-short">{short}</span>
+      <span className="news-short" aria-hidden="true">
+        {short}
+      </span>
       {suffix}
       <Icon name="chev" size={14} />
     </button>

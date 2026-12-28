@@ -1,22 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { Proposal } from "../review/ReviewPage";
 import { NeedRow } from "./NeedRow";
 import { Back } from "./parts";
 import { flat, needs, useVisit } from "./state";
 
-/** One decision even when it is made on the record or on the page of documents. */
-export function Question({
-  from,
-  name,
-  record,
-  children,
-}: {
-  from: string;
-  name: string;
-  record?: string;
-  children: ReactNode;
-}) {
+/** One decision even when it is made on the record or on the page of documents. Loaded only for a page opened from
+ * «Новое»: it stands above that page and does not hold it. */
+export default function Question({ from, name, record }: { from: string; name: string; record?: string }) {
   const { visit, id } = useVisit(from);
   const list = useQuery(needs);
   const rows = visit.rows.length ? visit.rows : (list.data?.items ?? []);
@@ -48,7 +39,6 @@ export function Question({
           {(row.kind === "edit" || row.kind === "import") && <Proposal name={name} />}
         </div>
       )}
-      {children}
     </>
   );
 }

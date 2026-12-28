@@ -48,6 +48,8 @@
       "!python/amemo_web/dist/assets/MergeDialog-*.js",
       "!python/amemo_web/dist/assets/DuplicatePairs-*.js",
       "!python/amemo_web/dist/assets/news-*.js",
+      "!python/amemo_web/dist/assets/NeedRow-*.js",
+      "!python/amemo_web/dist/assets/Question-*.js",
       "!python/amemo_web/dist/assets/DeviationForm-*.js",
       "!python/amemo_web/dist/assets/KindsDialog-*.js",
       "!python/amemo_web/dist/assets/ConnectionWizard-*.js",
@@ -113,14 +115,16 @@
     "gzip": true
   },
   {
-    "name": "Лениво: работа команды («Новое», форма отклонения, виды записей кристалла)",
+    "name": "Лениво: «Новое» с текстами на двух языках (страница и вопрос над записью), форма отклонения, виды записей кристалла",
     "path": [
       "python/amemo_web/dist/assets/news-*.js",
+      "python/amemo_web/dist/assets/NeedRow-*.js",
+      "python/amemo_web/dist/assets/Question-*.js",
       "python/amemo_web/dist/assets/DeviationForm-*.js",
       "python/amemo_web/dist/assets/KindsDialog-*.js",
       "python/amemo_web/dist/assets/team-work-*.css"
     ],
-    "limit": "20 kB",
+    "limit": "24 kB",
     "gzip": true
   },
   {

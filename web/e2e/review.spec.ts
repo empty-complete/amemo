@@ -37,7 +37,7 @@ test("one answer stays on Back and leaves on a new visit", async ({ page }) => {
 });
 
 test("a failed answer keeps the facts and height of a row and its open group", async ({ page }) => {
-  await page.goto("./news?needs=import&refuse");
+  await page.goto("./news?needs=import&refuse=yes");
   const group = page.locator(".need[data-group]");
   await group.locator(".need-title").first().click();
   const child = page.locator(".need-child").first();

@@ -64,7 +64,10 @@ export default defineConfig({
                       id,
                     )
                   ? "markdown"
-                  : undefined,
+                  : // the words of «Новое» come with the page that speaks them; the name is for the budget
+                    /features\/news\/i18n\/(ru|en)\.json$/.test(id)
+                    ? "news-texts"
+                    : undefined,
       },
     },
   },

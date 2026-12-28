@@ -1,12 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
+import { lazy, Suspense } from "react";
 import { z } from "zod";
 import { q } from "../../api/queries";
 import { recordMark, usePageName } from "../../app/tabs/names";
-import { Question } from "../../features/news/Question";
 import { RecordPage } from "../../features/record/RecordPage";
 import { type LangString, useText } from "../../ui/lang";
 import { useFamily } from "../../ui/useFamily";
+
+const Question = lazy(() => import("../../features/news/Question"));
 
 /** The tab of a record: its title and the mark of what it speaks of. */
 function useRecordName(ref: string) {
@@ -36,15 +38,15 @@ export const Route = createFileRoute("/atom/$ref")({
     const { ref } = Route.useParams();
     const { view, revision, at, step, base, fromNews, question } = Route.useSearch();
     useRecordName(ref);
-    const page = (
-      <RecordPage recordRef={ref} view={view} revision={revision} at={at} step={step} base={base} />
-    );
-    return fromNews && question ? (
-      <Question from={fromNews} name={question} record={ref}>
-        {page}
-      </Question>
-    ) : (
-      page
+    return (
+      <>
+        {fromNews && question && (
+          <Suspense fallback={null}>
+            <Question from={fromNews} name={question} record={ref} />
+          </Suspense>
+        )}
+        <RecordPage recordRef={ref} view={view} revision={revision} at={at} step={step} base={base} />
+      </>
     );
   },
 });

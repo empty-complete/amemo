@@ -23,7 +23,6 @@ import { authorOf, useLibraryAuthor, WRITERS, writersOf } from "./folderTree";
 import { watchHolds } from "./hold";
 import { Library } from "./Library";
 import { menuStore, useMenuOpen } from "./menu";
-import "../../features/news/i18n/load";
 import { useNewsCount } from "./news";
 import { useRailDrawn } from "./sidebarRail";
 import { useWidth } from "./width";
@@ -71,6 +70,7 @@ export function Sidebar({ chatOpen, onChat }: { chatOpen: boolean; onChat: () =>
     refetchInterval: 10000,
   });
   const unread = useNewsCount();
+  const waits = unread > 0 && t("nav.wait", { n: unread });
   const { name } = useProfileName();
   const initial = Array.from(name)[0]?.toLocaleUpperCase();
   const profile = name ? `${name}, ${t("settings.profile")}` : t("settings.profile");
@@ -168,10 +168,11 @@ export function Sidebar({ chatOpen, onChat }: { chatOpen: boolean; onChat: () =>
               className="sidebar__news"
               aria-current={location.pathname === "/changes" ? "page" : undefined}
               {...label(t("nav.news"))}
-              aria-label={unread ? `${t("nav.news")}, ${t("news.wait", { n: unread })}` : t("nav.news")}
+              aria-label={rail ? [t("nav.news"), waits].filter(Boolean).join(", ") : undefined}
             >
               <Icon name="bell" />
               {word(t("nav.news"))}
+              {waits && !rail && <span className="sr-only">, {waits}</span>}
               {unread > 0 && (
                 <span className={rail ? "sidebar__dot" : "n"} aria-hidden="true">
                   {rail ? null : unread > 9 ? "9+" : unread}
