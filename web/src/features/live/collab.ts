@@ -14,6 +14,7 @@ import { keymap } from "@codemirror/view";
 import { yCollab, ySyncAnnotation, yUndoManagerKeymap } from "y-codemirror.next";
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from "y-protocols/awareness";
 import * as Y from "yjs";
+import { remoteRanges } from "../write/sharedLines";
 import { asRoom, canSet, fieldPlan, inRoom, type LeftOut, same, slotText, withoutSlot } from "./fields";
 import type { Kept } from "./kept";
 import type { RoomAnswer } from "./stream";
@@ -291,8 +292,30 @@ export class SharedText {
   /** The editor's extension, new for each editor that shows this text: the shared text, the others' cursors, Ctrl+Z
    * of own changes only, no private mark. */
   extension(): Extension {
+    const { text, doc, awareness } = this;
     return [
-      yCollab(this.text, this.awareness, { undoManager: this.undo }),
+      yCollab(text, awareness, { undoManager: this.undo }),
+      // yCollab dispatches a transaction on awareness changes. Local typing reaches Yjs after this one.
+      remoteRanges.of((tr) => {
+        const ranges = [];
+        const changes = tr?.docChanged && !tr.annotation(ySyncAnnotation) ? tr.changes : null;
+        const at = (pos: Y.RelativePosition) => {
+          try {
+            const here = Y.createAbsolutePositionFromRelativePosition(pos, doc);
+            if (here?.type === text) return changes ? changes.mapPos(here.index, 1) : here.index;
+          } catch {
+            // An unreadable cursor must not stop typing here.
+          }
+        };
+        for (const [id, { cursor }] of awareness.getStates()) {
+          if (id === doc.clientID || !cursor?.anchor || !cursor.head) continue;
+          const a = at(cursor.anchor);
+          const b = at(cursor.head);
+          if (a === undefined || b === undefined) continue;
+          ranges.push({ from: Math.min(a, b), to: Math.max(a, b) });
+        }
+        return ranges;
+      }),
       keymap.of(yUndoManagerKeymap),
       EditorState.transactionFilter.of((tr) => {
         // the room's own changes go in as they are: nothing is rewritten, so no cursor moves, no letter becomes the

@@ -13,6 +13,7 @@ import {
 } from "@codemirror/view";
 import { type CalloutLook, MEASURE, parseCallout, WIKI, wikiParts, wikiRef } from "../../ui/textMarks";
 import { renderMath } from "../record/markdown";
+import { sharedSource } from "./blockPreview";
 
 const hide = Decoration.replace({});
 const LINK = Decoration.mark({ class: "cm-lp-wiki" });
@@ -108,7 +109,7 @@ function calloutAt(state: EditorState, quote: number) {
 
 function preview(view: EditorView): { decorations: DecorationSet; atoms: DecorationSet } {
   const { state } = view;
-  const active = activeLines(state, view.hasFocus);
+  const active = sharedSource(state) ?? activeLines(state, view.hasFocus);
   const raw = (pos: number) => active.has(state.doc.lineAt(pos).number);
   const out: Range<Decoration>[] = [];
   const atoms: Range<Decoration>[] = [];
@@ -223,8 +224,8 @@ export const livePreview = ViewPlugin.fromClass(
       if (
         u.docChanged ||
         u.viewportChanged ||
-        u.selectionSet ||
-        u.focusChanged ||
+        sharedSource(u.state) !== sharedSource(u.startState) ||
+        (!sharedSource(u.state) && (u.selectionSet || u.focusChanged)) ||
         syntaxTree(u.startState) !== syntaxTree(u.state)
       )
         this.drawn = preview(u.view);

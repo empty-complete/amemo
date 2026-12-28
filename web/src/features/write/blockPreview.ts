@@ -4,6 +4,7 @@ import { EditorSelection, type EditorState, type Range, StateEffect, StateField 
 import { Decoration, type DecorationSet, EditorView, keymap, WidgetType } from "@codemirror/view";
 import { type MarkdownBlock, markdownBlocks } from "../record/markdownRenderer";
 import { renderedWords } from "../record/turn";
+import { sharedLines } from "./sharedLines";
 
 const focus = StateEffect.define<boolean>();
 
@@ -81,12 +82,17 @@ class Block extends WidgetType {
   }
 }
 
-type Drawn = { blocks: Preview[]; focused: boolean; decorations: DecorationSet };
+type Drawn = { blocks: Preview[]; focused: boolean; open?: Set<number>; decorations: DecorationSet };
 
-function draw(state: EditorState, blocks: Preview[], focused: boolean): Drawn {
+function draw(
+  state: EditorState,
+  blocks: Preview[],
+  focused: boolean,
+  open = sharedLines(state, blocks),
+): Drawn {
   const out: Range<Decoration>[] = [];
-  const selected = (from: number, to: number) =>
-    focused && state.selection.ranges.some((r) => r.from <= to && r.to >= from);
+  const selected = (line: number, from: number, to: number) =>
+    open ? open.has(line) : focused && state.selection.ranges.some((r) => r.from <= to && r.to >= from);
   const { doc } = state;
   let previous = 0;
   let after = "0px";
@@ -94,7 +100,7 @@ function draw(state: EditorState, blocks: Preview[], focused: boolean): Drawn {
     const height = `calc(${gap} / ${end - previous - 1})`;
     for (let n = previous + 1; n < end; n++) {
       const { from, to } = doc.line(n);
-      if (selected(from, to)) continue;
+      if (selected(n, from, to)) continue;
       const attributes = { style: `--line-gap: ${height}` };
       out.push(Decoration.line({ class: "cm-lp-gap", attributes }).range(from));
     }
@@ -107,7 +113,7 @@ function draw(state: EditorState, blocks: Preview[], focused: boolean): Drawn {
     const space = previous ? `max(${after}, ${above})` : "0px";
     const gap = first === previous + 1 ? space : "0px";
     blanks(first, space);
-    if (block.plain || selected(from, to)) {
+    if (block.plain || selected(first, from, to)) {
       const attributes = { "data-block": String(first), style: `--block-gap: ${gap}` };
       out.push(Decoration.line({ attributes }).range(from));
     } else {
@@ -118,7 +124,7 @@ function draw(state: EditorState, blocks: Preview[], focused: boolean): Drawn {
     after = below;
   }
   if (blocks.length) blanks(doc.lines + 1, "0px");
-  return { blocks, focused, decorations: Decoration.set(out, true) };
+  return { blocks, focused, open, decorations: Decoration.set(out, true) };
 }
 
 const field = StateField.define<Drawn>({
@@ -128,11 +134,19 @@ const field = StateField.define<Drawn>({
     for (const effect of tr.effects) if (effect.is(focus)) focused = effect.value;
     if (tr.isUserEvent("select.pointer")) focused = true;
     if (tr.docChanged) blocks = markdownBlocks(tr.newDoc.toString());
-    else if (focused === value.focused && !tr.selection) return value;
-    return draw(tr.state, blocks, focused);
+    else if (!value.open && focused === value.focused && !tr.selection) return value;
+    if (!value.open) return draw(tr.state, blocks, focused);
+    const open = sharedLines(tr.state, blocks, tr);
+    const was = value.open;
+    if (!tr.docChanged && open && open.size === was.size && [...open].every((n) => was.has(n))) return value;
+    return draw(tr.state, blocks, focused, open);
   },
   provide: (f) => EditorView.decorations.from(f, (value) => value.decorations),
 });
+
+export function sharedSource(state: EditorState) {
+  return state.field(field, false)?.open;
+}
 
 function pressed(view: EditorView, event: MouseEvent) {
   const box = event.target instanceof Element && event.target.closest<HTMLElement>(".cm-block");
