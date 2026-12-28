@@ -187,7 +187,7 @@ def test_kind_without_template_gets_only_interfaces(pg, monkeypatch):
                                  "content.table.columns[].unit", "content.formula.symbols[].unit", "qualifiers[].unit"}
     # объект — атом вида семьи object: его шаблон расширяет object, тот снимает обязательность пояснения и источника
     document = templates.rules_for(active, "atom", "document", families=vocab.families(pg))
-    assert document.templates == (*INTERFACES, "object@1.0.0", "document@1.0.0")
+    assert document.templates == (*INTERFACES, "object@1.0.1", "document@1.0.0")
     assert document.fields["summary_plain"]["required"] is False and document.fields["sources"]["required"] is False
 
 

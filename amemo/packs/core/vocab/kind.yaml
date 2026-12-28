@@ -125,11 +125,13 @@ concepts:
     ru: тема
     en: topic
   definition:
-    ru: Тема или область знаний, объединяющая атомы.
+    ru: "Тема или область знаний, объединяющая записи."
+    en: "A topic or field of knowledge that brings records together."
 - code: artifact
   family: object
   label:
     ru: изделие
     en: artifact
   definition:
-    ru: 'Вещь, сделанная людьми: изделие, устройство, конструкция, узел, образец. Доменные классы уточняют его через broader.'
+    ru: "Вещь, сделанная людьми: изделие, устройство, конструкция, узел, образец."
+    en: "Something people made, such as a product, device, structure, assembly or sample."

@@ -1,8 +1,10 @@
 code: object
-version: 1.0.0
+version: 1.0.1
 target: atom
 abstract: true
-description: {ru: "Основа видов-объектов (проект, документ, редакция, …): подпись обязательна, «простыми словами» и источник — нет. Действует через extends и для вида семьи object без своего шаблона."}
+description:
+  ru: "Общие поля видов проект, документ, человек, …: подпись обязательна, «простыми словами» и источник — нет. Действует через extends и для вида семьи object без своего шаблона."
+  en: "Shared fields for projects, documents, people and similar kinds. A label is required. The plain-language summary and source are optional. Applies through extends and to kinds in the object family without a template."
 fields:
   - {path: summary_plain, required: false}
   - {path: sources, required: false}

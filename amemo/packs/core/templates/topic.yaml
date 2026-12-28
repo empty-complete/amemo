@@ -1,6 +1,8 @@
 code: topic
-version: 1.0.0
+version: 1.0.1
 target: atom
 applies_to: topic
 extends: [object]
-description: {ru: "Тема или область знаний, объединяющая атомы."}
+description:
+  ru: "Тема или область знаний, объединяющая записи."
+  en: "A topic or field of knowledge that brings records together."

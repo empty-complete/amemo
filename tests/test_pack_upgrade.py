@@ -7,6 +7,9 @@ import importlib.util
 import json
 import re
 import shutil
+import subprocess
+import tarfile
+from io import BytesIO
 from pathlib import Path
 
 import pytest
@@ -64,6 +67,33 @@ def test_base_prepared_by_0_1_0a14_prepares_with_current_code(pg, monkeypatch):
         pg.execute("SELECT count(DISTINCT code) FROM template_active").fetchone()[0]
     db.prepare(pg)                                                       # повторно — без ошибок и перемен
     assert _state(pg) == (pack, concepts, active)
+
+
+@pytest.mark.parametrize("version", ["2.2.0", "2.2.2"])
+def test_core_with_earlier_words_upgrades(pg, monkeypatch, tmp_path, version):
+    """The three templates were 1.0.0 in both a19 and the early a20 builds."""
+    archive = subprocess.check_output(["git", "archive", "v0.1.0a19", "amemo/packs/core"], cwd=TOOL.parents[1])
+    with tarfile.open(fileobj=BytesIO(archive)) as tar:
+        tar.extractall(tmp_path, filter="data")
+    old = tmp_path / "amemo/packs/core"
+    assert packs.SAME_CODES["core", "2.2.3"] == ("2.2.0", packs.pack_digest(old))
+    if version == "2.2.2":
+        # All changes to the pack since a19, up to 2.2.2. Skills do not enter the digest.
+        for path in ("templates/has_label.yaml", "templates/decision.yaml", "vocab/rel.yaml"):
+            shutil.copyfile(packs.CORE_PACK / path, old / path)
+        manifest = old / "pack.yaml"
+        manifest.write_bytes(manifest.read_bytes().replace(b"version: 2.2.0", b"version: 2.2.2"))
+    with monkeypatch.context() as m:
+        m.setattr(packs, "discover", lambda: [old, packs.TEAM_PACK])
+        db.prepare(pg)
+    before, concepts, active = _state(pg)
+    assert ("core", version, packs.pack_digest(old)) in before
+    db.prepare(pg)
+    after, current, upgraded = _state(pg)
+    assert set(after) - set(before) == {("core", "2.2.3", packs.pack_digest(packs.CORE_PACK))}
+    assert current == concepts
+    for code in ("object", "topic", "artifact"):
+        assert (code, "1.0.0") in active and (code, "1.0.1") in upgraded
 
 
 @pytest.mark.parametrize("stored", [A14, A15])
