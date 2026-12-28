@@ -65,10 +65,13 @@ export function KeyWindow({
   const [way, setWay] = useState(false);
   const { name, outside, choices, replaces } = form;
   const typed = name.trim();
-  const guard = useLoss(!!typed && !replaces, onClose);
 
   const restored = useQuery({ ...restoredGrants, enabled: !!replaces }).data;
   const old = restored?.find((g) => g.id === replaces);
+  // what stood there from the start is nobody's work
+  const first = replaces ? { name: old?.client_name ?? typed, outside: old?.outside ?? outside } : EMPTY;
+  const wrote = !!typed && typed !== first.name;
+  const guard = useLoss(wrote || choices.length > 0 || outside !== first.outside, onClose);
   // the usual rights do not stand in for those of before, not even for a moment
   const base = replaces && !restored ? undefined : proposal && old ? asBefore(proposal, old) : proposal;
   const draft = base && choices.reduce(chosen, base);
@@ -91,23 +94,23 @@ export function KeyWindow({
   const { mutate } = make;
   const made = make.data;
 
-  const cancel = () => {
-    onClose();
-    const used = grants?.some((g) => (g.kind === "sign_in" || g.outside) && !g.outdated);
-    if (way && addressPending(cloud) && !used) stopCloud().then(put, deeds.refused);
-  };
-  const opening = useOpening(cancel, () =>
-    show({ what: "address", back: { what: "key", form: { ...form, name: typed }, go: true } }),
-  );
-
   // the address was the last thing the key waited for
-  const waited = (way && opening.ready) || (pressed && !!draft && (!outside || addressReady(cloud)));
+  const waited = way ? addressReady(cloud) : pressed && !!draft && (!outside || addressReady(cloud));
   const once = useRef(false);
   useEffect(() => {
     if (!waited || once.current) return;
     once.current = true;
     mutate();
   }, [waited, mutate]);
+  const own = () =>
+    show({ what: "address", back: { what: "key", form: { ...form, name: typed }, go: true } });
+  /** Out of the steps, back to the form with all that was typed. */
+  const cancel = () => {
+    setWay(false);
+    // the address was on its way for this key alone
+    const used = grants?.some((g) => (g.kind === "sign_in" || g.outside) && !g.outdated);
+    if (addressPending(cloud) && !used) stopCloud().then(put, deeds.refused);
+  };
 
   const change = (part: Partial<KeyForm>) => setForm((was) => ({ ...was, ...part }));
   const go = () => {
@@ -118,10 +121,10 @@ export function KeyWindow({
       input.current?.focus();
       return;
     }
-    const own = cloud?.own_address && !!cloud.address;
-    if (!outside || own || addressReady(cloud)) return mutate();
-    if (cloud?.one_button) return setWay(true);
-    show({ what: "address", back: { what: "key", form: { ...form, name: typed }, go: true } });
+    if (!outside || (cloud?.own_address && cloud.address) || addressReady(cloud)) return mutate();
+    if (!cloud?.one_button) return own();
+    once.current = false;
+    setWay(true);
   };
 
   const keys = places.filter((p) => p.kind === "key" && p.state !== "restored").length;
@@ -132,34 +135,17 @@ export function KeyWindow({
   if (made) return <Made made={made} onClose={onClose} />;
 
   const closed = cloud && make.isSuccess ? whyClosed(cloud) : null;
-  const wrong: { bad: string; why?: string } | null = make.error
+  const wrong: Wrong | null = make.error
     ? { bad: errorText(make.error, t("region.offline")) }
     : closed
       ? { bad: t("apps.site.no_address"), why: t(closed.key, { port: closed.port }) }
       : null;
-  if (way) {
-    const steps: Step[] = [...opening.steps, { name: t("apps.key.get") }];
-    const now = Math.min(opening.step, 2);
-    const state: { waits: boolean; bad?: string; why?: string } =
-      now === 2 ? { waits: make.isPending, ...wrong } : opening;
+  if (way)
     return (
-      <Window className="modal appwin" title={typed} onOpenChange={(open) => !open && onClose()}>
-        <Steps steps={steps} now={now} waits={state.waits} bad={state.bad} why={state.why} />
-        <WindowFoot>
-          {now < 2 ? (
-            opening.foot
-          ) : (
-            <>
-              <Button variant="outline" onPress={cancel}>
-                {t("apps.do.cancel")}
-              </Button>
-              {wrong && <Button onPress={() => mutate()}>{t("apps.do.again")}</Button>}
-            </>
-          )}
-        </WindowFoot>
+      <Window className="modal appwin" title={typed} onOpenChange={(open) => !open && cancel()}>
+        <Way waits={make.isPending} wrong={wrong} again={() => mutate()} own={own} cancel={cancel} />
       </Window>
     );
-  }
 
   const start = outside && !addressReady(cloud) && !(cloud?.own_address && cloud.address);
   const ready = !!typed && !nothing && !make.isPending;
@@ -229,7 +215,11 @@ export function KeyWindow({
       )}
       <WindowFoot>
         {guard.asking ? (
-          <Guard text={t("apps.own.lose")} back={guard.back} onClose={onClose} />
+          <Guard
+            text={t(wrote ? "apps.own.lose" : "apps.own.lose_choice")}
+            back={guard.back}
+            onClose={onClose}
+          />
         ) : (
           <>
             <Button variant="outline" isDisabled={make.isPending} onPress={guard.close}>
@@ -243,6 +233,48 @@ export function KeyWindow({
         )}
       </WindowFoot>
     </Window>
+  );
+}
+
+type Wrong = { bad: string; why?: string };
+
+/** There is no address on the internet yet: the steps of Tailscale, then the key comes by itself. */
+function Way({
+  waits,
+  wrong,
+  again,
+  own,
+  cancel,
+}: {
+  /** The key is being made. */
+  waits: boolean;
+  /** Why it was not. */
+  wrong: Wrong | null;
+  again: () => void;
+  own: () => void;
+  cancel: () => void;
+}) {
+  const { t } = useTranslation();
+  const opening = useOpening(cancel, own);
+  const steps: Step[] = [...opening.steps, { name: t("apps.key.get") }];
+  const now = Math.min(opening.step, 2);
+  const state: Partial<Wrong> & { waits: boolean } = now === 2 ? { waits, ...wrong } : opening;
+  return (
+    <>
+      <Steps steps={steps} now={now} waits={state.waits} bad={state.bad} why={state.why} />
+      <WindowFoot>
+        {now < 2 ? (
+          opening.foot
+        ) : (
+          <>
+            <Button variant="outline" onPress={cancel}>
+              {t("apps.do.cancel")}
+            </Button>
+            {wrong && <Button onPress={again}>{t("apps.do.again")}</Button>}
+          </>
+        )}
+      </WindowFoot>
+    </>
   );
 }
 

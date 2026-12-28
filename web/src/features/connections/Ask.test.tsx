@@ -71,6 +71,23 @@ test("what stands in the window is given; the code is there, and goes when it wa
   await waitFor(() => expect(screen.queryByText("K7M-2QX")).toBeNull());
 });
 
+test("× does not drop a choice: the foot asks, and once it is given nothing is lost", async () => {
+  cloudMock.ask();
+  const user = userEvent.setup();
+  await appsPage();
+  const { dialog, allow } = await look(user);
+  await choose(user, "Свои", /^Читать$/, dialog);
+  await user.click(within(dialog).getByRole("button", { name: "Закрыть" }));
+  expect(within(dialog).getByText("Выбор пропадёт.")).toBeInTheDocument();
+  expect(allow).not.toBeInTheDocument();
+  await user.click(within(dialog).getByRole("button", { name: "Назад" }));
+  expect(selectTrigger("Свои", dialog)).toHaveTextContent(/^Читать$/);
+  await user.click(within(dialog).getByRole("button", { name: "Разрешить" }));
+  await within(dialog).findByText("K7M-2QX");
+  await user.click(within(dialog).getByRole("button", { name: "Закрыть" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
 test("nobody typed the code: an older access of the same site is not its end", async () => {
   db.access.grants = [signedIn(1)];
   const { id } = cloudMock.ask();

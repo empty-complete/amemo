@@ -124,6 +124,29 @@ test("on the internet without an address: first the steps of Tailscale, then the
   opened.mockRestore();
 });
 
+test("a choice alone is asked about too; the steps and «Свой адрес» lead back to the form", async () => {
+  const user = userEvent.setup();
+  await appsPage();
+  await press(user, "Добавить другое приложение");
+  const opened = await dialog();
+  await within(opened).findByRole("button", { name: /Свои$/ });
+  await choose(user, "Где", "В интернете", opened);
+  await esc(user, opened);
+  expect(within(opened).getByText("Выбор пропадёт.")).toBeInTheDocument();
+  await user.click(within(opened).getByRole("button", { name: "Назад" }));
+  const name = async () => within(await dialog()).getByRole("textbox", { name: "Название" });
+  await user.type(await name(), "Заметки");
+  await press(user, "Дальше");
+  await user.click(within(await dialog("Заметки")).getByRole("button", { name: "Закрыть" }));
+  expect(await name()).toHaveValue("Заметки");
+  await press(user, "Дальше");
+  await press(user, "Свой адрес");
+  await user.click(within(await dialog("Свой адрес")).getByRole("button", { name: "Закрыть" }));
+  expect(await name()).toHaveValue("Заметки");
+  await user.click(within(await dialog()).getByRole("button", { name: "Отмена" }));
+  expect(screen.getByText("Набранное пропадёт.")).toBeInTheDocument();
+});
+
 test("an address that is silent is said, and nothing is waited for", async () => {
   const user = userEvent.setup();
   server.use(

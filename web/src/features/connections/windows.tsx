@@ -254,14 +254,16 @@ export function AddressWindow({ back, onClose }: { back?: Shown; onClose: () => 
     if (next.enabled !== was.enabled) put(await (was.enabled ? startCloud() : stopCloud()));
   };
   const leave = () => {
-    onClose();
+    // the form of a key holds what was typed: it comes back, and the key is not made before it is pressed again
+    if (back?.what === "key") show({ ...back, go: false });
+    else onClose();
     undo().catch(deeds.refused);
   };
   const guard = useLoss(changed, leave);
   const cancel = () => {
-    if (changed || !back || !cloud?.one_button) return guard.close();
-    // the steps with Tailscale are there still; a key is not made before it is pressed again
-    show(back.what === "key" ? { ...back, go: false } : back);
+    // the steps with Tailscale are there still
+    if (!changed && back?.what === "site" && cloud?.one_button) show(back);
+    else guard.close();
   };
   return (
     <Window

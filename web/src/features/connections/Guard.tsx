@@ -1,4 +1,4 @@
-// A window with something typed or shown once is never lost by one press: its foot itself asks.
+// A window with something typed, chosen or shown once is never lost by one press: its foot itself asks.
 import { Button } from "@heroui/react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";

@@ -560,6 +560,11 @@ export default ({ base, t, open, openPlace, shot, box, json, problemJson, phone,
       await choose(page, t("rights.cloud"), t("rights.deny"));
       await pic(page, "apps-ask-nothing");
       await choose(page, t("rights.own"), t("rights.service"));
+      // closing would drop the choice: the foot asks
+      await pressIn(page, "window.close");
+      await inWin(page, t("apps.own.lose_choice"));
+      await pic(page, "apps-ask-guard");
+      await pressIn(page, "apps.own.back");
       await pressIn(page, "apps.ask.allow");
       await inWin(page, CODE);
       await pic(page, "apps-ask-code");
@@ -808,6 +813,10 @@ export default ({ base, t, open, openPlace, shot, box, json, problemJson, phone,
       await pic(page, "apps-other-taken");
       await name.fill("Планировщик");
       await pic(page, "apps-other-typed");
+      await pressIn(page, "window.close");
+      await inWin(page, t("apps.own.lose"));
+      await pic(page, "apps-other-lose");
+      await pressIn(page, "apps.own.back");
       await hint(win(page).locator(".settings__row").nth(1));
       await pic(page, "apps-other-hint");
       await noHint(page);

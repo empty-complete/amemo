@@ -225,6 +225,7 @@
       "bad": "An https address without a path is needed.",
       "other": "Another amemo answers there.",
       "lose": "What you typed will be lost.",
+      "lose_choice": "Your choice will be lost.",
       "back": "Back"
     },
     "key": {

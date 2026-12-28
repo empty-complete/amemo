@@ -15,7 +15,7 @@ import {
   startCloud,
   stopCloud,
 } from "../cloud/api";
-import { Code, Give } from "./Ask";
+import { Code, Give, useChoices } from "./Ask";
 import { useApps } from "./apps";
 import { copy, copyLink, openPage } from "./clipboard";
 import { addressReady, Out, Quiet, type Step, Steps, useOpening, whyClosed } from "./opening";
@@ -35,6 +35,7 @@ export function SiteWindow({ site, onClose }: { site: string | null; onClose: ()
   const [asked, setAsked] = useState<string | null>(null);
   const [trouble, setTrouble] = useState<Trouble | null>(null);
   const [busy, setBusy] = useState(false);
+  const guard = useChoices(onClose);
 
   const cancel = () => {
     onClose();
@@ -85,7 +86,7 @@ export function SiteWindow({ site, onClose }: { site: string | null; onClose: ()
     }
   };
 
-  const close = (open: boolean) => !open && onClose();
+  const close = (open: boolean) => !open && guard.close();
   const refuse = () => {
     onClose();
     if (request) void deeds.refuse(request);
@@ -93,7 +94,7 @@ export function SiteWindow({ site, onClose }: { site: string | null; onClose: ()
   if (site && request && !code)
     return (
       <Window className="modal appwin" title={t("apps.ask.title", { name })} onOpenChange={close}>
-        <Give key={request.id} request={request} refuse={refuse} />
+        <Give key={request.id} request={request} refuse={refuse} guard={guard} />
       </Window>
     );
 

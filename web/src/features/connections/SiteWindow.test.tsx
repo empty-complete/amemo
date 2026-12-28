@@ -4,6 +4,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { cloudMock } from "../../mocks/access";
 import { appsPage, button, menu, press, resetApps, row, says, sentFromHere } from "../../test/apps";
+import { choose } from "../../test/select";
 import { CHATGPT_PAGE, CHECKING, claudeLink } from "../cloud/api";
 
 const SIGN = "https://login.tailscale.com/a/x";
@@ -53,6 +54,10 @@ test("the whole way: each page opens by its own press, the rest goes on by itsel
   const { id } = cloudMock.ask();
   await reread();
   const ask = await dialog("Доступ для Claude");
+  await choose(user, "Свои", /^Читать$/, ask);
+  await user.click(within(ask).getByRole("button", { name: "Закрыть" }));
+  expect(within(ask).getByText("Выбор пропадёт.")).toBeInTheDocument();
+  await user.click(within(ask).getByRole("button", { name: "Назад" }));
   await user.click(within(ask).getByRole("button", { name: "Разрешить" }));
   const code = await screen.findByText("K7M-2QX");
   expect(await dialog()).toContainElement(code);

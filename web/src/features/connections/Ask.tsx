@@ -12,6 +12,7 @@ import { RightsList } from "../rights/RightsList";
 import { type Choice, chosen, type Rights } from "../rights/rights";
 import { Group, Item, Row } from "../settings/Row";
 import { useApps } from "./apps";
+import { Guard, useLoss } from "./Guard";
 import { AppMark } from "./Mark";
 import { askerOf, isOdd, tooOld } from "./state";
 
@@ -112,6 +113,7 @@ export function AskWindow({ request: r, onClose }: { request: CloudSignIn; onClo
   const { around, deeds } = useApps();
   const name = askerOf(r);
   const code = around.visit.codes.get(r.id)?.code;
+  const guard = useChoices(onClose);
   const refuse = () => {
     onClose();
     void deeds.refuse(r);
@@ -120,7 +122,7 @@ export function AskWindow({ request: r, onClose }: { request: CloudSignIn; onClo
     <Window
       className="modal appwin"
       title={t("apps.ask.title", { name })}
-      onOpenChange={(open) => !open && onClose()}
+      onOpenChange={(open) => !open && guard.close()}
     >
       {code ? (
         <>
@@ -138,20 +140,29 @@ export function AskWindow({ request: r, onClose }: { request: CloudSignIn; onClo
           </WindowFoot>
         </>
       ) : (
-        <Give request={r} refuse={refuse} ready />
+        <Give request={r} refuse={refuse} guard={guard} ready />
       )}
     </Window>
   );
+}
+
+/** The window with the rights of a request: what was chosen there is given by [Разрешить] only, so closing asks. */
+export function useChoices(onClose: () => void) {
+  const [made, note] = useState(false);
+  const guard = useLoss(made, onClose);
+  return { ...guard, note, leave: onClose };
 }
 
 /** The rights the app gets, and the two answers. ready — the window was opened for them: Enter allows. */
 export function Give({
   request: r,
   refuse,
+  guard,
   ready,
 }: {
   request: CloudSignIn;
   refuse: () => void;
+  guard: ReturnType<typeof useChoices>;
   ready?: boolean;
 }) {
   const { t } = useTranslation();
@@ -163,6 +174,12 @@ export function Give({
     mutationFn: (rights: Rights) => allowSignIn(r.id, rights),
     onSettled: refresh,
   });
+  const { note } = guard;
+  const held = choices.length > 0 && !allow.isPending && !allow.isSuccess && !tooOld(r);
+  useEffect(() => {
+    note(held);
+    return () => note(false);
+  }, [held, note]);
   const odd = isOdd(r);
   const nothing = !draft?.crystals.some((c) => c.effective !== "deny");
   const wrong = allow.error ? errorText(allow.error, t("region.offline")) : tooOld(r) && t("apps.ask.old");
@@ -176,7 +193,13 @@ export function Give({
       )}
       {draft && (
         <div className="rights-window">
-          <RightsList draft={draft} onChoose={(choice) => setChoices((was) => [...was, choice])} />
+          <RightsList
+            draft={draft}
+            onChoose={(choice) => {
+              setChoices((was) => [...was, choice]);
+              guard.back();
+            }}
+          />
         </div>
       )}
       {wrong && (
@@ -185,19 +208,25 @@ export function Give({
         </p>
       )}
       <WindowFoot>
-        <Button variant="outline" isDisabled={allow.isPending} onPress={refuse}>
-          {t("apps.ask.refuse")}
-        </Button>
-        <Button
-          autoFocus={ready && !odd}
-          variant={odd ? "outline" : "primary"}
-          isPending={allow.isPending}
-          isDisabled={nothing || tooOld(r)}
-          onPress={() => draft && allow.mutate(draft)}
-        >
-          {t("apps.ask.allow")}
-          {allow.isPending && <span className="setwheel" aria-hidden="true" />}
-        </Button>
+        {guard.asking ? (
+          <Guard text={t("apps.own.lose_choice")} back={guard.back} onClose={guard.leave} />
+        ) : (
+          <>
+            <Button variant="outline" isDisabled={allow.isPending} onPress={refuse}>
+              {t("apps.ask.refuse")}
+            </Button>
+            <Button
+              autoFocus={ready && !odd}
+              variant={odd ? "outline" : "primary"}
+              isPending={allow.isPending}
+              isDisabled={nothing || tooOld(r)}
+              onPress={() => draft && allow.mutate(draft)}
+            >
+              {t("apps.ask.allow")}
+              {allow.isPending && <span className="setwheel" aria-hidden="true" />}
+            </Button>
+          </>
+        )}
       </WindowFoot>
     </>
   );
