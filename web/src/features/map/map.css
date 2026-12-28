@@ -10,7 +10,8 @@
   background: radial-gradient(120% 90% at 30% 20%, var(--map-bg-2), var(--map-bg));
   color: var(--map-ink);
   outline: 2px solid transparent;
-  outline-offset: 2px;
+  /* inside: on a phone the map reaches both edges of the window, and a ring around it would lose its sides */
+  outline-offset: -2px;
 }
 .memory-map:focus-visible {
   outline-color: var(--focus);
@@ -137,15 +138,20 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--s-2xs);
+  gap: var(--s-2xs) var(--s-md);
   margin-top: var(--s-2xs);
 }
+/* the words begin where the button above them begins, also when the row breaks */
 .mapcard .navlink {
+  padding-inline: 0;
   border: 0;
   background: none;
   cursor: pointer;
   font: inherit;
   font-size: var(--t-label);
+}
+.mapcard .navlink:hover {
+  text-decoration: underline;
 }
 .mapcard__toggle,
 .mapcard__links button {

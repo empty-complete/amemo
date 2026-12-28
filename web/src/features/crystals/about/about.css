@@ -35,8 +35,15 @@
   list-style: none;
   padding: 0;
 }
-/* each topic on its own mark: a topic of two words is one topic */
+/* each topic on its own mark: a topic of two words is one topic. The mark is the name alone: an opened topic takes the
+   whole line and its records stand under the mark, on the ground of the page */
 .about__topics > li {
+  min-width: 0;
+}
+.about__topics > li:has([aria-expanded="true"]) {
+  flex-basis: 100%;
+}
+.about__topics > li > :is(a, button) {
   padding: 0 var(--s-xs);
   border-radius: 999px;
   background: var(--surface-secondary);

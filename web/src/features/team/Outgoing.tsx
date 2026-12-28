@@ -54,7 +54,8 @@ export function OutgoingFields({ body }: { body: Record<string, unknown> }) {
     return readable(v);
   };
   const keys = Object.keys(body)
-    .filter((k) => body[k] != null && body[k] !== "")
+    // the person's own word is no ground to name: the record is theirs
+    .filter((k) => body[k] != null && body[k] !== "" && !(k === "basis" && body[k] === "author"))
     .sort((a, b) => (FIRST.indexOf(a) + 1 || 99) - (FIRST.indexOf(b) + 1 || 99));
   return (
     <dl className="teamout__fields">
