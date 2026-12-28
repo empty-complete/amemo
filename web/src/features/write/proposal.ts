@@ -17,7 +17,7 @@ import {
   withText,
 } from "../../ui/lang";
 import { namedLinks, wikiTitles } from "../../ui/textMarks";
-import { oneText, ownDescription, sameText, wholeText, withDecision } from "../../ui/textOf";
+import { oneText, ownDescription, sameText, textPieces, wholeText, withDecision } from "../../ui/textOf";
 import { slug } from "../kinds/slug";
 import { same } from "../live/fields";
 import type { Deviation } from "../team-work/deviation";
@@ -447,7 +447,12 @@ export function toProposal(
   } = {},
 ): { proposal: Proposal; links: LinkProposal[] } {
   const lang = opts.lang ?? i18n.language;
-  const d = upgraded(draft, opts.base, lang);
+  const typed = upgraded(draft, opts.base, lang);
+  const stored = opts.base ? fromPayload(opts.base, t, typed.target, lang, typed.slots) : null;
+  const old = stored?.label;
+  // При переименовании не возвращаем скрытое повторение заголовка. Единственный абзац остаётся.
+  const [first] = old && !sameText(old, typed.label) ? textPieces({ label: old, body: typed.body }) : [];
+  const d = first?.skip ? { ...typed, body: first.text } : typed;
   const base: Record<string, unknown> = opts.base ?? {};
   const textless = t?.body === "none" && !d.joined;
   const payload = structuredClone(textless ? base : oneText(base));
@@ -470,7 +475,6 @@ export function toProposal(
     ? fieldsOf(t)
     : Object.keys(d.values).map((k) => ({ key: k, path: k, type: "text" }) as FormField);
   // a field that stands as the stored record fills it is not touched: the record may have more than the form shows
-  const stored = opts.base ? fromPayload(opts.base, t, d.target, lang, d.slots) : null;
   const shown: Draft["values"] = stored?.values ?? {};
   const asStored = (f: FormField) =>
     f.key in shown && d.values[f.key] !== null && same(d.values[f.key], shown[f.key]);

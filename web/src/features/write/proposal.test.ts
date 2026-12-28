@@ -19,6 +19,18 @@ import {
 const T = (code: string) => (templates as Template[]).find((t) => t.code === code);
 const E3 = "ent:0193b7c2-5e1a-7d40-9f2e-000000000003";
 
+test.each([
+  ["Новая", "Старая.\n\nЕщё абзац", "Ещё абзац"],
+  ["Новая", "Старая", "Старая"],
+  ["Старая", "Старая\n\nЕщё абзац", "Старая\n\nЕщё абзац"],
+  ["Новая", "Другое\n\nЕщё абзац", "Другое\n\nЕщё абзац"],
+])("переименование в «%s»: %s", (label, body, expected) => {
+  const base = { label: { ru: "Старая" }, kind: "note", body: { ru: body, en: "Other" } };
+  const draft = { ...fromPayload(base, T("note"), "atom", "ru"), label };
+  const { proposal } = toProposal(draft, T("note"), { base, lang: "ru" });
+  expect(proposal.payload.body).toEqual({ ru: expected, en: "Other" });
+});
+
 test("заметка: заголовок, тело, о чём, слово автора", () => {
   const d = { ...emptyDraft("note"), label: "Проверить мачту", body: "после ветра", values: { about: [E3] } };
   const { proposal } = toProposal(d, T("note"));
