@@ -25,6 +25,7 @@ import { afterOwnSaves } from "../write/afterOwnSaves";
 import { deed } from "../write/deed";
 import { WRITTEN } from "../write/useSubmit";
 import type { Value } from "./Facts";
+import { groundOf } from "./ground";
 import { kindQuery } from "./kindQuery";
 import { titleOf } from "./RecordBody";
 import "./i18n/load";
@@ -210,6 +211,7 @@ export default function Details({
   const created = useCreated(view);
   const gone = useGoneLinks(view.ref);
   const p = view.payload as { basis?: string | null; qualifiers?: Value[] | null };
+  const ground = groundOf(t, p.basis, view.sources.length);
   const joined = view.merge?.merged ?? [];
   return (
     <>
@@ -232,7 +234,7 @@ export default function Details({
             , <time title={formatDate(created.at, lang, true)}>{shortDate(created.at, lang)}</time>
           </Row>
         )}
-        {p.basis && <Row name={t("page.basis")}>{t(`record.basis.${p.basis}`)}</Row>}
+        {ground && <Row name={t("page.basis")}>{ground}</Row>}
         {p.qualifiers?.map((v) => (
           <Row
             key={`${v.property} ${v.value_text ?? ""}`}

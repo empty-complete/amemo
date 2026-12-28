@@ -204,7 +204,6 @@ export function ReviewItemPane({
   const p = record.payload as {
     kind?: string;
     label?: LangString;
-    basis?: string;
   };
   const kind = p.kind ?? "";
   return (
@@ -372,9 +371,9 @@ export function ReviewItemPane({
       {/* quick capture stores one sentence as the title, the summary and the text: the title says it once,
           a distinct summary is «Суть» among the properties */}
       <RecordText payload={p} />
-      {(record.sources.length > 0 || p.basis) && (
+      {record.sources.length > 0 && (
         <div className="ritem__src">
-          <SourcePanel sources={record.sources} basis={p.basis} active={active} onActive={setActive} />
+          <SourcePanel sources={record.sources} active={active} onActive={setActive} />
         </div>
       )}
       <section className="widget" aria-label={t("review.map")}>

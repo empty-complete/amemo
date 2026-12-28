@@ -213,3 +213,18 @@ test("связь, убранную раньше, возвращают отсюд
   await waitFor(() => expect(beside.queryByText("Убранные связи")).toBeNull());
   expect(calls).toEqual([link, link, "v-1"]);
 });
+
+test.each([
+  ["author", 0, null],
+  ["assumed", 0, "Без источника"],
+  ["assumed", 1, "допущение"],
+  ["default", 0, "умолчание методики"],
+] as const)("основание %s, источников %i: %s", async (basis, sources, said) => {
+  const a3 = views[A3];
+  const record = { ...a3, payload: { ...a3.payload, basis }, sources: a3.sources.slice(0, sources) };
+  server.use(http.get("/api/v1/records/:ref", () => HttpResponse.json(record)));
+  const beside = await details(userEvent.setup());
+  await beside.findByText("Вид", { selector: "dt" });
+  const row = beside.queryByText("Основание", { selector: "dt" });
+  expect(row?.nextElementSibling?.textContent ?? null).toBe(said);
+});

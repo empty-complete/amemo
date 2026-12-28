@@ -445,12 +445,10 @@ export function SourceSight({
 /** Панель источника справа от записи: что за файл, где цитата, нашлась ли — и сама страница. */
 export function SourcePanel({
   sources,
-  basis,
   active,
   onActive,
 }: {
   sources: Source[];
-  basis?: string | null;
   active: number;
   onActive: (i: number) => void;
 }) {
@@ -459,9 +457,7 @@ export function SourcePanel({
   if (!sources.length) {
     return (
       <aside className="srcpanel" aria-label={t("source.panel")}>
-        <p className="muted">
-          {basis ? t("record.basis_line", { what: t(`record.basis.${basis}`) }) : t("source.none")}
-        </p>
+        <p className="muted">{t("source.none")}</p>
       </aside>
     );
   }

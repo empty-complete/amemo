@@ -13,6 +13,7 @@ import { type LangString, pickText } from "../../ui/lang";
 import { summaryOf } from "../../ui/textOf";
 import { useFamily } from "../../ui/useFamily";
 import { recordPath } from "../records/RecordList";
+import { groundOf } from "./ground";
 
 type View = components["schemas"]["RecordView"];
 type Value = ValueLike & {
@@ -92,6 +93,7 @@ export function Properties({ view, kindLabel }: { view: View; kindLabel: string 
   const was = (links.data ?? []).filter((l) => l.rel === "supersedes" && l.direction === "out");
   // «Суть» — свойство, как в Obsidian: строка над остальными, не отдельный абзац
   const summary = summaryOf(p, lang);
+  const ground = groundOf(t, p.basis, view.sources.length);
   // значение параметра стоит крупно над текстом — в свойствах только остальные
   const values = (p.content?.values ?? []).slice(kind === "parameter" ? 1 : 0);
   return (
@@ -166,9 +168,9 @@ export function Properties({ view, kindLabel }: { view: View; kindLabel: string 
           ))}
         </Row>
       )}
-      {p.basis && (
+      {ground && (
         <Row icon="shield" name={t("record.p_basis")}>
-          {t(`record.basis.${p.basis}`, { defaultValue: p.basis })}
+          {ground}
         </Row>
       )}
       {(p.qualifiers ?? [])

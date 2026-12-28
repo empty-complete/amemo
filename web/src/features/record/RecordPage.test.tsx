@@ -185,7 +185,7 @@ test("[[ссылка]] в теле ведёт на запись из связе�
   });
 });
 
-test("«⋯»: «Сведения» с основанием и кристаллом, из них «Исходник»", async () => {
+test("«⋯»: «Сведения» с кристаллом и без основания «слово автора», из них «Исходник»", async () => {
   const user = userEvent.setup();
   await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
   await user.click(await screen.findByRole("button", { name: "Ещё" }));
@@ -193,8 +193,8 @@ test("«⋯»: «Сведения» с основанием и кристалл�
   const details = await place("Сведения");
   const row = async (name: string) =>
     (await within(details).findByText(name, { selector: "dt" })).nextElementSibling;
-  expect(await row("Основание")).toHaveTextContent("слово автора");
   expect(await row("Кристалл")).toHaveTextContent("Основной");
+  expect(within(details).queryByText("Основание")).toBeNull();
   await user.click(within(details).getByRole("button", { name: "Исходник" }));
   const text = (await place("Исходник")).querySelector("pre");
   expect(text).toHaveTextContent("kind: note");

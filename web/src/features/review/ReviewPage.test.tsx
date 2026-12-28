@@ -39,6 +39,9 @@ test("список: причины словами; правка — сравне
   expect(await screen.findByText("Правка: принять новую версию?")).toBeInTheDocument();
   const diff = await screen.findByRole("region", { name: "Что изменится" });
   expect(diff.querySelector("ins")?.textContent).toContain("сильного");
+  // запись держится на слове человека: строки об этом нет
+  expect(screen.getByLabelText("Свойства")).toHaveTextContent("Записал");
+  expect(screen.queryByText(/Основание/)).toBeNull();
 });
 
 test("источник изменился — две версии; сомнение модели — вердикт и уверенность", async () => {

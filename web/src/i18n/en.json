@@ -457,9 +457,9 @@
     "basis": {
       "author": "author's word",
       "default": "method default",
-      "assumed": "assumption"
+      "assumed": "assumption",
+      "none": "No source"
     },
-    "basis_line": "Basis: {{what}}",
     "no_body": "No text.",
     "sources": "Sources",
     "attachments": "Attachments",
