@@ -6,10 +6,10 @@
     "docs_missing": "No such folder",
     "env": "Set by the administrator",
     "search": "Search by meaning",
-    "search_info": "The model runs on this computer.",
+    "search_info": "Finds the same in other words.\nWorks here, sends nothing.",
     "search_preparing": "The model reads the records",
     "model": "Search model",
-    "model_size": "{{mb}} MB, downloaded once",
+    "model_size": "Needs a model, {{mb}} MB",
     "model_download": "Download",
     "model_progress": "Downloaded {{done}} of {{total}} MB",
     "model_failed": "Not downloaded. Check the network and disk space.",
@@ -39,7 +39,8 @@
     "docs_not_found": "No folder {{path}}. Give the full path.",
     "text_size": "Document text: {{size}}",
     "text_info": "Only the text of versions nobody quotes.",
-    "text_clear": "Clear"
+    "text_clear": "Clear",
+    "search_ready": "Search by meaning is on"
   },
   "settings": {
     "find": "Find a setting",

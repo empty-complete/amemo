@@ -224,7 +224,7 @@ test("a picked language joins the installed ones and is a chip at once, while it
 
 test.each([
   ["unavailable", "no_package", null, "Не работает: нет пакета поиска по смыслу"],
-  ["unavailable", "no_model", null, "Не работает: модели нет на компьютере"],
+  ["unavailable", "no_model", null, "Нужна модель, 250 МБ"],
   ["loading", null, 12, "Осталось 12 записей"],
 ])("the semantic search row says what is really going on: %s %s", async (state, why, missing, text) => {
   server.use(
@@ -306,8 +306,9 @@ test("a missing search model is downloaded only by «Скачать», with its 
   );
   const user = userEvent.setup();
   await renderWithApp(<SearchRows />);
-  expect(await screen.findByText("Не работает: модели нет на компьютере")).toBeInTheDocument();
-  expect(screen.getByText("250 МБ, скачивается один раз")).toBeInTheDocument();
+  expect(await screen.findByText("Нужна модель, 250 МБ")).toBeInTheDocument();
+  expect(screen.queryByRole("switch")).toBeNull();
+  expect(screen.queryByText("Модель поиска")).toBeNull();
   expect(posted).toBe(0);
   await user.click(screen.getByRole("button", { name: "Скачать" }));
   expect(await screen.findByText("Скачано 120 из 250 МБ")).toBeInTheDocument();
