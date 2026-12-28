@@ -379,7 +379,7 @@ OpenCode. The model is picked from the provider's list. In the chat the model ha
 only the amemo tools. If OpenCode goes on without them, amemo starts it once more and then names the reason.
 `amemo install opencode` connects an interactive OpenCode globally or with `--project DIR`.
 
-**Own model** answers questions in the panel only. Background work and reviews keep their previous agent.
+**Own model** answers panel questions and suggests voice edits. Background work and reviews keep their previous agent.
 If the service sets the background agent through `AMEMO_MAINTAIN_LINKER`, you can return to it in the panel
 without deleting the saved model or its key.
 Enter an OpenAI-compatible address with its path, the model name and a key if needed. Use HTTPS except on
@@ -390,6 +390,10 @@ Pictures are unavailable. amemo records reported tokens, but cannot calculate th
 at that address. Like other provider keys, this key is stored unencrypted in the amemo database on this computer,
 excluded from backups and sync, and shown in settings only by its last four characters. If an answer repeats
 a key of eight or more characters, amemo masks it. Short placeholders such as `ollama` remain visible.
+
+When you send a spoken change, the panel model receives the transcribed request, title, language and full
+draft, including any selection. The audio stays on this computer. If the title or text contains `<private>`,
+amemo sends nothing. You decide whether to apply the suggestion.
 
 Settings → Catalyst lists each provider's accounts. **Claude Code sign-in** is the program's own sign-in on this
 computer, that is, your subscription. amemo removes `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` from every Claude
