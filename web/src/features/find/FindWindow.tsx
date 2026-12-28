@@ -164,6 +164,7 @@ function Inside({ asked }: { asked: Asked }) {
   // the choice follows the thing the person has moved to; else it is the first row, and none under a failure
   const kept = moved === null ? undefined : free.find((x) => x.id === moved);
   const chosen = kept ?? (answer.fail && !choosing ? undefined : free[0]);
+  const note = choosing ? !rows.length && t("find.nothing") : !waiting && answer.say;
   /** The first rows are just there; after that the filters and the rows take turns softly. */
   const chose = useRef(false);
   if (choosing) chose.current = true;
@@ -472,6 +473,25 @@ function Inside({ asked }: { asked: Asked }) {
           {t("filters.title")}
         </button>
       </div>
+      {/* above the list, not in it: a list holds nothing but what can be chosen */}
+      {!choosing && !waiting && answer.fail ? (
+        <div className="fwin__say" role="alert">
+          <p>{told(answer, t)}</p>
+          <Button
+            size="sm"
+            variant="secondary"
+            isPending={answer.busy}
+            onPress={() => {
+              answer.retry();
+              input.current?.focus();
+            }}
+          >
+            {t("find.retry")}
+          </Button>
+        </div>
+      ) : (
+        note && <p className="fwin__say">{note}</p>
+      )}
       <div
         {...pointer}
         ref={list}
@@ -492,25 +512,6 @@ function Inside({ asked }: { asked: Asked }) {
                 <i style={{ width: `${width}rem` }} />
               </div>
             ))}
-          {!choosing && !waiting && answer.fail && (
-            <div className="fwin__say" role="alert">
-              <p>{told(answer, t)}</p>
-              <Button
-                size="sm"
-                variant="secondary"
-                isPending={answer.busy}
-                onPress={() => {
-                  answer.retry();
-                  input.current?.focus();
-                }}
-              >
-                {t("find.retry")}
-              </Button>
-            </div>
-          )}
-          {choosing
-            ? !rows.length && <p className="fwin__say">{t("find.nothing")}</p>
-            : !waiting && answer.say && <p className="fwin__say">{answer.say}</p>}
           {groups.map((g) => (
             // biome-ignore lint/a11y/useSemanticElements: a part of a list, not of a form
             <div

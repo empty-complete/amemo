@@ -203,6 +203,8 @@ test("a failure is said, Enter asks again; without a connection the deeds are st
   const { user, field } = await open();
   await user.type(field, "ошибка");
   expect(await screen.findByRole("alert")).toHaveTextContent("Не получилось найти");
+  // a list holds nothing but what can be chosen
+  expect(within(screen.getByRole("listbox")).queryByRole("alert")).toBeNull();
   await user.keyboard("{Enter}");
   await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Снова не получилось"));
   server.use(http.get("/api/v1/find", () => HttpResponse.error()));

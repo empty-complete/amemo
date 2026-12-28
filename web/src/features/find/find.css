@@ -203,7 +203,7 @@
   margin-top: 0.5rem;
   padding-top: 0.5rem;
 }
-.fwin__group[data-last]:not(:first-child)::before {
+.fwin__group[data-last]::before {
   content: "";
   position: absolute;
   top: 0;
@@ -282,8 +282,9 @@
 }
 
 .fwin__say {
+  flex: none;
   margin: 0;
-  padding: 0.75rem 0.75rem 0.5rem;
+  padding: 1rem 1.25rem 0.25rem;
   color: var(--ink-2);
   font-size: 0.9375rem;
   line-height: 1.25rem;
@@ -382,6 +383,9 @@
   .fwin__sec {
     height: 2.75rem;
     padding: 0 0.75rem;
+  }
+  .fwin__say {
+    padding-inline: 1rem;
   }
   .fwin__list {
     padding: 0.25rem 0.25rem 1rem;

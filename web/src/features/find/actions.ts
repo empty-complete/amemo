@@ -68,7 +68,7 @@ const DO: Action[] = [
     "развернуть боковая колонка меню sidebar",
     { when: () => !window.matchMedia?.(NARROW).matches, run: sidebarStore.toggle },
   ),
-  action("fold", text("Свернуть все папки", "Fold all folders"), "folder", "", {
+  action("fold", text("Свернуть все папки", "Collapse all folders"), "folder", "", {
     keys: "Shift+C",
     run: collapseAll,
   }),
@@ -77,7 +77,7 @@ const GO: Action[] = [
   action("home", text("Запись", "Capture"), "note", "главная домой home", page("/")),
   action(
     "map",
-    text("Карта памяти", "Memory map"),
+    text("Карта памяти", "Memory Map"),
     "mapNodes",
     "граф связи graph",
     page("/", { view: "map" }),
@@ -90,9 +90,9 @@ const GO: Action[] = [
     ...page("/changes"),
     keys: "G C",
   }),
-  action("kinds", text("Виды записей", "Kinds of records"), "stack", "факт требование kinds", page("/kinds")),
-  action("bundles", text("Подборки", "Collections"), "download", "экспорт списки", page("/bundles")),
-  action("base", text("О кристалле", "About the crystal"), "crystal", "хранилище", page("/base")),
+  action("kinds", text("Виды записей", "Record types"), "stack", "факт требование kinds", page("/kinds")),
+  action("bundles", text("Подборки", "Bundles"), "download", "экспорт списки", page("/bundles")),
+  action("base", text("О кристалле", "About this crystal"), "crystal", "хранилище", page("/base")),
   action("people", text("Люди", "People"), "user", "", {
     when: personPage.enabled,
     run: () => settingsWindow.open("people"),
