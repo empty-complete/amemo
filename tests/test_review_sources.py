@@ -72,6 +72,18 @@ def test_new_version_queues_current_atom_and_object(kb, store, docs):
     assert {(i["target"], i["record_id"]) for i in items} == {("atom", a["record_id"]), ("atom", e["record_id"])}
 
 
+def test_changed_quotes_leave_out_a_quote_that_still_stands(kb, store, docs, monkeypatch):
+    from amemo import api, sources
+
+    note = new_version(kb, store, docs, V1)
+    new_version(kb, store, docs, V2)
+    monkeypatch.setattr(review, "_version_text", lambda *args: sources.DocText.of([V2]))
+    one = {"object": note.ref, "object_version": 1, "page": 1}
+    cited = [{**one, "quote": "Кронштейн"}, {**one, "quote": "КБ-14"}]
+    changes = api._changed_quotes(kb, [{"object": str(note.object_id)}], cited)
+    assert [(q["quote"], q["version"]) for q in changes] == [("КБ-14", 2)]
+
+
 def test_pending_edit_on_old_version_is_queued_too(kb, store, docs):
     write(docs, V1)
     first = send(kb, store, docs, note_atom()).records[0]

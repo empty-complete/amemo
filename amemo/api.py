@@ -3470,7 +3470,35 @@ def review_item(conn: psycopg.Connection, item_id, *, owner=True) -> dict:
                 entry["object_name"] = names[object_id]
             objects_.append({**entry, "from": o.get("from", []), "to": o.get("to")})
         view["versions"] = {"objects": objects_}
+        if owner:
+            view["changed_quotes"] = _changed_quotes(conn, objects_, view["record"]["sources"])
     return view
+
+
+def _changed_quotes(conn, changed, cited):
+    """Что стало с цитатами на страницах файла. Только текст, уже прочитанный на этом компьютере."""
+    from . import sources
+
+    out = []
+    for obj in changed:
+        oid = obj["object"]
+        n = conn.execute("SELECT max(n) FROM object_version WHERE object_id = %s", (oid,)).fetchone()[0]
+        if not n:
+            continue
+        doc = review._version_text(conn, oid, n)
+        for source in cited:
+            if source["object"].removeprefix("obj:") != oid or source["object_version"] >= n:
+                continue
+            quote = source.get("quote")
+            if not quote:
+                continue
+            match = sources.find_quote(doc, quote, source.get("page")) if doc else None
+            if match and match.verdict in ("ok", "moved"):
+                continue
+            out.append({"object": oid, "version": n, "quote": quote,
+                        "page": (match.page if match else None) or source.get("page"),
+                        "anchor": (match.anchor or None) if match else None})
+    return out
 
 
 def _duplicate_pair(conn: psycopg.Connection, row: dict) -> dict | None:

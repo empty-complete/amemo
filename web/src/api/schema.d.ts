@@ -13062,6 +13062,14 @@ export interface components {
             versions?: Record<string, never> | null;
             /** @description for duplicate — the other record of the pair and the proposed merged text */
             pair?: components["schemas"]["DuplicatePair"] | null;
+            changed_quotes?: {
+                /** Format: uuid */
+                object: string;
+                version: number;
+                quote: string;
+                page: number | null;
+                anchor: string | null;
+            }[];
         };
         DuplicatePair: {
             other: components["schemas"]["RecordView"];

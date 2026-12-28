@@ -12815,6 +12815,17 @@ components:
         versions: { type: [object, "null"], description: "для source_changed — objects: файл (UUID), его имя, прежние версии (from) и новая (to)" }
         pair: { oneOf: [{ $ref: "#/components/schemas/DuplicatePair" }, { type: "null" }], description: "for duplicate — the other record of the pair and the proposed merged text" }
 
+        changed_quotes:
+          type: array
+          items:
+            type: object
+            required: [object, version, quote, page, anchor]
+            properties:
+              object: { type: string, format: uuid }
+              version: { type: integer }
+              quote: { type: string }
+              page: { type: [integer, "null"] }
+              anchor: { type: [string, "null"] }
     DuplicatePair:
       type: object
       required: [other, rule, same, differs]
