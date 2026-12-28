@@ -2,7 +2,7 @@
 // every moment it lies in this browser or in the record (watchWords).
 import { EditorView } from "@codemirror/view";
 import { useLocation } from "@tanstack/react-router";
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { onTestFinished, vi } from "vitest";
@@ -34,6 +34,7 @@ import { asideOf, type Session, touch } from "../write/session";
 import { sourceOf } from "../write/source";
 import { flushAll, landing, resetQueue, say } from "../write/submitQueue";
 import { UndoToasts } from "../write/UndoToast";
+import * as markdown from "./markdown";
 import { RecordPage } from "./RecordPage";
 
 const KEY = draftKey("edit", N1);
@@ -315,6 +316,50 @@ test("where others see the crystal Esc keeps the text here, and a press sends it
 });
 
 const source = () => screen.findByRole("textbox", { name: "Исходник записи" });
+
+test("Done releases the note and shows the typed words if Markdown fails", async () => {
+  const text = "Тропа **к реке**";
+  typedService({}, [{ ...views[N1].payload, body: { ru: text } }]);
+  const { user } = await openPage();
+  await user.click(await pencil());
+  const body = await screen.findByRole("textbox", { name: "Текст записи" });
+  Object.defineProperty(body, "clientWidth", { value: 390 });
+  let reject!: (error: Error) => void;
+  const pending = new Promise<DocumentFragment>((_, fail) => {
+    reject = fail;
+  });
+  const render = vi.spyOn(markdown, "renderMarkdown").mockReturnValue(pending);
+  onTestFinished(() => render.mockRestore());
+  await user.click(await pencil());
+  expect(document.querySelector(".note--still")).not.toBeNull();
+  expect(document.querySelector(".note[data-turn]")).not.toBeNull();
+  await act(async () => reject(new Error("offline")));
+  expect(document.querySelector(".note--still")).toBeNull();
+  expect(document.querySelector(".note[data-turn]")).toBeNull();
+  expect(document.querySelector(".note > .prose")).toHaveTextContent(text);
+});
+
+test("Ctrl+\\ opens source even while the note waits for the editor", async () => {
+  typedService();
+  await openPage();
+  await pencil();
+  const body = (await screen.findByText("верхний и средний")).closest(".prose");
+  if (!body) throw new Error("Missing reading text");
+  Object.defineProperty(body, "clientWidth", { value: 390 });
+  const frames = vi.spyOn(window, "requestAnimationFrame").mockReturnValue(0);
+  try {
+    fireEvent.keyDown(window, { ctrlKey: true, code: "KeyE" });
+    await waitFor(() => expect(document.querySelector(".note[data-turn] .bodyedit")).not.toBeNull());
+    expect(document.querySelector(".note--still")).not.toBeNull();
+    fireEvent.keyDown(window, { ctrlKey: true, code: "Backslash" });
+    expect(document.querySelector(".note--still")).toBeNull();
+    expect(document.querySelector(".note[data-turn]")).toBeNull();
+  } finally {
+    frames.mockRestore();
+  }
+  expect(await source()).toHaveTextContent(OLD);
+});
+
 /** One part of the source of the open editor is replaced: by the person, as by typing. */
 async function retype(was: string, now: string) {
   const view = EditorView.findFromDOM(await source());

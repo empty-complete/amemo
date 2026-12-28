@@ -69,7 +69,9 @@ class Formula extends WidgetType {
     const s = document.createElement("span");
     s.className = "cm-lp-math";
     s.textContent = this.tex;
-    void renderMath(this.tex, false).then((f) => s.replaceChildren(f));
+    void renderMath(this.tex, false)
+      .then((f) => s.replaceChildren(f))
+      .catch(() => {});
     return s;
   }
   /** Щелчок по формуле ставит курсор — строка раскрывается в исходник. */

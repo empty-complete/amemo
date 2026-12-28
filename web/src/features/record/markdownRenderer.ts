@@ -15,7 +15,12 @@ import { MARKED, MEASURE, parseCallout, WIKI, wikiParts } from "../../ui/textMar
 type Katex = typeof import("katex").default;
 let katexP: Promise<Katex> | null = null;
 const loadKatex = () => {
-  katexP ??= Promise.all([import("katex"), import("katex/dist/katex.min.css")]).then(([m]) => m.default);
+  katexP ??= Promise.all([import("katex"), import("katex/dist/katex.min.css")])
+    .then(([m]) => m.default)
+    .catch((error) => {
+      katexP = null;
+      throw error;
+    });
   return katexP;
 };
 
@@ -384,7 +389,7 @@ export async function renderMarkdown(
   breaks = true,
   firstLine?: number,
 ) {
-  const katex = src.includes("$") ? await loadKatex() : null;
+  const katex = src.includes("$") ? await loadKatex().catch(() => null) : null;
   const md = build(resolve, katex, breaks);
   if (!firstLine) return finished(md.render(src), breaks);
   const env = {};
@@ -430,10 +435,13 @@ function drawing(tokens: Token[]) {
   return () => {
     if (!math) return draw(editor);
     if (formulas) return draw(formulas);
-    return loadKatex().then((katex) => {
-      formulas ??= build((to) => `#${encodeURIComponent(to)}`, katex, true);
-      return draw(formulas);
-    });
+    return loadKatex().then(
+      (katex) => {
+        formulas ??= build((to) => `#${encodeURIComponent(to)}`, katex, true);
+        return draw(formulas);
+      },
+      () => draw(editor),
+    );
   };
 }
 

@@ -44,14 +44,17 @@ export function Body({
     let live = true;
     let end = () => {};
     const resolve = (to: string) => router.buildLocation(target(to) as never).href;
-    renderMarkdown(text, resolve, true, firstLine).then((frag) => {
-      if (!live || !ref.current) return;
-      const found = [...frag.querySelectorAll<HTMLElement>(".pic")];
-      ref.current.replaceChildren(frag);
-      setSpots((was) => (found.length || was.length ? found : was));
-      end = reachWide(ref.current);
-      readingReady(ref.current);
-    });
+    renderMarkdown(text, resolve, true, firstLine)
+      .catch(() => null)
+      .then((frag) => {
+        if (!live || !ref.current) return;
+        const found = frag ? [...frag.querySelectorAll<HTMLElement>(".pic")] : [];
+        // Если разметку не удалось загрузить, виден сам текст, как набран.
+        ref.current.replaceChildren(frag ?? text);
+        setSpots((was) => (found.length || was.length ? found : was));
+        end = reachWide(ref.current);
+        readingReady(ref.current);
+      });
     return () => {
       live = false;
       end();

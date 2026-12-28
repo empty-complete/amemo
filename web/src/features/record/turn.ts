@@ -13,6 +13,7 @@ type Position = { top: number; head?: number };
 type Caret = { source: string; offset: number; y: number };
 type Frame = {
   copy: HTMLElement;
+  timer?: number;
   writing: boolean;
   line?: number;
   scroll: number;
@@ -32,6 +33,8 @@ type Turn = {
 };
 
 const turns = new WeakMap<HTMLElement, Turn>();
+// Allow a slow first editor load, but never hide the note indefinitely if neither side reports ready.
+const HOLD_MS = 10_000;
 // Only coordinates, in this window. A text taken up again may have come from a different tab.
 const positions = new Map<string, Position>();
 const session = (turn: Turn) => loadDraft(turn.draft)?.session?.id;
@@ -165,9 +168,17 @@ function rowAt(text: HTMLElement, line: number) {
 }
 
 function release(note: HTMLElement, turn: Turn) {
+  window.clearTimeout(turn.frame?.timer);
   turn.frame?.copy.remove();
   turn.frame = undefined;
   note.removeAttribute("data-turn");
+}
+
+/** Source can replace even the loading placeholder, before there is an editor to unmount. */
+export function sourceOpened(root: HTMLElement) {
+  const note = root.closest<HTMLElement>(".note");
+  const turn = note && turns.get(note);
+  if (note && turn?.frame?.writing) release(note, turn);
 }
 
 /** The fields can still take more room than their reading rows. Keep the line in the same place
@@ -311,6 +322,12 @@ export function editorReady(view: EditorView, firstParagraph?: (line: number) =>
     if (turn.editor !== view) return;
     if (note.isConnected && !turn.frame) remember(note, turn);
     turn.editor = undefined;
+    // A shared editor can take over in this same commit.
+    if (frame?.writing && turn.frame === frame) {
+      queueMicrotask(() => {
+        if (!turn.editor && turn.frame === frame) release(note, turn);
+      });
+    }
   };
 }
 
@@ -372,6 +389,9 @@ export function useTurn(
     }
     note.dataset.turn = "";
     note.after(frame.copy);
+    frame.timer = window.setTimeout(() => {
+      if (here.frame === frame) release(note, here);
+    }, HOLD_MS);
     if (scrollBox(note) === note) frame.copy.scrollTop = positions.get(here.page)?.top ?? 0;
   }, [writing]);
   return { ref, setEditing, keyboard };

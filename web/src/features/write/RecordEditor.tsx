@@ -11,7 +11,7 @@ import { MOD } from "../../ui/platform";
 import { RegionState } from "../../ui/RegionState";
 import { ownDescription, wholePieces, wholeText } from "../../ui/textOf";
 import { Window, WindowFoot } from "../../ui/Window";
-import { afterTurn } from "../record/turn";
+import { afterTurn, sourceOpened } from "../record/turn";
 import { crossRef, PublishOffer } from "../team/PublishOffer";
 import { useAllowedKinds, useKindsOf } from "../team-work/allowed";
 import { AsideText } from "../team-work/RecordParts";
@@ -492,6 +492,7 @@ export function RecordEditor(p: RecordEditorProps) {
     inSource.current = { text, made: text };
     setSourceText(text);
     setSourceErr(null);
+    if (root.current) sourceOpened(root.current);
     setSource(true);
   };
   const typeSource = (text: string) => {
