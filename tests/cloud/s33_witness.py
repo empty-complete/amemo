@@ -8,7 +8,7 @@ from live import check, step, unique
 
 def run(world):
     a, b, server = world.members["alex"], world.members["bella"], world.server
-    text = unique("Сверено у автора")
+    text = unique("Пункт акта проверен")
     data = f"# Акт\n\n## Пункт\n\n{text}.\n".encode()
     quote = "sha256:" + hashlib.sha256(f"{text}.".encode()).hexdigest()
     path = "Отчёты/сверено.md"

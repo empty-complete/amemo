@@ -54,7 +54,7 @@ def test_p10_2_the_check_of_the_author_reaches_the_server_and_the_other_member(t
 
 def test_the_check_of_the_author_under_a_former_id_stays_the_check_of_the_author(two):
     """The id was changed and the crystal connected again: the record comes under the present id (sync._Apply._now),
-    its check under the former one. One person, so not «Сверено у участника»."""
+    its check under the former one. Both ids identify the author of the record."""
     from amemo import cloud_file
     a, b, server = two["a"], two["b"], two["server"]
     record, _ = cite(a)

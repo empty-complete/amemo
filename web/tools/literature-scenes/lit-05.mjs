@@ -1,16 +1,16 @@
-// lit-5. The source of a record, in the place beside. «Файла здесь нет»: a source without a file is quiet. The file of
+// lit-5. The source of a record, in the place beside. «Файла нет»: a source without a file is quiet. The file of
 // a source that is here: the cells of a sheet, a .docx drawn with its look.
 import { awayFile, openSource } from "./card.mjs";
 import { docx } from "./docx.mjs";
 
 export default ({ t, open, shot, find }) => ({
-  // a source without a file is quiet: a dash, «Файла здесь нет», «Не сверено», the quote stays
+  // a source without a file is quiet: one line and the quote
   async "lit05-source-not-here"(page) {
     const ref = await find("Ниже −40 °C показания Т-1");
     await awayFile(page, ref);
     await open(page, `/ui/atom/${ref}`, 2500);
     const source = await openSource(page);
-    await source.getByText(t("source.state.not_here")).first().waitFor();
+    await source.getByText(t("docs.card.no_file")).first().waitFor();
     await shot(page, "lit05-source-not-here", {
       red: await page.locator('.beside .status[data-tone="bad"]').count(),
     });

@@ -19,16 +19,15 @@ import { useDocumentNames } from "./documentNames";
 import { EditionLinks } from "./EditionLinks";
 import { MarkdownView } from "./FileViews";
 import { fileKind, useSheetNames } from "./kind";
+import { MissingFile } from "./MissingFile";
 import { SheetPreview } from "./SheetPreview";
 import { TextFragment } from "./TextFragment";
-import { Witness } from "./Witness";
 import "../record/i18n/load";
 import "./source.css";
 
 const DocxView = lazy(() => import("./DocxView"));
 const PdfPage = lazy(() => import("./PdfPage"));
 const KeepCopy = lazy(() => import("./KeepCopy"));
-const FindFiles = lazy(async () => ({ default: (await import("../documents/FindFiles")).FindFiles }));
 
 type Source = components["schemas"]["SourceView"];
 /** Opens the document itself; behind: in a tab behind this one. */
@@ -41,12 +40,12 @@ const VERDICT: Record<Verdict, [IconName, "ok" | "wait" | "bad" | "quiet"]> = {
   moved: ["check", "ok"],
   fuzzy: ["warn", "wait"],
   by_locator: ["warn", "wait"],
-  unresolved: ["cross", "bad"],
-  not_found: ["cross", "bad"],
+  unresolved: ["fault", "bad"],
+  not_found: ["fault", "bad"],
   no_file: ["dash", "quiet"],
   no_text: ["dash", "quiet"],
   external: ["dash", "quiet"],
-  error: ["cross", "bad"],
+  error: ["fault", "bad"],
   none: ["dash", "quiet"],
 };
 
@@ -83,7 +82,7 @@ export function placeText(selectors: unknown[] | undefined, t: TFunction) {
 
 // без файла и без текста — не ошибка, а состояние: тихая черта и слово о файле
 const STATE: Partial<Record<Verdict, string>> = {
-  no_file: "source.state.not_here",
+  no_file: "docs.card.no_file",
   no_text: "source.state.only_in_file",
   not_found: "page.quote_none",
 };
@@ -126,6 +125,7 @@ function Viewer({
   const quotes = useMemo(() => (s.quote ? [s.quote] : []), [s.quote]);
   const [asText, setAsText] = useState(false);
   if (!here) {
+    if (s.verdict === "no_file" && !s.quote) return null;
     return s.quote ? (
       <blockquote className="quote">{s.quote}</blockquote>
     ) : (
@@ -319,31 +319,6 @@ function useFile(s: Source | undefined, own: boolean, waits: boolean) {
   };
 }
 
-/** «Файл не найден» with «Указать» and «Найти» (6.5), and «Искали не везде.» when a limit stopped the search. The
- * buttons stay once shown: the file they bind is in its place at once, and their answer («Найдено 1 из 3») must still
- * be read. */
-function LostFile(props: { id: string; version: number; gone: boolean; partly: boolean }) {
-  const { id, version, gone, partly } = props;
-  const { t } = useTranslation();
-  const [finding, setFinding] = useState(false);
-  if (gone && !finding) setFinding(true);
-  if (!finding) return null;
-  return (
-    <>
-      {gone && (
-        <span className="status" data-tone="wait">
-          <Icon name="clock" />
-          {t("source.check.file_not_found")}
-        </span>
-      )}
-      {partly && <span className="muted">{t("error.partly")}</span>}
-      <Suspense fallback={null}>
-        <FindFiles id={id} version={version} />
-      </Suspense>
-    </>
-  );
-}
-
 /** Where the web page of a source is, when it has a proper address. */
 function webLink(s: Source): URL | undefined {
   if (s.object_kind !== "web" || !s.object_name) return undefined;
@@ -365,30 +340,35 @@ export function useSource(s: Source | undefined) {
 }
 type Now = ReturnType<typeof useSource>;
 
-/** What is to be said about the file of a source: it is lost, changed, was checked elsewhere; its work. */
+/** What is known about the file here and now. */
 export function SourceState({ s, now, quiet }: { s: Source; now: Now; quiet?: boolean }) {
   const { t } = useTranslation();
   const { own, last, here, gone, partly, changed } = now;
+  const missing = gone || (!here && s.verdict === "no_file");
   return (
     <>
-      {last && <LostFile key={s.object} id={s.object} version={last.n} gone={gone} partly={partly} />}
+      <MissingFile
+        key={s.object}
+        id={s.object}
+        version={last?.n ?? s.object_version}
+        gone={missing}
+        may={own && !!s.object && s.object_kind !== "web" && s.object_kind !== "message"}
+        partly={partly}
+      />
       {changed && (
         <span className="status" data-tone="wait">
           <Icon name="refresh" />
           {t("source.check.file_changed")}
         </span>
       )}
-      {/* «Файла здесь нет» was true at the check; the page below shows the file came since */}
-      {!quiet && !(here && s.verdict === "no_file") && <VerdictText verdict={s.verdict} />}
-      {own && s.verdict === "no_text" && (
+      {!missing && !quiet && s.verdict !== "no_file" && <VerdictText verdict={s.verdict} />}
+      {!missing && own && s.verdict === "no_text" && (
         <Suspense fallback={null}>
           <KeepCopy key={`${s.object}-${s.object_version}`} id={s.object} version={s.object_version} />
         </Suspense>
       )}
-      {s.witness ? (
-        <Witness seen={s.witness} />
-      ) : (
-        s.verdict === "no_file" && <span className="muted">{t("source.check.unchecked")}</span>
+      {here && !gone && !s.witness && s.verdict === "no_file" && (
+        <span className="muted">{t("source.check.unchecked")}</span>
       )}
       <CardLine s={s} paged={here && !now.away && fileKind(s) === "pdf"} />
     </>
@@ -422,7 +402,7 @@ export function SourceSight({
     <>
       <div className="srcpanel__view">
         {/* a lost or changed file has no page to show: the quote in its place, the stored text after it */}
-        {away && quote}
+        {away && here && quote}
         {(!here && quote) || (
           <Viewer
             key={name ?? s.object}

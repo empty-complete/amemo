@@ -7,7 +7,13 @@
   overflow: auto;
   padding: var(--s-md);
   border-left: 1px solid var(--separator);
-  background: var(--surface-secondary);
+  background: var(--background);
+}
+.file-missing {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  color: var(--muted);
 }
 .srcpanel > .muted {
   align-self: start;
@@ -19,10 +25,17 @@
 }
 .srcpanel__file {
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr);
   gap: var(--s-sm);
   align-items: center;
   width: 100%;
+}
+.srcpanel__file .ft {
+  width: auto;
+  height: auto;
+  background: transparent;
+  font: inherit;
+  color: var(--muted);
 }
 .srcpanel__name {
   display: grid;
@@ -48,9 +61,13 @@
   font-weight: 600;
 }
 .srcpanel__view {
+  min-width: 0;
   min-height: 0;
   overflow: auto;
-  border-radius: var(--radius);
+}
+:is(.srcpanel, .srcpage) :is(.textfrag, .prose.mdfile, blockquote.quote) {
+  padding: 0;
+  background: transparent;
 }
 /* the button above the page takes its own row: only the page scrolls, not the view around it */
 .srcpanel__view:has(> .srcpanel__as-text + .pdf) {

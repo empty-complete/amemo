@@ -338,9 +338,6 @@
     "from": "From: {{name}}",
     "copies": "The file will be gone for everyone. Downloaded copies stay.",
     "taken": "The file was removed from the cloud",
-    "by_author": "Checked by the author",
-    "by_member": "Checked by a member",
-    "who": "{{name}}, {{date}}",
     "do": {
       "take_back": "Remove from the cloud",
       "remove": "Delete here",

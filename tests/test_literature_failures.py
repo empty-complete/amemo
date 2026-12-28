@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-STILL_WRITTEN = {"lit-30", "gap"}      # lit-30: «Сверено у автора»
+STILL_WRITTEN = {"lit-30", "gap"}      # lit-30: the author's witness
 
 TABLE: list[tuple[str, list[str]]] = [
     ("файл не читается при добавлении", [

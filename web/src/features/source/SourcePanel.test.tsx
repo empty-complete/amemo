@@ -39,14 +39,21 @@ const fileView = (...states: string[]) => ({
   logical_paths: [],
 });
 
-test("no file here is quiet: a dash, «Файла здесь нет», «Не сверено», and the quote stays", async () => {
+test("an absent file has one action and keeps its quote, even with a witness", async () => {
   server.use(http.get("/api/v1/objects/:id", () => HttpResponse.json(fileView("not_found"))));
   await renderWithApp(
-    <SourcePanel sources={[source({ verdict: "no_file" })]} active={0} onActive={() => {}} />,
+    <SourcePanel
+      sources={[
+        source({ verdict: "no_file", witness: { by: "author", name: "Анна", at: "2026-12-21T10:00:00Z" } }),
+      ]}
+      active={0}
+      onActive={() => {}}
+    />,
   );
-  const state = await screen.findByText("Файла здесь нет");
-  expect(state.closest(".status")).toHaveAttribute("data-tone", "quiet");
-  expect(screen.getByText("Не сверено")).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Выбрать" })).toBeVisible();
+  expect(screen.getAllByText("Файла нет")).toHaveLength(1);
+  expect(screen.queryByText("Не сверено")).toBeNull();
+  expect(screen.queryByText(/Анна/)).toBeNull();
   // the quote stands once, and nothing offers to open or download a file that is not here
   expect(screen.getAllByText("В-2 завышает влажность при обмерзании")).toHaveLength(1);
   expect(screen.getByRole("link", { name: "Страница источника" })).toBeInTheDocument();
@@ -64,7 +71,7 @@ test("a file that came after the check is opened and downloaded, whatever that c
   expect(screen.getByRole("button", { name: "Текст страницы" })).toBeInTheDocument();
   expect(screen.queryByText(/стр\. файла 2/)).toBeNull();
   // the page below shows the file; the quote waits for its check
-  expect(screen.queryByText("Файла здесь нет")).toBeNull();
+  expect(screen.queryByText("Файла нет")).toBeNull();
   expect(screen.getByText("Не сверено")).toBeInTheDocument();
   expect(screen.getAllByText("В-2 завышает влажность при обмерзании")).toHaveLength(1);
 });
@@ -150,7 +157,7 @@ test("П6.32: without the file the panel reads the card and shows its DOI as a l
   expect(open).not.toHaveBeenCalled();
 });
 
-test("6.5: a lost file reads «Файл не найден» with «Указать» and «Найти»; quote and answer stay", async () => {
+test("6.5: a lost file reads «Файла нет» with «Указать» and «Найти»; quote and answer stay", async () => {
   const { default: userEvent } = await import("@testing-library/user-event");
   let state = "not_found";
   server.use(
@@ -162,8 +169,8 @@ test("6.5: a lost file reads «Файл не найден» with «Указат�
     }),
   );
   await renderWithApp(<SourcePanel sources={[source({})]} active={0} onActive={() => {}} />);
-  const lost = await screen.findByText("Файл не найден");
-  expect(lost.closest(".status")).toHaveAttribute("data-tone", "wait");
+  expect(await screen.findByText("Файла нет")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Выбрать" }));
   expect(screen.queryByText("Искали не везде.")).toBeNull();
   expect(await screen.findByRole("button", { name: "Указать" })).toBeInTheDocument();
   expect(screen.getAllByText("В-2 завышает влажность при обмерзании")).toHaveLength(1);
@@ -172,7 +179,7 @@ test("6.5: a lost file reads «Файл не найден» with «Указат�
   await userEvent.type(screen.getByLabelText("Путь"), "/home/me/far");
   await userEvent.click(screen.getAllByRole("button", { name: "Найти" }).at(-1) as HTMLElement);
   expect(await screen.findByText("Найдено 1 из 3")).toBeInTheDocument();
-  await waitFor(() => expect(screen.queryByText("Файл не найден")).toBeNull());
+  await waitFor(() => expect(screen.queryByText("Файла нет")).toBeNull());
   expect(screen.getByText("Найдено 1 из 3")).toBeInTheDocument();
 });
 
@@ -189,18 +196,18 @@ test("6.5: a quote of a lost file shows its page in another file of the same wor
   expect(there.queryByText("стр. файла 4")).toBeNull();
   expect(await there.findByText("Страница PDF")).toBeInTheDocument();
   // the file of the source is still lost, and the verdict is still about it
-  expect(screen.getByText("Файл не найден")).toBeInTheDocument();
+  expect(screen.getByText("Файла нет")).toBeInTheDocument();
   expect(screen.getAllByText("Страница PDF")).toHaveLength(1);
 });
 
-test("6.5: a search that a limit stopped says «Искали не везде.» under «Файл не найден»", async () => {
+test("6.5: a search that a limit stopped says «Искали не везде.» under «Файла нет»", async () => {
   const cut = { status: 404, headers: { "X-Amemo-Cut": "1" } };
   server.use(
     http.get("/api/v1/objects/:id", () => HttpResponse.json(fileView("not_found"))),
     http.head("/api/v1/objects/:id/versions/:n/content", () => new HttpResponse(null, cut)),
   );
   await renderWithApp(<SourcePanel sources={[source({})]} active={0} onActive={() => {}} />);
-  expect(await screen.findByText("Файл не найден")).toBeInTheDocument();
+  expect(await screen.findByText("Файла нет")).toBeInTheDocument();
   expect(screen.getByText("Искали не везде.")).toBeInTheDocument();
 });
 
@@ -217,7 +224,7 @@ test("6.5: a moved file the service finds by itself is not called lost", async (
   );
   await renderWithApp(<SourcePanel sources={[source({})]} active={0} onActive={() => {}} />);
   await waitFor(() => expect(looked).toBe(1));
-  expect(screen.queryByText("Файл не найден")).toBeNull();
+  expect(screen.queryByText("Файла нет")).toBeNull();
   expect(screen.queryByRole("button", { name: "Указать" })).toBeNull();
 });
 
@@ -247,7 +254,7 @@ test("6.6: a file changed at its place reads «Файл изменился», it
   // while the service looks, neither the page nor a word about the file
   await waitFor(() => expect(looks).toEqual(["1"]));
   expect(screen.queryByText("Страница PDF")).toBeNull();
-  expect(screen.queryByText("Файл не найден")).toBeNull();
+  expect(screen.queryByText("Файла нет")).toBeNull();
   go();
   const line = await screen.findByText("Файл изменился");
   expect(line.closest(".status")).toHaveAttribute("data-tone", "wait");
