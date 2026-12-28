@@ -258,12 +258,31 @@ export function editorReady(view: EditorView, firstParagraph?: (line: number) =>
   const line = frame?.line;
   const row = line && frame?.rows.get(line);
   let again = 0;
-  let left = 4;
+  let left = 5;
+  let done = false;
+  const waiting = () => !done && view.dom.isConnected && turn.editor === view && turn.frame === frame;
+  const finish = (align: boolean) => {
+    done = true;
+    cancelAnimationFrame(again);
+    if (align) show(note, turn, view.contentDOM);
+    else release(note, turn);
+    // A field named by the service takes precedence over the keyboard shortcut.
+    queueMicrotask(() => {
+      if (turn.editor !== view || turn.frame) return;
+      if (turn.focus) turn.focus();
+      else if (turn.keyboard) view.focus();
+      turn.focus = undefined;
+      turn.keyboard = false;
+    });
+  };
   const measure = () => {
-    if (!view.dom.isConnected || turn.editor !== view || turn.frame !== frame) return;
+    if (!waiting()) return;
+    if (!left) return finish(false);
+    left--;
     view.requestMeasure({
+      key: measure,
       read: () => {
-        if (!line || !row || line > view.state.doc.lines) return;
+        if (!waiting() || !line || !row || line > view.state.doc.lines) return;
         const el = rowAt(view.contentDOM, line);
         const pos = view.state.doc.line(line).from;
         // A selected line can be in the DOM on its own, still outside the measured viewport.
@@ -272,33 +291,22 @@ export function editorReady(view: EditorView, firstParagraph?: (line: number) =>
         return { by: y - row.y, here, drawn: !!el };
       },
       write: (at) => {
-        if (!view.dom.isConnected || turn.editor !== view || turn.frame !== frame) return;
-        if (at && left > 0 && (!at.here || Math.abs(at.by) > 1)) {
-          left--;
+        if (!waiting()) return;
+        if (at && left && (!at.here || Math.abs(at.by) > 1)) {
           const box = scrollBox(note);
           const old = box.scrollTop;
           box.scrollTop += at.by;
-          if (!at.here || box.scrollTop !== old) {
-            // Let the scroll reach CodeMirror before asking for the actual line.
-            again = requestAnimationFrame(measure);
-            return;
-          }
+          if (!at.here || box.scrollTop !== old) return;
         }
-        if (at && !at.drawn) release(note, turn);
-        else show(note, turn, view.contentDOM);
-        // A field named by the service takes precedence over the keyboard shortcut.
-        queueMicrotask(() => {
-          if (turn.editor !== view || turn.frame) return;
-          if (turn.focus) turn.focus();
-          else if (turn.keyboard) view.focus();
-          turn.focus = undefined;
-          turn.keyboard = false;
-        });
+        finish(!at || at.drawn);
       },
     });
+    // The viewport can change throughout a measure loop, in which case CodeMirror skips the callback.
+    again = requestAnimationFrame(measure);
   };
   measure();
   return () => {
+    done = true;
     cancelAnimationFrame(again);
     if (turn.editor !== view) return;
     if (note.isConnected && !turn.frame) remember(note, turn);
