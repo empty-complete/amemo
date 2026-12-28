@@ -356,9 +356,9 @@ function Opened({
         title={titleOf(text ?? view, lang)}
         home={view.crystal?.id}
         crystal={joining.crystal}
-        onDone={(made) => {
+        onDone={(made, settle) => {
           setJoining(null);
-          if (made) deeds.joined(joining, made);
+          if (made) deeds.joined(joining, made, settle);
         }}
         onCancel={() => {
           setJoining(null);

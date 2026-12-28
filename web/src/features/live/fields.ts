@@ -24,7 +24,7 @@ export interface LeftOut {
   mine?: boolean;
 }
 
-/** «Своя версия» from the text on the screen: the whole body of the record, and the revision it goes on from. */
+/** «Сохранить у себя» from the text on the screen: the whole body of the record, and the revision it goes on from. */
 export interface OwnText {
   payload: Record<string, unknown>;
   base: string | null;

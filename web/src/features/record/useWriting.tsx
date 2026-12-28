@@ -2,28 +2,36 @@
 // is typed and not stored yet, a shared text, a save of another meanwhile, and the end of the session. A text begun over
 // an older revision goes on over that one; it is joined with what was written since at its end, or by «Объединить…».
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
+import { refreshTeam } from "../../api/queries/team";
 import type { components } from "../../api/schema";
 import { usePagePlace } from "../../app/tabs/memory";
 import { type LangLike, langOf, slotOf } from "../../ui/lang";
 import { oneText } from "../../ui/textOf";
+import { useOnline } from "../../ui/useOnline";
+import type { Ended } from "../live/collab";
 import type { OwnTextNow } from "../live/fields";
-import { LiveElsewhere, LiveStrip } from "../live/LiveStrip";
-import { useEditingMark } from "../live/stream";
+import { useEditedBy } from "../live/said";
+import { useEditingMark, useLive } from "../live/stream";
 import { SHOWN, useTogether } from "../live/Together";
+import type { Settle } from "../versions/kept";
 import type { JoinAim } from "../versions/useJoin";
 import { readRecord } from "../write/afterOwnSaves";
 import {
   authorOf,
   draftKey,
   draftMark,
+  draftText,
   dropDraft,
   editKeyOf,
   holdSignIn,
+  inWindow,
   loadDraft,
   saveDraft,
+  saveTextFile,
 } from "../write/drafts";
 import { endText, type From, landText, type Page, showPage } from "../write/land";
 import {
@@ -35,26 +43,36 @@ import {
   upgraded,
 } from "../write/proposal";
 import { hasPrivate } from "../write/quickDrafts";
-import { type Ending, RecordEditor, type RecordEditorProps } from "../write/RecordEditor";
+import { type Ending, type NotWritten, RecordEditor, type RecordEditorProps } from "../write/RecordEditor";
 import type { Parts } from "../write/RecordForm";
 import { rest, rested, rouse, wake } from "../write/rest";
-import { asideOf, asRead, setAside, takeUp, touch, typedOver } from "../write/session";
-import { failed, hush, landing, landSaves, packetOf, takeBack } from "../write/submitQueue";
+import { asideOf, asRead, type Lost, setAside, takeUp, touch, typedOver } from "../write/session";
+import { failed, hush, landing, landSaves, packetOf, say, takeBack } from "../write/submitQueue";
 import { within } from "../write/within";
 import { takeOwn } from "./arrival";
+import { copyText } from "./copyText";
+import { recordPath } from "./ref";
 import type { Rights } from "./rights";
+import { useTextSaid } from "./SessionLine";
+import type { Said } from "./StateLine";
 import type { Writing } from "./Ties";
+import { taken, wholeOf } from "./takeHome";
 import { useTurn } from "./turn";
 import { dropSaid, sourceView, useOverlay, useTyped } from "./typed";
 import { useKept } from "./useKept";
 import { useOwnVersion } from "./useOwnVersion";
+import { STANDS, type Stood, useWritingSaid } from "./useWritingSaid";
 
 type View = components["schemas"]["RecordView"];
 type Payload = Record<string, unknown>;
 type Worded = { body?: LangLike | null };
 /** «Объединить…» of the typed text. base: the revision it was begun over; text and mark: what is joined, and that it is
  * still the one typed. */
-type Joined = { base: string; payload: Payload; text: Draft; mark: string };
+type Joined = { base: { id: string; n: number }; payload: Payload; text: Draft; mark: string };
+
+/** The reasons of an ended shared text that say one may not write there any more. */
+const lostOf = (why: Ended | null): Lost | null =>
+  why === "closed" || why === "read_only" || why === "record_closed" ? why : null;
 
 /** How long the pencil waits for the answer to one's own save and for the record read after it. */
 export const OPEN_MS = 20_000;
@@ -65,11 +83,15 @@ export function useWriting(
   lang: string,
   /** Two versions are joined in the place of the page (versions/Desk.tsx). */
   away: boolean,
+  /** The service has the record no more for this person: what stands here was read before. */
+  gone: Lost | null = null,
 ) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const uuid = saved.ref.replace(/^(atm|ent):/, "");
   const session = useQuery(q.session());
+  const navigate = useNavigate();
+  const online = useOnline();
   const { team, person, shut, writer, serverPage } = rights;
   // «Своя версия» leads here with the editor open, «Объединить…» of the versions with the joining
   const [arrival] = useState(() => takeOwn(saved.ref));
@@ -96,7 +118,10 @@ export function useWriting(
   // as if nothing was saved. The open editor holds its text itself, and is counted from the stored one. One over an
   // older revision waits until that is here
   const writing = editing && !!templates.data && (!!from || !olderThan(saved.revision));
-  const waiting = useTyped(saved, writing);
+  // the shared text is over for this person, and goes on as an ordinary one: why
+  const [alone, setAlone] = useState<Ended | null>(null);
+  const [notWritten, setNotWritten] = useState<NotWritten | null>(null);
+  const waiting = useTyped(saved, writing, { told: gone ?? lostOf(alone), over: from?.n });
   const editKey = waiting.key ?? draftKey("edit", saved.ref);
   const turn = useTurn(`${place}/${editKey}`, editKey, writing, changeEditing, person, !!joining || away);
   const { setEditing } = turn;
@@ -110,16 +135,15 @@ export function useWriting(
       ...(view.about ?? []).map((a) => [a.ref, a.label]),
     ]);
   const waitLabels = async () => knownLabels(await qc.ensureQueryData(q.links(view.ref)));
-  const own = useOwnVersion(view, editing, () => {
+  /** The text «Сохранить у себя» made an own record of. */
+  const whole = useRef<Draft | null>(null);
+  const own = useOwnVersion(view, () => {
     // everything typed here is in the own record: neither copy of it is offered again, nor sent by leaving
     ending.current?.("taken");
     together.dropCopy();
-    const left = loadDraft(editKey);
-    // but not an «Исходник» that cannot be read: it is kept in «Черновики»
-    if (left && !asRead(left)) setAside(editKey, draftMark(editKey), "other");
-    else dropDraft(editKey);
+    closeEditor();
+    return taken(editKey, whole.current);
   });
-  const mayOwn = person && rights.canOwn && !serverPage;
   // the version of a connected cloud crystal: who edits it now is asked only there
   const other = view.versions?.other;
   const elsewhere = other && !other.mine && other.connection !== "disconnected" ? other : null;
@@ -147,14 +171,19 @@ export function useWriting(
     base: start && { id: start.id, n: start.n },
   });
   const slotIn = (payload: View["payload"]) => slotOf(oneText(payload as Worded).body, lang) ?? langOf(lang);
-  const fromOf = (v: View): Start => {
-    const left = typedDraft(v);
+  const revisionOf = (v: View): From => ({
+    id: v.revision_id ?? "",
+    n: v.revision,
+    payload: v.payload as Payload,
+  });
+  const fromOf = ({ id, n, payload }: From): Start => {
+    const left = typedDraft({ revision: n, payload });
     const its = left?.session?.room && left.session.state !== "shared";
     return {
-      id: v.revision_id ?? "",
-      n: v.revision,
-      payload: v.payload as Record<string, unknown>,
-      slot: left?.slots?.body ?? slotIn(v.payload),
+      id,
+      n,
+      payload,
+      slot: left?.slots?.body ?? slotIn(payload as View["payload"]),
       ...(its ? { text: left.body } : {}),
     };
   };
@@ -168,12 +197,21 @@ export function useWriting(
     starts.current += 1;
     const mine = starts.current;
     const old = olderThan(saved.revision);
-    if (!old) return setFrom(fromOf(saved));
+    if (!old) return setFrom(fromOf(revisionOf(saved)));
+    // a text that goes on without its room: its editor knows that revision
+    if (from?.n === old) return setFrom({ ...fromOf(from), old: true });
     setFrom(null);
     readAt(old).then(
-      (was) => starts.current === mine && setFrom({ ...fromOf(was), old: true }),
+      (was) => starts.current === mine && setFrom({ ...fromOf(revisionOf(was)), old: true }),
       () => {
         if (starts.current !== mine) return;
+        const typed = loadDraft(editKey);
+        if (typed && old > saved.revision) {
+          // the record is not read anew yet: over the revision before, what another has written since says the same on
+          // both sides of the joining
+          saveDraft(editKey, { ...typed, revision: saved.revision });
+          return setFrom(fromOf(revisionOf(saved)));
+        }
         failed(t("region.offline"));
         setEditing(false);
       },
@@ -184,6 +222,9 @@ export function useWriting(
     setFaults(draft?.session?.issues ?? null);
     if (!editing) {
       setFrom(null);
+      setNotWritten(null);
+      // the crystal may not say yet that one may write there no more
+      setAlone(lostOf);
       came.current = null;
       return;
     }
@@ -276,6 +317,7 @@ export function useWriting(
   }, [opening, saved.revision, setEditing]);
   /** A text left in the room of a shared one goes back into it. Over a record of a later revision it goes on alone. */
   const write = () => {
+    setAlone(null);
     const { unsaved, goOn, drop: forget } = together;
     const left = unsaved && loadDraft(editKey);
     const moved = left?.session?.room && left.revision !== saved.revision;
@@ -302,7 +344,7 @@ export function useWriting(
     slot: bodySlot,
     began: from?.text,
     open: editing && !!from?.id,
-    enabled: editing && person && !!from?.id,
+    enabled: editing && person && !waiting.lost && !!from?.id,
     // a text over an older revision is joined with what was written since first (together-send-1)
     fresh: !from?.old && (loadDraft(editKey)?.revision ?? startAt) === startAt,
     draft: () => {
@@ -359,12 +401,16 @@ export function useWriting(
   useEffect(() => holdSignIn(() => waitsHere.current), []);
   const ownText: OwnTextNow = async () => {
     const typed = loadDraft(editKey);
-    if (!typed) return null;
     // what it was typed over: the fields its form does not show are those of then
-    const at = typed.revision ?? saved.revision;
-    const was = at === saved.revision ? saved : await readAt(at);
-    const base = was.payload as Record<string, unknown>;
-    return { payload: typedOver(asRead(typed) ?? typed, base, formOf), base: was.revision_id ?? null };
+    const at = typed?.revision ?? from?.n ?? saved.revision;
+    const known = [revisionOf(saved), from].find((x) => x?.n === at);
+    const read = known ?? (await readAt(at).then(revisionOf, (e) => (gone ? null : Promise.reject(e))));
+    // the service has no text of a record that is gone: the fields its form does not show are those read last
+    const was = read ?? { ...revisionOf(saved), id: "" };
+    const base = was.payload;
+    whole.current = typed && (await wholeOf(qc, typed, base));
+    const payload = whole.current ? typedOver(whole.current, base, formOf) : base;
+    return { payload, base: was.id || null };
   };
   /** «Объединить…»: what is typed and what was saved since are laid along the revision both began from. */
   const openJoin = async () => {
@@ -388,7 +434,8 @@ export function useWriting(
       const text = upgraded(typed, base as never);
       const sent = toProposal(text, formOf(text.kind), { recordId: saved.ref, base });
       turn.leave();
-      setJoining({ base: was.revision_id, payload: sent.proposal.payload, text, mark });
+      const over = { id: was.revision_id, n: was.revision };
+      setJoining({ base: over, payload: sent.proposal.payload, text, mark });
     } catch {
       if (pressed.current === mine) failed(t("region.offline"));
     } finally {
@@ -397,7 +444,7 @@ export function useWriting(
   };
   /** The joined text goes over exactly the revision it was joined with; false: the record is another again. «Отменить»
    * takes back the joining, not the text. */
-  const saveJoined = async (payload: Payload, current: string) => {
+  const saveJoined = async (payload: Payload, current: string, settle: Settle) => {
     if (!joining) return true;
     const now = await readNow();
     if (now.revision_id !== current) return false;
@@ -407,7 +454,8 @@ export function useWriting(
       failed(t("session.moved"));
       return true;
     }
-    const its = touch(text.session, typist(), "apart");
+    // «Черновики» knows by its base that the choices are those of this very text
+    const its = touch(text.session, typist(joining.base), "apart");
     const former: Draft = { ...text, session: its };
     const kind = String(payload.kind ?? payload.entity_class ?? text.kind);
     saveDraft(editKey, {
@@ -428,12 +476,15 @@ export function useWriting(
       asked: text.asked,
       pasted: text.pasted,
       revision: now.revision,
-      session: touch(its, typist(fromOf(now))),
+      // it goes over the text of now: no other one stands in its place any more
+      session: { ...touch(its, typist(revisionOf(now))), replaced: undefined },
     });
     // what stands in <private>…</private> is not in the joined text: the typed one keeps it, aside
     if (hasPrivate(joining.payload))
       saveDraft(asideOf(editKey, its.id), { ...former, kept: { as: "private", at: Date.now() } });
-    void endText(qc, editKey, "press", { joined: { toast: t("versions.done.merge"), former } });
+    settle(true);
+    const undone = () => settle(false);
+    void endText(qc, editKey, "press", { joined: { toast: t("versions.done.merge"), former, undone } });
     return true;
   };
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the page opens for it
@@ -457,28 +508,90 @@ export function useWriting(
   }, [person, shut, editing, byKey]);
   const left = waiting.draft?.session;
   /** Somebody stayed in the room of the shared text and is there still: it goes on with them, and needs no word. */
-  const goesOn = left?.state === "held" && !!left.room?.others && together.others;
-  const join = together.join ?? (together.unsaved ? together.goOn : null);
+  const goesOn = left?.state === "held" && !!left.room?.others && together.others && !waiting.lost;
 
-  /** What stands under the grey line while something goes on: who writes now. */
-  const strips = (
-    <>
-      <LiveStrip
-        crystal={liveCrystal}
-        record={view.ref}
-        editing={editing}
-        onTogether={(SHOWN && tpl?.body !== "none" && join) || undefined}
-        onOwn={mayOwn ? () => own.ask("own") : undefined}
-      />
-      {elsewhere && !team.remote && (
-        <LiveElsewhere
-          crystal={elsewhere.crystal.id}
-          crystalName={elsewhere.crystal.name}
-          record={elsewhere.ref}
-        />
-      )}
-    </>
-  );
+  // the text goes on without its room, in the ordinary editor and to its last letter (RecordEditor)
+  const titleAt = useRef<number | null>(null);
+  const goAlone = (why: Ended, caret: "text" | number | null) => {
+    ending.current?.("taken");
+    // a browser that is full holds the text in this window alone: then its copy stays
+    if (inWindow(editKey)) together.leave();
+    else together.dropCopy();
+    came.current = null;
+    turn.leave();
+    if (caret === "text") turn.keyboard();
+    else titleAt.current = caret;
+    // the crystal says it a little later than the room did
+    if (lostOf(why)) refreshTeam(qc);
+    setAlone(why);
+    startOver();
+    setEditorGen((g) => g + 1);
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: when the editor of the text is another one
+  useLayoutEffect(() => {
+    const at = titleAt.current;
+    const title = turn.ref.current?.querySelector<HTMLTextAreaElement>(".title--edit");
+    if (at === null || !title) return;
+    titleAt.current = null;
+    title.focus({ preventScroll: true });
+    title.setSelectionRange(at, at);
+  }, [editorGen, writing]);
+  // the right to write is back (another sign-in, the role given again): what the room said of it is over
+  const hellos = useLive(liveCrystal)?.hellos ?? 0;
+  const may = person && !shut;
+  const right = useRef({ hellos, may });
+  useEffect(() => {
+    const was = right.current;
+    right.current = { hellos, may };
+    const back = may && !was.may;
+    if (!back && hellos === was.hellos) return;
+    setAlone((why) => (why === "closed" || (back && why === "read_only") ? "not_together" : why));
+  }, [hellos, may]);
+
+  // what the grey line says (FINAL 21): in reading the state of the typed text with its press, in writing also those
+  // who write there too. The words that stood when the editor opened stand on in it
+  const { waits } = waiting;
+  const said = useTextSaid(waiting, { onOpen: write, onJoin: () => void openJoin(), atTitle: true });
+  const stood = useRef<Stood | null>(null);
+  if (!editing) stood.current = waits && STANDS.includes(waits) ? { waits, why: left?.why } : null;
+  // a kind without a text has nothing to write together
+  const shares = SHOWN && tpl?.body !== "none";
+  const who = useEditedBy(liveCrystal, view.ref, editing);
+  const pairs = elsewhere && !team.remote ? elsewhere : null;
+  const there = useEditedBy(pairs?.crystal.id, pairs?.ref ?? "", false, pairs?.crystal.name);
+  const inWriting = useWritingSaid({
+    typed: waiting,
+    together: shares ? together : { ...together, question: null, ask: null },
+    alone,
+    notWritten,
+    stood: stood.current,
+    moved: !!from?.old && saved.revision > from.n,
+    offline: team.change === "needs_server" || (serverPage && !online),
+    who,
+  });
+  const inReading = goesOn || !said ? null : { ...said, presses: editing ? undefined : said.presses };
+  const join = shares && !editing ? (together.join ?? (together.unsaved ? together.goOn : null)) : null;
+  const press = (word: string, run: (() => void) | null) => (run ? [{ word: t(word), run }] : undefined);
+  /** «Анна правит», in reading: beside who wrote the text. */
+  const live: Said | null = who
+    ? { words: who, presses: press("live.together", join) }
+    : there && pairs
+      ? { words: there, presses: press("live.open", () => void navigate(recordPath(pairs.ref))) }
+      : null;
+
+  // the deeds of a text that may not be written here any more (FINAL 21)
+  const lost = writing || waits === "closed" ? waiting.lost : null;
+  const textNow = () =>
+    draftText(draftMark(editKey) ?? JSON.stringify(fromPayload(saved.payload as never, tpl, saved.target)));
+  const discard = () => {
+    if (editing) {
+      ending.current?.("taken");
+      together.dropCopy();
+      closeEditor();
+    }
+    const back = setAside(editKey, draftMark(editKey), "removed");
+    if (back) say(saved.ref, t("session.removed"), t("session.back"), back);
+  };
 
   /** The text in writing. under: the grey line, which keeps its place under the title. */
   const editor = (
@@ -522,23 +635,12 @@ export function useWriting(
         stays,
         rests,
       }}
-      together={SHOWN && liveCrystal ? together : undefined}
-      // the access may be over: the own service still writes into the personal crystal
-      own={
-        writer && !serverPage
-          ? {
-              make: (text) => own.ask({ text }),
-              busy: own.busy,
-              note:
-                own.textQuestion ??
-                (own.refusal && (
-                  <span className="fielderr" role="alert">
-                    {own.refusal}
-                  </span>
-                )),
-            }
-          : undefined
-      }
+      // a crystal whose access is over has no channel any more: a shared text that is open still ends in the editor
+      together={SHOWN && (liveCrystal || together.shared) ? together : undefined}
+      onAlone={goAlone}
+      onNotWritten={setNotWritten}
+      lost={waiting.lost}
+      taking={own.busy}
       waits={saveWaits}
       issues={faults}
       onQueued={closeEditor}
@@ -578,7 +680,7 @@ export function useWriting(
     keepDictation: (words: string) => {
       if (!tpl) return false;
       const text = fromPayload(saved.payload as never, tpl, saved.target);
-      const session = touch(undefined, typist(fromOf(saved)), "held");
+      const session = touch(undefined, typist(revisionOf(saved)), "held");
       const body = [text.body, words].filter(Boolean).join(" ");
       const copy = { ...text, body, session, revision: saved.revision };
       if (writing || loadDraft(editKey))
@@ -588,7 +690,7 @@ export function useWriting(
     },
     /** From reading, over the stored record alone. An existing draft always takes the editor's way. */
     saveVoice: (body: string) => {
-      const start = fromOf(saved);
+      const start = revisionOf(saved);
       saveDraft(editKey, {
         ...fromPayload(saved.payload as never, tpl, saved.target),
         body,
@@ -604,13 +706,30 @@ export function useWriting(
     },
     /** Nothing typed waits here: a deed over the stored text may be offered. */
     idle: () => !(editing || opening || joining || landing(uuid) || loadDraft(editKey)),
-    /** The waiting text goes on in its room without this person: no word of it. */
-    goesOn,
     own,
-    /** «Сохранить у себя»: the typed text that may not go into its crystal any more becomes an own record. */
-    takeOwnText: writer && !serverPage ? () => own.ask({ text: ownText }) : undefined,
+    /** The one line under the title (Meta.tsx), and in the bar when that has gone. */
+    said: writing || (editing && alone) ? inWriting : inReading,
+    /** Who edits the record now; only in reading, beside who wrote it. */
+    live: editing ? null : live,
+    /** Why the typed text may not go into its crystal any more: its deeds stand in the place of «Готово». */
+    lost,
+    /** «Сохранить у себя»: the whole typed text becomes a new own record. */
+    takeHome:
+      writer && !serverPage
+        ? () => {
+            const at = document.activeElement;
+            // a half-typed tag becomes a tag
+            if (at instanceof HTMLElement && at.closest(".editor")) at.blur();
+            own.ask({ text: ownText });
+          }
+        : undefined,
+    copy: () => void copyText(textNow().text, t("record.copied")),
+    download: () => {
+      const { name, text } = textNow();
+      saveTextFile(name, text);
+    },
+    discard,
     editor,
-    strips,
     openJoin,
     /** The joining stands in the place of the page (versions/Joining.tsx). */
     joining: joining && {
@@ -623,7 +742,7 @@ export function useWriting(
           other: waiting.since.join(", ") || t("versions.others"),
         },
         into: waiting.name,
-        base: joining.base,
+        base: joining.base.id,
         payload: joining.payload,
         onJoined: saveJoined,
       } satisfies JoinAim,

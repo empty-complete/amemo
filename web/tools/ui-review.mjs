@@ -1017,22 +1017,52 @@ async function typedText(page, ref, shoot = false) {
     );
 }
 
-/** A cloud record in the editor with a shared text open (scenes 113-115): the stream brings Борис's question,
- * «Вместе» answers it, the editor asks to enter, and the next connection of the stream opens the room with his name;
- * left: fields of a revision that could not join; revoked: the next letter is refused with 401. */
-async function sharedRoom(page, { left = [], revoked = false } = {}) {
+/** Who edits a record of a cloud crystal, from the stream of the tab: now.people; now.events come with the next
+ * connection, a second later. A question of this tab goes out; room.join waits for now.refuses, and is refused so. */
+async function fakeEditors(page, ref, now) {
+  const record = ref.replace(/^atm:/, "");
+  await page.route(
+    (url) => url.pathname.endsWith("/api/v1/live"),
+    async (route) => {
+      if (route.request().method() !== "GET") {
+        if (route.request().postDataJSON()?.type !== "room.join") return route.fulfill({ status: 204 });
+        for (let i = 0; !now.refuses && i < 100; i++) await new Promise((r) => setTimeout(r, 100));
+        return json(route, { title: "refused", ...now.refuses }, now.refuses?.status ?? 503).catch(() => {});
+      }
+      const crystals = new URL(route.request().url()).searchParams.getAll("crystal");
+      const events = [["tab", { tab: "t1" }]];
+      const came = now.events?.splice(0) ?? [];
+      for (const crystal of crystals) {
+        const editing = now.people.length ? [{ record, people: now.people }] : [];
+        const you = { uid: "u-me", name: "Я" };
+        events.push(["hello", { crystal, live: true, open: true, features: ["together"], you, editing }]);
+        events.push(...came.map(([e, data]) => [e, { crystal, record, ...data }]));
+      }
+      const body = events.map(([e, d]) => `event: ${e}\ndata: ${JSON.stringify(d)}\n\n`).join("");
+      return route.fulfill({ status: 200, headers: { "Content-Type": "text/event-stream" }, body });
+    },
+  );
+}
+
+const ROOM_TEXT = "Крепление мачты проверить после ветра 18 м/с.\nСверить болты нижнего пояса.";
+/** A cloud record in the editor with a shared text open (scenes 113-115, 197, 199): the stream brings Борис's question,
+ * «Да» answers it, the editor asks to enter, and the next connection of the stream opens the room with his name.
+ * left: fields of a revision that could not join; of: the ref and the payload of an invented record that is served
+ * already, whose own text stands in the room; asked: what is done while the question stands. The answer: the grey line
+ * and the room. room.events come in it later; room.refuses is what the server says to the next letter; room.opening is
+ * what it was opened with. */
+async function sharedRoom(page, { left = [], of = null, asked: meanwhile = null } = {}) {
   const Y = await import("yjs");
-  const ref = await find("Проверить крепление мачты");
-  await fakeTeam(page, { states: [{ state: "in_sync", role: "member" }], teamRefs: [ref] });
+  const ref = of?.ref ?? (await find("Проверить крепление мачты"));
+  await fakeTeam(page, { states: [{ state: "in_sync", role: "member" }], teamRefs: of ? [] : [ref] });
   const record = ref.replace(/^atm:/, "");
   // the room gives the fields of the record, all but the live text: the form shows what stands there
-  const stored = await page.request.get(`${base}/api/v1/records/${encodeURIComponent(ref)}`);
-  const { body: _text, ...fields } = (await stored.json()).payload;
+  const stored = () => page.request.get(`${base}/api/v1/records/${encodeURIComponent(ref)}`);
+  const { body: _text, ...fields } = of?.payload ?? (await (await stored()).json()).payload;
   const doc = new Y.Doc();
-  doc
-    .getText("body")
-    .insert(0, "Крепление мачты проверить после ветра 18 м/с.\nСверить болты нижнего пояса.");
+  doc.getText("body").insert(0, of?.payload.body.ru ?? ROOM_TEXT);
   const update = Buffer.from(Y.encodeStateAsUpdate(doc)).toString("base64");
+  const room = { events: [], refuses: null, opening: null };
   const people = [
     { uid: "u-me", name: "Я", n: 1, color: 0 },
     { uid: "u-boris", name: "Борис Петров", n: 2, color: 3 },
@@ -1040,50 +1070,62 @@ async function sharedRoom(page, { left = [], revoked = false } = {}) {
   let asked = false;
   let entered = false;
   let opened = false;
+  const pause = () => new Promise((r) => setTimeout(r, 100));
+  const send = (route, events) => {
+    const text = events.map(([e, d]) => `event: ${e}\ndata: ${JSON.stringify(d)}\n\n`).join("");
+    const headers = { "Content-Type": "text/event-stream" };
+    return route.fulfill({ status: 200, headers, body: text }).catch(() => {});
+  };
   await page.route(
     (url) => url.pathname.endsWith("/api/v1/live"),
     async (route) => {
       const request = route.request();
       if (request.method() !== "GET") {
         const body = request.postDataJSON() ?? {};
+        if (room.refuses && ["room.change", "room.resume"].includes(body.type))
+          return json(route, { title: "refused", ...room.refuses }, room.refuses.status);
         if (body.type === "answer")
           return route.fulfill({ status: 200, json: { room: "room-1", key: "key-1" } });
         if (body.type === "room.join" || body.type === "room.resume") {
           entered = true;
           return route.fulfill({ status: 200, json: { room: "room-1" } });
         }
-        if (body.type === "room.change" && revoked)
-          return route.fulfill({ status: 401, json: { title: "revoked", status: 401, code: "revoked" } });
         return route.fulfill({ status: 204 });
       }
-      if (opened) return route.abort(); // the room is open: the stream waits, the client tries again later
-      // the question came: this connection waits for the entry, as the one open stream of a real server does
-      for (let i = 0; asked && !entered && i < 50; i++) await new Promise((r) => setTimeout(r, 100));
       const crystals = new URL(request.url()).searchParams.getAll("crystal");
       const events = [["tab", { tab: "t1" }]];
+      if (opened) {
+        // the room is open: the stream waits for what comes in it, the client tries again later
+        for (let i = 0; !room.events.length && i < 300; i++) await pause();
+        if (!room.events.length) return route.abort().catch(() => {});
+        const came = room.events.splice(0);
+        const its = { record, room: "room-1" };
+        for (const crystal of crystals) events.push(...came.map(([e, d]) => [e, { crystal, ...its, ...d }]));
+        return send(route, events);
+      }
+      // the question came: this connection waits for the entry, as the one open stream of a real server does
+      for (let i = 0; asked && !entered && i < 50; i++) await pause();
       for (const crystal of crystals) {
         // no second hello with the room: a new one says that the server took the editor out of it
-        if (entered)
-          events.push([
-            "room.open",
-            {
-              crystal,
-              record,
-              room: "room-1",
-              origin: "origin-1",
-              slot: "ru",
-              update,
-              version: 1,
-              base: 1,
-              base_id: "revision-1",
-              people,
-              you: 1,
-              held: {},
-              left,
-              fields,
-            },
-          ]);
-        else
+        if (entered) {
+          room.opening = {
+            crystal,
+            record,
+            room: "room-1",
+            origin: "origin-1",
+            slot: "ru",
+            update,
+            version: 1,
+            base: 1,
+            base_id: "revision-1",
+            people,
+            you: 1,
+            held: {},
+            left,
+            fields,
+          };
+          events.push(["room.open", room.opening]);
+        } else
           events.push(
             [
               "hello",
@@ -1100,9 +1142,7 @@ async function sharedRoom(page, { left = [], revoked = false } = {}) {
           );
       }
       const opens = entered;
-      const text = events.map(([e, d]) => `event: ${e}\ndata: ${JSON.stringify(d)}\n\n`).join("");
-      const headers = { "Content-Type": "text/event-stream" };
-      await route.fulfill({ status: 200, headers, body: text }).catch(() => {});
+      await send(route, events);
       asked = true;
       opened = opens;
     },
@@ -1120,19 +1160,29 @@ async function sharedRoom(page, { left = [], revoked = false } = {}) {
   await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
   await page.locator("h1").first().waitFor();
   await page.keyboard.press("ControlOrMeta+e");
-  const strip = page.locator(".recsync.together").first();
-  // the question stands over the text, under the head with «Готово»; the line of the room above the text
-  const yes = page.locator(".together__ask").getByRole("button", { name: t("live.together") });
+  const line = page.locator(".rec__meta .sessline");
+  const yes = line.getByRole("button", { name: t("live.yes"), exact: true });
+  await yes.waitFor();
+  await meanwhile?.(line);
   await yes.click();
-  // a stream asked for just before the answer brings the question once more: it is answered too, and only then the
-  // name on the strip is the one of the room and not of the question
+  // a stream asked for just before the answer brings the question once more: it is answered too
   for (let i = 0; i < 50 && !(opened && (await yes.count()) === 0); i++) {
     if (await yes.count()) await yes.click({ timeout: 1000 }).catch(() => {});
     await page.waitForTimeout(300);
   }
-  await strip.getByText("Борис Петров").waitFor({ timeout: 15_000 });
+  await line.getByText(t("live.with", { names: "Борис Петров" })).waitFor({ timeout: 15_000 });
   await page.waitForTimeout(300);
-  return { strip };
+  return { line, room };
+}
+
+/** The next letter in the shared text is refused so: one may write there no more, and the text goes on alone. */
+async function lostRight(page, room, refusal) {
+  room.refuses = refusal;
+  await page.locator(".cm-content").first().press("ControlOrMeta+End");
+  await page.keyboard.type(" и ещё");
+  await page.locator(".sessline").getByText(t("session.closed"), { exact: true }).first().waitFor();
+  await page.locator(".cm-content").first().waitFor();
+  await page.waitForTimeout(300);
 }
 
 async function fakeTeam(
@@ -3930,58 +3980,26 @@ const scenes = {
     await page.waitForTimeout(400);
     await shot(page, "52-versions-own-open");
   },
-  // 112. who edits (net-7): «Анна правит» on a cloud record, from the stream of the tab; the pencil, «Вместе» and
-  // «Своя версия»
-  async "112-live-strip"(page) {
+  // 112. who edits (net-7): «Анна Смирнова правит · Вместе» on a cloud record, from the stream of the tab
+  async "112-live-edits"(page) {
     const ref = await find("Проверить крепление мачты");
     await fakeTeam(page, { states: [{ state: "in_sync", role: "member" }], teamRefs: [ref] });
-    await fakeVersions(page, ref, {
-      crystal: { id: teamId(0), name: NAMES[0] },
-      record: () => ({
-        total: 1,
-        other: null,
-        dot: false,
-        can: { update: false, merge: false, keep: false, send: false, own: true, compare: false },
-      }),
-    });
-    const record = ref.replace(/^atm:/, "");
-    await page.route(
-      (url) => url.pathname.endsWith("/api/v1/live"),
-      (route) => {
-        if (route.request().method() !== "GET") return route.fulfill({ status: 204 });
-        const crystals = new URL(route.request().url()).searchParams.getAll("crystal");
-        const since = new Date(Date.now() - 4 * 60_000).toISOString();
-        const people = [{ uid: "u-anna", name: "Анна Смирнова", since }];
-        const events = [
-          ["tab", { tab: "t1" }],
-          ...crystals.map((crystal) => [
-            "hello",
-            {
-              crystal,
-              live: true,
-              open: true,
-              features: ["together"],
-              you: { uid: "u-me", name: "Я" },
-              editing: [{ record, people }],
-            },
-          ]),
-        ];
-        const body = events.map(([e, d]) => `event: ${e}\ndata: ${JSON.stringify(d)}\n\n`).join("");
-        return route.fulfill({ status: 200, headers: { "Content-Type": "text/event-stream" }, body });
-      },
-    );
+    const since = new Date(Date.now() - 4 * 60_000).toISOString();
+    await fakeEditors(page, ref, { people: [{ uid: "u-anna", name: "Анна Смирнова", since }] });
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
-    const strip = page.locator(".livestrip").first();
-    await strip.waitFor();
+    const line = page.locator(".rec__meta .sessline");
+    await line.getByText(t("live.one", { a: "Анна Смирнова" }), { exact: true }).waitFor();
     await page.waitForTimeout(300);
-    await shot(page, "112-live-strip", { strip: await box(strip) });
+    await shot(page, "112-live-edits", { line: await box(line) });
   },
-  // 113. the shared text (net-16): Борис asks, «Вместе», the room opens with his name in the line above the editor; on
-  // a phone «Готово» stays over the keyboard
+  // 113. the shared text (net-16): Борис asks, «Да», the room opens and the grey line names him; on a phone «Готово»
+  // stays over the keyboard
   async "113-together"(page) {
-    const { strip } = await sharedRoom(page);
+    const { line } = await sharedRoom(page, {
+      asked: async (at) => shot(page, "113-together-ask", { line: await box(at) }),
+    });
     const done = page.locator(".rec__done");
-    await shot(page, "113-together", { strip: await box(strip), done: await box(done) });
+    await shot(page, "113-together", { line: await box(line), done: await box(done) });
     if (!phone) return;
     await page.setViewportSize({ width: 390, height: 430 });
     await page.locator(".cm-content").first().press("ControlOrMeta+End");
@@ -3993,22 +4011,76 @@ const scenes = {
   // 114. «Не вошло: 1» · «Показать»: the value in the room, marked, and under it the one of a revision saved outside
   async "114-left-out"(page) {
     const value = { ru: "Проверить растяжки мачты" };
-    const { strip } = await sharedRoom(page, {
+    const { line } = await sharedRoom(page, {
       left: [{ field: "label", revision: 7, by: "u-vera", name: "Вера", value }],
     });
-    await strip.getByRole("button", { name: t("live.show") }).click();
+    await page
+      .locator(".together-left")
+      .getByRole("button", { name: t("live.show") })
+      .click();
     await page.waitForTimeout(200);
-    await shot(page, "114-left-out", { strip: await box(strip) });
+    await shot(page, "114-left-out", { line: await box(line) });
   },
-  // 115. «Доступ закрыт, текст у вас» · «Сохранить своей версией» · ⋯, no «Записать»: the next letter is refused (the
-  // token revoked), the text stays on the screen
-  async "115-access-ended"(page) {
-    const { strip } = await sharedRoom(page, { revoked: true });
+  // 115. the next letter is refused, the token was revoked: «Здесь больше нельзя писать (!)», «Сохранить у себя» in the
+  // place of «Готово», and one types on. Left so, the text waits on the page; taken home, it is a record of one's own
+  async "115-access-closed"(page) {
+    const { line, room } = await sharedRoom(page);
+    const own = page.locator(".rec__done").filter({ hasText: t("session.own") });
+    await lostRight(page, room, { status: 401, code: "revoked" });
+    await page.keyboard.type(" дальше");
+    await shot(page, "115-access-closed", { line: await box(line), own: await box(own) });
+    await line.locator(".infotip__btn").click();
+    await line.locator(".infotip__text").waitFor();
+    await shot(page, "115-access-closed-why", { why: await line.locator(".infotip__text").textContent() });
     await page.locator(".cm-content").first().click();
-    await page.keyboard.type(" и ещё");
-    await strip.getByText(t("live.closed")).waitFor();
-    await page.waitForTimeout(200);
-    await shot(page, "115-access-ended", { strip: await box(strip) });
+    if (!phone) {
+      await own.hover();
+      await page
+        .getByRole("tooltip")
+        .filter({ hasText: /^Новая запись с этим текстом/ })
+        .waitFor();
+      await shot(page, "115-access-closed-hint");
+      await page.mouse.move(2, 2);
+    }
+    await page.keyboard.press("Escape");
+    await line.getByText(t("session.lost"), { exact: true }).waitFor();
+    await shot(page, "115-access-left", { line: await box(line), own: await box(own) });
+    const copy = await find("Погрешность влажности В-2");
+    await page.route(
+      (url) => url.pathname.endsWith("/versions/own"),
+      (route) =>
+        json(route, {
+          ref: copy,
+          created: true,
+          revision: 1,
+          revision_id: VREV(31),
+          changeset_id: null,
+          answer: null,
+          status: "verified",
+        }),
+    );
+    await own.click();
+    await page.waitForURL((url) => url.pathname.includes(copy.slice(4)));
+    await page
+      .locator(".undo")
+      .getByText(/^Сохранено в «/)
+      .waitFor();
+    await shot(page, "115-access-own");
+  },
+  // 115. the other two reasons under the same words: one may only read there now, and the record is there no more
+  async "115-access-read"(page) {
+    const { line, room } = await sharedRoom(page);
+    await lostRight(page, room, { status: 403, code: "forbidden" });
+    await line.locator(".infotip__btn").click();
+    await line.locator(".infotip__text").waitFor();
+    await shot(page, "115-access-read", { why: await line.locator(".infotip__text").textContent() });
+  },
+  async "115-access-gone"(page) {
+    const { line, room } = await sharedRoom(page);
+    await lostRight(page, room, { status: 410, code: "gone" });
+    await line.locator(".infotip__btn").click();
+    await line.locator(".infotip__text").waitFor();
+    await shot(page, "115-access-gone", { why: await line.locator(".infotip__text").textContent() });
   },
   // 116. a text typed over a stored record: the editor with its one button, the text in its place at once after the
   // pencil, then what is said of a text that waits: on its page, over the versions, in «Черновики» and in the lines
@@ -4017,9 +4089,26 @@ const scenes = {
     const ref = await find("Проверить крепление мачты");
     const at = (view) => `/ui/atom/${encodeURIComponent(ref)}?view=${view}`;
     const lay = await typedText(page, ref, true);
-    const line = page.locator(".sessline");
+    const line = page.locator(".rec__meta .sessline");
+    // sent, and the answer is late
+    let answer = () => {};
+    const late = new Promise((come) => {
+      answer = come;
+    });
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/submit"),
+      (route) => late.then(() => route.abort()).catch(() => {}),
+    );
+    await lay({ state: "ended", silent: { times: 1, at: Date.now() } });
+    await open(page, at("human"), 600);
+    // the page may have sent it by itself already
+    const again = line.getByRole("button", { name: t("session.again"), exact: true });
+    await again.click({ timeout: 3000 }).catch(() => {});
+    await line.getByText(t("session.saving"), { exact: true }).waitFor();
+    await shot(page, "116-typed-saving", { line: await box(line) });
+    answer();
     for (const [name, view, now, word] of [
-      ["old", "human", null, "save"],
+      ["old", "human", null, "again"],
       ["refused", "human", { state: "refused", why: t("session.why.source") }, "fix"],
       ["changed", "human", { state: "apart" }, "compare"],
       ["failed", "human", { state: "ended" }, "again"],
@@ -4046,7 +4135,7 @@ const scenes = {
         .first()
         .getByRole("button", { name: t("record.more"), exact: true })
         .click();
-    await page.getByRole("menuitem", { name: t("session.copy") }).waitFor();
+    await page.getByRole("menuitem", { name: t("session.copy_text"), exact: true }).waitFor();
     await shot(page, "116-typed-drafts-menu");
     // a window was closed over the text, and the service did not take it: the red line leads to its record
     const issues = [{ code: "source_unresolved", severity: "violation", message: "", ref: "@a", path: "" }];
@@ -4066,27 +4155,33 @@ const scenes = {
     await shot(page, "116-typed-found");
   },
   // 116. Борис saved the record while the text waited: «Объединить…» in the line lays the two along their common text;
-  // Esc leaves the joining with the choice kept
+  // Esc leaves the joining with the choice kept, and it is the row «Не закончено» of «Черновики» until one goes on.
+  // Where the person has written the record themselves since, the line says that
   async "116-typed-join"(page) {
     const ref = await find("Проверить крепление мачты");
     const lay = await typedText(page, ref);
     await fakeVersions(page, ref, { graph: "one" });
+    const person = { uid: "0193b7c2-0000-7000-8000-0000000b0015", name: "Борис Петров" };
+    let credit = { writer: "person:owner" };
     await page.route(
       (u) => decodeURIComponent(u.pathname).endsWith(`/records/${ref}`) && !u.searchParams.has("revision"),
       async (route) => {
         if (route.request().method() !== "GET") return route.fallback();
         const view = await (await route.fetch()).json();
-        const person = { uid: "0193b7c2-0000-7000-8000-0000000b0015", name: "Борис Петров" };
         const later = { revision: view.revision + 1, revision_id: VREV(13) };
-        return json(route, { ...view, ...later, credit: { writer: "person:boris", person } });
+        return json(route, { ...view, ...later, credit });
       },
     );
     await lay({ state: "apart" });
+    const line = page.locator(".rec__meta .sessline");
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`, 600);
-    await page
-      .locator(".sessline")
-      .getByRole("button", { name: t("session.compare"), exact: true })
-      .click();
+    await line.getByText(t("session.mine"), { exact: true }).waitFor();
+    await shot(page, "116-typed-mine", { line: await box(line) });
+    credit = { writer: "person:boris", person };
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`, 600);
+    await line.getByText(t("session.changed_by", { who: person.name }), { exact: true }).waitFor();
+    await shot(page, "116-typed-since", { line: await box(line) });
+    await line.getByRole("button", { name: t("session.compare"), exact: true }).click();
     const step = page.locator(".join");
     await step.getByRole("radiogroup").first().waitFor();
     await page.waitForTimeout(400);
@@ -4096,13 +4191,22 @@ const scenes = {
     await step.waitFor({ state: "detached" });
     await page.locator(".undo").getByText(t("versions.merge.kept"), { exact: true }).waitFor();
     await shot(page, "116-typed-join-left");
+    await open(page, "/ui/drafts", 600);
+    // beside it lies the text «Отменить» took back
+    const row = page.locator('.drafts .rowgrid__row[data-row^="typed:amemo.draft:edit:"]');
+    await row.getByText(t("drafts.state.half"), { exact: true }).waitFor();
+    await shot(page, "116-typed-join-draft", { row: await row.textContent() });
+    await row.locator(".rowgrid__open").click();
+    await step.getByRole("radio", { checked: true }).first().waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "116-typed-join-again");
   },
-  // 117. the same over a record of a cloud crystal: the text waits for a press before others see it, for the server,
-  // or goes into a record of one's own where one may not write any more
+  // 117. the same over a record of a cloud crystal: the text waits for a press before others see it, for the server
+  // (the line says so in writing too), or goes into a record of one's own where one may not write any more
   async "117-typed-cloud"(page) {
     const ref = await find("Проверить крепление мачты");
     const lay = await typedText(page, ref);
-    const line = page.locator(".sessline");
+    const line = page.locator(".rec__meta .sessline");
     // what goes out meets the own service, which has no connection to the server of the crystal
     const away = { type: "about:blank", title: "x", status: 409, code: "needs_connection" };
     await page.route(
@@ -4110,16 +4214,24 @@ const scenes = {
       (route) => json(route, away, 409),
     );
     for (const [name, link, now, word] of [
-      ["held", "in_sync", { state: "held" }, "send"],
-      ["offline", "offline", { state: "ended" }, "again"],
-      ["closed", "revoked", { state: "held" }, "own"],
+      ["held", "in_sync", { state: "held" }, "held"],
+      ["closed", "revoked", { state: "held" }, "lost"],
+      ["offline", "offline", { state: "ended" }, "offline"],
     ]) {
       await fakeTeam(page, { states: [{ state: link }], teamRefs: [ref] });
       await lay({ ...now, crystal: teamId(0) }); // typed there, not before it was published
       await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`, 600);
-      await line.getByRole("button", { name: t(`session.${word}`), exact: true }).waitFor();
+      await line.getByText(t(`session.${word}`), { exact: true }).waitFor();
       await shot(page, `117-typed-${name}`, { line: await box(line), text: await line.textContent() });
     }
+    await line.locator(".infotip__btn").click();
+    await line.locator(".infotip__text").waitFor();
+    await shot(page, "117-typed-offline-why", { why: await line.locator(".infotip__text").textContent() });
+    await page.getByRole("button", { name: t("page.edit"), exact: true }).click();
+    await page.locator(".rec__done").waitFor();
+    await line.getByText(t("session.offline"), { exact: true }).waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "117-typed-offline-edit", { line: await box(line) });
   },
   // 53. audit «cloud»: «не принято: N» on the row, «Переименовать» in its menu with the inline field, and a folder of a
   // record that was not changed, with the reason
@@ -4866,41 +4978,39 @@ const scenes = {
     const rows = page.locator(".drafts .rowgrid__row");
     await rows.first().waitFor();
     const failed = rows.nth(1);
-    const reason = failed.locator(".rowgrid__need");
-    await reason.waitFor();
-    if (await reason.evaluate((el) => el.scrollWidth > el.clientWidth + 1))
-      throw new Error("the draft reason is cut off");
-    await shot(page, "39-drafts-list", { rows: await rows.count() });
+    const state = failed.locator(".rowgrid__lead");
+    await state.waitFor();
+    if (await state.evaluate((el) => el.scrollWidth > el.clientWidth + 1))
+      throw new Error("the state of a draft is cut off");
+    await shot(page, "39-drafts-list", { rows: await rows.allTextContents() });
     const why = failed.locator(".infotip__btn");
     await why.click();
     await failed.locator(".infotip__text").waitFor();
-    await shot(page, "39-drafts-why");
+    await shot(page, "39-drafts-why", { why: await failed.locator(".infotip__text").textContent() });
     await why.click();
     await page.mouse.move(2, 2);
-    const bar = page.locator(".drafts .choicebar");
-    const row = failed.locator(".rowgrid__open");
-    if (phone) {
-      await row.dispatchEvent("pointerdown", { pointerType: "touch" });
-      await bar.waitFor();
-      await row.dispatchEvent("pointerup", { pointerType: "touch" });
-    } else await failed.locator(".rowgrid__chk").check();
-    await bar.getByRole("button", { name: t("capture.save"), exact: true }).waitFor();
-    await shot(page, "39-drafts-selected");
-    if (phone) await deed(page, t("drafts.delete"));
-    else {
-      await failed.locator(".rowgrid__chk").uncheck();
-      await row.press("Shift+F10");
-      await page.getByRole("menuitem", { name: t("drafts.again") }).waitFor();
-      await shot(page, "39-drafts-row-menu");
-      await page.getByRole("menuitem", { name: t("drafts.delete") }).click();
-    }
-    await page.getByRole("dialog", { name: t("drafts.ask_one").split("{{")[0].trim() }).waitFor();
-    await page.waitForTimeout(300);
-    await shot(page, "39-drafts-delete");
-    await page
-      .getByRole("dialog")
-      .getByRole("button", { name: t("crystals.cancel") })
-      .click();
+    /** ⋯ of a row: on a touch screen a long press opens it. */
+    const menu = async (row, word) => {
+      if (phone) await row.locator(".rowgrid__open").dispatchEvent("contextmenu");
+      else {
+        await row.hover();
+        await row.getByRole("button", { name: t("record.more"), exact: true }).click();
+      }
+      await page.getByRole("menuitem", { name: t(word), exact: true }).waitFor();
+      await page.waitForTimeout(300);
+    };
+    await menu(failed, "drafts.again");
+    await shot(page, "39-drafts-menu-row");
+    // put away: grey under the others for 7 days, and back by the toast or by ⋯
+    await page.getByRole("menuitem", { name: t("drafts.away"), exact: true }).click();
+    const gone = rows.filter({ hasText: t("drafts.state.gone") });
+    await gone.waitFor();
+    await page.locator(".undo").getByText(t("session.removed"), { exact: true }).waitFor();
+    await shot(page, "39-drafts-gone", { rows: await rows.allTextContents() });
+    await menu(gone, "drafts.delete");
+    await shot(page, "39-drafts-gone-menu");
+    await page.getByRole("menuitem", { name: t("session.back"), exact: true }).click();
+    await gone.waitFor({ state: "detached" });
     await page.unroute(deviceList);
     await page.evaluate(() => {
       for (const k of Object.keys(localStorage))
@@ -8146,7 +8256,7 @@ Object.assign(
       other: anotherText,
       same: oneText,
     },
-    team: { fake: fakeTeam, crystal: V_LAB },
+    team: { fake: fakeTeam, crystal: V_LAB, editors: fakeEditors, room: sharedRoom, lost: lostRight },
   }),
 );
 

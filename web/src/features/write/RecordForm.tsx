@@ -119,8 +119,8 @@ function SourceField({
   view: SourceView;
   issue?: string;
   onOpen?: (source: SourceView) => void;
-  /** null: it is taken away. */
-  onChange: (next: DraftSource | null) => void;
+  /** null: it is taken away. None: the source is only read. */
+  onChange?: (next: DraftSource | null) => void;
 }) {
   const { t } = useTranslation();
   const [title] = useDocumentNames([{ ...source, object_name: source.object_name ?? view.object_name }]);
@@ -133,18 +133,20 @@ function SourceField({
           <span>{name}</span>
           <Icon name="chev" size={14} />
         </button>
-        <button
-          type="button"
-          className="iconbtn srcfld__off"
-          aria-label={t("edit.remove", { what: name })}
-          data-tip={t("edit.remove", { what: name })}
-          onClick={() => onChange(null)}
-        >
-          <Icon name="cross" size={12} />
-        </button>
+        {onChange && (
+          <button
+            type="button"
+            className="iconbtn srcfld__off"
+            aria-label={t("edit.remove", { what: name })}
+            data-tip={t("edit.remove", { what: name })}
+            onClick={() => onChange(null)}
+          >
+            <Icon name="cross" size={12} />
+          </button>
+        )}
       </span>
-      <WhichDocument source={source} onChange={onChange} />
-      {issue && <SourceIssue text={issue} onTake={(quote) => onChange({ ...source, quote })} />}
+      {onChange && <WhichDocument source={source} onChange={onChange} />}
+      {onChange && issue && <SourceIssue text={issue} onTake={(quote) => onChange({ ...source, quote })} />}
     </>
   );
 }
@@ -165,7 +167,7 @@ export function RecordForm({
   issues,
   body,
   kind,
-  source,
+  lost,
   parts = {},
   wide,
   onWide,
@@ -179,8 +181,8 @@ export function RecordForm({
   body: ReactNode;
   /** The choice of the kind. */
   kind: ReactNode;
-  /** «Исходник». */
-  source: ReactNode;
+  /** The person may not write there any more: the text is typed on, the rows under it are only read. */
+  lost?: boolean;
   parts?: Parts;
   /** «Все поля» as the person left it; null: not pressed yet. A look at «Исходник» does not shut it. */
   wide: boolean | null;
@@ -192,6 +194,7 @@ export function RecordForm({
 }) {
   const { t } = useTranslation();
   const p: FieldsOf = { ...form, issues: issues?.fields ?? {} };
+  const rowsOf: FieldsOf = lost ? { ...p, shut: true } : p;
   const { template, draft, onChange } = p;
   const all = fieldsOf(template);
   const id = useId();
@@ -216,11 +219,11 @@ export function RecordForm({
   const amiss =
     [...empty.map((r) => r.f), ...rest].some((f) => p.issues[f.key]) ||
     (!draft.sources.length && Object.keys(issues?.sources ?? {}).length > 0);
-  const open = wide ?? (amiss || began.waits || !!draft.facts?.length || !!parts.card?.open);
+  const open = !lost && (wide ?? (amiss || began.waits || !!draft.facts?.length || !!parts.card?.open));
   const quoted = QUOTED.has(draft.kind);
   const setSources = (sources: DraftSource[]) => onChange({ ...draft, sources });
   const sourceWord = t("edit.add_source");
-  const addSource = (
+  const addSource = !lost && (
     <button
       type="button"
       className="iconbtn facts__menu"
@@ -263,8 +266,13 @@ export function RecordForm({
                     issue={issues?.sources[i]}
                     view={sourceView(s)}
                     onOpen={onSource}
-                    onChange={(next) =>
-                      setSources(draft.sources.flatMap((x, j) => (j === i ? (next ? [next] : []) : [x])))
+                    onChange={
+                      lost
+                        ? undefined
+                        : (next) =>
+                            setSources(
+                              draft.sources.flatMap((x, j) => (j === i ? (next ? [next] : []) : [x])),
+                            )
                     }
                   />
                 </FieldRow>
@@ -274,11 +282,15 @@ export function RecordForm({
         </div>
       )}
       {parts.values}
-      {parts.card && <dl className="facts facts--edit">{parts.card.here}</dl>}
+      {parts.card && (
+        <dl className="facts facts--edit" inert={lost || undefined}>
+          {parts.card.here}
+        </dl>
+      )}
       {here.length > 0 && (
         <dl className="facts facts--edit">
           {here.map(({ f, name }) => (
-            <FormRow key={f.key} p={p} f={f} name={name} />
+            <FormRow key={f.key} p={rowsOf} f={f} name={name} />
           ))}
         </dl>
       )}
@@ -314,18 +326,19 @@ export function RecordForm({
           ))}
         </dl>
         <OwnRows p={p} />
-        {source}
       </Unfold>
-      <button
-        type="button"
-        className="morebtn facts__all"
-        aria-expanded={open}
-        aria-controls={id}
-        onClick={() => onWide(!open)}
-      >
-        {open ? t("page.less") : t("page.all_fields")}
-        <Icon name="down" size={14} className="turns" />
-      </button>
+      {!lost && (
+        <button
+          type="button"
+          className="morebtn facts__all"
+          aria-expanded={open}
+          aria-controls={id}
+          onClick={() => onWide(!open)}
+        >
+          {open ? t("page.less") : t("page.all_fields")}
+          <Icon name="down" size={14} className="turns" />
+        </button>
+      )}
       {parts.links}
     </RowLook.Provider>
   );

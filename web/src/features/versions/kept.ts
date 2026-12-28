@@ -25,6 +25,14 @@ export interface Kept {
   choices: Choices;
   /** The choices of a joining that is written: they wait for its «Отменить». */
   saved?: Choices;
+  /** For its row in «Черновики»: the name of the record, and how it was begun. draft: what is typed with what was saved
+   * since; taken: from the taken text; none: two versions. */
+  title?: string;
+  way?: "draft" | "taken";
+  /** It is written: what is left was chosen for other texts, and nobody goes on with it. */
+  over?: true;
+  /** Put away in «Черновики», ms. */
+  away?: number;
 }
 
 /** by: who chooses (drafts.authorOf); two people of one browser do not see the texts of each other. */
@@ -52,16 +60,32 @@ export function useKept(key: string): Kept | null {
   return useMemo(() => parse(mark), [mark]);
 }
 
-export const keepChoices = (key: string, heads: Kept["heads"], choices: Choices) =>
-  save(key, { at: Date.now(), heads, choices });
+export const keepChoices = (
+  key: string,
+  heads: Kept["heads"],
+  choices: Choices,
+  how: Pick<Kept, "title" | "way"> = {},
+) => save(key, { at: Date.now(), heads, choices, ...how });
 
-/** The joining is written: its choices wait for «Отменить», and what was chosen for other texts stays. */
-export function settleChoices(key: string, made: Choices) {
+/** What became of a joining that was sent: written, or taken back. */
+export type Settle = (written: boolean) => void;
+
+/** The joining made with these choices, held until its toast is over: another window may have dropped the copy.
+ * Written, its choices wait for «Отменить», and what was chosen for other texts stays. Taken back, it is begun and not
+ * finished again, in «Черновики» too. */
+export function settleChoices(key: string, made: Choices): Settle {
   const kept = parse(draftMark(key));
-  if (!kept) return;
   const done = new Set(Object.entries(made).map(([id, c]) => placeKey(id, c)));
-  const choices = Object.entries(kept.choices).filter(([id, c]) => !done.has(placeKey(id, c)));
-  save(key, { ...kept, choices: Object.fromEntries(choices), saved: made });
+  return (written) => {
+    if (!kept) return;
+    const now = parse(draftMark(key));
+    const rest = Object.entries(now?.choices ?? {}).filter(([id, c]) => !done.has(placeKey(id, c)));
+    const choices = Object.fromEntries(rest);
+    if (written) return save(key, { ...(now ?? kept), choices, saved: made, over: true });
+    // begun anew meanwhile over other texts: that one stays, with these choices
+    const was = now && !now.over ? now : kept;
+    save(key, { ...was, choices: { ...choices, ...made }, saved: undefined, over: undefined });
+  };
 }
 
 /** No toast of a window that is gone takes a joining back. */

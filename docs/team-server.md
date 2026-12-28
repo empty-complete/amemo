@@ -768,14 +768,15 @@ stay, but no copy of the records is made on the member's computer. The choice is
 When a member opens the editor of a record of the cloud crystal (the pencil), the others see «Анна правит» on that
 record at once, readers too; «Анна, Борис правят» for several. Only the pencil is told, never reading: opening a
 record sends nothing. The pencil sends the id of the record and nothing of its text. It never locks the record:
-anyone may edit beside, and «Своя версия» makes an own record of it in one press. When another saves while the
+anyone may edit beside, and «⋯» → «Скопировать в «Основной»» makes an own record of it. When another saves while the
 editor is open, the editor stays. A press writes and sends: «Готово» (Done), Ctrl+Enter or Ctrl+E. It joins the two
 changes by itself. Where both changed the same place nothing is sent: the typed text stays on the page with «Есть
 правка: Анна» · «Объединить…», which asks for a choice at each such place and then saves. «Отменить» is there for 8 s.
 Esc, a link or another page send nothing: the typed text stays in this browser and on the page of its record, with
 «Правки видны только вам» · «Отправить». So does a text whose window was closed. The pencil needs no connection: what
-was sent without one says «Нет сети, не отправлено» and goes by itself once the server is there. When access ends,
-«Сохранить у себя» makes an own record of the text. «Библиотека → Черновики» lists every text that waits, and why.
+was sent without one says «Нет сети» and goes by itself once the server is there. When access ends, «Сохранить у
+себя» stands in the place of «Готово» and makes an own record of the text; nothing more is sent to the server.
+«Библиотека → Черновики» lists every text that waits, and why.
 
 The channel is `GET /api/v1/live` (`text/event-stream`, feature `live` in `GET /api/v1/sync/state`) and
 `POST /api/v1/live`; a client whose stream does not open reads `GET /api/v1/live/editing` every 10 s. It is for
@@ -790,7 +791,7 @@ exchange and its own pause, so a silent server holds back no other. Caddy passes
 
 ### One text for two people
 
-Two members may write one record together (feature `together`). One asks («Вместе?»), the one who edits answers, and
+Two members may write one record together (feature `together`). One asks («Вместе»), the one who edits answers, and
 the server opens a room: the text of the record as a Yjs document (pycrdt on the server, yjs in the app), its other
 fields as whole values, each held by one person at a time. Messages `ask`, `answer` and `room.*` go through
 `POST /api/v1/live`; the room's changes and cursors come back through the stream. Only people in the room receive them; a
@@ -811,8 +812,9 @@ value that stands in the room. Limits: 50 rooms per server, 20 people per room, 
 stream. A text with a `<private>` mark is refused before the room keeps or sends it (422 `private_mark`).
 
 In the app, «Вместе» stands on a record of a cloud crystal whose server announced `together`, while another person edits
-it: in the open editor, and beside «Анна правит» in reading, where it opens the editor and asks. The other one sees the
-question at the foot of the editor. Several people are answered at once. After 20 seconds without an answer «Вместе» can
+it: in the open editor, and beside «Анна правит» in reading, where it opens the editor and asks. The other one sees
+«Борис хочет писать вместе» · «Да» · «Нет» in the grey line under the title, where everything about the text is said, one
+state at a time. Several people are answered at once. After 20 seconds without an answer «Вместе» can
 be pressed again, and a late yes still opens the text; after a no there is no «Вместе» for 10 minutes. A person's own other
 computer is only named («Вы на другом компьютере: …»); it cannot be asked yet. Nothing of the text leaves the computer
 before both said «Вместе». The editor then shows the others' cursors with their names; Ctrl+Z undoes only one's own
@@ -823,10 +825,11 @@ who pressed it, the others stay; Esc or another page only leaves it, and nothing
 shared text as a draft on this computer (`/api/v1/live/drafts`, a file readable only by its owner) every second, with
 the whole document, and on the server's own page the browser keeps it; after a closed tab, a restart or a lost
 connection the record shows the text that was left, with one line and «Отправить»; the pencil goes back into the room
-with it. The draft goes when the shared text is saved. When access ends while typing (a removed member, a reader now, a
-closed record), or the shared text cannot go on, the text stays on the screen with «Сохранить своей версией» (an own
-record made of it, only in the own amemo); «Скопировать» and «Скачать» are under «⋯» beside it, and on the server's own
-page they are the two buttons.
+with it. The draft goes when the shared text is saved. When the shared text cannot go on («Дальше пишете только вы»), the
+text goes on in the ordinary editor and «Готово» writes it as any other edit. When access ends while typing (a removed
+member, a reader now, a closed record), the line says «Здесь больше нельзя писать» and why; the text stays with its last
+letter and can be typed on, and «Сохранить у себя» makes an own record of it. «Скопировать текст» and «Скачать текст» are
+under «⋯» beside it; on the server's own page «Скопировать» stands in its place.
 
 ## Documents in a cloud crystal
 

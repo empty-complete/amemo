@@ -1,19 +1,22 @@
 // Opens the text of a new record beside the one it was begun from, or its record once it is written: the tab that
-// shows it, or a new one. And the way back to the text it was begun from.
+// shows it, or a new one. One put away in «Черновики» comes back first. And the way back to the text it was begun from.
 import type { AnyRouter } from "@tanstack/react-router";
 import { inApp } from "../../app/shell/WindowControls";
 import { closeTab } from "../../app/tabs/deeds";
 import { textAt } from "../../app/tabs/ownDraft";
 import { pageOf, tabs } from "../../app/tabs/store";
+import { bring } from "../drafts/deeds";
 import { goOn } from "../drafts/waiting";
 import { beside, toMain } from "../find/go";
 import { recordPath } from "../record/ref";
 import { nameOf } from "../team-work/deviation";
-import { laidDown } from "./asked";
+import { laidAside, laidDown } from "./asked";
 import { EDIT, keysOf, loadDraft, NEW, refOf } from "./drafts";
 
 /** false: there is neither. */
 export function openText(router: AnyRouter, key: string): boolean {
+  const aside = loadDraft(key) ? undefined : laidAside(key);
+  if (aside) bring(aside);
   const draft = loadDraft(key);
   const made = laidDown(key)?.ref ?? draft?.session?.made;
   if (made) {

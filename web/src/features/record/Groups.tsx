@@ -203,7 +203,7 @@ function ClosedLine({
 }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
-  const { view, links, edit } = here;
+  const { view, links, canTie, edit } = here;
   const id = useId();
   const [open, setOpen] = usePageMemory(`record.open.${line.key}`, false);
   const [shown, setShown] = usePageMemory(`record.rows.${line.key}`, FIRST);
@@ -291,7 +291,7 @@ function ClosedLine({
             menu={
               edit ? undefined : ({ row }) => <StepMenu label={t("page.menu")} rows={() => rowMenu(row)} />
             }
-            after={edit && (({ row }) => <TieButton edit={edit} row={row} />)}
+            after={edit && canTie ? ({ row }) => <TieButton edit={edit} row={row} /> : undefined}
           />
         </div>
         {failed && <Failed retry={() => void refetch()} />}
@@ -318,7 +318,7 @@ function ClosedLine({
 /** Up to five links: their relation once, then a row for each. */
 function FewRows({ here, line, menu }: { here: Here; line: Line; menu: (line: Line) => readonly MenuRow[] }) {
   const { t, i18n } = useTranslation();
-  const { view, links, edit } = here;
+  const { view, links, canTie, edit } = here;
   const rowMenu = useRowMenu(view.ref);
   const { rows, failed, refetch } = useRows(view.ref, line, links, { on: true, all: true, upto: FIRST });
   const box = useRef<HTMLDivElement>(null);
@@ -337,7 +337,7 @@ function FewRows({ here, line, menu }: { here: Here; line: Line; menu: (line: Li
           <Link {...recordPath(row.ref)}>{struck(row.label, edit?.gone(row))}</Link>
           {row.value && <span className="facts__value">{formatValue(row.value, i18n.language)}</span>}
           {edit ? (
-            <TieButton edit={edit} row={row} />
+            canTie && <TieButton edit={edit} row={row} />
           ) : (
             <StepMenu className="facts__menu" label={t("page.menu")} rows={() => rowMenu(row)} />
           )}

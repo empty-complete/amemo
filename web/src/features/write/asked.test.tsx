@@ -42,12 +42,23 @@ import {
   withMade,
   withRef,
 } from "./asked";
-import { draftKey, dropDraft, hasText, keysOf, loadDraft, MADE, NEW, ownDraftKey, saveDraft } from "./drafts";
+import {
+  draftKey,
+  draftMark,
+  dropDraft,
+  hasText,
+  keysOf,
+  loadDraft,
+  MADE,
+  NEW,
+  ownDraftKey,
+  saveDraft,
+} from "./drafts";
 import { NewRecord } from "./NewRecord";
 import { type Draft, emptyDraft, fromPayload, type Template, toProposal } from "./proposal";
 import { RecordEditor } from "./RecordEditor";
 import Sessions from "./Sessions";
-import { differs, type Session, touch } from "./session";
+import { differs, type Session, setAside, touch } from "./session";
 import { flushAll, resetQueue, wayOf } from "./submitQueue";
 import { UndoToasts } from "./UndoToast";
 
@@ -220,6 +231,23 @@ test("over a stored record: the name opens its text again, «×» only lets go o
   await waitFor(() => expect(screen.queryByRole("button", WAITS)).toBeNull());
   expect(loadDraft(KEY)?.asked).toBeUndefined();
   expect(loadDraft(key)?.label).toBe(NAME);
+});
+
+test("a new record put away in «Черновики»: the field waits on, its name brings the text back", async () => {
+  typedService();
+  const { user, mine, row } = await program("/new");
+  const key = await begin(user);
+  await titled(NAME);
+  act(() => tabs.show(mine));
+  await screen.findByRole("button", WAITS);
+  act(() => void setAside(key, draftMark(key), "removed"));
+  expect(loadDraft(key)).toBeNull();
+  expect(await cameTo(key, "", async () => {})).toEqual({ is: "typed" });
+  await user.click(screen.getByRole("button", WAITS));
+  await titled(NAME);
+  expect(row()).toBe(2);
+  expect(loadDraft(key)?.label).toBe(NAME);
+  expect(loadDraft(key)?.kept).toBeUndefined();
 });
 
 test("in a cloud crystal it is made in the crystal of the text that asks for it", async () => {

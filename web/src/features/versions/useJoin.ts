@@ -14,6 +14,7 @@ import {
   versionsApi,
   versionsQ,
 } from "../../api/queries/versions";
+import { type LangString, pickText } from "../../ui/lang";
 import { landOwnSaves } from "../write/afterOwnSaves";
 import { authorOf } from "../write/drafts";
 import { needsExposure } from "./Exposure";
@@ -23,6 +24,7 @@ import {
   keepChoices,
   keptChoices,
   type Picked,
+  type Settle,
   settleChoices,
   type Take,
   typedAt,
@@ -43,13 +45,13 @@ export type JoinAim = {
 } & (
   | { kind: "merge"; other: string; base?: "taken" }
   | { kind: "proposal"; item: string }
-  /** What is typed and not saved, against the text saved since: the caller writes the joined text. false: the record
-   * has moved on, and the two are laid together again. */
+  /** What is typed and not saved, against the text saved since: the caller writes the joined text, and says what became
+   * of it (settle). false: the record has moved on, and the two are laid together again. */
   | {
       kind: "draft";
       base: string;
       payload: Record<string, unknown>;
-      onJoined: (payload: Record<string, unknown>, current: string) => Promise<boolean>;
+      onJoined: (payload: Record<string, unknown>, current: string, settle: Settle) => Promise<boolean>;
     }
 );
 
@@ -62,12 +64,15 @@ const previewOf = (aim: JoinAim) =>
 
 const isMade = (c: Picked | undefined) => !!c && (c.take !== "text" || !!c.text?.trim());
 
+/** settle: for the way back (kept.ts). */
+export type OnJoined = (made?: VersionActionResult, settle?: Settle) => void;
+
 /** «Свой текст» begins with mine, without that side with the other one. */
 const begun = (x: VersionPlace) => (x.mine?.trim() ? x.mine : (x.other ?? "")).trimEnd();
 /** The empty lines after a paragraph belong to it: a text of one's own keeps them, or two paragraphs become one. */
 const gapOf = (x: VersionPlace) => /\n\s*$/.exec(x.mine || x.other || "")?.[0] ?? "";
 
-export function useJoin(aim: JoinAim, onDone: (made?: VersionActionResult) => void) {
+export function useJoin(aim: JoinAim, onDone: OnJoined) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const preview = useQuery(previewOf(aim));
@@ -91,7 +96,10 @@ export function useJoin(aim: JoinAim, onDone: (made?: VersionActionResult) => vo
   const all: Choices = kept?.saved ? { ...kept.choices, ...choices } : (kept?.choices ?? {});
   const change = (next: Choices) => {
     setFailure("");
-    if (p) keepChoices(key, p.heads, next);
+    if (!p) return;
+    const title = pickText(p.result.payload.label as LangString | undefined) || undefined;
+    const way = aim.kind === "draft" ? "draft" : aim.kind === "merge" ? aim.base : undefined;
+    keepChoices(key, p.heads, next, { title, way });
   };
 
   const open = places.filter((x) => !isMade(choices[x.id]));
@@ -133,14 +141,13 @@ export function useJoin(aim: JoinAim, onDone: (made?: VersionActionResult) => vo
     if (!p) return;
     setBusy(true);
     setFailure("");
+    const settle = settleChoices(key, choices);
     try {
       if (aim.kind === "draft") {
         const { base, payload } = aim;
         const made = await versionsApi.draftApply(aim.recordRef, base, payload, list, p.digest);
-        if (!made.places.length && (await aim.onJoined(made.result.payload, made.heads.other))) {
-          settleChoices(key, choices);
+        if (!made.places.length && (await aim.onJoined(made.result.payload, made.heads.other, settle)))
           return onDone();
-        }
         // the texts changed since the preview: the new places are shown
         setFailure(t("versions.merge.moved"));
         refreshVersions(qc, aim.recordRef);
@@ -154,9 +161,9 @@ export function useJoin(aim: JoinAim, onDone: (made?: VersionActionResult) => vo
         aim.kind === "merge"
           ? await versionsApi.merge(aim.recordRef, aim.other, p.heads, list, digest, aim.base)
           : await versionsApi.answer(aim.recordRef, aim.item, "accept", p.heads, list, digest);
-      settleChoices(key, choices);
+      settle(true);
       refreshVersions(qc, aim.recordRef);
-      onDone(made);
+      onDone(made, settle);
     } catch (e) {
       if (codeOf(e) !== "version_moved") refreshVersions(qc, aim.recordRef);
       refused(e);

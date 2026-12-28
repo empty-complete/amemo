@@ -12,8 +12,10 @@ import { auth } from "../../api/auth";
 import { api, data } from "../../api/client";
 import { ApiError, problemText } from "../../api/errors";
 import { q } from "../../api/queries";
+import { teamQ } from "../../api/queries/team";
 import type { components } from "../../api/schema";
 import { i18n } from "../../app/i18n";
+import { writeGate } from "../team/state";
 import { deviationPacket, nameOf } from "../team-work/deviation";
 import { readRecord } from "./afterOwnSaves";
 import { cameTo, layDown, noLink, notMade, takeAway, withAsked, withRef } from "./asked";
@@ -104,8 +106,13 @@ export interface Known {
   waitLabels?: () => Promise<Record<string, string>>;
   /** The name of a crystal others see, for the toast of a press. */
   name?: string;
-  /** The text is joined with what others wrote: what the toast says, and the text as it was before. */
-  joined?: { toast: string; former: Draft };
+  /** What the toast says, when it is no plain save. */
+  toast?: string;
+  /** A new record: the text as «Отменить» leaves it, when it does not go on in its form. */
+  former?: Draft;
+  /** The text is joined with what others wrote: what the toast says, the text as it was before, and what else goes
+   * back with it. */
+  joined?: { toast: string; former: Draft; undone: () => void };
 }
 
 /** written: the service has it. silent: nobody answered, it goes again by itself. kept: it waits for the person. */
@@ -140,12 +147,13 @@ export const leadTo = (ref: string) => {
 };
 
 /** A text kept back by leaving for another page: the line of its own page is not seen there. One that goes on with
- * somebody in its room needs no word. */
-export function tellHeld(key: string) {
+ * somebody in its room needs no word. why: one may not write there any more. */
+export function tellHeld(key: string, why?: string | null) {
   const left = loadDraft(key);
   const ref = key.startsWith(NEW) ? key : refOf(key);
   const way = leadTo(ref);
   if (!way || left?.session?.state !== "held" || left.session.room?.others || pages.has(ref)) return;
+  if (why) return failed(notSaved(nameOf(left), why), way);
   say(ref, heldWords(nameOf(left)), way.word, way.press);
 }
 
@@ -157,6 +165,16 @@ export function othersSee(qc: QueryClient, crystal: string | null): string | nul
   const home = list.find((c) => c.id === crystal);
   if (!session.role && !home?.remote && (home || !crystal)) return null;
   return home?.name ?? "";
+}
+
+/** Nothing reaches the server of that crystal now: the text is not called saved, and has no time to undo. The line of
+ * its page says «Нет сети». ref: a stored record; one the server does not know yet is written on this computer. */
+function cutOff(qc: QueryClient, crystal: string | null, ref?: string): boolean {
+  if (qc.getQueryData(q.session().queryKey)?.role) return !navigator.onLine;
+  const home = qc.getQueryData(q.crystals().queryKey)?.crystals.find((c) => c.id === crystal);
+  if (!ref || !home || writeGate(home.remote).change !== "needs_server") return false;
+  const its = qc.getQueryData(teamQ.records(home.id).queryKey)?.records.find((r) => r.ref === ref);
+  return its?.state !== "unsent" && its?.state !== "rejected";
 }
 
 /** The crystal of a record, as far as this window knows: it may have been published since the letters were typed. */
@@ -252,6 +270,12 @@ interface Took {
   silent?: true;
 }
 
+/** The record begun from a field goes first: a text of it that has ended here is sent at once. */
+export async function hurry(qc: QueryClient, one: string) {
+  if (wayOf(one)) await landSaves(one);
+  else if (loadDraft(one)?.session?.hand === HAND) await landText(qc, one, {}, true);
+}
+
 /** A text that ends takes the records begun from its fields with it: one that ended a second before, here or in another
  * window, is waited for. null: the text was taken up meanwhile. */
 async function takeAsked(qc: QueryClient, key: string, there: () => boolean): Promise<Took | null> {
@@ -259,12 +283,8 @@ async function takeAsked(qc: QueryClient, key: string, there: () => boolean): Pr
   const was = left?.session;
   if (!left?.asked?.length || !was) return { lines: [] };
   const { by } = was;
-  const hurry = async (one: string) => {
-    if (wayOf(one)) await landSaves(one);
-    else if (loadDraft(one)?.session?.hand === HAND) await landText(qc, one, {}, true);
-  };
   const all = await Promise.all(
-    left.asked.map(async (a) => ({ a, came: await cameTo(a.key, by, () => hurry(a.key)) })),
+    left.asked.map(async (a) => ({ a, came: await cameTo(a.key, by, () => hurry(qc, a.key)) })),
   );
   const now = loadDraft(key);
   const s = now?.session;
@@ -303,6 +323,9 @@ function landNew(qc: QueryClient, key: string, known: Known, now: boolean): Prom
     const was = left?.session;
     if (!left || was?.state !== "ended" || foreign(qc, was)) return end("gone");
     const text: Draft = { ...left, label: nameOf(left) };
+    const goes = now || cutOff(qc, was.crystal);
+    /** The toast has room for one word of a field left without its record; the others are told beside it. */
+    const word = goes || known.toast ? undefined : took.lines[0];
     const keep = (then: Partial<Session>) => {
       if (draftMark(key) !== null) note(key, was, then);
       else saveDraft(key, { ...left, session: { ...was, ...then } });
@@ -332,8 +355,8 @@ function landNew(qc: QueryClient, key: string, known: Known, now: boolean): Prom
       folder: was.begun?.folder,
       record: key,
       key: keyOf(was),
-      now,
-      toast: (!now && took.lines[0]) || savedWords(text.label, { seen: known.name, here: pages.has(key) }),
+      now: goes,
+      toast: known.toast ?? word ?? savedWords(text.label, { seen: known.name, here: pages.has(key) }),
       taken,
       onDone: (answer: Submitted) => {
         // the last one: a deviation goes with the note it departs from
@@ -344,8 +367,10 @@ function landNew(qc: QueryClient, key: string, known: Known, now: boolean): Prom
         tell("written");
       },
       onUndo: () => {
+        // the records it took are in no other place any more
+        if (known.former) saveDraft(key, took.put ? took.put(known.former) : known.former);
         // the filled form again, wherever the person is by now
-        keep({ state: "typing", sent: undefined, silent: undefined });
+        else keep({ state: "typing", sent: undefined, silent: undefined });
         tell("undone");
         if (!pages.has(key)) opens?.(key);
       },
@@ -399,7 +424,7 @@ function landNew(qc: QueryClient, key: string, known: Known, now: boolean): Prom
         ...(crystal ? { crystal } : {}),
       };
       if (taken()) return end("gone");
-      for (const line of now ? took.lines : took.lines.slice(1)) remark(line);
+      for (const line of word ? took.lines.slice(1) : took.lines) remark(line);
       return submitBatch(qc, null, body, {
         ...meta,
         ...packed.meta,
@@ -586,11 +611,12 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
         return end("gone");
       }
       const name = known.name ?? (othersSee(qc, was.crystal) || undefined);
-      const first = known.joined || now ? undefined : lines[0];
+      const goesNow = now || cutOff(qc, homeOf(qc, ref, was.crystal), ref);
+      const first = known.joined || goesNow ? undefined : lines[0];
       const toast = known.joined?.toast ?? savedWords(text.label, { seen: name, here: pages.has(ref) });
       const common = {
         key: keyOf(was),
-        now,
+        now: goesNow,
         toast: first ?? (was.voice ? i18n.t("voice.replaced", { defaultValue: toast }) : toast),
         taken,
       };
@@ -610,6 +636,7 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
         else if (its && former) {
           saveDraft(key, former);
           dropDraft(asideOf(key, was.id));
+          known.joined?.undone();
         }
         const back = its && !former && !stays ? setAside(key, draftMark(key), "undone") : null;
         tell("undone");

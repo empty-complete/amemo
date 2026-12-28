@@ -27,6 +27,7 @@ import { failed, remark, say } from "../write/submitQueue";
 import { underDeed } from "../write/underDeed";
 import { useSubmit } from "../write/useSubmit";
 import { Exposure, needsExposure } from "./Exposure";
+import type { Settle } from "./kept";
 import { ownLine, visible } from "./tree";
 import type { JoinAim } from "./useJoin";
 import { lineName, personName, versionError } from "./words";
@@ -99,13 +100,14 @@ export function useDeeds({
     refreshVersions(qc, recordRef);
   };
 
-  /** Done at once, taken back from its toast, and done again. over: the record that gets another text by it. */
+  /** Done at once, taken back from its toast, and done again. over: the record that gets another text by it. settle: a
+   * joining is begun and not finished again once it is taken back. */
   const put = (
     node: VersionNode,
     toast: string,
     run: (again: boolean) => Promise<VersionActionResult>,
     undo: (made: VersionActionResult) => VersionUndo | undefined,
-    { over, once = false }: { over?: string; once?: boolean } = {},
+    { over, once = false, settle }: { over?: string; once?: boolean; settle?: Settle } = {},
   ) => {
     let made: VersionActionResult | undefined;
     let typedBack: (() => Promise<void>) | undefined;
@@ -132,6 +134,7 @@ export function useDeeds({
           // what is typed over the text of before is not lost with it
           if (over) typedBack = underDeed(qc, over);
           done = true;
+          settle?.(true);
         }),
       back: () =>
         guard(async () => {
@@ -141,6 +144,7 @@ export function useDeeds({
           if (!undone) throw new LocalError(t("versions.done.not_undone"));
           await typedBack?.();
           done = false;
+          settle?.(false);
         }),
       onDone: () => {
         refreshVersions(qc, recordRef);
@@ -291,7 +295,7 @@ export function useDeeds({
     onJoin({ node, aim, crystal });
   };
   /** The joined text is written: its toast, and the way back. */
-  const joined = ({ node, aim, crystal }: JoinOf, made: VersionActionResult) => {
+  const joined = ({ node, aim, crystal }: JoinOf, made: VersionActionResult, settle?: Settle) => {
     if (aim.kind === "merge")
       return put(
         node,
@@ -302,7 +306,7 @@ export function useDeeds({
           return versionsApi.take(ownRef, made.revision_id ?? "", head);
         },
         undoOf,
-        { over: ownRef },
+        { over: ownRef, settle },
       );
     // the choices were made in the joining: they cannot be sent a second time from a toast
     put(
@@ -310,7 +314,7 @@ export function useDeeds({
       t(own ? "versions.done.accept_mine" : "versions.done.accept", { crystal }),
       async () => made,
       (x) => (x.changeset_id ? { accepted: x.changeset_id } : undefined),
-      { over: aim.recordRef, once: true },
+      { over: aim.recordRef, once: true, settle },
     );
   };
 

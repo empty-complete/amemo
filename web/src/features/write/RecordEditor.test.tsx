@@ -18,7 +18,7 @@ import { onPage } from "../../test/onPage";
 import { renderWithApp } from "../../test/render";
 import { typedService } from "../../test/typedService";
 import { rememberTarget } from "../crystals/choice";
-import { SharedText } from "../live/collab";
+import { type Ended, SharedText } from "../live/collab";
 import type { Together } from "../live/Together";
 import { RecordPage } from "../record/RecordPage";
 import { layDown } from "./asked";
@@ -175,8 +175,7 @@ test("пустой заголовок — строка говорит, чего 
   await user.clear(await screen.findByRole("textbox", { name: "Заголовок" }));
   await user.click(screen.getByRole("button", { name: "Готово" }));
   await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
-  const line = (await screen.findByText("Не сохранилось")).closest(".sessline");
-  expect(line).toHaveTextContent("Не сохранилось: нет названия");
+  expect(await screen.findByText("Не записалось: нет названия")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Исправить" }));
   expect(await screen.findByText("Нужен заголовок")).toBeInTheDocument();
   const title = screen.getByRole("textbox", { name: "Заголовок" });
@@ -240,6 +239,9 @@ test.each([
   }
 });
 
+/** «Исходник» comes and goes by its key alone. */
+const toggleSource = () => fireEvent.keyDown(window, { ctrlKey: true, code: "Backslash" });
+
 test("смена вида подставляет форму шаблона; своё свойство переживает исходник", async () => {
   const user = userEvent.setup();
   // the starting text of a kind is for new records: a written one keeps its own to the letter
@@ -257,10 +259,10 @@ test("смена вида подставляет форму шаблона; св
   await user.click(screen.getByRole("button", { name: "Свойство" }));
   await user.type(screen.getByRole("textbox", { name: "Имя свойства" }), "Срочность{Enter}");
   await user.type(screen.getByRole("textbox", { name: "Срочность" }), "высокая");
-  await user.click(screen.getByRole("button", { name: "Исходник" }));
+  toggleSource();
   const src = await screen.findByLabelText("Исходник записи");
   await waitFor(() => expect(src).toHaveTextContent("srochnost: высокая"));
-  await user.click(screen.getByRole("button", { name: "Исходник" }));
+  toggleSource();
   expect(await screen.findByRole("textbox", { name: "Срочность" })).toHaveValue("высокая");
 });
 
@@ -708,43 +710,6 @@ test("a room that has not opened holds nothing up: «Готово» ends the ord
   expect(together.save).not.toHaveBeenCalled();
 });
 
-test("the question of another stands over the text, and stays in view (spec-27 live-7)", async () => {
-  const answer = vi.fn();
-  const together = {
-    shared: null,
-    showing: false,
-    body: null,
-    tick: 0,
-    question: "Борис, Вера",
-    waiting: false,
-    apart: null,
-    ask: null,
-    answer,
-    save: vi.fn(),
-    leave: vi.fn(),
-    refused: null,
-    unsaved: null,
-    goOn: vi.fn(),
-    drop: vi.fn(),
-  } as unknown as Together;
-  await renderWithApp(
-    <RecordEditor
-      initial={{ ...emptyDraft(), body: "строка\n".repeat(60) }}
-      draftKey="question-fixture"
-      session={onPage().session}
-      recordId={N1}
-      together={together}
-      onQueued={vi.fn()}
-      onCancel={vi.fn()}
-    />,
-  );
-  const question = await screen.findByRole("alert");
-  expect(question).toHaveTextContent("Борис, Вера: вместе?");
-  await userEvent.setup().click(within(question).getByRole("button", { name: "Вместе" }));
-  expect(answer).toHaveBeenCalledWith(true);
-  expect(screen.getAllByText("Борис, Вера: вместе?")).toHaveLength(1);
-});
-
 test("beside a shared text the ordinary draft keeps the body of before, and «Исходник» is away (read-13 live-0)", async () => {
   const shared = new SharedText({
     crystal: "c",
@@ -792,7 +757,8 @@ test("beside a shared text the ordinary draft keeps the body of before, and «И
   expect(body).toHaveTextContent("общий текст");
   expect(typed.current?.()?.text).toBe("общий текст");
   await waitFor(() => expect(settle).toHaveBeenCalled());
-  expect(screen.queryByRole("button", { name: "Исходник" })).toBeNull();
+  toggleSource();
+  expect(screen.queryByLabelText("Исходник записи")).toBeNull();
   await userEvent.setup().type(screen.getByRole("textbox", { name: "Заголовок" }), "Мачта");
   await waitFor(() => expect(loadDraft("shared-draft")).toMatchObject({ label: "Мачта", body: "до общего" }));
   shared.leave();
@@ -977,9 +943,10 @@ test("nothing can be typed while a shared text is saved (read-9 live-screens-3)"
   await waitFor(() => expect(title.closest("[inert]")).toBeNull()); // not written: the editor stays with the text
 });
 
-test("a shared text of a card an older server would cut: update the server, not «save again»", async () => {
+test("a shared text of a card an older server would cut: the page is told why", async () => {
   const { together, save } = savedShared();
   const { session, done } = onPage();
+  const onNotWritten = vi.fn();
   await renderWithApp(
     <RecordEditor
       initial={{ ...emptyDraft(), body: "общий" }}
@@ -987,6 +954,7 @@ test("a shared text of a card an older server would cut: update the server, not 
       recordId={N1}
       session={session}
       together={together}
+      onNotWritten={onNotWritten}
       onQueued={vi.fn()}
       onCancel={vi.fn()}
     />,
@@ -995,7 +963,7 @@ test("a shared text of a card an older server would cut: update the server, not 
   done();
   await waitFor(() => expect(together.save).toHaveBeenCalled());
   await act(async () => save.finish("old_server"));
-  expect(await screen.findByText("Обновите сервер. Ничего не изменено.")).toBeInTheDocument();
+  await waitFor(() => expect(onNotWritten).toHaveBeenLastCalledWith("old_server"));
 });
 
 test("the answer to a shared save closes no other editor and drops no newer draft (read-22 editor-4)", async () => {
@@ -1203,12 +1171,15 @@ test("a #tag taken out of the field after it stood there does not come back from
 
 test("«Готово» writes what is in no record yet, and only leaves a text that is written", async () => {
   const save = vi.fn().mockResolvedValue("failed");
-  const { shared, room, done, onCancel } = await besideBoris({ save });
+  const onNotWritten = vi.fn();
+  const { shared, room, done, onCancel } = await besideBoris({ save }, { onNotWritten });
   done(); // the text of Борис is in no record yet
-  expect(await screen.findByText("Не записалось, текст у вас")).toBeInTheDocument();
+  await waitFor(() => expect(onNotWritten).toHaveBeenLastCalledWith("failed"));
   expect(onCancel).not.toHaveBeenCalled();
   room("room.set", { key: "tags", value: ["отвес"], version: 2, from: 2 });
   room("room.saved", { revision: 6, base_id: "rev6", version: 2, written: 2 });
+  // written by another meanwhile: that press is no news any more
+  await waitFor(() => expect(onNotWritten).toHaveBeenLastCalledWith(null));
   done();
   await waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
   expect(save).toHaveBeenCalledTimes(1);
@@ -1231,12 +1202,12 @@ test("a record picked for a [[Name]] here is not in another's save: «Готов
 });
 
 /** A shared text whose «О чём» waits for a record that is still typed. */
-async function besideAsked() {
+async function besideAsked(props: Partial<RecordEditorProps> = {}) {
   const key = ownDraftKey("a1");
   saveDraft(key, { ...emptyDraft(), label: "Мачта 2", wanted: { kinds: [] } });
   const asked = [{ key, label: "Мачта 2", at: "values.about" }];
   const initial = { ...emptyDraft(), label: "Мачта", body: "до общего", asked };
-  const boris = await besideBoris({}, { initial });
+  const boris = await besideBoris({}, { initial, ...props });
   const chip = () => screen.queryByRole("button", { name: "«Мачта 2» ещё не записана" });
   expect(chip()).toBeVisible();
   return { ...boris, key, chip };
@@ -1393,7 +1364,6 @@ test("another wrote the text without the own title: it stays on the page while i
 });
 
 test("a property the source does not show stays after it", async () => {
-  const user = userEvent.setup();
   const extra = [
     { property: "source", label: "Source", value: "Справочник" },
     { property: "height", label: "Высота", value: "", was: { property: "height" } },
@@ -1408,7 +1378,8 @@ test("a property the source does not show stays after it", async () => {
       onCancel={vi.fn()}
     />,
   );
-  await user.click(await screen.findByRole("button", { name: "Исходник" }));
+  await screen.findByRole("textbox", { name: "Текст записи" });
+  toggleSource();
   const src = await screen.findByLabelText("Исходник записи");
   await waitFor(() => expect(src).toHaveTextContent("maturity: росток"));
   expect(src).not.toHaveTextContent("Справочник");
@@ -1416,39 +1387,110 @@ test("a property the source does not show stays after it", async () => {
   if (!view) throw new Error("Missing editor");
   const at = view.state.doc.toString().indexOf("росток");
   act(() => view.dispatch({ changes: { from: at, to: at + 6, insert: "побег" }, userEvent: "input.type" }));
-  await user.click(screen.getByRole("button", { name: "Исходник" }));
+  toggleSource();
   const typed = [...extra.slice(0, 2), { ...extra[2], value: "побег" }];
   await waitFor(() => expect(loadDraft("source-own")).toMatchObject({ extra: typed, removed: [] }));
 });
 
-test("«Сохранить своей версией» takes the text on the screen (spec-28 live-6)", async () => {
-  const make = vi.fn();
-  const ownText = vi.fn((payload: Record<string, unknown>) => ({ payload, base: "rev5" }));
-  const { shared, title } = await besideBoris({ ownText }, { own: { make, busy: false } });
-  expect(screen.queryByRole("button", { name: "Сохранить своей версией" })).toBeNull();
+test.each<Ended>(["closed", "read_only", "record_closed", "other_tab", "not_together"])(
+  "a shared text that is over (%s) goes on as an ordinary one, with every letter of it",
+  async (why) => {
+    const user = userEvent.setup();
+    const onAlone = vi.fn();
+    const { shared, title, room } = await besideBoris({}, { onAlone });
+    const view = EditorView.findFromDOM(await screen.findByRole("textbox", { name: "Текст записи" }));
+    act(() => view?.dispatch({ changes: { from: 0, insert: "Наш " }, userEvent: "input.type" }));
+    await user.type(title, " М-2");
+    // the own title gave way to the one of another, and waits in «Не вошло»
+    room("room.set", { key: "label", value: { ru: "Борино" }, version: 2, from: 2 });
+    await user.type(screen.getByLabelText("Суть"), "своё");
+    await waitFor(() => expect(title).toHaveValue("Борино"));
+    expect(onAlone).not.toHaveBeenCalled();
+    act(() => shared.end(why));
+    await waitFor(() => expect(onAlone).toHaveBeenCalledTimes(1));
+    expect(onAlone).toHaveBeenCalledWith(why, null);
+    const left = loadDraft("beside-boris");
+    const words = { label: "Мачта М-2", summary: "своё", body: "Наш общий #отвес" };
+    expect(left).toMatchObject({ ...words, revision: 5 });
+    expect(left?.session).toMatchObject({ state: "typing", base: { id: "rev5", n: 5 } });
+    expect(left?.session?.gone).toBe(why === "record_closed" ? true : undefined);
+    shared.leave();
+  },
+);
+
+test("a shared text that is over while it is written: the answer first, then the ordinary text", async () => {
+  let answer = (_: string) => {};
+  const save = vi.fn(
+    () =>
+      new Promise((r) => {
+        answer = r;
+      }),
+  );
+  const onAlone = vi.fn();
+  const { shared, title, done } = await besideBoris({ save } as unknown as Partial<Together>, { onAlone });
+  await userEvent.setup().type(title, " М-2");
+  done();
+  await waitFor(() => expect(save).toHaveBeenCalled());
   act(() => shared.end("closed"));
-  expect(await screen.findByText("Доступ закрыт, текст у вас")).toBeInTheDocument();
-  expect(title).toHaveAttribute("readonly"); // nobody would get what is typed there
-  await userEvent.setup().click(screen.getByRole("button", { name: "Сохранить своей версией" }));
-  await waitFor(() => expect(make).toHaveBeenCalledTimes(1));
-  expect(ownText).not.toHaveBeenCalled(); // the text is taken when it is sent, not at the first press
-  expect(await make.mock.calls[0]?.[0]()).toMatchObject({
-    payload: { kind: "note", label: { ru: "Мачта" }, tags: ["отвес"] },
-    base: "rev5",
-  });
+  expect(onAlone).not.toHaveBeenCalled();
+  await act(async () => answer("failed"));
+  await waitFor(() => expect(onAlone).toHaveBeenCalledWith("closed", null));
+  const left = { label: "Мачта М-2", body: "общий #отвес", session: { state: "typing" } };
+  expect(loadDraft("beside-boris")).toMatchObject(left);
   shared.leave();
 });
 
-test("«Сохранить своей версией» takes the bibliography typed before «Вместе» too", async () => {
-  const make = vi.fn();
-  const ownText = (payload: Record<string, unknown>) => ({ payload, base: "rev5" });
-  const { shared, card } = await besideCard({ ownText }, { own: { make, busy: false } });
+test("a field that waits for its record goes on with the text of an ended room", async () => {
+  const onAlone = vi.fn();
+  const { shared, key } = await besideAsked({ onAlone });
   act(() => shared.end("closed"));
-  await userEvent.setup().click(await screen.findByRole("button", { name: "Сохранить своей версией" }));
-  await waitFor(() => expect(make).toHaveBeenCalledTimes(1));
-  expect(await make.mock.calls[0]?.[0]()).toMatchObject({ payload: { bib: card.bib }, base: "rev5" });
+  await waitFor(() => expect(onAlone).toHaveBeenCalledTimes(1));
+  const left = { asked: [{ key, at: "values.about" }], body: "общий #отвес", session: { state: "typing" } };
+  expect(loadDraft("beside-boris")).toMatchObject(left);
   shared.leave();
 });
+
+test("the bibliography typed before «Вместе» goes on with the text of an ended room", async () => {
+  const onAlone = vi.fn();
+  const { shared, card, key } = await besideCard({}, { onAlone });
+  act(() => shared.end("read_only"));
+  await waitFor(() => expect(onAlone).toHaveBeenCalledTimes(1));
+  expect(loadDraft(key)).toMatchObject({ card, body: "общий #отвес", session: { state: "typing" } });
+  shared.leave();
+});
+
+test.each(["Ctrl+Enter", "Esc", "a link"])(
+  "where one may not write any more %s sends nothing and keeps every letter",
+  async (way) => {
+    const user = userEvent.setup();
+    const seen = typedService();
+    const key = draftKey("edit", N1);
+    const { unmount } = await renderWithApp(
+      <RecordEditor
+        initial={{ ...emptyDraft(), label: "Мачта", body: "текст" }}
+        base={{ kind: "note", label: { ru: "Мачта" }, body: { ru: "текст" } }}
+        draftKey={key}
+        recordId={N1}
+        // one's own crystal sends what is left: here nothing goes
+        session={{ ...onPage().session, seen: false }}
+        lost="closed"
+        onQueued={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    await user.type(await screen.findByRole("textbox", { name: "Заголовок" }), " М-2");
+    const view = EditorView.findFromDOM(await screen.findByRole("textbox", { name: "Текст записи" }));
+    act(() => view?.dispatch({ changes: { from: 5, insert: " «ё» — ½" }, userEvent: "input.type" }));
+    if (way === "Ctrl+Enter") fireEvent.keyDown(window, { key: "Enter", ctrlKey: true });
+    else if (way === "Esc") fireEvent.keyDown(window, { key: "Escape" });
+    else unmount();
+    const left = { label: "Мачта М-2", body: "текст «ё» — ½", session: { state: "held" } };
+    await waitFor(() => expect(loadDraft(key)).toMatchObject(left));
+    await act(async () => flushAll());
+    expect(seen.sent).toHaveLength(0);
+    expect(wayOf(N1.slice(4))).toBeNull();
+  },
+);
 
 test("the title over a bibliography is typed like any other, and only read in a shared text", async () => {
   const base = { kind: "document", label: { ru: "Ветер" }, bib: { type: "document", title: "Ветер" } };

@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { holdLeaving } from "../test/leaving";
 import { InfoTip } from "./InfoTip";
+import { Why } from "./Why";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -42,6 +43,15 @@ test("a mark inside of a row opens its words and not the row", async () => {
   expect(row).not.toHaveBeenCalled();
   await user.keyboard("{Escape}");
   expect(tip).not.toHaveAttribute("data-open");
+});
+
+test("the mark at the words of a state is called by its sentences, and heard once", async () => {
+  render(<Why warn words="Здесь больше нельзя писать" text={"Доступ закрыт.\nВаш текст не пропал."} />);
+  const mark = screen.getByRole("button", { name: "Доступ закрыт. Ваш текст не пропал." });
+  expect(mark).not.toHaveAccessibleDescription();
+  await userEvent.setup().click(mark);
+  expect(mark.closest(".infotip")).toHaveAttribute("data-open");
+  expect(mark.closest(".infotip")).toHaveAttribute("data-tone", "warning");
 });
 
 test("a tip that would lie on the buttons of its window opens above", async () => {

@@ -48,6 +48,9 @@ export const layDown = (key: string, made: Omit<Made, "at">) =>
   saveText(placeOf(key), JSON.stringify({ ...made, at: Date.now() }));
 export const takeAway = (key: string) => dropDraft(placeOf(key));
 
+/** Where the text typed under this key lies while it is put away in «Черновики» (session.asideOf). */
+export const laidAside = (key: string) => keysOf(ASIDE).find((x) => x.startsWith(`${ASIDE}${key}:`));
+
 /** A new text with the name typed in a field; the answer: its key. kinds: those the field takes, none: any. */
 export function beginText(name: string, kinds: string[], crystal?: string | null): string {
   const key = ownDraftKey(newDraftId());
@@ -91,8 +94,8 @@ export function withMade(draft: Draft, by: string, may: (at: string) => boolean)
   return taken.length ? { draft: withAsked(next, waits), labels, taken } : null;
 }
 
-/** What a record begun from a field came to. typed: it is still typed, or lies until somebody presses. silent: nobody
- * took it, and nobody refused it. gone: there is no text of it any more. */
+/** What a record begun from a field came to. typed: it is still typed, or lies until somebody presses, also put away.
+ * silent: nobody took it, and nobody refused it. gone: there is no text of it any more. */
 export type Came =
   | { is: "made"; ref: string }
   | { is: "refused"; why?: string }
@@ -103,7 +106,8 @@ export function cameOf(key: string, by: string): Came | null {
   const made = laidDown(key);
   if (made?.by === by) return { is: "made", ref: made.ref };
   const draft = loadDraft(key);
-  if (!draft) return { is: "gone" };
+  // from «Черновики» it comes back to its place, and into the field after all
+  if (!draft) return { is: laidAside(key) ? "typed" : "gone" };
   const s = draft.session;
   if (!s || s.by !== by) return { is: "typed" };
   if (s.state === "written") return s.made ? { is: "made", ref: s.made } : { is: "gone" };

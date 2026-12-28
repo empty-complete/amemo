@@ -88,7 +88,7 @@ test("the tab of a page whose text waits for the person has the round «!», and
   expect(marked()).toEqual([]);
   act(() => tellTroubled(["atm:7", ownDraftKey("1a2b")]));
   expect(marked()).toEqual(["Мачта", "Обход"]);
-  expect(tab("Мачта")).toHaveAccessibleDescription("Ваш текст не сохранён. Delete закрывает");
+  expect(tab("Мачта")).toHaveAccessibleDescription("Ваш текст не записан. Delete закрывает");
 });
 
 test("the next tab comes under the pointer after ×, until it leaves the strip", async () => {

@@ -150,7 +150,7 @@ test("a refused save of the text of the card stops its pages and its other file"
   await user.click(await screen.findByRole("button", { name: "Страницы: Первый доклад" }));
   await user.type(screen.getByLabelText(ru.docs.parts.pages), "6-9");
   await user.click(screen.getByRole("button", { name: ru.docs.card.do.save }));
-  expect(await screen.findByText("Не записалось, текст у вас")).toBeInTheDocument();
+  expect(await screen.findByText("Не записалось")).toBeInTheDocument();
   expect(pages).toHaveLength(1);
   const file = waitingSave(whole.id, true);
   await user.click(screen.getByRole("button", { name: ru.docs.file.do.another_file }));

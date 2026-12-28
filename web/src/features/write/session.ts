@@ -12,7 +12,7 @@ import {
   loadDraft,
   NEW,
   newDraftId,
-  ownDraftKey,
+  saveBeside,
   saveDraft,
 } from "./drafts";
 import { HAND } from "./hands";
@@ -21,6 +21,7 @@ import {
   type Draft,
   type FieldIssues,
   fromPayload,
+  type LaidAs,
   NEW_REF,
   type Template,
   toProposal,
@@ -69,7 +70,7 @@ export interface Session {
   silent?: { times: number; at: number; away?: true };
   /** The person put another text in the place of the one it was typed over (underDeed.ts): it waits to be joined. */
   replaced?: true;
-  /** refused: the words after «Не сохранилось:», and what is wrong at which field. */
+  /** refused: the words after «Не записалось:», and what is wrong at which field. */
   why?: string;
   issues?: FieldIssues;
   /** written: the revision the service made, and the number it was written over. */
@@ -80,6 +81,8 @@ export interface Session {
   /** The text comes from the room of a shared one («Вместе»): it may have letters of others, and goes out without the
    * signature of its author. held: the pencil goes back into that room; others: somebody stayed there. */
   room?: { id: string; others?: boolean };
+  /** The server said that it has no such record any more: the list of crystals does not know it. */
+  gone?: true;
   /** A new record: where it was begun, for a send that has no page any more. */
   begun?: Begun;
   /** written, of a new record: the address it got. */
@@ -143,29 +146,29 @@ export function takeUp(key: string) {
 export const onlyPressed = (d: Draft) =>
   !d.session || ["refused", "apart", "shared"].includes(d.session.state);
 
-/** The key of a text put aside. */
+/** The key of a text put aside: with the place it lay at. */
 export const asideOf = (key: string, id: string) => `${ASIDE}${key.replace(EDIT, "")}:${id}`;
 
-/** «Отменить» and ✕: the text goes from the record, not from this computer. The answer brings it back; false: a newer
- * one was typed there since, and this one stays aside. */
-export function setAside(
-  key: string,
-  was: string | null,
-  as: NonNullable<Draft["kept"]>["as"],
-): (() => boolean) | null {
+/** Brings a text back that was put aside; false: a newer one was typed there since, and this one stays where it lies
+ * (key). */
+export type Back = (() => boolean) & { key: string };
+
+/** «Отменить» and «Убрать»: the text goes from the record, not from this computer. */
+export function setAside(key: string, was: string | null, as: LaidAs): Back | null {
   const draft = loadDraft(key);
   if (!draft || draftMark(key) !== was) return null;
-  // a new record has nothing to lie aside from: it goes on as a draft of its own
-  const fresh = key.startsWith(NEW);
-  const aside = fresh ? ownDraftKey(newDraftId()) : asideOf(key, draft.session?.id ?? newDraftId());
+  // a new record has nothing to lie aside from: what nobody threw away goes on as a draft of its own
+  const goes = key.startsWith(NEW) && as !== "removed";
   dropDraft(key, was);
-  saveDraft(aside, fresh ? draft : { ...draft, kept: { as, at: Date.now() } });
-  return () => {
+  const aside = goes ? saveBeside(key, draft) : asideOf(key, draft.session?.id ?? newDraftId());
+  if (!goes) saveDraft(aside, { ...draft, kept: { as, at: Date.now() } });
+  const back = () => {
     if (draftMark(key) !== null) return false;
     saveDraft(key, draft);
     dropDraft(aside);
     return true;
   };
+  return Object.assign(back, { key: aside });
 }
 
 /** The page has what the service made of the text: that revision, or a later one. */
@@ -239,8 +242,10 @@ const sentence = (text: string) => cut((text.trim().split(/[.!?](?=\s|$)/)[0] ??
 const small = (text: string) =>
   /^\p{Lu}(?!\p{Lu})/u.test(text) ? text.charAt(0).toLocaleLowerCase(i18n.language) + text.slice(1) : text;
 const capital = (text: string) => text.charAt(0).toLocaleUpperCase(i18n.language) + text.slice(1);
+/** What the check said, as a sentence of its own: «Нет названия.» */
+export const asSentence = (text: string) => capital(text.trim()).replace(/([^.!?…])$/, "$1.");
 
-/** Why the service did not take the text, in the few words after «Не сохранилось:»; undefined: it did not answer. */
+/** Why the service did not take the text, in the few words after «Не записалось:»; undefined: it did not answer. */
 export function whyNot(issues: CheckIssue[], message: string, sent: Draft): string | undefined {
   if (!issues.length && message === i18n.t("region.offline")) return undefined;
   const broken = issues.filter((i) => i.severity === "violation");
@@ -278,6 +283,19 @@ export function savedWords(title: string, { seen, here }: { seen?: string | null
     : i18n.t("session.saved_title", { title: cut(title) });
 }
 
+/** Why one may not write there any more: the access is over, only reading is left, or the record is gone. */
+export type Lost = "closed" | "read_only" | "record_closed";
+
+/** What the state of the crystal says of it (team/state.ts, WriteGate). may: this person writes at all. */
+export function lostBy(gate: string | null | undefined, may = true): Lost | null {
+  if (gate === "revoked" || gate === "detached") return "closed";
+  return gate === "reader" || !may ? "read_only" : null;
+}
+
+/** The sentence under the mark of a lost right. */
+export const lostWords = (lost: Lost, crystal: string | undefined) =>
+  crystal ? i18n.t(`session.lost_why.${lost}`, { crystal }) : i18n.t("session.lost_why.kept");
+
 /** What of a waiting text needs a word on the page of its record. offline, signin, failed: nobody answered, and it goes
  * again by itself. changed: the record is another by now; old: the same, for a text that is not shown over it. full:
  * the browser did not take it, and it goes with the window. */
@@ -303,8 +321,10 @@ export interface SessionWords {
   text: string;
   /** The key of the word on the button, and what it does. */
   act: { word: string; does: Act } | null;
-  /** The round «!»: something is not as the person left it. */
+  /** Yellow: something is not as the person left it. */
   sign: boolean;
+  /** The key of the sentence under the small mark. */
+  why?: string;
   /** ✕ «Убрать мой текст»: not for a text that goes by itself. */
   drop: boolean;
 }
@@ -342,8 +362,9 @@ export function standing(
   const silent = s?.state === "ended" && !!s.silent;
   if (way) return say(slow || silent ? "saving" : null);
   if (lives || !(news || silent)) return say(null);
-  if (!shown) return say("old");
+  // a joining would go to the place that is closed: the deeds of a lost right come first
   if (closed) return say("closed");
+  if (!shown) return say("old");
   if (silent && !full) return say(lost ?? "failed");
   // an «Исходник» that cannot be read is mended first: there is nothing to compare yet
   if (((moved && asRead(draft)) || s?.state === "apart") && !silent) return say("changed");
@@ -362,7 +383,7 @@ export function sessionLine(waits: Waits, why?: string, at = { seen: false, serv
     case "saving":
       return { text: "session.saving", act: null, sign: false, drop: false };
     case "offline":
-      return { text: "session.offline", act: again, sign: false, drop: false };
+      return { text: "session.offline", why: "session.offline_why", act: null, sign: false, drop: false };
     case "signin": {
       const act = { word: "session.sign_in", does: "signin" } as const;
       return { text: "session.signin", act, sign: false, drop: false };
@@ -382,11 +403,11 @@ export function sessionLine(waits: Waits, why?: string, at = { seen: false, serv
     case "closed": {
       const own = { word: "session.own", does: "own" } as const;
       const copy = { word: "session.copy", does: "copy" } as const;
-      return { text: "session.closed", act: at.server ? copy : own, sign: true, drop: true };
+      return { text: "session.lost", act: at.server ? copy : own, sign: true, drop: true };
     }
     case "typed":
-      return { text: "session.typed", act: save, sign: false, drop: true };
+      return { text: "session.failed", act: again, sign: true, drop: true };
     case "old":
-      return { text: "session.old", act: compare, sign: false, drop: true };
+      return { text: "session.mine", act: compare, sign: true, drop: true };
   }
 }

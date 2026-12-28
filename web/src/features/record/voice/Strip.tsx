@@ -196,7 +196,7 @@ export function Strip({
               {listening && <Time />}
             </>
           )}
-          <IconButton icon="cross" label={t("page.close")} placement="top" onPress={close} />
+          <IconButton icon="cross" label={t("window.close")} placement="top" onPress={close} />
         </>
       )}
     </div>

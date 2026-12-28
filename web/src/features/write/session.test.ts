@@ -6,6 +6,8 @@ import { type CheckIssue, type Draft, fromPayload, type Template } from "./propo
 import {
   type Around,
   differs,
+  lostBy,
+  lostWords,
   note,
   type Session,
   type SessionState,
@@ -63,6 +65,7 @@ test.each<[string, Draft, number, Partial<Around>, ReturnType<typeof standing>]>
   ["it is not certain that it says more", typed("typing"), 2, { news: false }, { shown: true, waits: null }],
   ["a draft of 0.1.0a19", old, 1, {}, { shown: true, waits: "typed" }],
   ["one over an older record hides nothing", old, 2, {}, { shown: false, waits: "old" }],
+  ["such a one where the access is over", old, 2, { closed: true }, { shown: false, waits: "closed" }],
   ["the shared text has a line of its own", typed("shared"), 1, {}, { shown: false, waits: null }],
   ["typed in another window now", typed("typing"), 1, { lives: true }, { shown: true, waits: null }],
   ["nobody answered", silent, 1, {}, { shown: true, waits: "failed" }],
@@ -83,16 +86,17 @@ const line = (waits: Waits, at?: { seen: boolean; server: boolean }) => {
 test("each line has one button, and ✕ only where the text does not go by itself", () => {
   const cloud = { seen: true, server: false };
   expect(line("saving")).toEqual([null, null, false, false]);
-  expect(line("offline")).toEqual(["session.again", "go", false, false]);
+  // it goes by itself once the network is back
+  expect(line("offline")).toEqual([null, null, false, false]);
   expect(line("signin")).toEqual(["session.sign_in", "signin", false, false]);
   expect(line("failed")).toEqual(["session.again", "go", true, false]);
   expect(line("full")).toEqual(["session.save", "go", true, false]);
-  expect(line("typed")).toEqual(["session.save", "go", false, true]);
+  expect(line("typed")).toEqual(["session.again", "go", true, true]);
   // what others will see is sent, and not saved
   expect(line("held", cloud)).toEqual(["session.send", "go", false, true]);
   expect(line("refused")).toEqual(["session.fix", "open", true, true]);
   expect(line("changed")).toEqual(["session.compare", "join", true, true]);
-  expect(line("old")).toEqual(["session.compare", "join", false, true]);
+  expect(line("old")).toEqual(["session.compare", "join", true, true]);
   expect(line("closed", cloud)).toEqual(["session.own", "own", true, true]);
   // on a page of a server nobody has a crystal of their own
   expect(line("closed", { seen: true, server: true })).toEqual(["session.copy", "copy", true, true]);
@@ -157,6 +161,29 @@ test("a text put aside is not lost, and never comes back over a newer one", () =
   expect(loadDraft(KEY)?.label).toBe("Мачта после бури");
   // typed on since: what was looked at is not what lies there
   expect(setAside(KEY, "another text", "removed")).toBeNull();
+  // what one puts away of a new record lies aside too, and not among the drafts one goes on with
+  const NEW_KEY = draftKey("new", "quote:1a2b");
+  saveDraft(NEW_KEY, typed("held"));
+  const again = setAside(NEW_KEY, draftMark(NEW_KEY), "removed");
+  expect(again?.key).toMatch(/^amemo\.aside:amemo\.draft:new:quote:1a2b:/);
+  expect(again?.()).toBe(true);
+  expect(loadDraft(NEW_KEY)?.label).toBe("Мачта после бури");
+  // one that nobody put away goes on under a key of its own, and knows where it was begun
+  const PLACE = draftKey("new", A3);
+  saveDraft(PLACE, typed("typing"));
+  const own = setAside(PLACE, draftMark(PLACE), "other")?.key ?? "";
+  expect(own).toMatch(/^amemo\.draft:new:quote:/);
+  expect(loadDraft(own)).toMatchObject({ label: "Мачта после бури", beside: PLACE });
+});
+
+test("why one may not write there any more, by the state of its crystal", () => {
+  expect(lostBy("revoked")).toBe("closed");
+  expect(lostBy("detached")).toBe("closed");
+  expect(lostBy("reader")).toBe("read_only");
+  expect(lostBy(null, false)).toBe("read_only");
+  expect(lostBy("offline")).toBeNull();
+  expect(lostWords("closed", "Полигон")).toBe("Доступ к «Полигон» закрыт.\nВаш текст не пропал.");
+  expect(lostWords("closed", undefined)).toBe("Ваш текст не пропал.");
 });
 
 test("a written text goes once the record that has it is here, and not before", () => {

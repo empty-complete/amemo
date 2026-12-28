@@ -276,4 +276,7 @@ test("Hotkeys: «Сохранить запись» for Ctrl+Enter, no «++»", a
   expect(save?.querySelectorAll("kbd")).toHaveLength(2);
   const voice = (await within(region).findByText("Сказать правку")).closest("tr");
   expect(voice?.querySelector("kbd:last-child")).toHaveTextContent("R");
+  // said here and nowhere on the page of a record
+  const source = within(region).getByText("Исходник").closest("tr");
+  expect(source?.querySelector("[role=img]")).toHaveAttribute("aria-label", "Ctrl+\\");
 });

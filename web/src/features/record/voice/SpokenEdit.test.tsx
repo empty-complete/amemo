@@ -18,7 +18,7 @@ import { renderWithApp } from "../../../test/render";
 import { N1, typedService } from "../../../test/typedService";
 import { SharedText } from "../../live/collab";
 import * as rooms from "../../live/Together";
-import { draftKey, loadDraft, saveDraft } from "../../write/drafts";
+import { ASIDE, draftKey, keysOf, loadDraft, saveDraft } from "../../write/drafts";
 import { fromPayload } from "../../write/proposal";
 import { touch } from "../../write/session";
 import { sourceOf } from "../../write/source";
@@ -486,8 +486,9 @@ test("a kind without text keeps the sound, closes the strip and lets Done finish
   await screen.findByText("Сохранено");
   expect(document.querySelector(".editor")).toBeNull();
   fireEvent.keyDown(window, { code: "KeyE", ctrlKey: true });
-  await user.click(await screen.findByRole("button", { name: "Все поля" }));
-  await user.click(await screen.findByRole("button", { name: "Исходник" }));
+  await screen.findByRole("button", { name: "Все поля" });
+  expect(screen.queryByRole("button", { name: "Ещё раз" })).toBeNull();
+  fireEvent.keyDown(window, { ctrlKey: true, code: "Backslash" });
   await editor("Исходник записи");
   await screen.findByRole("button", { name: "Ещё раз" });
   expect(recorder).toBe(original);
@@ -768,6 +769,29 @@ test("losing access closes the strip with a reason and keeps the dictated draft"
   await act(() => client.invalidateQueries({ queryKey: q.crystals().queryKey }));
   await screen.findByRole("button", { name: "Ещё раз" });
   press("Escape");
+});
+
+test("the right goes while words wait: they lie in a text of their own, and nothing is typed", async () => {
+  connectTeam();
+  const { client, seen } = await open({ crystal: cloud, model: false });
+  fireEvent.keyDown(window, { code: "KeyE", ctrlKey: true });
+  const view = await editor();
+  const typed = `${text} Завтра.`;
+  act(() => view.dispatch({ changes: { from: text.length, insert: " Завтра." }, userEvent: "input.type" }));
+  say();
+  await screen.findByText("Диктуйте");
+  expect(document.querySelector('.voice button[aria-label="Закрыть"]')).not.toBeNull();
+  // a save holds the field
+  view.dom.closest(".editor__fields")?.setAttribute("inert", "");
+  press("Enter");
+  expect(await screen.findByRole("button", { name: "Сказать" })).toBeDisabled();
+  connectTeam({ role: "reader" });
+  await act(() => client.invalidateQueries({ queryKey: q.crystals().queryKey }));
+  await screen.findByText("Эту запись нельзя править.");
+  expect(view.state.doc.toString()).toBe(typed);
+  expect(loadDraft(key)?.body).toBe(typed);
+  expect(keysOf(ASIDE).map((at) => loadDraft(at)?.body)).toEqual([`${text} ${order}`]);
+  expect(seen.sent).toEqual([]);
 });
 
 test("a local reader keeps Ctrl+R, a server page leaves it and offers no menu row", async () => {

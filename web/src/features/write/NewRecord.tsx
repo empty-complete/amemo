@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useCanGoBack, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
-import { lazy, type ReactNode, Suspense, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
@@ -10,24 +10,33 @@ import { usePagePlace } from "../../app/tabs/memory";
 import { CrystalLabel } from "../../ui/CrystalLabel";
 import { type LangString, useText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
+import { StepMenu } from "../../ui/StepMenu";
+import { useOnline } from "../../ui/useOnline";
 import { useCrystal } from "../crystals/choice";
+import { offlineSaid } from "../live/said";
 import { Beside, useBeside } from "../record/Beside";
-import { useValues } from "../record/Facts";
+import { copyText } from "../record/copyText";
 import { Frame } from "../record/Frame";
-import { RecordBody, RecordTitle } from "../record/RecordBody";
-import { SessionLine } from "../record/SessionLine";
+import { useRoom } from "../record/room";
+import { useTextSaid, useTextWords } from "../record/SessionLine";
 import { SourcePage } from "../record/SourcePage";
 import { sourceName } from "../record/Sources";
+import { StateLine } from "../record/StateLine";
 import { Tools } from "../record/Tools";
+import { TypedText } from "../record/TypedText";
+import { textRows } from "../record/textRows";
 import { useTurn } from "../record/turn";
-import { sourceView, useFresh } from "../record/typed";
+import { useFresh } from "../record/typed";
+import { firstSaid, type Stood } from "../record/useWritingSaid";
 import { recordPath } from "../records/RecordLinks";
 import { usePlaceAbout } from "../team-work/allowed";
-import { deviationBatch, inputOf, isFile, nameOf, toDeviation } from "../team-work/deviation";
+import { isFile, toDeviation } from "../team-work/deviation";
 import {
   authorOf,
   draftKey,
+  draftMark,
   draftsBeside,
+  draftText,
   dropDraft,
   hasText,
   holdSignIn,
@@ -36,17 +45,18 @@ import {
   onTexts,
   ownDraftKey,
   saveDraft,
+  saveTextFile,
   untouched,
   withStart,
 } from "./drafts";
 import { HAND } from "./hands";
-import { landText, showPage } from "./land";
+import { landText, leadTo, showPage } from "./land";
 import { backToAsking } from "./openText";
-import { type Draft, emptyDraft, type Template, toProposal } from "./proposal";
+import { emptyDraft } from "./proposal";
 import { type EditorSession, type Ending, RecordEditor } from "./RecordEditor";
 import { rest, rouse } from "./rest";
-import { takeUp } from "./session";
-import { takeBack, wayOf } from "./submitQueue";
+import { asideOf, asRead, type Session, sessionLine, setAside, takeUp } from "./session";
+import { say, takeBack, wayOf } from "./submitQueue";
 import "../record/record.css";
 
 type View = components["schemas"]["RecordView"];
@@ -58,6 +68,9 @@ const DeviationForm = lazy(() =>
 /** The text is read, not typed: it is on its way, waits for a press, or is a record by now. */
 const READ: ReadonlySet<string> = new Set(["ended", "held", "written"]);
 const stageOf = (key: string) => loadDraft(key)?.session?.state ?? "";
+/** What is said of a text before its editor opens, and stands on in it. */
+const stoodOf = (s: Session | undefined): Stood | null =>
+  s?.state === "refused" || s?.state === "held" ? { waits: s.state, why: s.why } : null;
 
 /** Куда ляжет запись, серой строкой под названием: кристалл и папка. */
 function NewPlace({
@@ -101,38 +114,6 @@ function NewPlace({
 
 /** Reading and writing follow each other by the state of the text. */
 const nothing = () => {};
-
-/** The text of a new record as its record will show it, until there is one. */
-function Fresh({
-  draft,
-  forms,
-  line,
-  onSource,
-}: {
-  draft: Draft;
-  forms: Template[] | undefined;
-  line: ReactNode;
-  onSource: (source: View["sources"][number]) => void;
-}) {
-  const lang = useTranslation().i18n.language;
-  const view = useMemo(() => {
-    const text = { ...draft, label: nameOf(draft) };
-    const form = forms?.find((x) => x.code === draft.kind);
-    const payload = draft.deviation
-      ? deviationBatch(inputOf(text), lang).proposals.at(-1)?.payload
-      : toProposal(text, form).proposal.payload;
-    const sources = draft.sources.map((x) => sourceView(x, []));
-    return { ref: "", revision: 0, status: "draft", payload, sources, about: [] } as unknown as View;
-  }, [draft, forms, lang]);
-  const values = useValues(view, false);
-  return (
-    <>
-      <RecordTitle view={view} id="rec-title" />
-      {line}
-      <RecordBody view={view} values={values} onSource={onSource} onFile={() => {}} />
-    </>
-  );
-}
 
 /** /new — тот же экран записи, открытый в правке: «О чём» из места, вид — из адреса или заметка (разд. 5.9). */
 export function NewRecord({
@@ -202,7 +183,7 @@ export function NewRecord({
   // a text that is read goes where it was typed for, whatever crystal is chosen by now
   const goes = reads ? loadDraft(key)?.session : undefined;
   const crystal = goes ? (goes.crystal ?? inbox?.id) : writeTo || writeId || inbox?.id;
-  const waiting = useFresh(reads ? key : null, crystal ?? null);
+  const waiting = useFresh(key, crystal ?? null, !reads);
   // the editor stays while the forms of the crystal, known a moment later, are asked
   const templates = useQuery({ ...q.templates("atom", crystal), placeholderData: keepPreviousData });
 
@@ -268,10 +249,35 @@ export function NewRecord({
   };
   /** The access to the crystal is over: the text becomes a record of one's own. */
   const takeHome = () => {
+    // where one may write no more the end of the writing leaves the text here
+    if (!reads) ending.current?.("press");
     const left = loadDraft(key);
     if (!left?.session) return;
-    saveDraft(key, { ...left, session: { ...left.session, crystal: null, state: "ended", hand: HAND } });
-    void landText(qc, key);
+    const home = { crystal: main?.id ?? null, state: "ended", hand: HAND } as const;
+    saveDraft(key, { ...left, session: { ...left.session, ...home } });
+    const toast = main ? t("session.own_done", { crystal: main.name }) : undefined;
+    // an «Исходник» that cannot be read goes into no record: it waits in «Черновики»
+    const aside = asRead(left) ? null : asideOf(key, newDraftId());
+    if (aside) saveDraft(aside, { ...left, kept: { as: "other", at: Date.now() } });
+    void landText(qc, key, { toast, former: left }).then((fate) => {
+      // «Отменить»: it waits again where it was typed for
+      if (aside && fate === "undone") dropDraft(aside);
+    });
+  };
+  const textNow = () => draftText(draftMark(key) ?? "");
+  const copy = () => void copyText(textNow().text, t("record.copied"));
+  const download = () => {
+    const { name, text: words } = textNow();
+    saveTextFile(name, words);
+  };
+  const discard = () => {
+    if (!reads) ending.current?.("taken");
+    const undo = setAside(key, draftMark(key), "removed");
+    back();
+    if (!undo) return;
+    say(key, t("session.removed"), t("session.back"), () => {
+      if (undo()) leadTo(key)?.press();
+    });
   };
   const toggle = useRef(() => {});
   toggle.current = () => (reads ? write() : void ending.current?.("press"));
@@ -284,6 +290,14 @@ export function NewRecord({
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
+
+  const room = useRoom();
+  const online = useOnline();
+  const words = useTextWords();
+  const inReading = useTextSaid(waiting, { onOpen: write, atTitle: true });
+  // what stood in the line when the editor opened stands on in it
+  const stood = useRef<{ key: string; was: Stood | null } | null>(null);
+  if (reads || stood.current?.key !== key) stood.current = { key, was: stoodOf(loadDraft(key)?.session) };
 
   // once answered it stays so: the form asks for the same record, and after a refusal that is a question anew
   const asks = (x: typeof begun) => x.isPending && !x.isFetched;
@@ -330,6 +344,21 @@ export function NewRecord({
     // begun from a field, it lands by itself, and that text comes back; one that waits for a press is still shown here
     if (fromMap || (wanted && inApp && stageOf(key) === "ended")) back();
   };
+  // a deviation goes to the crystal of «Было», and its form says so by itself
+  const shutOut = reads ? waiting.waits === "closed" : !!waiting.lost && !departs;
+  const before = stood.current.was;
+  const inWriting =
+    firstSaid(t, departs ? { ...waiting, lost: null } : waiting) ??
+    // on a page of a server nothing goes out before the network is back
+    (waiting.server && !online ? offlineSaid(t) : null) ??
+    (before && words(before.waits, waiting, before.why));
+  const said = reads ? inReading : inWriting;
+  const { waits, draft: read, seen, server } = waiting;
+  const drops = !!waits && sessionLine(waits, read?.session?.why, { seen, server }).drop;
+  const home = { word: t("session.own"), hint: main && t("session.own_hint", { crystal: main.name }) };
+  // on a page of a server nobody has a crystal of their own
+  const way = server ? { word: t("session.copy"), run: copy } : { ...home, run: takeHome };
+  const rows = () => textRows(t, { lost: shutOut, drops, copy, download, discard });
   const line = (
     <div className="rec__meta">
       <NewPlace
@@ -337,9 +366,9 @@ export function NewRecord({
         crystal={goes ? goes.crystal : (writeTo ?? writeId)}
         place={crystals.length > 1 ? crystals.find((c) => c.id === (crystal ?? main?.id))?.name : undefined}
       />
-      {reads && waiting.waits && (
+      {said && (
         <span className="meta__part meta__need">
-          <SessionLine typed={waiting} onOpen={write} onOwn={waiting.server ? undefined : takeHome} />
+          <StateLine said={said} />
         </span>
       )}
     </div>
@@ -362,13 +391,20 @@ export function NewRecord({
           editing={false}
           finishing={!reads}
           opening={false}
+          way={shutOut ? way : null}
           onToggle={() => toggle.current()}
-        />
+        >
+          {/* on a phone the button stands alone while one writes */}
+          {(reads ? shutOut || drops : shutOut && room !== "phone") && (
+            <StepMenu label={t("page.more")} rows={rows} />
+          )}
+        </Tools>
       }
+      state={said && <StateLine said={said} again />}
     >
       {reads ? (
         waiting.draft && (
-          <Fresh draft={waiting.draft} forms={templates.data} line={line} onSource={beside.open} />
+          <TypedText draft={waiting.draft} forms={templates.data} line={line} onSource={beside.open} />
         )
       ) : departs ? (
         <Suspense fallback={<RegionState state="loading" />}>
@@ -398,6 +434,7 @@ export function NewRecord({
           draftKey={key}
           writeTo={writeTo}
           session={typed}
+          lost={waiting.lost}
           issues={saved?.session?.issues ?? (issue ? { fields: {}, sources: {}, other: [issue] } : null)}
           onKind={(code, draft) => {
             if (code !== "deviation") return false;

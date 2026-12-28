@@ -169,7 +169,7 @@ test("a refused save of the text of the card: the file does not join it past tha
   const saves = waitingSave(`atm:${CARD}`, true);
   await renderWithApp(<AnotherFile card={CARD} known={{ paths: ["/home/me/ветер.pdf"] }} />);
   await userEvent.click(await screen.findByRole("button", { name: ANOTHER }));
-  expect(await screen.findByText("Не записалось, текст у вас")).toBeInTheDocument();
+  expect(await screen.findByText("Не записалось")).toBeInTheDocument();
   expect(saves).toHaveLength(1);
   expect(sent).toEqual([{ paths: ["/home/me/ветер.pdf"] }]);
 });

@@ -1,21 +1,35 @@
 // /new: a new record ends as a stored one. «Готово» or leaving makes it, its page takes the place of the form, and what
 // was not taken stays with its reason.
 import { EditorView } from "@codemirror/view";
+import type { QueryClient } from "@tanstack/react-query";
 import { useLocation, useSearch } from "@tanstack/react-router";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import type { ComponentProps } from "react";
 import { i18n } from "../../app/i18n";
+import { MAIN_CRYSTAL } from "../../mocks/db";
+import who from "../../mocks/fixtures/session.json";
 import templates from "../../mocks/fixtures/templates.json";
 import { problem } from "../../mocks/handlers-b";
 import { server } from "../../mocks/node";
-import { connectTeam, TEAM } from "../../mocks/team";
+import { connectTeam, TEAM, TEAM_NAME } from "../../mocks/team";
 import { Route as newRoute } from "../../routes/new";
 import { renderWithApp } from "../../test/render";
 import { rememberTarget } from "../crystals/choice";
-import { draftKey, draftsBeside, dropDraft, loadDraft, ownDraftKey } from "./drafts";
+import {
+  ASIDE,
+  draftKey,
+  draftsBeside,
+  dropDraft,
+  keysOf,
+  loadDraft,
+  ownDraftKey,
+  saveDraft,
+} from "./drafts";
 import { NewRecord } from "./NewRecord";
+import { emptyDraft } from "./proposal";
+import { touch } from "./session";
 import { flushAll, resetQueue, wayOf } from "./submitQueue";
 import { UndoToasts } from "./UndoToast";
 
@@ -136,6 +150,93 @@ test("in a crystal others see, leaving sends nothing: the text waits for a press
   await userEvent.click(screen.getByRole("button", { name: "Отправить" }));
   await goes();
   await waitFor(() => expect(seen.sent[0]?.crystal).toBe(TEAM));
+});
+
+/** The crystal it is typed for takes nothing of this person any more. */
+const shut = async (client: QueryClient) => {
+  connectTeam({ role: "author", state: "revoked" });
+  await act(() => client.invalidateQueries());
+};
+/** The line under the title. */
+const line = async (words: string) =>
+  (await screen.findByText(words, { selector: ".sessline span" })).closest(".sessline") as HTMLElement;
+const LOST = `Доступ к «${TEAM_NAME}» закрыт. Ваш текст не пропал.`;
+
+test("the access is over: «Сохранить у себя» takes every letter home, «Отменить» gives it back", async () => {
+  connectTeam({ role: "author" });
+  rememberTarget(TEAM);
+  const seen = service();
+  const { client, router } = await renderWithApp(<Page />, "/new");
+  await type("Обход мачты");
+  await shut(client);
+  const now = await line("Здесь больше нельзя писать");
+  expect(within(now).getByRole("button")).toHaveAccessibleName(LOST);
+  expect(screen.queryByRole("button", { name: "Готово" })).toBeNull();
+  await type("Обход мачты «ё»");
+  await userEvent.click(screen.getByRole("button", { name: "Сохранить у себя" }));
+  expect(await screen.findByText("Сохранено в «Основной»")).toBeVisible();
+  await userEvent.click(await screen.findByRole("button", { name: "Отменить" }));
+  // the page, its state and the text are as they were
+  await line("Ваш текст не записан");
+  expect(screen.getByRole("heading", { name: "Обход мачты «ё»" })).toBeVisible();
+  const session = { state: "held", crystal: TEAM };
+  expect(loadDraft(PLAIN)).toMatchObject({ label: "Обход мачты «ё»", session });
+  act(flushAll);
+  expect(seen.sent).toEqual([]);
+  await userEvent.click(screen.getByRole("button", { name: "Сохранить у себя" }));
+  await goes();
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/atom/${MADE}`));
+  expect(seen.sent.map((x) => x.crystal)).toEqual([MAIN_CRYSTAL]);
+  expect(seen.sent[0]?.proposals[0]?.payload.label).toEqual({ ru: "Обход мачты «ё»" });
+});
+
+test("an «Исходник» that cannot be read is not lost by «Сохранить у себя»", async () => {
+  connectTeam({ role: "author", state: "revoked" });
+  const session = touch(undefined, { by: "", crystal: TEAM, base: null }, "held");
+  const source = "---\nkind: [\n---\nРастяжка «ё»";
+  saveDraft(PLAIN, { ...emptyDraft("note"), label: "Обход мачты", session: { ...session, source } });
+  service();
+  await renderWithApp(<Page />, "/new");
+  await line("Ваш текст не записан");
+  const left = () => keysOf(ASIDE).map((key) => loadDraft(key)?.session?.source);
+  await userEvent.click(screen.getByRole("button", { name: "Сохранить у себя" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Отменить" }));
+  expect(loadDraft(PLAIN)?.session?.source).toBe(source);
+  await waitFor(() => expect(left()).toEqual([]));
+  await userEvent.click(screen.getByRole("button", { name: "Сохранить у себя" }));
+  await goes();
+  await waitFor(() => expect(texts()).toEqual([]));
+  expect(left()).toEqual([source]);
+});
+
+test("left where the access is over, a new text is kept whole and nothing is sent", async () => {
+  connectTeam({ role: "author" });
+  rememberTarget(TEAM);
+  const seen = service();
+  const { client, router } = await renderWithApp(<Page />, "/new");
+  await type("Обход мачты «ё»");
+  await shut(client);
+  await line("Здесь больше нельзя писать");
+  await act(() => router.navigate({ to: "/" }));
+  await waitFor(() => expect(loadDraft(PLAIN)?.session?.state).toBe("held"));
+  await act(() => router.navigate({ to: "/new" }));
+  await line("Ваш текст не записан");
+  expect(screen.getByRole("heading", { name: "Обход мачты «ё»" })).toBeVisible();
+  act(flushAll);
+  expect(seen.sent).toEqual([]);
+});
+
+test("a page of a server without a network: a new text says so while it is typed", async () => {
+  server.use(http.get("/api/v1/session", () => HttpResponse.json({ ...who, owner: false, role: "author" })));
+  const network = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  await renderWithApp(<Page />, "/new");
+  await type("Обход мачты");
+  const why = "Текст сохранён на этом устройстве. Когда появится сеть, он отправится сам.";
+  expect(within(await line("Нет сети")).getByRole("button")).toHaveAccessibleName(why);
+  network.mockRestore();
+  fireEvent(window, new Event("online"));
+  await waitFor(() => expect(document.querySelector(".sessline")).toBeNull());
+  expect(await title()).toHaveValue("Обход мачты");
 });
 
 test("nothing typed leaves nothing behind", async () => {
@@ -300,7 +401,7 @@ test("«Исходник» follows the kind until something is typed there", asy
   const seen = service();
   const { router } = await renderWithApp(<Page />, "/new");
   await editor();
-  await userEvent.click(screen.getByRole("button", { name: "Исходник" }));
+  fireEvent.keyDown(window, { ctrlKey: true, code: "Backslash" });
   const view = EditorView.findFromDOM(await screen.findByRole("textbox", { name: "Исходник записи" }));
   if (!view) throw new Error("Missing CodeMirror editor");
   const now = () => view.state.doc.toString();

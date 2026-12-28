@@ -1,56 +1,35 @@
-// «Вместе» (spec «Сейчас», «Общий редактор»): ask the one who edits the same record, answer a question, the line of
-// the shared text above the editor, and a text left on this computer, in the editor and on the record in reading.
+// «Вместе» (spec «Сейчас», «Общий редактор»): ask the one who edits the same record, answer a question, and a text left
+// on this computer, in the editor and on the record in reading. What is said of it is in said.ts.
 // The shared text itself is collab.ts, loaded only when a room opens.
 // Nothing of a person's text goes to the server before both said «Вместе».
 //
 // The ordinary editor stays until the room opened; then what was typed there goes into the shared text as this
 // person's own typing, and the shared editor takes its place in the same moment (show). From then on the text is kept
 // as one copy (kept.ts), and the ordinary draft holds the body it was opened with: neither ever goes in twice.
-import { Button } from "@heroui/react";
-import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { api } from "../../api/client";
 import { ApiError } from "../../api/errors";
-import { More } from "../../ui/More";
 import { oneText } from "../../ui/textOf";
-import { useCopy } from "../../ui/useCopy";
-import { draftFile } from "../write/drafts";
 import type { Landing, SharedText } from "./collab";
 import { userOf } from "./cursors";
-import { Face } from "./Face";
-import { anyText, asRoom, type OwnText, partAside, slotText } from "./fields";
+import { anyText, asRoom, partAside, slotText } from "./fields";
 import { findKept, Keeper, type Kept, keptHere } from "./kept";
-import { Left } from "./Left";
-import { words } from "./LiveStrip";
-import { type LivePerson, liveLine } from "./state";
+import type { LivePerson } from "./state";
 import { liveStream, type RoomAnswer, useLive } from "./stream";
 import "./i18n/load";
 
 /** «Вместе» is on screen (it came last, after the return after a break, the drafts and the end of access). */
 export const SHOWN = true;
-const SAVED_FOR = 5000; // ms: «Записано: Борис, 14:32» stands this long
 const COMES_BACK = 6000; // ms: a save waits this long for a room that was lost
 const CATCHES_UP = 1000; // ms: a save tried again waits this long for the last changes of the others
 const WAITS = 20_000; // ms: «Ждём ответа» stands this long; a yes that comes later still opens the room
 const ASKED = 5 * 60_000; // ms: a question waits this long for its answer (the server drops it then)
 const APART = 10 * 60_000; // ms: after «нет» there is no «Вместе» for so long (the server refuses it too)
 const STILL_APART = 60_000; // ms: the server still refuses after a no this page did not hear
-/** The words of a «Вместе» that did not open. */
-const FAILED: Record<string, string> = {
-  full: "live.full",
-  offline: "live.offline",
-  other_tab: "live.other_tab",
-  read_only: "live.read_only",
-  record_closed: "live.record_closed",
-  private: "live.private",
-  too_long: "live.too_long",
-  id: "live.link_by_name",
-  nobody: "live.nobody",
-  failed: "live.not_together",
-};
 
-/** One who asks «вместе?»: conn is the editor the answer goes to. */
+/** One who asks to write together: conn is the editor the answer goes to. */
 type Question = { conn: string; name: string; at: number };
 type Base = { id: string; n: number };
 /** The revision the text in the editor began from, with its payload: asking, answering, the return after a break,
@@ -99,14 +78,14 @@ export interface Together {
   settle: () => void;
   /** Changes with every event of the room: the editor and the line read it. */
   tick: number;
-  /** Who asks «вместе?», all of them by name: one answer goes to each. */
-  question: string | null;
+  /** Who asks to write together, each by name: one answer goes to all of them. */
+  question: string[] | null;
   waiting: boolean;
   /** Who was asked, for «Ждём ответа: Анна». */
   asked: string | null;
   /** «Анна: да»: the yes came, the shared text is opening or waits for the merge. */
   agreed: string | null;
-  /** Why «Вместе» did not open (FAILED). */
+  /** Why «Вместе» did not open (failure). */
   failed: string | null;
   apart: string | null;
   /** «Вместе» in the open editor: only while another person edits the record. */
@@ -119,9 +98,7 @@ export interface Together {
     links?: { src: string; dst: string; rel: string }[],
   ) => Promise<"saved" | "same" | "moved" | "old_server" | "failed">;
   leave: () => void;
-  /** The text on the screen as «Своя версия» takes it, with this person's fields; none: no shared text here. */
-  ownText: (payload: Record<string, unknown>) => OwnText | null;
-  /** That own record is made: the copy of the shared text goes, and the ordinary editor is on the screen again. */
+  /** All of the text lies in the ordinary draft: its copy goes, and the ordinary editor is on the screen again. */
   dropCopy: () => void;
   /** The copy of the text on the screen is written now. false: this browser has no place for it. */
   keep: () => boolean;
@@ -138,7 +115,7 @@ export interface Together {
 
 const id = (record: string) => record.replace(/^(atm|ent):/, "");
 
-/** Why «Вместе» did not open, in the words of the bar (spec «Сейчас», «Слова»). */
+/** Why «Вместе» did not open: the reasons of the line (said.ts). */
 export function failure(a: { status: number; code?: string } | null): string {
   if (!a || a.status === 0 || a.code === "no_stream") return "offline";
   if (a.code === "open_elsewhere") return "other_tab";
@@ -202,6 +179,8 @@ export function useTogether(i: TogetherInput): Together {
   const went = useRef(false);
   // pressed in reading: what the editor does once it is open
   const wants = useRef<"go_on" | "ask" | null>(null);
+  // who is asked then: they may be gone by that time, and the line names them
+  const sought = useRef<string | null>(null);
   // which search of a left text counts: the last one. It starts after a written or deleted copy is gone (dropped)
   const search = useRef(0);
   const dropped = useRef<Promise<void>>(Promise.resolve());
@@ -284,7 +263,7 @@ export function useTogether(i: TogetherInput): Together {
   follow.current = (inst) => {
     if (current.current !== inst) return;
     if (shown.current !== inst) {
-      // refused at the door, or the room never opened: the bar says why, the editor stays as it was
+      // refused at the door, or the room never opened: the line says why, the editor stays as it was
       if (inst.state === "closed" || (inst.state === "offline" && !inst.opened))
         return giveUp(failure(inst.refusal));
       show(inst);
@@ -405,6 +384,13 @@ export function useTogether(i: TogetherInput): Together {
     return () => clearTimeout(timer);
   }, [waiting]);
 
+  // «Нет сети» of a question that did not go out: «Вместе» can be pressed again
+  useEffect(() => {
+    if (failed !== "offline") return;
+    const timer = setTimeout(() => setFailed(null), WAITS);
+    return () => clearTimeout(timer);
+  }, [failed]);
+
   // a no counts for ten minutes, also when the editor is closed and opened meanwhile
   useEffect(() => {
     if (!apart) return;
@@ -475,8 +461,8 @@ export function useTogether(i: TogetherInput): Together {
     };
   }, [open, close]);
 
-  // the editor opened: a text left here is offered. The right to write went meanwhile: the shared text stays on the
-  // screen, to copy; the right came back: it is offered again
+  // the editor opened: a text left here is offered. The right to write went meanwhile: the shared text ends, and goes
+  // on in the ordinary editor (RecordEditor)
   useEffect(() => {
     if (!open) return;
     const inst = current.current;
@@ -565,13 +551,17 @@ export function useTogether(i: TogetherInput): Together {
     if (!can || !fresh || wants.current !== "ask") return;
     wants.current = null;
     if (asks.current) asks.current();
-    else setFailed("nobody");
+    else {
+      setAsked(sought.current);
+      setFailed("nobody");
+    }
   }, [can, fresh]);
 
   const join =
     reading && i.onOpen && offered && whom && !apart && !unsaved
       ? () => {
           wants.current = "ask";
+          sought.current = whom.name?.trim() || null;
           input.current.onOpen?.();
         }
       : null;
@@ -639,12 +629,6 @@ export function useTogether(i: TogetherInput): Together {
     if (!other || inst.holds(other)) dropped.current = keeper.drop(inst.origin);
   };
   letGo.current = forget;
-
-  const ownText = (payload: Record<string, unknown>): OwnText | null => {
-    const inst = current.current;
-    if (!inst || shown.current !== inst) return null;
-    return { payload: inst.ownPayload(withBody(inst, payload)), base: inst.base?.id ?? null };
-  };
 
   const dropCopy = () => {
     const inst = current.current;
@@ -765,7 +749,7 @@ export function useTogether(i: TogetherInput): Together {
     // a question this text cannot take («Вместе» after the merge) is not shown: another one in the editor answers
     question:
       questions.length && i.enabled && (fresh || showing)
-        ? [...new Set(questions.map((x) => x.name))].join(", ")
+        ? [...new Set(questions.map((x) => x.name))]
         : null,
     waiting,
     asked,
@@ -777,7 +761,6 @@ export function useTogether(i: TogetherInput): Together {
     answer,
     save,
     leave,
-    ownText,
     dropCopy,
     keep,
     refused,
@@ -786,195 +769,4 @@ export function useTogether(i: TogetherInput): Together {
     goOn: crystal && (i.enabled || (reading && i.onOpen)) ? goOn : null,
     drop,
   };
-}
-
-/** «Борис, Вера: вместе?» in the foot of the editor: in view however long the text is. Where a left text comes back or
- * the access ended, that comes first. */
-export function QuestionBar({ together }: { together: Together }) {
-  const { t } = useTranslation();
-  const { shared, question, answer, unsaved } = together;
-  if (!question || (unsaved && !shared) || shared?.ended) return null;
-  return (
-    <div className="recsync together together__ask" role="alert">
-      <span>{t("live.ask", { name: question })}</span>
-      <Button size="sm" variant="primary" onPress={() => answer(true)}>
-        {t("live.together")}
-      </Button>
-      <Button size="sm" variant="ghost" onPress={() => answer(false)}>
-        {t("live.no")}
-      </Button>
-    </div>
-  );
-}
-
-/** The line of «Вместе» above the editor: the waiting, the people, the state of the connection. */
-export function TogetherBar({
-  together,
-  names,
-  own,
-}: {
-  together: Together;
-  /** The known names of the records a value of a field refers to. */
-  names?: Record<string, string>;
-  /** «Своя версия» once the text is over here; none on the server page, where no personal crystal is. */
-  own?: OwnAction;
-}) {
-  const { t, i18n } = useTranslation();
-  const { shared, waiting, apart, ask, refused, unsaved, asked, agreed, failed } = together;
-  // «Записано: Борис, 14:32» stands a few seconds
-  const savedAt = shared?.saved?.at ?? 0;
-  const [, setNow] = useState(0);
-  useEffect(() => {
-    if (!savedAt) return;
-    const timer = setTimeout(() => setNow(Date.now()), SAVED_FOR);
-    return () => clearTimeout(timer);
-  }, [savedAt]);
-  if (unsaved && !shared) return null; // it is on its way back into its room, or into the ordinary editor
-  if (shared?.ended) return <Ended together={together} own={own} />;
-  if (shared) {
-    const there = shared.people.filter((p) => p.n !== shared.you);
-    const others = liveLine(there, undefined, false, t("live.someone"));
-    let line = "";
-    let faces: typeof there = [];
-    if (shared.state === "offline") line = t("live.offline");
-    else if (shared.state === "joining" && agreed) line = t("live.agreed", { name: agreed });
-    else if (others) {
-      line = words(others, t);
-      faces = others.key === "many" ? there.slice(0, 1) : there;
-    }
-    const saved = shared.saved && Date.now() - shared.saved.at < SAVED_FOR ? shared.saved : null;
-    const news = shared.news;
-    const left = shared.left.length + Object.keys(shared.aside).length;
-    if (!line && !refused && !saved && !news && !shared.variants && !left) return null;
-    return (
-      <div className="recsync together" aria-live="polite">
-        {line && (
-          <span className="together__who">
-            {faces.map((p) => (
-              <Face key={p.n} {...userOf(p.name, p.color, t("live.someone"))} />
-            ))}
-            <span>{line}</span>
-          </span>
-        )}
-        {refused === "private" && <span className="muted">{t("live.private")}</span>}
-        {refused === "too_large" && <span className="muted">{t("live.too_long")}</span>}
-        {refused === "id" && <span className="muted">{t("live.link_by_name")}</span>}
-        {saved && (
-          <span className="muted">
-            {t("live.saved", {
-              name: saved.by || t("live.someone"),
-              time: new Date(saved.at).toLocaleTimeString(i18n.language, {
-                hour: "2-digit",
-                minute: "2-digit",
-              }),
-            })}
-          </span>
-        )}
-        {news && (
-          <span className="muted">
-            {news === "rebuilt"
-              ? t("live.rebuilt")
-              : t("live.new_edit", { name: news.name?.trim() || t("live.someone") })}
-          </span>
-        )}
-        {shared.variants > 0 && (
-          <span className="muted">{t("live.variants", { count: shared.variants })}</span>
-        )}
-        {left > 0 && <Left shared={shared} names={names} />}
-      </div>
-    );
-  }
-  if (waiting)
-    return (
-      <div className="recsync together" aria-live="polite">
-        <span>{asked ? t("live.waiting", { name: asked }) : t("live.waiting_any")}</span>
-      </div>
-    );
-  if (agreed)
-    return (
-      <div className="recsync together" aria-live="polite">
-        <span>{t("live.agreed", { name: agreed })}</span>
-      </div>
-    );
-  // the reason stays, and «Вместе» can be pressed again: ask() clears it (read-10 live-asks-keys-1)
-  if (failed)
-    return (
-      <div className="recsync together" aria-live="polite">
-        <span>{t(FAILED[failed] ?? "live.not_together")}</span>
-        {ask && (
-          <Button size="sm" variant="ghost" onPress={ask}>
-            {t("live.together")}
-          </Button>
-        )}
-      </div>
-    );
-  if (apart)
-    return (
-      <div className="recsync together">
-        <span>{t("live.apart", { name: apart })}</span>
-      </div>
-    );
-  if (ask)
-    return (
-      <div className="recsync together">
-        <Button size="sm" variant="ghost" onPress={ask}>
-          {t("live.together")}
-        </Button>
-      </div>
-    );
-  return null;
-}
-
-/** «Сохранить своей версией» from the text on the screen; note — a question or a refusal, beside the button. */
-export interface OwnAction {
-  make: () => void;
-  busy: boolean;
-  note?: ReactNode;
-}
-
-/** «Доступ закрыт, текст у вас», «Дальше вы одни»: the text stays on the screen and in the draft. One press makes an
- * own record of it; to copy it or take it as a file is under ⋯. On the server page there is no own crystal: these two
- * are the buttons there. */
-function Ended({ together, own }: { together: Together; own?: OwnAction }) {
-  const { t } = useTranslation();
-  const { copy, message } = useCopy(t("record.copy_failed"));
-  const shared = together.shared;
-  if (!shared?.ended) return null;
-  const text = shared.text.toString();
-  const download = () => {
-    const url = URL.createObjectURL(new Blob([text], { type: "text/markdown" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = draftFile(text.split("\n")[0] ?? "");
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-  const rest = [
-    { id: "copy", label: t("live.copy"), run: () => void copy(text, t("record.copied")) },
-    { id: "file", label: t("live.download"), run: download },
-  ];
-  return (
-    <div className="recsync together" role="alert">
-      {/* a text that was shared until now: «Вместе не вышло» would not be true of it */}
-      <span>
-        {t(shared.ended === "not_together" && shared.opened ? "live.alone" : `live.${shared.ended}`)}
-      </span>
-      {message && <span className="muted">{message}</span>}
-      {own ? (
-        <>
-          <Button size="sm" variant="primary" onPress={own.make} isPending={own.busy} isDisabled={own.busy}>
-            {t("live.save_own")}
-          </Button>
-          <More deeds={rest} />
-        </>
-      ) : (
-        rest.map((d, i) => (
-          <Button key={d.id} size="sm" variant={i ? "ghost" : "primary"} onPress={d.run}>
-            {d.label}
-          </Button>
-        ))
-      )}
-      {own?.note}
-    </div>
-  );
 }
