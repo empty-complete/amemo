@@ -48,7 +48,9 @@ test("a document is read, written in place and takes proposals; its DOI opens on
   await authors.getByRole("button", { name: "Убрать" }).last().click();
   await expect(authors.getByLabel("Фамилия")).toHaveCount(1);
   await page.getByLabel("DOI").fill("10.1234/wind.2019");
-  const saved = page.waitForResponse((r) => r.url().endsWith("/api/v1/submit") && r.ok(), { timeout: 30_000 });
+  const saved = page.waitForResponse((r) => r.url().endsWith("/api/v1/submit") && r.ok(), {
+    timeout: 30_000,
+  });
   await page.getByRole("button", { name: "Готово" }).click();
   // one writing for the text and the bibliography, on the page at once
   await expect(page.getByRole("heading", { name: "Wind loads on facades", level: 1 })).toBeVisible();

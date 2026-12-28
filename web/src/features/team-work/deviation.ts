@@ -146,8 +146,10 @@ export function deviationBatch(
 
 const GONE = ["deprecated", "superseded", "rejected"];
 /** The files of a record «документ» of this crystal, among the records that cite the file. */
-export const documentsOf = (cited: { record: { ref: string; kind?: string | null } }[] | undefined) =>
-  [...new Set((cited ?? []).filter((c) => c.record.kind === "document").map((c) => c.record.ref))].slice(0, 8);
+export const documentsOf = (cited: { record: { ref: string; kind?: string | null } }[] = []) => {
+  const found = cited.filter((c) => c.record.kind === "document").map((c) => c.record.ref);
+  return [...new Set(found)].slice(0, 8);
+};
 
 /** The packet of a typed deviation, wherever its form is by now. The record it departs from names the crystal; a file
  * goes to home, where its living record «документ» is taken when there is one. */

@@ -1,6 +1,6 @@
-// lit-28. «Найти в сети»: what leaves the computer before the press, one sure match, several that are not sure, a set that is
-// being asked and its answers; «Отозванные» with the list, without it and with the count. The registries are stood in
-// for: nothing goes to the network.
+// lit-28. «Найти в сети»: what leaves the computer before the press, one sure match, several that are not sure, a set
+// that is being asked and its answers; «Отозванные» with the list, without it and with the count. The registries are
+// stood in for: nothing goes to the network.
 import { CARD, chooseRow, fakeCard, openCard } from "./card.mjs";
 
 const JOB = "0193b7c2-0000-7000-8000-0000000f2910";

@@ -1,5 +1,5 @@
-// lit-20: «Заполнить Каталистом» of a document against the real service. The line before «Спросить» comes from the service (no
-// model); the answer of «Спросить» is given inside the browser, so no page goes to a model provider (П11.5).
+// lit-20: «Заполнить Каталистом» of a document against the real service. The line before «Спросить» comes from the
+// service (no model); the answer of «Спросить» is given inside the browser, so no page goes to a model provider (П11.5).
 import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";

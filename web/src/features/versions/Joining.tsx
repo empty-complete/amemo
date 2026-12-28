@@ -212,7 +212,17 @@ function useCaption() {
 }
 
 /** What is joined, from the first choice to the last. mine: how my side is called next to a choice. */
-function Rows({ join, mine, other, home }: { join: Join; mine: string; other: string; home?: string | null }) {
+function Rows({
+  join,
+  mine,
+  other,
+  home,
+}: {
+  join: Join;
+  mine: string;
+  other: string;
+  home?: string | null;
+}) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const captionOf = useCaption();

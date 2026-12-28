@@ -46,7 +46,13 @@ async function form(base: Payload) {
 }
 const words = () => [...document.querySelectorAll(".facts--edit dt")].map((x) => x.textContent);
 
-const NOTE = { kind: "note", label: { ru: "Обход" }, body: { ru: "текст" }, codes: ["ОБ-7"], tags: ["опора"] };
+const NOTE = {
+  kind: "note",
+  label: { ru: "Обход" },
+  body: { ru: "текст" },
+  codes: ["ОБ-7"],
+  tags: ["опора"],
+};
 
 test("filled rows stand in their places; «Все поля» opens the empty ones, and nothing moves", async () => {
   const { user } = await form(NOTE);

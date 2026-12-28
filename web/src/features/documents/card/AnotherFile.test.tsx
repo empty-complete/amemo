@@ -1,5 +1,6 @@
 // Another file of a card (literature 6.5, 6.10): one without a file receives it by «Выбрать», and the other file
-// «Указать» has met joins the card by «Ещё файл». The bytes or the ticket go to /documents/add, then the card gets the id of the file; no path is shown.
+// «Указать» has met joins the card by «Ещё файл». The bytes or the ticket go to /documents/add, then the card gets the
+// id of the file; no path is shown.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
