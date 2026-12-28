@@ -12,4 +12,5 @@ test("one thing is said at a time, and an agreed offer is kept until it is undon
   expect(offer?.kind).toBe("links");
   expect(await say(offer?.id ?? "", "yes")).toMatchObject({ open: null, agreed: [{ kind: "links" }] });
   expect(await say(offer?.id ?? "", "undo")).toMatchObject({ open: null, agreed: [] });
+  expect(await say(offer?.id ?? "", "back")).toMatchObject({ open: { id: offer?.id }, agreed: [] });
 });

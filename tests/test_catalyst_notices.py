@@ -143,6 +143,20 @@ def test_undo_brings_the_old_value_back_and_keeps_the_rule_silent(told):
     assert said(told)["kind"] == "limit"
 
 
+def test_an_answer_taken_back_opens_the_question_with_the_settings_it_had(told):
+    first = said(told)
+    for word in ("no", "yes"):
+        notices.answer(told, first["id"], word)
+        notices.answer(told, first["id"], "back")
+        assert not runs.state(told)["links_weekly"]
+        assert notices.listing(told) == {"open": {**first, "seen": True}, "agreed": []}
+    notices.answer(told, first["id"], "later")
+    later(told, 8)
+    assert said(told)["id"] != first["id"]
+    with pytest.raises(api.Conflict):                                    # it is asked anew already
+        notices.answer(told, first["id"], "back")
+
+
 def test_the_facts_are_read_from_the_journal_and_the_queue(kb, store, docs, run, monkeypatch):  # noqa: F811
     monkeypatch.setattr(spending, "account", lambda *_: MINE)
     runs.set_executor(kb, "linker", OPUS)
@@ -245,6 +259,8 @@ def test_a_message_that_is_only_read_leaves_what_the_person_set(kb):  # noqa: F8
     runs.set_week_share(kb, None)
     assert after("yes") == old                                           # «Хорошо»: it is read
     assert after("undo") == old and after("yes") == new                  # only after an undo it sets them
+    assert after("back") == new and after("undo") == old and after("back") == new
+    assert notices.listing(kb)["open"] is None                           # before a pass there is nothing to tell
 
 
 def test_who_had_the_work_off_keeps_it_off_and_hears_only_after_a_pass_of_their_own(pg, migrations_before):

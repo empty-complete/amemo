@@ -18364,7 +18364,7 @@ export interface operations {
             content: {
                 "application/json": {
                     /** @enum {string} */
-                    answer: "seen" | "yes" | "no" | "later" | "undo";
+                    answer: "seen" | "yes" | "no" | "later" | "undo" | "back";
                 };
             };
         };

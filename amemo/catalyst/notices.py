@@ -20,7 +20,7 @@ PLENTY = "plenty"                        # the offer that takes the others back
 SETTINGS = {"when": "run_when", "week_share": "week_share", "links_weekly": "links_weekly",
             "verify_budget": "verify_budget", "cards_model": "cards_model",
             "catalyst_verifies": "catalyst_verifies", "auto_merge": "auto_merge"}
-WORDS = ("seen", "yes", "no", "later", "undo")
+WORDS = ("seen", "yes", "no", "later", "undo", "back")
 SILENT = timedelta(days=30)              # after an answer
 LATER = timedelta(days=7)
 FOR_GOOD = timedelta(days=36500)         # after the second «Нет»
@@ -67,7 +67,8 @@ def _view(n: dict) -> dict:
 def answer(conn, notice, word: str) -> None:
     """seen — it was on the screen. yes — do it; for the message only «Хорошо», it is read and no setting moves; after
     an undo it does it again. no and later — for an offer. undo — the old values are back: of an agreed offer, of the
-    message at once. An answer that is already there is not repeated."""
+    message at once. back — the answer is taken back with what it changed, and the question stands open again. An answer
+    that is already there is not repeated."""
     with conn.transaction():
         with conn.cursor(row_factory=dict_row) as cur:
             n = cur.execute("SELECT * FROM catalyst_notice WHERE id = %s FOR UPDATE", (notice,)).fetchone()
@@ -91,6 +92,21 @@ def answer(conn, notice, word: str) -> None:
             _close(conn, n, "no", _silence(conn, n))
         elif word == "later" and n["answer"] is None:
             _close(conn, n, "later", LATER)
+        elif word == "back" and n["answer"] is not None:
+            _reopen(conn, n)
+
+
+def _reopen(conn, n: dict) -> None:
+    if conn.execute("SELECT 1 FROM catalyst_notice WHERE key = %s AND answered_at IS NULL", (n["key"],)).fetchone():
+        raise api.Conflict("this question is asked anew already")
+    # «Да» to an offer changed the settings, and so did the undo of the message; «Хорошо» and «Нет» changed nothing
+    if n["kind"] == DEFAULTS:
+        if n["answer"] == "no":
+            _change(conn, n["old_value"], n["new_value"])
+    elif n["answer"] == "yes":
+        _change(conn, n["new_value"], n["old_value"])
+    conn.execute("UPDATE catalyst_notice SET answer = NULL, answered_at = NULL, quiet_until = NULL WHERE id = %s",
+                 (n["id"],))
 
 
 def _silence(conn, n: dict) -> timedelta:

@@ -1359,7 +1359,9 @@ paths:
         seen — it was on the screen. yes — the settings of «to» are set (for the message about the defaults: it is read);
         after an undo they are set again. no — the rule is silent for 30 days, after the second time for good. later — it
         comes back in seven days. undo — the settings of «from» are back, for the message at once, and a running pass
-        ends. A setting the person changed since keeps its value. The message takes no «no» and no «later» (400).
+        ends. back — the answer is taken back with what it changed, and the question stands open again (409 when the same
+        question is open already). A setting the person changed since keeps its value. The message takes no «no» and no
+        «later» (400).
       tags: [maintenance]
       parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
       requestBody:
@@ -1371,7 +1373,7 @@ paths:
               additionalProperties: false
               required: [answer]
               properties:
-                answer: { type: string, enum: [seen, "yes", "no", later, undo] }
+                answer: { type: string, enum: [seen, "yes", "no", later, undo, back] }
       responses:
         "200": { description: The notices, content: { application/json: { schema: { $ref: "#/components/schemas/CatalystNotices" } } } }
         default: { $ref: "#/components/responses/Problem" }

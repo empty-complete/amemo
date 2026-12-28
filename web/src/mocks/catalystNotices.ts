@@ -1,9 +1,9 @@
 // What Catalyst has to say (GET /catalyst/notices) and the answers to it: one thing at a time, first the message about
-// the new defaults, then an offer; an offer with «Да» is kept until «Вернуть».
+// the new defaults, then an offer; an offer with «Да» is kept until «Как раньше». «Вернуть» opens the question again.
 import type { components } from "../api/schema";
 
 type Notice = components["schemas"]["CatalystNotice"];
-export type NoticeAnswer = "seen" | "yes" | "no" | "later" | "undo";
+export type NoticeAnswer = "seen" | "yes" | "no" | "later" | "undo" | "back";
 
 const sample = (): { notice: Notice; answer?: "yes" | "no" | "later" }[] => [
   {
@@ -47,6 +47,11 @@ export function catalystNotices() {
     answer(id: string, word: NoticeAnswer): boolean {
       const row = rows.find((r) => r.notice.id === id);
       if (!row) return false;
+      if (word === "back") {
+        delete row.answer;
+        row.notice.answered_at = null;
+        return true;
+      }
       const back = row.answer === "yes" || (!row.answer && row.notice.kind === "defaults");
       const taken = word === "undo" ? "no" : word;
       if (taken === "seen") row.notice.seen = true;
