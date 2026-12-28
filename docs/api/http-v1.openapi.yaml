@@ -9758,14 +9758,17 @@ components:
           type: integer
           minimum: 0
           maximum: 1000000000000
+          description: "US cents API keys may spend per rolling 24 hours. 0, nothing is spent on them."
         tokens:
           type: integer
           minimum: 0
           maximum: 1000000000000
+          description: "Tokens API keys may use per rolling 24 hours. 0, no limit of its own; the money alone holds."
         calls:
           type: integer
           minimum: 0
           maximum: 1000000000000
+          description: "Requests to API keys per rolling 24 hours. 0, no limit of its own; the money alone holds."
         runs:
           type: integer
           minimum: 0
@@ -9811,14 +9814,17 @@ components:
           type: integer
           minimum: 0
           maximum: 1000000000000
+          description: "US cents API keys may spend per rolling 24 hours. 0, nothing is spent on them."
         tokens:
           type: integer
           minimum: 0
           maximum: 1000000000000
+          description: "Tokens API keys may use per rolling 24 hours. 0, no limit of its own; the money alone holds."
         calls:
           type: integer
           minimum: 0
           maximum: 1000000000000
+          description: "Requests to API keys per rolling 24 hours. 0, no limit of its own; the money alone holds."
         runs:
           type: integer
           minimum: 0

@@ -9447,8 +9447,11 @@ export interface components {
             choices: {
                 [key: string]: components["schemas"]["CatalystConnection"][];
             };
+            /** @description US cents API keys may spend per rolling 24 hours. 0, nothing is spent on them. */
             cost: number;
+            /** @description Tokens API keys may use per rolling 24 hours. 0, no limit of its own; the money alone holds. */
             tokens: number;
+            /** @description Requests to API keys per rolling 24 hours. 0, no limit of its own; the money alone holds. */
             calls: number;
             /** @description Runs of the owner's own Claude Code or Codex per rolling 24 hours. A subscription has no per-token price. */
             runs: number;
@@ -9468,8 +9471,11 @@ export interface components {
             followups?: boolean;
         };
         CatalystSettingsUpdate: {
+            /** @description US cents API keys may spend per rolling 24 hours. 0, nothing is spent on them. */
             cost?: number;
+            /** @description Tokens API keys may use per rolling 24 hours. 0, no limit of its own; the money alone holds. */
             tokens?: number;
+            /** @description Requests to API keys per rolling 24 hours. 0, no limit of its own; the money alone holds. */
             calls?: number;
             /** @description Runs of the owner's own Claude Code or Codex per rolling 24 hours. A subscription has no per-token price. */
             runs?: number;

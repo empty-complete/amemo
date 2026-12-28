@@ -58,6 +58,19 @@ def test_no_per_step_question_for_a_later_connection_without_payment(pg):
     assert jobs.inspect(pg, reg, "base/person:ann", job)["proposal"] is None
 
 
+@pytest.mark.parametrize(("bounds", "state"), [
+    ({}, "waiting_budget"), ({"cost": 2}, "running"), ({"cost": 2, "tokens": 799}, "waiting_budget")])
+def test_the_money_alone_holds_a_key_until_another_number_is_set(pg, bounds, state):
+    """The page of the keys asks only for the money of a day."""
+    db.prepare(pg)
+    owner = "base/person:ann"
+    reg = registry(dispatch.Connection("account", "codex-api", "gpt-5.4", cost=2, tokens=800, calls=1))
+    resources.configure(pg, owner, reg, bounds)
+    job = jobs.create(pg, reg, owner, {**BODY, "intent": "measure"})["id"]
+    jobs.claim(pg, reg, owner, job, lambda: True)
+    assert jobs.inspect(pg, reg, owner, job)["state"] == state
+
+
 def test_the_update_drops_the_numbers_no_page_asks_for_and_turns_the_second_look_on(pg, migrations_before):
     owner = "base/person:ann"
     with migrations_before("0106_catalyst_numbers.sql"):
