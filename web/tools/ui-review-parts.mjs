@@ -282,7 +282,8 @@ const names = JSON.parse(readFileSync(listFile, "utf8"));
 const words = (process.env.REVIEW_ONLY ?? "").split(/[\s,]+/).filter(Boolean);
 const asked = (name) => !words.length || words.some((word) => name.startsWith(word));
 for (const word of words)
-  if (!names.some((name) => name.startsWith(word))) throw new Error(`REVIEW_ONLY: no scene begins with ${word}`);
+  if (!names.some((name) => name.startsWith(word)))
+    throw new Error(`REVIEW_ONLY: no scene begins with ${word}`);
 const units = [];
 const inParts = names.filter((name) => !ALONE(name));
 for (let i = 0; i < inParts.length; ) {
