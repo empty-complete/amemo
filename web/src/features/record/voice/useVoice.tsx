@@ -1,5 +1,5 @@
 // Until Enter, the order and the proposed text live only here. Dictation writes through the open editor.
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../../api/errors";
 import { bindVoice } from "../../../app/keys";
@@ -20,6 +20,7 @@ import {
   current,
   dictated,
   inEditor,
+  lockOf,
   type Proposal,
   proposal,
   reading,
@@ -49,6 +50,7 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
   const [editor, setEditor] = useState<VoiceField | "none" | null>(null);
   const field = editor === "none" ? null : editor;
   const [turn, setTurn] = useState<Turn | null>(null);
+  const [, look] = useReducer((n: number) => n + 1, 0);
   const running = useRef<AbortController | null>(null);
   const saveAfterInsert = useRef(false);
   const walk = useRef<((by: number) => void) | null>(null);
@@ -63,7 +65,7 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
   const canChange =
     !!turn && (!turn.draft || turn.source.editor) && !field?.source && model && !privateText(turn.source);
   const resume = () => {
-    if (turn || !field || field.view.dom.closest("[inert]")) return false;
+    if (turn || !field || lockOf(field)) return false;
     setTurn({ source: inEditor(writing, field), draft: true, mode: "insert" });
     return true;
   };
@@ -141,7 +143,7 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
   const readOnly = () => {
     if (turn?.mode === "insert") {
       if (!turn.words) speech.keepSound();
-      else if (field?.view.dom.isConnected && !writing.sharedUndo && !field.view.dom.closest("[inert]")) {
+      else if (field?.view.dom.isConnected && !writing.sharedUndo && !lockOf(field)) {
         const { changes, anchor } = dictated(field, turn.source, turn.words);
         field.apply(changes, anchor);
       } else if (!writing.keepDictation(turn.words)) speech.keepSound();
@@ -196,7 +198,14 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
     if (turn.done && speech.phase === "recording") return speech.stop(true);
     if (source.editor && !editing) return moved();
     // The shared editor takes the ordinary one's place. Its caret is already mapped into the room.
-    if (source.editor && (!field?.view.dom.isConnected || field.view.dom.closest("[inert]"))) return;
+    if (source.editor && !field?.view.dom.isConnected) return;
+    const lock = source.editor && field && lockOf(field);
+    if (lock) {
+      // The end of a save draws the editor again, not this strip.
+      const watch = new MutationObserver(() => look());
+      watch.observe(lock, { attributeFilter: ["inert"] });
+      return () => watch.disconnect();
+    }
     if (error || (speech.phase !== "recording" && !words)) return;
     if (draft && !source.editor) {
       if (!field?.view.dom.isConnected) {

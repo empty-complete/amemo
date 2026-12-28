@@ -339,6 +339,30 @@ test.each(["Done", "Ctrl", "Command"])("%s waits for the dictation and saves onc
   expect(seen.packets[0]).not.toHaveProperty("reason");
 });
 
+test("words land under an open window and wait only for the lock of a save", async () => {
+  await open({ model: false });
+  fireEvent.keyDown(window, { code: "KeyE", ctrlKey: true });
+  const view = await editor();
+  const fields = view.dom.closest(".editor__fields");
+  if (!fields?.parentElement) throw new Error("Missing form");
+  for (const over of [fields.parentElement, fields]) {
+    say();
+    await screen.findByText("Диктуйте");
+    over.setAttribute("inert", "");
+    const before = view.state.doc.toString();
+    press("Enter");
+    if (over === fields) {
+      expect(await screen.findByRole("button", { name: "Сказать" })).toBeDisabled();
+      // Past the last drawing of the strip itself: only the end of the lock may bring the words in.
+      await act(() => new Promise<void>((resolve) => setTimeout(resolve, 500)));
+      expect(view.state.doc.toString()).toBe(before);
+      over.removeAttribute("inert");
+    }
+    await waitFor(() => expect(view.state.doc.toString()).toBe(`${before} ${order}`));
+    over.removeAttribute("inert");
+  }
+});
+
 test("Done after failed recognition offers the sound only on reopening a shared editor", async () => {
   connectTeam();
   const { gate, release } = pause();
@@ -726,6 +750,9 @@ test("losing access closes the strip with a reason and keeps the dictated draft"
   expect(document.querySelector(".voice")).toBeNull();
   expect(loadDraft(key)?.body).toBe(text + " " + order);
   expect(seen.sent).toEqual([]);
+  // The right to write may come back under the window of the settings.
+  const form = document.querySelector(".editor__fields")?.parentElement;
+  form?.setAttribute("inert", "");
   connectTeam();
   await act(() => client.invalidateQueries({ queryKey: q.crystals().queryKey }));
   await screen.findByRole("button", { name: "Ещё раз" });

@@ -45,12 +45,15 @@ export function inEditor(writing: Writing, field: VoiceField): Target {
   return { title, text: doc.toString(), from, to, editor: true, revision: writing.view.revision };
 }
 
+/** The editor is locked while its shared text is being saved. A menu or a window over the page locks nothing. */
+export const lockOf = (field: VoiceField) => field.view.dom.closest(".editor__fields[inert]");
+
 /** A change that came while the microphone or the model was working must never be written over. */
 export function current(writing: Writing, field: VoiceField | null, source: Target, lang: string) {
   if (source.editor) {
     if (!writing.writing || !field?.view.dom.isConnected || field.source) return false;
     const now = inEditor(writing, field);
-    return now.text === source.text && now.title === source.title && !field.view.dom.closest("[inert]");
+    return now.text === source.text && now.title === source.title && !lockOf(field);
   }
   if (!writing.idle() || writing.view.revision !== source.revision) return false;
   const { view, tpl } = writing;
