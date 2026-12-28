@@ -76,6 +76,7 @@ function CrystalView({
   return (
     <span
       className="cr"
+      data-catalyst=""
       {...a11y}
       data-state={state}
       data-eyes={look.eyes}

@@ -41,7 +41,7 @@
     "limit_until": "answer at {{time}}",
     "account": "Change the account",
     "model": "Change the model",
-    "hello": "I am Catalyst.",
+    "hello": "I am Catalyst",
     "ask": "Ask about your records",
     "tell": "Tell me what to write down",
     "off": "Not connected",

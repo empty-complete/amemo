@@ -272,6 +272,7 @@ test("предложение называет кристалл, показыва
         fingerprint: `fp${bodies.length}`,
         before: "",
         after: finding.claim,
+        author: { role: "dialectician", label: "Диалектик", model: "Sample-Model" },
         destination: "0193b7c2-0000-7000-8000-0000000000c2",
         destination_name: "От агентов",
         dependencies: kept,
@@ -290,6 +291,8 @@ test("предложение называет кристалл, показыва
   await user.click(screen.getByRole("button", { name: "Новая запись" }));
   // only the name of the crystal, never its id
   expect(await screen.findByText(/От агентов/)).toBeInTheDocument();
+  expect(document.querySelector(".cat-finding__offer")).toHaveTextContent("Диалектик");
+  expect(document.body).not.toHaveTextContent("Sample-Model");
   expect(document.body.textContent).not.toContain("0000000000c2");
   const links = screen.getByRole("list", { name: "Связи" });
   expect(within(links).getByRole("checkbox", { name: "Утренний замер" })).toBeChecked();

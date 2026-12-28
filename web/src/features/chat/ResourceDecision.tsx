@@ -46,12 +46,14 @@ export function ResourceDecision({
   title,
   after,
   resume = false,
+  showModel = false,
 }: {
   job: DialogueJob;
   refresh: () => void;
   title?: string;
   after?: () => Element | null;
   resume?: boolean;
+  showModel?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const [keys] = useState(() => new Map<string, string>());
@@ -177,7 +179,7 @@ export function ResourceDecision({
       ) : interrupted.length ? (
         interrupted.map((step) => (
           <p key={step.attempt_id}>
-            {t("dialogue.resource.interrupted", {
+            {t(showModel ? "dialogue.resource.interrupted" : "dialogue.resource.interrupted_talk", {
               step: stepName(t, step),
               model: step.connection.model ?? step.connection.client,
             })}
