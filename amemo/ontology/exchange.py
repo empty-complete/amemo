@@ -1,7 +1,5 @@
 """Offline, closed schema packages for the authoritative team state and portable copies."""
 
-from functools import lru_cache
-
 from psycopg.types.json import Jsonb
 from .. import packs
 from . import artifact, registry
@@ -14,27 +12,31 @@ def transfer(local_digest, server_digest, legacy_compatible):
     return "ready" if server_digest == local_digest else "verify_snapshot"
 
 
-@lru_cache(maxsize=1)
 def _legacy_pins():
+    """Digests of the schemas a side that names none is taken to have: the core, and the core with the team pack, each
+    without and with the two kinds out of the box. An a19 client names no schema when it sends a lost version again."""
     core, _ = artifact.builtin("core")
     team = packs.load_pack(packs.TEAM_PACK)
-    doc = {
-        "format": "amemo.ontology/1",
-        "id": "installed",
-        "core": artifact.schema_core(),
-        "version": artifact.schema_core(),
-        "concepts": [
-            c.model_dump(mode="json", exclude_none=True)
-            for c in sorted(team.concepts, key=lambda c: (c.scheme, c.code))
-        ],
-        "templates": [
-            t.model_dump(mode="json", exclude_none=True) for t in sorted(team.templates, key=lambda t: t.code)
-        ],
-    }
-    return {
-        core["ontology"]["sha256"],
-        make_lock(doc, encode(doc), {"kind": "local", "path": "ontology.json"})["ontology"]["sha256"],
-    }
+    concepts = [
+        c.model_dump(mode="json", exclude_none=True) for c in sorted(team.concepts, key=lambda c: (c.scheme, c.code))
+    ]
+    templates = [t.model_dump(mode="json", exclude_none=True) for t in sorted(team.templates, key=lambda t: t.code)]
+    box = list(artifact.BOX_KINDS)
+    pins = {core["ontology"]["sha256"]}
+    for own, forms in (([], []), (concepts, templates)):
+        for kinds in (own, own + box):
+            if kinds:
+                # as registry.library writes it
+                doc = {
+                    "format": "amemo.ontology/1",
+                    "id": "installed",
+                    "core": artifact.schema_core(),
+                    "version": artifact.schema_core(),
+                    "concepts": kinds,
+                    "templates": forms,
+                }
+                pins.add(make_lock(doc, encode(doc), {"kind": "local", "path": "ontology.json"})["ontology"]["sha256"])
+    return pins
 
 
 def package(conn, crystal, *, history=True):

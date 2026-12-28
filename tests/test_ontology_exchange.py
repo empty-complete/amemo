@@ -11,6 +11,14 @@ def test_old_peer_and_different_digest():
     assert exchange.transfer("a", "a", False) == "ready"
 
 
+def test_a_client_that_names_no_schema_writes_into_a_new_crystal(pg):
+    """0.1.0a19 names none when it sends a lost version again; every new crystal has the kinds out of the box."""
+    db.prepare(pg)
+    home = crystals.main_id(pg)
+    assert registry.concept(pg, home, "kind", "formula") is not None
+    exchange.require_match(pg, home, None)
+
+
 def test_package_is_closed_and_damaged_bytes_roll_back(pg, pg2):
     db.prepare(pg)
     db.prepare(pg2)

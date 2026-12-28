@@ -2510,8 +2510,6 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
     # still requires the remote ontology check and the current generation.
     queue_units(conn, remote)
     state = state if state is not None else _state(conn, remote, transport)
-    offered = state.get("ontology")
-    pin = {k: offered[k] for k in ("digest", "generation")} if offered else None
     if conn.execute(f"SELECT 1 FROM sync_outbox o WHERE {_MISNAMED} LIMIT 1", (remote.id,)).fetchone():
         program_header(conn, remote, transport, authorship.KEEPER_AGENT)        # learns the name: they go again
     rows = conn.execute("SELECT id, agent, records, revisions, links, state, witnesses FROM sync_outbox "
@@ -2603,11 +2601,8 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
                     f"«{f}»" for f in dict.fromkeys(left)) + ": it could not be read")
                 report["issues"][0]["files"] = list(dict.fromkeys(left))     # record_states names them: file_left
                 left_report = Jsonb(report)
-            answer = _call(transport, "POST", "/api/v1/sync/push", headers=headers, json_body={
-                "format": FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [body],
-                "features": list(CLIENT_FEATURES),
-                **({'installation': inst} if (inst := installation(conn, remote)) else {}),
-                **({'ontology': pin} if pin else {})})
+            answer = _call(transport, "POST", "/api/v1/sync/push", headers=headers,
+                           json_body=push_body(conn, remote, [body], state))
             try:
                 parsed = answer.json()
             except SyncError:
@@ -3330,6 +3325,16 @@ def features(conn: psycopg.Connection, remote: Remote, *, agent: str, transport:
                    params={"features": ",".join(CLIENT_FEATURES)})
 
 
+def push_body(conn: psycopg.Connection, remote: Remote, units: list[dict], state: dict) -> dict:
+    """The body of POST /sync/push on every road. state — the answer of GET /sync/state: the push names the schema the
+    server has now, or a crystal with kinds of its own refuses it (ontology.exchange.require_match)."""
+    offered = state.get("ontology")
+    return {"format": FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": units,
+            "features": list(CLIENT_FEATURES),
+            **({"installation": inst} if (inst := installation(conn, remote)) else {}),
+            **({"ontology": {k: offered[k] for k in ("digest", "generation")}} if offered else {})}
+
+
 def installation(conn: psycopg.Connection, remote: Remote) -> str | None:
     """Постоянный id этого компьютера для этого сервера (push: installation): версия, предложенная с того же
     компьютера, остаётся одной веткой и после отключения и нового приглашения (server-15). Из id своей базы и id
@@ -3606,15 +3611,15 @@ def _resend(conn, remote: Remote, transport, atom_id, rev_id, *, agent: str,
     if filled:
         record_out["home_removed"] = gone
         _expect_filled(conn, remote, probe["wire_hashes"], rev_id, atom_id, base, record_out)
-    signed = _sign_lost(conn, remote, transport, rev_id, atom_id, base, record_out)
-    if signed is not None:
-        record_out["signature"] = signed
-    unit = {"id": str(uuid7()), "records": [record_out], "links": []}
     if server_max == base == n - 1:            # the server takes only its next number (records._write_revision)
+        there = _state(conn, remote, transport)
+        signed = _sign_lost(conn, remote, there, rev_id, atom_id, base, record_out)
+        if signed is not None:
+            record_out["signature"] = signed
+        unit = {"id": str(uuid7()), "records": [record_out], "links": []}
         _keep_wire_hashes(conn, remote, probe["wire_hashes"])
-        answer = _call(transport, "POST", "/api/v1/sync/push", headers=headers, json_body={
-            "format": FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [unit],
-            "features": list(CLIENT_FEATURES)}).json()
+        answer = _call(transport, "POST", "/api/v1/sync/push", headers=headers,
+                       json_body=push_body(conn, remote, [unit], there)).json()
         if any(u.get("state") == "accepted" for u in answer.get("units") or []):
             conn.execute("INSERT INTO sync_known (ref, remote, kind) VALUES (%s, %s, 'revision') "
                          "ON CONFLICT (ref) DO UPDATE SET confirmed = true", (rev_id, remote.id))
@@ -3746,15 +3751,11 @@ def _sign_forwarded(conn, remote: Remote, transport, ids, body: dict, sign_as: s
     return {**body, "proposals": out}
 
 
-def _sign_lost(conn, remote: Remote, transport, rev_id, atom_id, base: int, record_out: dict) -> dict | None:
+def _sign_lost(conn, remote: Remote, signing: dict, rev_id, atom_id, base: int, record_out: dict) -> dict | None:
     """Подпись потерянной сервером ревизии (net-11, строка 11): роль — моей прежней подписи, основа — ревизия
-    сервера с номером base. Сервер без signatures — None."""
+    сервера с номером base. signing — ответ GET /sync/state; сервер без signatures — None."""
     from . import person_keys, text_signatures
     from .sync_ids import Ids
-    try:
-        signing = server_state(transport)
-    except SyncError:
-        return None
     if not text_signatures.can_sign(signing):
         return None
     row = conn.execute("SELECT r.id FROM atom_revision r JOIN sync_known k ON k.ref = r.id AND k.confirmed "

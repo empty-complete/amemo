@@ -1117,7 +1117,6 @@ def send(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> di
     unit = {"id": str(uuid7()), "reason": "a proposed version", "objects": out.objects,
             "records": [{"id": str(ids.record_wire(f.cloud.atom)), "revision": str(proposal), "n": n + 1,
                          "payload": ids.body_out(out.item["body"]), "propose": True, "parent": str(out.parent)}]}
-    offered = state_.get("ontology")
     try:
         for object_id, version, digest in out.uploads:
             if objects is None:
@@ -1138,11 +1137,8 @@ def send(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> di
                                status=409) from None
         raise VersionError(str(e), code="send_refused", status=409, reason=e.code) from None
     try:
-        answer = sync._call(transport, "POST", "/api/v1/sync/push", json_body={
-            "format": sync.FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [unit],
-            "features": list(sync.CLIENT_FEATURES),
-            **({"installation": inst} if (inst := sync.installation(conn, remote)) else {}),
-            **({"ontology": {k: offered[k] for k in ("digest", "generation")}} if offered else {})})
+        answer = sync._call(transport, "POST", "/api/v1/sync/push",
+                            json_body=sync.push_body(conn, remote, [unit], state_))
     except sync.SyncError as e:
         if e.state == "offline" and getattr(e, "sent", None) is False:
             raise VersionError("sending a version needs a connection: nothing is queued", code="needs_connection",

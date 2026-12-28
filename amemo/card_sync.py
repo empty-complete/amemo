@@ -384,15 +384,11 @@ def _signature(conn, text_signatures, home, state, ids, crystal, row: dict, reco
         return None
 
 
-def _push(sync, conn, transport, remote, offered, records_: list) -> tuple[dict, dict | None]:
+def _push(sync, conn, transport, remote, state, records_: list) -> tuple[dict, dict | None]:
     """One unit of card edits to the server: (unit, its answer or None)."""
     from .ids import uuid7
     unit = {"id": str(uuid7()), "reason": "document cards", "records": records_}
-    answer = sync._call(transport, "POST", "/api/v1/sync/push", json_body={
-        "format": sync.FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [unit],
-        "features": list(sync.CLIENT_FEATURES),
-        **({"installation": inst} if (inst := sync.installation(conn, remote)) else {}),
-        **({"ontology": {k: offered[k] for k in ("digest", "generation")}} if offered else {})})
+    answer = sync._call(transport, "POST", "/api/v1/sync/push", json_body=sync.push_body(conn, remote, [unit], state))
     return unit, next((u for u in (sync._format(answer.json()).get("units") or []) if u.get("id") == unit["id"]),
                       None)
 
@@ -429,7 +425,6 @@ def send(conn, name: str, store, transport=None, *, agent: str) -> dict:
     sent = accepted = rejected = 0
     held = False                                           # a card an older server would cut stayed here
     keeps = "card_home" in (state.get("features") or [])
-    offered = state.get("ontology")
     signs = text_signatures.can_sign(state)
     for start in range(0, len(chosen), SEND_MAX):
         part = chosen[start:start + SEND_MAX]
@@ -490,7 +485,7 @@ def send(conn, name: str, store, transport=None, *, agent: str) -> dict:
         if not records_:
             continue
         sent += len(records_)
-        unit, got = _push(sync, conn, transport, remote, offered, records_)
+        unit, got = _push(sync, conn, transport, remote, state, records_)
         if got is not None and got.get("state") != "accepted":
             # one card the server does not take does not hold back the others (documents-pages-2): the records the
             # report names stay refused, the rest is sent once more as a new unit, as the push splits a unit
@@ -500,7 +495,7 @@ def send(conn, name: str, store, transport=None, *, agent: str) -> dict:
                 rejected += len(records_) - len(rest)
                 records_ = rest
                 by_wire = {k: v for k, v in by_wire.items() if k in {r["revision"] for r in rest}}
-                unit, got = _push(sync, conn, transport, remote, offered, records_)
+                unit, got = _push(sync, conn, transport, remote, state, records_)
         if got is None or got.get("state") != "accepted":
             rejected += len(records_)
             continue
