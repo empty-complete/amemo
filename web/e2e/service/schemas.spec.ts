@@ -98,7 +98,8 @@ test("a crystal with «Исследование» shows its own kinds and asks f
     .click();
   const settings = page.getByRole("dialog", { name: "Настройки" });
   await settings.getByRole("button", { name: "Кристаллы", exact: true }).click();
-  await settings.getByRole("button", { name: LAB, exact: true }).click();
+  await openPlace(page, `storage/c-${lab}`);
+  await expect(settings.getByRole("heading", { name: LAB, exact: true })).toBeVisible();
   await settings.getByRole("button", { name: "Файл видов" }).click();
   await settings.getByRole("button", { name: "Добавить виды" }).click();
   const wizard = settings.getByRole("region", { name: "Виды записей кристалла" });
