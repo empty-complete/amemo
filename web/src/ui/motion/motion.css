@@ -25,59 +25,6 @@
   transform-origin: left center;
 }
 
-.fx-orb {
-  display: inline-grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  flex: none;
-}
-.fx-orb canvas {
-  display: block;
-}
-.fx-dots {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 32px;
-}
-.fx-dots i {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--foreground);
-}
-.fx-dots i:nth-child(2) {
-  opacity: 0.55;
-}
-.fx-dots i:nth-child(3) {
-  opacity: 0.25;
-}
-
-/* Catalyst's avatar: the crystal glyph, still, in the text colour */
-.fx-avatar {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  color: var(--foreground);
-  width: var(--fx-avatar, 24px);
-  height: var(--fx-avatar, 24px);
-}
-
-/* Catalyst's waiting mark in the chat panel: its avatar and the orb, centred on one line */
-.fx-reply--waiting {
-  align-items: center;
-  margin-block: 0.7rem;
-}
-.fx-reply--waiting > .fx-avatar {
-  margin: 0;
-}
-.fx-thinking {
-  display: inline-flex;
-  align-items: center;
-  min-height: 24px;
-}
-
 /* The dictation scene: over the capture card, which keeps its size; its content fades, the microphone stays */
 .field-card > * {
   transition: opacity 0.28s ease;
