@@ -471,6 +471,21 @@ test("leaving a deviation joins the edited decision once and keeps the other lan
   expect(saved(waits, mixed)).toEqual(saved(changed, mixed));
 });
 
+test("a moved «Решили» goes into the texts of the revision it is saved over, and takes nothing of another", () => {
+  const base = {
+    kind: "deviation",
+    body: { ru: "Течь", en: "Leak" },
+    description: { ru: "Закрыли", en: "Closed" },
+  };
+  const note = withKind(fromPayload(base, undefined, "atom"), "note", base);
+  const next = { ...base, body: { ru: "Течь", en: "Leak at the seam" } };
+  const out = saved(note, next);
+  expect(out.body).toEqual({ ru: "Течь\n\nЗакрыли", en: "Leak at the seam\n\nClosed" });
+  expect(out).not.toHaveProperty("description");
+  const theirs = { ...next, description: { ...base.description, ru: "Новое" } };
+  expect(saved(note, theirs).description).toEqual({ ru: "Новое" });
+});
+
 test.each([
   ["changed", "Заменили", "Течь\n\nЗаменили"],
   ["erased", "", "Течь"],

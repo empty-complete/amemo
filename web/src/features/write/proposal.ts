@@ -90,6 +90,15 @@ export interface TypedFact {
   /** The record already made of it, and its revision: a value typed over since changes that one. */
   made?: { id: string; n: number };
 }
+/** «Решили», ушедшее со сменой вида в тексты записи (decisionIn). */
+export interface Joined {
+  /** Слова каждой смены вида по языкам: их место — в конце текста на том же языке. */
+  said: LangString[];
+  /** Они же, как ещё могут стоять в поле: записанные и набранные. Другие слова там — чужие, и остаются. */
+  was: LangString[];
+  /** Тексты целиком, как их выбрали при соединении версий. */
+  texts?: LangString;
+}
 export interface Draft {
   kind: string;
   target: "atom" | "entity";
@@ -97,7 +106,7 @@ export interface Draft {
   summary: string;
   body: string;
   decided?: string; // «Решили» записанного отклонения (description)
-  joined?: LangString; // тексты по языкам, куда со сменой вида ушло «Решили»: второй раз не добавляется
+  joined?: Joined; // «Решили» уже в тексте, даже если его затем стёрли: второй раз не добавляется
   values: Record<string, FieldValue>;
   /** was: the stored value of the row where its text does not tell it: an amount, or one of several values. */
   extra: { property: string; label: string; value: string; was?: Qualifier }[];
@@ -179,9 +188,15 @@ export const emptyDraft = (kind = "note", target: "atom" | "entity" = "atom"): D
 type TextKey = "label" | "summary_plain" | "body" | "description";
 
 /** У нового вида нет отдельного поля «Решили»: его слова переходят в текст прямо в редакторе. base — запись, в общем
- * тексте — поля комнаты, live — язык общего текста. Пока записи нет под рукой, слова ждут в decided (upgraded). */
+ * тексте — поля комнаты (без слов, что уже ушли в текст: SharedFields.left), live — его язык. Пока записи нет под
+ * рукой, слова ждут в decided (upgraded). */
 export function withKind(d: Draft, kind: string, base?: Record<string, unknown>, live?: Lang): Draft {
-  if (ownDescription({ kind })) return kind === d.kind ? d : { ...d, kind, decided: d.decided ?? "" };
+  if (ownDescription({ kind })) {
+    if (kind === d.kind) return d;
+    const next = { ...d, kind, decided: d.decided ?? "" };
+    // в общем тексте поле бывает уже занято: его слова видны в «Решили», а не стираются пустым
+    return live && d.decided === undefined ? withWords(next, base?.description as LangString) : next;
+  }
   if (d.decided === undefined || !base) return { ...d, kind };
   return decisionIn({ ...d, kind }, base, i18n.language, live);
 }
@@ -190,16 +205,47 @@ export function withKind(d: Draft, kind: string, base?: Record<string, unknown>,
 function decisionIn(d: Draft, base: Record<string, unknown> | undefined, lang: string, live?: Lang): Draft {
   const { body: at, description } = typedSlots(d, lang) ?? {};
   const own = ownDescription(base);
+  const there = (base?.description ?? {}) as LangString;
   // записанное берём один раз: из текста его могли уже и стереть
-  const stored = own && !d.joined ? ((base?.description ?? {}) as LangString) : {};
-  const of = description ?? slotOf(stored, lang) ?? langOf(lang);
+  const stored = own && !d.joined ? there : {};
+  const of = description ?? slotOf(there, lang) ?? langOf(lang);
   const said: LangString = d.decided === undefined ? stored : { ...stored, [of]: d.decided };
   if (!own && !said[of]?.trim()) return { ...d, decided: undefined };
   const shown = live ?? at ?? of;
-  const was = { ...(base?.body as LangString | undefined), ...d.joined, [shown]: d.body };
-  const joined = withDecision(was, said, shown);
+  const texts = { ...(base?.body as LangString | undefined), ...d.joined?.texts, [shown]: d.body };
+  const joined: Joined = {
+    texts: d.joined?.texts,
+    said: [...(d.joined?.said ?? []), said],
+    was: [...(d.joined?.was ?? []), { ...stored, [of]: there[of] }, said],
+  };
   const slots = { ...d.slots, body: d.slots?.body ?? shown };
-  return { ...d, body: joined[shown] ?? "", slots, decided: undefined, joined };
+  return { ...d, body: withDecision(texts, said, shown)[shown] ?? "", slots, decided: undefined, joined };
+}
+
+/** Слова поля «Решили», которых смена вида не брала: их набрал другой, и молча они не уходят. */
+export function decisionLeft(description: unknown, joined?: Joined): LangString | undefined {
+  const words = (description ?? {}) as LangString;
+  const left = LANGS.filter((x) => words[x]?.trim() && !joined?.was.some((w) => w[x] === words[x]));
+  return left.length ? (Object.fromEntries(left.map((x) => [x, words[x]])) as LangString) : undefined;
+}
+
+/** Черновик с этими словами в «Решили»; у вида без такого поля они ждут там своего места в тексте (upgraded). */
+export function withWords(d: Draft, words: LangString | undefined, lang: string = i18n.language): Draft {
+  const slot = slotOf(words, d.slots?.description ?? lang);
+  return slot ? { ...d, decided: words?.[slot], slots: { ...d.slots, description: slot } } : d;
+}
+
+/** Тексты записи со словами «Решили», которые ушли в них. Тот, что правит человек (shown), стоит в черновике. */
+function joinedTexts(body: unknown, joined: Joined, shown: Lang): LangString {
+  const texts = { ...((joined.texts ?? body) as LangString | undefined) };
+  return joined.said.reduce((to, said) => withDecision(to, said, shown), texts);
+}
+
+/** Все тексты записи base с набранным в черновике; shown — язык, на котором его правят. */
+export function draftTexts(d: Draft, base: Record<string, unknown>, shown: Lang): LangString {
+  const { body } = oneText(base);
+  const texts = d.joined && ownDescription(base) ? joinedTexts(body, d.joined, shown) : (body as LangString);
+  return { ...texts, [shown]: d.body };
 }
 
 /** Текст value в поле key тела: в слот правки (fixed — слот, показанный при открытии), новый текст — в слот
@@ -399,8 +445,10 @@ export function toProposal(
   const textless = t?.body === "none" && !d.joined;
   const payload = structuredClone(textless ? base : oneText(base));
   if (d.joined && ownDescription(base)) {
-    payload.body = { ...d.joined };
-    delete payload.description;
+    payload.body = joinedTexts(base.body, d.joined, typedSlots(d, lang)?.body ?? langOf(lang));
+    const left = decisionLeft(base.description, d.joined);
+    if (left) payload.description = left;
+    else delete payload.description;
   }
   // объект — атом предустановленного вида: тело всегда атомное, старое entity_class уходит (objects-as-atoms)
   delete payload.entity_class;
@@ -670,7 +718,12 @@ export function fromPayload(
   if (stored) {
     // the joined text is the whole text in every language: the stored «Решили» is not added to it
     const apart = ownDescription(p) && hasText(p.description as LangString | null | undefined);
-    if (ownDescription(stored) && !apart) d.joined = (body ?? {}) as LangString;
+    if (ownDescription(stored) && !apart)
+      d.joined = {
+        said: [],
+        was: [(stored.description ?? {}) as LangString],
+        texts: (body ?? {}) as LangString,
+      };
     const was = fromPayload(stored, t, target, lang, slots);
     for (const key of Object.keys(was.values)) if (!(key in d.values)) d.values[key] = null;
     const there = new Set(own.map((q) => q.property));
