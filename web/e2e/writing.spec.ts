@@ -27,6 +27,13 @@ async function openDetails(page: Page) {
   return page.getByRole("complementary", { name: "Сведения" });
 }
 
+/** Nothing covers the middle of it: a finger there finds it and not the head of the program. */
+const uncovered = (it: Locator) =>
+  it.evaluate((el) => {
+    const { x, y, width, height } = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+  });
+
 test("N на странице объекта — новая заметка в полном редакторе, «О чём» — этот объект", async ({
   page,
   isMobile,
@@ -151,9 +158,25 @@ test("«Готово» of a stored record is in view over a long text", async ({
   await pencil(page).click();
   await expect(await typeLong(page)).toBeInViewport();
   await expect(ready(page)).toBeInViewport({ ratio: 1 });
+  // before the click, which would scroll the page to free a covered button
+  await expect.poll(() => uncovered(ready(page))).toBe(true);
   await ready(page).click({ trial: true });
   await expect(page.locator(".editor__foot")).toBeHidden();
   expect(await fits(page)).toBe(true);
+});
+
+test("the place beside a record starts under the head of a narrow window, and «Закрыть» closes it", async ({
+  page,
+  isMobile,
+}) => {
+  // on a computer the narrow window in which the place stands over the page too
+  if (!isMobile) await page.setViewportSize({ width: 800, height: 740 });
+  await page.goto(`./atom/${N1}`);
+  const details = await openDetails(page);
+  const close = details.getByRole("button", { name: "Закрыть", exact: true });
+  await expect.poll(() => uncovered(close)).toBe(true);
+  await close.click();
+  await expect(details).toHaveCount(0);
 });
 
 test("живой предпросмотр: разметка скрыта вне строки с курсором", async ({ page }) => {

@@ -83,11 +83,12 @@
   height: var(--turn-tail);
 }
 
-/* the tools stand on the line of the title and stay while the text goes under them */
+/* the tools stand on the line of the title and stay while the text goes under them; where the body scrolls, they stay
+   under the head of the program (--page-top, app/shell/shell.css) */
 .rec__bar {
   position: sticky;
   z-index: 4;
-  top: 0;
+  top: var(--page-top, 0px);
   height: 3rem;
   margin: 1.5rem calc(-1 * var(--side)) -3rem;
   padding-inline: var(--side);
@@ -832,6 +833,7 @@ dd:is(:hover, :focus-within) > .facts__menu,
   }
   .rec:not([data-room="wide"]) > .beside {
     position: fixed;
+    top: var(--page-top, 0px);
     bottom: var(--status-height, 0px);
   }
 }
