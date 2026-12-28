@@ -102,9 +102,7 @@ test("the English catalogue on a narrow screen: and every tile agrees with its p
   await activateSampleLibrary(page);
 });
 
-test("the search opens record types and the full editor opens «Мои виды» in Settings", async ({
-  page,
-}) => {
+test("the search opens record types and the full editor opens «Мои виды» in Settings", async ({ page }) => {
   await page.goto("./new?kind=question");
   const kind = page.getByRole("button", { name: /Вид: вопрос/i });
   await kind.click();

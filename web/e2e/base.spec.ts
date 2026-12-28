@@ -26,10 +26,7 @@ const labels = {
 
 for (const locale of ["ru", "en"] as const) {
   const copy = labels[locale];
-  test(`crystals in settings, vault composition via the search in ${locale}`, async ({
-    page,
-    isMobile,
-  }) => {
+  test(`crystals in settings, vault composition via the search in ${locale}`, async ({ page, isMobile }) => {
     await page.addInitScript((lang) => localStorage.setItem("amemo.locale", lang), locale);
     if (isMobile) await page.setViewportSize({ width: 320, height: 640 });
     await page.goto("./");

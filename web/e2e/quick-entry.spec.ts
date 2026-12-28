@@ -76,7 +76,7 @@ test("Ctrl+N opens over the focused graph and Enter inserts a paragraph", async 
   await expect(graph).toBeFocused();
 });
 
-test("physical Cmd+N on a Russian layout closes the search and leaves the editing of its field alone", async ({
+test("physical Cmd+N on a Russian layout closes the search; its field is edited as any other", async ({
   page,
 }) => {
   await page.goto("./changes");
