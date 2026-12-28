@@ -314,7 +314,8 @@ def _order(path: str) -> tuple:
 def tree(conn: psycopg.Connection, *, crystal: uuid.UUID | None = None, author: str | None = None,
          owner: str | None = None) -> dict:
     """Дерево папок: реестр вместе с путями записей. count — по вложенности (запись в a/b учтена и в a); убранные,
-    отклонённые и объединённые записи не считаются, но их папка остаётся в дереве (records.in_use_sql).
+    отклонённые и объединённые записи и карточки документов не считаются, но их папка остаётся в дереве
+    (records.in_use_sql, records.library_row_sql).
 
     Ответ: folders (path, name, count, children — по имени), unfiled — записи без папки, total — все записи,
     keeper — заметки Каталиста (у них свой узел в библиотеке).
@@ -329,7 +330,7 @@ def tree(conn: psycopg.Connection, *, crystal: uuid.UUID | None = None, author: 
     if crystal is not None:
         where.append("a.crystal = %(crystal)s")
         params["crystal"] = crystal
-    chosen: list[str] = [records.in_use_sql("a")]
+    chosen: list[str] = [records.in_use_sql("a"), records.library_row_sql("a")]
     authorship.scope_condition(conn, "atom", "a.id", scope, owner, chosen, params)
     counted: list[str] = []
     whole: list[str] = []                   # the total: every record once, wherever its versions lie
@@ -337,7 +338,7 @@ def tree(conn: psycopg.Connection, *, crystal: uuid.UUID | None = None, author: 
         # all crystals: a cloud row steps back when its own version is counted under the same filter — the author
         # and, for a folder, the same folder (versions.view.steps_back_sql); else it is the record's only row
         from .versions import view as versions_view
-        own: list[str] = []
+        own: list[str] = [records.library_row_sql("vpo")]
         authorship.scope_condition(conn, "atom", "vpo.id", scope, owner, own, params)
         own_all = " AND ".join(own) or "TRUE"
         counted.append(versions_view.folded_sql("a", " AND ".join([*own, "vpo.folder IS NOT DISTINCT FROM a.folder"])))

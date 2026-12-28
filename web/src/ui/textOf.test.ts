@@ -1,7 +1,18 @@
+import { firstLine } from "./FirstLine";
 import { oneText, placeOf, sameText, summaryOf, textOf, textPieces, wholeText } from "./textOf";
 
 const ru = (text: string) => ({ ru: text });
 const record = (fields: object) => ({ kind: "note", label: ru("Прогиб ригеля"), ...fields });
+
+test("the short line under a name is words without the marks of Markdown", () => {
+  expect(firstLine(record({ body: ru("---\n\n## Нормативы\n\nПо [[Справочник|справочнику]].") }), "ru")).toBe(
+    "Нормативы",
+  );
+  expect(firstLine(record({ summary_plain: ru("Сводка для [[Справочник]].") }), "ru")).toBe(
+    "Сводка для Справочник.",
+  );
+  expect(firstLine(record({}), "ru")).toBe("");
+});
 
 test("the text is the body, else the description, and both when they say different things", () => {
   expect(textOf(record({ body: ru("Замерили в июне.") }))).toBe("Замерили в июне.");

@@ -9,7 +9,7 @@ import { CatalystCrystal } from "../../ui/crystal/CatalystCrystal";
 import { useCrystalMotion } from "../../ui/crystal/effects";
 import type { CrystalState } from "../../ui/crystal/state";
 import { useCatalystCrystalState } from "../../ui/crystal/useCatalystCrystalState";
-import { dayText } from "../../ui/format";
+import { dayText, modelTitle } from "../../ui/format";
 import { providerOfAgent } from "../../ui/ProviderMark";
 import { clientName, keeperOf, profileOf, useConnections } from "../chat/api";
 import { askPanel, ownerKey, retryQuestion, seenJob, useResult } from "../chat/results";
@@ -123,7 +123,8 @@ export function Keeper({ place, limits, onChat }: { place: Place; limits: Limits
   const id = provider?.id ?? providerOfAgent(`model:${client}`) ?? client;
   const name = provider?.name ?? clientName(client);
   const models = useModels(open ? providerOf(providers, keeper?.client ?? "") : undefined);
-  const model = models.data?.models.find((row) => row.id === keeper?.model)?.label ?? keeper?.model;
+  const listed = models.data?.models.find((row) => row.id === keeper?.model);
+  const model = listed?.label ?? modelTitle(keeper?.model);
   const actions = useMaintenanceActions();
   const { login } = useAccounts();
   const { providers: refreshProviders } = useRefresh();

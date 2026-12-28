@@ -256,6 +256,13 @@ def in_use_sql(atom: str) -> str:
     return f"{atom}.status NOT IN ('rejected', 'deprecated', 'superseded')"
 
 
+def library_row_sql(atom: str) -> str:
+    """SQL: запись — строка библиотеки. Карточка документа ею не бывает (литература 5.7): она живёт в «Документах».
+    Одно условие у списка записей и у чисел папок, иначе число рядом с папкой не то, что в ней видно."""
+    return (f"({atom}.kind <> 'document' OR NOT EXISTS (SELECT 1 FROM atom_current kc "
+            f"WHERE kc.atom_id = {atom}.id AND kc.payload ? 'bib'))")
+
+
 def _last_change_sql(target: Target) -> str:
     """Время последнего изменения записей вида target из массива %(ids)s: статус, ревизия, решение проверки,
     перенос в папку (folder_log, amemo/folders.py). Новое изменение — не раньше его."""

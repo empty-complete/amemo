@@ -6,7 +6,8 @@ import pytest
 from psycopg.types.json import Jsonb
 
 import cards_support
-from amemo import cards, check, duplicates, embed, enrichment, lookup, objects, recipes, records, review
+from amemo import (cards, check, crystals, duplicates, embed, enrichment, folders, lookup, objects, recipes, records,
+                   review)
 from amemo.catalyst.revision import snapshot
 from amemo.check import Proposal
 from amemo.maintenance import runner, verify
@@ -96,6 +97,20 @@ def test_a_card_is_no_row_of_the_library_list_unless_the_kind_document_is_asked(
     listed = {i["ref"] for i in lookup.list_records(kb)["items"]}
     assert f"atm:{note}" in listed and f"atm:{got}" not in listed
     assert f"atm:{got}" in {i["ref"] for i in lookup.list_records(kb, kinds=["document"])["items"]}
+
+
+def test_the_number_beside_a_folder_leaves_out_the_cards_its_list_does_not_show(kb, store, docs):
+    got = committed(kb, card("Метеостанции", cards_support.SAMPLES["book"]))
+    note = committed(kb, {"kind": "fact", "label": {"ru": "Заметка"}, "summary_plain": {"ru": "Заметка."}})
+    for ref in (got, note):
+        folders.move(kb, f"atm:{ref}", "Площадка", agent=PERSON)
+    committed(kb, {"kind": "document", "label": {"ru": "Папка проекта"}})      # без bib — не карточка
+    for tree in (folders.tree(kb), folders.tree(kb, crystal=crystals.main_id(kb))):
+        place = next(f for f in tree["folders"] if f["path"] == "Площадка")
+        assert place["count"] == lookup.list_records(kb, folder="Площадка")["total"] == 1
+        assert tree["total"] == lookup.list_records(kb)["total"] == 2 and tree["unfiled"] == 1
+    held = crystals.get(kb, crystals.main_id(kb))
+    assert (held["atoms"], held["atoms_all"]) == (2, 3)
 
 
 def test_a_card_is_no_dot_of_the_map_and_no_record_of_its_statistics(kb, store, docs):

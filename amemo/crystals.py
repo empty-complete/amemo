@@ -188,8 +188,9 @@ def as_id(value, what: str = "crystal") -> uuid.UUID:
 
 # atoms — записи в обороте, их показывают списки; atoms_all — все строки: столько перенесёт вливание (merge)
 _VIEW = ("SELECT c.id, c.name, c.created_at, c.id = amemo_main_crystal() AS main, held.atoms, held.atoms_all "
-         f"FROM crystal c CROSS JOIN LATERAL (SELECT count(*) FILTER (WHERE {records.in_use_sql('a')}) AS atoms, "
-         "count(*) AS atoms_all FROM atom a WHERE a.crystal = c.id) held")
+         f"FROM crystal c CROSS JOIN LATERAL (SELECT count(*) FILTER (WHERE {records.in_use_sql('a')} "
+         f"AND {records.library_row_sql('a')}) AS atoms, count(*) AS atoms_all FROM atom a "
+         "WHERE a.crystal = c.id) held")
 
 
 def _view(row) -> dict:

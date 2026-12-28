@@ -31,7 +31,8 @@ from . import authorship, folders, lang as lang_, search, visibility
 from .catalyst import credits
 from .legacy_entities import QUOTE_JOIN, QUOTE_STATE
 from .objects import object_uuid
-from .records import PREFIX, RecordError, RecordNotFound, Target, as_target, as_uuid, in_use_sql, parse_ref, resolve
+from .records import (PREFIX, RecordError, RecordNotFound, Target, as_target, as_uuid, in_use_sql, library_row_sql,
+                      parse_ref, resolve)
 
 from .vocab import OBJECT_CODES_FOR_RECORD
 
@@ -224,9 +225,8 @@ def _row_filters(rec: str, path: str | None, kinds, statuses, nested: bool, obje
     if kinds:
         where.append(f"{rec}.kind = ANY(%(kinds)s::text[])")
     if not cards and (not kinds or "document" not in kinds):
-        # карточка документа — не строка библиотеки (литература 5.7): она живёт в «Документах»; по виду document — да
-        where.append(f"({rec}.kind <> 'document' OR NOT EXISTS (SELECT 1 FROM atom_current kc "
-                     f"WHERE kc.atom_id = {rec}.id AND kc.payload ? 'bib'))")
+        # по виду document карточка видна
+        where.append(library_row_sql(rec))
     if objects_only:
         where.append(f"{rec}.kind IN {OBJECT_CODES_FOR_RECORD}")
     if statuses:
