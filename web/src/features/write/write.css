@@ -261,17 +261,6 @@ textarea.fld {
   align-items: center;
   gap: var(--s-2xs);
 }
-.dayfld {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2xs);
-}
-.dayfld > .fld {
-  width: 9.5rem;
-}
-.dayfld[data-invalid] > .fld {
-  border-color: var(--danger);
-}
 /* a long chip shortens inside the row, its cross stays in reach */
 .refs {
   min-width: 0;

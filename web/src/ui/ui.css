@@ -456,6 +456,19 @@
   white-space: nowrap;
 }
 
+/* DayField (ui/DayField.tsx): the field and the mark of what is no day */
+.dayfld {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2xs);
+}
+.dayfld > .fld {
+  width: 9.5rem;
+}
+.dayfld[data-invalid] > .fld {
+  border-color: var(--danger);
+}
+
 /* Select (ui/Select.tsx): a form field like .fld or a filter pill like .crysel__btn; the menu is .crymenu */
 .uisel {
   display: inline-flex;
