@@ -120,7 +120,8 @@ function Viewer({
 }) {
   const { t } = useTranslation();
   // слайд презентации — её страница (так же считает проверка службы)
-  const page = Number(sel(s, "page")?.value ?? sel(s, "slide")?.value ?? 0) || undefined;
+  const found = s.verdict === "fuzzy" ? s.page : undefined;
+  const page = found || Number(sel(s, "page")?.value ?? sel(s, "slide")?.value ?? 0) || undefined;
   const kind = fileKind(s);
   const quotes = useMemo(() => (s.quote ? [s.quote] : []), [s.quote]);
   const [asText, setAsText] = useState(false);
@@ -168,7 +169,7 @@ function Viewer({
   }
   if (sel(s, "range") || sel(s, "sheet")) {
     if (away) return null;
-    return looking ? <RegionState state="loading" /> : <SheetSource s={s} />;
+    return looking ? <RegionState state="loading" /> : <SheetSource s={s} whenMarked={whenMarked} />;
   }
   const props = { id: s.object, version: s.object_version, quotes, whenMarked };
   if (kind === "md") return <MarkdownView {...props} />;
@@ -185,7 +186,7 @@ function Viewer({
 }
 
 /** Лист или диапазон таблицы: тот же просмотр, что на странице объекта; процитированные ячейки подсвечены. */
-function SheetSource({ s }: { s: Source }) {
+function SheetSource({ s, whenMarked }: { s: Source; whenMarked?: ReactNode }) {
   const { t } = useTranslation();
   const o = useQuery(q.object(s.object));
   const names = useSheetNames(s.object, o.data ? s.object_version : undefined, o.data?.sheets);
@@ -194,8 +195,19 @@ function SheetSource({ s }: { s: Source }) {
   if (o.isPending || names.pending) return <RegionState state="loading" />;
   const sheets = names.names;
   if (!sheets.length) return <p className="muted">{t("source.no_preview")}</p>;
-  const cited = range ? [{ sheet: sheet || (sheets[0] ?? ""), range }] : [];
-  return <SheetPreview id={s.object} version={s.object_version} sheets={sheets} cited={cited} />;
+  const found = s.verdict === "fuzzy" && s.page ? sheets[s.page - 1] : undefined;
+  const name = found ?? (sheet || (sheets[0] ?? ""));
+  return (
+    <SheetPreview
+      key={name}
+      id={s.object}
+      version={s.object_version}
+      sheets={sheets}
+      cited={[{ sheet: name, range: sheet && sheet !== name ? "" : range }]}
+      anchor={s.verdict === "fuzzy" ? s.anchor : undefined}
+      whenMarked={whenMarked}
+    />
+  );
 }
 
 /** The card that holds the cited file (lit-19): the source reads «Иванов, 2020, с. 12»; when the file is not here,

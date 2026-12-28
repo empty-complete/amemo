@@ -3,11 +3,14 @@ import { HttpResponse, http } from "msw";
 import type { components } from "../../api/schema";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { SourcePage } from "../record/SourcePage";
 import { SourcePanel, VerdictText } from "./SourcePanel";
 
 type Source = components["schemas"]["SourceView"];
 
-vi.mock("./PdfPage", () => ({ default: () => <div>Страница PDF</div> }));
+vi.mock("./PdfPage", () => ({
+  default: ({ page }: { page: number }) => <div data-page={page}>Страница PDF</div>,
+}));
 
 const MANUAL = "0193b7c2-5e1a-7d40-9f2e-0000000000a1";
 
@@ -74,6 +77,37 @@ test("a file that came after the check is opened and downloaded, whatever that c
   expect(screen.queryByText("Файла нет")).toBeNull();
   expect(screen.getByText("Не сверено")).toBeInTheDocument();
   expect(screen.getAllByText("В-2 завышает влажность при обмерзании")).toHaveLength(1);
+});
+
+test("the nearest words open on the page found by the check, ahead of the saved page", async () => {
+  const s = source({ verdict: "fuzzy", page: 5, anchor: "Слова на другой странице" });
+  await renderWithApp(<SourcePage source={s} onTake={vi.fn()} />);
+  expect(await screen.findByText("Страница PDF")).toHaveAttribute("data-page", "5");
+});
+
+test.each(["B4:C4", ""])("a replacement is offered only on the marked sheet (%s)", async (range) => {
+  const { default: userEvent } = await import("@testing-library/user-event");
+  const book = { ...fileView("copy"), sheets: ["Т-1", "В-2"] };
+  server.use(http.get("/api/v1/objects/:id", () => HttpResponse.json(book)));
+  const s = source({
+    object_name: "Замеры.xlsx",
+    verdict: "fuzzy",
+    page: 2,
+    anchor: "99 88",
+    selectors: [
+      { type: "sheet", value: "В-2" },
+      ...(range ? [{ type: "range", value: range }] : []),
+    ] as unknown as Source["selectors"],
+  });
+  const take = vi.fn();
+  await renderWithApp(<SourcePage source={s} onTake={take} />);
+  const button = await screen.findByRole("button", { name: "Взять эту цитату" });
+  expect(document.querySelectorAll("td[data-cited]")).toHaveLength(2);
+  await userEvent.click(button);
+  expect(take).toHaveBeenCalledWith(s);
+  await userEvent.click(screen.getByRole("tab", { name: "Т-1" }));
+  await screen.findByRole("table", { name: "Лист Т-1" });
+  expect(screen.queryByRole("button", { name: "Взять эту цитату" })).toBeNull();
 });
 
 test("a missing quote has a short verdict", async () => {
