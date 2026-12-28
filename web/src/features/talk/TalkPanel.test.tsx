@@ -134,6 +134,33 @@ test("he answers on while the panel is folded, and the words of the field wait f
   expect(again.queryByRole("alert")).toBeNull();
 });
 
+test("a question typed while he answers stays in the field, also when a work has begun after his question", async () => {
+  const talk = usual();
+  let open = () => {};
+  const wait = new Promise<void>((done) => {
+    open = done;
+  });
+  const post = http.post(TALK, async ({ request }) => {
+    const { client_key: id = "", message: question = "" } = (await request.json()) as Record<string, string>;
+    const at = (ms: number) => new Date(Date.now() + ms).toISOString();
+    const asked = { id, thread: talk.thread.id, question, task: "ask" as const, created_at: at(0) };
+    talk.unanswered.push({ ...asked, state: "working", stage: "answering", reason: null });
+    talk.jobs.push(...sampleTalk().jobs.map((job) => ({ ...job, created_at: at(1000) })));
+    await wait;
+    return problem(409, "stopped");
+  });
+  const { panel, user, client } = await start(talk, post);
+  const field = await fieldOf(panel);
+  await user.type(field, `${ASKED}{Enter}`);
+  await waitFor(() => expect(talk.jobs).toHaveLength(1));
+  await client.invalidateQueries();
+  expect(await panel.findByText(/^Сравни паспорт 2019 года/)).toBeInTheDocument();
+  await user.type(field, "А ветер?{Enter}");
+  expect(panel.getByText("Не отправлено: ещё отвечает")).toBeInTheDocument();
+  expect(field).toHaveValue("А ветер?");
+  open();
+});
+
 test("a stopped question stays with one way to ask it again", async () => {
   const late = gate(() => problem(409, "stopped"));
   const stop = http.post(`${TALK}/stop`, () => {

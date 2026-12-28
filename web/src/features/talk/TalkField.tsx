@@ -78,7 +78,8 @@ export function TalkField({
   held: Held | null;
   /** What the round button ends while the field is empty. quiet: nothing runs, it only waits. */
   stop?: { quiet?: boolean; press: () => void };
-  send: (question: Question) => void;
+  /** False — it was not taken, and stays in the field. */
+  send: (question: Question) => boolean;
   ref?: Ref<FieldHandle>;
 }) {
   const { t, i18n } = useTranslation();
@@ -119,11 +120,13 @@ export function TalkField({
   const submit = () => {
     if (held && text.trim()) refuse(key, true);
     if (!ready) return;
-    const files = takeFiles(key, pictures);
+    const files = chips.filter((chip) => !chip.problem);
     const seen = recordsOf(person, { text, named }, SEEN);
-    updateDraft(key, { text: "", named: [] });
     const write = first && !text.includes("?");
-    send({ text: text.trim(), files: files.length ? files : undefined, seen, write, named });
+    if (send({ text: text.trim(), files: files.length ? files : undefined, seen, write, named })) {
+      takeFiles(key, files);
+      updateDraft(key, { text: "", named: [] });
+    } else refuse(key, true);
     focus();
   };
   const edit = (next: string) => updateDraft(key, { text: next });

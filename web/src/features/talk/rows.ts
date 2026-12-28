@@ -22,7 +22,8 @@ export type Row = { id: string; at: string } & (
 const time = (at: string) => Date.parse(at) || 0;
 
 /** Exchanges, questions without an answer, jobs and what is on its way: one list, by time. An answer wins over its
- * question, and a question asked once more stands where it is now, not where it failed. */
+ * question, and a question asked once more stands where it is now, not where it failed. The one he works on stands
+ * last, whatever began after it: his words grow under it. */
 export function rowsOf(
   turns: readonly Turn[],
   unanswered: readonly Question[],
@@ -39,8 +40,9 @@ export function rowsOf(
     // a job of an older service has no time: the first of the list, as it came before the times
     ...jobs.map((job): Row => ({ kind: "job", id: job.job.id, at: job.created_at ?? "", job })),
   ];
+  const works = (row: Row) => Number(row.kind === "asked" && row.asked.state === "working");
   return [
-    ...known.sort((a, b) => time(a.at) - time(b.at)),
+    ...known.sort((a, b) => works(a) - works(b) || time(a.at) - time(b.at)),
     ...sent.filter((q) => !told.has(q.id)).map((q): Row => ({ kind: "sent", id: q.id, at: q.at, sent: q })),
   ];
 }

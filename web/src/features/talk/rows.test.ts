@@ -72,6 +72,8 @@ test("answers, open questions and jobs are one list by time; a question asked ag
   // the service has begun with it: its own word is the better one
   const works = rowsOf(turns, [open("a", day(25, 9), "working")], jobs, [sent("a", "sending")]);
   expect(works.at(-1)).toMatchObject({ kind: "asked", id: "a" });
+  // a work that began after it does not hide that he answers
+  expect(ids(rowsOf([], [open("a", day(24, 10), "working")], jobs, []))).toEqual(["c", "a"]);
 });
 
 test("a day stands before the first question of a date", () => {

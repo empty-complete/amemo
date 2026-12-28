@@ -8,7 +8,7 @@ import { ApiError } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { newNoteFolder } from "../../app/shell/folderTree";
 import { bindNewThread, draft, draftKey, type Mention, updateDraft } from "../chat/context";
-import { type Chip, checked, discard, FILE_ERRORS, prepare, type Receipt, upload } from "../chat/files";
+import { type Chip, discard, FILE_ERRORS, prepare, type Receipt, upload } from "../chat/files";
 import { readyAnswer, rememberRetry } from "../chat/results";
 import { WRITTEN } from "../write/useSubmit";
 import { comes } from "./cards";
@@ -274,24 +274,21 @@ export type Ask = {
   named?: readonly Mention[];
 };
 
-/** Whose files these are: the ones that may go leave the field, a refused one stays there. */
-export function takeFiles(key: string, pictures: boolean): Chip[] {
-  const all = checked(waiting.get(key) ?? none, pictures);
-  const go = all.filter((chip) => !chip.problem);
-  if (go.length) {
-    const ids = new Set(go.map((chip) => chip.id));
-    setFiles(
-      key,
-      (waiting.get(key) ?? none).filter((chip) => !ids.has(chip.id)),
-    );
-  }
-  return go;
+/** These files went with their question: they leave the field, a refused one stays there. */
+export function takeFiles(key: string, went: readonly Chip[]) {
+  if (!went.length) return;
+  const ids = new Set(went.map((chip) => chip.id));
+  setFiles(
+    key,
+    (waiting.get(key) ?? none).filter((chip) => !ids.has(chip.id)),
+  );
 }
 
-/** Sends a question. It stands in the list at once and never throws: what became of it is said there. */
-export function ask(qc: QueryClient, to: To, item: Ask) {
+/** Sends a question. It stands in the list at once and never throws: what became of it is said there. False — he
+ * still answers another one, and it was not taken. */
+export function ask(qc: QueryClient, to: To, item: Ask): boolean {
   const id = item.id ?? crypto.randomUUID();
-  if (sent.some((q) => q.owner === to.owner && q.state === "sending")) return;
+  if (sent.some((q) => q.owner === to.owner && q.state === "sending")) return false;
   let files = item.files ?? none;
   let repeated = files.length > 0 && files.every((file) => file.repeated);
   const last = item.thread && to.pictures && !item.files ? lastPictures.get(item.thread) : undefined;
@@ -333,6 +330,7 @@ export function ask(qc: QueryClient, to: To, item: Ask) {
       (error: unknown) => failed(qc, to, id, error),
     )
     .finally(() => qc.invalidateQueries({ queryKey: ["chat-agents", ...to.scope] }));
+  return true;
 }
 
 /** «Стоп» before the question has left. */

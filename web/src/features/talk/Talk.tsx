@@ -34,6 +34,7 @@ import {
   askedOf,
   type History,
   historyKey,
+  isMine,
   lostFile,
   openTalk,
   SEEN,
@@ -147,11 +148,17 @@ export function Talk({
   const elsewhere =
     all.find((one) => one.owner === person && one.state === "sending" && !sent.includes(one)) ??
     (asking && asking.thread !== thread && !stands ? asking : undefined);
+  // his question in this talk, also while the list does not show him at work: its answer may be in the list before it
+  // comes to this window, and one of another window may not have been read yet
+  const here =
+    (asks && last) ||
+    sent.find((one) => one.state === "sending") ||
+    (asking && unread && !isMine(asking.id) ? asking : undefined);
   const halt = () => {
-    if (last) void stop(qc, scope, last.id, thread);
+    if (here) void stop(qc, scope, here.id, thread);
   };
   const held = ((): Held | null => {
-    if (asks) return { why: "answers", press: halt };
+    if (here) return { why: "answers", press: halt };
     if (limit) return { why: "limit", until: limit.until, press: () => takeWaitBack(limit.id) };
     if (!elsewhere) return null;
     const other = elsewhere.thread;
