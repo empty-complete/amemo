@@ -28,6 +28,12 @@ test("type has only two weights, including classes, SVG and canvas labels", () =
   expect(bad.map(({ file }) => file)).toEqual([]);
 });
 
+test("the separate settings menu on a phone does not highlight the previous page", () => {
+  const current = rules.filter((r) => r.name === '.setview__sec[aria-current="page"]');
+  expect(current[0]?.body).toContain("font-weight: 600");
+  expect(current.at(-1)?.body).toContain("font-weight: 400");
+});
+
 test("the app draws its own hints, including on links and buttons", () => {
   const native = /<(?:[a-z][\w-]*|Link|Button)\b(?:[^<>]|=>)*?\stitle\s*=|<title>/;
   const bad = files(".tsx").filter(({ text }) => native.test(text));

@@ -314,6 +314,9 @@
     border-radius: 0;
     color: var(--foreground);
   }
+  .setview__sec[aria-current="page"] {
+    font-weight: 400;
+  }
   .setview__menu li + li {
     border-top: 1px solid var(--separator);
   }
