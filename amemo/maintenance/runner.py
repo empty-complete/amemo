@@ -597,6 +597,30 @@ def _verify_stage(conn, *, st, linker: Role, flags, spawn, executors, env, amemo
             "handled": handled}
 
 
+def compare_one(conn, env, item: str, *, spawn=None, executors=None, amemo=("amemo",), holder: str | None = None,
+                owner: str | None = None, cancel=None) -> dict:
+    """«Перепроверить»: one verifier run for one item (verify.ask). It takes the lease of the passes but is none: the
+    result of the last pass, the checkpoint and what the owner chose for the background work stay as they are."""
+    from ..agents import accounts
+    from . import verify
+
+    executors = executors or _executors()
+    holder = holder or f"{socket.gethostname()}:{os.getpid()}"
+    try:
+        with (scope.operation(conn, owner or settings.load(env).agent, service=True),
+              limits.around(conn, env) as begin, runs.lease(conn, holder=holder) as got):
+            if not got:
+                return {"state": "skipped", "reason": "lease_held"}
+            env = accounts.effective(conn, env)
+            linker = configured(conn, env, executors=executors)["linker"]
+            role = Role("verifier", linker.client, linker.model, "keeper", linker.problem, linker.effort)
+            return _one(conn, role=role, prompt=verify.prompt(1), interval_end=None, flags=["items:1", f"item:{item}"],
+                        spawn=spawn or partial(executors.spawn, cancel=Wish(conn, cancel)), executors=executors,
+                        store=None, env=env, amemo=list(amemo), begin=begin)
+    except (api.Forbidden, api.Conflict):
+        return {"state": "failed", "reason": "policy_changed"}
+
+
 def run_once(conn, env, *, spawn=None, executors=None, store=None, amemo=("amemo",), semantic_ok: bool = True,
              scheduled: bool = False, holder: str | None = None, owner: str | None = None, cancel=None) -> dict:
     """cancel — an event that ends the pass at once (the app is closing)."""

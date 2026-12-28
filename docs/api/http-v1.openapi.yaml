@@ -4443,6 +4443,30 @@ paths:
         "409": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /records/{ref}/compare:
+    post:
+      tags: [maintenance]
+      operationId: compareRecord
+      summary: "«Check again»: Catalyst compares one record with its document now. Its open item is taken, or a new one is asked, also when his former answer was taken back. The answer comes at once, the comparison goes on by itself: read it at the item (GET /review/items/{id}). Works also when the daily comparing is off. Only the person in the session of the local app — 403 person_required; a team server — 403 off_in_team; no source he can compare with, a private record, a record of a connected cloud crystal or one he wrote himself — 409 nothing_to_compare; a pass is running — 409 maintenance_running; no agent that can work — 409 agent_not_connected, agent_missing or agent_signed_out; another agent holds the record — 409 busy"
+      parameters: [{ name: ref, in: path, required: true, schema: { type: string } }]
+      responses:
+        "202":
+          description: Started
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ref, item]
+                additionalProperties: false
+                properties:
+                  ref: { type: string }
+                  item: { type: string, format: uuid, description: "The review item with the answer" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /duplicates/distinct/{id}/withdraw:
     post:
       tags: [write]

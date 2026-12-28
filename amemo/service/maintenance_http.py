@@ -1,6 +1,7 @@
 """Background maintenance over HTTP (the Settings screen): GET/PUT /api/v1/maintenance, POST /api/v1/maintenance/run,
 POST /api/v1/maintenance/stop (the running pass ends after the record it is at, runner.Wish), GET
-/api/v1/maintenance/progress (what a running pass is doing, with record titles: the crystal owner only).
+/api/v1/maintenance/progress (what a running pass is doing, with record titles: the crystal owner only), POST
+/api/v1/records/{ref}/compare («Перепроверить»: one record is compared with its document now).
 
 Anyone with read access sees MaintenanceStatus (amemo/maintenance/status.py). Only a person with write access turns
 maintenance on or off, pauses it, chooses the agents, turns checking by another model on or off, or starts a pass. A pass runs in a background thread on its
@@ -10,6 +11,7 @@ from __future__ import annotations
 
 import os
 import threading
+from functools import partial
 
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
@@ -240,6 +242,50 @@ async def run_maintenance(request: Request) -> JSONResponse:
     return JSONResponse(await run_in_threadpool(_status, app), status_code=202)
 
 
+def start_compare(app, item: str) -> None:
+    """One comparison in a background thread, as start_pass; app.state.maintenance_compare replaces it in tests."""
+    def work():
+        from ..agents.install import amemo_command
+        from ..maintenance import runner
+
+        env = dict(os.environ)
+        with app.state.pool.connection() as conn:
+            runner.compare_one(conn, env, item, amemo=amemo_command(env)[0], owner=app.state.settings.agent)
+
+    threading.Thread(target=work, name="amemo-compare", daemon=True).start()
+
+
+# the words of the screen for a program that cannot work (agents.chat says the same of a talk)
+NO_AGENT = {"executor_missing": "agent_missing", "auth_required": "agent_signed_out"}
+
+
+def _ask_to_compare(app, ref: str, agent: str, *, pretend: bool) -> dict:
+    from ..agents import accounts
+    from ..catalyst import scope
+    from ..maintenance import runner, verify
+
+    with app.state.pool.connection() as conn, scope.operation(conn, app.state.settings.agent, service=True):
+        problem = None if pretend else runner.configured(conn, accounts.effective(conn, os.environ))["linker"].problem
+        if problem:
+            raise api.Conflict("Catalyst has no agent that can work now", code=NO_AGENT.get(problem, problem))
+        return verify.ask(conn, ref, agent=agent)
+
+
+async def compare_record(request: Request) -> JSONResponse:
+    """«Перепроверить»: Catalyst compares this record with its document now, whatever the daily work is set to. The
+    answer names the item; what came of it is read there. If the run fails, the next pass takes the item."""
+    _owner(request, "has a record compared with its document")
+    app, fake = request.app, _synthetic(request.app)
+    busy = fake["state"] == "running" if fake is not None else not await run_in_threadpool(_lease_free, app)
+    if busy:
+        raise problems.Problem(409, "maintenance_running", "a maintenance pass is already running")
+    asked = await run_in_threadpool(partial(_ask_to_compare, app, request.path_params["ref"], request.state.agent,
+                                            pretend=fake is not None))
+    if fake is None:
+        (getattr(app.state, "maintenance_compare", None) or start_compare)(app, asked["item"])
+    return JSONResponse(asked, status_code=202)
+
+
 def _stop(app) -> dict:
     from ..maintenance import runs
 
@@ -328,6 +374,7 @@ ROUTES = [
     Route(f"{API}/maintenance", put_maintenance, methods=["PUT"]),
     Route(f"{API}/maintenance/run", run_maintenance, methods=["POST"]),
     Route(f"{API}/maintenance/stop", stop_maintenance, methods=["POST"]),
+    Route(f"{API}/records/{{ref}}/compare", compare_record, methods=["POST"]),
     Route(f"{API}/maintenance/lessons", list_lessons, methods=["GET"]),
     Route(f"{API}/maintenance/lessons/{{id}}", delete_lesson, methods=["DELETE"]),
     Route(f"{API}/maintenance/notes", list_flagged_notes, methods=["GET"]),

@@ -155,6 +155,27 @@ def test_the_switches_are_read_again_before_each_portion(kb, store, docs, change
     assert counts(kb).get("auto_verified") == 10                         # готовая порция остаётся
 
 
+def test_one_record_is_compared_outside_of_the_passes(kb, store, docs):
+    """«Перепроверить»: один запуск ради одной записи, хотя сверка выключена; обходом он не считается."""
+    made = fill(kb, store, docs, semantic=3, warnings=0)
+    go(kb, Agent(kb, fail_verifier=True))
+    runs.set_flags(kb, catalyst_verifies=False)
+    before = runs.state(kb)
+    ref = f"atm:{made[2].records[0]['record_id']}"
+    item = verify.ask(kb, ref, agent="person:ann")["item"]
+    agent = Agent(kb)
+    out = runner.compare_one(kb, {"PATH": "/usr/bin"}, item, spawn=agent, executors=FakeExecutors())
+    assert (out["state"], [s["role"] for s in agent.seen], agent.shown) == ("done", ["verifier"], [(None, 0)])
+    assert kb.execute("SELECT id FROM atom WHERE status = 'auto_verified'").fetchall() == [
+        (made[2].records[0]["record_id"],)]
+    after = runs.state(kb)
+    assert all(after[k] == before[k] for k in ("last_run_at", "last_result", "last_success", "checkpoint"))
+    assert handled(kb) == 0
+    with runs.lease(kb, holder="another"):
+        assert runner.compare_one(kb, {"PATH": "/usr/bin"}, item, spawn=agent, executors=FakeExecutors(),
+                                  holder="me")["reason"] == "lease_held"
+
+
 def test_turned_off_means_no_verifier_run(kb, store, docs):
     fill(kb, store, docs, semantic=3, warnings=0)
     runs.set_flags(kb, catalyst_verifies=False)

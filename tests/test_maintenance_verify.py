@@ -50,8 +50,9 @@ def person_item(conn, result, reason="warning") -> str:
     return str(item["id"])
 
 
-def verifier(conn, items=5, stage=None):
-    flags = [f"items:{items}"] + ([f"stage:{stage}"] if stage is not None else [])
+def verifier(conn, items=5, stage=None, item=None):
+    flags = [f"items:{items}"] + ([f"stage:{stage}"] if stage is not None else []) + (
+        [f"item:{item}"] if item is not None else [])
     run = runs.start(conn, role="verifier", client="claude-code", requested="claude-opus-5-5", interval_end=None,
                      flags=flags)
     return runs.RunPrincipal(run_id=run, role="verifier", agent="model:claude-code", model=None,
@@ -147,6 +148,35 @@ def test_a_portion_is_taken_back_and_a_record_changed_since_is_left_and_named(kb
     assert kb.execute("SELECT reason, count(*) FROM review_item WHERE state = 'queued' GROUP BY 1").fetchall() == [
         ("semantic", 3)]
     assert verify.open_count(kb) == 0
+
+
+def test_one_record_is_compared_when_the_person_asks_also_after_undo(kb, store, docs):
+    """«Перепроверить»: открытый пункт записи, а после «Вернуть» — новый вместо того, что ждёт молча."""
+    older, asked = send(kb, store, docs, 1), send(kb, store, docs, 2)
+    ref = f"atm:{asked.records[0]['record_id']}"
+    assert verify.ask(kb, ref, agent="person:ann") == {"ref": ref, "item": semantic(asked)}
+    p = verifier(kb, 1, item=semantic(asked))
+    assert [i["item"] for i in verify.queue(kb, principal=p)["items"]] == [semantic(asked)]     # а не самый старый
+    verify.record(kb, principal=p, item=semantic(asked), outcome="confirmed", confidence=0.95,
+                  reason="Источник даёт то же давление.", place=PLACE)
+    finish(kb, p)
+    portion = kb.execute("SELECT id FROM review_batch WHERE run_id = %s", (p.run_id,)).fetchone()[0]
+    review_batch.undo(kb, portion, agent="person:ann")
+    again = verify.ask(kb, ref, agent="person:ann")["item"]
+    assert again != semantic(asked) and verify.open_count(kb) == 2
+    assert kb.execute("SELECT count(*) FROM review_item WHERE record_id = %s AND state = 'queued'",
+                      (asked.records[0]["record_id"],)).fetchone()[0] == 1
+    assert one_verdict(kb, asked, "confirmed", PLACE, item=again, only=again) == ("confirmed", None)
+    assert (status(kb, asked), status(kb, older)) == ("auto_verified", "draft")
+
+
+def test_what_catalyst_cannot_compare_is_said_and_not_queued(kb, store, docs):
+    own = send(kb, store, docs, 1, agent=KEEPER)
+    before = kb.execute("SELECT id, state FROM review_item ORDER BY id").fetchall()
+    with pytest.raises(api.Conflict) as e:
+        verify.ask(kb, f"atm:{own.records[0]['record_id']}", agent="person:ann")
+    assert e.value.code == "nothing_to_compare"
+    assert kb.execute("SELECT id, state FROM review_item ORDER BY id").fetchall() == before
 
 
 def test_a_record_of_a_portion_goes_back_whole_from_what_catalyst_did(kb, store, docs):
@@ -306,9 +336,9 @@ def tamper(conn, result, **values):
         conn.execute("ALTER TABLE source ENABLE TRIGGER USER")
 
 
-def one_verdict(kb, s, outcome, place, item=None):
+def one_verdict(kb, s, outcome, place, item=None, only=None):
     item = item or semantic(s)
-    p = verifier(kb, 1)
+    p = verifier(kb, 1, item=only)
     verify.queue(kb, principal=p)
     verify.record(kb, principal=p, item=item, outcome=outcome, confidence=0.95,
                   reason="Значение совпадает с источником.", place=place)

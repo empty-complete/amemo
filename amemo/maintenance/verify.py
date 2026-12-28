@@ -20,12 +20,12 @@ import json
 import logging
 import re
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 import psycopg
 from psycopg.types.json import Jsonb
 
-from .. import api, authorship, page_text, private, review, sources, visibility
+from .. import api, authorship, page_text, private, records, review, sources, visibility
 from ..ids import uuid7
 from ..legacy_entities import QUOTE_JOIN
 from . import access, runs
@@ -81,6 +81,47 @@ def limit(flags) -> int:
         if key == "items" and value.isdigit():
             return int(value)
     return 0
+
+
+def only(flags) -> str | None:
+    """Пункт, ради которого начат запуск (item:<id>, «Перепроверить»); None — порция очереди."""
+    return next((flag.removeprefix("item:") for flag in flags or () if flag.startswith("item:")), None)
+
+
+def ask(conn, ref: str, *, agent: str) -> dict:
+    """«Перепроверить»: пункт, по которому Каталист сейчас сравнит одну запись, — открытый на его дорожке или новый на
+    текущей ревизии, тоже вместо ждущего молча после «Вернуть» (undo_of). Сравнить нечего (нет найденной цитаты,
+    запись личная, облачная или самого Каталиста) — Conflict, и не записано ничего. Зовут в шаге Каталиста
+    (scope.operation)."""
+    target, record = records.resolve(conn, ref)
+    nothing = api.Conflict(f"{ref}: there is nothing Catalyst can compare this record with", code="nothing_to_compare")
+    if target != "atom" or conn.execute(
+            f"SELECT 1 FROM atom a WHERE a.id = %s AND {visibility.sql('a')} AND {access.writable_sql('a')} "
+            "AND a.status <> ALL(%s)", (record, list(review.CLOSING_STATUSES))).fetchone() is None:
+        raise nothing
+    with conn.transaction():
+        records._ensure_agent(conn, agent)
+        at = max(datetime.now(timezone.utc), records._lock(conn, "atom", record))
+        waits = conn.execute(
+            "SELECT ri.id FROM review_item ri WHERE ri.record_id = %s AND (ri.state = 'queued' OR "
+            f"(ri.state = 'claimed' AND ri.claimed_until < now())) AND {review.visible_item()} "
+            f"AND {review.lane_sql()} = 'catalyst' ORDER BY ri.created_at, ri.id LIMIT 1", (record,)).fetchone()
+        if waits is not None:
+            return {"ref": f"atm:{record}", "item": str(waits[0])}
+        current = conn.execute("SELECT v.id, v.changeset_id FROM atom_current c JOIN atom_revision v ON v.id = c.id "
+                               "WHERE c.atom_id = %s", (record,)).fetchone()
+        if current is None:
+            raise nothing
+        for (quiet,) in conn.execute("SELECT id FROM review_item WHERE atom_revision_id = %s AND reason = 'semantic' "
+                                     "AND state = 'queued'", (current[0],)).fetchall():
+            review._close(conn, quiet, "obsolete", at)
+        item = review.insert_item(conn, "atom", record, current[0], "semantic", changeset_id=current[1], details={},
+                                  agent=agent, at=at)
+        if item is None:
+            raise api.Conflict(f"{ref}: another agent is comparing this record now", code="busy")
+        if review.lane(conn, item["id"]) != "catalyst":
+            raise nothing
+    return {"ref": f"atm:{record}", "item": str(item["id"])}
 
 
 # --- инструменты запуска ---
@@ -191,7 +232,8 @@ def queue(conn, *, principal) -> dict:
     run = _run(conn, principal)
     if run["issued"] is None:
         n = limit(run["flags"])
-        items = review.claim(conn, agent=KEEPER, limit=n, lease=LEASE, run_id=run["id"]) if n else []
+        items = review.claim(conn, agent=KEEPER, limit=n, lease=LEASE, run_id=run["id"],
+                             item=only(run["flags"])) if n else []
         conn.execute("UPDATE maintenance_run SET scan_cursor = %s WHERE id = %s",
                      (json.dumps({str(i["id"]): i["claimed_until"].isoformat() for i in items}), run["id"]))
     else:
