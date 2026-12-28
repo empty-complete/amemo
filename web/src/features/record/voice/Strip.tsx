@@ -16,6 +16,7 @@ type Props = {
   toggle: () => void;
   busy?: boolean;
   order?: string;
+  warning?: string;
   offer?: Proposal;
   error?: string;
   enter: () => void;
@@ -84,6 +85,7 @@ export function Strip({
   toggle,
   busy,
   order,
+  warning,
   offer,
   error,
   enter,
@@ -161,6 +163,7 @@ export function Strip({
             <>
               <span className="voice__words" role="status">
                 {order}
+                {warning && <strong>{warning}</strong>}
               </span>
               <button type="button" className="pillbtn" onClick={enter}>
                 {t("voice.change")}

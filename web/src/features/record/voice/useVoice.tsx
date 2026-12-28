@@ -80,6 +80,7 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
       setTurn((now) => now && { ...now, words: words.trim(), confirm: !sent && now.mode === "change" });
     },
   });
+  const warning = speech.notice === "speech_recording_failed" ? t("voice.broken") : undefined;
   // Pressing the menu button can collapse a selection before its row gets the press.
   useLayoutEffect(() => {
     const el = page.current;
@@ -212,7 +213,8 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
       if (!source.editor) return setTurn({ ...turn, draft: true });
       if (!words || !field) return;
       const { changes, anchor } = dictated(field, source, words);
-      saveAfterInsert.current = !!turn.done;
+      if (warning) failed(warning);
+      else saveAfterInsert.current = !!turn.done;
       return apply(field, changes, anchor);
     }
     if (!current(writing, field, source, lang)) return moved();
@@ -307,6 +309,7 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
       toggle={toggle}
       busy={turn?.busy}
       order={turn?.confirm ? turn.words : undefined}
+      warning={warning}
       offer={turn?.offer}
       error={error || undefined}
       enter={enter}

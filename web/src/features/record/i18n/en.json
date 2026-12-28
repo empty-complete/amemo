@@ -5,6 +5,7 @@
     "insert_prompt": "Speak",
     "change_prompt": "What should change?",
     "recognising": "Recognising…",
+    "broken": "The recording broke off. Its end is missing.",
     "editing": "Editing…",
     "stop": "Stop",
     "accept": "Accept",

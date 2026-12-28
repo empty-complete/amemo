@@ -37,7 +37,8 @@ const payload = (body: string) => ({
   basis: "author",
 });
 const asked = vi.fn();
-let recorder: { stop: () => void };
+let recorder: { stop: () => void; onerror?: () => void };
+const broken = "Запись прервалась. Конец не записан.";
 const answer = { edits: [{ before: "12", after: "14" }], numbers: ["12 → 14"], negations: [] };
 const spoken = "/api/v1/records/:ref/spoken";
 
@@ -69,6 +70,7 @@ beforeEach(() => {
       state = "inactive";
       mimeType = "audio/webm";
       onstop?: () => void;
+      onerror?: () => void;
       ondataavailable?: (event: { data: Blob }) => void;
       start() {
         this.state = "recording";
@@ -465,13 +467,18 @@ test.each([
   await screen.findByText(message);
 });
 
-test.each(["Enter", "button"])("the recorder stopping leaves the order for %s", async (how) => {
+test.each(["Enter", "button after a break"])("the recorder leaves the order for %s", async (how) => {
   await open();
   say();
   await screen.findByText("Что изменить?");
   const original = recorder;
-  act(() => recorder.stop());
+  act(() => {
+    if (how !== "Enter") recorder.onerror?.();
+    recorder.stop();
+  });
   await screen.findByText(order);
+  if (how === "Enter") expect(screen.queryByText(broken)).toBeNull();
+  else expect(screen.getByText(broken)).toBeInTheDocument();
   expect(screen.queryByText("Ещё раз")).toBeNull();
   expect(asked).not.toHaveBeenCalled();
   if (how === "Enter") press("Enter");
@@ -479,6 +486,20 @@ test.each(["Enter", "button"])("the recorder stopping leaves the order for %s", 
   await screen.findByText("12 → 14");
   expect(recorder).toBe(original);
   expect(asked).toHaveBeenCalledWith(expect.objectContaining({ order }));
+});
+
+test("Done leaves a broken recording open with its words and a warning", async () => {
+  const { seen } = await open({ model: false });
+  say();
+  const view = await editor();
+  await screen.findByText("Диктуйте");
+  recorder.onerror?.();
+  await userEvent.click(screen.getByRole("button", { name: "Готово" }));
+  await screen.findByText(broken);
+  expect(view.dom.isConnected).toBe(true);
+  expect(loadDraft(key)?.body).toBe(text + " " + order);
+  flushAll();
+  expect(seen.sent).toEqual([]);
 });
 
 test("the recorder stopping leaves its words in the draft", async () => {
