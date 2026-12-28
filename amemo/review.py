@@ -138,11 +138,19 @@ def close_stale(conn, target: str, record_id: uuid.UUID, *, at: datetime) -> int
          "n": current_n}).rowcount
 
 
+def sure_sql(answer: str) -> str:
+    """SQL-условие: ответ (строка verification) — ответ, а не «не решено»: его дал человек или уверенная программа.
+    _apply пишет неуверенный как uncertain, а 0.1.0a19 писала и «подтверждено», и «опровергнуто» с любой
+    уверенностью."""
+    return f"({answer}.method = 'human' OR {answer}.confidence >= {SEMANTIC_MIN_CONFIDENCE})"
+
+
 # The decision concerns a file version, even if a different file of this record changes later.
 _UNANSWERED = (
     "NOT EXISTS (SELECT 1 FROM review_item past JOIN verification answer ON answer.review_item_id = past.id "
     "WHERE past.record_id = {record} AND past.reason = 'source_changed' AND past.state = 'done' "
-    "AND answer.method = 'human' AND (EXISTS (SELECT 1 FROM doc_quote_answer aq "
+    f"AND {sure_sql('answer')} AND (answer.method = 'human' OR answer.outcome = 'confirmed') "
+    "AND (EXISTS (SELECT 1 FROM doc_quote_answer aq "
     "WHERE aq.answer = answer.id AND aq.object_id = s.object_id AND aq.version = {version}) "
     "OR past.details->'objects' @> "
     "jsonb_build_array(jsonb_build_object('object', 'obj:' || s.object_id::text, 'to', {version}))) "
@@ -492,13 +500,6 @@ def lane_sql(ri: str = "ri", *, copies: bool = False) -> str:
         f"WHEN NOT {comparable} THEN 'quiet' WHEN {own_text} THEN 'quiet' ELSE 'catalyst' END "
         f"FROM atom la JOIN atom_revision rv ON rv.atom_id = la.id "
         f"WHERE la.id = {ri}.record_id AND rv.id = {ri}.atom_revision_id)")
-
-
-def sure_sql(answer: str) -> str:
-    """SQL-условие: ответ (строка verification) — ответ, а не «не решено»: его дал человек или уверенная программа.
-    _apply пишет неуверенный как uncertain, а 0.1.0a19 писала и «подтверждено», и «опровергнуто» с любой
-    уверенностью."""
-    return f"({answer}.method = 'human' OR {answer}.confidence >= {SEMANTIC_MIN_CONFIDENCE})"
 
 
 def _answer_sql(record: str, n: str, column: str) -> str:
