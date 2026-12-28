@@ -20,7 +20,7 @@ def register(sub, options) -> None:
     p.add_argument("--class", dest="entity_class", action="append", help="deprecated: the same as --kind")
     p.add_argument("--status", action="append", help="filter by status (repeatable)")
     p.add_argument("--target", choices=("atom", "entity"),
-                   help="deprecated: entity returns only records of object kinds (project, document, …)")
+                   help="deprecated: entity returns only projects, documents, people and the like")
     p.add_argument("--limit", type=int, help="maximum results (1–100, default 10)")
     p.add_argument("--about", metavar="atm:…", help="find records about this record or its parts")
     p.add_argument("--author", action="append", metavar="WHO",
@@ -36,7 +36,7 @@ def register(sub, options) -> None:
     p.add_argument("refs", nargs="+", metavar="REF", help="atm: references (ent: still resolves), or search text")
 
     p = add(sub, options, "card", "Show the properties of a record by the profile of its kind.", run_card)
-    p.add_argument("ref", metavar="REF", help="an atm: reference or search text (searched among object kinds)")
+    p.add_argument("ref", metavar="REF", help="an atm: reference or search text")
     p.add_argument("--no-ancestors", action="store_true", help="omit ancestor information")
 
 
@@ -176,7 +176,7 @@ def run_card(ctx, args) -> int:
     from ... import api
 
     conn = ctx.connect()
-    card = api.card(conn, api.pick(conn, args.ref, target="entity"), ancestors=not args.no_ancestors)
+    card = api.card(conn, api.pick(conn, args.ref), ancestors=not args.no_ancestors)
     ctx.emit(card, card_text)
     return 0
 
