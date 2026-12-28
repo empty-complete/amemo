@@ -1141,7 +1141,7 @@ def synced_plugin(env: Mapping[str, str]) -> dict | None:
     if not claude:
         from . import connections                  # connections сам стоит на этом модуле
 
-        return next(iter(connections.plugins_by_files(env)), None)
+        return connections.code_plugin_by_files(env)
     try:
         done = subprocess.run([claude, "plugin", "list", "--json"], env=dict(env), capture_output=True, text=True,
                               encoding="utf-8", errors="replace", timeout=CLAUDE_TIMEOUT, stdin=subprocess.DEVNULL)
@@ -1164,6 +1164,8 @@ def synced_plugin(env: Mapping[str, str]) -> dict | None:
 
 
 OWN_ENTRY = "the amemo entry you wrote yourself stays"
+APP_PLUGIN_ONLY = ("The plugin works only in the Claude app. Keep the direct installation for editors "
+                   "or disconnect Claude Code to remove it.")
 
 
 def own_server(env: Mapping[str, str]) -> bool:
@@ -1180,11 +1182,16 @@ def prefer_plugin(env: Mapping[str, str], *, dry_run: bool = False) -> tuple[Rep
     аккаунта в Claude Code нет — прямая установка, как install; когда он появился — прямая установка снимается, чтобы
     сервер и хуки amemo не стояли дважды. Плагин потом убрали — следующий запуск ставит прямую снова. Описание amemo,
     которое человек написал сам (own_server), остаётся, и рядом с ним ничего не ставится: программа зовёт это сама,
-    без вопроса. Второе — загружен ли плагин."""
-    synced = synced_plugin(env) is not None
+    без вопроса. Плагин только для приложения (rpm) не заменяет прямую установку в редакторе и не создаёт
+    её рядом с собой. Второе — загружен ли плагин."""
+    plugin = synced_plugin(env)
+    synced = plugin is not None
     if own_server(env):
         return Report("claude-code", platforms.layout("claude-code", env).format, None, dry_run,
                       notes=[OWN_ENTRY]), synced
+    if plugin and plugin.get("source") == "rpm":
+        notes = [APP_PLUGIN_ONLY] if inspect("claude-code", env) is not None else []
+        return Report("claude-code", platforms.layout("claude-code", env).format, None, dry_run, notes=notes), True
     report = uninstall("claude-code", env, dry_run=dry_run) if synced else install("claude-code", env,
                                                                                     dry_run=dry_run)
     if synced:

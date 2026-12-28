@@ -198,9 +198,10 @@ computers, and an old plugin keeps working with a new amemo.
   Cloud sessions and chat on claude.ai cannot reach this computer; for them there are cloud chats.
 - **Claude Code.** The app’s `rpm` plugin works in the app, including Cowork and the Code tab. The `claude` command
   has its own list. A copy synced to it appears as `amemo@synced` in `claude plugin list`.
-  `amemo install claude-code --unless-synced` installs amemo into Claude Code directly until the plugin arrives, then
-  removes the direct install so the server and hooks are not there twice, and puts it back if the plugin goes away. An
-  amemo entry you wrote yourself stays, and nothing is added beside it. The amemo app for Windows does this by itself.
+  The amemo app for Windows runs `amemo install claude-code --unless-synced` at startup and hourly. It removes the
+  direct installation when Claude Code can load the plugin outside the app and restores it when the plugin goes away.
+  With only the app’s plugin and no `claude` command, it leaves the direct installation alone. An editor may still
+  need it. You can remove it with **Disconnect**. An amemo entry you wrote yourself stays.
 - **Updates and removal.** Moving amemo does not need a new plugin. To replace an old plugin of your Claude account,
   delete it in **Customize → Plugins** first: amemo cannot change your account, and a new file beside the old one makes
   two plugins. Then run `amemo install cowork` and upload the file.

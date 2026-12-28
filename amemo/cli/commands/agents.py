@@ -13,7 +13,7 @@ Desktop, Gemini CLI, Cursor и Kimi Code — только сервер MCP (`--r
 `amemo install cowork [--out FILE]` собирает по просьбе zip-плагин для аккаунта Claude (amemo/agents/cowork.py):
 загружает его человек. Приложению Claude на этом компьютере он не нужен, ему — `amemo install claude-desktop`.
 `amemo install claude-code --unless-synced` — прямая установка, пока в Claude Code нет плагина amemo, и её снятие, когда
-он появился (install.prefer_plugin; так делает приложение для Windows).
+он появился и доступен вне приложения Claude (install.prefer_plugin; так делает приложение для Windows).
 """
 from __future__ import annotations
 

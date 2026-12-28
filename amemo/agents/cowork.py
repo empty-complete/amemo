@@ -41,7 +41,8 @@ Zip собирается одинаково при одинаковом соде
 Плагин из аккаунта может остаться в приложении Claude или синхронизироваться в Claude Code. Путей машины в нём
 нет, поэтому он годится везде, где работает служба amemo. Где amemo уже поставлен в Claude Code
 прямо (`amemo install claude-code`), сервер и хуки получались бы дважды: `amemo install claude-code --unless-synced`
-(его запускает приложение для Windows) снимает прямую установку, когда плагин загружен (install.prefer_plugin).
+(его запускает приложение для Windows) снимает прямую установку, когда плагин доступен и вне приложения Claude
+(install.prefer_plugin).
 """
 from __future__ import annotations
 

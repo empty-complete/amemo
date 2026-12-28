@@ -519,8 +519,8 @@ fn wizard_done(paths: &Paths, installing: &AtomicBool) -> Result<(), String> {
     Ok(())
 }
 
-/// Claude Code: прямая установка amemo, пока плагина amemo в нём нет, и её снятие, когда он появился — из аккаунта
-/// Claude или из каталога (`amemo install claude-code --unless-synced`, спецификация п. 10). Ответ — есть ли плагин.
+/// Claude Code: снимаем прямую установку, только если плагин доступен и вне приложения Claude
+/// (`amemo install claude-code --unless-synced`, спецификация п. 10). Ответ — есть ли плагин.
 pub fn reconcile_claude(paths: &Paths) -> Result<bool, String> {
     let runtime = paths.current().ok_or("комплект amemo не найден")?;
     let stdout = amemo_stdout(&runtime, &["install", "claude-code", "--unless-synced", "--json"], 1)?;

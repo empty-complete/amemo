@@ -271,6 +271,12 @@ def plugins_by_files(env: Mapping[str, str]) -> list[dict]:
     return found
 
 
+def code_plugin_by_files(env: Mapping[str, str]) -> dict | None:
+    """Для замены прямой установки важен плагин, доступный и вне приложения Claude."""
+    plugins = plugins_by_files(env)
+    return next((p for p in plugins if p.get("source") != "rpm"), plugins[0] if plugins else None)
+
+
 def loaded_plugins(plugins: list[dict]) -> list[dict]:
     """Из включённых плагинов amemo — те, что Claude Code загружает. Копия из аккаунта в споре имён последняя: рядом с
     плагином того же имени из каталога она не загружается (code.claude.com/docs/en/plugins/loading, Name conflicts),
@@ -796,7 +802,14 @@ def connect_claude_code(env: Mapping[str, str], *, dry_run: bool = False, replac
     написал сам, остаётся, и первый плагин рядом с ним не ставится (amemo дважды); replace — оно заменяется."""
     claude = _which("claude", env)
     if claude is None:
-        there = bool(plugins_by_files(env))       # рядом с плагином прямая установка — amemo дважды
+        plugin = code_plugin_by_files(env)
+        if plugin and plugin.get("source") == "rpm":
+            if install.own_server(env):
+                return Result("claude-code", True, notes=[install.OWN_ENTRY])
+            if install.inspect("claude-code", env) is not None:
+                return Result("claude-code", False, left="decide", error=install.APP_PLUGIN_ONLY)
+            return Result("claude-code", True)
+        there = plugin is not None
         report = install.uninstall("claude-code", env, dry_run=dry_run, replace=replace) if there else \
             install.install("claude-code", env, dry_run=dry_run, replace=replace)
         return Result("claude-code", True, bool(report.changes or report.commands),

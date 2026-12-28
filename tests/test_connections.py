@@ -335,6 +335,24 @@ def test_only_the_code_tab_can_use_rpm_when_the_command_is_absent(env, claude_da
     assert install.synced_plugin(env)["source"] == "rpm"
 
 
+def test_an_app_only_plugin_preserves_the_direct_install_on_reconcile_and_connect(env, home, claude_data):
+    rpm_plugin(claude_data)
+    assert not install.prefer_plugin(env)[0].changes and install.inspect("claude-code", env) is None
+    install.install("claude-code", env)
+    files = [home / ".claude.json", home / ".claude/settings.json"]
+    before = [file.read_bytes() for file in files]
+    report, found = install.prefer_plugin(env)                 # at startup and every hour
+    assert found and not report.changes and not report.commands
+    row = connections.row(connections.BY_ID["claude-code"], env)
+    assert "plugin_and_direct" in row.problems and "fix" in row.actions
+    for result in (connections.connect("claude-code", env), *connections.connect_all(env)):
+        assert result.program == "claude-code" and result.left == "decide" and not result.changed
+    assert [file.read_bytes() for file in files] == before
+    assert install.inspect("claude-code", env).status == "ok"
+    plugin_dir(home / ".claude/plugins/synced/account/amemo", cowork.PLUGIN_API)
+    assert install.prefer_plugin(env)[1] and install.inspect("claude-code", env) is None
+
+
 def test_the_claude_command_uses_its_own_list_even_with_an_app_plugin(env, claude_data, claude):
     rpm_plugin(claude_data)
     rows = by_id(connections.rows(env))
