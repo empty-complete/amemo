@@ -70,6 +70,7 @@ def test_build_writes_a_thin_plugin_zip_with_manifest_server_hooks_and_helpers(h
                                       "timeout": platforms.HOOK_TIMEOUT}]}]
     assert not any(name.startswith("bin/") for name in files)     # bin/ нельзя в плагине из настроек claude.ai
     assert any("Upload plugin" in note for note in report.notes)
+    assert any("claude plugin list" in note for note in report.notes)
 
 
 # skill://… names a text the server itself gives, not an address

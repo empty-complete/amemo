@@ -135,7 +135,7 @@ row.
 | Program | How amemo connects it |
 |---|---|
 | Claude Code | the `amemo@amemo` plugin from the marketplace in this repository, with auto-update; without the `claude` command, a direct installation, unless a plugin of your account already works there |
-| Claude app (Claude Desktop) | a command in `claude_desktop_config.json` (on Windows from the Microsoft Store, the copy the app reads); quit the app fully and open it again. An app that already calls amemo through a plugin of your account is left as it is; while such a plugin has not called yet, only **Connect** in the row of the app adds the command |
+| Claude app (Claude Desktop) | an existing account plugin or a command in `claude_desktop_config.json`. After adding the command, quit Claude fully and open it again |
 | Codex | a command in `~/.codex/config.toml`, `startup_timeout_sec = 60` |
 | OpenCode | a command in `~/.config/opencode/opencode.json` and the skills |
 | Gemini CLI, Cursor, Kimi Code | the address of the amemo service on this computer |
@@ -147,7 +147,12 @@ row.
 
 **Connect all** connects the programs found and puts back the parts of amemo that are missing or old in their
 settings. An amemo entry you wrote yourself stays. The **Check** button or `amemo connect codex --check` makes a real
-call. A program counts as connected only after it has called amemo itself.
+call. A program usually counts as connected after it has called amemo itself.
+
+**Claude from the Microsoft Store.** After Claude moves its settings to `%LOCALAPPDATA%\Claude-Data\claude_pzs8sxrjxfjjc`,
+amemo uses the file there. **Disconnect** also removes entries amemo wrote in the old copies. A compatible plugin
+listed by the app in `rpm` counts as connected immediately. If only a synced copy is present, amemo waits for the
+app’s first call. Until then only **Connect** in the app’s row adds a command.
 
 **WSL.** Each distribution has its own settings. Opening Apps reads the names from the Windows registry and leaves
 distributions asleep. **Check**, **Connect** and **Disconnect** can wake a distribution. **Connect all** for Claude
@@ -163,8 +168,8 @@ An existing entry with different settings stays until you explicitly choose to r
 **Shared computer.** The plugin and the programs connected by address (Gemini CLI, Cursor, Kimi Code, VS Code) call
 `127.0.0.1:8767` without a password. While amemo is not running, another program or another user of the same computer
 (shared Linux, WSL, remote desktop) can take that port. It then receives your memory requests and can slip in its own
-instructions. On a shared computer keep amemo running (autostart), or connect programs by command: Claude Code without
-the plugin (`amemo install claude-code`); Codex and Claude Desktop always connect that way.
+instructions. On a shared computer keep amemo running (autostart), or connect programs by command. Codex uses a
+command, as do Claude Code (`amemo install claude-code`) and Claude Desktop when connected without the plugin.
 Another user of this computer who reaches the port can also read your base. They can copy, replace or erase a private
 key that is not yet saved under a password.
 
@@ -187,7 +192,8 @@ computers, and an old plugin keeps working with a new amemo.
   from the command line.
 - **Where it works.** In Cowork sessions on your computer in the Claude app, and in Claude Code. amemo must be running.
   Cloud sessions and chat on claude.ai cannot reach this computer; for them there are cloud chats.
-- **Claude Code too.** A plugin on your account also syncs into Claude Code (`amemo@synced` in `claude plugin list`).
+- **Claude Code.** The app’s `rpm` plugin works in the app, including Cowork and the Code tab. The `claude` command
+  has its own list. A copy synced to it appears as `amemo@synced` in `claude plugin list`.
   `amemo install claude-code --unless-synced` installs amemo into Claude Code directly until the plugin arrives, then
   removes the direct install so the server and hooks are not there twice, and puts it back if the plugin goes away. An
   amemo entry you wrote yourself stays, and nothing is added beside it. The amemo app for Windows does this by itself.

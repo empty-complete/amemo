@@ -237,7 +237,7 @@ found. From a terminal: `amemo connect`, `amemo connect all`.
 | Program | How amemo connects it |
 |---|---|
 | Claude Code | the `amemo@amemo` plugin with auto-update |
-| Claude app (Claude Desktop) | a command in `claude_desktop_config.json` |
+| Claude app (Claude Desktop) | an existing account plugin or a command in `claude_desktop_config.json` |
 | Codex, OpenCode | a command in their settings, and the skills |
 | Gemini CLI, Cursor, Kimi Code, VS Code | the address of the amemo service on this computer |
 | Claude Code, Codex inside WSL | **Connect** runs the program’s own `mcp add` command in the distribution |

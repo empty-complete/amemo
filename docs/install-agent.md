@@ -273,7 +273,7 @@ For each agent present in the environment where amemo is installed:
 ```bash
 amemo install claude-code      # Claude Code: MCP server, hooks and skills
 amemo install codex            # Codex CLI: MCP server, skills and a block in AGENTS.md
-amemo install claude-desktop   # the Claude app: MCP server in claude_desktop_config.json
+amemo connect claude-desktop   # the Claude app: keep its plugin or add a server to claude_desktop_config.json
 ```
 
 `opencode`, `gemini`, `cursor` and `kimi` are installed the same way, VS Code with `amemo connect vscode`.
@@ -302,7 +302,9 @@ Hooks and skills need the agent inside WSL; tell the user that this setup gives 
 memory hooks.
 
 
-**The Claude app** needs only `amemo install claude-desktop`; ask the user to quit it fully and open it again.
+**The Claude app.** Check `amemo connect` for an existing plugin before adding a command. After a Microsoft Store
+move, amemo uses `%LOCALAPPDATA%\Claude-Data\claude_pzs8sxrjxfjjc\claude_desktop_config.json`. If a command
+was added, ask the user to quit Claude fully and open it again.
 Build a plugin for their Claude account only if they ask for one: it goes in place of that entry, both together
 connect amemo twice. The file holds no path of this computer, so it can be built anywhere amemo is installed:
 
@@ -311,9 +313,9 @@ amemo install cowork           # writes ~/amemo-plugin.zip (on Windows %USERPROF
 ```
 
 You can't add it to their account: only a person can, in the Claude app or on claude.ai under **Customize →
-Plugins → Add → Upload plugin**. Give them the path of the zip and wait until they say it's done. The plugin's
-MCP server works only in Cowork sessions on this computer, not in cloud sessions. The plugin also syncs into Claude
-Code: if `amemo install claude-code` is there too, tell the user the server appears twice and that one can go.
+Plugins → Add → Upload plugin**. Give them the path of the zip and wait until they say it's done. The app’s plugin
+works locally, including Cowork and the Code tab. Cloud sessions cannot reach it. For the standalone Claude Code,
+check `claude plugin list`. If it lists `amemo@synced` alongside a direct install, the server can appear twice.
 
 **The account plugin (`amemo install cowork`)** launches nothing. Its MCP server is the running amemo service at
 `http://127.0.0.1:8767/mcp`, and its hooks call the `amemo_hook` tool of that server. The same plugin file works

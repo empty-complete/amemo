@@ -38,7 +38,7 @@ Zip собирается одинаково при одинаковом соде
 сборка без изменений ничего не пишет. Чужой файл по тому же пути не перезаписывается. `amemo uninstall cowork`
 удаляет только свой zip; из аккаунта плагин убирает человек (Customize → Plugins).
 
-Плагин сохраняется в аккаунте и после загрузки синхронизируется в Claude Code на любой машине; путей машины в нём
+Плагин из аккаунта может остаться в приложении Claude или синхронизироваться в Claude Code. Путей машины в нём
 нет, поэтому он годится везде, где работает служба amemo. Где amemo уже поставлен в Claude Code
 прямо (`amemo install claude-code`), сервер и хуки получались бы дважды: `amemo install claude-code --unless-synced`
 (его запускает приложение для Windows) снимает прямую установку, когда плагин загружен (install.prefer_plugin).
@@ -245,8 +245,8 @@ def build(env: Mapping[str, str], out: Path | None = None, *, dry_run: bool = Fa
                      f"The plugin reaches the amemo service on this computer at http://127.0.0.1:{DEFAULT_PORT}. "
                      f"Keep the amemo app running. Set {URL_VAR} if the service listens elsewhere. "
                      "Cloud sessions and claude.ai chat cannot reach it.",
-                     "The account plugin also syncs to Claude Code. Run amemo install claude-code --unless-synced "
-                     "to remove the direct installation once the plugin syncs."]
+                     "Check claude plugin list for the account plugin. Run amemo install claude-code --unless-synced "
+                     "to keep a direct installation only when Claude Code needs one."]
     return report
 
 
