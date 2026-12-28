@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { ApiError, problemText } from "../../api/errors";
 import { q } from "../../api/queries";
+import { Cure } from "../../ui/Cure";
 import { Fold } from "../../ui/Fold";
 import { formatDate } from "../../ui/format";
 import { RelativeTime } from "../../ui/RelativeTime";
@@ -63,15 +64,15 @@ export function BackgroundRows({ shown }: { shown?: boolean } = {}) {
   const reason = (code: string) => t(`maintenance.reason.${reasonBase(code)}`, { defaultValue: code });
   const failed = act.change.error ?? act.pause.error ?? act.run.error;
   if (m.isPending) return <p className="muted">{t("region.loading")}</p>;
-  if (m.isError || !s)
+  if (m.isError || !s) {
+    const why = m.error instanceof ApiError && m.error.status ? problemText(m.error) : t("region.offline");
     return (
       <div className="fielderr" role="alert">
-        <p>{m.error instanceof ApiError && m.error.status ? problemText(m.error) : t("region.offline")}</p>
-        <Button variant="outline" size="sm" onPress={() => m.refetch()}>
-          {t("region.retry")}
-        </Button>
+        <p>{why}</p>
+        <Cure text={why} retry={() => void m.refetch()} variant="outline" />
       </div>
     );
+  }
   const last = s.last_run;
   const at = last?.finished_at ?? last?.started_at;
   const waiting = Object.values(s.pending).reduce((a, n) => a + n, 0);

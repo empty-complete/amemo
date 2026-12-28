@@ -243,7 +243,7 @@
       "cloud_target": "Your own version lives in a personal crystal.",
       "copy_kind_missing": "Your crystal has no kind for this record.",
       "copy_file_missing": "The file has not come from the server yet.",
-      "person_required": "Only a person can do this.",
+      "person_required": "This is done in amemo on your own computer.",
       "not_ready": "The service has no versions. Update amemo.",
       "send_unknown": "The answer was lost. The next exchange shows it.",
       "failed": "It did not work. Try again.",

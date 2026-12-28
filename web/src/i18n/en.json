@@ -144,6 +144,7 @@
     "errors": {
       "speech_unavailable": "Dictation unavailable. Check the service connection and retry.",
       "speech_forbidden": "Sign in as the crystal owner to use dictation.",
+      "session_old": "This window is out of date.",
       "speech_runtime_missing": "For dictation, install amemo[web] on the service computer.",
       "speech_offline": "No connection.",
       "speech_site_failed": "The site does not answer. Try again later.",
@@ -369,6 +370,7 @@
   "region": {
     "loading": "Loading",
     "retry": "Retry",
+    "reload": "Reload",
     "offline": "amemo is not answering"
   },
   "settings": {
@@ -1681,7 +1683,8 @@
       "mark_closed": "The question is closed already.",
       "mark_refused": "Catalyst does not write here.",
       "mark_unfit": "This record cannot be chosen here.",
-      "forbidden": "Only for a person.",
+      "forbidden": "Only the owner of amemo can do this.",
+      "session_old": "This window is out of date.",
       "local_only": "This is done in amemo on your own computer.",
       "door": "This is done in the amemo app.",
       "not_saved": "Save the file first.",
@@ -1827,7 +1830,7 @@
       "payload_too_large": "Too much data.",
       "person_in_chain": "The records refer to a person. Send their card.",
       "no_stream": "The connection broke. Open the record again.",
-      "person_required": "Only for a person in the app.",
+      "person_required": "This is done in amemo on your own computer.",
       "private_mark": "The text has a private part.",
       "publish_instead": "Records go into a cloud crystal by publishing.",
       "reader_cannot_send": "A reader does not send.",

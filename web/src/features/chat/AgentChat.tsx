@@ -6,7 +6,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { useTranslation } from "react-i18next";
 import { auth } from "../../api/auth";
 import { api, data } from "../../api/client";
-import { ApiError, errorText } from "../../api/errors";
+import { ApiError, cure, errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { CatalystPass } from "../../ui/crystal/pass/CatalystPass";
 import { IconButton } from "../../ui/IconButton";
@@ -166,6 +166,16 @@ function Chips({
         </li>
       ))}
     </ul>
+  );
+}
+
+/** «Обновить» under a line that a new load of the page cures (errors.ts, cure). */
+function ReloadPage() {
+  const { t } = useTranslation();
+  return (
+    <button type="button" className="chat-textbtn reload-page" onClick={() => window.location.reload()}>
+      {t("region.reload")}
+    </button>
   );
 }
 
@@ -362,6 +372,12 @@ function Conversation({
     return () => el.removeEventListener("scroll", save);
   }, [scrollKey]);
   const error = local?.error ?? send.error ?? history.error;
+  const errorWords = saved
+    ? t(`chat.errors.${saved.reason}`, { defaultValue: t("statusbar.failed") })
+    : error
+      ? chatError(error, last?.repeat?.some((file) => file.kind === "image") ? 5 : 20)
+      : "";
+  const help = cure(errorWords);
   const code = error instanceof ApiError ? error.code : null;
   const onChip = !last?.repeat && !!code && files.chips.some((c) => c.problem === code);
   const retryChanged =
@@ -433,12 +449,9 @@ function Conversation({
       </div>
       {(saved || (!!error && !onChip)) && (
         <div className="chat-error" role="alert">
-          <p>
-            {saved
-              ? t(`chat.errors.${saved.reason}`, { defaultValue: t("statusbar.failed") })
-              : chatError(error, last?.repeat?.some((file) => file.kind === "image") ? 5 : 20)}
-          </p>
-          {failed && (
+          <p>{errorWords}</p>
+          {help === "reload" && <ReloadPage />}
+          {failed && help === "retry" && (
             <button
               type="button"
               className="chat-textbtn"
@@ -643,9 +656,12 @@ export function AgentChat({
   const loadError = (message: string, refetch: () => void) => (
     <div className="chat-error" role="alert">
       <p>{message}</p>
-      <button type="button" className="chat-textbtn" onClick={() => void refetch()}>
-        {t("chat.retry_send")}
-      </button>
+      {cure(message) === "reload" && <ReloadPage />}
+      {cure(message) === "retry" && (
+        <button type="button" className="chat-textbtn" onClick={() => void refetch()}>
+          {t("chat.retry_send")}
+        </button>
+      )}
     </div>
   );
   return (

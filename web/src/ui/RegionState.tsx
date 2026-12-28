@@ -1,6 +1,7 @@
 import { Button } from "@heroui/react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { Cure } from "./Cure";
 import "./ui.css";
 
 type Props =
@@ -8,7 +9,7 @@ type Props =
   | { state: "empty"; text: string; action?: { label: string; onPress: () => void } }
   | { state: "error"; message: string; retry?: () => void };
 
-/** Четыре состояния области данных: загрузка (скелет той формы, что придёт), пусто (строка и действие), ошибка (что сломалось и «Повторить»). Полное состояние рисует сам экран. */
+/** Четыре состояния области данных: загрузка (скелет той формы, что придёт), пусто (строка и действие), ошибка (что сломалось и кнопка, которая помогает). Полное состояние рисует сам экран. */
 export function RegionState(props: Props) {
   const { t } = useTranslation();
   if (props.state === "loading") {
@@ -40,11 +41,7 @@ export function RegionState(props: Props) {
   return (
     <div className="region-msg" role="alert" data-offline={offline || undefined}>
       <p>{props.message}</p>
-      {props.retry && (
-        <Button variant="outline" size="sm" onPress={props.retry}>
-          {t("region.retry")}
-        </Button>
-      )}
+      <Cure text={props.message} retry={props.retry} variant="outline" />
     </div>
   );
 }

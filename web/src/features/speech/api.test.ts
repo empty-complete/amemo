@@ -1,4 +1,5 @@
 import { api, data } from "../../api/client";
+import { ApiError } from "../../api/errors";
 import { changeLocale } from "../../app/i18n";
 import { resetSpeech } from "../../mocks/speech";
 import {
@@ -47,6 +48,7 @@ test("the other states of the page keep the contract, and a download can be stop
 test("a link that does not fit is refused in words, with the file or the sizes it names", async () => {
   expect(await refusal("https://example.org/a/b")).toBe("Нужна ссылка на модель с Hugging Face или GitHub.");
   expect(await refusal("someone/no-tokenizer")).toBe("Не подходит: нет файла tokenizer.json.");
+  expect(refusalWords(new ApiError(403, "", undefined, "session_old"))).toBe("Окно устарело.");
   expect(await refusal("someone/huge")).toBe("Не хватает места: нужно 1,6 ГБ, свободно 900 МБ.");
   await changeLocale("en");
   try {
