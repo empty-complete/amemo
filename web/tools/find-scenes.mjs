@@ -147,7 +147,7 @@ export default ({ t, open, shot, box, idle, find, catalyst, problemJson, phone }
     // the page of all results, its menu «Фильтры» and the chips under the title
     async "results"(page) {
       await open(page, `/ui/search?q=${encodeURIComponent("датчик")}`);
-      const hits = page.locator(".sres__rows a");
+      const hits = page.locator(".sres .rowgrid a");
       await hits.first().waitFor();
       await shot(page, "results", { hits: await hits.count() });
       const filters = page.locator("main").getByRole("button", { name: t("filters.title"), exact: true });

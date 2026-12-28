@@ -61,7 +61,7 @@ test("rows highlight the title or the text and show a value or a kind", async ()
   await waitFor(() => expect(text).toHaveTextContent("Параметр"));
   expect(text.querySelector("time")).toHaveAttribute("datetime", "2026-12-01T10:00:00Z");
   expect(document.querySelectorAll(".rowgrid__open[tabindex='0']")).toHaveLength(1);
-  title.focus();
+  act(() => title.focus());
   await userEvent.keyboard("{ArrowDown}");
   expect(text).toHaveFocus();
 });

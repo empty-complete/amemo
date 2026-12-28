@@ -32,7 +32,7 @@ for (const locale of ["ru", "en"] as const) {
     await page.addInitScript((lang) => localStorage.setItem("amemo.locale", lang), locale);
     await page.goto(`./search?q=${query}`);
     const main = page.getByRole("main");
-    const rows = main.locator(".sres__rows a");
+    const rows = main.locator(".sres .rowgrid a");
     const title = "МС-1 поставляется с мачтой М-2 и тремя датчиками";
     const row = rows.filter({ hasText: title });
     await expect(row.locator("b")).toHaveText(query);
@@ -47,7 +47,7 @@ for (const locale of ["ru", "en"] as const) {
     await option(labels.kind).press("Enter");
     await option(labels.fact).press("Enter");
     await expect(option(`${labels.fact}, ${labels.on}`)).toBeVisible();
-    const kinds = rows.locator(".sres__kind");
+    const kinds = rows.locator(".rowgrid__kind:not([data-value])");
     await expect(kinds.filter({ hasNotText: labels.fact })).toHaveCount(0);
     await expect(row).toBeVisible();
     await option(labels.decision).press("Enter");
@@ -89,7 +89,7 @@ for (const locale of ["ru", "en"] as const) {
 test("without words the search opens over all records; unmatched words are searched again", async ({
   page,
 }) => {
-  const first = page.getByRole("main").locator(".sres__rows a").first();
+  const first = page.getByRole("main").locator(".sres .rowgrid a").first();
   await page.goto("./search");
   await expect(page).toHaveURL(/\/records(\?|$)/);
   await expect(searchField(page)).toBeFocused();
