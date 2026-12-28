@@ -556,8 +556,9 @@ doubles after failures, up to 15 minutes), right after an edit and on `amemo rem
   records change it. A link from a team record to a personal record is refused. `amemo remote status` shows the
   connection state and the unsent, refused and diverged records; `amemo remote sync NAME --off --confirm
   [--move-to CRYSTAL]` removes the copy after unsent records are moved to a personal crystal; records that personal
-  records refer to stay. `amemo crystal publish CRYSTAL REF... [--with-links]` moves personal records into the team
-  crystal; they go to the server at the next exchange and cannot be taken back.
+  records refer to stay, and so does a card with a field no server has, like an abstract typed in the copy.
+  `amemo crystal publish CRYSTAL REF... [--with-links]` moves personal records into the team crystal; they go to the
+  server at the next exchange and cannot be taken back.
 
 After the server is restored from a backup or rebuilt, a member's amemo stops exchanging (`revoked` after a restore,
 because a restore revokes every device token; `history_changed` or `other_server` after a rebuild) and keeps its copy

@@ -183,6 +183,21 @@ def test_an_abstract_of_the_server_stands_over_the_own_one_only_while_it_is_ther
     assert seen() == own and own not in outgoing(a)
 
 
+def test_turning_the_copy_off_keeps_a_card_with_an_abstract_no_server_has(two):
+    a, own = two["a"], "Аннотация, набранная в копии"
+    kept, _ = (a.write(card_payload(title=title, **more))["records"][0]["record_id"] for title, more in (
+        ("Отчёт о кронштейнах", {"abstract": own}), ("Каталог анкеров", {})))
+    a.exchange()
+    page(two, kept, note=NOTE)
+    a.exchange()
+    plan = sync.plan(a.conn, a.name, "disable")
+    assert (plan["only_here"], plan["removed"]) == (1, plan["records"] - 1)
+    sync.disable(a.conn, a.name, confirm=True, agent=a.agent)
+    left = a.conn.execute("SELECT c.atom_id::text, c.payload->'bib'->>'abstract' FROM atom_current c JOIN atom a "
+                          "ON a.id = c.atom_id WHERE a.crystal = %s", (a.crystal,)).fetchall()
+    assert left == [(kept, own)]
+
+
 # --- a server of 0.1.0a19 would erase them: nothing leaves ---
 
 def test_an_older_server_gets_no_edit_that_would_erase_the_fields(two, held, monkeypatch):

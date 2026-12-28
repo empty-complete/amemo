@@ -4069,12 +4069,25 @@ _HELD_ELSEWHERE = ("EXISTS (SELECT 1 FROM atom a2 JOIN remote o ON o.crystal = a
 def only_here(conn: psycopg.Connection, remote: Remote) -> set[uuid.UUID]:
     """Records a server knew whose copy here has a text no server has confirmed and no other connected crystal holds:
     turning the copy off keeps them (purge). After a server was made again from a bundle (remote.rebuild) these are the
-    texts the new server lacks."""
-    return {r[0] for r in conn.execute(
+    texts the new server lacks. The cards with a field only this copy has are among them."""
+    return _cards_only_here(conn, remote) | {r[0] for r in conn.execute(
         "SELECT DISTINCT a.id FROM atom a JOIN atom_revision r ON r.atom_id = a.id WHERE a.crystal = %(c)s "
         "AND EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = a.id) "
         "AND NOT EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = r.id AND k.confirmed) "
         f"AND NOT {_HELD_ELSEWHERE}", {"r": remote.id, "c": remote.crystal}).fetchall()}
+
+
+def _cards_only_here(conn: psycopg.Connection, remote: Remote) -> set[uuid.UUID]:
+    """Cards of the copy with a field no server has (_own_home): an abstract typed in a new card here."""
+    from .sync_ids import Ids
+    ids = Ids(conn, remote.id, remote.crystal)
+    rows = conn.execute(
+        "SELECT r.atom_id, r.id, r.payload, r.origin_hash FROM atom a JOIN atom_current c ON c.atom_id = a.id "
+        "JOIN atom_revision r ON r.id = c.id WHERE a.crystal = %s AND a.kind = 'document' AND r.payload ? 'bib' "
+        "AND EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = a.id) AND (r.origin_hash IS NOT NULL OR EXISTS "
+        "(SELECT 1 FROM meta m WHERE m.key = 'card_home:' || a.id::text))",
+        (remote.crystal,)).fetchall()
+    return {row[0] for row in rows if _own_home(conn, ids, *row)}
 
 
 PURGE_TABLES = ("atom", "atom_revision", "link", "changeset", "status_log", "folder_log", "atom_about",
@@ -4115,7 +4128,8 @@ def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None
 
     Текст, которого нет на сервере, не удаляется никогда: после блокировок неотправленное считается заново (запись,
     появившаяся после проверки disable, — отказ unsent_records, всё откатывается), а запись, у которой есть ревизия,
-    не подтверждённая сервером (ранняя отклонённая, известная до переподключения), остаётся целиком, как якорь.
+    не подтверждённая сервером (ранняя отклонённая, известная до переподключения), остаётся целиком, как якорь; так же
+    карточка с полем, которое есть только в этой копии (_cards_only_here).
 
     home — запись → личный кристалл: такие записи сначала возвращаются туда (тот же id, все ревизии, связи из них,
     пункты очереди и своя папка) и не удаляются; связь из такой записи на удаляемую запись копии оставляет ту якорем."""
@@ -4149,6 +4163,7 @@ def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None
         unconfirmed = {r[0] for r in conn.execute(
             "SELECT DISTINCT r.atom_id FROM atom_revision r JOIN atom a ON a.id = r.atom_id WHERE a.crystal = %s "
             "AND NOT EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = r.id AND k.confirmed)", (crystal,)).fetchall()}
+        unconfirmed |= _cards_only_here(conn, remote)
         team = [r[0] for r in conn.execute("SELECT id FROM atom WHERE crystal = %s ORDER BY id", (crystal,))
                 if r[0] not in unconfirmed]
         revs = [r[0] for r in conn.execute("SELECT id FROM atom_revision WHERE atom_id = ANY(%s)", (team,))]
