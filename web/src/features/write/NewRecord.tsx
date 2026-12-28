@@ -278,7 +278,9 @@ export function NewRecord({
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 
-  const asked = (!!about && aboutRec.isPending) || (stored && begun.isPending);
+  // once answered it stays so: the form asks for the same record, and after a refusal that is a question anew
+  const asks = (x: typeof begun) => x.isPending && !x.isFetched;
+  const asked = (!!about && asks(aboutRec)) || (stored && asks(begun));
   const loading = asked || templates.isPending || session.isPending;
   // the caret and the scroll of a text one comes back to
   const page = useTurn(`${step}/${key}`, key, !reads, nothing, false, loading).ref;
