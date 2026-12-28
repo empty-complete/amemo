@@ -32,6 +32,11 @@ if (typeof Element !== "undefined" && !Element.prototype.getAnimations) {
   Element.prototype.getAnimations = () => [];
 }
 
+if (typeof Range !== "undefined" && !Range.prototype.getClientRects) {
+  // jsdom draws nothing: CodeMirror measures its lines once it has a place to scroll to
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+}
+
 import { loadLocale, setupI18n } from "../app/i18n";
 
 if (typeof document !== "undefined") {

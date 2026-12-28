@@ -1,10 +1,27 @@
 import { undo } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
+import { useLayoutEffect, useState } from "react";
 import BodyEditor from "./BodyEditor";
 import { blockPreview, paragraphEnd } from "./blockPreview";
 
 const none = { records: async () => [], objects: async () => [], tags: async () => [] };
+const shown = () => EditorView.findFromDOM(document.querySelector(".cm-editor") as HTMLElement);
+
+/** The second letter comes right after the page has drawn the first one. */
+function Typing() {
+  const [value, setValue] = useState("");
+  useLayoutEffect(() => {
+    if (value === "о") shown()?.dispatch({ changes: { from: 1, insert: "н" }, userEvent: "input.type" });
+  }, [value]);
+  return <BodyEditor value={value} onChange={setValue} label="Текст" placeholder="" suggest={none} />;
+}
+
+test("a letter that comes while the former one is being drawn stays in the text", () => {
+  render(<Typing />);
+  act(() => shown()?.dispatch({ changes: { from: 0, insert: "о" }, userEvent: "input.type" }));
+  expect(shown()?.state.doc.toString()).toBe("он");
+});
 
 test("the hint of an empty editor follows its words: the name of the @ kind may come later", () => {
   const editor = (placeholder: string) => (

@@ -6,6 +6,7 @@ import { HttpResponse, http } from "msw";
 import { q } from "../../../api/queries";
 import { useHotkeys } from "../../../app/keys";
 import { MAIN_CRYSTAL } from "../../../mocks/db";
+import { problem } from "../../../mocks/documents";
 import session from "../../../mocks/fixtures/session.json";
 import templates from "../../../mocks/fixtures/templates.json";
 import { server } from "../../../mocks/node";
@@ -157,11 +158,18 @@ const editor = async (name = "Текст записи") => {
 const undo = (view: EditorView) =>
   fireEvent.keyDown(view.contentDOM, { key: "z", code: "KeyZ", ctrlKey: true });
 const select = () => {
-  const node = document.querySelector(".rec__text p")?.firstChild;
-  if (!node) throw new Error("Missing text");
-  const from = text.indexOf("12");
-  document.getSelection()?.setBaseAndExtent(node, from, node, from + 2);
-  return [from, from + 2];
+  // A number and its unit stand in an element of their own.
+  const words = document.querySelector(".rec__text p");
+  const nodes = words && document.createTreeWalker(words, NodeFilter.SHOW_TEXT);
+  while (nodes?.nextNode()) {
+    const node = nodes.currentNode;
+    const at = node.nodeValue?.indexOf("12") ?? -1;
+    if (at < 0) continue;
+    document.getSelection()?.setBaseAndExtent(node, at, node, at + 2);
+    const from = text.indexOf("12");
+    return [from, from + 2];
+  }
+  throw new Error("Missing text");
 };
 
 test("a selection after an emoji reaches the panel in UTF-16, Enter saves only after the marks", async () => {
@@ -344,6 +352,7 @@ test("words land under an open window and wait only for the lock of a save", asy
   await open({ model: false });
   fireEvent.keyDown(window, { code: "KeyE", ctrlKey: true });
   const view = await editor();
+  act(() => view.dispatch({ selection: { anchor: text.length } }));
   const fields = view.dom.closest(".editor__fields");
   if (!fields?.parentElement) throw new Error("Missing form");
   for (const over of [fields.parentElement, fields]) {
@@ -636,7 +645,7 @@ test.each([
   ["unknown_refusal", "Не получилось"],
 ])("the strip explains a refusal with known words only: %s", async (code, message) => {
   await open();
-  server.use(http.post(spoken, () => HttpResponse.json({ code, detail: "internal" }, { status: 422 })));
+  server.use(http.post(spoken, () => problem(422, code, { detail: "internal" })));
   say();
   await screen.findByText("Что изменить?");
   press("Enter");

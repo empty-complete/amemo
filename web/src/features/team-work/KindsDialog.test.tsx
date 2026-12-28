@@ -74,7 +74,8 @@ test("the first list of a crystal names no kind of the family object: they need 
   await user.click(await screen.findByRole("switch", { name: /^Урок: Разрешён/ }));
   await waitFor(() => expect(teamWorkMock.state.puts).toHaveLength(1));
   const others = vocabKind.filter((k) => k.family !== "object" && k.code !== "lesson").map((k) => k.code);
-  expect(teamWorkMock.state.puts[0]?.allowed.toSorted()).toEqual(others.toSorted());
+  // with the kind this person has made
+  expect(teamWorkMock.state.puts[0]?.allowed.toSorted()).toEqual([...others, "sensor_reading"].toSorted());
 });
 
 test("участник: список без переключателей и фраза, кто меняет", async () => {

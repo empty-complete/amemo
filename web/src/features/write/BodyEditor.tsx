@@ -6,7 +6,16 @@ import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { syntaxHighlighting } from "@codemirror/language";
 import { Compartment, EditorSelection, EditorState, type Extension, Transaction } from "@codemirror/state";
 import { EditorView, keymap, placeholder as ph } from "@codemirror/view";
-import { forwardRef, lazy, Suspense, useEffect, useImperativeHandle, useRef, useState } from "react";
+import {
+  forwardRef,
+  lazy,
+  Suspense,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { pictureAddresses } from "../record/markdownRenderer";
 import { editorReady, readingRows } from "../record/turn";
 import { markdownStyle } from "../text/markdownStyle";
@@ -330,7 +339,9 @@ const BodyEditor = forwardRef<
     };
   }, []);
 
-  useEffect(() => {
+  // In the same step as the drawing: a letter or Ctrl+Z that came between the two would be written over by the text of
+  // a moment ago.
+  useLayoutEffect(() => {
     const v = view.current;
     if (!v || live.current.shared || v.state.doc.toString() === p.value) return;
     const changes = { from: 0, to: v.state.doc.length, insert: p.value };
