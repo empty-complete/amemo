@@ -152,6 +152,17 @@ test("by memory the text stands clean until the first step, and writing takes th
   expect(mine).toBeInTheDocument();
 });
 
+test("Ctrl+\\ over an old version shows the plain text of that version", async () => {
+  await open();
+  await press(/^5 версий/);
+  await waitFor(() => expect(chosen()).toBe(R.mine3));
+  await userEvent.click(part(`.vs [data-version="${R.lab3}"]`));
+  await waitFor(() => expect(part(".rec__col > .vline")).toBeInTheDocument());
+  fireEvent.keyDown(window, { ctrlKey: true, code: "Backslash" });
+  const text = await panel(P.source_text);
+  await waitFor(() => expect(text).toHaveTextContent("почти всегда выше 90"));
+});
+
 test("by memory too a deed from a row chooses the version it was done with", async () => {
   keep("versions");
   const { router } = await open();

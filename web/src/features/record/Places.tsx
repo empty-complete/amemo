@@ -50,7 +50,7 @@ export function PanelBeside({
   panel: Panel;
   phone: boolean;
   view: View;
-  /** The version in the middle: the document is its own. */
+  /** The version in the middle: the document and the plain text are its own. */
   shown: View;
   /** The stored record: a quote is taken into it. */
   saved: View;
@@ -111,7 +111,7 @@ export function PanelBeside({
       case "near":
         return <Near view={view} canTie={may} onEmpty={panel.back ?? panel.fold} />;
       case "text":
-        return <SourceText view={view} />;
+        return <SourceText view={shown} />;
     }
   };
   const words = { details: t("page.details"), near: t("page.similar"), text: t("page.source_text") };
@@ -121,7 +121,7 @@ export function PanelBeside({
       name={own ? (phone && file?.name) || t(`page.panel.${own}`) : words[what as keyof typeof words]}
       heading={phone && own ? toFile : undefined}
       names={own && { all: panel.names, now: own, show: panel.show }}
-      actions={what === "text" && <CopySource view={view} />}
+      actions={what === "text" && <CopySource view={shown} />}
       focus={panel.focus}
       onBack={over ? panel.back : undefined}
       onFold={panel.fold}

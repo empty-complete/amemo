@@ -172,7 +172,9 @@ function Note({ view: saved, address }: { view: View; address: Asked }) {
     if (panel.over !== "text") panel.extra("text");
     else (panel.back ?? panel.fold)();
   };
-  useChord("Backslash", editing || blocked ? undefined : toText);
+  // a version without a text here has no plain text either
+  const plain = !past?.blank || panel.over === "text";
+  useChord("Backslash", editing || blocked || !plain ? undefined : toText);
 
   // a list of references leads here to a field that stands empty: the writing opens with the cursor in it. Once it is
   // over, the address asks no more
