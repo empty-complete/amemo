@@ -404,7 +404,8 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
       if (!there()) return end("gone");
       if (published()) return end("kept"); // the record was read just now
       if ("ask" in joined) return apart(joined.ask, null);
-      const going: Proposal = { ...proposal, ...joined.go };
+      const room = was.room ? { room: was.room.id } : {};
+      const going: Proposal = { ...proposal, ...joined.go, ...room };
       const send = (): string =>
         submitBatch(
           qc,

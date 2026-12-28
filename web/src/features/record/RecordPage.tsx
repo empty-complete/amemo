@@ -89,7 +89,7 @@ function Note({ view: saved }: { view: View }) {
   const offer = useTitleOffer(ref, may && !!session?.owner && !rights.serverPage && !team.remote);
   const answer = () => void navigate({ to: "/new", search: { kind: "decision", answers: ref } as never });
   // the open editor holds the text itself: a word is needed only when this browser cannot keep it
-  const says = writing.editing ? waiting.waits === "full" : !writing.kept && !stuck;
+  const says = writing.editing ? waiting.waits === "full" : !writing.goesOn && !stuck;
   const said = says && waiting.key && waiting.waits && (
     <SessionLine
       typed={waiting}

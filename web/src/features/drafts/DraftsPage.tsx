@@ -116,7 +116,7 @@ export function DraftsPage() {
   }
 
   function open(r: DraftRow) {
-    // a shared text continues on its record («Продолжить» there)
+    // a shared text goes on at its record, by the pencil
     if (r.shared) return void navigate({ to: "/atom/$ref", params: { ref: r.shared.ref } });
     if (r.typed) {
       const to = goOn(r.typed);

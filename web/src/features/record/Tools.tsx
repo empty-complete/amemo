@@ -1,5 +1,5 @@
-// The tools of the page of a record (FINAL 2.4): the pencil and «⋯»; while one writes «Готово» alone, and over a shared
-// text or a comparison the pencil, which closes them.
+// The tools of the page of a record (FINAL 2.4): the pencil and «⋯»; while one writes «Готово» alone, and over a
+// comparison the pencil, which closes it.
 import type { ReactNode } from "react";
 import { Button } from "react-aria-components";
 import { useTranslation } from "react-i18next";
@@ -22,7 +22,7 @@ export function Tools({
   /** It cannot be changed just now. */
   shut: boolean;
   editing: boolean;
-  /** «Готово» writes what is typed; without it the pencil only closes a shared text or a comparison. */
+  /** «Готово» writes what is typed; without it the pencil only closes a comparison. */
   finishing: boolean;
   /** The pencil waits for one's own save. */
   opening: boolean;

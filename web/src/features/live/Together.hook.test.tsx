@@ -931,6 +931,20 @@ it("in reading: the left text is offered once, and «Продолжить» open
   expect(result.current.unsaved).toBeNull();
 });
 
+it("what is typed over a text on its way back into its room goes in once", async () => {
+  hello();
+  keeps();
+  const { result, sent, open } = mount({ ...editor, began: "строка общая", draft: () => PAYLOAD });
+  const text = "строка общая и ещё";
+  result.current.typed.current = () => ({ text, anchor: text.length, head: text.length, focused: true });
+  await waitFor(() => expect(result.current.unsaved).not.toBeNull());
+  act(() => result.current.goOn?.());
+  await waitFor(() => expect(sent.map((b) => b.type)).toEqual(["room.resume"]));
+  open("", { update: COPY.state });
+  expect(result.current.shared?.text.toString()).toBe(text);
+  expect(result.current.body).toBe("строка"); // the ordinary draft keeps the text of the record
+});
+
 it("in reading: a «Продолжить» that was refused stays in the editor with its reason, and tries no more", async () => {
   hello();
   keeps();

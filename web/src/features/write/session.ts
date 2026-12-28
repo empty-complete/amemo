@@ -63,6 +63,9 @@ export interface Session {
   over?: number;
   /** written: the service took what stands in <private>…</private> out; the typed words go aside, not away. */
   hid?: true;
+  /** The text comes from the room of a shared one («Вместе»): it may have letters of others, and goes out without the
+   * signature of its author. held: the pencil goes back into that room; others: somebody stayed there. */
+  room?: { id: string; others?: boolean };
   /** «Исходник» as it was typed, while it is open or when it cannot be read. */
   source?: string;
 }
@@ -83,6 +86,7 @@ export function touch(was: Session | undefined, of: SessionOf, state: SessionSta
     n,
     hand: HAND,
     sent: goes?.sent,
+    ...(goes?.room ? { room: { id: goes.room.id } } : {}),
   };
 }
 

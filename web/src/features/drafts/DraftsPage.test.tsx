@@ -458,6 +458,25 @@ test("an unsaved shared text opens on its record and is deleted from the own ame
   await waitFor(() => expect(screen.queryByText("Мачта вместе")).toBeNull());
 });
 
+test("a text left in the room of a shared one is one row, and goes with the copy of its room", async () => {
+  const deleted: string[] = [];
+  const row = { ref: "atm:r1", crystal: "c1", label: { ru: "Мачта вместе" }, at: "2026-12-20T08:00:00Z" };
+  server.use(
+    http.get("*/api/v1/live/drafts", () => HttpResponse.json({ drafts: deleted.length ? [] : [row] })),
+    http.delete("*/api/v1/live/drafts/:ref", ({ params }) => {
+      deleted.push(String(params.ref));
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  saveDraft(over("r1"), text("Мачта вместе", { state: "held", room: { id: "R" } }));
+  await renderWithApp(<DraftsOrHome />, "/drafts");
+  expect(await draftRow("Мачта вместе")).toHaveTextContent("Видно только вам");
+  expect(screen.queryByText("Не сохранено: общий текст")).toBeNull();
+  await deleteDraft("Мачта вместе");
+  await waitFor(() => expect(deleted).toEqual(["atm:r1"]));
+  expect(loadDraft(over("r1"))).toBeNull();
+});
+
 /** A text typed over a stored record; without a session it is one of 0.1.0a19. */
 function text(label: string, session?: Partial<Session>, kept?: Draft["kept"]): Draft {
   const begun = touch(undefined, { by: "", crystal: null, base: null });

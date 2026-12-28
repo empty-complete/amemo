@@ -140,6 +140,16 @@ test("typed while the record was one's own and published since: it waits there f
   expect(seen.sent).toHaveLength(1);
 });
 
+test("a text left in the room of a shared one goes out as such: its letters may be those of others", async () => {
+  const seen = typedService();
+  lay({ room: { id: "R", others: true } }, "held");
+  const left = loadDraft(KEY) as Draft;
+  const session = touch(left.session, of, "held"); // letters typed over it later do not make it one's own
+  saveDraft(KEY, { ...left, label: `${TYPED} М-2`, session });
+  expect(await endText(known(), KEY, "press", {}, true)).toBe("written");
+  expect(seen.sent).toMatchObject([{ payload: { label: { ru: `${TYPED} М-2` } }, room: "R" }]);
+});
+
 test("links alone wait as a text does when nobody answers, and go again as they were", async () => {
   const seen = typedService();
   seen.answers = "away";

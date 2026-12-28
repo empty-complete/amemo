@@ -12,7 +12,7 @@ import { oneText } from "../../ui/textOf";
 import type { OwnTextNow } from "../live/fields";
 import { ChangedLine, LiveElsewhere, LiveStrip } from "../live/LiveStrip";
 import { useEditingMark } from "../live/stream";
-import { SHOWN, UnsavedBar, useTogether } from "../live/Together";
+import { SHOWN, useTogether } from "../live/Together";
 import { readRecord } from "../write/afterOwnSaves";
 import {
   authorOf,
@@ -37,6 +37,7 @@ import type { Rights } from "./rights";
 import type { Writing } from "./Ties";
 import { useTurn } from "./turn";
 import { dropSaid, sourceView, useOverlay, useTyped } from "./typed";
+import { useKept } from "./useKept";
 import { useOwnVersion } from "./useOwnVersion";
 
 type View = components["schemas"]["RecordView"];
@@ -131,7 +132,8 @@ export function useWriting(saved: View, rights: Rights, lang: string) {
   // opens and when a merge is taken; «Вместе», its kept draft and a save alone count from it, never from a newer
   // revision read meanwhile
   // slot — the language of the text in the editor, the same until it closes, whatever the screen speaks meanwhile
-  type Start = From & { slot: string };
+  // text — it began with one left in the room of a shared text (Session.room)
+  type Start = From & { slot: string; text?: string };
   const [from, setFrom] = useState<Start | null>(null);
   /** Who types here, and over what: it lies with the text (Draft.session). */
   const typist = (start: { id: string; n: number } | null = from) => ({
@@ -141,12 +143,17 @@ export function useWriting(saved: View, rights: Rights, lang: string) {
   });
   const slotIn = (payload: View["payload"]) =>
     slotOf(oneText(payload as Payload).body, lang) ?? langOf(lang);
-  const fromOf = (v: View): Start => ({
-    id: v.revision_id ?? "",
-    n: v.revision,
-    payload: v.payload as Record<string, unknown>,
-    slot: typedDraft()?.slots?.body ?? slotIn(v.payload),
-  });
+  const fromOf = (v: View): Start => {
+    const left = typedDraft();
+    const its = left?.session?.room && left.session.state !== "shared";
+    return {
+      id: v.revision_id ?? "",
+      n: v.revision,
+      payload: v.payload as Record<string, unknown>,
+      slot: left?.slots?.body ?? slotIn(v.payload),
+      ...(its ? { text: left.body } : {}),
+    };
+  };
   const startRev = from?.n ?? null;
   const [mergeNow, setMergeNow] = useState(false);
   // the editor opened on an «Исходник» that cannot be read: it stays while that is mended, letter by letter
@@ -255,12 +262,22 @@ export function useWriting(saved: View, rights: Rights, lang: string) {
     setOpening(null);
     setEditing(true);
   }, [opening, saved.revision, setEditing]);
+  /** A text left in the room of a shared one goes back into it. Over a record of a later revision it goes on alone: it
+   * is compared first. */
+  const write = () => {
+    const { unsaved, goOn, drop: forget } = together;
+    const left = unsaved && loadDraft(editKey);
+    const compared = left?.session?.room && left.revision !== saved.revision;
+    if (unsaved && goOn && !compared) return goOn();
+    if (left?.session?.room) forget();
+    void openEditor();
+  };
   const saveWaits = useRef<(() => boolean) | null>(null);
   const toggle = useRef(() => {});
   toggle.current = () => {
-    if (!editing && !opening) void openEditor();
-    // what is typed becomes the text of the record. A shared text and a comparison are only closed; while «Записать» of
-    // a shared one waits for its answer, nothing new is begun beside it
+    if (!editing && !opening) write();
+    // what is typed becomes the text of the record. A comparison is only closed; while the save of a shared text waits
+    // for its answer, nothing new is begun beside it
     else if (!ending.current?.("press") && !saveWaits.current?.()) closeEditor();
   };
   // «Вместе»: in the open editor of a person, on a server that offers it; the first text goes out on «Вместе». In
@@ -271,6 +288,7 @@ export function useWriting(saved: View, rights: Rights, lang: string) {
     record: view.ref,
     base: from?.id ? from : null,
     slot: bodySlot,
+    began: from?.text,
     open: editing && !!from?.id,
     enabled: editing && person && !!from?.id,
     // a draft kept from an older revision than the one the editor opened with waits for the merge (together-send-1)
@@ -301,6 +319,20 @@ export function useWriting(saved: View, rights: Rights, lang: string) {
         ? (saved.payload as Record<string, unknown>)
         : undefined,
     onOpen: person && !shut ? () => void openEditor() : undefined,
+  });
+  useKept({
+    together,
+    key: editKey,
+    target: saved.target,
+    formOf: templates.data ? formOf : null,
+    editing,
+    mark: waiting.mark,
+    typist,
+    reopen: () => {
+      ending.current?.("taken"); // nothing was typed in the editor that goes
+      setFrom(fromOf(saved));
+      setEditorGen((g) => g + 1);
+    },
   });
   const changedMeanwhile = editing && startRev !== null && saved.revision !== startRev;
   // a save refused for a stale revision opens the editor again, and that resets mergeNow before the record is read
@@ -352,18 +384,19 @@ export function useWriting(saved: View, rights: Rights, lang: string) {
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [person, shut, editing, byKey]);
-  const kept = SHOWN && !editing && !!together.unsaved;
+  const left = waiting.draft?.session;
+  /** Somebody stayed in the room of the shared text and is there still: it goes on with them, and needs no word. */
+  const goesOn = left?.state === "held" && !!left.room?.others && together.others;
+  const join = together.join ?? (together.unsaved ? together.goOn : null);
 
-  /** What stands under the grey line while something goes on: who writes now, and a shared text left here. */
+  /** What stands under the grey line while something goes on: who writes now. */
   const strips = (
     <>
-      {/* first: what is not written yet. The open editor has the same line above its text */}
-      {kept && <UnsavedBar together={together} />}
       <LiveStrip
         crystal={liveCrystal}
         record={view.ref}
         editing={editing}
-        onTogether={(SHOWN && tpl?.body !== "none" && together.join) || undefined}
+        onTogether={(SHOWN && tpl?.body !== "none" && join) || undefined}
         onOwn={mayOwn ? () => own.ask("own") : undefined}
       />
       {elsewhere && !team.remote && (
@@ -506,18 +539,18 @@ export function useWriting(saved: View, rights: Rights, lang: string) {
     editing,
     /** The forms have come: the editor stands in the place of the text. */
     writing,
-    /** The text of this one record is typed: «Готово». A shared text and a comparison are only closed. */
-    finishing: writing && !conflict && !together.showing,
+    /** The text of this one record is typed: «Готово». A comparison is only closed. */
+    finishing: writing && !conflict,
     opening: !!opening,
     /** The pencil and «Готово». */
     toggle: () => toggle.current(),
-    openEditor: () => void openEditor(),
+    openEditor: write,
     waiting,
     editKey,
     /** Nothing typed waits here: a deed over the stored text may be offered. */
     idle: () => !(editing || opening || rejected || landing(uuid) || loadDraft(editKey)),
-    /** A shared text left on this computer is said first, and alone. */
-    kept,
+    /** The waiting text goes on in its room without this person: no word of it. */
+    goesOn,
     onCardForm,
     own,
     /** «Взять себе»: the typed text that may not go into its crystal any more becomes an own record. */

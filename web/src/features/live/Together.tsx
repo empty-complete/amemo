@@ -64,6 +64,9 @@ export interface TogetherInput {
   record: string; // atm:… or a bare id, local
   base: From | null;
   slot: string;
+  /** The body the editor opened with, when that is the text of the copy left here: back in its room, only what is
+   * typed over it since goes in. */
+  began?: string;
   /** The ordinary draft as it is now: the payload of base with the typed text, the whole of it (ui/textOf). */
   draft: () => Record<string, unknown>;
   /** The editor is open, and this person may write. */
@@ -79,7 +82,7 @@ export interface TogetherInput {
   service?: boolean;
   /** The record is open in reading: its payload as it is now. A text left on this computer is offered there too. */
   reading?: Record<string, unknown>;
-  /** Opens the editor of the record, for «Продолжить» and «Вместе» in reading. None: this person may not write. */
+  /** Opens the editor of the record, for goOn and «Вместе» in reading. None: this person may not write. */
   onOpen?: () => void;
 }
 
@@ -118,14 +121,18 @@ export interface Together {
   leave: () => void;
   /** The text on the screen as «Своя версия» takes it, with this person's fields; none: no shared text here. */
   ownText: (payload: Record<string, unknown>) => OwnText | null;
-  /** That own record is made, or «Выйти без записи»: the copy of the shared text goes, and the ordinary editor is on
-   * the screen again. */
+  /** That own record is made: the copy of the shared text goes, and the ordinary editor is on the screen again. */
   dropCopy: () => void;
+  /** The copy of the text on the screen is written now. false: this browser has no place for it. */
+  keep: () => boolean;
   refused: string | null;
-  /** A shared text left on this computer: «Есть незаписанный текст». */
+  /** Somebody else edits the record now. */
+  others: boolean;
+  /** A shared text left on this computer; the page reads it as any typed text (record/useKept.ts). */
   unsaved: Kept | null;
-  /** «Продолжить»; none for a person who may not write: the text is there to copy or to delete. */
+  /** Back into its room with it; none for a person who may not write. */
   goOn: (() => void) | null;
+  /** The text is written, put away, or goes on without its room. */
   drop: () => void;
 }
 
@@ -189,8 +196,10 @@ export function useTogether(i: TogetherInput): Together {
   const someone = !!whom;
   const fresh = i.fresh !== false;
   const keeper = useMemo(() => new Keeper(record, service), [record, service]);
-  // a second press of «Продолжить» before the bar is gone makes no second shared text
+  // a copy on its way into its room makes no second shared text
   const going = useRef(false);
+  // the editor of this opening had a room already: the text it was opened with is in it, and not on the screen
+  const went = useRef(false);
   // pressed in reading: what the editor does once it is open
   const wants = useRef<"go_on" | "ask" | null>(null);
   // which search of a left text counts: the last one. It starts after a written or deleted copy is gone (dropped)
@@ -209,7 +218,7 @@ export function useTogether(i: TogetherInput): Together {
   }, []);
 
   /** A shared text left on this computer is offered: on the record in reading, when the editor opens, and again after
-   * a «Продолжить» that did not open. Pressed in reading, «Продолжить» goes on here without a second press. */
+   * a room that did not open. Begun in reading, it goes on here without a second press. */
   const offer = useCallback(() => {
     const turn = ++search.current;
     const find = () => {
@@ -248,17 +257,19 @@ export function useTogether(i: TogetherInput): Together {
     const here = typed.current ? typed.current() : { text, anchor: 0, head: 0, focused: false };
     if (!here) return; // «Исходник» is open: once it closes
     // the room keeps the words of description beside its text: a change of them here has no place in it
-    if (partAside(inst.fields) && here.text !== opened) return giveUp("failed");
+    const from = (inst.o.kept && !went.current && now.began) || opened;
+    if (partAside(inst.fields) && here.text !== from) return giveUp("failed");
     shown.current = inst;
+    went.current = true;
     // a room in another language of the body: this text is another field, and goes with the other ones at the save.
     // A record without a text has one only, in the language the room gave it
     const one = inst.slot === now.slot || !anyText(base);
     const own = one ? opened : here.text;
     if (one) {
-      const why = inst.carry(opened, here.text);
+      const why = inst.carry(from, here.text);
       if (why) return giveUp(why);
     }
-    if (!one && here.text !== opened) inst.beside = { slot: now.slot, text: here.text };
+    if (!one && here.text !== from) inst.beside = { slot: now.slot, text: here.text };
     inst.land(here.text, here);
     // first the copy with these letters, then the ordinary draft without them
     if (keeper.now(copyOf(inst))) now.keepBody?.(own);
@@ -452,6 +463,7 @@ export function useTogether(i: TogetherInput): Together {
   useEffect(() => {
     if (!open) return;
     return () => {
+      went.current = false;
       later.current = null;
       due.current = false;
       wants.current = null;
@@ -525,7 +537,6 @@ export function useTogether(i: TogetherInput): Together {
   const drop = () => {
     const origin = unsaved?.origin ?? null;
     setUnsaved(null);
-    setFailed(null); // the reason of a refused «Продолжить» goes with its text
     dropped.current = keeper.drop(origin);
   };
 
@@ -640,6 +651,10 @@ export function useTogether(i: TogetherInput): Together {
     if (!inst) return;
     forget(inst);
     leave();
+  };
+  const keep = () => {
+    const inst = shown.current;
+    return !inst || keeper.now(copyOf(inst));
   };
 
   // the [[links]] of the text go with it, resolved by name here, as in a plain save: the text holds names only
@@ -764,67 +779,17 @@ export function useTogether(i: TogetherInput): Together {
     leave,
     ownText,
     dropCopy,
+    keep,
     refused,
+    others: someone,
     unsaved,
     goOn: crystal && (i.enabled || (reading && i.onOpen)) ? goOn : null,
     drop,
   };
 }
 
-/** The live text of a kept draft: its slot of the body, or the only text it holds. */
-function draftText(d: Kept): string {
-  const body = (d.payload.body ?? {}) as Record<string, unknown>;
-  const text = d.slot ? body[d.slot] : Object.values(body).find((v) => typeof v === "string");
-  return typeof text === "string" ? text : "";
-}
-
-/** «Есть незаписанный текст»: the shared text left on this computer, above the editor and on the record in reading. */
-export function UnsavedBar({ together }: { together: Together }) {
-  const { t } = useTranslation();
-  const { unsaved, failed, goOn, drop } = together;
-  const [asking, setAsking] = useState(false);
-  if (!unsaved) return null;
-  return (
-    <div className="recsync together" role="alert">
-      <span>{t("live.unsaved")}</span>
-      {failed && <span className="muted">{t(FAILED[failed] ?? "live.not_together")}</span>}
-      {asking ? (
-        <>
-          <span>{t("live.delete_ask")}</span>
-          <Button size="sm" variant="danger" onPress={drop}>
-            {t("live.delete")}
-          </Button>
-          <Button size="sm" variant="ghost" onPress={() => setAsking(false)}>
-            {t("live.keep")}
-          </Button>
-        </>
-      ) : (
-        <>
-          {goOn && (
-            <Button size="sm" variant="primary" onPress={goOn}>
-              {t("live.go_on")}
-            </Button>
-          )}
-          <Button size="sm" variant="ghost" onPress={() => setAsking(true)}>
-            {t("live.delete")}
-          </Button>
-          {(failed || !goOn) && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onPress={() => void navigator.clipboard?.writeText(draftText(unsaved))}
-            >
-              {t("live.copy")}
-            </Button>
-          )}
-        </>
-      )}
-    </div>
-  );
-}
-
-/** «Борис, Вера: вместе?» in the foot of the editor, at «Записать»: in view however long the text is. Where a left
- * text is offered or the access ended, that comes first. */
+/** «Борис, Вера: вместе?» in the foot of the editor: in view however long the text is. Where a left text comes back or
+ * the access ended, that comes first. */
 export function QuestionBar({ together }: { together: Together }) {
   const { t } = useTranslation();
   const { shared, question, answer, unsaved } = together;
@@ -864,7 +829,7 @@ export function TogetherBar({
     const timer = setTimeout(() => setNow(Date.now()), SAVED_FOR);
     return () => clearTimeout(timer);
   }, [savedAt]);
-  if (unsaved && !shared) return <UnsavedBar together={together} />;
+  if (unsaved && !shared) return null; // it is on its way back into its room, or into the ordinary editor
   if (shared?.ended) return <Ended together={together} own={own} />;
   if (shared) {
     const there = shared.people.filter((p) => p.n !== shared.you);

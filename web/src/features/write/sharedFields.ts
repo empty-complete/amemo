@@ -18,7 +18,7 @@ import {
 } from "./proposal";
 
 const PUT = 800; // ms: the others see a typed value after this pause
-const LAST = 3000; // ms: «Выйти» waits for the values on their way no longer
+const LAST = 3000; // ms: leaving waits for the values on their way no longer
 const IDLE = 60_000; // ms: a field without a change for so long is let go: one who went away locks nothing
 
 type Payload = Record<string, unknown>;

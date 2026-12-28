@@ -126,6 +126,8 @@ export interface Proposal {
   record_id: string | null;
   base_revision?: number;
   restore_revision?: number;
+  /** A text once written together, now saved alone: it goes without a signature. */
+  room?: string;
 }
 export interface LinkProposal {
   src: string;

@@ -1023,7 +1023,7 @@ function cloudNote(copy: Record<string, unknown> | null) {
   return posted;
 }
 
-test("a shared text left here is said in reading, and «Продолжить» opens the editor in it (spec-27 live-1)", async () => {
+test("a shared text left here is read on the page, and the pencil goes back into its room (spec-27 live-1)", async () => {
   const user = userEvent.setup();
   const doc = new Y.Doc();
   doc.getText("body").insert(0, "Хомуты и отвес");
@@ -1039,11 +1039,12 @@ test("a shared text left here is said in reading, and «Продолжить» o
     dirty: false,
   });
   await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
-  const line = (await screen.findByText("Есть незаписанный текст")).closest(".recsync") as HTMLElement;
-  expect(within(line).getByRole("button", { name: "Удалить" })).toBeInTheDocument();
+  expect(await screen.findByText("Хомуты и отвес")).toBeInTheDocument();
+  const line = (await screen.findByText("Видно только вам")).closest(".sessline") as HTMLElement;
+  expect(within(line).getByRole("button", { name: "Отправить" })).toBeInTheDocument();
   expect(posted).toEqual([]); // nothing goes out before the press
-  await user.click(within(line).getByRole("button", { name: "Продолжить" }));
-  expect(await screen.findByRole("textbox", { name: "Заголовок" })).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Править" }));
+  expect(await screen.findByRole("textbox", { name: "Текст записи" })).toHaveTextContent("Хомуты и отвес");
   const resumed = expect.objectContaining({ crystal: TEAM, type: "room.resume", key: "K" });
   await waitFor(() => expect(posted).toContainEqual(resumed));
 });
@@ -1079,7 +1080,8 @@ test("«Сохранить своей версией» takes the typed text and 
     }),
   );
   const { router } = await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
-  await user.click(await screen.findByRole("button", { name: "Продолжить" }));
+  await screen.findByText("Видно только вам");
+  await user.click(screen.getByRole("button", { name: "Править" }));
   await waitFor(() => expect(posted.some((x) => x.type === "room.resume")).toBe(true));
   const stream = liveStream as unknown as { handle: (event: string, data: string) => void };
   const say = (event: string, data: Record<string, unknown>) =>
@@ -1099,7 +1101,9 @@ test("«Сохранить своей версией» takes the typed text and 
     people: [{ ...you, n: 1, color: 0 }],
     try: posted.find((x) => x.type === "room.resume")?.try,
   });
-  expect(await screen.findByRole("button", { name: "Выйти" })).toBeInTheDocument(); // the shared text is on
+  // the shared text is on: «Исходник» goes, since what is typed there would not reach the others
+  await user.click(await screen.findByRole("button", { name: "Все поля" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Исходник" })).toBeNull());
   await user.type(screen.getByRole("textbox", { name: "Заголовок" }), " М-2");
   // the access ends: the server refuses this person's return
   server.use(http.post("/api/v1/live", () => problem(403, "нет")));

@@ -859,7 +859,7 @@ describe("a field and its one person (spec-28 live-2, live-4)", () => {
   it("a set without an answer, and the room has its value: what was typed since goes in", async () => {
     const { e, opens, sets, later } = await unanswered();
     opens(own.label);
-    expect(e.wrote).toBe(true); // it is in no record yet: «Выйти» asks
+    expect(e.wrote).toBe(true); // it is in no record yet: the page keeps it
     expect(await e.putFields(later)).toBe("together");
     expect(sets()).toEqual([own.label, later.label]);
     expect(e.aside).toEqual({});
