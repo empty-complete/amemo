@@ -68,9 +68,9 @@ from starlette.datastructures import Headers
 from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from .. import api, binding, bundle, drafts, journal, objects, private, rights
+from .. import api, binding, bundle, drafts, journal, keyfile, objects, private, rights
 from ..catalyst import destinations, marks
-from . import access, problems, session, timing
+from . import access, problems, session, timing, ui
 from .app import API, connection, provider
 
 CONTRACT = "http-v1.openapi.yaml"
@@ -181,7 +181,11 @@ def _owner(request: Request) -> str:
 
 
 def get_session(request: Request) -> JSONResponse:
-    session.grant(request)
+    if session.grant(request):
+        # a Windows app that found this service running took the word of its commands away (service.rs, child_args):
+        # the page asks this before all else, so the word stands again before a frame can open
+        with contextlib.suppress(keyfile.KeyfileError):
+            keyfile.desktop_word(request.app.state.settings.state)
     member = getattr(request.state, "team", None)       # сервер команды: участник, его человек и роль
     with connection(request) as conn:
         out = api.session(conn, agent=request.state.agent, can_write=request.state.can_write,
@@ -195,7 +199,9 @@ def get_session(request: Request) -> JSONResponse:
         if member is not None else []
     return JSONResponse({**out, "owner": owner, "role": member.role if member is not None else None, "off": off,
                          # the person of the local service: a migration may read a folder on this machine by path
-                         "local": _local_owner(request)})
+                         "local": _local_owner(request),
+                         # where a page with scripts opens beside the interface of this address (http_run)
+                         "run_port": ui.run_port(request)})
 
 
 # --- человек этой базы (amemo.identity; спецификация 2026-12-13-amemo-person-identity-design) ---

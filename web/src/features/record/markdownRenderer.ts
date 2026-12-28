@@ -299,6 +299,15 @@ function build(resolve: Resolve, katex: Katex | null, breaks: boolean) {
     const inside = `<span class="pic__at"></span><span class="pic__words">${shown}</span>`;
     return `<span class="pic" data-src="${esc(src)}" data-words="${plain}"${tip}>${inside}</span>`;
   };
+  // a page with scripts is code; on the page of a record a row stands in the place of a marked one (text/run.ts). In a
+  // list or a quote it stays code
+  const fence = md.renderer.rules.fence as RendererRule;
+  md.renderer.rules.fence = (t, i, options, env, self) => {
+    const code = fence(t, i, options, env, self);
+    const token = t[i];
+    const runs = token?.level === 0 && token.markup === "```" && token.info === "html run";
+    return runs ? code.replace("<pre>", '<pre data-run="">') : code;
+  };
   return md;
 }
 

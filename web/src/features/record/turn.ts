@@ -191,6 +191,8 @@ function snapshot(note: HTMLElement, turn: Turn, writing: boolean) {
   copy.removeAttribute("aria-labelledby");
   copy.classList.add("rec__page--still");
   for (const el of copy.querySelectorAll("[id]")) el.removeAttribute("id");
+  // a page with scripts stays with the text that goes: its address opens once
+  for (const el of copy.querySelectorAll("iframe")) el.removeAttribute("src");
   Object.assign(copy.style, {
     left: `${rect.left}px`,
     top: `${rect.top}px`,

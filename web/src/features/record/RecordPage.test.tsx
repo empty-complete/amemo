@@ -17,6 +17,7 @@ import { ownerKey, selectedOf, spendSelected, visible } from "../chat/context";
 import { rememberTarget } from "../crystals/choice";
 import DocumentQuestions from "../documents/DocumentQuestions";
 import { liveStream } from "../live/stream";
+import { runBlock, SAG } from "../text/runSample";
 import { draftKey, loadDraft, saveDraft } from "../write/drafts";
 import { type Draft, fromPayload, type Template } from "../write/proposal";
 import { flushAll, landing, resetQueue, wayOf } from "../write/submitQueue";
@@ -418,6 +419,27 @@ test("тот, кто только читает, ради вида текста �
   await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
   await waitFor(() => expect(document.querySelector(".rec__text > .prose")).not.toBeNull());
   expect(asked).toEqual([]);
+});
+
+test("страницу со скриптами открывает только страница, которую дала служба этого компьютера", async () => {
+  const brands = [{ brand: "Chromium", version: "152" }];
+  Object.defineProperty(navigator, "userAgentData", { configurable: true, value: { mobile: false, brands } });
+  const { payload } = views[A3];
+  serve(views[A3], { payload: { ...payload, body: { ru: runBlock(SAG) } } });
+  const own = (run_port: number | null) =>
+    server.use(http.get("/api/v1/session", () => HttpResponse.json({ ...session, run_port })));
+  try {
+    own(Number(window.location.port));
+    const { unmount } = await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
+    expect(await screen.findByRole("button", { name: "Запустить" })).toBeVisible();
+    unmount();
+    own(null);
+    await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
+    await waitFor(() => expect(document.querySelector(".prose pre")).toHaveTextContent("Прогиб каната"));
+    expect(screen.queryByRole("button", { name: "Запустить" })).toBeNull();
+  } finally {
+    Reflect.deleteProperty(navigator, "userAgentData");
+  }
 });
 
 test("нет записи — 404 словами", async () => {

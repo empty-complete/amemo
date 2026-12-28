@@ -17,6 +17,7 @@ from amemo.agents import install
 from amemo.check import Proposal, level1, writing
 from amemo.check.report import Report
 from amemo.ids import uuid7
+from amemo.limits import RUN_BYTES
 from amemo.records import Item
 
 pytest_plugins = ["test_service_write"]          # фикстура kb
@@ -263,6 +264,13 @@ def test_both_agent_guides_show_the_batch_link_in_a_table():
     docs = Path(__file__).resolve().parents[1] / "docs"
     for guide in ("agents.md", "agents.ru.md"):
         assert r"[[@span\|S-3]]" in (docs / guide).read_text(encoding="utf-8")
+
+
+def test_agents_are_told_once_of_a_page_with_scripts():
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    guides = [(docs / guide).read_text(encoding="utf-8") for guide in ("agents.md", "agents.ru.md")]
+    assert [text.count("```html run") for text in (SKILL, *guides)] == [1, 1, 1]
+    assert f"{RUN_BYTES // 1024} KB" in " ".join(SKILL.split())
 
 
 LETTER = "please renew the offer"

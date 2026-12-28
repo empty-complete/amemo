@@ -146,19 +146,20 @@ async function get(page, path) {
 
 /** The shell's new-window hook: window.open and a link with target=_blank open no second webview; the shell logs
  * that the page went to the person's browser. */
-/** «Обновить» in Settings: the service page may call update_now (capabilities/service.json) and the shell runs it —
- * with no manifest server the answer is a network error, not a refusal of the command. */
+/** «Обновить» in Settings: the service page may call update_now (capabilities/service.json) with the word of the
+ * service, and the shell runs it — with no manifest server the answer is a network error, not a refusal. */
 async function updateNow(page) {
   const answer = await page.evaluate(async () => {
     try {
-      return { ok: true, value: await window.__TAURI__.core.invoke("update_now", {}) };
+      const said = await fetch("/api/v1/desktop/word").then((r) => r.json());
+      return { ok: true, value: await window.__TAURI__.core.invoke("update_now", { word: said.word }) };
     } catch (e) {
       return { ok: false, value: String(e) };
     }
   });
   assert.ok(!answer.ok, `update_now found an update on a dead address: ${JSON.stringify(answer)}`);
   assert.ok(
-    !/unavailable|not allowed|denied|permission/i.test(answer.value),
+    !/^word$|unavailable|not allowed|denied|permission/i.test(answer.value),
     `update_now refused: ${answer.value}`,
   );
 }

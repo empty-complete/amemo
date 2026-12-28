@@ -4157,6 +4157,43 @@ paths:
         "200": { description: The picture, content: { "image/*": { schema: { type: string, format: binary } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /run:
+    post:
+      tags: [objects]
+      operationId: runPage
+      summary: "«Запустить»: a block «html run» of a record, up to 200 KiB. src is the address of its frame, this service under the other name of this computer: good once, for a minute. Only the person in the session of the local app, from the page this service gave at its own address"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [html, theme]
+              additionalProperties: false
+              properties:
+                html: { type: string }
+                theme: { type: string, enum: [light, dark] }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, required: [src], additionalProperties: false, properties: { src: { type: string } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /desktop/word:
+    get:
+      tags: [objects]
+      operationId: getDesktopWord
+      summary: "The word with which the page calls the commands of the Windows app. Only the person in the session of the local app"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, required: [word], additionalProperties: false, properties: { word: { type: string } } }
+        default: { $ref: "#/components/responses/Problem" }
+
   /review/queue:
     get:
       tags: [review]
@@ -10939,6 +10976,7 @@ components:
         can_write: { type: boolean }
         owner: { type: boolean, description: "the authenticated owner with write access: may withdraw and restore links" }
         local: { type: boolean, description: "the person of the local service (no tokens): a migration may read a folder on this machine by path" }
+        run_port: { type: [integer, "null"], description: "The port at which this service opens a page with scripts (POST /run) for its own interface; null — nowhere: a team server, a shared service" }
         person: { oneOf: [{ $ref: "#/components/schemas/PersonRef" }, { type: "null" }] }
         role: { oneOf: [{ $ref: "#/components/schemas/TeamRole" }, { type: "null" }], description: "Team server: the role of the signed-in member; null elsewhere" }
         "off": { type: array, items: { type: string }, description: "Team server: features the role table refuses this member (access.FEATURES: catalyst, maintenance, drafts, speech, link_review, link_withdraw, split, molecules, kind_override, enrichment, write, upload, review, folders_move, folders_edit, crystals_edit, crystals_move, kinds_edit, bundles_import, migrations, updates, backups, team_admin, team_log, remotes, sync, publish, documents); the interface leaves them out. Empty elsewhere" }

@@ -214,17 +214,28 @@ def open_to_others(state: Path | str) -> str | None:
 
 
 DOOR = "door"
-_DOOR = re.compile(r"[A-Za-z0-9_-]{43}")
+DESKTOP_WORD = "desktop-word"
+_VALUE = re.compile(r"[A-Za-z0-9_-]{43}")
 
 
 def door(state: Path | str) -> str:
     """Значение двери (N5B-ACC-1): файл 0600 в папке ключей, его читает только пользователь системы, чья служба.
     Адреса с секретом ждут его в заголовке X-Amemo-Door: cookie общего компьютера одна его не даёт. Нет — сделать."""
+    return _value(state, DOOR)
+
+
+def desktop_word(state: Path | str) -> str:
+    """Слово, с которым страница зовёт команды приложения для Windows (main.rs, from_page): файл рядом с дверью.
+    Мост приложения виден любой рамке в окне, а слово служба отдаёт только своей странице."""
+    return _value(state, DESKTOP_WORD)
+
+
+def _value(state: Path | str, name: str) -> str:
     where = folder(state)
-    path = where / DOOR
+    path = where / name
     try:
         value = path.read_text("ascii").strip()
-        if _DOOR.fullmatch(value):
+        if _VALUE.fullmatch(value):
             return value
     except (OSError, UnicodeDecodeError):
         pass
@@ -233,7 +244,7 @@ def door(state: Path | str) -> str:
         if os.name == "posix":
             os.chmod(where, 0o700)
         value = secrets.token_urlsafe(32)
-        tmp = where / f".{DOOR}.{secrets.token_hex(6)}.tmp"
+        tmp = where / f".{name}.{secrets.token_hex(6)}.tmp"
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w", encoding="ascii") as f:
             f.write(value + "\n")

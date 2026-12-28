@@ -2,6 +2,7 @@ import { useRouter } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { renderedRange } from "../chat/context";
+import { type RunPlace, runPlaces } from "../text/run";
 import { type TextStyle, textAttributes } from "../text/textStyle";
 import { markedText } from "../versions/changes";
 import { renderMarkdown } from "./markdown";
@@ -10,6 +11,7 @@ import { readingReady } from "./turn";
 import { reachWide } from "./wide";
 
 const Pictures = lazy(() => import("./Pictures").then((m) => ({ default: m.Pictures })));
+const HtmlRun = lazy(() => import("../text/HtmlRun").then((m) => ({ default: m.HtmlRun })));
 
 export type WikiTarget =
   | { to: "/atom/$ref"; params: { ref: string } }
@@ -17,7 +19,8 @@ export type WikiTarget =
   | { to: "/search"; search: { q: string } };
 
 /** Тело записи. Markdown рендерится в очищенный DOM-фрагмент и вставляется через ref; [[ссылки]] ведут роутером.
- * Картинки по адресу рисует только страница записи (pictures), в остальных местах на их месте слова. */
+ * Картинки по адресу рисует только страница записи (pictures), в остальных местах на их месте слова. Страницу со
+ * скриптами открывает она же (pictures.runs), в остальных местах и в сравнении это код. */
 export function Body({
   text,
   textStyle,
@@ -41,6 +44,8 @@ export function Body({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [spots, setSpots] = useState<readonly HTMLElement[]>([]);
+  const [places, setPlaces] = useState<readonly RunPlace[]>([]);
+  const runs = !!pictures?.runs;
   const router = useRouter();
   const { i18n } = useTranslation();
   const targetRef = useRef(target);
@@ -59,9 +64,11 @@ export function Body({
       .then((frag) => {
         if (!live || !ref.current) return;
         const found = frag ? [...frag.querySelectorAll<HTMLElement>(".pic")] : [];
+        const rows = frag && runs && !marks ? runPlaces(frag) : [];
         // Если разметку не удалось загрузить, виден сам текст, как набран.
         ref.current.replaceChildren(frag ?? text);
         setSpots((old) => (found.length || old.length ? found : old));
+        setPlaces((old) => (rows.length || old.length ? rows : old));
         end = reachWide(ref.current);
         readingReady(ref.current);
       });
@@ -69,7 +76,7 @@ export function Body({
       live = false;
       end();
     };
-  }, [text, was, own, router, target, firstLine, i18n.language]);
+  }, [text, was, own, runs, router, target, firstLine, i18n.language]);
 
   useEffect(() => {
     if (!onSelection) return;
@@ -98,6 +105,11 @@ export function Body({
       {pictures && spots.length > 0 && (
         <Suspense fallback={null}>
           <Pictures spots={spots} place={pictures} />
+        </Suspense>
+      )}
+      {places.length > 0 && (
+        <Suspense fallback={null}>
+          <HtmlRun places={places} />
         </Suspense>
       )}
     </div>

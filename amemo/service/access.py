@@ -40,7 +40,7 @@ CATALYST = ("Catalyst is off on a team server: its chat accounts, provider keys,
             "would bill one shared account and keep provider keys on the server (spec decision 3)")
 OWNER = ("an owner-only feature of a personal crystal (splits, groups, kind overrides, enrichment review, link "
          "withdrawal): a team server has no owner, and the role table does not give it to anyone")
-DEVICE = "drafts and dictation belong to the device of a local service, not to a team server"
+DEVICE = "drafts, dictation and pages with scripts belong to the device of a local service, not to a team server"
 RUNS = ("one-run maintenance credentials exist only while maintenance runs, and maintenance is off on a team server "
         "(link review history belongs to Catalyst)")
 LOCAL = ("connecting a team crystal, its exchange and the team section of a connected crystal are done by the "
@@ -336,6 +336,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     # выключено: устройство локальной службы
     ("GET", f"{V}/drafts"): DEV, ("PUT", f"{V}/drafts/{{id}}"): DEV, ("DELETE", f"{V}/drafts/{{id}}"): DEV,
     ("POST", f"{V}/drafts/deliver"): DEV,
+    # страница со скриптами из записи и слово приложения для Windows (http_run): только окно человека своей службы
+    ("POST", f"{V}/run"): DEV, ("GET", "/run/{ticket}"): DEV, ("GET", f"{V}/desktop/word"): DEV,
     ("GET", f"{V}/speech"): DEV, ("PUT", f"{V}/speech"): DEV, ("POST", f"{V}/speech/models"): DEV,
     ("POST", f"{V}/speech/models/check"): DEV, ("POST", f"{V}/speech/models/cancel"): DEV,
     ("POST", f"{V}/speech/models/remove"): DEV, ("POST", f"{V}/speech/transcribe"): DEV,

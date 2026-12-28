@@ -29,6 +29,7 @@
       "!python/amemo_web/dist/assets/markdownRenderer-*.js",
       "!python/amemo_web/dist/assets/markdown-*.js",
       "!python/amemo_web/dist/assets/Pictures-*.js",
+      "!python/amemo_web/dist/assets/HtmlRun-*.js",
       "!python/amemo_web/dist/assets/KindPage-*.js",
       "!python/amemo_web/dist/assets/KindFile-*.js",
       "!python/amemo_web/dist/assets/ImportPage-*.js",
@@ -167,11 +168,12 @@
     "gzip": true
   },
   {
-    "name": "Лениво: текст записи (Markdown, очистка HTML и картинки по адресу — около 2 kB)",
+    "name": "Лениво: текст записи (Markdown, очистка HTML, картинки по адресу — около 2 kB, строка страницы со скриптами — около 1 kB)",
     "path": [
       "python/amemo_web/dist/assets/markdownRenderer-*.js",
       "python/amemo_web/dist/assets/markdown-*.js",
-      "python/amemo_web/dist/assets/Pictures-*.js"
+      "python/amemo_web/dist/assets/Pictures-*.js",
+      "python/amemo_web/dist/assets/HtmlRun-*.js"
     ],
     "limit": "62 kB",
     "gzip": true

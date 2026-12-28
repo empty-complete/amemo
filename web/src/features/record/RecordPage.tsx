@@ -16,6 +16,7 @@ import { useCorePlugin } from "../settings/store";
 import { RecordSyncBanner } from "../team/RecordSync";
 import { usePlaceAbout } from "../team-work/allowed";
 import { answerOf } from "../team-work/answer";
+import { runsHere } from "../text/run";
 import type { Asked } from "../versions/Desk";
 import { Desk, Joining } from "../versions/lazy";
 import { Blanks } from "../write/Blanks";
@@ -338,6 +339,7 @@ function Note({
                   own: true,
                   stored: writing.over && !step ? saved.payload : undefined,
                   pasted: waiting.draft?.pasted,
+                  runs: runsHere(session?.run_port),
                 }
           }
           onSelection={past || step ? undefined : context.onSelection}
