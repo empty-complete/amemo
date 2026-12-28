@@ -21,7 +21,7 @@ from typing import Any
 
 import psycopg
 
-from .. import canon, legacy_entities, merges, records
+from .. import canon, cards, legacy_entities, merges, records
 from ..check import Proposal
 from ..check import level1
 from ..check.report import Report
@@ -207,7 +207,6 @@ def take(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> di
         written = _own_body(dot["payload"], t.own_payload or {}, {} if mine_dot else _cloud_to_own(conn, dot["payload"]))
         if not mine_dot:
             # a cloud card holds no home-only field: the own ones stay (export-lists-0); an own older dot is whole
-            from .. import cards
             written = cards.keep_home(t.own_payload or {}, written)
         issues = template_issues(conn, t.mine, written, t.own_crystal)
         if issues:
@@ -718,9 +717,9 @@ def own(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> dic
                                status=422) from None
         mine = uuid.UUID(done["records"][0]["ref"].split(":", 1)[1])
         if status == "needs_review":
-            # waiting for review means a queue item the person can answer, as the personal copy makes (C8, M18)
+            # waiting for review means a queue item, a quiet one, as the personal copy makes (C8, M18)
             from .. import review
-            review.enqueue(conn, done["records"][0]["ref"], "audit", agent=agent,
+            review.enqueue(conn, done["records"][0]["ref"], "audit", agent=agent, made="own",
                            note=f"An own version of atm:{cloud_id}: the cloud text is {dot['status']}, not verified")
         made = conn.execute("SELECT id, n, changeset_id FROM atom_current WHERE atom_id = %s", (mine,)).fetchone()
         answer_id = None
@@ -775,7 +774,7 @@ def own_far(conn: psycopg.Connection, crystal: uuid.UUID, wire: uuid.UUID, body:
         mine = uuid.UUID(done["records"][0]["ref"].split(":", 1)[1])
         if status == "needs_review":
             from .. import review
-            review.enqueue(conn, done["records"][0]["ref"], "audit", agent=agent,
+            review.enqueue(conn, done["records"][0]["ref"], "audit", agent=agent, made="own",
                            note=f"An own version of atm:{wire} of a crystal in brief: the text there is not verified")
         pair = store.make_pair(conn, mine, crystal, wire, None, "own")
         made = conn.execute("SELECT id FROM atom_current WHERE atom_id = %s", (mine,)).fetchone()
@@ -827,6 +826,8 @@ class Outgoing:
     proven: bool = False
     merged: Any = None                       # merge3(taken, head, mine): what accepting would make of the main text
     head: Any = None                         # the body of the server's head: the newest revision it confirmed
+    text: Any = None                         # mine as the server reads it: a card with the fields it never sends
+    loses: bool = False                      # an older server: accepting would erase those fields there
     objects: list = field(default_factory=list)     # the files the version cites, as the push sends them
     uploads: list = field(default_factory=list)     # (object, n, digest) whose bytes go first
     digest: str = ""
@@ -968,8 +969,15 @@ def _outgoing(conn, ref, crystal, *, settle: bool = False) -> Outgoing:
             out.parent, out.proven, base = server[0], False, server[1]
     elif not out.proven and server is not None:
         out.parent, base = server[0], server[1]
+    # the body of a card leaves without the fields a card never sends: a server with card_home reads them from the
+    # base when the version is accepted (review._whole), so they are no change; an older one would erase them
+    out.text = item["body"]
+    if sync.server_has(conn, cid, "card_home"):
+        out.text = cards.keep_home(base or out.head, out.text)
+    elif remote is not None:
+        out.loses = sync.would_lose(cards.home_gone(sync.home_there(conn, remote, f.cloud.atom), out.text))
     try:
-        out.merged = merge3_.merge3(base, out.head, item["body"])
+        out.merged = merge3_.merge3(base, out.head, out.text)
     except merge3_.MergeError:
         out.merged = None
     if out.blocked is None and out.merged is not None and out.merged.places:
@@ -1019,7 +1027,11 @@ def send_preview(conn: psycopg.Connection, ref, body, *, agent: str, objects=Non
     out = _outgoing(conn, ref, (body or {}).get("crystal"))
     if out.blocked is None:
         try:
-            _server_state(conn, out)
+            state_, _ = _server_state(conn, out)
+            if out.loses and "card_home" in (state_.get("features") or []):
+                out = _outgoing(conn, ref, (body or {}).get("crystal"))      # updated since the last exchange
+            elif out.loses:
+                out.blocked = "old_server"
         except VersionError as e:
             out.blocked = {"needs_connection": "offline", "old_server": "old_server",
                            "reader_cannot_send": "reader"}.get(e.code)
@@ -1029,7 +1041,7 @@ def send_preview(conn: psycopg.Connection, ref, body, *, agent: str, objects=Non
     only = conn.execute("SELECT count(*) FROM atom_revision WHERE atom_id = %s AND id <> %s",
                         (out.t.mine, out.t.own_head)).fetchone()[0]
     head = out.head
-    result = out.merged.body if out.merged is not None else item["body"]
+    result = out.merged.body if out.merged is not None else out.text
     # a document without its tick stays here (read-7 files-lists-4): «Files that leave» names only the ones that go
     kept = {v["digest"] for o in out.objects or [] for v in o["versions"] if v.get("stored") is False}
     going = [f for f in item["files"] if not (f.get("digests") and set(f["digests"]) <= kept)]
@@ -1085,6 +1097,8 @@ def send(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> di
                            status=409, reason="personal_file")
     _check_head(out.t, head)
     state_, transport = _server_state(conn, out)
+    if out.loses and "card_home" not in (state_.get("features") or []):
+        raise VersionError(str(sync.card_home_old()), code="card_home_old", status=409)
     from ..sync_ids import Ids
     remote, f = out.remote, out.facts
     ids = Ids(conn, remote.id, remote.crystal)
@@ -1598,6 +1612,8 @@ def _cards(conn, crystal: uuid.UUID, action: str, *, agent: str, objects=None) -
         if e.state == "offline":
             raise VersionError("sending needs a connection: nothing is queued", code="needs_connection",
                                status=409) from None
+        if e.code == "card_home_old":
+            raise VersionError(str(e), code="card_home_old", status=409) from None
         raise VersionError(str(e), code="send_refused", status=409, reason=e.code) from None
     return {"action": action, "state": "done", "done": out["accepted"], "skipped": out["rejected"],
             "total": out["sent"], "changeset_id": None, "pairing": None}

@@ -1,5 +1,7 @@
 import { MARK_SAMPLES } from "../text/markSamples";
 import { renderMarkdown } from "./markdown";
+import { addressWords, pictureAddresses } from "./markdownRenderer";
+import SAMPLES from "./pictureSamples.json";
 
 const page = async (src: string, resolve?: (to: string) => string, breaks?: boolean) => {
   const host = document.createElement("div");
@@ -134,6 +136,25 @@ test("картинка по адресу — слова, никто не спр�
     { src: "https://example.org/a.png", words: "Вид 0" },
     { src: "obj:0193", words: "Вид 1" },
   ]);
+});
+
+// the same samples are read by tests/test_pictures.py: the page and the service call a picture by one address
+test.each(SAMPLES)("адреса картинок текста — те, что на странице: $text", async ({ text, urls }) => {
+  const spots = (await page(text)).querySelectorAll<HTMLElement>(".pic");
+  expect([...spots].map((x) => x.dataset.src)).toEqual(urls);
+  expect(pictureAddresses(text)).toEqual(urls);
+});
+
+test("адрес картинки для глаз: буквы — буквами, остальное как есть, похожее имя сайта выдаёт себя", () => {
+  const shown = {
+    "https://example.org/%D0%BF%D0%BB%D0%B0%D0%BD.png?q=%D1%8F%20%2F%26": "example.org/план.png?q=я%20%2F%26",
+    "https://xn--e1afmkfd.xn--p1ai/a.png": "пример.рф/a.png",
+    "https://xn--pple-43d.com/a.png": "xn--pple-43d.com/a.png",
+    // an invisible sign, an empty letter, a broken code
+    "https://example.org/a%E2%80%8B%E3%85%A4%FF.png": "example.org/a%E2%80%8B%E3%85%A4%FF.png",
+    "http://example.org/a.png": "http://example.org/a.png",
+  };
+  expect(Object.keys(shown).map(addressWords)).toEqual(Object.values(shown));
 });
 
 test("[слова][1] ведёт по адресу внизу, а сам адрес остаётся на странице", async () => {

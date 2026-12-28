@@ -21,6 +21,29 @@ test("a closed tip stays while it fades out and takes no room after that", async
   expect(bubble).not.toHaveAttribute("data-exiting");
 });
 
+test("a mark inside of a row opens its words and not the row", async () => {
+  const user = userEvent.setup();
+  const row = vi.fn();
+  render(
+    <button type="button" onClick={row}>
+      Обогрев
+      <InfoTip inside tone="warning">
+        Служба не ответила
+      </InfoTip>
+    </button>,
+  );
+  // no button of its own, and nothing of it in the name of the row
+  expect(screen.getByRole("button")).toHaveAccessibleName("Обогрев");
+  const tip = screen.getByText("Служба не ответила").parentElement as HTMLElement;
+  const mark = tip.querySelector(".infotip__btn") as HTMLElement;
+  await user.click(mark);
+  await user.unhover(mark);
+  expect(tip).toHaveAttribute("data-open");
+  expect(row).not.toHaveBeenCalled();
+  await user.keyboard("{Escape}");
+  expect(tip).not.toHaveAttribute("data-open");
+});
+
 test("a tip that would lie on the buttons of its window opens above", async () => {
   const user = userEvent.setup();
   render(

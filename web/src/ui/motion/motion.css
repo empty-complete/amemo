@@ -79,32 +79,32 @@
 }
 
 /* The dictation scene: over the capture card, which keeps its size; its content fades, the microphone stays */
-.thought-composer {
-  position: relative;
-}
-.thought-composer > * {
+.field-card > * {
   transition: opacity 0.28s ease;
 }
-.thought-composer[data-scene] > :not(.fx-scene, .quick__foot),
-.thought-composer[data-scene] .quick__foot > :not(.capture-tools),
-.thought-composer[data-scene] .capture-tools > :not(.dictation),
-.thought-composer[data-scene] .dictation > :not(.dictation__micwrap) {
+.field-card[data-scene] > :not(.fx-scene, .field-row),
+.field-card[data-scene] .field-row > :not(.dictation, .field-row__send),
+.field-card[data-scene] .dictation__status {
   opacity: 0;
   pointer-events: none;
 }
-.thought-composer[data-scene] .dictation__cancel {
+.field-card[data-scene] .dictation__cancel {
   visibility: hidden;
 }
-/* the faded status and cancel leave the flow, so they never wrap the row and push the microphone */
-.thought-composer[data-scene] .dictation {
-  position: relative;
-  flex-wrap: nowrap;
-}
-.thought-composer[data-scene] .dictation > :not(.dictation__micwrap) {
+/* The faded controls take no space. The arrow remains available across from the microphone. */
+.field-card[data-scene] .dictation__status {
   position: absolute;
   inset-inline-start: 0;
   top: 0;
-  white-space: nowrap;
+}
+.field-card[data-scene] .field-row__send {
+  position: relative;
+  z-index: 2;
+  transform: translateY(var(--scene-shift, 0));
+}
+.chat-compose .fx-scene {
+  top: auto;
+  bottom: -1px;
 }
 /* what is below the card (receipt, recent records) fades while the scene lies over it */
 .thought-composer ~ * {
@@ -115,27 +115,21 @@
   pointer-events: none;
 }
 /* the scene grows over what is below the card: the card is lifted above it, its own size does not change */
-.thought-composer[data-scene] {
+.field-card[data-scene] {
   z-index: 6;
 }
 /* the microphone moves into the scene's bottom corner (DictationSceneLive sets the shift) and back */
-.thought-composer[data-scene] .dictation__micwrap {
+.field-card[data-scene] .dictation__micwrap {
   z-index: 2;
   transition: transform var(--am-dur-shape, 500ms) var(--am-ease-shape, cubic-bezier(0.38, 1.21, 0.22, 1));
 }
 /* on its own solid backing, so no bar ever touches it; live: pressing it stops dictation */
-.thought-composer[data-scene] .dictation__mic {
+.field-card[data-scene] .dictation__mic {
   background: var(--surface);
 }
-.thought-composer[data-scene] .dictation__mic[aria-pressed="true"] {
+.field-card[data-scene] .dictation__mic[aria-pressed="true"] {
   color: var(--accent);
   box-shadow: inset 0 0 0 1.5px currentColor;
-}
-.thought-composer[data-scene] .dictation__stop {
-  display: none;
-}
-.thought-composer[data-scene] .dictation__live {
-  display: inline-grid;
 }
 /* an overlay anchored to the card's top: the card's surface and border, a soft shadow over what is below */
 .fx-scene {
@@ -171,7 +165,7 @@
 @media (prefers-reduced-motion: reduce) {
   .fx-scene,
   .fx-scene[data-closing],
-  .thought-composer[data-scene] .dictation__micwrap {
+  .field-card[data-scene] .dictation__micwrap {
     animation: none;
     transition: none;
   }

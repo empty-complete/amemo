@@ -564,7 +564,9 @@ def delete_my_template(request: Request) -> Response:
 
 def get_base(request: Request) -> JSONResponse:
     with connection(request) as conn:
-        return JSONResponse(api.base(conn, crystal=_q(request, "crystal")))
+        # Catalyst works for the person of an own amemo; on a team server nobody's choice narrows the number
+        owner = None if getattr(request.state, "team", None) is not None else request.app.state.settings.agent
+        return JSONResponse(api.base(conn, crystal=_q(request, "crystal"), owner=owner))
 
 
 def get_backups(request: Request) -> JSONResponse:
@@ -1053,6 +1055,7 @@ async def _write(request: Request, body: dict, room, shared: bool) -> dict:
         room_base=shared, client_key=body.get("client_key"), inferred_destination=body.get("crystal") is None,
         typed=_typed(request, body.get("proposals")), signer=getattr(team, "person", None),
         outside=fresh, tidy=fresh and room is None,                    # a shared text keeps the letters of its room
+        from_copy=session.from_copy(request),
         crystal=destinations.for_submit(
             conn, body.get("proposals"), body.get("crystal"), owner=state.settings.agent,
             external=not request.state.cookie_person or request.state.agent != state.settings.agent)))
@@ -1318,7 +1321,7 @@ async def bring_records_back(request: Request) -> JSONResponse:
     session.person_only(request, "bringing records back")
     body = await _body(request)
     return JSONResponse(await _call(request, lambda conn: api.records_back(
-        conn, body.get("refs"), agent=request.state.agent)))
+        conn, body.get("refs"), agent=request.state.agent, store=request.app.state.store)))
 
 
 # --- подборки ---

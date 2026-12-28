@@ -12,8 +12,8 @@ loaded with other content — raise the version`. For a user that means the upda
 
 - Changed `pack.yaml`, a vocabulary or a template, even a comment: raise `version` in `pack.yaml`
   (patch for fixes and wording, minor for new codes, major when codes go away or change meaning).
-- A new wording of the core (patch) also goes into `packs.SAME_CODES`: the released version whose codes it repeats,
-  with its digest. Bundles and crystal schemas then name that release, and an older amemo takes them.
+- A core with other words or template rules and the same codes (patch) also goes into `packs.SAME_CODES`: the
+  released version whose codes it repeats, with its digest. Bundles and crystal schemas then name that release, and an older amemo takes them.
 - Changed only skill texts (`skills/`) or other files: no new version is needed; they are not in the digest.
 
 CI checks this: `python tools/check_pack_versions.py` compares the packs, and the release that `SAME_CODES` names,
@@ -48,6 +48,8 @@ ui:
   `qualifiers[property=X]`. A path may appear once.
 - `required` in `ui.fields` is allowed only for a property. Properties from `ui.fields` replace the general
   `content.values` field of the form.
-- When several templates apply to a kind, a field is taken by its path and `body` and `widgets` from the last
-  template that sets them (`amemo/forms.py`).
+- `ui.style` sets how the text looks while reading and editing. It accepts only `font` (`text` or `mono`),
+  `size` (`text` or `small`) and `width` (`text` or `wide`). Each defaults to `text`.
+- When several templates apply to a kind, a field is taken by its path. For `body`, `widgets` and each key of
+  `style`, the last template that sets it wins (`amemo/forms.py`).
 - Only atom templates may have a `ui` block; the pack loader refuses anything else (`amemo/packs.py`, `_check_ui`).

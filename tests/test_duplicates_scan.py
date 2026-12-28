@@ -19,7 +19,9 @@ def put(kb, body, agent="model:cowork", crystal=None, status="auto_verified"):
 
 @pytest.fixture
 def kb(pg):
+    """Объединять сам Каталист начинает только там, где тест это включил."""
     db.prepare(pg)
+    runs.set_flags(pg, auto_merge=False)
     return pg
 
 
@@ -44,11 +46,15 @@ def clear_pair(kb):
     return a, b
 
 
-def test_the_pass_proposes_before_the_agents_and_merges_nothing_by_default(kb):
+@pytest.mark.parametrize("merges, seen", [
+    (True, {"pairs": 2, "merged": 1, "queued": 1, "clear": 0}),
+    (False, {"pairs": 2, "merged": 0, "queued": 2, "clear": 1})])
+def test_the_pass_merges_the_clear_pair_before_the_agents_and_only_proposes_the_other(kb, merges, seen):
+    runs.set_flags(kb, auto_merge=merges)
     clear_pair(kb)
     put(kb, {"kind": "organization", "label": {"ru": "ООО Ромашка"}})
     put(kb, {"kind": "organization", "label": {"ru": "Ромашка"}, "aliases": ["ООО «Ромашка»"]})
-    assert runner._duplicates(kb) == {"pairs": 2, "merged": 0, "queued": 2, "clear": 1}
+    assert runner._duplicates(kb) == seen
 
 
 def test_owner_command_scans_and_merges_the_clear_group(kb, run):

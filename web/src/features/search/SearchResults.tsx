@@ -7,15 +7,13 @@ import { type MouseEvent, useEffect, useLayoutEffect, useMemo, useRef, useState 
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
-import { recordMark, usePageName } from "../../app/tabs/names";
+import { usePageName } from "../../app/tabs/names";
 import { tabs } from "../../app/tabs/store";
 import { FilterChip } from "../../ui/FilterPill";
-import { dayText, formatValue, plainPreview } from "../../ui/format";
-import { Icon } from "../../ui/icons";
+import { formatValue, plainPreview } from "../../ui/format";
 import { langOf } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
-import { StatusText } from "../../ui/StatusText";
-import { useFamily } from "../../ui/useFamily";
+import { RowGrid } from "../../ui/RowGrid";
 import { FarSearch } from "../crystals/far/FarSearch";
 import { useAuthors } from "../find/authors";
 import {
@@ -49,7 +47,6 @@ const STEP = 20;
 const MOST = 100;
 /** Each way of searching stops at so many: only a smaller number is the number of all. */
 const COUNTED = 50;
-const AWAY: readonly string[] = ["deprecated", "superseded", "rejected"];
 
 type SearchVisit = { ref: string; top: number };
 // By the key of the history entry: indexes are reused by a push after Back and shared by the tabs.
@@ -98,7 +95,6 @@ function Results({ params }: { params: SearchParams }) {
   // the question does not wait for the names of the kinds: with them only the chips change
   const plain = useMemo(() => withAuthors(fromSearch(params, []), authors), [params, authors]);
   const { options, nameOf, groups } = useOptions(filtering, plain);
-  const familyOf = useFamily();
   const chips = useMemo(() => withAuthors(fromSearch(params, groups), authors), [params, groups, authors]);
   const res = useQuery({
     ...results({ q, limit, status, by: narrow(plain) }),
@@ -139,7 +135,7 @@ function Results({ params }: { params: SearchParams }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const question = JSON.stringify({ ...params, limit: 0, author: undefined });
 
-  function remember(e: MouseEvent<HTMLAnchorElement>, ref: string) {
+  function remember(e: MouseEvent<HTMLElement>, ref: string) {
     if (!key || e.defaultPrevented || e.button !== 0 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey)
       return;
     visits.set(key, { ref, top: e.currentTarget.getBoundingClientRect().top });
@@ -178,44 +174,23 @@ function Results({ params }: { params: SearchParams }) {
   }, [key, visit, res.isFetching, question]);
 
   const row = (hit: Hit) => {
-    const { kind = "" } = hit;
+    const kind = hit.kind ?? hit.entity_class;
     const title = hit.label ?? t("thoughtSuggestions.untitled");
     const letters = marksOf(title, q);
     const rest = letters.length ? "" : excerpt(hit.label, hit.snippet);
     const line = hit.place ?? (rest ? { text: rest, marks: marksOf(rest, q) } : null);
-    const value = formatValue(hit.value, lang);
-    return (
-      <li key={hit.ref}>
-        <Link
-          className="sres__row"
-          {...recordPath(hit.ref)}
-          ref={visit?.ref === hit.ref ? source : undefined}
-          onClick={(e) => remember(e, hit.ref)}
-        >
-          <Icon name={recordMark(kind, familyOf(kind))} />
-          <span className="sres__name">
-            <span>
-              <Lit text={title} marks={letters} />
-            </span>
-            {line && (
-              <span>
-                <Lit text={line.text} marks={line.marks} />
-              </span>
-            )}
-          </span>
-          {/* what is put away comes only by an older address: its state is said first */}
-          {AWAY.includes(hit.status) ? (
-            <StatusText status={hit.status} />
-          ) : (
-            value && <small className="sres__value">{value}</small>
-          )}
-          <small className="sres__kind">{kindGroupOf(groups, kind)?.label}</small>
-          {hit.recorded_at && (
-            <time dateTime={hit.recorded_at}>{dayText(hit.recorded_at, lang, { month: "short" })}</time>
-          )}
-        </Link>
-      </li>
-    );
+    return {
+      id: hit.ref,
+      title,
+      heading: <Lit text={title} marks={letters} />,
+      snippet: line && <Lit text={line.text} marks={line.marks} />,
+      state: hit.status,
+      merged: "merged" in hit && hit.merged === true,
+      about: hit.about?.[0]?.label ?? undefined,
+      kind: kind ? { code: kind, word: kindGroupOf(groups, kind)?.label ?? kind } : undefined,
+      value: formatValue(hit.value, lang),
+      at: hit.recorded_at,
+    };
   };
 
   const count = res.data?.candidate_count ?? 0;
@@ -260,7 +235,21 @@ function Results({ params }: { params: SearchParams }) {
         />
       ) : shown.length ? (
         <>
-          <ul className="sres__rows">{shown.map(row)}</ul>
+          <RowGrid
+            aria-labelledby="search-title"
+            rows={shown.map(row)}
+            open={(r, props) => (
+              <Link
+                {...recordPath(r.id)}
+                {...props}
+                ref={visit?.ref === r.id ? source : undefined}
+                onClick={(e) => {
+                  props.onClick(e);
+                  remember(e, r.id);
+                }}
+              />
+            )}
+          />
           {count > shown.length && limit < MOST && (
             <Button
               className="sres__more"

@@ -9,9 +9,12 @@ import pytest
 from psycopg.types.json import Jsonb
 
 import contract
-from amemo import about, asks, authorship, bundle, db, identity, merges, needs, records, review, sync
+from amemo import about, api, asks, authorship, away, bundle, db, identity, merges, needs, records, review, sync
+from amemo.agents import seen
 from amemo.catalyst import done
 from amemo.ids import uuid7
+from amemo.maintenance import runs
+from amemo.versions import actions
 from catalyst_support import distinct
 from check_support import CHECK_PACK, value
 from merge_support import OWNER, checked_pair, put
@@ -19,7 +22,7 @@ from test_enrichment import accept, linker, reviewer, seal
 from test_recipes_graph_roles import published
 from test_service_write import BOT, PERSON, V1, batch, fact, queued, written
 from test_team_kinds import deviation
-from test_team_service import auth
+from test_team_service import at_server, auth
 from test_versions_review_259_server import edit
 from versions_support import cloud_crystal, head, my_edit, write
 
@@ -69,6 +72,8 @@ def test_four_of_a_group_are_one_row_and_the_rest_of_many_waits():
     [whole] = needs._grouped(rows("edit", 4, group="bot"))
     assert (whole.n, len(whole.items)) == (4, 4) and whole.key != whole.mark
     assert len(needs._grouped(rows("edit", 3, group="bot") + rows("edit", 1, group="other"))) == 4
+    assert [r.n for r in needs._grouped(rows("edit", 2, group="tidied", least=2) + rows("edit", 2, group="bot"))] == [
+        2, 1, 1]
     # contradictions, own and cloud ones together, and the questions about records of one cloud crystal
     assert needs._late(own, rows("refuted", 2) + rows("two_values", 2)) == [False] * 3 + [True]
     cloud = {"remote": uuid7(), "crystal": {"id": "one", "name": None}}
@@ -87,6 +92,20 @@ def test_the_key_is_asked_about_from_the_second_day(key, asked):
     assert bool(needs._key(call)) is asked
     call.memo["connected"] = []                              # without a cloud crystal nothing rests on it
     assert needs._key(call) == []
+
+
+def test_a_row_of_a_server_names_the_site_that_made_the_change(monkeypatch, tmp_path):
+    """Two accesses of one address stay apart, and each is found in the log of the programs."""
+    crystal = uuid7()
+    monkeypatch.setattr(sync, "known_member", lambda _conn, asked: {crystal: "person:anna"}.get(asked))
+    call = needs.Call(None, uuid7(), PERSON, state=tmp_path)
+    server = needs.Connected(uuid7(), "team", crystal, "Команда", True, None, {}, {})
+    for site, client, name in (("model:cloud-claude.ai-00dd", "claude-ai", "Claude"),
+                               ("model:cloud-claude.ai-11ee", "Claude Web", "Claude Web")):
+        assert seen.record(tmp_path, site, client=client)
+        sent = {"uid": None, "name": None, "agent": identity.on_server(site, "person:anna"), "client": None}
+        row = needs._from_server(call, server, {"key": f"edit:{uuid7()}", "kind": "edit", "who": sent})
+        assert row.who == {"uid": None, "name": None, "agent": site, "client": name}
 
 
 # --- the own amemo ---
@@ -187,11 +206,11 @@ def login(kb, *_):
                "(%s, 'linker', 'claude-code', 'failed', 'auth_required', now())", (uuid7(),))
 
 
-def paid(kb, *_):
-    kb.execute("INSERT INTO catalyst_settings (owner) VALUES ('ann') ON CONFLICT DO NOTHING")
+def paid(kb, *_, owner="ann"):
+    kb.execute("INSERT INTO catalyst_settings (owner) VALUES (%s) ON CONFLICT DO NOTHING", (owner,))
     kb.execute("INSERT INTO catalyst_job (id, owner, thread, intent, context, snapshot, limits, plan, work_key, state, "
-               "proposal) VALUES (%s, 'ann', 't', 'ask', %s, '{}', '{}', '{}', 'w', 'waiting_user', %s)",
-               (uuid7(), Jsonb({"message": "Сравни опоры"}),
+               "proposal) VALUES (%s, %s, 't', 'ask', %s, '{}', '{}', '{}', 'w', 'waiting_user', %s)",
+               (uuid7(), owner, Jsonb({"message": "Сравни опоры"}),
                 Jsonb({"id": str(uuid7()), "switch": "usage_limit", "clients": ["anthropic"], "cost": 0.4})))
 
 
@@ -283,6 +302,54 @@ def test_an_answer_does_what_it_says_and_comes_back_whole(own, store, docs, kind
     assert twice.value.code == "already_undone"
     assert needs.answer(own(), again["key"], choice)["undo"]                  # and it can be answered anew
     assert [s for s, _ in standing(kb, ids)] == statuses
+
+
+def test_a_record_put_into_the_queue_by_hand_is_a_question_and_a_sample_is_not(own):
+    kb = own().conn
+    record, sampled = (write(kb, body(t), agent=BOT, status="auto_verified") for t in ("Высота опоры", "Шаг опор"))
+    review.enqueue(kb, f"atm:{record}", "audit", agent=PERSON)
+    question(kb, sampled, "audit")                           # of the check, for nobody
+    for _ in range(2):                                       # and it comes back the same
+        [row] = page(own())["items"]
+        assert (row["kind"], row["who"], row["values"]) == ("rule", None, {"kind": None})
+        assert [r["ref"] for r in row["refs"]] == [f"atm:{record}"] and api.base(kb)["review_open"] == 1
+        undo = uuid.UUID(needs.answer(own(), row["key"], "right")["undo"])
+        assert page(own())["items"] == [] and head(kb, record)[3] == "verified"
+        assert needs.undo(own(), undo) == {"undone": 1, "skipped": []} and head(kb, record)[3] == "auto_verified"
+
+
+def test_what_the_program_puts_into_the_queue_for_the_person_asks_nothing(own, store, docs):
+    """An own version and a personal copy of a cloud record nobody checked, and a record brought back whose status
+    the log does not know: the person pressed another thing and asked nothing."""
+    kb = own().conn
+    lab = cloud_crystal(kb)
+    one, two = (f"atm:{write(kb, body(t), crystal=lab, agent=BOT, status='auto_verified')}"
+                for t in ("Высота опоры", "Шаг опор"))
+    made = [actions.own(kb, one, {}, agent=PERSON)["ref"]]
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal, role, sync, sync_state, synced_at) VALUES "
+               "(%s, 'lab', 'https://team.example', 't', %s, 'member', true, 'in_sync', now())", (uuid7(), lab))
+    made += [api.personal_copy(kb, store, docs, two, agent=PERSON)["ref"],
+             f"atm:{write(kb, body('Старая запись'), status='deprecated')}"]
+    assert away.bring_back(kb, made[2:], agent=PERSON)["done"] == made[2:]
+    waits = dict(kb.execute("SELECT 'atm:' || record_id, id FROM review_item WHERE reason = 'audit' "
+                            "AND state = 'queued'").fetchall())
+    assert set(waits) == set(made) and {head(kb, r[4:])[3] for r in made} == {"needs_review"}
+    assert page(own())["items"] == [] and api.base(kb)["review_open"] == 0
+    # now the person asks about each of them, and that is a question
+    asked = [review.enqueue(kb, r, "audit", agent=PERSON) for r in made]
+    assert not {*asked} & {*waits.values()}
+    assert [review.enqueue(kb, r, "audit", agent=PERSON) for r in made] == asked
+    seen = page(own())["items"]
+    assert {(row["kind"], row["refs"][0]["ref"]) for row in seen} == {("rule", r) for r in made}
+    assert len(seen) == api.base(kb)["review_open"] == 3
+
+
+def test_a_departure_from_a_decision_out_of_use_asks_nothing(own):
+    kb = own().conn
+    decision, _ = departure(kb)
+    assert page(own())["count"] == api.base(kb)["review_open"] == 1
+    records.set_status(kb, "atom", decision, "deprecated", agent=PERSON)
+    assert page(own())["count"] == api.base(kb)["review_open"] == 0
 
 
 def test_a_question_that_is_another_one_by_now_is_not_answered(own):
@@ -495,7 +562,7 @@ def test_a_member_sees_only_what_is_addressed_to_them(server_, world, kb):
     client.post(f"{V1}/submit", json=correction(record, body("Высота мачты", basis="assumed")),
                 headers=auth(world, "member", **{"X-Amemo-Agent": "model:helper"})).raise_for_status()
     [row] = there(client, world, "member")                   # a program of the member changes the text of the member
-    assert (row["kind"], row["who"]["agent"]) == ("edit", "model:helper")
+    assert (row["kind"], row["who"]["agent"]) == ("edit", at_server("model:helper", world, "member"))
     assert there(client, world, "admin") == there(client, world, "reader") == []
     press(client, world, "admin", row["key"], {"answer": "right"}, 409)
     kb.execute("UPDATE member SET removed_at = now() WHERE person = %s", (world["member"]["uid"],))
@@ -591,6 +658,7 @@ def test_the_question_of_a_server_is_answered_from_the_own_amemo(two, tmp_path):
     a.exchange(), b.exchange()
     [row] = page(of(a))["items"]
     assert row["key"].startswith("cloud.") and (row["kind"], row["crystal"]["id"]) == ("edit", str(a.crystal))
+    assert row["who"]["agent"] == "model:helper"             # at home the program has its own name again
     assert page(of(b))["items"] == []                        # it is addressed to a
     a.transport.rewrite = older                              # a failure keeps what the last exchange brought
     assert sync.refresh_needs(a.conn, sync.get(a.conn, "team")) is False and page(of(a))["items"] == [row]
@@ -649,7 +717,8 @@ def test_what_catalyst_did_is_told_and_each_thing_is_taken_back(own, store, docs
     contract.component("CatalystDone", out)
     [today] = out["days"]
     rows = {g["group"]: g["rows"][0] for g in today["groups"]}
-    assert list(rows) == list(done.GROUPS) and all(g["n"] == 1 for g in today["groups"])
+    # a text laid out in parts, the sixth group, has its own tests: tests/test_maintenance_tidy.py
+    assert (*rows, "tidied") == done.GROUPS and all(g["n"] == 1 for g in today["groups"])
     assert rows["compared"]["quote"] == "w0 = 0,30 кПа" and rows["no_proof"]["quote"] is None
     assert [r["ref"] for r in rows["linked"]["refs"]] == [f"atm:{src}", f"atm:{dst}"]
     assert rows["linked"]["rel"]["code"] == "refines" and rows["merged"]["refs"][1]["ref"] == f"atm:{gone}"
@@ -699,9 +768,23 @@ def needs_clarify(kb, run, record) -> dict:
         "reason": "Remove a repeated word."})
 
 
-def test_a_verdict_that_proved_nothing_closes_its_doubt_when_it_is_taken_back(own, store, docs):
+def test_a_verdict_that_proved_nothing_asks_nobody_and_can_be_taken_back(own, store, docs):
     kb = own().conn
     record = compared(kb, store, docs, 3, "uncertain", 0.3)
-    assert (head(kb, record)[3], open_reasons(kb, record)) == ("needs_review", ["semantic_doubt"])
+    assert (head(kb, record)[3], open_reasons(kb, record), page(own())["items"]) == ("draft", [], [])
     assert done.undo(kb, agent=PERSON, day=date.today().isoformat(), group="no_proof")["undone"] == 1
     assert (head(kb, record)[3], open_reasons(kb, record)) == ("draft", ["semantic"])
+
+
+def test_a_question_other_than_the_meaning_comes_back_as_itself(own, store, docs):
+    """Catalyst compares warnings, imports and the like too (review.KEEPER_REASONS)."""
+    kb = own().conn
+    made = written(kb, store, docs, distinct(4))
+    record = made.records[0]["record_id"]
+    kb.execute("UPDATE review_item SET state = 'obsolete', closed_at = now() WHERE record_id = %s", (record,))
+    item = question(kb, record, "warning", details={"codes": ["unit"]})
+    run = runs.start(kb, role="verifier", client="claude-code", requested="claude-opus-5-5", interval_end=None)
+    review.resolve(kb, item, "confirmed", agent=KEEPER, confidence=0.95, run_id=run,
+                   place={"source": 0, "quote": "w0 = 0,30 кПа"})
+    assert done.undo(kb, agent=PERSON, day=date.today().isoformat(), group="compared")["undone"] == 1
+    assert (head(kb, record)[3], open_reasons(kb, record)) == ("draft", ["warning"])

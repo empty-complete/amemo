@@ -1,5 +1,6 @@
 // «Кристаллы» of one agent: a right for all own crystals, one for all cloud ones, and below only the crystals that
-// differ. The same control for Catalyst and for every program; saved at once.
+// differ. The same control for Catalyst, a program, a site and a key: saved at once. In the window where a site or a
+// new key is about to be let in nothing is saved: the choices go to the caller, and the list shows them.
 import { Button } from "@heroui/react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -7,17 +8,18 @@ import { errorText } from "../../api/errors";
 import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
 import { Group, Row } from "../settings/Row";
+import { rightOptions } from "./options";
 import {
   apart,
   CATALYST,
+  type Choice,
   chosen,
-  MODES,
+  isProgram,
   type Mode,
   type Rights,
   type RightsCrystal,
   SORTS,
   useRights,
-  wider,
 } from "./rights";
 import "./i18n/load";
 
@@ -26,31 +28,51 @@ const NAMES = 3;
 /** So many separate rows need no search. */
 const ROWS = 8;
 
-export function RightsList({ who }: { who: string }) {
+type Save = (choice: Choice, done?: { onSuccess?: (now: Rights) => void; onError?: () => void }) => void;
+
+/** who — an agent with rights of its own. draft — rights that are not given yet, with the choices made so far. */
+export function RightsList(props: { who: string } | { draft: Rights; onChoose: (choice: Choice) => void }) {
+  if ("who" in props) return <Saved who={props.who} />;
+  const { draft, onChoose } = props;
+  return (
+    <Lists
+      rights={draft}
+      failure={null}
+      save={(choice, done) => {
+        onChoose(choice);
+        done?.onSuccess?.(chosen(draft, choice));
+      }}
+    />
+  );
+}
+
+function Saved({ who }: { who: string }) {
   const { t } = useTranslation();
-  const state = useRights(who);
-  if (state.rights) return <Lists who={who} rights={state.rights} state={state} />;
-  if (state.query.error)
+  const { query, rights, save, failure } = useRights(who);
+  if (rights)
+    return <Lists rights={rights} failure={failure} save={(choice, done) => save.mutate(choice, done)} />;
+  if (query.error)
     return (
       <RegionState
         state="error"
-        message={errorText(state.query.error, t("region.offline"))}
-        retry={() => void state.query.refetch()}
+        message={errorText(query.error, t("region.offline"))}
+        retry={() => void query.refetch()}
       />
     );
   return <RegionState state="loading" />;
 }
 
 function Lists({
-  who,
   rights,
-  state: { save, failure },
+  save,
+  failure,
 }: {
-  who: string;
   rights: Rights;
-  state: ReturnType<typeof useRights>;
+  save: Save;
+  failure: ReturnType<typeof useRights>["failure"];
 }) {
   const { t } = useTranslation();
+  const { who } = rights;
   const root = useRef<HTMLDivElement>(null);
   const said = useId();
   const [find, setFind] = useState("");
@@ -92,7 +114,7 @@ function Lists({
     const next = chosen(rights, { crystal: c.id, mode });
     const follows = next.crystals.some((x) => x.id === c.id && !apart(next, x));
     setLeft(follows && mode !== c.mode ? { crystal: c.id, mode: c.mode } : null);
-    save.mutate(
+    save(
       { crystal: c.id, mode },
       {
         onSuccess: (now) => {
@@ -116,18 +138,7 @@ function Lists({
     if (c.memory && who === CATALYST) return t("rights.memory");
     return c.folder ? t("rights.folder", { name: c.folder }) : t(`rights.one_${c.sort}`);
   };
-  // Catalyst only reads cloud crystals as yet: the service refuses more (amemo/rights.py, choose)
-  const options = (cloud: boolean, server: Mode) =>
-    MODES.map((mode) => (
-      <option
-        key={mode}
-        value={mode}
-        disabled={wider(mode, server) || (mode === "service" && cloud && who === CATALYST)}
-      >
-        {t(`rights.${mode}`)}
-      </option>
-    ));
-
+  const own = isProgram(who) ? "rights.program_info" : "rights.own_info";
   return (
     <div ref={root}>
       <Group>
@@ -140,7 +151,7 @@ function Lists({
             <Row
               key={sort}
               label={label}
-              info={sort === "own" ? t("rights.own_info") : shared ? t("rights.cloud_info") : undefined}
+              info={sort === "own" ? t(own) : shared ? t("rights.cloud_info") : undefined}
               tone={shared ? "warning" : undefined}
               hint={refused(sort) || names(all.filter((c) => !alone.has(c.id)))}
             >
@@ -149,10 +160,10 @@ function Lists({
                 value={rights[sort].mode}
                 onChange={(mode) => {
                   setLeft(null);
-                  save.mutate({ sort, mode: mode as Mode });
+                  save({ sort, mode: mode as Mode });
                 }}
               >
-                {options(sort === "cloud", "service")}
+                {rightOptions(t, "service")}
               </Select>
             </Row>
           );
@@ -194,7 +205,7 @@ function Lists({
                     size="sm"
                     aria-label={`${t("rights.undo")}: ${c.name}`}
                     aria-describedby={said}
-                    onPress={() => save.mutate(gone, { onSuccess: () => setLeft(null) })}
+                    onPress={() => save(gone, { onSuccess: () => setLeft(null) })}
                   >
                     {t("rights.undo")}
                   </Button>
@@ -216,7 +227,7 @@ function Lists({
                     }}
                     onChange={(mode) => choose(c, mode as Mode)}
                   >
-                    {options(c.sort === "cloud", c.server)}
+                    {rightOptions(t, c.server)}
                   </Select>
                 </Row>
               ),

@@ -6,6 +6,7 @@ import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../../api/client";
 import { errorText } from "../../../api/errors";
+import { RowGrid } from "../../../ui/RowGrid";
 import { recordPath } from "../../record/ref";
 import "../i18n/load";
 
@@ -29,13 +30,12 @@ export function Records({ card, object, count }: { card: string; object: string 
     <section className="widget card-records" aria-labelledby="card-records-title">
       <h2 id="card-records-title">{t("docs.records", { count })}</h2>
       {rows.length > 0 && (
-        <ul className="card-records__list">
-          {rows.map((r) => (
-            <li key={r.id}>
-              <Link {...recordPath(`atm:${r.id}`)}>{r.label}</Link>
-            </li>
-          ))}
-        </ul>
+        <RowGrid
+          links
+          aria-labelledby="card-records-title"
+          rows={rows.map((r) => ({ id: `atm:${r.id}`, title: r.label }))}
+          open={(r, props) => <Link {...props} {...recordPath(r.id)} />}
+        />
       )}
       {list.hasNextPage && (
         <button type="button" className="docs-more" onClick={() => void list.fetchNextPage()}>

@@ -1,33 +1,45 @@
-// What was typed over a stored record: every way out of its editor saves it, and the page shows it from then on.
+// What was typed over a stored record: every way out of its editor saves it, and the page shows it from then on. At
+// every moment it lies in this browser or in the record (watchWords).
 import { EditorView } from "@codemirror/view";
 import { useLocation } from "@tanstack/react-router";
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { onTestFinished, vi } from "vitest";
+import { auth } from "../../api/auth";
+import { SignIn } from "../../app/shell/SignIn";
 import { MAIN_CRYSTAL } from "../../mocks/db";
 import views from "../../mocks/fixtures/records-b.json";
 import session from "../../mocks/fixtures/session.json";
 import templates from "../../mocks/fixtures/templates.json";
 import { problem } from "../../mocks/handlers-b";
 import { server } from "../../mocks/node";
+import { picturesMock } from "../../mocks/pictures";
 import { connectTeam, TEAM, TEAM_NAME } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
+import { ID, N1, REASON, revisionId, typedService, watchWords } from "../../test/typedService";
 import { ownerKey, visible } from "../chat/context";
-import { draftKey, loadDraft, saveDraft } from "../write/drafts";
+import {
+  ASIDE,
+  draftKey,
+  dropDraft,
+  editorUnsaved,
+  keyInUse,
+  keysOf,
+  loadDraft,
+  saveDraft,
+} from "../write/drafts";
 import { type Draft, fromPayload, type Template } from "../write/proposal";
-import { type Session, touch } from "../write/session";
+import { asideOf, type Session, touch } from "../write/session";
 import { sourceOf } from "../write/source";
 import { flushAll, landing, resetQueue, say } from "../write/submitQueue";
 import { UndoToasts } from "../write/UndoToast";
 import { RecordPage } from "./RecordPage";
 
-const N1 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000001e";
-const ID = N1.slice(4);
 const KEY = draftKey("edit", N1);
 const OLD = "Проверить крепление мачты после ветра";
 const TYPED = "Крепление мачты";
 const PENCIL = { name: /^Править,/ };
-const REASON = "Укажите единицу измерения";
 
 // an editor left with a text in it sends it: nothing of it goes into the next test
 afterEach(async () => {
@@ -37,62 +49,7 @@ afterEach(async () => {
   window.localStorage.clear();
 });
 
-const revisionId = (n: number) => `0193b7c2-5e1a-7d40-9f2e-0000000f000${n}`;
-interface Service {
-  /** The texts of the record; another person adds one here. */
-  revisions: Record<string, unknown>[];
-  sent: { base_revision?: number; payload: Record<string, unknown> }[];
-  /** The service takes nothing. */
-  refuses: boolean;
-  /** The record is not read again before this. */
-  slow: Promise<void> | null;
-  /** How often it was read after a save. */
-  read: number;
-}
-/** N1 in a service that keeps what it takes; first: the revisions it has at the start. */
-function service(more: object = {}, first: Record<string, unknown>[] = [views[N1].payload]): Service {
-  const revisions = [...first];
-  const seen: Service = { revisions, sent: [], refuses: false, slow: null, read: 0 };
-  const at = (n: number) => ({
-    ...views[N1],
-    ...more,
-    revision: n,
-    revision_id: revisionId(n),
-    payload: revisions[n - 1],
-  });
-  server.use(
-    http.get("/api/v1/records/:ref", async ({ request }) => {
-      if (seen.sent.length) seen.read += 1;
-      if (seen.sent.length && seen.slow) await seen.slow;
-      const asked = Number(new URL(request.url).searchParams.get("revision"));
-      return HttpResponse.json(at(asked || revisions.length));
-    }),
-    http.post("/api/v1/submit", async ({ request }) => {
-      const { proposals } = (await request.json()) as { proposals: Service["sent"] };
-      seen.sent.push(...proposals);
-      if (seen.refuses) {
-        const issue = { code: "template", severity: "violation", message: REASON, ref: "@a", path: "" };
-        return HttpResponse.json(
-          { type: "about:blank", title: "refused", status: 422, code: "check_rejected", issues: [issue] },
-          { status: 422, headers: { "Content-Type": "application/problem+json" } },
-        );
-      }
-      revisions.push(...proposals.map((x) => x.payload));
-      return HttpResponse.json({
-        changeset_id: "01a2a2af-ae78-7294-96cc-f3458fa7c64b",
-        complete: true,
-        records: [
-          { ref: N1, record_id: ID, revision_id: revisionId(revisions.length), review_state: "none" },
-        ],
-        queued: [],
-        report: {},
-      });
-    }),
-  );
-  return seen;
-}
-
-/** The page of N1, its versions, or another page of the app; beside them a talk and the toasts. */
+/** The page of N1, its versions, or another page of the app; beside them a talk, the toasts and the sign-in. */
 function Site() {
   const { pathname, searchStr } = useLocation();
   const versions = searchStr.includes("view=versions");
@@ -105,6 +62,7 @@ function Site() {
       )}
       <input aria-label="Разговор" />
       <UndoToasts />
+      <SignIn />
     </>
   );
 }
@@ -114,7 +72,9 @@ async function openPage(address = `/atom/${N1}`) {
   const { router, client } = await renderWithApp(<Site />, address);
   const away = () => act(() => router.navigate({ to: "/records" }));
   const back = () => act(() => router.navigate({ to: "/atom/$ref", params: { ref: N1 } }));
-  return { user, client, away, back };
+  const search = { view: "versions" } as never;
+  const versions = () => act(() => router.navigate({ to: "/atom/$ref", params: { ref: N1 }, search }));
+  return { user, client, away, back, versions };
 }
 const pencil = () => screen.findByRole("button", PENCIL);
 const title = () => screen.findByRole("textbox", { name: "Заголовок" });
@@ -142,8 +102,9 @@ const WAYS: Record<string, (at: At) => Promise<unknown>> = {
   "another page": ({ away }) => away(),
 };
 test.each(Object.keys(WAYS))("leaving the editor saves what is typed: %s", async (way) => {
-  const seen = service();
+  const seen = typedService();
   const at = await typing();
+  const lost = watchWords(seen, TYPED);
   await WAYS[way]?.(at);
   noEditor();
   if (way !== "another page") expect(heading()).toHaveTextContent(TYPED); // at once, not after the time to undo
@@ -154,15 +115,87 @@ test.each(Object.keys(WAYS))("leaving the editor saves what is typed: %s", async
   await waitFor(() => expect(loadDraft(KEY)).toBeNull());
   expect(seen.sent).toEqual([expect.objectContaining({ base_revision: 1 })]);
   expect(seen.sent[0]?.payload.label).toEqual({ ru: TYPED });
+  expect(lost()).toBe(0);
 });
 
-test("an editor only looked at, or one with everything typed back, sends nothing", async () => {
-  service();
+test("the versions have what is typed at once, without the time to undo", async () => {
+  const seen = typedService();
+  const { versions } = await typing();
+  const lost = watchWords(seen, TYPED);
+  await versions();
+  await waitFor(() => expect(seen.sent).toHaveLength(1));
+  await waitFor(() => expect(loadDraft(KEY)).toBeNull());
+  expect(lost()).toBe(0);
+});
+
+test("no answer: the text stays on the page, and «Повторить» sends the very same", async () => {
+  const seen = typedService();
+  seen.answers = "lost";
+  const { user } = await typing();
+  const lost = watchWords(seen, TYPED);
+  await user.click(await pencil());
+  await screen.findByText("Сохранено");
+  flushAll();
+  const left = await line("Не сохранилось");
+  expect(heading()).toHaveTextContent(TYPED);
+  seen.answers = "ok";
+  await press(user, "Повторить", left);
+  await waitFor(() => expect(loadDraft(KEY)).toBeNull());
+  expect(seen.packets).toHaveLength(2);
+  expect(seen.packets[1]).toEqual(seen.packets[0]);
+  expect(seen.revisions).toHaveLength(2); // written once
+  expect(lost()).toBe(0);
+});
+
+test("the sign-in is lost: the line leads to it, and it covers no text that waits", async () => {
+  onTestFinished(() => auth.clear());
+  const seen = typedService();
+  seen.answers = "signin";
+  const { user } = await typing();
+  await user.click(await pencil());
+  await screen.findByText("Сохранено");
+  flushAll();
+  const left = await line("Ждёт входа");
+  // the first heading is of the page, the second of the sign-in
+  expect(screen.getAllByRole("heading", { level: 1 })[0]).toHaveTextContent(TYPED);
+  expect(editorUnsaved()).toBe(true);
+  // the sign-in stands in the corner and has not taken the focus by itself
+  expect(document.querySelector(".signin--aside")).not.toBeNull();
+  expect(document.querySelector(".signin input")).not.toHaveFocus();
+  await press(user, "Войти", left);
+  expect(document.querySelector(".signin input")).toHaveFocus();
+});
+
+test("a full browser: the open editor says so, and the button of the line saves the text", async () => {
+  const seen = typedService();
   const { user } = await openPage();
   await user.click(await pencil());
   await title();
+  const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new DOMException("full", "QuotaExceededError");
+  });
+  onTestFinished(() => full.mockRestore());
+  await user.type(await title(), "!");
+  const left = await line("На устройстве нет места");
+  expect(loadDraft(KEY)?.label).toBe(`${OLD}!`); // in this window alone
+  await press(user, "Сохранить", left);
+  noEditor();
+  expect(heading()).toHaveTextContent(`${OLD}!`);
+  await screen.findByText("Сохранено");
+  flushAll();
+  await waitFor(() => expect(loadDraft(KEY)).toBeNull());
+  expect(seen.sent).toHaveLength(1);
+});
+
+test("an editor only looked at, or one with everything typed back, sends nothing", async () => {
+  typedService();
+  const { user } = await openPage();
+  await user.click(await pencil());
+  await title();
+  expect(keyInUse(KEY)).toBe(true); // «Черновики» does not count what is typed right now
   await user.click(await pencil());
   noEditor();
+  expect(keyInUse(KEY)).toBe(false);
   expect(landing(ID)).toBe(false);
   await user.click(await pencil());
   await user.type(await title(), "!");
@@ -175,7 +208,7 @@ test("an editor only looked at, or one with everything typed back, sends nothing
 });
 
 test("Esc of a list of names, or in the talk, leaves the editor open", async () => {
-  service();
+  typedService();
   const { user } = await typing();
   const list = document.createElement("div");
   list.className = "cm-tooltip-autocomplete";
@@ -189,7 +222,7 @@ test("Esc of a list of names, or in the talk, leaves the editor open", async () 
 });
 
 test("between the answer and the record read again the page never goes back to the old text", async () => {
-  const seen = service();
+  const seen = typedService();
   let read: () => void = () => {};
   seen.slow = new Promise<void>((done) => {
     read = done;
@@ -213,8 +246,9 @@ test("between the answer and the record read again the page never goes back to t
 });
 
 test("«Отменить» brings the old text back, and «Вернуть» the typed one", async () => {
-  const seen = service();
+  const seen = typedService();
   const { user } = await typing();
+  const lost = watchWords(seen, TYPED);
   await user.click(await pencil());
   await press(user, "Отменить");
   expect(heading()).toHaveTextContent(OLD);
@@ -224,12 +258,14 @@ test("«Отменить» brings the old text back, and «Вернуть» the 
   await screen.findByText("Сохранено");
   flushAll();
   await waitFor(() => expect(seen.sent).toHaveLength(1));
+  expect(lost()).toBe(0);
 });
 
 test("a refused text: elsewhere a line names it, and the page of its record has it with the reason", async () => {
-  const seen = service();
-  seen.refuses = true;
+  const seen = typedService();
+  seen.answers = "refused";
   const { user, away, back } = await typing();
+  const lost = watchWords(seen, TYPED);
   await away();
   await screen.findByText(/^Сохранено/);
   flushAll();
@@ -237,7 +273,7 @@ test("a refused text: elsewhere a line names it, and the page of its record has 
   await back();
   const why = await line("Не сохранилось: укажите единицу измерения");
   expect(heading()).toHaveTextContent(TYPED);
-  await press(user, "Продолжить", why);
+  await press(user, "Исправить", why);
   expect(await title()).toHaveValue(TYPED);
   // left as it was: not sent once more, and not away
   await user.click(await title());
@@ -245,7 +281,7 @@ test("a refused text: elsewhere a line names it, and the page of its record has 
   await line(/^Не сохранилось/);
   expect(landing(ID)).toBe(false);
   // a press sends it again
-  seen.refuses = false;
+  seen.answers = "ok";
   await user.click(await pencil());
   await title();
   await user.click(await pencil());
@@ -253,6 +289,7 @@ test("a refused text: elsewhere a line names it, and the page of its record has 
   flushAll();
   await waitFor(() => expect(loadDraft(KEY)).toBeNull());
   expect(seen.sent).toHaveLength(2);
+  expect(lost()).toBe(0);
 });
 
 test("where others see the crystal Esc keeps the text here, and a press sends it", async () => {
@@ -261,17 +298,18 @@ test("where others see the crystal Esc keeps the text here, and a press sends it
     http.get("/api/v1/live/drafts/:ref", () => problem(404, "нет")),
     http.post("/api/v1/live", () => new HttpResponse(null, { status: 204 })),
   );
-  const seen = service({ crystal: { id: TEAM, name: TEAM_NAME } });
+  const seen = typedService({ crystal: { id: TEAM, name: TEAM_NAME } });
   const { user } = await typing();
   await user.keyboard("{Escape}");
   noEditor();
   const held = await line("Видно только вам");
   expect(heading()).toHaveTextContent(TYPED);
   expect(landing(ID)).toBe(false);
-  await press(user, "Продолжить", held);
-  await title();
-  await user.click(await pencil());
+  // one press, and no editor in between
+  await press(user, "Отправить", held);
+  noEditor();
   expect(await screen.findByText(`Сохранено, увидят в «${TEAM_NAME}»`)).toBeInTheDocument();
+  expect(seen.sent).toEqual([]); // with the same time to undo
   flushAll();
   await waitFor(() => expect(seen.sent).toHaveLength(1));
 });
@@ -292,7 +330,7 @@ async function inSource(user: User, was: string, now: string) {
 }
 
 test("what is typed in «Исходник» is saved by the pencil too; one that cannot be read stays as typed", async () => {
-  const seen = service();
+  const seen = typedService();
   const { user } = await openPage();
   await user.click(await pencil());
   await inSource(user, `# ${OLD}`, `# ${TYPED}`);
@@ -308,7 +346,7 @@ test("what is typed in «Исходник» is saved by the pencil too; one that
   await user.click(await pencil());
   const why = await line("Не сохранилось: исходник не читается");
   expect(landing(ID)).toBe(false);
-  await press(user, "Продолжить", why);
+  await press(user, "Исправить", why);
   expect(await source()).toHaveTextContent("kind: [");
 });
 
@@ -322,9 +360,76 @@ const leave = (changed: Partial<Draft> = {}) =>
     ...changed,
   });
 const HELD = { session: touch(undefined, { by: "", crystal: null, base: null }, "held") };
+
+test("two windows over a record: a text put aside by the other goes once it is typed on here", async () => {
+  typedService();
+  const { user } = await typing();
+  const mine = loadDraft(KEY) as Draft;
+  const aside = () => keysOf(ASIDE).map((key) => loadDraft(key)?.label);
+  /** The other window typed a letter; over is what lies over the record after it. */
+  const theirs = (over: () => void) =>
+    act(async () => {
+      saveDraft(asideOf(KEY, mine.session?.id ?? ""), { ...mine, kept: { as: "other", at: 1 } });
+      over();
+    });
+  const session: Session = { ...HELD.session, state: "typing", hand: "another" };
+  await theirs(() => saveDraft(KEY, { ...mine, label: "Растяжки", session }));
+  await user.type(await title(), "!");
+  expect(loadDraft(KEY)?.label).toBe(`${TYPED}!`);
+  expect(aside()).toEqual(["Растяжки"]); // put aside, not away
+  // its text went into the record
+  await theirs(() => dropDraft(KEY));
+  await user.type(await title(), "!");
+  expect(loadDraft(KEY)?.label).toBe(`${TYPED}!!`);
+  expect(aside()).toEqual(["Растяжки"]);
+});
+
+/** N1 in a crystal where the person may write no more. made: the own records asked for; ill: none is made. */
+function noAccess() {
+  connectTeam({ state: "revoked" });
+  typedService({ crystal: { id: TEAM, name: TEAM_NAME } });
+  const seen = { made: [] as unknown[], ill: false };
+  server.use(
+    http.get("/api/v1/live/drafts/:ref", () => problem(404, "нет")),
+    http.post("/api/v1/live", () => new HttpResponse(null, { status: 204 })),
+    http.post("/api/v1/records/:ref/versions/own", async ({ request }) => {
+      if (seen.ill) return problem(500, "the service is ill");
+      seen.made.push(await request.json());
+      return HttpResponse.json({
+        ref: "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b",
+        created: true,
+        revision: 1,
+        revision_id: revisionId(2),
+        changeset_id: null,
+        answer: null,
+        status: "draft",
+      });
+    }),
+  );
+  return seen;
+}
+const takeOwn = async (user: User) => press(user, "Взять себе", await line("Здесь больше нельзя писать"));
+
+test("where one may write no more, «Взять себе» makes an own record of the text", async () => {
+  const seen = noAccess();
+  seen.ill = true;
+  leave(HELD);
+  const { user } = await openPage();
+  await takeOwn(user);
+  // not made: the reason is said, and the text is where it was
+  await waitFor(() => expect(document.querySelector(".note__status")).not.toBeNull());
+  expect(loadDraft(KEY)?.label).toBe(TYPED);
+  seen.ill = false;
+  await takeOwn(user);
+  await waitFor(() => expect(loadDraft(KEY)).toBeNull());
+  const payload = expect.objectContaining({ label: { ru: TYPED } });
+  expect(seen.made).toEqual([{ payload, base: revisionId(1) }]);
+  expect(keysOf(ASIDE)).toEqual([]);
+});
+
 /** The window was closed over «Исходник», where one part was replaced; the fields are those of before. */
 function leaveSource(was: string, now: string, more: Partial<Session> = {}) {
-  const text = sourceOf(fromPayload(views[N1].payload, note, "atom"), {}, "ru").replace(was, now);
+  const text = sourceOf(fromPayload(views[N1].payload, note, "atom"), "ru").replace(was, now);
   leave({ label: OLD, session: { ...HELD.session, state: "typing", source: text, ...more } });
 }
 const BROKEN = "kind: [";
@@ -336,8 +441,20 @@ async function compared() {
   return region;
 }
 
+test("«Взять себе» leaves an «Исходник» that cannot be read in «Черновики»", async () => {
+  const seen = noAccess();
+  leaveSource("kind: note", BROKEN);
+  const { user } = await openPage();
+  await takeOwn(user);
+  await waitFor(() => expect(loadDraft(KEY)).toBeNull());
+  expect(seen.made).toHaveLength(1);
+  expect(keysOf(ASIDE).map((key) => loadDraft(key)?.session?.source)).toEqual([
+    expect.stringContaining(BROKEN),
+  ]);
+});
+
 test("a draft of 0.1.0a19 is on the page with a line; ✕ puts it away, and «Вернуть» brings it back", async () => {
-  const seen = service();
+  const seen = typedService();
   leave();
   const { user } = await openPage();
   const left = await line("Не сохранено");
@@ -346,25 +463,48 @@ test("a draft of 0.1.0a19 is on the page with a line; ✕ puts it away, and «В
   expect(heading()).toHaveTextContent(OLD);
   expect(screen.getByText("Убрано")).toBeInTheDocument();
   await press(user, "Вернуть");
-  await line("Не сохранено");
+  const again = await line("Не сохранено");
   expect(heading()).toHaveTextContent(TYPED);
   // it goes out only with a press
   expect(landing(ID)).toBe(false);
   expect(seen.sent).toEqual([]);
+  await press(user, "Сохранить", again);
+  await screen.findByText("Сохранено");
+  flushAll();
+  await waitFor(() => expect(loadDraft(KEY)).toBeNull());
+  expect(seen.sent).toHaveLength(1);
+});
+
+test("a picture typed over the record is named to the service, one that was in it is not", async () => {
+  const [was, now] = ["https://example.org/was.png", "https://example.org/now.png"];
+  const text = `![Было](${was})`;
+  typedService({}, [{ ...views[N1].payload, body: { ru: text } }]);
+  leave({ body: `${text}\n\n![Стало](${now})` });
+  await openPage();
+  await line("Не сохранено");
+  await waitFor(() =>
+    expect(picturesMock.asked.at(-1)).toEqual({ ref: N1, urls: [was, now], typed: [now], load: false }),
+  );
 });
 
 test("over a newer record such a draft hides nothing: its line opens the comparison", async () => {
-  service({}, [views[N1].payload, { ...views[N1].payload, label: { ru: "Мачта и растяжки" } }]);
+  typedService({}, [views[N1].payload, { ...views[N1].payload, label: { ru: "Мачта и растяжки" } }]);
   leave();
   const { user } = await openPage();
   const left = await line("Есть набранный текст");
   expect(heading()).toHaveTextContent("Мачта и растяжки");
   await press(user, "Сверить", left);
-  await compared();
+  // the record stays as it is, and the text goes to «Черновики», not away
+  await press(user, "Удалить черновик и оставить запись", await compared());
+  expect(heading()).toHaveTextContent("Мачта и растяжки");
+  expect(loadDraft(KEY)).toBeNull();
+  expect(keysOf(ASIDE).map((key) => loadDraft(key))).toEqual([
+    expect.objectContaining({ label: TYPED, kept: expect.objectContaining({ as: "removed" }) }),
+  ]);
 });
 
 test("a text left in «Исходник» is compared with a newer record, and is there after it", async () => {
-  service({}, [views[N1].payload, views[N1].payload]);
+  typedService({}, [views[N1].payload, views[N1].payload]);
   leaveSource(`# ${OLD}`, `# ${TYPED}`);
   const { user } = await openPage();
   await press(user, "Сверить", await line("Запись изменилась"));
@@ -374,10 +514,10 @@ test("a text left in «Исходник» is compared with a newer record, and i
 });
 
 test("an «Исходник» that cannot be read is mended, then compared with the newer record", async () => {
-  const seen = service({}, [views[N1].payload, THEIRS]);
+  const seen = typedService({}, [views[N1].payload, THEIRS]);
   leaveSource("kind: note", BROKEN, { state: "refused", why: "исходник не читается" });
   const { user } = await openPage();
-  await press(user, "Продолжить", await line("Не сохранилось: исходник не читается"));
+  await press(user, "Исправить", await line("Не сохранилось: исходник не читается"));
   expect(await source()).toHaveTextContent(BROKEN);
   await retype(BROKEN, "kind: note");
   await retype(`# ${OLD}`, `# ${TYPED}`);
@@ -390,7 +530,7 @@ test("an «Исходник» that cannot be read is mended, then compared with 
 });
 
 test("«Объединить» over an open «Исходник» takes what is typed there, once it can be read", async () => {
-  const seen = service();
+  const seen = typedService();
   const { user, client } = await openPage();
   await user.click(await pencil());
   await inSource(user, "kind: note", BROKEN);
@@ -407,7 +547,7 @@ test("«Объединить» over an open «Исходник» takes what is t
 
 test("a place in dispute does not close the form of a card opened meanwhile", async () => {
   const card = { kind: "document", label: { ru: "Отчёт" }, body: { ru: "Текст отчёта." } };
-  const seen = service({ sources: [], about: [] }, [card]);
+  const seen = typedService({ sources: [], about: [] }, [card]);
   let answer: () => void = () => {};
   const asked = new Promise<void>((done) => {
     answer = done;
@@ -448,7 +588,7 @@ test("a place in dispute does not close the form of a card opened meanwhile", as
 });
 
 test("a copy and the talk take the typed text, as words that no revision holds yet", async () => {
-  service({ crystal: { id: MAIN_CRYSTAL, name: "Основной" } });
+  typedService({ crystal: { id: MAIN_CRYSTAL, name: "Основной" } });
   leave({ ...HELD, body: "Хомуты затянуты." });
   const { user } = await openPage();
   await line("Видно только вам");
@@ -460,17 +600,22 @@ test("a copy and the talk take the typed text, as words that no revision holds y
   await waitFor(async () => expect(await navigator.clipboard.readText()).toContain("Хомуты затянуты."));
 });
 
-test("the versions say that a text is not saved, and lead back to its editor", async () => {
-  service();
+test("the versions say that a text is not saved: they save it, or lead back to its editor", async () => {
+  const seen = typedService();
+  seen.answers = "refused";
   leave(HELD);
   const { user } = await openPage(`/atom/${N1}?view=versions`);
-  await press(user, "Продолжить", await line("Видно только вам"));
+  await press(user, "Сохранить", await line("Видно только вам"));
+  await screen.findByText("Сохранено");
+  flushAll();
+  await press(user, "Исправить", await line("Не сохранилось: укажите единицу измерения"));
   expect(await title()).toHaveValue(TYPED);
+  expect(seen.sent).toHaveLength(1);
 });
 
 test("a card opens as a note while a text typed over it waits", async () => {
   const card = { kind: "document", label: { ru: "Отчёт" }, bib: { type: "report", title: "Отчёт" } };
-  service({ sources: [], about: [] }, [card]);
+  typedService({ sources: [], about: [] }, [card]);
   leave({ ...HELD, kind: "document", label: "Отчёт", body: "Текст отчёта.", values: {}, summary: "" });
   const { user } = await openPage();
   const held = await line("Видно только вам");

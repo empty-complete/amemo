@@ -114,9 +114,10 @@ def stop_asked(conn) -> bool:
 
 
 def pace(conn) -> tuple | None:
-    """What changes when the running client is done with one more thing: a page or a record, a proposal, a verdict."""
+    """What changes when the running client is done with one more thing: a page or a record, a proposal, a verdict.
+    The first word is the role of the run."""
     return conn.execute(
-        "SELECT r.id, r.scan_seen, (SELECT count(*) FROM link_proposal WHERE proposer_run_id = r.id), "
+        "SELECT r.role, r.id, r.scan_seen, (SELECT count(*) FROM link_proposal WHERE proposer_run_id = r.id), "
         "(SELECT count(*) FROM enrich_proposal WHERE proposer_run_id = r.id), "
         "(SELECT count(*) FROM link_review WHERE reviewer_run_id = r.id), "
         "(SELECT count(*) FROM enrich_review WHERE reviewer_run_id = r.id) "
@@ -177,7 +178,7 @@ def checkpoint(conn, saved):
 
 def set_flags(conn, **values) -> dict:
     allowed = {"enabled", "paused", "allow_clarity", "independent_review", "keeper_writes", "auto_merge",
-               "catalyst_verifies", "offers"}
+               "catalyst_verifies", "tidies", "offers"}
     bad = set(values) - allowed
     if bad:
         raise ValueError(f"unknown maintenance switch: {', '.join(sorted(bad))}")
@@ -384,6 +385,29 @@ def recent(conn, *, limit: int = 10) -> list[dict]:
         binding = delegated_sql("r.id", "ARRAY[]::uuid[]")
         return cur.execute(f"SELECT {RUN_COLUMNS} FROM maintenance_run r WHERE {binding} "
                            "ORDER BY started_at DESC, id DESC LIMIT %s", (limit,)).fetchall()
+
+
+def pass_mark(flags) -> str | None:
+    """The mark of the pass a run belongs to (pass:<id> in its flags); runs of 0.1.0a19 have none."""
+    return next((flag for flag in flags or () if flag.startswith("pass:")), None)
+
+
+def pass_runs(conn, *, until: datetime | None = None) -> list[UUID]:
+    """The runs of the latest pass (that ended by until), the oldest first. A pass without a mark is its linker run
+    and what followed it. The comparison of one record (item:<id>) is no pass."""
+    binding = delegated_sql("r.id", "ARRAY[]::uuid[]")
+    args = {"until": until}
+    ended = "(%(until)s::timestamptz IS NULL OR r.finished_at <= %(until)s)"
+    row = conn.execute(f"SELECT r.started_at, r.flags FROM maintenance_run r WHERE {binding} AND {ended} AND "
+                       "(r.role = 'linker' OR EXISTS (SELECT 1 FROM unnest(r.flags) f WHERE starts_with(f, 'pass:'))) "
+                       "ORDER BY r.started_at DESC LIMIT 1", args).fetchone()
+    if row is None:
+        return []
+    args.update(since=row[0], mark=pass_mark(row[1]))
+    own = ("%(mark)s = ANY(r.flags)" if args["mark"] else "r.started_at >= %(since)s AND "
+           "NOT EXISTS (SELECT 1 FROM unnest(r.flags) f WHERE starts_with(f, 'item:'))")
+    return [r[0] for r in conn.execute(f"SELECT r.id FROM maintenance_run r WHERE {binding} AND {ended} AND {own} "
+                                       "ORDER BY r.started_at, r.id", args).fetchall()]
 
 
 def issue_credential(conn, run, *, ttl: timedelta = CREDENTIAL_TTL) -> str:

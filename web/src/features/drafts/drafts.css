@@ -1,15 +1,11 @@
-/* «Черновики»: the rows of ui/RowGrid; beside ⋯ stands the one button of a row, in a cell of one width */
-.drafts .rowgrid[data-menu] {
-  --rg-menu: calc(168px + 44px);
+/* The state and its mark stand beside the title, or below it on a phone; the words of the mark may leave the row. */
+.drafts .rowgrid__need {
+  overflow: visible;
+  color: var(--muted);
 }
-.drafts .rowgrid__menu {
-  grid-template-columns: 1fr 44px;
-}
-.drafts__save {
-  justify-self: end;
-}
-.drafts .rowgrid__menu > :last-child {
-  grid-column: 2;
+/* the keyboard stands on the row: it shows what the mouse finds under the mark */
+.drafts .rowgrid__open:focus-visible .infotip__text {
+  display: block;
 }
 .drafts__failed {
   color: var(--warning);
@@ -36,21 +32,13 @@
 .drafts__notice[data-error] {
   color: var(--danger);
 }
-@media (max-width: 40rem) {
-  /* two lines: the title, then the state and the time; a long reason is read whole */
-  .drafts .rowgrid[data-menu] {
-    --rg-menu: 44px;
+@container rowgrid (width < 40rem) {
+  .drafts .rowgrid__head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
   }
-  .drafts .rowgrid__menu {
-    grid-template-columns: 44px;
-  }
-  .drafts .rowgrid__menu > :last-child {
-    grid-column: 1;
-  }
-  .drafts__save {
-    display: none;
-  }
-  .drafts .rowgrid__place {
-    white-space: normal;
+  .drafts .rowgrid__need {
+    max-width: none;
   }
 }

@@ -82,8 +82,8 @@ from 5436). It writes `amemo.toml` with the connection string, the file store, t
   cookie or read the database.
 - **Cloud chats.** While access for cloud chats is open, the service also listens on `127.0.0.1:8768`.
   `AMEMO_CLOUD_PORT` changes the port, and `off` disables it.
-- **Access key.** An app with an access key (`Authorization: Bearer amk_…`) reaches only `/mcp`, with the right and the
-  crystals the person gave the key. A wrong or deleted key, or any other `Authorization` at `/mcp`, answers `401`:
+- **Access key.** An app with an access key (`Authorization: Bearer amk_…`) reaches only `/mcp`, with the right the
+  person gave the key in each crystal. A wrong or deleted key, or any other `Authorization` at `/mcp`, answers `401`:
   such a request never passes as a program of this computer. A key made for this computer does not work from the
   internet. A key limits the app that uses it; it does not lock amemo from other programs on this computer.
 - **No proxy.** A personal service on `127.0.0.1` cannot be opened through your own proxy: requests with
@@ -103,9 +103,11 @@ from 5436). It writes `amemo.toml` with the connection string, the file store, t
 ## State
 
 `AMEMO_STATE` (`~/.local/state/amemo`) keeps drafts, the update state and dictation models. Bundles you exported or
-uploaded for import stay there for 24 hours and take up to `AMEMO_STATE_QUOTA` per owner (10 GiB). Attachments of
-records go to the documents folder and are not deleted; PDFs and other documents are not copied. The query log is
-`AMEMO_STATE/queries.jsonl`; `AMEMO_QUERY_LOG=off` turns it off. The service writes its own log to stderr.
+uploaded for import stay there for 24 hours and take up to `AMEMO_STATE_QUOTA` per owner (10 GiB). Pictures that texts
+show by their address stay in `pictures`, up to 500 MB: the longest unread go first, and no backup or exchange takes
+them. Attachments of records go to the documents folder and are not deleted; PDFs and other documents are not copied.
+The query log is `AMEMO_STATE/queries.jsonl`; `AMEMO_QUERY_LOG=off` turns it off. The service writes its own log to
+stderr.
 
 A thought you saved while the service was stopped becomes a record when the service starts or the app opens. A text you
 did not finish is kept there too, but it does not become a record by itself: it stays a draft until you save it.
@@ -161,6 +163,9 @@ amemo update auto off    # stop updating by itself; the same in the web: Setting
   asks for what amemo will check. `GET /templates` returns the forms of one crystal's kinds (`crystal`, the main one by
   default), and `view=library` those of the whole installed library. How a pack template sets the form (the `ui`
   block) is in [amemo/packs/README.md](../amemo/packs/README.md).
+- **Record text.** A pack template can set `ui.style` for reading and editing. It accepts only `font` (`text` or
+  `mono`), `size` (`text` or `small`) and `width` (`text` or `wide`). Each defaults to `text`. For each key the last
+  template that sets it wins. The style stays in the template.
 - **My kinds.** A person creates a kind in Settings → Atoms → Kinds → My kinds. To make it available in a crystal, open
   Settings → Crystals → Add kinds, choose **My own set**, preview the changes and add them.
   Changes to a kind are applied the same way. Your kinds are stored in the database as the `mine` pack, one for all
@@ -170,12 +175,15 @@ amemo update auto off    # stop updating by itself; the same in the web: Setting
 - **Kinds in bundles.** A bundle made with `with_packs` carries your kinds and the crystal's schema. If the target
   crystal has another schema, the import answers `bundle_ontology_mismatch`: first apply the schema from the bundle in
   Settings → Crystals → Add kinds. The same kind code with other content is a `bundle_pack_conflict`.
-- **Files.** The **Add files** button on the Capture screen does not copy a PDF or another document: amemo finds the
+- **Files.** The **Add a file** button on the Capture screen does not copy a PDF or another document: amemo finds the
   file on the disk or holds it until you name its place. Any other file goes into the documents folder, by default as
   `Загрузки/<file name>`. Set the folder in Settings → Documents → Documents folder or in `AMEMO_DOCS`. If
   another file is already at that path, it stays as it is and the upload answers `409 object_path_taken`. Without a
   documents folder the answer is `503 docs_unavailable`. In the API this is `POST /objects` (multipart, the `Origin`
   header is required); `GET /objects?q=` finds files by part of the name or path.
+- **Cards in a cloud crystal.** The abstract, the note and other fields of a card that never leave a computer stay as
+  they are on the server when a member edits the card from their own amemo: `home_removed` names the ones that person
+  took out, and if the server is older and would erase them, the answer is `409 card_home_old` and nothing is sent.
 - **Tasks for agents.** On the page of a file select **Ask an agent**: this creates a task to parse the file. A
   connected agent takes it when it asks for tasks over MCP (`amemo_tasks`); no agent starts by itself. An agent holds a
   task for 30 minutes, then another one can take it. `amemo tasks list` shows the tasks, `amemo tasks cancel ID`
@@ -283,10 +291,11 @@ amemo ocr remove deu
 
 ## What the service asks on the internet
 
-By itself the service checks for new versions of amemo at start and every 6 hours (`api.github.com`, and `pypi.org` for
-a newer version) and exchanges with the servers of the connected cloud crystals. Each request below starts with a press
-in the app and goes from the service, so a firewall must let it through only if you want that button to work. A request
-names `amemo/<version>` and carries no e-mail.
+By itself the service checks for new versions of amemo at start and every 6 hours (`api.github.com`, and `pypi.org`
+for a newer version) and exchanges with the servers of the connected cloud crystals. A picture you typed into a text
+by its address, `![](https://…)`, is fetched when you read the text. Each request below starts with a press in the app
+and goes from the service, so a firewall must let it through only if you want that button to work. A request names
+`amemo/<version>` and carries no e-mail.
 
 | Button | Address | What leaves |
 |---|---|---|
@@ -297,6 +306,11 @@ names `amemo/<version>` and carries no e-mail.
 | `/research` or `/literature_review` in the Catalyst chat → **Search** | `www.ebi.ac.uk` (Europe PMC) and the page whose address you gave | the words in the field **Words sent to Europe PMC** |
 | **Search other people's crystals**, a topic or a record of a crystal kept in brief | the server of that crystal | the query, or what you open; your public key and the closing of a lost computer, while they wait |
 | **Ask** on the page of a crystal link | the server of that link | your name, the message, a hash of the code |
+| **Show** in the place of a picture that an agent, another person or an import wrote by its address, or nobody here knows who | the site of the picture | the whole address, as the row shows it |
+
+A site gives a picture once: the copy stays here for everybody on this computer; **Retry** asks again. Only `https`,
+port 443 and public addresses are asked, with no cookies and no page address; what comes must be PNG, JPEG, GIF or WebP
+up to 10 MB. For a cloud crystal opened on its server the server asks.
 
 Zotero is asked at `127.0.0.1:23119` only while Zotero is on in Settings → Documents → Bibliography. A server that this
 amemo asks without a connection must be `https` with a public address; `AMEMO_OUTSIDE_PRIVATE` (key `outside_private`)

@@ -1,6 +1,5 @@
 /* The page of results. What stands at the right of a row lines up in all of them. */
 .sres {
-  container: sres / inline-size;
   min-width: 0;
 }
 .sres__head {
@@ -32,90 +31,8 @@
   white-space: nowrap;
 }
 
-.sres__rows {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-/* its ground reaches over the edge of the text, the text does not move */
-.sres__row {
-  display: grid;
-  /* the kind with 24 before it, the day with 12 */
-  grid-template-columns: 1rem minmax(0, 1fr) auto 9.25rem 6.25rem;
-  align-items: center;
-  min-height: 2.5rem;
-  margin: 0 calc(-1 * var(--s-sm));
-  padding: 0 var(--s-sm);
-  border-radius: var(--radius);
-  color: var(--foreground);
-  font-size: var(--t-label);
-  line-height: 1.25rem;
-  text-decoration: none;
-  transition: background-color var(--dur-micro) var(--ease);
-}
-.sres__row:hover {
-  background: var(--quiet);
-}
-.sres__row:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: -2px;
-}
-.sres__row > * {
-  grid-row: 1;
-  min-width: 0;
-}
-.sres__row > svg {
-  color: var(--muted);
-}
-.sres__name {
-  grid-column: 2;
-  padding-left: var(--s-sm);
-}
-.sres__name > span {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.sres__name > span + span {
-  color: var(--ink-2);
-  font-size: var(--t-meta);
-  line-height: 1.125rem;
-}
-.sres__name:has(> span + span) {
-  padding-block: 0.5625rem;
-}
-.sres__name b {
+.sres .rowgrid b {
   font-weight: 600;
-}
-.sres__row > :is(small, time) {
-  overflow: hidden;
-  color: var(--muted);
-  font-size: var(--t-label);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.sres__row > :is(.sres__value, .status) {
-  grid-column: 3;
-  max-width: 14rem;
-  padding-left: var(--s-md);
-}
-.sres__row > .sres__value {
-  color: inherit;
-}
-.sres__row > .sres__kind {
-  grid-column: 4;
-  padding-left: var(--s-lg);
-}
-/* a day of another year is longer than its column: it takes a little of the gap */
-.sres__row > time {
-  grid-column: 5;
-  justify-self: end;
-  overflow: visible;
-  font-variant-numeric: tabular-nums;
-}
-.sres__row:hover > :is(small, time):not(.sres__value) {
-  color: var(--ink-2);
 }
 .sres__more {
   margin-top: var(--s-md);
@@ -130,25 +47,6 @@
 .sres__none > p {
   margin: 0 0 var(--s-sm);
   color: var(--ink-2);
-}
-
-/* a narrow page: one thing at the right, the value where the record has one, else its kind */
-@container sres (width < 40rem) {
-  .sres__row {
-    grid-template-columns: 1rem minmax(0, 1fr) auto;
-  }
-  .sres__row > .sres__kind {
-    grid-column: 3;
-    max-width: 9rem;
-    padding-left: var(--s-md);
-  }
-  .sres__row > :is(.sres__value, .status) {
-    max-width: 9rem;
-  }
-  .sres__row > :is(.sres__value, .status) ~ .sres__kind,
-  .sres__row > time {
-    display: none;
-  }
 }
 
 /* «Фильтры» */
@@ -191,7 +89,6 @@
   outline-offset: -2px;
 }
 @media (max-width: 44rem), (pointer: coarse) {
-  .sres__row,
   .sres__back,
   .sres__menu .palette__opt {
     min-height: 2.75rem;

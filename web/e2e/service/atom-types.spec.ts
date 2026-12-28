@@ -21,7 +21,7 @@ test("Settings lists atom kinds in place and a row opens its exact ordinary list
   await expect(page).toHaveURL(/\/records\?/);
   expect(new URL(page.url()).searchParams.get("target")).toBe("atom");
   // the chosen kind stands as a chip beside the «Фильтры» pill
-  await expect(page.locator("main .recfilters .uifilter__chip")).toHaveText(/Вопрос/);
+  await expect(page.locator("main .record-filter__edit").filter({ hasText: /Вопрос/ })).toBeVisible();
   await expect(page.locator("main .page-head .count")).toHaveText(new RegExp(`^${count} `));
 
   // the full table stays at /kinds: tiles after «Настроить шаблоны» in tab order
@@ -97,7 +97,7 @@ test("the English catalogue on a narrow screen: and every tile agrees with its p
   await custom.press("Enter");
   await expect(page.getByRole("main").getByRole("heading", { name: "Field reading" })).toBeVisible();
   await expect(page.locator("main .page-head .count")).toHaveText("0 records");
-  await expect(page.getByText("Nothing matches these filters.")).toBeVisible();
+  await expect(page.getByText("No such records", { exact: true })).toBeVisible();
   expect((await page.request.delete(path)).ok()).toBe(true);
   await activateSampleLibrary(page);
 });

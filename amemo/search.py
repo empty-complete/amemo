@@ -23,7 +23,7 @@ from typing import Literal
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import authorship, lang as lang_, names, sources, visibility
+from . import authorship, lang as lang_, names, sources, textform, visibility
 
 SEARCH_TEXT_VERSION = 1
 UNICODE_CASE_PROJECTION = 3          # с этой версии FTS приводит текст к нижнему регистру до разбора
@@ -95,8 +95,8 @@ def _parts(payload: dict, target: Target, text) -> tuple[list[str], list[str], l
     description в пустой body, документ поиска остаётся буква в букву тем же (вектор не пересчитывается), а вес слов
     поднимается с C до B."""
     a = text(payload.get("label"))
-    b = text(payload.get("summary_plain")) + text(payload.get("body"))
-    c = text(payload.get("description"))
+    b = text(payload.get("summary_plain")) + [textform.link_words(t) for t in text(payload.get("body"))]
+    c = [textform.link_words(t) for t in text(payload.get("description"))]
     return a, b, c, text(payload.get("retrieval_context"))
 
 

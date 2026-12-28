@@ -113,7 +113,7 @@ test("without access the sign-in screen offers the drafts left in this browser; 
   }, drafts);
   await page.goto("./");
   const dlg = page.getByRole("dialog", { name: "Вход", exact: true });
-  const list = dlg.getByRole("region", { name: "Черновики в этом браузере" });
+  const list = dlg.getByRole("region", { name: "Черновики на этом устройстве" });
   // a draft with no text is not listed
   await expect(list.getByRole("listitem")).toHaveCount(1);
   await expect(list.getByRole("listitem")).toContainText("Замер у мачты");

@@ -2,9 +2,9 @@
 
 The window is (interval_start, interval_end] of a run: interval_start is the checkpoint the pass started from (NULL —
 backfill, every active atom), interval_end is window_end() at the start of the pass. An atom is in the window when its
-current revision was recorded, or reviewed, inside it. A record of a connected cloud crystal, or of one Catalyst only
-reads, is in no window (access.writable_sql): he does not change it; the search still finds it, and it may be the
-other end of a link.
+current revision was recorded, or reviewed, inside it. A record of a crystal Catalyst only reads is in no window
+(access.work_sql): he does not change it; the search still finds it, and it may be the other end of a link. A record
+of a cloud crystal he writes is in the window whoever wrote it; what another member wrote he only links (links_only).
 When such a record changes, the link or proposal pinned to its old revision is closed (link_review.reconcile), and
 the own record at the other end is in the window once more (reopened_sql): a link is looked for on the new revisions.
 Revisions are stamped inside their write transaction, which may commit after a reader's snapshot; window_end()
@@ -66,13 +66,13 @@ def reopened_sql() -> str:
     return ("SELECT CASE WHEN p.src_atom = e.id THEN p.dst_atom ELSE p.src_atom END "
             "FROM link_proposal p JOIN atom e ON e.id IN (p.src_atom, p.dst_atom) "
             "WHERE p.state = 'stale' AND p.pending_reason = 'stale_revision' AND p.decided_at >= %s "
-            f"AND p.decided_at < %s AND e.status <> ALL(%s) AND NOT {access.writable_sql('e')}")
+            f"AND p.decided_at < %s AND e.status <> ALL(%s) AND NOT {access.work_sql('e')}")
 
 
 def window_sql() -> str:
     """FROM and WHERE of a pass window, for the parameters window_args()."""
     return (f"FROM atom_current c JOIN atom a ON a.id = c.atom_id {TEXT_JOIN} "
-            f"WHERE {visibility.sql('a')} AND {access.writable_sql('a')} AND a.status <> ALL(%s) AND {NOT_CARD} "
+            f"WHERE {visibility.sql('a')} AND {access.work_sql('a')} AND a.status <> ALL(%s) AND {NOT_CARD} "
             f"  AND {TEXT_TIME} <= %s "
             f"  AND (%s::timestamptz IS NULL OR {TEXT_TIME} > %s OR a.id IN ({reopened_sql()})) ")
 
@@ -111,7 +111,7 @@ def changed(conn, principal, *, cursor: str | None = None, limit: int = 50) -> d
             position = _decode(cursor)
         t = TEXT_TIME
         rows = conn.execute(
-            f"SELECT c.atom_id, c.n, a.kind, {t} AS t {window_sql()}"
+            f"SELECT c.atom_id, c.n, a.kind, {t} AS t, {access.text_sql('a')} {window_sql()}"
             "  AND (%s::timestamptz IS NULL "
             f"       OR ({t}, c.atom_id) > (%s, %s::uuid)) "
             "ORDER BY t, c.atom_id LIMIT %s",
@@ -127,7 +127,7 @@ def changed(conn, principal, *, cursor: str | None = None, limit: int = 50) -> d
                      "scan_complete_at = CASE WHEN %s THEN NULL ELSE now() END, "
                      "scan_done = greatest(scan_done, %s::timestamptz) WHERE id = %s",
                      (nxt, len(rows), more, behind, principal.run_id))
-    return {"items": [{"ref": f"atm:{r[0]}", "revision": r[1], "kind": r[2], "changed_at": r[3].isoformat()}
-                      for r in rows],
+    return {"items": [{"ref": f"atm:{r[0]}", "revision": r[1], "kind": r[2], "changed_at": r[3].isoformat(),
+                       **({} if r[4] else {"links_only": True})} for r in rows],
             "next": nxt, "complete": not more,
             "window": {"since": since.isoformat() if since else None, "until": until.isoformat()}}

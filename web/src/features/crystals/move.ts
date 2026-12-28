@@ -8,7 +8,7 @@ import { enqueue } from "../write/submitQueue";
 export function useMoveToCrystal() {
   const qc = useQueryClient();
   return useCallback(
-    (refs: string[] | (() => Promise<string[]>), to: string, what: string) => {
+    (refs: string[] | (() => Promise<string[]>), to: string, what: string, restore?: () => void) => {
       let moved: { ref: string; from: string; moved: boolean }[] = [];
       return enqueue({
         label: what,
@@ -27,6 +27,8 @@ export function useMoveToCrystal() {
           for (const m of moved.filter((x) => x.moved))
             back.set(m.from, [...(back.get(m.from) ?? []), m.ref]);
           for (const [from, list] of back) await crystalApi.move(from, list);
+          await qc.invalidateQueries({ queryKey: ["records"] });
+          restore?.();
           refreshCrystals(qc);
         },
         onDone: () => refreshCrystals(qc),

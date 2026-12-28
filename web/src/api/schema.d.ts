@@ -1711,8 +1711,42 @@ export interface paths {
         };
         /** What one agent may do in every crystal of this computer: see nothing (deny), read (read), read and write (service). The person has no such limit. Only the person of the app; off on a team server */
         get: operations["getRights"];
-        /** Choose for one crystal, or for all own or all cloud ones; mode null takes the choice away. An older version — 409 policy_changed; service for Catalyst in a cloud crystal — 422 catalyst_reads_cloud. A write an agent may not do is answered with 403 crystal_read_only */
+        /** Choose for one crystal, or for all own or all cloud ones; mode null takes the choice away. For a site or a key it works from its next call, without a new sign-in or key; an access that was deleted — 404. An older version — 409 policy_changed. What the server of a crystal gives the person stays the limit (effective). A write an agent may not do is answered with 403 crystal_read_only */
         put: operations["setRight"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rights/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One line about every agent: how many crystals it sees and in how many it writes. Catalyst, the programs amemo knows, every site and key that was let in, last — every other program */
+        get: operations["listRightsAgents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rights/crystals/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What every agent may do in one crystal; a choice is made with PUT /rights. Of the programs only those that use amemo here or have a choice of their own */
+        get: operations["getCrystalRights"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -3509,7 +3543,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Вернуть» one thing (key) or a group of a day (day and group). What was changed since stays as it is now. 409 already_undone */
+        /** «Вернуть» one thing (key) or a group of a day (day and group). What was changed since stays as it is now. 409 already_undone; needs_connection — the thing is in a cloud crystal and its server does not answer */
         post: operations["undoCatalystDone"];
         delete?: never;
         options?: never;
@@ -3985,6 +4019,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/pictures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** What stands in the place of each picture of a text: here (its copy, src), ask (waits for one press, load) or failed. Without load a site is asked only for an address the person's own hand brought into the record ref, or for one of typed, their typed text that is not a version yet; load asks for every named one. Without ref (a record that is not here) nothing is their own. obj:<id> is a picture among the own documents, its current version. A site is asked once, over https, on public addresses only. Only the person in the session of the local app — 403 person_required; on a team server any member, a reader too */
+        post: operations["getPictures"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/pictures/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The kept copy of a picture; id is the sha256 of its address. PNG, JPEG, GIF or WebP by the first bytes */
+        get: operations["getPicture"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/review/queue": {
         parameters: {
             query?: never;
@@ -4032,7 +4100,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Undo a group acceptance: statuses go back and the items are queued again where the record did not change since */
+        /** Undo a group acceptance or a portion of Catalyst's pass: statuses go back and the items are queued again where the record did not change since */
         post: operations["undoReviewBatch"];
         delete?: never;
         options?: never;
@@ -4083,7 +4151,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** review.resolve; закрытый пункт — 409 с тем, кто и когда решил; нет права или пункт держит другой — 403 review_forbidden */
+        /** review.resolve; закрытый пункт — 409 с тем, кто и когда решил; нет права или пункт держит другой — 403 review_forbidden; принятие версии карточки на прежнем сервере, который стёр бы её поля, — 409 card_home_old */
         post: operations["resolveReviewItem"];
         delete?: never;
         options?: never;
@@ -4117,7 +4185,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** records.revert: отменить пакет изменений целиком — только человек (модель — 403 forbidden). Созданные пакетом записи выводятся из оборота, правленые получают новой ревизией прежнее тело и прежний статус, ревизии на проверке отклоняются, связи пакета выводятся; запись, которую правили после пакета, не трогается (skipped). Пакет объединил две записи — отменяется всё объединение, как POST /merges/{id}/undo; уже нельзя — 409 merge_not_undoable (why). Нет пакета — 404; пакет отклонён проверкой — 400 */
+        /** records.revert: отменить пакет изменений целиком — только человек (модель — 403 forbidden; на сервере Каталист участника снимает так связи, которые поставил сам). Созданные пакетом записи выводятся из оборота, правленые получают новой ревизией прежнее тело и прежний статус, ревизии на проверке отклоняются, связи пакета выводятся; запись, которую правили после пакета, не трогается (skipped). Пакет объединил две записи — отменяется всё объединение, как POST /merges/{id}/undo; уже нельзя — 409 merge_not_undoable (why). Нет пакета — 404; пакет отклонён проверкой — 400 */
         post: operations["revertChangeset"];
         delete?: never;
         options?: never;
@@ -4244,6 +4312,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/records/{ref}/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Check again»: Catalyst compares one record with its document now. Its open item is taken, or a new one is asked, also when his former answer was taken back. The answer comes at once, the comparison goes on by itself: read it at the item (GET /review/items/{id}). Works also when the daily comparing is off. Only the person in the session of the local app — 403 person_required; a team server — 403 off_in_team; no source he can compare with, a private record, a record of a connected cloud crystal or one he wrote himself — 409 nothing_to_compare; a pass is running — 409 maintenance_running; no agent that can work — 409 agent_not_connected, agent_missing or agent_signed_out; another agent holds the record — 409 busy */
+        post: operations["compareRecord"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/duplicates/distinct/{id}/withdraw": {
         parameters: {
             query?: never;
@@ -4355,7 +4440,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** check.submit от агента сессии (поле агента в теле не читается); отказ проверки — 422 check_rejected с issues; <private> вырезается до проверки (предупреждение private_removed в warnings); строка, похожая на секрет (ключ API, токен, PEM, пароль в строке подключения), записывается с предупреждением secret_like без значения; тело больше 1 МиБ — 413 too_large */
+        /** check.submit от агента сессии (поле агента в теле не читается); отказ проверки — 422 check_rejected с issues; <private> вырезается до проверки (предупреждение private_removed в warnings); строка, похожая на секрет (ключ API, токен, PEM, пароль в строке подключения), записывается с предупреждением secret_like без значения; тело больше 1 МиБ — 413 too_large; правка карточки облачного кристалла, у чьего сервера нет card_home, — 409 card_home_old, если у карточки есть поля, которые не уходят с компьютера: ничего не отправлено */
         post: operations["submit"];
         delete?: never;
         options?: never;
@@ -4874,7 +4959,7 @@ export interface paths {
         };
         /**
          * Starter questions for an empty chat, chosen by the state of the crystal without a model call.
-         * @description Ids of the starters in amemo/agents/glossary.json (start, kinds, import, can, review, unlinked, group, recent, stats); the interface shows their text in its language.
+         * @description Ids of the starters in amemo/agents/glossary.json (start, kinds, import, can, news, unlinked, group, recent, stats); the interface shows their text in its language.
          */
         get: operations["getAgentStarters"];
         put?: never;
@@ -7342,7 +7427,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Let a cloud chat in or not. Approve answers with confirm — the code the app shows the person («never give it to anyone»); the person types it on the chat's sign-in page, and only then the access exists (5 wrong codes decline the request). Only a request younger than 2 minutes can be approved (409 too_old). write — read and write, whatever the chat asked for; otherwise read only: the token answer names the scope given. A request decided or expired — 404. Only the person */
+        /** Let a cloud chat in or not. Approve answers with confirm — the code the app shows the person («never give it to anyone»); the person types it on the chat's sign-in page, and only then the access exists (5 wrong codes decline the request). Only a request younger than 2 minutes can be approved (409 too_old). The person sends the right in every crystal as the screen showed it, whatever the chat asked for: this is what is granted, and the token answer names the scope that follows from it. A request decided or expired — 404. Only the person */
         post: operations["decideCloudSignIn"];
         delete?: never;
         options?: never;
@@ -7381,8 +7466,7 @@ export interface paths {
         delete: operations["revokeCloudGrant"];
         options?: never;
         head?: never;
-        /** Change the rights of an app without a new sign-in or key: reading or reading and writing, and its crystals. What is not named stays. Works from the app's next call, also in a session already open. Only the person */
-        patch: operations["changeCloudGrant"];
+        patch?: never;
         trace?: never;
     };
     "/cloud-access/keys": {
@@ -7581,7 +7665,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Send my version as a proposal: it always waits for a member's decision, whatever its base, and the main version does not change. Only with a connection: nothing is queued (409 needs_connection). The parent is the newest cloud revision whose content is in my text (the newest cloud text when nothing proves one). The click carries the digest of the preview (body, parent and files); another one is refused (409 digest_mismatch) and nothing leaves. 409 send_refused with reason nothing_new — accepting would change nothing; 409 send_unknown — the answer of the server was lost after the request may have arrived: the next exchange shows the proposal. 403 reader_cannot_send; 409 old_server — the server does not take proposals yet; 409 send_refused — a private record, a <private> mark or a record about a person; 409 base_lost — the server does not have the base (it lost it in a restore from an older copy): send what only you have first (sync.resend_lost), then the version. Only a person */
+        /** Send my version as a proposal: it always waits for a member's decision, whatever its base, and the main version does not change. Only with a connection: nothing is queued (409 needs_connection). The parent is the newest cloud revision whose content is in my text (the newest cloud text when nothing proves one). The click carries the digest of the preview (body, parent and files); another one is refused (409 digest_mismatch) and nothing leaves. 409 send_refused with reason nothing_new — accepting would change nothing; 409 send_unknown — the answer of the server was lost after the request may have arrived: the next exchange shows the proposal. 403 reader_cannot_send; 409 old_server — the server does not take proposals yet; 409 card_home_old — an older server would erase the fields of this card that never leave a computer when it accepts the version; 409 send_refused — a private record, a <private> mark or a record about a person; 409 base_lost — the server does not have the base (it lost it in a restore from an older copy): send what only you have first (sync.resend_lost), then the version. Only a person */
         post: operations["sendVersion"];
         delete?: never;
         options?: never;
@@ -9112,7 +9196,7 @@ export interface components {
         Rights: {
             /** @description Settings version for optimistic updates */
             version: number;
-            /** @description catalyst, a program of this computer (Connection.id with kind agent), or * — every program without a choice of its own */
+            /** @description catalyst, a program of this computer (Connection.id with kind agent), grant:<id> — a site or a key by its access (/cloud-access/grants), or * — every program without a choice of its own */
             who: string;
             own: {
                 mode: components["schemas"]["CatalystPolicyMode"];
@@ -9151,6 +9235,48 @@ export interface components {
              */
             crystal?: string;
             mode: null | components["schemas"]["CatalystPolicyMode"];
+        };
+        RightsAgent: {
+            /** @description The name for GET and PUT /rights */
+            who: string;
+            /** @enum {string} */
+            kind: "catalyst" | "program" | "site" | "key" | "other";
+            /** @description A site by its address, or by its name if amemo knows the address; a key as the person called it; null for catalyst and other */
+            name: string | null;
+            /**
+             * Format: date-time
+             * @description When a site or a key was let in
+             */
+            since: string | null;
+        };
+        RightsAgents: {
+            version: number;
+            /** @description Crystals there are to see: without those whose server lets nobody in */
+            total: number;
+            /** @description How many of them are own */
+            own: number;
+            agents: (components["schemas"]["RightsAgent"] & {
+                /** @description Crystals it reads, the limits of the servers counted in */
+                seen: number;
+                /** @description Crystals it writes in too */
+                writes: number;
+            })[];
+        };
+        CrystalRights: {
+            /** @description For PUT /rights */
+            version: number;
+            crystal: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                /** @enum {string} */
+                sort: "own" | "cloud";
+                server: components["schemas"]["CatalystPolicyMode"];
+            };
+            agents: (components["schemas"]["RightsAgent"] & {
+                mode: components["schemas"]["CatalystPolicyMode"];
+                effective: components["schemas"]["CatalystPolicyMode"];
+            })[];
         };
         RightsNotice: {
             /** @description There is a cloud crystal, a program has called amemo, and the person has not answered */
@@ -9218,8 +9344,9 @@ export interface components {
             name_unverified: boolean;
             /** @description model:cloud-<redirect host>-<grant>, for a key model:cloud-key-<name>-<grant> — the author of its records */
             agent: string;
+            /** @description It writes in some crystal; in which — GET /rights with who grant:{id} */
             write: boolean;
-            /** @description The crystals this app may read and write */
+            /** @description The crystals given to this app */
             crystals: string[];
             /** @description The last 4 characters of the key; null for a sign-in */
             key_tail: string | null;
@@ -9253,9 +9380,12 @@ export interface components {
                 ref: string;
                 reopened: string[];
             }[];
+            /** @description Records changed since the decision: they stay as they are */
             skipped: {
                 item: string;
-                code: string;
+                ref: string;
+                /** @enum {string} */
+                code: "changed_since";
             }[];
         };
         CatalystConsent: {
@@ -9629,7 +9759,7 @@ export interface components {
                 /** Format: date-time */
                 changed_at: string | null;
             };
-            /** @description What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают»); keys — GET and PUT /sync/keys, keys of the person document, key_sets and keys_mark; cards — bodies of document cards (bib, bib_en, bib_by) and checked in a push; signatures — signature of a pushed record and of a proposal in /submit, signatures of a revision document; people — GET and PUT /people/cards, DELETE /people/cards/me and the number people; reopen — answer reopen of POST /records/{ref}/versions/proposals/{id} */
+            /** @description What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают»); keys — GET and PUT /sync/keys, keys of the person document, key_sets and keys_mark; cards — bodies of document cards (bib, bib_en, bib_by) and checked in a push; signatures — signature of a pushed record and of a proposal in /submit, signatures of a revision document; people — GET and PUT /people/cards, DELETE /people/cards/me and the number people; reopen — answer reopen of POST /records/{ref}/versions/proposals/{id}; card_home — a card edit from a copy keeps the fields a card never sends, except those named in home_removed (POST /submit, a pushed record with base); catalyst — Catalyst of a member (model:keeper.anna) changes a word or the kind of a record of that member and reverts the batches of his own links */
             features?: string[];
             /** @description «Приглашают: все» (feature pass_on) */
             pass_on?: boolean;
@@ -9733,6 +9863,8 @@ export interface components {
                      * @constant
                      */
                     checked?: true;
+                    /** @description features: card_home — names of the fields a document card never sends that its person took out of the text of base; the server drops exactly these and keeps the others itself. Only with base, else 400 bad_request. Without it a unit that would erase such a field is refused (report code card_home): the text goes as an edit, POST /submit */
+                    home_removed?: string[];
                 }[];
                 links?: {
                     /** Format: uuid */
@@ -9872,7 +10004,7 @@ export interface components {
              * @enum {string|null}
              */
             action: "connect" | "show" | "retry" | "repair" | "choose" | "look" | "renew" | null;
-            /** @description look: POST /connections/look for the distribution of a WSL place (wsl:{where}); disconnect: POST /connections/disconnect for local and WSL places, DELETE /cloud-access/grants/{id} for each id of grants for the others */
+            /** @description crystals: the rights of the place, GET /rights with its program or with grant:{id} for each id of grants; look: POST /connections/look for the distribution of a WSL place (wsl:{where}); disconnect: POST /connections/disconnect for local and WSL places, DELETE /cloud-access/grants/{id} for each id of grants for the others */
             menu: ("check" | "look" | "crystals" | "disconnect")[];
             /** @enum {string|null} */
             reason: "unreadable" | "by_hand" | "other_entry" | "changed" | "unclear" | "no_write" | "refused" | "github" | "busy" | "not_here" | "parts" | "old_plugin" | "twice" | "two_servers" | "no_command" | "looking" | "nothing_found" | "address_closed" | "address_wait" | "address_down" | "address_changed" | null;
@@ -10218,6 +10350,8 @@ export interface components {
             restore_revision?: number;
             /** @description Правка: номер ревизии (revision из GET /records/{ref}), от которой она начата. Текущая ревизия к записи уже другая — пакет отклоняется с revision_stale; при сохранении человеком создаётся следующая ревизия даже для неизменённого текста. Повтор с тем же client_key возвращает результат первой записи. Без base_revision правка ложится поверх любой текущей */
             base_revision?: number | null;
+            /** @description Team server (FEATURES card_home): names of the fields a document card never sends (cards.home: abstract, note, keyword, a closed URL, …; bib_en.<field> for the English block) that were in the text of base_revision and that the person took out. The server drops exactly these and keeps the other such fields of that text; without the list it keeps them all. The own amemo writes it itself */
+            home_removed?: string[];
             /** @description Team server: a shared text written after room.freeze; the record and the base are the room's. One proposal alone in its batch, by a person (a model — 403 person_required). 409 room_moved, room_text; the body equal to the base — same: main */
             together?: {
                 room: string;
@@ -11320,7 +11454,7 @@ export interface components {
                 }[];
             };
             edit?: {
-                /** @description The other fields the edit changes */
+                /** @description The other fields the edit changes. layout — the same words in parts (a work of Catalyst) */
                 fields: string[];
                 /** @description The one value it changes */
                 value: null | {
@@ -11350,7 +11484,8 @@ export interface components {
                 file: string | null;
             };
             rule?: {
-                kind: components["schemas"]["NeedNamed"];
+                /** @description The kind that always asks; null — the person put the record into the queue */
+                kind: null | components["schemas"]["NeedNamed"];
             };
             refused?: {
                 /** @description The words of the server */
@@ -11441,7 +11576,7 @@ export interface components {
                 /** @description The largest first */
                 groups: {
                     /** @enum {string} */
-                    group: "compared" | "no_proof" | "linked" | "merged" | "typos";
+                    group: "compared" | "no_proof" | "linked" | "merged" | "typos" | "tidied";
                     n: number;
                     /** @description null in a day with more than five things: ask for the group */
                     rows: null | components["schemas"]["CatalystDoneRow"][];
@@ -11936,7 +12071,7 @@ export interface components {
             origin: "linker" | "counter";
             parent_id?: string | null;
             /**
-             * @description published — its link is active now. stale — no longer published: pending_reason says why (stale_revision — an end changed; replaced — a newer reviewed link; reverted — the publication changeset was reverted; retired — the link was retired by another operation). withdrawn — an owner veto (pending_reason owner_withdrawn), listed in /link-vetoes until restored, or a link that was not made: cloud_record — it would start in a record of a connected cloud crystal, not_written — the database did not take it, placeholder_reason — its reason said nothing.
+             * @description published — its link is active now. stale — no longer published: pending_reason says why (stale_revision — an end changed; replaced — a newer reviewed link; reverted — the publication changeset was reverted; retired — the link was retired by another operation). withdrawn — an owner veto (pending_reason owner_withdrawn), listed in /link-vetoes until restored, or a link that was not made: cloud_record — it would start in a record of a cloud crystal where Catalyst may not write it, not_written — the database did not take it, placeholder_reason — its reason said nothing.
              * @enum {string}
              */
             state: "pending" | "published" | "rejected" | "stale" | "withdrawn" | "countered";
@@ -12006,7 +12141,7 @@ export interface components {
              * @enum {string}
              */
             review_class?: "manual" | "accepted" | "reviewed" | "unknown";
-            /** @description The cloud server has the link: it is not withdrawn here (409 cloud_link) */
+            /** @description The cloud server has the link, and it is not of this person's Catalyst: it is not withdrawn here (409 cloud_link) */
             cloud?: boolean;
         };
         ChangeEvent: {
@@ -12348,6 +12483,13 @@ export interface components {
             /** @enum {string|null} */
             verdict?: "ok" | "moved" | "fuzzy" | "by_locator" | "unresolved" | "not_found" | "no_file" | "no_text" | "external" | "error" | null;
         };
+        Picture: {
+            url: string;
+            /** @enum {string} */
+            state: "here" | "ask" | "failed";
+            /** @description The path of its bytes at this service, when it is here */
+            src: string | null;
+        };
         ReviewQueueFacet: {
             key: string;
             name: string;
@@ -12648,7 +12790,10 @@ export interface components {
                 digest?: string;
             }[];
             counts?: Record<string, never>;
+            /** @description Questions about records that wait for the person (the tab «Вам» of the review); GET /needs has the other questions too and counts a group as one */
             review_open?: number;
+            /** @description Records Catalyst can still compare with their sources, the number of verification.open_semantic in GET /maintenance; absent from a service before 0.1.0a20 */
+            to_compare?: number;
         };
         FormField: {
             key: string;
@@ -12697,6 +12842,14 @@ export interface components {
             /** @enum {string} */
             body: "wanted" | "required" | "none";
             widgets: ("sources" | "links" | "around" | "values_table" | "similar" | "children")[];
+            style?: {
+                /** @enum {string} */
+                font?: "text" | "mono";
+                /** @enum {string} */
+                size?: "text" | "small";
+                /** @enum {string} */
+                width?: "text" | "wide";
+            };
             editable: boolean;
             /** @description Сколько записей этого вида в обороте: без убранных, отклонённых и объединённых */
             records?: number;
@@ -12925,7 +13078,7 @@ export interface components {
             /** @description What came of the work of these runs; a kind of work without a result is left out */
             results: {
                 /**
-                 * @description links and tidying — proposals of the links pass; records_check — records it confirmed and its advice to the person; texts — texts offered in the chat
+                 * @description links and tidying — proposals of the links pass; records_check — records it confirmed, and those it refuted as the person answered them; texts — texts offered in the chat
                  * @enum {string}
                  */
                 work: "links" | "tidying" | "records_check" | "texts";
@@ -12995,12 +13148,12 @@ export interface components {
             /** Format: uuid */
             id: string;
             /**
-             * @description defaults — the message about the new defaults; the others are offers: links are rarely kept, nobody reads the advice, the checks find no fault, an expensive model fills the cards, the weekly limit ran out three weeks in a row, there is plenty of it
+             * @description defaults — the message about the new defaults; the others are offers: links are rarely kept, the checks find no fault, an expensive model fills the cards, the weekly limit ran out three weeks in a row, there is plenty of it
              * @enum {string}
              */
-            kind: "defaults" | "links" | "advice" | "clean" | "cards" | "limit" | "plenty";
+            kind: "defaults" | "links" | "clean" | "cards" | "limit" | "plenty";
             seen: boolean;
-            /** @description The numbers of the sentence. links: percent of the tokens, kept, of; advice: count; clean: clean, of; empty for the others */
+            /** @description The numbers of the sentence. links: percent of the tokens, kept, of; clean: clean, of; empty for the others */
             data: {
                 [key: string]: number;
             };
@@ -13017,19 +13170,21 @@ export interface components {
             week_share?: number | null;
             /** @description Links are looked for once a week */
             links_weekly?: boolean;
-            /** @description No new advice until fewer than ten wait */
-            advice_paused?: boolean;
             /** @description Records per pass */
             verify_budget?: number;
             /** @description client:model that fills the document cards; null — the one of Catalyst */
             cards_model?: string | null;
+            /** @description Catalyst compares records with their sources by himself */
+            catalyst_verifies?: boolean;
+            /** @description Catalyst merges clear repeats by himself */
+            auto_merge?: boolean;
         };
         CatalystUsagePurpose: {
             /**
-             * @description route — the choice of what kind of answer is needed; card — a document card
+             * @description route — the choice of what kind of answer is needed; card — a document card; tidy — a text laid out in parts
              * @enum {string}
              */
-            purpose: "answer" | "route" | "links" | "links_review" | "records_check" | "card" | "research" | "revision" | "other";
+            purpose: "answer" | "route" | "links" | "links_review" | "records_check" | "card" | "research" | "revision" | "tidy" | "other";
             tokens: number;
             runs: number;
             partial: boolean;
@@ -13152,11 +13307,11 @@ export interface components {
                  * @description Only in exchanges saved before entities became atoms (0029); always 0
                  */
                 entities?: number;
-                /** @description Open review items by reason */
+                /** @description Questions that wait for the person, by reason */
                 review_reasons?: {
                     [key: string]: number;
                 };
-                /** @description Age of the oldest open review item in days */
+                /** @description Age of the oldest of these questions in days */
                 review_oldest_days?: number | null;
                 objects: number;
                 links: number;
@@ -13224,7 +13379,7 @@ export interface components {
             questions: string[];
         };
         ChatStarters: {
-            starters: ("start" | "kinds" | "import" | "can" | "review" | "unlinked" | "group" | "recent" | "stats")[];
+            starters: ("start" | "kinds" | "import" | "can" | "news" | "unlinked" | "group" | "recent" | "stats")[];
         };
         MaintenanceProgress: {
             running: boolean;
@@ -13289,10 +13444,15 @@ export interface components {
              */
             keeper_writes: boolean;
             /**
-             * @description «Каталист объединяет явные дубликаты»; off by default
-             * @default false
+             * @description «Каталист объединяет явные дубликаты»; on by default
+             * @default true
              */
             auto_merge: boolean;
+            /**
+             * @description «Прибирать записи»: a text that is one wall gets the same words in parts; off by default
+             * @default false
+             */
+            tidies: boolean;
             /** @description «Проверять другой моделью»; off by default */
             independent_review: boolean;
             paused: boolean;
@@ -13345,18 +13505,21 @@ export interface components {
             };
             runs: components["schemas"]["MaintenanceRun"][];
             /**
-             * @description «Каталист проверяет записи»: the pass checks semantic review items against their sources and recommends on the rest; off by default until the owner turns it on
-             * @default false
+             * @description «Каталист проверяет записи»: the pass compares records of programs with their sources and asks the person only about a refuted one; on by default
+             * @default true
              */
             catalyst_verifies: boolean;
             /** @description The review stage of the pass: open work and how many items the last pass answered */
             verification?: {
                 enabled: boolean;
-                /** @description Items per pass, 1-500; 100 by default */
+                /** @description Items per pass, 1-500; 200 by default */
                 budget: number;
-                /** @description Open semantic items Catalyst may check (not its own records) */
+                /** @description Records Catalyst can still compare with their sources (not its own) */
                 open_semantic: number;
-                /** @description Open items for a person without Catalyst's recommendation yet */
+                /**
+                 * @deprecated
+                 * @description Always 0: Catalyst no longer advises on the person's items
+                 */
                 open_other: number;
                 last_handled: number;
                 last_runs: number;
@@ -14712,7 +14875,7 @@ export interface components {
         Tags: string[];
         /** @description Only records whose current text was written at this moment or later; a time zone is required */
         Since: string;
-        /** @description Whose records, by the writer of the current text: one value or several (the key repeated, or commas inside one value); several add up. mine — the person of the base; agents — a model or agent other than the vault keeper; keeper — text written by Catalyst; others — other people and unknown authors; person:… or model:… — one writer by id. Beside them library leaves out the vault keeper's own notes (the library tree gives them a node of their own). all — every visible record, the same as the four authors together; memory — the memory node; each of the two stands alone (else 400). ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
+        /** @description Whose records, by the writer of the current text: one value or several (the key repeated, or commas inside one value); several add up. mine — the person of the base; agents — a model or agent other than the vault keeper; keeper — text written by Catalyst; others — other people and unknown authors; person:… or model:… — one writer by id; a program named without a member (model:claude-code) is that program of every member. Beside them library leaves out the vault keeper's own notes (the library tree gives them a node of their own). all — every visible record, the same as the four authors together; memory — the memory node; each of the two stands alone (else 400). ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
         AuthorScope: string | string[];
         ObjectId: string;
         VersionN: number;
@@ -17720,7 +17883,7 @@ export interface operations {
     getRights: {
         parameters: {
             query: {
-                /** @description catalyst, a program of this computer (Connection.id with kind agent), or * — every program without a choice of its own */
+                /** @description catalyst, a program of this computer (Connection.id with kind agent), grant:<id> — a site or a key by its access (/cloud-access/grants), or * — every program without a choice of its own */
                 who: string;
             };
             header?: never;
@@ -17761,6 +17924,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Rights"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listRightsAgents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RightsAgents"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getCrystalRights: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CrystalRights"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -19829,7 +20036,7 @@ export interface operations {
                 /** @description Only records of this crystal or of any of several (the key repeated; GET /crystals); without it — every crystal. Not a UUID — 400, unknown id — 404 crystal_not_found */
                 crystal?: components["parameters"]["Crystals"];
                 kind?: components["parameters"]["Kind"];
-                /** @description Whose records, by the writer of the current text: one value or several (the key repeated, or commas inside one value); several add up. mine — the person of the base; agents — a model or agent other than the vault keeper; keeper — text written by Catalyst; others — other people and unknown authors; person:… or model:… — one writer by id. Beside them library leaves out the vault keeper's own notes (the library tree gives them a node of their own). all — every visible record, the same as the four authors together; memory — the memory node; each of the two stands alone (else 400). ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
+                /** @description Whose records, by the writer of the current text: one value or several (the key repeated, or commas inside one value); several add up. mine — the person of the base; agents — a model or agent other than the vault keeper; keeper — text written by Catalyst; others — other people and unknown authors; person:… or model:… — one writer by id; a program named without a member (model:claude-code) is that program of every member. Beside them library leaves out the vault keeper's own notes (the library tree gives them a node of their own). all — every visible record, the same as the four authors together; memory — the memory node; each of the two stands alone (else 400). ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
                 author?: components["parameters"]["AuthorScope"];
                 /** @description Only records with every tag named, exactly as written */
                 tag?: components["parameters"]["Tags"];
@@ -19873,7 +20080,7 @@ export interface operations {
                 limit?: number;
                 /** @description В пределах записи: atm:<UUID или ключ> (ent: — тот же адрес) — записи о ней и о её частях (part_of, до трёх уровней вниз). Нет такой записи — 404 */
                 about?: string;
-                /** @description Whose records, by the writer of the current text: one value or several (the key repeated, or commas inside one value); several add up. mine — the person of the base; agents — a model or agent other than the vault keeper; keeper — text written by Catalyst; others — other people and unknown authors; person:… or model:… — one writer by id. Beside them library leaves out the vault keeper's own notes (the library tree gives them a node of their own). all — every visible record, the same as the four authors together; memory — the memory node; each of the two stands alone (else 400). ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
+                /** @description Whose records, by the writer of the current text: one value or several (the key repeated, or commas inside one value); several add up. mine — the person of the base; agents — a model or agent other than the vault keeper; keeper — text written by Catalyst; others — other people and unknown authors; person:… or model:… — one writer by id; a program named without a member (model:claude-code) is that program of every member. Beside them library leaves out the vault keeper's own notes (the library tree gives them a node of their own). all — every visible record, the same as the four authors together; memory — the memory node; each of the two stands alone (else 400). ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
                 author?: components["parameters"]["AuthorScope"];
                 /** @description Only records of this crystal or of any of several (the key repeated; GET /crystals); without it — every crystal. Not a UUID — 400, unknown id — 404 crystal_not_found */
                 crystal?: components["parameters"]["Crystals"];
@@ -19949,7 +20156,7 @@ export interface operations {
                 ref?: string;
                 q?: string;
                 limit?: number;
-                /** @description Whose records, by the writer of the current text: one value or several (the key repeated, or commas inside one value); several add up. mine — the person of the base; agents — a model or agent other than the vault keeper; keeper — text written by Catalyst; others — other people and unknown authors; person:… or model:… — one writer by id. Beside them library leaves out the vault keeper's own notes (the library tree gives them a node of their own). all — every visible record, the same as the four authors together; memory — the memory node; each of the two stands alone (else 400). ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
+                /** @description Whose records, by the writer of the current text: one value or several (the key repeated, or commas inside one value); several add up. mine — the person of the base; agents — a model or agent other than the vault keeper; keeper — text written by Catalyst; others — other people and unknown authors; person:… or model:… — one writer by id; a program named without a member (model:claude-code) is that program of every member. Beside them library leaves out the vault keeper's own notes (the library tree gives them a node of their own). all — every visible record, the same as the four authors together; memory — the memory node; each of the two stands alone (else 400). ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
                 author?: components["parameters"]["AuthorScope"];
                 /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
                 crystal?: components["parameters"]["Crystal"];
@@ -19977,7 +20184,7 @@ export interface operations {
             query?: {
                 /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
                 crystal?: components["parameters"]["Crystal"];
-                /** @description Whose records, by the writer of the current text: one value or several (the key repeated, or commas inside one value); several add up. mine — the person of the base; agents — a model or agent other than the vault keeper; keeper — text written by Catalyst; others — other people and unknown authors; person:… or model:… — one writer by id. Beside them library leaves out the vault keeper's own notes (the library tree gives them a node of their own). all — every visible record, the same as the four authors together; memory — the memory node; each of the two stands alone (else 400). ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
+                /** @description Whose records, by the writer of the current text: one value or several (the key repeated, or commas inside one value); several add up. mine — the person of the base; agents — a model or agent other than the vault keeper; keeper — text written by Catalyst; others — other people and unknown authors; person:… or model:… — one writer by id; a program named without a member (model:claude-code) is that program of every member. Beside them library leaves out the vault keeper's own notes (the library tree gives them a node of their own). all — every visible record, the same as the four authors together; memory — the memory node; each of the two stands alone (else 400). ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
                 author?: components["parameters"]["AuthorScope"];
             };
             header?: never;
@@ -20262,7 +20469,7 @@ export interface operations {
                 project?: string[];
                 limit?: number;
                 cursor?: string;
-                /** @description Whose records, by the writer of the current text: one value or several (the key repeated, or commas inside one value); several add up. mine — the person of the base; agents — a model or agent other than the vault keeper; keeper — text written by Catalyst; others — other people and unknown authors; person:… or model:… — one writer by id. Beside them library leaves out the vault keeper's own notes (the library tree gives them a node of their own). all — every visible record, the same as the four authors together; memory — the memory node; each of the two stands alone (else 400). ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
+                /** @description Whose records, by the writer of the current text: one value or several (the key repeated, or commas inside one value); several add up. mine — the person of the base; agents — a model or agent other than the vault keeper; keeper — text written by Catalyst; others — other people and unknown authors; person:… or model:… — one writer by id; a program named without a member (model:claude-code) is that program of every member. Beside them library leaves out the vault keeper's own notes (the library tree gives them a node of their own). all — every visible record, the same as the four authors together; memory — the memory node; each of the two stands alone (else 400). ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
                 author?: components["parameters"]["AuthorScope"];
                 /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
                 crystal?: components["parameters"]["Crystal"];
@@ -21270,7 +21477,7 @@ export interface operations {
         parameters: {
             query?: {
                 day?: string;
-                group?: "compared" | "no_proof" | "linked" | "merged" | "typos";
+                group?: "compared" | "no_proof" | "linked" | "merged" | "typos" | "tidied";
             };
             header?: never;
             path?: never;
@@ -21323,7 +21530,7 @@ export interface operations {
                     /** Format: date */
                     day?: string;
                     /** @enum {string} */
-                    group?: "compared" | "no_proof" | "linked" | "merged" | "typos";
+                    group?: "compared" | "no_proof" | "linked" | "merged" | "typos" | "tidied";
                 };
             };
         };
@@ -21677,7 +21884,7 @@ export interface operations {
                 /** @description Только обзор: записи со всеми этими тегами и связанные с ними объекты */
                 tag?: string[];
                 kind?: components["parameters"]["Kind"];
-                /** @description Whose records, by the writer of the current text: one value or several (the key repeated, or commas inside one value); several add up. mine — the person of the base; agents — a model or agent other than the vault keeper; keeper — text written by Catalyst; others — other people and unknown authors; person:… or model:… — one writer by id. Beside them library leaves out the vault keeper's own notes (the library tree gives them a node of their own). all — every visible record, the same as the four authors together; memory — the memory node; each of the two stands alone (else 400). ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
+                /** @description Whose records, by the writer of the current text: one value or several (the key repeated, or commas inside one value); several add up. mine — the person of the base; agents — a model or agent other than the vault keeper; keeper — text written by Catalyst; others — other people and unknown authors; person:… or model:… — one writer by id; a program named without a member (model:claude-code) is that program of every member. Beside them library leaves out the vault keeper's own notes (the library tree gives them a node of their own). all — every visible record, the same as the four authors together; memory — the memory node; each of the two stands alone (else 400). ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
                 author?: components["parameters"]["AuthorScope"];
                 /** @description Только обзор: папка с вложенными; «-» — без папки */
                 folder?: string;
@@ -22312,10 +22519,77 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    getPictures: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The record whose text holds the pictures */
+                    ref?: string;
+                    urls: string[];
+                    /** @description Those of the text the person typed that is not a version yet */
+                    typed?: string[];
+                    /** @description The press: ask the sites for all of them that are not here */
+                    load?: boolean;
+                    /** @description With load: those whose copy did not open on the page. The site is asked again; the copy stays until another one comes, and that one has another src */
+                    broken?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Picture"][];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getPicture: {
+        parameters: {
+            query?: {
+                /** @description As src has it: another copy of the picture has another one, so the browser does not show the old copy */
+                v?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": string;
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     listReviewQueue: {
         parameters: {
             query?: {
                 state?: "open" | "done";
+                /** @description person: open questions, or every item of the named reason; model: records Catalyst compares with their sources */
                 who?: "person" | "model" | "all";
                 reason?: components["schemas"]["ReviewReason"];
                 object?: string;
@@ -22889,6 +23163,40 @@ export interface operations {
                         /** @description The number of the current revision after the request */
                         revision: number;
                         changed: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    compareRecord: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Started */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ref: string;
+                        /**
+                         * Format: uuid
+                         * @description The review item with the answer
+                         */
+                        item: string;
                     };
                 };
             };
@@ -24169,12 +24477,14 @@ export interface operations {
                     independent_review?: boolean;
                     /** @description «Каталист может записывать своё»: the keeper saves short notes of its own (conclusions, agreements, observations) as atoms authored by the keeper. On initially. Owner only. */
                     keeper_writes?: boolean;
-                    /** @description «Каталист проверяет записи». Off initially: the owner turns it on. Owner only. */
+                    /** @description «Каталист проверяет записи». On initially. Owner only. */
                     catalyst_verifies?: boolean;
                     /** @description Review items per pass. Owner only. */
                     verify_budget?: number;
-                    /** @description «Каталист объединяет явные дубликаты»: two records of one kind with one name, written by models and untouched by a person, are merged by the maintenance pass when the pair is clear (undo on the record page). Off initially: the pass only proposes. Owner only; never on a team server. */
+                    /** @description «Каталист объединяет явные дубликаты»: two records of one kind with one name, written by models and untouched by a person, are merged by the maintenance pass when the pair is clear (undo on the record page). On initially; off: the pass only proposes. Owner only; never on a team server. */
                     auto_merge?: boolean;
+                    /** @description «Прибирать записи»: a text that is one wall gets the same words in parts. A text of a program is written at once, a text of a person or a checked record only as a proposal. Off initially. Owner only. */
+                    tidies?: boolean;
                     /**
                      * @description When the app starts a pass by itself: after a saved record and once a day, once a day, once a week, or never. Owner only.
                      * @enum {string}
@@ -28882,13 +29192,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         requests: components["schemas"]["CloudSignIn"][];
-                        /** @description The crystals a grant may name, the main one first; the app starts with all of them ticked; team — a connected team crystal, with other people's records */
-                        crystals: {
-                            id: string;
-                            name: string;
-                            main: boolean;
-                            team: boolean;
-                        }[];
+                        /** @description What an app gets if the person changes nothing: own crystals — read and write, cloud ones — read; who is grant:new. The screen of a new key starts with the same */
+                        rights: components["schemas"]["Rights"];
                     };
                 };
             };
@@ -28909,9 +29214,12 @@ export interface operations {
                 "application/json": {
                     /** @enum {string} */
                     decision: "approve" | "deny";
-                    write?: boolean;
-                    /** @description The crystals the chat may read (and write to). Approve must name them: missing, empty, unknown or retired — 400 bad_crystals. A crystal closed to AI in the settings stays closed */
-                    crystals?: string[];
+                    own?: components["schemas"]["CatalystPolicyMode"];
+                    cloud?: components["schemas"]["CatalystPolicyMode"];
+                    /** @description Each crystal id with its right. Approve must name them: missing, all deny, unknown or retired — 400 bad_crystals. A crystal that is not named is closed; one that differs from own or cloud, the rights of all own and of all cloud crystals (service and read without a word), is chosen by name */
+                    crystals?: {
+                        [key: string]: components["schemas"]["CatalystPolicyMode"];
+                    };
                 };
             };
         };
@@ -28929,6 +29237,7 @@ export interface operations {
                         /** @description On approve: the code to type on the sign-in page */
                         confirm?: string;
                         scope?: string;
+                        /** @description The crystals the app will see */
                         crystals?: string[];
                     };
                 };
@@ -28981,38 +29290,6 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    changeCloudGrant: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** @description true — read and write; false — read only */
-                    write?: boolean;
-                    /** @description The whole new list, at least one. Empty, unknown or retired — 400 bad_crystals */
-                    crystals?: string[];
-                };
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CloudGrant"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
     createAccessKey: {
         parameters: {
             query?: never;
@@ -29025,13 +29302,15 @@ export interface operations {
                 "application/json": {
                     /** @description The name the person gives the app */
                     name?: string;
-                    /** @description true (default) — read and write; false — read only */
-                    write?: boolean;
-                    /** @description The crystals the app may read (and write to), by id. A crystal made later is not added */
-                    crystals?: string[];
+                    own?: components["schemas"]["CatalystPolicyMode"];
+                    cloud?: components["schemas"]["CatalystPolicyMode"];
+                    /** @description Each crystal id with its right, as in POST /cloud-access/requests/{id}. A crystal made later is closed until the person opens it */
+                    crystals?: {
+                        [key: string]: components["schemas"]["CatalystPolicyMode"];
+                    };
                     /** @description true — the key works from the internet too; false (default) — on this computer only */
                     outside?: boolean;
-                    /** @description The id of a key from restored: what is not named is taken from it, and it leaves the list */
+                    /** @description The id of a key from restored: what is not named is taken from it — without crystals all its rights —, and it leaves the list */
                     replaces?: string;
                 };
             };
@@ -29698,7 +29977,7 @@ export interface operations {
             content: {
                 "application/json": {
                     /**
-                     * @description send_cards — «Отправить» of the line «Документы: N изменено»: the changed own cards leave as edits of the cloud cards in one request, only with a connection (409 needs_connection); update_cards — «Обновить» of «Документы: N новее»: the own cards take the fields of the cloud cards (lit-32). Neither needs stamp
+                     * @description send_cards — «Отправить» of the line «Документы: N изменено»: the changed own cards leave as edits of the cloud cards in one request, only with a connection (409 needs_connection; 409 card_home_old — an older server would erase fields of every one of them); update_cards — «Обновить» of «Документы: N новее»: the own cards take the fields of the cloud cards (lit-32). Neither needs stamp
                      * @enum {string}
                      */
                     action: "update" | "merge_sets" | "pair_equal" | "send_cards" | "update_cards" | "later" | "stop";

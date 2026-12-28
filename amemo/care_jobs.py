@@ -369,6 +369,9 @@ def _scans_step(conn, ctx, params: dict, cursor) -> tuple[object, tuple[int, int
         return {"from": str(object_id)}, (0, 1)
     if read < total:
         return {"from": str(object_id), "again": True, "result": {"name": name, "page": read, "pages": total}}, (0, 0)
+    digest = conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s",
+                          (object_id, n)).fetchone()
+    moved.arrived(conn, ctx.store, digest[0], read=True)
     return {"from": str(object_id)}, (1, 0)
 
 

@@ -1,0 +1,127 @@
+.field-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-xs);
+  min-width: 0;
+  padding: 17px 18px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+}
+.field-card:focus-within {
+  border-color: color-mix(in srgb, var(--border) 84%, var(--foreground));
+}
+.field-card .quick__text,
+.field-card.chat-compose textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0 2px;
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--t-body);
+  line-height: 1.5;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  outline: none;
+}
+.field-card textarea::placeholder {
+  color: var(--muted);
+}
+.field-row {
+  --field-button: 32px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: var(--s-2xs);
+  min-width: 0;
+}
+.field-row .iconbtn {
+  width: var(--field-button);
+  height: var(--field-button);
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+}
+.field-row .capture-add {
+  grid-area: 2 / 1;
+}
+.field-row .crystal-target {
+  grid-area: 2 / 2;
+  margin-inline-start: var(--s-2xs);
+  overflow: clip;
+}
+.field-row .dictation {
+  display: contents;
+}
+.field-row .dictation__micwrap {
+  grid-area: 2 / 3;
+}
+.field-row .dictation__status {
+  grid-area: 1 / 1 / 2 / -1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-xs);
+  padding-block-end: var(--s-xs);
+}
+/* Without the scene, the meter and Cancel take the place of the crystal's name: no button of the row moves. */
+.field-row:has(.dictation[data-busy]) .crystal-target {
+  visibility: hidden;
+}
+.field-row .dictation[data-busy] .dictation__status {
+  grid-area: 2 / 2;
+  min-width: 0;
+  flex-wrap: nowrap;
+  padding: 0;
+  white-space: nowrap;
+}
+.field-row .dictation[data-busy] [role="status"] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.field-row .field-row__send {
+  grid-area: 2 / 4;
+  border-radius: 50%;
+  color: var(--press-ink);
+  background: var(--press);
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+.field-row .field-row__send[aria-disabled="true"] {
+  cursor: default;
+}
+.field-row .field-row__send[aria-disabled="true"]:not([aria-busy]) {
+  color: color-mix(in srgb, var(--foreground) 40%, transparent);
+  background: var(--surface-tertiary);
+}
+.field-row__wheel {
+  width: 16px;
+  height: 16px;
+  border: 2px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+  animation: field-turn 0.8s linear infinite;
+}
+@keyframes field-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (max-width: 30rem), (pointer: coarse) {
+  .field-row {
+    --field-button: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .field-row .field-row__send {
+    transition: none;
+  }
+  .field-row__wheel {
+    animation: none;
+  }
+}

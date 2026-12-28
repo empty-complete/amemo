@@ -1,10 +1,10 @@
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import {
   type KeyboardEvent,
   type ReactNode,
   type Ref,
   useEffect,
-  useId,
   useImperativeHandle,
   useMemo,
   useRef,
@@ -20,13 +20,15 @@ import { primaryModifier } from "../../app/keys";
 import { newNoteFolder } from "../../app/shell/folderTree";
 import { crystalSignals } from "../../ui/crystal/signals";
 import { FirstLine, twins } from "../../ui/FirstLine";
-import { InfoTip } from "../../ui/InfoTip";
+import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
-import { langOf, pickText, textLang } from "../../ui/lang";
-import { MOD } from "../../ui/platform";
+import { langOf, textLang } from "../../ui/lang";
 import { Window } from "../../ui/Window";
 import { CrystalTarget } from "../crystals/CrystalTarget";
 import { useTarget } from "../crystals/choice";
+import { FieldRow } from "../field/FieldRow";
+import { pastedFiles, sends, useEnterKey } from "../field/keys";
+import { useFieldSpeech } from "../field/useFieldSpeech";
 import { AddFiles, CaptureFiles } from "./CaptureFiles";
 import { CaptureHighlight, type Mark, type MarkState } from "./CaptureHighlight";
 import {
@@ -38,13 +40,17 @@ import {
 } from "./captureFileStore";
 import { completeSource, submitCapture, uploadCaptureFile } from "./captureSubmission";
 import { mentionMatches, useMentionKind } from "./mentionKind";
+import { captureNames, lostConnection, noteBatch, useOutboxCounts } from "./outbox";
 import {
+  captureScope,
   continuedId,
   type DeviceState,
   dropHeld,
   forgetOnDevice,
   generationKey,
   holdOpen,
+  holdSent,
+  isSent,
   type Named,
   newQuickDraft,
   publicDraftText,
@@ -54,19 +60,15 @@ import {
   saveOnDevice,
   storeQuickDraft,
 } from "./quickDrafts";
-import { pickedFor, resolveDraft, resolveToken, sameLabel } from "./resolve";
+import { pickedFor, resolveToken, sameLabel } from "./resolve";
 import { type Option, useDebounced, useSuggest } from "./Suggest";
 import { notFiled } from "./submitQueue";
 import { useTagPool } from "./tagPool";
-import { titleOf } from "./title";
 import { parseTokens, removeTokens, type Token, TRIGGERS, typingAt } from "./tokens";
 import { useAutoGrow } from "./useAutoGrow";
 import "./write.css";
-import { useKindVocab } from "../crystals/kindVocab";
 
 const DEVICE_DELAY_MS = 250;
-const sessionScope = (session: { base: unknown; agent: unknown }) =>
-  JSON.stringify([session.base, session.agent]);
 
 export interface CaptureCommands {
   open: () => void;
@@ -83,11 +85,6 @@ export function QuickWrite({
     scope: string;
     belowComposer?: (text: string) => ReactNode;
     onSaved: (ref: string) => void;
-    dictation: (
-      onTranscript: (text: string) => void,
-      disabled: boolean,
-      onBusyChange: (busy: boolean) => void,
-    ) => ReactNode;
   };
   about: string | null;
   /** Ctrl+K in the field of the home page; the sheet is a window, over it no search opens. */
@@ -99,8 +96,8 @@ export function QuickWrite({
   crystalNow.current = crystalId;
   const qc = useQueryClient();
   const session = useQuery({ ...q.session(), enabled: false });
-  const scope = home?.scope ?? (session.data ? sessionScope(session.data) : undefined);
-  const newDraft = () => ({ ...newQuickDraft(about, langOf(i18n.language)), homeScope: home?.scope });
+  const scope = home?.scope ?? (session.data ? captureScope(session.data) : undefined);
+  const newDraft = () => ({ ...newQuickDraft(about, langOf(i18n.language)), homeScope: scope });
   const [draft, setDraft] = useState<QuickDraft | null>(() => {
     if (!home) return null;
     try {
@@ -110,8 +107,10 @@ export function QuickWrite({
       return (
         readQuickDrafts().find(
           (d) =>
+            !isSent(d.id) &&
+            d.delivery !== "queued" &&
             d.homeScope === home.scope &&
-            (d.id === continued || (d.id === current && d.delivery !== "published")),
+            (d.id === continued || (d.id === current && !d.refused && d.delivery !== "published")),
         ) ?? newDraft()
       );
     } catch {
@@ -121,7 +120,7 @@ export function QuickWrite({
   const [storageError, setStorageError] = useState<"read" | "write" | null>(null);
   const [serviceError, setServiceError] = useState<{ id: string; message: string } | null>(null);
   const [notice, setNotice] = useState("");
-  const [dictating, setDictating] = useState(false);
+  const enterKeyHint = useEnterKey();
   const staging = useRef(false);
   const [addingFiles, setAddingFiles] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -151,15 +150,24 @@ export function QuickWrite({
     clearTimeout(pendingSave.current.timer);
     pendingSave.current = null;
   }
+  function skipDevice(id: string) {
+    // A delayed write can outlive the session that scheduled it.
+    const login = qc.getQueryData(q.session().queryKey);
+    if (login?.local !== false && !login?.off?.includes("drafts")) return false;
+    unschedule(id);
+    setDevice(null);
+    return true;
+  }
   /** `saved`: the records of a thought the person has saved; without it a copy of what is being typed, a draft. */
-  function writeDevice(d: QuickDraft, saved?: Named): Promise<boolean> {
+  function writeDevice(d: QuickDraft, saved?: Named, crystal = crystalNow.current): Promise<boolean> {
+    if (skipDevice(d.id)) return Promise.resolve(false);
     unschedule(d.id);
     setDevice({ id: d.id, text: d.text, state: "saving" });
     // Requested, not confirmed: a deletion queued while this write runs must still follow it.
     onDevice.current.add(d.id);
     const run = deviceChain.current.then(async () => {
       try {
-        const updated = await saveOnDevice(d, slotOfDraft(d), crystalNow.current, saved);
+        const updated = await saveOnDevice(d, slotOfDraft(d), crystal, saved);
         generation.current.set(d.id, updated);
         try {
           sessionStorage.setItem(generationKey(d.id), updated);
@@ -198,6 +206,7 @@ export function QuickWrite({
     if (pending) void writeDevice(pending.draft);
   }
   function scheduleDevice(d: QuickDraft) {
+    if (skipDevice(d.id)) return;
     const local = d.files?.length || d.privateRemoved || !d.text.trim() || publicText(d.text) !== d.text;
     if (local) {
       setDevice(null);
@@ -217,6 +226,7 @@ export function QuickWrite({
 
   const returnTo = useRef<HTMLElement | null>(null);
   const showing = !!draft;
+  const { queued, refused } = useOutboxCounts(showing ? scope : undefined);
   useEffect(() => {
     if (showing || !returnTo.current) return;
     const origin = returnTo.current;
@@ -230,10 +240,10 @@ export function QuickWrite({
     return () => clearTimeout(timer);
   }, [notice]);
 
-  function persist(d: QuickDraft) {
+  function persist(d: QuickDraft, select = true) {
     try {
       storeQuickDraft(d);
-      if (home) {
+      if (home && select) {
         try {
           sessionStorage.setItem(`amemo.home:${home.scope}`, d.id);
           sessionStorage.removeItem(`amemo.continue:${home.scope}`);
@@ -249,6 +259,7 @@ export function QuickWrite({
     }
   }
   function show(next: QuickDraft) {
+    if (speech.active || staging.current) return;
     if (draft && storageError === "write" && !persist(draft)) return;
     flushDevice();
     setStorageError(null);
@@ -265,9 +276,10 @@ export function QuickWrite({
   useEffect(() => {
     if (foreignDraft) setDraft(null);
   }, [foreignDraft]);
-  useImperativeHandle(ref, () => ({ open: () => show(newQuickDraft(about, langOf(i18n.language))) }));
+  useImperativeHandle(ref, () => ({ open: () => show(newDraft()) }));
 
   function close() {
+    if (speech.active || staging.current) return;
     if (draft && storageError === "write" && !persist(draft)) return;
     flushDevice();
     setDraft(null);
@@ -282,6 +294,7 @@ export function QuickWrite({
       text,
       picked: kept?.length ? kept : undefined,
       delivery: undefined,
+      refused: undefined,
       privateRemoved: text ? draft.privateRemoved : undefined,
     };
     setDraft(next);
@@ -292,7 +305,7 @@ export function QuickWrite({
   const latestDraft = useRef(draft);
   latestDraft.current = draft;
   function changeFiles(current: QuickDraft, files: CaptureFile[]) {
-    const next = { ...current, files, delivery: undefined };
+    const next = { ...current, files, delivery: undefined, refused: undefined };
     if (!persist(next)) return false;
     latestDraft.current = next;
     setDraft(next);
@@ -313,11 +326,11 @@ export function QuickWrite({
     const added: CaptureFile[] = [];
     let committed = false;
     try {
-      let ownerScope = home?.scope;
+      let ownerScope = scope;
       if (!ownerScope) {
         const owner = await qc.fetchQuery(q.session());
         if (!owner.can_write) throw new Error("Read-only login");
-        ownerScope = sessionScope(owner);
+        ownerScope = captureScope(owner);
       }
       if (epoch !== auth.generation() || (draft.homeScope && draft.homeScope !== ownerScope)) return;
       for (const file of selected) added.push(await stageCaptureFile(draft.id, file));
@@ -335,26 +348,6 @@ export function QuickWrite({
       setAddingFiles(false);
     }
   }
-  function transcribe(text: string) {
-    const current = latestDraft.current;
-    if (!text.trim() || !current || current.id !== draft?.id || sending.current.has(current.id)) return;
-    const fieldText = current.text;
-    const start = field.current?.selectionStart ?? fieldText.length;
-    const end = field.current?.selectionEnd ?? start;
-    const before = fieldText.slice(0, start);
-    const after = fieldText.slice(end);
-    const inserted =
-      (before && !/\s$/u.test(before) ? " " : "") + text + (after && !/^\s/u.test(after) ? " " : "");
-    const next = { ...current, text: before + inserted + after, delivery: undefined };
-    setDraft(next);
-    setServiceError(null);
-    persist(next);
-    scheduleDevice(next);
-    requestAnimationFrame(() => {
-      field.current?.focus();
-      field.current?.setSelectionRange(start + inserted.length, start + inserted.length);
-    });
-  }
   const visible = publicDraftText(draft);
   const privateDraft = !!draft && visible !== draft.text;
   const files = draft?.files ?? [];
@@ -366,11 +359,7 @@ export function QuickWrite({
   // references and see_also links on save. Only public text is parsed or searched.
   const [markKind] = useMentionKind();
   const ofKind = useQuery({ ...q.ofKind(markKind), enabled: showing });
-  // the line under the field names what @ marks by the kind chosen in Settings (person by default)
-  const kinds = useKindVocab(crystalId, showing);
-  const hintId = useId();
   useAutoGrow(field, draft?.text, home ? 1 : 4, 12);
-  const markName = pickText(kinds.data?.find((v) => v.code === markKind)?.label, i18n.language) || markKind;
   const [caret, setCaret] = useState(0);
   const typed = draft?.text ?? "";
   const parsable = !!draft && !draft.privateRemoved;
@@ -472,78 +461,94 @@ export function QuickWrite({
     }
     return [...seen.values()];
   })();
-  /** What the thought names, at save: its #tags; the page's context first, then the records named with @; the targets
-   * of [[links]]. A file alone names nothing. */
-  async function named(d: QuickDraft) {
-    const found = d.text.trim() ? await resolveDraft(d, markKind, qc) : { tags: [], about: [], links: [] };
-    const about = [...new Set([d.about, ...found.about].filter((ref): ref is string => !!ref))];
-    return { ...found, about };
-  }
   /** Again after a failed write, as it was meant: a thought already sent is not a text being typed. */
   async function retryDevice(d: QuickDraft) {
-    await writeDevice(d, d.delivery === "unconfirmed" ? await named(d) : undefined);
+    try {
+      const saved = d.delivery === "unconfirmed" ? await captureNames(d, markKind, qc) : undefined;
+      await writeDevice(d, saved);
+    } catch {
+      // Keep the failed copy and its Retry button until the names can be resolved.
+    }
   }
-  async function submit(copy: "ordinary" | "public") {
+  async function submit() {
     if (
       !draft ||
-      dictating ||
+      speech.active ||
       !ready ||
       staging.current ||
       sending.current.has(draft.id) ||
       draft.delivery === "published"
     )
       return;
-    if (privateDraft && copy !== "public") return;
-    let current = { ...draft };
+    let current = { ...draft, lang: draft.lang ?? langOf(i18n.language), refused: undefined };
+    const folder = newNoteFolder();
+    const crystal = crystalId;
     const epoch = auth.generation();
+    let owner = scope;
+    function queueCopy(found?: Awaited<ReturnType<typeof captureNames>>) {
+      if (!owner || auth.generation() !== epoch) return false;
+      const outbox = { crystal, folder, markKind, found, generation: deviceGeneration(current.id) };
+      return persist({ ...current, homeScope: owner, delivery: "queued", outbox }, false);
+    }
+    function enqueue(found?: Awaited<ReturnType<typeof captureNames>>, queued = false) {
+      if (!queued && !queueCopy(found)) return false;
+      if (home) {
+        try {
+          const key = `amemo.home:${home.scope}`;
+          if (sessionStorage.getItem(key) === current.id) sessionStorage.removeItem(key);
+        } catch {
+          // A queued thought never reopens as the current draft.
+        }
+      }
+      const next = newDraft();
+      setDraft((d) => (d?.id === current.id ? next : d));
+      requestAnimationFrame(() => field.current?.focus());
+      return true;
+    }
     const checkSession = () => {
       const known = qc.getQueryData(q.session().queryKey);
-      if (
-        epoch !== auth.generation() ||
-        (files.length && known && (!known.can_write || current.homeScope !== sessionScope(known)))
-      )
+      if (epoch !== auth.generation() || !known?.can_write || captureScope(known) !== owner)
         throw new ApiError(403, t("captureFiles.scopeChanged"));
     };
     if (!persist(draft)) return;
+    if (owner && !navigator.onLine && !session.data?.local) {
+      unschedule(current.id);
+      enqueue();
+      return;
+    }
+    // When the page reopens before a reply, the next thought must get its own draft and storage slot.
+    const release = holdSent(current.id);
     sending.current.add(current.id);
     setDraft({ ...draft });
-    // resolved before the copy on the device is written: a delivery from there loses no record the text names
     unschedule(current.id);
-    const found = await named(current);
-    // Phase durations (ms) go to the service with the submit: its slow-request log names the slow step.
-    const deviceStart = performance.now();
-    if (files.length) {
-      forgetDevice(draft.id);
-      await deviceChain.current;
-    } else if (!privateDraft) await writeDevice(draft, found);
-    const device = performance.now() - deviceStart;
     setServiceError(null);
-    const folder = newNoteFolder();
-    // One text in one slot: the title is made from the same thought by the mechanical rules (title.ts), in the
-    // thought's language; a text with no words left falls back to the first file's name or the link's domain.
-    const body = fileOnly ? (files[0]?.name ?? "") : visible;
-    const slot = slotOfDraft(current, body);
-    const label = { [slot]: titleOf(body.trim(), files[0]?.name) };
-    const links = found.links.map((dst) => ({ rel: "see_also", src: "@n0", dst }));
-    const payload = {
-      ref: "@n0",
-      kind: "note",
-      basis: "author",
-      label,
-      summary_plain: label,
-      body: { [slot]: body },
-      ...(found.about.length ? { about: found.about } : {}),
-      ...(found.tags.length ? { tags: found.tags } : {}),
-    };
+    let found: Awaited<ReturnType<typeof captureNames>> | undefined;
     let confirmed = false;
     let submitted = false;
     let fileError = "";
     try {
       // Share the shell's handshake so the browser receives its cookie before this POST.
       const sessionStart = performance.now();
-      await qc.fetchQuery(files.length ? { ...q.session(), staleTime: 0 } : q.session());
+      const options = q.session();
+      const login = await qc.fetchQuery({
+        ...options,
+        staleTime: files.length ? 0 : options.staleTime,
+        networkMode: "always",
+      });
+      owner ??= captureScope(login);
       const session = performance.now() - sessionStart;
       checkSession();
+      // The copy on the device names the same records as the submission.
+      found = await captureNames(current, markKind, qc);
+      checkSession();
+      const deviceStart = performance.now();
+      if (files.length) {
+        forgetDevice(draft.id);
+        await deviceChain.current;
+      } else if (!privateDraft) await writeDevice(draft, found, crystal);
+      const device = performance.now() - deviceStart;
+      checkSession();
+      const { payload, links } = noteBatch(current, found);
       if (!privateDraft) {
         for (const [index, entry] of files.entries()) {
           if (entry.uploaded) continue;
@@ -555,14 +560,15 @@ export function QuickWrite({
           const manifest = [...(current.files ?? [])];
           manifest[index] = { ...entry, uploaded };
           current = { ...current, files: manifest };
-          if (!persist(current)) return;
+          if (!persist(current, false)) return;
           const savedProgress = current;
           setDraft((d) => (d?.id === savedProgress.id ? savedProgress : d));
         }
       }
       fileError = "";
+      // Save the replay before the POST. A reload can interrupt it even before fetch reports a lost reply.
       current = { ...current, delivery: "unconfirmed" };
-      if (!persist(current)) return;
+      if (!queueCopy(found)) return;
       setDraft((d) => (d?.id === current.id ? current : d));
       submitted = true;
       // The key makes a retry after a lost response, or the service's own replay of the device copy, land once.
@@ -574,7 +580,7 @@ export function QuickWrite({
         checkSession,
         { device, session },
         links,
-        crystalNow.current,
+        crystal,
       );
       const made = (result.records[0] as { ref?: string } | undefined)?.ref;
       if (!made) throw new Error("Missing record in the submission response");
@@ -614,13 +620,15 @@ export function QuickWrite({
         setDraft((d) => (d?.id === current.id ? { ...current, delivery: "published" } : d));
         setNotice(t("quick.saved_followup"));
       } else {
-        if (submitted && error instanceof ApiError && error.status >= 400 && error.status < 500) {
+        const resolved = submitted || deviceGeneration(current.id) ? found : undefined;
+        if (lostConnection(error) && enqueue(resolved, submitted)) return;
+        if (submitted && error instanceof ApiError && error.status >= 400) {
           if (error.issues.some((issue) => issue.code === "basis_author_model")) {
             void qc.invalidateQueries({ queryKey: q.session().queryKey, refetchType: "none" });
           }
           // A rejected retry cannot resolve an earlier attempt with a lost response.
           const editable = { ...current, delivery: draft.delivery };
-          persist(editable);
+          persist(editable, false);
           setDraft((d) => (d?.id === current.id ? editable : d));
           // the thought is not saved: its copy on the device is a draft again
           if (!editable.delivery) scheduleDevice(editable);
@@ -631,16 +639,21 @@ export function QuickWrite({
         });
       }
     } finally {
+      release();
       sending.current.delete(current.id);
       if (confirmed) void qc.invalidateQueries();
       // an unconfirmed send may still have landed: its #tags must reach the tag pool
       else if (submitted) void qc.invalidateQueries({ queryKey: ["tags"] });
     }
   }
+  const resumeKey = JSON.stringify(["note", scope, !!home, auth.generation()]);
+  const speech = useFieldSpeech(field, typed, edit, () => void submit(), resumeKey);
   const busy = !!draft && sending.current.has(draft.id);
-  const locked = busy || addingFiles || dictating || draft?.delivery === "published";
+  const disabled = addingFiles || draft?.delivery === "published";
+  const locked = busy || disabled || speech.active;
+  const noFiles = locked || session.data?.can_write === false || !!session.data?.off?.includes("upload");
   const failure = draft && serviceError?.id === draft.id ? serviceError : null;
-  const keyboardSubmit = !!draft && !privateDraft && !draft.delivery && !locked;
+
   function onKey(e: KeyboardEvent) {
     // The full editor also listens on window. Keep sheet keystrokes inside its dialog.
     if (!home) e.stopPropagation();
@@ -650,25 +663,35 @@ export function QuickWrite({
       e.stopPropagation();
       return;
     }
-    if (e.key === "Escape" && !home) {
+    if (e.key === "Escape" && (speech.active || !home)) {
       e.preventDefault();
-      if (!e.repeat) close();
-    } else if (primaryModifier(e.nativeEvent)) {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        if (!e.repeat && keyboardSubmit) void submit("ordinary");
-      } else if (e.code === "KeyK") {
-        e.preventDefault();
-        if (home && focusSearch && !e.repeat) requestAnimationFrame(focusSearch);
-      }
+      e.stopPropagation();
+      if (!e.repeat && !speech.escape() && !home) close();
+    } else if ((e.target === field.current || e.ctrlKey || e.metaKey) && sends(e.nativeEvent, enterKeyHint)) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) speech.send();
+    } else if (primaryModifier(e.nativeEvent) && e.code === "KeyK") {
+      e.preventDefault();
+      if (home && focusSearch && !e.repeat) requestAnimationFrame(focusSearch);
     }
   }
+
   const form = draft && !foreignDraft && (
     <form
-      className={home ? "thought-composer" : undefined}
+      className={home ? "field-card thought-composer" : "field-card"}
       onKeyDown={onKey}
       onSubmit={(e) => e.preventDefault()}
     >
+      {!home && (
+        <IconButton
+          className="quick__close"
+          icon="cross"
+          label={t("window.close")}
+          isDisabled={speech.active || addingFiles}
+          onPress={close}
+        />
+      )}
       <div className="suggest__wrap quick__textwrap">
         <div className="quick__field">
           <CaptureHighlight text={draft.text} marks={marks} field={field} />
@@ -678,10 +701,17 @@ export function QuickWrite({
             data-home-input={home ? "" : undefined}
             aria-label={t("quick.text")}
             placeholder={t(home ? "capture.placeholder" : "quick.text")}
-            aria-describedby={chips.length || locked ? undefined : hintId}
+            enterKeyHint={enterKeyHint}
             rows={1}
             value={draft.text}
-            readOnly={busy || addingFiles}
+            readOnly={busy || addingFiles || speech.phase === "transcribing"}
+            onPaste={(e) => {
+              if (noFiles) return;
+              const files = pastedFiles(e.clipboardData);
+              if (!files.length) return;
+              e.preventDefault();
+              void addFiles(files);
+            }}
             onChange={(e) => {
               edit(e.target.value);
               setCaret(e.target.selectionStart ?? e.target.value.length);
@@ -718,7 +748,6 @@ export function QuickWrite({
       )}
       <CaptureFiles
         files={files}
-        privateDraft={privateDraft}
         disabled={locked}
         onEdit={(id, patch) =>
           changeFiles(
@@ -736,15 +765,7 @@ export function QuickWrite({
             void dropCaptureFile(draft.id, id).catch(() => {});
         }}
       />
-      {device?.id === draft.id && device.state === "failed" && (
-        <p role="alert">
-          {t("quick.device_failed")}{" "}
-          <button type="button" onClick={() => void retryDevice(draft)}>
-            {t("quick.retry_device")}
-          </button>
-        </p>
-      )}
-      {storageError && (
+      {storageError ? (
         <p role="alert">
           {t(storageError === "read" ? "quick.storage_read_error" : "quick.storage_error")}{" "}
           <button
@@ -757,74 +778,46 @@ export function QuickWrite({
             {t("quick.retry")}
           </button>
         </p>
-      )}
-      {!busy && (failure || draft.delivery === "unconfirmed") && (
+      ) : device?.id === draft.id && device.state === "failed" && !busy ? (
         <p role="alert">
-          {failure?.message} {draft.delivery === "unconfirmed" && t("quick.unconfirmed")}
+          {t("quick.device_failed")}{" "}
+          <button type="button" onClick={() => void retryDevice(draft)}>
+            {t("quick.retry")}
+          </button>
         </p>
-      )}
-      {privateDraft && (
-        <p>
+      ) : !busy && (failure || draft.delivery === "unconfirmed") ? (
+        <p role="alert">{failure?.message || t("quick.unconfirmed")}</p>
+      ) : privateDraft ? (
+        <p role="status">
           {t(
             draft.delivery === "published"
               ? "quick.public_saved"
               : draft.privateRemoved
                 ? "quick.private_local_only"
-                : "quick.private_hint",
+                : files.length
+                  ? "quick.private_files"
+                  : "quick.private_hint",
           )}
         </p>
-      )}
-      <div className="quick__foot">
-        <div className="capture-tools">
-          <AddFiles
-            disabled={locked || (!home && session.data?.can_write === false)}
-            onAdd={(selected) => void addFiles(selected)}
-          />
-          {home ? (
-            home.dictation(transcribe, busy || addingFiles, setDictating)
-          ) : (
-            <button type="button" className="navlink navbtn" onClick={close}>
-              {t(privateDraft ? "quick.keep_local" : "window.close")}
-            </button>
-          )}
-          <InfoTip id={hintId} place={home ? "below" : "above"}>
-            {t("quick.hint", {
-              kind: markName.charAt(0).toLocaleLowerCase(i18n.language) + markName.slice(1),
-            })}
-          </InfoTip>
-        </div>
-        {/* the device status sits in the footer row: it appears and goes without moving anything */}
-        <span role="status" className="quick__saved">
-          {device?.id === draft.id && device.state !== "failed"
-            ? t(device.state === "saving" ? "quick.device_saving" : "quick.device_saved")
-            : ""}
-        </span>
-        <CrystalTarget />
-        {(!home || Boolean(draft.text.trim()) || files.length > 0) && (
-          <button
-            type="button"
-            className={home ? "pillbtn thought-submit" : "pillbtn"}
-            disabled={!ready || locked}
-            aria-keyshortcuts={keyboardSubmit ? "Control+Enter Meta+Enter" : undefined}
-            onClick={() => void submit(privateDraft ? "public" : "ordinary")}
-          >
-            {t(
-              busy
-                ? "quick.sending"
-                : privateDraft
-                  ? "quick.send_public"
-                  : failure || draft.delivery === "unconfirmed"
-                    ? "quick.retry"
-                    : "capture.save",
-            )}
-
-            {!home && keyboardSubmit && (
-              // biome-ignore lint/a11y/noAriaHiddenOnFocusable: kbd is static. The button exposes its shortcut.
-              <kbd aria-hidden="true">{MOD}Enter</kbd>
-            )}
-          </button>
-        )}
-      </div>
+      ) : refused ? (
+        <p role="alert">
+          {t("quick.refused", { count: refused })}{" "}
+          <Link to="/drafts" onClick={() => !home && close()}>
+            {t("quick.open")}
+          </Link>
+        </p>
+      ) : queued ? (
+        <p role="status">{t("quick.queued", { count: queued })}</p>
+      ) : null}
+      <FieldRow
+        add={<AddFiles disabled={noFiles} onAdd={(selected) => void addFiles(selected)} />}
+        target={<CrystalTarget cloud={!!session.data?.role} />}
+        speech={speech}
+        label={t("capture.save")}
+        ready={ready}
+        sending={busy}
+        disabled={disabled}
+      />
       {home && draft.delivery === "published" && (
         <button type="button" className="navlink" onClick={() => show(newDraft())}>
           {t("nav.write")}

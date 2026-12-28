@@ -30,6 +30,7 @@ from starlette.datastructures import Headers
 from starlette.routing import Match
 
 from .. import limits, team
+from ..identity import MEMBER_MODEL
 
 NONE, READER, MEMBER, ADMIN, OFF = 0, 1, 2, 3, 99
 ROLE = {"reader": READER, "member": MEMBER, "admin": ADMIN}
@@ -100,6 +101,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/graph/roles/bridge"): R, ("GET", f"{V}/changes"): R, ("GET", f"{V}/objects"): R,
     ("GET", f"{V}/objects/{{id}}"): R, ("GET", f"{V}/objects/{{id}}/versions/{{n}}/content"): R,
     ("GET", f"{V}/objects/{{id}}/versions/{{n}}/text"): R, ("GET", f"{V}/objects/{{id}}/versions/{{n}}/sheet"): R,
+    # картинка по адресу из текста записи: сайт спрашивает сервер, один раз и по нажатию самого человека
+    ("POST", f"{V}/pictures"): _r(READER, person=True), ("GET", f"{V}/pictures/{{id}}"): R,
     ("GET", f"{V}/review/queue"): R, ("GET", f"{V}/review/items"): R, ("GET", f"{V}/review/items/{{id}}"): R,
     ("GET", f"{V}/review/stats"): R, ("GET", f"{V}/tasks"): R, ("GET", f"{V}/vocab/{{scheme}}"): R,
     ("GET", f"{V}/tags"): R, ("POST", f"{V}/tags/rename"): _r(OFF, why=TAGS), ("GET", f"{V}/suggest"): R, ("GET", f"{V}/templates"): R, ("GET", f"{V}/base"): R,
@@ -288,9 +291,10 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/chat/conversations/{{slot}}/turns/{{turn_id:uuid}}/apply"): CAT,
     ("GET", f"{V}/catalyst/policy"): CAT, ("PUT", f"{V}/catalyst/policy"): CAT,
     ("GET", f"{V}/rights"): CAT, ("PUT", f"{V}/rights"): CAT,
+    ("GET", f"{V}/rights/agents"): CAT, ("GET", f"{V}/rights/crystals/{{id}}"): CAT,
     ("GET", f"{V}/rights/notice"): CAT, ("POST", f"{V}/rights/notice"): CAT,
     ("GET", f"{V}/maintenance"): CAT, ("PUT", f"{V}/maintenance"): CAT, ("POST", f"{V}/maintenance/run"): CAT,
-    ("POST", f"{V}/maintenance/stop"): CAT,
+    ("POST", f"{V}/maintenance/stop"): CAT, ("POST", f"{V}/records/{{ref}}/compare"): CAT,
     ("GET", f"{V}/maintenance/lessons"): CAT, ("DELETE", f"{V}/maintenance/lessons/{{id}}"): CAT,
     ("GET", f"{V}/maintenance/notes"): CAT, ("POST", f"{V}/maintenance/notes/{{ref}}/move"): CAT,
     ("POST", f"{V}/maintenance/notes/{{ref}}/keep"): CAT,
@@ -404,7 +408,7 @@ HTTP: dict[tuple[str, str], Rule] = {
         ("POST", "/oauth/revoke"), ("GET", f"{V}/cloud-access"), ("POST", f"{V}/cloud-access/start"),
         ("POST", f"{V}/cloud-access/stop"), ("PUT", f"{V}/cloud-access/address"), ("POST", f"{V}/cloud-access/check"),
         ("GET", f"{V}/cloud-access/requests"), ("POST", f"{V}/cloud-access/requests/{{id}}"),
-        ("GET", f"{V}/cloud-access/grants"), ("PATCH", f"{V}/cloud-access/grants/{{id}}"),
+        ("GET", f"{V}/cloud-access/grants"),
         ("DELETE", f"{V}/cloud-access/grants/{{id}}"), ("POST", f"{V}/cloud-access/keys"),
         ("POST", f"{V}/cloud-access/keys/check"))},
 }
@@ -450,7 +454,7 @@ TOOLS: dict[str, Rule] = {
                               "amemo_link_review_release", "amemo_link_changes")},
     **{name: CAT for name in ("amemo_enrich_propose", "amemo_enrich_queue", "amemo_enrich_review",
                               "amemo_keeper_note", "amemo_duplicate_propose", "amemo_keeper_lesson",
-                              "amemo_verify_queue", "amemo_verify_record", "amemo_review_recommend")},
+                              "amemo_verify_queue", "amemo_verify_record", "amemo_verify_portion")},
     "amemo_hook": _r(OFF, why=HOOK),
 }
 
@@ -526,10 +530,10 @@ CLOUD_NEVER = frozenset({
     "amemo_duplicate_propose", "amemo_enrich_propose", "amemo_enrich_queue", "amemo_enrich_review", "amemo_hook",
     "amemo_keeper_lesson", "amemo_keeper_note", "amemo_link_changes", "amemo_link_propose",
     "amemo_link_review_claim", "amemo_link_review_release", "amemo_link_review_resolve", "amemo_mark_object",
-    "amemo_object_status", "amemo_references", "amemo_review_claim", "amemo_review_recommend", "amemo_review_release",
+    "amemo_object_status", "amemo_references", "amemo_review_claim", "amemo_review_release",
     "amemo_document",
     "amemo_review_resolve", "amemo_task_cancel", "amemo_task_claim", "amemo_task_done", "amemo_task_release",
-    "amemo_tasks", "amemo_verify_queue", "amemo_verify_record",
+    "amemo_tasks", "amemo_verify_queue", "amemo_verify_record", "amemo_verify_portion",
 })
 # closed to cloud chats, but limited by the visible crystals themselves (visibility.sql): a local session keeps them
 # when another crystal is closed to it (programs-6). The hook too, else one closed crystal would silence the plugin in
@@ -569,16 +573,13 @@ def cloud_tool_refusal(name: str, *, write: bool) -> Refusal | None:
         return Refusal(403, "off_for_cloud", f"the tool {name} is not available to an app that signed in or uses a key")
     if need == CLOUD_WRITE and not write:
         return Refusal(403, "insufficient_scope", f"the tool {name} writes, and this app only reads. The person allows "
-                       "it in amemo, without a new sign-in or key: Settings → Apps, «Read and write» at this app "
-                       "(«Настройки → Приложения», «Читать и писать»)")
+                       "it in amemo, without a new sign-in or key: Settings → Apps → this app → Crystals, «Read and "
+                       "write» (Настройки → Приложения → это приложение → Кристаллы, «Читать и писать»)")
     return None
 
 
 def tool_refusal(name: str, principal: team.Principal | None, *, model: bool) -> Refusal | None:
     return decide(TOOLS.get(name), principal, model=model, what=f"the tool {name}")
-
-
-MEMBER_MODEL = "model:member."        # модель участника по умолчанию: model:member.<его имя агента>
 
 
 def team_model(header: str | None, principal: team.Principal, *, default: bool) -> str | Refusal | None:
@@ -601,16 +602,24 @@ def team_model(header: str | None, principal: team.Principal, *, default: bool) 
     return model
 
 
-def model_owner(conn, principal: team.Principal, model: str) -> Refusal | None:
-    """Явное имя модели принадлежит первому участнику, который им воспользовался (team.claim_model): захваты задач и
-    пунктов проверки привязаны к имени агента, и модель другого участника с тем же именем их бы продолжила. Модель по
-    умолчанию (MEMBER_MODEL) уникальна сама."""
+def model_name(conn, principal: team.Principal, model: str) -> str | Refusal:
+    """Имя, под которым программа участника пишет на этом сервере: в конце — он сам (identity.on_server), пришло оно
+    так или без него (amemo 0.1.0a19), и одна программа работает у всех участников. Имя без участника, которым он
+    пользовался раньше, остаётся его именем: к нему привязаны захваты и запрет проверять своё; только Каталист здесь
+    всегда со своим участником (authorship.KEEPER_THERE). Имя, занятое другим участником (team.claim_model), — 409.
+    Модель по умолчанию (MEMBER_MODEL) уникальна сама."""
+    from .. import authorship, identity
+
     if model.startswith(MEMBER_MODEL):
-        return None
-    if team.claim_model(conn, principal.person, model) != principal.person:
-        return Refusal(409, "model_taken", f"X-Amemo-Agent {model}: another member's agents already use this name; "
+        return model
+    name = identity.on_server(model, principal.agent)
+    before = model.removesuffix("." + principal.agent.removeprefix(identity.PERSON_PREFIX))
+    if before != authorship.KEEPER_AGENT and team.owns_model(conn, principal.person, before):
+        return before
+    if team.claim_model(conn, principal.person, name) != principal.person:
+        return Refusal(409, "model_taken", f"X-Amemo-Agent {name}: another member's agents already use this name; "
                                            "give your model another name")
-    return None
+    return name
 
 
 def own_changeset(conn, principal: team.Principal, changeset_id) -> Refusal | None:

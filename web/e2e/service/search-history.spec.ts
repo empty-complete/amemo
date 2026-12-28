@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { searchAll } from "../find";
 
-const rows = (page: Page) => page.locator(".sres__rows a");
+const rows = (page: Page) => page.locator(".sres .rowgrid a");
 
 async function search(page: Page, query = "датчик") {
   await searchAll(page, query);
@@ -25,12 +25,16 @@ for (const input of ["keyboard", "pointer"] as const) {
     await page.goto("./");
     await search(page);
     const url = page.url();
-    const row = rows(page).filter({ has: page.getByText("Датчик температуры Т-1", { exact: true }) });
+    const title = page.locator(".rowgrid__title", { hasText: /^Датчик температуры Т-1$/ });
+    const row = rows(page).filter({ has: title });
     await expect(row).toHaveCount(1);
     const href = await row.evaluate((a: HTMLAnchorElement) => a.href);
     if (input === "keyboard") {
-      for (let i = 0; i < 200 && !(await row.evaluate((el) => el === document.activeElement)); i++) {
-        await page.keyboard.press("Tab");
+      // the list is one stop of Tab; the arrows walk through its rows
+      const inList = () => page.evaluate(() => !!document.activeElement?.closest(".sres .rowgrid"));
+      for (let i = 0; i < 200 && !(await inList()); i++) await page.keyboard.press("Tab");
+      for (let i = 0; i < 50 && !(await row.evaluate((el) => el === document.activeElement)); i++) {
+        await page.keyboard.press("ArrowDown");
       }
       await expect(row).toBeFocused();
     }

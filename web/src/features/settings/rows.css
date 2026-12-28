@@ -85,9 +85,6 @@
   min-width: var(--set-btn);
   max-width: 100%;
 }
-.settings__ctl > .button.setbtn--wide {
-  width: 100%;
-}
 .setvalue {
   min-width: 0;
   color: var(--muted);
@@ -223,6 +220,17 @@
 .setitem__more {
   grid-column: 1 / -1;
   min-width: 0;
+}
+
+/* a window over the page has no such container: on a phone its rows fold by the screen. The window may still have
+   columns of its own (the rights: a name and a select) */
+@media (max-width: 40rem) {
+  :where(.modal__in) .settings__row:where(:not(.settings__row--long)) {
+    grid-template-columns: minmax(min(8rem, 40%), 1fr) minmax(0, auto);
+  }
+  :where(.modal__in) .settings__row:where(:has(> .settings__ctl > :is(.fld, .uisel, .react-aria-ComboBox))) {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* narrow by the container, not by the screen: a phone, a side panel, a small window */

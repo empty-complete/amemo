@@ -26,7 +26,7 @@ test("the map keeps the column, opens a folder inline and the list in place", as
   );
   await expect(nav.getByRole("button", { name: /Профиль$/ })).toBeInViewport({ ratio: 1 });
   await nav.getByRole("button", { name: "Раскрыть «Архив»" }).click();
-  const station = nav.getByRole("link", { name: "Станция 2024 2" });
+  const station = nav.getByRole("link", { name: "Станция 2024 1" });
   await expect(station).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   if (isMobile) {
@@ -58,14 +58,14 @@ for (const locale of ["en", "ru"] as const) {
     const nav = page.getByRole("navigation", { name: locale === "en" ? "Sections" : "Разделы" });
     const menu = page.getByRole("button", { name: locale === "en" ? "Menu" : "Меню", exact: true });
     if (isMobile) await menu.click();
-    const archive = nav.getByRole("link", { name: "Архив 2", exact: true });
-    const station = nav.getByRole("link", { name: "Станция 2024 2", exact: true });
+    const archive = nav.getByRole("link", { name: "Архив 1", exact: true });
+    const station = nav.getByRole("link", { name: "Станция 2024 1", exact: true });
     const expand = nav.getByRole("button", { name: locale === "en" ? "Expand Архив" : "Раскрыть «Архив»" });
     const collapse = nav.getByRole("button", {
       name: locale === "en" ? "Collapse Архив" : "Свернуть «Архив»",
     });
-    await expect(archive.getByText("2", { exact: true })).toBeVisible();
-    await expect(archive).toHaveAccessibleDescription(locale === "en" ? "2 records" : "2 записи");
+    await expect(archive.getByText("1", { exact: true })).toBeVisible();
+    await expect(archive).toHaveAccessibleDescription(locale === "en" ? "1 record" : "1 запись");
     await expect(expand).toHaveAttribute("aria-expanded", "false");
     await expand.press("Space");
     await expect(collapse).toHaveAttribute("aria-expanded", "true");
@@ -122,7 +122,7 @@ test("папки: запись из дерева, папка списком из
     await menu.click();
   }
   // широкий список — правой кнопкой по папке, «Открыть списком»
-  await nav.getByRole("link", { name: "Архив 2", exact: true }).click({ button: "right" });
+  await nav.getByRole("link", { name: "Архив 1", exact: true }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Открыть списком" }).click();
   await expect(page).toHaveURL(/folder=/);
   await expect(page.getByRole("heading", { level: 1, name: "Архив" })).toBeVisible();

@@ -98,6 +98,9 @@ NOT_ENUM = {
     ("oauth_grant", "revoked_why"),
     ("oauth_request", "decision"),
     ("oauth_request", "approved_scope"),
+    # права входа и ключа в своих и облачных кристаллах (0099): те же deny, read, service, что у crystal_right
+    ("oauth_grant", "own_mode"), ("oauth_grant", "cloud_mode"),
+    ("oauth_request", "approved_own"), ("oauth_request", "approved_cloud"),
     ("oauth_token", "kind"),
     ("link_run", "role"),
     ("link_run", "model_source"),

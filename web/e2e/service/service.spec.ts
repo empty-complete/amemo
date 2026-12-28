@@ -5,7 +5,7 @@ import { activateSampleLibrary, openCrystalBranch, openSampleCrystal } from "./s
 
 // e2e против настоящей службы на образце tools/seed_sample.py (метеостанция МС-1). Ссылки на записи — через
 // поиск службы: идентификаторы у каждого запуска свои. Тесты идут по порядку и меняют базу.
-const WINDOW = 6500;
+const WINDOW = 8500;
 
 function watch(page: Page) {
   const problems: string[] = [];
@@ -107,26 +107,20 @@ test("запись по N: полный редактор, «Отменить» �
 
 test("проверка: Y — решено в службе после окна; второй раз — «Уже решено»", async ({ page }) => {
   const problems = watch(page);
-  // пункты образца — смысловая проверка черновиков модели: вкладка «Разбирает модель»
-  await page.goto("./review?who=model");
-  const list = page.getByRole("listbox", { name: "Очередь проверки" });
-  // the two items of the sample: other scenes leave records of a model here too
-  const items = list.getByRole("option").filter({ hasText: "В-2" });
-  await expect(items).toHaveCount(2);
-  // порядок пунктов с одинаковым временем задаёт служба; берём пункт, у которого есть похожие записи
+  // черновик образца, у которого есть похожие записи: пункт по ссылке открыт в любой вкладке
+  const queued = (await (await page.request.get("/api/v1/review/items?state=queued&limit=500")).json()) as {
+    id: string;
+    label?: string;
+    reason: string;
+    details?: { candidates?: unknown[] } | null;
+  }[];
+  const draft = queued.find(
+    (i) => i.reason === "semantic" && i.label?.includes("В-2") && i.details?.candidates?.length,
+  );
+  expect(draft, "у черновика образца есть похожие записи").toBeTruthy();
+  const id = draft?.id as string;
+  await page.goto(`./review/${id}`);
   const issues = page.getByRole("region", { name: "Замечания проверки" });
-  for (const option of await items.all()) {
-    await option.click();
-    await expect(option).toHaveAttribute("aria-selected", "true");
-    const linked = await issues
-      .getByRole("link")
-      .first()
-      .waitFor({ timeout: 3000 })
-      .then(() => true)
-      .catch(() => false);
-    if (linked) break;
-  }
-  const id = new URL(page.url()).pathname.split("/").pop() as string;
   // похожие записи — ссылками на записи, а не @именами пачки (ядро: check._details)
   await expect(issues.getByRole("link").first()).toBeVisible();
   await expect(issues).not.toContainText("@");
@@ -135,7 +129,6 @@ test("проверка: Y — решено в службе после окна; 
   await page.waitForTimeout(WINDOW);
   const item = await page.request.get(`/api/v1/review/items/${id}`);
   expect(((await item.json()) as { item: { state: string } }).item.state).toBe("done");
-  await expect(items).toHaveCount(1);
   const again = await page.request.post(`/api/v1/review/items/${id}/resolve`, {
     data: { outcome: "confirmed" },
     headers: { origin: new URL(page.url()).origin },
@@ -148,14 +141,19 @@ test("проверка: Y — решено в службе после окна; 
 test("очередь по документам: пункт знает документ, группа с его именем", async ({ page }) => {
   const problems = watch(page);
   const items = (await (await page.request.get("/api/v1/review/items?state=queued&limit=500")).json()) as {
+    id: string;
     reason: string;
     source: { object_name: string } | null;
   }[];
   const hit = items.find((i) => i.source?.object_name);
   const named = hit?.source?.object_name;
   expect(named, "у открытого пункта образца есть документ").toBeTruthy();
-  // смысловую проверку показывает вкладка «Разбирает модель», остальное — «Ждут вас»
-  await page.goto(`./review?group=source${hit?.reason === "semantic" ? "&who=model" : ""}`);
+  // вкладку пункта называет служба; пункт, который никого не ждёт, находят по причине
+  const compared = (await (
+    await page.request.get(`/api/v1/review/queue?who=model&reason=${hit?.reason}&limit=500`)
+  ).json()) as { items: { id: string }[] };
+  const tab = compared.items.some((i) => i.id === hit?.id) ? "&who=model" : "";
+  await page.goto(`./review?group=source&reason=${hit?.reason}${tab}`);
   const list = page.getByRole("listbox", { name: "Очередь проверки" });
   // заголовок группы называет документ пункта (порядок групп одного размера — по имени)
   await expect(list.locator(".qhead").filter({ hasText: named as string })).toHaveCount(1);

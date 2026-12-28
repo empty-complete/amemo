@@ -1,20 +1,24 @@
 import views from "../../mocks/fixtures/records-b.json";
 import templates from "../../mocks/fixtures/templates.json";
-import { draftKey, draftMark, editKeyOf, leftDrafts, loadDraft, saveDraft } from "./drafts";
+import { authorOf, draftKey, draftMark, editKeyOf, leftDrafts, loadDraft, saveDraft } from "./drafts";
+import { HAND } from "./hands";
 import { type CheckIssue, type Draft, fromPayload, type Template } from "./proposal";
 import {
   type Around,
-  authorOf,
   differs,
+  note,
   type Session,
   type SessionState,
+  sessionLine,
   setAside,
   settle,
   standing,
+  takeUp,
   touch,
+  type Waits,
   whyNot,
 } from "./session";
-import { sourceOf } from "./source";
+import { sourceOf, withSource } from "./source";
 
 const N1 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000001e";
 const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
@@ -33,7 +37,16 @@ const kept = () => Object.keys(window.localStorage).filter((k) => /^amemo\.(draf
 
 afterEach(() => window.localStorage.clear());
 
-const quiet: Around = { way: null, slow: false, news: true, closed: false };
+const quiet: Around = {
+  way: null,
+  slow: false,
+  news: true,
+  closed: false,
+  lives: false,
+  lost: null,
+  full: false,
+};
+const silent = typed("ended", { silent: { times: 1, at: 1 } });
 const BAD = { source: "---\nkind: [\n---\n" };
 const old = { ...typed("typing"), session: undefined };
 test.each<[string, Draft, number, Partial<Around>, ReturnType<typeof standing>]>([
@@ -51,8 +64,38 @@ test.each<[string, Draft, number, Partial<Around>, ReturnType<typeof standing>]>
   ["a draft of 0.1.0a19", old, 1, {}, { shown: true, waits: "typed" }],
   ["one over an older record hides nothing", old, 2, {}, { shown: false, waits: "old" }],
   ["the shared text has a line of its own", typed("shared"), 1, {}, { shown: false, waits: null }],
+  ["typed in another window now", typed("typing"), 1, { lives: true }, { shown: true, waits: null }],
+  ["nobody answered", silent, 1, {}, { shown: true, waits: "failed" }],
+  ["there is no connection", silent, 1, { lost: "offline" }, { shown: true, waits: "offline" }],
+  ["the sign-in is lost", silent, 1, { lost: "signin" }, { shown: true, waits: "signin" }],
+  // the record may have it by now: it is not certain that the text says more, and it goes again all the same
+  ["nobody answered, over a newer record", silent, 2, { news: false }, { shown: true, waits: "failed" }],
+  ["it goes again", silent, 1, { way: "going" }, { shown: true, waits: "saving" }],
+  ["the browser is full", typed("typing"), 1, { full: true }, { shown: true, waits: "full" }],
 ])("a typed text on the page of its record: %s", (_name, draft, revision, around, says) => {
   expect(standing(draft, { revision }, { ...quiet, ...around })).toEqual(says);
+});
+
+const line = (waits: Waits, at?: { seen: boolean; server: boolean }) => {
+  const { act, sign, drop } = sessionLine(waits, "нет названия", at);
+  return [act?.word ?? null, act?.does ?? null, sign, drop];
+};
+test("each line has one button, and ✕ only where the text does not go by itself", () => {
+  const cloud = { seen: true, server: false };
+  expect(line("saving")).toEqual([null, null, false, false]);
+  expect(line("offline")).toEqual(["session.again", "go", false, false]);
+  expect(line("signin")).toEqual(["session.sign_in", "signin", false, false]);
+  expect(line("failed")).toEqual(["session.again", "go", true, false]);
+  expect(line("full")).toEqual(["session.save", "go", true, false]);
+  expect(line("typed")).toEqual(["session.save", "go", false, true]);
+  // what others will see is sent, and not saved
+  expect(line("held", cloud)).toEqual(["session.send", "go", false, true]);
+  expect(line("refused")).toEqual(["session.fix", "open", true, true]);
+  expect(line("changed")).toEqual(["session.compare", "open", true, true]);
+  expect(line("old")).toEqual(["session.compare", "open", false, true]);
+  expect(line("closed", cloud)).toEqual(["session.own", "own", true, true]);
+  // on a page of a server nobody has a crystal of their own
+  expect(line("closed", { seen: true, server: true })).toEqual(["session.copy", "copy", true, true]);
 });
 
 test("only a change is news: not a space at the end, a line end or a letter typed and taken back", () => {
@@ -69,10 +112,28 @@ test("only a change is news: not a space at the end, a line end or a letter type
   expect(differs(picked, named, formOf, (ref) => ref === A3)).toBe(false);
   // «Исходник»: what is typed there counts, and one that cannot be read is not thrown away
   const inSource = (text: string): Draft => ({ ...d, session: { ...touch(undefined, of), source: text } });
-  const source = sourceOf(d, {}, "ru");
+  const source = sourceOf(d, "ru");
   expect(news(inSource(source))).toBe(false);
   expect(news(inSource(source.replace("Отвес", "Наклон")))).toBe(true);
   expect(news(inSource(BAD.source))).toBe(true);
+});
+
+test("«Исходник» of an editor has no row it cannot read back, and what they said stays", () => {
+  const page = { type: "page", value: "12" };
+  const passport = { object: "0193", object_version: 1, object_name: "Паспорт мачты", selectors: [page] };
+  const sources = [{ ...passport, quote: "Отвес не больше 2°" }];
+  const d: Draft = { ...opened(), values: { ...opened().values, about: [A3] }, sources, basis: "default" };
+  const source = sourceOf(d, "ru");
+  expect(source).toMatch(/^kind: note$/m);
+  expect(source).not.toMatch(/^(about|source|page|basis):/m);
+  const read = withSource(d, source.replace("не больше 2°", "до 2°"));
+  expect(read).toMatchObject({ values: { about: [A3] }, basis: "default" });
+  expect(read.sources).toEqual([{ ...passport, quote: "Отвес до 2°" }]);
+});
+
+test("a heading «Цитата» in a record without a source stays in its text", () => {
+  const d = { ...opened(), body: "Было так.\n\n## Цитата\n> Мачта стоит." };
+  expect(withSource(d, sourceOf(d, "ru"))).toMatchObject({ body: d.body, sources: [] });
 });
 
 test("a text put aside is not lost, and never comes back over a newer one", () => {
@@ -102,6 +163,21 @@ test("a written text goes once the record that has it is here, and not before", 
   settle(KEY, { revision: 2 });
   expect(loadDraft(KEY)).toBeNull();
   expect(kept()).toHaveLength(1);
+});
+
+test("what became of a text is noted in that very text: not in a newer one, nor in another window", () => {
+  saveDraft(KEY, typed("ended"));
+  const was = loadDraft(KEY)?.session as Session;
+  expect(note(KEY, was, { state: "refused" })).toBe(true);
+  expect(loadDraft(KEY)?.session).toMatchObject({ state: "refused", hand: HAND });
+  saveDraft(KEY, { ...typed("typing"), session: touch(was, of) });
+  expect(note(KEY, was, { state: "written" })).toBe(false);
+  // the pencil in this window takes a text that another one had sent
+  saveDraft(KEY, typed("ended", { hand: "other", silent: { times: 2, at: 1 } }));
+  const theirs = loadDraft(KEY)?.session as Session;
+  takeUp(KEY);
+  expect(loadDraft(KEY)?.session).toMatchObject({ state: "typing", hand: HAND });
+  expect(note(KEY, theirs, { state: "written" })).toBe(false);
 });
 
 test("two people of one browser: neither sees or replaces the text of the other", () => {

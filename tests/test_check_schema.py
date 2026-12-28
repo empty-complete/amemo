@@ -88,4 +88,4 @@ def test_core_pack_has_decision_template():
     assert Version(pack.version) >= Version("1.2.0")             # шаблон decision — с ядра 1.2.0
     decision = {t.code: t for t in pack.templates}["decision"]
     assert decision.applies_to == "decision"
-    assert decision.high_risk == [model_v1.HighRiskRule.always]
+    assert not decision.high_risk                                # решение не идёт к человеку само (decision 1.2.0)

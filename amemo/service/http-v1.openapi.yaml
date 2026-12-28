@@ -1437,14 +1437,14 @@ paths:
       tags: [maintenance]
       summary: "What one agent may do in every crystal of this computer: see nothing (deny), read (read), read and write (service). The person has no such limit. Only the person of the app; off on a team server"
       parameters:
-        - { name: who, in: query, required: true, schema: { type: string }, description: "catalyst, a program of this computer (Connection.id with kind agent), or * — every program without a choice of its own" }
+        - { name: who, in: query, required: true, schema: { type: string }, description: "catalyst, a program of this computer (Connection.id with kind agent), grant:<id> — a site or a key by its access (/cloud-access/grants), or * — every program without a choice of its own" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Rights" } } } }
         default: { $ref: "#/components/responses/Problem" }
     put:
       operationId: setRight
       tags: [maintenance]
-      summary: "Choose for one crystal, or for all own or all cloud ones; mode null takes the choice away. An older version — 409 policy_changed; service for Catalyst in a cloud crystal — 422 catalyst_reads_cloud. A write an agent may not do is answered with 403 crystal_read_only"
+      summary: "Choose for one crystal, or for all own or all cloud ones; mode null takes the choice away. For a site or a key it works from its next call, without a new sign-in or key; an access that was deleted — 404. An older version — 409 policy_changed. What the server of a crystal gives the person stays the limit (effective). A write an agent may not do is answered with 403 crystal_read_only"
       requestBody:
         required: true
         content:
@@ -1452,6 +1452,24 @@ paths:
             schema: { $ref: "#/components/schemas/RightsChange" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Rights" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+  /rights/agents:
+    get:
+      operationId: listRightsAgents
+      tags: [maintenance]
+      summary: "One line about every agent: how many crystals it sees and in how many it writes. Catalyst, the programs amemo knows, every site and key that was let in, last — every other program"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RightsAgents" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+  /rights/crystals/{id}:
+    get:
+      operationId: getCrystalRights
+      tags: [maintenance]
+      summary: "What every agent may do in one crystal; a choice is made with PUT /rights. Of the programs only those that use amemo here or have a choice of their own"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CrystalRights" } } } }
         default: { $ref: "#/components/responses/Problem" }
   /rights/notice:
     get:
@@ -3410,7 +3428,7 @@ paths:
       tags: ["maintenance"]
       operationId: getCatalystDone
       summary: "What Catalyst did in the own crystals in the last 30 days, by day and group. With day and group — the rows of that one group. Off on a team server"
-      parameters: [{"name": "day", "in": "query", "schema": {"type": "string", "format": "date"}}, {"name": "group", "in": "query", "schema": {"type": "string", "enum": ["compared", "no_proof", "linked", "merged", "typos"]}}]
+      parameters: [{"name": "day", "in": "query", "schema": {"type": "string", "format": "date"}}, {"name": "group", "in": "query", "schema": {"type": "string", "enum": ["compared", "no_proof", "linked", "merged", "typos", "tidied"]}}]
       responses:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CatalystDone"}}}}
         default: {"$ref": "#/components/responses/Problem"}
@@ -3428,8 +3446,8 @@ paths:
     post:
       tags: ["maintenance"]
       operationId: undoCatalystDone
-      summary: "«Вернуть» one thing (key) or a group of a day (day and group). What was changed since stays as it is now. 409 already_undone"
-      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"key": {"type": "string"}, "day": {"type": "string", "format": "date"}, "group": {"type": "string", "enum": ["compared", "no_proof", "linked", "merged", "typos"]}}}}}}
+      summary: "«Вернуть» one thing (key) or a group of a day (day and group). What was changed since stays as it is now. 409 already_undone; needs_connection — the thing is in a cloud crystal and its server does not answer"
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"key": {"type": "string"}, "day": {"type": "string", "format": "date"}, "group": {"type": "string", "enum": ["compared", "no_proof", "linked", "merged", "typos", "tidied"]}}}}}}
       responses:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NeedUndone"}}}}
         "409": {"$ref": "#/components/responses/Problem"}
@@ -3939,6 +3957,53 @@ paths:
         "413": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /pictures:
+    post:
+      tags: [objects]
+      operationId: getPictures
+      summary: "What stands in the place of each picture of a text: here (its copy, src), ask (waits for one press, load) or failed. Without load a site is asked only for an address the person's own hand brought into the record ref, or for one of typed, their typed text that is not a version yet; load asks for every named one. Without ref (a record that is not here) nothing is their own. obj:<id> is a picture among the own documents, its current version. A site is asked once, over https, on public addresses only. Only the person in the session of the local app — 403 person_required; on a team server any member, a reader too"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [urls]
+              additionalProperties: false
+              properties:
+                ref: { type: string, description: "The record whose text holds the pictures" }
+                urls: { type: array, maxItems: 50, items: { type: string } }
+                typed: { type: array, maxItems: 50, items: { type: string }, description: "Those of the text the person typed that is not a version yet" }
+                load: { type: boolean, description: "The press: ask the sites for all of them that are not here" }
+                broken: { type: array, maxItems: 50, items: { type: string }, description: "With load: those whose copy did not open on the page. The site is asked again; the copy stays until another one comes, and that one has another src" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                additionalProperties: false
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Picture" } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /pictures/{id}:
+    get:
+      tags: [objects]
+      operationId: getPicture
+      summary: "The kept copy of a picture; id is the sha256 of its address. PNG, JPEG, GIF or WebP by the first bytes"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: v, in: query, schema: { type: string }, description: "As src has it: another copy of the picture has another one, so the browser does not show the old copy" }
+      responses:
+        "200": { description: The picture, content: { "image/*": { schema: { type: string, format: binary } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
   /review/queue:
     get:
       tags: [review]
@@ -3946,7 +4011,7 @@ paths:
       summary: Operator queue with scoped totals and cursor pagination
       parameters:
         - { name: state, in: query, schema: { type: string, enum: [open, done] } }
-        - { name: who, in: query, schema: { type: string, enum: [person, model, all] } }
+        - { name: who, in: query, schema: { type: string, enum: [person, model, all] }, description: "person: open questions, or every item of the named reason; model: records Catalyst compares with their sources" }
         - { name: reason, in: query, schema: { $ref: "#/components/schemas/ReviewReason" } }
         - { name: object, in: query, schema: { type: string } }
         - { name: about, in: query, schema: { type: string } }
@@ -4030,7 +4095,7 @@ paths:
     post:
       tags: [review]
       operationId: undoReviewBatch
-      summary: "Undo a group acceptance: statuses go back and the items are queued again where the record did not change since"
+      summary: "Undo a group acceptance or a portion of Catalyst's pass: statuses go back and the items are queued again where the record did not change since"
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
@@ -4070,7 +4135,7 @@ paths:
     post:
       tags: [review]
       operationId: resolveReviewItem
-      summary: "review.resolve; закрытый пункт — 409 с тем, кто и когда решил; нет права или пункт держит другой — 403 review_forbidden"
+      summary: "review.resolve; закрытый пункт — 409 с тем, кто и когда решил; нет права или пункт держит другой — 403 review_forbidden; принятие версии карточки на прежнем сервере, который стёр бы её поля, — 409 card_home_old"
       parameters: [{ $ref: "#/components/parameters/ItemId" }]
       requestBody:
         required: true
@@ -4126,7 +4191,7 @@ paths:
     post:
       tags: [write]
       operationId: revertChangeset
-      summary: "records.revert: отменить пакет изменений целиком — только человек (модель — 403 forbidden). Созданные пакетом записи выводятся из оборота, правленые получают новой ревизией прежнее тело и прежний статус, ревизии на проверке отклоняются, связи пакета выводятся; запись, которую правили после пакета, не трогается (skipped). Пакет объединил две записи — отменяется всё объединение, как POST /merges/{id}/undo; уже нельзя — 409 merge_not_undoable (why). Нет пакета — 404; пакет отклонён проверкой — 400"
+      summary: "records.revert: отменить пакет изменений целиком — только человек (модель — 403 forbidden; на сервере Каталист участника снимает так связи, которые поставил сам). Созданные пакетом записи выводятся из оборота, правленые получают новой ревизией прежнее тело и прежний статус, ревизии на проверке отклоняются, связи пакета выводятся; запись, которую правили после пакета, не трогается (skipped). Пакет объединил две записи — отменяется всё объединение, как POST /merges/{id}/undo; уже нельзя — 409 merge_not_undoable (why). Нет пакета — 404; пакет отклонён проверкой — 400"
       parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
       requestBody:
         required: true
@@ -4396,6 +4461,30 @@ paths:
         "409": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /records/{ref}/compare:
+    post:
+      tags: [maintenance]
+      operationId: compareRecord
+      summary: "«Check again»: Catalyst compares one record with its document now. Its open item is taken, or a new one is asked, also when his former answer was taken back. The answer comes at once, the comparison goes on by itself: read it at the item (GET /review/items/{id}). Works also when the daily comparing is off. Only the person in the session of the local app — 403 person_required; a team server — 403 off_in_team; no source he can compare with, a private record, a record of a connected cloud crystal or one he wrote himself — 409 nothing_to_compare; a pass is running — 409 maintenance_running; no agent that can work — 409 agent_not_connected, agent_missing or agent_signed_out; another agent holds the record — 409 busy"
+      parameters: [{ name: ref, in: path, required: true, schema: { type: string } }]
+      responses:
+        "202":
+          description: Started
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ref, item]
+                additionalProperties: false
+                properties:
+                  ref: { type: string }
+                  item: { type: string, format: uuid, description: "The review item with the answer" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /duplicates/distinct/{id}/withdraw:
     post:
       tags: [write]
@@ -4532,7 +4621,7 @@ paths:
     post:
       tags: [write]
       operationId: submit
-      summary: "check.submit от агента сессии (поле агента в теле не читается); отказ проверки — 422 check_rejected с issues; <private> вырезается до проверки (предупреждение private_removed в warnings); строка, похожая на секрет (ключ API, токен, PEM, пароль в строке подключения), записывается с предупреждением secret_like без значения; тело больше 1 МиБ — 413 too_large"
+      summary: "check.submit от агента сессии (поле агента в теле не читается); отказ проверки — 422 check_rejected с issues; <private> вырезается до проверки (предупреждение private_removed в warnings); строка, похожая на секрет (ключ API, токен, PEM, пароль в строке подключения), записывается с предупреждением secret_like без значения; тело больше 1 МиБ — 413 too_large; правка карточки облачного кристалла, у чьего сервера нет card_home, — 409 card_home_old, если у карточки есть поля, которые не уходят с компьютера: ничего не отправлено"
       requestBody:
         required: true
         content:
@@ -5029,7 +5118,7 @@ paths:
     get:
       operationId: getAgentStarters
       summary: Starter questions for an empty chat, chosen by the state of the crystal without a model call.
-      description: Ids of the starters in amemo/agents/glossary.json (start, kinds, import, can, review, unlinked, group, recent, stats); the interface shows their text in its language.
+      description: Ids of the starters in amemo/agents/glossary.json (start, kinds, import, can, news, unlinked, group, recent, stats); the interface shows their text in its language.
       responses:
         "200": { description: Starter ids, content: { application/json: { schema: { $ref: "#/components/schemas/ChatStarters" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -5092,9 +5181,10 @@ paths:
                 allow_clarity: { type: boolean, description: "Owner permission for independently reviewed wording edits. Off initially." }
                 independent_review: { type: boolean, description: "«Проверять другой моделью». Off: the keeper reviews its own proposals in a separate run. On: publication needs two different observed models. Owner only." }
                 keeper_writes: { type: boolean, description: "«Каталист может записывать своё»: the keeper saves short notes of its own (conclusions, agreements, observations) as atoms authored by the keeper. On initially. Owner only." }
-                catalyst_verifies: { type: boolean, description: "«Каталист проверяет записи». Off initially: the owner turns it on. Owner only." }
+                catalyst_verifies: { type: boolean, description: "«Каталист проверяет записи». On initially. Owner only." }
                 verify_budget: { type: integer, minimum: 1, maximum: 500, description: "Review items per pass. Owner only." }
-                auto_merge: { type: boolean, description: "«Каталист объединяет явные дубликаты»: two records of one kind with one name, written by models and untouched by a person, are merged by the maintenance pass when the pair is clear (undo on the record page). Off initially: the pass only proposes. Owner only; never on a team server." }
+                auto_merge: { type: boolean, description: "«Каталист объединяет явные дубликаты»: two records of one kind with one name, written by models and untouched by a person, are merged by the maintenance pass when the pair is clear (undo on the record page). On initially; off: the pass only proposes. Owner only; never on a team server." }
+                tidies: { type: boolean, description: "«Прибирать записи»: a text that is one wall gets the same words in parts. A text of a program is written at once, a text of a person or a checked record only as a proposal. Off initially. Owner only." }
                 when: { type: string, enum: [now, day, week, button], description: "When the app starts a pass by itself: after a saved record and once a day, once a day, once a week, or never. Owner only." }
                 week_share: { type: [integer, "null"], enum: [5, 10, 20, 50, null], description: "Percent of the weekly limit the passes nobody asked for may take; null — no ceiling. Owner only." }
                 offers: { type: boolean, description: "«Предлагать, как тратить меньше». Owner only." }
@@ -7484,27 +7574,19 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [requests, crystals]
+                required: [requests, rights]
                 properties:
                   requests: { type: array, items: { $ref: "#/components/schemas/CloudSignIn" } }
-                  crystals:
-                    type: array
-                    description: "The crystals a grant may name, the main one first; the app starts with all of them ticked; team — a connected team crystal, with other people's records"
-                    items:
-                      type: object
-                      required: [id, name, main, team]
-                      properties:
-                        id: { type: string }
-                        name: { type: string }
-                        main: { type: boolean }
-                        team: { type: boolean }
+                  rights:
+                    description: "What an app gets if the person changes nothing: own crystals — read and write, cloud ones — read; who is grant:new. The screen of a new key starts with the same"
+                    allOf: [{ $ref: "#/components/schemas/Rights" }]
         default: { $ref: "#/components/responses/Problem" }
 
   /cloud-access/requests/{id}:
     post:
       tags: [cloud]
       operationId: decideCloudSignIn
-      summary: "Let a cloud chat in or not. Approve answers with confirm — the code the app shows the person («never give it to anyone»); the person types it on the chat's sign-in page, and only then the access exists (5 wrong codes decline the request). Only a request younger than 2 minutes can be approved (409 too_old). write — read and write, whatever the chat asked for; otherwise read only: the token answer names the scope given. A request decided or expired — 404. Only the person"
+      summary: "Let a cloud chat in or not. Approve answers with confirm — the code the app shows the person («never give it to anyone»); the person types it on the chat's sign-in page, and only then the access exists (5 wrong codes decline the request). Only a request younger than 2 minutes can be approved (409 too_old). The person sends the right in every crystal as the screen showed it, whatever the chat asked for: this is what is granted, and the token answer names the scope that follows from it. A request decided or expired — 404. Only the person"
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
       requestBody:
@@ -7513,11 +7595,13 @@ paths:
           application/json:
             schema:
               type: object
+              additionalProperties: false
               required: [decision]
               properties:
                 decision: { type: string, enum: [approve, deny] }
-                write: { type: boolean }
-                crystals: { type: array, items: { type: string }, description: "The crystals the chat may read (and write to). Approve must name them: missing, empty, unknown or retired — 400 bad_crystals. A crystal closed to AI in the settings stays closed" }
+                own: { $ref: "#/components/schemas/CatalystPolicyMode" }
+                cloud: { $ref: "#/components/schemas/CatalystPolicyMode" }
+                crystals: { type: object, additionalProperties: { $ref: "#/components/schemas/CatalystPolicyMode" }, description: "Each crystal id with its right. Approve must name them: missing, all deny, unknown or retired — 400 bad_crystals. A crystal that is not named is closed; one that differs from own or cloud, the rights of all own and of all cloud crystals (service and read without a word), is chosen by name" }
       responses:
         "200":
           description: OK
@@ -7531,7 +7615,7 @@ paths:
                   decision: { type: string, enum: [approved, denied] }
                   confirm: { type: string, description: "On approve: the code to type on the sign-in page" }
                   scope: { type: string }
-                  crystals: { type: array, items: { type: string } }
+                  crystals: { type: array, items: { type: string }, description: "The crystals the app will see" }
         default: { $ref: "#/components/responses/Problem" }
 
   /cloud-access/grants:
@@ -7553,25 +7637,6 @@ paths:
         default: { $ref: "#/components/responses/Problem" }
 
   /cloud-access/grants/{id}:
-    patch:
-      tags: [cloud]
-      operationId: changeCloudGrant
-      summary: "Change the rights of an app without a new sign-in or key: reading or reading and writing, and its crystals. What is not named stays. Works from the app's next call, also in a session already open. Only the person"
-      parameters:
-        - { name: id, in: path, required: true, schema: { type: string } }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              minProperties: 1
-              properties:
-                write: { type: boolean, description: "true — read and write; false — read only" }
-                crystals: { type: array, items: { type: string }, description: "The whole new list, at least one. Empty, unknown or retired — 400 bad_crystals" }
-      responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CloudGrant" } } } }
-        default: { $ref: "#/components/responses/Problem" }
     delete:
       tags: [cloud]
       operationId: revokeCloudGrant
@@ -7596,10 +7661,11 @@ paths:
               additionalProperties: false
               properties:
                 name: { type: string, minLength: 1, maxLength: 60, description: "The name the person gives the app" }
-                write: { type: boolean, description: "true (default) — read and write; false — read only" }
-                crystals: { type: array, items: { type: string }, description: "The crystals the app may read (and write to), by id. A crystal made later is not added" }
+                own: { $ref: "#/components/schemas/CatalystPolicyMode" }
+                cloud: { $ref: "#/components/schemas/CatalystPolicyMode" }
+                crystals: { type: object, additionalProperties: { $ref: "#/components/schemas/CatalystPolicyMode" }, description: "Each crystal id with its right, as in POST /cloud-access/requests/{id}. A crystal made later is closed until the person opens it" }
                 outside: { type: boolean, description: "true — the key works from the internet too; false (default) — on this computer only" }
-                replaces: { type: string, description: "The id of a key from restored: what is not named is taken from it, and it leaves the list" }
+                replaces: { type: string, description: "The id of a key from restored: what is not named is taken from it — without crystals all its rights —, and it leaves the list" }
       responses:
         "201":
           description: Created
@@ -7850,7 +7916,7 @@ paths:
     post:
       tags: [versions]
       operationId: sendVersion
-      summary: "Send my version as a proposal: it always waits for a member's decision, whatever its base, and the main version does not change. Only with a connection: nothing is queued (409 needs_connection). The parent is the newest cloud revision whose content is in my text (the newest cloud text when nothing proves one). The click carries the digest of the preview (body, parent and files); another one is refused (409 digest_mismatch) and nothing leaves. 409 send_refused with reason nothing_new — accepting would change nothing; 409 send_unknown — the answer of the server was lost after the request may have arrived: the next exchange shows the proposal. 403 reader_cannot_send; 409 old_server — the server does not take proposals yet; 409 send_refused — a private record, a <private> mark or a record about a person; 409 base_lost — the server does not have the base (it lost it in a restore from an older copy): send what only you have first (sync.resend_lost), then the version. Only a person"
+      summary: "Send my version as a proposal: it always waits for a member's decision, whatever its base, and the main version does not change. Only with a connection: nothing is queued (409 needs_connection). The parent is the newest cloud revision whose content is in my text (the newest cloud text when nothing proves one). The click carries the digest of the preview (body, parent and files); another one is refused (409 digest_mismatch) and nothing leaves. 409 send_refused with reason nothing_new — accepting would change nothing; 409 send_unknown — the answer of the server was lost after the request may have arrived: the next exchange shows the proposal. 403 reader_cannot_send; 409 old_server — the server does not take proposals yet; 409 card_home_old — an older server would erase the fields of this card that never leave a computer when it accepts the version; 409 send_refused — a private record, a <private> mark or a record about a person; 409 base_lost — the server does not have the base (it lost it in a restore from an older copy): send what only you have first (sync.resend_lost), then the version. Only a person"
       parameters: [{ $ref: "#/components/parameters/Ref" }]
       requestBody:
         required: true
@@ -8008,7 +8074,7 @@ paths:
               type: object
               required: [action]
               properties:
-                action: { type: string, enum: [update, merge_sets, pair_equal, send_cards, update_cards, later, stop], description: "send_cards — «Отправить» of the line «Документы: N изменено»: the changed own cards leave as edits of the cloud cards in one request, only with a connection (409 needs_connection); update_cards — «Обновить» of «Документы: N новее»: the own cards take the fields of the cloud cards (lit-32). Neither needs stamp" }
+                action: { type: string, enum: [update, merge_sets, pair_equal, send_cards, update_cards, later, stop], description: "send_cards — «Отправить» of the line «Документы: N изменено»: the changed own cards leave as edits of the cloud cards in one request, only with a connection (409 needs_connection; 409 card_home_old — an older server would erase fields of every one of them); update_cards — «Обновить» of «Документы: N новее»: the own cards take the fields of the cloud cards (lit-32). Neither needs stamp" }
                 stamp: { type: string, description: "CrystalVersions.stamp; required except for later and stop" }
       responses:
         "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/CrystalVersionsRun" } } } }
@@ -8025,7 +8091,7 @@ components:
     Crystals: { name: crystal, in: query, schema: { oneOf: [{ type: string, format: uuid }, { type: array, items: { type: string, format: uuid } }] }, style: form, explode: true, description: "Only records of this crystal or of any of several (the key repeated; GET /crystals); without it — every crystal. Not a UUID — 400, unknown id — 404 crystal_not_found" }
     Tags: { name: tag, in: query, schema: { type: array, items: { type: string } }, style: form, explode: true, description: "Only records with every tag named, exactly as written" }
     Since: { name: since, in: query, schema: { type: string, format: date-time }, description: "Only records whose current text was written at this moment or later; a time zone is required" }
-    AuthorScope: { name: author, in: query, schema: { default: all, oneOf: [{ type: string }, { type: array, items: { type: string } }] }, style: form, explode: true, description: "Whose records, by the writer of the current text: one value or several (the key repeated, or commas inside one value); several add up. mine — the person of the base; agents — a model or agent other than the vault keeper; keeper — text written by Catalyst; others — other people and unknown authors; person:… or model:… — one writer by id. Beside them library leaves out the vault keeper's own notes (the library tree gives them a node of their own). all — every visible record, the same as the four authors together; memory — the memory node; each of the two stands alone (else 400). ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting" }
+    AuthorScope: { name: author, in: query, schema: { default: all, oneOf: [{ type: string }, { type: array, items: { type: string } }] }, style: form, explode: true, description: "Whose records, by the writer of the current text: one value or several (the key repeated, or commas inside one value); several add up. mine — the person of the base; agents — a model or agent other than the vault keeper; keeper — text written by Catalyst; others — other people and unknown authors; person:… or model:… — one writer by id; a program named without a member (model:claude-code) is that program of every member. Beside them library leaves out the vault keeper's own notes (the library tree gives them a node of their own). all — every visible record, the same as the four authors together; memory — the memory node; each of the two stands alone (else 400). ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting" }
     ObjectId: { name: id, in: path, required: true, schema: { type: string } }
     VersionN: { name: n, in: path, required: true, schema: { type: integer, minimum: 1 } }
     ItemId: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -9439,7 +9505,7 @@ components:
       required: [version, who, own, cloud, crystals]
       properties:
         version: { type: integer, minimum: 0, description: Settings version for optimistic updates }
-        who: { type: string, description: "catalyst, a program of this computer (Connection.id with kind agent), or * — every program without a choice of its own" }
+        who: { type: string, description: "catalyst, a program of this computer (Connection.id with kind agent), grant:<id> — a site or a key by its access (/cloud-access/grants), or * — every program without a choice of its own" }
         own:
           type: object
           required: [mode]
@@ -9478,6 +9544,54 @@ components:
           oneOf:
             - type: "null"
             - $ref: "#/components/schemas/CatalystPolicyMode"
+    RightsAgent:
+      type: object
+      required: [who, kind, name, since]
+      properties:
+        who: { type: string, description: "The name for GET and PUT /rights" }
+        kind: { type: string, enum: [catalyst, program, site, key, other] }
+        name: { type: [string, "null"], description: "A site by its address, or by its name if amemo knows the address; a key as the person called it; null for catalyst and other" }
+        since: { type: [string, "null"], format: date-time, description: "When a site or a key was let in" }
+    RightsAgents:
+      type: object
+      required: [version, total, own, agents]
+      properties:
+        version: { type: integer, minimum: 0 }
+        total: { type: integer, description: "Crystals there are to see: without those whose server lets nobody in" }
+        own: { type: integer, description: "How many of them are own" }
+        agents:
+          type: array
+          items:
+            allOf:
+              - $ref: "#/components/schemas/RightsAgent"
+              - type: object
+                required: [seen, writes]
+                properties:
+                  seen: { type: integer, description: "Crystals it reads, the limits of the servers counted in" }
+                  writes: { type: integer, description: "Crystals it writes in too" }
+    CrystalRights:
+      type: object
+      required: [version, crystal, agents]
+      properties:
+        version: { type: integer, minimum: 0, description: "For PUT /rights" }
+        crystal:
+          type: object
+          required: [id, name, sort, server]
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
+            sort: { type: string, enum: [own, cloud] }
+            server: { $ref: "#/components/schemas/CatalystPolicyMode" }
+        agents:
+          type: array
+          items:
+            allOf:
+              - $ref: "#/components/schemas/RightsAgent"
+              - type: object
+                required: [mode, effective]
+                properties:
+                  mode: { $ref: "#/components/schemas/CatalystPolicyMode" }
+                  effective: { $ref: "#/components/schemas/CatalystPolicyMode" }
     RightsNotice:
       type: object
       required: [due]
@@ -9523,8 +9637,8 @@ components:
         known: { type: boolean }
         name_unverified: { type: boolean }
         agent: { type: string, description: "model:cloud-<redirect host>-<grant>, for a key model:cloud-key-<name>-<grant> — the author of its records" }
-        write: { type: boolean }
-        crystals: { type: array, items: { type: string }, description: "The crystals this app may read and write" }
+        write: { type: boolean, description: "It writes in some crystal; in which — GET /rights with who grant:{id}" }
+        crystals: { type: array, items: { type: string }, description: "The crystals given to this app" }
         key_tail: { type: [string, "null"], description: "The last 4 characters of the key; null for a sign-in" }
         outside: { type: boolean, description: "false — a key that works on this computer only" }
         outdated: { type: boolean, description: "The sign-in was made for an earlier public address and no longer works: the app has to sign in again" }
@@ -9543,7 +9657,7 @@ components:
       properties:
         batch: { type: string, format: uuid }
         undone: { type: array, items: { type: object, required: [item, ref, reopened], properties: { item: { type: string }, ref: { type: string }, reopened: { type: array, items: { type: string } } } } }
-        skipped: { type: array, items: { type: object, required: [item, code], properties: { item: { type: string }, code: { type: string } } } }
+        skipped: { type: array, description: "Records changed since the decision: they stay as they are", items: { type: object, required: [item, ref, code], properties: { item: { type: string }, ref: { type: string }, code: { type: string, enum: [changed_since] } } } }
     CatalystConsent:
       type: object
       required: [profile, epoch]
@@ -9914,7 +10028,7 @@ components:
         features:
           type: array
           items: { type: string }
-          description: "What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают»); keys — GET and PUT /sync/keys, keys of the person document, key_sets and keys_mark; cards — bodies of document cards (bib, bib_en, bib_by) and checked in a push; signatures — signature of a pushed record and of a proposal in /submit, signatures of a revision document; people — GET and PUT /people/cards, DELETE /people/cards/me and the number people; reopen — answer reopen of POST /records/{ref}/versions/proposals/{id}"
+          description: "What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают»); keys — GET and PUT /sync/keys, keys of the person document, key_sets and keys_mark; cards — bodies of document cards (bib, bib_en, bib_by) and checked in a push; signatures — signature of a pushed record and of a proposal in /submit, signatures of a revision document; people — GET and PUT /people/cards, DELETE /people/cards/me and the number people; reopen — answer reopen of POST /records/{ref}/versions/proposals/{id}; card_home — a card edit from a copy keeps the fields a card never sends, except those named in home_removed (POST /submit, a pushed record with base); catalyst — Catalyst of a member (model:keeper.anna) changes a word or the kind of a record of that member and reverts the batches of his own links"
         pass_on: { type: boolean, description: "«Приглашают: все» (feature pass_on)" }
         key_sets: { type: array, items: { type: string }, description: "Signature sets a client may sign with (feature keys)" }
         people: { type: integer, description: "The last number of the list of Pass Cards (feature people): a client reads the list only when it grew" }
@@ -9980,7 +10094,7 @@ components:
             properties:
               id: { type: string, format: uuid }
               reason: { type: [string, "null"] }
-              records: { type: array, items: { type: object, required: [id, revision, n, payload], additionalProperties: false, properties: { id: { type: string, format: uuid }, revision: { type: string, format: uuid }, n: { type: integer, minimum: 1, description: "With propose a hint only: the server gives the number" }, payload: { type: object }, base: { type: integer, minimum: 1, description: "An edit of a record the server knows, from this revision number (sending again after a restore)" }, propose: { type: boolean, const: true, description: "A proposed version (features: propose): it waits for a member's decision whatever its base; only a person" }, parent: { type: string, format: uuid, description: "With propose: the server's revision this version starts from" }, signature: { $ref: "#/components/schemas/SignedEnvelope", description: "features: signatures — the claim text over this body (net-11); the text is written whatever the signature" }, checked: { type: boolean, const: true, description: "A document card its person marked as right (feature cards): the server gives it verified, without it auto_verified. Only on a body with bib and with a person's token, else 400 bad_request" } } } }
+              records: { type: array, items: { type: object, required: [id, revision, n, payload], additionalProperties: false, properties: { id: { type: string, format: uuid }, revision: { type: string, format: uuid }, n: { type: integer, minimum: 1, description: "With propose a hint only: the server gives the number" }, payload: { type: object }, base: { type: integer, minimum: 1, description: "An edit of a record the server knows, from this revision number (sending again after a restore)" }, propose: { type: boolean, const: true, description: "A proposed version (features: propose): it waits for a member's decision whatever its base; only a person" }, parent: { type: string, format: uuid, description: "With propose: the server's revision this version starts from" }, signature: { $ref: "#/components/schemas/SignedEnvelope", description: "features: signatures — the claim text over this body (net-11); the text is written whatever the signature" }, checked: { type: boolean, const: true, description: "A document card its person marked as right (feature cards): the server gives it verified, without it auto_verified. Only on a body with bib and with a person's token, else 400 bad_request" }, home_removed: { type: array, maxItems: 100, items: { type: string }, description: "features: card_home — names of the fields a document card never sends that its person took out of the text of base; the server drops exactly these and keeps the others itself. Only with base, else 400 bad_request. Without it a unit that would erase such a field is refused (report code card_home): the text goes as an edit, POST /submit" } } } }
               links: { type: array, items: { type: object, required: [id, rel, src, dst], properties: { id: { type: string, format: uuid }, rel: { type: string }, src: { type: string }, dst: { type: string } } } }
               objects: { type: array, items: { type: object, required: [id, kind], properties: { id: { type: string, format: uuid }, kind: { type: string, enum: [file, web, message] } } } }
               witnesses: { type: array, maxItems: 200, items: { type: object, description: "lit-30a: a witness of a check, {signed, sig} (claim witness) or, where there are no keys, {claim: {record, text, source, digest, quote, verdict, page, at}}" }, description: "Witnesses of checks (feature files_optional); a unit may carry them alone. More than the limit: 413 too_large" }
@@ -10074,7 +10188,7 @@ components:
           description: "waiting — written, the program has not called yet; step — one step is left to the person (step); connected — only after a real call; choose — the person described amemo there (conflict); unchecked — a WSL distribution nobody looked into, or nothing was found there (reason nothing_found); restored — a restore of a backup switched the access off"
         does: { type: [string, "null"], enum: [plugin, settings, ask, link, command, address, look, null], description: "What the press does: installs the plugin, writes the settings, makes the program ask the person, gives a link or a command, opens the internet address, looks into the distribution" }
         action: { type: [string, "null"], enum: [connect, show, retry, repair, choose, look, renew, null], description: "The button. connect, retry and repair — POST /connections/connect for local places, the internet address when does is address; choose — the same with replace; look — POST /connections/look; renew — give the access again" }
-        menu: { type: array, items: { type: string, enum: [check, look, crystals, disconnect] }, description: "look: POST /connections/look for the distribution of a WSL place (wsl:{where}); disconnect: POST /connections/disconnect for local and WSL places, DELETE /cloud-access/grants/{id} for each id of grants for the others" }
+        menu: { type: array, items: { type: string, enum: [check, look, crystals, disconnect] }, description: "crystals: the rights of the place, GET /rights with its program or with grant:{id} for each id of grants; look: POST /connections/look for the distribution of a WSL place (wsl:{where}); disconnect: POST /connections/disconnect for local and WSL places, DELETE /cloud-access/grants/{id} for each id of grants for the others" }
         reason: { type: [string, "null"], enum: [unreadable, by_hand, other_entry, changed, unclear, no_write, refused, github, busy, not_here, parts, old_plugin, twice, two_servers, no_command, looking, nothing_found, address_closed, address_wait, address_down, address_changed, null] }
         detail: { type: [string, "null"], description: "What the system said about the reason, in English" }
         last_seen: { type: [string, "null"] }
@@ -10375,6 +10489,7 @@ components:
         signature: { $ref: "#/components/schemas/SignedEnvelope", description: "An edit forwarded to a team server with features signatures: the claim text over this payload (net-11). Taken out before the client_key digest; the text is written whatever the signature" }
         restore_revision: { type: integer, minimum: 1, description: "Exact copy of this revision of the same record. Requires a person and base_revision. The service verifies the body and copies the original credit." }
         base_revision: { type: [integer, "null"], minimum: 1, description: "Правка: номер ревизии (revision из GET /records/{ref}), от которой она начата. Текущая ревизия к записи уже другая — пакет отклоняется с revision_stale; при сохранении человеком создаётся следующая ревизия даже для неизменённого текста. Повтор с тем же client_key возвращает результат первой записи. Без base_revision правка ложится поверх любой текущей" }
+        home_removed: { type: array, maxItems: 100, items: { type: string }, description: "Team server (FEATURES card_home): names of the fields a document card never sends (cards.home: abstract, note, keyword, a closed URL, …; bib_en.<field> for the English block) that were in the text of base_revision and that the person took out. The server drops exactly these and keeps the other such fields of that text; without the list it keeps them all. The own amemo writes it itself" }
         together: { type: object, required: [room, version], properties: { room: { type: string }, version: { type: integer } }, description: "Team server: a shared text written after room.freeze; the record and the base are the room's. One proposal alone in its batch, by a person (a model — 403 person_required). 409 room_moved, room_text; the body equal to the base — same: main" }
         room: { type: string, description: "A text once written together, now saved alone; it goes without a signature. The own amemo sends it on only with room_version to a server that offers together_alone" }
         room_version: { type: integer, description: "Team server (FEATURES together_alone): the room version this text saved alone was frozen at; the server writes that frozen text with the room's base and merges the revision into the room from it. 409 room_moved" }
@@ -11208,11 +11323,11 @@ components:
     NeedNamed: {"type": "object", "additionalProperties": false, "required": ["code", "label"], "properties": {"code": {"type": "string"}, "label": {"type": ["string", "null"]}}}
     NeedPlace: {"type": "object", "additionalProperties": false, "description": "Where it is written", "required": ["object", "version", "page", "quote", "title"], "properties": {"object": {"type": "string", "description": "obj:<uuid>"}, "version": {"type": ["integer", "null"]}, "page": {"type": ["integer", "null"]}, "quote": {"type": ["string", "null"]}, "title": {"type": ["string", "null"], "description": "The document card, else the name of the file"}}}
     NeedWho: {"type": "object", "additionalProperties": false, "description": "Another person (uid, name), or a program of this person (agent, client)", "required": ["uid", "name", "agent", "client"], "properties": {"uid": {"type": ["string", "null"], "format": "uuid"}, "name": {"type": ["string", "null"]}, "agent": {"type": ["string", "null"]}, "client": {"type": ["string", "null"], "description": "The name of the program on this computer"}}}
-    NeedValues: {"type": "object", "additionalProperties": false, "description": "The closed list of questions: Need.kind is a name here, Need.values has its shape. A new question is one line here", "properties": {"signin": {"type": "object", "additionalProperties": false, "required": ["id", "host", "approved", "until", "unverified"], "properties": {"id": {"type": "string", "description": "For POST /cloud-access/requests/{id}"}, "host": {"type": "string", "description": "Where the answer of the sign-in goes"}, "approved": {"type": "boolean", "description": "Allowed; the code of its page is still awaited"}, "until": {"type": "string", "format": "date-time", "description": "The request ends then"}, "unverified": {"type": "boolean", "description": "The program gave its name itself"}}}, "login": {"type": "object", "additionalProperties": false, "required": ["id"], "properties": {"id": {"type": ["string", "null"], "description": "The program that wants a sign-in"}}}, "paid": {"type": "object", "additionalProperties": false, "required": ["id", "version", "proposal", "reason", "text", "clients", "cost"], "properties": {"id": {"type": "string", "format": "uuid", "description": "The job"}, "version": {"type": "integer", "description": "For POST /catalyst/jobs/{id}/actions"}, "proposal": {"type": "string", "format": "uuid"}, "reason": {"type": "string", "description": "Why the connections without payment per use cannot run"}, "text": {"type": ["string", "null"], "description": "The first words of the request"}, "clients": {"type": "array", "items": {"type": "string"}}, "cost": {"type": ["number", "null"]}}}, "ask": {"type": "object", "additionalProperties": false, "required": ["note", "known", "known_name", "records", "proven"], "properties": {"note": {"type": ["string", "null"]}, "known": {"type": ["string", "null"], "enum": ["author", "removed", null], "description": "The request names an id this server knows: it is answered in the list of the requests"}, "known_name": {"type": ["string", "null"]}, "records": {"type": ["integer", "null"]}, "proven": {"type": ["boolean", "null"], "description": "Signed by an id that is accepted here"}}}, "accepted": {"type": "object", "additionalProperties": false, "required": ["id", "role"], "properties": {"id": {"type": "string", "format": "uuid", "description": "For POST /asks/{id}/connect"}, "role": {"type": ["string", "null"]}}}, "new_id": {"type": "object", "additionalProperties": false, "required": ["id", "computer", "stolen"], "properties": {"id": {"type": "string"}, "computer": {"type": ["string", "null"]}, "stolen": {"type": "boolean", "description": "The member says that the former id was stolen"}}}, "mine": {"type": "object", "additionalProperties": false, "required": ["id", "computer"], "properties": {"id": {"type": "string", "description": "The key of the computer"}, "computer": {"type": ["string", "null"]}}}, "made_on": {"type": "object", "additionalProperties": false, "required": ["id", "computer"], "properties": {"id": {"type": ["string", "null"]}, "computer": {"type": ["string", "null"]}}}, "folder": {"type": "object", "additionalProperties": false, "required": ["folder", "path"], "properties": {"folder": {"type": "string", "description": "The name of the folder"}, "path": {"type": "string"}}}, "file": {"type": "object", "additionalProperties": false, "required": ["file", "path"], "properties": {"file": {"type": "string", "description": "The name of the file"}, "path": {"type": "string"}}}, "key": {"type": "object", "additionalProperties": false}, "refuted": {"type": "object", "additionalProperties": false, "required": ["value"], "properties": {"value": {"oneOf": [{"type": "null"}, {"$ref": "#/components/schemas/NeedValue"}]}}}, "two_values": {"type": "object", "additionalProperties": false, "required": ["property", "sides"], "properties": {"property": {"$ref": "#/components/schemas/NeedNamed"}, "sides": {"type": "array", "description": "The older one first", "items": {"type": "object", "additionalProperties": false, "required": ["ref", "title", "at", "place", "value"], "properties": {"ref": {"type": "string"}, "title": {"type": ["string", "null"]}, "at": {"type": "string", "format": "date-time"}, "place": {"oneOf": [{"type": "null"}, {"$ref": "#/components/schemas/NeedPlace"}]}, "value": {"$ref": "#/components/schemas/NeedValue"}}}}}}, "edit": {"type": "object", "additionalProperties": false, "required": ["fields", "value"], "properties": {"fields": {"type": "array", "description": "The other fields the edit changes", "items": {"type": "string"}}, "value": {"oneOf": [{"type": "null"}, {"type": "object", "additionalProperties": false, "required": ["before", "after"], "properties": {"before": {"$ref": "#/components/schemas/NeedValue"}, "after": {"$ref": "#/components/schemas/NeedValue"}}}], "description": "The one value it changes"}}}, "deviation": {"type": "object", "additionalProperties": false, "required": ["text"], "properties": {"text": {"type": ["string", "null"], "description": "Why, in the first words of the record"}}}, "versions": {"type": "object", "additionalProperties": false, "required": ["mine", "theirs", "version"], "properties": {"mine": {"type": "string", "format": "date-time", "description": "When the text of this person, or the one that stands, was written"}, "theirs": {"type": "string", "format": "date-time"}, "version": {"type": "string", "format": "uuid", "description": "The other text among the versions of the record"}}}, "import": {"type": "object", "additionalProperties": false, "required": ["file"], "properties": {"file": {"type": ["string", "null"]}}}, "rule": {"type": "object", "additionalProperties": false, "required": ["kind"], "properties": {"kind": {"$ref": "#/components/schemas/NeedNamed"}}}, "refused": {"type": "object", "additionalProperties": false, "required": ["reason"], "properties": {"reason": {"type": ["string", "null"], "description": "The words of the server"}}}, "answered": {"type": "object", "additionalProperties": false, "required": ["text"], "properties": {"text": {"type": ["string", "null"], "description": "The first words of the answer"}}}, "declined": {"type": "object", "additionalProperties": false}}}
+    NeedValues: {"type": "object", "additionalProperties": false, "description": "The closed list of questions: Need.kind is a name here, Need.values has its shape. A new question is one line here", "properties": {"signin": {"type": "object", "additionalProperties": false, "required": ["id", "host", "approved", "until", "unverified"], "properties": {"id": {"type": "string", "description": "For POST /cloud-access/requests/{id}"}, "host": {"type": "string", "description": "Where the answer of the sign-in goes"}, "approved": {"type": "boolean", "description": "Allowed; the code of its page is still awaited"}, "until": {"type": "string", "format": "date-time", "description": "The request ends then"}, "unverified": {"type": "boolean", "description": "The program gave its name itself"}}}, "login": {"type": "object", "additionalProperties": false, "required": ["id"], "properties": {"id": {"type": ["string", "null"], "description": "The program that wants a sign-in"}}}, "paid": {"type": "object", "additionalProperties": false, "required": ["id", "version", "proposal", "reason", "text", "clients", "cost"], "properties": {"id": {"type": "string", "format": "uuid", "description": "The job"}, "version": {"type": "integer", "description": "For POST /catalyst/jobs/{id}/actions"}, "proposal": {"type": "string", "format": "uuid"}, "reason": {"type": "string", "description": "Why the connections without payment per use cannot run"}, "text": {"type": ["string", "null"], "description": "The first words of the request"}, "clients": {"type": "array", "items": {"type": "string"}}, "cost": {"type": ["number", "null"]}}}, "ask": {"type": "object", "additionalProperties": false, "required": ["note", "known", "known_name", "records", "proven"], "properties": {"note": {"type": ["string", "null"]}, "known": {"type": ["string", "null"], "enum": ["author", "removed", null], "description": "The request names an id this server knows: it is answered in the list of the requests"}, "known_name": {"type": ["string", "null"]}, "records": {"type": ["integer", "null"]}, "proven": {"type": ["boolean", "null"], "description": "Signed by an id that is accepted here"}}}, "accepted": {"type": "object", "additionalProperties": false, "required": ["id", "role"], "properties": {"id": {"type": "string", "format": "uuid", "description": "For POST /asks/{id}/connect"}, "role": {"type": ["string", "null"]}}}, "new_id": {"type": "object", "additionalProperties": false, "required": ["id", "computer", "stolen"], "properties": {"id": {"type": "string"}, "computer": {"type": ["string", "null"]}, "stolen": {"type": "boolean", "description": "The member says that the former id was stolen"}}}, "mine": {"type": "object", "additionalProperties": false, "required": ["id", "computer"], "properties": {"id": {"type": "string", "description": "The key of the computer"}, "computer": {"type": ["string", "null"]}}}, "made_on": {"type": "object", "additionalProperties": false, "required": ["id", "computer"], "properties": {"id": {"type": ["string", "null"]}, "computer": {"type": ["string", "null"]}}}, "folder": {"type": "object", "additionalProperties": false, "required": ["folder", "path"], "properties": {"folder": {"type": "string", "description": "The name of the folder"}, "path": {"type": "string"}}}, "file": {"type": "object", "additionalProperties": false, "required": ["file", "path"], "properties": {"file": {"type": "string", "description": "The name of the file"}, "path": {"type": "string"}}}, "key": {"type": "object", "additionalProperties": false}, "refuted": {"type": "object", "additionalProperties": false, "required": ["value"], "properties": {"value": {"oneOf": [{"type": "null"}, {"$ref": "#/components/schemas/NeedValue"}]}}}, "two_values": {"type": "object", "additionalProperties": false, "required": ["property", "sides"], "properties": {"property": {"$ref": "#/components/schemas/NeedNamed"}, "sides": {"type": "array", "description": "The older one first", "items": {"type": "object", "additionalProperties": false, "required": ["ref", "title", "at", "place", "value"], "properties": {"ref": {"type": "string"}, "title": {"type": ["string", "null"]}, "at": {"type": "string", "format": "date-time"}, "place": {"oneOf": [{"type": "null"}, {"$ref": "#/components/schemas/NeedPlace"}]}, "value": {"$ref": "#/components/schemas/NeedValue"}}}}}}, "edit": {"type": "object", "additionalProperties": false, "required": ["fields", "value"], "properties": {"fields": {"type": "array", "description": "The other fields the edit changes. layout — the same words in parts (a work of Catalyst)", "items": {"type": "string"}}, "value": {"oneOf": [{"type": "null"}, {"type": "object", "additionalProperties": false, "required": ["before", "after"], "properties": {"before": {"$ref": "#/components/schemas/NeedValue"}, "after": {"$ref": "#/components/schemas/NeedValue"}}}], "description": "The one value it changes"}}}, "deviation": {"type": "object", "additionalProperties": false, "required": ["text"], "properties": {"text": {"type": ["string", "null"], "description": "Why, in the first words of the record"}}}, "versions": {"type": "object", "additionalProperties": false, "required": ["mine", "theirs", "version"], "properties": {"mine": {"type": "string", "format": "date-time", "description": "When the text of this person, or the one that stands, was written"}, "theirs": {"type": "string", "format": "date-time"}, "version": {"type": "string", "format": "uuid", "description": "The other text among the versions of the record"}}}, "import": {"type": "object", "additionalProperties": false, "required": ["file"], "properties": {"file": {"type": ["string", "null"]}}}, "rule": {"type": "object", "additionalProperties": false, "required": ["kind"], "properties": {"kind": {"oneOf": [{"type": "null"}, {"$ref": "#/components/schemas/NeedNamed"}], "description": "The kind that always asks; null — the person put the record into the queue"}}}, "refused": {"type": "object", "additionalProperties": false, "required": ["reason"], "properties": {"reason": {"type": ["string", "null"], "description": "The words of the server"}}}, "answered": {"type": "object", "additionalProperties": false, "required": ["text"], "properties": {"text": {"type": ["string", "null"], "description": "The first words of the answer"}}}, "declined": {"type": "object", "additionalProperties": false}}}
     Need: {"type": "object", "additionalProperties": false, "required": ["key", "kind", "at", "who", "crystal", "refs", "values", "place", "n", "late", "items"], "properties": {"key": {"type": "string", "description": "Names the question and what was shown: an answer to a question that changed since is refused"}, "kind": {"type": "string", "description": "A name in NeedValues"}, "at": {"type": ["string", "null"], "format": "date-time"}, "who": {"oneOf": [{"type": "null"}, {"$ref": "#/components/schemas/NeedWho"}]}, "crystal": {"oneOf": [{"type": "null"}, {"type": "object", "additionalProperties": false, "required": ["id", "name"], "properties": {"id": {"type": ["string", "null"], "format": "uuid", "description": "null — a request accepted by a server that did not name its crystal"}, "name": {"type": ["string", "null"]}}}]}, "refs": {"type": "array", "description": "The records it is about, at most three of a group or an import", "items": {"type": "object", "additionalProperties": false, "required": ["ref", "title"], "properties": {"ref": {"type": "string"}, "title": {"type": ["string", "null"]}}}}, "values": {"type": "object", "additionalProperties": true, "description": "As NeedValues says for the kind; empty for a group"}, "place": {"oneOf": [{"type": "null"}, {"$ref": "#/components/schemas/NeedPlace"}]}, "n": {"type": "integer", "description": "How many questions the row stands for"}, "late": {"type": "boolean", "description": "Waits behind «Ещё» and is not in count"}, "items": {"type": "array", "description": "The rows of a group; empty for one question", "items": {"$ref": "#/components/schemas/Need"}}}}
     Needs: {"type": "object", "additionalProperties": false, "required": ["count", "items", "crystals", "failed", "done"], "properties": {"count": {"type": "integer", "description": "The number of the menu"}, "items": {"type": "array", "items": {"$ref": "#/components/schemas/Need"}}, "crystals": {"type": "array", "description": "The cloud crystals and their news", "items": {"type": "object", "additionalProperties": false, "required": ["id", "name", "unread", "offline"], "properties": {"id": {"type": "string", "format": "uuid"}, "name": {"type": ["string", "null"]}, "unread": {"type": "integer"}, "offline": {"type": "boolean", "description": "The rows are those of the last exchange"}}}}, "failed": {"type": "array", "description": "Cloud crystals whose first exchange did not go through", "items": {"type": "object", "additionalProperties": false, "required": ["id", "name"], "properties": {"id": {"type": "string", "format": "uuid"}, "name": {"type": "string"}}}}, "done": {"oneOf": [{"type": "null"}, {"type": "object", "additionalProperties": false, "required": ["fresh", "any"], "properties": {"fresh": {"type": "integer", "description": "Since CatalystDone was last opened"}, "any": {"type": "boolean", "description": "Anything in 30 days"}}}], "description": "What Catalyst did; null on a team server"}}}
     NeedUndone: {"type": "object", "additionalProperties": false, "required": ["undone", "skipped"], "properties": {"undone": {"type": "integer", "description": "Questions asked again, of an import its records; things taken back"}, "skipped": {"type": "array", "description": "Changed since: left as they are now", "items": {"type": "object", "additionalProperties": false, "required": ["key", "ref", "code"], "properties": {"key": {"type": "string"}, "ref": {"type": ["string", "null"], "description": "The record that was changed"}, "code": {"type": "string", "enum": ["changed_since"]}}}}}}
-    CatalystDone: {"type": "object", "additionalProperties": false, "required": ["days"], "properties": {"days": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["day", "groups"], "properties": {"day": {"type": "string", "format": "date"}, "groups": {"type": "array", "description": "The largest first", "items": {"type": "object", "additionalProperties": false, "required": ["group", "n", "rows"], "properties": {"group": {"type": "string", "enum": ["compared", "no_proof", "linked", "merged", "typos"]}, "n": {"type": "integer"}, "rows": {"oneOf": [{"type": "null"}, {"type": "array", "items": {"$ref": "#/components/schemas/CatalystDoneRow"}}], "description": "null in a day with more than five things: ask for the group"}}}}}}}}}
+    CatalystDone: {"type": "object", "additionalProperties": false, "required": ["days"], "properties": {"days": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["day", "groups"], "properties": {"day": {"type": "string", "format": "date"}, "groups": {"type": "array", "description": "The largest first", "items": {"type": "object", "additionalProperties": false, "required": ["group", "n", "rows"], "properties": {"group": {"type": "string", "enum": ["compared", "no_proof", "linked", "merged", "typos", "tidied"]}, "n": {"type": "integer"}, "rows": {"oneOf": [{"type": "null"}, {"type": "array", "items": {"$ref": "#/components/schemas/CatalystDoneRow"}}], "description": "null in a day with more than five things: ask for the group"}}}}}}}}}
     CatalystDoneRow: {"type": "object", "additionalProperties": false, "required": ["key", "at", "refs", "quote", "rel", "before", "after"], "properties": {"key": {"type": "string"}, "at": {"type": "string", "format": "date-time"}, "refs": {"type": "array", "description": "The record; then the one it was linked with, or the repeat it took in", "items": {"type": "object", "additionalProperties": false, "required": ["ref", "title"], "properties": {"ref": {"type": "string"}, "title": {"type": ["string", "null"]}}}}, "quote": {"type": ["string", "null"], "description": "What the document says"}, "rel": {"oneOf": [{"type": "null"}, {"$ref": "#/components/schemas/NeedNamed"}]}, "before": {"type": ["string", "null"], "description": "The corrected words"}, "after": {"type": ["string", "null"]}}}
 
     CrystalNews:
@@ -11715,7 +11830,7 @@ components:
         state:
           type: string
           enum: [pending, published, rejected, stale, withdrawn, countered]
-          description: "published — its link is active now. stale — no longer published: pending_reason says why (stale_revision — an end changed; replaced — a newer reviewed link; reverted — the publication changeset was reverted; retired — the link was retired by another operation). withdrawn — an owner veto (pending_reason owner_withdrawn), listed in /link-vetoes until restored, or a link that was not made: cloud_record — it would start in a record of a connected cloud crystal, not_written — the database did not take it, placeholder_reason — its reason said nothing."
+          description: "published — its link is active now. stale — no longer published: pending_reason says why (stale_revision — an end changed; replaced — a newer reviewed link; reverted — the publication changeset was reverted; retired — the link was retired by another operation). withdrawn — an owner veto (pending_reason owner_withdrawn), listed in /link-vetoes until restored, or a link that was not made: cloud_record — it would start in a record of a cloud crystal where Catalyst may not write it, not_written — the database did not take it, placeholder_reason — its reason said nothing."
         pending_reason: { type: [string, "null"] }
         link_id: { type: [string, "null"], description: "the link this decision published; kept as history after it is retired" }
         proposer_model: { type: [string, "null"], description: "exact model observed on the completed proposer run" }
@@ -11780,7 +11895,7 @@ components:
           type: string
           enum: [manual, accepted, reviewed, unknown]
           description: "manual — a person's link; accepted — published after a review in a separate run on a different observed model (and every decision before 0028); reviewed — published after a review in a separate run on the same or an unconfirmed model; unknown — any other machine link (legacy or imported, no review record)."
-        cloud: { type: boolean, description: "The cloud server has the link: it is not withdrawn here (409 cloud_link)" }
+        cloud: { type: boolean, description: "The cloud server has the link, and it is not of this person's Catalyst: it is not withdrawn here (409 cloud_link)" }
 
     ChangeEvent:
       type: object
@@ -12100,6 +12215,14 @@ components:
         quote: { type: [string, "null"] }
         verdict: { type: [string, "null"], enum: [ok, moved, fuzzy, by_locator, unresolved, not_found, no_file, no_text, external, error, null] }
 
+    Picture:
+      type: object
+      required: [url, state, src]
+      properties:
+        url: { type: string }
+        state: { type: string, enum: [here, ask, failed] }
+        src: { type: [string, "null"], description: "The path of its bytes at this service, when it is here" }
+
     ReviewQueueFacet:
       type: object
       required: [key, name, count]
@@ -12376,7 +12499,8 @@ components:
             required: [name, version]
             properties: { name: { type: string }, version: { type: string }, digest: { type: string } }
         counts: { type: object }
-        review_open: { type: integer }
+        review_open: { type: integer, description: "Questions about records that wait for the person (the tab «Вам» of the review); GET /needs has the other questions too and counts a group as one" }
+        to_compare: { type: integer, description: "Records Catalyst can still compare with their sources, the number of verification.open_semantic in GET /maintenance; absent from a service before 0.1.0a20" }
 
     FormField:
       type: object
@@ -12412,6 +12536,13 @@ components:
         form: { type: array, items: { $ref: "#/components/schemas/FormField" } }
         body: { type: string, enum: [wanted, required, none] }
         widgets: { type: array, items: { type: string, enum: [sources, links, around, values_table, similar, children] } }
+        style:
+          type: object
+          additionalProperties: false
+          properties:
+            font: { type: string, enum: [text, mono] }
+            size: { type: string, enum: [text, small] }
+            width: { type: string, enum: [text, wide] }
         editable: { type: boolean }
         records: { type: integer, description: "Сколько записей этого вида в обороте: без убранных, отклонённых и объединённых" }
         links:
@@ -12590,7 +12721,7 @@ components:
             type: object
             required: [work, accepted, rejected, waiting]
             properties:
-              work: { type: string, enum: [links, tidying, records_check, texts], description: "links and tidying — proposals of the links pass; records_check — records it confirmed and its advice to the person; texts — texts offered in the chat" }
+              work: { type: string, enum: [links, tidying, records_check, texts], description: "links and tidying — proposals of the links pass; records_check — records it confirmed, and those it refuted as the person answered them; texts — texts offered in the chat" }
               accepted: { type: integer, description: "Links: published and not removed since" }
               rejected: { type: integer }
               waiting: { type: integer, description: Nobody has looked at them yet; never counted against the work }
@@ -12643,9 +12774,9 @@ components:
       required: [id, kind, seen, data, from, to, answered_at]
       properties:
         id: { type: string, format: uuid }
-        kind: { type: string, enum: [defaults, links, advice, clean, cards, limit, plenty], description: "defaults — the message about the new defaults; the others are offers: links are rarely kept, nobody reads the advice, the checks find no fault, an expensive model fills the cards, the weekly limit ran out three weeks in a row, there is plenty of it" }
+        kind: { type: string, enum: [defaults, links, clean, cards, limit, plenty], description: "defaults — the message about the new defaults; the others are offers: links are rarely kept, the checks find no fault, an expensive model fills the cards, the weekly limit ran out three weeks in a row, there is plenty of it" }
         seen: { type: boolean }
-        data: { type: object, additionalProperties: { type: integer }, description: "The numbers of the sentence. links: percent of the tokens, kept, of; advice: count; clean: clean, of; empty for the others" }
+        data: { type: object, additionalProperties: { type: integer }, description: "The numbers of the sentence. links: percent of the tokens, kept, of; clean: clean, of; empty for the others" }
         from: { $ref: "#/components/schemas/CatalystNoticeSettings" }
         to: { $ref: "#/components/schemas/CatalystNoticeSettings" }
         answered_at: { type: [string, "null"], format: date-time }
@@ -12656,14 +12787,15 @@ components:
         when: { type: string, enum: [now, day, week, button] }
         week_share: { type: [integer, "null"], description: "null — no ceiling" }
         links_weekly: { type: boolean, description: Links are looked for once a week }
-        advice_paused: { type: boolean, description: No new advice until fewer than ten wait }
         verify_budget: { type: integer, description: Records per pass }
         cards_model: { type: [string, "null"], description: "client:model that fills the document cards; null — the one of Catalyst" }
+        catalyst_verifies: { type: boolean, description: "Catalyst compares records with their sources by himself" }
+        auto_merge: { type: boolean, description: "Catalyst merges clear repeats by himself" }
     CatalystUsagePurpose:
       type: object
       required: [purpose, tokens, runs, partial]
       properties:
-        purpose: { type: string, enum: [answer, route, links, links_review, records_check, card, research, revision, other], description: "route — the choice of what kind of answer is needed; card — a document card" }
+        purpose: { type: string, enum: [answer, route, links, links_review, records_check, card, research, revision, tidy, other], description: "route — the choice of what kind of answer is needed; card — a document card; tidy — a text laid out in parts" }
         tokens: { type: integer }
         runs: { type: integer }
         partial: { type: boolean }
@@ -12784,8 +12916,8 @@ components:
           properties:
             atoms: { type: integer }
             entities: { type: integer, deprecated: true, description: "Only in exchanges saved before entities became atoms (0029); always 0" }
-            review_reasons: { type: object, additionalProperties: { type: integer }, description: "Open review items by reason" }
-            review_oldest_days: { type: [integer, "null"], description: "Age of the oldest open review item in days" }
+            review_reasons: { type: object, additionalProperties: { type: integer }, description: "Questions that wait for the person, by reason" }
+            review_oldest_days: { type: [integer, "null"], description: "Age of the oldest of these questions in days" }
             objects: { type: integer }
             links: { type: integer }
             review_open: { type: integer }
@@ -12846,7 +12978,7 @@ components:
           type: array
           minItems: 4
           maxItems: 6
-          items: { type: string, enum: [start, kinds, import, can, review, unlinked, group, recent, stats] }
+          items: { type: string, enum: [start, kinds, import, can, news, unlinked, group, recent, stats] }
 
     MaintenanceProgress:
       type: object
@@ -12913,7 +13045,8 @@ components:
         enabled: { type: boolean }
         allow_clarity: { type: boolean, default: false }
         keeper_writes: { type: boolean, default: true, description: "«Каталист может записывать своё»; on by default" }
-        auto_merge: { type: boolean, default: false, description: "«Каталист объединяет явные дубликаты»; off by default" }
+        auto_merge: { type: boolean, default: true, description: "«Каталист объединяет явные дубликаты»; on by default" }
+        tidies: { type: boolean, default: false, description: "«Прибирать записи»: a text that is one wall gets the same words in parts; off by default" }
         independent_review: { type: boolean, description: "«Проверять другой моделью»; off by default" }
         paused: { type: boolean }
         state: { type: string, enum: ["off", paused, idle, running] }
@@ -12952,16 +13085,16 @@ components:
             platform: { type: [string, "null"], enum: [systemd, windows, null] }
             error: { type: [string, "null"], description: "Why the last registration failed; enabling again retries" }
         runs: { type: array, items: { $ref: "#/components/schemas/MaintenanceRun" } }
-        catalyst_verifies: { type: boolean, default: false, description: "«Каталист проверяет записи»: the pass checks semantic review items against their sources and recommends on the rest; off by default until the owner turns it on" }
+        catalyst_verifies: { type: boolean, default: true, description: "«Каталист проверяет записи»: the pass compares records of programs with their sources and asks the person only about a refuted one; on by default" }
         verification:
           type: object
           description: "The review stage of the pass: open work and how many items the last pass answered"
           required: [enabled, budget, open_semantic, open_other, last_handled, last_runs]
           properties:
             enabled: { type: boolean }
-            budget: { type: integer, description: "Items per pass, 1-500; 100 by default" }
-            open_semantic: { type: integer, description: "Open semantic items Catalyst may check (not its own records)" }
-            open_other: { type: integer, description: "Open items for a person without Catalyst's recommendation yet" }
+            budget: { type: integer, description: "Items per pass, 1-500; 200 by default" }
+            open_semantic: { type: integer, description: "Records Catalyst can still compare with their sources (not its own)" }
+            open_other: { type: integer, deprecated: true, description: "Always 0: Catalyst no longer advises on the person's items" }
             last_handled: { type: integer }
             last_runs: { type: integer }
         when: { type: string, enum: [now, day, week, button], default: day, description: "When the app starts a pass by itself: after a saved record and once a day, once a day, once a week, or never" }

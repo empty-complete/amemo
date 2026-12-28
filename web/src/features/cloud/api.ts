@@ -5,14 +5,13 @@ import { useEffect } from "react";
 import { api, data } from "../../api/client";
 import { ApiError } from "../../api/errors";
 import { q } from "../../api/queries";
-import type { components } from "../../api/schema";
+import type { components, operations } from "../../api/schema";
+import type { Rights } from "../rights/rights";
 
 export type CloudAccess = components["schemas"]["CloudAccess"];
 export type CloudSignIn = components["schemas"]["CloudSignIn"];
 export type CloudGrant = components["schemas"]["CloudGrant"];
-export type CloudCrystal = { id: string; name: string; main: boolean; team: boolean };
-/** Права выданного доступа; неназванное остаётся как было. */
-export type GrantRights = { write?: boolean; crystals?: string[] };
+type Decision = operations["decideCloudSignIn"]["requestBody"]["content"]["application/json"];
 
 /** Имя чата по адресу, куда уходит вход (как oauth.KNOWN_HOSTS): имени, которым чат назвал себя, не верим. */
 const CHATS: Record<string, string> = {
@@ -85,20 +84,17 @@ export const checkCloud = async () => data(await api.POST("/cloud-access/check")
 export const openCloudWindow = async () => data(await api.POST("/cloud-access/window"));
 export const setCloudAddress = async (address: string | null) =>
   data(await api.PUT("/cloud-access/address", { body: { address } }));
-export const decideSignIn = async (
-  id: string,
-  decision: "approve" | "deny",
-  write: boolean,
-  crystals: string[],
-) =>
-  data(
-    await api.POST("/cloud-access/requests/{id}", {
-      params: { path: { id } },
-      body: { decision, write, ...(decision === "approve" ? { crystals } : {}) },
-    }),
-  );
-export const changeGrant = async (id: string, to: GrantRights) =>
-  data(await api.PATCH("/cloud-access/grants/{id}", { params: { path: { id } }, body: to }));
+const decide = async (id: string, body: Decision) =>
+  data(await api.POST("/cloud-access/requests/{id}", { params: { path: { id } }, body }));
+/** Пустить с правами, которые стоят на экране: каждый кристалл — своим именем и правом, каким его показывает строка. */
+export const allowSignIn = (id: string, rights: Rights) =>
+  decide(id, {
+    decision: "approve",
+    own: rights.own.mode,
+    cloud: rights.cloud.mode,
+    crystals: Object.fromEntries(rights.crystals.map((c) => [c.id, c.effective])),
+  });
+export const refuseSignIn = (id: string) => decide(id, { decision: "deny" });
 export async function revokeGrant(id: string): Promise<void> {
   await api.DELETE("/cloud-access/grants/{id}", { params: { path: { id } } });
 }

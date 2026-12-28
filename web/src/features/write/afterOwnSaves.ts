@@ -16,10 +16,21 @@ export async function readRecord(qc: QueryClient, ref: string) {
   return qc.fetchQuery({ ...record, staleTime: 0, retry: false, networkMode: "always" });
 }
 
+/** Sends the text of a record that lies in this browser and has no packet: nobody answered it, or it is typed on a tab
+ * behind this one (Sessions.tsx). One that waits for the person stays: the other deed goes past it. */
+let sendWaiting: (id: string) => void = () => {};
+export function landWaitingWith(send: (id: string) => void) {
+  sendWaiting = send;
+  return () => {
+    sendWaiting = () => {};
+  };
+}
+
 /** Sends what waits for this record; true when something did: the screen shows the record as it was before it. A
  * refused one throws: its text is not in the record, and nothing is written past it. */
 export async function landOwnSaves(ref: string): Promise<boolean> {
   const id = ref.replace(/^(atm|ent):/, "");
+  sendWaiting(id);
   if (!landing(id)) return false;
   if ((await landSaves(id)).refused) throw new LocalError(i18n.t("live.not_saved"));
   return true;

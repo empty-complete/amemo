@@ -209,10 +209,9 @@ const scenes = {
   },
   // проверка с клавиатуры: J — следующий пункт, Y — подтвердить, тост с «Отменить»
   async review(page) {
-    const response = await api.request.get(`${base}/api/v1/review/items?state=queued`);
-    const queue = await response.json();
-    if (!queue.length) throw new Error("Нет открытых пунктов для сцены проверки");
-    const tab = queue.some((item) => item.reason !== "semantic") ? "" : "?who=model";
+    const { counts } = await (await api.request.get(`${base}/api/v1/review/queue`)).json();
+    if (!counts.person && !counts.model) throw new Error("Нет открытых пунктов для сцены проверки");
+    const tab = counts.person ? "" : "?who=model";
     await page.goto(`${base}/ui/review${tab}`);
     const list = page.getByRole("listbox", { name: t("review.list") });
     await list.getByRole("option").first().waitFor();
@@ -239,8 +238,8 @@ const scenes = {
     await page.keyboard.type(sample.value, { delay: 160 });
     await pause(page, 500);
     await key(page, "Enter", "Enter ↵");
-    // значение уходит в базу после окна отмены (6 с) — тогда растёт полоса полноты и пропадает «Нужно»
-    await pause(page, 8000);
+    // значение уходит в базу после окна отмены (8 с) — тогда растёт полоса полноты и пропадает «Нужно»
+    await pause(page, 10_000);
     return start;
   },
   // карта: укладка графа, стрелки выбирают атом, Enter открывает его запись

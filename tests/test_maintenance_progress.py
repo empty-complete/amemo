@@ -93,7 +93,7 @@ def test_the_last_pass_keeps_the_linker_proposals_after_the_verify_stage(kb):
     # the verify stage ran in several chunks after the linker
     for n in range(1, 4):
         chunk = runs.start(kb, role="verifier", client="claude-code", requested="claude-opus-5-5", interval_end=None,
-                           flags=["semantic:1", "other:0", "stage:3"])
+                           flags=["items:1", "stage:3"])
         runs.finish(kb, chunk, state="failed", reason="timeout")
         # each chunk may take up to 20 minutes: the pass ends more than 45 minutes after the linker
         kb.execute("UPDATE maintenance_run SET started_at = l.finished_at + make_interval(mins => 20 * %s - 20), "

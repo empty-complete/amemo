@@ -56,7 +56,7 @@ export function watchChips(
 
   const enter = (el: HTMLElement, how: "move" | "fade") => {
     play(el, [{ opacity: 0 }, { opacity: 1 }], how === "fade" ? 120 : 100, "--ease");
-    if (how === "move") play(el, [{ scale: "0.96" }, { scale: "1" }], 320, "--sp-pop");
+    if (how === "move") play(el, [{ scale: "0.96" }, { scale: "1" }], 300, "--sp-pop");
   };
   const leave = (el: HTMLElement, at: Place, how: "move" | "fade") => {
     const ghost = el.cloneNode(true) as HTMLElement;

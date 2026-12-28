@@ -1030,12 +1030,13 @@ def _changes(conn: psycopg.Connection, result: dict) -> dict:
 
 def _cloud_links(conn: psycopg.Connection, link_ids) -> set:
     """Links of connected crystals the server has: link_withdraw refuses them (cloud_link), so the screen offers no
-    withdrawal. A link not sent yet is still the person's own."""
+    withdrawal. A link not sent yet is still the person's own, and what their Catalyst put there they take back."""
     if not link_ids or conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is None:
         return set()
     return {str(r[0]) for r in conn.execute(
         "SELECT l.id FROM link l JOIN atom a ON a.id = l.src_atom JOIN remote r ON r.crystal = a.crystal "
-        "JOIN sync_known k ON k.ref = l.id WHERE l.id = ANY(%s::uuid[])", (list(link_ids),)).fetchall()}
+        "JOIN sync_known k ON k.ref = l.id JOIN changeset c ON c.id = l.changeset_id "
+        f"WHERE l.id = ANY(%s::uuid[]) AND NOT {link_review.catalysts_sql()}", (list(link_ids),)).fetchall()}
 
 
 def links(conn: psycopg.Connection, ref, *, ends: bool = True) -> list[dict]:
@@ -1807,8 +1808,11 @@ def template_delete(conn: psycopg.Connection, code, *, agent: str) -> None:
     mine.delete(conn, _str(code, "code"), agent=agent)
 
 
-def base(conn: psycopg.Connection, *, crystal=None) -> dict:
-    """Base: id и имя базы, загруженные пакеты (последняя версия каждого), счётчики и открытые пункты очереди.
+def base(conn: psycopg.Connection, *, crystal=None, owner: str | None = None) -> dict:
+    """Base: id и имя базы, загруженные пакеты (последняя версия каждого), счётчики и очередь: review_open — вопросы
+    человеку о записях, to_compare — сколько записей Каталисту осталось сравнить с источником (review.lane_sql). Это то
+    же число, что «Осталось сравнить» обхода (verify.open_count): без взятых запуском и, если назван человек базы
+    (owner), без кристаллов, в которые он не дал Каталисту писать.
     crystal — счётчики и пункты очереди одного кристалла, и имя — его имя (страница «О кристалле»); без него —
     все кристаллы под именем базы. Документ входит в кристалл, когда на него ссылается или прикрепляет его запись
     кристалла; связь — когда оба её конца в кристалле."""
@@ -1822,6 +1826,7 @@ def base(conn: psycopg.Connection, *, crystal=None) -> dict:
              "JOIN atom x ON x.id = r.atom_id WHERE s.object_id = o.id AND x.crystal = %(c)s::uuid) "
              "OR EXISTS (SELECT 1 FROM atom_current r JOIN atom x ON x.id = r.atom_id WHERE x.crystal = %(c)s::uuid "
              "AND r.payload->'attachments' @> jsonb_build_array(jsonb_build_object('object', 'obj:' || o.id::text))))")
+    writes = None if owner is None else [str(c) for c in rights.of(conn, owner).writable]
     with conn.cursor(row_factory=dict_row) as cur:
         packs = cur.execute("SELECT DISTINCT ON (name) name, version, digest FROM pack "
                             "ORDER BY name, loaded_at DESC, version DESC").fetchall()
@@ -1831,16 +1836,20 @@ def base(conn: psycopg.Connection, *, crystal=None) -> dict:
             f"(SELECT count(*) FROM object o WHERE {visibility.object_sql('o.id')} AND {cited}) AS objects, "
             f"(SELECT count(*) FROM link l WHERE retired_at IS NULL AND {link_review.shown_sql()} "
             f"AND {visibility.edge_sql('l.src_atom', 'l.dst_atom')} "
-            f"AND {of.format('l.src_atom')} AND {of.format('l.dst_atom')}) AS links, "
-            f"(SELECT count(*) FROM review_item ri WHERE {visibility.record_sql('ri.record_id')} "
-            f"AND {of.format('ri.record_id')} AND state = ANY(%(open)s)) AS review_open",
-            {"c": crystal, "open": list(REVIEW_OPEN)}).fetchone()
-    review_open = counts.pop("review_open")
+            f"AND {of.format('l.src_atom')} AND {of.format('l.dst_atom')}) AS links", {"c": crystal}).fetchone()
+        queue = cur.execute(
+            "SELECT count(*) FILTER (WHERE lane = 'person') AS review_open, "
+            "count(*) FILTER (WHERE lane = 'catalyst' AND free AND (%(writes)s::uuid[] IS NULL "
+            "OR crystal = ANY(%(writes)s::uuid[]))) AS to_compare "
+            f"FROM (SELECT {review.lane_sql()} AS lane, i.crystal, ri.state = 'queued' OR ri.claimed_until < now() "
+            "AS free FROM review_item ri JOIN atom i ON i.id = ri.record_id WHERE ri.state = ANY(%(open)s) "
+            f"AND {visibility.record_sql('ri.record_id')} AND {mine.format('i')}) q",
+            {"c": crystal, "open": list(REVIEW_OPEN), "writes": writes}).fetchone()
     name = _base_name(conn)
     if crystal is not None:
         name = conn.execute("SELECT name FROM crystal WHERE id = %s", (crystal,)).fetchone()[0]
     return {"base_id": row[0] if row else None, "name": name, "amem_version": __version__,
-            "packs": packs, "counts": counts, "review_open": review_open}
+            "packs": packs, "counts": counts, **queue}
 
 
 def base_rename(conn: psycopg.Connection, name, *, agent: str) -> dict:
@@ -2050,11 +2059,12 @@ def records_away(conn: psycopg.Connection, refs, *, agent: str) -> dict:
     return away.put_away(conn, [_str(r, "refs") or "" for r in _chosen(refs)], agent=agent)
 
 
-def records_back(conn: psycopg.Connection, refs, *, agent: str) -> dict:
-    """«Вернуть» убранные записи: RecordsAway; объединённая отделяется, как у merge_undo_record."""
+def records_back(conn: psycopg.Connection, refs, *, agent: str, store: ObjectStore | None = None) -> dict:
+    """«Вернуть» убранные записи: RecordsAway; объединённая отделяется, как у merge_undo_record. store — файлы: чей
+    файл тем временем изменился, та запись сверяется с его новым текстом."""
     from . import away
     _merge_person(agent, "brings records back")
-    return away.bring_back(conn, [_str(r, "refs") or "" for r in _chosen(refs)], agent=agent)
+    return away.bring_back(conn, [_str(r, "refs") or "" for r in _chosen(refs)], agent=agent, store=store)
 
 
 # --- кристаллы ---
@@ -2848,7 +2858,7 @@ def personal_copy(conn: psycopg.Connection, store: ObjectStore, docs: Path | Non
         else:
             made = done["records"][0]["ref"]
             if not verified:
-                review.enqueue(conn, made, "audit", agent=agent,
+                review.enqueue(conn, made, "audit", agent=agent, made="copy",
                                note=f"A personal copy of {source}: the original is {home[2]}, not verified")
     if rejected is not None:
         raise rejected
@@ -3376,8 +3386,9 @@ def _note(note) -> str | None:
 
 
 def revert_changeset(conn: psycopg.Connection, changeset_id, *, agent: str, reason=None, store=None) -> dict:
-    """Отменить пакет изменений целиком (records.revert); вправе только человек. Ответ — RevertResult контракта."""
-    if not isinstance(agent, str) or not agent.startswith("person:"):
+    """Отменить пакет изменений целиком (records.revert); вправе только человек. На сервере Каталист участника снимает
+    и сам — но только связи, которые он там поставил (_own_links). Ответ — RevertResult контракта."""
+    if not isinstance(agent, str) or not agent.startswith(("person:", authorship.KEEPER_THERE)):
         raise Forbidden(f"only a person (person:) reverts a batch, not {agent}")
     if isinstance(changeset_id, uuid.UUID):
         cs = changeset_id
@@ -3386,6 +3397,8 @@ def revert_changeset(conn: psycopg.Connection, changeset_id, *, agent: str, reas
             cs = uuid.UUID(_str(changeset_id, "id") or "")
         except ValueError:
             raise BadRequest(f"id {changeset_id!r}: the UUID of a changeset is required") from None
+    if not agent.startswith("person:") and not _own_links(conn, cs, agent):
+        raise Forbidden(f"only a person (person:) reverts a batch; {agent} takes back its own links alone")
     merge = merges.of_batches(conn, [cs]).get(cs)
     if merge is not None:
         return _revert_merge(conn, cs, merge, agent=agent, store=store)
@@ -3394,13 +3407,8 @@ def revert_changeset(conn: psycopg.Connection, changeset_id, *, agent: str, reas
         from . import sync
         remote, known = remote
         if known:
-            # a batch the server has: there it is the batch of each accepted unit (its id is the unit's, usually the
-            # id of the batch here) or, for a batch that came from the server, the same id. The server reverts it,
-            # the copy catches up
-            units = [r[0] for r in conn.execute(
-                "SELECT id FROM sync_outbox WHERE remote = %s AND changeset = %s AND state = 'accepted' "
-                "ORDER BY created_at", (remote.id, cs)).fetchall()] or [cs]
-            for unit in units:
+            # a batch the server has: the server reverts it, the copy catches up
+            for unit in sync.batches_there(conn, remote, cs):
                 result = sync.forward(conn, remote, "POST", f"/api/v1/changesets/{unit}/revert",
                                       {**({"reason": reason} if reason is not None else {})}, agent=agent)
             _catch_up(conn, remote, store)
@@ -3413,6 +3421,13 @@ def revert_changeset(conn: psycopg.Connection, changeset_id, *, agent: str, reas
         from .versions import actions as versions_actions
         return versions_actions.revert_changeset(conn, cs, agent=agent, reason=_note(reason))
     return records.revert(conn, cs, agent=agent, reason=_note(reason))
+
+
+def _own_links(conn: psycopg.Connection, cs: uuid.UUID, agent: str) -> bool:
+    """Пакет этого же агента, в котором одни связи: ни одной записи его отмена не меняет."""
+    return conn.execute("SELECT EXISTS (SELECT 1 FROM changeset c WHERE c.id = %(cs)s AND c.agent = %(agent)s) "
+                        "AND NOT EXISTS (SELECT 1 FROM atom_revision r WHERE r.changeset_id = %(cs)s)",
+                        {"cs": cs, "agent": agent}).fetchone()[0]
 
 
 def _revert_merge(conn: psycopg.Connection, cs: uuid.UUID, merge: dict, *, agent: str, store=None) -> dict:
@@ -3461,10 +3476,11 @@ def _changeset_remote(conn: psycopg.Connection, cs: uuid.UUID):
 
 def _catch_up(conn: psycopg.Connection, remote, store) -> None:
     """После действия на сервере — сразу получить его итог в копию; сбой обмена не отменяет сделанное на сервере
-    (состояние связи покажет причину, следующий обмен догонит)."""
+    (состояние связи покажет причину, следующий обмен догонит). Полученное не зависит от прав того, кто действовал."""
     from . import sync
     try:
-        sync.pull(conn, remote.name, sync.transport_for(conn, remote.name), store=store)
+        with rights.exchanging(conn):
+            sync.pull(conn, remote.name, sync.transport_for(conn, remote.name), store=store)
     except sync.SyncError:
         pass
 
@@ -3501,6 +3517,16 @@ def review_resolve(conn: psycopg.Connection, item_id, *, agent: str, outcome, no
                     sync_docs.require_feature(sync.features(conn, remote, agent=agent), "merge")
                 except sync_docs.ServerTooOld as e:
                     raise sync.SyncError(str(e), code=e.code, status=409) from None
+                # the waiting text of a card came without the fields a card never sends: an older server reads that
+                # as their removal — from the text the edit began from, or from the main one it replaces whole
+                waits, details = conn.execute("SELECT r.payload, i.details FROM review_item i JOIN atom_revision r "
+                                              "ON r.id = i.atom_revision_id WHERE i.id = %s", (iid,)).fetchone()
+                if cards.is_card(waits.get("kind"), waits):
+                    details = details if isinstance(details, dict) else {}
+                    began = None if whole or details.get("proposal") is True else details.get("base_revision")
+                    number = sync._server_n(conn, row[2], began)[0] if type(began) is int else None
+                    sync.require_card_home(conn, remote, cards.home_gone(
+                        sync.home_there(conn, remote, row[2], number), waits), agent=agent)
             body = {"outcome": outcome, **({"note": note} if note is not None else {}),
                     **({"confidence": confidence} if confidence is not None else {}),
                     **({"choices": choices} if choices is not None else {}),
@@ -3758,19 +3784,18 @@ def verify_queue(conn: psycopg.Connection, *, principal) -> dict:
 
 
 def verify_record(conn: psycopg.Connection, *, principal, item, outcome, confidence, reason, place=None) -> dict:
-    """amemo_verify_record: вердикт Каталиста по смысловому пункту; применяется после конца запуска."""
+    """amemo_verify_record: вердикт Каталиста по пункту порции; применяется после конца запуска."""
     from .maintenance import verify
 
     return verify.record(conn, principal=principal, item=item, outcome=outcome, confidence=confidence,
                          reason=reason, place=place)
 
 
-def review_recommend(conn: psycopg.Connection, *, principal, item, recommendation, sure, reason) -> dict:
-    """amemo_review_recommend: рекомендация Каталиста по пункту человека; ничего не меняет."""
+def verify_portion(conn: psycopg.Connection, *, principal, verdicts) -> dict:
+    """amemo_verify_portion: вердикты всей порции одним вызовом; применяются после конца запуска."""
     from .maintenance import verify
 
-    return verify.recommend(conn, principal=principal, item=item, recommendation=recommendation, sure=sure,
-                            reason=reason)
+    return verify.portion(conn, principal=principal, verdicts=verdicts)
 
 
 # --- autonomous enrichment (amemo/enrichment.py): classification, verified splits and named groups ---
@@ -3895,6 +3920,9 @@ def link_withdraw(conn: psycopg.Connection, link_id, *, agent: str, can_write: b
     if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is not None:
         from . import sync
         remote = sync.by_crystal(conn, conn.execute("SELECT crystal FROM atom WHERE id = %s", (src,)).fetchone()[0])
+        if remote is not None and link_review.end_there(conn, lid, agent=agent, reason=_note(reason) or "withdrawn"):
+            # what the person's Catalyst put into the cloud crystal: taken back there, and not proposed again here
+            return link_review.withdraw(conn, owner=agent, rel=rel, src=f"atm:{src}", dst=f"atm:{dst}", reason=reason)
         if remote is not None and conn.execute("SELECT 1 FROM sync_known WHERE ref = %s", (lid,)).fetchone():
             # the cloud server keeps no owner's withdrawals (access: links/{id}/withdraw is off there): a link it has
             # stays; the screen does not offer this (links: cloud), and a call says why instead of a guard's sentence
@@ -4072,7 +4100,8 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
            reason=None, activity: uuid.UUID | None = None, provider=None, client_key=None, crystal=None,
            routed: bool = False, inferred_destination: bool = False, person_status: str = "verified",
            quotes: str = "strict", typed: bool = False, signer: uuid.UUID | None = None,
-           together: dict | None = None, room_base: bool = False, outside: bool = False, tidy: bool = False) -> dict:
+           together: dict | None = None, room_base: bool = False, outside: bool = False, tidy: bool = False,
+           from_copy: bool = False) -> dict:
     """submit with an optional client_key (capture idempotency, migration 0016): the first accepted batch under
     the key stores its response; a repeat with the same agent and body returns it with replayed: true and writes
     nothing; the same key with another body or agent — ReceiptConflict. Concurrent repeats wait on an advisory
@@ -4096,11 +4125,14 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
 
     tidy — set by the same entrances, for Catalyst's own runs too: the layout of a text a program wrote is tidied
     (textform.py), never a person's. A signed text stays letter for letter, so an edit sent on to a team server is
-    tidied here, before it is signed."""
+    tidied here, before it is signed.
+
+    from_copy — the request came from a member's copy (session.from_copy): a card edit keeps the fields a copy never
+    sends (_whole_card)."""
     signatures, proposals = _take_signatures(proposals)
     tidy = tidy and not signatures
     crystal = _crystal(conn, crystal)
-    from . import visibility
+    from . import cloud_scope, visibility
     if visibility.current() is not None:
         allowed = visibility.current()
         if crystal is not None and crystal not in allowed:
@@ -4117,7 +4149,6 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
             else:
                 records.resolve(conn, f"atm:{rid}")
         # облачный вызов: правка видимой записи не теряет ссылок на скрытые записи, которых чат не видел (NEW-8)
-        from . import cloud_scope
         proposals = cloud_scope.keep_hidden(conn, proposals)
     if crystal is not None:
         crystals.require_active(conn, crystal)
@@ -4134,29 +4165,38 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
         from . import sync
         remote, forward = route
         if forward:
+            from . import textform
+            addresses = {}
             # путь источника — файл этого устройства: сервер прочёл бы под этим путём свой файл. Правка записи,
             # которая уже на сервере, ссылается на файлы командного кристалла (obj:); новый файл — с новой записью
             for i, proposal in enumerate(proposals):
                 payload = proposal.get("payload") if isinstance(proposal, dict) else None
+                # человек сошлётся и на свою личную запись: его текст из-за ссылки не возвращается, как и здесь
+                if isinstance(payload, dict) and not agent.startswith("person:") and \
+                        (refs := list(textform.links(payload))):
+                    added = cloud_scope.added_links(conn, proposal, refs)
+                    if targets := [link for link in added if not link.ref.startswith("@")]:
+                        addresses[i] = targets
+                    if any(link.ref.startswith("@") for link in added) and \
+                            not sync.server_has(conn, remote.crystal, "batch_text_links"):
+                        raise BadRequest("This server needs the record first. Create it in this crystal, "
+                                         "then link it by its atm: id.")
                 for j, source in enumerate((payload or {}).get("sources") or []):
                     if isinstance(source, dict) and source.get("path") and not source.get("object"):
                         raise BadRequest(f"proposals[{i}].payload.sources[{j}]: an edit of a record already on the team "
                                          "server cites files of the team crystal (obj:), not a path on this device — "
                                          "a new file goes with a new record", code="source_new_file")
                 # a card leaves in its wire form (cards.wire): a field typed now that the form would cut is refused,
-                # never dropped in silence (cards-page-2)
-                from . import cards
+                # never dropped in silence (cards-page-2). Typed now — not in the text the edit began from
                 if isinstance(payload, dict) and proposal.get("record_id") and \
                         cards.is_card(payload.get("kind"), payload):
-                    try:
-                        row = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s",
-                                           (uuid.UUID(str(proposal["record_id"])),)).fetchone()
-                    except ValueError:
-                        row = None
-                    lost = cards.cut(payload, row[0] if row else None)
+                    lost = cards.cut(payload, sync.card_text(conn, proposal))
                     if lost:
                         raise Rejected(f"proposals[{i}].payload.bib: these fields never leave this computer for a "
                                        f"cloud crystal: {', '.join(lost)}", code="card_home_field")
+            if addresses:
+                # До подстановки серверных id: у записи должна быть версия в этом кристалле.
+                cloud_scope.check_text_links(conn, proposals, addresses, crystal=remote.crystal, agent=agent)
             if tidy and not agent.startswith("person:"):
                 proposals = _tidy_texts(conn, proposals)
             # правка записи, которая уже на сервере: только со связью, ответ — сервера; копия догоняет сразу
@@ -4171,6 +4211,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
             proposals = [{k: v for k, v in p.items()
                           if not (k == "room_version" or k == "room") or (alone_ok and "room_version" in p)}
                          if isinstance(p, dict) else p for p in proposals]
+            proposals = sync.card_edits(conn, remote, proposals, agent=agent)
             body = {"proposals": sync.server_numbers(conn, proposals), "links": links or [], "reason": reason,
                     **({"client_key": client_key} if client_key else {})}
             sign_as = None if shared_text else \
@@ -4191,7 +4232,8 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
         try:
             result = _submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
                              activity=activity, provider=provider, crystal=crystal, person_status=person_status,
-                             quotes=quotes, together=together, room_base=room_base, outside=outside, tidy=tidy)
+                             quotes=quotes, together=together, room_base=room_base, outside=outside, tidy=tidy,
+                             from_copy=from_copy)
             _after_submit(conn, result, signatures, typed=typed, agent=agent, signer=signer, crystal=crystal)
         except CheckRejected:
             _quoted_files(conn, store, proposals, since, agent=agent)
@@ -4219,7 +4261,8 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
         try:
             result = _submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
                              activity=activity, provider=provider, crystal=crystal, person_status=person_status,
-                             quotes=quotes, together=together, room_base=room_base, outside=outside, tidy=tidy)
+                             quotes=quotes, together=together, room_base=room_base, outside=outside, tidy=tidy,
+                             from_copy=from_copy)
             _after_submit(conn, result, signatures, typed=typed, agent=agent, signer=signer, crystal=crystal)
         except CheckRejected as e:
             rejected = e
@@ -4343,7 +4386,8 @@ CREDIT_INPUT_FIELDS = frozenset({"credit", "writer", "role", "writer_role", "evi
 def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, agent: str, proposals, links=None,
             reason=None, activity: uuid.UUID | None = None, provider=None,
             crystal: uuid.UUID | None = None, person_status: str = "verified", quotes: str = "strict",
-            together: dict | None = None, room_base: bool = False, outside: bool = False, tidy: bool = False) -> dict:
+            together: dict | None = None, room_base: bool = False, outside: bool = False, tidy: bool = False,
+            from_copy: bool = False) -> dict:
     """Submitted: check.submit пакета от агента сессии (агент в теле не принимается — его здесь и нет).
 
     proposals — [{target, payload, record_id?, base_revision?, distinct_from?}], links — тела связей, reason — причина
@@ -4387,6 +4431,11 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, 
             raise BadRequest(f"{where}.restore_revision: restoring requires a person and base_revision")
         if CREDIT_INPUT_FIELDS.intersection(proposal):
             raise BadRequest(f"{where}: the service assigns revision credit")
+        home_removed = proposal.get("home_removed")
+        if home_removed is not None and not cards.home_names(home_removed):
+            raise BadRequest(f"{where}.home_removed: a list of field names is required")
+        if from_copy and base is not None and agent.startswith("person:"):
+            payload = _whole_card(conn, payload, record_id, base, restore, home_removed or ())
         distinct = proposal.get("distinct_from")
         if distinct is not None:
             removed = []
@@ -4436,6 +4485,19 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, 
                "record_id": str(q["record_id"])} for q in result.queued]
     return {"changeset_id": str(result.changeset_id), "complete": result.complete, "records": written,
             "queued": queued, "report": _report(result.report), "warnings": warnings}
+
+
+def _whole_card(conn, payload, record_id, base: int, restore: int | None, removed):
+    """Правка карточки, которую человек прислал из своей копии: поля, которых копия не шлёт, — из текста ревизии, от
+    которой он начал (cards.filled), кроме названных в home_removed. Возврат прежней ревизии — её текст, как он был.
+    Программам это не нужно: их правка карточки — заплатка (check._card_patches), лишнего она не стирает."""
+    if not isinstance(payload, dict) or not cards.is_card(payload.get("kind"), payload):
+        return payload
+    row = conn.execute("SELECT id, payload FROM atom_revision WHERE atom_id = %s AND n = %s",
+                       (_state_id(str(record_id).split(":")[-1]), restore or base)).fetchone()
+    if row is None:
+        return payload
+    return cards.filled(verbatim.overlay(conn, "atom", *row), payload, () if restore else removed)
 
 
 def _report(report: dict) -> dict:

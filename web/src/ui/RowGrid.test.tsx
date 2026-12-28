@@ -1,7 +1,5 @@
-// The grid of the lists: the box, Shift and Ctrl choose rows and never open them, a column that no row needs
-// is not there, the state is an icon with its word for a screen reader.
 import { Link } from "@tanstack/react-router";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { recordPath } from "../features/record/ref";
@@ -32,84 +30,81 @@ function List({ given = rows, seen }: { given?: GridRow[]; seen: (ids: string[])
   );
 }
 
-test("the box, Shift and Ctrl with a click choose the rows; only a plain press opens one", async () => {
+test("one Tab stop, Space chooses, Shift extends and Ctrl leaves the choice", async () => {
   const seen = vi.fn();
   const user = userEvent.setup();
   const { router } = await renderWithApp(<List seen={seen} />);
-  const box = (name: string) => screen.getByRole("checkbox", { name: `Выбрать «${name}»` });
-  const link = (name: string) => screen.getByRole("link", { name });
-  await user.click(box("Завод"));
-  await user.keyboard("{Shift>}");
-  await user.click(box("Старая станция"));
-  await user.keyboard("{/Shift}");
+  const links = screen.getAllByRole("link");
+  await user.tab();
+  expect(links[0]).toHaveFocus();
+  await user.keyboard("{ArrowDown} {End}{Shift>} {/Shift}");
+  expect(links[3]).toHaveFocus();
   expect(seen).toHaveBeenLastCalledWith(["atm:2", "atm:3", "atm:4"]);
   await user.keyboard("{Control>}");
-  await user.click(link("Прогиб стойки"));
+  await user.click(links[2] as HTMLElement);
   await user.keyboard("{/Control}");
+  expect(seen).toHaveBeenCalledTimes(2);
+  await user.click(links[2] as HTMLElement);
   expect(seen).toHaveBeenLastCalledWith(["atm:2", "atm:4"]);
-  // after the choice is taken away a range has no first row
-  await user.click(screen.getByRole("button", { name: "снять" }));
-  await user.keyboard("{Shift>}");
-  await user.click(link("Как мерить прогиб"));
-  await user.keyboard("{/Shift}");
-  expect(seen).toHaveBeenLastCalledWith(["atm:1"]);
-  box("Завод").focus();
-  await user.keyboard(" ");
-  expect(seen).toHaveBeenLastCalledWith(["atm:1", "atm:2"]);
-  expect(box("Завод")).toBeChecked();
   expect(router.state.location.pathname).toBe("/");
-  await user.click(link("Завод"));
-  await waitFor(() => expect(decodeURIComponent(router.state.location.pathname)).toBe("/atom/atm:2"));
-  expect(seen).toHaveBeenCalledTimes(5);
+  await user.tab();
+  expect(screen.getByRole("button", { name: "снять" })).toHaveFocus();
+  await user.keyboard("{Enter}{Shift>}{Tab}{/Shift}{Home}{Enter}");
+  await waitFor(() => expect(decodeURIComponent(router.state.location.pathname)).toBe("/atom/atm:1"));
 });
 
-test("a row says its kind, its place and its state; a column that no row needs is not there", async () => {
+test("title first, need and value, a menu outside the Tab order", async () => {
+  const menu = vi.fn();
+  const save = vi.fn();
   const full: GridRow = {
     id: "atm:9",
     title: "Кампус",
     kind: { code: "project", word: "Проект" },
-    place: (
-      <>
-        {null}
-        <span>Архив</span>
-      </>
-    ),
+    about: "Архив",
     state: "auto_verified",
+    need: "Есть правка",
     at: new Date().toISOString(),
   };
   await renderWithApp(
-    <>
-      <RowGrid
-        aria-label="Полный"
-        rows={[full, { id: "atm:8", title: "Без места" }]}
-        open={(_, props) => <button type="button" {...props} />}
-        menu={(r) => <button type="button">ещё {r.title}</button>}
-        drag={(r) => [{ "text/plain": r.title }]}
-        wait={2}
-      />
-      <RowGrid
-        aria-label="Пустой"
-        rows={[{ id: "atm:8", title: "Без места" }]}
-        open={(_, props) => <button type="button" {...props} />}
-      />
-    </>,
+    <RowGrid
+      aria-label="Полный"
+      rows={[full, { ...full, id: "atm:8", title: "Длина", value: "25 м" }]}
+      open={(_, props) => <button type="button" {...props} />}
+      menu={(r) => (
+        <>
+          <button type="button" onClick={save}>
+            сохранить {r.title}
+          </button>
+          <button type="button" aria-haspopup="menu" onClick={() => menu(r.id)}>
+            ещё {r.title}
+          </button>
+        </>
+      )}
+      drag={(r) => [{ "text/plain": r.title }]}
+      wait={2}
+    />,
   );
   const list = screen.getByRole("list", { name: "Полный" });
-  // the grey rows of the next page are only for the eye
   const [first, second] = within(list).getAllByRole("listitem");
   expect(within(list).getAllByRole("listitem")).toHaveLength(2);
-  expect(first).toHaveTextContent("Проект");
-  expect(first).toHaveTextContent("Архив");
-  expect(first).toHaveTextContent("Проверено автоматически");
+  expect(first).toHaveTextContent(/^КампусЕсть правкаАрхивПроект/);
+  expect(list).not.toHaveTextContent("Проверено");
   expect(first).toHaveAttribute("draggable", "true");
-  await waitFor(() => expect(within(list).getByTitle("Проект")).toHaveAttribute("data-family", "object"));
-  // the menu stands beside the part that opens the row, not in it
-  const menu = within(second as HTMLElement).getByRole("button", { name: "ещё Без места" });
-  expect(menu.closest(".rowgrid__open")).toBeNull();
-  for (const column of ["kind", "state", "time", "menu"]) expect(list).toHaveAttribute(`data-${column}`);
-  expect(list).not.toHaveAttribute("data-tick");
-  expect(within(list).queryByRole("checkbox")).toBeNull();
-  const bare = screen.getByRole("list", { name: "Пустой" });
-  for (const column of ["tick", "kind", "state", "time", "menu"])
-    expect(bare).not.toHaveAttribute(`data-${column}`);
+  expect(second).toHaveTextContent("25 м");
+  expect(second).not.toHaveTextContent("Проект");
+  const opener = screen.getByRole("button", { name: /^Кампус/ });
+  expect(screen.getByRole("button", { name: "сохранить Кампус" }).tabIndex).toBe(0);
+  expect(screen.getByRole("button", { name: "ещё Кампус" }).tabIndex).toBe(-1);
+  const user = userEvent.setup();
+  await user.tab();
+  await user.keyboard("{Shift>}{F10}{/Shift}");
+  expect(menu).toHaveBeenCalledWith("atm:9");
+  await user.pointer({ target: screen.getByText("Длина"), keys: "[MouseRight]" });
+  expect(menu).toHaveBeenCalledWith("atm:8");
+  fireEvent.keyDown(opener, { key: "ContextMenu" });
+  expect(menu).toHaveBeenCalledTimes(3);
+  await user.pointer({ target: opener, keys: "[TouchA>]" });
+  await waitFor(() => expect(menu).toHaveBeenCalledTimes(4));
+  await user.pointer("[/TouchA]");
+  expect(save).not.toHaveBeenCalled();
 });

@@ -85,6 +85,21 @@ def test_pending_edit_on_old_version_is_queued_too(kb, store, docs):
     assert [d for _, d, _, _ in changed(kb, first["revision_id"])] == [expected]
 
 
+def test_only_the_record_whose_quote_left_the_text_is_asked_about(kb, store, docs):
+    """Одна заметка, две записи: чья цитата стоит и в новой версии, о той вопроса нет."""
+    joint = "\nШов заполняют герметиком.\n"
+    write(docs, V1 + joint)
+    gone = send(kb, store, docs, atom("@a", sources=[source_md(NOTE, "Кронштейн КБ-14 крепится анкером")])).records[0]
+    stays = send(kb, store, docs, atom("@b", label={"ru": "Чем закрыт шов"}, summary_plain={"ru": "Герметиком."},
+                                       sources=[source_md(NOTE, "Шов заполняют герметиком")])).records[0]
+    new_version(kb, store, docs, V2 + joint)
+    assert [st for st, *_ in changed(kb, gone["revision_id"])] == ["queued"]
+    assert "queued" not in [st for st, *_ in changed(kb, stays["revision_id"])]
+    # следующая версия вернула первую цитату: вопрос отпал сам
+    new_version(kb, store, docs, V1 + joint + "\nПроверено весной.\n")
+    assert "queued" not in [st for st, *_ in changed(kb, gone["revision_id"])]
+
+
 @pytest.mark.parametrize("retired", ["rejected", "deprecated", "superseded"])
 def test_closed_record_is_skipped(kb, store, docs, retired):
     write(docs, V1)

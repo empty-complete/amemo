@@ -34,7 +34,7 @@ function serve() {
       return undefined; // the default chat handler answers
     }),
   );
-  return { calls };
+  return { calls, status };
 }
 
 async function chooseProvider(user: ReturnType<typeof userEvent.setup>, name: string) {
@@ -253,7 +253,7 @@ test("«Каталист записывает свои заметки» вклю
   await waitFor(() => expect(calls).toContainEqual({ path: "/maintenance", body: { keeper_writes: false } }));
 });
 
-test("«Каталист объединяет явные дубликаты» выключено по умолчанию и включается переключателем", async () => {
+test("«Каталист объединяет явные дубликаты» включается переключателем", async () => {
   const user = userEvent.setup();
   const { calls } = serve();
   await renderWithApp(<KeeperSettings />);
@@ -261,6 +261,21 @@ test("«Каталист объединяет явные дубликаты» в
   expect(merges).not.toBeChecked();
   await user.click(merges);
   await waitFor(() => expect(calls).toContainEqual({ path: "/maintenance", body: { auto_merge: true } }));
+});
+
+test("«Прибирать записи» выключено, включается переключателем; без модели его нет", async () => {
+  const user = userEvent.setup();
+  const { calls, status } = serve();
+  const { unmount } = await renderWithApp(<KeeperSettings />);
+  const tidies = await screen.findByRole("switch", { name: "Прибирать записи" });
+  expect(tidies).not.toBeChecked();
+  await user.click(tidies);
+  await waitFor(() => expect(calls).toContainEqual({ path: "/maintenance", body: { tidies: true } }));
+  unmount();
+  status.executors.linker.available = false;
+  await renderWithApp(<KeeperSettings />);
+  expect(await screen.findByRole("switch", { name: "Исправлять опечатки" })).toBeInTheDocument();
+  expect(screen.queryByRole("switch", { name: "Прибирать записи" })).toBeNull();
 });
 
 test("проверка другой моделью выключена по умолчанию; включение открывает выбор второй модели", async () => {
@@ -411,7 +426,7 @@ test("проход без новых записей не называет мод
   expect(screen.queryByText(/модель неизвестна/)).toBeNull();
 });
 
-test("«Каталист проверяет записи» выключено, пока его не включат; служебная память и заметки не по правилам — владельцу", async () => {
+test("«Каталист проверяет записи» включается переключателем; служебная память и заметки не по правилам — владельцу", async () => {
   const user = userEvent.setup();
   const { calls } = serve();
   const moved: string[] = [];
@@ -482,9 +497,16 @@ test("после обрыва платного вызова можно оста�
 test("«Кристаллы»: строка говорит, сколько он видит, страница закрывает, после перезагрузки так и есть", async () => {
   const user = userEvent.setup();
   serve();
-  db.crystals.push({ id: DIARY, name: "Дневник", main: false, created_at: "2026-01-10T09:00:00Z" });
+  const made = { main: false, created_at: "2026-01-10T09:00:00Z" };
+  db.crystals.push(
+    { id: DIARY, name: "Дневник", ...made },
+    // the first read of the destinations makes these three: they are there from the start, so the count stands still
+    { id: DIARY.replace(/1$/, "2"), name: "Входящие", purpose: "inbox", ...made },
+    { id: DIARY.replace(/1$/, "3"), name: "От агентов", purpose: "agent_inbox", ...made },
+    { id: DIARY.replace(/1$/, "4"), name: "Каталист", purpose: "catalyst", ...made },
+  );
   const first = await renderWithApp(<SettingsView initial="keeper" />);
-  await user.click(await screen.findByRole("button", { name: /^Кристаллы\s*Все 2$/ }));
+  await user.click(await screen.findByRole("button", { name: /^Кристаллы\s*Все 5$/ }));
   const page = within(await screen.findByRole("region", { name: "Кристаллы" }));
   await page.findByRole("button", { name: /Свои$/ });
   await choose(user, "Ещё кристалл", "Дневник");
@@ -492,5 +514,5 @@ test("«Кристаллы»: строка говорит, сколько он �
   await waitFor(() => expect(rightsMock.state.version).toBe(1));
   first.unmount();
   await renderWithApp(<SettingsView initial="keeper" />);
-  expect(await screen.findByRole("button", { name: /^Кристаллы\s*1 из 2$/ })).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: /^Кристаллы\s*4 из 5$/ })).toBeInTheDocument();
 });

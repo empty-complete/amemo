@@ -18,7 +18,6 @@ import {
   claudeLink,
   cloudAccess,
   cloudGrants,
-  cloudSignIns,
   detailKey,
   openCloudWindow,
   openedHere,
@@ -49,14 +48,14 @@ export function CloudSection() {
     refetchIntervalInBackground: away,
   });
   useRowsFollowCloud(status.data);
-  const signIns = useQuery({ ...cloudSignIns, enabled: !!status.data }); // names of the crystals
   const grants = useQuery({ ...cloudGrants, enabled: !!status.data });
   // a chat's code was typed on its page: the grant count changed, the list is read again
   const granted = status.data?.grants;
   const seen = useRef(granted);
   useEffect(() => {
     if (seen.current !== undefined && granted !== seen.current)
-      void client.invalidateQueries({ queryKey: cloudGrants.queryKey });
+      for (const queryKey of [cloudGrants.queryKey, ["rights-agents"]])
+        void client.invalidateQueries({ queryKey });
     seen.current = granted;
   }, [granted, client]);
   const put = (s: CloudAccess) => client.setQueryData(cloudAccess.queryKey, s);
@@ -139,7 +138,7 @@ export function CloudSection() {
         </>
       )}
       <OwnAddress s={s} person={person} onDone={put} />
-      <Grants items={grants.data ?? []} crystals={signIns.data?.crystals ?? []} person={person} />
+      <Grants items={grants.data ?? []} person={person} />
     </div>
   );
 }

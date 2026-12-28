@@ -1,19 +1,21 @@
 """The roads by which a program reaches the records (amemo/rights.py): the same crystal closed, only read and open to
 writing, through each entrance. What the database answers and how the guard stands is in tests/test_rights.py."""
 import json
+from types import SimpleNamespace
 
 import anyio
 import psycopg
 import pytest
 
 import contract
-from amemo import api, binding, bundle, crystals, db, folders, rights
+from amemo import api, binding, bundle, crystals, db, oauth, rights, sync
 from amemo.agents import hooks
-from amemo.service import access, http_find_all, http_v1
+from amemo.ids import uuid7
+from amemo.service import access, http_find_all, http_rights, http_v1
 from test_mcp import call, connect
 from test_rights import OWNER, choose, note, own_crystal, right, server_crystal
 from test_service_write import ORIGIN, V1, fact
-from versions_support import cloud_crystal, write
+from versions_support import cloud_crystal, twin, write
 
 pytest_plugins = ["test_service_write", "test_cli"]          # the fixtures kb, env, run and start
 
@@ -34,7 +36,6 @@ def frames(kb):
 def test_a_program_reads_a_cloud_crystal_and_is_told_why_it_may_not_write(env, kb):
     lab, shut, seen, hidden = frames(kb)
     mine = f"atm:{write(kb, note('Рама своя'))}"
-    folders.create(kb, "Архив", agent=OWNER)
     new = {"target": "atom", "payload": fact()}
 
     def count():
@@ -77,14 +78,39 @@ def test_a_program_reads_a_cloud_crystal_and_is_told_why_it_may_not_write(env, k
                 assert err and body["code"] == "not_found", (name, body)
                 assert str(shut) not in said and hidden not in said and "закрыта" not in said
 
-            # nothing of the refused batches was written; citing and linking to what is only read is a write of its own
+            # nothing of the refused batches was written; a link to what is only read is a write of its own
             assert count() == before
             err, done = await call(client, "amemo_submit", proposals=[new],
-                                   links=[{"rel": "see_also", "src": "@a", "dst": seen}])
+                                   links=[{"rel": "part_of", "src": "@a", "dst": seen}])
             assert not err, done
             choose(kb, "codex", "service", crystal=lab)
             err, done = await call(client, "amemo_move", ref=seen, folder="Архив")
             assert not err and done["folder"] == "Архив"
+    anyio.run(main)
+
+
+def test_text_links_use_the_programs_read_right_even_during_a_write(env, kb):
+    lab, shut, seen, hidden = frames(kb)
+    choose(kb, "catalyst", "deny", crystal=lab)
+
+    async def main():
+        async with connect(env, agent=CODEX) as client:
+            async def submit(ref):
+                payload = note("Осмотр рамы", basis="assumed", summary_plain={"ru": "Проверить раму."})
+                payload["body"] = {"ru": f"Проверить [[{ref}|раму]]."}
+                return await call(client, "amemo_submit", crystal=str(crystals.main_id(kb)),
+                                  proposals=[{"target": "atom", "payload": payload}])
+
+            for ref in (hidden, "atm:018f0000-0000-7000-8000-000000000001"):
+                err, body = await submit(ref)
+                assert err and body["code"] == "check_rejected"
+                assert body["issues"] == [{
+                    "code": "ref_unknown", "severity": "violation", "ref": "proposals[0]", "path": "body.ru",
+                    "message": "No such record: link 1 in this text. Use amemo_search or leave plain words."}]
+                assert ref[4:] not in json.dumps(body)
+                assert str(shut) not in json.dumps(body) and "закрыта" not in json.dumps(body, ensure_ascii=False)
+            err, body = await submit(seen)
+            assert not err, body
     anyio.run(main)
 
 
@@ -217,10 +243,30 @@ def asked(client, path, params=None, *, who=CODEX, status=200, method="get", rou
     return contract.check(response, route or path, method)
 
 
+def test_forwarding_never_exposes_a_hidden_record_by_its_cloud_version(start, kb, monkeypatch):
+    lab, shut = cloud_crystal(kb), own_crystal(kb, "shut")
+    hidden = write(kb, note("Рама"), crystal=shut)
+    twin(kb, hidden, lab)
+    edit = write(kb, note("Осмотр"), crystal=lab)
+    choose(kb, "codex", "deny", crystal=shut)
+    choose(kb, "codex", "service", crystal=lab)
+    monkeypatch.setattr(api, "_sync_route", lambda *a: (SimpleNamespace(crystal=lab), True))
+    monkeypatch.setattr(sync, "forward", lambda *a, **kw: pytest.fail("the link reached the server"))
+    client = start()
+
+    def refused(target):
+        body = note("Осмотр", basis="assumed", body={"ru": f"Проверить [[atm:{target}|раму]]."})
+        proposal = {"target": "atom", "record_id": str(edit), "base_revision": 1, "payload": body}
+        return asked(client, "/submit", method="post", status=422, proposals=[proposal])
+
+    missing = refused("018f0000-0000-7000-8000-000000000001")
+    assert missing["code"] == "check_rejected" and missing["issues"][0]["code"] == "ref_unknown"
+    assert refused(hidden) == missing
+
+
 def test_a_request_without_the_cookie_is_held_to_the_rights_of_its_program(start, kb):
     lab, shut, seen, hidden = frames(kb)
     home, secret = crystals.main_id(kb), write(kb, note("Рама скрыта", scope={"visibility": "private"}))
-    folders.create(kb, "Архив", agent=OWNER)
     client, new = start(), {"target": "atom", "payload": fact()}
 
     def found(path="/search", *, who=CODEX, by=client):
@@ -286,7 +332,6 @@ def test_a_choice_of_the_person_holds_for_a_write_begun_before_it_and_then_waits
     """By HTTP and by a command, as by a tool of MCP: the rights are read again, and held until the write is done."""
     client, home = start(), crystals.main_id(kb)
     mine = f"atm:{write(kb, note('Рама своя'))}"
-    folders.create(kb, "Архив", agent=OWNER)
     read, move, late, held = rights.of, api.record_folder, [], []
 
     def of(conn, owner, who=rights.CATALYST, **grant):
@@ -382,8 +427,8 @@ def test_the_person_chooses_and_is_never_bound(start, kb):
     page = put(version=page["version"], who="catalyst", crystal=home, mode="deny")
     assert next(c for c in page["crystals"] if c["id"] == home)["effective"] == "deny"
     assert put(409, version=page["version"] - 1, who="catalyst", sort="own", mode="read")["code"] == "policy_changed"
-    refused = put(422, version=page["version"], who="catalyst", crystal=str(lab), mode="service")
-    assert refused["code"] == "catalyst_reads_cloud"
+    page = put(version=page["version"], who="catalyst", crystal=str(lab), mode="service")
+    assert next(c for c in page["crystals"] if c["id"] == str(lab))["effective"] == "service"
     for who in ("claude-web", "someone"):                        # a site has a grant, not a right of a program
         assert client.get(f"{V1}/rights", params={"who": who}).status_code == 400
     choose(kb, "*", "deny", sort="own")
@@ -391,6 +436,33 @@ def test_the_person_chooses_and_is_never_bound(start, kb):
     body = {"proposals": [{"target": "atom", "payload": fact()}], "crystal": home}
     assert client.post(f"{V1}/submit", json=body).status_code == 200
     assert client.get(f"{V1}/rights", params={"who": "*"}, headers={"X-Amemo-Agent": CODEX}).status_code == 403
+
+
+def test_the_page_of_a_crystal_names_its_agents_and_the_page_of_apps_what_each_sees(start, kb, monkeypatch):
+    lab, home = cloud_crystal(kb, "lab"), crystals.main_id(kb)
+    key = f"grant:{oauth.create_key(kb, name='n8n', crystals={str(home): 'read'})[0]['id']}"
+    choose(kb, "gemini", "deny", crystal=home)
+    monkeypatch.setattr(http_rights.connections, "in_use", lambda env, state: {"codex"})
+    client = start(person=True)
+    page = contract.check(client.get(f"{V1}/rights/crystals/{home}"), "/rights/crystals/{id}")
+    assert (page["crystal"]["id"], page["crystal"]["sort"], page["crystal"]["server"]) == (str(home), "own", "service")
+    assert [(a["who"], a["kind"], a["name"], a["effective"]) for a in page["agents"]] == [
+        ("catalyst", "catalyst", None, "service"), ("codex", "program", "Codex", "service"),
+        ("gemini", "program", "Gemini CLI", "deny"), (key, "key", "n8n", "read"), ("*", "other", None, "service")]
+    there = contract.check(client.get(f"{V1}/rights/crystals/{lab}"), "/rights/crystals/{id}")
+    assert {a["who"]: a["mode"] for a in there["agents"]} == {
+        "catalyst": "read", "codex": "read", "gemini": "read", key: "deny", "*": "read"}
+
+    every = contract.check(client.get(f"{V1}/rights/agents"), "/rights/agents")
+    counts = {a["who"]: (a["seen"], a["writes"]) for a in every["agents"]}
+    n, = kb.execute("SELECT count(*) FROM crystal WHERE retired_at IS NULL").fetchone()
+    assert (every["total"], every["own"]) == (n, n - 1)
+    assert counts["codex"] == counts["catalyst"] == (n, n - 1)
+    assert counts["gemini"] == (n - 1, n - 2) and counts[key] == (1, 0)
+    for path, status in ((f"crystals/{uuid7()}", 404), ("crystals/lab", 400)):
+        assert client.get(f"{V1}/rights/{path}").status_code == status
+    for path in (f"crystals/{home}", "agents"):
+        assert client.get(f"{V1}/rights/{path}", headers={"X-Amemo-Agent": CODEX}).status_code == 403
 
 
 def test_the_notice_is_told_once_and_only_to_who_let_a_program_in(start, kb):

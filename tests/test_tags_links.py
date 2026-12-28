@@ -96,6 +96,20 @@ def test_a_tidied_layout_moves_the_quote_with_its_letters(kb):
     assert rev == 2 and quote == text[start:stop] == "по ним нашёл нужный абзац"
 
 
+def test_a_layout_that_parts_the_quote_would_end_the_link(kb):
+    """«Прибирать записи» (maintenance.tidy) оставляет такой текст как был."""
+    q = tagged(kb, "question", QUESTION, ())
+    a = tagged(kb, "answer", ANSWER)
+    publish(kb, q, a)
+    atom, now = uuid.UUID(a[4:]), current_payload(kb, a)
+    [rev] = kb.execute("SELECT id FROM atom_current WHERE atom_id = %s", (atom,)).fetchone()
+
+    def torn(at: str) -> bool:
+        text = "## Закладка\n\n" + ANSWER.replace(f"{at} ", f"{at}\n\n")
+        return link_review.torn(kb, atom, rev, {**now, "body": {"ru": text}})
+    assert torn("нашёл") is True and torn("слова.") is False
+
+
 def test_quote_that_holds_the_tag_is_retired_and_counted(kb):
     q = tagged(kb, "question", QUESTION, ())
     a = tagged(kb, "answer", "#yfxer стенд готов. " + ANSWER)

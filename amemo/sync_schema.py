@@ -90,6 +90,8 @@ TABLES: dict[str, tuple[str, str | None]] = {
     "catalyst_memory_item": (LOCAL, None), "catalyst_dependency": (LOCAL, None),
     "catalyst_exclusion": (LOCAL, None), "catalyst_suppressed": (LOCAL, None),
     "catalyst_memory": (LOCAL, None), "catalyst_note_flag": (LOCAL, None),
+    # «Прибирать записи» (0101): какой текст уже пробовали прибрать и версия, которую Каталист записал сам
+    "catalyst_tidy": (LOCAL, None),
     # дубликаты: решения «это разные» и объединения для отмены — там, где запись меняется (своя база или сервер
     # команды); сами изменения объединения (ревизия, статус, связи, пакет) синхронизируются как обычно
     "distinct_pair": (LOCAL, None), "record_merge": (LOCAL, None),

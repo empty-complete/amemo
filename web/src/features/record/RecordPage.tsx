@@ -7,6 +7,7 @@ import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
+import { usePagePlace } from "../../app/tabs/memory";
 import { creditName, formatDate } from "../../ui/format";
 import { Tip } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
@@ -54,7 +55,18 @@ import { useTidy } from "../text/useTidy";
 import { DraftMerge, VersionsView } from "../versions/lazy";
 import { VersionBar } from "../versions/VersionBar";
 import { readRecord } from "../write/afterOwnSaves";
-import { draftKey, dropDraft, editKeyOf, loadDraft, saveDraft, useWaiting } from "../write/drafts";
+import {
+  authorOf,
+  draftKey,
+  draftMark,
+  dropDraft,
+  editKeyOf,
+  holdSignIn,
+  loadDraft,
+  saveDraft,
+  useWaiting,
+} from "../write/drafts";
+import { type From, type Page, showPage } from "../write/land";
 import { MoveDialog } from "../write/MoveDialog";
 import {
   type Draft,
@@ -65,10 +77,12 @@ import {
   typedSlots,
   upgraded,
 } from "../write/proposal";
-import { type CaughtUp, type Ending, RecordEditor } from "../write/RecordEditor";
+import { type Ending, RecordEditor } from "../write/RecordEditor";
+import { rest, rested, rouse, wake } from "../write/rest";
 import { namesThing } from "../write/SameNameHint";
-import { asRead, authorOf, touch } from "../write/session";
-import { hush, landing, landSaves } from "../write/submitQueue";
+import { asRead, setAside, takeUp, touch, typedOver } from "../write/session";
+import { hush, landing, landSaves, packetOf, takeBack } from "../write/submitQueue";
+import { within } from "../write/within";
 import { AgentView } from "./AgentView";
 import { arriveOwn, takeOwn } from "./arrival";
 import type { WikiTarget } from "./Body";
@@ -85,7 +99,7 @@ import { wikiTarget } from "./ref";
 import { SessionLine } from "./SessionLine";
 import { SidePanel } from "./SidePanel";
 import { TitleProposal } from "./TitleProposal";
-import { CATCH_UP_MS, dropSaid, useOverlay, useTyped, within } from "./typed";
+import { dropSaid, useOverlay, useTyped } from "./typed";
 import { versionsTip } from "./versionsTip";
 import { AttachmentsWidget, LinksWidget, SimilarWidget, SourcesWidget } from "./Widgets";
 import "./record.css";
@@ -127,15 +141,9 @@ const filled = (v: unknown): boolean =>
 /** The person's own service: the card addresses (/documents/…) are off on a team server and in a shared service. */
 const ownService = (s: { owner?: boolean; role?: unknown } | undefined) => !!s?.owner && !s.role;
 
-/** The parts a merge takes from the draft alone (amemo/versions/merge.py, the rule own): a change another person made
- * there is not joined by itself. */
-const unjoined = (payload: object): string => {
-  const p = payload as Record<string, unknown> & { scope?: { visibility?: unknown } };
-  return JSON.stringify([p.key, p.provenance, p.confidence, p.scope?.visibility]);
-};
-
-/** How long the pencil waits for the answer to one's own save and for the record read after it. */
-export const OPEN_MS = 15_000;
+/** How long the pencil waits for the answer to one's own save (submitQueue.ANSWER_MS) and for the record read after
+ * it. */
+export const OPEN_MS = 20_000;
 
 /** The service answered that the record is not there for this person. Any other failure of a reading (no connection, a
  * fault of the service) leaves the record on the screen: an editor may be open in it (read-22 editor-2). */
@@ -305,9 +313,13 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const team = useRecordTeam(saved.ref, saved.crystal?.id);
   const person = !!session.data?.can_write && session.data.agent.startsWith("person:") && !team.read;
   const blocked = !!team.change;
+  // what is typed without the server waits on this computer until it is there: the pencil asks for no connection
+  const shut = blocked && team.change !== "needs_server";
   // «Своя версия» leads here with the editor open, and a line about what the record is
   const [arrival] = useState(() => takeOwn(saved.ref));
-  const [editing, setEditing] = useState(!!arrival);
+  const place = usePagePlace().__TSR_key;
+  // the tab was behind another one with its editor open (write/rest.ts)
+  const [editing, setEditing] = useState(() => !!arrival || rested(place));
   const templates = useQuery({
     ...q.templates("atom", saved.crystal?.id),
     enabled: person,
@@ -333,7 +345,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const [moving, setMoving] = useState(false);
   // «Перенести в кристалл»: a person, and another crystal to go to
   const [toCrystal, setToCrystal] = useState(false);
-  const { crystals, ready } = useCrystal();
+  const { crystals } = useCrystal();
   // a record the server has stays in its cloud crystal (a personal copy takes it out); nothing goes into a cloud
   // crystal but by publishing, so only crystals without a server are targets
   const cloudKnown = !!team.remote && team.rec?.state !== "unsent" && team.rec?.state !== "rejected";
@@ -418,16 +430,33 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
         // everything typed here is in the own record: neither copy of it is offered again, nor sent by leaving
         ending.current?.("taken");
         together.dropCopy();
-        dropDraft(editKey);
+        const left = loadDraft(editKey);
+        // but not an «Исходник» that cannot be read: it is kept in «Черновики»
+        if (left && !asRead(left)) setAside(editKey, draftMark(editKey), "other");
+        else dropDraft(editKey);
       }
       navigate({ to: "/atom/$ref", params: { ref: made.ref } });
     } catch (e) {
       const why = errorText(e, t("region.offline"));
-      if (shared) setOwnFailed(why);
+      if (shared && editing) setOwnFailed(why);
       else setNote(why);
     } finally {
       setOwning(false);
     }
+  };
+  /** «Взять себе»: the typed text that may not go into its crystal any more becomes an own record. */
+  const takeOwnText = () => {
+    const text: OwnTextNow = async () => {
+      const typed = loadDraft(editKey);
+      if (!typed) return null;
+      // what it was typed over: the fields its form does not show are those of then
+      const at = typed.revision ?? saved.revision;
+      const was = at === saved.revision ? saved : await qc.fetchQuery(q.recordAt(saved.ref, at));
+      const base = was.payload as Record<string, unknown>;
+      return { payload: typedOver(asRead(typed) ?? typed, base, formOf), base: was.revision_id ?? null };
+    };
+    if (needsExposure(view.versions?.exposes)) setAskOwn({ text });
+    else void ownVersion({ text });
   };
   const openVersions = (at?: string, step?: "merge", base?: "taken") =>
     navigate({
@@ -443,15 +472,15 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const [derived, setDerived] = useState<DerivedDialog>(null);
   // split and group are the owner's actions on an atom (the service checks the signed-in owner again)
   const owner = person && !!session.data?.can_write && mode === "human";
-  // no issues: a draft that comes back from a merge, not from a refused save
+  // a text that is compared, or comes back from it
   const [rejected, setRejected] = useState<{
     draft: Draft;
     issues: FieldIssues | null;
     // a disputed place was found: the page may still show the record from before the other's save
     disputed?: boolean;
   } | null>(null);
-  // the form of the card is open under the note: the editor would close it with what is typed there. The text of a
-  // refused save waits until it is closed
+  // the form of the card is open under the note: the editor would close it with what is typed there. A text to compare
+  // waits until it is closed
   const cardForm = useRef(false);
   const refusedText = useRef(false);
   refusedText.current = !!rejected && !editing;
@@ -473,7 +502,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     const left = loadDraft(editKey);
     return left?.revision === saved.revision ? upgraded(left, saved.payload as never) : left;
   };
-  // the newest text first: a refused save opens with its own draft, and what is typed after it is only in the browser
+  // the newest text first: what is typed after a comparison is only in the browser
   const draft = editing ? (typedDraft() ?? rejected?.draft ?? null) : null;
   // who edits («Сейчас»): a cloud record kept in full on the own amemo, or any record on the server page; the pencil
   // tells the others the id of the record, never its text
@@ -487,8 +516,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   // opens and when a merge is taken; «Вместе», its kept draft and a save alone count from it, never from a newer
   // revision read meanwhile
   // slot — the language of the text in the editor, the same until it closes, whatever the screen speaks meanwhile
-  type From = { id: string; n: number; payload: Record<string, unknown>; slot: string };
-  const [from, setFrom] = useState<From | null>(null);
+  const [from, setFrom] = useState<(From & { slot: string }) | null>(null);
   /** Who types here, and over what: it lies with the text (Draft.session). */
   const typist = (start: { id: string; n: number } | null = from) => ({
     by: session.data ? authorOf(session.data) : "",
@@ -497,7 +525,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   });
   const slotIn = (payload: View["payload"]) =>
     slotOf(oneText(payload as unknown as Payload).body, lang) ?? langOf(lang);
-  const fromOf = (v: View): From => ({
+  const fromOf = (v: View) => ({
     id: v.revision_id ?? "",
     n: v.revision,
     payload: v.payload as Record<string, unknown>,
@@ -507,16 +535,23 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const [mergeNow, setMergeNow] = useState(false);
   // the editor opened on an «Исходник» that cannot be read: it stays while that is mended, letter by letter
   const [mends, setMends] = useState(false);
+  // «Исправить»: what the service did not take, at its fields
+  const [faults, setFaults] = useState<FieldIssues | null>(null);
   const [editorGen, setEditorGen] = useState(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the revision when the editor opened, not every later one
   useEffect(() => {
     setFrom(editing ? fromOf(saved) : null);
     setMergeNow(false);
     setMends(!!draft && !asRead(draft));
+    setFaults(draft?.session?.issues ?? null);
+    if (!editing) return;
+    // it is typed here from now on, wherever it was before
+    takeUp(editKey);
+    rouse(editKey);
   }, [editing]);
-  // The editor opens on what is written: one's own save that still waits (its time to undo, or the answer) goes out
-  // first, and the record is read again. So a second edit is never begun beside the first one, where it would be
-  // joined with it as with another person's text (read-20 live-0, read-21 live-0 … live-3, 5)
+  // The editor opens on what is written: one's own save that is on its way goes first, and the record is read again. So
+  // a second edit is never begun beside the first one, where it would be joined with it as with another person's text
+  // (read-20 live-0, read-21 live-0 … live-3, 5). Within its time to undo the text is taken back: it is one edit still
   const [opening, setOpening] = useState<{ n: number | null } | null>(null);
   const pressed = useRef(0);
   const closeEditor = () => {
@@ -528,11 +563,18 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   // the end of the text in the open editor: the editor puts it here (RecordEditor)
   const ending = useRef<((how: Ending) => boolean) | null>(null);
   const stays = useRef(false);
-  const here = useRef(false);
+  const rests = useRef(false);
+  // the tab of this page goes behind another one: the text rests, and the editor opens on it again
+  const tab = useRef<{ rest: () => boolean; wake: () => void }>({ rest: () => false, wake: () => {} });
+  tab.current = {
+    rest: () => editing && !together.showing && rest(place, editKey),
+    wake: () => wake(place),
+  };
   useEffect(() => {
-    here.current = true;
+    rests.current = false;
+    tab.current.wake();
     return () => {
-      here.current = false;
+      rests.current = tab.current.rest();
     };
   }, []);
   const readNow = () => readRecord(qc, view.ref);
@@ -545,10 +587,19 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const drop = async (now: View) => {
     if (!rejected) await dropSaid(qc, editKey, now, templates.data);
   };
+  /** The text goes on where it was sent from: nothing has gone out. One joined with what another wrote is not it. */
+  const back = () => {
+    const joined = packetOf(uuid)?.base_revision;
+    return (!joined || joined === loadDraft(editKey)?.revision) && takeBack(uuid);
+  };
   const openEditor = async () => {
     hush(saved.ref);
     pressed.current += 1;
     const mine = pressed.current;
+    if (back()) {
+      takeUp(editKey);
+      return setEditing(true);
+    }
     // a save already answered counts until the record is read again: the screen still shows the text before it
     if (!landing(uuid) && !qc.getQueryState(q.record(view.ref).queryKey)?.isInvalidated) {
       if (oldDraft(saved.revision)) {
@@ -563,8 +614,9 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     setOpening({ n: null });
     const land = async () => {
       const { kept } = await landSaves(uuid);
-      // refused: the editor is open again with its text, and nothing is read under it
       if (pressed.current !== mine) return null;
+      // nobody answered: the text is here still, and there is nothing newer to read
+      if (loadDraft(editKey)?.session?.silent) return { kept, now: saved };
       const now = await readNow().catch(() => null);
       if (now) await drop(now);
       return { kept, now };
@@ -630,7 +682,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
       !editing && session.data?.agent.startsWith("person:")
         ? (saved.payload as Record<string, unknown>)
         : undefined,
-    onOpen: person && !blocked ? () => void openEditor() : undefined,
+    onOpen: person && !shut ? () => void openEditor() : undefined,
   });
   const changedMeanwhile = editing && startRev !== null && saved.revision !== startRev;
   // a save refused for a stale revision opens the editor again, and that resets mergeNow before the record is read
@@ -640,57 +692,37 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   // with what is typed in «Исходник»: nothing else would show it, and «Продолжить» writes over the draft
   const conflict = draft && draft.revision !== saved.revision && compares ? asRead(draft) : null;
   stays.current = editing && (!!conflict || !templates.data);
-  // «Записать» over a revision another wrote meanwhile (spec «Правка по-старому рядом»): three texts are joined, and
-  // without a disputed place the result goes out in the same press, over exactly the revision it was joined with. A
-  // disputed place opens the comparison. Any doubt (no answer, the record moved again): the text goes as it is, and
-  // the check of its revision decides, so nothing another person wrote is ever replaced
-  type Joined = { go: CaughtUp } | { ask: Draft };
-  const join = async (payload: Record<string, unknown>, typed: Draft, start: From): Promise<Joined> => {
-    // begun over an older record than the editor opened with (an «Исходник» mended in it): it is compared now
-    if (typed.revision !== start.n) return { ask: typed };
-    const now = await readNow();
-    if (now.revision === start.n) return { go: {} };
-    const joined = data(
-      await api.POST("/records/{ref}/versions/draft/preview", {
-        params: { path: { ref: view.ref } },
-        body: { base_revision: start.id, payload },
-      }),
-    );
-    if (joined.heads.other !== now.revision_id) return { go: {} };
-    if (joined.places.length) return { ask: { ...typed, revision: joined.base?.n ?? start.n } };
-    return unjoined(now.payload) === unjoined(start.payload)
-      ? { go: { payload: joined.result.payload, base_revision: now.revision } }
-      : { go: {} };
-  };
-  const catchUp = async (payload: Record<string, unknown>, typed: Draft) => {
-    if (!from?.id) return {};
-    const mine = pressed.current;
-    const asIs: Joined = { go: {} };
-    const found = await within(
-      join(payload, typed, from).catch(() => asIs),
-      CATCH_UP_MS,
-      asIs,
-    );
-    if ("go" in found) return found.go;
-    // the pencil was pressed meanwhile: it opens what there is to compare itself. Whoever left the page finds a line
-    if (pressed.current !== mine) return null;
-    setRejected({ draft: found.ask, issues: null, disputed: true });
+  // the text of this page, sent from here or from its line, has to be compared (write/land.ts). The pencil pressed
+  // meanwhile opens what there is to compare itself
+  const compare = useRef<Page["onApart"]>(() => {});
+  compare.current = (typed, issues) => {
+    if (opening) return;
+    if (issues?.stale) {
+      void qc.invalidateQueries({ queryKey: q.record(saved.ref).queryKey });
+      setMergeNow(true);
+    }
+    pressed.current += 1;
+    setRejected({ draft: typed, issues, disputed: !issues });
     if (!cardForm.current) setEditing(true); // else the line over the note says it
-    return null;
   };
+  useEffect(() => showPage(saved.ref, { onApart: (typed, why) => compare.current(typed, why) }), [saved.ref]);
+  // a lost sign-in does not cover a text that waits here (SignIn)
+  const waitsHere = useRef(false);
+  waitsHere.current = !!waiting.draft && !["written", "shared"].includes(waiting.draft.session?.state ?? "");
+  useEffect(() => holdSignIn(() => waitsHere.current), []);
   useEffect(() => {
     if (!person) return;
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.code === "KeyE") {
         e.preventDefault();
         // an open editor closes also when the record cannot be changed any more
-        if (!blocked || editing) toggle.current();
+        if (!shut || editing) toggle.current();
       }
     };
     // захват: Ctrl+E переключает чтение и правку и тогда, когда фокус в тексте редактора
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [person, blocked, editing]);
+  }, [person, shut, editing]);
   const { copy, message } = useCopy(t("record.copy_failed"));
   // «Поправить оформление»: counted when «⋯» opens, and offered only for a text that has something to tidy. Not
   // while a typed text waits; a text of a cloud crystal is changed in the editor, with its author's signature
@@ -837,7 +869,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                   variant="ghost"
                   aria-label={t("edit.edit")}
                   aria-pressed={editing}
-                  isDisabled={blocked && !editing}
+                  isDisabled={shut && !editing}
                   isPending={!!opening}
                   onPress={() => toggle.current()}
                 >
@@ -998,8 +1030,14 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
             <>
               {/* first in the strip: what is not written yet. The open editor has the same line above its text */}
               {SHOWN && !editing && <UnsavedBar together={together} />}
-              {!editing && !(SHOWN && together.unsaved) && (
-                <SessionLine typed={waiting} recordRef={saved.ref} onGo={() => void openEditor()} />
+              {(editing ? waiting.waits === "full" : !(SHOWN && together.unsaved)) && (
+                <SessionLine
+                  typed={waiting}
+                  recordRef={saved.ref}
+                  onOpen={() => void openEditor()}
+                  onOwn={writer && !serverPage ? takeOwnText : undefined}
+                  onGo={editing ? () => toggle.current() : undefined}
+                />
               )}
               <LiveStrip
                 crystal={liveCrystal}
@@ -1032,7 +1070,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
           }
         />
         {/* under the header, where the menu was pressed: the question comes before anything is written */}
-        {typeof askOwn === "string" && exposure}
+        {(typeof askOwn === "string" || !editing) && exposure}
 
         {editing && templates.data ? (
           <>
@@ -1072,7 +1110,8 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                   setEditorGen((g) => g + 1);
                 }}
                 discard={() => {
-                  dropDraft(editKey);
+                  // from the record, not from this computer: it lies in «Черновики» for its seven days
+                  setAside(editKey, draftMark(editKey), "removed");
                   closeEditor();
                 }}
               />
@@ -1105,12 +1144,12 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                 draftKey={editKey}
                 session={{
                   of: typist(),
-                  // until the crystals are known, a quick Esc could show others half a sentence
-                  seen: serverPage || !!team.remote || !ready,
-                  name: serverPage || team.remote ? saved.crystal?.name : undefined,
+                  start: from ?? undefined,
+                  seen: waiting.seen,
+                  name: waiting.name,
                   end: ending,
                   stays,
-                  here,
+                  rests,
                 }}
                 together={SHOWN && liveCrystal ? together : undefined}
                 // the access may be over: the own service still writes into the personal crystal
@@ -1133,22 +1172,11 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                       }
                     : undefined
                 }
-                catchUp={catchUp}
                 waits={saveWaits}
-                issues={rejected?.issues}
-                refused={!!rejected?.issues}
+                issues={faults}
+                refused={!!draft?.session?.why}
                 onQueued={closeEditor}
                 onCancel={closeEditor}
-                onRejected={(draft, issues) => {
-                  if (issues.stale) {
-                    void qc.invalidateQueries({ queryKey: q.record(saved.ref).queryKey });
-                    setMergeNow(true);
-                  }
-                  pressed.current += 1;
-                  setOpening(null);
-                  setRejected({ draft, issues });
-                  if (!cardForm.current) setEditing(true); // else the line over the note says it
-                }}
               />
             )}
           </>
@@ -1186,7 +1214,12 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                 <RecordContent content={p.content as Content | undefined} />
                 <RecordParts view={view} />
                 {body ? (
-                  <RecordText payload={p} target={target} onSelection={onBodySelection} />
+                  <RecordText
+                    payload={p}
+                    target={target}
+                    onSelection={onBodySelection}
+                    pictures={{ id: view.ref, own: true, stored: over ? saved.payload : undefined }}
+                  />
                 ) : (
                   !summary && !wholeText(p, lang) && <p className="muted">{t("record.no_body")}</p>
                 )}

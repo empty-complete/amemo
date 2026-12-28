@@ -1,7 +1,9 @@
 import { delay, HttpResponse, http } from "msw";
+import type { components } from "../api/schema";
 import { accessHandlers } from "./access";
 import { byCrystal, crystalIdOf, crystalOf, unknownCrystal } from "./crystals";
 import { db, folderTree, MAIN_CRYSTAL } from "./db";
+import { problem as refusal } from "./documents";
 import base from "./fixtures/base.json";
 import search from "./fixtures/search.json";
 import searchSemanticOff from "./fixtures/search-semantic-off.json";
@@ -15,6 +17,7 @@ import { keyHandlers } from "./keys";
 import { isObjectKind } from "./objects";
 import { peopleHandlers } from "./people";
 import { placeOf, wordsOf } from "./place";
+import { rightsMock } from "./rights";
 import { tagCounts } from "./tags";
 import { inVersionsRow, otherVersion } from "./versions";
 
@@ -182,7 +185,9 @@ export const handlers = [
     }),
   ),
   ...accessHandlers,
-  http.get("/api/v1/cloud-access/requests", () => HttpResponse.json({ requests: [], crystals: [] })),
+  http.get("/api/v1/cloud-access/requests", () =>
+    HttpResponse.json({ requests: [], rights: rightsMock.proposal() }),
+  ),
   http.get("/api/v1/base", () => HttpResponse.json(base)),
   http.get("/api/v1/folders", ({ request }) => {
     const url = new URL(request.url);
@@ -209,6 +214,50 @@ export const handlers = [
       .map(({ ref, title, recorded_at }) => ({ ref, title, recorded_at, crystal: crystalOf(ref) }));
     return HttpResponse.json(rows);
   }),
+  ...(["away", "back"] as const).map((action) =>
+    http.post(`/api/v1/records/${action}`, async ({ request }) => {
+      if (db.session.role) return refusal(403, "off_in_team");
+      if (!db.session.local) return refusal(403, "person_required");
+      const { refs } = (await request.json()) as { refs: string[] };
+      if (!Array.isArray(refs) || !refs.length) return refusal(400, "bad_request");
+      if (refs.length > 2000) return refusal(400, "too_many_chosen");
+      const result: components["schemas"]["RecordsAway"] = { done: [], skipped: [] };
+      for (const ref of new Set(refs)) {
+        const row = db.records.find((r) => r.ref === ref);
+        const cloud = db.crystals.find((c) => c.id === crystalIdOf(ref))?.remote;
+        const skip = (why: (typeof result.skipped)[number]["why"]) => result.skipped.push({ ref, why });
+        if (!row) skip("missing");
+        else if (cloud) skip("cloud");
+        else if (db.busy.includes(ref)) skip("busy");
+        else if (action === "away" && row.merged && row.status === "superseded") skip("joined");
+        else if ((action === "away") === ["deprecated", "superseded", "rejected"].includes(row.status))
+          skip("already");
+        else {
+          const view = db.views[ref];
+          if (action === "away") {
+            db.away[ref] = { before: row.status, at: new Date().toISOString() };
+            row.status = "deprecated";
+          } else {
+            row.status = db.away[ref]?.before ?? "verified";
+            delete db.away[ref];
+            delete row.merged;
+          }
+          if (view) {
+            view.status = row.status;
+            const extra = view as { away_at?: string; merge?: unknown };
+            if (action === "away") extra.away_at = db.away[ref]?.at;
+            else {
+              delete extra.away_at;
+              delete extra.merge;
+            }
+          }
+          result.done.push(ref);
+        }
+      }
+      db.save();
+      return HttpResponse.json(result);
+    }),
+  ),
   http.get("/api/v1/records", async ({ request }) => {
     await delay(120);
     const url = new URL(request.url);

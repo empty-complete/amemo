@@ -5,7 +5,7 @@ import { q } from "../../api/queries";
 import { formatValue, unitLabel } from "../../ui/format";
 import { langString } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
-import { RecordRow } from "../records/RecordList";
+import { SummaryRows } from "../records/RecordList";
 import { useRemoteOf } from "../team/state";
 import { usePlaceAbout } from "../team-work/allowed";
 import { useSubmit } from "../write/useSubmit";
@@ -164,11 +164,7 @@ export function MentionsWidget({ recordRef }: { recordRef: string }) {
   return (
     <section className="widget" aria-label={t("record.mentions")}>
       <h2>{t("record.mentions")}</h2>
-      <ul className="rows">
-        {list.data.items.map((r) => (
-          <RecordRow key={r.ref} r={r} vocab={vocab.data} />
-        ))}
-      </ul>
+      <SummaryRows items={list.data.items} vocab={vocab.data} />
     </section>
   );
 }

@@ -96,12 +96,11 @@ export function BackgroundRows() {
             onChange={(v) => act.change.mutate({ catalyst_verifies: v })}
           />
         </Row>
-        {s.verification && (s.verification.open_semantic > 0 || s.verification.open_other > 0) && (
+        {s.verification && s.verification.open_semantic > 0 && (
           <Row label={t("keeper.queue")}>
             <span>
               {t("keeper.queue_state", {
-                semantic: s.verification.open_semantic,
-                other: s.verification.open_other,
+                n: s.verification.open_semantic,
                 budget: s.verification.budget,
               })}
             </span>
@@ -128,7 +127,7 @@ export function BackgroundRows() {
             onChange={(v) => act.change.mutate({ enabled: v })}
           />
         </Row>
-        {/* дубликаты: явные пары Каталист объединяет сам, только если человек это включил (рецензия PR #197, H1) */}
+        {/* дубликаты: явные пары Каталист объединяет сам, пока человек это не выключил */}
         <Row label={t("keeper.merges")} info={t("keeper.merges_info")}>
           <Switch
             label={t("keeper.merges")}
@@ -203,6 +202,16 @@ export function BackgroundRows() {
             onChange={(v) => act.change.mutate({ allow_clarity: v })}
           />
         </Row>
+        {s.executors.linker.available && (
+          <Row label={t("keeper.tidies")} info={t("keeper.tidies_info")}>
+            <Switch
+              label={t("keeper.tidies")}
+              checked={s.tidies ?? false}
+              disabled={!owner || busy}
+              onChange={(v) => act.change.mutate({ tidies: v })}
+            />
+          </Row>
+        )}
         {waiting > 0 && (
           <Row label={t("keeper.waiting")}>
             <span>{waiting}</span>

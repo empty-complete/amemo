@@ -5,6 +5,12 @@
       "not_covered": "Already allowed it? Add this computer to the Tailscale policy.",
       "new_computer": "Approve the new computer in Tailscale, then come back here.",
       "no_tailscale": "Tailscale does not answer. Check the internet connection."
-    }
+    },
+    "asks": "{{name}} asks for access",
+    "look": "Look",
+    "access_for": "Access for {{name}}",
+    "allow": "Allow",
+    "too_old": "The request is older than 2 minutes. Start the sign-in again.",
+    "not_finished": "The sign-in was not finished. Start it again."
   }
 }

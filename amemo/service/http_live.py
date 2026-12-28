@@ -21,7 +21,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from .. import limits, live, search, sync_docs
+from .. import cards, limits, live, search, sync_docs
 from . import problems, session
 from .app import API
 from .http_chat import _login, _owner
@@ -368,6 +368,10 @@ def save(request: Request, body: dict):
     if snap.by != str(principal.person):
         raise problems.Problem(409, "room_moved", "this version was frozen by another person: freeze it yourself")
     payload = proposal.get("payload")
+    if isinstance(payload, dict) and session.from_copy(request):
+        # a copy leaves out the fields a card never sends: compared whole, written whole by api.submit from the base
+        # (the batch stays as it came: a repeat under its client_key is the same batch)
+        payload = cards.filled(snap.payload, payload)
     if not isinstance(payload, dict) or content.version_key(payload) != content.version_key(snap.payload):
         raise problems.Problem(409, "room_text", "the text differs from the frozen version: freeze and write again")
     proposal["record_id"] = record

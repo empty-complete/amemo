@@ -4,9 +4,11 @@ import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import { type RecordFilter, VERSIONS_ROWS } from "../api/queries";
 import { treeAuthor, useLibraryAuthor } from "../app/shell/folderTree";
-import { crystalParam } from "../features/crystals/choice";
+import { crystalParam, rememberCrystal } from "../features/crystals/choice";
 import { useKindVocab } from "../features/crystals/kindVocab";
+import { oneAuthor } from "../features/records/RecordFilters";
 import { kindLabel, RecordList } from "../features/records/RecordList";
+import { PERIODS, STATUSES } from "../features/records/useFilterOptions";
 import { list } from "../features/search/params";
 
 export const Route = createFileRoute("/records")({
@@ -18,6 +20,12 @@ export const Route = createFileRoute("/records")({
     status: list.optional(),
     about: z.string().optional(),
     crystal: crystalParam,
+    writers: list.optional(),
+    crystals: list.optional(),
+    subjects: list.optional(),
+    period: z.enum(PERIODS).optional().catch(undefined),
+    away: z.literal(true).optional().catch(undefined),
+    words: z.string().optional(),
     /** Whose records, from the library tree; library,keeper — Catalyst's records without its own notes. */
     author: z
       .enum(["library", "mine", "agents", "keeper", "library,keeper", "memory"])
@@ -66,7 +74,13 @@ function Records() {
     target,
     tag: s.tag,
     kind: s.kind,
-    status: s.status,
+    status: STATUSES.filter((st) => s.status?.includes(st)),
+    writers: s.writers,
+    subjects: s.subjects,
+    crystals: s.crystals,
+    period: s.period,
+    words: s.words,
+    away: s.away,
     about: s.about,
     author: s.author,
     versions: s.versions,
@@ -77,15 +91,27 @@ function Records() {
       title={kind ? kindLabel(vocab.data, kind, i18n.language) : title}
       filter={filter}
       onFilter={(f) => {
-        // the author's chip was taken off: the library shows every author again too
+        // Removing the author chip and undoing it change the library and the address together.
         const everyone = "author" in f && !f.author;
-        if (s.author && everyone) setAuthor("all");
+        const next = everyone ? "all" : oneAuthor(f);
+        if (!own && !f.versions && s.author !== f.author && next && next !== author) {
+          applied.current = next;
+          setAuthor(next);
+        }
+        if (f.crystal !== s.crystal) rememberCrystal(f.crystal ?? null);
+        const whose = f.author === "all" || f.author === "ai" ? undefined : f.author;
         navigate({
           search: (prev) => ({
             // a versions row is listed on its own: folder and author do not stay with it
             folder: f.versions ? undefined : prev.folder,
-            crystal: prev.crystal,
-            author: f.versions || everyone ? undefined : prev.author,
+            crystal: f.crystal,
+            crystals: f.crystals?.length ? f.crystals : undefined,
+            writers: f.writers?.length ? f.writers : undefined,
+            subjects: f.subjects?.length ? f.subjects : undefined,
+            period: f.period,
+            away: f.away || undefined,
+            words: f.words || undefined,
+            author: f.versions || everyone ? undefined : (whose ?? prev.author),
             target: f.kind?.length ? f.target : undefined,
             // пустые фильтры не пишутся в адрес
             tag: f.tag?.length ? f.tag : undefined,

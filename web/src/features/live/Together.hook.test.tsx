@@ -269,6 +269,18 @@ it("a save whose text moved twice goes as a plain edit from the room's base (rea
   expect(bodies[2]).toMatchObject({ room: "R", base_revision: 5, payload: { body: { ru: "текст" } } });
 });
 
+it("a server that would erase fields of the card is named, not another's edit", async () => {
+  const bodies = submits((p) => problem(409, p.together ? "room_text" : "card_home_old"));
+  const { result, agree, open } = mount();
+  await agree();
+  open();
+  await act(async () => {
+    await expect(result.current.save({ body: { ru: "текст" } })).resolves.toBe("old_server");
+  });
+  expect(bodies.map((p) => !!p.together)).toEqual([true, true, false]);
+  expect(result.current.shared?.text.toString()).toBe("текст"); // it stays in the room, nothing is written
+});
+
 it("a save after another's save keeps the other's title and tags and adds the own tag (read-6 live-moved-0)", async () => {
   const bodies = submits();
   // revision 5 as the editor opened it; the room keeps the source as jsonb gives it

@@ -5,7 +5,9 @@ from psycopg.types.json import Jsonb
 
 from .. import api, private, rights, verbatim, visibility
 from ..agents import chat
+from ..check.level1 import catalyst_text
 from ..ids import uuid7
+from ..maintenance import access
 from . import credits, destinations, jobs, scope, orchestrator
 from .dispatch import Refused
 
@@ -235,10 +237,13 @@ def _record_kinds(conn, target):
                        and (not allowed or allowed.allowed is None or k in allowed.allowed)]
 
 
-def _own_crystal(conn, target):
-    """An offer of the chat goes into an own crystal: one with a server Catalyst only reads (rights.choose)."""
-    if conn.execute("SELECT 1 FROM remote WHERE crystal=%s", (target,)).fetchone():
-        raise Refused("catalyst_reads_cloud", 403)
+def _cloud(conn, target):
+    """The connection of a cloud crystal an offer goes into, None for an own one. The person saves the offer as
+    theirs, so it is enough that they may write there themself; Catalyst may have only read it."""
+    from .. import binding, sync
+    if (why := binding.refusal(conn, target)) is not None:
+        raise why
+    return sync.by_crystal(conn, target)
 
 
 def propose(conn, registry, owner, login, job, body):
@@ -278,7 +283,7 @@ def propose(conn, registry, owner, login, job, body):
                              epoch=row["snapshot"]["epoch"], service=True):
             if target not in visibility.current():
                 raise Refused("destination_unavailable", 403)
-            _own_crystal(conn, target)
+            cloud = _cloud(conn, target)
             rules = orchestrator.pinned_rules(conn, target)
             kinds = _record_kinds(conn, target) if body["mode"] == "create" and not literature else []
             if body.get("kind", "note") not in kinds and "kind" in body:
@@ -306,6 +311,10 @@ def propose(conn, registry, owner, login, job, body):
             plan["record_kind"] = body["kind"]
         linked = ["atm:" + atom for atom in row["context"]["scope"]["atoms"]
                   if plan["mode"] != "edit" or atom != src["atom"]]
+        if cloud is not None:                 # a record of a cloud crystal names only records of the same one
+            home = {f"atm:{r[0]}" for r in conn.execute("SELECT id FROM atom WHERE id=ANY(%s::uuid[]) AND crystal=%s",
+                                                       ([ref[4:] for ref in linked], target)).fetchall()}
+            linked = [ref for ref in linked if ref in home]
         # the person may leave out some of the linked records (check boxes of the offer); never add others
         keep = body.get("links")
         if keep is not None and (not isinstance(keep, list) or any(ref not in linked for ref in keep)):
@@ -384,9 +393,11 @@ def confirm(conn, registry, owner, login, job, body, store, docs):
                                     (receipt["atom"],)).fetchone():
                     raise Refused("source_unavailable", 403)
                 return receipt
-        # Serialize normal record writers with the source recheck.
+        # Serialize normal record writers with the source recheck. A cloud record is written by its server, which looks
+        # at the revision itself: a lock here would only stand in the way of the exchange
         ids = row["context"]["scope"]["atoms"]
-        conn.execute("SELECT id FROM atom WHERE id=ANY(%s::uuid[]) ORDER BY id FOR UPDATE", (ids,)).fetchall()
+        conn.execute(f"SELECT id FROM atom WHERE id=ANY(%s::uuid[]) AND {access.own_sql('atom')} "
+                     "ORDER BY id FOR UPDATE", (ids,)).fetchall()
         _current(conn, plan.get("cited", [plan["source"]]))
         with jobs.source_step(conn, registry, owner, job, plan["attempt"]) as author:
             src = plan["source"]
@@ -396,16 +407,19 @@ def confirm(conn, registry, owner, login, job, body, store, docs):
                 text = payload["body"][src["language"]]
                 if text[src["start"]:src["end"]] != plan["before"]:
                     raise Refused("selection_changed", 409)
-                payload["body"][src["language"]] = text[:src["start"]] + plan["after"] + text[src["end"]:]
+                changed = text[:src["start"]] + plan["after"] + text[src["end"]:]
+                payload["body"][src["language"]] = changed if plan["human"] else \
+                    catalyst_text(conn, changed, text, crystal=target)
                 dependencies = plan["dependencies"]
                 if dependencies:
                     payload["derived_from"] = list(dict.fromkeys([*payload.get("derived_from", []), *dependencies]))
                 record = {"target": "atom", "record_id": src["atom"], "base_revision": src["number"], "payload": payload}
             else:
-                record = {"target": "atom", "payload": {"kind": plan.get("kind") or plan.get("record_kind", "note"), "label": {src["language"]: plan["after"][:120]},
-                          "summary_plain": {src["language"]: plan["after"][:500] if plan.get("kind") else plan["after"]}, "basis": "assumed",
-                          "derived_from": plan["dependencies"],
-                          "body": {src["language"]: plan["after"]}}}
+                text = plan["after"] if plan["human"] else catalyst_text(conn, plan["after"], crystal=target)
+                record = {"target": "atom", "payload": {
+                    "kind": plan.get("kind") or plan.get("record_kind", "note"), "label": {src["language"]: text[:120]},
+                    "summary_plain": {src["language"]: text[:500] if plan.get("kind") else text}, "basis": "assumed",
+                    "derived_from": plan["dependencies"], "body": {src["language"]: text}}}
                 if citations := plan.get("citations"):
                     from .. import objects
                     pinned = []
@@ -420,10 +434,11 @@ def confirm(conn, registry, owner, login, job, body, store, docs):
                         pinned.append(base)
                     record["payload"]["sources"] = pinned
         with scope.operation(conn, principal, selection=write_scope, epoch=row["snapshot"]["epoch"]):
-            active = conn.execute("SELECT id FROM crystal WHERE id=%s AND retired_at IS NULL FOR UPDATE", (target,)).fetchone()
+            active = conn.execute("SELECT id FROM crystal WHERE id=%s AND retired_at IS NULL FOR SHARE",
+                                  (target,)).fetchone()
             if not active or target not in visibility.current():
                 raise Refused("destination_unavailable", 403)
-            _own_crystal(conn, target)
+            cloud = _cloud(conn, target)
             from .research import card_for
             with rights.pressed(conn, [target]):          # the person pressed «save»: written as theirs
                 for source in record["payload"].get("sources") or []:
@@ -434,11 +449,11 @@ def confirm(conn, registry, owner, login, job, body, store, docs):
                             source["edition"] = card
                 try:
                     result = api.submit(conn, store, docs, agent=principal, proposals=[record], crystal=target,
-                                        reason="Confirmed Catalyst dialogue proposal", routed=True)
+                                        reason="Confirmed Catalyst dialogue proposal", routed=cloud is None)
                 except api.CheckRejected:
                     raise Refused("write_validation_failed", 422) from None
             written = result["records"][0]
-            if not plan["human"]:
+            if not plan["human"] and cloud is None:         # a cloud crystal knows it as the person's
                 credits.from_step(conn, written["revision_id"], role=author.role, evidence=author.evidence, effort=author.effort)
             receipt = {"atom": str(written["record_id"]), "revision": str(written["revision_id"])}
             conn.execute("UPDATE catalyst_text_proposal SET receipt=%s WHERE id=%s", (Jsonb(receipt), body["id"]))

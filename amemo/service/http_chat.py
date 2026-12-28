@@ -161,8 +161,8 @@ async def thread_followups(request: Request) -> JSONResponse:
 
 async def starters(request: Request) -> JSONResponse:
     """Первые вопросы пустого чата по состоянию кристалла — без вызова модели."""
-    _owner(request)
-    return await _scoped(request, chat.starters)
+    owner = _owner(request)
+    return await _scoped(request, lambda c: chat.starters(c, owner))
 
 
 async def apply_grouping(request: Request) -> JSONResponse:

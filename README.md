@@ -106,7 +106,7 @@ other records.
       <b>Checked on every write</b><br>Schema, units, the quote, common sense and duplicates are checked before a record enters the crystal. A rejected batch writes nothing.
     </td>
     <td width="50%" valign="top">
-      <b>The human has the last word</b><br>A model may check a draft against its source. Doubtful and risky claims and edits wait for your decision. You can write a thought of your own at once: no queue, no folder and no source needed.
+      <b>The human has the last word</b><br>A model may compare a draft with its source. Contradictions and edits of your records wait for your decision. You can write a thought of your own at once: no queue, no folder and no source needed.
     </td>
   </tr>
 </table>
@@ -121,7 +121,7 @@ other records.
     </td>
     <td width="50%" valign="top">
       <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/review-dark.png"><img alt="Review: the queue on the left; the claim, the quote, the records around it and the decision buttons on the right" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/review-light.png"></picture>
-      <h3>Review in one keystroke</h3> Anything doubtful, risky or changed goes to a queue. The "You" tab holds your decisions, "Model" holds drafts to check against sources. <kbd>Y</kbd> confirms, <kbd>N</kbd> rejects, <kbd>A</kbd> takes the advice of Catalyst, <kbd>S</kbd> skips.
+      <h3>Review in one keystroke</h3> Contradictions, edits of your records and claims their source refutes go to a queue. The "You" tab holds your decisions, "Model" holds records to compare with sources. <kbd>Y</kbd> confirms, <kbd>N</kbd> rejects, <kbd>A</kbd> takes the advice of Catalyst, <kbd>S</kbd> skips.
     </td>
   </tr>
   <tr>
@@ -138,21 +138,22 @@ other records.
 
 **What else is in the app**
 
-- **Capture.** Type or dictate a thought on the Capture screen. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> saves it. The **+**
-  button adds files: a PDF or another document becomes a source and is not copied, any other file is attached. If the
-  connection to the service was lost, the thought stays in Library → **Drafts**.
+- **Capture.** Type or dictate a thought. Press <kbd>Enter</kbd> to send and <kbd>Shift</kbd>+<kbd>Enter</kbd>
+  for a new line. On a phone, use the arrow to send. **+** adds files. A PDF or another document becomes a source
+  without being copied. Other files are attached. Sent thoughts wait for the connection to return. If the service
+  rejects one, open Library → **Drafts** to edit it.
 - **Several crystals.** You can keep a separate crystal for a topic, a project or notes moved from another app.
-  Create, rename, merge: Settings → Crystals. The switcher on the Capture screen, in the record list and on the map
-  picks what is shown: one crystal or **All crystals**; in search the crystal is one of the **Filters**. New records
-  go to **Inbox** or to the crystal chosen at the capture field, a record begun on the page of another one to the
-  crystal of that one, agents' records to **From agents**.
+  Create, rename or merge them in Settings → Crystals. In the record list and in search, choose **Filters → Crystal**.
+  On the Capture screen and on the map, use the switcher to see one crystal or **All crystals**. New records go to
+  **Inbox** or to the crystal chosen at the capture field. A record begun on another record's page goes to the same
+  crystal. Agents' records go to **From agents**.
 - **Moving from Obsidian, Notion and Evernote.** Settings → Crystals → **Move notes**: amemo shows what it
   will move and what it cannot, then moves notes, folders, tags, links and attachments into a new crystal. The PDFs
   of an Obsidian folder stay where they lie.
 - **Tags and links in the text.** Type `#tag` right in the text; tags filter the record list and the map, and Settings
   → Atoms → Tags renames and merges them. `[[Title]]` links the thought to another record, `@Name` marks a person.
-- **Duplicates.** **Find duplicates** in Review puts similar pairs into the queue: **Merge**, **Different** or
-  **Later**. On a record page **More → Merge with…** does the same. A merge can be undone.
+- **Duplicates.** **Find duplicates** in Review says how many similar pairs it found and opens them: **Merge**,
+  **Different** or **Later**. On a record page **More → Merge with…** does the same. A merge can be undone.
 - **Search.** Settings → General: search by meaning; Settings → Documents: scans. <kbd>Ctrl</kbd>+<kbd>K</kbd>
   opens the search window: records, documents, people, pages and actions in one list; <kbd>/</kbd> there opens
   the filters.
@@ -207,7 +208,7 @@ with files: Settings → Crystals → **About this crystal** → **Technical det
 
 The recordings below show the real service on a sample crystal: weather stations with sensors, PDF manuals, notes.
 
-**Start with one thought.** The field is on the first screen. Type a thought and press <kbd>Ctrl</kbd>+<kbd>Enter</kbd>.
+**Start with one thought.** The field is on the first screen. Type a thought and press <kbd>Enter</kbd>.
 
 <img alt="Capture: a thought is typed on the Capture screen, Ctrl+Enter saves it, and Thought saved with the link Open note appears under the field" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/demo-write.gif" width="100%">
 
@@ -254,14 +255,20 @@ Hooks remind the agent to search amemo first and to record its findings at the e
 address on the internet. **Allow access** in Settings → Apps → Cloud chats gets one through your
 [Tailscale](https://tailscale.com/) account; your own HTTPS address works too. **Add to Claude** opens Claude with the
 name and the address filled in; **Open ChatGPT** copies the address and opens the page to paste it into; for another
-chat press **Connect a chat** and copy the address. When the chat asks for access, allow it in Settings → Apps and type
-the code from amemo on the sign-in page. A chat you allow reads and writes in every crystal that is open to agents; you can
-let it only read or untick crystals, then or later. Access is off by default. A chat works while the computer is on and
-amemo is running. ChatGPT has not been tried on a real account yet.
+chat press **Connect a chat** and copy the address. When the chat asks for access, press **Look** in Settings → Apps: the
+window names your crystals and says where the chat reads and where it writes. It gets what stands there when you press
+**Allow**; then type the code from amemo on the sign-in page. By default a chat reads and writes your own crystals and
+only reads cloud ones. Access is off by default. A chat works while the computer is on and amemo is running. ChatGPT has
+not been tried on a real account yet.
 
-**Access key.** An app that cannot sign in uses a key. You name the app, choose **Read and write** or **Read only** and
-tick the crystals; amemo shows the key once and keeps only its hash. You can change the rights later or delete the key.
-After you restore a backup, every key and every sign-in stops working and has to be made again.
+**Access key.** An app that cannot sign in uses a key. You name the app and leave it the same rights or others; amemo
+shows the key once and keeps only its hash. You can delete the key. After you restore a backup, every key and every
+sign-in stops working and has to be made again.
+
+**What an app may do.** **Crystals** in the «…» menu of an app, a chat or a key sets **Read and write**, **Read** or
+**No access** for all your own crystals, for all cloud ones, and for any crystal apart. **Agents** in the row of a crystal
+shows the same from the other side. A change works at once, without a new sign-in. A chat or a key does not see a crystal
+you make later until you open it there.
 
 MCP tools, manual settings, the plugin and the hooks are in [docs/agents.md](https://github.com/empty-complete/amemo/blob/v0.1.0a19/docs/agents.md).
 
@@ -288,12 +295,13 @@ Code, Codex, OpenCode or an API key: Settings → Catalyst. Larger jobs start wi
   stands in the button, and the words that will leave are in sight before you press it.
 - **What it may do.** Settings → Catalyst → **Crystals** gives every crystal **Read and write**, **Read** or **No
   access**. By default Catalyst writes in your own crystals and only reads cloud ones. Only you can delete or
-  publish. **Personal profile**, that is conclusions about you, is off until you allow it. By default your records
-  change only after your decision.
+  publish. **Personal profile**, that is conclusions about you, is off until you allow it. By default what you
+  wrote changes only after your decision.
 - **Background work** starts with the first agent you connect and runs once a day; **Work in the background** in
   Settings → Catalyst turns it off. Catalyst looks for links between new records and for duplicates. It checks every
-  proposal in a separate run; to have another model check, turn on **Check with another model**. **Catalyst verifies
-  records** makes it check drafts against their sources; it is off by default.
+  proposal in a separate run; to have another model check, turn on **Check with another model**. By default
+  it also compares records written by programs with their sources and merges clear duplicates; you can take back
+  either and turn it off.
 
 Larger jobs and background work run while the amemo app for Windows is open. On Linux and macOS larger jobs do not run
 yet, and `amemo maintain now` starts a background pass.
@@ -351,10 +359,11 @@ A cloud crystal was tried on a real server on the internet, but not yet between 
   larger job or background work; after **Catalyst** → **Ask** on a card, the first two pages and the last page of its
   file. A connected agent gives its model what it reads from amemo, and the records that match your prompt.
 - To the internet: a DOI, arXiv number, ISBN or title after **Look up**; the DOIs of your cards to Crossref, if the
-  list of retracted works does not come and you press **Check** again; a **Search other people's crystals**
-  query to the crystals you keep in brief; the search words you type in `/research` and `/literature_review` to Europe
-  PMC, and a request for the page whose address you give there. By itself amemo asks GitHub and PyPI for a new version;
-  nothing of yours goes with it.
+  list of retracted works does not come and you press **Check** again; a **Search other people's crystals** query to
+  the crystals you keep in brief; the search words you type in `/research` and `/literature_review` to Europe PMC, and a
+  request for the page whose address you give there; the address of a picture in a text to its site, once: at once
+  if you typed it, after **Show** if an agent or another person wrote it. By itself amemo asks GitHub and PyPI for a
+  new version; nothing of yours goes with it.
 - To Zotero on this computer: cards and files after **Send to Zotero**; Zotero may upload the files to its server.
 - Your private key: only as a file or the words.
 

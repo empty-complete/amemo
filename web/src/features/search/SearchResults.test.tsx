@@ -1,12 +1,11 @@
 import { useLocation, useSearch } from "@tanstack/react-router";
-import { act, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { act, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { useMemo } from "react";
 import search from "../../mocks/fixtures/search.json";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
-import { Icon, type IconName } from "../../ui/icons";
 import { useAuthors } from "../find/authors";
 import { findWindow, useFindWindow } from "../find/store";
 import { dropDraft, loadDraft, ownDraftKey } from "../write/drafts";
@@ -33,8 +32,6 @@ const answer = (items: object[], count = items.length) =>
   server.use(
     http.get("/api/v1/search", () => HttpResponse.json({ ...search, candidate_count: count, items })),
   );
-/** A mark is known by how it is drawn. */
-const drawn = (name: IconName) => render(<Icon name={name} />).container.innerHTML;
 const authors = () => renderHook(() => useAuthors()).result;
 
 afterEach(() => {
@@ -45,12 +42,13 @@ afterEach(() => {
   });
 });
 
-test("a row: its mark, the typed letters, the text around a word the title lacks, the value, the kind", async () => {
+test("rows highlight the title or the text and show a value or a kind", async () => {
   answer([
     hit(1, { label: "Ветер для остановки", kind: "parameter", value: { amount: 15, unit: "m/s" } }),
     hit(2, {
       label: "Как снимать людей",
-      kind: "method",
+      kind: "parameter",
+      recorded_at: "2026-12-01T10:00:00Z",
       place: { text: "…При ветре спуск не начинают", marks: [[5, 10]] },
     }),
   ]);
@@ -58,27 +56,40 @@ test("a row: its mark, the typed letters, the text around a word the title lacks
   const title = await screen.findByRole("link", { name: /^Ветер для остановки/ });
   expect(within(title).getByText("Ветер").tagName).toBe("B");
   expect(title).toHaveTextContent("15 м/с");
-  await waitFor(() => expect(title).toHaveTextContent("Параметр"));
-  expect(title.querySelector("svg")?.outerHTML).toBe(drawn("ruler"));
   const text = screen.getByRole("link", { name: /^Как снимать людей/ });
   expect(within(text).getByText("ветре").tagName).toBe("B");
+  await waitFor(() => expect(text).toHaveTextContent("Параметр"));
+  expect(text.querySelector("time")).toHaveAttribute("datetime", "2026-12-01T10:00:00Z");
+  expect(document.querySelectorAll(".rowgrid__open[tabindex='0']")).toHaveLength(1);
+  title.focus();
+  await userEvent.keyboard("{ArrowDown}");
+  expect(text).toHaveFocus();
 });
 
 test("a state is said only of a record that is put away, and only an older address asks for one", async () => {
   const asked: string[][] = [];
-  const states = ["draft", "needs_review", "verified", "auto_verified", "deprecated", "superseded"];
+  const states = [
+    "draft",
+    "needs_review",
+    "verified",
+    "auto_verified",
+    "deprecated",
+    "superseded",
+    "rejected",
+    "superseded",
+  ];
   server.use(
     http.get("/api/v1/search", ({ request }) => {
       asked.push(new URL(request.url).searchParams.getAll("status"));
-      const items = states.map((status, n) => hit(n, { status }));
+      const items = states.map((status, n) => hit(n, { status, merged: n === 7 }));
       return HttpResponse.json({ ...search, candidate_count: items.length, items });
     }),
   );
   const { unmount } = await open("запись");
   const rows = await screen.findAllByRole("link");
   for (const row of rows.slice(0, 4)) expect(row).not.toHaveTextContent(/Черновик|Ждёт|Проверено/);
-  expect(rows[4]).toHaveTextContent("Устарело");
-  expect(rows[5]).toHaveTextContent("Заменено");
+  for (const row of rows.slice(4, 7)) expect(row).toHaveTextContent("Убрана");
+  expect(rows[7]).toHaveTextContent("Объединена");
   expect(asked).toEqual([["draft", "needs_review", "auto_verified", "verified"]]);
   unmount();
   await open("запись", "&status=deprecated");

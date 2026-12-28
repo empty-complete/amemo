@@ -42,7 +42,7 @@ for (const language of ["en", "ru"] as const) {
     // two whole records are two titles, without their texts
     await expect(chips.locator("li")).toHaveCount(2);
     await expect(chips.locator("q")).toHaveCount(0);
-    await field.press("Enter");
+    await field.press("Control+Enter");
     const sources = chat.locator('a[href*="revision="]');
     await expect(sources).toHaveCount(2);
     const href = await sources.first().getAttribute("href");

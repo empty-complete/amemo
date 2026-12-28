@@ -108,7 +108,7 @@ _TEX = tuple((re.compile(pattern), plain) for pattern, plain in (
 
 def _plain(text: str) -> str:
     """Текст без кода, адресов, знаков цитат, годов и номеров мест; простая запись LaTeX — обычными знаками."""
-    text = unicodedata.normalize("NFC", text).translate(_SPACES)
+    text = unicodedata.normalize("NFC", textform.link_words(text)).translate(_SPACES)
     text = _QUOTE_MARK.sub("", _ADDRESS.sub(" ", _CODE.sub(" ", text)))
     for pattern, plain in _TEX:
         text = pattern.sub(plain, text)
@@ -145,7 +145,6 @@ _BLOCK = re.compile(r"```.*?(?:```|\Z)|~~~.*?(?:~~~|\Z)|\$\$.*?\$\$", re.S)
 _HEADING = re.compile(r"#{1,6}\s")
 _APART = re.compile(r"(?:[-*+•—]|\d{1,3}[.)])\s|[>|]")
 _INLINE = re.compile(r"\$[^$\n]+\$|(?:https?://|www\.)\S+")
-_LINKED = re.compile(r"\[\[(?:[^\]\n|]*\|)?([^\]\n]*)\]\]")       # ссылка [[…|слова]] в абзаце — это её слова
 _SENTENCE = re.compile(r"(?<=[0-9A-Za-zА-Яа-яЁё»)]{3})[.!?…]+(?= +[«\"(]?[A-ZА-ЯЁ])")
 _TABLE = re.compile(r"^[ \t]*\|?[ \t]*:?-{3,}:?[ \t]*\|", re.M)
 _RU_MONTHS = "янв|фев|мар|апр|ма[йя]|июн|июл|авг|сен|окт|ноя|дек"
@@ -191,10 +190,16 @@ def paragraphs(text: str) -> list[str]:
 
 def _wall(paragraph: str) -> tuple[int, int, int] | None:
     """(знаков, предложений, величин) абзаца, который пора делить; иначе None."""
-    said = _LINKED.sub(r"\1", paragraph)
+    said = textform.link_words(paragraph)
     length, sentences, values = len(_INLINE.sub("", said)), len(_SENTENCE.findall(said)) + 1, len(measured(said))
     dense = length > DENSE_MAX and max(sentences, values) >= DENSE_COUNT
     return (length, sentences, values) if dense or length > PARAGRAPH_MAX else None
+
+
+def walls(text: str, kept: Collection[str] = ()) -> list[tuple[int, int, int]]:
+    """Абзацы текста, которые пора делить (_wall); kept — абзацы прежнего текста, их не судят."""
+    return [wall for p in paragraphs(unicodedata.normalize("NFC", text))              # как в прежнем теле
+            if p not in kept and (wall := _wall(p))]
 
 
 def _strings(value) -> Iterator[str]:
@@ -257,7 +262,7 @@ def beside(quote: str, payload: dict) -> bool:
     if len(said) < QUOTE_WORDS:
         return False
     script = Counter(map(_script, said)).most_common(1)[0][0]
-    texts = [text for _, text in _slots(payload, "label", "summary_plain", "body", "description")]
+    texts = [textform.link_words(text) for _, text in _slots(payload, "label", "summary_plain", "body", "description")]
     texts += [text for name in ("aliases", "codes") for text in _strings(payload.get(name))]
     texts += _strings(_content(payload))
     words = {stem for text in texts for stem in _stems(text) if _script(stem) == script}
@@ -318,15 +323,13 @@ def judge(payload: dict, *, families: Mapping[str, str | None], fields: Collecti
     kept = {p for _, text in _slots(old, "body", "description") for shown in (text, textform.tidy(text))
             for p in paragraphs(shown)}                # прежний абзац с поправленным оформлением — не новый
     for path, text in _slots(payload, "body"):
-        walls = [wall for p in paragraphs(unicodedata.normalize("NFC", text))     # как в прежнем теле
-                 if p not in kept and (wall := _wall(p))]
-        if walls:
-            length, sentences, values = max(walls)
+        if found := walls(text, kept):
+            length, sentences, values = max(found)
             add("text_wall", "violation", path,
                 f"One paragraph holds {sentences} sentences and {values} values in {length} characters. Give every "
                 "thought its own paragraph: the claim, the reason, what is open; numbers that changed go into a "
                 "table. Do not drop any of them.",
-                length=length, sentences=sentences, values=values, paragraphs=len(walls),
+                length=length, sentences=sentences, values=values, paragraphs=len(found),
                 limit=PARAGRAPH_MAX if length > PARAGRAPH_MAX else DENSE_MAX)
 
     text_now, text_was = _values(payload, "summary_plain", "body"), _values(old, "summary_plain", "body", "description")

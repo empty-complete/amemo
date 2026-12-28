@@ -21,7 +21,10 @@ People have one of three roles:
 
 Catalyst (the keeper chat, its accounts, maintenance passes), dictation, drafts on a device, splits, groups and other
 owner-only features of a personal crystal are **off** on a team server for everyone. Members use Catalyst in their own
-amemo. Each refused route answers `403 off_in_team` with the reason.
+amemo. There he only reads a cloud crystal until the member lets him write in it (Settings → Catalyst → Crystals); then
+he comes to the server as `model:keeper.<member's name>`, with the role of that member and the checks of any model. He
+may revert only his own batches of links. On a server of 0.1.0a19 he makes links and leaves the texts alone. Each
+refused route answers `403 off_in_team` with the reason.
 
 ## Requirements
 
@@ -246,9 +249,11 @@ member's access until the device is revoked (Компьютер участник
 A member's agents use the same token with the header `X-Amemo-Agent: model:<name>` (`/mcp` always runs as a model;
 without the header it is `model:member.<member's name>`, a name no other member's model gets). Their batches record
 both the model and the member, and stay drafts until a person reviews them. The names `model:amemo-…` (the program)
-and `model:member.…` cannot be sent in the header. A reader's token cannot write through HTTP or MCP. Two members
-cannot share an explicit name: it belongs to the first member whose agent used it (for example `model:claude`), and
-another member's agent gets `409 model_taken`.
+and `model:member.…` cannot be sent in the header. A reader's token cannot write through HTTP or MCP. The same program
+works for every member: the server puts the member at the end of its name (`model:claude-code` of `person:anna` is
+`model:claude-code.anna`), and the screens show «Claude Code». amemo 0.1.0a20 sends this name itself, so it works with a
+server of 0.1.0a19 too. A name an agent used before without the member stays that member's. A name that already belongs
+to another member's agent gets `409 model_taken`.
 
 Folders: members move records into existing folders; only an administrator creates, renames or deletes folders,
 including by moving a record into a path that does not exist yet.
@@ -586,7 +591,8 @@ you signed in to the app: no command or MCP tool grants it, because a model with
 can. `amemo project bind` writes the file and records the request; `amemo project trust` only says where to confirm
 (`--open` opens the page); `amemo project untrust` withdraws the trust of the repository's crystal on this device.
 Agents on a member's computer only read a cloud crystal by default; a trusted folder opens its crystal to them for
-writing, unless the member chose another right for that crystal. Catalyst keeps to reading whatever folders are trusted.
+writing, unless the member chose another right for that crystal. Trusted folders open nothing to Catalyst: only the
+member's choice does.
 Trust is kept for the repository root exactly as the agent's hook reported it and for the crystal: a renamed folder,
 another path through a symbolic link, or another crystal in the file asks again (with the service on Windows and the
 agent in WSL, the path is the one the service sees, as listed in the app). Only an agent with its own MCP session gets
@@ -605,9 +611,10 @@ more) into a team crystal: `personal_kind`.
 
 A **deviation** has all three parts and says what it concerns: a `supersedes` link to the record or document it
 departs from ("what it was"), `body` (what did not work and why), `description` (what was decided and done) and
-`about`. It is always reviewed by a person: when a person writes it, or confirms a deviation a model wrote, the record
+`about`. Only a person accepts it: when a person writes it, or confirms a deviation a model wrote, the record
 it departs from becomes `superseded` in the same step, in that person's name; the record stays, with the chain in its
-links. A model's deviation stays in review until then. A document is never superseded; the link stays.
+links. A model's deviation from a record a person wrote or confirmed is a question to a person (`needs_review`);
+a deviation from a record of a program asks nobody and stays a draft. A document is never superseded; the link stays.
 
 ### What is new
 
@@ -615,8 +622,9 @@ Every member has a read mark per crystal; for the team crystal it lives on the s
 device. `amemo news [CRYSTAL] [--topic TOPIC] [--all]`, `GET /api/v1/crystals/{id}/news`, the MCP tool `amemo_news`
 and the plugin command `/amemo:news [topic]` list what other people and their models did after the mark: new
 decisions, deviations and open questions, records superseded by a deviation, divergences waiting for a decision and
-closed questions (`--all` adds notes and every other new record). Your own actions and your models' are never listed.
-The mark of a new member stands at the moment of joining: what was written before is not news. Reading never moves the
+closed questions (`--all` adds notes and every other new record). Your own actions and your models' are never listed,
+nor, in a crystal of your own, records whose author is not known: a program of yours wrote them. The mark of a new
+member stands at the moment of joining: what was written before is not news. Reading never moves the
 mark; only the person does, with `amemo news --read` or `POST /api/v1/crystals/{id}/read` (a model gets 403). In a
 bound repository the agent gets a short summary at the start of a session (at most five lines, once per session); it
 does not move the mark either. `GET /api/v1/crystals` carries the unread count of each crystal; on a member's device
@@ -761,9 +769,11 @@ record sends nothing. The pencil sends the id of the record and nothing of its t
 anyone may edit beside, and «Своя версия» makes an own record of it in one press. When another saves while the
 editor is open, the editor stays: «Запись изменилась: Анна» · «Объединить». A press writes and sends: «Записать»,
 Ctrl+Enter, the pencil once more or Ctrl+E. It joins the two changes by itself, and only a place both changed is shown
-first, to choose; «Отменить» is there for 6 s. Esc, a link or another page send nothing: the typed text stays in this
-browser and on the page of its record, with «Видно только вам» · «Продолжить». So does a text whose window was closed,
-with «Не сохранено» · «Продолжить».
+first, to choose; «Отменить» is there for 8 s. Esc, a link or another page send nothing: the typed text stays in this
+browser and on the page of its record, with «Видно только вам» · «Отправить». So does a text whose window was closed.
+The pencil needs no connection: what was sent without one says «Ждёт связи» and goes by itself once the server is
+there. When access ends, «Взять себе» makes an own record of the text. «Библиотека → Черновики» lists every text that
+waits, and why.
 
 The channel is `GET /api/v1/live` (`text/event-stream`, feature `live` in `GET /api/v1/sync/state`) and
 `POST /api/v1/live`; a client whose stream does not open reads `GET /api/v1/live/editing` every 10 s. It is for
@@ -819,7 +829,9 @@ page they are the two buttons.
 
 A published record takes along the cards of the documents it cites, as copies; the own card stays at home whole. Some
 fields never leave: the abstract, the note, the keywords, the date of access, the cite label, the address and the call
-number («Остаются дома: …», Stay at home, in the window «Что уйдёт»). A document file goes only with its «Отправить»
+number («Остаются дома: …», Stay at home, in the window «Что уйдёт»). One of them written on the server's own page stays
+there when a member edits the card from their own amemo, and goes only when that member takes it out: only its name
+travels. A document file goes only with its «Отправить»
 tick (Send), off by default; pictures of notes go as before. The text of pages and the places of files
 never leave. The sender or an administrator takes a file back with `DELETE /api/v1/sync/objects/{digest}` (others get
 `403 not_yours`; the person's own amemo asks it with `DELETE /api/v1/crystals/{id}/files/{digest}`): the records stay,
@@ -828,7 +840,8 @@ by fields: the summary of the crystal counts «Документы: N измен�
 
 Members need amemo 0.1.0a19 for records with cards; an older member's exchange stops with a sign from the server (the
 first card in the crystal sets it), and their data stays whole. An older server is named in the window as «Обновите
-сервер.» (Update the server), and nothing is sent to it.
+сервер.» (Update the server), and nothing is sent to it. The same words stop an edit of a card on a server that would
+erase such a field (0.1.0a19).
 
 ## Known limits
 

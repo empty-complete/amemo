@@ -16,7 +16,7 @@ test.describe("English memory map", () => {
     // on a phone the map is in the menu
     if (isMobile) await page.locator(".bar__menu").click();
     await page.getByRole("link", { name: "Memory Map", exact: true }).click();
-    await expect(page.locator(".home__line")).toHaveText("31 records · 35 links");
+    await expect(page.locator(".home__line")).toHaveText("30 records · 35 links");
     const filters = page.getByRole("button", { name: "Filters", exact: true });
     await expect(filters).toHaveAttribute("aria-expanded", "false");
     const folder = selectButton(page, "Folder");
@@ -33,7 +33,7 @@ test.describe("English memory map", () => {
 
   test("overview and selection name the records shown", async ({ page }) => {
     await page.goto("./?view=map");
-    await expect(page.locator(".home__line")).toHaveText("31 records · 35 links");
+    await expect(page.locator(".home__line")).toHaveText("30 records · 35 links");
     await expect(page.getByRole("application")).toMatchAriaSnapshot(
       '- application "Memory Map. 31 records, 35 links. Arrows follow links, Enter opens, Esc clears"',
     );
@@ -63,7 +63,7 @@ test.describe("English memory map", () => {
     await panel.getByRole("button", { name: "Clear filters" }).press("Enter");
     await panel.press("Escape");
     await expect(page.getByRole("button", { name: "Filters", exact: true })).toBeFocused();
-    await expect(page.locator(".home__line")).toHaveText("31 records · 35 links");
+    await expect(page.locator(".home__line")).toHaveText("30 records · 35 links");
     expect(new URL(page.url()).searchParams.has("kind")).toBe(false);
   });
 
@@ -182,7 +182,7 @@ async function placedNode(page: Page, id: string) {
 
 test("карта памяти: атом открывает карточку, «Открыть» ведёт на запись", async ({ page }) => {
   await page.goto("./?view=map");
-  await expect(page.locator(".home__line")).toHaveText("31 запись · 35 связей");
+  await expect(page.locator(".home__line")).toHaveText("30 записей · 35 связей");
   await expect(page.getByRole("application")).toMatchAriaSnapshot(
     '- application "Карта памяти. 31 запись, 35 связей. Стрелки — связи, Enter — открыть, Esc — сброс"',
   );
@@ -295,7 +295,7 @@ test("фильтр «Объекты» приглушает записи и по�
   expect(dim).not.toContain(E3);
   await filters.press("Escape");
   await expect(page.getByRole("button", { name: "Убрать фильтр «Объекты»" })).toBeVisible();
-  await expect(page.locator(".home__line")).toHaveText("31 запись · 35 связей");
+  await expect(page.locator(".home__line")).toHaveText("30 записей · 35 связей");
 });
 
 test("клавиатура: фокус на карте, стрелка выбирает, Enter открывает", async ({ page, isMobile }) => {

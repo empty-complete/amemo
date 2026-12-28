@@ -19,7 +19,7 @@ from threading import Event, Lock
 import psycopg
 from psycopg.types.json import Jsonb
 
-from .. import api, duplicates, ids, lang, link_review, private, search, visibility
+from .. import api, duplicates, ids, lang, link_review, private, review, search, visibility
 from ..catalyst import memory_policy, spending
 from ..catalyst import scope as catalyst_scope
 from ..maintenance import access, attest, executors, runner, runs
@@ -757,31 +757,17 @@ def completion(client, model, prompt, env, effort=None, *, cancel=None, timeout=
         return answer.strip()
 
 
-REVIEW_LARGE = 100
-
-
-def _large_queue_offer(conn) -> str:
-    """Что предложить при большой очереди: открыть её, а если проверка записей в обходе включена (maintenance.verify) —
-    ещё и запустить обход: Каталист сверит черновики моделей с источниками и посоветует по остальным."""
-    row = conn.execute("SELECT catalyst_verifies FROM maintenance_state WHERE id = 1").fetchone()
-    if row and row[0]:
-        return ("offer two actions: open the review queue, or start a pass so you check model drafts against their "
-                "sources and advise on the rest; the owner decides every other item. Offer no other action for it.")
-    return ("offer two actions: open the review queue, or turn on your record verification (off now): you would check "
-            "model drafts against their sources; every verdict is shown as yours and the owner can undo it. Offer no "
-            "other action for it.")
-
-
 def _statistics(conn):
-    """Снимок кристалла для ответа о числах: атомы, файлы, связи, открытые проверки (и по причинам, и возраст самой
-    старой), предложения Каталиста, ждущие его проверки. Счётчика сущностей нет: они стали атомами (0029)."""
+    """Снимок кристалла для ответа о числах: атомы, файлы, связи, вопросы человеку (и по причинам, и возраст самого
+    старого), предложения Каталиста, ждущие его проверки. Счётчика сущностей нет: они стали атомами (0029)."""
     base = api.base(conn)
     proposals = conn.execute(f"SELECT (SELECT count(*) FROM link_proposal p WHERE state='pending' AND "
                              f"{link_review.in_use_sql('p')} AND {visibility.edge_sql('p.src_atom', 'p.dst_atom')}) "
                              "+ (SELECT count(*) FROM "
                              f"enrich_proposal p WHERE state='pending' AND {visibility.all_sql('p.atoms')})").fetchone()[0]
-    rows = conn.execute("SELECT reason, count(*), min(created_at) FROM review_item WHERE state = ANY(%s) "
-                        f"AND {visibility.record_sql('review_item.record_id')} GROUP BY reason ORDER BY count(*) DESC, reason", (list(api.REVIEW_OPEN),)).fetchall()
+    rows = conn.execute("SELECT ri.reason, count(*), min(ri.created_at) FROM review_item ri WHERE ri.state = ANY(%s) "
+                        f"AND {visibility.record_sql('ri.record_id')} AND {review.lane_sql()} = 'person' "
+                        "GROUP BY ri.reason ORDER BY count(*) DESC, ri.reason", (list(api.REVIEW_OPEN),)).fetchall()
     oldest = min((r[2] for r in rows), default=None)
     counts = {k: v for k, v in base["counts"].items() if k != "entities"}
     return {**counts, "review_open": base["review_open"], "pending_proposals": proposals,
@@ -914,6 +900,22 @@ NEWS_PLACE = re.compile(r"(?:(?:моём|моем|моих|моей|этом|в�
                         r"записях|заметках|notes|records|base)", re.IGNORECASE)
 NEWS_SHOWN = 12
 NEWS_NONE = {"ru": "Нового нет.", "en": "Nothing new."}
+# what waits for the person (needs.CASES) and what he did himself (done.GROUPS), as the model is told of it. The three
+# questions about the key file of the Pass Card are not here: they are no matter of a talk
+NEWS_WAITING = {
+    "signin": "programs that ask to be let in", "login": "your own program needs a sign-in",
+    "paid": "work of yours that can go on only with a paid key", "ask": "people who ask for access",
+    "accepted": "cloud crystals the owner was let into", "new_id": "members with a new id",
+    "folder": "project folders that ask for a crystal", "file": "programs that ask for a file",
+    "refuted": "records whose document says something else", "two_values": "records that contradict each other",
+    "edit": "edits of records the owner has checked", "deviation": "records that depart from one of the owner's",
+    "versions": "other versions of a record", "import": "imported versions of a record",
+    "rule": "records the owner wants to look at themself",
+    "refused": "edits a cloud crystal did not take", "answered": "answers to questions of the owner",
+    "declined": "edits of the owner that were declined"}
+NEWS_DONE = {"compared": "records you compared with their documents: they say the same",
+             "no_proof": "records you compared and found no proof for in their documents",
+             "linked": "links you made", "merged": "clear repeats you merged", "typos": "misprints you corrected"}
 NEWS_OFFLINE = {"ru": "Нет связи с облачным кристаллом.", "en": "No link to the cloud crystal."}
 NEWS_WORDS = {"ru": {"decision": "Решение", "deviation": "Отклонение", "question": "Вопрос", "note": "Заметка",
                      "question_closed": "Вопрос закрыт", "divergence": "Расхождение", "superseded": "Заменена"},
@@ -976,6 +978,23 @@ def _news(conn, owner, topic, language):
     return sources, offline
 
 
+def _own_news(conn, owner) -> dict:
+    """What the page «Новое» holds for the owner and what Catalyst did by himself since they last looked, in numbers:
+    {"waiting": […], "done": […]}, {} — neither."""
+    from .. import identity, needs
+    from ..catalyst import done, resources
+
+    person = api._reader(conn, owner) or identity.ensure(conn, owner)
+    call = needs.Call(conn, person, owner, owner=resources.owner_of(conn, owner))
+    out = {}
+    for name, words, found in (("waiting", NEWS_WAITING, needs.waiting(call)),
+                               ("done", NEWS_DONE, done.counts(conn, person))):
+        told = [{"what": words[code], "count": n} for code, n in found.items() if code in words]
+        if told:
+            out[name] = told
+    return out
+
+
 def _unlinked(conn):
     return conn.execute("SELECT count(*) FROM atom a WHERE a.status IN ('draft','needs_review','auto_verified',"
                         f"'verified') AND {visibility.sql('a')} AND NOT EXISTS (SELECT 1 FROM link l WHERE l.retired_at IS NULL "
@@ -983,14 +1002,15 @@ def _unlinked(conn):
                         "AND (l.src_atom = a.id OR l.dst_atom = a.id))").fetchone()[0]
 
 
-def pick_starters(totals, unlinked):
+def pick_starters(totals, unlinked, news):
     """Первые вопросы пустого чата по состоянию кристалла, без модели: id из glossary.json (starters), 4–6 штук.
-    Пустой кристалл — как начать; иначе сначала то, что ждёт человека (проверка, записи без связей)."""
+    Пустой кристалл — как начать; иначе сначала то, что ждёт человека или сделано без него (news), затем записи без
+    связей."""
     if not totals["atoms"]:
         return ["start", "kinds", "import", "can"]
     first = []
-    if totals["review_open"] or totals["pending_proposals"]:
-        first.append("review")
+    if news:
+        first.append("news")
     if unlinked >= 5 and unlinked * 10 >= totals["atoms"] * 3:
         first.append("unlinked")
     if totals["atoms"] >= 3:
@@ -999,8 +1019,8 @@ def pick_starters(totals, unlinked):
     return (first + [k for k in rest if k not in first])[:5]
 
 
-def starters(conn):
-    return {"starters": pick_starters(_statistics(conn), _unlinked(conn))}
+def starters(conn, owner):
+    return {"starters": pick_starters(_statistics(conn), _unlinked(conn), bool(_own_news(conn, owner)))}
 
 
 def _recent_sources(conn):
@@ -1097,7 +1117,8 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
         reply = ask('For a note lookup return only {"search":"short keywords in the notes’ language"}. '
                     'For counts or crystal health return {"action":"statistics"}. For organizing recent notes return '
                     '{"action":"organize"}. For finding duplicate records return {"action":"duplicates"}. '
-                    'For what is new since the owner last read the news, optionally on a topic, return '
+                    'For what is new since the owner last read the news, optionally on a topic, for what waits for '
+                    'the owner and for what you did by yourself return '
                     '{"action":"news","topic":"short keywords or empty"}. ' + remember +
                     'Otherwise respond directly without inventing evidence.')
         choice = _reply_object(reply)
@@ -1121,17 +1142,28 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
         if news is None:
             news = _news(conn, owner, topic, language)
         sources, offline = news
+        own = {} if topic else _own_news(conn, owner)
         said = "ru" if language == "ru" else "en"
-        if not sources:
+        if not sources and not own:
             tail.theme = tail.followups = None         # the application answers itself: the tail was the choice's
             return (NEWS_OFFLINE if offline else NEWS_NONE)[said], [], None, None
-        payload["news_events"] = sources
+        payload.update(own)
+        told = ""
+        if "waiting" in own:
+            told += ("waiting counts the questions that stand on the page New (in Russian «Новое») and that only the "
+                     "owner can answer: begin with them, name the page and do not answer for the owner. ")
+        if "done" in own:
+            told += ("done counts what you did by yourself since the owner last looked: tell it in the first person. "
+                     "Links, merges and corrections can be taken back on the page New. ")
+        if sources:
+            payload["news_events"] = sources
+            told += ("The application shows news_events next to your answer as cards: records that other people and "
+                     "their models changed in the owner's crystals since the owner last marked the news as read, "
+                     "newest first; each snippet says what happened, who did it and when. Say what most of it is "
+                     "about. Do not cite or list them: every one of them is shown as a card. "
+                     "Reading the news does not mark it as read. ")
         stage("answering")
-        reply = ask("The application shows news_events next to your answer as cards: records that other people and "
-                    "their models changed in the owner's crystals since the owner last marked the news as read, "
-                    f"newest first; each snippet says what happened, who did it and when. Say in {SUMMARY[detail]} "
-                    "what most of it is about. Do not cite or list them: every one of them is shown as a card. "
-                    "Reading the news does not mark it as read.")
+        reply = ask(f"{told}Say it all in {SUMMARY[detail]} and use only these figures.")
         if offline:
             reply = reply.rstrip() + "\n\n" + NEWS_OFFLINE[said]
         return reply, sources, None, None
@@ -1142,12 +1174,10 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
         stage("answering")
         reply = ask(f"The application displays this exact snapshot next to your answer as links. {FIGURES[detail]}. "
                     "atoms counts all records, links counts active links, objects counts stored files, "
-                    "review_open counts open review items that wait for a person (review_reasons splits them by "
+                    "review_open counts the open questions that wait for the owner (review_reasons splits them by "
                     "reason, review_oldest_days is the age of the oldest), pending_proposals counts linking and "
                     "enrichment proposals that wait for Catalyst's own separate check. Use only these figures. You "
-                    "have no evidence of trends over time. "
-                    f"When review_open is over {REVIEW_LARGE}, say in one sentence that the queue is large and what "
-                    "most of it is, and " + _large_queue_offer(conn))
+                    "have no evidence of trends over time.")
         return reply, [], totals, None
     if task == "duplicates":
         stage("searching")

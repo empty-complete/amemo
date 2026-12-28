@@ -356,6 +356,55 @@ def test_old_price_table_is_a_warning_not_a_refusal(dialogue_run, monkeypatch):
 
 
 
+@pytest.mark.parametrize("mode", ["create", "edit"])
+def test_confirmed_catalyst_claim_keeps_only_links_to_readable_records(dialogue_run, pg, mode):
+    client, state, body, _, hidden = dialogue_run
+    complete = state.catalyst_registry.complete
+    other = body["context"]["sources"][1]["atom"]
+    visible = f"[[atm:{other}|source]]"
+    claim = f"See [[atm:{hidden.record_id}|the gate]], [[@absent|the lock]] and {visible}."
+
+    def answer(*args, **kwargs):
+        raw, credit, cost = complete(*args, **kwargs)
+        return raw.replace("Original analysis", claim), credit, cost
+
+    state.catalyst_registry.complete = answer
+    job = URL + "/" + client.post(URL, json=body).json()["id"]
+    for _ in range(2):
+        assert recovery.tick(state.pool.connection, state.catalyst_registry, state.catalyst_owner, lambda: True)
+    offer = client.post(job + "/proposal", json={"mode": mode, "finding": 0}).json()
+    decision = {"confirm": True, "id": offer["id"], "fingerprint": offer["fingerprint"]}
+    result = client.post(job + "/confirm", json=decision)
+    assert result.status_code == 200, result.text
+    row = pg.execute("SELECT payload FROM atom_revision WHERE id=%s", (result.json()["revision"],)).fetchone()
+    expected = ("😀 same " if mode == "edit" else "") + f"See the gate, the lock and {visible}."
+    assert row[0]["body"]["en"] == expected
+
+
+def test_confirming_a_new_caption_keeps_the_link_outside_the_selected_records(dialogue_run, pg):
+    client, state, body, _, other = dialogue_run
+    text = f"See [[atm:{other.record_id}|old words]]."
+    ids = body["context"]["scope"]["atoms"]
+    ids[0] = str(atom(pg, "Inspection", text).record_id)
+    assert str(other.record_id) not in ids
+    # The person can open the target. Only the caption goes into the job.
+    preview = client.post(URL + "/context", json={"atoms": [*ids, str(other.record_id)], "language": "en"}).json()
+    source = body["context"]["sources"][0]
+    source.update(preview["sources"][0])
+    start = text.index("old words")
+    source.update(start=start, end=start + len("old words"), quote="old words")
+    job = URL + "/" + client.post(URL, json=body).json()["id"]
+    for _ in range(2):
+        assert recovery.tick(state.pool.connection, state.catalyst_registry, state.catalyst_owner, lambda: True)
+    offer = client.post(job + "/proposal", json={"mode": "edit", "finding": 0}).json()
+    assert (offer["before"], offer["after"]) == ("old words", "Original analysis")
+    decision = {"confirm": True, "id": offer["id"], "fingerprint": offer["fingerprint"]}
+    result = client.post(job + "/confirm", json=decision)
+    assert result.status_code == 200, result.text
+    row = pg.execute("SELECT payload FROM atom_revision WHERE id=%s", (result.json()["revision"],)).fetchone()
+    assert row[0]["body"]["en"] == text.replace("old words", "Original analysis")
+
+
 def test_confirmed_edit_updates_only_the_selected_range_once(dialogue_run, pg):
     client, state, body, _, _ = dialogue_run
     job = client.post(URL, json=body).json()["id"]
@@ -376,25 +425,37 @@ def test_confirmed_edit_updates_only_the_selected_range_once(dialogue_run, pg):
     assert credits.revisions(pg,[result["revision"]])[result["revision"]]["writer"] == "person:ann"
 
 
-def test_an_edit_of_a_cloud_record_is_refused_as_only_read_and_a_new_record_has_its_own_crystal(dialogue_run, pg):
-    """He reads a cloud crystal by the rule: nothing is closed, and the refusal must not send the person to open it."""
+@pytest.mark.parametrize("role", ["member", "reader"])
+def test_an_offer_for_a_cloud_record_asks_what_the_person_may_there(dialogue_run, pg, role):
+    """The person saves it as theirs: that Catalyst only reads this crystal stands in nobody's way, a role of a reader
+    does."""
     client, state, body, _, _ = dialogue_run
     recording(state)
     ids = body["context"]["scope"]["atoms"]
     lab = cloud(pg, *(f"atm:{atom_id}" for atom_id in ids))
+    pg.execute("UPDATE remote SET role = %s", (role,))
     sources = client.post(URL + "/context", json={"atoms": ids, "language": "en"}).json()["sources"]
     context = {**body["context"], "scope": {"atoms": ids, "crystals": [lab]}, "sources": sources}
     job = URL + "/" + client.post(URL, json={**body, "context": context}).json()["id"]
     while tick(state):
         pass
-    refused = client.post(job + "/proposal", json={"mode": "edit", "finding": 0, "text": "replacement"})
-    assert (refused.status_code, refused.json()["code"]) == (403, "catalyst_reads_cloud"), refused.text
     # the crystal for new records is made when it is missing, as for every other writer: nothing is closed there either
     pg.execute("DELETE FROM catalyst_destination WHERE purpose='agent_inbox'")
     offer = client.post(job + "/proposal", json={"mode": "create", "finding": 0})
     assert offer.status_code == 200, offer.text
     inbox, = pg.execute("SELECT crystal FROM catalyst_destination WHERE purpose='agent_inbox'").fetchone()
     assert offer.json()["destination"] == str(inbox) != lab
+    edit = client.post(job + "/proposal", json={"mode": "edit", "finding": 0, "text": "replacement"})
+    if role == "reader":
+        assert (edit.status_code, edit.json()["reason"]) == (403, "role"), edit.text
+        return
+    assert edit.status_code == 200 and edit.json()["destination"] == lab, edit.text
+    chosen = {key: edit.json()[key] for key in ("id", "fingerprint")}
+    saved = client.post(job + "/confirm", json={**chosen, "confirm": True})
+    assert saved.status_code == 200, saved.text
+    text, agent = pg.execute("SELECT r.payload->'body'->>'en', c.agent FROM atom_revision r JOIN changeset c "
+                             "ON c.id=r.changeset_id WHERE r.id=%s", (saved.json()["revision"],)).fetchone()
+    assert "replacement" in text and agent == "person:ann"
 
 
 def test_preview_is_explicit_and_never_activates_a_schema(dialogue_run):

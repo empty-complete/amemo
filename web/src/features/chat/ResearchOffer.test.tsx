@@ -116,7 +116,7 @@ test("стрелка поля делает то же, что «Найти», а 
   // one question in two places: the card writes it back into the field
   expect(draft(key).text).toBe("/research Свойства меди зимой");
   expect(screen.queryByText("Материалы")).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Отправить сообщение" }));
+  await user.click(screen.getByRole("button", { name: "Отправить" }));
   await waitFor(() => expect(started).toHaveBeenCalledWith(THREAD));
   expect(asked[0]?.body).toMatchObject({
     topic: "Свойства меди зимой",

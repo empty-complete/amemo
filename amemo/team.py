@@ -1272,6 +1272,12 @@ def claim_model(conn: psycopg.Connection, person: uuid.UUID, agent: str) -> uuid
         return conn.execute("SELECT person FROM member_model WHERE agent = %s", (agent,)).fetchone()[0]
 
 
+def owns_model(conn: psycopg.Connection, person: uuid.UUID, agent: str) -> bool:
+    """Пользовался ли участник именем модели agent (member_model)."""
+    return conn.execute("SELECT 1 FROM member_model WHERE agent = %s AND person = %s", (agent, person)
+                        ).fetchone() is not None
+
+
 REFUSALS = ("sign_in_refused", "join_refused")
 REFUSAL_DAYS = 30             # строки отказов старше — удаляются
 REFUSAL_KEEP = 20_000         # и не больше стольких последних строк отказов

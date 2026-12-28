@@ -1,6 +1,5 @@
 """Use the same persisted grant as the runner when testing a store with explicit model evidence."""
 import contextlib
-import uuid
 
 import pytest
 from psycopg.types.json import Jsonb
@@ -29,10 +28,11 @@ def cloud(conn, *refs) -> str:
 
 @contextlib.contextmanager
 def before_the_rule():
-    """The proposals and queues of 0.1.0a19, which did not ask whose record it is (access.writable_sql)."""
+    """The proposals and queues of 0.1.0a19, which did not ask whose record it is (amemo/maintenance/access.py)."""
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(access, "writable", lambda _conn, atoms: frozenset(uuid.UUID(str(a)) for a in atoms))
-        patch.setattr(access, "writable_record_sql", lambda _record: "true")
+        patch.setattr(access, "start_sql", lambda _src, _dst: "true")
+        for name in ("writable_record_sql", "work_record_sql", "text_record_sql"):
+            patch.setattr(access, name, lambda _record: "true")
         yield
 
 

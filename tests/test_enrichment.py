@@ -373,6 +373,15 @@ def test_verified_split_publishes_whole_group_as_ai_children(kb):
         assert head(kb, child["ref"])[1]["qualifiers"] == [{"label": {"ru": "только для фасада"}}]
 
 
+def test_split_keeps_plain_words_for_an_unresolved_link(kb):
+    parent = note(kb, "parent", TEXT)
+    pieces = parts(kb, parent)
+    pieces[1]["text"] = "После испытания [[@mount|крепления]] сравнить два покрытия."
+    p = enrichment.propose(kb, principal=linker(kb), op="split", body={
+        "parent": parent, "revision": 1, "parts": pieces, "reason": "two independent tasks"})
+    assert p["body"]["parts"][1]["text"] == "После испытания крепления сравнить два покрытия."
+
+
 def test_owner_undo_of_a_machine_split_blocks_its_return(kb):
     parent = note(kb, "parent", TEXT)
     lnk, rev = linker(kb), reviewer(kb)
@@ -636,6 +645,18 @@ def test_clarify_requires_consent_at_proposal_and_publication(kb):
     seal(kb, lnk, rev)
     assert head(kb, ref)[0] == 1
     assert enrichment.proposal(kb, p["id"])["pending_reason"] == "clarity_disabled"
+
+
+def test_clarify_drops_only_the_link_added_by_catalyst(kb):
+    ref = note(kb, "exact", "[[@old|Старое]] крепление нужно проверить.")
+    kb.execute("UPDATE maintenance_state SET allow_clarity = true")
+    lnk, rev = linker(kb), reviewer(kb)
+    body = {"atom": ref, "revision": 1, "lang": "ru", "before": "нужно проверить",
+            "after": "следует [[@check|осмотреть]]", "reason": "Use a more precise verb."}
+    p = enrichment.propose(kb, principal=lnk, op="clarify", body=body)
+    accept(kb, p, rev)
+    seal(kb, lnk, rev)
+    assert head(kb, ref)[1]["body"]["ru"] == "[[@old|Старое]] крепление следует осмотреть."
 
 
 def test_clarify_publishes_one_attributed_revision_with_original_in_history(kb):

@@ -182,8 +182,8 @@ const place = (over: Pick<Place, "id" | "kind" | "name"> & Partial<Place>): Plac
   ...over,
 });
 
-type InMenu = "check" | "disconnect";
-const inMenu = (a: Row["actions"][number]): a is InMenu => a === "check" || a === "disconnect";
+const inMenu = (r: Row): Place["menu"] =>
+  (["check", "crystals", "disconnect"] as const).filter((x) => x === "crystals" || r.actions.includes(x));
 
 /** A place of this computer from its row, as families._local of the service. */
 function local(r: Row, windows: boolean): Place {
@@ -212,7 +212,7 @@ function local(r: Row, windows: boolean): Place {
     ...own,
     state: last_seen ? "connected" : "waiting",
     action: reason && "repair",
-    menu: r.actions.filter(inMenu),
+    menu: inMenu(r),
     reason,
     detail: reason && r.detail,
     last_seen,
@@ -233,8 +233,8 @@ function inside(program: string): Place[] {
     if (!last_seen && !(d.looked && d.inside.includes(program))) return [];
     const name = NAMES[program] ?? program;
     const own = { id: `${program}@wsl:${d.name}`, program, kind: "wsl", name, where: d.name } as const;
-    if (last_seen)
-      return place({ ...own, does: "command", state: "connected", menu: ["look", "disconnect"], last_seen });
+    const menu: Place["menu"] = ["look", "crystals", "disconnect"];
+    if (last_seen) return place({ ...own, does: "command", state: "connected", menu, last_seen });
     const step = { kind: "command", text: inWsl(program, d), file: null } as const;
     return place({ ...own, does: "command", state: "step", action: "show", menu: ["look"], step });
   });

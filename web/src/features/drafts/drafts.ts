@@ -1,7 +1,7 @@
 // Drafts in one place (the library's «Черновики»): the browser's quick-capture drafts of this vault and login, the
-// half-typed texts only the device still has, and the thoughts the service kept there (held/) after a delivery it
-// could not finish. The draft being typed in a capture field stays out: it is kept automatically and shown only where
-// it is typed.
+// half-typed texts only the device still has, the thoughts the service kept there (held/) after a delivery it could
+// not finish, and the texts of records that wait (waiting.ts). The draft being typed in a capture field stays out: it
+// is kept automatically and shown only where it is typed.
 import { type QueryClient, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { auth } from "../../api/auth";
@@ -12,7 +12,9 @@ import { newNoteFolder } from "../../app/shell/folderTree";
 import { langOf, pickText, textLang } from "../../ui/lang";
 import { clearCaptureFiles } from "../write/captureFileStore";
 import { submitCapture } from "../write/captureSubmission";
+import { authorOf, dropDraft } from "../write/drafts";
 import {
+  captureScope,
   continueInHome,
   type DeviceDraft,
   dropHeld,
@@ -36,10 +38,9 @@ import {
 import { resolveDraft } from "../write/resolve";
 import { notFiled } from "../write/submitQueue";
 import { titleOf } from "../write/title";
+import { useWaitingTexts, type WaitingText } from "./waiting";
 
-/** The vault and login a browser draft belongs to (the home capture's scope). */
-export const captureScope = (session: { base: unknown; agent: unknown }) =>
-  JSON.stringify([session.base, session.agent]);
+export { captureScope };
 
 /** Why a draft is still a draft, when there is a reason: an i18n key under drafts.reason. */
 export type Reason =
@@ -68,9 +69,10 @@ export type DraftRow = {
   /** The generation of the browser draft's copy on the device, as the list read it. */
   copy?: string | null;
 } & (
-  | { local: QuickDraft; held?: never; shared?: never }
-  | { held: HeldDraft; local?: never; shared?: never }
-  | { shared: SharedDraftRow; local?: never; held?: never }
+  | { local: QuickDraft; held?: never; shared?: never; typed?: never }
+  | { held: HeldDraft; local?: never; shared?: never; typed?: never }
+  | { shared: SharedDraftRow; local?: never; held?: never; typed?: never }
+  | { typed: WaitingText; local?: never; held?: never; shared?: never }
 );
 
 const HELD: Reason[] = ["conflict", "rejected", "changed"];
@@ -81,7 +83,8 @@ function localRow(d: QuickDraft, copy?: string | null): DraftRow {
   const title =
     publicDraftText(d).trim().split("\n")[0]?.slice(0, 120) || (!hidden && d.files?.[0]?.name) || null;
   return {
-    key: `local:${d.id}`,
+    // A held thought keeps its tick if a lost reply leaves a local copy for retry.
+    key: d.recover ? `held:${d.recover}` : `local:${d.id}`,
     local: d,
     title,
     updated: d.updated ?? null,
@@ -91,7 +94,9 @@ function localRow(d: QuickDraft, copy?: string | null): DraftRow {
         ? "private"
         : d.delivery === "unconfirmed"
           ? "unconfirmed"
-          : null,
+          : d.refused
+            ? "rejected"
+            : null,
     canContinue: true,
     canRemember: !published && !hidden && !d.files?.length && !!d.text.trim(),
     copy,
@@ -122,6 +127,16 @@ function sharedRow(d: SharedDraftRow, lang: string): DraftRow {
   };
 }
 
+const typedRow = (d: WaitingText): DraftRow => ({
+  key: `typed:${d.key}`,
+  typed: d,
+  title: d.title.slice(0, 120) || null,
+  updated: d.at ? new Date(d.at).toISOString() : null,
+  reason: null, // its own sentence (WaitingText.says)
+  canContinue: true,
+  canRemember: false,
+});
+
 const byUpdated = (a: DraftRow, b: DraftRow) => (b.updated ?? "").localeCompare(a.updated ?? "");
 
 /** This vault's browser drafts not open in a capture field. */
@@ -130,9 +145,10 @@ function readLocal(scope: string): QuickDraft[] {
   try {
     return readQuickDrafts().filter(
       (d) =>
+        d.delivery !== "queued" &&
         inCaptureScope(d, scope, true) &&
         !isOpen(d.id) &&
-        !(d.id === current && d.delivery !== "published") &&
+        !(d.id === current && d.delivery !== "published" && !d.refused) &&
         (d.text.length > 0 || !!d.files?.length),
     );
   } catch {
@@ -180,6 +196,9 @@ export function useDrafts(lang = "ru") {
     enabled: !!session.data?.agent.startsWith("person:") && !session.data?.role,
     retry: false,
   });
+  const who = session.data;
+  const writes = !!who?.can_write && who.agent.startsWith("person:");
+  const waiting = useWaitingTexts(who ? authorOf(who) : null, writes);
   const [tick, setTick] = useState(0);
   useEffect(() => onDraftsChange(() => setTick((n) => n + 1)), []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: tick — the browser drafts changed
@@ -192,8 +211,8 @@ export function useDrafts(lang = "ru") {
     for (const d of device.data ?? []) if (d.file === `${d.id}.json`) copies.set(d.id, d.updated);
     const own = scope ? withDevice(local, device.data ?? [], scope) : [];
     const mine = own.map((d) => localRow(d, copies.get(d.id)));
-    return [...mine, ...held.map(heldRow), ...together].sort(byUpdated);
-  }, [local, device.data, shared.data, lang, scope]);
+    return [...mine, ...held.map(heldRow), ...together, ...waiting.map(typedRow)].sort(byUpdated);
+  }, [local, device.data, shared.data, lang, scope, waiting]);
   return { rows, scope, ready: !!session.data && !device.isPending };
 }
 
@@ -228,6 +247,7 @@ async function forgetDeviceCopy(id: string) {
 
 /** Delete for good: the browser copy, its files, its device copy and the held thought it recovers. */
 export async function deleteDraft(row: DraftRow, qc: QueryClient) {
+  if (row.typed) return dropDraft(row.typed.key);
   if (row.shared) {
     await api.DELETE("/live/drafts/{ref}", { params: { path: { ref: row.shared.ref } } });
   } else if (row.held) {
@@ -249,16 +269,17 @@ export async function rememberDraft(
     scope: string;
     lang: string;
     markKind: string;
+    epoch: number;
     crystal: string | null;
     qc: QueryClient;
   },
 ) {
   const { qc } = ctx;
   const before = asLocal(row, ctx.scope, ctx.lang);
-  const epoch = auth.generation();
   const checkSession = () => {
-    if (epoch !== auth.generation()) throw new ApiError(403, "session changed");
+    if (ctx.epoch !== auth.generation()) throw new ApiError(403, "session changed");
   };
+  checkSession();
   const body = before.text;
   const slot = textLang(body, before.lang ?? ctx.lang);
   const label = { [slot]: titleOf(body.trim()) };

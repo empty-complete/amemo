@@ -13,6 +13,7 @@ import yaml
 from amemo import db, packs, records
 from amemo.ids import uuid7
 from amemo.records import Item
+from v1_support import json_errors
 
 AGENT = "model:claude"
 EXAMPLE = Path(__file__).with_name("packs") / "example"
@@ -86,6 +87,21 @@ def test_bad_vocabulary_file_names_the_file(tmp_path):
         packs.load_pack(tmp_path)
 
 
+@pytest.mark.parametrize("key, value", [
+    ("font", "url(https://example.org/font)"), ("size", "14px"), ("width", "full"), ("color", "red"),
+])
+def test_unknown_text_style_names_the_template_and_key(tmp_path, key, value):
+    root = shutil.copytree(EXAMPLE, tmp_path / "example")
+    file = root / "templates" / "idea.yaml"
+    template = yaml.safe_load(file.read_text(encoding="utf-8"))
+    template["ui"] = {"style": {key: value}}
+    file.write_text(yaml.safe_dump(template, allow_unicode=True), encoding="utf-8")
+    with pytest.raises(packs.PackError) as error:
+        packs.load_packs([packs.CORE_PACK, root])
+    assert "idea.yaml" in str(error.value) and f"ui.style.{key}" in str(error.value)
+    assert json_errors("Template", template)
+
+
 # --- согласованность пакетов ---
 
 def test_core_override_is_rejected(tmp_path):
@@ -148,7 +164,7 @@ def test_same_version_other_content_is_rejected(pg, monkeypatch, tmp_path):
 def test_pack_table_stores_version_and_digest(pg):
     db.prepare(pg)
     rows = pg.execute("SELECT name, version, digest FROM pack").fetchall()
-    assert [(r[0], r[1]) for r in rows] == [("core", "2.2.1"), ("team", "1.0.0")]
+    assert [(r[0], r[1]) for r in rows] == [("core", "2.2.2"), ("team", "1.0.0")]
     assert all(len(r[2]) == 64 for r in rows)
     db.prepare(pg)                                             # повторно — без ошибок и дублей
     assert pg.execute("SELECT count(*) FROM pack").fetchone()[0] == 2

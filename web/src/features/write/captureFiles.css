@@ -1,24 +1,23 @@
-.capture-tools,
 .capture-file-row,
 .capture-source-fields {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.capture-add,
-.capture-file-row button {
+/* the × of the file; the select beside it keeps its own look */
+.capture-file-row > button {
   display: inline-grid;
+  flex: none;
   place-items: center;
   color: inherit;
   background: transparent;
   border: 0;
   border-radius: 6px;
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
   cursor: pointer;
 }
-.capture-add:hover,
-.capture-file-row button:hover {
+.capture-file-row > button:hover {
   background: var(--press);
   color: var(--press-ink);
 }
@@ -50,7 +49,6 @@
   text-overflow: ellipsis;
   font-size: var(--t-label);
 }
-.capture-file-row select,
 .capture-source-fields input {
   font: inherit;
   background: var(--surface);
@@ -59,16 +57,29 @@
   border-radius: 5px;
   padding: 3px 6px;
 }
-.capture-file-row select {
+/* what the file is for: words with «⌄» in the line of the file, not a field in a frame */
+.capture-file-row > .uisel {
+  flex: none;
   max-width: 45%;
-  font-size: var(--t-label);
 }
-.capture-file-row button {
-  width: 28px;
+.capture-file-row .uisel__field {
   height: 28px;
+  padding: 0 6px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
 }
-.capture-file-row button svg {
+.capture-file-row > button svg {
   width: 14px;
+}
+@media (pointer: coarse) {
+  .capture-file-row > button,
+  .capture-file-row .uisel__field {
+    height: 36px;
+  }
+  .capture-file-row > button {
+    width: 36px;
+  }
 }
 .capture-source-fields {
   margin: 3px 0;
