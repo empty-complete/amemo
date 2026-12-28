@@ -321,7 +321,7 @@ def test_twenty_thousand_records_answer_within_a_second(scale_kb, monkeypatch):
 
 
 FIRST_READ = 2_000
-PER_RECORD = 0.030                            # s; main 4b915f6d reads 20 000 records at 6.8 ms each on a runner
+PER_RECORD = 0.030                            # seconds per record on a runner
 
 
 @pytest.mark.scale(reason="a bound on time or size: by hand before a tag")

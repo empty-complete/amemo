@@ -4,7 +4,7 @@ name: cloud
 # check it through SSL_CERT_FILE), and members as separate installations of the built wheel, driven through the
 # routes of the app (tests/cloud). cloud — the scenarios s*.py on the sources of this checkout (target web);
 # cloud-release — the release target the operator builds (amemo[web] from PyPI) up to a healthy service;
-# cloud-upgrade — a server and members made by a18 or a19 updated to this build (u*.py); cloud-walk — the random walk
+# cloud-upgrade updates a18 and a19 teams to this build (u*.py). cloud-walk runs the random walk
 # of three computers, one seed per job (w*.py); cloud-versions — the versions of one record beyond the twelve
 # scenarios of job cloud (p*, m*, r*, o*); cloud-wheels — the wheels amemo, amemo-web and amemo-gate of this
 # branch, one artifact; cloud-small — the release target an operator builds, from those wheels (AMEMO_WHEELS=1) at
