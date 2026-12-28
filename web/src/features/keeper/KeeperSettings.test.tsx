@@ -263,7 +263,7 @@ test("«Каталист объединяет явные дубликаты» в
   await waitFor(() => expect(calls).toContainEqual({ path: "/maintenance", body: { auto_merge: true } }));
 });
 
-test("«Прибирать записи» выключено по умолчанию и включается переключателем; без модели его нет", async () => {
+test("«Прибирать записи» выключено, включается переключателем; без модели его нет", async () => {
   const user = userEvent.setup();
   const { calls, status } = serve();
   const { unmount } = await renderWithApp(<KeeperSettings />);

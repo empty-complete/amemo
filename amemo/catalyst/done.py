@@ -1,8 +1,8 @@
 """What Catalyst did by himself: the closed line «Каталист разобрал» of the page «Новое» (design of 27 December, 2.6).
 
 A view of the last 30 days over the tables his work already leaves: verdicts, links, merges, corrected words and texts
-laid out in parts. Six kinds, each thing with why it was done and with a way back. Rows are data, the words are in the web. Only what he did
-in the own crystals: a record of a cloud crystal is decided about on its server.
+laid out in parts. Six kinds, each thing with why it was done and with a way back. Rows are data, the words are in the
+web. Only what he did in the own crystals: a record of a cloud crystal is decided about on its server.
 
 A thing that is taken back leaves the list by itself: its question is asked again (undo_of), its link is retired, its
 merge is undone, the words stand as they stood before."""

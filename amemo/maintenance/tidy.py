@@ -331,7 +331,7 @@ def settle(conn: psycopg.Connection, wall: Wall, answers: Sequence[str | None]) 
 
 
 def unanswered(conn: psycopg.Connection, walls: Sequence[Wall]) -> None:
-    """The question about these records failed, and not because the client is down: the next pass goes on with others."""
+    """The question about these records failed, and not because the client is down: the next pass takes others."""
     for wall in walls:
         _tried(conn, wall, failed=True)
 
