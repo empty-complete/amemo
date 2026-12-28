@@ -7,7 +7,7 @@ import uuid
 import pytest
 
 from amemo import api, cloud_scope, db, folders, lookup, merges, recipes, review, visibility
-from amemo.versions import actions, store, view
+from amemo.versions import actions, family, store, view
 from amemo.ids import uuid7
 from check_support import CHECK_PACK
 from merge_support import link
@@ -214,6 +214,32 @@ def test_published_subjects_and_projects_have_one_menu_entry_even_in_one_crystal
         counts = api.record_counts(kb, by="subject,project", crystal=crystal)
         assert counts["project"]["items"] == [{"id": ref(project), "name": "Цех", "n": 2}]
         assert {r["id"]: r["n"] for r in counts["subject"]["items"]} == {ref(thing): 1, ref(project): 1}
+
+
+def test_a_family_head_with_an_own_copy_counts_once_and_keeps_mentions_of_the_tail(kb):
+    a, b = cloud_crystal(kb, "a"), cloud_crystal(kb, "b")
+    body = {"kind": "project", "label": {"ru": "Цех"}, "tags": ["общий"]}
+    mine = write(kb, body, status="verified")
+    head = twin(kb, mine, a, agent=PERSON)
+    tail = write(kb, body, crystal=b, status="verified")
+    family.one(kb, head, tail)
+    home = main_crystal(kb, mine)
+    for places, shown in [(None, mine), ([a, b], head), ([home, a, b], mine)]:
+        page = api.record_list(kb, crystal=places)
+        assert listed(page) == [ref(shown)] and page["total"] == 1
+        counts = api.record_counts(kb, by="kind,status,tag,author,project", crystal=places)
+        for field in counts.values():
+            assert [r["n"] for r in field["items"]] == [1]
+    # Without the intervening head the two remaining rows have no path through the selected crystals.
+    assert api.record_list(kb, crystal=[home, b])["total"] == 2
+    assert api.record_counts(kb, by="tag", crystal=[home, b])["tag"]["items"] == [{"id": "общий", "n": 2}]
+    mention = write(kb, note("Осмотр", about=[ref(tail)]), crystal=b, status="verified")
+    assert api.record_counts(kb, by="subject")["subject"]["items"] == [{"id": ref(mine), "name": "Цех", "n": 1}]
+    assert listed(api.record_list(kb, subject=ref(mine))) == [ref(mention)]
+    assert view.versions_of(kb, [tail]) == {head: tail, mine: tail}
+    with visibility.using([home, b]):
+        assert view.versions_of(kb, [tail]) == {}
+        assert api.record_list(kb, subject=ref(mine))["total"] == 0
 
 
 # --- view-1, view-10: a disconnected crystal ---

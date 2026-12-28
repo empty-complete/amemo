@@ -263,7 +263,7 @@ def _roots_sql(roots: str) -> str:
     from .versions import view as versions_view
     sql = ("SELECT id AS root, id FROM chosen UNION ALL SELECT c.id, other.id FROM chosen c CROSS JOIN LATERAL "
            f"{versions_view.same_record_sql('c.id')} other "
-           "WHERE EXISTS (SELECT 1 FROM version_pair) OR EXISTS (SELECT 1 FROM atom_family)")
+           f"WHERE {versions_view.HAS_VERSIONS_SQL}")
     return f"chosen AS ({roots}), roots AS ({sql})"
 
 
@@ -409,10 +409,8 @@ def _count_field(conn, field: str, params: dict, scope: dict) -> dict:
     source = _list_from(where, revision, need_revision=field in ("author", "tag", "project", "subject"))
     record = "rec.id"
     if len(params["crystal"] or []) != 1 and field != "crystal":
-        # У личной базы без пар не нужен поиск версии для каждой строки.
         passes = _IN_CRYSTALS if params["crystal"] else "TRUE"
-        record = ("CASE WHEN EXISTS (SELECT 1 FROM version_pair) OR EXISTS (SELECT 1 FROM atom_family) "
-                  f"THEN {versions_view.shown_as_sql('rec', passes)} ELSE rec.id END")
+        record = versions_view.shown_as_sql("rec", passes)
     if field == "author":
         writers = credits.shown_writers_sql(
             f"SELECT {record} AS record, r.id, r.atom_id, r.n, r.changeset_id, r.review_state {source}")
