@@ -175,14 +175,13 @@ with files: Settings → Crystals → **About this crystal** → **Technical det
   for **Accept** or **No**.
 - **Quotes.** The text of the pages stays on this computer and shows a quote without the file. **Forget text** erases
   it; the quotes stay. amemo knows a moved file by its fingerprint and says **Not found** when it cannot find it.
-- **Reference list.** Choose documents, press **List**, then **Copy** or **For LaTeX**. Elsevier comes first; beside
-  it are Elsevier author–date, APA 7, IEEE, Vancouver, Chicago 18 and three GOST styles. Your own CSL styles are in
-  Settings → Documents → **Bibliography**: **From file**, **More styles**, **Restore defaults**.
-- **Reference files.** **Export** saves the chosen cards as BibTeX, RIS or CSL-JSON for LaTeX, EndNote and Zotero;
-  from **More** it saves every card.
-- **Zotero if you want it.** Turn it on in Settings → Documents → Bibliography, tick collections or **Whole library**
-  and press **Read**: amemo reads the library through Zotero's local API and changes nothing in it. The Zotero icon of
-  the chosen documents adds them to Zotero.
+- **Reference list.** Choose documents, open **More** → **Reference list…**, choose the style and press **Copy**.
+  To add a CSL file, open Settings → Documents → Bibliography → Reference style and press **Choose**.
+- **Reference files.** **More** → **Export…** saves the chosen cards as BibTeX, RIS or CSL-JSON for LaTeX,
+  EndNote and Zotero. Without a selection it exports every card.
+- **Zotero.** Choose Zotero in Settings → Documents → Bibliography. Choose collections or **Whole library**
+  and press **Read**. amemo reads cards and attachments locally. To send selected cards, use
+  **More** → **Send to Zotero…**.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/documents-dark.png">

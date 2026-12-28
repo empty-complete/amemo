@@ -295,7 +295,7 @@ export const SETTINGS: readonly Setting[] = [
     id: "scans",
     at: "documents/scans",
     label: "docset.ocr",
-    words: "ocr pdf языки сканов tesseract scan languages",
+    words: "ocr pdf языки сканов tesseract scan languages распознавание сканов scan recognition",
   },
   {
     id: "care",

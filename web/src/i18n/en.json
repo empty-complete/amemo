@@ -1457,7 +1457,7 @@
       "zotero_other": "This is a different Zotero.",
       "zotero_wait": "Zotero asks to wait.",
       "zotero_update": "Update Zotero.",
-      "highlight_no_file": "Press “Read files” in Zotero first.",
+      "highlight_no_file": "Update the Zotero library first.",
       "highlight_refused": "The record did not pass the check.",
       "ticket_unavailable": "The choice expired. Choose again.",
       "ticket_required": "Only through the file dialog.",

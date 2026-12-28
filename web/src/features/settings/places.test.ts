@@ -87,6 +87,7 @@ test.each([
   ["keeper", "Проверять другой моделью", "Check with another model"],
   ["keeper-crystals", "Доступ к кристаллам", "Crystal access"],
   ["semantic", "Модель поиска", "Search model"],
+  ["scans", "Распознавание сканов", "Scan recognition"],
   ["dictation", "Модели распознавания речи", "Transcription models"],
   ["dictation", "Язык речи", "Spoken language"],
   ["version", "Обновлять автоматически", "Update automatically"],
