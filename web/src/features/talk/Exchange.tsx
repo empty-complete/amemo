@@ -33,8 +33,7 @@ export const Exchange = memo(function Exchange({
 }) {
   const { profile, put } = useTools();
   const own = useCard(row.id);
-  if (row.kind === "job")
-    return <JobRow row={row} job={row.job} jobs={jobs} last={last} told={begun} />;
+  if (row.kind === "job") return <JobRow row={row} job={row.job} jobs={jobs} last={last} told={begun} />;
   const turn = row.kind === "turn" ? row.turn : null;
   const card = turn && !turn.withheld ? cardOf(turn, own) : null;
   // a thought he has put together stands on its card alone

@@ -33,6 +33,7 @@ export function JobRow({
   const qc = useQueryClient();
   const { person, thread } = useTools();
   const refresh = () => void qc.invalidateQueries({ queryKey: jobsKey(person, thread) });
+  const sorry = (error: unknown) => remark(errorText(error, t("region.offline")), true);
   const runs = GOING.includes(job.job.state) && !asks(job.job);
   return (
     <>
@@ -61,11 +62,7 @@ export function JobRow({
                   icon="stop"
                   label={t("talk.stop")}
                   placement="top"
-                  onPress={() =>
-                    endJob(job).then(refresh, (error) =>
-                      remark(errorText(error, t("region.offline")), true),
-                    )
-                  }
+                  onPress={() => endJob(job).then(refresh, sorry)}
                 />
               }
             >

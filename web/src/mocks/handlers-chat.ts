@@ -639,8 +639,7 @@ export function chatHandlers(sample?: Talk) {
         followups: offer ? [] : ["Next? / Дальше?"],
       };
       // a newer card puts aside the ones that still wait
-      if (offer)
-        for (const { offer: old } of target.turns) if (old?.state === "offered") old.state = "left";
+      if (offer) for (const { offer: old } of target.turns) if (old?.state === "offered") old.state = "left";
       target.turns.push(turn);
       markSent(files);
       state.activity = { state: "idle", reason: null };
