@@ -359,9 +359,10 @@ function useKeys(
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => keys.current(e);
-    // a choice takes every Enter for its own press and lets none out: here it is heard first
+    // a choice takes every Enter for its own press and lets none out: here it is heard first. A button keeps its own
     const inside = (e: KeyboardEvent) => {
       if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey)) return;
+      if (!(e.target instanceof Element && e.target.closest("[role=radiogroup]"))) return;
       keys.current(e);
       e.stopPropagation();
     };

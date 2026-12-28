@@ -3,7 +3,7 @@
 // in VersionsView.test.tsx.
 
 import { QueryClient } from "@tanstack/react-query";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { refreshVersions } from "../../api/queries/versions";
@@ -683,6 +683,17 @@ test("in a suggestion the sides are «Сейчас» and its author; Ctrl+Enter 
   await user.keyboard("{Control>}{Enter}{/Control}");
   await waitFor(() => expect(onDone).toHaveBeenCalled());
   expect(calls("proposals")[0]?.body).toMatchObject({ choices: [{ id: "p1", take: "other" }] });
+});
+
+test("Ctrl+Enter on «Не принимать» presses it and accepts nothing", async () => {
+  versionsMock.state = "suggested_other";
+  await renderWithApp(<ProposalPane recordRef={CLOUD_REF} itemId={ITEM} who="Пётр" crystal={LAB.name} />);
+  await saveButton(V.act.accept);
+  const decline = screen.getByRole("button", { name: V.act.decline });
+  act(() => decline.focus());
+  await userEvent.keyboard("{Control>}{Enter}{/Control}");
+  await waitFor(() => expect(writes()).toHaveLength(1));
+  expect(writes()[0]?.body).toMatchObject({ answer: "branch" });
 });
 
 test("an accepted suggestion that somebody has written over since is not called taken back", async () => {
