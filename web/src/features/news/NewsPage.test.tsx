@@ -321,7 +321,7 @@ test("repeats in a group are called so once, over their names, whole for a reade
   needsMock.show("doubles");
   const user = userEvent.setup();
   await renderWithApp(<NewsPage />);
-  await user.click(await screen.findByRole("button", { name: /^Каталист нашёл повторы: 4/ }));
+  await user.click(await screen.findByRole("button", { name: /^Каталист нашёл повторы:\s4/ }));
   const first = "Расстояние от первой опоры до верхней станции по проекту дороги";
   const link = await screen.findByRole("link", {
     name: `«${first}» и «Длина трассы»`,

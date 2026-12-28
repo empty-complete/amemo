@@ -85,7 +85,6 @@ const source = {
   object_kind: "file",
   object_version: 1,
   selectors: [],
-  quote: "Мачта выдержала",
   verdict: "ok",
 };
 
