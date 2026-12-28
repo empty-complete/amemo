@@ -1,21 +1,30 @@
 import { expect, test } from "@playwright/test";
+import { column, columnButton, openSearch, searchField } from "./frame";
 import { closeSettings, openPlace } from "./settings";
 
 const labels = {
   en: {
     menu: "Menu",
-    search: "Find in memory",
-    write: "Remember",
+    find: "Find",
+    field: "Find in memory",
+    quick: "Quick note",
+    collapse: "Collapse sidebar",
+    expand: "Expand sidebar",
+    back: "Back",
     review: "Open review",
-    changes: "Open changes",
+    changes: "Changes",
     headings: { review: /^Review(?:\s*\d+)?$/, changes: "Changes" },
   },
   ru: {
     menu: "Меню",
-    search: "Найти в памяти",
-    write: "Запомнить",
+    find: "Найти",
+    field: "Найти в памяти",
+    quick: "Быстрая запись",
+    collapse: "Свернуть панель",
+    expand: "Развернуть панель",
+    back: "Назад",
     review: "Открыть проверку",
-    changes: "Открыть изменения",
+    changes: "Изменения",
     headings: { review: /^Проверка(?:\s*\d+)?$/, changes: "Изменения" },
   },
 };
@@ -34,30 +43,48 @@ for (const locale of ["en", "ru"] as const) {
       );
       await page.goto("./?view=map");
       const bar = page.getByRole("banner");
-      const menu = bar.getByRole("button", { name: copy.menu, exact: true });
-      if (isMobile) await expect(menu).toBeInViewport({ ratio: 1 });
-      else await expect(menu).toBeHidden();
-      const search = bar.getByRole("combobox");
-      const write = bar.getByRole("button", { name: copy.write, exact: true });
-      await expect(search).toBeVisible();
-      await expect.soft(search).toHaveAttribute("placeholder", copy.search);
-      await expect.soft(search).toHaveAccessibleName(copy.search);
-      await expect.soft(bar.locator('a[href$="/review"], a[href$="/changes"]')).toHaveCount(0);
-      // an icon button: the name is the aria-label, the same text shows as a tooltip on hover and focus
-      await expect(write).toHaveText("");
-      await expect(write).toHaveAttribute("aria-label", copy.write);
+      const button = (name: string) => bar.getByRole("button", { name, exact: true });
+      const fold = button(isMobile ? copy.expand : copy.collapse);
+      await expect(fold).toBeInViewport({ ratio: 1 });
+      await expect(bar.getByRole("link")).toHaveText("amemo");
+      // tabs and arrows are the browser's own, and so is the menu of a phone; while the column is seen, the search
+      // and the field stand there
+      await expect(bar.getByRole("tablist")).toHaveCount(0);
+      await expect(button(copy.back)).toHaveCount(0);
+      await expect(button(copy.menu)).toHaveCount(isMobile ? 0 : 1);
+      for (const name of [copy.find, copy.quick]) await expect(button(name)).toHaveCount(isMobile ? 1 : 0);
       if (!isMobile) {
-        // React Aria opens a hover tooltip once the page has seen the pointer move, as a real mouse does
+        // an icon button: its name shows as a hint under it
+        await expect(fold).toHaveText("");
         await page.mouse.move(400, 400);
-        await write.hover();
-        await expect(page.getByRole("tooltip")).toHaveText(copy.write);
-        await page.mouse.move(0, 400);
+        await fold.hover();
+        await expect(page.locator(".frametip")).toHaveText(copy.collapse);
+        await page.mouse.move(400, 400);
+        await expect(page.locator(".frametip")).toHaveCount(0);
       }
-      await expect(write).toBeInViewport({ ratio: 1 });
-      await expect(search).toBeInViewport({ ratio: 1 });
-      await expect(bar.getByRole("button", { name: locale === "en" ? "Catalyst" : "Каталист" })).toHaveCount(
-        0,
-      );
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+      ).toBeLessThanOrEqual(0);
+      await bar.screenshot({ path: testInfo.outputPath("header.png"), scale: "css" });
+
+      if (isMobile) {
+        await button(copy.quick).click();
+        await expect(page.getByRole("dialog").getByRole("textbox")).toBeFocused();
+        await page.keyboard.press("Escape");
+        await expect(button(copy.quick)).toBeFocused();
+      } else {
+        await button(copy.menu).click();
+        await expect(page.getByRole("menu", { name: copy.menu })).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(button(copy.menu)).toBeFocused();
+      }
+
+      const find = (isMobile ? bar : column(page)).getByRole("button", { name: copy.find, exact: true });
+      await find.click();
+      const search = searchField(page);
+      await expect(search).toBeFocused();
+      await expect.soft(search).toHaveAttribute("placeholder", copy.field);
+      await expect.soft(search).toHaveAccessibleName(copy.field);
       expect(
         await search.evaluate((el: HTMLInputElement) => {
           const ctx = document.createElement("canvas").getContext("2d");
@@ -66,21 +93,8 @@ for (const locale of ["en", "ru"] as const) {
           return el.clientWidth >= ctx.measureText(el.placeholder).width;
         }),
       ).toBe(true);
-      expect(
-        await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
-      ).toBeLessThanOrEqual(0);
-      await bar.screenshot({ path: testInfo.outputPath("header.png"), scale: "css" });
-      if (isMobile) {
-        await menu.click();
-        await expect(menu).toHaveAttribute("aria-expanded", "true");
-      }
-      await write.click();
-      await expect(page.getByRole("dialog").getByRole("textbox")).toBeFocused();
       await page.keyboard.press("Escape");
-      await expect(write).toBeFocused();
-      if (isMobile) await expect(menu).toHaveAttribute("aria-expanded", "true");
-      await search.click();
-      await expect(search).toBeFocused();
+      await expect(find).toBeFocused();
     });
   }
 
@@ -91,11 +105,8 @@ for (const locale of ["en", "ru"] as const) {
     test.skip(isMobile, "Desktop keyboard navigation");
     await page.addInitScript((lang) => localStorage.setItem("amemo.locale", lang), locale);
     await page.goto("./");
-    const search = page.getByRole("search").getByRole("combobox");
-    await expect(search).toBeVisible();
     for (const route of ["changes", "review"] as const) {
-      await page.keyboard.press("Control+k");
-      await expect(search).toBeFocused();
+      const search = await openSearch(page);
       const [response] = await Promise.all([
         page.waitForResponse((response) => {
           const url = new URL(response.url());
@@ -111,7 +122,9 @@ for (const locale of ["en", "ru"] as const) {
       const firstRecord = items[0]?.label || items[0]?.snippet;
       if (firstRecord)
         await expect(list.getByRole("option").filter({ hasText: firstRecord }).first()).toBeVisible();
-      const command = list.getByRole("option", { name: new RegExp(copy[route]) });
+      const command = list
+        .locator(".palette__opt:not(.palette__opt--record)")
+        .filter({ hasText: copy[route] });
       await expect(command).toBeVisible();
       const id = await command.getAttribute("id");
       if (!id) throw new Error("Missing command option id");
@@ -133,10 +146,7 @@ for (const locale of ["en", "ru"] as const) {
   });
 }
 
-test("zoomed desktop header keeps search, Write, update and window controls reachable", async ({
-  page,
-  isMobile,
-}) => {
+test("the head of the program zoomed far in keeps all its buttons in reach", async ({ page, isMobile }) => {
   test.skip(isMobile, "Desktop window");
   // 750 physical pixels at 200% zoom give the webview 375 CSS pixels.
   await page.setViewportSize({ width: 375, height: 450 });
@@ -149,51 +159,81 @@ test("zoomed desktop header keeps search, Write, update and window controls reac
     };
     Object.assign(window, { __TAURI__: { core: { invoke }, window: { getCurrentWindow: () => ({}) } } });
   });
-  // not over «Запись»: the bar has no «Запомнить» there, the page itself is the field
   const place = await openPlace(page, "updates", "./records");
   await place.getByRole("button", { name: "Обновить", exact: true }).click();
   await expect(place.getByText("amemo ставит новую версию и перезапустится")).toBeVisible();
   await closeSettings(page);
   const bar = page.getByRole("banner");
-  const update = bar.getByRole("button", { name: "Обновление установлено" });
-  await expect(update).toBeVisible();
   await bar.scrollIntoViewIfNeeded();
   await expect(bar).toHaveAttribute("data-tauri-drag-region", "");
-  const search = bar.getByRole("combobox");
   for (const width of [375, 640]) {
     await page.setViewportSize({ width, height: 450 });
-    for (const name of ["Запомнить", "Свернуть", "Развернуть", "Закрыть"]) {
+    for (const name of ["Развернуть панель", "Меню", "Найти", "Свернуть", "Развернуть", "Закрыть"])
       await expect(bar.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
-    }
-    await expect(update).toBeInViewport({ ratio: 1 });
-    expect(await search.evaluate((el) => el.clientWidth)).toBeGreaterThan(100);
     expect(await bar.evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(width);
   }
-  await page.keyboard.press("Control+k");
-  await expect(search).toBeFocused();
+  // the field of a thought comes over the search and leaves it as it was
+  const search = await openSearch(page);
   await page.keyboard.press("Control+n");
   await expect(page.getByRole("dialog").getByRole("textbox")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(search).toBeFocused();
 });
 
-test("the capture button stays in the header on every screen but the capture home, settings open or not", async ({
+test("a window without the column has the quick note in its head, on every page but «Запись»", async ({
   page,
   isMobile,
 }) => {
-  const write = page.locator(".bar .bar__write");
-  // the capture home has its own «Запомнить» under the field: the header one steps aside there, as before
+  if (!isMobile) await page.setViewportSize({ width: 900, height: 700 });
+  const bar = page.getByRole("banner");
+  const write = bar.getByRole("button", { name: "Быстрая запись" });
+  const find = bar.getByRole("button", { name: "Найти", exact: true });
   await page.goto("./");
   await expect(page.locator("textarea[data-home-input]")).toBeVisible();
   await expect(write).toBeHidden();
+  const at = await find.boundingBox();
   for (const path of ["./records", "./search?q=датчик", "./?view=map"]) {
     await page.goto(path);
     await expect(write).toBeVisible();
-    await expect(write).toHaveAttribute("aria-label", "Запомнить");
+    // its place is kept where it is not seen: nothing beside it moves
+    expect(await find.boundingBox()).toEqual(at);
   }
-  await page.goto("./records");
-  if (isMobile) await page.locator(".bar__menu").click();
-  await page.locator(".profile-link").click();
-  await expect(page.locator(".setwin .setview")).toBeVisible();
-  await expect(write).toBeVisible();
+  await columnButton(page).click();
+  await expect(write).toBeHidden();
+});
+
+test("the head and the icons of the column stand still when the column folds", async ({ page, isMobile }) => {
+  test.skip(isMobile, "the strip of icons belongs to a wide window");
+  await page.addInitScript(() => {
+    Object.assign(window, { __TAURI__: { window: { getCurrentWindow: () => ({}) } } });
+  });
+  /** Where the parts of the head and the icons of the column begin. */
+  const places = () =>
+    page.evaluate(() => {
+      const head = ".wordmark, .bar__dots, .bar__fold, .bar__step, .bar__tabs";
+      const rows = ".sidebar__find > svg, .sidebar__main > li > * > :first-child, .profile-initial";
+      const seen = [...document.querySelectorAll(`${head}, ${rows}`)].filter(
+        (el) => el.getClientRects().length && !el.closest(".sidebar__library-rail"),
+      );
+      return seen.map((el) => {
+        const { x, y } = el.getBoundingClientRect();
+        return `${el.getAttribute("class")} ${x} ${y}`;
+      });
+    });
+  for (const width of [180, 248, 520]) {
+    await page.goto("./records");
+    await page.evaluate((px) => localStorage.setItem("amemo.col--folders-w", String(px)), width);
+    await page.reload();
+    await expect(column(page).getByRole("button", { name: "Раскрыть «Архив»" })).toBeVisible();
+    expect((await column(page).boundingBox())?.width).toBe(width);
+    const open = await places();
+    // the sign, «…», the button, two arrows, the tab; «Найти», the places and the name
+    expect(open.length, `at ${width}`).toBeGreaterThan(10);
+    await columnButton(page).click();
+    await expect.poll(async () => (await column(page).boundingBox())?.width).toBe(64);
+    expect(await places(), `folded from ${width}`).toEqual(open);
+    await columnButton(page).click();
+    await expect.poll(async () => (await column(page).boundingBox())?.width).toBe(width);
+    expect(await places(), `open again at ${width}`).toEqual(open);
+  }
 });

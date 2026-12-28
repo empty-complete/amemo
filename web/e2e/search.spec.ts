@@ -1,8 +1,9 @@
 import { expect, type Locator, test } from "@playwright/test";
+import { openSearch, searchField } from "./frame";
 
-test("поиск из верхней строки: точное совпадение кода первым", async ({ page, isMobile }) => {
+test("поиск из окна: точное совпадение кода первым", async ({ page, isMobile }) => {
   await page.goto("./records");
-  const box = page.getByRole("combobox", { name: "Найти в памяти" });
+  const box = await openSearch(page);
   await box.fill("погрешность");
   await box.press("Enter");
   await expect(page).toHaveURL(/\/search\?.*q=/);
@@ -23,12 +24,12 @@ test("фильтр вида попадает в URL", async ({ page }) => {
   await expect(page.getByRole("main").getByRole("link")).toHaveCount(1);
 });
 
-test("клавиша / ставит курсор в поиск", async ({ page, isMobile }) => {
+test("клавиша / открывает поиск", async ({ page, isMobile }) => {
   test.skip(isMobile, "клавиатура — на компьютере");
   await page.goto("./records");
   await expect(page.getByRole("link", { name: /Диапазон температуры Т-1/ })).toBeVisible();
   await page.keyboard.press("/");
-  await expect(page.getByRole("combobox", { name: "Найти в памяти" })).toBeFocused();
+  await expect(searchField(page)).toBeFocused();
 });
 
 test("ошибка службы: что сломалось и «Повторить»", async ({ page }) => {

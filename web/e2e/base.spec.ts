@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { openColumn, openSearch } from "./frame";
 
 const labels = {
   ru: {
     title: "О кристалле",
-    menu: "Меню",
     scope: "Весь кристалл",
     details: "Служебные сведения",
     packs: "Пакеты",
@@ -13,7 +13,6 @@ const labels = {
   },
   en: {
     title: "About this crystal",
-    menu: "Menu",
     scope: "Entire crystal",
     details: "Technical details",
     packs: "Packs",
@@ -32,7 +31,7 @@ for (const locale of ["ru", "en"] as const) {
     await page.addInitScript((lang) => localStorage.setItem("amemo.locale", lang), locale);
     if (isMobile) await page.setViewportSize({ width: 320, height: 640 });
     await page.goto("./");
-    if (isMobile) await page.getByRole("button", { name: copy.menu, exact: true }).click();
+    await openColumn(page);
     // Settings → Crystals lists the crystals; the composition of the vault is on its own page
     await page.getByRole("button", { name: copy.profile }).click();
     const settings = page.getByRole("dialog");
@@ -50,7 +49,7 @@ for (const locale of ["ru", "en"] as const) {
     await expect(page.getByRole("main").getByRole("heading", { name: copy.title })).toBeVisible();
     await expect(settings).toHaveCount(0);
     await page.goto("./records");
-    const search = page.getByRole("search").getByRole("combobox");
+    const search = await openSearch(page);
     await search.fill(copy.title);
     await search.press("ArrowDown");
     await page.getByRole("option", { name: copy.title, exact: true }).click();
