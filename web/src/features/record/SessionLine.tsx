@@ -3,6 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Icon } from "../../ui/icons";
+import { Reason } from "../../ui/Reason";
 import { draftText } from "../write/drafts";
 import { endText } from "../write/land";
 import { type Act, sessionLine } from "../write/session";
@@ -39,10 +40,12 @@ export function SessionLine({
     copy: () => void copyText(draftText(mark ?? "").text, t("record.copied")),
   };
   const press = act && deeds[act.does];
+  // a reason stands under its own mark, after the words: one mark is enough
+  const why = waits === "refused" && !!s?.why;
   return (
     <span className="sessline" role={sign ? "alert" : undefined}>
-      {sign && <Icon name="alert" size={14} />}
-      <span>{t(text, { why: s?.why })}</span>
+      {sign && !why && <Icon name="alert" size={14} />}
+      {why ? <Reason words={t(text, { why: s?.why })} /> : <span>{t(text)}</span>}
       {act && press && (
         <button type="button" className="smallbtn" onClick={press}>
           {t(act.word)}

@@ -309,7 +309,11 @@ test("a refused text: elsewhere a line names it, and the page of its record has 
   flushAll();
   expect(await screen.findByText(`Не сохранилось: «${TYPED}». ${REASON}`)).toBeInTheDocument();
   await back();
-  const why = await line("Не сохранилось: укажите единицу измерения");
+  const why = await line("Не сохранилось");
+  expect(why).toHaveTextContent("Не сохранилось: укажите единицу измерения");
+  // the reason stands under the one mark of the line, after the words
+  expect(why.querySelectorAll("svg")).toHaveLength(1);
+  expect(within(why).getByRole("button", { name: "Подсказка" })).toHaveAccessibleDescription(REASON);
   expect(heading()).toHaveTextContent(TYPED);
   await press(user, "Исправить", why);
   expect(await title()).toHaveValue(TYPED);
@@ -461,7 +465,8 @@ test("what is typed in «Исходник» is saved by the pencil too; one that
   await user.click(await pencil());
   await inSource(user, "kind: note", "kind: [");
   await user.click(await pencil());
-  const why = await line("Не сохранилось: исходник не читается");
+  const why = await line("Не сохранилось");
+  expect(why).toHaveTextContent(": исходник не читается");
   expect(landing(ID)).toBe(false);
   await press(user, "Исправить", why);
   expect(await source()).toHaveTextContent("kind: [");
@@ -634,7 +639,7 @@ test("an «Исходник» that cannot be read is mended, then compared with 
   const seen = typedService({}, [views[N1].payload, THEIRS]);
   leaveSource("kind: note", BROKEN, { state: "refused", why: "исходник не читается" });
   const { user } = await openPage();
-  await press(user, "Исправить", await line("Не сохранилось: исходник не читается"));
+  await press(user, "Исправить", await line("Не сохранилось"));
   expect(await source()).toHaveTextContent(BROKEN);
   await retype(BROKEN, "kind: note");
   await retype(`# ${OLD}`, `# ${TYPED}`);
@@ -726,7 +731,7 @@ test("the versions say that a text is not saved: they save it, or lead back to i
   await press(user, "Сохранить", await line("Видно только вам"));
   await screen.findByText("Сохранено");
   flushAll();
-  await press(user, "Исправить", await line("Не сохранилось: укажите единицу измерения"));
+  await press(user, "Исправить", await line("Не сохранилось"));
   expect(await title()).toHaveValue(TYPED);
   expect(seen.sent).toHaveLength(1);
 });
