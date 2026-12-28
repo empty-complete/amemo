@@ -97,9 +97,10 @@ def desk(server_, world):
 
 def save_card(j, who: str, base: int | None = None, page: bool = False, **bib) -> None:
     """The card saved whole, base — the number of the text it was begun from; page — on the server's own page, where a
-    browser names the page it came from, else by the amemo of a member."""
-    one = {"target": "atom", "payload": {"kind": "document", "label": {"ru": "x"}, "bib": {
-        "type": "book", "title": "Метеостанции", "language": "ru", **bib}}}
+    browser names the page it came from, else by the amemo of a member. The name goes as the form shows it, that of the
+    fields: another one would be a new title (cards.titled)."""
+    bib = {"type": "book", "title": "Метеостанции", "language": "ru", **bib}
+    one = {"target": "atom", "payload": {"kind": "document", "label": {"ru": bib["title"]}, "bib": bib}}
     if base is not None:
         one |= {"record_id": str(j["id"]), "base_revision": base}
     got = j["client"].post(f"{V1}/submit", json={"proposals": [one]}, headers={**j[who], **(ORIGIN if page else {})})
