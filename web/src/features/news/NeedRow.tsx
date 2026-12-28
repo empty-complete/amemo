@@ -89,10 +89,15 @@ function Facts({
           {error}
         </span>
       )}
-      {facts.map(({ text, path, place, rest }, i) => {
+      {facts.map(({ text, path, place, rest, as }, i) => {
         const last = path ? Math.max(text.lastIndexOf("/"), text.lastIndexOf("\\")) : -1;
         return (
-          <span key={`${text}-${place?.object ?? i}`} className="need-fact" data-tip={path ? "" : undefined}>
+          <span
+            key={`${text}-${place?.object ?? i}`}
+            className="need-fact"
+            data-as={as}
+            data-tip={path ? "" : undefined}
+          >
             <span data-name="">{together(last >= 0 ? text.slice(0, last) : text)}</span>
             {last >= 0 && <span data-tail="">{text.slice(last)}</span>}
             {rest && <span>{rest}</span>}

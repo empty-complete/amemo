@@ -229,6 +229,29 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   flex: none;
   margin-inline-start: calc(-1 * var(--s-2xs));
 }
+/* a value is never cut: beside it only the name of a long file gives way */
+.need-fact[data-as="value"]:not(:has(.news-cite)),
+.need-fact[data-as="value"] > [data-name] {
+  flex: none;
+}
+/* a quote is read whole on lines of its own, and so is the link to its document */
+.need-facts:has(> [data-as="quote"] > .news-cite) {
+  max-height: none;
+}
+.need-fact[data-as="quote"] {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.need-fact[data-as="quote"]::before {
+  content: none;
+}
+.need-fact[data-as="quote"] > [data-name] {
+  white-space: normal;
+}
+.need-fact[data-as="quote"] > .news-cite {
+  flex: none;
+  max-width: 100%;
+}
 /* both names of a repeat are read in a group too */
 .need-child .need-title[data-both] {
   display: -webkit-box;
@@ -440,6 +463,12 @@ html[data-w="slim"] .news-over:has(+ .rec) {
 .need-actions[data-hidden] {
   visibility: hidden;
 }
+/* two documents on one line: the long name of one does not press the value beside the other */
+@container news (width >= 60rem) {
+  .need-facts:has(:nth-last-child(2) > .news-cite):has(:last-child > .news-cite) > .need-fact {
+    max-width: 50%;
+  }
+}
 @container news (width < 60rem) {
   .need-facts {
     flex-wrap: wrap;
@@ -517,8 +546,10 @@ html[data-w="slim"] .news-over:has(+ .rec) {
     min-height: 2rem;
   }
   .need-fact:has(.news-cite) {
-    flex-wrap: nowrap;
     width: 100%;
+  }
+  .need-fact[data-as="quote"] > [data-name] {
+    flex: 1 0 100%;
   }
   /* The 44px target reaches 12px into a neighbouring plain line. Two links keep separate targets. */
   .need-fact:not(:has(.news-cite)) + .need-fact:has(.news-cite) {

@@ -13,7 +13,14 @@ export type Place = S["NeedPlace"];
 export type Side = NonNullable<S["NeedValues"]["two_values"]>["sides"][number];
 export type Action = "left" | "right" | "both" | "open" | "undo" | "copy" | "show" | `atm:${string}`;
 export type Button = { label: string; action: Action };
-export type Fact = { text: string; place?: Place | null; path?: boolean; rest?: string };
+/** as: a value, or the words of a document; neither is cut (news.css). */
+export type Fact = {
+  text: string;
+  place?: Place | null;
+  path?: boolean;
+  rest?: string;
+  as?: "value" | "quote";
+};
 type Target = "record" | "values" | "documents" | "team" | "storage";
 
 export const values = <K extends Kind>(row: Need, _kind: K) => row.values as NonNullable<S["NeedValues"][K]>;
@@ -217,11 +224,15 @@ export function describeNeed(row: Need, t: TFunction, lang: string, inside = fal
         const a = formatValue(v.value, lang);
         const b = formatValue(v.says, lang);
         either(a, b);
-        facts = [{ text: `${a} – ${word("here")}` }, { text: `${b} –`, place: row.place }];
+        facts = [
+          { text: `${a} – ${word("here")}`, as: "value" },
+          { text: `${b} –`, place: row.place, as: "value" },
+        ];
       } else {
         name = v.claim ?? "";
         question = name ? t("news.otherwise", { name: cut(name) }) : word("other");
-        facts = [{ text: row.place?.quote ? `«${row.place.quote}»` : "", place: row.place }];
+        const said = row.place?.quote;
+        facts = [{ text: said ? `«${said}»` : "", place: row.place, as: said ? "quote" : undefined }];
         pair("keep", "removeRecord", "kept", "gone");
       }
       break;
@@ -236,6 +247,7 @@ export function describeNeed(row: Need, t: TFunction, lang: string, inside = fal
         facts = sides.map((s, i) => ({
           text: `${amounts[i]} –${s.place ? "" : ` ${s.title ?? word("here")}`}`,
           place: s.place,
+          as: s.place ? "value" : undefined,
         }));
       } else {
         question = t("news.values", { name: cut(name) });

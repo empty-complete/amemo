@@ -80,12 +80,59 @@ test("a document link keeps the line spacing of plain facts and its full tap tar
   });
   expect(await gap()).toBeCloseTo(0, 0);
   expect(await cite.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  // the name gives way, never the value beside it
+  const value = row.locator(".need-fact:has(.news-cite) > [data-name]");
+  expect(await value.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   expect((await cite.boundingBox())?.height).toBeGreaterThanOrEqual(44);
   // The citation can come first. Only two actual links share the shorter target height.
   await page.goto("./news?needs=two_values");
   await expect(facts).toHaveCount(2);
   expect(await gap()).toBeCloseTo(0, 0);
   expect((await cite.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+});
+
+test("the long name of one document cuts neither value on the line", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("./news?needs=documents");
+  const facts = page.locator('.need-fact[data-as="value"]');
+  await expect(facts).toHaveCount(2);
+  const name = facts.first().locator(".news-cite [data-name]");
+  await name.evaluate((el) => {
+    el.textContent = "Приказ о движении кабин ".repeat(9);
+  });
+  const beyond = await facts.evaluateAll((all) =>
+    all.map((el) => {
+      const value = el.querySelector(":scope > [data-name]");
+      return (value?.getBoundingClientRect().right ?? 0) - el.getBoundingClientRect().right;
+    }),
+  );
+  expect(Math.max(...beyond)).toBeLessThanOrEqual(1);
+});
+
+test("a long quote is read whole, and the link to its document stands whole under it", async ({ page }) => {
+  const words = "Кабины моет щёточная установка нижней станции. ".repeat(6).trim();
+  for (const width of [390, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("./news?needs=crowded");
+    const fact = page.locator('.need-fact[data-as="quote"]').first();
+    const quote = fact.locator(":scope > [data-name]");
+    await quote.evaluate((el, text) => {
+      el.textContent = text;
+    }, `«${words}»`);
+    for (const box of [quote, fact, fact.locator("..")]) {
+      expect(await box.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      expect(await box.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+    }
+    const cite = fact.locator(".news-cite");
+    const [above, link] = [await quote.boundingBox(), await cite.boundingBox()];
+    if (!above || !link) throw new Error("Missing quote or link");
+    expect(link.y).toBeGreaterThanOrEqual(above.y + above.height - 1);
+    // the arrow is the last of it
+    const arrow = await cite.locator("svg").boundingBox();
+    expect((arrow?.x ?? width) + (arrow?.width ?? 0)).toBeLessThanOrEqual(link.x + link.width + 1);
+    expect(link.width).toBeGreaterThanOrEqual(44);
+    if (width === 390) expect(link.height).toBeGreaterThanOrEqual(44);
+  }
 });
 
 test("each citation opens its own document and Escape returns to its name", async ({ page }) => {
