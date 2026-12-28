@@ -1,11 +1,11 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { i18n } from "../../app/i18n";
 import { autobackupMock } from "../../mocks/autobackup";
 import { NEED_KINDS, needsMock } from "../../mocks/needs";
 import { rightsMock } from "../../mocks/rights";
 import { renderWithApp } from "../../test/render";
-import { HOLD } from "./guard";
+import { HOLD, useGuard } from "./guard";
 import { choice, describe, type Need } from "./kinds";
 import { NewsPage } from "./NewsPage";
 import { openItems, reconcile, Visit } from "./state";
@@ -53,6 +53,43 @@ test("after a group splits it stays in place, late questions come at the end", (
   expect(rows).toHaveLength(1);
   expect(rows[0]?.items).toEqual([one]);
   expect(reconcile(rows, [next, one], {}).map((r) => r.key)).toEqual([group.key, next.key]);
+});
+
+test("a new group is never covered by yesterday's common answer", () => {
+  needsMock.show("import");
+  const row = needsMock.rows[0] as Need;
+  const visit = new Visit();
+  for (const item of row.items) visit.answer(item, { action: "left", undo: "common" });
+  const items = row.items.map((item) => ({ ...item, key: item.key + "-next" }));
+  const next = { ...row, items, key: "import:g:file.1234abcd" };
+  const old = { ...row, key: "import:g:file.12345678" };
+  visit.answer(old, { action: "left", undo: "common" });
+  const rows = reconcile([old], [next], visit.answers);
+  expect(rows.map((r) => r.key)).toEqual([old.key, next.key]);
+  expect(openItems(rows[1] as Need, visit.answers)).toEqual(items);
+});
+
+test("a slow answer spins after 300 ms and times out after 15 seconds", async () => {
+  vi.useFakeTimers();
+  try {
+    const { result } = renderHook(useGuard);
+    const aborted = vi.fn();
+    act(() => {
+      void result.current.run("right", (signal) => {
+        signal.addEventListener("abort", aborted);
+        return new Promise<void>(() => {});
+      });
+    });
+    expect(result.current.wheel).toBe("");
+    await act(() => vi.advanceTimersByTimeAsync(300));
+    expect(result.current.wheel).toBe("right");
+    await act(() => vi.advanceTimersByTimeAsync(14_700));
+    expect(aborted).toHaveBeenCalledOnce();
+    expect(result.current.error).toBe("news.failed");
+    expect(result.current.busy).toBe("");
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("the keyboard answers only the focused child, returns focus and guards the new word", async () => {

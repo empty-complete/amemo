@@ -51,7 +51,8 @@ export function reconcile(
       }
       continue;
     }
-    const group = active.find((r) => mark(r.key) === mark(old.key));
+    // A later group can have the same author and kind. It was never part of a completed answer.
+    const group = answers[old.key] ? undefined : active.find((r) => mark(r.key) === mark(old.key));
     const items = old.items.flatMap((r) => {
       const now = known.get(r.key);
       return now ? [now] : answers[r.key] || holding.has(r.key) ? [r] : [];
@@ -65,7 +66,9 @@ export function reconcile(
     }
   }
   for (const row of active) {
-    if (single(row).every((item) => !taken.has(item.key))) result.push(row);
+    const left = single(row).filter((item) => !taken.has(item.key));
+    if (left.length === single(row).length) result.push(row);
+    else if (left.length) result.push({ ...row, items: left, n: left.length });
   }
   return result;
 }

@@ -74,20 +74,22 @@ export function Values({ item, from }: { item: string; from?: string }) {
   if (!row || row.kind !== "two_values")
     return list.isPending ? <Loading /> : <Failed retry={() => void list.refetch()} />;
   const { property, sides } = values(row, "two_values");
+  const picked = said?.action;
+  const selected = picked === "left" ? sides[0]?.ref : picked === "right" ? sides[1]?.ref : picked;
   const all = t(sides.length === 2 ? "news.both" : "news.all");
   const act = (action: Action) =>
     void guard.run(action, async (signal) => {
-      setLast(action === "undo" ? said?.action ?? "" : action);
+      setLast(action === "undo" ? selected ?? "" : action);
       if (!visit.rows.length) visit.rows = [row];
       await decide(client, visit, row, action, signal);
       if (!signal.aborted) set(undefined);
     });
   const button = (key: string) => {
-    const chosen = said?.action === key;
+    const chosen = said && selected === key;
     const label = key === "both" ? all : t("news.right");
     return (
       <div className="need-actions" data-hidden={(!!said && !chosen) || undefined}>
-        {chosen ? (
+        {chosen && said ? (
           <>
             {key === "both" ? all : t("news.chosenOne")}
             {said.who && " · " + said.who}
@@ -131,7 +133,7 @@ export function Values({ item, from }: { item: string; from?: string }) {
             key={side.ref}
             side={side}
             property={property.code}
-            muted={!!said && said.action !== side.ref && said.action !== "both"}
+            muted={!!said && selected !== side.ref && selected !== "both"}
             error={guard.error && last === side.ref ? t(guard.error) : ""}
             button={button(side.ref)}
             show={(place, by) => set({ place, by, ref: side.ref })}

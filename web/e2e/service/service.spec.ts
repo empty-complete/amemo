@@ -121,7 +121,7 @@ test("the old queue opens New and its link opens Changes", async ({ page }) => {
   await axe(page);
   await page.locator(".news-lines").getByRole("link", { name: "Изменения" }).click();
   await expect(page.locator("#ch-title")).toHaveText("Изменения");
-  await page.locator(".news-back").click();
+  await page.goBack();
   await expect(page.locator("#news-head")).toHaveText("Новое");
   expect(problems).toEqual([]);
 });

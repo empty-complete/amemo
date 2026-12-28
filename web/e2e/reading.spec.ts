@@ -78,8 +78,8 @@ test("изменения: дни и фильтр по автору", async ({ pa
   await page.goto("./changes");
   await expect(page.getByRole("region", { name: "Сегодня" })).toBeVisible();
   await page.locator(".change-filter").click();
-  await page.getByText("Автор", { exact: true }).last().click();
-  await page.getByText("Вы", { exact: true }).last().click();
+  await page.locator(".stepmenu__row").getByText("Автор", { exact: true }).click();
+  await page.locator(".stepmenu__row").getByText("Вы", { exact: true }).click();
   await expect(page).toHaveURL(/who=person/);
   await expect(page.getByText("(агент)")).toHaveCount(0);
 });

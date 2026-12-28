@@ -37,7 +37,8 @@ export function Hints() {
       const el = target instanceof Element ? target : null;
       // The row, option or chip takes focus on behalf of the name inside it.
       const direct = el?.closest<HTMLElement>("[data-tip]");
-      const row = keyboard && !direct && el?.matches("a, button, [role=option], [role=row]") ? el : null;
+      const selector = "a, button, [role=option], [role=row], [data-question]";
+      const row = keyboard && !direct && el?.matches(selector) ? el : null;
       const host = direct ?? row?.querySelector<HTMLElement>("[data-tip]") ?? null;
       if (host === at) return;
       off();

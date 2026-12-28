@@ -7,13 +7,24 @@ test("an old bookmark leads to the matching question", async ({ page }) => {
   await expect(page.locator(".needs [title]")).toHaveCount(0);
 });
 
+test("a cut name has an in-app hint with the whole title", async ({ page, isMobile }) => {
+  test.skip(isMobile, "pointer on the desktop");
+  await page.goto("./news?needs=long");
+  const title = page.locator(".need-title");
+  await title.hover();
+  await expect(page.locator(".frametip[data-whole]")).toHaveText(
+    "Расстояние от первой опоры до верхней станции по проекту канатной дороги",
+  );
+  await expect(page.locator(".needs [title]")).toHaveCount(0);
+});
+
 test("one answer stays on Back and leaves on a new visit", async ({ page }) => {
   await page.goto("./news?needs=edit");
   const row = page.locator(".need");
   await row.locator(".news-btn").last().click();
   await expect(row.getByRole("button", { name: "Отменить" })).toBeFocused();
   await page.locator(".news-lines a").click();
-  await page.locator(".news-back").click();
+  await page.goBack();
   await expect(row).toHaveAttribute("data-done", "true");
   await page.goto("./news");
   await expect(page.locator(".news-empty")).toBeVisible();
