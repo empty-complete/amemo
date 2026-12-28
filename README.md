@@ -156,6 +156,8 @@ other records.
 - **Search.** Settings → General: search by meaning; Settings → Documents: scans. <kbd>Ctrl</kbd>+<kbd>K</kbd> opens commands.
 - **History.** The **Changes** page shows what people and agents wrote; **Revert the batch** undoes everything an
   agent wrote in one go. Bundles of records are exported and imported in Settings → Crystals → **Import and export**.
+- **Tabs.** In the app, <kbd>Ctrl</kbd> and a click open a record, a folder or a section in a new tab. The tabs come
+  back after a restart. In a browser its own tabs do this.
 
 ## Documents and sources
 
