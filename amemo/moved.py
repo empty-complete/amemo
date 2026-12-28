@@ -505,13 +505,16 @@ def arrived(conn: psycopg.Connection, store: ObjectStore, digest: str | None, *,
             waits = ["no_file", "no_text"] if read else ["no_file"]
             if conn.execute(_WAITING, (digest, waits)).fetchone() is not None:
                 _judge(conn, store, digest)
-            for object_id, n in conn.execute(
-                    "SELECT v.object_id, v.n FROM object_version v WHERE v.digest = %s AND v.n > 1 AND EXISTS (SELECT "
-                    "1 FROM source s JOIN review_item ri ON ri.atom_revision_id = s.atom_revision_id WHERE "
-                    "s.object_id = v.object_id AND s.object_version < v.n AND ri.reason = 'source_changed' "
-                    "AND ri.state = ANY(%s))", (digest, list(review.OPEN))).fetchall():
-                objects.extraction(conn, store, object_id, n)       # its pages are written; the questions read them
-                review.settle_changed(conn, object_id, n)
+            # The cited version can arrive after the newest one.
+            for object_id, n, newest in conn.execute(
+                    "SELECT v.object_id, v.n, latest.n FROM object_version v CROSS JOIN LATERAL "
+                    "(SELECT max(n) AS n FROM object_version WHERE object_id = v.object_id) latest "
+                    "WHERE v.digest = %s AND EXISTS (SELECT 1 FROM source s JOIN review_item ri "
+                    "ON ri.atom_revision_id = s.atom_revision_id WHERE s.object_id = v.object_id "
+                    "AND s.object_version < latest.n AND v.n IN (s.object_version, latest.n) "
+                    "AND ri.reason = 'source_changed' AND ri.state = ANY(%s))", (digest, list(review.OPEN))).fetchall():
+                objects.extraction(conn, store, object_id, n)
+                review.settle_changed(conn, object_id, newest)
     except Exception:                            # noqa: BLE001 — the file is here; the comparison waits
         log.warning("the records of a file that came were not compared with it", exc_info=True)
 

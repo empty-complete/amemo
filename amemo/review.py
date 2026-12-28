@@ -16,9 +16,11 @@ claim записи не блокирует: берёт пункты FOR UPDATE S
 from __future__ import annotations
 
 import hashlib
+import re
 import uuid
 from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
+from difflib import SequenceMatcher
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -159,13 +161,18 @@ def source_changed_details(rows) -> dict:
 
 def _version_text(conn, object_id, n: int):
     """Хранимый текст версии n (sources.DocText) или None: он ещё не прочитан, забыт или его у файла нет."""
-    from . import page_text, sources
+    from . import objects, page_text, sources
     row = conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s", (object_id, n)).fetchone()
     if row is None or row[0] is None or page_text.forgotten(conn, row[0]):
         return None
     pages = dict(conn.execute("SELECT page, text FROM object_text WHERE digest = %s AND page > 0",
                               (row[0],)).fetchall())
-    return sources.DocText.of([pages.get(i, "") for i in range(1, max(pages) + 1)]) if pages else None
+    total, read = objects._facts_pages(conn, row[0])
+    if not pages or len(pages) != (total or max(pages)) or max(pages) != len(pages):
+        return None
+    if read is not None and not pages.keys() <= set(read):
+        return None
+    return sources.DocText.of([pages[i] for i in range(1, len(pages) + 1)])
 
 
 def cited_page(source: dict) -> int | None:
@@ -175,43 +182,73 @@ def cited_page(source: dict) -> int | None:
     return source.get("page")
 
 
-def exact_pages(doc, cited: list[dict]) -> dict[int, int]:
-    """Позиция источника → страница. Две одинаковые цитаты с разных страниц не занимают одно место."""
+def quote_page(old: list[str], new: list[str], text: str, page: int | None) -> int | None:
+    """Номер страницы в двух полных нормализованных текстах. Старое повторение не доказывает перенос."""
+    if not old or not new or not text:
+        return None
+    left = r"(?<!\w)" if text[0].isalnum() else ""
+    right = r"(?!\w)" if text[-1].isalnum() else ""
+    if text[0].isdigit():
+        left += r"(?<!\d[.,/])"
+    if text[-1].isdigit():
+        right += r"(?![.,/]\d)"
+    pattern = re.compile(left + re.escape(text) + right)
+    before = {i for i, t in enumerate(old, 1) if pattern.search(t)}
+    after = {i for i, t in enumerate(new, 1) if pattern.search(t)}
+    if not before or not after:
+        return None
+    if page is None:
+        return min(after) if len(after) >= len(before) else None
+    if page not in before:
+        return None
+    # Вставка или удаление целых страниц сдвигает и саму цитату, и её повторы.
+    same = {i: i for i in before}
+    if len(old) != len(new):
+        if len(after) < len(before) and old.count(old[page - 1]) > 1:
+            return None  # Неясно, какой из одинаковых листов исчез.
+        same = {}
+        for _, a, b, c, d in SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+            if b - a == d - c:
+                same.update((i, i + c - a) for i in range(a + 1, b + 1) if i in before)
+    if same.get(page) in after:
+        return same[page]
+    free = after.difference(same.values(), before)
+    if len(free) == 1 and len(after) >= len(before) and len(before) - len(after.intersection(same.values())) == 1:
+        return next(iter(free))
+    return None
+
+
+def exact_pages(conn, object_id, doc, cited: list[dict], texts: dict) -> dict[int, int]:
+    """Общая проверка для очереди, окна и места цитаты на странице записи."""
     from . import sources
     if doc is None:
         return {}
-    groups: dict[str, dict] = {}
-    for source in cited:
-        text = sources.normalize(source.get("quote") or "")[0]
-        if text:
-            groups.setdefault(text, {}).setdefault(cited_page(source), []).append(source["position"])
+    new = [t for t, _ in doc.norm]
     found = {}
-    for text, places in groups.items():
-        hits = {i for i, (page, _) in enumerate(doc.norm, 1) if text in page}
-        free = hits.difference(places)
-        for page, positions in places.items():
-            if page in hits:
-                target = page
-            elif page is None and hits:
-                target = min(hits)
-            elif free:
-                target = min(free, key=lambda n: (abs(n - page), n))
-                free.remove(target)
-            else:
-                continue
-            found.update(dict.fromkeys(positions, target))
+    for source in cited:
+        key = object_id, source["object_version"]
+        if key not in texts:
+            texts[key] = _version_text(conn, *key)
+        old = texts[key]
+        if old is None:
+            continue
+        text = sources.normalize(source.get("quote") or "")[0]
+        page = quote_page([t for t, _ in old.norm], new, text, cited_page(source))
+        if page is not None:
+            found[source["position"]] = page
     return found
 
 
-def _stands(conn, doc, revision_id: uuid.UUID, object_id, n: int) -> bool:
+def _stands(conn, doc, revision_id: uuid.UUID, object_id, n: int, texts: dict) -> bool:
     """Все цитаты стоят в новом тексте. Новую страницу запоминаем отдельно от исходной версии записи."""
     rows = conn.execute(
-        "SELECT id, position, quote, page, selectors FROM source WHERE atom_revision_id = %s AND object_id = %s "
+        "SELECT id, position, quote, page, selectors, object_version FROM source "
+        "WHERE atom_revision_id = %s AND object_id = %s "
         "AND object_version < %s AND nullif(btrim(quote), '') IS NOT NULL ORDER BY position",
         (revision_id, object_id, n)).fetchall()
-    cited = [{"position": pos, "quote": quote, "page": page, "selectors": selectors}
-             for _, pos, quote, page, selectors in rows]
-    found = exact_pages(doc, cited)
+    cited = [{"position": pos, "quote": quote, "page": page, "selectors": selectors, "object_version": version}
+             for _, pos, quote, page, selectors, version in rows]
+    found = exact_pages(conn, object_id, doc, cited, texts)
     for key, pos, *_ in rows:
         if pos in found:
             conn.execute("INSERT INTO doc_quote_location (source_id, version, page) VALUES (%s, %s, %s) "
@@ -263,10 +300,10 @@ def on_new_version(conn, object_id: uuid.UUID, n: int, *, agent: str, at: dateti
         "AND nullif(btrim(s.quote), '') IS NOT NULL "
         "GROUP BY v.atom_id, v.id ORDER BY v.id",
         {"obj": object_id, "n": n, "closing": list(CLOSING_STATUSES)}).fetchall()
-    standing = []
+    standing, texts = [], {}
     doc = _version_text(conn, object_id, n) if rows else None
     for record_id, revision_id, old in rows:
-        if _stands(conn, doc, revision_id, object_id, n):
+        if _stands(conn, doc, revision_id, object_id, n, texts):
             standing.append(revision_id)
             continue
         item = insert_item(conn, "atom", record_id, revision_id, "source_changed", changeset_id=None,
@@ -1041,7 +1078,7 @@ def _stale_sources(conn, t: str, revision_id: uuid.UUID, texts: dict | None = No
     for object_id, _, n in rows:
         if (object_id, n) not in texts:
             texts[object_id, n] = _version_text(conn, object_id, n)
-    return [r for r in rows if not _stands(conn, texts[r[0], r[2]], revision_id, r[0], r[2])]
+    return [r for r in rows if not _stands(conn, texts[r[0], r[2]], revision_id, r[0], r[2], texts)]
 
 
 def _carry(conn, t: str, record_id: uuid.UUID, main_id, proposal_id, merged_id, *, agent: str, at) -> None:

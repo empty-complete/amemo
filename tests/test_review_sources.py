@@ -107,7 +107,7 @@ def test_correcting_a_quote_requires_a_fresh_comparison(kb, store, docs, author)
     assert any(q["reason"] == "semantic" for q in result.queued)
 
 
-@pytest.mark.parametrize("path", ["arrived", "upgrade", "new"])
+@pytest.mark.parametrize("path", ["arrived", "upgrade", "new", "old"])
 def test_moved_quote_and_unquoted_source_need_no_question(kb, store, docs, monkeypatch, path):
     from amemo import api, care, document_list, sources, visibility
 
@@ -120,8 +120,14 @@ def test_moved_quote_and_unquoted_source_need_no_question(kb, store, docs, monke
                          agent=PERSON).revisions[0]
     new_version(kb, store, docs, V2)
     assert changed(kb, bare["revision_id"]) == []
-    monkeypatch.setattr(review, "_version_text", lambda *args: sources.DocText.of(["Предисловие", V1]))
-    if path == "new":
+    monkeypatch.setattr(review, "_version_text",
+                        lambda _, oid, n: sources.DocText.of([V1] if n == 1 else ["Предисловие", V1]))
+    if path == "old":
+        from amemo import moved as files
+
+        monkeypatch.setattr(objects, "extraction", lambda *args: None)
+        files.arrived(kb, store, v1.digest)
+    elif path == "new":
         new_version(kb, store, docs, V3)
     elif path == "upgrade":
         import uuid
@@ -140,6 +146,40 @@ def test_moved_quote_and_unquoted_source_need_no_question(kb, store, docs, monke
         assert moved["object_version"] == (3 if path == "new" else 2)
         assert (moved["page"], moved["selectors"][0]["value"]) == (2, "2")
         assert api._sources(kb, "atom", rec.revision_id)[0]["object_version"] == 1
+
+
+@pytest.mark.parametrize(("old", "new", "text", "page", "expected"), [
+    (["1/200", "1/200"], ["1/250", "1/200"], "1/200", 1, None),
+    (["x", "1/200", "1/200"], ["front", "x", "1/250", "1/200"], "1/200", 2, None),
+    (["x", "1/200", "1/200"], ["front", "x", "1/200", "1/200"], "1/200", 2, 3),
+    (["x", "1/200", "end"], ["1/200", "end"], "1/200", 2, 1),
+    (["old words", "other"], ["changed", "new words"], "words", 1, 2),
+    (["1/20"], ["1/200"], "1/20", 1, None),
+    (["КБ-14"], ["КБ-140"], "КБ-14", 1, None),
+    (["5"], ["0,5"], "5", 1, None),
+    ([], ["other", "x"], "x", 1, None),
+    (["x"], [], "x", 1, None),
+])
+def test_a_page_move_needs_evidence_in_both_versions(old, new, text, page, expected):
+    assert review.quote_page(old, new, text, page) == expected
+
+
+def test_an_uncited_repetition_cannot_hide_a_changed_number(kb, store, docs, monkeypatch):
+    from amemo import api, sources
+
+    file = new_version(kb, store, docs, V1)
+    new_version(kb, store, docs, V2)
+
+    def pages(_, oid, n):
+        lines = [str(i) for i in range(1, 10)]
+        lines[4] = "Span 1/200." if n == 1 else "Span 1/250."
+        lines[8] = "Span 1/200."
+        return sources.DocText.of(lines)
+
+    monkeypatch.setattr(review, "_version_text", pages)
+    cited = [{"object": file.ref, "object_version": 1, "page": 5, "quote": "1/200"}]
+    [change] = api._changed_quotes(kb, [{"object": str(file.object_id)}], cited)
+    assert (change["page"], change["anchor"]) == (5, "1/250")
 
 
 def test_a_repeated_quote_on_another_cited_page_cannot_cover_a_change(kb, store, docs, monkeypatch):

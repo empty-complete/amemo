@@ -15,21 +15,39 @@ def pg(pg):
     return pg
 
 
-def _cited(pg, store, file):
+def _cited(pg, store, file, page=1):
     v = objects.add_file(pg, store, file, agent="person:ann").version
     digest = pg.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s",
                         (v.object_id, v.n)).fetchone()[0]
     payload = {"kind": "fact", "label": {"ru": "Ветер"}, "body": {"ru": "4,2 м/с."},
                "sources": [{"object": f"obj:{v.object_id}", "object_version": v.n, "digest": digest,
-                            "quote": QUOTE, "selectors": [{"type": "page", "value": "1"}]}]}
+                            "quote": QUOTE, "selectors": [{"type": "page", "value": str(page)}]}]}
     records.commit(pg, [records.Item("atom", payload)], agent="person:ann")
-    pg.execute("UPDATE source SET verdict = 'ok', page = 1, anchor = %s, checked_at = now() WHERE object_id = %s",
-               (QUOTE, v.object_id))
+    pg.execute("UPDATE source SET verdict = 'ok', page = %s, anchor = %s, checked_at = now() WHERE object_id = %s",
+               (page, QUOTE, v.object_id))
     return v
 
 
 def _items(pg):
     return pg.execute("SELECT count(*) FROM review_item WHERE reason = 'source_changed'").fetchone()[0]
+
+
+def test_cover_pages_do_not_move_a_quote_from_an_unread_page(pg, store, tmp_path, monkeypatch):
+    from amemo import review
+
+    file = make_pdf(tmp_path / "away" / "report.pdf", [TEXT, "", "", "", TEXT, ""])
+    old = _cited(pg, store, file, page=5)
+    make_pdf(file, [TEXT, "", "", "", CHANGED, ""])
+    with monkeypatch.context() as patch:
+        patch.setattr(moved, "arrived", lambda *args, **kwargs: None)
+        new = objects.add_file(pg, store, file, agent="person:ann", only=objects.COVER_PAGES).version
+    assert (new.object_id, new.n) == (old.object_id, 2)
+    assert review._version_text(pg, new.object_id, new.n) is None
+    assert _items(pg) == 1
+    moved.arrived(pg, store, new.digest)
+    assert review._version_text(pg, new.object_id, new.n) is not None
+    assert pg.execute("SELECT state FROM review_item WHERE reason = 'source_changed'").fetchall() == [("queued",)]
+    assert not pg.execute("SELECT 1 FROM doc_quote_location").fetchall()
 
 
 def test_p6_12_the_same_text_with_other_bytes_is_a_new_version_without_questions(pg, store, tmp_path):

@@ -3509,18 +3509,19 @@ def _changed_quotes(conn, changed, cited):
         doc = review._version_text(conn, oid, n)
         previous = [{**s, "position": s.get("position", i)} for i, s in enumerate(cited)
                     if s["object"].removeprefix("obj:") == oid and s["object_version"] < n and s.get("quote")]
-        found = review.exact_pages(doc, previous)
+        texts = {}
+        found = review.exact_pages(conn, oid, doc, previous, texts)
         for source in previous:
             if source["position"] in found:
                 continue
             quote = source["quote"]
             page = review.cited_page(source)
             match = sources.find_quote(doc, quote, page) if doc else None
-            if match and match.verdict == "moved":
-                match = None  # эту страницу занимает другая цитата
+            if match and (match.verdict != "fuzzy" or (page and match.page != page)):
+                match = None  # Повтор или часть другого числа не заменяют изменившуюся цитату.
             anchor = (match.anchor or None) if match else None
             if not anchor and doc and page and re.fullmatch(r"\d+(?:[.,/]\d+)?", quote):
-                old = review._version_text(conn, oid, source["object_version"])
+                old = texts.get((oid, source["object_version"]))
                 if old:
                     anchor = _changed_number(old, doc, page, quote)
             out.append({"object": oid, "version": n, "digest": digest, "quote": quote,
