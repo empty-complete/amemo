@@ -356,6 +356,35 @@ it("only downloads the custom repository on explicit request and saves the langu
   await waitFor(() => expect(models).toEqual(["https://huggingface.co/other/voice"]));
 });
 
+it("can cancel a link check before the site answers", async () => {
+  let release: () => void = () => {};
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const checking = vi.fn();
+  server.use(
+    http.post("/api/v1/speech/models/check", async () => {
+      checking();
+      await wait;
+      return HttpResponse.error();
+    }),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<SpeechSection />);
+  await user.click(await screen.findByRole("button", { name: "Add" }));
+  const modal = within(await screen.findByRole("dialog", { name: "Another model" }));
+  const link = modal.getByRole("textbox", { name: "Link" });
+  try {
+    await user.type(link, "sample/voice{Enter}");
+    await waitFor(() => expect(checking).toHaveBeenCalledOnce());
+    expect(link).toHaveAttribute("readonly");
+    await user.click(modal.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  } finally {
+    release();
+  }
+});
+
 it("refuses a link in the field and asks before stopping a download on Escape", async () => {
   const user = userEvent.setup();
   await renderWithApp(<SpeechSection />);

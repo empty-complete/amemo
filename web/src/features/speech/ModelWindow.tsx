@@ -124,7 +124,8 @@ export function ModelWindow({
   const failure = start.data && facts && state.failure?.model === facts.id ? state.failure : null;
   const error = check.error ?? start.error ?? stop.error ?? choose.error;
   const words = error ? problem(error) : failure && speechWords(failure.code, failure);
-  const busy = check.isPending || start.isPending || stop.isPending || choose.isPending;
+  const busy = start.isPending || stop.isPending || choose.isPending;
+  const locked = busy || check.isPending;
   const loading = job && job.phase !== "testing";
   const leave = () => {
     if (guard) setGuard(false);
@@ -160,7 +161,7 @@ export function ModelWindow({
               spellCheck={false}
               autoCapitalize="none"
               placeholder={t("speech.source")}
-              readOnly={busy}
+              readOnly={locked}
               onChange={(event) => {
                 setLink(event.target.value);
                 check.reset();
@@ -169,7 +170,7 @@ export function ModelWindow({
                 setGuard(false);
               }}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.nativeEvent.isComposing && link.trim() && !busy) {
+                if (event.key === "Enter" && !event.nativeEvent.isComposing && link.trim() && !locked) {
                   event.preventDefault();
                   if (!facts) check.mutate(link.trim());
                 }
