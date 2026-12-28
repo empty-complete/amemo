@@ -3998,7 +3998,8 @@ def _no_forged_origin(payload, record_id, where: str) -> None:
 
 def _links_home(conn: psycopg.Connection, links) -> uuid.UUID | None:
     """The connected crystal of a batch of links alone that names none (a link brought back from «Отменить»): the one
-    where every record they start at lies. None — no such crystal, or an end is not here: the batch goes on as it came."""
+    where every record they start at lies. None — no such crystal, or an end is not here: the batch goes on as it
+    came."""
     from . import sync
 
     if not isinstance(links, list) or conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is None:
