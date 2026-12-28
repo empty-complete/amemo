@@ -86,6 +86,10 @@
 .vs__row > .vs__what[data-warn] {
   color: var(--warn);
 }
+.vs__why {
+  grid-column: 1 / -1;
+  color: var(--muted);
+}
 .vs__row > .vs__code {
   display: flex;
   align-items: center;
@@ -256,6 +260,9 @@
 .rec__bar .vcount {
   margin-inline: var(--s-xs);
 }
+.rec__tools .vs__changes {
+  margin-left: var(--s-2xs);
+}
 .rec__tools .iconbtn[aria-pressed="true"] {
   background: var(--select);
 }
@@ -332,48 +339,8 @@
 .join__body > * + * {
   margin-top: 1.25rem;
 }
-.join > :is(.join__choice, .diff) {
+.join > .join__choice {
   margin-top: 1.25rem;
-}
-.join__choice {
-  padding-block: var(--s-sm);
-  border-block: 1px solid var(--separator);
-}
-.join__choice + .join__choice {
-  margin-top: 0;
-  border-top: 0;
-}
-.join__name {
-  margin: 0;
-  color: var(--muted);
-}
-.join__choice .uiradios {
-  overflow: visible;
-  border: 0;
-  border-radius: 0;
-}
-.join__choice .uiradio {
-  grid-template-columns: auto calc(var(--name) - 16px - var(--s-sm)) minmax(0, 1fr);
-  align-items: start;
-  min-height: 0;
-  padding: var(--s-xs) 0;
-  border: 0;
-  line-height: 1.6875rem;
-}
-.join__choice .uiradio[data-hovered] {
-  background: none;
-}
-.join__choice .uiradio > .uicheck__box {
-  margin-top: 0.34375rem;
-}
-.join__choice .uiradio__name {
-  font-weight: 600;
-}
-.join__choice .uiradio__detail {
-  grid-column: 3;
-  color: var(--foreground);
-  font-size: var(--t-text);
-  white-space: normal;
 }
 .join__text {
   display: block;
@@ -444,12 +411,6 @@ textarea.join__own {
 }
 .rec[data-room="phone"] .join > .rec__title {
   padding-right: 0;
-}
-.rec[data-room="phone"] .join__choice .uiradio {
-  grid-template-columns: auto minmax(0, 1fr);
-}
-.rec[data-room="phone"] .join__choice .uiradio__detail {
-  grid-column: 2;
 }
 .rec[data-room="phone"] textarea.join__own {
   width: calc(100% - 16px - var(--s-sm));

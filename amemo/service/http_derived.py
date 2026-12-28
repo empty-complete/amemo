@@ -307,6 +307,11 @@ async def update_molecule(request: Request) -> JSONResponse:
     return JSONResponse(await _arun(request, run))
 
 
+def _reason(body: dict):
+    reason = body.get("reason")
+    return reason.strip() if isinstance(reason, str) else reason
+
+
 def _member_change(action: str):
     async def handler(request: Request) -> JSONResponse:
         mid = request.path_params["id"]
@@ -314,7 +319,7 @@ def _member_change(action: str):
         operation = derived.molecule_add if action == "add" else derived.molecule_remove
         run = _versioned(request, mid, body, action, lambda conn, agent: operation(
             conn, mid, body.get("ref"), agent=agent, version=body.get("version"), reason=body.get("reason")),
-            {"atom": body.get("ref"), "reason": (body.get("reason") or "").strip() or None})
+            {"atom": body.get("ref"), "reason": _reason(body)})
         return JSONResponse(await _arun(request, run))
     handler.__name__ = f"{action}_member"
     return handler
@@ -327,7 +332,7 @@ def _state_change(action: str):
         operation = derived.molecule_dissolve if action == "dissolve" else derived.molecule_restore
         run = _versioned(request, mid, body, action, lambda conn, agent: operation(
             conn, mid, agent=agent, version=body.get("version"), reason=body.get("reason")),
-            {"reason": (body.get("reason") or "").strip() or None})
+            {"reason": _reason(body)})
         return JSONResponse(await _arun(request, run))
     handler.__name__ = f"{action}_molecule"
     return handler

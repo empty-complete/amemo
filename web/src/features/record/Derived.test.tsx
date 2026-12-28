@@ -60,7 +60,7 @@ test("fragments are code-point offsets and parts follow the cuts", () => {
   expect(requestKey("split", { a: 2 }, "1234abcd-xx")).not.toBe(k);
 });
 
-test("split: exact fragments, a qualifier in a part, preview; the parts are links of the page, and undo", async () => {
+test("split in one press: exact fragments, a qualifier, links on the page and undo", async () => {
   server.use(http.get("/api/v1/records/:ref/links", () => HttpResponse.json([])));
   const dialog = await opened("split");
   // a record that is not cut says nothing about parts
@@ -70,17 +70,9 @@ test("split: exact fragments, a qualifier in a part, preview; the parts are link
   const second = within(dialog).getByRole("textbox", { name: "Часть 2" });
   await userEvent.clear(second);
   await userEvent.type(second, "После испытания крепления сравнить два покрытия.");
-  await userEvent.click(within(dialog).getByRole("button", { name: "Проверить" }));
-  const preview = await within(dialog).findByRole("region", { name: "Проверка перед разделением" });
-  expect(within(preview).getByText("После испытания сравнить два покрытия.")).toBeInTheDocument();
-  expect(within(preview).getByText("После испытания крепления сравнить два покрытия.")).toBeInTheDocument();
+  expect(within(dialog).getByRole("button", { name: /Здесь граница/ })).toBeDisabled();
   await userEvent.click(within(dialog).getByRole("button", { name: "Разделить" }));
-  expect(await within(dialog).findByText("Готово: 2 новые части")).toBeInTheDocument();
-  expect(within(dialog).getByRole("link", { name: "Проверить крепление." })).toHaveAttribute(
-    "href",
-    expect.stringMatching(/\/atom\/atm/),
-  );
-  await userEvent.click(within(dialog).getByRole("button", { name: "Закрыть" }));
+  expect(await screen.findByText("Разделено на 2 записи")).toBeInTheDocument();
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   const line = (await screen.findByText("Состоит из")).closest(".facts__row") as HTMLElement;
   expect(
@@ -88,8 +80,7 @@ test("split: exact fragments, a qualifier in a part, preview; the parts are link
       .getAllByRole("link")
       .map((a) => a.textContent),
   ).toEqual(["После испытания крепления сравнить два покрытия.", "Проверить крепление."]);
-  await userEvent.click(within(line).getAllByRole("button", { name: "Меню" })[0] as HTMLElement);
-  await userEvent.click(await screen.findByRole("menuitem", { name: "Отменить разделение" }));
+  await userEvent.click(screen.getByRole("button", { name: "Отменить" }));
   expect(await screen.findByText(/^Разделение отменено: 2 части/)).toBeInTheDocument();
   await waitFor(() => expect(screen.queryByText("Состоит из")).toBeNull());
 });
@@ -106,7 +97,6 @@ test("the window of the parts has time to leave", async () => {
 test("split refused: 403 for a non-owner and 409 for a stale revision are explained", async () => {
   server.use(http.post("/api/v1/records/:ref/split", () => problem(403, "forbidden")));
   const dialog = await opened("split");
-  await userEvent.click(within(dialog).getByRole("button", { name: "Проверить" }));
   await userEvent.click(await within(dialog).findByRole("button", { name: "Разделить" }));
   expect(
     await within(dialog).findByText("Это может сделать только владелец кристалла, вошедший в него"),
@@ -121,30 +111,36 @@ test("split refused: 403 for a non-owner and 409 for a stale revision are explai
 test("group: create from linked records, membership and reasoning, map link, stale version, dissolve", async () => {
   const dialog = await opened("group");
   await userEvent.type(within(dialog).getByRole("textbox", { name: "Название" }), "Обогрев");
-  await userEvent.type(within(dialog).getByRole("textbox", { name: "Почему вместе" }), "Вопрос и ответ");
+  expect(dialog).toHaveAccessibleName("Новая группа");
+  expect(within(dialog).getAllByRole("textbox")).toHaveLength(1);
   await userEvent.click(within(dialog).getByRole("checkbox", { name: "Нужен ли обогрев В-2 зимой?" }));
-  await userEvent.click(within(dialog).getByRole("button", { name: "Создать группу" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Создать" }));
   const group = await screen.findByRole("dialog", { name: "Обогрев" });
-  expect(group).toHaveTextContent("Вопрос и ответ");
-  expect(within(group).getByText(/см\. также/)).toBeInTheDocument();
+  expect(within(group).queryByRole("textbox")).toBeNull();
   expect(within(group).getByRole("link", { name: "Показать на карте" })).toHaveAttribute(
     "href",
     expect.stringContaining("molecule=0193b7c2"),
   );
   server.use(http.post("/api/v1/molecules/:id/dissolve", () => problem(409, "version_conflict")));
   const pick = await within(group).findByRole("button", { name: /Добавить связанную запись/ });
-  const reason = within(group).getByRole("textbox", { name: /Причина/ });
-  expect(reason).toHaveClass("fld");
-  expect(pick.compareDocumentPosition(reason) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  const foot = group.querySelectorAll(".modal__foot button");
-  expect(Array.from(foot, (b) => b.textContent)).toEqual(["Распустить группу", "Добавить"]);
-  await userEvent.type(reason, "не нужна");
+  await userEvent.click(pick);
+  const options = await screen.findAllByRole("option");
+  await userEvent.click(options.at(-1) as HTMLElement);
+  expect(await within(group).findByText("3 записи")).toBeInTheDocument();
   await userEvent.click(within(group).getByRole("button", { name: "Распустить группу" }));
   expect(await within(group).findByText(/Группа изменилась/)).toBeInTheDocument();
   server.resetHandlers();
   await userEvent.click(within(group).getByRole("button", { name: "Распустить группу" }));
-  expect(await within(group).findByText(/Группа распущена/)).toBeInTheDocument();
-  expect(within(group).getByRole("button", { name: "Восстановить группу" })).toBeInTheDocument();
+  expect(await screen.findByText("Группа распущена")).toBeInTheDocument();
+  const restored = vi.fn();
+  server.use(
+    http.post("/api/v1/molecules/:id/restore", async ({ request }) => {
+      restored(await request.json());
+      return HttpResponse.json({});
+    }),
+  );
+  await userEvent.click(await screen.findByRole("button", { name: "Отменить" }));
+  await waitFor(() => expect(restored).toHaveBeenCalledWith(expect.objectContaining({ version: 3 })));
 });
 
 test("English labels", async () => {
@@ -152,5 +148,5 @@ test("English labels", async () => {
   await renderWithApp(<Page first="split" />, `/atom/${A3}`);
   const dialog = await screen.findByRole("dialog", { name: "Split into parts" });
   expect(within(dialog).getByText(/The original stays whole/)).toBeInTheDocument();
-  expect(within(dialog).getByRole("button", { name: "Check" })).toBeInTheDocument();
+  expect(within(dialog).getByRole("button", { name: "Split" })).toBeInTheDocument();
 });

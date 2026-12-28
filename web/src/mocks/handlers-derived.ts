@@ -159,11 +159,11 @@ export const handlersDerived = [
     } satisfies S["SplitUndo"]);
   }),
   http.post("/api/v1/molecules", async ({ request }) => {
-    const body = (await request.json()) as { name: string; rationale: string; members: string[] };
+    const body = (await request.json()) as { name: string; rationale?: string; members: string[] };
     const m: S["Molecule"] = {
       id: MOL,
       name: body.name,
-      rationale: body.rationale,
+      rationale: body.rationale ?? body.name,
       state: "active",
       version: 1,
       agent: "person:anna",
@@ -193,7 +193,7 @@ export const handlersDerived = [
     return m ? HttpResponse.json(m) : problem(404, "no_molecule", "no such group");
   }),
   http.post("/api/v1/molecules/:id/members/:action", async ({ params, request }) => {
-    const body = (await request.json()) as { ref: string; version: number; reason: string };
+    const body = (await request.json()) as { ref: string; version: number; reason?: string };
     const { m, error } = locked(String(params.id), body.version);
     if (error) return error;
     if (params.action === "add") m.members.push(rec(body.ref));
@@ -201,7 +201,7 @@ export const handlersDerived = [
     return bump(m, params.action === "add" ? "add" : "remove", { atom: body.ref, reason: body.reason });
   }),
   http.post("/api/v1/molecules/:id/:action", async ({ params, request }) => {
-    const body = (await request.json()) as { version: number; reason: string };
+    const body = (await request.json()) as { version: number; reason?: string };
     const { m, error } = locked(String(params.id), body.version);
     if (error) return error;
     m.state = params.action === "dissolve" ? "dissolved" : "active";

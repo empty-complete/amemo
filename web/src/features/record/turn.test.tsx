@@ -2,14 +2,14 @@ import { EditorView } from "@codemirror/view";
 import { fireEvent, render, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { renderMarkdown } from "./markdown";
-import { afterTurn, editorReady, useTurn } from "./turn";
+import { afterTurn, editorReady, readingReady, useTurn } from "./turn";
 
 function Note() {
   const [writing, change] = useState(false);
   const turn = useTurn("turn", "draft", writing, change, false);
   return (
     <article className="rec__page" ref={turn.ref}>
-      <button type="button" onClick={() => turn.setEditing(true)}>
+      <button type="button" onClick={() => turn.setEditing(!writing)}>
         Править
       </button>
       <div className="rec__col">
@@ -26,6 +26,28 @@ function Note() {
     </article>
   );
 }
+
+test.each([
+  [400, 0],
+  [580, 80],
+  [900, 200],
+])("reading after writing stops at the real end of a %i px page", (height, expected) => {
+  const { getByRole, getByText, container } = render(<Note />);
+  const button = getByRole("button");
+  const page = getByRole("article");
+  fireEvent.click(button);
+  const editor = container.querySelector(".bodyedit") as HTMLElement;
+  const content = document.createElement("div");
+  content.className = "cm-content";
+  Object.defineProperty(content, "clientWidth", { value: 390 });
+  editor.append(content);
+  Object.defineProperties(page, { scrollHeight: { value: height }, clientHeight: { value: 500 } });
+  page.scrollTop = 200;
+  fireEvent.click(button);
+  readingReady(getByText("Тропа"));
+  expect(page).not.toHaveAttribute("data-tail");
+  expect(page.scrollTop).toBe(expected);
+});
 
 function hold() {
   const { container, getByRole, getByText } = render(<Note />);

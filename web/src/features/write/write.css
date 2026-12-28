@@ -43,6 +43,9 @@ body:has(.talk) .undo-stack__talk {
   box-shadow: var(--overlay-shadow);
   pointer-events: auto;
 }
+.undo:not(:has(button)) {
+  padding: var(--s-sm) var(--s-md);
+}
 .undo.undo-failed {
   max-width: min(640px, calc(100% - 2 * var(--s-md)));
   white-space: normal;
@@ -106,12 +109,6 @@ body:has(.talk) .undo-stack__talk {
   display: contents;
 }
 
-.editor__kind {
-  display: flex;
-  align-items: center;
-  gap: var(--s-sm);
-  font-size: var(--t-label);
-}
 .kindbtn {
   border: 0;
   cursor: pointer;
@@ -173,16 +170,6 @@ body:has(.talk) .undo-stack__talk {
 
 .fld.unit {
   width: auto;
-}
-.prop:has(.fld--gist) {
-  align-items: start;
-}
-.prop:has(.fld--gist) .k {
-  min-height: 32px;
-}
-.props--edit .fld--gist {
-  min-height: var(--field-height, 1.75rem);
-  padding-block: calc((var(--field-height, 1.75rem) - 1lh) / 2 - 1px);
 }
 .refs,
 .qty {
@@ -246,6 +233,9 @@ body:has(.talk) .undo-stack__talk {
   font-size: var(--t-label);
   cursor: pointer;
   justify-self: start;
+}
+.rec .addprop {
+  padding-inline-start: 0;
 }
 .addprop:hover {
   background: var(--surface-secondary);
@@ -480,6 +470,9 @@ body:has(.talk) .undo-stack__talk {
   height: 1.5rem;
   color: var(--muted);
 }
+.links[data-writing] .rowgrid__row {
+  margin-inline-end: 0;
+}
 .rowgrid__row > .tie {
   position: absolute;
   top: calc(50% - 0.75rem);
@@ -496,19 +489,19 @@ body:has(.talk) .undo-stack__talk {
   margin-top: var(--s-xs);
 }
 .rec[data-room="phone"] .tie {
-  width: 2.5rem;
-  height: 2.5rem;
+  width: 2.75rem;
+  height: 2.75rem;
 }
 .rec[data-room="phone"] .links[data-writing] .rowgrid__open {
   padding-inline-end: 2.75rem;
 }
 .rec[data-room="phone"] .rowgrid__row > .tie {
-  top: calc(50% - 1.25rem);
+  top: calc(50% - 1.375rem);
   right: 0;
 }
 /* the ✕ stands right after the words of its row */
 .rec[data-room="phone"] .links[data-writing] .facts__row--links > dd {
-  grid-template-columns: minmax(0, max-content) auto 2.5rem;
+  grid-template-columns: minmax(0, max-content) auto 2.75rem;
   justify-content: start;
   column-gap: var(--s-2xs);
 }
@@ -530,7 +523,7 @@ body:has(.talk) .undo-stack__talk {
   margin-top: calc(var(--text-section) - var(--s-2xs));
 }
 .editor:has(.cm--edit[data-width="wide"]) .editor__fields > :not(.bodyedit) {
-  align-self: center;
+  align-self: flex-start;
   width: min(100%, var(--text-width));
 }
 /* the grey line begins with the sign it cuts off (record/page.css) */
@@ -984,9 +977,6 @@ body:has(.talk) .undo-stack__talk {
     height: var(--field-button);
     padding-inline: var(--s-2xs);
   }
-  .field-row .crystal-target .crysel__chev {
-    display: none;
-  }
 }
 
 /* похожие записи под полем записи (спецификация дубликатов): подсказка, не ошибка */
@@ -1003,9 +993,9 @@ body:has(.talk) .undo-stack__talk {
   align-items: center;
   gap: var(--s-xs);
   min-height: 44px;
-  padding-block: var(--s-3xs);
+  padding-block: var(--s-md);
   border-bottom: 1px solid var(--separator);
-  color: inherit;
+  color: var(--foreground);
   text-decoration: none;
 }
 .samename a:hover {

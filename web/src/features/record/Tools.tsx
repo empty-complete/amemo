@@ -80,7 +80,7 @@ export function Tools({
   }
   if (finishing)
     return (
-      <Tip text={shortcuts.save.keys}>
+      <Tip text={shortcuts.save.keys} isDisabled={window.matchMedia?.("(pointer: coarse)").matches}>
         <Button className="pillbtn rec__done" onPress={onToggle}>
           {t("page.done")}
         </Button>

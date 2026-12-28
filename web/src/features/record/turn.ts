@@ -259,7 +259,7 @@ function show(note: HTMLElement, turn: Turn, text: HTMLElement) {
   const row = anchor && frame.rows.get(Number(anchor.dataset.block));
   const shift = line && frame.caret && atCaret(line, frame.caret);
   const wanted = anchor && row ? box.scrollTop + (shift ?? top(anchor) - row.y) : frame.scroll;
-  if (wanted > box.scrollHeight - box.clientHeight) {
+  if (writing && wanted > box.scrollHeight - box.clientHeight) {
     // A short note may not even fill the pane. Measure the unused space before trimming the extra room.
     const height = Math.ceil(wanted + box.clientHeight);
     note.dataset.tail = "";
@@ -268,7 +268,8 @@ function show(note: HTMLElement, turn: Turn, text: HTMLElement) {
     note.style.setProperty("--turn-tail", `${Math.ceil(height - spare)}px`);
   }
   if (writing && wanted < 0) note.style.setProperty("--turn-lead", `${-wanted}px`);
-  box.scrollTop = wanted;
+  // Back in reading there is no extra space under a short text.
+  box.scrollTop = writing ? wanted : Math.max(0, Math.min(wanted, box.scrollHeight - box.clientHeight));
   release(note, turn);
   turn.restored = true;
 }

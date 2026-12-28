@@ -85,13 +85,11 @@ test("split: preview exact fragments, apply, part and whole link each other, Bac
   for (let i = 0; i < count - 2; i++) await tick(boxes.nth(i), false);
   const last = dialog.getByRole("textbox", { name: `Часть ${count}` });
   await last.fill(`После испытания крепления сравнить два покрытия.`);
-  await dialog.getByRole("button", { name: "Проверить" }).click();
-  const preview = dialog.getByRole("region", { name: "Проверка перед разделением" });
-  await expect(preview.getByText("После испытания крепления сравнить два покрытия.")).toBeVisible();
   await page.screenshot({ path: info.outputPath("split-preview.png") });
   await dialog.getByRole("button", { name: "Разделить" }).click();
-  await expect(dialog.getByText(/Готово: 2 новые части/)).toBeVisible();
-  const childLink = dialog.getByRole("link").first();
+  await expect(page.getByText("Разделено на 2 записи")).toBeVisible();
+  await expect(parts).toHaveCount(3);
+  const childLink = parts.filter({ hasText: "Проверить крепление." });
   const childName = (await childLink.textContent()) ?? "";
   await childLink.click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(childName);
@@ -166,7 +164,6 @@ test("server refuses: the model gets 403 and a stale revision gets 409 in the ca
 
   await page.goto(`./atom/${made.parent}`);
   const dialog = await more(page, /Разделить на части/);
-  await dialog.getByRole("button", { name: "Проверить" }).click();
   await expect(dialog.getByRole("button", { name: "Разделить" })).toBeVisible();
   const rec = await (await page.request.get(`/api/v1/records/${made.parent}`)).json();
   const edit = await page.request.post("/api/v1/submit", {
@@ -191,9 +188,7 @@ test("server refuses: the model gets 403 and a stale revision gets 409 in the ca
 });
 
 for (const lang of ["ru", "en"] as const) {
-  test(`group (${lang}${lang === "en" ? ", narrow" : ""}): create from linked records, reasoning, map link and Back, stale version, dissolve and restore`, async ({
-    page,
-  }, info) => {
+  test(`group (${lang}): creation, stale version, dissolve, restore and map`, async ({ page }, info) => {
     const en = lang === "en";
     await page.addInitScript((l) => localStorage.setItem("amemo.locale", l), lang);
     if (en) await page.setViewportSize({ width: 390, height: 844 });
@@ -202,12 +197,11 @@ for (const lang of ["ru", "en"] as const) {
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     const dialog = await more(page, en ? /Make a group/ : /Собрать группу/);
     await dialog.getByRole("textbox", { name: en ? "Name" : "Название" }).fill(en ? "Coating" : "Покрытие");
-    await dialog.getByRole("textbox", { name: en ? "Why together" : "Почему вместе" }).fill("Q + A");
+    await expect(dialog).toHaveAccessibleName(en ? "New group" : "Новая группа");
     await tick(dialog.getByRole("checkbox", { name: /Второе покрытие/ }));
-    await dialog.getByRole("button", { name: en ? "Create group" : "Создать группу" }).click();
+    await dialog.getByRole("button", { name: en ? "Create" : "Создать" }).click();
     const group = page.getByRole("dialog", { name: en ? "Coating" : "Покрытие" });
-    await expect(group).toContainText("Q + A");
-    await expect(group).toContainText(en ? "answers" : "отвечает на");
+    await expect(group.getByRole("textbox")).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.screenshot({ path: info.outputPath(`group-${lang}.png`) });
     // a stale version from another tab: the dialog explains and shows the new state
@@ -222,17 +216,13 @@ for (const lang of ["ru", "en"] as const) {
       data: { ref: made.note, version: 1, reason: "other tab" },
     });
     expect(bumped.status(), await bumped.text()).toBe(200);
-    await group.getByRole("textbox", { name: en ? /Reason/ : /Причина/ }).fill("done");
     await group.getByRole("button", { name: en ? "Dissolve group" : "Распустить группу" }).click();
     await expect(group).toContainText(en ? /The group changed/ : /Группа изменилась/);
     await group.getByRole("button", { name: en ? "Dissolve group" : "Распустить группу" }).click();
-    await expect(group).toContainText(en ? /dissolved/ : /распущена/);
-    await group.getByRole("textbox", { name: en ? /Reason/ : /Причина/ }).fill("needed again");
-    await group.getByRole("button", { name: en ? "Restore group" : "Восстановить группу" }).click();
-    await expect(
-      group.getByRole("button", { name: en ? "Dissolve group" : "Распустить группу" }),
-    ).toBeVisible();
-    await group.getByRole("button", { name: en ? "Close" : "Закрыть" }).click();
+    await expect(group).toBeHidden();
+    const restored = page.waitForResponse((response) => response.url().endsWith("/restore"));
+    await page.getByRole("button", { name: en ? "Undo" : "Отменить", exact: true }).click();
+    expect((await restored).ok()).toBe(true);
     // the group has its row in the same menu
     await ofParts(page, en ? /^Coating$/ : /^Покрытие$/);
     await expect(group).toContainText(en ? "3 records" : "3 записи");

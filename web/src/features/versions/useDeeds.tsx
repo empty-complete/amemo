@@ -327,9 +327,13 @@ export function useDeeds({
     if (line?.kind !== "cloud" || line.crystal?.id !== other.crystal.id) return undefined;
     return visible(graph.nodes, line.head)?.id === node.id ? line.head : undefined;
   };
-  const deedsOf = (node: VersionNode): { named: VersionDeed[]; rows: MenuRow[] } => {
+  const deedsOf = (node: VersionNode, unreadable = false): { named: VersionDeed[]; rows: MenuRow[] } => {
     const line = lineOf(node);
     const can = new Set(closed ? [] : node.can);
+    if (unreadable) {
+      can.delete("take");
+      can.delete("restore");
+    }
     const crystal = cloudOf(node)?.crystal;
     const offline = cloudOf(node)?.connection === "offline";
     const named: VersionDeed[] = [];

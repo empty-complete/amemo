@@ -482,10 +482,12 @@ def molecules_of(conn: psycopg.Connection, ref: str) -> list[dict]:
              "members": [_ref(a) for a in _members(conn, mid)]} for mid, name, version in rows]
 
 
-def molecule_create(conn: psycopg.Connection, *, agent: str, name, rationale, members,
+def molecule_create(conn: psycopg.Connection, *, agent: str, name, members, rationale=None,
                     client_key: str | None = None) -> dict:
     agent = _person(agent)
-    name, rationale = _text(name, "name"), _text(rationale, "rationale")
+    name = _text(name, "name")
+    # Earlier stores and bundles require a non-empty rationale.
+    rationale = _text(rationale, "rationale", required=False) or name
     client_key = _client_key(client_key)
     if not isinstance(members, list):
         raise Invalid("too_few_members", "members: a list of atom references is required")
@@ -539,9 +541,9 @@ def _change(conn, molecule_id, version, *, agent, action, detail, summary) -> di
     return {"cs": cs, "at": at}
 
 
-def molecule_add(conn: psycopg.Connection, molecule_id, ref: str, *, agent: str, version: int, reason) -> dict:
+def molecule_add(conn: psycopg.Connection, molecule_id, ref: str, *, agent: str, version: int, reason=None) -> dict:
     agent = _person(agent)
-    reason = _text(reason, "reason")
+    reason = _text(reason, "reason", required=False)
     atom_id = _atom(ref)
     records._require_autocommit(conn)
     with conn.transaction():
@@ -559,9 +561,9 @@ def molecule_add(conn: psycopg.Connection, molecule_id, ref: str, *, agent: str,
         return {**molecule(conn, mid), "changeset_id": str(done["cs"])}
 
 
-def molecule_remove(conn: psycopg.Connection, molecule_id, ref: str, *, agent: str, version: int, reason) -> dict:
+def molecule_remove(conn: psycopg.Connection, molecule_id, ref: str, *, agent: str, version: int, reason=None) -> dict:
     agent = _person(agent)
-    reason = _text(reason, "reason")
+    reason = _text(reason, "reason", required=False)
     atom_id = _atom(ref)
     records._require_autocommit(conn)
     with conn.transaction():
@@ -608,7 +610,7 @@ def molecule_update(conn: psycopg.Connection, molecule_id, *, agent: str, versio
 
 def _set_state(conn, molecule_id, *, agent, version, reason, to: str) -> dict:
     agent = _person(agent)
-    reason = _text(reason, "reason")
+    reason = _text(reason, "reason", required=False)
     records._require_autocommit(conn)
     with conn.transaction():
         mid, _name, _rat, state, version = _locked(conn, molecule_id, version)
@@ -622,11 +624,11 @@ def _set_state(conn, molecule_id, *, agent, version, reason, to: str) -> dict:
         return {**molecule(conn, mid), "changeset_id": str(done["cs"])}
 
 
-def molecule_dissolve(conn: psycopg.Connection, molecule_id, *, agent: str, version: int, reason) -> dict:
+def molecule_dissolve(conn: psycopg.Connection, molecule_id, *, agent: str, version: int, reason=None) -> dict:
     """Dissolve the group; membership rows stay, so restore brings back the same members."""
     return _set_state(conn, molecule_id, agent=agent, version=version, reason=reason, to="dissolved")
 
 
-def molecule_restore(conn: psycopg.Connection, molecule_id, *, agent: str, version: int, reason) -> dict:
+def molecule_restore(conn: psycopg.Connection, molecule_id, *, agent: str, version: int, reason=None) -> dict:
     """Restore a dissolved group if its members are still active and connected."""
     return _set_state(conn, molecule_id, agent=agent, version=version, reason=reason, to="active")

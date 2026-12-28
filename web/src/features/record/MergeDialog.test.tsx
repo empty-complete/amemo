@@ -149,7 +149,7 @@ test("nothing is typed over a proposal that has not come yet", async () => {
   await waitFor(() => expect(text).toHaveValue("Держит 5 кН."));
 });
 
-test("both choices keep their names and the older record stands first", async () => {
+test("the older record has focus and namesakes from the same day differ by code", async () => {
   const user = userEvent.setup();
   server.use(
     record("project"),
@@ -180,6 +180,10 @@ test("both choices keep their names and the older record stands first", async ()
   const [first, second] = within(which).getAllByRole("radio");
   expect(first).toBeChecked();
   expect(first).toHaveAttribute("value", OLDER);
+  expect(first).toHaveFocus();
+  expect(which.querySelector(".merge__when")).toBeNull();
+  expect(first?.closest("label")).toHaveTextContent(OLDER.slice(-7));
+  expect(second?.closest("label")).toHaveTextContent(NEWER.slice(-7));
   await user.click(await screen.findByRole("radio", { name: /Кровля/ }));
   await user.type(screen.getByLabelText("Название"), " М10");
   const choices = which.textContent;

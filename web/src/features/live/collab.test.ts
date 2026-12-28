@@ -1192,7 +1192,6 @@ describe("a field and its one person (spec-28 live-2, live-4)", () => {
     const by = { uid: "v", name: "Вера" };
     e.receive("room.revision", { ...edit, places: [place], by });
     expect(e.left).toEqual([place]);
-    expect(e.news).toEqual({ name: "Вера" });
     // «Сейчас» is said to the others too: the field leaves the list of each
     expect(await e.choose("label", { ru: "Старое" })).toBe(true);
     expect(sets()).toEqual([{ ru: "Старое" }]);
@@ -1202,7 +1201,7 @@ describe("a field and its one person (spec-28 live-2, live-4)", () => {
     expect(e.left).toEqual([]);
     e.receive("room.revision", { ...edit, places: [place], by });
     e.receive("room.saved", { room: "R", revision: 7, base_id: "rev7", version: 3 });
-    expect([e.left, e.news]).toEqual([[], null]);
+    expect(e.left).toEqual([]);
   });
 
   it("an older server names the fields alone: those of before stay in the list", () => {
@@ -1215,11 +1214,15 @@ describe("a field and its one person (spec-28 live-2, live-4)", () => {
     ]);
   });
 
-  it("the own save that could not go together is no news", () => {
-    const { e } = withBoris();
-    const by = { uid: "a", name: "Анна" };
-    e.receive("room.revision", { room: "R", version: 2, revision: 6, base_id: "rev6", places: [], by });
-    expect(e.news).toBeNull();
+  it("the first doubled line follows edits before it, and clears at save", () => {
+    const { e } = withBoris({ update: docOf("one\nother\nmine"), variants: 1, variant_line: 2 });
+    expect(e.variantAt()).toBe(4);
+    e.text.insert(0, "heading\n");
+    expect(e.variantAt()).toBe(12);
+    e.receive("room.change", { room: "R", from: 0, version: 2, variants: 2, variant_line: 3 });
+    expect(e.variantAt()).toBe(18);
+    e.receive("room.saved", { room: "R", revision: 6, base_id: "rev6", version: 3 });
+    expect(e.variants).toBe(0);
   });
 
   it("written: only what was typed after the frozen version is unwritten", async () => {

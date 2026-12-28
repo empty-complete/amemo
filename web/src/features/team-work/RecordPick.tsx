@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import { FirstLine } from "../../ui/FirstLine";
-import { IconButton } from "../../ui/IconButton";
+import { Icon } from "../../ui/icons";
 import "./parts.css";
 import "./team-work.css";
 
@@ -53,9 +53,13 @@ export function RecordPick({
   if (value)
     return (
       <div className="tw-form__picked">
-        <output className="tw-form__chip" id={id} tabIndex={-1} aria-describedby={describedBy}>
-          {value.label || value.ref}
-          <IconButton icon="cross" label={t("teamwork.deviation.clear")} onPress={() => onChange(null)} />
+        <output className="pill" id={id} tabIndex={-1} aria-describedby={describedBy}>
+          <span className="pill__t" data-tip="">
+            {value.label || value.ref}
+          </span>
+          <button type="button" aria-label={t("teamwork.deviation.clear")} onClick={() => onChange(null)}>
+            <Icon name="cross" size={12} />
+          </button>
         </output>
       </div>
     );

@@ -30,6 +30,7 @@ import { type Line, mentionRows, type Row, sorted } from "./grouping";
 import { LineFold } from "./LineFold";
 import { NearRows, useNear } from "./Near";
 import { PickRecord } from "./PickRecord";
+import { titleOf } from "./RecordBody";
 import { AddTie, TieButton, type TieEdit, useFresh, useTieEdit, type Writing } from "./Ties";
 import { type Links, type Summary, useGroups } from "./useGroups";
 import { unwritten, useTie } from "./useTie";
@@ -71,8 +72,9 @@ function useRows(ref: string, line: Line, links: Links, wanted: { on: boolean; a
 }
 
 /** «⋯» of a row: the same for the rows of a line and for the few links of a small record. */
-export function useRowMenu(ref: string) {
-  const { t } = useTranslation();
+export function useRowMenu(view: View) {
+  const { t, i18n } = useTranslation();
+  const { ref } = view;
   const router = useRouter();
   const unlink = useUnlink(ref);
   const family = useFamily();
@@ -92,7 +94,7 @@ export function useRowMenu(ref: string) {
               id: "why",
               label: t("page.why"),
               apart: true,
-              step: () => <LinkEvidence recordRef={ref} link={link} />,
+              step: () => <LinkEvidence recordRef={ref} name={titleOf(view, i18n.language)} link={link} />,
             },
           ]
         : []),
@@ -212,7 +214,7 @@ function ClosedLine({
   const [shown, setShown] = usePageMemory(`record.rows.${line.key}`, FIRST);
   const [words, setWords] = usePageMemory(`record.find.${line.key}`, "");
   const kinds = useKindVocab(view.crystal?.id);
-  const rowMenu = useRowMenu(view.ref);
+  const rowMenu = useRowMenu(view);
   const needle = open ? words.trim() : "";
   const { rows, total, waits, failed, refetch } = useRows(view.ref, line, links, {
     on: open,
@@ -323,7 +325,7 @@ function ClosedLine({
 function FewRows({ here, line, menu }: { here: Here; line: Line; menu: (line: Line) => readonly MenuRow[] }) {
   const { t, i18n } = useTranslation();
   const { view, links, canTie, edit } = here;
-  const rowMenu = useRowMenu(view.ref);
+  const rowMenu = useRowMenu(view);
   const { rows, failed, refetch } = useRows(view.ref, line, links, { on: true, all: true, upto: FIRST });
   const box = useRef<HTMLDivElement>(null);
   const holds = rows.some((r) => r.ref === edit?.fresh);

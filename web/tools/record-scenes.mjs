@@ -624,8 +624,21 @@ export default ({ base, t, open, shot, box, find, json, phone, versionRows, vers
         });
       }
       await serve(page, atom(14), { payload, fails: true });
-      await open(page, `/ui/atom/${encodeURIComponent(atom(14))}?view=human`, 600);
+      // Open it from a list so its name has already been read.
+      await page.route(
+        (url) => url.pathname.endsWith("/api/v1/records"),
+        async (route) => {
+          const response = await route.fetch();
+          const body = await response.json();
+          if (body.items[0]) Object.assign(body.items[0], { ref: atom(14), label: payload.label.ru });
+          await route.fulfill({ response, json: body });
+        },
+      );
+      await open(page, "/ui/records");
+      const rows = page.locator(".record-list .rowgrid");
+      await rows.getByText(payload.label.ru, { exact: true }).first().click();
       await page.locator("main").getByText(t("page.text_failed")).waitFor();
+      await page.getByRole("heading", { name: payload.label.ru, level: 1 }).waitFor();
       await shot(page, "189-record-failed");
     },
 
@@ -756,7 +769,7 @@ export default ({ base, t, open, shot, box, find, json, phone, versionRows, vers
       now.people = [anna];
       await press(line, t("live.together"));
       now.events.push(["answer", { yes: true, room: "room-1", key: "key-1", from: { name } }]);
-      await says("agreed", t("live.agreed", { name }));
+      await says("agreed", t("live.with", { names: name }));
       now.refuses = { status: 409, code: "room_full" };
       await line.getByText(t("live.alone"), { exact: true }).waitFor();
       await line.locator(".infotip__btn").click();
@@ -781,9 +794,9 @@ export default ({ base, t, open, shot, box, find, json, phone, versionRows, vers
       room.events.push(["room.revision", { ...next, by: { uid: "u-me", name: "Я" }, variants: 2 }]);
       await says("variants", t("live.variants", { count: 2 }));
       room.events.push(["room.revision", { ...next, by: { uid: "u-vera", name: "Вера" } }]);
-      await says("edit", t("live.new_edit", { name: "Вера" }));
+      await says("edit", t("live.with", { names: "Борис Петров" }));
       room.events.push(["room.open", { ...room.opening, origin: "origin-2", moved: true }]);
-      await says("rebuilt", t("live.rebuilt"));
+      await says("rebuilt", t("live.with", { names: "Борис Петров" }));
       const by = "Борис Петров";
       room.events.push(["room.saved", { revision: 3, version: 1, base_id: "revision-3", by }]);
       await says("saved", /^Записано: Борис Петров, /);

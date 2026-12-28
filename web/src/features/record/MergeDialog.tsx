@@ -16,10 +16,9 @@ import {
   refreshAfterMerge,
 } from "../../api/queries/duplicates";
 import { FirstLine } from "../../ui/FirstLine";
-import { formatDate } from "../../ui/format";
-import { Icon } from "../../ui/icons";
 import { Radios } from "../../ui/Radios";
 import { Window, WindowFoot } from "../../ui/Window";
+import { shortDate } from "../versions/words";
 import "../write/write.css";
 import "./merge.css";
 
@@ -69,11 +68,9 @@ function turned(choices: Choices): Choices {
   return out;
 }
 
-/** «15 декабря 2026 г., 00:19» — две записи с одним названием различаются временем создания. */
-function When({ ref_ }: { ref_: string }) {
-  const { i18n } = useTranslation();
-  const at = createdAt(ref_);
-  return at ? <span className="muted merge__when">{formatDate(at, i18n.language, true)}</span> : null;
+/** Сначала выбор остающейся записи, затем поля её текста. */
+function focusFirst(box: HTMLDivElement | null) {
+  box?.querySelector<HTMLInputElement>("input:checked")?.focus({ preventScroll: true });
 }
 
 export function MergeDialog({
@@ -96,6 +93,9 @@ export function MergeDialog({
   const ids = useId();
   const [keep, setKeep] = useState<string | null>(null);
   const pair = [current, other].sort((a, b) => (older(a.ref, b.ref) === a.ref ? -1 : 1));
+  const twins = current.label === other.label;
+  const dates = pair.map((r) => shortDate(createdAt(r.ref), i18n.language));
+  const showDates = dates.every(Boolean) && dates[0] !== dates[1];
   const survivor = keep ?? pair[0]?.ref ?? "";
   const retired = pair.find((r) => r.ref !== survivor)?.ref ?? "";
   const preview = useQuery(dup.preview(survivor, retired));
@@ -186,24 +186,26 @@ export function MergeDialog({
   );
   return (
     <Window title={t("merge.title")} onOpenChange={(open) => !open && onClose()}>
-      <Radios
-        label={t("merge.title")}
-        value={survivor}
-        onChange={(ref) => {
-          setKeep(ref);
-          setChoices(turned);
-        }}
-        options={pair.map((r) => ({
-          value: r.ref,
-          label: r.label,
-          detail: (
-            <>
-              <FirstLine recordRef={r.ref} />
-              <When ref_={r.ref} />
-            </>
-          ),
-        }))}
-      />
+      <div ref={focusFirst}>
+        <Radios
+          label={t("merge.title")}
+          value={survivor}
+          onChange={(ref) => {
+            setKeep(ref);
+            setChoices(turned);
+          }}
+          options={pair.map((r, i) => ({
+            value: r.ref,
+            label: r.label,
+            detail: (
+              <>
+                <FirstLine recordRef={r.ref} fallback={twins ? r.ref.slice(-7) : ""} />
+                {showDates && <span className="muted merge__when">{dates[i]}</span>}
+              </>
+            ),
+          }))}
+        />
+      </div>
       {failed}
       <label className="merge__field">
         <span className="merge__lbl">{t("merge.name")}</span>
@@ -274,7 +276,6 @@ export function MergeDialog({
           isDisabled={!body || !text("label").trim() || busy || conflicts.some((c) => !choices[c.field])}
           onPress={submit}
         >
-          <Icon name="merge" />
           {t("merge.do")}
         </Button>
       </WindowFoot>

@@ -57,3 +57,42 @@ test("в правке у выноски те же цвет и знак, что �
   const theme = readFileSync(resolve(process.cwd(), "src/styles/theme.css"), "utf8");
   for (const look of looks) expect(theme.match(new RegExp(`\n  --co-${look}: #`, "g")), look).toHaveLength(2);
 });
+
+test("панель на телефоне занимает окно до нижней полосы", () => {
+  expect(src("record/page.css")).toMatch(/\.beside \{\s*position: fixed;\s*align-self: stretch;/);
+});
+
+test("у места записи уступает ширина, у вопроса о совместном письме нет", () => {
+  expect(src("record/page.css")).toMatch(/\.meta__need \{\s*flex-shrink: 0;/);
+});
+
+test("короткое сообщение без кнопки и название одноимённой записи", () => {
+  const css = src("write/write.css");
+  expect(css).toContain(".undo:not(:has(button)) {\n  padding: var(--s-sm) var(--s-md);");
+  expect(css).toMatch(/\.samename a \{[^}]*padding-block: var\(--s-md\);[^}]*color: var\(--foreground\)/);
+});
+
+test("у ответа на голосовую правку две одинаковые кнопки, у правки нет рамки", () => {
+  const css = src("record/voice/voice.css");
+  expect(css).toContain(
+    ".voice > :is(.smallbtn, .pillbtn) {\n  height: 2rem;\n  padding-inline: var(--s-md);",
+  );
+  expect(css).toContain(".voice-preview [data-at] {\n  outline: none;");
+});
+
+test("на телефоне видна стрелка кристалла, «Вернуть» высотой 44, без подсказки клавиш", () => {
+  const css = src("write/write.css");
+  expect(css).toContain('.rec[data-room="phone"] .tie {\n  width: 2.75rem;\n  height: 2.75rem;');
+  expect(css).not.toContain(".crystal-target .crysel__chev");
+  expect(src("record/Tools.tsx")).toContain('isDisabled={window.matchMedia?.("(pointer: coarse)").matches}');
+});
+
+test("широкий текст растёт вправо, действия со связями остаются между краями полей", () => {
+  const page = src("record/page.css");
+  expect(page).toContain("margin-inline: max(0px, (100% - 42.5rem) / 2) auto;");
+  expect(page).toMatch(/\.facts__row--links > dd \{[^}]*margin: 0 0 0 calc/);
+  expect(page).toContain(".rec__tools:has(> .rec__done):not(:has(.iconbtn)) {\n  margin-right: 0;");
+  const css = src("write/write.css");
+  expect(css).toContain(".rec .addprop {\n  padding-inline-start: 0;");
+  expect(css).toContain(".links[data-writing] .rowgrid__row {\n  margin-inline-end: 0;");
+});

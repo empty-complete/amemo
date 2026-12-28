@@ -137,6 +137,7 @@ test("a foreign record and a Markdown file have the look of a record, and a long
   await looksRead();
 
   await page.goto("./new");
+  await page.getByRole("button", { name: "Все поля" }).click();
   await page.getByRole("button", { name: "Добавить источник" }).click();
   await page.locator('input[type="file"]').setInputFiles(file);
   await looksRead();

@@ -637,7 +637,10 @@ test("the send window prints the text that leaves", async () => {
     <SendVersion recordRef={VERSIONED} crystal={LAB} head={R.mine3} onClose={() => {}} onDone={vi.fn()} />,
   );
   const dialog = await screen.findByRole("dialog", { name: V.send.title });
-  expect(await within(dialog).findByText(V.send.text)).toBeInTheDocument();
+  await within(dialog).findByText(V.send.files_title);
+  expect(dialog.querySelector(".teamout__fields")).toHaveTextContent("Толщина стекла 6 мм.");
+  expect(dialog.querySelector(".diff__slot")?.parentElement).toHaveClass("sr-only");
+  expect(dialog.textContent?.match(/закалка/g)).toHaveLength(1);
   // a file leaves with its kind and date of retrieval: each is printed in plain words, no codes
   const page = within(dialog)
     .getByText(/ГОСТ 30698/)
@@ -773,7 +776,12 @@ test("a server of 0.1.0a19: the places stand by their names, a text of one's own
             both_allowed: false,
           },
         ],
-        result: { payload: {}, changes: [], digest: "sha256:r", open: 3 },
+        result: {
+          payload: {},
+          changes: [{ field: "tags", kind: "set", added: [{ label: "повторный разбор" }], removed: [] }],
+          digest: "sha256:r",
+          open: 3,
+        },
         status: "draft",
         exposes: { chats: [], catalyst: false },
       }),
@@ -782,7 +790,10 @@ test("a server of 0.1.0a19: the places stand by their names, a text of one's own
   await renderWithApp(merge());
   const group = (name: RegExp) => within(screen.getByRole("radiogroup", { name }));
   await screen.findAllByRole("radiogroup");
-  expect(group(/RU · строка 2$/).getByRole("radio", { name: V.merge.text })).toBeInTheDocument();
+  const body = within(screen.getByRole("radiogroup", { name: V.merge.what }));
+  expect(body.getByRole("radio", { name: V.merge.text })).toBeInTheDocument();
+  expect(screen.queryByText(/RU · строка/)).toBeNull();
+  expect(screen.queryByText("повторный разбор")).toBeNull();
   expect(group(/Цена$/).queryByRole("radio", { name: V.merge.text })).toBeNull();
   // a value of the bibliography is read as words, not as it lies in the record
   const year = screen.getByRole("radio", { name: /^Анна\. 2022/ });

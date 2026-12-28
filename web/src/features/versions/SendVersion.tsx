@@ -6,7 +6,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { refreshVersions, versionsApi, versionsQ } from "../../api/queries/versions";
-import { Fold } from "../../ui/Fold";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { Window, WindowFoot } from "../../ui/Window";
@@ -47,6 +46,18 @@ export function SendVersion({
   const [failure, setFailure] = useState("");
   const seen = useQuery(versionsQ.sendPreview(version.recordRef, version.crystal.id));
   const p = seen.data;
+  // New tags have a line of their own. Keep the removed ones and the additions already in the crystal.
+  const tags = new Set(p?.new_tags);
+  const changes = fromServiceChanges(p?.changes ?? [])
+    .map((c) => (c.field === "tags" ? { ...c, added: c.added?.filter((x) => !tags.has(x)) } : c))
+    .filter((c) => c.field !== "tags" || c.added?.length || c.removed?.length);
+  const body: Record<string, unknown> = { ...p?.body };
+  if (Array.isArray(body.tags)) {
+    const named = new Set([...tags, ...changes.flatMap((c) => (c.field === "tags" ? (c.added ?? []) : []))]);
+    const rest = body.tags.filter((x) => !named.has(x));
+    if (rest.length) body.tags = rest;
+    else delete body.tags;
+  }
   const send = async () => {
     if (!p) return;
     setBusy(true);
@@ -117,15 +128,9 @@ export function SendVersion({
             </p>
           )}
           <h3 className="vsend__h">{t("versions.send.changes")}</h3>
-          {p.changes.length ? (
-            <DiffFields changes={fromServiceChanges(p.changes)} />
-          ) : (
-            <p className="vsend__note">{t("versions.send.no_changes")}</p>
-          )}
-          {/* exactly the text that leaves, printed in full as in the publish window */}
-          <Fold summary={t("versions.send.text")} className="teamout__fold">
-            <OutgoingFields body={p.body as Record<string, unknown>} />
-          </Fold>
+          {changes.length > 0 && <DiffFields changes={changes} plainBody />}
+          {!p.changes.length && <p className="vsend__note">{t("versions.send.no_changes")}</p>}
+          <OutgoingFields body={body} />
           {p.new_tags.length > 0 && (
             <p className="vsend__note">
               {t("versions.send.new_tags", { tags: p.new_tags.map((x) => `#${x}`).join(", ") })}

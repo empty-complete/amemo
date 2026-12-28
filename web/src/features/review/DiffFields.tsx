@@ -68,13 +68,14 @@ function Text({ pieces }: { pieces: Piece[] }) {
 
 /** Изменённые поля: в тексте удалённое зачёркнуто, добавленное подчёркнуто, неизменные абзацы свёрнуты; множества
  * (теги, источники, ссылки) — метками «добавлено» и «убрано». Одна раскладка для проверки, истории и версий. */
-export function DiffFields({ changes }: { changes: FieldChange[] }) {
+export function DiffFields({ changes, plainBody }: { changes: FieldChange[]; plainBody?: boolean }) {
+  const hideBody = plainBody && changes.filter((c) => c.field === "body").length === 1;
   const { t } = useTranslation();
   return (
     <dl className="diff">
       {changes.map((c) => (
         <div key={`${c.field}-${c.slot ?? ""}`}>
-          <dt>
+          <dt className={hideBody && c.field === "body" ? "sr-only" : undefined}>
             {t(`review.field.${c.field}`, { defaultValue: c.field })}
             {c.slot && <span className="diff__slot"> · {c.slot}</span>}
           </dt>

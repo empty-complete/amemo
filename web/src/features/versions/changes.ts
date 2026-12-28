@@ -94,7 +94,7 @@ const UNIT = new RegExp(
     /https?:\/\/[^\s)]+/u,
     /\n/u,
     /[^\S\n]+/u,
-    /\d+(?:[.,]\d+)*/u,
+    /\d+(?:[.,:]\d+)*/u,
     /[\p{L}\p{M}_]+/u,
     /[^\s\p{L}\p{M}\d_]/u,
   ]
@@ -108,9 +108,9 @@ const WORD = /[\p{L}\d]/u;
 /** One changed place: what stood there and what stands now. A string is what both texts have. */
 type Place = string | [string, string];
 
-/** At most one letter or a few signs: too little to be read as a change of its own. */
+/** At most one letter, digit or a few signs: too little to be read as a change of its own. */
 const crumb = (place: [string, string]) =>
-  place.every((s) => /^[^\p{L}\d\n]*\p{L}?[^\p{L}\d\n]*$/u.test(s)) && place.some((s) => s.trim());
+  place.every((s) => /^[^\p{L}\d\n]*[\p{L}\d]?[^\p{L}\d\n]*$/u.test(s)) && place.some((s) => s.trim());
 
 /** The word at the end of a text with the signs after it; nothing when a line begins there. */
 function lastWord(text: string): string {

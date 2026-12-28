@@ -24,7 +24,7 @@ import { authorOf, draftMark, editKeyOf, useWaiting } from "../write/drafts";
 import type { Lost } from "../write/session";
 import { arriveOwn } from "./arrival";
 import { useValues, ValueRows } from "./Facts";
-import { Failed } from "./Failed";
+import { Failed, KnownTitle } from "./Failed";
 import { Frame } from "./Frame";
 import { Groups } from "./Groups";
 import { useChord, useLetters } from "./keys";
@@ -516,6 +516,7 @@ export function RecordPage({
   if (!record || (lost && !typed)) {
     const failed = (
       <Frame>
+        {!lost && status !== 401 && code !== "session_old" && <KnownTitle recordRef={ref} />}
         <Failed
           text={lost ? errorText(rec.error, t("region.offline")) : t("page.text_failed")}
           retry={() => void rec.refetch()}

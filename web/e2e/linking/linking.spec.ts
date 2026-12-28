@@ -103,39 +103,31 @@ async function signIn(page: Page, token: string) {
 
 test.describe.configure({ mode: "serial" });
 
-test("история опубликованной связи: обе цитаты с версиями, основание, кто предложил и кто проверил", async ({
-  page,
-}) => {
+test("почему связаны: обе цитаты с названиями, причина и дата", async ({ page }) => {
   const panel = await openLinkHistory(page, info.question, "Два слова на закладке");
-  await expect(panel.getByText("Установлена: проверена другой моделью по обоим текстам.")).toBeVisible();
-  await expect(panel.getByText("Опубликована")).toBeVisible();
-  await expect(panel.getByText("Эта запись · версия 1")).toBeVisible();
+  await expect(panel.getByText(/^Каталист ·/)).toBeVisible();
+  await expect(panel.getByText("Где я остановился в книге?")).toBeVisible();
   await expect(panel.getByText("место, где остановился", { exact: true })).toBeVisible();
-  await expect(panel.getByText("Другая запись · версия 1")).toBeVisible();
+  await expect(panel.getByText("Два слова на закладке")).toBeVisible();
   await expect(panel.getByText("по ним нашёл нужный абзац", { exact: true })).toBeVisible();
   await expect(
     panel.getByText("Наблюдение отвечает на вопрос: два слова помогли найти абзац."),
   ).toBeVisible();
-  await expect(panel.getByText("claude-opus-5-5")).toBeVisible();
-  await expect(panel.getByText("claude-sonnet-5-5")).toBeVisible();
-  await expect(panel.getByText("(модель сообщена запуском)")).toHaveCount(2);
-  await expect(panel.getByText("принял")).toBeVisible();
-  await expect(panel.getByText("Результат записан и закрывает вопрос полностью.")).toBeVisible();
-  await expect(panel.getByText("Правила связывания linking/1")).toBeVisible();
+  await expect(panel.getByText(/claude-/)).toHaveCount(0);
   await fits(page, ".lev");
   await shot(page, "history-ru");
 
   // со стороны другой записи — те же цитаты, «эта» и «другая» меняются местами
   const back = await openLinkHistory(page, info.answer, "Где я остановился в книге?");
-  await expect(back.getByText("Эта запись · версия 1")).toBeVisible();
+  await expect(back.getByText("Два слова на закладке")).toBeVisible();
   const quotes = back.locator(".lev__quote blockquote");
   await expect(quotes.nth(0)).toHaveText("по ним нашёл нужный абзац");
   await expect(quotes.nth(1)).toHaveText("место, где остановился");
 });
 
-test("машинная связь без проверки — «статус неизвестен», не «установлена»", async ({ page }) => {
+test("машинная связь без проверки", async ({ page }) => {
   const panel = await openLinkHistory(page, info.question, "Ключ от мастерской");
-  await expect(panel.getByText(/^Статус неизвестен: машинная связь без проверки/)).toBeVisible();
+  await expect(panel.getByText(/^Не проверена/)).toBeVisible();
   // истории у неё нет, и об этом ничего не говорится
   await expect(panel.getByRole("status")).toHaveCount(0);
   await expect(panel.getByRole("listitem")).toHaveCount(0);
@@ -148,11 +140,8 @@ test("по-английски: та же история с английским�
     .getByRole("menuitem", { name: "Why linked" })
     .click();
   const panel = page.getByRole("region", { name: "History of the link to “Два слова на закладке”" });
-  await expect(panel.getByText("Established: checked by another model against both texts.")).toBeVisible();
-  await expect(panel.getByText("This note · version 1")).toBeVisible();
+  await expect(panel.getByText(/^Catalyst ·/)).toBeVisible();
   await expect(panel.getByText("место, где остановился", { exact: true })).toBeVisible();
-  await expect(panel.getByText("Proposed by")).toBeVisible();
-  await expect(panel.getByText("accepted", { exact: true })).toBeVisible();
   await fits(page, ".lev");
   await shot(page, "history-en");
 });
@@ -165,7 +154,7 @@ test("читатель по токену видит историю, но не «
   await expect(menu.getByRole("menuitem", { name: "Убрать связь" })).toHaveCount(0);
   await menu.getByRole("menuitem", { name: "Почему связаны" }).click();
   const panel = page.getByRole("region", { name: "История связи с «Два слова на закладке»" });
-  await expect(panel.getByText("claude-sonnet-5-5")).toBeVisible();
+  await expect(panel.getByText("по ним нашёл нужный абзац")).toBeVisible();
   const keeper = await openPlace(page, "keeper", `${info.token_url}/ui/`);
   await expect(keeper.getByText("Менять настройки Каталиста может только владелец.")).toBeVisible();
   await expect(keeper.getByRole("switch", { name: "Фоновая работа" })).toBeDisabled();
@@ -242,7 +231,8 @@ test("владелец убирает связь без вопроса; «Убр
   // связь снова здесь, и теперь её сделал человек: проверка прежней к ней не относится
   await expect(row(page, other)).toBeVisible();
   const history = await openHistory(page, other);
-  await expect(history.getByText(/^Установлена человеком/)).toBeVisible();
+  await expect(history.locator("p.muted")).toBeVisible();
+  await expect(history.locator(".lev__quote")).toHaveCount(0);
 });
 
 test("«Отменить» возвращает связь на место, «Вернуть» убирает её снова", async ({ page }, ti) => {

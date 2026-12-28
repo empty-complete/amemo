@@ -158,7 +158,7 @@ export function Meta({
   thing?: Label;
   room: Room;
   need: Need | null;
-  /** «есть другой текст ›»: only while nothing needs the person. */
+  /** «Есть другой текст ›»: only while nothing needs the person. */
   other: OtherText | null;
   /** What is only offered (a better title): when nothing else stands here. */
   offer?: ReactNode;
@@ -220,7 +220,7 @@ export function Meta({
           )}
           <span className="meta__part">{dayWord(written.at, t, lang)}</span>
           {readOnly && <span className="meta__part">{t("page.read_only")}</span>}
-          {count > 1 && !rows && (
+          {count > 1 && !rows && (!other || need) && (
             <span className="meta__part">
               <Tip text={`${t("page.panel.versions")} V`}>
                 <Button className="golink" data-opens="versions" onPress={() => onVersions()}>
@@ -230,12 +230,12 @@ export function Meta({
               </Tip>
             </span>
           )}
-          {live && <span className="meta__part">{live}</span>}
           {other && !rows && !need && (
             <span className="meta__part">
               <button
                 type="button"
                 className="golink meta__ink"
+                data-opens="versions"
                 onClick={() => onVersions(other.at, other.step)}
               >
                 <span>
@@ -245,6 +245,7 @@ export function Meta({
               </button>
             </span>
           )}
+          {live && <span className="meta__part">{live}</span>}
           {offer && !other && !need && !live && <span className="meta__part">{offer}</span>}
         </span>
       )}

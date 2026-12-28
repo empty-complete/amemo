@@ -46,19 +46,17 @@
 }
 
 /* the text of a kind may be wide (its Template.ui.style): it alone goes past the column, in reading and in writing */
-.rec__col:has(> .rec__text > .prose[data-width="wide"]) {
-  --in: max(0px, (100% - 42.5rem) / 2);
-}
 .rec__col:has(> .rec__text > .prose[data-width="wide"]),
 .rec__col:has(> .editor .cm--edit[data-width="wide"]) {
+  margin-inline: max(0px, (100% - 42.5rem) / 2) auto;
   max-width: var(--text-wide);
 }
 .rec__col:has(> .rec__text > .prose[data-width="wide"]) > :not(.rec__text),
 .rec__col > .rec__text:has(> .prose[data-width="wide"]) > :not([data-width="wide"]) {
-  margin-inline: var(--in);
+  max-width: 42.5rem;
 }
 .rec__col:has(> .rec__text > .prose[data-width="wide"]) > .rec__meta {
-  margin-left: calc(var(--in) - 1.125rem);
+  max-width: calc(42.5rem + 1.125rem);
 }
 
 /* from reading to writing and back (turn.ts): while the other side is measured in its own place, one sees the last
@@ -313,6 +311,8 @@ html[data-keyboard] .shell > .keeper-status {
   left: 0.4375rem;
 }
 .meta__need {
+  flex-shrink: 0;
+  max-width: 100%;
   gap: 0 var(--s-xs);
 }
 .meta__tail:empty {
@@ -511,7 +511,7 @@ html[data-keyboard] .shell > .keeper-status {
   align-items: center;
   gap: 0 var(--s-md);
   min-height: 2rem;
-  margin: 0 calc(-1 * var(--past)) 0 calc(-1 * var(--s-xs));
+  margin: 0 0 0 calc(-1 * var(--s-xs));
   padding: 0 0 0 var(--s-xs);
   border-radius: 8px;
 }
@@ -926,9 +926,25 @@ dd:is(:hover, :focus-within) > .facts__menu,
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.pickrec {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin-bottom: var(--s-xs);
+}
 .pickrec > .fld {
   width: 100%;
-  margin-bottom: var(--s-xs);
+  padding-right: 2.75rem;
+}
+.pickrec input::-webkit-search-cancel-button {
+  display: none;
+}
+.pickrec > .iconbtn {
+  position: absolute;
+  right: var(--s-2xs);
+}
+.pickrec__words {
+  min-width: 0;
 }
 
 /* a phone: the panel is the whole page, every line is as high as a finger needs */
@@ -953,7 +969,10 @@ dd:is(:hover, :focus-within) > .facts__menu,
   height: 2.5rem;
   margin-right: var(--s-sm);
 }
-.rec[data-room="phone"] .rec__done:not(:last-child) {
+.rec[data-room="phone"] .rec__tools:has(> .rec__done):not(:has(.iconbtn)) {
+  margin-right: 0;
+}
+.rec[data-room="phone"] .rec__tools > .rec__done {
   margin-right: 0;
 }
 .rec[data-room="phone"] :is(.rec__tools, .beside, .line__top) .iconbtn {
@@ -991,11 +1010,9 @@ dd:is(:hover, :focus-within) > .facts__menu,
 .rec[data-room="phone"] :is(.facts__row > dt, .facts__row > dd, .details__row > dt, .details__row > dd) {
   padding-block: 0.625rem;
 }
-/* the dots of a row stand under the dots of the page, inside the window */
 .rec[data-room="phone"] .facts__row--links > dd {
   grid-template-columns: minmax(0, 1fr) auto 2.5rem;
   column-gap: var(--s-2xs);
-  margin-right: calc(-1 * var(--s-sm));
   padding-block: 0;
 }
 .rec[data-room="phone"] .facts__menu {
@@ -1063,6 +1080,7 @@ dd:is(:hover, :focus-within) > .facts__menu,
   }
   .rec[data-room="phone"] > .beside {
     position: fixed;
+    align-self: stretch;
     inset: var(--page-top, 0px) 0 var(--status-height, 0px);
     height: auto;
   }

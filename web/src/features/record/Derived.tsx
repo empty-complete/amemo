@@ -9,7 +9,7 @@ import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { formatDate } from "../../ui/format";
 import { recordPath } from "../records/RecordLinks";
-import { failed, remark } from "../write/submitQueue";
+import { failed, remark, say } from "../write/submitQueue";
 import { parts as makeParts, type Part, requestKey, segments } from "./segments";
 import "./derived.css";
 import { Check } from "../../ui/Check";
@@ -153,8 +153,7 @@ function SplitDialog({ view, onClose, onDone }: { view: Derived; onClose: () => 
   const [cuts, setCuts] = useState<Set<number>>(() => new Set(segs.map((_, i) => i)));
   const [skipped, setSkipped] = useState<Set<number>>(new Set());
   const [texts, setTexts] = useState<Record<number, string>>({});
-  const [preview, setPreview] = useState<S["SplitPreview"] | null>(null);
-  const [done, setDone] = useState<Op | null>(null);
+  const undo = useUndoSplit(view.ref);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [salt] = useState(() => crypto.randomUUID());
@@ -165,10 +164,8 @@ function SplitDialog({ view, onClose, onDone }: { view: Derived; onClose: () => 
     end: p.end,
     ...(texts[p.i] && texts[p.i] !== p.quote ? { text: texts[p.i] } : {}),
   }));
-  const reset = () => {
-    setPreview(null);
-    setError("");
-  };
+  const edited = all.some((p, i) => texts[i] !== undefined && texts[i] !== p.quote);
+  const incomplete = chosen.length < 2 || chosen.some((p) => !(texts[p.i] ?? p.quote).trim());
   const toggleCut = (i: number) => {
     const next = new Set(cuts);
     if (next.has(i)) next.delete(i);
@@ -176,33 +173,23 @@ function SplitDialog({ view, onClose, onDone }: { view: Derived; onClose: () => 
     setCuts(next);
     setSkipped(new Set());
     setTexts({});
-    reset();
+    setError("");
   };
-  const run = async (apply: boolean) => {
+  const run = async () => {
     setBusy(true);
     setError("");
     try {
-      if (!apply) {
-        setPreview(
-          data(
-            await api.POST("/records/{ref}/split/preview", {
-              params: { path: { ref: view.ref } },
-              body: { parts: body, revision: view.revision },
-            }),
-          ),
-        );
-      } else {
-        const payload = { parts: body, revision: view.revision };
-        setDone(
-          data(
-            await api.POST("/records/{ref}/split", {
-              params: { path: { ref: view.ref } },
-              body: { ...payload, client_key: requestKey("split", payload, salt) },
-            }),
-          ),
-        );
-        onDone();
-      }
+      const payload = { parts: body, revision: view.revision };
+      const done = data(
+        await api.POST("/records/{ref}/split", {
+          params: { path: { ref: view.ref } },
+          body: { ...payload, client_key: requestKey("split", payload, salt) },
+        }),
+      );
+      onDone();
+      onClose();
+      const toast = t("page.split_done", { count: done.children.length });
+      say(view.ref, toast, t("write.undo"), () => undo(done, done.labels ?? {}));
     } catch (e) {
       setError(fail(e));
     } finally {
@@ -211,122 +198,75 @@ function SplitDialog({ view, onClose, onDone }: { view: Derived; onClose: () => 
   };
   return (
     <Window title={t("derived.split_title")} onOpenChange={(o) => !o && onClose()}>
-      {done ? (
-        <>
-          <p>{t("derived.split_done", { count: done.children.length })}</p>
-          <ol className="derived__parts">
-            {done.children.map((c) => (
-              <li key={c.ref}>
-                <Link {...recordPath(c.ref)} onClick={onClose}>
-                  {done.labels?.[c.ref]?.label ?? c.ref}
-                </Link>
-                <q className="derived__quote">{c.quote}</q>
-              </li>
-            ))}
-          </ol>
-          <p className="muted">{t("derived.split_keeps")}</p>
-        </>
+      <p className="muted">{t("derived.split_hint", { n: view.revision })}</p>
+      {segs.length < 2 ? (
+        <p>{t("derived.one_thought")}</p>
       ) : (
-        <>
-          <p className="muted">{t("derived.split_hint", { n: view.revision })}</p>
-          {segs.length < 2 ? (
-            <p>{t("derived.one_thought")}</p>
-          ) : (
-            <ol className="derived__segs" aria-label={t("derived.fragments")}>
-              {segs.map((s, i) => (
-                <li key={`${s.start}-${s.end}`}>
-                  <span className="derived__seg">{s.quote}</span>
-                  {i < segs.length - 1 && (
-                    <button
-                      type="button"
-                      className="derived__cut"
-                      aria-pressed={cuts.has(i)}
-                      onClick={() => toggleCut(i)}
-                    >
-                      {cuts.has(i) ? t("derived.cut_on") : t("derived.cut_off")}
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ol>
-          )}
-          <h3 className="derived__h3">{t("derived.parts_count", { count: chosen.length })}</h3>
-          <ol className="derived__edit">
-            {all.map((p, i) => (
-              <li key={`${p.start}-${p.end}`}>
-                <label className="derived__field">
-                  <span>{t("derived.part_n", { n: i + 1 })}</span>
-                  <textarea
-                    className="fld"
-                    rows={2}
-                    value={texts[i] ?? p.quote}
-                    disabled={skipped.has(i)}
-                    onChange={(e) => {
-                      setTexts({ ...texts, [i]: e.target.value });
-                      reset();
-                    }}
-                  />
-                </label>
-                <Check
-                  className="derived__skip"
-                  checked={!skipped.has(i)}
-                  onChange={() => {
-                    const next = new Set(skipped);
-                    if (next.has(i)) next.delete(i);
-                    else next.add(i);
-                    setSkipped(next);
-                    reset();
-                  }}
+        <ol className="derived__segs" aria-label={t("derived.fragments")}>
+          {segs.map((s, i) => (
+            <li key={`${s.start}-${s.end}`}>
+              <span className="derived__seg">{s.quote}</span>
+              {i < segs.length - 1 && (
+                <button
+                  type="button"
+                  className="derived__cut"
+                  disabled={busy || edited}
+                  aria-pressed={cuts.has(i)}
+                  onClick={() => toggleCut(i)}
                 >
-                  {t("derived.keep_part")}
-                </Check>
-              </li>
-            ))}
-          </ol>
-          <p className="muted">{t("derived.qualifiers")}</p>
-          {preview && (
-            <section className="derived__preview" aria-label={t("derived.preview")}>
-              <h3 className="derived__h3">{t("derived.preview")}</h3>
-              {preview.warnings.map((w) => (
-                <p key={w.code} className="derived__note">
-                  {t(`derived.warn.${w.code}`)}
-                </p>
-              ))}
-              <ol className="derived__parts">
-                {preview.parts.map((p) => (
-                  <li key={`${p.start}-${p.end}`}>
-                    <span className="derived__label">{t("derived.fragment")}</span>
-                    <q className="derived__quote">{p.quote}</q>
-                    {p.text !== p.quote && (
-                      <>
-                        <span className="derived__label">{t("derived.child_text")}</span>
-                        <span>{p.text}</span>
-                      </>
-                    )}
-                  </li>
-                ))}
-              </ol>
-            </section>
-          )}
-          <span role="status" aria-live="polite" className={error ? "derived__error" : "sr-only"}>
-            {error}
-          </span>
-          <WindowFoot>
-            <Button variant="ghost" onPress={onClose}>
-              {t("edit.cancel")}
-            </Button>
-            {preview && !preview.warnings.length ? (
-              <Button className="pillbtn" isDisabled={busy} onPress={() => run(true)}>
-                {t("derived.apply")}
-              </Button>
-            ) : (
-              <Button className="pillbtn" isDisabled={busy || chosen.length < 2} onPress={() => run(false)}>
-                {t("derived.check")}
-              </Button>
-            )}
-          </WindowFoot>
-        </>
+                  {cuts.has(i) ? t("derived.cut_on") : t("derived.cut_off")}
+                </button>
+              )}
+            </li>
+          ))}
+        </ol>
       )}
+      <h3 className="derived__h3">{t("derived.parts_count", { count: chosen.length })}</h3>
+      <ol className="derived__edit">
+        {all.map((p, i) => (
+          <li key={`${p.start}-${p.end}`}>
+            <label className="derived__field">
+              <span>{t("derived.part_n", { n: i + 1 })}</span>
+              <textarea
+                className="fld"
+                rows={2}
+                value={texts[i] ?? p.quote}
+                disabled={busy || skipped.has(i)}
+                onChange={(e) => {
+                  setTexts({ ...texts, [i]: e.target.value });
+                  setError("");
+                }}
+              />
+            </label>
+            <Check
+              className="derived__skip"
+              disabled={busy}
+              checked={!skipped.has(i)}
+              onChange={() => {
+                const next = new Set(skipped);
+                if (next.has(i)) next.delete(i);
+                else next.add(i);
+                setSkipped(next);
+                setError("");
+              }}
+            >
+              {t("derived.keep_part")}
+            </Check>
+          </li>
+        ))}
+      </ol>
+      <p className="muted">{t("derived.qualifiers")}</p>
+      <span role="status" aria-live="polite" className={error ? "derived__error" : "sr-only"}>
+        {error}
+      </span>
+      <WindowFoot>
+        <Button variant="ghost" onPress={onClose}>
+          {t("edit.cancel")}
+        </Button>
+        <Button className="pillbtn" isDisabled={busy || incomplete} onPress={run}>
+          {t("derived.apply")}
+        </Button>
+      </WindowFoot>
     </Window>
   );
 }
@@ -360,7 +300,6 @@ function GroupDialog({
   const candidates = useCandidates(recordRef, [recordRef]);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [name, setName] = useState("");
-  const [why, setWhy] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [salt] = useState(() => crypto.randomUUID());
@@ -368,7 +307,7 @@ function GroupDialog({
   const create = async () => {
     setBusy(true);
     setError("");
-    const payload = { name: name.trim(), rationale: why.trim(), members };
+    const payload = { name: name.trim(), members };
     try {
       const made = data(
         await api.POST("/molecules", {
@@ -383,14 +322,10 @@ function GroupDialog({
     }
   };
   return (
-    <Window title={t("derived.group_title")} onOpenChange={(o) => !o && onClose()}>
+    <Window title={t("page.new_group")} onOpenChange={(o) => !o && onClose()}>
       <label className="derived__field">
         <span>{t("derived.name")}</span>
         <input className="fld" value={name} onChange={(e) => setName(e.target.value)} />
-      </label>
-      <label className="derived__field">
-        <span>{t("derived.rationale")}</span>
-        <textarea className="fld" rows={2} value={why} onChange={(e) => setWhy(e.target.value)} />
       </label>
       <fieldset className="derived__pick">
         <legend>{t("derived.pick")}</legend>
@@ -418,12 +353,8 @@ function GroupDialog({
         <Button variant="ghost" onPress={onClose}>
           {t("edit.cancel")}
         </Button>
-        <Button
-          className="pillbtn"
-          isDisabled={busy || !name.trim() || !why.trim() || picked.size < 1}
-          onPress={create}
-        >
-          {t("derived.create")}
+        <Button className="pillbtn" isDisabled={busy || !name.trim() || picked.size < 1} onPress={create}>
+          {t("page.create_group")}
         </Button>
       </WindowFoot>
     </Window>
@@ -435,35 +366,41 @@ function MoleculeDialog({ id, recordRef, onClose }: { id: string; recordRef: str
   const m = useQuery(q.molecule(id));
   const fail = useFail();
   const refresh = useRefresh();
-  const [why, setWhy] = useState("");
-  const [add, setAdd] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [salt] = useState(() => crypto.randomUUID());
   const v = m.data;
   const candidates = useCandidates(recordRef, v?.members.map((x) => x.ref) ?? []);
   const canAdd = v?.state === "active" && candidates.length > 0;
-  const name = (r: string) => {
-    const rec = v?.members.find((x) => x.ref === r);
-    return rec?.hidden ? t("derived.hidden") : (rec?.label ?? r);
-  };
   const change = async (action: "add" | "remove" | "dissolve" | "restore", ref?: string) => {
-    if (!v) return;
+    if (!v || busy) return;
     setBusy(true);
     setError("");
-    const client_key = requestKey(`group-${action}`, { id, v: v.version, why: why.trim(), ref }, salt);
+    const client_key = requestKey(`group-${action}`, { id, v: v.version, ref }, salt);
+    const params = { path: { id } };
+    const state = { version: v.version, client_key };
+    const member = { ...state, ref: ref as string };
     try {
-      const params = { path: { id } };
-      const member = { ref: ref as string, version: v.version, reason: why.trim(), client_key };
-      const state = { version: v.version, reason: why.trim(), client_key };
       if (action === "add") data(await api.POST("/molecules/{id}/members/add", { params, body: member }));
       else if (action === "remove")
         data(await api.POST("/molecules/{id}/members/remove", { params, body: member }));
-      else if (action === "dissolve")
-        data(await api.POST("/molecules/{id}/dissolve", { params, body: state }));
-      else data(await api.POST("/molecules/{id}/restore", { params, body: state }));
-      setWhy("");
-      setAdd("");
+      else if (action === "restore") data(await api.POST("/molecules/{id}/restore", { params, body: state }));
+      else {
+        const gone = data(await api.POST("/molecules/{id}/dissolve", { params, body: state }));
+        if (gone.state === "dissolved" && gone.version === v.version + 1) {
+          const version = gone.version;
+          onClose();
+          say(recordRef, t("page.dissolved"), t("write.undo"), async () => {
+            try {
+              const body = { version, client_key: requestKey("group-restore", { id, version }, salt) };
+              data(await api.POST("/molecules/{id}/restore", { params, body }));
+              refresh(recordRef);
+            } catch (e) {
+              failed(fail(e));
+            }
+          });
+        }
+      }
       refresh(recordRef, ...(ref ? [ref] : []));
     } catch (e) {
       setError(fail(e));
@@ -485,8 +422,6 @@ function MoleculeDialog({ id, recordRef, onClose }: { id: string; recordRef: str
               ? t("derived.dissolved")
               : t("derived.members", { count: v.members.length })}
           </p>
-          <h3 className="derived__h3">{t("derived.rationale")}</h3>
-          <p>{v.rationale}</p>
           <h3 className="derived__h3">{t("derived.member_list")}</h3>
           <ul className="derived__parts">
             {v.members.map((x) => (
@@ -496,8 +431,10 @@ function MoleculeDialog({ id, recordRef, onClose }: { id: string; recordRef: str
                   <Button
                     size="sm"
                     variant="ghost"
-                    isDisabled={busy || !why.trim()}
-                    aria-label={t("derived.remove_named", { name: name(x.ref) })}
+                    isDisabled={busy}
+                    aria-label={t("derived.remove_named", {
+                      name: x.hidden ? t("derived.hidden") : (x.label ?? x.ref),
+                    })}
                     onPress={() => change("remove", x.ref)}
                   >
                     {t("derived.remove")}
@@ -506,19 +443,11 @@ function MoleculeDialog({ id, recordRef, onClose }: { id: string; recordRef: str
               </li>
             ))}
           </ul>
-          <ul className="derived__links">
-            {[...v.links, ...v.provenance].map((l) => (
-              <li key={`${l.src}-${l.rel}-${l.dst}`}>
-                {name(l.src)}{" "}
-                <span className="muted">→ {t(`derived.rel.${l.rel}`, { defaultValue: l.rel })} →</span>{" "}
-                {name(l.dst)}
-              </li>
-            ))}
-          </ul>
           <Link className="derived__map" {...mapLink(recordRef, v.id)} onClick={onClose}>
             {t("derived.on_map")}
           </Link>
           <Fold className="derived__history" summary={t("derived.history")}>
+            {v.rationale && v.rationale !== v.name && <p>{v.rationale}</p>}
             <ol>
               {v.history.map((h) => (
                 <li key={h.version}>
@@ -529,23 +458,20 @@ function MoleculeDialog({ id, recordRef, onClose }: { id: string; recordRef: str
               ))}
             </ol>
           </Fold>
-          {v.can_edit && (
-            <>
-              {canAdd && (
-                <Select label={t("derived.add_pick")} value={add} onChange={setAdd}>
-                  <option value="">{t("derived.add_pick")}</option>
-                  {candidates.map((c) => (
-                    <option key={c.ref} value={c.ref}>
-                      {c.label}
-                    </option>
-                  ))}
-                </Select>
-              )}
-              <label className="derived__field">
-                <span>{t("derived.reason")}</span>
-                <input className="fld" value={why} onChange={(e) => setWhy(e.target.value)} />
-              </label>
-            </>
+          {v.can_edit && canAdd && (
+            <Select
+              label={t("derived.add_pick")}
+              value=""
+              disabled={busy}
+              onChange={(ref) => ref && change("add", ref)}
+            >
+              <option value="">{t("derived.add_pick")}</option>
+              {candidates.map((c) => (
+                <option key={c.ref} value={c.ref}>
+                  {c.label}
+                </option>
+              ))}
+            </Select>
           )}
           <span role="status" aria-live="polite" className={error ? "derived__error" : "sr-only"}>
             {error}
@@ -554,20 +480,11 @@ function MoleculeDialog({ id, recordRef, onClose }: { id: string; recordRef: str
             <WindowFoot>
               <Button
                 variant="ghost"
-                isDisabled={busy || !why.trim()}
+                isDisabled={busy}
                 onPress={() => change(v.state === "active" ? "dissolve" : "restore")}
               >
                 {v.state === "active" ? t("derived.dissolve") : t("derived.restore")}
               </Button>
-              {canAdd && (
-                <Button
-                  className="pillbtn"
-                  isDisabled={busy || !add || !why.trim()}
-                  onPress={() => change("add", add)}
-                >
-                  {t("derived.add")}
-                </Button>
-              )}
             </WindowFoot>
           )}
         </>

@@ -1,5 +1,6 @@
 {
   "versions": {
+    "after_sign": "Текст или имя автора изменили после подписи.",
     "now": "Нынешняя",
     "proposes": "Предлагает правку",
     "device": "другое устройство",
@@ -112,7 +113,6 @@
       "empty": "пусто",
       "leave_out": "Не брать",
       "take": "Взять",
-      "line": "строка {{part}}",
       "save": "Сохранить",
       "save_into": "Сохранить в «{{crystal}}»",
       "moved": "Текст изменился. Где можно, выбор сохранён.",
@@ -143,8 +143,7 @@
       "mentions_more_one": "И ещё {{count}}.",
       "mentions_more_few": "И ещё {{count}}.",
       "mentions_more_many": "И ещё {{count}}.",
-      "mentions_more_other": "И ещё {{count}}.",
-      "text": "Текст, как он уйдёт"
+      "mentions_more_other": "И ещё {{count}}."
     },
     "summary": {
       "title": "Версии в кристалле «{{crystal}}»",

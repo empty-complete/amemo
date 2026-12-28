@@ -18,7 +18,6 @@
     "gone": "{{name}} is no longer writing",
     "waiting": "Waiting for {{name}}",
     "waiting_any": "Waiting for an answer",
-    "agreed": "{{name}}: yes",
     "alone": "Only you are writing now",
     "not_in": "Not inserted",
     "why": {
@@ -29,14 +28,9 @@
       "id": "Link to a record as [[name]]."
     },
     "saved": "Saved: {{name}}, {{time}}",
-    "new_edit": "New edit: {{name}}",
-    "rebuilt": "The text was put together again",
-    "variants": "Two variants: {{count}}",
-    "left_out": "Left out: {{count}}",
+    "variants": "Choose: {{count}}",
     "left_version": "version {{n}}",
-    "show": "Show",
-    "hide": "Hide",
-    "choose": "Choose: {{field}}",
+    "title": "Title",
     "now": "Now",
     "yours": "Mine"
   }

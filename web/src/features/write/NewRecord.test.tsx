@@ -315,7 +315,14 @@ test("a kind begins with its text: opened and left, it leaves nothing at all", a
   const seen = service();
   const { router } = await renderWithApp(<Page />, "/new?kind=decision");
   expect(await body()).toBe(RU.decision);
-  expect(screen.getByRole("textbox", { name: "Срочность" })).toHaveValue("");
+  const text = screen.getByRole("textbox", { name: "Текст записи" });
+  const field = screen.getByRole("textbox", { name: "Срочность" });
+  expect(field).toHaveValue("");
+  expect(text.compareDocumentPosition(field)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(field.closest(".facts__row")).toBeInTheDocument();
+  expect(screen.queryByRole("textbox", { name: "Суть" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Все поля" }));
+  expect(screen.getByRole("textbox", { name: "Суть" })).toBeVisible();
   expect(texts()).toEqual([]);
   await leave(router);
   expect(texts()).toEqual([]);
@@ -378,6 +385,7 @@ test("the record is called by the typed words; the headings of its kind go with 
   const view = await editor();
   act(() => view.dispatch({ changes: { from: 10, insert: "Сменить трос. До зимы.\n" } }));
   await userEvent.type(screen.getByRole("textbox", { name: "Срочность" }), "высокая");
+  await userEvent.click(screen.getByRole("button", { name: "Все поля" }));
   await userEvent.click(screen.getByRole("button", { name: "Свойство" }));
   await userEvent.type(screen.getByRole("textbox", { name: "Имя свойства" }), "Срочность{Enter}");
   await userEvent.type(screen.getAllByRole("textbox", { name: "Срочность" })[0] as HTMLElement, "ночью");

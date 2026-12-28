@@ -262,7 +262,7 @@ test("a quote brought from Documents needs no further typing before Done", async
   );
   await renderWithApp(<QuestionThenRecord />, "/documents");
   await user.click(await screen.findByRole("button", { name: "Исправить по файлу" }));
-  await screen.findByRole("textbox", { name: "Заголовок" });
+  await screen.findByRole("textbox", { name: "Название" });
   await user.click(screen.getByRole("button", { name: "Готово" }));
   await waitFor(noEditor);
   act(flushAll);
@@ -343,6 +343,46 @@ test("«⋯» без строк, которые ничего не сделают
   expect(screen.queryByText("Убрана сегодня")).toBeNull();
 });
 
+test.each(["list", "link"])("a failed page keeps the title from the %s", async (from) => {
+  let fail = () => {};
+  const wait = new Promise<void>((resolve) => {
+    fail = resolve;
+  });
+  server.use(
+    http.get(
+      "/api/v1/records/:ref",
+      async () => {
+        await wait;
+        return HttpResponse.error();
+      },
+      { once: true },
+    ),
+  );
+  const { client } = await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
+  const row = { ref: N1, label: "Заметка" };
+  if (from === "link") client.setQueryData(["links", "previous"], [{ other: row }]);
+  else client.setQueryData(["records", null, "pages"], { pages: [{ items: [row] }] });
+  fail();
+  await screen.findByText("Текст не открылся");
+  expect(screen.getByRole("heading", { name: "Заметка" })).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Повторить" }));
+  await screen.findByRole("button", { name: "Править" });
+});
+
+test("a reader cannot send a version even if an old permission still says yes", async () => {
+  const versions = {
+    other: { mine: false, state: "mine_newer", crystal: { id: TEAM, name: TEAM_NAME } },
+    can: { send: true },
+    send_off: "reader",
+    held: [TEAM],
+  };
+  serve(views[N1], { versions });
+  await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
+  await userEvent.click(await screen.findByRole("button", { name: "Ещё" }));
+  await screen.findByRole("menuitem", { name: "Сведения" });
+  expect(screen.queryByRole("menuitem", { name: "Отправить копию в" })).toBeNull();
+});
+
 test("отметку «Не дубликаты» снимают в «Похожих» и у записи без связей", async () => {
   const user = userEvent.setup();
   const other = { ref: A3, label: "Предел температуры для Т-1" };
@@ -351,6 +391,7 @@ test("отметку «Не дубликаты» снимают в «Похож�
   serve(views[N1], { about: [], distinct: [mark] });
   server.use(
     http.get("/api/v1/records/:ref/links", () => HttpResponse.json([])),
+    http.get("/api/v1/similar", () => HttpResponse.json({ items: [] })),
     http.post("/api/v1/duplicates/distinct/:id/withdraw", ({ params }) => {
       withdrawn.push(params.id);
       serve(views[N1], { about: [] });
@@ -362,7 +403,8 @@ test("отметку «Не дубликаты» снимают в «Похож�
   await user.click(await screen.findByRole("menuitem", { name: "Похожие" }));
   const marks = within(await screen.findByRole("list", { name: "Не дубликаты" }));
   expect(marks.getByRole("link")).toHaveTextContent("разные датчики");
-  await user.click(marks.getByRole("button", { name: "Снять отметку" }));
+  expect(screen.queryByText("Похожих нет")).toBeNull();
+  await user.click(marks.getByRole("button", { name: "Вернуть" }));
   await waitFor(() => expect(screen.queryByRole("list", { name: "Не дубликаты" })).toBeNull());
   expect(withdrawn).toEqual(["mark-1"]);
 });

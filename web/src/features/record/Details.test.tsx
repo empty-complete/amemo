@@ -163,6 +163,18 @@ test("вид закрепляют и открепляют; кому менять
   expect(read.queryByRole("button", { name: "Факт" })).toBeNull();
 });
 
+test("без связи запись остаётся на месте и причина видна в сообщении", async () => {
+  server.use(http.patch("/api/v1/records/:ref/folder", () => problem(409, "Move", "", "needs_connection")));
+  const user = userEvent.setup();
+  const beside = await details(user);
+  await user.click(await beside.findByRole("button", { name: "Области/Приборы" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  await user.click(await dialog.findByRole("row", { name: "Метеоплощадка" }));
+  await user.click(dialog.getByRole("button", { name: "Перенести" }));
+  expect(await screen.findByText("Запись не перенесена: нет связи")).toBeVisible();
+  expect(beside.getByRole("button", { name: "Области/Приборы" })).toBeInTheDocument();
+});
+
 test("папку выбирают в дереве, прежняя возвращается одним нажатием", async () => {
   const user = userEvent.setup();
   const beside = await details(user);

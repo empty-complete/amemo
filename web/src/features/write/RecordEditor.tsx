@@ -46,7 +46,7 @@ import {
   untouched,
   withStart,
 } from "./drafts";
-import { type Asking, PropertyEditor } from "./fields";
+import { type Asking, FieldRow, RowLook } from "./fields";
 import { HAND } from "./hands";
 import { KindPicker } from "./KindPicker";
 import { endText, type From, landText, tellHeld } from "./land";
@@ -736,7 +736,10 @@ export function RecordEditor(p: RecordEditorProps) {
   const settle = together?.settle;
   useEffect(() => {
     if (!typed) return;
-    typed.current = () => editor.current?.state() ?? null;
+    typed.current = (at) => {
+      if (at !== undefined) editor.current?.focus(at);
+      return editor.current?.state() ?? null;
+    };
     return () => {
       typed.current = null;
     };
@@ -1117,7 +1120,7 @@ export function RecordEditor(p: RecordEditorProps) {
     <KindPicker
       crystal={p.crystal}
       value={d.kind}
-      field={!!p.recordId}
+      field
       onConfigure={p.onConfigure}
       kinds={p.recordId ? undefined : offered}
       onChange={(nt: Template) => {
@@ -1307,14 +1310,6 @@ export function RecordEditor(p: RecordEditorProps) {
         {p.under}
         {sharedText && <Left shared={sharedText} names={labels} />}
         {!p.recordId && <SameNameHint kind={d.kind} label={d.label} crystal={p.writeTo ?? writeId} />}
-        {/* a stored record has its kind under «Все поля» (RecordForm) */}
-        {!p.recordId && (
-          <div className="editor__kind">
-            <span className="muted">{t("record.p_kind")}</span>
-            {kindField}
-          </div>
-        )}
-
         {source ? (
           <>
             {sourceErr && (
@@ -1335,35 +1330,42 @@ export function RecordEditor(p: RecordEditorProps) {
                 onSubmit={press}
               />
             </Suspense>
+            {!p.recordId && !lost && (
+              <RowLook.Provider value="page">
+                <dl className="facts facts--edit">
+                  <FieldRow p={{}} name={t("record.p_kind")} icon="stack">
+                    {kindField}
+                  </FieldRow>
+                </dl>
+              </RowLook.Provider>
+            )}
           </>
         ) : (
           <>
-            {p.recordId ? (
-              <RecordForm
-                {...form}
-                issues={issues}
-                body={text}
-                kind={kindField}
-                lost={!!lost}
-                parts={parts}
-                wide={wide}
-                onWide={setWide}
-                sourceView={p.sourceView}
-                onSource={p.onSource}
-                onAddSource={() => setPicking(true)}
-              />
-            ) : (
-              <>
-                <PropertyEditor {...form} issues={issues?.fields ?? {}} />
-                {text}
-                <SourcesEditor
-                  sources={d.sources}
-                  issues={issues?.sources ?? {}}
-                  onChange={(sources) => change({ ...d, sources })}
-                  onAdd={() => setPicking(true)}
-                />
-              </>
-            )}
+            <RecordForm
+              {...form}
+              fresh={!p.recordId}
+              issues={issues}
+              body={text}
+              kind={kindField}
+              lost={!!lost}
+              parts={parts}
+              wide={wide}
+              onWide={setWide}
+              sourceView={p.sourceView}
+              onSource={p.onSource}
+              onAddSource={() => setPicking(true)}
+              attachments={
+                !p.recordId && d.sources.length > 0 && (
+                  <SourcesEditor
+                    sources={d.sources}
+                    issues={issues?.sources ?? {}}
+                    onChange={(sources) => change({ ...d, sources })}
+                    onAdd={lost ? undefined : () => setPicking(true)}
+                  />
+                )
+              }
+            />
             <SourcePicker
               open={picking}
               onClose={() => setPicking(false)}

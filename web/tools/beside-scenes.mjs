@@ -236,9 +236,10 @@ export default ({ base, t, shot, box, json, phone, open, versionRows, versions, 
     page.locator(`.vs [data-version${version && `="${version}"`}][aria-current="true"]`);
   const marks = (page) => page.locator(".rec__col :is(ins, del)");
   const deed = (page) => page.locator(".vline__deeds .smallbtn").first();
-  /** «9 версий ›»: my text of today with what it changed. */
+  /** V: my text of today with what it changed. */
   const history = async (page) => {
-    await page.locator('[data-opens="versions"]').click();
+    await page.locator('[data-opens="versions"]').waitFor();
+    await page.keyboard.press("v");
     await marks(page).first().waitFor();
     await settled(page);
   };

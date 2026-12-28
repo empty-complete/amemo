@@ -3436,16 +3436,13 @@ const scenes = {
     if (!at || at.y < 0 || at.y + at.height > 430) throw new Error("113: «Готово» is under the keyboard");
     await shot(page, "113-together-keyboard", { done: at });
   },
-  // 114. «Не вошло: 1» · «Показать»: the value in the room, marked, and under it the one of a revision saved outside
+  // 114. The value in the room, marked, and under it the one of a revision saved outside
   async "114-left-out"(page) {
     const value = { ru: "Проверить растяжки мачты" };
     const { line } = await sharedRoom(page, {
       left: [{ field: "label", revision: 7, by: "u-vera", name: "Вера", value }],
     });
-    await page
-      .locator(".together-left")
-      .getByRole("button", { name: t("live.show") })
-      .click();
+    await page.locator(".together-left").getByRole("radiogroup", { name: t("live.title") }).waitFor();
     await page.waitForTimeout(200);
     await shot(page, "114-left-out", { line: await box(line) });
   },
@@ -3793,7 +3790,7 @@ const scenes = {
     await page.locator(".join").getByRole("radiogroup").first().waitFor();
     await shot(page, "63-versions-unproven-merge");
   },
-  // 64. sending my version: what goes, new tags, files, a mention of a personal record; then a reader's refusal
+  // 64. sending my version: what goes, new tags, files, a mention of a personal record; then the menu of a reader
   async "64-versions-send"(page) {
     const ref = await find("Проверить крепление мачты");
     const st = { record: anotherText("mine_newer"), graph: "fork" };
@@ -3808,13 +3805,15 @@ const scenes = {
     await dialog.locator(".diff").waitFor();
     await shot(page, "64-versions-send");
     await page.keyboard.press("Escape");
-    st.blocked = "reader";
-    await send();
-    await dialog.getByText(t("versions.send.blocked.reader")).waitFor();
+    st.record = () => ({ ...anotherText("mine_newer")(), send_off: "reader" });
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`, 600);
+    await recordRow(page, t("page.details"));
     await shot(page, "64-versions-send-reader");
     // places both changed: «Сначала объедините.» with «Объединить»
     await page.keyboard.press("Escape");
+    st.record = anotherText("mine_newer");
     st.blocked = "places_open";
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`, 600);
     await send();
     await dialog.getByText(t("versions.send.blocked.places_open")).waitFor();
     await shot(page, "64-versions-send-places");
@@ -5367,7 +5366,7 @@ const scenes = {
   async "65-deviation-filled"(page) {
     const was = await find("Ставим мачту");
     await open(page, `/ui/new?kind=deviation&was=${encodeURIComponent(was)}`);
-    await page.locator(".tw-form__chip").first().waitFor();
+    await page.locator(".tw-form__picked .pill").first().waitFor();
     await page
       .getByLabel(t("teamwork.deviation.failed"), { exact: true })
       .fill("Грунт на площадке не держит анкер мачты: пробное вытягивание дало 40 % от расчёта.");
@@ -5390,7 +5389,7 @@ const scenes = {
       .getByRole("button", { name: t("page.more") })
       .click();
     await page.getByRole("menuitem", { name: t("teamwork.deviation.menu") }).click();
-    await page.locator(".tw-form__chip").first().waitFor();
+    await page.locator(".tw-form__picked .pill").first().waitFor();
     await shot(page, "65-deviation-from-file");
   },
   async "66-deviation-page"(page) {
@@ -5440,7 +5439,7 @@ const scenes = {
     await open(page, "/ui/");
     const question = await openQuestion(page);
     await open(page, `/ui/new?kind=decision&answers=${encodeURIComponent(question)}`);
-    await page.locator(".prop .pill").first().waitFor();
+    await page.locator(".facts__row .pill").first().waitFor();
     await shot(page, "68-decision-for-question");
   },
   // one text with everything Markdown gives, read and then edited: the same sizes, edges and colours in both
@@ -6234,7 +6233,7 @@ const scenes = {
     await open(page, "/ui/");
     const lab = await labCrystal(page);
     await open(page, `/ui/new?kind=experiment&crystal=${lab}`);
-    await page.locator(".prop").filter({ hasText: "проверяет" }).waitFor();
+    await page.locator(".facts__row").filter({ hasText: "проверяет" }).waitFor();
     await shot(page, "99-lab-experiment-form");
   },
   // «Проект» joins the crystal's kinds: the preview adds, it removes nothing

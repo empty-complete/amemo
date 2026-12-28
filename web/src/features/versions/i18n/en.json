@@ -1,5 +1,6 @@
 {
   "versions": {
+    "after_sign": "The text or the author’s name was changed after signing.",
     "now": "Current",
     "proposes": "Proposes a change",
     "device": "other device",
@@ -112,7 +113,6 @@
       "empty": "empty",
       "leave_out": "Leave out",
       "take": "Take",
-      "line": "line {{part}}",
       "save": "Save",
       "save_into": "Save to “{{crystal}}”",
       "moved": "The text changed. Your choices stay where they fit.",
@@ -143,8 +143,7 @@
       "mentions_more_one": "And {{count}} more.",
       "mentions_more_other": "And {{count}} more.",
       "mentions_more_few": "And {{count}} more.",
-      "mentions_more_many": "And {{count}} more.",
-      "text": "The text as it leaves"
+      "mentions_more_many": "And {{count}} more."
     },
     "summary": {
       "title": "Versions in “{{crystal}}”",

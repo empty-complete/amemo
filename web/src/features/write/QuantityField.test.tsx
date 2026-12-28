@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import templates from "../../mocks/fixtures/templates.json";
 import { renderWithApp } from "../../test/render";
-import { PropertyEditor } from "./fields";
+import { FormRow } from "./fields";
 import { type Draft, emptyDraft, type Quantity, type Template } from "./proposal";
 
 const parameter = (templates as Template[]).find((t) => t.code === "parameter");
@@ -18,7 +18,9 @@ function Form({ outside }: { outside: Outside }) {
   });
   outside.set = (value) => setD((was) => ({ ...was, values: { ...was.values, value } }));
   outside.now = () => d.values.value;
-  return <PropertyEditor template={parameter} draft={d} labels={{}} issues={{}} onChange={setD} />;
+  const field = parameter?.form.find((f) => f.key === "value");
+  if (!field) throw new Error("Missing value field");
+  return <FormRow p={{ template: parameter, draft: d, labels: {}, issues: {}, onChange: setD }} f={field} />;
 }
 
 test("a number half typed stays as typed; a value set elsewhere is shown", async () => {

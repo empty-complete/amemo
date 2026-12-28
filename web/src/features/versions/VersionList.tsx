@@ -208,6 +208,7 @@ export function VersionList({
                     )}
                     {code}
                   </span>
+                  {node.sign?.state === "bad" && <span className="vs__why">{t("versions.after_sign")}</span>}
                 </button>
                 <StepMenu
                   aside

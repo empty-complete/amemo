@@ -2,9 +2,11 @@
 // row is lit while one types, and Enter takes it.
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { Autocomplete, Input, Menu, MenuItem, SearchField } from "react-aria-components";
+import { Autocomplete, Button, Input, Menu, MenuItem, SearchField } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
+import { FirstLine } from "../../ui/FirstLine";
+import { Icon } from "../../ui/icons";
 import "./i18n/load";
 
 export type Picked = { ref: string; label: string; kind: string };
@@ -39,6 +41,11 @@ export function PickRecord({
     <Autocomplete inputValue={text} onInputChange={setText}>
       <SearchField aria-label={t("page.find_record")} className="pickrec">
         <Input ref={field} className="fld" placeholder={t("page.find_record")} />
+        {text && (
+          <Button className="iconbtn" aria-label={t("folders.wipe")} data-tip={t("folders.wipe")}>
+            <Icon name="cross" />
+          </Button>
+        )}
       </SearchField>
       <Menu
         aria-label={t("page.find_record")}
@@ -51,8 +58,9 @@ export function PickRecord({
       >
         {rows.map((r) => (
           <MenuItem key={r.ref} id={r.ref} textValue={r.label} className="palette__opt stepmenu__row">
-            <span className="palette__label" data-lines="2">
-              {r.label}
+            <span className="pickrec__words">
+              <span className="palette__label">{r.label}</span>
+              <FirstLine recordRef={r.ref} fallback={r.ref.slice(-7)} />
             </span>
           </MenuItem>
         ))}

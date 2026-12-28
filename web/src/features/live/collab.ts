@@ -154,12 +154,11 @@ export class SharedText {
   aside: Record<string, unknown> = {};
   /** Fields the form has to take from the room, whatever stands in it, with the own value that gave way there. */
   taken = new Map<string, unknown>();
-  /** What came into the text from outside, until it is written: «Новая правка: Анна», «Текст собран заново». */
-  news: "rebuilt" | { name: string | null } | null = null;
   you: number | null = null;
   saved: { revision: number; at: number; by: string | null } | null = null;
-  /** «Два варианта: N» after the last merge of a revision written outside the room. */
+  /** A relative position in the server copy follows local typing too. */
   variants = 0;
+  private firstVariant: Y.RelativePosition | null = null;
   /** Why the shared text ended for this person: the page takes it into the ordinary editor and says why. */
   ended: Ended | null = null;
   /** The last refusal of the server, for the words of the line. */
@@ -598,6 +597,31 @@ export class SharedText {
     }
   }
 
+  private rememberVariants(data: Record<string, unknown>, before = "") {
+    this.variants = Number(data.variants ?? 0) || 0;
+    this.firstVariant = null;
+    if (!this.variants) return;
+    const body = this.known.getText("body");
+    const text = body.toString();
+    let at = 0;
+    if (typeof data.variant_line === "number") {
+      const doc = Text.of(text.split("\n"));
+      const n = data.variant_line;
+      if (Number.isInteger(n) && n > 0 && n <= doc.lines) at = doc.line(n).from;
+    } else {
+      // a19 gives only the count: the first line changed by this revision, or the start on entry
+      while (at < before.length && before[at] === text[at]) at++;
+      at = at ? text.lastIndexOf("\n", at - 1) + 1 : 0;
+    }
+    this.firstVariant = Y.createRelativePositionFromTypeIndex(body, at);
+  }
+
+  variantAt(): number {
+    if (!this.firstVariant) return 0;
+    const here = Y.createAbsolutePositionFromRelativePosition(this.firstVariant, this.doc);
+    return here?.type === this.text ? here.index : 0;
+  }
+
   // --- the events of the stream ---
 
   receive(event: string, data: Record<string, unknown>) {
@@ -646,7 +670,7 @@ export class SharedText {
       this.held = (data.held as Record<string, number | null> | undefined) ?? {};
       this.left = (data.left as LeftOut[] | undefined) ?? [];
       this.you = typeof data.you === "number" ? data.you : null;
-      this.variants = Number(data.variants ?? 0) || 0;
+      this.rememberVariants(data);
       this.whole = true;
       this.opened = true;
       this.stamp += 1;
@@ -670,7 +694,6 @@ export class SharedText {
           if (inRoom(key) && !went.has(key) && !listed(key) && !same(had[key], this.fields[key]))
             this.giveWay(key, had[key]);
       }
-      if (other) this.news = "rebuilt";
       // the hold of before went with the old connection, or stays there with nobody in the field
       this.holding = null;
       if (this.at || Object.values(this.held).includes(this.you)) void this.step(() => this.hold());
@@ -684,15 +707,18 @@ export class SharedText {
     } else if (typeof data.room === "string" && data.room !== this.o.room) {
       return; // of a room this text is not in, or not yet
     } else if (event === "room.change" || event === "room.revision") {
+      const before =
+        event === "room.revision" && data.variants && !data.variant_line
+          ? this.known.getText("body").toString()
+          : "";
       take();
       this.version = Number(data.version ?? this.version);
       if (event === "room.change" && (data.from === undefined || data.from === this.you))
         this.typedAt = this.version;
+      if (event === "room.revision" || data.variants !== undefined) this.rememberVariants(data, before);
       if (event === "room.revision") {
         this.stamp += 1;
-        this.variants = Number(data.variants ?? 0) || 0;
         const names = (data.left as string[] | undefined) ?? [];
-        const by = data.by as { uid?: string | null; name?: string | null } | undefined;
         // an older server gives the names of this revision alone: what was left out before stays
         this.left = Array.isArray(data.places)
           ? (data.places as LeftOut[])
@@ -700,9 +726,6 @@ export class SharedText {
               ...this.left.filter((p) => !names.includes(p.field)),
               ...names.map((field) => ({ field, revision: data.revision as number })),
             ];
-        // the own save of a text that could not go together comes back this way too
-        if (!by?.uid || by.uid !== this.people.find((p) => p.n === this.you)?.uid)
-          this.news = { name: by?.name ?? null };
         if (data.fields && typeof data.fields === "object")
           this.fields = data.fields as Record<string, unknown>;
         for (const [key, value] of this.ahead) this.keep(key, value);
@@ -760,8 +783,8 @@ export class SharedText {
       };
       this.moveBase(data.revision, data.base_id);
       this.left = [];
-      this.news = null;
       this.variants = 0;
+      this.firstVariant = null;
     } else return;
     this.o.onChange?.();
   }
@@ -869,7 +892,6 @@ export class SharedText {
     if (unchanged && this.goes && this.goes.base === this.base?.id) this.clean = this.goes.payload;
     if (this.strokes === this.frozen) this.mine = false;
     this.wrote = false;
-    this.news = null;
     // written past the room, and its event may still be on its way: the next change is counted from there
     for (const [key, { was, value }] of this.over) {
       if (same(this.fields[key], was)) {

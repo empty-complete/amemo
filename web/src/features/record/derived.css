@@ -4,20 +4,7 @@
   font-size: var(--t-label);
   font-weight: 600;
 }
-.derived__quote {
-  display: block;
-  margin-top: var(--s-3xs);
-  color: var(--ink-2);
-  font-size: var(--t-label);
-  overflow-wrap: anywhere;
-}
-.derived__note {
-  display: block;
-  color: var(--warning);
-  font-size: var(--t-meta);
-}
 .derived__parts,
-.derived__links,
 .derived__segs,
 .derived__edit {
   display: grid;
@@ -27,6 +14,7 @@
   overflow-wrap: anywhere;
 }
 .derived__map {
+  color: var(--muted);
   font-size: var(--t-label);
 }
 .derived__cut {
@@ -47,7 +35,7 @@
 }
 .derived__field {
   display: grid;
-  gap: var(--s-3xs);
+  gap: var(--s-xs);
   font-size: var(--t-label);
 }
 .derived__field .fld {
@@ -62,10 +50,9 @@
   gap: var(--s-2xs);
   font-size: var(--t-label);
 }
-.derived__label {
-  display: block;
-  color: var(--muted);
-  font-size: var(--t-meta);
+.derived__pick legend {
+  margin-bottom: var(--s-xs);
+  font-size: var(--t-label);
 }
 .derived__pick {
   display: grid;

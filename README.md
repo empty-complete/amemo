@@ -361,7 +361,7 @@ The server is installed from a ready Docker image. One person with several compu
 - **Your own records on the server.** Export records as a bundle, and the administrator imports it into the cloud
   crystal. When you connect, amemo recognises your records and shows each one once, without duplicates. An exchange
   never changes your text.
-- **Versions of one record.** If a record was changed in the cloud, its page says **there is another text**. Press it:
+- **Versions of one record.** If a record was changed in the cloud, its page says **There is another text**. Press it:
   its **History** opens beside, and the differences are marked right in the text. You decide: **Use this text**,
   **Merge with mine…**, **Keep mine** or **More → Send a copy to**. Members accept a version that was sent, merge it
   or do not accept it. The previous text stays in the versions, and an action can be undone. A reader compares and

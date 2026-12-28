@@ -267,6 +267,7 @@ test("загрузка файла на службу: новый — объект
   };
   for (let i = 0; i < 2; i++) {
     await page.goto("./new");
+    await page.getByRole("button", { name: "Все поля" }).click();
     await page.getByRole("button", { name: "Добавить источник" }).click();
     await page.locator('input[type="file"]').setInputFiles(file);
     await expect(page.getByRole("heading", { name: "Обход_ноябрь.md" })).toBeVisible();

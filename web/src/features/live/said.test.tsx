@@ -47,7 +47,6 @@ const room = (over: Partial<SharedText> = {}) =>
       { uid: "b", name: "Борис", n: 2, color: 1 },
     ],
     you: 1,
-    news: null,
     variants: 0,
     saved: null,
     ended: null,
@@ -126,9 +125,7 @@ describe("the words of a shared text", () => {
     const saved = { revision: 6, at, by: "Борис" };
     expect(await line(showing({ saved, variants: 2 }))).toEqual(plain("Записано: Борис, 14:32"));
     vi.restoreAllMocks();
-    expect(await line(showing({ variants: 2 }))).toEqual(plain("Два варианта: 2"));
-    expect(await line(showing({ news: { name: "Вера" } }))).toEqual(plain("Новая правка: Вера"));
-    expect(await line(showing({ news: "rebuilt" }))).toEqual(plain("Текст собран заново"));
+    expect(await line(showing({ variants: 2 }))).toEqual({ ...plain(null), presses: ["Выбрать: 2"] });
     const refused = await line({ ...showing(), refused: "private" });
     expect(refused).toEqual({ ...plain("Не вставлено"), why: "Личное в общий текст не попадает." });
     // the last one has gone out: nobody to name
@@ -136,12 +133,20 @@ describe("the words of a shared text", () => {
     expect(await line(showing({ people }))).toEqual(plain(null));
   });
 
+  it("the choice goes to the first doubled passage as it stands at the press", async () => {
+    const read = vi.fn(() => null);
+    const of = together({ ...showing({ variants: 2, variantAt: () => 12 }), typed: { current: read } });
+    await renderWithApp(<Line of={of} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Выбрать: 2" }));
+    expect(read).toHaveBeenCalledWith(12);
+  });
+
   it("on the way in: whom it waits for, who said yes, who said no; an ended room says nothing itself", async () => {
     expect(await line({ waiting: true, asked: "Борис" })).toEqual(plain("Ждём ответа: Борис"));
     expect(await line({ waiting: true })).toEqual(plain("Ждём ответа"));
     expect(await line({ apart: "Борис" })).toEqual(plain("Борис пишет отдельно"));
     const shared = room({ state: "joining", people: [] });
-    expect(await line({ shared, agreed: "Борис" })).toEqual(plain("Борис: да"));
+    expect(await line({ shared, agreed: "Борис" })).toEqual(plain("Вместе: Борис"));
     expect(await line({ shared })).toEqual(plain(null));
     expect(await line(showing({ state: "closed", ended: "closed" }))).toEqual(plain(null));
   });

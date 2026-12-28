@@ -456,7 +456,8 @@ class Hub:
                 raise
             if update is not None:
                 self._to_room(room, "room.change", {"room": room.id, "update": live_room.b64(update),
-                                                    "version": room.version, "from": 0}, but=stream.id)
+                                                    "version": room.version, "from": 0,
+                                                    **room.variant_info()}, but=stream.id)
             self._later(stream, room, share, base or {})
         number = body.get("try")                          # which try of the editor this room.open answers
         self._put(stream, "room.open", room.state(stream.id) | ({} if room.origin == origin else {"moved": True})
@@ -511,7 +512,7 @@ class Hub:
                                              "version": room.version, "from": 0}, but=stream.id)
         if left:
             self._to_room(room, "room.revision", {"room": room.id, "left": left, "places": room.places(),
-                                                  "variants": room.variants,
+                                                  **room.variant_info(),
                                                   "by": {"uid": stream.who.person, "name": stream.who.name},
                                                   "revision": room.base.get("n"),
                                                   "base_id": live_room.id_of(room.base), "version": room.version,
@@ -640,7 +641,7 @@ class Hub:
         room.snapshots.clear()
         # left — the names of the fields, as every app reads them; places — all that is left out now, with the values
         self._to_room(room, "room.revision", {"room": room.id, "update": live_room.b64(update), "left": left,
-                                              "places": room.places(), "variants": room.variants,
+                                              "places": room.places(), **room.variant_info(),
                                               "by": {"uid": by, "name": current.get("name")},
                                               "revision": current.get("n"), "base_id": live_room.id_of(current),
                                               "version": room.version,

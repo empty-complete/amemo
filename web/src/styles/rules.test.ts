@@ -118,7 +118,7 @@ test("the field, including a one-line summary, lines up with its value in readin
 });
 
 test("property names and values share a quiet field only while the row is idle and valid", () => {
-  const quiet = rules.find((r) => r.file === "ui/field.css" && r.name.includes(".props--edit, .kindpage"));
+  const quiet = rules.find((r) => r.file === "ui/field.css" && r.name.includes(".kindpage .prop"));
   expect(quiet?.name).toContain(".prop:not(:hover, :focus-within, [data-invalid])");
   expect(quiet?.name).toContain('.fld:not([aria-invalid="true"])');
   expect(quiet?.body).toContain("border-color: transparent");

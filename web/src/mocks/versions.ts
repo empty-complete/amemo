@@ -77,6 +77,7 @@ export const versionsMock = {
   technical: false,
   /** my second version is Catalyst's: he obeyed the words of the note */
   obeyed: false,
+  badSign: false,
   /** somebody wrote in the crystal after the suggestion began: it is merged, not accepted at once */
   since: false,
   /** the suggestion was not accepted; the answer reopen makes it wait again */
@@ -337,6 +338,7 @@ function graph(ref: string, revision: string | null = null): S["VersionGraph"] {
       can: m.role === "reader" ? take : [...take, "restore"],
     }),
     node(R.mine2, "mine", 2, {
+      ...(m.badSign ? { sign: { state: "bad" as const, date: null } } : {}),
       ...(m.obeyed ? { who: CATALYST, did: ["link", "tag"] } : {}),
       parents: [R.shared],
       at: "2026-12-19T09:00:00Z",

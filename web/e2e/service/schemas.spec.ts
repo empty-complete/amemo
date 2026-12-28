@@ -52,7 +52,7 @@ test("an open question is answered by a new decision and by one that is already 
   await page.screenshot({ path: testInfo.outputPath("ru-question-open.png") });
   await answer.click();
   await expect(page).toHaveURL(/\/new\?.*answers=/);
-  const link = page.locator(".prop").filter({ hasText: "отвечает на" });
+  const link = page.locator(".facts__row").filter({ hasText: "отвечает на" });
   await expect(link.locator(".pill")).toContainText("Какой клей для фасада?");
   await page.getByRole("textbox", { name: "Название" }).fill("Клей на полиуретане");
   const sent = submitted(page);
@@ -123,7 +123,7 @@ test("a crystal with «Исследование» shows its own kinds and asks f
 
   const hypothesis = await write(page, { kind: "hypothesis", ...words("Клей держит на морозе") }, lab);
   await page.goto(`./new?kind=experiment&crystal=${lab}`);
-  const picker = page.locator(".prop").filter({ hasText: "проверяет" });
+  const picker = page.locator(".facts__row").filter({ hasText: "проверяет" });
   await expect(picker).toBeVisible();
   await picker.getByRole("combobox").fill("Клей держит");
   await page.getByRole("option", { name: "Клей держит на морозе" }).click();
@@ -171,7 +171,7 @@ test("a deviation departs from a PDF: «Было» is one document record of the
     await page.locator(".rec__tools").getByRole("button", { name: "Ещё" }).click();
     await page.getByRole("menuitem", { name: "Записать отклонение" }).click();
     await expect(page).toHaveURL(/kind=deviation/);
-    await expect(page.locator(".tw-form__chip").first()).toContainText(name);
+    await expect(page.locator(".tw-form__picked .pill").first()).toContainText(name);
     await page.getByLabel("Что не так", { exact: true }).fill("Чертёж не учёл слабый грунт.");
     await page.getByLabel("Решили", { exact: true }).fill(decided);
     await page.getByLabel("К чему относится", { exact: true }).fill("Мачта метео");

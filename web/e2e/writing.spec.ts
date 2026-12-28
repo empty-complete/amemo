@@ -176,7 +176,8 @@ test("the panel of a record and that of Catalyst have one place and one button",
     const box = await button(name).boundingBox();
     return box && [box.x, box.y, box.width].map(Math.round);
   };
-  await page.getByRole("button", { name: /^5 версий/ }).click();
+  await expect(page.getByRole("button", { name: "Есть другой текст" })).toBeVisible();
+  await page.keyboard.press("v");
   await expect(page.getByRole("tab", { name: "История" })).toHaveAttribute("aria-selected", "true");
   await button("Свернуть панель: История").click();
   await expect(button("Развернуть панель: История")).toBeFocused();
@@ -197,7 +198,8 @@ test("in a middle-sized window Catalyst stays when he comes over a version", asy
   test.skip(isMobile, "on a phone a panel is a page");
   await page.setViewportSize({ width: 900, height: 740 });
   await page.goto(`./atom/${A3}`);
-  await page.getByRole("button", { name: /^5 версий/ }).click();
+  await expect(page.getByRole("button", { name: "Есть другой текст" })).toBeVisible();
+  await page.keyboard.press("v");
   const rows = page.getByRole("list", { name: "Версии, новые сверху" });
   await rows.getByRole("button", { name: /^Анна/ }).click();
   await expect(page).toHaveURL(/at=/);
@@ -223,12 +225,13 @@ test("живой предпросмотр: разметка скрыта вне 
   await expect(body).not.toContainText("## ");
 });
 
-test("«5 версий»: the column is the chosen version with its changes marked; Esc returns to the record", async ({
+test("V: the column is the chosen version with its changes marked; Esc returns to the record", async ({
   page,
   isMobile,
 }) => {
   await page.goto(`./atom/${A3}`);
-  await page.getByRole("button", { name: /^5 версий/ }).click();
+  await expect(page.getByRole("button", { name: "Есть другой текст" })).toBeVisible();
+  await page.keyboard.press("v");
   // on a phone the rows stand in a closed card over the title, and a choice closes it
   if (isMobile) await page.getByRole("button", { name: /^История/ }).click();
   const rows = page.getByRole("list", { name: "Версии, новые сверху" });
@@ -241,7 +244,7 @@ test("«5 версий»: the column is the chosen version with its changes mark
   await expect(page.getByRole("button", { name: "Взять этот текст" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page).not.toHaveURL(/view=versions/);
-  await expect(page.getByRole("button", { name: /^5 версий/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Есть другой текст" })).toBeVisible();
 });
 
 test("«Отмена» of a joining from the history: the pencil opens the editor again", async ({
@@ -249,7 +252,8 @@ test("«Отмена» of a joining from the history: the pencil opens the edito
   isMobile,
 }) => {
   await page.goto(`./atom/${A3}`);
-  await page.getByRole("button", { name: /^5 версий/ }).click();
+  await expect(page.getByRole("button", { name: "Есть другой текст" })).toBeVisible();
+  await page.keyboard.press("v");
   const history = page.getByRole("button", { name: /^История/ });
   const anna = page.getByRole("list", { name: "Версии, новые сверху" }).locator("li", { hasText: /^Анна/ });
   if (isMobile) {
@@ -278,6 +282,7 @@ test("запись по шаблону пакета с источником-та
   await page.getByRole("textbox", { name: "Название" }).fill("Влажность 7 ноября: 87 %");
   await page.getByRole("textbox", { name: "Влажность" }).fill("87");
   await page.getByLabel("Когда").fill("2026-11-07");
+  await page.getByRole("button", { name: "Все поля" }).click();
   await page.getByRole("button", { name: "Добавить источник" }).click();
   const dlg = page.getByRole("dialog", { name: "Источник" });
   await dlg.getByRole("button", { name: /Наблюдения_ноябрь.xlsx/ }).click();
@@ -330,6 +335,7 @@ test("в выборе источника прокрутка PDF не уноси�
 test("неверная цитата — замечание уровня 2 у источника и «Взять это»", async ({ page }) => {
   await page.goto(`./new?about=${encodeURIComponent(E3)}&kind=fact`);
   await page.getByRole("textbox", { name: "Название" }).fill("Погрешность В-2 — 2 %");
+  await page.getByRole("button", { name: "Все поля" }).click();
   await page.getByRole("button", { name: "Добавить источник" }).click();
   const dlg = page.getByRole("dialog", { name: "Источник" });
   await dlg.getByRole("button", { name: /Руководство_МС-1.pdf/ }).click();
@@ -394,6 +400,7 @@ test("другая папка сохраняется, даже если сраз
 
 test("загрузка файла в «+ Источник»", async ({ page }) => {
   await page.goto(`./new?about=${encodeURIComponent(E3)}`);
+  await page.getByRole("button", { name: "Все поля" }).click();
   await page.getByRole("button", { name: "Добавить источник" }).click();
   await page.locator('input[type="file"]').setInputFiles({
     name: "Обход_ноябрь.md",
@@ -445,7 +452,7 @@ test("подсказки в тексте: @ — вид из настроек в 
   await expect(list.getByRole("option", { name: /Датчик влажности В-2/ })).toBeVisible();
   await list.getByRole("option", { name: /Датчик влажности В-2/ }).click();
   await expect(body).toContainText("[[Датчик влажности В-2]]");
-  await expect(page.locator(".props--edit")).toContainText("Датчик влажности В-2");
+  await expect(page.locator(".facts__row").filter({ hasText: "О чём" })).toContainText("Датчик влажности В-2");
   const about = page.locator(".refs[data-about]");
   await expect(about.locator(".pill__t")).toHaveText("Датчик влажности В-2");
   const gaps = await about.evaluate((field) => {

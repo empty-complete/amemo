@@ -47,10 +47,8 @@
   width: 9rem;
 }
 /* A property reads like a value until the row is pointed at, edited or in error. */
-.fld--inline:where(:not(.props--edit *)),
-:is(.props--edit, .kindpage)
-  .prop:not(:hover, :focus-within, [data-invalid])
-  .fld:not([aria-invalid="true"]) {
+.fld--inline,
+.kindpage .prop:not(:hover, :focus-within, [data-invalid]) .fld:not([aria-invalid="true"]) {
   border-color: transparent;
   background: transparent;
 }

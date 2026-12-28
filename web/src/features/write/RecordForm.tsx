@@ -1,4 +1,4 @@
-// The text and the fields of a stored record in writing (FINAL 8): each in the place where it is read (RecordBody,
+// The text and the fields of a record in writing (FINAL 8): each in the place where it is read (RecordBody,
 // Facts). What stands empty opens under «Все поля», in the same order; a field that was filled when the writing began
 // stays in its place also when it is emptied, so nothing moves under the hand.
 import { type ReactNode, useId, useRef, useState } from "react";
@@ -169,6 +169,8 @@ export function RecordForm({
   issues,
   body,
   kind,
+  fresh,
+  attachments,
   lost,
   parts = {},
   wide,
@@ -183,6 +185,10 @@ export function RecordForm({
   body: ReactNode;
   /** The choice of the kind. */
   kind: ReactNode;
+  /** A new record shows the fields of its template in Tab order, after the body. */
+  fresh?: boolean;
+  /** New files keep the choice of a document, its actions and the whole quote. */
+  attachments?: ReactNode;
   /** The person may not write there any more: the text is typed on, the rows under it are only read. */
   lost?: boolean;
   parts?: Parts;
@@ -209,15 +215,17 @@ export function RecordForm({
     waits: !!draft.asked?.length,
   }));
   const filled = (f: FormField) => began.filled.has(f.path);
-  const main = VALUED.has(draft.kind) ? all.find((f) => isValue(f) && filled(f)) : undefined;
+  const main = !fresh && VALUED.has(draft.kind) ? all.find((f) => isValue(f) && filled(f)) : undefined;
+  const given = fresh ? (template?.form ?? []) : [];
   const rows = [
     ...all.filter((f) => isValue(f) && f !== main).map((f) => ({ f, name: undefined })),
     ...ROWS.flatMap(([path, word]) => all.filter((f) => f.path === path).map((f) => ({ f, name: t(word) }))),
   ];
-  const known = new Set([main, ...rows.map((r) => r.f)]);
+  const known = new Set([main, ...given, ...rows.map((r) => r.f)]);
   const rest = all.filter((f) => !known.has(f));
-  const here = rows.filter(({ f }) => filled(f));
-  const empty = rows.filter(({ f }) => !filled(f));
+  const extra = rows.filter(({ f }) => !given.includes(f));
+  const here = [...given.map((f) => ({ f, name: undefined })), ...extra.filter(({ f }) => filled(f))];
+  const empty = extra.filter(({ f }) => !filled(f));
   const amiss =
     [...empty.map((r) => r.f), ...rest].some((f) => p.issues[f.key]) ||
     (!draft.sources.length && Object.keys(issues?.sources ?? {}).length > 0);
@@ -236,17 +244,23 @@ export function RecordForm({
       <Icon name="plus" size={14} />
     </button>
   );
+  const kindRow = (
+    <FieldRow p={{}} name={t("record.p_kind")} icon="stack">
+      {kind}
+    </FieldRow>
+  );
   return (
     <RowLook.Provider value="page">
       {main && <MainValue p={p} f={main} />}
-      {began.lead && (
+      {!fresh && began.lead && (
         <div className="rec__lead" data-field="summary_plain" inert={waitsFor(p, "summary_plain")}>
           <Gist p={p} className="fld--text" />
           <HeldBy person={p.holder?.("summary_plain") ?? null} />
         </div>
       )}
       {body}
-      {draft.sources.length > 0 && (
+      {attachments}
+      {!fresh && draft.sources.length > 0 && (
         <div className="rec__sources">
           {draft.sources.map((s, i) => (
             <div key={`${s.object || s.identifier}-${JSON.stringify(s.selectors)}`} className="rec__source">
@@ -289,13 +303,15 @@ export function RecordForm({
           {parts.card.here}
         </dl>
       )}
-      {here.length > 0 && (
+      {(fresh || here.length > 0) && (
         <dl className="facts facts--edit">
+          {fresh && !lost && kindRow}
           {here.map(({ f, name }) => (
             <FormRow key={f.key} p={rowsOf} f={f} name={name} />
           ))}
         </dl>
       )}
+      {fresh && <OwnRows p={rowsOf} addable={open} />}
       <Unfold open={open} id={id}>
         <dl className="facts facts--edit facts--all">
           {parts.blanks}
@@ -315,10 +331,8 @@ export function RecordForm({
               </button>
             </FieldRow>
           )}
-          <FieldRow p={{}} name={t("record.p_kind")} icon="stack">
-            {kind}
-          </FieldRow>
-          {!began.lead && (
+          {!fresh && kindRow}
+          {(!began.lead || fresh) && (
             <FieldRow p={p} name={t("record.p_summary")} icon="text" keys={["summary_plain"]}>
               <Gist p={p} />
             </FieldRow>
@@ -327,7 +341,7 @@ export function RecordForm({
             <FormRow key={f.key} p={p} f={f} />
           ))}
         </dl>
-        <OwnRows p={p} />
+        {!fresh && <OwnRows p={p} />}
       </Unfold>
       {!lost && (
         <button
