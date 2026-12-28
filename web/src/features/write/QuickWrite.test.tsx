@@ -215,6 +215,36 @@ test.each(["session", "rejection"])("%s failure keeps the same unsent capture fo
   expect(readQuickDrafts()).toEqual([]);
 });
 
+test("a thought refused as a program's asks /session again and goes at the next press", async () => {
+  let sessions = 0;
+  const asked: number[] = [];
+  const issue = { code: "basis_author_model", severity: "violation", message: "x", ref: "@a", path: "" };
+  server.use(
+    http.get("/api/v1/session", () => {
+      sessions++;
+    }),
+    http.post("/api/v1/submit", () => {
+      asked.push(sessions);
+      // the second one goes on to the service of the mocks
+      if (asked.length > 1) return;
+      return HttpResponse.json(
+        { type: "about:blank", title: "x", status: 422, code: "check_rejected", issues: [issue] },
+        { status: 422, headers: { "content-type": "application/problem+json" } },
+      );
+    }),
+  );
+  await renderWithApp(<TopBar />);
+  const field = await startCapture();
+  fireEvent.change(field, { target: { value: "Синтетическая мысль" } });
+  fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
+  await screen.findByRole("alert");
+  await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Запомнить" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(asked).toHaveLength(2);
+  expect(asked[1]).toBeGreaterThan(asked[0] as number);
+  expect(db.submits).toBe(1);
+});
+
 test("объект: пустое обязательное поле — значение → «известно», «Не знаю» → «Вопрос открыт», «Принять» умолчание", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
