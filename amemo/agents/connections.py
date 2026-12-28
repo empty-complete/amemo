@@ -20,7 +20,7 @@ connect(program) — подключить лучшим способом (таб�
 Claude Code — плагин amemo@amemo из каталога в репозитории amemo с автообновлением (`claude plugin marketplace add`,
 `claude plugin install`, autoUpdate в extraKnownMarketplaces), стоит старый — `claude plugin update`; прямая установка
 тогда снимается; без команды claude — прямая установка. VS Code — `code --add-mcp`. Остальные — установщик
-amemo/agents/install.py. Внутри WSL amemo ничего не запускает: ответ — одна команда, которую копирует человек.
+amemo/agents/install.py. Внутри WSL настройки меняет сама программа по команде amemo (wsl.py).
 connect_all() — все найденные, которые не подключены или ждут исправления; приложение Claude, у которого в аккаунте
 уже есть плагин amemo, — только кнопкой его строки.
 
@@ -580,9 +580,12 @@ class Result:
     notes: list[str] = field(default_factory=list)
     code: str | None = None                      # причина отказа для экрана (FAULTS); текст — в error
     command: str | None = None                   # left = command или link: что человек копирует к себе или открывает
+    conflict: dict | None = None                 # для места в WSL: выбор человека до следующего нажатия
 
     def to_json(self) -> dict:
-        return asdict(self)
+        data = asdict(self)
+        del data["conflict"]                     # оба текста идут только в место (families)
+        return data
 
 
 # причины отказа: коды install.InstallError и то, чего файлы настроек не касаются
@@ -591,6 +594,7 @@ FAULTS = ("unreadable", "by_hand", "other_entry", "changed", "unclear",
           "refused",                             # команда самой программы (claude, code) ответила отказом
           "github",                              # каталог плагина на GitHub не ответил
           "busy",                                # подключается другая программа
+          "no_wsl", "timeout", "wsl_failed",     # дистрибутив не ответил
           "not_here")                            # с этого компьютера не подключается
 
 
@@ -845,7 +849,7 @@ def _held(lock):
 # Нажатия этого процесса, ключ — (папка состояния, id места): что подключается сейчас и чем кончилась последняя
 # неудача. Экран показывает их, пока следующее нажатие не скажет иного; перезапуск службы их забывает.
 _RUNNING: dict[tuple[str, str], int] = {}
-_FAILED: dict[tuple[str, str], tuple[str | None, str | None]] = {}
+_FAILED: dict[tuple[str, str], Result] = {}
 _presses = threading.Lock()
 
 
@@ -866,8 +870,8 @@ def running(state_dir: Path | None, ids: Iterable[str]):
                     del _RUNNING[key]
 
 
-def pressed(state_dir: Path | None) -> tuple[set[str], dict[str, tuple[str | None, str | None]]]:
-    """Места, которые подключаются сейчас, и неудачи: id места → (код причины, пояснение)."""
+def pressed(state_dir: Path | None) -> tuple[set[str], dict[str, Result]]:
+    """Места, которые подключаются сейчас, и неудачи последнего нажатия."""
     with _presses:
         return ({i for s, i in _RUNNING if s == str(state_dir)},
                 {i: what for (s, i), what in _FAILED.items() if s == str(state_dir)})
@@ -877,21 +881,17 @@ def _noted(result: Result, state_dir: Path | None) -> Result:
     if state_dir is None:
         return result
     with _presses:
-        if result.ok or result.left == "decide":
+        if result.ok or (result.left == "decide" and not result.conflict):
             _FAILED.pop((str(state_dir), result.program), None)
         else:
-            _FAILED[str(state_dir), result.program] = (result.code, result.error)
+            _FAILED[str(state_dir), result.program] = result
     return result
 
 
 def connect(program: str, env: Mapping[str, str], *, dry_run: bool = False, replace: bool = False,
             state_dir: Path | None = None, shown: str | None = None) -> Result:
     """connect под замком подключения (connect_lock). shown — отпечаток описания человека, которое показал экран
-    перед заменой (shown_hash): если в файле теперь другое, замена не идёт. Место в WSL (wsl.py) — команда для
-    человека: amemo там ничего не запускает и не меняет."""
-    inside = wsl.split(program)
-    if inside is not None:
-        return Result(program, True, left="command", command=wsl.connect_command(*inside, env))
+    перед заменой (shown_hash): если в файле теперь другое, замена не идёт."""
     if dry_run:
         return _connect_under(program, env, dry_run=True, replace=replace, state_dir=state_dir, shown=shown)
     with running(state_dir, [program]):
@@ -910,6 +910,9 @@ def _connect_under(program: str, env: Mapping[str, str], *, dry_run: bool, repla
         return Result(program, False, error=f"cannot take the connect lock: {e}", code="no_write")
     with _held(lock):
         try:
+            inside = wsl.split(program)
+            if inside is not None:
+                return _connect_wsl(*inside, env, state_dir, dry_run=dry_run, replace=replace, shown=shown)
             now = row(BY_ID[program], env) if program in BY_ID else None
             if replace and shown is not None:
                 current = (now.conflict or {}).get("hash") if now is not None else None
@@ -966,19 +969,43 @@ def _connect_vscode(env: Mapping[str, str], *, dry_run: bool) -> Result:
     return Result("vscode", said is None, said is None, error=said, code=said and "refused")
 
 
-def disconnect(program: str, env: Mapping[str, str], state_dir: Path | None = None) -> Result:
+def _connect_wsl(program: str, distro: str, env: Mapping[str, str], state_dir: Path | None, *,
+                 dry_run: bool, replace: bool = False, shown: str | None = None) -> Result:
+    if dry_run:
+        command = wsl.connect_command(program, distro, env)
+        return Result(wsl.place(program, distro), True, left="command", command=command)
+    result = wsl.connect(program, distro, env, state_dir, replace=replace, shown=shown)
+    if result.changed:
+        seen.drop(state_dir, lambda k: _belongs(BY_ID[program], k, seen.WSL + distro))
+    return result
+
+
+def _disconnect_wsl(program: str, distro: str, env: Mapping[str, str], state_dir: Path | None, *,
+                    dry_run: bool = False) -> Result:
+    def here(key: str) -> bool:
+        return _belongs(BY_ID[program], key, seen.WSL + distro)
+    log = seen.read(state_dir) if state_dir else {}
+    plugin = any(here(k) and seen.parts(k)[0] == COWORK for k in log)
+    if dry_run:
+        command = wsl.disconnect_command(program, plugin=plugin)
+        return Result(wsl.place(program, distro), True, left="command", command=command)
+    result = wsl.disconnect(program, distro, env, state_dir, plugin=plugin)
+    if result.ok or result.changed:
+        seen.drop(state_dir, here)
+    return result
+
+
+def disconnect(program: str, env: Mapping[str, str], state_dir: Path | None = None, *, dry_run: bool = False) -> Result:
     """«Отключить» (строка «Подключений», после подтверждения): убрать у программы только то, что amemo в неё записал
     (install.uninstall: свой сервер MCP, хуки, навыки; копия .amemo-backup, сделанная при подключении, остаётся), а у
     Claude Code — ещё плагин amemo из каталога amemo и сам каталог, если его добавил amemo. Под тем же замком, что
-    подключение. Место в WSL — команда для человека; его обращения забываются, и новое снова скажет «Подключено».
+    подключение. В WSL dry_run даёт команду; обращения забываются только после отключения.
     Ошибка — Result(ok=False, error=…)."""
     inside = wsl.split(program)
-    if inside is not None:
-        name, distro = inside
-        here = [k for k in (seen.read(state_dir) if state_dir else {}) if _belongs(BY_ID[name], k, seen.WSL + distro)]
-        seen.drop(state_dir, lambda k: _belongs(BY_ID[name], k, seen.WSL + distro))
-        plugin = any(seen.parts(k)[0] == COWORK for k in here)
-        return Result(program, True, left="command", command=wsl.disconnect_command(name, plugin=plugin))
+    if dry_run:
+        if inside is None:
+            return Result(program, False, error="only a WSL place has a disconnect command", code="not_here")
+        return _disconnect_wsl(*inside, env, state_dir, dry_run=True)
     try:
         lock = connect_lock(env, state_dir)
         lock.__enter__()
@@ -988,6 +1015,8 @@ def disconnect(program: str, env: Mapping[str, str], state_dir: Path | None = No
         return Result(program, False, error=f"cannot take the connect lock: {e}", code="no_write")
     with _held(lock):
         try:
+            if inside is not None:
+                return _noted(_disconnect_wsl(*inside, env, state_dir), state_dir)
             result = _disconnect(program, env)
             if result.ok:
                 _noted(result, state_dir)

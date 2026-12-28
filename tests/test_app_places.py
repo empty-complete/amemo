@@ -8,15 +8,12 @@ import sys
 from pathlib import Path
 
 import pytest
-from test_connections import claude as claude
-from test_connections import env as env
-from test_connections import home as home
-from test_connections import plugin_dir
-from test_connections import release_ref as release_ref
+import test_connections as fixtures
 
 from amemo import cli, places
 from amemo.agents import connections, families, hostpath, platforms, seen, vscode, wsl
 
+claude, env, home, release_ref = fixtures.claude, fixtures.env, fixtures.home, fixtures.release_ref
 LOOK = ["wsl.exe", "--distribution", "Debian", "--exec", "/bin/sh", "-s"]
 
 # code пишет mcp.json профиля сам; wsl.exe отвечает заданным текстом или выполняет сценарий в папке «дистрибутива»
@@ -34,7 +31,7 @@ elif name == "code":
     sys.exit("the profile is locked")
 elif "STUB_SAID" in os.environ:
     sys.stdout.buffer.write(os.environ["STUB_SAID"].encode("utf-16-le"))
-    sys.exit(1)
+    sys.exit(0 if "amemo:end" in os.environ["STUB_SAID"] else 1)
 else:
     os.environ["HOME"] = os.environ["STUB_HOME"]
     os.execv("/bin/sh", ["sh", *args[4:]])
@@ -123,7 +120,7 @@ def test_two_descriptions_wait_for_a_choice_and_an_old_plugin_for_a_repair(env, 
     config.parent.mkdir()
     connections.connect("codex", env)
     config.write_text(config.read_text() + '\n[mcp_servers.amemo]\ncommand = "old"\n', encoding="utf-8")
-    old = plugin_dir(home / "cache" / "amemo", None)
+    old = fixtures.plugin_dir(home / "cache" / "amemo", None)
     env = {**env, "STUB_PLUGINS": json.dumps([{"id": "amemo@amemo", "enabled": True, "installPath": str(old)}])}
     found = shown(env)
     codex, code = found["codex"], found["claude-code"]
@@ -210,14 +207,15 @@ def test_only_the_press_looks_into_a_distribution_and_only_a_call_connects(env, 
     after = shown(env, state)
     assert after["claude-code"]["where"] == "Windows" and "wsl:Debian" not in after
     place = after["claude-code@wsl:Debian"]
-    assert (place["name"], place["where"], *brief(place)) == ("Claude Code", "Debian", "step", "show", None)
-    assert shlex.split(place["step"]["text"]) == [
+    assert (place["name"], place["where"], *brief(place)) == ("Claude Code", "Debian", "not_connected", "connect", None)
+    assert connections.summary(env, state)["connect_all"] == ["claude-code", "claude-code@wsl:Debian"]
+    result = connections.connect("claude-code@wsl:Debian", env, state_dir=state)
+    assert (result.ok, result.changed, result.code, result.left) == (False, False, "not_here", "command")
+    assert shlex.split(result.command) == [
         "claude", "mcp", "add", "--transport", "stdio", "--scope", "user", "amemo", "--",
         f"$(wslpath {shlex.quote(str(Path(env['PATH']) / 'amemo'))})", "mcp", "--agent", "model:claude-code",
         "--place", "wsl:Debian"]
-    result = connections.connect("claude-code@wsl:Debian", env, state_dir=state)
-    assert (result.ok, result.changed, result.left) == (True, False, "command")
-    assert result.command == place["step"]["text"]
+    assert result.command == shown(env, state)["claude-code@wsl:Debian"]["step"]["text"]
 
     assert seen.record(state, "model:cowork", 2, client="claude-code", place="wsl:Debian")
     after = shown(env, state)
@@ -227,12 +225,12 @@ def test_only_the_press_looks_into_a_distribution_and_only_a_call_connects(env, 
     left = connections.disconnect("claude-code@wsl:Debian", env, state)      # it came by the plugin
     assert left.command == "claude plugin uninstall amemo@amemo --scope user"
     place = shown(env, state)["claude-code@wsl:Debian"]
-    assert (place["state"], place["menu"]) == ("step", ["look"]) and calls() == [LOOK]
+    assert place["state"] == "connected" and calls() == [LOOK] * 3        # the failed removal forgot nothing
 
     # Claude Code was removed there and Codex was installed
     assert wsl.look("Debian", {**env, "STUB_SAID": "amemo:codex\namemo:end\n"}, state).found == ("codex",)
     after = shown(env, state)
-    assert "claude-code@wsl:Debian" not in after and after["codex@wsl:Debian"]["menu"] == ["look"]
+    assert after["claude-code@wsl:Debian"]["last_seen"] and after["codex@wsl:Debian"]["menu"] == ["look"]
 
 
 def test_a_name_is_one_argument_of_the_command(env):
@@ -257,9 +255,112 @@ def test_a_look_that_fails_says_why_and_a_fruitless_one_is_remembered(env, tmp_p
 
 def test_the_command_line_prints_the_step_of_a_distribution(env, capsys, distros):
     assert cli.main(["connect"], env=env) == 0 and "wsl:Debian" in capsys.readouterr().out
-    assert cli.main(["connect", "codex@wsl:work"], env=env) == 0
+    assert cli.main(["connect", "codex@wsl:work", "--dry-run"], env=env) == 0
     assert "codex mcp add amemo -- " in capsys.readouterr().out
     assert cli.main(["connect", "codex@wsl:nowhere"], env=env) == 2
+
+
+WSL_PROGRAM = r"""#!/usr/bin/env node
+import json, os, sys
+from pathlib import Path
+name, args = Path(sys.argv[0]).name, sys.argv[1:]
+with open(os.environ["STUB_LOG"], "a", encoding="utf-8") as log:
+    log.write(json.dumps([name, *args]) + "\n")
+if name == "wslpath":
+    print("/disks/c/Мои программы/amemo.exe")
+    sys.exit(0)
+if args[:2] == ["plugin", "uninstall"]:
+    sys.exit(0)
+config = Path(".claude.json" if name == "claude" else ".codex/config.toml")
+if args[:2] == ["mcp", "remove"]:
+    config.unlink()
+elif args[:2] == ["mcp", "add"]:
+    if os.environ.get("FAIL_ADD"):
+        sys.exit(1)
+    exe, *tail = args[args.index("--") + 1:]
+    if name == "claude":
+        entry = {"command": exe, "args": tail, "type": "stdio", "env": {}}
+        config.write_text(json.dumps({"mcpServers": {"amemo": entry}}))
+    else:
+        config.parent.mkdir(exist_ok=True)
+        config.write_text(f"[mcp_servers.amemo]\ncommand = {json.dumps(exe)}\nargs = {json.dumps(tail)}\n")
+else:
+    sys.exit(1)
+"""
+
+
+@pytest.fixture
+def distribution(env, tmp_path, program, distros):
+    folder = tmp_path / "inside"
+    node = folder / ".nvm/versions/node/v22/bin"
+    node.mkdir(parents=True)
+    (node / "node").symlink_to(sys.executable)
+    for name in ("claude", "codex", "wslpath"):
+        path = node / name
+        path.write_text(WSL_PROGRAM, encoding="utf-8")
+        path.chmod(0o755)
+    (folder / ".profile").write_text("exit 91\n")
+    env.update(STUB_HOME=str(folder), AMEMO_STATE=str(tmp_path / "state"))
+    exe = tmp_path / "Мои программы" / "amemo.exe"
+    exe.parent.mkdir()
+    exe.symlink_to(Path(env["PATH"]) / "amemo")
+    env["AMEMO_LAUNCHER"] = str(exe)
+    return folder, program("wsl.exe")
+
+
+def test_wsl_replaces_only_the_entry_shown_and_reports_a_partial_change(env, distribution):
+    folder, calls = distribution
+    state, here = Path(env["AMEMO_STATE"]), "claude-code@wsl:Debian"
+    file = folder / ".claude.json"
+    old = '{"mcpServers":{"amemo":{"command":"other","env":{"SECRET":"private"}}}}'
+    file.write_text(old)
+    assert connections.connect(here, env, state_dir=state).left == "decide"
+    conflict = shown(env, state)[here]["conflict"]
+    assert "other" in conflict["theirs"] and "private" not in str(conflict) and "mcp add" in conflict["ours"]
+    assert connections.disconnect(here, env, state).code == "other_entry"
+    file.write_text(old.replace("other", "new"))
+    changed = connections.connect(here, env, state_dir=state, replace=True, shown=conflict["hash"])
+    assert changed.code == "changed" and not any(a[0] == "claude" for a in calls())
+    shown_now = shown(env, state)[here]["conflict"]["hash"]
+    result = connections.connect(here, {**env, "FAIL_ADD": "1"}, state_dir=state, replace=True, shown=shown_now)
+    assert not result.ok and result.changed and result.left == "command" and not file.exists()
+    assert [a[1:3] for a in calls() if a[0] == "claude"] == [["mcp", "remove"], ["mcp", "add"]]
+    assert shown(env, state)[here]["state"] == "step"
+
+
+def test_wsl_never_writes_past_an_unreadable_file_or_an_edit_during_the_press(env, distribution):
+    folder, calls = distribution
+    config = folder / ".claude.json"
+    config.write_text('{"private":')
+    failed = wsl.connect("claude-code", "Debian", env)
+    assert failed.code == "unreadable" and "private" not in str(failed)
+    config.write_text("{}")
+
+    def editing(argv, **kwargs):
+        if b"amemo:changed" in kwargs["input"]:
+            config.write_text('{"mcpServers":{"amemo":{"command":"new"}}}')
+        return subprocess.run(argv, **kwargs)
+
+    changed = wsl.connect("claude-code", "Debian", env, run=editing)
+    assert changed.code == "changed" and "new" in config.read_text()
+    assert not any(a[0] == "claude" for a in calls())
+
+
+def test_wsl_run_uses_bytes_a_deadline_and_no_console_and_keeps_the_command_on_failure(env, program, monkeypatch):
+    program("wsl.exe")
+    monkeypatch.setattr(connections.install, "amemo_command", lambda env: ([r"C:\Путь с пробелами\amemo.exe"], None))
+
+    def slow(argv, **kwargs):
+        assert [Path(argv[0]).name, *argv[1:]] == LOOK
+        assert b"\r" not in kwargs["input"] and "Путь с пробелами" in kwargs["input"].decode("utf-8")
+        assert kwargs["creationflags"] == getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        assert kwargs["env"]["WSL_UTF8"] == "1" and kwargs["capture_output"] and kwargs["timeout"] > 0
+        raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+
+    for action in (wsl.connect, wsl.disconnect):
+        result = action("codex", "Debian", env, run=slow)
+        assert (result.ok, result.code, result.left) == (False, "timeout", "command")
+        assert result.command.startswith("codex mcp ")
 
 
 # --- сайты, входы и ключи ---

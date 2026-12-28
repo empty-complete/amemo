@@ -62,7 +62,7 @@ def build(rows: list[Row], env: Mapping[str, str], state_dir: Path | None, acces
     grants и restored (http_connections); None — о доступах ничего не известно, и мест с ними нет."""
     log = seen.read(state_dir) if state_dir is not None else {}
     busy, failed = connections.pressed(state_dir)
-    inside, unknown = _distros(env, state_dir, log, busy)
+    inside, unknown = _distros(state_dir, log, busy, failed)
     by_id = {r.id: r for r in rows}
     families = []
     for family, programs in FAMILIES:
@@ -79,6 +79,7 @@ def build(rows: list[Row], env: Mapping[str, str], state_dir: Path | None, acces
     families += [("access", _others(access) if access is not None else []), ("wsl", unknown)]
     wanted = {r.id for r in rows if "connect" in r.actions and r.id not in busy and
               not connections.own_button_only(r, env)}
+    wanted.update(p.id for p in inside if p.state in ("not_connected", "step", "failed"))
     return {"families": [{"id": family, "connected": sum(p.state == "connected" for p in places),
                           "total": len(places), "places": [asdict(p) for p in places]}
                          for family, places in families if places],
@@ -95,7 +96,8 @@ def _does(program: str, env: Mapping[str, str]) -> str:
     return "settings"
 
 
-def _local(row: Row, env: Mapping[str, str], busy: set[str], failed: Mapping[str, tuple], *, windows: bool) -> Place:
+def _local(row: Row, env: Mapping[str, str], busy: set[str], failed: Mapping[str, connections.Result], *,
+           windows: bool) -> Place:
     out = Place(row.id, row.id, "local", row.name, "not_connected", where="Windows" if windows else None,
                 does=_does(row.id, env), last_seen=row.last_seen)
     if row.id in busy:
@@ -111,7 +113,8 @@ def _local(row: Row, env: Mapping[str, str], busy: set[str], failed: Mapping[str
     if row.state == "broken":
         out.state, out.action, out.reason, out.detail = "failed", "retry", row.fault or "unreadable", row.detail
         return out
-    why, detail = failed.get(row.id, (None, None))
+    failure = failed.get(row.id)
+    why, detail = (failure.code, failure.error) if failure else (None, None)
     if row.state == "not_connected":
         out.action = "connect"
         out.note = "account_copy" if connections.own_button_only(row, env) else None
@@ -143,8 +146,8 @@ def _by_hand(row: Row, env: Mapping[str, str]) -> dict:
 
 # --- WSL ---
 
-def _distros(env: Mapping[str, str], state_dir: Path | None, log: dict[str, dict],
-             busy: set[str]) -> tuple[list[Place], list[Place]]:
+def _distros(state_dir: Path | None, log: dict[str, dict], busy: set[str],
+             failed: Mapping[str, connections.Result]) -> tuple[list[Place], list[Place]]:
     """Места программ внутри дистрибутивов и дистрибутивы, про которые ещё не известно, что в них. Здесь ничего не
     запускается: имена — из реестра, программы — из журнала обращений и последнего «Проверить»."""
     names, known = wsl.names(), wsl.looked(state_dir)
@@ -153,15 +156,29 @@ def _distros(env: Mapping[str, str], state_dir: Path | None, log: dict[str, dict
         found = False
         for program in wsl.PROGRAMS:
             last, _ = connections._last_seen(BY_ID[program], log, seen.WSL + name)
-            if last is None and program not in known.get(name, {}).get("programs", ()):
+            here = wsl.place(program, name)
+            failure = failed.get(here)
+            if last is None and program not in known.get(name, {}).get("programs", ()) and not (
+                    failure and failure.conflict):
                 continue
             found = True
-            out = Place(wsl.place(program, name), program, "wsl", BY_ID[program].name, "connected", where=name,
-                        does="command", last_seen=last, menu=["look", "crystals", "disconnect"])
-            if last is None:
-                # заглянуть снова: программу убрали или рядом поставили другую, а память о «Проверить» сама не проходит
-                out.state, out.action, out.menu = "step", "show", ["look"]
-                out.step = {"kind": "command", "text": wsl.connect_command(program, name, env), "file": None}
+            out = Place(here, program, "wsl", BY_ID[program].name, "not_connected", where=name,
+                        does="settings", last_seen=last, menu=["look"])
+            if here in busy:
+                out.state, out.menu = "connecting", []
+            elif failure and failure.conflict:
+                out.state, out.action, out.reason, out.conflict = "choose", "choose", failure.code, failure.conflict
+            elif last or program in known.get(name, {}).get("waiting", ()):
+                out.state = "connected" if last else "waiting"
+                out.menu += ["crystals", "disconnect"]
+            elif failure and failure.command:
+                out.state, out.action, out.reason, out.detail = "step", "show", failure.code, failure.error
+                out.does = "command"
+                out.step = {"kind": "command", "text": failure.command, "file": None}
+            elif failure:
+                out.state, out.action, out.reason, out.detail = "failed", "retry", failure.code, failure.error
+            else:
+                out.action = "connect"
             inside.append(out)
         if not found:
             looking = seen.WSL + name in busy
