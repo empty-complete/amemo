@@ -99,6 +99,15 @@
   color: color-mix(in srgb, var(--foreground) 40%, transparent);
   background: var(--surface-tertiary);
 }
+/* in the dark a pale arrow would look like one that can be pressed */
+[data-theme="dark"] .field-row .field-row__send[aria-disabled="true"]:not([aria-busy]) {
+  color: var(--muted);
+}
+/* nothing runs, it only waits: the square takes the question back */
+.field-row .field-row__send[data-quiet] {
+  color: var(--foreground);
+  background: var(--select);
+}
 .field-row__wheel {
   width: 16px;
   height: 16px;
