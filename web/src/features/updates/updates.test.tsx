@@ -148,6 +148,23 @@ test("a failed scheduled check leaves the known offer and its install button", a
   expect(screen.queryByRole("button", { name: "Повторить" })).toBeNull();
 });
 
+test("a later release after a refused check offers Update explicitly", async () => {
+  resetUpdates(unchecked);
+  server.use(http.post("/api/v1/updates/check", () => problem(500, "internal")));
+  const { client } = await renderWithApp(<UpdatesSection />);
+  await userEvent.click(await screen.findByRole("button", { name: "Найти обновление" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Не проверено");
+  expect(screen.getByRole("button", { name: "Повторить" })).toBeEnabled();
+
+  resetUpdates();
+  await act(() => client.refetchQueries({ queryKey: ["updates"] }));
+  const link = await screen.findByRole("link", { name: "Есть 0.1.0a2" });
+  expect(link).toHaveAttribute("href", updates.latest.url);
+  expect(screen.getByRole("button", { name: "Обновить" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Повторить" })).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
 test("an install refused before download gives the backup requirement behind the fault", async () => {
   const detail = "Version 0.1.0a2 has new migrations, but the database cannot be backed up: no space";
   server.use(http.post("/api/v1/updates/install", () => problem409("backup_required", detail)));
