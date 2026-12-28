@@ -41,7 +41,10 @@ export function tabAt(n: number) {
 }
 
 /** A page beside this one; go: and at once to it. A page another tab shows is not opened twice: that tab lights up. */
-export function openBeside(href: string, { go, name, mark }: { go?: boolean; name?: string; mark?: IconName }) {
+export function openBeside(
+  href: string,
+  { go, name, mark }: { go?: boolean; name?: string; mark?: IconName },
+) {
   if (!inApp) return void window.open(href, "_blank", "noopener");
   const { id, made } = tabs.open(href, { go, name, mark });
   say(made ? "tabs.said_opened" : "tabs.said_there", byId(id)?.name ?? name ?? "");
