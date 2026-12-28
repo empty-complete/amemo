@@ -113,7 +113,7 @@
       "map": "Map",
       "catalyst": "Catalyst"
     },
-    "capture": "Record",
+    "capture": "Write",
     "find": "Find",
     "full": "Full editor",
     "settings": "Settings",

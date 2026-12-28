@@ -3,6 +3,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { q } from "../../api/queries";
+import { changeLocale } from "../../app/i18n";
 import { db } from "../../mocks/db";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
@@ -423,6 +424,17 @@ test("key chords split into keys, without a doubled plus", () => {
   expect(keyChords("⌘K")).toEqual([["⌘", "K"]]);
   expect(keyChords("G R")).toEqual([["G"], ["R"]]);
   expect(keyChords("Shift+C")).toEqual([["Shift", "C"]]);
+});
+
+test("the English capture shortcut uses the same verb as the command", async () => {
+  await changeLocale("en");
+  try {
+    await renderWithApp(<SettingsView initial="hotkeys" />);
+    const group = await screen.findByRole("group", { name: "Everywhere" });
+    expect(within(group).getByText("Write").closest("tr")).toHaveTextContent("WriteCtrlN");
+  } finally {
+    await act(() => changeLocale("ru"));
+  }
 });
 
 test("a browser leaves the tabs, F10 and zoom to the browser", async () => {
