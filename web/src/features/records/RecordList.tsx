@@ -40,7 +40,7 @@ export { recordPath };
  * На языке интерфейса, иначе на другом (pickText); нет в словаре — код как есть. */
 export function kindLabel(vocab: Vocab | undefined, code: string, lang: string) {
   const v = vocab?.find((x) => x.code === code);
-  const text = pickText(v?.label, lang);
+  const text = pickText(v?.label, lang).trim();
   return text ? text.charAt(0).toLocaleUpperCase(lang) + text.slice(1) : code;
 }
 

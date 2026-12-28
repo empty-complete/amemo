@@ -29,6 +29,24 @@ test("active records alone, no status word on an ordinary row", async () => {
   expect(screen.queryByText("Цитата не совпадает")).toBeNull();
 });
 
+test("a person keeps the kind beside the first named subject, even with a blank value", async () => {
+  const first = db.records[0];
+  if (!first) throw new Error("нет образцов");
+  Object.assign(first, {
+    label: "Лада",
+    kind_or_class: "person",
+    value: { value_text: "  " },
+    about: [
+      { ref: newId("atm"), label: " " },
+      { ref: newId("atm"), label: "Экспедиция" },
+    ],
+  });
+  await renderWithApp(<RecordList folder={null} title="Все записи" />);
+  const link = await screen.findByRole("link", { name: /Лада/ });
+  expect(await within(link).findByText("Человек")).toBeVisible();
+  expect(within(link).getByText("Экспедиция")).toBeVisible();
+});
+
 test("a value replaces its kind and a quiet quote warning is found by reason", async () => {
   const first = db.records[0];
   if (!first) throw new Error("нет образцов");
