@@ -666,12 +666,14 @@ dd:is(:hover, :focus-within) > .facts__menu,
   outline: none;
 }
 .beside__names {
+  position: relative;
   display: flex;
   flex: 1;
   gap: 0.125rem;
   min-width: 0;
 }
 .beside__names > button {
+  position: relative;
   min-width: 0;
   height: 2rem;
   padding: 0 0.5625rem;
@@ -694,8 +696,9 @@ dd:is(:hover, :focus-within) > .facts__menu,
 .beside__names > button:hover {
   background: var(--quiet);
 }
+/* its ground is the mark that slides there */
 .beside__names > button[aria-selected="true"] {
-  background: var(--select);
+  background: none;
   color: var(--foreground);
 }
 .beside__names > button:focus-visible {
@@ -1062,12 +1065,6 @@ dd:is(:hover, :focus-within) > .facts__menu,
     position: fixed;
     inset: var(--page-top, 0px) 0 var(--status-height, 0px);
     height: auto;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .turns,
-  .golink > svg:last-child {
-    transition: none;
   }
 }
 @media print {

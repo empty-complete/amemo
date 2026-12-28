@@ -12,6 +12,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
+import { Leaving } from "../../ui/Leaving";
 import { RegionState } from "../../ui/RegionState";
 import { Row, Switch } from "../settings/Row";
 import { Collections } from "./Collections";
@@ -203,7 +204,7 @@ export function ZoteroSection() {
             <p className="zotero__state">{errorText(read.error, t("region.offline"))}</p>
           )}
           {files.error && <p className="zotero__state">{errorText(files.error, t("region.offline"))}</p>}
-          {sending && <SendDialog onClose={() => setSending(false)} />}
+          <Leaving>{sending && <SendDialog onClose={() => setSending(false)} />}</Leaving>
         </>
       )}
     </div>

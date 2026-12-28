@@ -1,7 +1,7 @@
 import { Link, useRouter } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Icon } from "../../ui/icons";
+import { Wait } from "../../ui/motion/Wait";
 import "./i18n/load";
 import "./news.css";
 
@@ -62,18 +62,13 @@ export function More({ n, onClick }: { n: number; onClick: () => void }) {
 }
 
 export function Loading({ count = 3 }: { count?: number }) {
-  const [visible, set] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => set(true), 300);
-    return () => clearTimeout(timer);
-  }, []);
-  return visible ? (
-    <div aria-busy="true">
+  return (
+    <Wait aria-busy="true">
       {["a", "b", "c", "d", "e"].slice(0, count).map((id) => (
         <div className="need-loading" key={id} />
       ))}
-    </div>
-  ) : null;
+    </Wait>
+  );
 }
 
 export function Failed({ retry }: { retry: () => void }) {

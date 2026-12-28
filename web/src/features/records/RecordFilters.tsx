@@ -8,6 +8,7 @@ import { FilterChip } from "../../ui/FilterPill";
 import { agentName } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
+import { RowsMove } from "../../ui/motion/RowsMove";
 import { siteNames, useSiteGrants } from "../cloud/siteNames";
 import { rememberCrystal, useCrystal } from "../crystals/choice";
 import { useKindVocab } from "../crystals/kindVocab";
@@ -175,6 +176,7 @@ export function RecordFilters({
     setField(next);
   };
   const menu = useRef<HTMLDivElement>(null);
+  const line = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (open && !field) menu.current?.focus();
   }, [open, field]);
@@ -324,6 +326,14 @@ export function RecordFilters({
     }
   };
   const scope = writersOf(oneAuthor(value));
+  /** Which chips stand in the line, in their order. */
+  const chips = [
+    ...scope,
+    value.words && "words",
+    value.about && "about",
+    ...names.filter((n) => picked[n].length),
+    value.away && "away",
+  ].join(" ");
   const without = (who: Writer) => {
     const rest = authorOf(scope.filter((w) => w !== who));
     apply({ author: rest === "all" ? undefined : treeAuthor(rest) }, true);
@@ -404,7 +414,8 @@ export function RecordFilters({
           </Dialog>
         </Popover>
       </DialogTrigger>
-      <div className="recfilters">
+      <div ref={line} className="recfilters">
+        <RowsMove list={line} order={chips} />
         {/* chosen in the column, not in this menu: the list says whose records it holds */}
         {scope.map((who) => (
           <FilterChip key={who} onRemove={() => without(who)}>

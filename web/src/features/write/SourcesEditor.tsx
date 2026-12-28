@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import { Icon } from "../../ui/icons";
+import { MovingRows } from "../../ui/motion/RowsMove";
 import { Select } from "../../ui/Select";
 import { DocumentActions } from "../source/DocumentActions";
 import { useDocumentNames } from "../source/documentNames";
@@ -78,16 +79,13 @@ export function SourcesEditor({
 }) {
   const { t, i18n } = useTranslation();
   const name = useDocumentNames(sources);
+  const keyOf = (s: DraftSource) => `${s.object || s.identifier}-${JSON.stringify(s.selectors)}`;
   return (
     <section className="widget" aria-label={t("record.sources")}>
       <h2>{t("record.sources")}</h2>
-      <ul className="srcs">
+      <MovingRows className="srcs" order={sources.map(keyOf).join(" ")}>
         {sources.map((s, i) => (
-          <li
-            key={`${s.object || s.identifier}-${JSON.stringify(s.selectors)}`}
-            className="src src--edit"
-            data-invalid={issues[i] ? true : undefined}
-          >
+          <li key={keyOf(s)} className="src src--edit" data-invalid={issues[i] ? true : undefined}>
             <span className="ft" aria-hidden="true">
               {fileType(
                 { object_name: s.object_name || name(s), media_type: s.media_type ?? undefined },
@@ -124,7 +122,7 @@ export function SourcesEditor({
             </button>
           </li>
         ))}
-      </ul>
+      </MovingRows>
       {onAdd && (
         <button type="button" className="addprop" onClick={onAdd} aria-label={t("edit.add_source_full")}>
           <Icon name="plus" size={14} />

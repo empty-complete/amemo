@@ -18,6 +18,9 @@
   --mv-window: 0.94;
   --mv-pop: 0.96;
   --mv-shift: 8px;
+  /* how far a button goes in under the press, and how small a tick begins */
+  --mv-press: 0.97;
+  --mv-tick: 0.5;
 }
 @supports (transition-timing-function: linear(0, 1)) {
   :root {
@@ -105,6 +108,8 @@
   --mv-window: 1;
   --mv-pop: 1;
   --mv-shift: 0px;
+  --mv-press: 1;
+  --mv-tick: 1;
 }
 /* !important: these two win over the transitions of every component. The list begins with opacity: a transition
    written with opacity first keeps its own time for it. */
@@ -112,7 +117,13 @@
 :root[data-move="fade"] *::before,
 :root[data-move="fade"] *::after {
   transition-property: opacity, color, background-color, border-color !important;
-  animation-duration: 0ms !important;
+  animation-duration: var(--fades) !important;
+}
+/* under «fade» an animation has no length; one of the opacity alone says its own here (.shows below) */
+@property --fades {
+  syntax: "<time>";
+  inherits: false;
+  initial-value: 0ms;
 }
 /* the crystal of the Catalyst has its own switch for a still frame (amemo.effects.still) and keeps its pose by an
    animation that stands */
@@ -121,6 +132,26 @@
 :root[data-move="still"] *::after {
   transition: none !important;
   animation: none !important;
+}
+
+/* ---- the other theme (app/theme.ts): the whole page fades over at once. No part of it begins a transition of its
+   own at that moment: its ground would come after the rest. One that runs goes on: the menu that asked for the
+   theme is just closing, and React Aria waits for its end. ---- */
+:root[data-theming] *,
+:root[data-theming] *::before,
+:root[data-theming] *::after {
+  transition-duration: 0s !important;
+  transition-delay: 0s !important;
+}
+::view-transition-group(root),
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 180ms;
+}
+:root[data-move="fade"]::view-transition-group(root),
+:root[data-move="fade"]::view-transition-old(root),
+:root[data-move="fade"]::view-transition-new(root) {
+  animation-duration: var(--dur-micro);
 }
 
 /* ---- menus, selects, search lists and tips: out of what opened them. React Aria takes data-entering away at once
@@ -153,6 +184,145 @@
 @media (hover: none) and (pointer: coarse) {
   .dropdown__popover[data-entering] {
     scale: 1;
+  }
+}
+
+/* ---- the grey place of what is still asked (ui/motion/Wait.tsx): a quick answer has no flash ---- */
+.waits {
+  animation: shows 1ms 150ms backwards;
+}
+@keyframes shows {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ---- what comes where nothing stood: a refusal, a toast, a message, a receipt, the next step. It has its place at
+   once and rises into it. Without a weight of its own: a part with its own transition keeps that one. ---- */
+:where(
+  [role="alert"]:not(.sessline),
+  .comes,
+  .undo,
+  .tmsg[data-new],
+  .tcloud,
+  .tfiles,
+  .asks,
+  .capture-receipt,
+  .about__edit,
+  .first__side,
+  .wz__content,
+  .st__card
+) {
+  transition:
+    opacity var(--dur-micro) ease-out,
+    translate 300ms var(--sp-size);
+}
+@starting-style {
+  :where(
+    [role="alert"]:not(.sessline),
+    .comes,
+    .undo,
+    .tmsg[data-new],
+    .tcloud,
+    .tfiles,
+    .asks,
+    .capture-receipt,
+    .about__edit,
+    .first__side,
+    .wz__content,
+    .st__card
+  ) {
+    opacity: 0;
+    translate: 0 var(--mv-shift);
+  }
+}
+/* a word inside of a line, and what takes the very place of another thing (the filters and the rows of the search
+   window; new rows of an answer are just there), only shows */
+.shows,
+.sessline,
+.rec__done,
+.rec .editor__kind,
+.need[data-done] > .need-actions,
+.fwin__rows[data-soft],
+.talk__down,
+.small-sheet .small,
+.memory-map__msg,
+.memory-map__note,
+.memory-map__bar > :is(button:not(.memory-map__btn), [role="status"]),
+.molecule-badge,
+.home__chosen,
+.catline,
+.catask,
+.about__looked,
+.tw-band,
+.samename,
+.refs__progress,
+.vsum__run,
+.recsync__status,
+.zsend__result,
+.zotero__result,
+.styles-set__line,
+.styles-more__line,
+.signin,
+.wz__note:not([role]),
+.wz__backup,
+.car__img {
+  animation: shows var(--dur-micro) ease-out;
+  --fades: var(--dur-micro);
+}
+
+/* ---- a number or a word that changes (ui/motion/Swap.tsx): the old one fades over the new one ---- */
+.swap {
+  position: relative;
+}
+.swap__was {
+  position: absolute;
+  inset: 0 auto auto 0;
+  white-space: nowrap;
+  pointer-events: none;
+}
+/* numbers at the right end of a row share the last digit */
+.sidebar .swap__was {
+  inset-inline: auto 0;
+}
+
+/* ---- the ground of the chosen name in a row of names (ui/amorph/SelectionPill.tsx says where it lies) slides to the
+   new one. The row is its box, the names stand over it. ---- */
+.chosen-mark {
+  position: absolute;
+  inset: 0 auto auto 0;
+  border-radius: var(--radius);
+  background: var(--select);
+  pointer-events: none;
+}
+.chosen-mark[data-ready] {
+  transition-property: transform, width, height;
+  transition-duration: 420ms;
+  transition-timing-function: var(--sp-move);
+}
+
+/* ---- ticks (ui/Check.tsx, ui/Radios.tsx, ui/RowGrid.tsx): the box goes in under the press, the tick opens in it.
+   Only by a person's hand: what the page opens with, or a hundred rows chosen at once, is just there. ---- */
+.uicheck__box {
+  transition:
+    background-color var(--dur-micro) var(--ease),
+    border-color var(--dur-micro) var(--ease),
+    scale 300ms var(--sp-press);
+}
+:is(.uicheck[data-pressed], .rowgrid__tick:active) > .uicheck__box {
+  scale: calc(1 - 4 * (1 - var(--mv-press)));
+}
+.uicheck:is([data-hovered], [data-focused]) > .uicheck__box > svg,
+.uicheck--chip:is([data-hovered], [data-focused]) > svg,
+.rowgrid__row:is(:hover, :focus-within) .uicheck__box > svg {
+  transition:
+    opacity var(--dur-micro) ease-out,
+    scale 300ms var(--sp-pop);
+}
+@starting-style {
+  :is(.uicheck__box, .uicheck--chip) > svg {
+    opacity: 0;
+    scale: var(--mv-tick);
   }
 }
 

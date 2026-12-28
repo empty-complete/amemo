@@ -20,6 +20,7 @@ import { q } from "../../api/queries";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { More } from "../../ui/More";
+import { MovingRows } from "../../ui/motion/RowsMove";
 import { RegionState } from "../../ui/RegionState";
 import { Window, WindowFoot } from "../../ui/Window";
 import { Body } from "../record/Body";
@@ -189,13 +190,13 @@ function Open({ code, view, back, become }: { code: string; view?: Template } & 
         </div>
       </div>
       <div className="kindpage__props">
-        <ul>
+        <MovingRows order={lines.map((line) => line.id).join(" ")}>
           {lines.map((line) => (
             <Property key={line.id} line={line} page={page} edit={adds && !line.fixed} next={toAdd}>
               {under(line.id)}
             </Property>
           ))}
-        </ul>
+        </MovingRows>
         {adds && (
           <button type="button" className="addprop" onClick={add}>
             <Icon name="plus" size={14} />

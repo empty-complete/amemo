@@ -167,6 +167,30 @@ test("the name «amemo» is drawn in one way everywhere", () => {
   expect(other.map(({ file }) => file)).toEqual([]);
 });
 
+test("an animation names keyframes that are there: one without them has no delay either", () => {
+  const sheets = files(".css").map(({ text }) => text.replace(/\/\*[\s\S]*?\*\//g, ""));
+  const drawn = sheets.flatMap((css) => [...css.matchAll(/@keyframes\s+([\w-]+)/g)].map(([, name]) => name));
+  const bad = rules.flatMap(({ file, body }) =>
+    [...body.matchAll(/(?<![\w-])animation(?:-name)?:([^;]+)/g)]
+      .flatMap(([, list]) => (list ?? "").replace(/\((?:[^()]|\([^()]*\))*\)/g, "").split(","))
+      .map((one) => one.trim().split(/\s/)[0] ?? "")
+      .filter((name) => name !== "none" && !drawn.includes(name))
+      .map((name) => `${file}: ${name}`),
+  );
+  expect(bad).toEqual([]);
+});
+
+test("without motion a line that only shows still fades in, and no other animation has a length", () => {
+  const sheet = rules.filter((r) => r.file === "styles/move.css");
+  const all = sheet.find((r) => r.name.startsWith(':root[data-move="fade"] *,'));
+  expect(all?.body).toContain("animation-duration: var(--fades) !important");
+  const property = sheet.find((r) => r.name === "@property --fades");
+  expect(property?.body).toContain("inherits: false");
+  expect(property?.body).toContain("initial-value: 0ms");
+  const own = rules.filter((r) => /--fades:/.test(r.body));
+  expect(own.map((r) => r.name.split(",")[0])).toEqual([".shows"]);
+});
+
 test("issue lists and filter rows work without opening a review", () => {
   const common = rules.filter((r) => r.file === "styles/app.css");
   expect(common.find((r) => r.name === ".issues")?.body).toContain("display: grid");

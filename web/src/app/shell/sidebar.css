@@ -340,7 +340,7 @@
 .sidebar .fname:focus-visible {
   outline-offset: -2px;
 }
-/* the first answer is not here yet: pale rows, and only when it takes more than a moment */
+/* the first answer is not here yet: pale rows (ui/motion/Wait.tsx) */
 .fgrey > i {
   display: flex;
   align-items: center;
@@ -351,12 +351,6 @@
   height: 0.75rem;
   border-radius: 0.25rem;
   background: var(--select);
-  animation: fgrey 1ms 150ms backwards;
-}
-@keyframes fgrey {
-  from {
-    opacity: 0;
-  }
 }
 /* Catalyst's own notes: one row under the tree, never inside the owner's folders */
 .library__keeper {
@@ -440,7 +434,7 @@
   height: 1.25rem;
   border-radius: 0.625rem;
   background: color-mix(in oklab, var(--foreground) 30%, transparent);
-  transition: background-color var(--dur-micro) var(--ease);
+  transition: background-color 200ms var(--ease);
 }
 .sidebar__theme > i::after {
   content: "";
@@ -451,7 +445,7 @@
   height: 1rem;
   border-radius: 50%;
   background: var(--background);
-  transition: translate 300ms var(--sp-press);
+  transition: translate 420ms var(--sp-move);
 }
 .sidebar__theme[data-selected] > i {
   background: var(--press);

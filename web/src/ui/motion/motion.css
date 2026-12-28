@@ -109,14 +109,6 @@
     opacity: 0;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .fx-scene,
-  .fx-scene[data-closing],
-  .field-card[data-scene] .dictation__micwrap {
-    animation: none;
-    transition: none;
-  }
-}
 .fx-scene__canvas {
   position: absolute;
   inset: 0;

@@ -31,8 +31,11 @@ import { stateText } from "../../features/team/words";
 import { cachedRecords, useMoveRecord, useMoveRecords } from "../../features/write/move";
 import { type FolderAt, fits, folderReason, leafOf, type Move, pathsOf } from "../../features/write/moveTree";
 import { failed } from "../../features/write/submitQueue";
+import { Unfold } from "../../ui/Fold";
 import { Icon, type IconName } from "../../ui/icons";
 import { Leaving } from "../../ui/Leaving";
+import { Swap } from "../../ui/motion/Swap";
+import { Wait } from "../../ui/motion/Wait";
 import { MOD_KEY } from "../../ui/platform";
 import { useFamily } from "../../ui/useFamily";
 import { recordMark } from "../tabs/names";
@@ -306,17 +309,17 @@ function TreeRecord({
   );
 }
 
-/** Pale rows while the first answer is awaited; they show only when it takes more than a moment. */
+/** Pale rows while the first answer is awaited. */
 function GreyRows({ count, depth }: { count: number; depth: number }) {
   const { t } = useTranslation();
   return (
-    <div className="fgrey" style={deep(depth)} role="status" aria-label={t("region.loading")}>
+    <Wait className="fgrey" style={deep(depth)} role="status" aria-label={t("region.loading")}>
       {["62%", "46%", "71%", "54%"].slice(0, count).map((width) => (
         <i key={width}>
           <b style={{ width }} />
         </i>
       ))}
-    </div>
+    </Wait>
   );
 }
 
@@ -362,6 +365,16 @@ function TreeRecords({ folder, depth, ask }: { folder: string; depth: number; as
   );
 }
 
+/** What a press opens and closes in the tree moves; what stands open when its rows arrive is just there. */
+function usePressed(toggle: () => void) {
+  const pressed = useRef(false);
+  const press = () => {
+    pressed.current = true;
+    toggle();
+  };
+  return [pressed, press] as const;
+}
+
 /** The arrow before the icon of a row that holds others; without it its place is empty, the names keep one edge. */
 function Twist({ name, open, onPress }: { name: string; open: boolean; onPress: () => void }) {
   const { t } = useTranslation();
@@ -385,6 +398,7 @@ function FolderItem({ f, deeds }: { f: Folder; deeds: Deeds }) {
   const { crystal, depth } = view;
   const { edit, setEdit, ask, take } = deeds;
   const [open, toggle] = useOpen(f.path);
+  const [pressed, press] = usePressed(toggle);
   const ref = useRef<HTMLLIElement>(null);
   const at: FolderAt = { path: f.path, crystal };
   const { dropProps, isDropTarget } = useTreeDrop(
@@ -424,7 +438,7 @@ function FolderItem({ f, deeds }: { f: Folder; deeds: Deeds }) {
         className="folder-row"
         style={deep(depth)}
       >
-        {expandable && <Twist name={f.name} open={shown} onPress={toggle} />}
+        {expandable && <Twist name={f.name} open={shown} onPress={press} />}
         {mode === "rename" ? (
           <FolderField
             initial={f.name}
@@ -443,20 +457,27 @@ function FolderItem({ f, deeds }: { f: Folder; deeds: Deeds }) {
             data-tip=""
           >
             <Icon name="folder" />
-            <span data-name>{f.name}</span> {f.count > 0 && <span className="n">{number(f.count)}</span>}
+            <span data-name>{f.name}</span>{" "}
+            {f.count > 0 && (
+              <span className="n">
+                <Swap>{number(f.count)}</Swap>
+              </span>
+            )}
           </Link>
         )}
       </div>
       <TreeView.Provider value={{ ...view, depth: depth + 1 }}>
-        {((shown && f.children.length > 0) || mode === "child") && (
-          <ul>
-            {mode === "child" && <NewFolder parent={f.path} depth={depth + 1} deeds={deeds} />}
-            {(shown ? f.children : []).map((c) => (
-              <FolderItem key={c.path} f={c} deeds={deeds} />
-            ))}
-          </ul>
-        )}
-        {shown && own > 0 && <TreeRecords folder={f.path} depth={depth + 1} ask={ask} />}
+        <Unfold open={shown || mode === "child"} still={!pressed.current}>
+          {((shown && f.children.length > 0) || mode === "child") && (
+            <ul>
+              {mode === "child" && <NewFolder parent={f.path} depth={depth + 1} deeds={deeds} />}
+              {(shown ? f.children : []).map((c) => (
+                <FolderItem key={c.path} f={c} deeds={deeds} />
+              ))}
+            </ul>
+          )}
+          {shown && own > 0 && <TreeRecords folder={f.path} depth={depth + 1} ask={ask} />}
+        </Unfold>
       </TreeView.Provider>
     </li>
   );
@@ -492,6 +513,7 @@ function CrystalBranch({
   const number = useNumber();
   const { edit, ask, take } = deeds;
   const [open, toggle] = useOpen(`crystal:${c.id}`);
+  const [pressed, press] = usePressed(toggle);
   const row = useRef<HTMLDivElement>(null);
   // the way out of a folder: a nested one put on the row of its crystal goes to the top
   const { dropProps, isDropTarget } = useTreeDrop(
@@ -515,7 +537,7 @@ function CrystalBranch({
         className="folder-row"
         style={deep(0)}
       >
-        {expandable && <Twist name={c.name} open={shown} onPress={toggle} />}
+        {expandable && <Twist name={c.name} open={shown} onPress={press} />}
         <Link
           to="/records"
           search={listSearch(view) as never}
@@ -537,11 +559,15 @@ function CrystalBranch({
               <SyncMark state={state} />
             </>
           )}{" "}
-          {!!tree.data?.total && <span className="n">{number(tree.data.total)}</span>}
+          {!!tree.data?.total && (
+            <span className="n">
+              <Swap>{number(tree.data.total)}</Swap>
+            </span>
+          )}
         </Link>
       </div>
-      {shown && (
-        <TreeView.Provider value={view}>
+      <TreeView.Provider value={view}>
+        <Unfold open={shown} still={!pressed.current}>
           {(adding || !!tree.data?.folders.length) && (
             <ul>
               {adding && <NewFolder parent="" depth={1} deeds={deeds} />}
@@ -551,8 +577,8 @@ function CrystalBranch({
             </ul>
           )}
           <TreeRecords folder="-" depth={1} ask={ask} />
-        </TreeView.Provider>
-      )}
+        </Unfold>
+      </TreeView.Provider>
     </li>
   );
 }
@@ -826,7 +852,11 @@ export function Library() {
       >
         <Icon name="stack" />
         <span data-name>{t("folders.all")}</span>{" "}
-        {!!shown.data?.total && <span className="n">{number(shown.data.total)}</span>}
+        {!!shown.data?.total && (
+          <span className="n">
+            <Swap>{number(shown.data.total)}</Swap>
+          </span>
+        )}
       </Link>
       <DraftsEntry />
       {/* biome-ignore lint/a11y/noStaticElementInteractions: правая кнопка по пустому месту — то же меню, что «⋯» у заголовка */}

@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { covered } from "../../app/covered";
 import { Icon } from "../../ui/icons";
+import { MovingRows } from "../../ui/motion/RowsMove";
 import { keeperOf, useConnections } from "../chat/api";
 import { RightsNotice } from "../rights/RightsNotice";
 import { useRightsNotice } from "../rights/rights";
@@ -167,11 +168,15 @@ export function NewsPage({ item }: { item?: string }) {
       ) : !rows.length && !notice ? (
         <p className="news-empty">{t("news.empty")}</p>
       ) : (
-        <ul className="needs" aria-label={t("nav.wait", { n: count })}>
+        <MovingRows
+          className="needs"
+          aria-label={t("nav.wait", { n: count })}
+          order={rows.map((row) => row.key).join(" ")}
+        >
           {rows.map((row) => (
             <NeedRow key={row.key} row={row} id={id} visit={visit} />
           ))}
-        </ul>
+        </MovingRows>
       )}
       <div role="status" className="sr-only">
         {announcement}

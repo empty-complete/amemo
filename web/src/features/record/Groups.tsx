@@ -12,6 +12,7 @@ import { recordMark } from "../../app/tabs/names";
 import { Unfold } from "../../ui/Fold";
 import { formatValue } from "../../ui/format";
 import { Icon } from "../../ui/icons";
+import { Swap } from "../../ui/motion/Swap";
 import { fadeIn } from "../../ui/motion/slide";
 import { RowGrid } from "../../ui/RowGrid";
 import { type MenuRow, StepMenu } from "../../ui/StepMenu";
@@ -236,9 +237,7 @@ function ClosedLine({
   useEffect(() => {
     if (focus.current === null || seen.length <= focus.current) return;
     const drawn = [...(list.current?.querySelectorAll<HTMLElement>(".rowgrid__row") ?? [])];
-    const more = drawn.slice(focus.current);
-    more[0]?.querySelector<HTMLElement>(".rowgrid__open")?.focus();
-    for (const row of more) fadeIn(row, 220);
+    drawn[focus.current]?.querySelector<HTMLElement>(".rowgrid__open")?.focus();
     focus.current = null;
   }, [seen.length]);
   return (
@@ -247,7 +246,9 @@ function ClosedLine({
         <h2>
           <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
             <span className="line__word">{line.word}</span>{" "}
-            <span className="line__n">{needle ? t("page.found", { n: hits.length, total }) : count}</span>
+            <span className="line__n">
+              <Swap>{needle ? t("page.found", { n: hits.length, total }) : count}</Swap>
+            </span>
             {line.tags.length > 0 && <span className="line__tags">{line.tags.join(", ")}</span>}
             <Icon name="down" size={14} className="turns" />
           </button>
@@ -289,6 +290,7 @@ function ClosedLine({
               row,
             }))}
             wait={waits && !seen.length ? Math.min(FIRST, line.count) : 0}
+            typed={!!needle}
             open={({ row }, props) => <Link {...recordPath(row.ref)} {...props} />}
             menu={
               edit ? undefined : ({ row }) => <StepMenu label={t("page.menu")} rows={() => rowMenu(row)} />
@@ -391,7 +393,9 @@ function RestLine({
             {lines.map((line, i) => (
               <span key={line.key}>
                 <span className="line__word">{i ? low(line.word) : line.word}</span>{" "}
-                <span className="line__n">{edit?.left(line) ?? line.count}</span>
+                <span className="line__n">
+                  <Swap>{edit?.left(line) ?? line.count}</Swap>
+                </span>
                 {i < lines.length - 1 && ", "}
               </span>
             ))}

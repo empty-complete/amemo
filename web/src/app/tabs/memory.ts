@@ -3,7 +3,7 @@
 // it leaves.
 import { type AnyRouter, type ParsedLocation, useRouter, useRouterState } from "@tanstack/react-router";
 import { useCallback, useState, useSyncExternalStore } from "react";
-import { comeFrom, fadeIn } from "../../ui/motion/slide";
+import { comeFrom, fadeIn, riseIn } from "../../ui/motion/slide";
 import { covered } from "../covered";
 import { inApp } from "../shell/WindowControls";
 import { type PlaceState, tabs } from "./store";
@@ -162,6 +162,7 @@ export const useShownTab = () => useSyncExternalStore(subscribe, () => shown ?? 
 export function watchPages(router: AnyRouter) {
   let page: ParsedLocation | undefined;
   let tab: string | undefined;
+  let map = false;
   router.subscribe("onBeforeNavigate", ({ fromLocation }) => {
     const key = fromLocation?.state.__TSR_key;
     keepScroll(key);
@@ -175,13 +176,16 @@ export function watchPages(router: AnyRouter) {
     const was = page;
     const key = toLocation.state.__TSR_key;
     const turned = inApp && !!tab && tab !== shown;
+    // the field of the first page and the map have one address
+    const other = map !== isMap();
     page = toLocation;
     tab = shown;
+    map = isMap();
     // the same page under a rewritten address stays where it is
     if (was?.pathname === toLocation.pathname && tabs.stays(was.state, toLocation.state)) return;
     putBack(key);
     if (turned) return arrive(key);
-    comes(was, toLocation);
+    if (was && (other || was.pathname !== toLocation.pathname)) comes(was, toLocation);
     // ← in this tab: the row that was pressed, unless something else has the focus
     if (inApp && document.activeElement === document.body && tabs.entry(key)?.memory?.[FOCUS]) putFocus(key);
   });
@@ -193,14 +197,20 @@ export function watchPages(router: AnyRouter) {
 
 const isRecord = (at: ParsedLocation) => at.pathname.includes("/atom/");
 
-/** In one tab a record comes from the side it lies on: the next page from the right, the one before from the left. */
-function comes(was: ParsedLocation | undefined, to: ParsedLocation) {
-  if (!was || was.pathname === to.pathname || !(isRecord(was) || isRecord(to))) return;
-  const way = Math.sign(to.state.__TSR_index - was.state.__TSR_index);
+const isMap = () => !!document.querySelector("#main .home");
+
+/** The next page of a tab comes where it stands: a record from the side it lies on (the next one from the right, the
+ * one before from the left), any other rises a little. */
+function comes(was: ParsedLocation, to: ParsedLocation) {
   const main = document.getElementById("main");
   const here = main?.querySelector<HTMLElement>(":scope > *");
-  const run = way && here ? comeFrom(here, way * 14, 300) : null;
-  if (!main || !run) return;
+  if (!main || !here) return;
+  // the box of the map does not move, and what hangs at the window by itself would move along with the page
+  if (here.querySelector(".home, .docs-notice")) return void fadeIn(here, 140);
+  if (!isRecord(was) && !isRecord(to)) return void riseIn(here);
+  const way = Math.sign(to.state.__TSR_index - was.state.__TSR_index);
+  const run = way ? comeFrom(here, way * 14, 300) : null;
+  if (!run) return;
   // no bar to scroll comes for the few pixels past the edge
   main.style.overflowX = "clip";
   const end = () => {

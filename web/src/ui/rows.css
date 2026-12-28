@@ -168,7 +168,8 @@
   border-color: var(--muted);
 }
 .rowgrid__tick svg {
-  visibility: hidden;
+  opacity: 0;
+  scale: var(--mv-tick);
 }
 .rowgrid__chk:checked + .uicheck__box {
   border-color: var(--foreground);
@@ -176,7 +177,8 @@
   color: var(--background);
 }
 .rowgrid__chk:checked + .uicheck__box svg {
-  visibility: visible;
+  opacity: 1;
+  scale: 1;
 }
 .rowgrid__wait {
   height: 2.5rem;

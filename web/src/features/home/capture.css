@@ -49,23 +49,19 @@
   pointer-events: none;
   opacity: 0;
   color: var(--muted);
+  animation: thought-flight 0.8s cubic-bezier(0.16, 0.82, 0.38, 1) both;
 }
-@media (prefers-reduced-motion: no-preference) {
-  .capture-flight {
-    animation: thought-flight 0.8s cubic-bezier(0.16, 0.82, 0.38, 1) both;
+@keyframes thought-flight {
+  0% {
+    opacity: 0;
+    transform: translate(0, -14px) scale(0.5);
   }
-  @keyframes thought-flight {
-    0% {
-      opacity: 0;
-      transform: translate(0, -14px) scale(0.5);
-    }
-    16% {
-      opacity: 1;
-    }
-    100% {
-      opacity: 0;
-      transform: translate(min(32vw, 240px), -160px) scale(0.24);
-    }
+  16% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(min(32vw, 240px), -160px) scale(0.24);
   }
 }
 .capture-loading {

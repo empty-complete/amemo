@@ -158,13 +158,6 @@ li[data-state="done"] .wz__num-dot {
   flex: 1;
   overflow: auto;
   padding: var(--s-xl) var(--s-xl) var(--s-lg);
-  animation: wz-in 220ms var(--ease);
-}
-@keyframes wz-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
 }
 .wz__content > * {
   max-width: 640px;
@@ -423,12 +416,6 @@ li[data-state="done"] .wz__num-dot {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  animation: wz-fade 220ms var(--ease);
-}
-@keyframes wz-fade {
-  from {
-    opacity: 0;
-  }
 }
 .car__cap {
   min-height: 3em;
@@ -558,7 +545,6 @@ li[data-state="done"] .wz__num-dot {
   flex-direction: column;
   align-items: flex-start;
   width: min(100%, 520px);
-  animation: wz-in 220ms var(--ease);
 }
 .st__brand {
   margin-bottom: var(--s-lg);

@@ -105,6 +105,7 @@
   padding: 0 0.75rem 0 1rem;
 }
 .fwin__tabs {
+  position: relative;
   display: flex;
   gap: 0.125rem;
   min-width: 0;
@@ -116,6 +117,7 @@
   mask-image: linear-gradient(to left, transparent, #000 1.5rem);
 }
 .fwin__sec {
+  position: relative;
   flex: none;
   height: 2rem;
   padding: 0 0.5625rem;
@@ -135,13 +137,17 @@
 .fwin__sec:focus-visible {
   outline-offset: -2px;
 }
-.fwin__sec:is([aria-selected="true"], [aria-pressed="true"]) {
+.fwin__sec[aria-pressed="true"] {
   background: var(--select);
+  color: var(--foreground);
+}
+/* its ground is the mark that slides there */
+.fwin__sec[aria-selected="true"] {
+  background: none;
   color: var(--foreground);
 }
 /* while the list shows the filters, it shows no section */
 .fwin__secs:has(> .fwin__filter[aria-pressed="true"]) .fwin__sec[aria-selected="true"] {
-  background: none;
   color: inherit;
 }
 .fwin__filter {
@@ -177,15 +183,6 @@
 }
 .fwin__list[data-after] {
   --after: 1.5rem;
-}
-/* the filters and the rows take each other's place softly; new rows of an answer are just there */
-.fwin__rows[data-soft] {
-  animation: fwin-in 100ms linear;
-}
-@keyframes fwin-in {
-  from {
-    opacity: 0;
-  }
 }
 .fwin__group + .fwin__group {
   margin-top: 0.5rem;
@@ -297,7 +294,6 @@
   height: 2rem;
   margin-top: 0.75rem;
 }
-/* an answer that comes at once shows no waiting */
 .fwin__grey {
   display: flex;
   align-items: center;
@@ -311,7 +307,6 @@
   height: 0.75rem;
   border-radius: 0.25rem;
   background: var(--select);
-  animation: fwin-in var(--dur-micro) 150ms both;
 }
 .fwin__foot {
   display: flex;

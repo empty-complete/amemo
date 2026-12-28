@@ -8,6 +8,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { type ReferenceStyle, referenceApi, type StyleTable, styleApi } from "../../api/references";
+import { Leaving } from "../../ui/Leaving";
 import { RegionState } from "../../ui/RegionState";
 import { AddStyle } from "./AddStyle";
 import { MoreStyles } from "./MoreStyles";
@@ -95,7 +96,7 @@ export default function StylesSection() {
           {t("styles.credit")}
         </a>
       </p>
-      {more && <MoreStyles onClose={() => setMore(false)} onAdded={put} />}
+      <Leaving>{more && <MoreStyles onClose={() => setMore(false)} onAdded={put} />}</Leaving>
     </div>
   );
 }

@@ -22,7 +22,7 @@ export function RoleBlock({ atom, scope }: { atom: string; scope: AuthorScope })
     <section role="group" aria-label={t("roles.title")} className="mapcard__role">
       <p className="mapcard__meta muted">{t("roles.title")}</p>
       {roles.isPending ? (
-        <p className="mapcard__meta muted">{t("region.loading")}</p>
+        <p className="mapcard__meta muted waits">{t("region.loading")}</p>
       ) : roles.isError ? (
         <p className="mapcard__meta">{errorText(roles.error, t("region.offline"))}</p>
       ) : !role ? (
@@ -78,7 +78,7 @@ function BridgeDetail({ atom, scope, snapshot }: { atom: string; scope: AuthorSc
   useEffect(() => {
     if (stale) client.invalidateQueries({ queryKey: ["graph-roles", scope] });
   }, [stale, client, scope]);
-  if (detail.isPending) return <p className="mapcard__meta muted">{t("region.loading")}</p>;
+  if (detail.isPending) return <p className="mapcard__meta muted waits">{t("region.loading")}</p>;
   if (detail.isError)
     return (
       <p className="mapcard__meta">

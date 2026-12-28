@@ -43,12 +43,12 @@ test("the state layer is decoration: hidden from screen readers, and a disabled 
   expect(button.querySelector(".am-ripple")).toBeNull();
 });
 
-function Tabs() {
+function Tabs({ keys = ["a", "b"] }: { keys?: string[] }) {
   const [sel, setSel] = useState<string | null>("a");
   return (
     <div data-testid="box">
-      <SelectionPill selected={sel} />
-      {["a", "b"].map((k) => (
+      <SelectionPill selected={sel} among={keys.join(" ")} />
+      {keys.map((k) => (
         <button key={k} type="button" data-pill-key={k} onClick={() => setSel(k)}>
           {k}
         </button>
@@ -71,7 +71,7 @@ test("the selection pill sits under the selected item and moves to the next one"
     const k = this.dataset.testid ?? this.dataset.pillKey ?? "";
     return rects[k] ?? new DOMRect(0, 0, 0, 0);
   });
-  const { container } = render(<Tabs />);
+  const { container, rerender } = render(<Tabs />);
   const pill = container.querySelector(".am-pill") as HTMLElement;
   expect(pill.hidden).toBe(false);
   expect(pill.style.transform).toBe("translate(4px, 4px)");
@@ -85,6 +85,13 @@ test("the selection pill sits under the selected item and moves to the next one"
   expect(pill.style.transform).toBe("translate(70px, 4px)");
   expect(pill.style.width).toBe("90px");
   expect(pill.style.height).toBe("32px");
+  expect(pill).toHaveAttribute("data-ready");
+
+  // перед ним встал новый пункт: капсула сразу под своим, без движения
+  rects.b = new DOMRect(150.4, 14, 90, 32);
+  rerender(<Tabs keys={["a", "c", "b"]} />);
+  expect(pill.style.transform).toBe("translate(140px, 4px)");
+  expect(pill).not.toHaveAttribute("data-ready");
 
   await user.click(screen.getByRole("button", { name: "нет" }));
   expect(pill.hidden).toBe(true);

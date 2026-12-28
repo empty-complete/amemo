@@ -18,6 +18,7 @@ import {
 import { Dialog } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { inApp } from "../../app/shell/WindowControls";
+import { SelectionPill } from "../../ui/amorph/SelectionPill";
 import { FilterChip } from "../../ui/FilterPill";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
@@ -440,6 +441,11 @@ function Inside({ asked }: { asked: Asked }) {
       </div>
       <div className="fwin__secs">
         <div ref={tabs} className="fwin__tabs" role="tablist" aria-label={t("find.where")}>
+          <SelectionPill
+            className="chosen-mark"
+            selected={choosing ? null : sec}
+            among={sections.join(" ")}
+          />
           {sections.map((id) => (
             <button
               key={id}
@@ -447,6 +453,7 @@ function Inside({ asked }: { asked: Asked }) {
               role="tab"
               className="fwin__sec"
               data-sec={id}
+              data-pill-key={id}
               aria-selected={id === sec}
               tabIndex={id === sec ? 0 : -1}
               onKeyDown={onTabKey}
@@ -507,7 +514,7 @@ function Inside({ asked }: { asked: Asked }) {
         >
           {waiting &&
             GREY.map((width) => (
-              <div key={width} className="fwin__grey" aria-hidden="true">
+              <div key={width} className="fwin__grey waits" aria-hidden="true">
                 <i />
                 <i style={{ width: `${width}rem` }} />
               </div>

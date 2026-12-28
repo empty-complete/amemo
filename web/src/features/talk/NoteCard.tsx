@@ -8,6 +8,7 @@ import { q } from "../../api/queries";
 import { newNoteFolder } from "../../app/shell/folderTree";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
+import { useAnew } from "../../ui/motion/useAnew";
 import { type Crystal, useTarget } from "../crystals/choice";
 import { sends, useEnterKey } from "../field/keys";
 import { Body } from "../record/Body";
@@ -18,8 +19,9 @@ import { TITLE_MAX } from "../write/title";
 import { useAutoGrow } from "../write/useAutoGrow";
 import { leaveNote, writeNote } from "./api";
 import { changeCard, comes, dropCard, type Words as Edited } from "./cards";
-import { useArrival, useEdge, useSaid } from "./edge";
+import { useArrival, useEdge, useSaid, useTall } from "./edge";
 import { pathsOf, shortOf } from "./names";
+import { Old } from "./Old";
 import { Place } from "./Place";
 import type { Offer, Turn } from "./rows";
 import { historyKey, wrote } from "./sent";
@@ -140,17 +142,6 @@ function Text({ card, change, write, pen }: Edits & { pen: RefObject<(() => void
   );
 }
 
-/** Not written: one grey line, and the way back. */
-function Left({ back }: { back: () => void }) {
-  const { t } = useTranslation();
-  return (
-    <p className="tnote__old">
-      <span>{t("talk.note.left")}</span>
-      <IconButton className="tic" icon="undo" label={t("talk.note.back")} placement="top" onPress={back} />
-    </p>
-  );
-}
-
 /** «Записано в «Идеи» ✓»: where the record is. */
 function Written({ crystal, folder }: { crystal: Crystal | null; folder: string | null }) {
   const { t } = useTranslation();
@@ -168,7 +159,7 @@ function Written({ crystal, folder }: { crystal: Crystal | null; folder: string 
 
 /** One frame, that of the field under it, and in it a small page of a record: title, text, what it is linked to. It
  * is as open to writing as the field, and nothing is written before the round arrow. */
-function Frame({ turn, card }: { turn: Turn; card: Offer }) {
+function Frame({ turn, card, tall }: { turn: Turn; card: Offer; tall: RefObject<number> }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const tools = useTools();
@@ -179,11 +170,14 @@ function Frame({ turn, card }: { turn: Turn; card: Offer }) {
     card.refused ? problemTitle(card.refused, 0, t("talk.note.left")) : "",
   );
   const box = useRef<HTMLElement>(null);
+  const foot = useRef<HTMLDivElement>(null);
   const yes = useRef<HTMLButtonElement>(null);
   const pen = useRef<(() => void) | null>(null);
   const id = turn.id;
   const born = useArrival(id, box, yes);
   useEdge(box, `${card.state} ${!!error}`);
+  useAnew(foot, card.state);
+  useTall(box, tall);
   useSaid(box, error);
 
   const open = card.state === "offered";
@@ -329,7 +323,7 @@ function Frame({ turn, card }: { turn: Turn; card: Offer }) {
           {error}
         </p>
       )}
-      <div className="tnote__foot">
+      <div ref={foot} className="tnote__foot">
         {open ? (
           <>
             {crystal && (
@@ -383,10 +377,13 @@ function Frame({ turn, card }: { turn: Turn; card: Offer }) {
 export function NoteCard({ turn, card }: { turn: Turn; card: Offer }) {
   const { t } = useTranslation();
   const tools = useTools();
+  const tall = useRef(0);
   const back = async () => tools.put(await leaveNote(turn.id, false));
-  if (card.state !== "left") return <Frame turn={turn} card={card} />;
+  if (card.state !== "left") return <Frame turn={turn} card={card} tall={tall} />;
   return (
-    <Left
+    <Old
+      words={t("talk.note.left")}
+      tall={tall}
       back={() => {
         comes(turn.id, true);
         back().catch((e) => remark(errorText(e, t("region.offline")), true));

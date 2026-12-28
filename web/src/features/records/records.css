@@ -396,17 +396,6 @@
     background: var(--select);
   }
 }
-@keyframes record-added {
-  from {
-    opacity: 0;
-  }
-}
 .record-list__return {
   animation: record-return 300ms var(--mv-out) 400ms backwards;
-}
-.record-list__added {
-  animation: record-added 220ms var(--mv-out);
-}
-:root[data-move="fade"] :is(.record-list__return, .record-list__added) {
-  animation: record-added 120ms var(--mv-out) !important;
 }

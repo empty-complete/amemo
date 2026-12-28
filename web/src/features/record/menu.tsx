@@ -8,6 +8,7 @@ import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { refreshAfterMerge, undoMergeOf } from "../../api/queries/duplicates";
 import type { components } from "../../api/schema";
+import { Leaving } from "../../ui/Leaving";
 import { type MenuRow, StepMenu } from "../../ui/StepMenu";
 import { useCrystal } from "../crystals/choice";
 import { recordPath } from "../records/RecordLinks";
@@ -216,39 +217,45 @@ export function RecordMenu({
     <>
       <StepMenu label={t("page.more")} rows={rows} />
       <Suspense fallback={null}>
-        {deed && <CardDeed deed={deed} recordRef={ref} onClose={() => setDeed(null)} />}
-        {merging && (
-          <MergeDialog
-            current={{ ref, label: title || ref }}
-            other={merging}
-            kind={rights.kind}
-            onClose={() => setMerging(null)}
-            onMerged={(done) => {
-              if (done.survivor !== ref) navigate(recordPath(done.survivor));
-            }}
-          />
-        )}
-        {send?.version && (
-          <SendVersion
-            recordRef={ref}
-            label={title}
-            crystal={send.version}
-            head={view.revision_id ?? ""}
-            onClose={closeSend}
-            onDone={remark}
-            onMerge={onMerge}
-          />
-        )}
-        {send && !send.version && sent && (
-          <PublishDialog
-            refs={[sent]}
-            label={title || ref}
-            held={versions?.held}
-            into={send.into}
-            onClose={closeSend}
-            onDone={remark}
-          />
-        )}
+        <Leaving>{deed && <CardDeed deed={deed} recordRef={ref} onClose={() => setDeed(null)} />}</Leaving>
+        <Leaving>
+          {merging && (
+            <MergeDialog
+              current={{ ref, label: title || ref }}
+              other={merging}
+              kind={rights.kind}
+              onClose={() => setMerging(null)}
+              onMerged={(done) => {
+                if (done.survivor !== ref) navigate(recordPath(done.survivor));
+              }}
+            />
+          )}
+        </Leaving>
+        <Leaving>
+          {send?.version && (
+            <SendVersion
+              recordRef={ref}
+              label={title}
+              crystal={send.version}
+              head={view.revision_id ?? ""}
+              onClose={closeSend}
+              onDone={remark}
+              onMerge={onMerge}
+            />
+          )}
+        </Leaving>
+        <Leaving>
+          {send && !send.version && sent && (
+            <PublishDialog
+              refs={[sent]}
+              label={title || ref}
+              held={versions?.held}
+              into={send.into}
+              onClose={closeSend}
+              onDone={remark}
+            />
+          )}
+        </Leaving>
       </Suspense>
     </>
   );

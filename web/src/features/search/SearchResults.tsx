@@ -11,6 +11,8 @@ import { tabs } from "../../app/tabs/store";
 import { FilterChip } from "../../ui/FilterPill";
 import { formatValue, plainPreview } from "../../ui/format";
 import { langOf } from "../../ui/lang";
+import { RowsMove } from "../../ui/motion/RowsMove";
+import { Swap } from "../../ui/motion/Swap";
 import { RegionState } from "../../ui/RegionState";
 import { RowGrid } from "../../ui/RowGrid";
 import { drawTitle } from "../../ui/textMarks";
@@ -133,6 +135,7 @@ function Results({ params }: { params: SearchParams }) {
   const asked = useRef("");
   const source = useRef<HTMLAnchorElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const line = useRef<HTMLDivElement>(null);
   const question = JSON.stringify({ ...params, limit: 0, author: undefined });
 
   function remember(e: MouseEvent<HTMLElement>, ref: string) {
@@ -221,6 +224,7 @@ function Results({ params }: { params: SearchParams }) {
     };
   };
 
+  const counted = count > 0 && count < COUNTED && !res.isPlaceholderData;
   return (
     <section className="sres" aria-labelledby="search-title">
       <div className="sres__head" ref={filters}>
@@ -236,9 +240,12 @@ function Results({ params }: { params: SearchParams }) {
           onClear={() => filter([], [])}
         />
       </div>
-      <div className="sres__sub">
-        {count > 0 && count < COUNTED && !res.isPlaceholderData && (
-          <span className="sres__count">{t("search.found", { count })}</span>
+      <div ref={line} className="sres__sub">
+        <RowsMove list={line} order={[counted, ...chips.map(chipId)].join(" ")} />
+        {counted && (
+          <span className="sres__count">
+            <Swap>{t("search.found", { count })}</Swap>
+          </span>
         )}
         {chips.map((chip) => (
           <FilterChip key={chipId(chip)} onRemove={() => drop(without(chips, chip))}>

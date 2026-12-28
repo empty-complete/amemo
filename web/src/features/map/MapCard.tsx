@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useId, useMemo, useState } from "react";
+import { type RefObject, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import { Unfold } from "../../ui/Fold";
@@ -9,6 +9,7 @@ import { formatDate, plainPreview } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { KindChip } from "../../ui/KindChip";
 import { pickText } from "../../ui/lang";
+import { fadeBehind, riseIn } from "../../ui/motion/slide";
 import { summaryOf, textOf } from "../../ui/textOf";
 import { useKindVocab } from "../crystals/kindVocab";
 import { kindLabel, recordPath } from "../records/RecordLinks";
@@ -25,6 +26,7 @@ export function MapCard({
   onAround,
   onFold,
   authorScope = "all",
+  after,
 }: {
   node: MapNode;
   model: MapModel;
@@ -34,9 +36,19 @@ export function MapCard({
   onFold?: () => void;
   /** Author scope of the map (All / Mine / Agents): the role is counted in it. */
   authorScope?: AuthorScope;
+  /** Whether a card stood here a moment ago: then this one is there at once, and that one fades over it. */
+  after?: RefObject<boolean>;
 }) {
   const { t, i18n } = useTranslation();
   const [expanded, setExpanded] = useState(false);
+  const box = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    if (!after?.current) riseIn(el, 8, 220);
+    const place = el.parentElement;
+    return () => fadeBehind(el, 120, place);
+  }, [after]);
   const panelId = useId();
   const cardId = useId();
   // временный атом (@new-…) ещё не записана — читать нечего
@@ -48,7 +60,12 @@ export function MapCard({
     (node.kind === "note" && text) || summaryOf(rec.data?.payload, i18n.language) || text,
   );
   return (
-    <section id={cardId} className={onFold ? "mapcard home__card" : "mapcard"} aria-label={t("map.selected")}>
+    <section
+      ref={box}
+      id={cardId}
+      className={onFold ? "mapcard home__card" : "mapcard"}
+      aria-label={t("map.selected")}
+    >
       <div className="mapcard__top">
         <KindChip kind={node.kind} label={kindLabel(vocab.data, node.kind, i18n.language)} />
         {rec.data?.recorded_at && (

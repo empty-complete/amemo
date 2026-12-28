@@ -14,6 +14,7 @@ import { parts as makeParts, type Part, requestKey, segments } from "./segments"
 import "./derived.css";
 import { Check } from "../../ui/Check";
 import { Fold } from "../../ui/Fold";
+import { Leaving } from "../../ui/Leaving";
 import { Select } from "../../ui/Select";
 import { Window, WindowFoot } from "../../ui/Window";
 
@@ -123,21 +124,24 @@ export function DerivedWindows({
   const d = useQuery(q.derived(recordRef));
   const refresh = useRefresh();
   const close = () => onDialog(null);
-  if (!d.data || !dialog) return null;
-  if (dialog === "split")
-    return <SplitDialog view={d.data} onClose={close} onDone={() => refresh(recordRef)} />;
-  if (dialog === "group")
-    return (
-      <GroupDialog
-        recordRef={recordRef}
-        onClose={close}
-        onDone={(id) => {
-          refresh(recordRef);
-          onDialog({ group: id });
-        }}
-      />
-    );
-  return <MoleculeDialog id={dialog.group} recordRef={recordRef} onClose={close} />;
+  const window = () => {
+    if (!d.data || !dialog) return null;
+    if (dialog === "split")
+      return <SplitDialog view={d.data} onClose={close} onDone={() => refresh(recordRef)} />;
+    if (dialog === "group")
+      return (
+        <GroupDialog
+          recordRef={recordRef}
+          onClose={close}
+          onDone={(id) => {
+            refresh(recordRef);
+            onDialog({ group: id });
+          }}
+        />
+      );
+    return <MoleculeDialog id={dialog.group} recordRef={recordRef} onClose={close} />;
+  };
+  return <Leaving>{window()}</Leaving>;
 }
 
 // --- split -------------------------------------------------------------------------------------------------
@@ -472,7 +476,9 @@ function MoleculeDialog({ id, recordRef, onClose }: { id: string; recordRef: str
   return (
     <Window title={v?.name ?? t("derived.group")} onOpenChange={(o) => !o && onClose()}>
       {!v ? (
-        <p className="muted">{m.isError ? fail(m.error) : t("derived.loading")}</p>
+        <p className={m.isError ? "muted" : "muted waits"}>
+          {m.isError ? fail(m.error) : t("derived.loading")}
+        </p>
       ) : (
         <>
           <p className="muted">

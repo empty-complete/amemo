@@ -1,7 +1,7 @@
 // What the person asked for in words and what is no note: a check of the base, a search in the net, kinds of records.
 // He has said in his bubble what it is; here is what it takes, and nothing runs before the press.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
@@ -17,8 +17,9 @@ import { remark } from "../write/submitQueue";
 import { useAutoGrow } from "../write/useAutoGrow";
 import { jobsKey, leaveNote } from "./api";
 import { comes } from "./cards";
-import { useArrival } from "./edge";
+import { useArrival, useTall } from "./edge";
 import { calledIn } from "./names";
+import { Old } from "./Old";
 import { Place } from "./Place";
 import type { Offer, Turn } from "./rows";
 import { Refused } from "./Trouble";
@@ -183,12 +184,31 @@ function Research(way: Way) {
   );
 }
 
+/** The card, which tells how high it was when it goes. */
+function Box({
+  box,
+  tall,
+  children,
+}: {
+  box: RefObject<HTMLDivElement | null>;
+  tall: RefObject<number>;
+  children: ReactNode;
+}) {
+  useTall(box, tall);
+  return (
+    <div ref={box} className="tdeed">
+      {children}
+    </div>
+  );
+}
+
 /** begun: the work stands in the list below, its card has done its part. */
 export function Deed({ turn, begun }: { turn: Turn; begun: boolean }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const tools = useTools();
   const box = useRef<HTMLDivElement>(null);
+  const tall = useRef(0);
   const [started, setStarted] = useState(false);
   useArrival(turn.id, box);
   const { offer } = turn;
@@ -197,19 +217,14 @@ export function Deed({ turn, begun }: { turn: Turn; begun: boolean }) {
   const sorry = (error: unknown) => remark(errorText(error, t("region.offline")), true);
   if (offer.state !== "offered")
     return (
-      <p className="tnote__old">
-        <span>{t("talk.cancelled")}</span>
-        <IconButton
-          className="tic"
-          icon="undo"
-          label={t("talk.note.back")}
-          placement="top"
-          onPress={() => {
-            comes(turn.id);
-            leave(false).catch(sorry);
-          }}
-        />
-      </p>
+      <Old
+        words={t("talk.cancelled")}
+        tall={tall}
+        back={() => {
+          comes(turn.id);
+          leave(false).catch(sorry);
+        }}
+      />
     );
   const way: Way = {
     offer,
@@ -230,8 +245,8 @@ export function Deed({ turn, begun }: { turn: Turn; begun: boolean }) {
   else if (offer.how === "kinds") card = <Kinds {...way} />;
   else card = <Research {...way} />;
   return (
-    <div ref={box} className="tdeed">
+    <Box box={box} tall={tall}>
       {card}
-    </div>
+    </Box>
   );
 }

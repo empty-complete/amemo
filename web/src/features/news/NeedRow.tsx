@@ -8,6 +8,7 @@ import { CatalystCrystal } from "../../ui/crystal/CatalystCrystal";
 import { Unfold } from "../../ui/Fold";
 import { isCatalyst } from "../../ui/format";
 import { Icon, type IconName } from "../../ui/icons";
+import { Leaving } from "../../ui/Leaving";
 import { ProviderMark, providerOfAgent } from "../../ui/ProviderMark";
 import { cloudGrants, cloudSignIns } from "../cloud/api";
 import { PROVIDERS_KEY } from "../keeper/api";
@@ -442,37 +443,41 @@ export function NeedRow({ row, visit, id, inside, atRecord }: RowProps) {
           )}
         </Unfold>
       )}
-      {dialog && kind === "signin" && !expired && (
-        <Access
-          row={row}
-          by={dialog}
-          close={() => setDialog(null)}
-          refuse={() => {
-            setDialog(null);
-            act("left", dialog);
-          }}
-          allowed={(text, host, until) => {
-            setCode({ text, host, until });
-            setDialog(null);
-            setAim("copy");
-            void qc.invalidateQueries({ queryKey: ["cloud-access"] });
-          }}
-        />
-      )}
-      {dialog && kind === "key" && save.data?.shown && (
-        <SaveKey
-          shown={save.data.shown}
-          locked={save.data.key?.state === "locked"}
-          onClose={() => setDialog(null)}
-          onSaved={(next, line) => {
-            setDialog(null);
-            if (next || line) visit.answer(row, { action: "right" });
-            void qc.invalidateQueries({ queryKey: IDENTITY });
-            refresh(qc);
-            restore();
-          }}
-        />
-      )}
+      <Leaving>
+        {dialog && kind === "signin" && !expired && (
+          <Access
+            row={row}
+            by={dialog}
+            close={() => setDialog(null)}
+            refuse={() => {
+              setDialog(null);
+              act("left", dialog);
+            }}
+            allowed={(text, host, until) => {
+              setCode({ text, host, until });
+              setDialog(null);
+              setAim("copy");
+              void qc.invalidateQueries({ queryKey: ["cloud-access"] });
+            }}
+          />
+        )}
+      </Leaving>
+      <Leaving>
+        {dialog && kind === "key" && save.data?.shown && (
+          <SaveKey
+            shown={save.data.shown}
+            locked={save.data.key?.state === "locked"}
+            onClose={() => setDialog(null)}
+            onSaved={(next, line) => {
+              setDialog(null);
+              if (next || line) visit.answer(row, { action: "right" });
+              void qc.invalidateQueries({ queryKey: IDENTITY });
+              refresh(qc);
+              restore();
+            }}
+          />
+        )}
+      </Leaving>
       {place && visit.reading === key && (
         <Document
           key={[place.value.object, place.value.version, place.value.page].join(":")}

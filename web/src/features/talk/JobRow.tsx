@@ -1,6 +1,6 @@
 // Long work of Catalyst in the talk: his cloud while it runs, then what came of it as a card under the question.
 import { useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { IconButton } from "../../ui/IconButton";
@@ -35,13 +35,15 @@ export function JobRow({
   const refresh = () => void qc.invalidateQueries({ queryKey: jobsKey(person, thread) });
   const sorry = (error: unknown) => remark(errorText(error, t("region.offline")), true);
   const runs = GOING.includes(job.job.state) && !asks(job.job);
+  // what comes of it while one looks rises under the question
+  const live = useRef(runs);
   return (
     <>
       {!told && (
         <Mine row={row} last={last} words={messageTitle(t, job.message)} answering={!!job.job.report} />
       )}
       {!runs || job.job.report ? (
-        <div className="tdeed">
+        <div className={live.current ? "tdeed comes" : "tdeed"}>
           <Suspense fallback={null}>
             <JobResult
               item={job}

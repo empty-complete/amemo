@@ -13,6 +13,7 @@ import { ChoiceBar, type Deed } from "../../ui/ChoiceBar";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { Leaving } from "../../ui/Leaving";
+import { Swap } from "../../ui/motion/Swap";
 import { RegionState } from "../../ui/RegionState";
 import { RowGrid, RowsWait } from "../../ui/RowGrid";
 import { CrystalSelect } from "../crystals/CrystalSelect";
@@ -219,7 +220,6 @@ export function RecordList({
       }
     }
     if (added.current !== null && links[added.current]) {
-      for (const link of [...links].slice(added.current)) link.classList.add("record-list__added");
       links[added.current]?.focus();
       added.current = null;
     }
@@ -294,7 +294,12 @@ export function RecordList({
               more={choices.filter((d) => !main(d))}
             />
           ) : (
-            list.data && !blank && <span className="count">{t("records.count", { count: total })}</span>
+            list.data &&
+            !blank && (
+              <span className="count">
+                <Swap>{t("records.count", { count: total })}</Swap>
+              </span>
+            )
           )}
         </div>
       )}

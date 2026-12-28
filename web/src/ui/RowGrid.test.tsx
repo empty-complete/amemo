@@ -1,10 +1,11 @@
 // The grid of the lists: one stop of Tab, the box, Space and Shift choose rows and never open them, Ctrl leaves a row to
 // the tabs, a column that no row needs is not there.
 import { Link } from "@tanstack/react-router";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { recordPath } from "../features/record/ref";
+import { watchPlays } from "../test/played";
 import { renderWithApp } from "../test/render";
 import { type GridRow, RowGrid } from "./RowGrid";
 
@@ -121,4 +122,42 @@ test("title first, need and value, a menu outside the Tab order", async () => {
   await waitFor(() => expect(menu).toHaveBeenCalledTimes(4));
   await user.pointer("[/TouchA]");
   expect(save).not.toHaveBeenCalled();
+});
+
+/** jsdom lays nothing out: every row is 40 px high here. */
+function layOut() {
+  const spy = vi.spyOn(Element.prototype, "getBoundingClientRect");
+  spy.mockImplementation(function (this: Element) {
+    const n = this.matches("li") ? [...(this.parentElement?.children ?? [])].indexOf(this) : 0;
+    return new DOMRect(0, n * 40, 600, 40);
+  });
+  onTestFinished(() => spy.mockRestore());
+}
+
+test("a row goes at once, those under it slide, a new one rises; at most ten move", async () => {
+  layOut();
+  const played = watchPlays();
+  const many = [...Array(16).keys()].map((n) => ({ id: `atm:${n}`, title: `Запись ${n}` }));
+  let give: (next: GridRow[]) => void = () => {};
+  function Changing() {
+    const [given, set] = useState<GridRow[]>(many);
+    useEffect(() => {
+      give = set;
+    }, []);
+    return <List given={given} seen={() => {}} />;
+  }
+  await renderWithApp(<Changing />);
+  const moves = (next: GridRow[]) => {
+    played.length = 0;
+    act(() => give(next));
+    return played.map(({ el, from }) => [el.dataset.row ?? el.localName, from.translate ?? "opacity"]);
+  };
+  const less = many.filter((r) => r.id !== "atm:2");
+  expect(played).toEqual([]);
+  // the thirteenth stands already where the twelfth would slide from
+  const slid = [3, 4, 5, 6, 7, 8, 9, 10, 11].map((n) => [`atm:${n}`, "0px 40px"]);
+  expect(moves(less)).toEqual([...slid, ["atm:12", "opacity"]]);
+  expect(moves([...less, { id: "atm:new", title: "Новая" }])).toEqual([["atm:new", "0 6px"]]);
+  // other rows altogether come as one list
+  expect(moves([{ id: "atm:other", title: "Другая" }])).toEqual([["ul", "opacity"]]);
 });

@@ -5,6 +5,7 @@ import { useState } from "react";
 import { i18n } from "../../app/i18n";
 import { resetDerived } from "../../mocks/handlers-derived";
 import { server } from "../../mocks/node";
+import { holdLeaving } from "../../test/leaving";
 import { renderWithApp } from "../../test/render";
 import { resetQueue } from "../write/submitQueue";
 import { UndoToasts } from "../write/UndoToast";
@@ -91,6 +92,15 @@ test("split: exact fragments, a qualifier in a part, preview; the parts are link
   await userEvent.click(await screen.findByRole("menuitem", { name: "Отменить разделение" }));
   expect(await screen.findByText(/^Разделение отменено: 2 части/)).toBeInTheDocument();
   await waitFor(() => expect(screen.queryByText("Состоит из")).toBeNull());
+});
+
+test("the window of the parts has time to leave", async () => {
+  const dialog = await opened("split");
+  const leave = holdLeaving();
+  await userEvent.keyboard("{Escape}");
+  expect(dialog.closest(".modal-overlay")).toHaveAttribute("inert");
+  await leave.done();
+  expect(dialog).not.toBeInTheDocument();
 });
 
 test("split refused: 403 for a non-owner and 409 for a stale revision are explained", async () => {

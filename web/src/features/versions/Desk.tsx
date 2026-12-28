@@ -10,6 +10,7 @@ import type { VersionGraph, VersionNode } from "../../api/queries/versions";
 import type { components } from "../../api/schema";
 import { IconButton, Tip } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
+import { Swap } from "../../ui/motion/Swap";
 import { type MenuRow, StepMenu } from "../../ui/StepMenu";
 import { Failed } from "../record/Failed";
 import { useLetters } from "../record/keys";
@@ -90,9 +91,9 @@ function Counter({ count, at, next }: Pick<ReturnType<typeof useChanges>, "count
   return (
     <Tip text={`${t("versions.next_change")} N`}>
       <Button className="golink vcount" onPress={next}>
-        <span>
+        <Swap>
           {at ? t("versions.change_at", { n: at, total: count }) : t("versions.changes", { count })}
-        </span>
+        </Swap>
         <Icon name="down" size={14} />
       </Button>
     </Tip>

@@ -9,6 +9,7 @@ import mainRu from "../../i18n/ru.json";
 import views from "../../mocks/fixtures/records-b.json";
 import { server } from "../../mocks/node";
 import { R, VERSIONED, versionsMock } from "../../mocks/versions";
+import { watchPlays } from "../../test/played";
 import { renderWithApp } from "../../test/render";
 import ui from "../../ui/i18n/ru.json";
 import versionsRu from "../versions/i18n/ru.json";
@@ -101,6 +102,17 @@ test("the names go with ← →, the same press on the page folds it, and the bu
   await press(ui.panel.fold_named.replace("{{name}}", SOURCE), await panel(SOURCE));
   await folded();
   expect(corner.get()).toMatchObject({ stands: null, last: "page" });
+});
+
+test("under another name the content shows anew, and the panel stands", async () => {
+  await open();
+  await toSource();
+  const beside = await panel(SOURCE);
+  await within(beside).findByRole("tab", { name: AROUND });
+  const played = watchPlays();
+  await userEvent.keyboard("{ArrowRight}");
+  expect(played.map(({ el, from }) => [el.className, from])).toContainEqual(["beside__in", { opacity: 0 }]);
+  expect(played.map(({ el }) => el)).not.toContain(beside);
 });
 
 test("it goes along: a record without a source opens the first name, and the next one «Источник» again", async () => {

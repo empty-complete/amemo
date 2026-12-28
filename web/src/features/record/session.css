@@ -5,7 +5,6 @@
   gap: var(--s-xs);
   min-width: 0;
   color: var(--foreground);
-  animation: sessline-in 120ms;
 }
 .sessline[data-warn] :is(.why__words, .sessline__words) {
   color: var(--warn);
@@ -15,16 +14,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-@keyframes sessline-in {
-  from {
-    opacity: 0;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .sessline {
-    animation: none;
-  }
 }
 /* the state in the bar begins at the left edge of the text */
 .rec__state {

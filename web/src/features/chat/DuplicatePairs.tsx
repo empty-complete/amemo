@@ -11,6 +11,7 @@ import type { components } from "../../api/schema";
 import { FirstLine } from "../../ui/FirstLine";
 import { formatDate } from "../../ui/format";
 import { Icon } from "../../ui/icons";
+import { Leaving } from "../../ui/Leaving";
 import { MergeDialog } from "../record/MergeDialog";
 import { kindLabel } from "../records/RecordLinks";
 import "../review/duplicate.css";
@@ -85,7 +86,7 @@ function PairCard({ pair }: { pair: Pair }) {
         </p>
       )}
       {outcome ? (
-        <p className="clearpairs__head" role="status">
+        <p className={done ? "clearpairs__head shows" : "clearpairs__head"} role="status">
           <Icon name="check" />
           <span>{outcome}</span>
         </p>
@@ -99,19 +100,21 @@ function PairCard({ pair }: { pair: Pair }) {
           </Button>
         </Acts>
       )}
-      {merging && (
-        <MergeDialog
-          current={{ ref: pair.a.ref, label: pair.a.label }}
-          other={{ ref: pair.b.ref, label: pair.b.label }}
-          kind={pair.a.kind}
-          reviewItem={pair.item ?? undefined}
-          onClose={() => setMerging(false)}
-          onMerged={() => {
-            setMerging(false);
-            setDone("merged");
-          }}
-        />
-      )}
+      <Leaving>
+        {merging && (
+          <MergeDialog
+            current={{ ref: pair.a.ref, label: pair.a.label }}
+            other={{ ref: pair.b.ref, label: pair.b.label }}
+            kind={pair.a.kind}
+            reviewItem={pair.item ?? undefined}
+            onClose={() => setMerging(false)}
+            onMerged={() => {
+              setMerging(false);
+              setDone("merged");
+            }}
+          />
+        )}
+      </Leaving>
     </Card>
   );
 }

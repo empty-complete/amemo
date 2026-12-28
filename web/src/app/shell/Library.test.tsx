@@ -330,7 +330,11 @@ test("папка раскрывается в панели: внутри её з�
   expect(station).toHaveAttribute("aria-expanded", "true");
   for (const r of inside)
     expect(await within(nav()).findByRole("link", { name: r.label })).toBeInTheDocument();
+  // the rows close with the folder and take no press on their way
+  const folded = holdLeaving();
   await user.click(station);
+  expect(nav().querySelector(`[data-ref="${inside[0]?.ref}"]`)?.closest(".unfold")).toHaveAttribute("inert");
+  await folded.done();
   for (const r of inside)
     expect(within(nav()).queryByRole("link", { name: r.label })).not.toBeInTheDocument();
 });

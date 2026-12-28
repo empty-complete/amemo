@@ -3,8 +3,10 @@
 // page of its own, with ‹ in place of that button.
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { SelectionPill } from "../../ui/amorph/SelectionPill";
 import { FoldPanel } from "../../ui/FoldPanel";
 import { IconButton } from "../../ui/IconButton";
+import { useAnew } from "../../ui/motion/useAnew";
 import { useRoom } from "./room";
 import type { Name } from "./usePanel";
 import "./i18n/load";
@@ -67,6 +69,8 @@ export function Beside({
   const id = useId();
   const aside = useRef<HTMLElement>(null);
   const row = useRef<HTMLDivElement>(null);
+  const inside = useRef<HTMLDivElement>(null);
+  useAnew(inside, name);
   const tabs = !phone && names && names.all.length > 1 ? names : undefined;
   const back = onBack ?? (phone ? onFold : undefined);
   // biome-ignore lint/correctness/useExhaustiveDependencies: another content under a plain name begins anew
@@ -109,6 +113,7 @@ export function Beside({
         {back && <IconButton icon="back" label={t("nav.back")} onPress={() => back()} />}
         {tabs ? (
           <div className="beside__names" role="tablist" aria-label={t("page.panel.label")} onKeyDown={step}>
+            <SelectionPill className="chosen-mark" selected={tabs.now} among={tabs.all.join(" ")} />
             {tabs.all.map((x) => (
               <button
                 key={x}
@@ -116,6 +121,7 @@ export function Beside({
                 type="button"
                 role="tab"
                 data-tab={x}
+                data-pill-key={x}
                 data-head={x === tabs.now || undefined}
                 aria-selected={x === tabs.now}
                 aria-controls={`${id}-in`}
@@ -135,6 +141,7 @@ export function Beside({
         {!phone && <FoldPanel panel={`${id}-in`} name={name} keys="Esc" onPress={() => onFold(true)} />}
       </div>
       <div
+        ref={inside}
         key={name}
         id={`${id}-in`}
         className="beside__in"

@@ -188,7 +188,6 @@
   height: 0.75rem;
   border-radius: var(--s-2xs);
   background: var(--select);
-  animation: fgrey 1ms 150ms backwards;
 }
 @media (pointer: coarse), (max-width: 44rem) {
   .mv__find {

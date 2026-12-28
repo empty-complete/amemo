@@ -56,7 +56,7 @@ export function ThoughtSuggestions({ text, scope }: { text: string; scope: strin
       </div>
       <div aria-live="polite" aria-busy={results.isPending}>
         {results.isPending ? (
-          <p>{t("thoughtSuggestions.loading")}</p>
+          <p className="waits">{t("thoughtSuggestions.loading")}</p>
         ) : results.isError ? (
           <p>
             {t("thoughtSuggestions.failed")}{" "}

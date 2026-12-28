@@ -5,10 +5,15 @@
 //        <Leaving>{asking && <MoveDialog refs={refs} onClose={() => setAsking(false)} />}</Leaving>
 //
 // When the condition turns false, <Leaving> keeps the last dialog with the props it had, tells its Window to close
-// and lets go of it when the window is off the screen. The dialog must not act on its way out: it takes no press and
-// no key, but its requests and timers go on until it is unmounted. A dialog opened again meanwhile is a new one, with
-// new state. Where the condition only switches one dialog for another, the old one goes at once. A window whose dialog
-// stays mounted and says isOpen itself needs no <Leaving>.
+// and lets go of it when the window is off the screen. A dialog opened again meanwhile is a new one, with new state.
+// A window whose dialog stays mounted and says isOpen itself needs no <Leaving>.
+//
+// Two edges are left as they are:
+//   - On its way out the dialog takes no press and no key, but its requests and timers go on for those 120 ms. That
+//     changes nothing: a request outlives its dialog anyway and calls the same functions of the caller, and a timer
+//     has at most one more tick. A dialog that must not act once it is closed sees to it in its onClose.
+//   - Where the condition only switches one dialog for another, the old one goes at once and the new one comes. Two
+//     windows on the screen would darken the page twice and fight for the focus, and the eye is on the new one.
 import {
   createContext,
   Fragment,

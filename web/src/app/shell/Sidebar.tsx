@@ -15,6 +15,7 @@ import { ColumnGrip } from "../../ui/ColumnGrip";
 import { CatalystCrystal } from "../../ui/crystal/CatalystCrystal";
 import { Icon } from "../../ui/icons";
 import { useDarkTheme } from "../../ui/motion/effects";
+import { Swap } from "../../ui/motion/Swap";
 import { MOD_KEY } from "../../ui/platform";
 import { tabs } from "../tabs/store";
 import { toggleTheme } from "../theme";
@@ -176,7 +177,7 @@ export function Sidebar({ chatOpen, onChat }: { chatOpen: boolean; onChat: () =>
               {waits && !rail && <span className="sr-only">, {waits}</span>}
               {unread > 0 && (
                 <span className={rail ? "sidebar__dot" : "n"} aria-hidden="true">
-                  {rail ? null : unread > 9 ? "9+" : unread}
+                  {!rail && <Swap>{unread > 9 ? "9+" : unread}</Swap>}
                 </span>
               )}
             </Link>

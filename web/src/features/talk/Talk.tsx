@@ -364,7 +364,7 @@ export function Talk({
           next={quiet && <Asks label={t("talk.next")} items={next} disabled={!free} press={press} />}
         />
       ) : (
-        <p className="talk__wait" role="status">
+        <p className="talk__wait waits" role="status">
           {t("chat.loading")}
         </p>
       )}

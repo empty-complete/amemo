@@ -99,11 +99,7 @@
   height: 56px;
   border-radius: 10px;
   background: var(--surface-secondary);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .skeleton-row {
-    animation: amemo-pulse 1.4s var(--ease) infinite;
-  }
+  animation: amemo-pulse 1.4s var(--ease) infinite;
 }
 @keyframes amemo-pulse {
   50% {
@@ -668,9 +664,6 @@
   border-radius: 4px;
   background: var(--field-background);
   color: var(--background);
-  transition:
-    background-color var(--dur-micro) var(--ease),
-    border-color var(--dur-micro) var(--ease);
 }
 .uicheck[data-hovered] .uicheck__box {
   border-color: var(--foreground);
@@ -774,7 +767,7 @@ input[type="number"]::-webkit-outer-spin-button {
   box-shadow: 0 0 0 2px var(--focus);
 }
 .uifold__chev {
-  transition: rotate var(--dur-micro) var(--ease);
+  transition: rotate 300ms var(--sp-pop);
 }
 /* only its own chevron: a closed fold inside an open one keeps pointing to the side */
 .uifold[data-expanded] > .uifold__head .uifold__chev {

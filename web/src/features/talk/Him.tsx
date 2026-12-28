@@ -7,6 +7,7 @@ import { useCrystalDot } from "../../ui/crystal/signals";
 import type { CrystalState } from "../../ui/crystal/state";
 import { IconButton, Tip } from "../../ui/IconButton";
 import { Icon, type IconName } from "../../ui/icons";
+import { Swap } from "../../ui/motion/Swap";
 import { clientName } from "../chat/api";
 import { chatError } from "../chat/chatError";
 import { reasonBase } from "../maintenance/api";
@@ -136,7 +137,12 @@ export function Him({
           </span>
         </Cloud>
       );
-    if (thinks) return <Cloud>{t(`talk.${doing(look.stage)}`)}</Cloud>;
+    if (thinks)
+      return (
+        <Cloud>
+          <Swap>{t(`talk.${doing(look.stage)}`)}</Swap>
+        </Cloud>
+      );
     return said && t(`talk.${said}`);
   };
   const sorry =

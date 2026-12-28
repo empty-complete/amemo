@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
+import { useAnew } from "../../ui/motion/useAnew";
 import { refresh } from "./actions";
 import { useGuard, useReplacementFocus } from "./guard";
 import { Word } from "./parts";
@@ -100,6 +101,7 @@ export function Batch({
   const amount = result?.skipped.length ? t("news.of", { n: result.undone, total }) : result?.undone;
   const id = result?.undo;
   const show = ask && open;
+  useAnew(box, result ? "taken" : show ? "asked" : "");
   return children(
     show ? <strong>{question}</strong> : heading,
     (open || result) && (
