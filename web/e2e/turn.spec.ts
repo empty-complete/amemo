@@ -56,10 +56,12 @@ const letters = [
   "Конец",
 ];
 
-async function open(page: Page, theme: string, text: string) {
+type Sample = { status?: string; payload?: Record<string, unknown> };
+
+async function open(page: Page, theme: string, text: string, sample: Sample = {}) {
   const view = views[REF];
-  const payload = { ...view.payload, body: { ru: text } };
-  const db = JSON.stringify({ views: { ...views, [REF]: { ...view, payload } } });
+  const payload = { ...view.payload, body: { ru: text }, ...sample.payload };
+  const db = JSON.stringify({ views: { ...views, [REF]: { ...view, ...sample, payload } } });
   await page.addInitScript(
     ({ db, theme }) => {
       sessionStorage.setItem("amemo.mock.db", db);
@@ -169,4 +171,15 @@ test("the keyboard keeps the line in view and returns to the same caret", async 
   await expect(page.locator(editor)).toBeFocused();
   await page.keyboard.insertText("!");
   await expect(page.locator(editor)).toContainText("Параграф 3!1");
+});
+
+test("plain and formatted paragraphs keep the same ink in a replaced record", async ({ page }) => {
+  await open(page, "dark", "Тропа\n\n**Река**", { status: "superseded" });
+  const ink = await page
+    .locator(reader)
+    .getByText("Тропа")
+    .evaluate((el) => getComputedStyle(el).color);
+  await page.getByRole("button", { name: /^Править,/ }).click();
+  for (const word of ["Тропа", "Река"])
+    await expect(page.locator(editor).getByText(word)).toHaveCSS("color", ink);
 });
