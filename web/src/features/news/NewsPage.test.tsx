@@ -332,10 +332,8 @@ test("a new link between presses requires a new question", async () => {
   needsMock.done.push({ ...link, row: { ...link.row, key: "linked:new" } });
   await ready();
   await user.click(within(screen.getByRole("status")).getByRole("button", { name: "Убрать" }));
-  const again = await screen.findByRole("button", { name: "Убрать все" });
-  await ready();
-  await user.click(again);
   expect(await screen.findByText("Убрать 9 связей?")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Нет" })).toHaveFocus();
   expect(needsMock.gone.size).toBe(0);
 });
 

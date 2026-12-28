@@ -120,10 +120,19 @@ function Section({ day, entry, visit }: { day: string; entry: Group; visit: Visi
     enabled: open,
     staleTime: 0,
   });
-  const current = query.data?.days.find((d) => d.day === day)?.groups.find((g) => g.group === group);
-  const active = current?.rows ?? [];
-  const n = current?.n ?? (query.isSuccess ? 0 : entry.n);
-  const expected = active.length === n ? { keys: active.map((row) => row.key) } : { expected: n };
+  const offer = (list?: S["CatalystDone"]) => {
+    const current = list?.days.find((d) => d.day === day)?.groups.find((g) => g.group === group);
+    const rows = current?.rows ?? [];
+    const n = current?.n ?? (list ? 0 : entry.n);
+    const expected = rows.length === n ? { keys: rows.map((row) => row.key) } : { expected: n };
+    return {
+      n,
+      taken: { day, group, rows },
+      take: (signal: AbortSignal) => take({ day, group, ...expected }, signal),
+    };
+  };
+  const proposal = offer(query.data);
+  const active = proposal.taken.rows;
   const kept = visit.receipts.get(id)?.taken;
   const shown = [...active];
   const present = new Set(active.map((row) => row.key));
@@ -138,19 +147,18 @@ function Section({ day, entry, visit }: { day: string; entry: Group; visit: Visi
   const covered = new Set(kept?.rows.map((row) => row.key));
   const heading = (
     <button className="news-line" type="button" aria-expanded={open} onClick={() => visit.toggle(id)}>
-      {t(`news.${group}`)} <span>{Math.max(n, shown.length)}</span> <Icon name="down" size={14} />
+      {t(`news.${group}`)} <span>{Math.max(proposal.n, shown.length)}</span> <Icon name="down" size={14} />
     </button>
   );
   return (
     <Batch
       visit={visit}
       receipt={id}
-      taken={{ day, group, rows: active }}
+      {...proposal}
+      reload={async () => offer((await query.refetch({ throwOnError: true })).data)}
       heading={heading}
       open={open && !!active.length}
       remove={group === "linked" ? "links" : undefined}
-      n={n}
-      take={(signal) => take({ day, group, ...expected }, signal)}
       undo={undo}
     >
       {(title, actions, result) => (

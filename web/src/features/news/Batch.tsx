@@ -12,11 +12,14 @@ export function Skipped({ code }: { code?: string }) {
   return code ? <span>{t(code === "refused" ? "news.refusedBack" : `news.${code}`)}</span> : null;
 }
 
+type Offer = { take: (signal: AbortSignal) => Promise<Restored>; n: number; taken?: Taken };
+
 /** Keep the question, both presses and the receipt in the two original cells. */
 export function Batch({
   visit,
   receipt,
   taken,
+  reload,
   heading,
   n,
   remove,
@@ -29,6 +32,7 @@ export function Batch({
   visit: Visit;
   receipt: string;
   taken?: Taken;
+  reload?: () => Promise<Offer>;
   heading: ReactNode;
   n: number;
   remove?: "links" | "records";
@@ -39,7 +43,7 @@ export function Batch({
   children: (title: ReactNode, actions: ReactNode, result?: Restored) => ReactNode;
 }) {
   const { t } = useTranslation();
-  const [ask, setAsk] = useState<{ take: typeof take; n: number; taken?: Taken }>();
+  const [ask, setAsk] = useState<Offer>();
   const client = useQueryClient();
   const saved = visit.receipts.get(receipt);
   const result = saved?.result;
@@ -70,10 +74,12 @@ export function Batch({
         visit.receipt(receipt, { ...out, total: ask.n }, ask.taken);
         refresh(client);
       } catch (e) {
-        if (!(e instanceof ApiError && e.code === "group_changed")) throw e;
+        if (!reload || !(e instanceof ApiError && e.code === "group_changed")) throw e;
+        const next = await reload();
+        if (signal.aborted) return;
         keep();
-        setAsk(undefined);
-        await client.invalidateQueries({ queryKey: ["done"] });
+        setAsk(next.n ? next : undefined);
+        void client.invalidateQueries({ queryKey: ["done"], exact: true });
       }
     });
   const back = (id: string) =>
