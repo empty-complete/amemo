@@ -67,7 +67,8 @@ function forOthers(mine: Payload, start: Payload): Payload {
 
 /** The draft with one field of the record as it stands in payload; the rest is as it was typed. */
 export function withField(d: Draft, key: string, payload: Payload, t: Template | undefined): Draft {
-  const from = fromPayload(payload, t, d.target, undefined, d.slots);
+  const record = key === "description" ? { kind: d.kind, ...payload } : payload;
+  const from = fromPayload(record, t, d.target, undefined, d.slots);
   const values = { ...d.values };
   // null, not absent: an absent value of the form keeps the one it was opened with (toProposal)
   for (const f of fieldsOf(t)) if (storedKeys(f).includes(key)) values[f.key] = from.values[f.key] ?? null;
@@ -81,6 +82,10 @@ export function withField(d: Draft, key: string, payload: Payload, t: Template |
   if (key === "summary_plain") {
     next.summary = from.summary;
     next.slots = { ...d.slots, summary_plain: from.slots?.summary_plain };
+  }
+  if (key === "description" && from.decided !== undefined) {
+    next.decided = from.decided;
+    next.slots = { ...d.slots, description: from.slots?.description };
   }
   if (key === "qualifiers") {
     // a property added here and still empty is nowhere else

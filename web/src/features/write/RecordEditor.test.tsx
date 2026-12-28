@@ -1109,8 +1109,19 @@ test("the two texts of a deviation keep their names in writing", async () => {
       onCancel={vi.fn()}
     />,
   );
-  const part = await screen.findByRole("region", { name: "Решили" });
-  await waitFor(() => expect(part).toHaveTextContent("Перенесли на 200 мм"));
+  const part = await screen.findByRole("textbox", { name: "Решили" });
+  expect(part).toHaveValue("Перенесли на 200 мм");
+  fireEvent.change(part, { target: { value: "Поставили второй" } });
+  await waitFor(() =>
+    expect(loadDraft("deviation-words")).toMatchObject({
+      decided: "Поставили второй",
+      slots: { description: "ru" },
+    }),
+  );
+  toggleSource();
+  await screen.findByLabelText("Исходник записи");
+  toggleSource();
+  expect(await screen.findByRole("textbox", { name: "Решили" })).toHaveValue("Поставили второй");
   expect(screen.getByRole("heading", { name: "Что не так" })).toBeInTheDocument();
 });
 

@@ -23,6 +23,14 @@ afterEach(() => {
 });
 
 describe("the form and the fields of the record", () => {
+  it("a deviation shares its decision separately from the live text", () => {
+    const stored = { ...NOTE, kind: "deviation", body: { ru: "Течь" }, description: { ru: "Закрыли" } };
+    const typed = { ...draft(stored, "deviation"), decided: "Заменили" };
+    expect(ownFields(typed, undefined, stored).description).toEqual({ ru: "Заменили" });
+    const next = withField(typed, "description", { description: { ru: "Проверили" } }, undefined);
+    expect(next).toMatchObject({ body: "Течь", decided: "Проверили" });
+  });
+
   it("an untouched form changes nothing, whatever it spells another way", () => {
     const stored = {
       kind: "parameter",

@@ -333,7 +333,13 @@ export function RecordEditor(p: RecordEditorProps) {
   const { writeId } = useCrystal();
   const markLabel = pickText(kindNames.data?.find((v) => v.code === markKind)?.label, lang) || markKind;
   const markName = markLabel.charAt(0).toLocaleLowerCase(lang) + markLabel.slice(1);
-  const [d, setD] = useState<Draft>(p.initial);
+  const [d, setD] = useState<Draft>(() => {
+    // An older draft has no decision of its own. Take the words and their language from the stored record.
+    const { initial, base } = p;
+    return base && ownDescription(base) && ownDescription(initial) && initial.decided === undefined
+      ? withField(initial, "description", base, undefined)
+      : initial;
+  });
   // the draft as of the last change, also before React renders it: Ctrl+Enter in a field reaches the window listener
   // of the previous render in the same keystroke, after the field has put its value into the draft
   const latest = useRef(d);
@@ -393,11 +399,10 @@ export function RecordEditor(p: RecordEditorProps) {
   // and nothing typed is lost to an empty shared text (read-11 live-documents-2)
   const together = p.together;
   const sharedText = (together?.showing && together.shared) || null;
-  // what the text field does not hold is read under it: what a deviation decided, and the words a room of 0.1.0a19
-  // keeps in description beside its text
+  // A room of 0.1.0a19 may keep a part of the text beside it.
   const held: Record<string, unknown> = sharedText?.fields ?? p.base ?? {};
-  const decided = ownDescription(held);
-  const apart = decided || (!!sharedText && partAside(held));
+  const decided = !!p.recordId && ownDescription(d);
+  const apart = !!sharedText && partAside(held);
   const inSlot = sharedText?.slot ?? d.slots?.body ?? lang;
   const words = apart ? wholePieces({ ...held, body: d.body }, inSlot) : [];
   const aside = words.find((x) => x.field === "description")?.text;
@@ -1188,12 +1193,21 @@ export function RecordEditor(p: RecordEditorProps) {
             {issues.body}
           </p>
         )}
-        {aside && (
-          <AsideText
-            name={t(decided ? "teamwork.deviation.decided" : "review.field.description")}
-            text={aside}
-            textStyle={tpl?.style}
-          />
+        {decided ? (
+          <section className="prose" {...textAttributes(tpl?.style)}>
+            <h2>{t("teamwork.deviation.decided")}</h2>
+            <textarea
+              className="fld"
+              data-field="description"
+              aria-label={t("teamwork.deviation.decided")}
+              value={d.decided ?? ""}
+              readOnly={fieldWaits("description")}
+              onChange={(e) => change({ ...latest.current, decided: e.target.value })}
+            />
+            <HeldBy person={fields.holder("description")} />
+          </section>
+        ) : (
+          aside && <AsideText name={t("review.field.description")} text={aside} textStyle={tpl?.style} />
         )}
       </div>
     );

@@ -16,7 +16,7 @@ import {
   withText,
 } from "../../ui/lang";
 import { namedLinks, wikiTitles } from "../../ui/textMarks";
-import { oneText, sameText, wholeText } from "../../ui/textOf";
+import { oneText, ownDescription, sameText, wholeText } from "../../ui/textOf";
 import { slug } from "../kinds/slug";
 import { same } from "../live/fields";
 import type { Deviation } from "../team-work/deviation";
@@ -95,6 +95,7 @@ export interface Draft {
   label: string;
   summary: string;
   body: string;
+  decided?: string; // «Решили» записанного отклонения (description)
   values: Record<string, FieldValue>;
   /** was: the stored value of the row where its text does not tell it: an amount, or one of several values. */
   extra: { property: string; label: string; value: string; was?: Qualifier }[];
@@ -173,7 +174,7 @@ export const emptyDraft = (kind = "note", target: "atom" | "entity" = "atom"): D
   sources: [],
 });
 
-type TextKey = "label" | "summary_plain" | "body";
+type TextKey = "label" | "summary_plain" | "body" | "description";
 
 /** Текст value в поле key тела: в слот правки (fixed — слот, показанный при открытии), новый текст — в слот
  * по его буквам; пустой — слот убирается, а без текста в слотах — и поле. Другие слоты остаются как были. */
@@ -190,7 +191,7 @@ function putText(payload: Record<string, unknown>, key: string, value: string, l
 }
 /** Слоты полей черновика, с теми, что набраны в пустом поле: их слот — по буквам текста, как запишет его putText. */
 export function typedSlots(d: Draft, lang: string = i18n.language): Draft["slots"] {
-  const texts = { label: d.label, summary_plain: d.summary, body: d.body };
+  const texts = { label: d.label, summary_plain: d.summary, body: d.body, description: d.decided ?? "" };
   const typed = (Object.keys(texts) as TextKey[]).filter((k) => !d.slots?.[k] && texts[k].trim());
   return { ...Object.fromEntries(typed.map((k) => [k, textLang(texts[k], lang)])), ...d.slots };
 }
@@ -376,6 +377,7 @@ export function toProposal(
   putText(payload, "summary_plain", d.summary, lang, d.slots?.summary_plain);
   if (!textless || base.kind !== d.kind)
     putText(payload, "body", textless ? "" : d.body, lang, d.slots?.body);
+  if (d.decided !== undefined) putText(payload, "description", d.decided, lang, d.slots?.description);
   // без шаблона (ещё не загрузился) простые ключи — это и есть пути в теле: about, tags, valid_from
   const form = t
     ? fieldsOf(t)
@@ -594,6 +596,7 @@ export function fromPayload(
   d.label = typed(p.label, slots.label);
   d.summary = typed(p.summary_plain, slots.summary_plain);
   d.body = typed(body, slots.body);
+  if (ownDescription(p)) d.decided = typed(p.description, slots.description);
   d.whole = true;
   const shown = (x: unknown) => slotOf(x as LangString | null | undefined, lang) ?? undefined;
   d.slots = Object.fromEntries(
@@ -602,6 +605,7 @@ export function fromPayload(
         ["label", slots.label ?? shown(p.label)],
         ["summary_plain", slots.summary_plain ?? shown(p.summary_plain)],
         ["body", slots.body ?? shown(body)],
+        ["description", ownDescription(p) ? (slots.description ?? shown(p.description)) : undefined],
       ] as const
     ).filter(([, v]) => v),
   ) as Draft["slots"];

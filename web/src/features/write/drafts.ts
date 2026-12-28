@@ -249,6 +249,7 @@ export const hasText = (d: Draft | null) =>
   !!d &&
   (!!(str(d.label) || str(d.summary)) ||
     (!!str(d.body) && !untouched(d)) ||
+    !!str(d.decided) ||
     !!(str(d.deviation?.wasText) || str(d.deviation?.decided)) ||
     !!(d.sources?.length || d.extra?.length) ||
     Object.entries(d.values ?? {}).some(([k, v]) => k !== "about" && !!valueText(v)));
@@ -267,7 +268,7 @@ export function draftText(raw: string): { name: string; text: string } {
   const name = str(d.label);
   // left in «Исходник»: what was typed there is the newer text, and may be one that cannot be read
   const source = str((d.session as { source?: unknown } | undefined)?.source);
-  if (source) return { name, text: source };
+  if (source) return { name, text: [source, str(d.decided)].filter(Boolean).join("\n\n") };
   const { wasText, decided } = (d.deviation ?? {}) as { wasText?: unknown; decided?: unknown };
   const values = Object.entries((d.values ?? {}) as Record<string, unknown>).map(([k, v]) => {
     const t = valueText(v);
@@ -283,7 +284,7 @@ export function draftText(raw: string): { name: string; text: string } {
       .join(" — "),
   );
   const fields = [...values, ...extra, ...sources].filter(Boolean).join("\n");
-  const words = [str(d.summary), str(wasText), str(d.body), str(decided)];
+  const words = [str(d.summary), str(wasText), str(d.body), str(d.decided ?? decided)];
   const text = [name && `# ${name}`, ...words, fields].filter(Boolean).join("\n\n");
   return { name, text };
 }

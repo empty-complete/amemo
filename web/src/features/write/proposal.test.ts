@@ -425,6 +425,13 @@ test("a kind with a description of its own, and one without a text field, keep t
   const d = fromPayload(deviation, undefined, "atom");
   expect(d).toMatchObject({ summary: "", body: "Не прошёл." });
   expect(saved(d, deviation, "deviation")).toEqual(deviation);
+  const both = { ...deviation, description: { ...deviation.description, en: "Moved." } };
+  const edited = fromPayload(both, undefined, "atom", "en");
+  expect(saved({ ...edited, decided: "Replaced." }, both, "deviation")).toEqual({
+    ...both,
+    description: { ...both.description, en: "Replaced." },
+  });
+  expect(saved({ ...edited, decided: "" }, both, "deviation")).toEqual(deviation);
   const reading = { ...APART, kind: "sensor_reading", body: { ru: "Замер вручную." } };
   const e = fromPayload(reading, T("sensor_reading"), "atom");
   expect(saved(e, reading, "sensor_reading")).toEqual(reading);
