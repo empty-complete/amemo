@@ -1123,6 +1123,28 @@ test("the two texts of a deviation keep their names in writing", async () => {
   toggleSource();
   expect(await screen.findByRole("textbox", { name: "Решили" })).toHaveValue("Поставили второй");
   expect(screen.getByRole("heading", { name: "Что не так" })).toBeInTheDocument();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Все поля" }));
+  await user.click(await screen.findByRole("button", { name: /^Вид:/ }));
+  await user.click(await screen.findByRole("button", { name: "Заметка" }));
+  expect(screen.queryByRole("textbox", { name: "Решили" })).toBeNull();
+  const text = EditorView.findFromDOM(await screen.findByRole("textbox", { name: "Текст записи" }));
+  const joined = "Анкер не встал\n\nПоставили второй";
+  await waitFor(() => expect(text?.state.doc.toString()).toBe(joined));
+  expect(loadDraft("deviation-words")).toMatchObject({ kind: "note", body: joined });
+  expect(loadDraft("deviation-words")?.decided).toBeUndefined();
+});
+
+test("the decision moves into the live text as soon as the kind changes", async () => {
+  const base = { kind: "deviation", body: { ru: "до общего" }, description: { ru: "Заменили" } };
+  const initial = fromPayload(base, undefined, "atom");
+  const fields = { kind: base.kind, description: base.description };
+  const { shared } = await besideBoris({}, { initial, base }, fields);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: /^Вид:/ }));
+  await user.click(await screen.findByRole("button", { name: "Заметка" }));
+  expect(shared.text.toString()).toBe("общий #отвес\n\nЗаменили");
+  shared.leave();
 });
 
 test("a field another is in has their name and waits until they leave it (spec-28 live-4)", async () => {

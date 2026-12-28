@@ -5,8 +5,9 @@
 // вошло» (collab.ts).
 import { type RefObject, useCallback, useEffect, useRef } from "react";
 import { isDay } from "../../ui/day";
+import { oneText, ownDescription } from "../../ui/textOf";
 import type { RoomPerson, SharedText } from "../live/collab";
-import { fieldPlan, inRoom, same } from "../live/fields";
+import { fieldPlan, inRoom, same, withoutSlot } from "../live/fields";
 import {
   type Draft,
   type FormField,
@@ -39,6 +40,7 @@ export function ownFields(
   t: Template | undefined,
   start: Payload,
   gone?: ReadonlySet<string>,
+  slot?: string,
 ): Payload {
   const made = (x: Draft) => toProposal(x, t, { recordId: "form", base: start, gone }).proposal.payload;
   const [typed, untouched] = [
@@ -51,6 +53,9 @@ export function ownFields(
     if (typed[key] === undefined) delete out[key];
     else out[key] = typed[key];
   }
+  // The live text took its decision already. Move the other language with the fields of the room.
+  if (slot && ownDescription(start) && !ownDescription(d))
+    return withoutSlot(oneText({ ...out, description: start.description }), slot);
   return out;
 }
 
@@ -162,7 +167,7 @@ export function useSharedFields(
       const out = emptied.current.get(f.key);
       return out && same(out.to, storedValues(f, start));
     });
-    return ownFields(d, t, start, new Set(gone.map((f) => f.key)));
+    return ownFields(d, t, start, new Set(gone.map((f) => f.key)), now.current.shared?.slot);
   }, []);
 
   const own = useCallback(

@@ -11,7 +11,7 @@ import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { api } from "../../api/client";
 import { ApiError } from "../../api/errors";
-import { oneText } from "../../ui/textOf";
+import { oneText, ownDescription } from "../../ui/textOf";
 import type { Landing, SharedText } from "./collab";
 import { userOf } from "./cursors";
 import { anyText, asRoom, partAside, slotText } from "./fields";
@@ -612,7 +612,10 @@ export function useTogether(i: TogetherInput): Together {
     const stored = input.current.base?.payload;
     const own = { ...payload };
     if (!stored) return own;
-    const body = { ...((asRoom(stored, inst.fields).body as Record<string, unknown> | undefined) ?? {}) };
+    // On leaving a deviation the form moved the other language's decision into its text too.
+    const joined = ownDescription(stored) && !ownDescription(payload);
+    const fields = joined ? payload : asRoom(stored, inst.fields);
+    const body = { ...((fields.body as Record<string, unknown> | undefined) ?? {}) };
     // its language is the one it was opened in, whatever the screen speaks now
     const was = onScreen?.text === inst ? onScreen : null;
     const opened = was && slotText(oneText(stored), was.slot);

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import templates from "../../mocks/fixtures/templates.json";
 import { SharedText } from "../live/collab";
-import { type Draft, fromPayload, type Template } from "./proposal";
+import { type Draft, fromPayload, type Template, withKind } from "./proposal";
 import { overlay, ownFields, storedKeys, useSharedFields, withField } from "./sharedFields";
 
 type Body = Record<string, unknown>;
@@ -29,6 +29,19 @@ describe("the form and the fields of the record", () => {
     expect(ownFields(typed, undefined, stored).description).toEqual({ ru: "Заменили" });
     const next = withField(typed, "description", { description: { ru: "Проверили" } }, undefined);
     expect(next).toMatchObject({ body: "Течь", decided: "Проверили" });
+  });
+
+  it("when the kind changes only the other language moves with the fields of the room", () => {
+    const stored = {
+      ...NOTE,
+      kind: "deviation",
+      body: { en: "Leak" },
+      description: { ru: "Закрыли", en: "Closed" },
+    };
+    const note = withKind({ ...draft(stored), body: "Течь", decided: "Заменили" }, "note");
+    const fields = ownFields(note, T("note"), stored, undefined, "ru");
+    expect(fields.body).toEqual({ en: "Leak\n\nClosed" });
+    expect(fields).not.toHaveProperty("description");
   });
 
   it("an untouched form changes nothing, whatever it spells another way", () => {

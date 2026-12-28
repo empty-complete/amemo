@@ -61,6 +61,7 @@ import {
   type Template,
   typedBeside,
   wikiKey,
+  withKind,
 } from "./proposal";
 import { type Parts, RecordForm } from "./RecordForm";
 import { SameNameHint } from "./SameNameHint";
@@ -387,13 +388,14 @@ export function RecordEditor(p: RecordEditorProps) {
   const formOf = (kind: string) => templates.data?.find((x) => x.code === kind);
   const tpl = formOf(d.kind);
   // A missing field can also mean the editor is still loading. Only this form knows the difference.
-  const noBody = !source && tpl?.body === "none";
+  const joined = ownDescription(p.base) && !ownDescription(d);
+  const noBody = tpl?.body === "none" && !joined;
   const onEditor = p.voice?.onEditor;
   useEffect(() => {
-    if (!noBody || !onEditor) return;
+    if (source || !noBody || !onEditor) return;
     onEditor("none");
     return () => onEditor(null);
-  }, [noBody, onEditor]);
+  }, [source, noBody, onEditor]);
 
   // the shared editor only once its room opened and holds what was typed here: until then the ordinary editor stays,
   // and nothing typed is lost to an empty shared text (read-11 live-documents-2)
@@ -1118,7 +1120,12 @@ export function RecordEditor(p: RecordEditorProps) {
         const has = (at: string) =>
           at.startsWith("links.") || fieldsOf(nt).some((f) => at === `values.${f.key}`);
         const asked = (d.asked ?? []).filter((a) => has(a.at));
-        const next = withAsked({ ...d, kind: nt.code, values: keep }, asked);
+        const next = withAsked({ ...withKind(d, nt.code), values: keep }, asked);
+        // A shared editor follows the room, never the value prop.
+        if (sharedText && next.body !== d.body) {
+          const why = sharedText.carry(d.body, next.body);
+          if (why) return remark(t(`live.why.${why}`));
+        }
         if (p.recordId) return change(next);
         change(started(next, nt));
         if (source && !inSourceTyped()) makeSource();
@@ -1131,7 +1138,7 @@ export function RecordEditor(p: RecordEditorProps) {
     if (v !== latest.current.body) change({ ...latest.current, body: v });
   };
   const text =
-    tpl?.body === "none" ? (
+    !source && noBody ? (
       <p className="muted">{t("edit.no_body")}</p>
     ) : (
       <div className="bodyedit">

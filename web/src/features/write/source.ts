@@ -2,7 +2,7 @@
 // goes, and by the page that shows it.
 import { langString } from "../../ui/lang";
 import { documentToRecord, KNOWN, recordToDocument } from "../record/doc";
-import { type Draft, propertyCode } from "./proposal";
+import { type Draft, propertyCode, withKind } from "./proposal";
 
 /** The own properties the source view can show: one text each, under a name that is no key of the source itself. */
 const inSource = (extra: Draft["extra"]) => {
@@ -48,11 +48,9 @@ export function withSource(d: Draft, text: string): Draft {
     extra.push({ property: CODE.test(label) ? label : propertyCode(label, extra), label, value });
   }
   return {
-    ...d,
-    kind: r.kind,
+    ...withKind({ ...d, body: r.body }, r.kind),
     label: r.label,
     summary: r.summary_plain,
-    body: r.body,
     extra,
     removed: [...(d.removed ?? []), ...gone.map((x) => x.property)],
     values: { ...d.values, tags: r.tags },

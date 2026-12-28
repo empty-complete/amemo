@@ -12,6 +12,7 @@ import {
   toProposal,
   typedSlots,
   upgraded,
+  withKind,
   withSummary,
 } from "./proposal";
 
@@ -435,6 +436,30 @@ test("a kind with a description of its own, and one without a text field, keep t
   const reading = { ...APART, kind: "sensor_reading", body: { ru: "Замер вручную." } };
   const e = fromPayload(reading, T("sensor_reading"), "atom");
   expect(saved(e, reading, "sensor_reading")).toEqual(reading);
+});
+
+test("leaving a deviation joins the edited decision once and keeps the other language", () => {
+  const base = {
+    kind: "deviation",
+    body: { ru: "Течь", en: "Leak" },
+    description: { ru: "Закрыли", en: "Closed" },
+  };
+  const d = fromPayload(base, undefined, "atom", "ru");
+  const note = withKind({ ...d, decided: "Заменили" }, "note");
+  expect(note.body).toBe("Течь\n\nЗаменили");
+  expect(note.decided).toBeUndefined();
+  for (const kind of ["note", "sensor_reading"]) {
+    const out = saved(withKind(note, kind), base, kind);
+    expect(out.body).toEqual({ ru: note.body, en: "Leak\n\nClosed" });
+    expect(out).not.toHaveProperty("description");
+  }
+  expect(saved({ ...note, body: "Течь" }, base).body).toMatchObject({ ru: "Течь" });
+  const old = { ...d, kind: "note", decided: undefined };
+  expect(upgraded(old, base).body).toBe("Течь\n\nЗакрыли");
+  const mixed = { ...base, body: { ru: "Течь" } };
+  const english = fromPayload(mixed, undefined, "atom", "en");
+  const changed = withKind({ ...english, decided: "Replaced" }, "note");
+  expect(saved(changed, mixed).body).toEqual({ ru: "Течь\n\nЗакрыли", en: "Течь\n\nReplaced" });
 });
 
 test("a draft of 0.1.0a19 keeps what was typed, gets the words of description and loses their copy", () => {
