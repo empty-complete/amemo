@@ -316,6 +316,22 @@ test("«Отмена» of a joining goes back to the version, «Вернутьс
   expect(writes()).toEqual([]);
 });
 
+test("«Вернуться» after one has left opens the joining in the versions open now, from the same text", async () => {
+  Object.assign(versionsMock, { state: "apart_same", places: 1 });
+  const { router } = await open(`?view=versions&at=${R.lab3}&step=merge&base=taken`);
+  await userEvent.click(await screen.findByRole("radio", { name: /^Анна/ }));
+  await press(mainRu.versions.cancel);
+  const go = (search: object) =>
+    act(() => router.navigate({ to: "/atom/$ref", params: { ref: VERSIONED }, search: search as never }));
+  await go({});
+  await go({ view: "versions" });
+  await chosen(R.mine3);
+  await back(V.merge.kept, V.merge.back);
+  expect(await screen.findByRole("radio", { name: /^Анна/ })).toBeChecked();
+  const bases = calls("merge/preview").map((c) => (c.body as { base?: string }).base);
+  expect(new Set(bases)).toEqual(new Set(["taken"]));
+});
+
 const CHAT = { chats: [{ id: "c1", name: "Рабочий чат" }], catalyst: false };
 
 test("before a text goes where a program reads it, the program is named and nothing is written", async () => {

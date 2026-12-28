@@ -179,13 +179,17 @@ function Shown({
     moved.current = false;
     if (document.activeElement === document.body) chosenRow(list.current)?.focus({ preventScroll: true });
   }, [chosen]);
-  const asked = useRef(step === "merge");
+  // «Вернуться» of a joining asks the versions that are open now
+  const asked = useRef(false);
+  const asks = step === "merge";
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the version of the address is here
   useEffect(() => {
-    if (!asked.current || !chosen) return;
-    asked.current = false;
-    deeds.join(chosen, joinFrom);
-  }, [chosen]);
+    if (!asks) asked.current = false;
+    else if (chosen && versions.arrived && !asked.current) {
+      asked.current = true;
+      deeds.join(chosen, joinFrom);
+    }
+  }, [asks, chosen, versions.arrived]);
 
   const toRecord = useCallback(
     async (at?: Arrival) => {
@@ -213,7 +217,8 @@ function Shown({
   /** «Вернуться» of its toast, also after one has left the versions. */
   const backTo = (was: JoinOf) => {
     if (here.current) return setJoining(was);
-    const search = { view: "versions", at: was.node.id, step: "merge" };
+    const base = was.aim.kind === "merge" ? was.aim.base : undefined;
+    const search = { view: "versions", at: was.node.id, step: "merge", ...(base && { base }) };
     void navigate({ to: "/atom/$ref", params: { ref: recordRef }, search: search as never });
   };
 
