@@ -149,6 +149,36 @@ def test_a_row_of_a_server_names_the_site_that_made_the_change(monkeypatch, tmp_
         assert row.who == {"uid": None, "name": None, "agent": site, "client": name}
 
 
+def test_one_row_of_a_group_of_a_server_goes_back_there(monkeypatch):
+    server = needs.Connected(uuid7(), "team", uuid7(), "Команда", True, None, {}, {})
+    home, sent, ended = f"cloud.{server.id}.", [], []
+    kept = {"rows": [{"key": f"{home}edit:g:1.aaaaaaaa", "cloud": str(server.id), "undo": "there"}]}
+
+    def execute(sql, params):
+        ended.extend(params if sql.startswith("UPDATE") else ())
+        return SimpleNamespace(fetchone=lambda: (kept, None))
+
+    def forward(_conn, _remote, _method, path, body, *, agent):
+        sent.append((path, body))
+        if body == {"key": "edit:2"}:
+            raise sync.SyncError("it was changed since", code="changed_since", extra={
+                "skipped": [{"key": "edit:2", "ref": None, "code": "changed_since"}]})
+        return {"undone": 1, "skipped": []}
+    monkeypatch.setattr(sync, "get", lambda *_: None)
+    monkeypatch.setattr(sync, "forward", forward)
+    monkeypatch.setattr(needs, "_again", lambda *_: None)
+    call = needs.Call(SimpleNamespace(execute=execute), uuid7(), PERSON, memo={"connected": [server]})
+    answer_id = uuid7()
+    assert needs.undo(call, answer_id, f"{home}edit:1") == {"undone": 1, "skipped": []}
+    with pytest.raises(needs.NeedError) as e:
+        needs.undo(call, answer_id, f"{home}edit:2")
+    assert (e.value.code, e.value.extra["skipped"][0]["key"]) == ("changed_since", f"{home}edit:2")
+    assert ended == []                                       # the others are still answered
+    needs.undo(call, answer_id)
+    assert ended == [answer_id] and sent == [
+        ("/api/v1/needs/answers/there/undo", b) for b in ({"key": "edit:1"}, {"key": "edit:2"}, None)]
+
+
 # --- the own amemo ---
 
 @pytest.fixture
@@ -444,8 +474,11 @@ def test_what_was_changed_since_the_answer_stays(own):
     undo = uuid.UUID(needs.answer(own(), row["key"], "right")["undo"])
     my_edit(kb, record, {"body": {"ru": "Длину померили ещё раз."}})
     kept = standing(kb, [record])
-    assert needs.undo(own(), undo) == {"undone": 0, "skipped": [
-        {"key": row["key"], "ref": f"atm:{record}", "code": "changed_since"}]}
+    for _ in range(2):                                       # and it can be asked for again: the words are the same
+        with pytest.raises(needs.NeedError) as e:
+            needs.undo(own(), undo)
+        assert (e.value.status, e.value.code, e.value.extra["skipped"]) == (409, "changed_since", [
+            {"key": row["key"], "ref": f"atm:{record}", "code": "changed_since"}])
     assert standing(kb, [record]) == kept and page(own())["items"] == []
 
 
@@ -468,6 +501,32 @@ def test_a_group_with_two_edits_of_one_record_goes_back_whole(own):
     assert whole["n"] == 4 and head(kb, ids[0])[2]["content"]["values"][0]["amount"] == 190
     assert needs.undo(own(), undo) == {"undone": 4, "skipped": []}
     assert standing(kb, ids) == before and lengths(page(own())) == [188, 188, 188, 190]
+
+
+def test_one_row_of_a_group_goes_back_and_the_others_stay_answered(own):
+    kb = own().conn
+    ids = [changed(kb)[0] for _ in range(5)]
+    before, [whole] = standing(kb, ids), page(own())["items"]
+    rows = {r["refs"][0]["ref"][4:]: r["key"] for r in whole["items"]}
+    undo = uuid.UUID(needs.answer(own(), whole["key"], "right")["undo"])
+    one, moved = (rows[str(i)] for i in ids[:2])
+
+    def refused(key=None) -> str:
+        with pytest.raises(needs.NeedError) as e:
+            needs.undo(own(), undo, key)
+        return e.value.code
+    assert needs.undo(own(), undo, one) == {"undone": 1, "skipped": []}
+    after = standing(kb, ids)
+    assert after[0] == before[0] and all(a != b for a, b in zip(after[1:], before[1:]))
+    assert len(page(own())["items"]) == 1 and refused(one) == "already_undone" and refused("edit:x") == "not_found"
+    my_edit(kb, ids[1], {"body": {"ru": "Померили ещё раз."}})
+    kept = standing(kb, ids[1:2])
+    assert refused(moved) == "changed_since"
+    # the common one gives back only what is still answered
+    assert needs.undo(own(), undo) == {"undone": 3, "skipped": [
+        {"key": moved, "ref": f"atm:{ids[1]}", "code": "changed_since"}]}
+    assert standing(kb, ids) == before[:1] + kept + before[2:] and page(own())["items"][0]["n"] == 4
+    assert refused() == "changed_since"
 
 
 @pytest.mark.parametrize("taken", [188, 190])
@@ -607,7 +666,8 @@ def test_the_routes_of_the_page_are_for_a_person_only(start, kb):
     ask("POST", f"{path}/seen", "/needs/{key}/seen", status=400)
     undo = ask("POST", path, "/needs/{key}", {"answer": "left"})["undo"]
     assert ask("POST", path, "/needs/{key}", {"answer": "left"}, 409)["code"] == "already"
-    assert ask("POST", f"/needs/answers/{undo}/undo", "/needs/answers/{id}/undo")["undone"] == 1
+    ask("POST", f"/needs/answers/{undo}/undo", "/needs/answers/{id}/undo", {"row": row["key"]}, 400)
+    assert ask("POST", f"/needs/answers/{undo}/undo", "/needs/answers/{id}/undo", {"key": row["key"]})["undone"] == 1
     ask("POST", path, "/needs/{key}", {"answer": "maybe"}, 400)
     ask("POST", "/needs/nothing:x", "/needs/{key}", {"answer": "left"}, 404)
     assert ask("GET", "/catalyst/done", "/catalyst/done") == {"days": []}

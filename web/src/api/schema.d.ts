@@ -3509,7 +3509,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Вернуть»: the question is asked again, the records stand as before the answer. A record changed since stays as it is now; the other rows of a group go back. 409 already_undone */
+        /** «Вернуть»: the question is asked again, the records stand as before the answer. key — only this row of the group, the others stay answered; without it everything that is still answered goes back. A record changed since stays as it is now and is named in skipped, the other rows go back; nothing went back — 409 changed_since (with skipped). 409 already_undone */
         post: operations["undoNeed"];
         delete?: never;
         options?: never;
@@ -21888,7 +21888,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description Need.key of the row, as it was shown */
+                    key?: string;
+                };
+            };
+        };
         responses: {
             /** @description OK */
             200: {

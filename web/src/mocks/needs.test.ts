@@ -78,6 +78,18 @@ test("a crowded page: the rest waits, a group is answered whole or one by one, Â
   const { undo } = (await (await answer(left?.key ?? "")).json()) as { undo: string };
   const back = (await (await call("POST", `/needs/answers/${undo}/undo`)).json()) as S["NeedUndone"];
   expect([back.undone, back.skipped.length]).toEqual([(left?.n ?? 0) - 2, 2]);
+  const again = await call("POST", `/needs/answers/${undo}/undo`);
+  expect([again.status, (await again.json()).code]).toEqual([409, "changed_since"]);
+
+  // one row of an answered group comes back by itself
+  needsMock.show("crowded");
+  const whole = (await page()).items.find((row) => row.kind === "file");
+  const { undo: all } = (await (await answer(whole?.key ?? "")).json()) as { undo: string };
+  const one = { key: whole?.items[0]?.key };
+  expect((await call("POST", `/needs/answers/${all}/undo`, one)).status).toBe(200);
+  expect((await call("POST", `/needs/answers/${all}/undo`, one)).status).toBe(409);
+  expect((await page()).items.filter((row) => row.kind === "file").map((row) => row.key)).toEqual([one.key]);
+  needsMock.show("crowded");
 
   const file = items.find((row) => row.kind === "file")?.key ?? "";
   expect((await call("POST", `/needs/${file}/later`)).status).toBe(200);

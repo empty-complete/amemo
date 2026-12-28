@@ -2,7 +2,8 @@
 
 GET /needs — the questions only this person can answer, their number, the cloud crystals with something unread and what
 Catalyst did since it was last looked at. POST /needs/{key} {answer} — the answer → {undo}; POST /needs/{key}/later and
-DELETE — «Позже» and «Отменить»; POST /needs/{key}/seen — opened; POST /needs/answers/{id}/undo — «Вернуть».
+DELETE — «Позже» and «Отменить»; POST /needs/{key}/seen — opened; POST /needs/answers/{id}/undo — «Вернуть», with
+{key} — one row of a group.
 A person only, also on a team server: there a member gets what is addressed to them.
 
 GET /catalyst/done — the last 30 days of Catalyst, ?day=&group= — one group of a day; POST /catalyst/done/seen;
@@ -74,7 +75,10 @@ async def seen(request: Request) -> Response:
 
 
 async def undo(request: Request) -> Response:
-    return await _run(request, lambda call: needs.undo(call, request.path_params["id"]))
+    body = await _body(request) if await request.body() else {}
+    if body and (set(body) != {"key"} or not isinstance(body["key"], str)):
+        raise problems.Problem(400, "bad_request", "key: a row of the answer, or no body at all")
+    return await _run(request, lambda call: needs.undo(call, request.path_params["id"], body.get("key")))
 
 
 async def done_view(request: Request) -> Response:

@@ -348,8 +348,8 @@ const fresh = () => ({
   rows: [] as Need[],
   /** questions answered, put off or read */
   gone: new Set<string>(),
-  /** answers that can be taken back */
-  answers: new Map<string, string>(),
+  /** answers that can be taken back, and the rows each of them still holds */
+  answers: new Map<string, Set<string>>(),
   /** an answer comes too late: somebody was faster (already), or the question is another one by now */
   refuse: null as "already" | "changed" | null,
   /** so many things changed since: «Вернуть» leaves them as they are */
@@ -454,6 +454,7 @@ const asked = (key: unknown) =>
   shown()
     .flatMap((row) => [row, ...row.items])
     .find((row) => row.key === key);
+const singly = (rows: Need[]) => rows.flatMap((row) => (row.items.length ? row.items : [row]));
 const settled = () => problem(409, "already", { who: null, answer: null });
 
 /** What «Вернуть» leaves as it is. */
@@ -464,17 +465,17 @@ const changed = (things: { key: string; refs: { ref: string }[] }[]): S["NeedUnd
 
 export const handlersNeeds = [
   http.get("*/api/v1/needs", () => down() ?? HttpResponse.json(view())),
-  http.post("*/api/v1/needs/answers/:id/undo", ({ params }) => {
-    const key = needsMock.answers.get(String(params.id));
-    if (!key) return problem(409, "already_undone");
-    const rows = needsMock.rows.flatMap((row) => [row, ...row.items]).filter((row) => row.key === key);
-    needsMock.answers.delete(String(params.id));
-    needsMock.gone.delete(key);
-    const things = rows
-      .flatMap((row) => (row.items.length ? row.items : [row]))
-      .filter((row) => !needsMock.gone.has(row.key));
+  http.post("*/api/v1/needs/answers/:id/undo", async ({ params, request }) => {
+    const { key } = JSON.parse((await request.text()) || "{}") as { key?: string };
+    const held = needsMock.answers.get(String(params.id));
+    const things = singly(needsMock.rows).filter((row) => held?.has(row.key) && (!key || row.key === key));
+    if (!held || things.length === 0) return problem(409, "already_undone");
     const skipped = changed(things);
-    for (const { key: kept } of skipped) needsMock.gone.add(kept);
+    if (skipped.length === things.length) return problem(409, "changed_since", { skipped });
+    for (const row of things.slice(skipped.length)) {
+      held.delete(row.key);
+      needsMock.gone.delete(row.key);
+    }
     return HttpResponse.json({ undone: things.length - skipped.length, skipped });
   }),
   http.post("*/api/v1/needs/:key", async ({ params }) => {
@@ -485,10 +486,11 @@ export const handlersNeeds = [
     if (ELSEWHERE.includes(row.kind as NeedKind)) return problem(400, "bad_request");
     if (needsMock.state === "offline" && row.key.startsWith("cloud."))
       return problem(409, "needs_connection");
-    needsMock.gone.add(row.key);
+    const keys = singly([row]).map((one) => one.key);
+    for (const key of keys) needsMock.gone.add(key);
     if (row.kind === "new_id") return HttpResponse.json({ undo: null });
     const undo = id(5_000 + needsMock.made++);
-    needsMock.answers.set(undo, row.key);
+    needsMock.answers.set(undo, new Set(keys));
     return HttpResponse.json({ undo });
   }),
   http.post("*/api/v1/needs/:key/later", ({ params }) => {

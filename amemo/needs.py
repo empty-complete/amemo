@@ -956,9 +956,11 @@ def _settled(call: Call, mark: str) -> tuple[uuid.UUID | None, str | None] | Non
         return None, None
     # an answer given on this page, alone or in a group
     row = conn.execute(
-        "SELECT n.person, n.answer, n.undone_at IS NOT NULL FROM need_answer n "
-        "WHERE split_part(n.key, '.', 1) = %(mark)s OR EXISTS (SELECT 1 FROM jsonb_array_elements(n.undo->'rows') e "
-        "WHERE split_part(e->>'key', '.', 1) = %(mark)s) ORDER BY n.at DESC LIMIT 1", {"mark": mark}).fetchone()
+        "SELECT n.person, n.answer, n.undone_at IS NOT NULL OR coalesce(e.undone, false) FROM need_answer n "
+        "LEFT JOIN LATERAL (SELECT bool_or(r ? 'undone') AS undone FROM jsonb_array_elements(n.undo->'rows') r "
+        "WHERE split_part(r->>'key', '.', 1) = %(mark)s) e ON true "
+        "WHERE split_part(n.key, '.', 1) = %(mark)s OR e.undone IS NOT NULL ORDER BY n.at DESC LIMIT 1",
+        {"mark": mark}).fetchone()
     if row is not None and row[2] and kind in ABOUT_RECORDS:
         return None
     # what is left and right of two versions depends on who looks
@@ -1250,36 +1252,58 @@ def _again(call: Call, remote: sync.Remote, key: str) -> None:
 
 # --- «Вернуть» ---
 
-def undo(call: Call, answer_id: uuid.UUID) -> dict:
-    """Take an answer back → {undone, skipped: [{key, ref, code: changed_since}]}: the question is asked again. What
-    was changed since the answer stays as it is now and is named (ref)."""
-    gone = NeedError("the answer is taken back already", code="already_undone")
-    kept = call.conn.execute("SELECT undo, undone_at FROM need_answer WHERE id = %s AND person = %s",
-                             (answer_id, call.person)).fetchone()
-    if kept is None:
-        raise NeedError("no such answer", code="not_found", status=404)
-    if kept[1] is not None:
-        raise gone
-    rows = kept[0]["rows"]
-    if "cloud" in rows[0]:
-        return _undo_there(call, answer_id, rows[0])
+def undo(call: Call, answer_id: uuid.UUID, key: str | None = None) -> dict:
+    """Take an answer back, or the one row of it that key names → {undone, skipped: [{key, ref, code: changed_since}]}:
+    the question is asked again. What was changed since the answer stays as it is now and is named (ref); nothing went
+    back — 409 with the same names. Kept are the marks of the rows that went back, so each goes back once, by itself or
+    with the others."""
+    kept = _kept(call, answer_id)
+    if "cloud" in kept["rows"][0]:
+        return _undo_there(call, answer_id, kept["rows"][0], key)
     skipped: list[dict] = []
     done = 0
     with call.conn.transaction():
-        # a second press waits here and finds it done
-        if call.conn.execute("SELECT 1 FROM need_answer WHERE id = %s AND undone_at IS NULL FOR UPDATE",
-                             (answer_id,)).fetchone() is None:
-            raise gone
+        kept = _kept(call, answer_id, " FOR UPDATE")        # a second press waits here and finds it done
+        rows = [e for e in kept["rows"] if key in (None, e["key"])]
+        if not rows:
+            raise NeedError("no such row in this answer", code="not_found", status=404)
+        rows = [e for e in rows if "undone" not in e]
+        if not rows:
+            raise _undone()
         for entries in _together(rows):
             with call.conn.transaction():
                 back, moved = _back(call, entries)
             if back:
                 done += len(entries)
+                for entry in entries:
+                    entry["undone"] = True
             else:
                 skipped += [{"key": e["key"], "ref": moved, "code": "changed_since"} for e in entries]
-        if done:
-            call.conn.execute("UPDATE need_answer SET undone_at = now() WHERE id = %s", (answer_id,))
+        if not done:
+            raise _moved(skipped)
+        call.conn.execute("UPDATE need_answer SET undo = %s, undone_at = CASE WHEN %s THEN now() END WHERE id = %s",
+                          (Jsonb(kept), all("undone" in e for e in kept["rows"]), answer_id))
     return {"undone": done, "skipped": skipped}
+
+
+def _kept(call: Call, answer_id: uuid.UUID, lock: str = "") -> dict:
+    """What an answer of this person keeps for its way back."""
+    row = call.conn.execute(f"SELECT undo, undone_at FROM need_answer WHERE id = %s AND person = %s{lock}",
+                            (answer_id, call.person)).fetchone()
+    if row is None:
+        raise NeedError("no such answer", code="not_found", status=404)
+    if row[1] is not None:
+        raise _undone()
+    return row[0]
+
+
+def _undone() -> NeedError:
+    return NeedError("the answer is taken back already", code="already_undone")
+
+
+def _moved(skipped: list[dict]) -> NeedError:
+    """Nothing went back: all of it was changed since."""
+    return NeedError("it was changed since", code="changed_since", extra={"skipped": skipped})
 
 
 def _together(rows: list[dict]) -> list[list[dict]]:
@@ -1291,15 +1315,26 @@ def _together(rows: list[dict]) -> list[list[dict]]:
     return list(out.values())
 
 
-def _undo_there(call: Call, answer_id: uuid.UUID, entry: dict) -> dict:
+def _undo_there(call: Call, answer_id: uuid.UUID, entry: dict, key: str | None) -> dict:
+    """The server keeps the rows of its answer and knows which of them went back; here it is done when all of it is."""
     r = _connection(call, entry["cloud"])
-    remote = sync.get(call.conn, r.name)
-    made = sync.forward(call.conn, remote, "POST", f"/api/v1/needs/answers/{entry['undo']}/undo", None,
-                        agent=call.agent)
-    if made["undone"]:
+    remote, home = sync.get(call.conn, r.name), f"cloud.{r.id}."
+
+    def named(skipped) -> list[dict]:
+        return [{**s, "key": home + s["key"]} for s in skipped or []]
+    whole = key in (None, entry["key"])
+    try:
+        made = sync.forward(call.conn, remote, "POST", f"/api/v1/needs/answers/{entry['undo']}/undo",
+                            None if whole else {"key": key.removeprefix(home)}, agent=call.agent)
+    except sync.SyncError as e:
+        if e.code == "changed_since":
+            _again(call, remote, entry["key"])
+            raise _moved(named(e.extra.get("skipped"))) from None
+        raise
+    if whole and not made["skipped"]:
         call.conn.execute("UPDATE need_answer SET undone_at = now() WHERE id = %s", (answer_id,))
     _again(call, remote, entry["key"])
-    return {"undone": made["undone"], "skipped": [{**s, "key": f"cloud.{r.id}.{s['key']}"} for s in made["skipped"]]}
+    return {"undone": made["undone"], "skipped": named(made["skipped"])}
 
 
 def _back(call: Call, entries: list[dict]) -> tuple[bool, str | None]:

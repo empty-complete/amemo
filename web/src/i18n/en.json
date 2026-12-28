@@ -1964,6 +1964,7 @@
       "recommendation_changed": "The advice changed. Open the list again.",
       "already": "Already answered.",
       "already_undone": "Already undone.",
+      "changed_since": "Not undone: it has changed since.",
       "not_admin": "Only an administrator can be the owner.",
       "identity_remote": "A cloud crystal knows you under another id.",
       "agent_not_connected": "Catalyst is not connected.",
