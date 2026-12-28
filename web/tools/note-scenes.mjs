@@ -145,12 +145,14 @@ export default ({ t, open, shot, box, find, json, versionRows }) => {
       await change(
         page,
         (url) => at(url, ref, "/versions"),
-        (graph) => ({
-          ...graph,
-          nodes: graph.nodes.map((n, i) =>
-            i ? n : { ...n, who: CATALYST, event: null, did: ["link", "tag"] },
-          ),
-        }),
+        ({ nodes: [now, ...rest], ...graph }) => {
+          // the row of today says «Нынешняя»: his version stands before it
+          const his = { ...now, id: made(10), code: "0f43f10", who: CATALYST, event: null, current: false };
+          return {
+            ...graph,
+            nodes: [{ ...now, parents: [his.id] }, { ...his, did: ["link", "tag"] }, ...rest],
+          };
+        },
       );
       await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=versions`);
       const rows = await versionRows(page);

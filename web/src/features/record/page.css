@@ -23,6 +23,7 @@
 }
 .rec[data-beside][data-room="narrow"] {
   --side: 1.25rem;
+  --past: 1.25rem;
   --word: 8.75rem;
 }
 .rec__page {
@@ -483,7 +484,7 @@ html[data-keyboard] .shell > .keeper-status {
 .facts__row--links > dd {
   display: grid;
   grid-column: 2;
-  grid-template-columns: minmax(0, 1fr) auto var(--past);
+  grid-template-columns: minmax(0, 1fr) auto max(var(--past), 1.5rem);
   align-items: center;
   gap: 0 var(--s-md);
   min-height: 2rem;
@@ -660,6 +661,12 @@ dd:is(:hover, :focus-within) > .facts__menu,
   text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;
+}
+@media (max-width: 75rem) {
+  /* the three names whole in a panel of 320 */
+  .beside__names > button {
+    padding-inline: 0.375rem;
+  }
 }
 .beside__names > button:hover {
   background: var(--quiet);

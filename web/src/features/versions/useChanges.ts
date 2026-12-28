@@ -42,20 +42,21 @@ function outOfSight(marks: readonly Element[], page: Element | null): boolean {
 const UNDER = 56;
 const OVER = 24;
 
-/** The first change stands at a third of the page, at once, unless one sees it already. */
-function bring(el: HTMLElement) {
+/** The first change stands at a third of the page, at once, unless one sees it already. False: no mark is drawn yet. */
+function bring(el: HTMLElement): boolean {
   const page = el.closest<HTMLElement>(".rec__page");
   const [first] = changesIn(el);
   const mark = first?.[0]?.getBoundingClientRect();
-  if (!page || !mark) return;
+  if (!page || !mark) return false;
   const box = scrollBox(page);
   // where the whole window scrolls, the head of the program stands over the page, and its last line under it
   const head = Number.parseFloat(getComputedStyle(box).scrollPaddingTop) || 0;
   const card = page.querySelector(".vcard__head")?.clientHeight ?? 0;
   const top = Math.max(0, box.getBoundingClientRect().top) + head;
   const bottom = Math.min(window.innerHeight - head, box.getBoundingClientRect().bottom);
-  if (mark.top >= top + UNDER + card && mark.bottom <= bottom - OVER) return;
-  box.scrollTop += mark.top - top - (bottom - top) * 0.3;
+  if (mark.top < top + UNDER + card || mark.bottom > bottom - OVER)
+    box.scrollTop += mark.top - top - (bottom - top) * 0.3;
+  return true;
 }
 
 const NONE = { count: 0, at: 0, far: false };
@@ -104,12 +105,23 @@ export function useChanges(
   useEffect(() => {
     if (!step) brought.current = undefined;
     if (!el || !step || covered || brought.current === step) return;
-    const frame = requestAnimationFrame(() => {
+    // the first time the marks may come after the text: what draws them is still on its way
+    const look = () => {
+      if (marks && !bring(el)) return;
       brought.current = step;
-      bring(el);
+      seen.disconnect();
+    };
+    let frame = requestAnimationFrame(look);
+    const seen = new MutationObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(look);
     });
-    return () => cancelAnimationFrame(frame);
-  }, [el, step, covered]);
+    seen.observe(el, { childList: true, subtree: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      seen.disconnect();
+    };
+  }, [el, step, marks, covered]);
   const next = () => {
     if (!el) return;
     const all = changesIn(el);

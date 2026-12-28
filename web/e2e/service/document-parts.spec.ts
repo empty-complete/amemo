@@ -44,11 +44,12 @@ test("another document makes a card of pages; another file joins a known file to
   await openFile(page, "proc.pdf");
   const block = page.getByRole("region", { name: "Файл" });
   await block.getByRole("button", { name: "Ещё документ" }).click();
-  await block.getByLabel("Страницы").fill("2-3");
+  await block.getByRole("textbox", { name: "Страницы" }).fill("2-3");
   await block.getByRole("button", { name: "Создать" }).click();
   await expect(page.getByRole("heading", { name: "proc, 2–3", level: 1 })).toBeVisible();
-  // the container title is a row of its bibliography
-  await expect(page.getByText("Proceedings of the wind conference", { exact: true })).toBeVisible();
+  // the container title is a row of its bibliography; the first page of the file beside it has these words too
+  const card = page.getByRole("article");
+  await expect(card.getByText("Proceedings of the wind conference", { exact: true })).toBeVisible();
 
   // the page of the file lists it under «Страницы»
   await page.goto(whole);

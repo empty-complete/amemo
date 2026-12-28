@@ -128,6 +128,9 @@ test("the full editor opens the page of its kind, the search and an old address 
   await expect(list).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(settings).toBeHidden();
+  // on the first page the key leads into its own field, elsewhere it opens the small window
+  await page.goto("./records");
+  await expect(page.getByRole("heading", { name: "Все записи", level: 1 })).toBeVisible();
   await page.keyboard.press("Control+n");
   const capture = page.getByRole("dialog");
   await expect(capture.getByRole("textbox")).toBeFocused();

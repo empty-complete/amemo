@@ -236,8 +236,8 @@ test("«5 версий»: the column is the chosen version with its changes mark
   await rows.getByRole("button", { name: /^Анна/ }).click();
   await expect(page).toHaveURL(/view=versions/);
   const text = page.locator(".rec__text");
-  await expect(text.locator("del")).toHaveText("часто");
-  await expect(text.locator("ins")).toHaveText("почти всегда");
+  await expect(text.locator("del")).toHaveText(["часто", "85"]);
+  await expect(text.locator("ins")).toHaveText(["почти всегда", "90"]);
   await expect(page.getByRole("button", { name: "Взять этот текст" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page).not.toHaveURL(/view=versions/);
@@ -250,8 +250,14 @@ test("«Отмена» of a joining from the history: the pencil opens the edito
 }) => {
   await page.goto(`./atom/${A3}`);
   await page.getByRole("button", { name: /^5 версий/ }).click();
-  if (isMobile) await page.getByRole("button", { name: /^История/ }).click();
+  const history = page.getByRole("button", { name: /^История/ });
   const anna = page.getByRole("list", { name: "Версии, новые сверху" }).locator("li", { hasText: /^Анна/ });
+  if (isMobile) {
+    // the button of a row stands at the chosen one alone, and a choice closes the rows
+    await history.click();
+    await anna.getByRole("button", { name: /^Анна/ }).click();
+    await history.click();
+  }
   await anna.getByRole("button", { name: /^Ещё: / }).click();
   await page.getByRole("menuitem", { name: "Объединить с моей…" }).click();
   await page.getByRole("button", { name: "Отмена", exact: true }).click();
