@@ -1,6 +1,6 @@
 // Снимки настоящего приложения для визуальной проверки перед выпуском (человеком или моделью): служба и собранный
 // интерфейс на русском образце (tools/seed_sample.py). Снимаются состояния, а не только страницы: ввод в поле
-// записи, подсказки @ # [[, панели карты, выпадающий поиск, настройки по разделам, колонка, меню в узком окне.
+// записи, подсказки @ # [[, панели карты, окно поиска, настройки по разделам, колонка, меню в узком окне.
 // Рядом с PNG — замеры в JSON: высота поля по нажатиям, якоря панелей, сдвиги разметки, полосы прокрутки, фоны.
 // Запуск из web/: node tools/ui-review.mjs <адрес службы> <light|dark> <desktop|phone> [папка]
 // Визуальные различия не роняют прогон; падает он, если сцена не нашла свой элемент (тогда рядом
@@ -12,6 +12,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 import crystalScenes, { storage as crystalStorage } from "./crystal-scenes.mjs";
+import frameScenes, { only as frameOnly } from "./frame-scenes.mjs";
 import { dictionaries, literatureScenes } from "./literature-scenes/index.mjs";
 import windowScenes from "./window-scenes.mjs";
 
@@ -524,6 +525,10 @@ async function openMenu(page) {
   await page.locator("#sidebar[data-open]").waitFor();
   await page.waitForTimeout(400);
 }
+
+/** The small window of a new thought: by its button where the column is closed, by its key where it stands. */
+const openQuick = (page) =>
+  phone ? page.locator(".bar__write").click() : page.keyboard.press("Control+n");
 
 /** «Фильтры» of the map: a panel under the button, on the phone a sheet. */
 const mapFilters = (page) => page.getByRole("dialog", { name: t("filters.title") });
@@ -2459,7 +2464,7 @@ const scenes = {
     ];
     for (const [name, text] of cases) {
       await open(page, "/ui/?view=map", 800);
-      await page.locator(".bar__write").click();
+      await openQuick(page);
       await quick.waitFor();
       await quick.click();
       await page.keyboard.type(text, { delay: 40 });
@@ -2594,32 +2599,6 @@ const scenes = {
     await page.locator(".home--empty").waitFor();
     await shot(page, "07d-map-empty");
   },
-  // 8. поиск с выпадающим списком; якоря поля и списка
-  async "08-search-dropdown"(page) {
-    await open(page, "/ui/");
-    const input = page.getByRole("combobox", { name: t("nav.search") });
-    await input.click();
-    await page.keyboard.type("влажности", { delay: 50 });
-    const dropdown = page.locator(".palette:has([role=listbox])").last();
-    await dropdown.locator("[role=option]").first().waitFor();
-    await page.waitForTimeout(500);
-    const i = await box(input);
-    const wrap = await box(page.locator(".bar__search"));
-    const d = await box(dropdown);
-    anchors.search = {
-      input: i,
-      field: wrap,
-      dropdown: d,
-      gapBelowField: wrap && d ? Math.round((d.y - (wrap.y + wrap.height)) * 10) / 10 : null,
-      leftDelta: wrap && d ? Math.round((d.x - wrap.x) * 10) / 10 : null,
-      rightDelta: wrap && d ? Math.round((d.x + d.width - (wrap.x + wrap.width)) * 10) / 10 : null,
-      widthDelta: wrap && d ? Math.round((d.width - wrap.width) * 10) / 10 : null,
-      horizontalScroll: await dropdown.evaluate((el) => el.scrollWidth > el.clientWidth + 1),
-      kinds: await dropdown.locator(".kind").allTextContents(),
-      overflowsViewport: d ? d.x < 0 || d.x + d.width > device.viewport.width : null,
-    };
-    await shot(page, "08-search-dropdown");
-  },
   // 9. страница записи (заметка человека)
   async "09-record-note"(page) {
     const ref = await find("Проверить крепление мачты");
@@ -2644,6 +2623,7 @@ const scenes = {
     await page.waitForTimeout(500);
     const scroll = await page.evaluate(() => {
       const el = [
+        document.querySelector("#sidebar .ftree"),
         document.querySelector("#sidebar .sidebar__content"),
         document.getElementById("sidebar"),
       ].find((e) => e && e.scrollHeight > e.clientHeight + 1);
@@ -2658,11 +2638,12 @@ const scenes = {
       };
     });
     await page.waitForTimeout(300);
+    const bare = page.locator("#sidebar .folder-row:has(> [data-folder-path]):not(:has(> .ftoggle))");
     await shot(page, "10-nav-tree", {
       sidebarScroll: scroll,
       folders: await page.locator("#sidebar .ftoggle").count(),
       // a folder with nothing inside has no chevron; the tree never says «Пусто»
-      withoutChevron: await page.locator("#sidebar span.ftoggle").count(),
+      withoutChevron: await bare.count(),
       emptyWord: await page.locator("#sidebar .ftree").getByText("Пусто", { exact: true }).count(),
     });
     if (await page.locator("#sidebar .ftree").getByText("Пусто", { exact: true }).count())
@@ -2671,7 +2652,7 @@ const scenes = {
   // 11. колонка свёрнута в полосу (только на компьютере)
   async "11-nav-rail"(page) {
     await open(page, "/ui/records");
-    await page.locator(".sidebar__toggle").click();
+    await page.locator(".bar__fold").click();
     await page.locator("#sidebar[data-rail]").waitFor();
     await page.waitForTimeout(500);
     await shot(page, "11-nav-rail", { sidebarWidth: (await box(page.locator("#sidebar")))?.width });
@@ -3092,34 +3073,27 @@ const scenes = {
     });
     await foot.waitFor();
     await foot.click();
-    // inside the menu: the records page also holds native options, hidden
-    await page.locator(".crymenu").getByRole("option").first().waitFor();
+    await page.getByRole("menuitemcheckbox").first().waitFor();
     await page.waitForTimeout(300);
     await shot(page, "16-scope-side-open", {
       button: await box(foot),
       menu: await box(page.locator(".crymenu")),
     });
-    await page
-      .locator(".crymenu")
-      .getByRole("option", { name: t("search.scope_mine"), exact: true })
-      .click();
-    if (phone) {
-      // the choice filters the open list and closes the menu over it
-      await idle(page);
-      await page.waitForTimeout(400);
-      await openMenu(page);
-    }
+    // several authors at once: the menu stays until it is closed
+    await page.getByRole("menuitemcheckbox", { name: t("search.scope_mine"), exact: true }).click();
+    await page.keyboard.press("Escape");
+    await idle(page);
     const mark = page.locator("#sidebar .library__filter");
     await mark.waitFor();
     await page.waitForTimeout(500);
     await shot(page, "16-scope-side-mine", { mark: await box(mark) });
     // свёрнутая колонка: фильтр над профилем, активный — с точкой
     if (!phone) {
-      await page.locator(".sidebar__toggle").click();
+      await page.locator(".bar__fold").click();
       await page.locator("#sidebar[data-rail]").waitFor();
       await page.waitForTimeout(400);
       await shot(page, "16-scope-side-rail-mine");
-      await page.locator(".sidebar__toggle").click();
+      await page.locator(".bar__fold").click();
       await page.waitForTimeout(400);
     }
     // назад ко «Все»: метка убирается
@@ -3680,17 +3654,16 @@ const scenes = {
       await shot(page, "36-migration-rejected");
     }
   },
-  // 37. кнопка «Запомнить» в шапке: на «Все записи» и поверх открытых настроек (на главной её заменяет кнопка поля)
+  // 37. «Быстрая запись» в шапке: где колонка закрыта — в узком окне и на телефоне; в широком окне есть Ctrl+N
   async "37-capture-button"(page) {
+    if (!phone) await page.setViewportSize({ width: 900, height: 700 });
     await open(page, "/ui/records");
     const write = page.locator(".bar .bar__write");
     await write.waitFor();
     await shot(page, "37-capture-button-records", { button: await box(write) });
-    await openSettings(page);
-    await shot(page, "37-capture-button-settings", {
-      button: await box(write),
-      visible: await write.isVisible(),
-    });
+    await write.click();
+    await page.locator(".quick textarea").waitFor();
+    await shot(page, "37-capture-button-open", { window: await box(page.locator(".quick")) });
   },
   // 38. Подпись текущей версии в свойствах и внизу записи, включая фактическую модель и усилие.
   async "38-author-mark"(page) {
@@ -5100,10 +5073,10 @@ const scenes = {
       .locator("#sidebar")
       .getByRole("button", { name: t("library.whose").replace("{{who}}", t("search.scope_all")) })
       .click();
-    await page.getByRole("option", { name: t("search.scope_agents"), exact: true }).click();
+    await page.getByRole("menuitemcheckbox", { name: t("search.scope_agents"), exact: true }).click();
+    await page.keyboard.press("Escape");
     await idle(page);
     await page.waitForTimeout(600);
-    if (phone) await openMenu(page); // the choice filters the open list and closes the menu over it
     await shot(page, "40-library-crystals-agents");
     // the next scenes start from «Все»
     await page.locator("#sidebar .library__filter").click();
@@ -8117,6 +8090,9 @@ const literature = await literatureScenes({
 Object.assign(scenes, literature.scenes);
 Object.assign(ONLY, literature.only);
 Object.assign(STORAGE, literature.storage);
+// the head, the tabs and the column (frame-scenes.mjs)
+Object.assign(scenes, frameScenes({ t, open, openMenu, shot, box, idle, find, json, phone }));
+Object.assign(ONLY, frameOnly);
 // the windows and cards of records that had no picture (window-scenes.mjs)
 const windows = windowScenes({
   t,

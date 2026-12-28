@@ -84,7 +84,6 @@ const SECONDS = {
   "07b-map-card": 12,
   "07c-map-3d": 10,
   "07-map-fullscreen": 7,
-  "08-search-dropdown": 4,
   "09-record-note": 6,
   "10-nav-tree": 7,
   "11-nav-rail": 4,
@@ -185,6 +184,9 @@ const SECONDS = {
   "keys-door-code": 5,
   "people-claim": 6,
   "documents-remove": 5,
+  "frame-browser": 6,
+  "frame-narrow": 6,
+  "frame-one": 4,
 };
 const DEFAULT = 8;
 

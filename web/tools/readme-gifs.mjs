@@ -194,18 +194,17 @@ const scenes = {
     await page.waitForLoadState("networkidle");
     await pause(page, 1500);
     const start = mark(page);
-    await click(page, page.getByRole("combobox", { name: t("nav.search") }));
+    await click(page, page.getByRole("button", { name: t("nav.find"), exact: true }).first());
     await pause(page, 300);
     await typeIn(page, sample.query);
-    await pause(page, 400);
-    await key(page, "Enter", "Enter ↵");
-    const hit = page.getByRole("link", { name: new RegExp(escapeRe(sample.result)) }).first();
+    const hit = page.getByRole("option", { name: new RegExp(escapeRe(sample.result)) }).first();
     await hit.waitFor();
     await pause(page, 1300);
     await click(page, hit);
     await page.locator(".textLayer mark, mark.q").first().waitFor({ timeout: 20_000 });
     await pause(page, 2600);
-    await click(page, page.getByRole("button", { name: t("nav.theme") }));
+    await click(page, page.getByRole("button", { name: t("nav.menu"), exact: true }));
+    await click(page, page.getByRole("menuitemcheckbox", { name: t("menu.dark"), exact: true }));
     await pause(page, 2600);
     return start;
   },

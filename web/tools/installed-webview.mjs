@@ -205,20 +205,20 @@ const keyboard = await installed(
     await updateNow(page);
     const before = await get(page, "/base");
     await page.keyboard.press("Control+k");
-    await expect(page.getByRole("search").getByRole("combobox")).toBeFocused();
+    const search = page.getByRole("search").getByRole("combobox");
+    await expect(search).toBeFocused();
     await page.keyboard.press("Control+n");
     await expect(page.locator("textarea[data-home-input]")).toBeFocused();
     await page.getByRole("link", { name: "Карта памяти", exact: true }).click();
     await expect(page).toHaveURL(/[?&]view=map/);
     await page.keyboard.press("Control+k");
-    const search = page.getByRole("search").getByRole("combobox");
     await expect(search).toBeFocused();
     await page.keyboard.press("Control+n");
     const sheet = page.getByRole("dialog");
     await expect(sheet.getByRole("textbox")).toBeFocused();
     await page.keyboard.press("Escape");
+    // Ctrl+N has closed the search: nothing is left over the page
     await expect(sheet).toHaveCount(0);
-    await expect(search).toBeFocused();
     await page.keyboard.press("Control+n");
     const field = sheet.getByRole("textbox");
     await expect(field).toBeFocused();

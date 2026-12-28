@@ -36,8 +36,20 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
     });
 
   return {
-    // 140. a folder of the library: «Перенести…» of its menu, a name that is taken there, the name in its row
+    // 140. a folder of the library: its menu, «Перенести» turned into the places, a name that is taken there, the
+    // name in its row
     async "140-folder-move"(page) {
+      const twin = { path: "Ресурсы/Области", name: "Области", count: 0, children: [] };
+      await change(
+        page,
+        (u) => u.pathname === "/api/v1/folders",
+        (tree) => ({
+          ...tree,
+          folders: tree.folders.map((f) =>
+            f.path === "Ресурсы" ? { ...f, children: [...f.children, twin] } : f,
+          ),
+        }),
+      );
       await open(page, "/ui/records");
       if (phone) await openMenu(page);
       const row = page.locator('#sidebar a[data-folder-path="Области"]').first();
@@ -47,23 +59,21 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
         await closed.first().click();
         await page.waitForTimeout(120);
       }
-      const entry = async (name) => {
-        await row.press("Shift+F10");
-        await page.getByRole("menuitem", { name, exact: true }).click();
-      };
-      await entry(t("folders.move_action"));
-      const dialog = page.getByRole("dialog", { name: t("folders.move_branch", { name: "Области" }) });
-      const name = dialog.getByRole("textbox", { name: t("folders.name") });
-      await name.waitFor();
-      await shot(page, "140-folder-move", { dialog: await box(dialog) });
-      // the window itself sees that the name is taken: nothing is sent
-      await name.fill("Ресурсы");
-      await dialog.getByRole("button", { name: t("folders.move_confirm"), exact: true }).click();
-      await dialog.getByRole("alert").waitFor();
-      await shot(page, "140-folder-move-taken", { dialog: await box(dialog) });
-      await dialog.getByRole("button", { name: t("folders.cancel"), exact: true }).click();
-      await dialog.waitFor({ state: "detached" });
-      await entry(t("folders.rename"));
+      const entry = (name) => page.getByRole("menuitem", { name, exact: true });
+      const menu = page.locator(".fmenu");
+      await row.press("Shift+F10");
+      await entry(t("tree.move")).waitFor();
+      await shot(page, "140-folder-menu", { menu: await box(menu) });
+      await entry(t("tree.move")).click();
+      await entry("Ресурсы").waitFor();
+      await shot(page, "140-folder-move", { menu: await box(menu) });
+      // the tree itself sees that the name is taken: nothing is sent
+      await entry("Ресурсы").click();
+      const refusal = page.locator(".undo-failed");
+      await refusal.waitFor();
+      await shot(page, "140-folder-move-taken", { refusal: await box(refusal) });
+      await row.press("Shift+F10");
+      await entry(t("folders.rename")).click();
       const field = page.getByRole("textbox", { name: t("folders.rename"), exact: true });
       await field.waitFor();
       await shot(page, "140-folder-rename", { field: await box(field) });
