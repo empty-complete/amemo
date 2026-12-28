@@ -9,6 +9,7 @@ import {
 } from "@tanstack/react-router";
 import { covered } from "../covered";
 import { inApp } from "../shell/WindowControls";
+import { shortcuts } from "../shortcuts";
 import { HOME, type PlaceState, pageOf, type Tabs, tabs } from "./store";
 
 /** The library keeps its reading of an address to itself; its history in memory lends it. */
@@ -86,8 +87,8 @@ export function watchBack(history: RouterHistory) {
   };
   const onKey = (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    const back = event.key === "BrowserBack" || (event.altKey && event.key === "ArrowLeft");
-    if (back || event.key === "BrowserForward" || (event.altKey && event.key === "ArrowRight"))
+    const back = event.key === "BrowserBack" || (event.altKey && event.key === shortcuts.back.code);
+    if (back || event.key === "BrowserForward" || (event.altKey && event.key === shortcuts.forward.code))
       walk(event, back);
   };
   // a window over the page may keep its keys to itself (the quick note does): there they are taken before it

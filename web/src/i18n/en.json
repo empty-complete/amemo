@@ -353,7 +353,6 @@
     "namePlaceholder": "Your name",
     "title": "Settings",
     "theme": "Theme",
-    "effects": "Effects",
     "language": "Language",
     "who": "Signed in as",
     "service": "Service",
@@ -362,39 +361,13 @@
     "s_people": "People",
     "card": "Pass Card",
     "sections": "Settings sections",
-    "key_send": "Send",
-    "key_line": "New line",
-    "key_mention": "Mention",
-    "key_tag": "Tag",
-    "key_link": "Link to a record",
-    "key_edit": "Read ⇄ edit a record",
     "key_voice": "Say a change",
-    "key_save": "Save the record",
-    "key_source": "Source text",
-    "key_sizes": "Zoom in, zoom out",
-    "key_tab_back": "Reopen",
-    "key_tab_next": "Next",
-    "key_tab_previous": "Previous",
-    "key_tab_number": "By number",
-    "key_walk": "Back, forward",
-    "keys_everywhere": "Everywhere",
-    "keys_record": "Record",
     "s_storage": "Crystals",
-    "s_bundles": "Import and export",
-    "key_news_rows": "Next row, previous row",
-    "key_news_open": "Open record",
-    "key_news_pair": "Left answer, right answer",
-    "key_news_undo": "Undo answer"
+    "s_bundles": "Import and export"
   },
   "theme": {
-    "system": "Match system",
     "light": "Light",
     "dark": "Dark"
-  },
-  "effects": {
-    "all": "All",
-    "calm": "Calm",
-    "off": "Off"
   },
   "lang": {
     "ru": "Русский",
@@ -1122,9 +1095,6 @@
     "text_here": "The text in the editor stays here."
   },
   "updates": {
-    "state_ready": "Update installed",
-    "state_restarting": "Restarting the service",
-    "state_failed": "Update failed",
     "reload_text": "amemo was updated to {{v}} — reload the page",
     "reload": "Reload"
   },

@@ -353,7 +353,6 @@
     "namePlaceholder": "Ваше имя",
     "title": "Настройки",
     "theme": "Тема",
-    "effects": "Эффекты",
     "language": "Язык",
     "who": "Вы вошли как",
     "service": "Служба",
@@ -362,39 +361,13 @@
     "s_people": "Люди",
     "card": "Pass Card",
     "sections": "Разделы настроек",
-    "key_send": "Отправить",
-    "key_line": "Новая строка",
-    "key_mention": "Упоминание",
-    "key_tag": "Тег",
-    "key_link": "Ссылка на запись",
-    "key_edit": "Чтение ⇄ правка записи",
     "key_voice": "Сказать правку",
-    "key_save": "Сохранить запись",
-    "key_source": "Исходник",
-    "key_sizes": "Крупнее, мельче",
-    "key_tab_back": "Вернуть",
-    "key_tab_next": "Следующая",
-    "key_tab_previous": "Прошлая",
-    "key_tab_number": "По номеру",
-    "key_walk": "Назад, вперёд",
-    "keys_everywhere": "Везде",
-    "keys_record": "Запись",
     "s_storage": "Кристаллы",
-    "s_bundles": "Импорт и экспорт",
-    "key_news_rows": "Строка ниже, выше",
-    "key_news_open": "Открыть запись",
-    "key_news_pair": "Левый ответ, правый",
-    "key_news_undo": "Отменить ответ"
+    "s_bundles": "Импорт и экспорт"
   },
   "theme": {
-    "system": "Как в системе",
     "light": "Светлая",
     "dark": "Тёмная"
-  },
-  "effects": {
-    "all": "Все",
-    "calm": "Спокойные",
-    "off": "Выключены"
   },
   "lang": {
     "ru": "Русский",
@@ -1122,9 +1095,6 @@
     "text_here": "Текст в редакторе остаётся здесь."
   },
   "updates": {
-    "state_ready": "Обновление установлено",
-    "state_restarting": "Служба перезапускается",
-    "state_failed": "Обновление не встало",
     "reload_text": "amemo обновлён до {{v}} — перезагрузите страницу",
     "reload": "Перезагрузить"
   },

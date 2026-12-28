@@ -538,6 +538,7 @@ class Updater:
         self.idle: Callable[[], bool] | None = None
         self.free: Callable[[], bool] | None = None
         self._ready_since: float | None = None
+        self._restart_asked = False
         self._lock = threading.Lock()          # проверки и смены состояния одного процесса — по очереди
         self._checking = False
         self._installing: str | None = None   # версия, которую ставит этот процесс
@@ -640,7 +641,9 @@ class Updater:
         return {"current": self.current, "latest": {"version": latest["version"], "url": latest.get("url")}
                 if latest else None, "channel": channel(self.current), "install": self.kind.kind,
                 "auto": self.auto(data), "auto_locked": not self.settings.auto_update, "state": state,
-                "checked_at": data.get("checked_at"), "message": message, "rolled_back": rolled}
+                "checked_at": data.get("checked_at"), "message": message, "rolled_back": rolled,
+                "can_restart": state == "ready" and self.kind.can_install and not self.windows
+                and self.free is not None and not self._restart_asked}
 
     def _app_state(self) -> dict:
         if self.app_state is None:
@@ -1093,6 +1096,16 @@ class Updater:
         self._journal(data, "restart failed", version, detail)
         self.baseline = self.disk()               # та же версия на диске — больше не «новая»
         self._ready_since = None
+        self._restart_asked = False
+
+    def request_restart(self) -> dict:
+        """«Перезапустить» снимает только ожидание тишины. Сам перезапуск, как всегда, делает watch."""
+        with self._lock:
+            data = self.read()
+            if not self.status(data)["can_restart"]:
+                raise UpdateError("no_update", "No installed update is waiting for a restart.")
+            self._restart_asked = True
+            return self.status(data)
 
     def watch(self, idle: Callable[[], bool], free: Callable[[], bool] | None = None) -> bool:
         """Взгляд службы раз в TICK: стоит новая версия (наша установка или версия на диске сменилась) и служба
@@ -1117,7 +1130,7 @@ class Updater:
             self._ready_since = self.clock()
         if self.windows:
             return False                      # перезапуск на Windows — вручную: os.execv там не заменяет процесс
-        patient = self.clock() - self._ready_since >= READY_CEILING
+        patient = self._restart_asked or self.clock() - self._ready_since >= READY_CEILING
         if not (idle() or (patient and free is not None and free())):
             return False
         installed = dict(data.get("installed") or {})

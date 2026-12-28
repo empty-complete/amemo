@@ -11,6 +11,7 @@ import { server } from "../../mocks/node";
 import { R, VERSIONED, versionsMock } from "../../mocks/versions";
 import { renderWithApp } from "../../test/render";
 import ui from "../../ui/i18n/ru.json";
+import { setCorePlugin } from "../settings/store";
 import versionsRu from "../versions/i18n/ru.json";
 import { resetQueue } from "../write/submitQueue";
 import ru from "./i18n/ru.json";
@@ -71,6 +72,21 @@ afterEach(() => {
   act(() => corner.leave("talk"));
   localStorage.clear();
   document.getElementById("main")?.remove();
+});
+
+test("Links beside a record hides only the neighbourhood in the panel", async () => {
+  await open();
+  await toSource();
+  const beside = within(await panel(SOURCE));
+  await beside.findByRole("tab", { name: AROUND });
+  try {
+    act(() => setCorePlugin("map.record", false));
+    expect(beside.queryByRole("tab", { name: AROUND })).toBeNull();
+    expect(beside.getByRole("link", { name: FILE })).toBeInTheDocument();
+  } finally {
+    act(() => setCorePlugin("map.record", true));
+  }
+  expect(beside.getByRole("tab", { name: AROUND })).toBeInTheDocument();
 });
 
 test("the names go with ← →, the same press on the page folds it, and the button of the panel does", async () => {

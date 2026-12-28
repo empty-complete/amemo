@@ -1,7 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { MOD_KEY } from "../../ui/platform";
 import { atButton, FrameMenu, type MenuPlace, type MenuRow, type MenuRows } from "../shell/FrameMenu";
+import { shortcuts } from "../shortcuts";
 import { closeTab, newTab, reopenTab } from "./deeds";
 import { isHome, tabs, useTabs } from "./store";
 import { useTroubled } from "./troubled";
@@ -12,15 +12,15 @@ export function useTabRows(): MenuRow[] {
   const fresh = {
     id: "new",
     label: t("menu.new_tab"),
-    keys: `${MOD_KEY} T`,
-    shortcut: "Control+T Meta+T",
+    keys: shortcuts.fresh.menu,
+    shortcut: shortcuts.fresh.aria,
     run: newTab,
   };
   const back = {
     id: "reopen",
     label: t("menu.reopen"),
-    keys: `${MOD_KEY} Shift T`,
-    shortcut: "Control+Shift+T Meta+Shift+T",
+    keys: shortcuts.reopen.menu,
+    shortcut: shortcuts.reopen.aria,
     run: reopenTab,
   };
   return useTabs().closed.length ? [fresh, back] : [fresh];

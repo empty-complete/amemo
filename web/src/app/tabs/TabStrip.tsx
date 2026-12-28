@@ -7,6 +7,7 @@ import { Icon } from "../../ui/icons";
 import { motion, play } from "../../ui/motion/chips";
 import { dragRegion } from "../shell/WindowControls";
 import { useRem, useWidth } from "../shell/width";
+import { shortcuts } from "../shortcuts";
 import { closeTab, newTab } from "./deeds";
 import { keepFocusHere } from "./memory";
 import { useSaid } from "./said";
@@ -276,7 +277,7 @@ function Strip() {
         style={{ translate: rem(seen + GAP) }}
         aria-label={t("menu.new_tab")}
         data-tip={t("menu.new_tab")}
-        aria-keyshortcuts="Control+T Meta+T"
+        aria-keyshortcuts={shortcuts.fresh.aria}
         onClick={newTab}
       >
         <Icon name="plus" />

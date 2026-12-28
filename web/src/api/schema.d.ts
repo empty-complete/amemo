@@ -1781,7 +1781,7 @@ export interface paths {
         };
         /** Local dictation models, active language and current download (owner) */
         get: operations["getSpeechSettings"];
-        /** Select an installed transcription model or spoken language (owner) */
+        /** Select an installed transcription model (null turns dictation off) or spoken language (owner) */
         put: operations["setSpeechSettings"];
         post?: never;
         delete?: never;
@@ -4812,6 +4812,23 @@ export interface paths {
          * @description Установка идёт в фоне: ответ 202 — статус с state installing, дальше — GET /updates. Отказы, известные заранее, — 409: update_unsupported (docker, исходники, pipx run — в detail команда словами), backup_required (у версии новые миграции, а бэкап невозможен — причина в detail), no_update (ставить нечего), update_busy (уже ставится).
          */
         post: operations["installUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/updates/restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Перезапустить после обновления, когда служба освободится (без тела). Только человек с правом записи */
+        post: operations["restartUpdate"];
         delete?: never;
         options?: never;
         head?: never;
@@ -14154,6 +14171,8 @@ export interface components {
             auto: boolean;
             /** @description auto_update = false в настройках службы: переключатель здесь не действует — обновления ставит тот, кто ставил amemo (приложение для Windows — пункт значка «Обновлять автоматически») */
             auto_locked?: boolean;
+            /** @description Можно попросить о перезапуске после обновления. Служба дождётся конца запросов и бэкапа. */
+            can_restart?: boolean;
             /** @enum {string} */
             state: "idle" | "checking" | "available" | "installing" | "ready" | "restarting" | "failed";
             /**
@@ -18651,7 +18670,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    model?: string;
+                    model?: string | null;
                     /** @enum {string} */
                     language?: "auto" | "ru" | "en";
                 };
@@ -24829,6 +24848,29 @@ export interface operations {
         responses: {
             /** @description Принято */
             202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateStatus"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    restartUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

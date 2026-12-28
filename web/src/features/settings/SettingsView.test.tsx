@@ -3,6 +3,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { q } from "../../api/queries";
+import { changeLocale } from "../../app/i18n";
 import { db } from "../../mocks/db";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
@@ -15,7 +16,16 @@ import { SettingsView } from "./SettingsView";
 import SettingsWindow from "./SettingsWindow";
 import { kindPlace, settingsWindow, teamOf } from "./store";
 
+const shell = vi.hoisted(() => ({ desktop: false }));
+vi.mock("../../app/shell/WindowControls", async (original) => ({
+  ...(await original<object>()),
+  get inApp() {
+    return shell.desktop;
+  },
+}));
+
 afterEach(() => {
+  shell.desktop = false;
   vi.restoreAllMocks();
   act(() => {
     settingsWindow.close();
@@ -75,26 +85,50 @@ test("«Профиль» is the person: the name and who is signed in; no langua
   expect(profile.queryByText("Версия")).toBeNull();
 });
 
+test("when the first session gets no answer only the offline strip offers Retry", async () => {
+  server.use(http.get("*/api/v1/session", () => HttpResponse.error()));
+  await renderWithApp(<SettingsView initial="general" />);
+  const page = within(screen.getByRole("region", { name: "Общие" }));
+  await page.findByText("Нет связи с amemo");
+  expect(page.queryByText("Не удалось прочитать")).toBeNull();
+  const retry = page.getByRole("button", { name: "Повторить" });
+  expect(retry.closest("[inert]")).toBeNull();
+  asLocalPerson();
+  await userEvent.click(retry);
+  expect(await page.findByRole("switch", { name: "Автобэкап" })).toBeVisible();
+});
+
+test("General waits for the session and lets the person try again after a refusal", async () => {
+  const user = userEvent.setup();
+  server.use(http.get("*/api/v1/session", () => new HttpResponse(null, { status: 500 })));
+  await renderWithApp(<SettingsView initial="general" />);
+  const page = within(screen.getByRole("region", { name: "Общие" }));
+  expect(await page.findByRole("alert")).toHaveTextContent("Не удалось прочитать");
+  asLocalPerson();
+  await user.click(page.getByRole("button", { name: "Повторить" }));
+  expect(await page.findByRole("switch", { name: "Автобэкап" })).toBeVisible();
+});
+
 test("«Общие»: three groups — the look, the search and the voice, the program", async () => {
   await renderWithApp(<SettingsView initial="general" />);
   const page = screen.getByRole("region", { name: "Общие" });
   const group = (name: string) => within(page).getByRole("group", { name });
-  for (const name of ["Язык", "Тема", "Эффекты"])
+  await within(page).findByRole("button", { name: /Язык$/ });
+  for (const name of ["Язык", "Тема", "Анимация"])
     expect(selectTrigger(name, group("Вид"))).toBeInTheDocument();
-  // only a switch something reads: the map on the home screen
   expect(
     within(group("Вид"))
       .getAllByRole("switch")
       .map((x) => x.closest("label")?.textContent),
-  ).toEqual(["Карта на главной"]);
+  ).toEqual(["Карта на главной", "Связи рядом с записью"]);
   expect(
     await within(group("Поиск и голос")).findByRole("switch", { name: "Поиск по смыслу" }),
   ).toBeInTheDocument();
   expect(
-    await within(group("Поиск и голос")).findByRole("button", { name: /^Диктовка\s*Русский$/ }),
+    await within(group("Поиск и голос")).findByRole("button", { name: /^Диктовка\s*Русский, Обычная$/ }),
   ).toBeInTheDocument();
-  expect(within(group("Программа")).getByRole("button", { name: "Клавиши" })).toBeInTheDocument();
-  expect(await within(group("Программа")).findByText("0.1.0a1")).toBeInTheDocument();
+  expect(within(group("Программа")).getByRole("button", { name: "Сочетания клавиш" })).toBeInTheDocument();
+  expect(await within(group("Программа")).findByText("Есть 0.1.0a2")).toBeInTheDocument();
 });
 
 test("«Атомы»: the tags and the kinds behind «›» with their numbers, the folder and «@» in place", async () => {
@@ -139,7 +173,8 @@ test("the search finds a setting by its old name and says where it is now", asyn
     ["объединить", "Теги", "Атомы"],
     ["виды записей", "Виды записей", "Атомы"],
     ["мои виды", "Виды записей", "Атомы"],
-    ["смысловой", "Поиск по смыслу", "Общие"],
+    ["base url", "Приложения", ""],
+    ["github", "Другая модель", "Общие › Диктовка"],
     ["версия и", "Версия", "Общие"],
   ] as const) {
     await user.clear(field);
@@ -147,6 +182,16 @@ test("the search finds a setting by its old name and says where it is now", asyn
     const hit = found().getByRole("button", { name });
     expect(hit, old).toHaveAccessibleDescription(way);
   }
+  // Both languages work, including names outside the lazy settings bundle.
+  await user.clear(field);
+  await user.type(field, "speech language");
+  await waitFor(() => expect(selectTrigger("Язык речи")).toBeVisible());
+  await user.clear(field);
+  await user.type(field, "смысловой");
+  expect(await found().findByRole("switch", { name: "Поиск по смыслу" })).toBeChecked();
+  await user.clear(field);
+  await user.type(field, "эффекты");
+  expect(selectTrigger("Анимация")).toBeInTheDocument();
   // a short setting is changed in place
   await user.clear(field);
   await user.type(field, "оформление тема");
@@ -214,6 +259,14 @@ test("nobody answers: one line says so, the page is read and not changed, «‹�
   await user.click(within(line).getByRole("button", { name: "Повторить" }));
   await waitFor(() => expect(line).not.toBeInTheDocument());
   expect(rows.closest("[inert]")).toBeNull();
+  // Search also has live controls, with the same guard as the page itself.
+  await user.type(menu().getByRole("searchbox", { name: "Найти настройку" }), "тема");
+  const theme = selectTrigger("Тема");
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  server.use(http.get("*/api/v1/session", () => HttpResponse.error()));
+  await act(() => client.refetchQueries({ queryKey: ["session"] }));
+  await screen.findByText("Нет связи с amemo");
+  expect(theme.closest("[inert]")).not.toBeNull();
 });
 
 test("no network on the computer: the page is off only when amemo itself is silent", async () => {
@@ -315,7 +368,7 @@ test("a phone: an address of a place opens the place, not the list", async () =>
   phone();
   await renderWithApp(<SettingsView initial="hotkeys" />);
   expect(document.querySelector(".setview")).not.toHaveAttribute("data-menu");
-  expect(screen.getByRole("region", { name: "Клавиши" })).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Сочетания клавиш" })).toBeInTheDocument();
 });
 
 test("«Виды записей»: every kind is a row with its name alone, «Заметка» first", async () => {
@@ -373,22 +426,44 @@ test("key chords split into keys, without a doubled plus", () => {
   expect(keyChords("Shift+C")).toEqual([["Shift", "C"]]);
 });
 
-test("Hotkeys: «Сохранить запись» for Ctrl+Enter, no «++»", async () => {
+test("the English capture shortcut uses the same verb as the command", async () => {
+  await changeLocale("en");
+  try {
+    await renderWithApp(<SettingsView initial="hotkeys" />);
+    const group = await screen.findByRole("group", { name: "Everywhere" });
+    expect(within(group).getByText("Write").closest("tr")).toHaveTextContent("WriteCtrlN");
+  } finally {
+    await act(() => changeLocale("ru"));
+  }
+});
+
+test("a browser leaves the tabs, F10 and zoom to the browser", async () => {
   await renderWithApp(<SettingsView initial="hotkeys" />);
-  const region = screen.getByRole("region", { name: "Клавиши" });
+  const region = screen.getByRole("region", { name: "Сочетания клавиш" });
+  expect(within(region).queryByRole("group", { name: "Вкладки" })).toBeNull();
+  expect(within(region).queryByText("F10")).toBeNull();
+  expect(within(region).queryByText("Крупнее, мельче")).toBeNull();
+  expect(within(region).getByText("Свернуть панель")).toBeVisible();
+});
+
+test("desktop shortcuts use five groups including tabs, F10 and zoom", async () => {
+  shell.desktop = true;
+  await renderWithApp(<SettingsView initial="hotkeys" />);
+  const region = screen.getByRole("region", { name: "Сочетания клавиш" });
   expect(region.textContent).not.toContain("++");
-  const capture = within(region).getByRole("group", { name: "Быстрая запись" });
-  expect(
-    within(capture)
-      .getAllByRole("img")
-      .map((el) => el.getAttribute("aria-label")),
-  ).toEqual(["Enter", "Shift+Enter", "@", "#", "[["]);
+  expect(within(region).getAllByRole("group")).toHaveLength(5);
+  expect(within(region).getByText("F10")).toBeVisible();
+  expect(within(region).getByText("Крупнее, мельче")).toBeVisible();
+  expect(within(region).getByRole("group", { name: "Карта" })).toHaveTextContent("Глубина123");
+  expect(within(region).getByRole("group", { name: "Каталист" })).toHaveTextContent("Новая строкаShiftEnter");
+  expect(within(region).getByRole("group", { name: "Вкладки" })).toHaveTextContent("Вернуть вкладку");
+  expect(within(region).getByRole("group", { name: "Запись" })).toHaveTextContent("СсылкаCtrlK");
   expect(within(region).getByRole("group", { name: "Везде" })).toHaveTextContent("Свернуть панель");
-  const save = within(region).getByText("Сохранить запись").closest("tr");
+  const save = within(region).getByText("Сохранить").closest("tr");
   expect(save?.querySelectorAll("kbd")).toHaveLength(2);
-  const voice = (await within(region).findByText("Сказать правку")).closest("tr");
+  const voice = (await within(region).findByText("Править голосом")).closest("tr");
   expect(voice?.querySelector("kbd:last-child")).toHaveTextContent("R");
   // said here and nowhere on the page of a record
-  const source = within(region).getByText("Исходник").closest("tr");
+  const source = within(region).getByText("Исходный текст").closest("tr");
   expect(source?.querySelector("[role=img]")).toHaveAttribute("aria-label", "Ctrl+\\");
 });

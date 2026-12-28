@@ -21,6 +21,7 @@ import noteScenes from "./note-scenes.mjs";
 import recordScenes from "./record-scenes.mjs";
 import settingsScenes from "./settings-scenes.mjs";
 import talkScenes, { only as talkOnly } from "./talk-scenes.mjs";
+import generalScenes from "./ui-review-general.mjs";
 import { brokenLines } from "./ui-review-lines.ts";
 import voiceScenes from "./voice-scenes.mjs";
 import windowScenes from "./window-scenes.mjs";
@@ -58,6 +59,9 @@ for (const feature of [
   "crystals/about",
   "crystals/far",
   "settings",
+  "settings/backup",
+  "speech",
+  "updates",
   "record",
   "news",
   "records",
@@ -8251,6 +8255,8 @@ Object.assign(scenes, talkScenes({ t, open, openMenu, shot, box, find, json, pho
 Object.assign(ONLY, talkOnly);
 // the frame of the settings (settings-scenes.mjs)
 Object.assign(scenes, settingsScenes({ t, openPlace, shot, box }));
+Object.assign(scenes, generalScenes({ t, open, openPlace, shot, phone, base }));
+ONLY["settings-menu"] = "phone";
 // the page of a record in all it may hold, read and written (record-scenes.mjs)
 Object.assign(
   scenes,

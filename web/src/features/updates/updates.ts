@@ -72,6 +72,10 @@ export function useUpdateActions() {
       mutationFn: async () => data(await api.POST("/updates/install")),
       onSuccess: put,
     }),
+    restart: useMutation({
+      mutationFn: async () => data(await api.POST("/updates/restart")),
+      onSuccess: put,
+    }),
     retry: useMutation({
       mutationFn: async () => data(await api.POST("/updates/retry")),
       onSuccess: put,

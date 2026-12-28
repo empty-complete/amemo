@@ -8,10 +8,10 @@ import { foldColumn } from "../../app/shell/fold";
 import { collapseAll } from "../../app/shell/folderTree";
 import { inApp } from "../../app/shell/WindowControls";
 import { widthNow } from "../../app/shell/width";
+import { shortcuts } from "../../app/shortcuts";
 import { reopenTab } from "../../app/tabs/deeds";
 import { tabs } from "../../app/tabs/store";
 import { isDark, toggleTheme } from "../../app/theme";
-import { MOD } from "../../ui/platform";
 import { personPage } from "../people/store";
 import { useNeeds } from "../settings/needs";
 import { addressOf, allows, type Need, PLACES, type Spot } from "../settings/places";
@@ -44,11 +44,11 @@ const page = (to: string, search?: Page["search"]): More => ({ page: { to, searc
 
 const DO: Action[] = [
   action("new", text("Новая запись", "New record"), "note", "создать добавить написать create add", {
-    keys: "N",
+    keys: shortcuts.full.keys,
     run: () => placeStore.openQuick(),
   }),
   action("tab", text("Новая вкладка", "New tab"), "plus", "", {
-    keys: `${MOD}T`,
+    keys: shortcuts.fresh.keys,
     when: () => inApp,
     run: findWindow.openBeside,
   }),
@@ -68,7 +68,7 @@ const DO: Action[] = [
     { when: () => widthNow() === "wide", run: foldColumn },
   ),
   action("fold", text("Свернуть все папки", "Collapse all folders"), "folder", "", {
-    keys: "Shift+C",
+    keys: shortcuts.folders.keys,
     run: collapseAll,
   }),
 ];
@@ -87,7 +87,7 @@ const GO: Action[] = [
   action("drafts", text("Черновики", "Drafts"), "text", "", page("/drafts")),
   action("changes", text("Изменения", "Changes"), "history", "история history", {
     ...page("/changes"),
-    keys: "G C",
+    keys: shortcuts.changes.keys,
   }),
   action("kinds", text("Виды записей", "Record kinds"), "stack", "факт требование шаблоны types templates", {
     run: () => settingsWindow.open("kinds"),
@@ -99,7 +99,7 @@ const GO: Action[] = [
     run: () => settingsWindow.open("people"),
   }),
   action("settings", text("Настройки", "Settings"), "sliders", "параметры options preferences", {
-    keys: `${MOD},`,
+    keys: shortcuts.settings.keys,
     run: () => settingsWindow.open(),
   }),
 ];

@@ -117,6 +117,7 @@ const ANCHORS: Record<string, Spot> = {
   "keeper/accounts": { section: "keeper", anchor: "accounts" },
   "keeper/background": { section: "keeper", anchor: "background" },
   updates: { section: "general", anchor: "version" },
+  autobackup: { section: "general", anchor: "autobackup" },
   semantic: { section: "general", anchor: "search" },
 };
 
@@ -187,7 +188,8 @@ export function metNeeds(session: Session | undefined, connect: boolean): Readon
   if (person && session?.can_write) met.add("writes");
   if (met.has("writes") && !off.has("kinds_edit")) met.add("kinds");
   if (connect) met.add("connect");
-  for (const feature of ["documents", "speech", "updates", "catalyst"] as const)
+  if (session?.owner && !session.role && !off.has("speech")) met.add("speech");
+  for (const feature of ["documents", "updates", "catalyst"] as const)
     if (!off.has(feature)) met.add(feature);
   return met;
 }
@@ -218,7 +220,7 @@ export const SETTINGS: readonly Setting[] = [
     id: "person-key",
     at: "profile",
     label: "identity.key",
-    words: "мой id my id пароль password",
+    words: "мой id my id пароль password 12 слов файл ключа 12 words key file",
     needs: ["own"],
   },
   { id: "server-key", at: "profile", label: "identity.key", needs: ["server"] },
@@ -226,7 +228,7 @@ export const SETTINGS: readonly Setting[] = [
     id: "person-card",
     at: "profile",
     label: "settings.card",
-    words: "визитка business card",
+    words: "визитка карточка подпись сайт business card signature website",
     needs: ["own"],
   },
   { id: "computers", at: "profile", label: "identity.computers", words: "devices ноутбук", needs: ["own"] },
@@ -255,15 +257,19 @@ export const SETTINGS: readonly Setting[] = [
     id: "base",
     at: "storage",
     label: "nav.base",
-    words: "служебные сведения копии technical details backup",
+    words: "служебные сведения база версии диагностика копии technical details database backup",
   },
   {
     id: "bundles",
     at: "storage",
     label: "settings.s_bundles",
-    words: "подборки экспорт bundles export obsidian",
+    words: "подборки экспорт выгрузить в файл загрузить из файла bundles export import obsidian",
   },
-  { id: "team", at: "team", words: "участники members" },
+  {
+    id: "team",
+    at: "team",
+    words: "участники приглашения компьютеры журнал members invitations devices log",
+  },
   {
     id: "tags",
     at: "atoms/tags",
@@ -286,19 +292,32 @@ export const SETTINGS: readonly Setting[] = [
     label: "settings.mention_kind",
     words: "файлы и ссылки упоминание files and links mention",
   },
-  { id: "docs", at: "documents", label: "docset.docs", words: "документы и поиск documents and search" },
+  {
+    id: "docs",
+    at: "documents",
+    label: "docset.docs",
+    words: "документы и поиск файлы путь каталог docs folder documents and search",
+  },
   {
     id: "scans",
     at: "documents",
     label: "docset.ocr",
     words: "ocr pdf языки сканов tesseract scan languages",
   },
+  { id: "scan-languages", at: "documents", label: "docset.ocr_langs", words: "ocr языки распознавания" },
   { id: "page-text", at: "documents", label: "settings.s_page_text", words: "очистить clear size" },
-  { id: "copies", at: "documents", label: "settings.s_copies", words: "убрать копии remove copies" },
+  {
+    id: "copies",
+    at: "documents",
+    label: "settings.s_copies",
+    words: "убрать лишние копии файлов место remove copies extra files",
+  },
   {
     id: "library",
     at: "documents/library",
-    words: "zotero стили styles csl гост список литературы references коллекции collections",
+    words:
+      "zotero mendeley стиль стили styles csl гост apa ieee список литературы " +
+      "references коллекции collections",
   },
   {
     id: "connections",
@@ -306,14 +325,32 @@ export const SETTINGS: readonly Setting[] = [
     words:
       "подключения connections подключить всё connect all облачные чаты cloud chats адрес address " +
       "mcp плагин plugin коннектор connector токен token claude codex chatgpt cursor gemini kimi " +
-      "доступ к кристаллам права читать писать crystal access rights read write",
+      "доступ к кристаллам права читать писать crystal access rights read write " +
+      "base url baseurl api key ключ доступа другое приложение публичный адрес tailscale интеграции",
   },
   {
     id: "keeper",
     at: "keeper",
     words:
       "провайдер модель усилие проверять другой моделью фоновая работа расходы память вопросы под ответом " +
-      "provider model effort check with another model background work costs memory follow-up questions",
+      "provider model effort check with another model background work costs memory follow-up questions " +
+      "своя модель ollama openrouter lm studio base url свои правила свои заметки длина ответа",
+  },
+  { id: "agent-model", at: "keeper", label: "keeper.model", words: "opus sonnet gpt", needs: ["owner"] },
+  { id: "effort", at: "keeper", label: "keeper.effort", needs: ["owner"] },
+  {
+    id: "accounts",
+    at: "keeper/accounts",
+    label: "settings.accounts",
+    words: "войти вход токен ключ api key token sign in provider",
+    needs: ["owner"],
+  },
+  {
+    id: "background",
+    at: "keeper/background",
+    label: "keeper.background",
+    words: "расписание ночью теперь schedule daily",
+    needs: ["owner"],
   },
   { id: "specialists", at: "keeper/team", words: "специалисты роли стиль specialists roles style git" },
   {
@@ -330,20 +367,38 @@ export const SETTINGS: readonly Setting[] = [
     label: "statusbar.polling",
     words: "обновляется раз в 5 минут every 5 minutes",
   },
-  { id: "language", at: "general", label: "settings.language", words: "русский english" },
-  { id: "theme", at: "general", label: "settings.theme", words: "оформление appearance тёмная dark light" },
-  { id: "effects", at: "general", label: "settings.effects", words: "оформление appearance анимация motion" },
+  { id: "language", at: "general", label: "settings.language", words: "русский английский russian english" },
+  {
+    id: "theme",
+    at: "general",
+    label: "settings.theme",
+    words: "вид оформление светлая тёмная appearance dark light",
+  },
+  {
+    id: "effects",
+    at: "general",
+    label: "settings.effects",
+    words: "оформление эффекты движение effects appearance анимация motion",
+  },
+  {
+    id: "map.record",
+    at: "general",
+    label: "settings.core.map.record",
+    words: "окрестность связи карта links neighbourhood map",
+  },
   {
     id: "map.home",
     at: "general",
     label: "settings.core.map.home",
-    words: "дополнения карта памяти add-ons memory map",
+    words: "вид граф дополнения карта памяти add-ons memory map graph",
   },
   {
     id: "semantic",
     at: "semantic",
     label: "docset.search",
-    words: "документы и поиск смысловой поиск модель поиска documents and search semantic search model",
+    words:
+      "документы и поиск смысловой поиск модель поиска семантический эмбеддинги " +
+      "documents and search semantic search model embeddings",
     needs: ["documents"],
   },
   {
@@ -353,23 +408,37 @@ export const SETTINGS: readonly Setting[] = [
       "голос речь микрофон язык речи модель модели распознавания речи hugging face " +
       "voice speech microphone spoken language transcription models whisper",
   },
-  { id: "keys", at: "general/keys", words: "горячие клавиши hotkeys shortcuts" },
+  {
+    id: "autobackup",
+    at: "autobackup",
+    label: "autoBackup.on",
+    words:
+      "бэкап бекап архив резервная копия копии папка как часто хранить последний бэкап сделать сейчас " +
+      "backup back up archive folder how often keep last backup back up now",
+    needs: ["own"],
+  },
+  {
+    id: "keys",
+    at: "general/keys",
+    words: "горячие клавиши хоткеи клавиатура hotkeys keyboard shortcuts ctrl",
+  },
   {
     id: "version",
     at: "updates",
     label: "updates.row",
     words:
-      "версия и обновления обновить обновлять автоматически релиз " +
+      "версия и обновления обновление обновить обновлять автоматически релиз " +
       "version and updates update automatically release",
   },
 ];
 
+const normal = (text: string) => text.toLowerCase().replaceAll("ё", "е");
+
 /** The rule of the search: every word of the query stands somewhere in the text, in any order. */
 export const answers = (query: string, text: string): boolean =>
-  query
-    .toLowerCase()
+  normal(query)
     .split(/\s+/)
-    .every((word) => text.toLowerCase().includes(word));
+    .every((word) => normal(text).includes(word));
 
 /** A setting is found only where its place is open to the person. */
 export const found = (met: ReadonlySet<Need>, setting: Setting): boolean =>

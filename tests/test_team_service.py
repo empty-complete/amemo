@@ -63,7 +63,7 @@ def test_rule_totals(tmp_path):
     Закрытые там строки (off) не считаются: их прибавляет каждая работа своей службы."""
     roles = [access.NAMES[access.HTTP[op].role] for op in _ops(_app(tmp_path))]
     assert access.HTTP[("POST", f"{V1}/records/{{ref}}/spoken")].role == access.OFF
-    assert {r: roles.count(r) for r in set(roles) - {"off"}} == {"none": 13, "reader": 78, "member": 28, "admin": 49}
+    assert {r: roles.count(r) for r in set(roles) - {"off"}} == {"none": 13, "reader": 78, "member": 28, "admin": 50}
     tools = [access.NAMES[rule.role] for rule in access.TOOLS.values()]
     assert {r: tools.count(r) for r in set(tools) - {"off"}} == {"reader": 14, "member": 11}
 
@@ -230,6 +230,7 @@ ANY_PERSON_BEFORE = [
     ("DELETE", f"{V1}/packs/mine/templates/sensor", None),
     ("POST", f"{V1}/bundles/import", {"upload_id": "nope", "dry_run": False}),
     ("POST", f"{V1}/migrations", {"upload_id": "nope"}), ("PUT", f"{V1}/updates", {"auto": False}),
+    ("POST", f"{V1}/updates/restart", None),
     ("POST", f"{V1}/updates/install", None), ("POST", f"{V1}/updates/check", None),
 ]
 

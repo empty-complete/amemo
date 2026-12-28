@@ -16,6 +16,7 @@ import { Keyboard, Menu, MenuItem, Popover, Separator, SubmenuTrigger } from "re
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
+import { shortcuts } from "../../app/shortcuts";
 import { type Lang, pickText } from "../../ui/lang";
 import { useHeld } from "../../ui/motion/useHeld";
 import { MOD } from "../../ui/platform";
@@ -188,8 +189,8 @@ type Cmd = { key: string; label: string; keys?: string; run: (e: BodyEditorApi) 
 
 /** Команды меню по правой кнопке — как в Obsidian: ссылка, «Формат», «Абзац», «Вставить», буфер обмена. */
 const FORMAT: Cmd[] = [
-  { key: "b", label: "edit.t_bold", keys: "B", run: (e) => e.wrap("**") },
-  { key: "i", label: "edit.t_italic", keys: "I", run: (e) => e.wrap("*") },
+  { key: "b", label: "edit.t_bold", keys: shortcuts.bold.keys, run: (e) => e.wrap("**") },
+  { key: "i", label: "edit.t_italic", keys: shortcuts.italic.keys, run: (e) => e.wrap("*") },
   { key: "s", label: "edit.t_strike", run: (e) => e.wrap("~~") },
   { key: "hl", label: "edit.t_highlight", run: (e) => e.wrap("==") },
   { key: "code", label: "edit.t_code", run: (e) => e.wrap("`") },
@@ -205,7 +206,7 @@ const PARAGRAPH: Cmd[] = [
   { key: "quote", label: "edit.t_quote", run: (e) => e.line("> ") },
 ];
 const INSERT: Cmd[] = [
-  { key: "wiki", label: "edit.t_link", keys: "K", run: (e) => e.wrap("[[", "]]") },
+  { key: "wiki", label: "edit.t_link", keys: shortcuts.link.keys, run: (e) => e.wrap("[[", "]]") },
   { key: "mathblock", label: "edit.t_mathblock", run: (e) => e.insert("\n$$\n\n$$\n") },
   { key: "table", label: "edit.t_table", run: (e) => e.insert("\n| | |\n|---|---|\n| | |\n") },
   { key: "hr", label: "edit.t_hr", run: (e) => e.insert("\n---\n") },
@@ -230,7 +231,7 @@ function FormatMenu({
   const item = (c: Cmd) => (
     <MenuItem key={c.key} id={c.key} textValue={t(c.label)} className="palette__opt ctxmenu__opt">
       <span className="palette__label">{t(c.label).replace(/, .*$/, "")}</span>
-      {c.keys && <Keyboard className="palette__meta">{`${MOD}${c.keys}`}</Keyboard>}
+      {c.keys && <Keyboard className="palette__meta">{c.keys}</Keyboard>}
     </MenuItem>
   );
   const sub = (id: string, label: string, list: Cmd[]) => (
@@ -273,7 +274,7 @@ function FormatMenu({
         >
           <MenuItem id="wiki" textValue={t("edit.m_link")} className="palette__opt ctxmenu__opt">
             <span className="palette__label">{t("edit.m_link")}</span>
-            <Keyboard className="palette__meta">{`${MOD}K`}</Keyboard>
+            <Keyboard className="palette__meta">{shortcuts.link.keys}</Keyboard>
           </MenuItem>
           <Separator className="ctxmenu__sep" />
           {sub("format", t("edit.m_format"), FORMAT)}
@@ -1072,11 +1073,11 @@ export function RecordEditor(p: RecordEditorProps) {
       const page = root.current?.closest("article") ?? root.current;
       const elsewhere = !!at && !!page && !page.contains(at) && !at.contains(page);
       const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.key === "Enter") {
+      if (mod && e.key === shortcuts.save.code) {
         if (elsewhere) return;
         e.preventDefault();
         press();
-      } else if (mod && e.code === "Backslash") {
+      } else if (mod && e.code === shortcuts.source.code) {
         e.preventDefault();
         // not in a shared text: what is typed in the source would not reach the others
         if (source) fromSource();

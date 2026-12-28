@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 import type { components } from "../../api/schema";
 import { agentName, dayText, formatTime, formatValue, usd } from "../../ui/format";
+import { backupFault, lastCopy } from "../settings/backup/words";
 import { shownId } from "../settings/identity/api";
 import "./i18n/load";
 
@@ -13,7 +14,7 @@ export type Side = NonNullable<S["NeedValues"]["two_values"]>["sides"][number];
 export type Action = "left" | "right" | "both" | "open" | "undo" | "copy" | "show" | `atm:${string}`;
 export type Button = { label: string; action: Action };
 export type Fact = { text: string; place?: Place | null; path?: boolean; rest?: string };
-type Target = "record" | "values" | "documents" | "team" | "storage";
+type Target = "record" | "values" | "documents" | "team" | "autobackup";
 
 export const values = <K extends Kind>(row: Need, _kind: K) => row.values as NonNullable<S["NeedValues"][K]>;
 export const titleOf = (row: Need, n = 0) => row.refs[n]?.title || row.refs[n]?.ref || "";
@@ -200,12 +201,9 @@ export function describeNeed(row: Need, t: TFunction, lang: string, inside = fal
     }
     case "backup": {
       const v = values(row, "backup");
-      target = "storage";
+      target = "autobackup";
       question = word("backup");
-      fact(
-        t(`news.${v.reason}`, { name: v.name }),
-        v.last ? t("news.last", { when: when(v.last, t, lang) }) : word("never"),
-      );
+      fact(backupFault(t, v.reason, v.name), lastCopy(v.last, t, lang));
       button("retry");
       break;
     }

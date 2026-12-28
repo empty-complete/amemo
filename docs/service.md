@@ -133,7 +133,8 @@ Installed with pipx, `uv tool install` or pip in a venv, amemo updates itself by
 installed into a temporary venv and checked against your database (migrations run in a transaction that is rolled
 back). If there are new migrations but no PostgreSQL 18 client for a backup, the update is not installed. Then the
 exact version is installed in place. After 2 minutes without requests the service makes a backup, if migrations are
-needed, and restarts.
+needed, and restarts. **Restart** in Settings → General skips the two-minute wait. The service still waits for
+requests and backups to finish.
 
 The service does not retry a version that failed. The reason and the **Retry** button are in Settings → General →
 Version. A running `amemo mcp` process answers the next call, adds "amemo was updated … — restart the
@@ -142,7 +143,7 @@ agent" to the answer and exits. Restart the agent after that.
 ```bash
 amemo update             # check now: current version, latest release, what happens next (--json)
 amemo update install     # install the available version now (a person only)
-amemo update auto off    # stop updating by itself; the same in the web: Settings → General → Update automatically
+amemo update auto off    # stop updating by itself; the same in the web: Settings → General → Update by itself
 ```
 
 - **The Windows app** updates itself and the service: it checks releases at start and every 6 hours. The switch is
@@ -216,9 +217,9 @@ amemo update auto off    # stop updating by itself; the same in the web: Setting
 ## Dictation
 
 On the Capture screen, select the microphone beside the thought field. If there is no model yet, **Settings →
-General → Dictation** opens. Download one of the Whisper models: Base (148 MB), Small (486 MB) or Large v3 Turbo
-(1.6 GB). A model you downloaded before, such as Tiny, stays in the list and keeps working. Choose the spoken
-language: automatic, Russian or English. Select the microphone again, dictate the thought and finish the recording.
+General → Dictation** opens. Download **Fast** (148 MB), **Normal** (486 MB) or **Exact** (1.6 GB).
+A model you downloaded before, such as Tiny, stays in the list and keeps working. Choose automatic language
+detection, Russian or English. Select the microphone again, dictate the thought and finish the recording.
 The text appears at the cursor, and you can edit it before saving. One recording lasts up to three minutes. If the
 speech was not recognised, **Again** retries with the same sound. **Cancel** drops it.
 
@@ -235,11 +236,14 @@ to finish speaking, review the marks, then press **Enter** to accept. If recordi
 order waits in the strip for **Enter** before it goes to the agent. **Escape** cancels. In the editor,
 **Tab** switches between dictation and a change while recording. Source mode only takes dictation.
 
-The field under **Another model** takes a public multilingual model in the faster-whisper (CTranslate2) format: a
-Hugging Face link or its short form, for example `Systran/faster-whisper-medium`, or a link to a GitHub project whose
-release has the model in a zip archive. Before the download amemo asks the site about the model and refuses one that
-does not fit or has no room on the disk. It takes only the files of the model, compares them with the checksums of the
-site if there are any, and starts the model once. A download that fails leaves nothing on the disk.
+Beside **Another model**, select **Add**. Enter a link to a public multilingual faster-whisper (CTranslate2)
+model on Hugging Face, or its short name, such as `Systran/faster-whisper-medium`. A GitHub project with a
+model zip in a release also works. Select **Check** to see the size and whether the model fits. Select
+**Download** to get the model files. amemo verifies any checksums the site supplies and runs the model once.
+A failed download leaves nothing on the disk.
+
+To remove a model, open **⋯ → Remove from this computer** and, if it is in use, choose a replacement or
+**No dictation** before you select **Delete**.
 
 The speech engine is part of the Windows app and of `amemo[web]`. amemo asks these sites only about a model you name
 and downloads it only when you select **Download**; the files are in `AMEMO_STATE/speech`. Audio is processed in the
@@ -273,7 +277,7 @@ docker compose --profile web up -d --wait amemo-web   # the same with the web UI
 - **Volumes.** `amemo-pg` (database), `amemo-objects` (file store), `amemo-state` (bundles, query log, tokens, models),
   `amemo-backups` (`docker compose exec amemo amemo backup create`; the image has the PostgreSQL 18 client).
 - **Auto backup** sees only what is mounted into the container. Mount a folder of the host: `/mnt/nas/amemo:/backup` in
-  `volumes` of the service. Then choose `/backup` in Settings → Crystals. To restore, empty the database as in
+  `volumes` of the service. Then choose `/backup` in Settings → General → Backup. To restore, empty the database as in
   **Rollback**, connect an empty volume in place of `amemo-objects` and run
   `docker compose run --rm amemo amemo backup restore /backup`.
 - **Documents.** `AMEMO_DOCS_DIR` mounts your documents folder read-only. So files cannot be added through the web UI
