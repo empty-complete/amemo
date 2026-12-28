@@ -38,6 +38,10 @@ test.each([
   expect(correctedWords({ label }, [q])?.label ?? null).toBe(expected);
 });
 
+test.each([200, 0.005])("a fraction cannot safely replace the amount %s", (amount) => {
+  expect(correctedWords({ label: q.quote, content: { values: [{ amount }] } }, [q])).toBeNull();
+});
+
 test("the value changes everywhere in one step and never crosses units", () => {
   const diff = { ...q, quote: "Span 5 mm", anchor: "Span 7 mm" };
   const payload = {
