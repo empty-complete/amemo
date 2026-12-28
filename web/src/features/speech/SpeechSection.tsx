@@ -51,7 +51,7 @@ export function SpeechLanguage({ way }: { way?: string }) {
   const result = useQuery(speechSettings);
   const save = useMutation({ mutationFn: setSpeech, onSuccess: useUpdate() });
   const name = t("speech.language");
-  const fault = save.error ? refusalWords(save.error) : result.isError && t("speech.failed");
+  const fault = save.error ? refusalWords(save.error) : !result.data && result.isError && t("speech.failed");
   const control = result.data ? (
     <Select
       label={name}
@@ -87,6 +87,11 @@ function mark(id: string, value?: Removal) {
   if (value) removals.set(id, value);
   else removals.delete(id);
   for (const fn of watchers) fn();
+}
+
+function clearRefusal(id: string) {
+  const removal = removals.get(id);
+  if (removal && removal !== "pending") mark(id);
 }
 
 /** Keep the files until Undo expires, even for an unpublished link. */
@@ -197,6 +202,12 @@ function Models({ state: s, removed }: { state: SpeechSettings; removed: Readonl
       announce({ text: t("speech.stopped") });
     },
   });
+  useEffect(() => {
+    for (const id of removed.keys()) {
+      if (s.model === id || s.downloading === id || !s.models.some((m) => m.id === id && m.installed))
+        clearRefusal(id);
+    }
+  }, [removed, s]);
   const previous = useRef(s.downloading);
   useEffect(() => {
     const id = previous.current;
@@ -228,8 +239,8 @@ function Models({ state: s, removed }: { state: SpeechSettings; removed: Readonl
         {models.map((m) => {
           const job = s.download?.model === m.id && !custom ? s.download : null;
           const installed = m.installed;
-          const removal = removed.get(m.id);
           const chosen = m.id === s.model;
+          const removal = installed && !chosen && !job && removed.get(m.id);
           const error =
             removal && removal !== "pending"
               ? refusalWords(removal.error)
@@ -268,6 +279,7 @@ function Models({ state: s, removed }: { state: SpeechSettings; removed: Readonl
                     }
                     isDisabled={installed ? working : blocked}
                     onPress={() => {
+                      clearRefusal(m.id);
                       if (installed) save.mutate({ model: m.id });
                       else if (m.id.includes("~")) setCustom(true);
                       else download.mutate(m.id);

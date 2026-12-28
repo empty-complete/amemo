@@ -17,7 +17,7 @@ import { resetCanvas2DProbe } from "../../ui/motion/effects";
 import { SettingsMessage } from "../settings/Message";
 import { settingsWindow } from "../settings/store";
 import { readQuickDrafts } from "../write/quickDrafts";
-import { type SpeechSettings, transcribe } from "./api";
+import { type SpeechSettings, speechSettings, transcribe } from "./api";
 import { DictationButton } from "./DictationButton";
 import { SpeechSection } from "./SpeechSection";
 
@@ -324,6 +324,20 @@ it("asks for the words while the person speaks as a part, and for the last ones 
   expect(asked).toEqual(["?part=1", ""]);
 });
 
+it("keeps the language list without a fault when a background read fails", async () => {
+  state();
+  const { client } = await renderWithApp(<SpeechSection />);
+  const button = await screen.findByRole("button", { name: /Speech language$/ });
+  const row = within(button.closest(".settings__row") as HTMLElement);
+  server.use(http.get("/api/v1/speech", () => problem(503, "speech_unavailable")));
+  await act(() => client.refetchQueries({ queryKey: speechSettings.queryKey }));
+  expect(client.getQueryState(speechSettings.queryKey)?.status).toBe("error");
+  expect(selectTrigger("Speech language")).toHaveTextContent("Automatic");
+  await userEvent.click(button);
+  expect(await screen.findByRole("option", { name: "English" })).toBeVisible();
+  expect(row.queryByRole("alert", { hidden: true })).toBeNull();
+});
+
 it("keeps a refused language on the old choice with the fault under its row", async () => {
   state();
   server.use(http.put("/api/v1/speech", () => problem(422, "speech_settings_invalid")));
@@ -472,7 +486,7 @@ it("stops a download from the model row without changing the chosen model", asyn
   expect(screen.getByText("Chosen")).toBeInTheDocument();
 });
 
-it("keeps a model hidden after Undo expires and restores a refused removal with its reason", async () => {
+async function refusedRemoval() {
   const user = userEvent.setup();
   state({ ...initial, model: null });
   const removing = vi.fn();
@@ -483,10 +497,10 @@ it("keeps a model hidden after Undo expires and restores a refused removal with 
       await new Promise<void>((done) => {
         release = done;
       });
-      return problem(409, "speech_model_chosen");
+      return problem(409, "speech_busy");
     }),
   );
-  await renderWithApp(
+  const { client } = await renderWithApp(
     <>
       <SpeechSection />
       <SettingsMessage />
@@ -507,7 +521,30 @@ it("keeps a model hidden after Undo expires and restores a refused removal with 
     release();
   }
   const row = (await screen.findByText("Whisper Tiny")).closest("li") as HTMLElement;
-  expect(within(row).getByRole("alert")).toHaveTextContent(en.speech.errors.speech_model_chosen);
+  expect(within(row).getByRole("alert")).toHaveTextContent(en.speech.errors.speech_busy);
+  return { client, user, row: within(row) };
+}
+
+it("keeps a removal hidden until refused and clears the refusal when the model is chosen", async () => {
+  const { row, user } = await refusedRemoval();
+  server.use(http.put("/api/v1/speech", () => HttpResponse.json(initial)));
+  await user.click(row.getByRole("button", { name: "Choose" }));
+  expect(await row.findByText("Chosen")).toBeInTheDocument();
+  expect(row.queryByRole("alert")).toBeNull();
+});
+
+it("forgets a removal fault when the service reports the files gone", async () => {
+  const { client, row } = await refusedRemoval();
+  const models = initial.models.map((m) => ({ ...m, installed: false }));
+  state({ ...initial, model: null, models });
+  await act(() => client.refetchQueries({ queryKey: speechSettings.queryKey }));
+  expect(await row.findByRole("button", { name: "Download" })).toBeEnabled();
+  expect(row.queryByRole("alert")).toBeNull();
+
+  state({ ...initial, model: null });
+  await act(() => client.refetchQueries({ queryKey: speechSettings.queryKey }));
+  expect(await row.findByRole("button", { name: "Choose" })).toBeEnabled();
+  expect(row.queryByRole("alert")).toBeNull();
 });
 
 it("can remove the only model and undo the choice before deleting files", async () => {
