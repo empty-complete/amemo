@@ -167,11 +167,14 @@
   display: flex;
   margin-left: auto;
   min-width: 0;
-  max-width: 24rem;
+  max-width: calc(24rem + var(--s-xs) - var(--s-3xs));
   transition: opacity var(--dur-micro);
   @starting-style {
     opacity: 0;
   }
+}
+.sbar:not(.sbar--line) .sbar__end {
+  padding-left: calc(var(--s-xs) - var(--s-3xs));
 }
 .sbar__end[data-exiting] {
   opacity: 0;
@@ -277,6 +280,11 @@
   .small-pop[data-exiting] {
     --rise: 200ms var(--mv-out);
   }
+  /* До первого кадра React Aria измеряет окно. Контур в это время уже свёрнут. */
+  .small-pop:not([data-placement]),
+  .small-pop[data-entering] {
+    --rise: 0ms linear;
+  }
   .small__shape path {
     transition: d var(--rise);
   }
@@ -291,7 +299,7 @@
   .small__cast::after {
     clip-path: var(--small-cut, inset(-4rem));
   }
-  :root[data-move="spring"] .small-pop:is([data-entering], [data-exiting]) {
+  :root[data-move="spring"] .small-pop:is(:not([data-placement]), [data-entering], [data-exiting]) {
     --small-path: var(--small-shut);
     --small-shift: 100%;
     --small-cut: var(--small-from);

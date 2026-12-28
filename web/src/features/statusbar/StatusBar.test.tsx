@@ -590,6 +590,23 @@ test("one limits button, one fullest window and model, pale figures after a fail
   expect(screen.getByTestId("settings")).toHaveTextContent("keeper/usage");
 });
 
+test("three limits keep the compact layout while one or all are loading", async () => {
+  vi.stubGlobal("innerWidth", 1024);
+  const pending: ProviderUsage = { ...provider(0), state: "reading", windows: [] };
+  const second = { ...pending, provider: "openai", name: "OpenAI" };
+  const third = { ...pending, provider: "opencode", name: "OpenCode" };
+  let providers = [pending, second, third];
+  server.use(keeper("idle"), http.get("/api/v1/chat/usage", () => HttpResponse.json({ providers })));
+  const { bar: footer, client } = await bar();
+  await waitFor(() => expect(footer.querySelector(".sbar__reserve")).toHaveAttribute("data-tight"));
+  expect(footer.querySelector(".sbar__usage")).toBeNull();
+  providers = [provider(25), second, { ...provider(50), provider: "opencode", name: "OpenCode" }];
+  await act(() => client.invalidateQueries({ queryKey: ["provider-usage"] }));
+  const limits = await within(footer).findByRole("button", { name: /^Limits/ });
+  expect(limits.querySelector(".sbar__reserve")).toHaveAttribute("data-tight");
+  expect(limits).not.toHaveAccessibleName(/OpenAI/);
+});
+
 test.each([89, 90])("the meter, account and figure use the same threshold at %s", async (n) => {
   const silent: ProviderUsage = {
     ...provider(0),

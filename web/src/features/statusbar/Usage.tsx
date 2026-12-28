@@ -60,7 +60,7 @@ export function Usage({ limits, place, width }: { limits: Limits; place: Place; 
   if (!enabled) return null;
   const tiny = width <= 44;
   const max = tiny ? 2 : 3;
-  const tight = width < 60 || (width < 80 && shown.length >= 3);
+  const tight = width < 60 || (width < 80 && slots.length >= 3);
   if (!shown.length)
     return query.isPending || reading ? (
       <span className="sbar__reserve" aria-hidden="true" data-tight={tight || undefined} />
