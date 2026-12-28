@@ -84,6 +84,9 @@ function One({ helper, leaves, back }: { helper: Helper; leaves: () => void; bac
     change.isPending && change.variables.action === "local" ? change.variables.data.patch : {};
   const given = spending.data?.roles[id];
   const changed = builtin && (helper.task !== null || !!helper.alias || !!given);
+  // the service takes no model that is gone, and the words of the task are worth more than it
+  const bound = query.data?.choices.some((c) => choiceKey(c) === helper.connection_id);
+  const connection_id = bound ? helper.connection_id : null;
 
   const task = (text: string) =>
     builtin
@@ -93,7 +96,7 @@ function One({ helper, leaves, back }: { helper: Helper; leaves: () => void; bac
           data: {
             role: definitionOf(helper, text),
             edit: true,
-            local: { connection_id: helper.connection_id, read_selected: helper.read_selected },
+            local: { connection_id, read_selected: helper.read_selected },
           },
         });
   const turn = async (from: Own, to: Own) => {
@@ -111,8 +114,6 @@ function One({ helper, leaves, back }: { helper: Helper; leaves: () => void; bac
   const remove = async () => {
     leaves();
     const { alias, pinned, archived, read_selected } = helper;
-    const bound = query.data?.choices.some((c) => choiceKey(c) === helper.connection_id);
-    const connection_id = bound ? helper.connection_id : null;
     await change.mutateAsync({ action: "remove", data: { id } });
     back();
     say("catalyst", t("keeper.team.deleted"), t("keeper.undo"), () =>

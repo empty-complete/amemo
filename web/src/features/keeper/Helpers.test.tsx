@@ -150,6 +150,25 @@ test("without the one who checks nothing is taken over: it has no switch", async
   expect(screen.queryByRole("switch")).toBeNull();
 });
 
+test("the task of an own helper is kept when the model it was given is gone", async () => {
+  const user = userEvent.setup();
+  const sent = catalyst({ helpers: [{ ...TRANSLATOR, connection_id: "key|codex-api|gpt-5.4|" }] });
+  await catalystPage("team/translator");
+  expect(await screen.findByText("Этой модели больше нет")).toBeInTheDocument();
+  const task = screen.getByLabelText("Задача");
+  await user.clear(task);
+  await user.type(task, "Перевести на английский.");
+  await user.tab();
+  // he works by the model of Catalyst from now on, and the row says so
+  await waitFor(() => expect(selectTrigger("Модель")).toHaveTextContent("Как у Каталиста"));
+  expect(changes(sent)).toMatchObject([
+    {
+      action: "role",
+      data: { edit: true, role: { instruction: "Перевести на английский." }, local: { connection_id: null } },
+    },
+  ]);
+});
+
 test("an own helper is deleted after a question and comes back whole", async () => {
   const user = userEvent.setup();
   const sent = catalyst({ helpers: [TRANSLATOR] });
