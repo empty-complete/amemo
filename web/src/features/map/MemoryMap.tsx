@@ -634,7 +634,7 @@ export function MemoryMap(props: MemoryMapProps) {
               onPress={() => renderer.current?.fit()}
               aria-label={t("map.fit")}
             >
-              <Icon name="search" />
+              <Icon name="fit" />
             </Button>
             <Button
               size="sm"
@@ -644,7 +644,7 @@ export function MemoryMap(props: MemoryMapProps) {
               onPress={() => setFull((f) => !f)}
               aria-label={full ? t("map.close") : t("map.full")}
             >
-              <Icon name={full ? "cross" : "external"} />
+              <Icon name={full ? "cross" : "expand"} />
             </Button>
           </div>
         </div>

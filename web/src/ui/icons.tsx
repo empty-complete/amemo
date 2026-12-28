@@ -40,6 +40,8 @@ const paths = {
   stop: <rect x="3.5" y="3.5" width="9" height="9" rx="1.8" fill="currentColor" stroke="none" />,
   /** Takes back what the words beside it say. */
   undo: <path d="M5.4 2.8 2.4 5.8l3 3M2.6 5.8h6.9a4 4 0 0 1 0 8H6.2" />,
+  fit: <path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" />,
+  expand: <path d="M9.6 2.5h3.9v3.9m0-3.9L9 7M6.4 13.5H2.5V9.6m0 3.9L7 9" />,
   search: (
     <>
       <circle cx="7" cy="7" r="4.6" />

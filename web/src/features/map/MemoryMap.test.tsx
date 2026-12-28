@@ -102,6 +102,13 @@ test("folding a floating card keeps its point selected and another press brings 
   expect(screen.getByRole("region", { name: "Выбранная запись" })).toBeVisible();
 });
 
+test("fit shows four corners and full screen has two arrows", async () => {
+  await renderWithApp(<MemoryMap centerRef={E3} height={440} />);
+  const path = (name: string) => screen.getByRole("button", { name }).querySelector("svg path");
+  expect(path("Вписать")?.getAttribute("d")?.match(/M/g)).toHaveLength(4);
+  expect(path("Во весь экран")?.getAttribute("d")?.match(/M/g)).toHaveLength(2);
+});
+
 test("подпись карты говорит, сколько атомов и как ходить", async () => {
   await renderWithApp(<MemoryMap centerRef={E3} height={440} />, `/atom/${E3}`);
   expect(
