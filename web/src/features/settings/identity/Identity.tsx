@@ -68,6 +68,7 @@ export function Identity({ onMake, children }: { onMake: () => void; children: R
     queryKey: IDENTITY,
     queryFn: async () => data(await api.GET("/identity")),
     retry: false,
+    retryOnMount: false,
   });
   const copy = useCopy(t("identity.copy_failed"));
   const [open, setOpen] = useState<Open>(null);

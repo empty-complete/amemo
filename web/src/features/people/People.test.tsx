@@ -18,7 +18,8 @@ function Open() {
 
 function many() {
   for (let i = 0; i < 20; i++) {
-    peopleMock.rows.push({ who: String(i), name: String(i), label: null, num: null, met: [], removed: false });
+    const who = String(i);
+    peopleMock.rows.push({ who, name: who, label: null, num: null, met: [], removed: false });
   }
 }
 

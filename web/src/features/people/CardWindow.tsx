@@ -256,7 +256,12 @@ export function CardWindow({
           {!cannot && (
             <Group title={t("people.card.where")} info={t("people.card.line")}>
               {own.crystals.map((c) => (
-                <Row key={c.remote} long label={c.crystal} hint={c.older ? t("people.card.older") : undefined}>
+                <Row
+                  key={c.remote}
+                  long
+                  label={c.crystal}
+                  hint={c.older ? t("people.card.older") : undefined}
+                >
                   <Switch
                     label={c.crystal}
                     checked={where.includes(c.remote)}

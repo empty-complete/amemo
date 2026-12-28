@@ -45,10 +45,11 @@ async function profile() {
   return screen.getByRole("region", { name: "Профиль" });
 }
 
-const keyRow = async (region: HTMLElement) =>
-  (await within(region).findByText(/^(Личный ключ|Нет Pass Card)$/, { selector: ".settings__label" })).closest(
-    ".settings__row",
-  ) as HTMLElement;
+const keyRow = async (region: HTMLElement) => {
+  const name = /^(Личный ключ|Нет Pass Card)$/;
+  const label = await within(region).findByText(name, { selector: ".settings__label" });
+  return label.closest(".settings__row") as HTMLElement;
+};
 
 test("without a key there is one warning and one way to make the Pass Card", async () => {
   const user = userEvent.setup();

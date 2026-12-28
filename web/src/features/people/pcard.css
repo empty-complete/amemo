@@ -495,7 +495,7 @@
   width: 100%;
 }
 .people__own .pcard__body {
-  height: 16.875rem;
+  height: var(--pass-h);
 }
 .people__own .pcard__plastic {
   mask: none;

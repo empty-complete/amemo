@@ -100,11 +100,7 @@ export function Computers({
     return c.since ? t("identity.since", { date: date(c.since) }) : undefined;
   };
   return (
-    <Group
-      short
-      title={t("identity.computers")}
-      action={<AddComputer keyState={me.key?.state ?? "none"} />}
-    >
+    <Group short title={t("identity.computers")} action={<AddComputer keyState={me.key?.state ?? "none"} />}>
       <ul className="setlist" aria-label={t("identity.computers")}>
         {rows.map((c) => (
           <Item

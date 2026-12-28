@@ -83,7 +83,10 @@
 
 /* the own card in «Профиль», and the card on the page of a person */
 .people__own {
+  --pass-w: 100%;
+  --pass-h: 16.875rem;
   display: grid;
+  grid-template-columns: minmax(0, 26.75rem);
   justify-content: center;
   padding: var(--s-sm) 0 var(--s-md);
 }
@@ -94,9 +97,6 @@
   text-overflow: ellipsis;
 }
 /* The card and the editor have the same face and the same place. */
-.people__own {
-  grid-template-columns: minmax(0, 26.75rem);
-}
 .people__own > :first-child {
   max-width: 100%;
 }
