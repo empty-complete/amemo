@@ -133,6 +133,15 @@ test("renaming a folder keeps the row height and the focus ring inside the tree"
   expect(tree(".sidebar .fname:focus-visible")?.body).toContain("outline-offset: -2px");
 });
 
+test("short fields keep their toolbar or dialog height and take the touch height when set", () => {
+  const body = (name: string) => rules.find((r) => r.name === name)?.body;
+  expect(body(".signin__box .fld")).toContain("height: var(--field-height, 2rem)");
+  expect(body(".fld.pdf__goto")).toContain("height: var(--field-height, 28px)");
+  expect(body(".mv__find .fld")).toContain("height: var(--field-height, 2.25rem)");
+  expect(body(".talk__who")).toContain("--field-height: 2rem");
+  expect(body('[data-w="slim"] .talk__who')).toContain("--field-height: 2.75rem");
+});
+
 test("the frame takes no border from the status line: on a phone the line of trouble has one", () => {
   const frame = rules.filter((r) => /\.keeper-status$/.test(r.name));
   expect(frame.length).toBeGreaterThan(0);

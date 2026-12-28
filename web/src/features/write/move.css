@@ -47,6 +47,7 @@
 }
 .mv__find .fld {
   width: 100%;
+  height: var(--field-height, 2.25rem);
   padding-inline: 2.375rem 2.75rem;
 }
 .mv__find input::-webkit-search-cancel-button {
@@ -190,6 +191,9 @@
   animation: fgrey 1ms 150ms backwards;
 }
 @media (pointer: coarse), (max-width: 44rem) {
+  .mv__find {
+    --field-height: 2.75rem;
+  }
   .mv,
   .mv__find {
     margin-right: 0;

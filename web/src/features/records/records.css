@@ -384,6 +384,9 @@
   }
 }
 @media (width < 40rem), (pointer: coarse) {
+  .record-filter__inside {
+    --field-height: 2.5rem;
+  }
   .record-filter__inside :is(.palette__opt, .record-filter__back) {
     min-height: 2.75rem;
   }

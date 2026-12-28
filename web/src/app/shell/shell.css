@@ -535,6 +535,7 @@ html:where([data-w="slim"]) .agent-chat-panel {
 }
 .signin__box .fld {
   width: 100%;
+  height: var(--field-height, 2rem);
 }
 .signin__foot {
   display: flex;

@@ -92,6 +92,7 @@
 }
 .cryrow__field {
   flex: 1;
+  line-height: 20px;
 }
 .cryrow__error {
   margin: var(--s-xs) 0 0;
