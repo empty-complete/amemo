@@ -1,5 +1,7 @@
 """Doubles that Catalyst decides himself (a20): what the service must see besides his word, what forbids a join, how the
 join leaves the words of a person alone, and the way back."""
+import uuid
+
 import pytest
 from psycopg.types.json import Jsonb
 
@@ -404,6 +406,61 @@ def test_only_a_sure_answer_about_what_he_read_joins(kb):
     assert states == {**dict.fromkeys(said, "done"), "Демин К.Н.": "queued"}         # he reads the new text first
     mark = duplicates.distinct_mark(kb, *cards["Абрамов К.Н."])
     assert (mark["agent"], mark["reason"]) == (duplicates.CATALYST, WHY)
+
+
+def test_a_person_is_asked_once_before_a_join_adds_to_their_words(kb, monkeypatch):
+    """The common text waits as one edit. Taken, it joins the cards, and one step back returns both; refused, it is not
+    offered again until the person writes anew."""
+    monkeypatch.setattr(duplicates, "ANSWERED", "0 seconds")             # his own answer holds no longer than the texts
+    uid = identity.ensure(kb, PERSON)
+    about = {"about": [f"atm:{named(kb, 'Мост', 'project')}"]}
+    words = {"kind": "person", "label": {"ru": "Лебедев К.Н."}, "summary_plain": {"ru": "Главный инженер."}, **about}
+    mine = put(kb, words, agent=PERSON)
+    theirs = named(kb, "Лебедев К.Н.", summary_plain={"ru": "Подписал акт."}, confidence=0.6, **about)
+
+    def call():
+        return needs.Call(kb, uid, PERSON)
+
+    def asked():
+        before = head(kb, mine)
+        assert found(kb) == {f"atm:{mine}"}
+        assert finish(kb, reads(kb, {"Лебедев К.Н.": ("confirmed", 0.9)})[1])["left"] == 1
+        assert (head(kb, mine), status(kb, theirs), found(kb)) == (before, "draft", set())
+        [row] = needs._rows(call(), "edit")
+        assert [r["ref"] for r in row.refs] == [f"atm:{mine}", f"atm:{theirs}"]
+        assert row.who["agent"] == duplicates.CATALYST
+        return row.key
+
+    assert needs.answer(call(), asked(), "left")["undo"]
+    edit(kb, theirs, {**words, "summary_plain": {"ru": "Подписал два акта."}, "confidence": 0.6})
+    assert found(kb) == set() and duplicates.judge_blocker(kb, mine, theirs, "same_name") == "declined"
+    edit(kb, mine, {**words, "body": {"ru": "Ведёт мост."}}, agent=PERSON)
+    before = head(kb, mine)[2:]
+    undo = needs.answer(call(), asked(), "right")["undo"]
+    joined = head(kb, mine)[2]
+    assert status(kb, theirs) == "superseded" and "confidence" not in joined
+    assert joined["summary_plain"] == {"ru": "Главный инженер.\n\nПодписал два акта."}
+    assert needs.undo(call(), uuid.UUID(undo)) == {"undone": 1, "skipped": []}
+    assert (head(kb, mine)[2:], status(kb, theirs)) == (before, "draft")
+    assert needs._rows(call(), "edit") == [] and found(kb) == set()
+    assert duplicates.judge_blocker(kb, mine, theirs, "same_name") == "person"
+
+
+def test_only_the_text_is_taken_when_a_bar_has_come(kb):
+    uid = identity.ensure(kb, PERSON)
+    mine = put(kb, {**OWNER, "summary_plain": {"ru": "Главный инженер."}}, agent=PERSON)
+    theirs = put(kb, {**OWNER, "summary_plain": {"ru": "Подписал акт."}})
+    before = head(kb, mine)[2:]
+    with kb.transaction():
+        assert merges.offer(kb, mine, theirs, rule="same_name")
+    link(kb, "see_also", mine, theirs)
+    [row] = needs._rows(needs.Call(kb, uid, PERSON), "edit")
+    undo = needs.answer(needs.Call(kb, uid, PERSON), row.key, "right")["undo"]
+    assert status(kb, theirs) == "draft"
+    assert head(kb, mine)[2]["summary_plain"] == {"ru": "Главный инженер.\n\nПодписал акт."}
+    assert needs.undo(needs.Call(kb, uid, PERSON), uuid.UUID(undo)) == {"undone": 1, "skipped": []}
+    [again] = needs._rows(needs.Call(kb, uid, PERSON), "edit")
+    assert head(kb, mine)[2:] == before and again.refs == row.refs
 
 
 def test_the_trouble_of_one_pair_is_its_own(kb, monkeypatch):

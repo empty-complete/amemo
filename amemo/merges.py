@@ -556,7 +556,8 @@ def _quotes_follow(conn, new_id, *olds) -> None:
 
 def merge(conn: psycopg.Connection, survivor, retired, *, agent: str, text: dict | None = None, auto: bool = False,
           rule: str = "chosen", review_item=None, choices: dict | None = None, files: bool = True,
-          editions: list | None = None, again: dict | None = None, judged: bool = False) -> dict:
+          editions: list | None = None, again: dict | None = None, judged: bool = False,
+          accepted: int | None = None) -> dict:
     """Объединить retired с survivor одним пакетом (решение 5). text — правка человека (EDITABLE) поверх proposal;
     auto — автоматическое объединение Каталиста (пометка в пакете и в record_merge). Ответ: id объединения,
     changeset_id, survivor, retired, revision (номер текущей ревизии A после), moved. files=False — остающаяся
@@ -565,11 +566,14 @@ def merge(conn: psycopg.Connection, survivor, retired, *, agent: str, text: dict
     отменённого объединения, которое по нажатию человека делается ещё раз (функция again).
     judged — Каталист прочёл обе и ответил «одно и то же» (survivor — старшая, retired — новая, rule — признак пары):
     условие пары проверяется под блокировкой ещё раз (duplicates.judge_blocker), какая остаётся — решает
-    duplicates.stays, а словам человека объединение ничего не добавляет (иначе отказ, why = person_text)."""
+    duplicates.stays, а словам человека объединение ничего не добавляет (иначе отказ, why = person_text).
+    accepted — человек только что принял предложенный Каталистом общий текст остающейся (offer), номер её текста до
+    этого: условия те же, что у judged, объединяет человек, а отмена возвращает прежний текст."""
     records._require_autocommit(conn)
     auto = auto or judged
     by_model = auto and again is None and not judged      # повторить решил человек: проверки и очередь — его
     follow = judged or (auto and again is not None)       # метки обеих идут за объединённым текстом
+    read = judged or accepted is not None                 # Каталист прочёл обе: условие пары проверяется ещё раз
     a, b = _uuid(conn, survivor, "survivor"), _uuid(conn, retired, "retired")
     if a == b:
         raise MergeError("a record cannot be merged with itself", code="merge_self")
@@ -579,14 +583,17 @@ def merge(conn: psycopg.Connection, survivor, retired, *, agent: str, text: dict
         records._ensure_agent(conn, agent)
         last = records._lock_many(conn, [("atom", x) for x in sorted([a, b])])
         at = max(records._now(), last)
-        if judged:
+        if read:
             why = duplicates.judge_blocker(conn, a, b, rule)
             if why is not None:
                 raise MergeError(f"Catalyst does not merge this pair: {why}", code="merge_not_clear", why=why)
-            a, b = duplicates.stays(conn, a, b, _current(conn, a)[2], _current(conn, b)[2])
+            kept = duplicates.stays(conn, a, b, _current(conn, a)[2], _current(conn, b)[2])
+            if not judged and kept != (a, b):
+                raise MergeError(f"atm:{b} is the one that stays now", code="merge_not_clear", why="other_stays")
+            a, b = kept
         rows = {r[0]: r for r in conn.execute("SELECT id, kind, crystal, status FROM atom WHERE id = ANY(%s::uuid[])",
                                               ([str(a), str(b)],))}
-        _check_scope(conn, a, b, judged=judged)
+        _check_scope(conn, a, b, judged=read)
         _check_pair(conn, rows, a, b)
         if by_model:
             _check_model_merge(conn, rows, a, b)
@@ -610,12 +617,12 @@ def merge(conn: psycopg.Connection, survivor, retired, *, agent: str, text: dict
         if again is not None:
             body = _text_at(conn, a, again["survivor_after"])
         else:
-            p = plan(pa, pb, f"atm:{a}", f"atm:{b}", SURENESS if judged else None if auto else choices)
+            p = plan(pa, pb, f"atm:{a}", f"atm:{b}", SURENESS if read else None if auto else choices)
             if p["conflicts"]:
                 fields = ", ".join(c["field"] for c in p["conflicts"])
                 raise MergeError(f"the records differ in {fields}: choose which value stays (choices)",
                                  code="merge_choice_required", conflicts=p["conflicts"])
-            body = _by_word(conn, a, pa, pb, p) if judged else p["body"]
+            body = _by_word(conn, a, pa, pb, p) if read else p["body"]
         if not files:
             body["sources"] = [s for s in body.get("sources") or [] if s.get("quote")
                                or not str(s.get("object", "")).startswith("obj:")]
@@ -632,7 +639,7 @@ def merge(conn: psycopg.Connection, survivor, retired, *, agent: str, text: dict
         open_before = [] if by_model else _open_items(conn, a, b)
         rev = records._write_revision(conn, planned, cs, agent, reason, at, links=not follow)
         if not by_model:                      # модель пункты очереди не закрывает и не решает
-            _close_items(conn, a, b, review_item, at, leaving=follow)
+            _close_items(conn, a, b, review_item, at, leaving=follow or read)
         if follow and rev.created:
             _follow(conn, a, b, (ca[1], ca[0], ca[2]), cb[1], rev.revision_id, agent=agent, at=at)
         records.set_status_locked(conn, "atom", b, "superseded", agent=agent, reason=f"merged into atm:{a}", at=at)
@@ -662,8 +669,9 @@ def merge(conn: psycopg.Connection, survivor, retired, *, agent: str, text: dict
         conn.execute("INSERT INTO record_merge (id, crystal, kind, survivor, retired, changeset_id, survivor_before, "
                      "survivor_after, retired_status, survivor_status, moved, closed_items, auto, rule, agent, "
                      "created_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-                     (merge_id, rows[a][2], rows[a][1], a, b, cs, ca[0], rev.n, rows[b][3], rows[a][3], Jsonb(moved),
-                      Jsonb(closed), auto, rule, agent, again["created_at"] if again else at))
+                     (merge_id, rows[a][2], rows[a][1], a, b, cs, ca[0] if accepted is None else accepted, rev.n,
+                      rows[b][3], rows[a][3], Jsonb(moved), Jsonb(closed), auto, rule, agent,
+                      again["created_at"] if again else at))
     return {"id": str(merge_id), "changeset_id": str(cs), "survivor": f"atm:{a}", "retired": f"atm:{b}",
             "revision": rev.n, "moved": [x for x in moved if x["how"] != "replaced"], "auto": auto}
 
@@ -680,6 +688,29 @@ def _by_word(conn, a: uuid.UUID, pa: dict, pb: dict, p: dict) -> dict:
     if set(p["changes"]) <= {"confidence"}:
         return {k: v for k, v in pa.items() if k != "ref"}
     return p["body"] if len(sure) < 2 else p["body"] | {"confidence": min(sure)}
+
+
+def offer(conn: psycopg.Connection, older, newer, *, rule: str) -> uuid.UUID | None:
+    """Каталист ответил «одно и то же», но объединение добавило бы к словам человека (merge, why = person_text): общий
+    текст становится правкой остающейся, которая ждёт его решения. «Принять» объединяет пару тут же (review._apply:
+    details.double — вторая запись), отказ снимает вопрос, пока его слова те же (duplicates.judge_blocker). В транзакции
+    вызывающего, обе записи заблокированы. Ответ — ждущая ревизия; None — такой текст у карточки уже есть."""
+    cur = {x: _current(conn, x) for x in (older, newer)}
+    a, b = duplicates.stays(conn, older, newer, cur[older][2], cur[newer][2])
+    pa, pb = (verbatim.overlay(conn, "atom", cur[x][1], cur[x][2]) for x in (a, b))
+    body = plan(pa, pb, f"atm:{a}", f"atm:{b}", SURENESS)["body"]
+    if pa.get("confidence") is None:
+        body.pop("confidence", None)          # уверенность программы в её тексте — не слова человека
+    made = records.commit(conn, [records.Item("atom", legacy_entities.as_atom_payload(body), a,
+                                              review_state="pending")],
+                          agent=CATALYST, reason=f"Catalyst read both: atm:{b} is the same as atm:{a}")
+    [rev] = made.revisions
+    if not rev.created:
+        return None
+    _quotes_follow(conn, rev.revision_id, cur[a][1], cur[b][1])
+    review.insert_item(conn, "atom", a, rev.revision_id, "edit", changeset_id=made.changeset_id,
+                       details={"double": f"atm:{b}", "rule": rule}, agent=CATALYST, at=records._now())
+    return rev.revision_id
 
 
 # --- отмена ---

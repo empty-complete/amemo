@@ -3,7 +3,8 @@ verifier run, maintenance.verify): what a run is asked, what it is shown and wha
 
 The service gives only a pair it would join (duplicates.judge_blocker). «One», sure enough, joins it at once
 (merges.merge, judged): the join stands in his report with its own undo. «Different» is written down with his reason
-(duplicates.mark_distinct). Anything else ends the row, and nothing changes. Nobody is asked and no status is given, so
+(duplicates.mark_distinct). Anything else ends the row, and nothing changes. A join that would add to the words of a
+person is offered to them as an edit (merges.offer), once; nobody is asked anything else and no status is given, so
 neither review.resolve nor a portion of verdicts (review_batch) takes part."""
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ import uuid
 
 import psycopg
 
-from .. import api, authorship, duplicates, lang, link_review, merges, private, records, review, visibility
+from .. import api, authorship, duplicates, lang, link_review, merges, objects, private, records, review, visibility
 from . import access, runs
 
 log = logging.getLogger("amemo.maintenance")
@@ -243,6 +244,7 @@ def _answer(conn, verdict, leases: dict, started, joined: list) -> str:
     older = _pair({"details": row[2]}) if row else None
     if older is None:
         return "void"
+    conn.execute("SELECT pg_advisory_xact_lock_shared(%s)", (objects.OBJECTS_LOCK,))        # an offer may be written
     records._lock_many(conn, [("atom", x) for x in sorted([older, row[1]])])
     # again under the locks: a new text or another join may have ended the row
     row = conn.execute(asked + " FOR UPDATE OF ri, v", (verdict, review.DOUBLE)).fetchone()
@@ -256,8 +258,11 @@ def _answer(conn, verdict, leases: dict, started, joined: list) -> str:
         try:
             done = merges.merge(conn, older, newer, agent=duplicates.CATALYST, judged=True, rule=details.get("rule"),
                                 review_item=item)
-        except merges.MergeError as e:           # something came between, and the service sees it
-            log.info("the pair of the item %s is left as it is: %s", item, e)
+        except merges.MergeError as e:
+            if e.why == "person_text":           # the person decides about their own words, once
+                merges.offer(conn, older, newer, rule=details.get("rule"))
+            else:                                # something came between, and the service sees it
+                log.info("the pair of the item %s is left as it is: %s", item, e)
             return _leave(conn, verdict)
         joined.append(uuid.UUID(done["changeset_id"]))
     elif outcome == "refuted":

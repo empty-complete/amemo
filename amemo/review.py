@@ -575,13 +575,16 @@ def resolve(conn: psycopg.Connection, item_id: uuid.UUID | str, outcome: str, *,
     if place is not None and not isinstance(place, dict):
         raise ReviewError("place: an object {source, quote} is required", code="invalid")
     now = _now(now)
-    head = conn.execute(f"SELECT target, record_id FROM review_item ri WHERE id = %s AND {visible_item()}", (item_id,)).fetchone()
+    head = conn.execute(f"SELECT target, record_id, details FROM review_item ri WHERE id = %s AND {visible_item()}",
+                        (item_id,)).fetchone()
     if head is None:
         raise ReviewError(f"no queue item {item_id}", code="not_found")
-    target, record_id = head
+    target, record_id, details = head
     try:
         with conn.transaction():
             records._ensure_agent(conn, agent)
+            if double := _double(details):               # принятая правка объединит обе: блокировки — по порядку id
+                records._lock_many(conn, [(target, x) for x in sorted([record_id, double])])
             last = records._lock(conn, target, record_id)
             at = max(now, last)
             row = conn.execute(f"{_ITEM} WHERE ri.id = %s AND {visible_item()} FOR UPDATE OF ri", (item_id,)).fetchone()
@@ -674,7 +677,7 @@ def _apply(conn, item: dict, outcome: str, method: str, *, agent: str, confidenc
     def set_status(value: str) -> None:
         records.set_status_locked(conn, t, record_id, value, agent=agent, reason=f"review:{reason}", at=at)
 
-    final = False
+    final, joins = False, None
     if method == "llm_judge":
         # программа сравнила запись с источником: «сравнено» — подтверждённой, «спорно» — опровергнутой, остальное
         # остаётся черновиком. Об опровергнутом спрашивают, только если это слова человека или статус поставил он (на
@@ -712,6 +715,8 @@ def _apply(conn, item: dict, outcome: str, method: str, *, agent: str, confidenc
         # ревизии) решается так же: подтверждение делает чужую ревизию текущей
         if _review_state(conn, t, revision_id) == "pending":
             # records.decide — в нашей транзакции: его transaction() становится точкой сохранения
+            if outcome == "confirmed" and _double(item["details"]):
+                joins = conn.execute("SELECT n FROM atom_current WHERE atom_id = %s", (record_id,)).fetchone()
             records.decide(conn, t, revision_id, outcome == "confirmed", agent=agent)
             final = True
     elif _review_state(conn, t, revision_id) == "pending":
@@ -735,8 +740,30 @@ def _apply(conn, item: dict, outcome: str, method: str, *, agent: str, confidenc
                      f"AND {t}_revision_id = %s AND id <> %s AND reason <> 'source_changed' AND NOT %s",
                      (at, list(OPEN), revision_id, item["id"], "tidied" in item["details"]))
         close_stale(conn, t, record_id, at=at)
+    merged = _join(conn, item, joins[0], agent=agent) if joins else None
     status = conn.execute(f"SELECT status FROM {t} WHERE id = %s", (record_id,)).fetchone()[0]
-    return {"verification_id": verification_id, "status": status, "queued": new}
+    return {"verification_id": verification_id, "status": status, "queued": new,
+            **({"merge": merged} if merged else {})}
+
+
+def _double(details: dict | None) -> uuid.UUID | None:
+    """Вторая карточка правки, в которой Каталист предложил общий текст двух (merges.offer); None — обычная правка."""
+    try:
+        return uuid.UUID(str((details or {}).get("double")).removeprefix("atm:"))
+    except ValueError:
+        return None
+
+
+def _join(conn, item: dict, was: int, *, agent: str) -> str | None:
+    """Человек принял общий текст двух карточек: они объединяются в этой же транзакции, и отмена объединения вернёт и
+    текст с номером was, и вторую карточку. Если с тех пор этому что-то помешало, принята только правка. Ответ — id
+    объединения."""
+    from . import merges
+    try:
+        return merges.merge(conn, item["record_id"], _double(item["details"]), agent=agent,
+                            rule=item["details"].get("rule"), accepted=was)["id"]
+    except merges.MergeError:
+        return None
 
 
 def _persons_status(conn, item: dict, status: str) -> bool:

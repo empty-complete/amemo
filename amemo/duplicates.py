@@ -794,6 +794,20 @@ def _waits_for_person(conn, *ids) -> bool:
         {"ids": [str(x) for x in ids]}).fetchone()[0]
 
 
+def _declined(conn, older, newer) -> bool:
+    """Человек уже отказался от общего текста этих двух карточек (merges.offer), и слова его карточки с тех пор те
+    же."""
+    for card, other in ((older, newer), (newer, older)):
+        text = authorship.text_head(conn, card)
+        if text is not None and conn.execute(
+                "SELECT EXISTS (SELECT 1 FROM review_item ri JOIN atom_revision w ON w.id = ri.atom_revision_id "
+                "WHERE ri.record_id = %s AND ri.reason = 'edit' AND ri.details->>'double' = ANY(%s) "
+                "AND w.review_state = 'declined' AND w.n > %s)",
+                (card, [f"atm:{x}" for x in _family(conn, other)], text[1])).fetchone()[0]:
+            return True
+    return False
+
+
 def _hidden_on(conn, survivor, retired) -> bool:
     """На уходящей карточке висит связь, которой этот вызов не видит, или у пары есть невидимый ему пункт проверки."""
     from . import review
@@ -863,6 +877,8 @@ def judge_blocker(conn: psycopg.Connection, older, newer, rule: str, *, bodies: 
         return "hidden"
     if _waits_for_person(conn, older, newer):
         return "waits"
+    if _declined(conn, older, newer):
+        return "declined"
     if _meeting_links(conn, survivor, retired):
         return "link_words"
     need = "strong" if parted else _needs(pa, pb, naming, rule)
