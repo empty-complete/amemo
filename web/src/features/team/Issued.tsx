@@ -13,6 +13,7 @@ import { Fault, Group, Row } from "../settings/Row";
 import { limitError } from "./Invites";
 import { roleName, teamError } from "./words";
 import "../settings/i18n/load";
+import "./i18n/load";
 
 function Issued({
   title,
@@ -81,7 +82,7 @@ function Issued({
       )}
       <WindowFoot>
         {discard && (
-          <Button size="sm" variant="outline" onPress={() => ask(false)}>
+          <Button size="sm" variant="outline" autoFocus onPress={() => ask(false)}>
             {t("nav.back")}
           </Button>
         )}
@@ -146,7 +147,7 @@ export function AgentWindow({
   const running = useRef(false);
   const [busy, setBusy] = useState(false);
   const title = t("team.section.agent_access");
-  const close = () => (name ? ask(true) : onClose());
+  const close = () => (name ? ask(!discard) : onClose());
   const make = async () => {
     if (!name.trim() || running.current) return;
     running.current = true;
@@ -176,31 +177,33 @@ export function AgentWindow({
         onClose={onClose}
       />
     );
-  if (discard) return <DiscardText back={() => ask(false)} close={onClose} />;
   return (
     <Window title={title} busy={busy} onOpenChange={(open) => !open && close()}>
-      <Group>
-        <Row label={t("team.section.agent_name")}>
-          <input
-            className="fld"
-            aria-label={t("team.section.agent_name")}
-            value={name}
-            maxLength={60}
-            disabled={busy}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </Row>
-        {crystal && <Row label={t("storage.crystal")} value={crystal} />}
-      </Group>
-      {failure && <Fault role="alert">{failure}</Fault>}
-      <WindowFoot>
-        <Button size="sm" variant="ghost" isDisabled={busy} onPress={close}>
-          {t("team.cancel")}
-        </Button>
-        <Button size="sm" isDisabled={!name.trim()} isPending={busy} onPress={() => void make()}>
-          {t("team.section.create_key")}
-        </Button>
-      </WindowFoot>
+      {discard && <DiscardText back={() => ask(false)} close={onClose} />}
+      <div className="setdraft" hidden={discard}>
+        <Group>
+          <Row label={t("team.section.agent_name")}>
+            <input
+              className="fld"
+              aria-label={t("team.section.agent_name")}
+              value={name}
+              maxLength={60}
+              disabled={busy}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </Row>
+          {crystal && <Row label={t("storage.crystal")} value={crystal} />}
+        </Group>
+        {failure && <Fault role="alert">{failure}</Fault>}
+        <WindowFoot>
+          <Button size="sm" variant="ghost" isDisabled={busy} onPress={close}>
+            {t("team.cancel")}
+          </Button>
+          <Button size="sm" isDisabled={!name.trim()} isPending={busy} onPress={() => void make()}>
+            {t("team.section.create_key")}
+          </Button>
+        </WindowFoot>
+      </div>
     </Window>
   );
 }

@@ -126,6 +126,9 @@ test("пока сервер отвечает, окно ждёт: × выключ
   await userEvent.click(screen.getByRole("button", { name: "Закрыть" }));
   expect(closed).not.toHaveBeenCalled();
   await screen.findByText("Набранное пропадёт.");
+  await userEvent.keyboard("{Escape}");
+  expect(screen.getByLabelText(ru.team.name)).toHaveValue("anna");
+  await userEvent.click(screen.getByRole("button", { name: "Закрыть" }));
   await userEvent.click(screen.getByText("Закрыть"));
   expect(closed).toHaveBeenCalledOnce();
 });
@@ -503,8 +506,13 @@ test("ссылка на кристалл …/about#… показывает ег
   expect(looked).toEqual([{ link: "https://team.example.org/about#abc" }]);
   await userEvent.type(screen.getByLabelText(ru.team.ask.note), "О погоде");
   await userEvent.keyboard("{Escape}");
-  const guard = await screen.findByRole("dialog", { name: "Набранное пропадёт." });
-  await userEvent.click(within(guard).getByRole("button", { name: "Назад" }));
+  const dialog = screen.getByRole("dialog", { name: ru.team.connect_title });
+  expect(within(dialog).getByRole("alert")).toHaveTextContent("Набранное пропадёт.");
+  const back = within(dialog).getByRole("button", { name: "Назад" });
+  expect(back).toHaveFocus();
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  expect(screen.getByDisplayValue("О погоде")).not.toBeVisible();
+  await userEvent.click(back);
   expect(screen.getByDisplayValue("О погоде")).toBeVisible();
   expect(screen.queryByLabelText(ru.team.code)).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: ru.team.connect_do })).not.toBeInTheDocument();

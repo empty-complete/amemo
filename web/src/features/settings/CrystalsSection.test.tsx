@@ -276,7 +276,9 @@ test("projects: refusals in the person's language, and a stale project unbinds w
   await user.click(within(form).getByRole("button", { name: "Привязать" }));
   expect(await within(form).findByText("Папка не найдена.")).toBeInTheDocument();
   await user.click(within(form).getByRole("button", { name: "Отмена" }));
-  const guard = await screen.findByRole("dialog", { name: "Набранное пропадёт." });
+  const guard = screen.getByRole("dialog", { name: "Папка для агентов" });
+  expect(within(guard).getByRole("alert")).toHaveTextContent("Набранное пропадёт.");
+  expect(within(guard).getByRole("button", { name: "Назад" })).toHaveFocus();
   await user.click(within(guard).getByText("Закрыть"));
   const [row] = within(screen.getByRole("list", { name: "Проекты" })).getAllByRole("listitem");
   await user.click(within(row as HTMLElement).getByRole("button", { name: "Отвязать" }));

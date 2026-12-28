@@ -334,8 +334,10 @@ test.each([
   if (one.password) {
     await user.type(field, one.password);
     await user.click(within(dialog).getByRole("button", { name: dialogs.team.cancel }));
-    const guard = await screen.findByRole("dialog", { name: "Набранное пропадёт." });
-    await user.click(within(guard).getByRole("button", { name: "Назад" }));
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("Набранное пропадёт.");
+    const back = within(dialog).getByRole("button", { name: "Назад" });
+    expect(back).toHaveFocus();
+    await user.click(back);
     expect(field).toHaveValue(one.password);
   }
   await user.click(within(dialog).getByRole("button", { name: about.about.appoint }));

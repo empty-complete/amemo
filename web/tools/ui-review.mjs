@@ -3496,8 +3496,8 @@ const scenes = {
     await fault.waitFor();
     await shot(page, "34-crystals-taken", { error: await box(fault) });
     await field.press("Escape");
-    const discard = page.getByRole("dialog", { name: t("storage.discard") });
-    await discard.waitFor();
+    const discard = page.getByRole("dialog", { name: t("storage.new") });
+    await discard.getByText(t("storage.discard"), { exact: true }).waitFor();
     await shot(page, "34-crystals-discard");
     await discard
       .getByRole("button", { name: t("storage.close"), exact: true })
@@ -3790,9 +3790,10 @@ const scenes = {
     };
     const leave = async () => {
       await page.keyboard.press("Escape");
+      const guard = dialog.getByText(t("storage.lose_text"), { exact: true });
+      await Promise.race([dialog.waitFor({ state: "detached" }), guard.waitFor()]);
+      if (await guard.isVisible()) await dialog.getByText(t("storage.close"), { exact: true }).click();
       await dialog.waitFor({ state: "detached" });
-      const guard = page.getByRole("dialog", { name: t("storage.lose_text") });
-      if (await guard.isVisible()) await guard.getByText(t("storage.close"), { exact: true }).click();
     };
     const second = { v: 1, uid: "u", name: "Анна", crystals: [{}, {}] };
     await follow(`amemo-add:${Buffer.from(JSON.stringify(second)).toString("base64url")}`);
@@ -6402,7 +6403,8 @@ const scenes = {
     await form.locator(".setfault").waitFor();
     await shot(page, "73-projects-bind-replace", { form: await box(form) });
     await form.getByRole("button", { name: t("crystals.project_cancel") }).click();
-    const guard = page.getByRole("dialog", { name: t("storage.lose_text") });
+    const guard = page.getByRole("dialog", { name: t("storage.folder_window") });
+    await guard.getByText(t("storage.lose_text"), { exact: true }).waitFor();
     await shot(page, "73-projects-discard-path", { guard: await box(guard) });
     await guard
       .getByRole("button", { name: t("storage.close"), exact: true })

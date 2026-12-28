@@ -330,7 +330,7 @@ export function CardWindow({
             <Button size="sm" variant="outline" onPress={close} ref={back}>
               {t("nav.back")}
             </Button>
-            <Button size="sm" onPress={onClose}>
+            <Button size="sm" variant="danger" onPress={onClose}>
               {t("window.close")}
             </Button>
           </>
@@ -376,7 +376,7 @@ export function RemoveCard({
   const ids = useId();
   const [password, setPassword] = useState("");
   const [discard, ask] = useState(false);
-  const close = () => (password ? ask(true) : onClose());
+  const close = () => (password ? ask(!discard) : onClose());
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   // a server kept the card: only a removal signed with the password takes it off
@@ -403,43 +403,45 @@ export function RemoveCard({
     <Window
       title={t("people.card.remove_title")}
       role="alertdialog"
-      describedBy={`${ids}-text`}
+      describedBy={discard ? undefined : `${ids}-text`}
       busy={busy}
       onOpenChange={(o) => !o && close()}
     >
       {discard && <DiscardText back={() => ask(false)} close={onClose} />}
-      <p id={`${ids}-text`}>{t("people.card.remove_line")}</p>
-      {(held || offered) && (
-        <label className="people__label">
-          <span>{t(held ? "people.card.password" : "people.card.password_others")}</span>
-          <input
-            className="fld"
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </label>
-      )}
-      {error && (
-        <p className="fielderr" role="alert">
-          {error}
-        </p>
-      )}
-      <WindowFoot>
-        <Button size="sm" variant="ghost" isDisabled={busy} onPress={close}>
-          {t("people.card.cancel")}
-        </Button>
-        <Button
-          size="sm"
-          variant="danger"
-          isPending={busy}
-          isDisabled={held && !password}
-          onPress={() => void remove()}
-        >
-          {t("people.card.remove")}
-        </Button>
-      </WindowFoot>
+      <div className="setdraft" hidden={discard}>
+        <p id={`${ids}-text`}>{t("people.card.remove_line")}</p>
+        {(held || offered) && (
+          <label className="people__label">
+            <span>{t(held ? "people.card.password" : "people.card.password_others")}</span>
+            <input
+              className="fld"
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </label>
+        )}
+        {error && (
+          <p className="fielderr" role="alert">
+            {error}
+          </p>
+        )}
+        <WindowFoot>
+          <Button size="sm" variant="ghost" isDisabled={busy} onPress={close}>
+            {t("people.card.cancel")}
+          </Button>
+          <Button
+            size="sm"
+            variant="danger"
+            isPending={busy}
+            isDisabled={held && !password}
+            onPress={() => void remove()}
+          >
+            {t("people.card.remove")}
+          </Button>
+        </WindowFoot>
+      </div>
     </Window>
   );
 }

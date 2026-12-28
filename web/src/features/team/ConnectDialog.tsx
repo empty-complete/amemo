@@ -392,9 +392,13 @@ export function ConnectDialog({
         : t("team.connect_title");
   const close = () => {
     if (busy) return;
+    if (discard) return ask(false);
     if (step.kind === "done") return onClose(title);
     if (paired || unfinished || sent || seen?.connected || here) return onClose();
-    if ((text && text !== initial) || code || name !== null || card.about) return ask(true);
+    if ((text && text !== initial) || code || name !== null || card.about) {
+      later();
+      return ask(true);
+    }
     onClose();
   };
   /** The crystal becomes the chosen one, and its records stand on the page under the closed windows. */
@@ -507,7 +511,8 @@ export function ConnectDialog({
         </>
       ) : (
         <form
-          className="teamdlg__form"
+          hidden={discard}
+          className={discard ? undefined : "teamdlg__form"}
           onSubmit={(e) => {
             e.preventDefault();
             submit();

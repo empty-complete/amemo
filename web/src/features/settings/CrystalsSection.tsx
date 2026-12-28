@@ -21,6 +21,7 @@ import { linkState, STOPPED, writeGate } from "../team/state";
 import { UnfinishedRow } from "../team/Unfinished";
 import { accessKey, loginHint } from "../team/words";
 import { AgentRow, canBind, FolderRow, KindsRow, RecordsRow } from "./CrystalRows";
+import { DiscardText } from "./DiscardText";
 import { MergeDialog } from "./MergeDialog";
 import { PageHead } from "./PageHead";
 import { ProjectsBlock } from "./ProjectsBlock";
@@ -423,34 +424,26 @@ function Name({ crystals, current, close }: { crystals: Crystal[]; current?: Cry
     </Row>
   );
   if (!close) return field;
-  const cancel = () => (draft !== null && draft !== original && !discard ? ask(true) : close());
+  const cancel = () => (draft !== null && draft !== original ? ask(!discard) : close());
   const warning = current ? "storage.lose_text" : "storage.discard";
   return (
     <Window
-      title={t(discard ? warning : current ? "crystals.rename" : "storage.new")}
+      title={t(current ? "crystals.rename" : "storage.new")}
       busy={save.isPending}
-      onOpenChange={(open) => {
-        if (!open) {
-          if (discard) ask(false);
-          else cancel();
-        }
-      }}
+      onOpenChange={(open) => !open && cancel()}
     >
-      {!discard && <Group>{field}</Group>}
-      <WindowFoot>
-        <Button size="sm" variant="ghost" onPress={() => (discard ? ask(false) : cancel())}>
-          {t(discard ? "storage.back" : "crystals.cancel")}
-        </Button>
-        <Button
-          size="sm"
-          variant={discard ? "danger" : "primary"}
-          isDisabled={!discard && !valid}
-          isPending={save.isPending}
-          onPress={() => (discard ? close() : save.mutate())}
-        >
-          {t(discard ? "storage.close" : current ? "crystals.save" : "storage.create")}
-        </Button>
-      </WindowFoot>
+      {discard && <DiscardText text={t(warning)} back={() => ask(false)} close={close} />}
+      <div className="setdraft" hidden={discard}>
+        <Group>{field}</Group>
+        <WindowFoot>
+          <Button size="sm" variant="ghost" onPress={cancel}>
+            {t("crystals.cancel")}
+          </Button>
+          <Button size="sm" isDisabled={!valid} isPending={save.isPending} onPress={() => save.mutate()}>
+            {t(current ? "crystals.save" : "storage.create")}
+          </Button>
+        </WindowFoot>
+      </div>
     </Window>
   );
 }

@@ -208,7 +208,7 @@ function BindForm({
   const { t } = useTranslation();
   const [discard, ask] = useState(false);
   const [path, setPath] = useState("");
-  const cancel = () => (path ? ask(true) : onCancel());
+  const cancel = () => (path ? ask(!discard) : onCancel());
   const picker = useFolderPicker();
   const bind = useMutation({
     mutationFn: projectApi.bind,
@@ -228,14 +228,15 @@ function BindForm({
   };
   const typed = !picker.available || picker.failed;
   const valid = /^(?:\/|[a-z]:[\\/]|\\\\)/i.test(path.trim());
-  if (discard) return <DiscardText back={() => ask(false)} close={onCancel} />;
   return (
     <Window
       title={t("storage.folder_window")}
       busy={bind.isPending}
       onOpenChange={(open) => !open && cancel()}
     >
+      {discard && <DiscardText back={() => ask(false)} close={onCancel} />}
       <form
+        hidden={discard}
         aria-label={t("storage.folder_window")}
         onSubmit={(event) => {
           event.preventDefault();

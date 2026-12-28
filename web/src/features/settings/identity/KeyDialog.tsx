@@ -1,8 +1,7 @@
 // One window of the private key (save, 12 words, enter, new): the same frame, a title, a line and the buttons.
-import { Button } from "@heroui/react";
 import { type ReactNode, useState } from "react";
-import { useTranslation } from "react-i18next";
 import { Window, WindowFoot } from "../../../ui/Window";
+import { DiscardText } from "../DiscardText";
 import "../../write/write.css";
 import "./identity.css";
 
@@ -22,33 +21,15 @@ export function KeyDialog({
   children: ReactNode;
   actions: ReactNode | ((cancel: () => void) => ReactNode);
 }) {
-  const { t } = useTranslation();
   const [asking, setAsking] = useState(false);
   const close = () => (guard ? setAsking(!asking) : onClose());
   return (
     <Window title={title} busy={busy} onOpenChange={(open) => !open && close()}>
-      <div className="keydlg__body" inert={asking}>
-        {children}
+      {asking && guard && <DiscardText text={guard} back={() => setAsking(false)} close={onClose} />}
+      <div className="setdraft" hidden={asking}>
+        <div className="keydlg__body">{children}</div>
+        <WindowFoot>{typeof actions === "function" ? actions(close) : actions}</WindowFoot>
       </div>
-      <WindowFoot>
-        {asking && guard ? (
-          <>
-            <span>{guard}</span>
-            <Button size="sm" variant="outline" ref={back} onPress={() => setAsking(false)}>
-              {t("nav.back")}
-            </Button>
-            <Button size="sm" onPress={onClose}>
-              {t("window.close")}
-            </Button>
-          </>
-        ) : typeof actions === "function" ? (
-          actions(close)
-        ) : (
-          actions
-        )}
-      </WindowFoot>
     </Window>
   );
 }
-
-const back = (button: HTMLButtonElement | null) => button?.focus();
