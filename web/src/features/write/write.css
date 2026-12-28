@@ -249,6 +249,9 @@ body:has(.talk) .undo-stack__talk {
   cursor: pointer;
   justify-self: start;
 }
+.rec .addprop {
+  padding-inline-start: 0;
+}
 .addprop:hover {
   background: var(--surface-secondary);
   color: var(--foreground);
@@ -465,6 +468,9 @@ body:has(.talk) .undo-stack__talk {
   height: 1.5rem;
   color: var(--muted);
 }
+.links[data-writing] .rowgrid__row {
+  margin-inline-end: 0;
+}
 .rowgrid__row > .tie {
   position: absolute;
   top: calc(50% - 0.75rem);
@@ -515,7 +521,7 @@ body:has(.talk) .undo-stack__talk {
   margin-top: calc(var(--text-section) - var(--s-2xs));
 }
 .editor:has(.cm--edit[data-width="wide"]) .editor__fields > :not(.bodyedit) {
-  align-self: center;
+  align-self: flex-start;
   width: min(100%, var(--text-width));
 }
 /* the grey line begins with the sign it cuts off (record/page.css) */

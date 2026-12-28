@@ -84,3 +84,13 @@ test("на телефоне видна стрелка кристалла, «Ве
   expect(css).not.toContain(".crystal-target .crysel__chev");
   expect(src("record/Tools.tsx")).toContain('isDisabled={window.matchMedia?.("(pointer: coarse)").matches}');
 });
+
+test("широкий текст растёт вправо, действия со связями остаются между краями полей", () => {
+  const page = src("record/page.css");
+  expect(page).toContain("margin-inline: max(0px, (100% - 42.5rem) / 2) auto;");
+  expect(page).toMatch(/\.facts__row--links > dd \{[^}]*margin: 0 0 0 calc/);
+  expect(page).toContain(".rec__tools:has(> .rec__done):not(:has(.iconbtn)) {\n  margin-right: 0;");
+  const css = src("write/write.css");
+  expect(css).toContain(".rec .addprop {\n  padding-inline-start: 0;");
+  expect(css).toContain(".links[data-writing] .rowgrid__row {\n  margin-inline-end: 0;");
+});
