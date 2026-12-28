@@ -508,12 +508,11 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
         return end("gone");
       }
       const name = known.name ?? (othersSee(qc, was.crystal) || undefined);
+      const toast = known.joined?.toast ?? savedWords(text.label, { seen: name, here: pages.has(ref) });
       const common = {
         key: keyOf(was),
         now,
-        toast: was.voice
-          ? i18n.t("voice.replaced")
-          : (known.joined?.toast ?? savedWords(text.label, { seen: name, here: pages.has(ref) })),
+        toast: was.voice ? i18n.t("voice.replaced", { defaultValue: toast }) : toast,
         taken,
       };
       /** «Отменить»: the text lies aside, and «Вернуть» sends it as before. Where others read, a typed text
