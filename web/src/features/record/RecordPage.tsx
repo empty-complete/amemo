@@ -163,7 +163,7 @@ function Note({ view: saved }: { view: View }) {
             values={values}
             target={target}
             onSelection={context.onSelection}
-            onSource={(s) => open({ is: "source", source: s })}
+            onSource={(s) => open({ is: "source", source: s, n: view.sources.indexOf(s) })}
             onFile={(f) => open({ is: "file", file: f })}
             empty={
               may && (

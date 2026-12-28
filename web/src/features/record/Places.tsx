@@ -18,7 +18,8 @@ type View = components["schemas"]["RecordView"];
 
 export type Place =
   | { is: "details" | "near" | "text" }
-  | { is: "source"; source: View["sources"][number] }
+  /** n: which one of the record's sources it is. */
+  | { is: "source"; source: View["sources"][number]; n?: number }
   | { is: "file"; file: Attached };
 
 export function PlaceBeside({
@@ -53,7 +54,9 @@ export function PlaceBeside({
   };
   switch (place.is) {
     case "source": {
-      const { source } = place;
+      // as the record has it now: a quote taken here is its quote at once
+      const now = place.n === undefined ? undefined : view.sources[place.n];
+      const source = now?.object === place.source.object ? now : place.source;
       const name = sourceName(source, t);
       const document = (
         <Link to="/object/$id" params={{ id: source.object }}>
