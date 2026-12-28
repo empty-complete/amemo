@@ -77,6 +77,11 @@
 .thought-suggestions__sub > time {
   flex: none;
 }
+/* the first line gives way, not the name of the crystal */
+.thought-suggestions__sub > .crylabel {
+  flex: none;
+  max-width: 45%;
+}
 .thought-suggestions__sub .firstline {
   font-size: inherit;
 }
