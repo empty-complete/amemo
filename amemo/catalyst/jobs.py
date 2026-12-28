@@ -497,6 +497,10 @@ def action(conn, registry, owner, job, body):
         # the version and state the page knows: a re-plan here must not refuse the resume
         seen, before = row["version"], row["state"]
         if op == "resume":
+            # A fresh decision by the person allows another round of automatic re-plans.
+            if before in ("paused", "waiting_budget") and seen == body["expected_version"] and row["replans"]:
+                conn.execute("UPDATE catalyst_job SET replans=0 WHERE id=%s", (job,))
+                row = {**row, "replans": 0}
             row = replan(conn, registry, row, resources.settings(conn, owner))
         # a stop needs no check: it works in every state, also when the inputs or connections changed
         if op != "cancel" and (row["intent"] != "deep_revision" or op != "pause"):

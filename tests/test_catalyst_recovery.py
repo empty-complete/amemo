@@ -181,6 +181,11 @@ def test_changed_input_plans_again_instead_of_pausing(pg, dsn):
     assert jobs.claim(pg, reg, owner, other, lambda: True) is None
     assert pg.execute("SELECT state,version,retry_at>now() FROM catalyst_job WHERE id=%s", (other,)).fetchone() == (
         "paused", version, True)
+    with pg.transaction(force_rollback=True):
+        jobs.action(pg, reg, owner, other, {"action_key": "again", "action": "resume", "expected_version": version})
+        assert pg.execute("SELECT state,held,replans FROM catalyst_job WHERE id=%s", (other,)).fetchone() == (
+            "queued", None, 0)
+        assert jobs.claim(pg, reg, owner, other, lambda: True)["row"]["snapshot"]["inputs"] == seen
     # a held job ends at its deadline like a waiting one
     pg.execute("UPDATE catalyst_job SET deadline=now()-interval '1 day',retry_at=now() WHERE id=%s", (other,))
     assert jobs.claim(pg, reg, owner, other, lambda: True) is None
