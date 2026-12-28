@@ -153,7 +153,9 @@ other records.
   → Atoms → Tags renames and merges them. `[[Title]]` links the thought to another record, `@Name` marks a person.
 - **Duplicates.** **Find duplicates** in Review puts similar pairs into the queue: **Merge**, **Different** or
   **Later**. On a record page **More → Merge with…** does the same. A merge can be undone.
-- **Search.** Settings → General: search by meaning; Settings → Documents: scans. <kbd>Ctrl</kbd>+<kbd>K</kbd> opens commands.
+- **Search.** Settings → General: search by meaning; Settings → Documents: scans. <kbd>Ctrl</kbd>+<kbd>K</kbd>
+  opens the search window: records, documents, people, pages and actions in one list; <kbd>/</kbd> there opens
+  the filters.
 - **History.** The **Changes** page shows what people and agents wrote; **Revert the batch** undoes everything an
   agent wrote in one go. Bundles of records are exported and imported in Settings → Crystals → **Import and export**.
 
