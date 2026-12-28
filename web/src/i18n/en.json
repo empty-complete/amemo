@@ -2320,12 +2320,9 @@
     "crystal_waiting": "“{{name}}”: waiting for the first exchange"
   },
   "merge": {
-    "menu": "Merge with…",
     "title": "Which record stays?",
-    "find": "Find a record of the same kind",
     "to_first": "becomes a link to the first",
     "to_second": "becomes a link to the second",
-    "none": "No records of the same kind found.",
     "name": "Name",
     "aliases": "Other names, one per line",
     "text": "Description",

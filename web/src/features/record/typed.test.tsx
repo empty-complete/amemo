@@ -26,7 +26,8 @@ const ID = N1.slice(4);
 const KEY = draftKey("edit", N1);
 const OLD = "Проверить крепление мачты после ветра";
 const TYPED = "Крепление мачты";
-const PENCIL = { name: /^Править,/ };
+// one place: the pencil, and «Готово» while one writes
+const PENCIL = { name: /^(Править|Готово)$/ };
 const REASON = "Укажите единицу измерения";
 
 // an editor left with a text in it sends it: nothing of it goes into the next test
@@ -58,6 +59,7 @@ function service(more: object = {}, first: Record<string, unknown>[] = [views[N1
     ...more,
     revision: n,
     revision_id: revisionId(n),
+    version_count: revisions.length,
     payload: revisions[n - 1],
   });
   server.use(
@@ -99,7 +101,7 @@ function Site() {
   return (
     <>
       {pathname.startsWith("/atom") ? (
-        <RecordPage recordRef={N1} view={versions ? "versions" : "human"} />
+        <RecordPage recordRef={N1} view={versions ? "versions" : undefined} />
       ) : (
         <p>Другая страница</p>
       )}
@@ -124,6 +126,11 @@ const line = async (words: string | RegExp) =>
   (await screen.findByText(words, { selector: ".sessline span" })).closest(".sessline") as HTMLElement;
 const press = async (user: User, name: string, place = document.body) =>
   user.click(await within(place).findByRole("button", { name }));
+/** A row of «⋯». */
+const choose = async (user: User, name: string) => {
+  await press(user, "Ещё");
+  await user.click(await screen.findByRole("menuitem", { name }));
+};
 
 /** The page with the editor open and a new title typed in it. */
 async function typing(text = TYPED) {
@@ -207,7 +214,7 @@ test("between the answer and the record read again the page never goes back to t
   await waitFor(() => expect(seen.read).toBeGreaterThan(0));
   await act(async () => read());
   await waitFor(() => expect(loadDraft(KEY)).toBeNull());
-  expect(await screen.findByText("версия 2")).toBeInTheDocument();
+  expect(await screen.findByText("2 версии")).toBeInTheDocument();
   watch.disconnect();
   expect([...shown]).toEqual([TYPED]);
 });
@@ -336,13 +343,13 @@ async function compared() {
   return region;
 }
 
-test("a draft of 0.1.0a19 is on the page with a line; ✕ puts it away, and «Вернуть» brings it back", async () => {
+test("a draft of 0.1.0a19 is on the page with a line; «⋯» puts it away, and «Вернуть» brings it back", async () => {
   const seen = service();
   leave();
   const { user } = await openPage();
-  const left = await line("Не сохранено");
+  await line("Не сохранено");
   expect(heading()).toHaveTextContent(TYPED);
-  await press(user, "Убрать мой текст", left);
+  await choose(user, "Убрать мой текст");
   expect(heading()).toHaveTextContent(OLD);
   expect(screen.getByText("Убрано")).toBeInTheDocument();
   await press(user, "Вернуть");
@@ -455,8 +462,9 @@ test("a copy and the talk take the typed text, as words that no revision holds y
   const offered = () => visible(ownerKey(session.base, session.agent));
   await waitFor(() => expect(offered()).toEqual([expect.objectContaining({ kind: "draft" })]));
   expect(offered()[0]).toMatchObject({ quote: "Хомуты затянуты." });
-  await user.click(screen.getByRole("button", { name: "Ещё" }));
-  await user.click(await screen.findByRole("menuitem", { name: "Скопировать как Markdown" }));
+  await choose(user, "Сведения");
+  await press(user, "Исходник");
+  await press(user, "Скопировать");
   await waitFor(async () => expect(await navigator.clipboard.readText()).toContain("Хомуты затянуты."));
 });
 
@@ -473,8 +481,10 @@ test("a card opens as a note while a text typed over it waits", async () => {
   service({ sources: [], about: [] }, [card]);
   leave({ ...HELD, kind: "document", label: "Отчёт", body: "Текст отчёта.", values: {}, summary: "" });
   const { user } = await openPage();
-  const held = await line("Видно только вам");
+  await line("Видно только вам");
   expect(await screen.findByText("Текст отчёта.")).toBeInTheDocument();
-  await press(user, "Убрать мой текст", held);
-  await waitFor(() => expect(screen.queryByRole("button", PENCIL)).toBeNull());
+  await choose(user, "Убрать мой текст");
+  // the card has a screen of its own
+  await waitFor(() => expect(document.querySelector(".rec__meta")).toBeNull());
+  expect(await screen.findByRole("heading", { level: 1, name: "Отчёт" })).toBeInTheDocument();
 });

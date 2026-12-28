@@ -176,7 +176,6 @@ export function RecordMenu({
             current={{ ref, label: title || ref }}
             other={merging}
             kind={rights.kind}
-            crystal={crystal?.id}
             onClose={() => setMerging(null)}
             onMerged={(done) => {
               if (done.survivor !== ref) navigate(recordPath(done.survivor));
