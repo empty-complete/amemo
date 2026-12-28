@@ -1635,7 +1635,7 @@ function withCloud(programs, cloud, grants) {
 }
 
 // as the service (amemo/agents/families.py): places grouped by family, only what is found; two WSL distributions —
-// Claude Code called from «work» and waits for one step in «Debian», where nobody has looked for Codex
+// Claude Code called from «work» and timed out during connection in «Debian»
 const FAMILIES = [
   ["claude", ["claude-code", "claude-desktop", "claude-web"]],
   ["chatgpt", ["codex", "chatgpt"]],
@@ -1679,15 +1679,15 @@ function placeOf(r) {
   return { ...at, state: r.last_seen ? "connected" : "waiting", menu };
 }
 function wslPlaces() {
-  const at = { ...PLACE, program: "claude-code", kind: "wsl", name: "Claude Code", does: "command" };
+  const at = { ...PLACE, program: "claude-code", kind: "wsl", name: "Claude Code" };
   const exe = "C:\\Program Files\\amemo\\amemo.exe";
   const run = `"$(wslpath '${exe}')" mcp --agent model:claude-code --place wsl:Debian`;
   const text = `claude mcp add --transport stdio --scope user amemo -- ${run}`;
   const step = { kind: "command", text, file: null };
-  const left = { state: "step", action: "show", menu: ["look"], step };
+  const left = { state: "step", action: "show", menu: ["look"], does: "command", step, reason: "timeout" };
   const called = { state: "connected", last_seen: new Date(Date.now() - 60 * 60_000).toISOString() };
   return [
-    { ...at, id: "claude-code@wsl:Debian", where: "Debian", ...left },
+    { ...at, id: "claude-code@wsl:Debian", where: "Debian", ...left, detail: "WSL timed out" },
     { ...at, id: "claude-code@wsl:work", where: "work", ...called, menu: ["look", "crystals", "disconnect"] },
   ];
 }
@@ -1714,6 +1714,7 @@ async function connectionMocks(
   const state = { programs, due, cloud, grants };
   const summary = () => {
     const rows = withCloud(state.programs, state.cloud, state.grants);
+    const families = familiesOf(rows);
     return {
       amemo_version: "0.1.0a19",
       plugin_api: 2,
@@ -1722,8 +1723,12 @@ async function connectionMocks(
       autostart: false,
       checked_at: new Date().toISOString(),
       programs: rows,
-      families: familiesOf(rows),
-      connect_all: rows.filter((r) => r.actions.includes("connect")).map((r) => r.id),
+      families,
+      connect_all: families.flatMap((f) =>
+        f.places
+          .filter((p) => (p.kind === "local" && p.action === "connect") || (p.kind === "wsl" && p.step))
+          .map((p) => p.id),
+      ),
     };
   };
   await page.route(

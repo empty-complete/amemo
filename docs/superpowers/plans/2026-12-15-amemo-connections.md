@@ -27,7 +27,8 @@ the product's docs or source, on a web search only, or on a test. No row was tes
 In a20 the Claude app keeps an existing plugin or connects by `claude_desktop_config.json`. VS Code is
 added: `code --add-mcp '{"name":"amemo","type":"http",…}'` writes the user's `mcp.json`, without the command `code` the
 person opens a `vscode:mcp/install?…` link (code.visualstudio.com/docs/agent-customization/mcp-servers; docs read).
-Claude Code and Codex inside WSL: one command for the person, see the spec, part 1.
+For Claude Code and Codex inside WSL, **Connect** runs the program’s own `mcp add` in the distribution.
+If that fails, the person can copy the command into the distribution’s terminal (spec, part 1).
 
 Programs that are not found on the machine are listed folded. Programs without MCP are listed as unavailable,
 with the reason. No closed or undocumented endpoints are used.
