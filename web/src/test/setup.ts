@@ -44,6 +44,7 @@ if (typeof document !== "undefined") {
   await loadLocale("en"); // a test may switch the language with changeLanguage alone
 }
 
+import { cloudMock } from "../mocks/access";
 import { autobackupMock } from "../mocks/autobackup";
 import { careMock } from "../mocks/care";
 import { checkResponse } from "../mocks/contract";
@@ -76,6 +77,7 @@ afterEach(async () => {
   db.reset();
   keyMock.reset();
   peopleMock.reset(); // after db: the card stands on its key
+  cloudMock.reset();
   resetRuns();
   teamWorkMock.reset();
   rightsMock.reset();

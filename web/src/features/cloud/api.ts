@@ -1,23 +1,18 @@
-// Доступ из облачных чатов (OAuth службы): состояние, включение, адрес, ожидающие входы и выданный доступ.
-// Тот же GET /cloud-access читает мастер «Подключения» (feat/connections): 404 — шаг скрыт.
-import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
+// Доступ из облачных чатов (OAuth службы): состояние, адрес в интернете, ожидающие входы, выданный доступ и ключи.
+import { queryOptions, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { api, data } from "../../api/client";
 import { ApiError } from "../../api/errors";
-import { q } from "../../api/queries";
 import type { components, operations } from "../../api/schema";
-import { chatName } from "../../ui/format";
+import { visit } from "../connections/visit";
 import type { Rights } from "../rights/rights";
 
 export type CloudAccess = components["schemas"]["CloudAccess"];
 export type CloudSignIn = components["schemas"]["CloudSignIn"];
 export type CloudGrant = components["schemas"]["CloudGrant"];
 type Decision = operations["decideCloudSignIn"]["requestBody"]["content"]["application/json"];
-
-export { chatName };
-/** Имя в строке доступа; у ключа адреса возврата нет, его назвал сам человек. */
-export const appName = (who: Pick<CloudGrant, "redirect_host" | "client_name">): string =>
-  who.redirect_host === null ? who.client_name : chatName(who.redirect_host);
+type KeyWanted = operations["createAccessKey"]["requestBody"]["content"]["application/json"];
+export type NewKey = operations["createAccessKey"]["responses"]["201"]["content"]["application/json"];
 
 /** Страница Claude, где имя и адрес нового коннектора уже заполнены; добавляет его сам человек. */
 const CLAUDE_PAGE = "https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=amemo";
@@ -27,13 +22,7 @@ export const CHATGPT_PAGE = "https://chatgpt.com/plugins";
 
 export const POLL = 3000; // мс: вход из чата, пропавший адрес и новый доступ видны сами, пока экран открыт
 
-/** Решает и меняет только человек своей службы; прочим показано то же, но кнопки недоступны. */
-export function usePerson(): boolean {
-  const session = useQuery(q.session()).data;
-  return !!session?.agent.startsWith("person:") && session.can_write !== false;
-}
-
-/** null — доступа из облака у этой службы нет (сервер команды, общая служба): раздел это говорит. */
+/** null — доступа из облака у этой службы нет (сервер команды, общая служба). */
 export const cloudAccess = queryOptions({
   queryKey: ["cloud-access"],
   queryFn: async (): Promise<CloudAccess | null> => {
@@ -52,6 +41,11 @@ export const cloudSignIns = queryOptions({
 export const cloudGrants = queryOptions({
   queryKey: ["cloud-access", "grants"],
   queryFn: async () => data(await api.GET("/cloud-access/grants")).grants,
+});
+/** Доступ, выключенный восстановлением копии: его можно только дать заново или убрать. */
+export const restoredGrants = queryOptions({
+  queryKey: ["cloud-access", "restored"],
+  queryFn: async () => data(await api.GET("/cloud-access/grants")).restored,
 });
 
 /** Адрес ещё делается: человек сейчас, скорее всего, в браузере — входит в Tailscale или разрешает адрес. */
@@ -81,42 +75,47 @@ export const setCloudAddress = async (address: string | null) =>
   data(await api.PUT("/cloud-access/address", { body: { address } }));
 const decide = async (id: string, body: Decision) =>
   data(await api.POST("/cloud-access/requests/{id}", { params: { path: { id } }, body }));
-/** Пустить с правами, которые стоят на экране: каждый кристалл — своим именем и правом, каким его показывает строка. */
-export const allowSignIn = (id: string, rights: Rights) =>
-  decide(id, {
-    decision: "approve",
-    own: rights.own.mode,
-    cloud: rights.cloud.mode,
-    crystals: Object.fromEntries(rights.crystals.map((c) => [c.id, c.effective])),
-  });
-export const refuseSignIn = (id: string) => decide(id, { decision: "deny" });
-export async function revokeGrant(id: string): Promise<void> {
-  await api.DELETE("/cloud-access/grants/{id}", { params: { path: { id } } });
+/** Права, которые стоят на экране: каждый кристалл — своим именем и правом, каким его показывает строка. */
+const shown = (rights: Rights) => ({
+  own: rights.own.mode,
+  cloud: rights.cloud.mode,
+  crystals: Object.fromEntries(rights.crystals.map((c) => [c.id, c.effective])),
+});
+/** Пустить с этими правами. Код для страницы входа помнит visit: где бы ни пустили, «Приложения» его покажут. */
+export async function allowSignIn(id: string, rights: Rights) {
+  const done = await decide(id, { decision: "approve", ...shown(rights) });
+  if (done.confirm) visit.code(id, done.confirm);
+  return done;
 }
+export async function refuseSignIn(id: string) {
+  const done = await decide(id, { decision: "deny" });
+  visit.noCode(id);
+  return done;
+}
+/** keepalive — страницу закрывают, запрос уходит вслед. */
+export async function revokeGrant(id: string, keepalive = false): Promise<void> {
+  await api.DELETE("/cloud-access/grants/{id}", { params: { path: { id } }, keepalive });
+}
+/** Новый ключ. rights: null — у ключа вместо прежнего остаются права прежнего. */
+export const createKey = async (key: Omit<KeyWanted, "own" | "cloud" | "crystals">, rights: Rights | null) =>
+  data(await api.POST("/cloud-access/keys", { body: { ...key, ...(rights && shown(rights)) } }));
+/** amemo сам приходит с этим ключом по его адресу. */
+export const checkKey = async (key: string) =>
+  data(await api.POST("/cloud-access/keys/check", { body: { key } }));
 
 /** Служба проверяет адрес помощника из интернета (http_cloud.CHECKING). */
 export const CHECKING = "checking the address from the internet";
 
-/** Слова ожидания: что его держит, если это известно, иначе plain — обычная фраза этого шага. */
-export function waitKey(s: CloudAccess, plain: string): string {
-  if (s.detail === CHECKING) return "cloud.checking";
-  const key = detailKey(s.detail);
-  return key === "unknown" ? plain : `cloud.detail.${key}`;
-}
-
 /** Правила Tailscale: какие компьютеры человека могут открыть публичный адрес (gate/main.go, policyPage). */
 const POLICY_PAGE = "https://login.tailscale.com/admin/acls";
-/** Страница правил, когда ожидание назвало их: страница разрешения тогда говорит, что всё уже настроено. only —
- * разрешать больше нечего, осталась она одна. */
+/** Страница правил, когда дело в них: сеть не даёт публичных адресов или ожидание назвало правила (страница разрешения
+ * тогда говорит, что всё уже настроено). only — разрешать больше нечего, осталась она одна. */
 export function policyPage(s: CloudAccess): { url: string; only: boolean } | null {
-  if (detailKey(s.detail) !== "not_covered") return null;
+  if (!["not_covered", "funnel_off"].includes(detailKey(s.detail))) return null;
   return { url: POLICY_PAGE, only: s.action_url === POLICY_PAGE };
 }
-/** Открытая человеком страница, если она из этого шага (разрешение или правила): для неё есть запасной путь. */
-export const openedHere = (s: CloudAccess, opened: string | null): string | null =>
-  opened === s.action_url || opened === policyPage(s)?.url ? opened : null;
 
-/** Причина службы (английская фраза) → ключ перевода; незнакомая — общий текст и сама фраза. */
+/** Причина службы (английская фраза) → её код; незнакомая — unknown. */
 export function detailKey(detail: string | null): string {
   if (!detail) return "unknown";
   if (detail.includes("could not be checked from this computer")) return "not_from_here";

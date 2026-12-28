@@ -1,0 +1,370 @@
+/* «Приложения»: what the grid of the settings has not (rows.css). The same list stands in the window of the first
+   launch, so nothing here asks for the settings around it. */
+.apps {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: var(--s-xs);
+}
+.apps__asks:focus {
+  outline: none;
+}
+
+/* ---------- a family ---------- */
+/* folded it is a row like the others: the next one follows after a line. An open one keeps its distance inside, so
+   nothing jumps when it folds */
+.apps__fam > .setgroup,
+.apps__ask:first-of-type > .setgroup,
+.apps__asks + .sr-only + .setgroup,
+.apps__fam:not([data-closed]) + .setgroup {
+  margin-top: 0;
+}
+.apps__asks:has(> .apps__ask),
+.apps__fam:not([data-closed]) {
+  padding-bottom: var(--s-lg);
+}
+.apps__fam[data-closed] + .apps__fam {
+  border-top: 1px solid var(--separator);
+}
+/* the head folds and unfolds: its arrow points down while the places stand under it */
+.apps__head .setgo {
+  transition: rotate 220ms var(--sp-press);
+}
+.apps__head > .setitem--page:hover .setgo {
+  translate: none;
+}
+.apps__head > .setitem--page:has([aria-expanded="true"]) .setgo {
+  rotate: 90deg;
+}
+/* a place stands under the name of its family: a quieter name, no mark */
+.apps__places {
+  margin-inline-start: 2.75rem;
+}
+.apps__places > li {
+  border-top: 1px solid var(--separator);
+}
+.apps__places .setitem__name {
+  font-weight: 400;
+}
+.apps__os::before {
+  content: "·\00a0";
+}
+.apps__ok {
+  color: var(--ok);
+}
+.apps__work {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-xs);
+  max-width: 100%;
+}
+.apps__work > .setwheel {
+  width: 0.75rem;
+  height: 0.75rem;
+}
+.apps__letter {
+  color: var(--ink-2);
+  font-size: var(--t-label);
+  font-weight: 600;
+  line-height: 1;
+}
+/* a wheel stands beside the words of a button, and they do not move for it */
+:is(.apps, .appwin, .setpage__acts) .button > .setwheel {
+  position: absolute;
+  right: 0.5rem;
+}
+/* one press takes all of it */
+.apps__mcp .setitem__sub {
+  user-select: all;
+}
+/* the button of the page and the one of a request stand in the column of the others, also when no row has «…» */
+@container settings (min-width: 30rem) {
+  .setview__page:has(.apps) .setpage__acts,
+  .apps__ask .settings__ctl {
+    margin-inline-end: calc(var(--set-tail) + var(--s-xs));
+  }
+}
+
+/* ---------- somebody asks ---------- */
+/* two lines of one thing, no line between them */
+.apps__ask .setlist ~ .settings__row {
+  min-height: 2.75rem;
+  padding-top: 0;
+  border-top: 0;
+}
+.apps__code {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--set-btn);
+  height: var(--set-h);
+  border-radius: var(--radius);
+  background: var(--select);
+  color: var(--foreground);
+  font-family: var(--mono);
+  font-size: 1.125rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+/* ---------- the windows ---------- */
+/* their buttons are cells of the same grid */
+.appwin .modal__foot {
+  padding-top: var(--s-xs);
+}
+.appwin .modal__foot > .button {
+  min-width: var(--set-btn);
+  max-width: 100%;
+  height: var(--set-h);
+  padding: 0 var(--s-xs);
+  font-size: var(--t-label);
+  font-weight: 600;
+}
+.appwin .modal__foot > .button:not(.button--primary, .button--danger) {
+  --button-bg: var(--surface);
+  --button-bg-hover: var(--select);
+  --button-bg-pressed: var(--select);
+  --button-fg: var(--foreground);
+  border: 1px solid var(--border);
+}
+/* what is said or offered beside them stands at the left */
+.modal__foot > :is(.apps__live, .apps__link, .setfault, p) {
+  margin-inline-end: auto;
+}
+.apps__live > svg {
+  color: var(--ok);
+}
+.apps__link {
+  min-height: 1.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--t-label);
+  text-decoration: underline;
+  text-underline-offset: 0.1875rem;
+  cursor: pointer;
+}
+.apps__link:hover {
+  color: var(--foreground);
+}
+.appwin .apps__say {
+  color: var(--foreground);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+.appwin .apps__odd {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2xs);
+}
+.appwin .rights-window {
+  margin-top: calc(-1 * var(--s-2xs));
+}
+
+/* the steps to a site: every step has its place from the start, so nothing moves */
+.apps__steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.apps__step {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--s-sm);
+  min-height: var(--set-row);
+  padding: 0.375rem 0;
+}
+.apps__step + .apps__step {
+  border-top: 1px solid var(--separator);
+}
+.apps__num {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--muted);
+  font-size: var(--t-meta);
+  font-weight: 600;
+  line-height: 1;
+}
+.apps__num > .setwheel {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+.apps__step[data-is="now"] > .apps__num {
+  box-shadow: inset 0 0 0 1.5px var(--foreground);
+  color: var(--foreground);
+}
+.apps__step[data-is="done"] > .apps__num,
+.apps__step[data-is="now"] > .apps__num:has(> .setwheel) {
+  box-shadow: none;
+}
+.apps__step[data-is="done"] > .apps__num {
+  color: var(--ok);
+}
+.apps__stept {
+  flex: 1;
+  min-width: 0;
+}
+.apps__stepn {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2xs);
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+.apps__stepn > .infotip {
+  margin-block: -0.25rem;
+}
+.apps__step[data-is="now"] .apps__stepn > span:first-child {
+  color: var(--foreground);
+  font-weight: 600;
+}
+.apps__steps2 {
+  color: var(--ink-2);
+  font-size: var(--t-label);
+  line-height: 1.25rem;
+  text-wrap: pretty;
+}
+
+/* a value to take away: its end is hidden, the sign that copies it never */
+.fld.apps__copy {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  padding: 0;
+  border-color: var(--border);
+  border-radius: var(--radius);
+}
+.apps__copy > code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  padding-inline-start: 0.6875rem;
+  font-family: var(--mono);
+  font-size: var(--t-meta);
+  line-height: 1.25rem;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.apps__copy > .iconbtn {
+  flex: none;
+}
+/* a text of several lines, whole */
+.fld.apps__copy--block {
+  align-items: flex-start;
+  height: auto;
+}
+.apps__copy--block > code {
+  padding-block: 0.5625rem;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.apps__copy--block > code[data-lines] {
+  overflow-x: auto;
+  white-space: pre;
+}
+.apps__pair h3 {
+  margin: 0 0 0.375rem;
+  color: var(--ink-2);
+  font-size: var(--t-label);
+  font-weight: 600;
+  line-height: 1.25rem;
+}
+.apps__pair pre {
+  margin: 0;
+  padding: 0.5625rem 0.6875rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--field-background);
+  font-family: var(--mono);
+  font-size: var(--t-meta);
+  line-height: 1.25rem;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.apps__pair pre + h3 {
+  margin-top: var(--s-md);
+}
+
+/* ---------- narrow, by the container ---------- */
+@container settings (max-width: 29.99rem) {
+  /* the button stands beside the name: the places are not set in and nothing has a mark, so every name of the page
+     begins at its edge */
+  .apps .setitem__mark {
+    display: none;
+  }
+  .apps__places {
+    margin-inline-start: 0;
+  }
+  .apps .setitem__act > .button:not(.button--icon-only) {
+    width: 8.5rem;
+    min-width: 0;
+  }
+  /* «Подключить всё» has no room for a wheel: at work it stands in the place of the words */
+  .apps__head .button:has(> .setwheel) > span:first-child {
+    visibility: hidden;
+  }
+  .apps__head .button > .setwheel {
+    inset-inline: 0;
+    margin-inline: auto;
+  }
+  /* where it is goes under the name; the place of a key and the day beside a right give way */
+  .apps .setitem__name {
+    flex-wrap: wrap;
+  }
+  .apps .setitem__note {
+    flex: 1 0 100%;
+    order: 1;
+  }
+  .apps__os::before {
+    content: none;
+  }
+  .apps .setitem__note:has(> .apps__os--at),
+  .apps__when {
+    display: none;
+  }
+  .apps__mcp .setitem__sub {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  /* a request is read whole; its button and the code stand under it, from edge to edge */
+  .apps__ask .setitem__act > .apps__code {
+    flex: 1;
+  }
+  .apps__ask :is(.setitem__name > span:first-child, .setitem__sub) {
+    white-space: normal;
+  }
+}
+@container window (max-width: 27.99rem) {
+  .modal__foot > :is(.apps__live, .apps__link, .setfault, p) {
+    flex: 1 0 100%;
+  }
+  .apps__link {
+    text-align: start;
+  }
+  .appwin .modal__foot > .button {
+    flex: 1 1 0;
+    min-width: min-content;
+  }
+  /* the code goes under its words */
+  .apps__step:has(> .apps__code) {
+    flex-wrap: wrap;
+  }
+  .apps__step > .apps__code,
+  .appwin .setitem__act:has(> .apps__code) {
+    flex: 1 0 100%;
+    margin-inline-start: 0;
+  }
+  .appwin .setitem__act > .apps__code {
+    flex: 1;
+  }
+}

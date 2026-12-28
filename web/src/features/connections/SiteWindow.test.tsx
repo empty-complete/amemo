@@ -1,0 +1,130 @@
+// «Claude Cloud», step by step: the sign-in and the permission of Tailscale, the page of the site, the rights and the
+// code.
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { cloudMock } from "../../mocks/access";
+import { appsPage, button, press, resetApps, row, says, sentFromHere } from "../../test/apps";
+import { CHATGPT_PAGE, CHECKING, claudeLink } from "../cloud/api";
+
+const SIGN = "https://login.tailscale.com/a/x";
+const ALLOW = "https://login.tailscale.com/f/funnel";
+const AMEMO = "https://amemo.tail0.ts.net/mcp";
+const NEW_TAB = ["_blank", "noopener,noreferrer"];
+
+const opened = vi.spyOn(window, "open").mockImplementation(() => null);
+afterEach(() => {
+  opened.mockClear();
+  resetApps();
+});
+const dialog = (name = "Claude Cloud") => screen.findByRole("dialog", { name });
+/** The words of the step one is at. */
+const now = (steps: HTMLElement) => steps.querySelector('[aria-current="step"]')?.textContent ?? "";
+
+test("the whole way: each page opens by its own press, the rest goes on by itself", async () => {
+  const user = userEvent.setup();
+  cloudMock.starts({ state: "needs_sign_in", action_url: SIGN });
+  const { reread } = await appsPage();
+  await press(user, "Подключить, Claude Cloud");
+  const steps = await dialog();
+  expect(now(steps)).toContain("Войдите в Tailscale");
+  await user.click(within(steps).getByRole("button", { name: "Войти" }));
+  await waitFor(() => expect(opened).toHaveBeenLastCalledWith(SIGN, ...NEW_TAB));
+  expect(within(steps).getByRole("button", { name: "Скопировать ссылку" })).toBeInTheDocument();
+
+  cloudMock.set({ state: "needs_approval", action_url: ALLOW });
+  await reread();
+  await waitFor(() => expect(now(steps)).toContain("Разрешите публичный адрес"));
+  expect(opened).toHaveBeenCalledTimes(1);
+  await user.click(within(steps).getByRole("button", { name: "Разрешить" }));
+  expect(opened).toHaveBeenLastCalledWith(ALLOW, ...NEW_TAB);
+  cloudMock.set({ state: "starting", action_url: null, detail: CHECKING });
+  await reread();
+  await waitFor(() => expect(now(steps)).toContain("Получаем адрес, это до нескольких минут"));
+
+  cloudMock.open();
+  await reread();
+  await waitFor(() => expect(now(steps)).toContain("Добавьте amemo в Claude"));
+  await user.click(within(steps).getByRole("button", { name: "Добавить в Claude" }));
+  await waitFor(() => expect(now(steps)).toContain("Нажмите Add, затем Connect. Ждём до"));
+  // the link has the name and the address and nothing else of this computer
+  expect(opened).toHaveBeenLastCalledWith(claudeLink(AMEMO), ...NEW_TAB);
+  expect(row("claude-web")).toHaveTextContent(/Ждём Claude до/);
+
+  const { id } = cloudMock.ask();
+  await reread();
+  const ask = await dialog("Доступ для Claude");
+  await user.click(within(ask).getByRole("button", { name: "Разрешить" }));
+  const code = await screen.findByText("K7M-2QX");
+  expect(await dialog()).toContainElement(code);
+  cloudMock.typed(id);
+  await reread();
+  expect(await screen.findByText("Подключено: Claude Cloud")).toBeInTheDocument();
+  await user.click(await within(await dialog()).findByRole("button", { name: "Готово" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await says("claude-web", "Ждём, когда подключится");
+});
+
+test("× only closes the window; «Отмена» gives up and leaves no address open", async () => {
+  const user = userEvent.setup();
+  cloudMock.starts({ state: "needs_sign_in", action_url: SIGN });
+  await appsPage();
+  await press(user, "Подключить, Claude Cloud");
+  await user.click(within(await dialog()).getByRole("button", { name: "Войти" }));
+  await waitFor(() => expect(opened).toHaveBeenCalled());
+  await user.click(within(await dialog()).getByRole("button", { name: "Закрыть" }));
+  await says("claude-web", "Получаем адрес…");
+  // the other site needs the same address, but nobody has pressed it
+  expect(button("Подключить, ChatGPT Cloud")).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await press(user, "Показать, Claude Cloud");
+  await user.click(within(await dialog()).getByRole("button", { name: "Отмена" }));
+  await waitFor(() => expect(cloudMock.now()).toMatchObject({ enabled: false }));
+  expect(await screen.findByRole("button", { name: "Подключить, Claude Cloud" })).toBeInTheDocument();
+});
+
+test("who has an address needs no Tailscale", async () => {
+  const user = userEvent.setup();
+  const sent = sentFromHere();
+  await appsPage();
+  await press(user, "Подключить, Claude Cloud");
+  await user.click(within(await dialog()).getByRole("button", { name: "Свой адрес" }));
+  const own = await dialog("Свой адрес");
+  await user.type(within(own).getByRole("textbox", { name: "Адрес" }), "amemo.example.org");
+  await user.click(within(own).getByRole("button", { name: "Сохранить" }));
+  const steps = await dialog();
+  expect(now(steps)).toContain("Добавьте amemo в Claude");
+  expect(within(steps).queryByText("Войдите в Tailscale")).toBeNull();
+  expect(sent).toEqual([
+    ["cloud-access/address", { address: "https://amemo.example.org" }],
+    ["cloud-access/start", null],
+  ]);
+});
+
+test("ChatGPT takes no link: the address is copied before its page opens", async () => {
+  const user = userEvent.setup();
+  cloudMock.open();
+  await appsPage();
+  await press(user, "Подключить, ChatGPT Cloud");
+  const steps = await dialog("ChatGPT Cloud");
+  expect(now(steps)).toContain("Вставьте адрес в ChatGPT");
+  await user.click(within(steps).getByRole("button", { name: "Открыть ChatGPT" }));
+  await waitFor(() => expect(opened).toHaveBeenCalledWith(CHATGPT_PAGE, ...NEW_TAB));
+  expect(await navigator.clipboard.readText()).toBe(AMEMO);
+});
+
+test.each([
+  ["the cloud port 8768 is busy: free it and restart amemo", "Адрес не получен", "Порт 8768 занят"],
+  ["this tailnet does not allow public addresses: ask its admin", "Сеть Tailscale запрещает", ""],
+])("no address, «%s»: the reason and the way out, in plain words", async (detail, said, why) => {
+  const user = userEvent.setup();
+  cloudMock.starts({ enabled: false, state: "off", detail });
+  await appsPage();
+  await press(user, "Подключить, Claude Cloud");
+  const steps = await dialog();
+  await user.click(within(steps).getByRole("button", { name: "Войти" }));
+  expect(await within(steps).findByRole("alert")).toHaveTextContent(said);
+  expect(now(steps)).toContain(why);
+  expect(steps).not.toHaveTextContent(detail);
+  expect(within(steps).getByRole("button", { name: "Повторить" })).toBeInTheDocument();
+  expect(!!within(steps).queryByRole("button", { name: "Открыть Tailscale" })).toBe(!why);
+});

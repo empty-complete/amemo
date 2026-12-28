@@ -1,13 +1,15 @@
-// «Приложения»: где amemo доступен — программы на компьютере и облачные чаты.
-import { ConnectionsSection } from "../../connections/ConnectionsSection";
-import { Group } from "../Row";
+// «Приложения»: кому открыты записи — программы, сайты, ключи и адрес (features/connections). Список тот же, что в шаге
+// первого запуска, и грузится своим куском.
+import { lazy, Suspense } from "react";
+import { RegionState } from "../../../ui/RegionState";
+import type { PageProps } from "../places";
 
-export function AppsPage() {
+const AppsList = lazy(() => import("../../connections/AppsList").then((m) => ({ default: m.AppsList })));
+
+export function AppsPage({ anchor }: PageProps) {
   return (
-    <Group>
-      <div className="setblock">
-        <ConnectionsSection />
-      </div>
-    </Group>
+    <Suspense fallback={<RegionState state="loading" />}>
+      <AppsList toAddress={anchor === "address"} />
+    </Suspense>
   );
 }

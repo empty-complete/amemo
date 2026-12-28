@@ -4,7 +4,7 @@
 // means, so every link of an older version keeps working.
 import type { components } from "../../api/schema";
 import type { IconName } from "../../ui/icons";
-import { CLOUD_CHATS, MENU, ONTOLOGY_LIBRARY, refusedOf, teamOf } from "./store";
+import { MCP_ADDRESS, MENU, ONTOLOGY_LIBRARY, refusedOf, teamOf } from "./store";
 
 export type SectionId =
   | "profile"
@@ -85,7 +85,7 @@ export const PLACES: readonly Place[] = [
     icon: "link",
     title: "settings.s_apps",
     needs: ["connect"],
-    aliases: ["connections", CLOUD_CHATS],
+    aliases: ["connections"],
     pages: [],
   },
   {
@@ -113,6 +113,7 @@ export const PLACES: readonly Place[] = [
 
 /** A row an address names: its place opens and the row is scrolled into view. */
 const ANCHORS: Record<string, Spot> = {
+  [MCP_ADDRESS]: { section: "apps", anchor: "address" },
   "keeper/usage": { section: "keeper", anchor: "usage" },
   "keeper/accounts": { section: "keeper", anchor: "accounts" },
   "keeper/background": { section: "keeper", anchor: "background" },
@@ -304,9 +305,34 @@ export const SETTINGS: readonly Setting[] = [
     id: "connections",
     at: "apps",
     words:
-      "подключения connections подключить всё connect all облачные чаты cloud chats адрес address " +
-      "mcp плагин plugin коннектор connector токен token claude codex chatgpt cursor gemini kimi " +
-      "доступ к кристаллам права читать писать crystal access rights read write",
+      "подключения connections подключить всё connect all облачные чаты cloud chats плагин plugin " +
+      "коннектор connector доступ к кристаллам права читать писать crystal access rights read write",
+  },
+  {
+    id: "app-claude",
+    at: "apps",
+    label: "settings.app_claude",
+    words: "claude code cloud desktop anthropic сайт site телефон phone wsl подключения connections",
+  },
+  {
+    id: "app-chatgpt",
+    at: "apps",
+    label: "settings.app_chatgpt",
+    words: "codex cloud openai сайт site wsl подключения connections",
+  },
+  {
+    id: "app-other",
+    at: "apps",
+    label: "settings.app_other",
+    words:
+      "подключения токен token ключ доступа access key api key base url baseurl mcp адрес address " +
+      "интеграции integrations чат chat cursor vs code opencode gemini kimi",
+  },
+  {
+    id: "mcp-address",
+    at: MCP_ADDRESS,
+    label: "settings.mcp_address",
+    words: "адрес в интернете address on the internet tailscale url публичный public base url",
   },
   {
     id: "keeper",

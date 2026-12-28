@@ -45,8 +45,8 @@ export const refusedOf = (crystal: string) => `storage/refused/${crystal}`;
 /** «Каталист › Команда»: settingsWindow.open(CATALYST_TEAM). */
 export const CATALYST_TEAM = "keeper/team";
 
-/** «Приложения» scrolled to the block «Облачные чаты» (the status-bar cloud icon). */
-export const CLOUD_CHATS = "connections/cloud";
+/** «Приложения» scrolled to «Адрес MCP» (the cloud icon of the status bar). */
+export const MCP_ADDRESS = "connections/cloud";
 
 // ?settings=раздел — открыть окно на разделе (ссылка из amemo project trust); параметр не остаётся в адресе
 if (typeof window !== "undefined") {

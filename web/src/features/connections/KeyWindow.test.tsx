@@ -1,0 +1,169 @@
+// «Другое приложение» and what becomes of its key: seen once, taken away, made anew after a restore.
+import { act, screen, waitFor, within } from "@testing-library/react";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import { cloudMock } from "../../mocks/access";
+import { db, MAIN_CRYSTAL } from "../../mocks/db";
+import { server } from "../../mocks/node";
+import {
+  accessKey,
+  appsPage,
+  button,
+  menu,
+  press,
+  resetApps,
+  row,
+  says,
+  sentFromHere,
+} from "../../test/apps";
+import { choose } from "../../test/select";
+import { flushAll } from "../write/submitQueue";
+
+afterEach(resetApps);
+const dialog = (name = "Другое приложение") => screen.findByRole("dialog", { name });
+/** «Другое приложение» with its rights, and the name typed. */
+async function form(user: UserEvent, name: string) {
+  await press(user, "Добавить другое приложение");
+  const opened = await dialog();
+  await within(opened).findByRole("button", { name: /Свои$/ });
+  await user.type(within(opened).getByRole("textbox", { name: "Название" }), name);
+  return opened;
+}
+const RIGHTS = { own: "service", cloud: "read", crystals: { [MAIN_CRYSTAL]: "service" } };
+
+test("a key is seen once: closing before a copy asks, and green comes with the first call", async () => {
+  const user = userEvent.setup();
+  const sent = sentFromHere();
+  const { reread } = await appsPage();
+  const typed = await form(user, "Zed");
+  await user.click(within(typed).getByRole("button", { name: "Создать ключ" }));
+  const made = await dialog("Zed");
+  expect(sent[0]).toEqual(["cloud-access/keys", { name: "Zed", outside: false, ...RIGHTS }]);
+  expect(within(made).getByText("http://127.0.0.1:8767/mcp")).toBeInTheDocument();
+  const [grant] = db.access.grants;
+  if (!grant) throw new Error("No key was made");
+  await user.click(within(made).getByRole("button", { name: "Готово" }));
+  expect(within(made).getByText("Ключ пропадёт.")).toBeInTheDocument();
+  await user.click(within(made).getByRole("button", { name: "Назад" }));
+
+  await user.click(within(made).getByRole("button", { name: "Скопировать ключ" }));
+  await waitFor(async () => expect(await navigator.clipboard.readText()).toMatch(/^amk_/));
+  await choose(user, "Вставьте в настройки приложения", "VS Code", made);
+  await user.click(within(made).getByRole("button", { name: "Скопировать настройку" }));
+  await waitFor(async () => expect(await navigator.clipboard.readText()).toContain('"servers"'));
+
+  expect(within(made).getByText("Ждём, когда приложение подключится…")).toBeInTheDocument();
+  await says(`key:${grant.id}`, "Ждём, когда подключится");
+  db.access.grants = [{ ...grant, last_used_at: new Date().toISOString() }];
+  await reread();
+  expect(await within(made).findByText("Подключено")).toBeInTheDocument();
+  await user.click(within(made).getByRole("button", { name: "Готово" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  // the page never shows it again
+  expect(document.body).not.toHaveTextContent("amk_");
+});
+
+test("a name that is there already is refused; what was typed is not lost by ×", async () => {
+  const user = userEvent.setup();
+  db.access.grants = [accessKey(1, "Zed")];
+  const sent = sentFromHere();
+  await appsPage();
+  const typed = await form(user, "zed");
+  const name = within(typed).getByRole("textbox", { name: "Название" });
+  await user.click(within(typed).getByRole("button", { name: "Создать ключ" }));
+  expect(within(typed).getByRole("alert")).toHaveTextContent("Такое имя уже есть.");
+  expect(name).toHaveFocus();
+  expect(sent).toEqual([]);
+  await user.keyboard("{Escape}");
+  expect(within(typed).getByText("Набранное пропадёт.")).toBeInTheDocument();
+  await user.click(within(typed).getByRole("button", { name: "Назад" }));
+  expect(name).toHaveValue("zed");
+});
+
+test("on the internet without an address: first the steps of Tailscale, then the key by itself", async () => {
+  const user = userEvent.setup();
+  cloudMock.starts({ state: "needs_sign_in", action_url: "https://login.tailscale.com/a/x" });
+  const opened = vi.spyOn(window, "open").mockImplementation(() => null);
+  const sent = sentFromHere();
+  const { reread } = await appsPage();
+  const typed = await form(user, "Заметки");
+  await choose(user, "Где", "В интернете", typed);
+  await user.click(within(typed).getByRole("button", { name: "Дальше" }));
+  const steps = await dialog("Заметки");
+  expect(sent).toEqual([]);
+  await user.click(within(steps).getByRole("button", { name: "Войти" }));
+  await waitFor(() => expect(opened).toHaveBeenCalled());
+  cloudMock.open();
+  await reread();
+  expect(await screen.findByRole("button", { name: "Скопировать ключ" })).toBeInTheDocument();
+  expect(sent.filter(([to]) => to === "cloud-access/keys")).toEqual([
+    ["cloud-access/keys", { name: "Заметки", outside: true, ...RIGHTS }],
+  ]);
+  opened.mockRestore();
+});
+
+test("an address that is silent is said, and nothing is waited for", async () => {
+  const user = userEvent.setup();
+  server.use(
+    http.post("/api/v1/cloud-access/keys/check", () =>
+      HttpResponse.json({ ok: false, reason: "service_down", detail: null }),
+    ),
+  );
+  await appsPage();
+  await form(user, "Zed{Enter}");
+  const made = await dialog("Zed");
+  expect(await within(made).findByRole("alert")).toHaveTextContent("Адрес не отвечает");
+  expect(within(made).getByRole("button", { name: "Повторить" })).toBeInTheDocument();
+  expect(within(made).queryByText("Ждём, когда приложение подключится…")).toBeNull();
+});
+
+test("a key that a restored copy switched off is made anew with the rights it had", async () => {
+  const user = userEvent.setup();
+  const old = accessKey(1, "Zed", { write: false });
+  db.access.restored = [old];
+  const sent = sentFromHere();
+  await appsPage();
+  expect(row(`key:${old.id}`)).toHaveTextContent("Отключено после восстановления");
+  await press(user, "Создать заново, Zed");
+  const again = await dialog();
+  expect(within(again).getByRole("textbox", { name: "Название" })).toHaveValue("Zed");
+  await within(again).findByRole("button", { name: /Свои$/ });
+  await user.click(within(again).getByRole("button", { name: "Создать ключ" }));
+  await dialog("Zed");
+  // rights nobody touched are not sent: the service keeps those of the old key
+  expect(sent[0]).toEqual(["cloud-access/keys", { name: "Zed", outside: false, replaces: old.id }]);
+  expect(db.access.restored).toEqual([]);
+  expect(db.access.grants[0]).toMatchObject({ client_name: "Zed", write: false });
+});
+
+test("twenty keys are the limit: the window leads to the list", async () => {
+  const user = userEvent.setup();
+  db.access.grants = Array.from({ length: 20 }, (_, i) => ({
+    ...accessKey(1, `Ключ ${i}`),
+    id: `01900000-0000-7000-8000-0000000001${String(i).padStart(2, "0")}`,
+  }));
+  await appsPage();
+  await press(user, "Добавить другое приложение");
+  expect(await dialog()).toHaveTextContent("Уже 20 ключей. Отключите лишние.");
+  await press(user, "К списку");
+  await waitFor(() => expect(button("Ещё: Ключ 0")).toHaveFocus());
+});
+
+test("a key nobody has come with goes without a question, for good only with its line", async () => {
+  const user = userEvent.setup();
+  const key = accessKey(1, "Zed", { last_used_at: null });
+  db.access.grants = [key];
+  const sent = sentFromHere();
+  await appsPage();
+  await menu(user, "Zed", "Убрать");
+  expect(await screen.findByText("Убрано: Zed")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Ещё: Zed" })).toBeNull();
+  await press(user, "Вернуть");
+  await says(`key:${key.id}`, "Ждём, когда подключится");
+  expect(sent).toEqual([]);
+  await menu(user, "Zed", "Убрать");
+  await screen.findByText("Убрано: Zed");
+  act(() => flushAll());
+  await waitFor(() => expect(sent).toEqual([[`cloud-access/grants/${key.id}`, null]]));
+  await waitFor(() => expect(screen.queryByText("Zed")).toBeNull());
+});

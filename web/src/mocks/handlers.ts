@@ -1,7 +1,7 @@
 import { delay, HttpResponse, http } from "msw";
 import type { components } from "../api/schema";
 import { isKeeper, programOf } from "../ui/format";
-import { accessHandlers } from "./access";
+import { accessHandlers, cloudMock, type Decision } from "./access";
 import { byCrystal, crystalIdOf, crystalOf, unknownCrystal } from "./crystals";
 import { db, folderTree, MAIN_CRYSTAL } from "./db";
 import { problem as refusal } from "./documents";
@@ -185,21 +185,6 @@ export const handlers = [
     db.save();
     return HttpResponse.json(db.person);
   }),
-  // доступ из облачных чатов: выключен, как по умолчанию
-  http.get("/api/v1/cloud-access", () =>
-    HttpResponse.json({
-      enabled: false,
-      state: "off",
-      address: null,
-      connector_url: null,
-      action_url: null,
-      detail: null,
-      grants: 0,
-      window_until: null,
-      one_button: true,
-      own_address: false,
-    }),
-  ),
   ...accessHandlers,
   http.get("/api/v1/cloud-access/requests", () => {
     const requests = needsMock.rows.flatMap((row) => {
@@ -220,15 +205,17 @@ export const handlers = [
         },
       ];
     });
-    return HttpResponse.json({ requests, rights: rightsMock.proposal() });
+    return HttpResponse.json({ requests: [...requests, ...cloudMock.asks()], rights: rightsMock.proposal() });
   }),
   http.post("/api/v1/cloud-access/requests/:id", async ({ params, request }) => {
+    const body = (await request.json()) as Decision;
+    const said = cloudMock.decide(`${params.id}`, body);
+    if (said) return HttpResponse.json(said);
     const row = needsMock.rows.find(
       (row) => row.kind === "signin" && (row.values as { id?: string }).id === params.id,
     );
     if (!row) return problem(404, "gone");
-    const { decision } = (await request.json()) as { decision: string };
-    if (decision === "approve")
+    if (body.decision === "approve")
       return HttpResponse.json({ id: params.id, decision: "approved", confirm: "K7M-2QX" });
     needsMock.gone.add(row.key);
     return HttpResponse.json({ id: params.id, decision: "denied" });
