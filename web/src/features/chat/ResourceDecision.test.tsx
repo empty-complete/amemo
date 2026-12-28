@@ -331,10 +331,7 @@ test("задаче не на чем идти: причина, подключен
     <ResourceDecision job={job(null, "waiting_user", { held: "connection_required" })} refresh={() => {}} />,
   );
   expect(await screen.findByText("Нет подключения для задачи")).toBeInTheDocument();
-  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
-    "Подключить модель",
-    "Остановить",
-  ]);
+  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Войти", "Остановить"]);
 });
 
 /** A Settings-like list: the answered job leaves it, as GET /catalyst/jobs drops it. */

@@ -203,7 +203,7 @@ export function ResourceDecision({
         )}
         {noModel && (
           <Button size="sm" onPress={() => settingsWindow.open("keeper")}>
-            {t("dialogue.resource.connect")}
+            {t("dialogue.resource.sign_in")}
           </Button>
         )}
         {free && !signIn && (
