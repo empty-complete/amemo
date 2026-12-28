@@ -648,6 +648,41 @@ test("where one may write no more, «Сохранить у себя» makes an o
   expect(await screen.findByText("Сохранено в «Основной»")).toBeInTheDocument();
 });
 
+/** The record of a crystal that works goes from this computer when the answer is called; its older revisions were never
+ * there. */
+function goesAway(status = 404) {
+  connectTeam();
+  let there = true;
+  const now = { ...views[N1], crystal: { id: TEAM, name: TEAM_NAME }, revision: 2, revision_id: revisionId(2) };
+  server.use(
+    http.get("/api/v1/records/:ref", ({ request }) =>
+      there && !new URL(request.url).searchParams.has("revision")
+        ? HttpResponse.json(now)
+        : problem(status, "нет"),
+    ),
+  );
+  return () => {
+    there = false;
+  };
+}
+const GONE = `Этой записи в «${TEAM_NAME}» больше нет. Ваш текст не пропал.`;
+const BODY = "Хомуты, «ё» и отвес.\n\nВторой абзац";
+
+test("the record is gone, and the text lies over a revision that is not here: all of it is saved", async () => {
+  const seen = noAccess();
+  const goes = goesAway();
+  leave({ ...HELD, body: BODY });
+  const { user, again } = await openPage();
+  await waitFor(() => expect(heading()).toHaveTextContent(TYPED));
+  goes();
+  await again();
+  expect(buttons(await line("Ваш текст не записан"))).toEqual([GONE]);
+  await press(user, OWN);
+  await waitFor(() => expect(loadDraft(KEY)).toBeNull());
+  const payload = expect.objectContaining({ label: { ru: TYPED }, body: { ru: BODY } });
+  expect(seen.made).toEqual([{ payload }]);
+});
+
 /** The window was closed over «Исходник», where one part was replaced; the fields are those of before. */
 function leaveSource(was: string, now: string, more: Partial<Session> = {}) {
   const text = sourceOf(fromPayload(views[N1].payload, note, "atom"), "ru").replace(was, now);

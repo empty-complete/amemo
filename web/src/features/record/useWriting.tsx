@@ -30,18 +30,15 @@ import {
   holdSignIn,
   inWindow,
   loadDraft,
-  newDraftId,
   saveDraft,
   saveTextFile,
 } from "../write/drafts";
 import { endText, type From, type Page, showPage } from "../write/land";
-import { storedTags, tagsOf } from "../write/pack";
 import {
   type Draft,
   type FieldIssues,
   fromPayload,
   toProposal,
-  typedBeside,
   typedSlots,
   upgraded,
 } from "../write/proposal";
@@ -49,18 +46,8 @@ import { hasPrivate } from "../write/quickDrafts";
 import { type Ending, type NotWritten, RecordEditor, type RecordEditorProps } from "../write/RecordEditor";
 import type { Parts } from "../write/RecordForm";
 import { rest, rested, rouse, wake } from "../write/rest";
-import {
-  asideOf,
-  asRead,
-  type Lost,
-  type Session,
-  setAside,
-  takeUp,
-  touch,
-  typedOver,
-} from "../write/session";
+import { asideOf, asRead, type Lost, setAside, takeUp, touch, typedOver } from "../write/session";
 import { failed, hush, landing, landSaves, packetOf, say, takeBack } from "../write/submitQueue";
-import { poolSpelling } from "../write/tagPool";
 import { within } from "../write/within";
 import { takeOwn } from "./arrival";
 import { copyText } from "./copyText";
@@ -68,6 +55,7 @@ import { recordPath } from "./ref";
 import type { Rights } from "./rights";
 import { useTextSaid } from "./SessionLine";
 import type { Said } from "./StateLine";
+import { taken, wholeOf } from "./takeHome";
 import type { Writing } from "./Ties";
 import { useTurn } from "./turn";
 import { dropSaid, sourceView, useOverlay, useTyped } from "./typed";
@@ -149,19 +137,7 @@ export function useWriting(
     ending.current?.("taken");
     together.dropCopy();
     closeEditor();
-    const left = loadDraft(editKey);
-    const mark = draftMark(editKey);
-    // but not an «Исходник» that cannot be read, nor what stands beside the text: that is kept in «Черновики»
-    const aside = left && (!asRead(left) || typedBeside(left)) ? setAside(editKey, mark, "other") : null;
-    if (!aside) dropDraft(editKey, mark);
-    return () => {
-      const session: Session | undefined = left?.session && { ...left.session, state: "held" };
-      if (!left || aside?.()) return;
-      if (draftMark(editKey) === null) return saveDraft(editKey, { ...left, session });
-      // another was typed there meanwhile: this one lies beside it
-      const kept = { as: "other", at: Date.now() } as const;
-      if (!aside) saveDraft(asideOf(editKey, newDraftId()), { ...left, session, kept });
-    };
+    return taken(editKey);
   });
   // the version of a connected cloud crystal: who edits it now is asked only there
   const other = view.versions?.other;
@@ -423,15 +399,12 @@ export function useWriting(
     // what it was typed over: the fields its form does not show are those of then
     const at = typed?.revision ?? from?.n ?? saved.revision;
     const known = [revisionOf(saved), from].find((x) => x?.n === at);
-    const was = known ?? revisionOf(await readAt(at));
+    const read = known ?? (await readAt(at).then(revisionOf, (e) => (gone ? null : Promise.reject(e))));
+    // the service has no text of a record that is gone: the fields its form does not show are those read last
+    const was = read ?? { ...revisionOf(saved), id: "" };
     const base = was.payload;
     if (!typed) return { payload: base, base: was.id || null };
-    const text = asRead(typed) ?? typed;
-    // the #tags written in the text go into the field, as a save puts them there
-    const found = tagsOf(text, storedTags(base));
-    const tags = found.length ? await poolSpelling(qc, found).catch(() => found) : null;
-    const whole = tags ? { ...text, values: { ...text.values, tags } } : text;
-    return { payload: typedOver(whole, base, formOf), base: was.id || null };
+    return { payload: typedOver(await wholeOf(qc, typed, base), base, formOf), base: was.id || null };
   };
   /** «Объединить…»: what is typed and what was saved since are laid along the revision both began from. */
   const openJoin = async () => {
