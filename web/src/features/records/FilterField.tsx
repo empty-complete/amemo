@@ -145,6 +145,7 @@ export function FilterValues({
   label,
   options,
   loading,
+  more,
   query,
   setQuery,
   onPick,
@@ -152,6 +153,7 @@ export function FilterValues({
   label: string;
   options: { id: string; text: string; count?: number; selected: boolean }[];
   loading: boolean;
+  more?: boolean;
   query: string;
   setQuery: (text: string) => void;
   onPick: (id: string) => void;
@@ -164,7 +166,7 @@ export function FilterValues({
   const found = options.filter((o) => o.text.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
   return (
     <>
-      {(options.length > 20 || query) && (
+      {(more || options.length > 20 || query) && (
         <input
           className="fld"
           aria-label={t("recordList.find")}

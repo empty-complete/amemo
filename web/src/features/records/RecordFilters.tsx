@@ -348,6 +348,7 @@ export function RecordFilters({
                   key={field}
                   label={title(field)}
                   options={valuesFor(field)}
+                  more={by ? counts.data?.[by]?.more : false}
                   query={text}
                   setQuery={setText}
                   loading={menuCounts.waiting || requests.some((r) => r.isFetching)}
