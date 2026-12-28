@@ -3,6 +3,7 @@
     "now": "Current",
     "proposes": "Proposes a change",
     "device": "other device",
+    "with": "{{who}}, with: {{names}}",
     "as_of": "{{place}}, data from {{date}}",
     "event": {
       "created": "Created",

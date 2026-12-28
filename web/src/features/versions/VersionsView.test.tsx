@@ -15,6 +15,7 @@ import { RecordPage } from "../record/RecordPage";
 import { flushAll, resetQueue } from "../write/submitQueue";
 import { UndoToasts } from "../write/UndoToast";
 import ru from "./i18n/ru.json";
+import { Who } from "./Who";
 
 const V = ru.versions;
 const P = pageRu.page;
@@ -118,6 +119,16 @@ test("a row says who, when, the code, and one word when there is something to sa
   expect(screen.queryByText(V.other.update)).toBeNull();
   await press(new RegExp(`^${V.others_line}`));
   expect(await screen.findByText(V.other.update)).toBeInTheDocument();
+});
+
+test("a text written together names the others after its author", async () => {
+  const node = { who: { agent: "person:boris", name: "Борис" }, together: { with: ["Анна"], more: true } };
+  await renderWithApp(
+    <p>
+      <Who node={node as never} />
+    </p>,
+  );
+  expect(screen.getByText(/вместе/)).toHaveTextContent("Борис, вместе: Анна, другие участники");
 });
 
 test("what changed is marked against the base of the version, and stays off when switched off", async () => {
