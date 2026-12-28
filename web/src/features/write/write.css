@@ -213,7 +213,7 @@ body:has(.talk) .undo-stack__talk {
 }
 .props--edit .fld--gist {
   min-height: var(--field-height, 1.75rem);
-  padding-block: var(--s-3xs);
+  padding-block: calc((var(--field-height, 1.75rem) - 1lh) / 2 - 1px);
 }
 .refs,
 .qty {
@@ -353,9 +353,13 @@ body:has(.talk) .undo-stack__talk {
   min-height: var(--field-height);
   padding: 0 0.5625rem;
 }
+/* the first line of a growing field stands in the middle of its row, as in an input */
+.facts--edit textarea.fld:not(.fld--inline) {
+  padding-block: calc((var(--field-height) - 1lh) / 2 - 1px);
+}
 .facts--edit .kindbtn,
 .facts--edit .refs {
-  border: 1px solid var(--border);
+  border: 1px solid var(--separator);
   border-radius: 6px;
   background: var(--field-background);
 }

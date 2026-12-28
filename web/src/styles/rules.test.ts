@@ -113,6 +113,8 @@ test("the field, including a one-line summary, lines up with its value in readin
   const field = rules.find((r) => r.name.includes(".facts--edit .fld:not(.fld--inline)"));
   expect(field?.body).toContain("min-height: var(--field-height)");
   expect(field?.body).toContain("padding: 0 0.5625rem");
+  const line = rules.find((r) => r.name === ".facts--edit textarea.fld:not(.fld--inline)");
+  expect(line?.body).toContain("padding-block: calc((var(--field-height) - 1lh) / 2 - 1px)");
   const cell = rules.find((r) => r.name === ".facts--edit .facts__row > dd");
   expect(cell?.body).toContain("margin-left: -0.625rem");
   expect(cell?.body).toContain("padding-block: 2px");

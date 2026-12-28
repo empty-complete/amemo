@@ -66,5 +66,6 @@ textarea.fld {
 /* A growing single line starts at the height of an input, below the usual 3lh. */
 textarea.fld:where([rows="1"]) {
   min-height: var(--field-height, 30px);
-  padding-block: var(--s-2xs);
+  /* its line stands in the middle, as in an input */
+  padding-block: max(var(--s-2xs), calc((var(--field-height, 30px) - 1lh) / 2 - 1px));
 }
