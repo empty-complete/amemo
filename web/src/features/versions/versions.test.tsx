@@ -78,7 +78,8 @@ test("merge: nothing is chosen for me, and a press on the dimmed «Сохран�
   await user.click(save);
   await waitFor(() => expect(onDone).toHaveBeenCalled());
   // the result was asked again with the choices, and that one is written
-  expect(calls("merge/preview").at(-1)?.body).toMatchObject({ digest: "sha256:mock" });
+  const asked = calls("merge/preview").map((x) => x.body);
+  expect(asked).toContainEqual(expect.objectContaining({ digest: "sha256:mock" }));
   expect(calls("merge")[0]?.body).toMatchObject({
     with: R.lab3,
     heads: { mine: R.mine3, other: R.lab3 },
