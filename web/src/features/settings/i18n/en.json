@@ -57,8 +57,7 @@
     "new_in": "Folder for new ones",
     "new_in_root": "No folder",
     "core": {
-      "map.home": "Map on the main screen",
-      "map.record": "Map beside a record"
+      "map.home": "Map on the main screen"
     },
     "name_info": "Signs your records. Cloud crystals keep the name you joined with.",
     "name_pending": "A name from this browser. Press Enter to sign your records with it.",

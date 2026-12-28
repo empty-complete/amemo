@@ -312,12 +312,6 @@ export const SETTINGS: readonly Setting[] = [
     words: "дополнения карта памяти add-ons memory map",
   },
   {
-    id: "map.record",
-    at: "general",
-    label: "settings.core.map.record",
-    words: "дополнения окрестность add-ons neighbourhood",
-  },
-  {
     id: "semantic",
     at: "semantic",
     label: "docset.search",
