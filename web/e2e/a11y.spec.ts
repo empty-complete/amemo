@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { openSearch } from "./find";
 
 const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
 const N1 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000001e";
@@ -79,6 +80,38 @@ const opened: [string, string, (p: import("@playwright/test").Page) => Promise<v
     "«+ Источник»",
     `./new?about=${E3}`,
     async (p) => p.getByRole("button", { name: "Добавить источник" }).click(),
+  ],
+  [
+    "окно поиска",
+    "./records",
+    async (p) => {
+      await (await openSearch(p)).fill("погрешность");
+      await p.getByRole("option", { name: /^Погрешность влажности В-2/ }).waitFor();
+    },
+  ],
+  [
+    "фильтры окна поиска",
+    "./records",
+    async (p) => {
+      await (await openSearch(p)).fill("/");
+      await p.getByRole("option", { name: "Кристалл", exact: true }).waitFor();
+    },
+  ],
+  [
+    "окно поиска с ошибкой",
+    "./records",
+    async (p) => {
+      await (await openSearch(p)).fill("ошибка");
+      await p.getByRole("alert").waitFor();
+    },
+  ],
+  [
+    "фильтры страницы поиска",
+    "./search?q=погрешность",
+    async (p) => {
+      await p.getByRole("main").getByRole("button", { name: "Фильтры", exact: true }).click();
+      await p.getByRole("option", { name: "Кристалл", exact: true }).waitFor();
+    },
   ],
 ];
 
