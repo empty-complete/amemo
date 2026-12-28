@@ -140,6 +140,11 @@ def text_agent_sql(record: str, n: str) -> str:
     return _text_revision(record, n, "t_cs.agent", requested=True)
 
 
+def text_changeset_sql(record: str, n: str) -> str:
+    """SQL expression: the id of that changeset (text_agent_sql), for a caller that needs its person too, or NULL."""
+    return _text_revision(record, n, "t_cs.id", requested=True)
+
+
 def text_head(conn: psycopg.Connection, record_id) -> tuple | None:
     """(revision id, number, agent) of the text revision of one record, or None (no current revision)."""
     current = conn.execute("SELECT n FROM atom_current WHERE atom_id = %s", (record_id,)).fetchone()

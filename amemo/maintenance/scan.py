@@ -16,9 +16,9 @@ the one the server gave last (else cursor_stale): pages cannot be skipped. The s
 has returned the last page; runs.finish requires that before a linker moves the checkpoint. The next page asked for
 also says that the pages before it are done (scan_done): a run the person stopped moves the checkpoint only that far.
 
-Each row says who wrote the text (by: person, program, or me — Catalyst himself), whether the record is new to this
-pass, and for a changed one what changed since the last pass (amemo/difference.py), so that nothing is read again only
-to find the change.
+Each row says who wrote the text (by: person, program, or me — Catalyst himself, in a cloud crystal under the name of
+this member), whether the record is new to this pass, and for a changed one what changed since the last pass
+(amemo/difference.py), so that nothing is read again only to find the change.
 """
 from __future__ import annotations
 
@@ -92,7 +92,8 @@ def waiting(conn, since: datetime | None, until: datetime) -> bool:
 
 def _difference(conn, rows: list, since: datetime | None) -> dict:
     """atom → {by, new, changed, was, now} for the rows of a page. The version before is the newest one that already
-    stood at the start of the window; none — the record is new."""
+    stood at the start of the window; none — the record is new. In a cloud crystal Catalyst of this member is himself,
+    from another computer too (link_review.catalysts_sql); that of another member is a program."""
     from .. import enrichment, link_review
 
     ids = [r[0] for r in rows]
@@ -100,15 +101,18 @@ def _difference(conn, rows: list, since: datetime | None) -> dict:
         return {}
     himself = (authorship.KEEPER_AGENT, link_review.PUBLISHER, enrichment.PUBLISHER)
     found = conn.execute(
-        "SELECT c.atom_id, c.payload, coalesce(" + authorship.text_agent_sql("c.atom_id", "c.n") + ", cs.agent), "
+        f"SELECT c.atom_id, c.payload, w.agent, starts_with(w.agent, '{authorship.KEEPER_THERE}') AND EXISTS "
+        "  (SELECT 1 FROM atom a JOIN remote m ON m.crystal = a.crystal "
+        "   WHERE a.id = c.atom_id AND m.member = w.person), "
         "  (SELECT o.payload FROM atom_revision o WHERE o.atom_id = c.atom_id AND %s::timestamptz IS NOT NULL "
         "   AND o.n < c.n AND o.review_state IN ('none', 'accepted') "
         "   AND greatest(o.recorded_at, coalesce(o.reviewed_at, o.recorded_at)) <= %s ORDER BY o.n DESC LIMIT 1) "
-        "FROM atom_current c JOIN changeset cs ON cs.id = c.changeset_id WHERE c.atom_id = ANY(%s)",
+        "FROM atom_current c JOIN changeset w ON w.id = "
+        f"  coalesce({authorship.text_changeset_sql('c.atom_id', 'c.n')}, c.changeset_id) WHERE c.atom_id = ANY(%s)",
         (since, since, ids)).fetchall()
     out = {}
-    for atom, payload, agent, before in found:
-        by = "person" if agent.startswith("person:") else "me" if agent in himself else "program"
+    for atom, payload, agent, there, before in found:
+        by = "person" if agent.startswith("person:") else "me" if there or agent in himself else "program"
         item = {"by": by, "new": before is None}
         # a private piece never leaves the service, and neither does a change around it
         if before is not None and not (private.marked_fields(before) or private.marked_fields(payload)):
