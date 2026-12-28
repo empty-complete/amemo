@@ -745,8 +745,9 @@ such a record says «есть другой текст», and a press opens those
 ## Keeping a crystal in brief
 
 A member can keep a crystal **in brief** («кратко») instead of **in full** («целиком»): the connection and its token
-stay, but no copy of the records is made on the member's computer. The choice is in the connect window (the switch
-«Хранить целиком», on by default) and later in the menu of the crystal row («Хранить кратко», «Хранить целиком»).
+stay, but no copy of the records is made on the member's computer. Choose **Copy on this computer**
+(«Копия на этом компьютере») when joining or on the crystal page. The switch is on by default.
+If a local copy already exists, leave it on when joining and turn it off on the crystal page afterwards.
 
 - A crystal in brief is never asked in the background. Its page, a topic, a record, a file of a source and «Искать в
   других» are each one click, and only that click reaches the server. In «Записи» the page «О кристалле» stands in

@@ -152,7 +152,23 @@ test("прежнее имя — строки нет и everywhere не уход�
   expect(sent[0]).toMatchObject({ name: "anna", everywhere: false });
 });
 
-test("«Хранить целиком» включено; выключенное уходит как keep brief", async () => {
+test("a local copy asks to turn off the named switch after joining", async () => {
+  serve();
+  server.use(
+    http.post("/api/v1/remotes", () =>
+      HttpResponse.json({ status: 409, code: "copy_here", title: "copy" }, { status: 409 }),
+    ),
+  );
+  await renderWithApp(<ConnectDialog onClose={() => {}} />);
+  await paste(LINK);
+  const copy = await screen.findByRole("switch", { name: ru.team.local_copy });
+  await userEvent.click(copy);
+  await userEvent.click(screen.getByRole("button", { name: ru.team.connect_do }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(ru.team.local_copy);
+  expect(copy).toBeChecked();
+});
+
+test("the local copy is on by default and turning it off sends keep brief", async () => {
   const sent: Record<string, unknown>[] = [];
   serve(SEEN, [], sent);
   await renderWithApp(<ConnectDialog onClose={() => {}} />);
@@ -165,7 +181,7 @@ test("«Хранить целиком» включено; выключенное
   expect(sent[0]).toMatchObject({ keep: "brief" });
 });
 
-test("«Перейти» у кристалла «кратко»: «Хранить целиком» выключено", async () => {
+test("a crystal kept in brief has the local copy switched off after moving", async () => {
   serve();
   await renderWithApp(<ConnectDialog offered="https://team.example.org" moved brief onClose={() => {}} />);
   await userEvent.clear(await screen.findByLabelText(ru.team.link));
