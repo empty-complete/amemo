@@ -90,13 +90,17 @@ export function watchBack(history: RouterHistory) {
     if (back || event.key === "BrowserForward" || (event.altKey && event.key === "ArrowRight"))
       walk(event, back);
   };
+  // a window over the page may keep its keys to itself (the quick note does): there they are taken before it
+  const onOver = (event: KeyboardEvent) => covered() && onKey(event);
   const side = (event: MouseEvent) => event.button === 3 || event.button === 4;
   const onDown = (event: MouseEvent) => side(event) && event.preventDefault();
   const onUp = (event: MouseEvent) => side(event) && walk(event, event.button === 3);
+  window.addEventListener("keydown", onOver, true);
   window.addEventListener("keydown", onKey);
   window.addEventListener("mousedown", onDown, true);
   window.addEventListener("mouseup", onUp, true);
   return () => {
+    window.removeEventListener("keydown", onOver, true);
     window.removeEventListener("keydown", onKey);
     window.removeEventListener("mousedown", onDown, true);
     window.removeEventListener("mouseup", onUp, true);

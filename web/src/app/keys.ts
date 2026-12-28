@@ -18,6 +18,12 @@ export function primaryModifier(e: KeyboardEvent) {
   return e.metaKey !== e.ctrlKey && !e.shiftKey && !e.altKey;
 }
 
+const bare = (e: KeyboardEvent) => !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
+
+/** Что окно программы (WebView2) сделало бы само: на F10 — своё меню, на Ctrl+P — печать. */
+const ofWebView = (e: KeyboardEvent) =>
+  (e.code === "F10" && bare(e)) || (e.code === "KeyP" && primaryModifier(e));
+
 /** G, затем буква — на страницу. */
 const PAGES = { KeyH: "/", KeyN: "/news", KeyR: "/review", KeyC: "/changes" } as const;
 
@@ -35,7 +41,7 @@ function ofTabs(e: KeyboardEvent): (() => void) | undefined {
 
 /** Клавиши окна программы: в браузере они его собственные. Что на клавише — или ничего, если она не наша. */
 function ofProgram(e: KeyboardEvent, find: () => void): (() => void) | undefined {
-  if (e.code === "F10" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey)
+  if (e.code === "F10" && bare(e))
     return () => {
       if (!covered()) document.querySelector<HTMLElement>(".bar__dots")?.click();
     };
@@ -61,6 +67,8 @@ export function useHotkeys(h: { focusSearch: () => void }) {
     let g = false;
     let gTimer: ReturnType<typeof setTimeout> | undefined;
     function onCapture(e: KeyboardEvent) {
+      // окно над страницей может не выпускать клавиш (быстрая запись): эти держим до него, делать им нечего
+      if (inApp && ofWebView(e) && covered()) return e.preventDefault();
       if (e.isComposing || e.keyCode === 229 || !primaryModifier(e) || e.code !== "KeyN") return;
       e.preventDefault();
       e.stopPropagation();

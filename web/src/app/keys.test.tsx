@@ -99,6 +99,16 @@ test.each([
   expect(asked.result.current).toBeNull();
 });
 
+test("a window that keeps its keys to itself leaves no F10 and no Ctrl+P to the window of the program", () => {
+  const over = cover('<div class="modal-overlay"><textarea></textarea></div>');
+  over.addEventListener("keydown", (event) => event.stopPropagation());
+  const text = over.querySelector("textarea") as HTMLElement;
+  expect(fireEvent.keyDown(text, { code: "F10" })).toBe(false);
+  expect(fireEvent.keyDown(text, { code: "KeyP", ctrlKey: true })).toBe(false);
+  // the other keys are its own
+  expect(fireEvent.keyDown(text, { code: "KeyB", ctrlKey: true })).toBe(true);
+});
+
 test("Ctrl+K opens the search and closes it; with the settings open it goes to their field", () => {
   const asked = renderHook(useFindWindow);
   const key = () =>

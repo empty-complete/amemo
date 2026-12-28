@@ -196,6 +196,9 @@ test("Alt+← and the side buttons of the mouse walk the tab, not the window", a
   const over = document.body.appendChild(document.createElement("div"));
   over.className = "modal-overlay";
   expect(fireEvent.mouseUp(document.body, { button: 3 })).toBe(false);
+  // also when that window keeps its keys to itself, as the quick note does
+  over.addEventListener("keydown", (event) => event.stopPropagation());
+  expect(fireEvent.keyDown(over, { key: "ArrowLeft", altKey: true })).toBe(false);
   over.remove();
   expect(pageOf(tabs.front()).href).toBe("/ui/news");
   fireEvent.mouseUp(document.body, { button: 3 });
