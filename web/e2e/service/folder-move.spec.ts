@@ -93,8 +93,17 @@ test("перенос ветки мышью и с клавиатуры сохра
     await expect(collapse("Астралит")).toHaveAttribute("aria-expanded", "true");
     await expect(collapse("Листы")).toHaveAttribute("aria-expanded", "true");
     await expect(link).toHaveAttribute("href", href as string);
-    // A second client can create a namesake after this tree has loaded.
+    // A second client can create a namesake after this tree has loaded. The live event would have the tree read again
+    // before the drop, and then the page refuses by itself: that answer waits until the service has refused.
     const lateDuplicate = "Области/Астралит";
+    let refused = () => {};
+    const held = new Promise<void>((done) => {
+      refused = done;
+    });
+    await page.route(/\/api\/v1\/folders\?/, async (route) => {
+      await held;
+      await route.continue();
+    });
     expect(
       (await page.request.post(`${base}/folders`, { headers, data: { path: lateDuplicate } })).ok(),
     ).toBe(true);
@@ -103,6 +112,7 @@ test("перенос ветки мышью и с клавиатуры сохра
     );
     await row("Астралит").dragTo(row("Области"));
     expect((await conflict).status()).toBe(409);
+    refused();
     await expect(page.getByRole("alert").filter({ hasText: "Не перенесено" })).toBeVisible();
     expect(await readFolder()).toBe("Астралит/Листы");
     await link.click();
