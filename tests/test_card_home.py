@@ -297,6 +297,25 @@ def test_a_lost_card_text_with_an_abstract_of_this_copy_comes_back_under_its_id(
     assert here == (lost, own) and sync.get(a.conn, a.name).state == "in_sync"
 
 
+def test_a_lost_version_of_a_card_goes_again_as_a_version_and_takes_no_field_out(two, held, monkeypatch):
+    from test_sync_recheck import _lost_waiting
+    a = two["a"]
+    base, body = a.conn.execute("SELECT id, payload FROM atom_current WHERE atom_id = %s", (held,)).fetchone()
+    _lost_waiting(a, uuid.UUID(str(held)), cards.wire(written(body, title="Моя версия")),
+                  proposal=True, base_revision=2, base_revision_id=str(base))
+    page(two, held, edition="2")                                    # the server has moved on
+    with monkeypatch.context() as patched:
+        older(patched)                                              # accepting the version there would erase them
+        done = sync.resend_lost(a.conn, a.name, agent=a.agent, transport=a.transport)
+        assert done["resent"] == [] and [f["code"] for f in done["failed"]] == ["card_home_old"]
+    done = sync.resend_lost(a.conn, a.name, agent=a.agent, transport=a.transport)
+    assert (done["resent"], done["skipped"], done["failed"]) == ([f"atm:{held}"], [], [])
+    [(details,)] = two["server"].execute("SELECT details FROM review_item WHERE record_id = %s "
+                                         "AND reason = 'divergence'", (held,)).fetchall()
+    # a version, not an edit whose text says that the abstract and the note were taken out (review._whole)
+    assert details["proposal"] is True and details["base_revision"] == 2 and "card_whole" not in details
+
+
 def test_own_cards_leave_the_fields_of_the_cloud_card_and_wait_for_an_older_server(two, monkeypatch):
     a, server = two["a"], two["server"]
     mine, note = _card_and_note(a)

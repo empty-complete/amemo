@@ -3613,17 +3613,17 @@ def _resend(conn, remote: Remote, transport, atom_id, rev_id, *, agent: str,
     waits = program and state != "pending" and _waits_there(conn, atom_id, base, payload)
     if waits and not moved:
         return False, None
-    parent, named = None, False
+    parent, named, proposal = None, False, False
     if state == "pending":
         began = _began_from(conn, rev_id)
         if began is None:
             return False, None
         # from the text it began from, not from the newest one: over an older text the server keeps it as a divergence
-        parent, base, main, named = began
-        if not main or (program and _waits_there(conn, atom_id, base, payload)):
-            parent = None
-        elif program:
+        parent, base, main, named, proposal = began
+        if program and main and not _waits_there(conn, atom_id, base, payload):
             return False, None                 # the server would make it the main text
+        if program or not (main or proposal):
+            parent = None
     # ревизия уходит от своего автора: текст модели — моделью (X-Amemo-Agent), а не от человека у CLI; текст
     # человека — без заголовка (человек на сервере — владелец токена)
     sender = author if program else agent
@@ -3639,18 +3639,22 @@ def _resend(conn, remote: Remote, transport, atom_id, rev_id, *, agent: str,
     # same goes only with a new record
     record_out = {k: v for k, v in built["records"][0].items() if k != "same"} | {"base": base}
     # the fields a card never sends: the server takes them from its revision `base` (sync_docs._with_home); those
-    # the lost text did not have are named, so it comes back as it was
+    # the lost text did not have are named, so it comes back as it was. A proposal never has them and cannot name them:
+    # a divergence that would go as one stays here, and an older server would erase them when it accepts one
     names = home_there(conn, remote, atom_id, base) if cards.is_card(payload.get("kind"), payload) else []
-    if parent is not None:
-        return (False, None) if names else _waiting_again(conn, remote, transport, atom_id, rev_id, parent, base,
-                                                          record_out, agent=agent, named=named)
+    if parent is not None and names and not proposal:
+        return False, None
     gone = cards.home_gone(names, payload)
     try:
-        require_card_home(conn, remote, [name for name in names if name not in gone], agent=agent)
+        require_card_home(conn, remote, [name for name in names if parent is not None or name not in gone],
+                          agent=agent)
     except SyncError as e:
         if e.code != "card_home_old":
             raise
         return False, {"code": e.code, "message": str(e)}
+    if parent is not None:
+        return _waiting_again(conn, remote, transport, atom_id, rev_id, parent, base, record_out, agent=agent,
+                              named=named)
     filled = bool(names) and keeps_home(conn, remote, agent=agent)
     if filled:
         record_out["home_removed"] = gone
@@ -3704,31 +3708,34 @@ def _also_waiting(conn: psycopg.Connection, atom_id, rev_id) -> list[uuid.UUID]:
         "WHERE b.atom_id = r.atom_id AND b.origin_n IS NULL), 0) ORDER BY r.n DESC", (atom_id, rev_id)).fetchall()]
 
 
-def _began_from(conn: psycopg.Connection, rev_id) -> tuple[uuid.UUID, int, bool, bool] | None:
+def _began_from(conn: psycopg.Connection, rev_id) -> tuple[uuid.UUID, int, bool, bool, bool] | None:
     """The revision a waiting version goes from: (its id here, its number there, whether it is the main text there,
-    whether the question of the version names it as its base). When the server does not have the named one, and for an
-    edit of a program, which names none, it is the newest text before the version that the server has."""
+    whether the question of the version names it as its base, whether the version is a proposal). When the server does
+    not have the named one, and for an edit of a program, which names none, it is the newest text before the version
+    that the server has."""
     named = ("coalesce(CASE WHEN q.details ? 'base_revision_id' THEN q.details->>'base_revision_id' IN (b.id::text, "
              "b.origin::text) ELSE q.details->>'base_revision' = b.n::text END, false)")
     row = conn.execute(
         "SELECT b.id, coalesce(b.origin_n, b.n), b.id = (SELECT m.id FROM atom_revision m JOIN sync_known k "
         "ON k.ref = m.id AND k.confirmed WHERE m.atom_id = b.atom_id AND m.review_state NOT IN ('pending', 'declined') "
-        f"ORDER BY coalesce(m.origin_n, m.n) DESC LIMIT 1), {named} "
+        f"ORDER BY coalesce(m.origin_n, m.n) DESC LIMIT 1), {named}, "
+        "coalesce(q.details->>'proposal' = 'true', false) "
         "FROM atom_revision r JOIN atom_revision b ON b.atom_id = r.atom_id "
         "JOIN sync_known kb ON kb.ref = b.id AND kb.confirmed LEFT JOIN LATERAL ("
         "SELECT i.details FROM review_item i WHERE i.atom_revision_id = r.id AND i.reason = 'divergence' "
         "ORDER BY i.created_at DESC, i.id DESC LIMIT 1) q ON true "
         f"WHERE r.id = %s AND ({named} OR b.n < r.n AND b.review_state NOT IN ('pending', 'declined')) "
         "ORDER BY 4 DESC, b.n DESC LIMIT 1", (rev_id,)).fetchone()
-    return (row[0], row[1], bool(row[2]), row[3]) if row is not None else None
+    return (row[0], row[1], bool(row[2]), row[3], row[4]) if row is not None else None
 
 
 def _waiting_again(conn: psycopg.Connection, remote: Remote, transport, atom_id, rev_id, parent, base: int,
                    record_out: dict, *, agent: str, named: bool) -> tuple[bool, dict | None]:
-    """Send a waiting version of this person that goes from parent, the main text of the server (its number base): as
-    a proposal, which a member decides about — an edit would replace the main text without a word. An open proposal of
-    this person there would be put away for it: then it stays here. named=False — it was made from another text, which
-    the server does not have: the words of that text are not signed as this person's."""
+    """Send a waiting version of this person that goes from parent (its number there is base): as a proposal, which a
+    member decides about. So goes every version that was one, else it could not be withdrawn any more, and a
+    divergence that stands on the main text now: as an edit it would replace that text without a word. An open proposal
+    of this person there would be put away for it: then it stays here. named=False — it was made from another text,
+    which the server does not have: the words of that text are not signed as this person's."""
     from .sync_ids import Ids
     there = _state(conn, remote, transport)
     if "propose" not in (there.get("features") or []) or conn.execute(

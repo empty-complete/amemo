@@ -827,11 +827,12 @@ def test_a_waiting_version_the_server_lost_does_not_go_before_an_edit(two):
 
 
 def _lost_waiting(member, record_id, label, *, agent=None, reason="divergence", **details):
-    """Версия, которая ждала решения на сервере до восстановления: она и её вопрос остались только в копии."""
+    """Версия, которая ждала решения на сервере до восстановления: она и её вопрос остались только в копии. label —
+    имя записи или весь её текст."""
     from amemo import records, review
-    agent = agent or member.agent
+    agent, text = agent or member.agent, doc(label) if isinstance(label, str) else label
     with sync.applying(member.conn, member.crystal):
-        made = records.commit(member.conn, [records.Item("atom", doc(label), record_id, review_state="pending",
+        made = records.commit(member.conn, [records.Item("atom", text, record_id, review_state="pending",
                                                          checkpoint=True)], agent=agent)
         lost = made.revisions[0].revision_id
         review.insert_item(member.conn, "atom", record_id, lost, reason, changeset_id=made.changeset_id,
@@ -887,7 +888,8 @@ def test_a_lost_proposal_over_the_main_text_goes_as_a_proposal_and_puts_no_newer
 
 
 def test_a_version_made_from_a_lost_text_goes_after_it_when_the_server_moved_on(two):
-    """Потерянный текст возвращается с сервера новой ревизией: версия, сделанная от него, стоит теперь на ней."""
+    """Потерянный текст возвращается с сервера новой ревизией: версия, сделанная от него, стоит теперь на ней и
+    остаётся предложением, которое можно забрать."""
     a, b, server = two["a"], two["b"], two["server"]
     record_id = rid(a.write(doc("Общая")))
     a.exchange()
@@ -899,9 +901,9 @@ def test_a_version_made_from_a_lost_text_goes_after_it_when_the_server_moved_on(
     assert (done["resent"], done["skipped"], done["failed"]) == ([f"atm:{record_id}"], [], [])
     assert _texts(server, record_id) == [("Общая", "none"), ("Правка после восстановления", "none"),
                                          ("Принятая правка", "pending"), ("Моя версия", "pending")]
-    assert server.execute("SELECT i.details->>'base_revision' FROM review_item i JOIN atom_revision r "
-                          "ON r.id = i.atom_revision_id WHERE i.record_id = %s AND r.n = 4",
-                          (record_id,)).fetchall() == [("3",)]
+    assert server.execute("SELECT i.details->>'base_revision', i.details->>'proposal' FROM review_item i "
+                          "JOIN atom_revision r ON r.id = i.atom_revision_id WHERE i.record_id = %s AND r.n = 4",
+                          (record_id,)).fetchall() == [("3", "true")]
     summary = sync.summary(a.conn, a.crystal)
     assert summary["parked"] == 0 and summary["lost"] == 0
 
