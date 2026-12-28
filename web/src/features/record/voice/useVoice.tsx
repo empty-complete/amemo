@@ -32,6 +32,7 @@ type Turn = {
   draft: boolean;
   opening?: boolean;
   words?: string;
+  confirm?: boolean;
   busy?: boolean;
   offer?: Proposal;
   error?: string;
@@ -65,11 +66,7 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
     },
     onTranscript: (words, sent) => {
       // The time limit and a broken stream also end recording. Neither gives permission to ask the model.
-      setTurn((now) => {
-        if (!now) return null;
-        if (!sent) return { ...now, error: t("voice.failed") };
-        return { ...now, words: words.trim() };
-      });
+      setTurn((now) => now && { ...now, words: words.trim(), confirm: !sent && now.mode === "change" });
     },
   });
   // Pressing the menu button can collapse a selection before its row gets the press.
@@ -154,7 +151,7 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
       return;
     }
     if (!current(writing, field, source, lang)) return moved();
-    if (busy || offer) return;
+    if (busy || offer || turn.confirm) return;
     if (turn.mode === "change" && !canChange) {
       if (query.isLoading || access.isLoading) return;
       if (words) return setTurn({ ...turn, error: t("voice.failed") });
@@ -203,8 +200,13 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
     setTurn({ source: turn.source, mode: turn.mode, draft: turn.draft });
     void speech.begin();
   };
-  const error = turn?.error || (speech.notice && t(`speech.errors.${speech.notice}`));
-  const enter = turn?.offer ? accept : error ? retry : () => speech.stop(true);
+  const error = turn?.error || (!turn?.words && speech.notice && t(`speech.errors.${speech.notice}`));
+  const enter = () => {
+    if (turn?.offer) return accept();
+    if (error) return retry();
+    if (turn?.confirm) return setTurn({ ...turn, confirm: false });
+    speech.stop(true);
+  };
   useLayoutEffect(() => {
     if (!enabled) return;
     return bindVoice({
@@ -243,6 +245,7 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
       canChange={canChange}
       toggle={toggle}
       busy={turn?.busy}
+      order={turn?.confirm ? turn.words : undefined}
       offer={turn?.offer}
       error={error || undefined}
       enter={enter}

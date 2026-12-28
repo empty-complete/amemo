@@ -340,12 +340,30 @@ test.each([
   await screen.findByText(message);
 });
 
-test("the recorder reaching its limit does not send an order", async () => {
+test.each(["Enter", "button"])("the recorder stopping leaves the order for %s", async (how) => {
   await open();
   say();
   await screen.findByText("Что изменить?");
+  const original = recorder;
   act(() => recorder.stop());
-  await screen.findByText("Не получилось");
+  await screen.findByText(order);
+  expect(screen.queryByText("Ещё раз")).toBeNull();
+  expect(asked).not.toHaveBeenCalled();
+  if (how === "Enter") press("Enter");
+  else fireEvent.click(screen.getByRole("button", { name: "Изменить" }));
+  await screen.findByText("12 → 14");
+  expect(recorder).toBe(original);
+  expect(asked).toHaveBeenCalledWith(expect.objectContaining({ order }));
+});
+
+test("the recorder stopping leaves its words in the draft", async () => {
+  await open({ model: false });
+  say();
+  const view = await editor();
+  await screen.findByText("Диктуйте");
+  act(() => recorder.stop());
+  await waitFor(() => expect(view.state.doc.toString()).toBe(text + " " + order));
+  expect(loadDraft(key)?.body).toBe(text + " " + order);
   expect(asked).not.toHaveBeenCalled();
 });
 

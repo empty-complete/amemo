@@ -15,6 +15,7 @@ type Props = {
   canChange: boolean;
   toggle: () => void;
   busy?: boolean;
+  order?: string;
   offer?: Proposal;
   error?: string;
   enter: () => void;
@@ -75,7 +76,19 @@ function Summary({ offer, enter, close }: Pick<Props, "enter" | "close"> & { off
   );
 }
 
-export function Strip({ speech, start, mode, canChange, toggle, busy, offer, error, enter, close }: Props) {
+export function Strip({
+  speech,
+  start,
+  mode,
+  canChange,
+  toggle,
+  busy,
+  order,
+  offer,
+  error,
+  enter,
+  close,
+}: Props) {
   const { t } = useTranslation();
   const box = useRef<HTMLDivElement>(null);
   const open = !!mode;
@@ -142,6 +155,15 @@ export function Strip({ speech, start, mode, canChange, toggle, busy, offer, err
               </span>
               <button type="button" className="smallbtn" onClick={enter}>
                 {t("speech.retry")}
+              </button>
+            </>
+          ) : order ? (
+            <>
+              <span className="voice__words" role="status">
+                {order}
+              </span>
+              <button type="button" className="pillbtn" onClick={enter}>
+                {t("voice.change")}
               </button>
             </>
           ) : busy ? (
