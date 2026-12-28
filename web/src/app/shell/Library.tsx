@@ -27,7 +27,7 @@ import { useReferenceWindow } from "../../features/references/open";
 import { useOff } from "../../features/team/off";
 import { type LinkState, LOOK, linkState } from "../../features/team/state";
 import { stateText } from "../../features/team/words";
-import { useMoveRecord, useMoveRecords } from "../../features/write/move";
+import { cachedRecords, useMoveRecord, useMoveRecords } from "../../features/write/move";
 import { type FolderAt, fits, folderReason, leafOf, type Move, pathsOf } from "../../features/write/moveTree";
 import { failed } from "../../features/write/submitQueue";
 import { Icon, type IconName } from "../../ui/icons";
@@ -188,11 +188,10 @@ const treeOrder = () =>
 function useTreeDrop(
   ref: RefObject<HTMLElement | null>,
   to: string | null,
-  name: string,
   take?: (at: FolderAt) => boolean,
   onFolder?: (at: FolderAt, parent: string) => void,
 ) {
-  const { t } = useTranslation();
+  const qc = useQueryClient();
   const move = useMoveRecord();
   const moveMany = useMoveRecords();
   return useDrop({
@@ -212,10 +211,11 @@ function useTreeDrop(
           .filter((it): it is TextDropItem => it.kind === "text" && it.types.has(RECORD_MIME))
           .map((it) => it.getText(RECORD_MIME)),
       );
-      const [one] = refs;
-      if (refs.length === 1 && one) move(one, to, t("folders.moved", { to: name }));
-      else if (refs.length > 1) {
-        moveMany(refs, to, t("folders.moved_many", { count: refs.length, to: name }));
+      const records = cachedRecords(qc, refs, true);
+      const [one] = records;
+      if (records.length === 1 && one) move(one, to);
+      else if (records.length > 1) {
+        moveMany(records, to);
         treePick.clear();
       }
     },
@@ -388,7 +388,6 @@ function FolderItem({ f, deeds }: { f: Folder; deeds: Deeds }) {
   const { dropProps, isDropTarget } = useTreeDrop(
     ref,
     f.path,
-    f.name,
     (from) => !!take && from.crystal === crystal && fits(from.path, f.path),
     take,
   );
@@ -488,7 +487,6 @@ function CrystalBranch({
   author: TreeAuthor;
   deeds: Deeds;
 }) {
-  const { t } = useTranslation();
   const number = useNumber();
   const { edit, ask, take } = deeds;
   const [open, toggle] = useOpen(`crystal:${c.id}`);
@@ -497,7 +495,6 @@ function CrystalBranch({
   const { dropProps, isDropTarget } = useTreeDrop(
     row,
     null,
-    t("folders.unfiled"),
     (from) => !!take && from.crystal === c.id && fits(from.path, ""),
     take,
   );
@@ -628,12 +625,11 @@ export function Library() {
     create: (parent, name) => folders.create(parent, name, several ? (main?.id ?? null) : null),
     take,
   };
-  const { dropProps, isDropTarget } = useTreeDrop(area, null, t("folders.unfiled"));
+  const { dropProps, isDropTarget } = useTreeDrop(area, null);
   // with one crystal, which has no row of its own, the heading takes a nested folder out to the top
   const heading = useTreeDrop(
     head,
     null,
-    t("folders.unfiled"),
     (from) => !several && !!take && fits(from.path, ""),
     take,
   );
@@ -686,17 +682,7 @@ export function Library() {
     },
     "-",
   ];
-  function file(refs: string[]) {
-    const known = new Map<string, Summary>();
-    const lists = qc.getQueriesData<components["schemas"]["RecordList"]>({
-      queryKey: ["records"],
-      predicate: (query) => query.queryKey[2] === "tree",
-    });
-    for (const [, list] of lists) {
-      for (const r of list?.items ?? []) known.set(r.ref, r);
-    }
-    setMoving({ records: refs.map((ref) => known.get(ref) ?? { ref }) });
-  }
+  const file = (refs: string[]) => setMoving({ records: cachedRecords(qc, refs) });
   function rowsOf(of: MenuOf): MenuRows {
     if (of.on === "library") return [...(person ? [newFolder(null, null)] : []), fold];
     if (of.on === "crystal")

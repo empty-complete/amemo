@@ -67,7 +67,6 @@
     "backCount": "Вернулось: {{records}}",
     "putCount": "Убрано: {{records}}",
     "skipped": "Пропущено: {{count}}",
-    "moved": "Перенесено в «{{name}}»: {{count}}",
     "more": "Ещё {{count}}",
     "add": "Добавить",
     "tagged": "Тег добавлен: {{count}}",

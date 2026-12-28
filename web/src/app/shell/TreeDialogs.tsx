@@ -26,8 +26,7 @@ export default function TreeDialogs({
         onClose={onClose}
         onMove={(to) => {
           if ("folder" in moving) return onFolder(moving.folder, to ?? "");
-          const refs = moving.records.map((r) => r.ref);
-          moveMany(refs, to, t("folders.moved_many", { count: refs.length, to: to ?? t("folders.unfiled") }));
+          moveMany(moving.records, to);
           treePick.clear();
         }}
       />

@@ -6,6 +6,7 @@ import { ApiError, problemText } from "../../api/errors";
 import { folderApi } from "../../api/folders";
 import type { components } from "../../api/schema";
 import { savedScope, saveScope } from "../../features/map/prefs";
+import { movedTo } from "../../features/write/move";
 import { type FolderAt, fits, leafOf, parentOf, pathsOf, within } from "../../features/write/moveTree";
 import { enqueue, failed } from "../../features/write/submitQueue";
 import { lightUp } from "../../ui/motion/light";
@@ -83,7 +84,7 @@ export function useFolderMove(folders: Folder[] | undefined) {
       const name = leafOf(path);
       const to = within(parent, name);
       if (paths.has(to)) return failed(t("tree.taken", { name }));
-      const what = t("folders.moved", { to: parent ? leafOf(parent) : t("folders.root") });
+      const what = movedTo(qc, { folder: { path, crystal } }, parent);
       const go = async (a: string, b: string) => {
         await take(a, b);
         seek({ path: b, crystal });

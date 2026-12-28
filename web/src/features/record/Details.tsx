@@ -152,7 +152,7 @@ function Folder({ view, blocked }: { view: View; blocked: boolean }) {
             <MoveDialog
               of={{ records: [{ ...view, label: titleOf(view, i18n.language) }] }}
               onClose={() => show(false)}
-              onMove={(to) => move(view.ref, to, t("page.changed"))}
+              onMove={(to) => move(view, to)}
             />
           )}
         </Leaving>

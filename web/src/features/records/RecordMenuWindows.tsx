@@ -25,14 +25,12 @@ export default function RecordMenuWindows({
   const moveMany = useMoveRecords();
   const { rows } = dialog;
   if (dialog.mode === "folder") {
-    const refs = rows.map((r) => r.ref);
     return (
       <MoveDialog
         of={{ records: rows }}
         onClose={close}
         onMove={(to) => {
-          const name = to ?? t("folders.unfiled");
-          moveMany(refs, to, t("recordList.moved", { name, count: refs.length }), action.restore);
+          moveMany(rows, to, action.restore);
           action.finish();
         }}
       />
