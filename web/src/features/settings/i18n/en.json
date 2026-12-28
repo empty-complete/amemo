@@ -54,7 +54,7 @@
     "s_library": "Bibliography",
     "s_apps": "Apps",
     "s_general": "General",
-    "s_keys": "Keys",
+    "s_keys": "Shortcuts",
     "s_page_text": "Document text",
     "s_copies": "Copies",
     "g_look": "Look",
@@ -63,12 +63,21 @@
     "new_in": "Folder for new ones",
     "new_in_root": "No folder",
     "core": {
-      "map.home": "Map on the main screen"
+      "map.home": "Map on the main page",
+      "map.record": "Links beside a record"
     },
     "name_info": "Signs your records. Cloud crystals keep the name you joined with.",
     "name_pending": "A name from this device. Press Enter to sign your records with it.",
     "name_info_browser": "A name to greet you: kept only on this device.",
-    "name_everywhere": "The name changes everywhere."
+    "name_everywhere": "The name changes everywhere.",
+    "effects": "Animation",
+    "animation": {
+      "all": "Full",
+      "calm": "Calm",
+      "off": "Off"
+    },
+    "system": "As the system",
+    "map_hint": "A picture of your records\nand the links between them."
   },
   "crystals": {
     "project_bind": "Bind a folder",

@@ -334,7 +334,18 @@ export const SETTINGS: readonly Setting[] = [
   },
   { id: "language", at: "general", label: "settings.language", words: "русский english" },
   { id: "theme", at: "general", label: "settings.theme", words: "оформление appearance тёмная dark light" },
-  { id: "effects", at: "general", label: "settings.effects", words: "оформление appearance анимация motion" },
+  {
+    id: "effects",
+    at: "general",
+    label: "settings.effects",
+    words: "оформление эффекты effects appearance анимация motion",
+  },
+  {
+    id: "map.record",
+    at: "general",
+    label: "settings.core.map.record",
+    words: "окрестность связи карта links neighbourhood map",
+  },
   {
     id: "map.home",
     at: "general",

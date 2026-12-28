@@ -353,7 +353,6 @@
     "namePlaceholder": "Your name",
     "title": "Settings",
     "theme": "Theme",
-    "effects": "Effects",
     "language": "Language",
     "who": "Signed in as",
     "service": "Service",
@@ -390,11 +389,6 @@
     "system": "Match system",
     "light": "Light",
     "dark": "Dark"
-  },
-  "effects": {
-    "all": "All",
-    "calm": "Calm",
-    "off": "Off"
   },
   "lang": {
     "ru": "Русский",

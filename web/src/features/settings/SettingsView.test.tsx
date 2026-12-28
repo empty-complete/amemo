@@ -79,21 +79,22 @@ test("«Общие»: three groups — the look, the search and the voice, the p
   await renderWithApp(<SettingsView initial="general" />);
   const page = screen.getByRole("region", { name: "Общие" });
   const group = (name: string) => within(page).getByRole("group", { name });
-  for (const name of ["Язык", "Тема", "Эффекты"])
+  for (const name of ["Язык", "Тема", "Анимация"])
     expect(selectTrigger(name, group("Вид"))).toBeInTheDocument();
-  // only a switch something reads: the map on the home screen
   expect(
     within(group("Вид"))
       .getAllByRole("switch")
       .map((x) => x.closest("label")?.textContent),
-  ).toEqual(["Карта на главной"]);
+  ).toEqual(["Карта на главной", "Связи рядом с записью"]);
   expect(
     await within(group("Поиск и голос")).findByRole("switch", { name: "Поиск по смыслу" }),
   ).toBeInTheDocument();
   expect(
     await within(group("Поиск и голос")).findByRole("button", { name: /^Диктовка\s*Русский, Обычная$/ }),
   ).toBeInTheDocument();
-  expect(within(group("Программа")).getByRole("button", { name: "Клавиши" })).toBeInTheDocument();
+  expect(
+    within(group("Программа")).getByRole("button", { name: "Сочетания клавиш" }),
+  ).toBeInTheDocument();
   expect(await within(group("Программа")).findByText("0.1.0a1")).toBeInTheDocument();
 });
 
@@ -315,7 +316,7 @@ test("a phone: an address of a place opens the place, not the list", async () =>
   phone();
   await renderWithApp(<SettingsView initial="hotkeys" />);
   expect(document.querySelector(".setview")).not.toHaveAttribute("data-menu");
-  expect(screen.getByRole("region", { name: "Клавиши" })).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Сочетания клавиш" })).toBeInTheDocument();
 });
 
 test("«Виды записей»: every kind is a row with its name alone, «Заметка» first", async () => {
@@ -375,7 +376,7 @@ test("key chords split into keys, without a doubled plus", () => {
 
 test("Hotkeys: «Сохранить запись» for Ctrl+Enter, no «++»", async () => {
   await renderWithApp(<SettingsView initial="hotkeys" />);
-  const region = screen.getByRole("region", { name: "Клавиши" });
+  const region = screen.getByRole("region", { name: "Сочетания клавиш" });
   expect(region.textContent).not.toContain("++");
   const capture = within(region).getByRole("group", { name: "Быстрая запись" });
   expect(

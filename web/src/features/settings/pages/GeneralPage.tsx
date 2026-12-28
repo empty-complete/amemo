@@ -48,7 +48,11 @@ function Rows({ anchor, go }: Pick<PageProps, "anchor" | "go">) {
           <EffectsSelect />
         </Row>
         {CORE_PLUGINS.map((id) => (
-          <Row key={id} label={t(`settings.core.${id}`)}>
+          <Row
+            key={id}
+            label={t(`settings.core.${id}`)}
+            info={id === "map.home" && t("settings.map_hint")}
+          >
             <CoreToggle id={id} />
           </Row>
         ))}
@@ -59,7 +63,9 @@ function Rows({ anchor, go }: Pick<PageProps, "anchor" | "go">) {
       </Group>
       {met.has("own") && <Backup shown={anchor === "autobackup"} />}
       <Group title={t("settings.g_program")}>
-        <PageRow label={t("settings.s_keys")} to="general/keys" onOpen={() => go("keys")} />
+        {!window.matchMedia?.("(pointer: coarse)").matches && (
+          <PageRow label={t("settings.s_keys")} to="general/keys" onOpen={() => go("keys")} />
+        )}
         {met.has("updates") ? <UpdatesSection shown={shown} /> : <VersionRow shown={shown} />}
       </Group>
     </>
@@ -108,14 +114,14 @@ export function ThemeSelect() {
     >
       {(["system", "light", "dark"] as const).map((v) => (
         <option key={v} value={v}>
-          {t(`theme.${v}`)}
+          {v === "system" ? t("settings.system") : t(`theme.${v}`)}
         </option>
       ))}
     </Select>
   );
 }
 
-/** «Эффекты»: все, спокойные (без волны и стекла), выключены. Без выбора — по системному «уменьшить движение». */
+/** Если выбор не сделан, действует системное «уменьшить движение». */
 export function EffectsSelect() {
   const { t } = useTranslation();
   const level = useEffectsLevel();
@@ -123,7 +129,7 @@ export function EffectsSelect() {
     <Select label={t("settings.effects")} value={level} onChange={(v) => setEffectsChoice(v as EffectsLevel)}>
       {EFFECTS_LEVELS.map((v) => (
         <option key={v} value={v}>
-          {t(`effects.${v}`)}
+          {t(`settings.animation.${v}`)}
         </option>
       ))}
     </Select>
@@ -137,6 +143,7 @@ function CoreToggle({ id }: { id: CorePlugin }) {
 }
 
 export const MapHome = () => <CoreToggle id="map.home" />;
+export const MapRecord = () => <CoreToggle id="map.record" />;
 
 /** «Ctrl+Shift+K», «⌘K», «G R» → шаги последовательности, в каждом — клавиши сочетания. */
 export function keyChords(keys: string): string[][] {

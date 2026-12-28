@@ -12,6 +12,7 @@ import { Icon } from "../../ui/icons";
 import { fadeIn } from "../../ui/motion/slide";
 import { RegionState } from "../../ui/RegionState";
 import { wholeText } from "../../ui/textOf";
+import { useCorePlugin } from "../settings/store";
 import { RecordSyncBanner } from "../team/RecordSync";
 import { usePlaceAbout } from "../team-work/allowed";
 import { answerOf } from "../team-work/answer";
@@ -115,6 +116,7 @@ function Note({
   const lines = [...near.shape.lines, ...near.shape.rest];
   const neighbours = neighboursOf(thing, lines, near.first, near.stands, lang);
   // the thing of the grey line is no reason for a map
+  const showLinks = useCorePlugin("map.record");
   const around = neighbours.some((x) => !thing || idOf(x.ref) !== idOf(thing.ref));
   const named = useRef(false);
   named.current ||= address.asked;
@@ -123,7 +125,7 @@ function Note({
     has: {
       versions: (view.version_count ?? 0) > 1 || named.current,
       source: !!firstPaper(shown),
-      around: near.state === "wait" ? undefined : around,
+      around: !showLinks ? false : near.state === "wait" ? undefined : around,
     },
     // a version chosen in the rows stands here before its address comes: «Исходник» opened meanwhile stays
     asked: address.asked || !!stand?.old,

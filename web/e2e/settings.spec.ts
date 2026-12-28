@@ -281,10 +281,11 @@ test("on a phone the list and the place are shown by turns", async ({ page, isMo
   await general.click();
   await expect(place).toBeVisible();
   await expect(general).toBeHidden();
-  await place.getByRole("button", { name: "Клавиши" }).click();
-  await expect(place.getByRole("heading", { name: "Клавиши" })).toBeVisible();
+  await expect(place.getByRole("button", { name: "Сочетания клавиш" })).toHaveCount(0);
+  await place.getByRole("button", { name: /^Диктовка/ }).click();
+  await expect(place.getByRole("heading", { name: "Диктовка" })).toBeVisible();
   await place.getByRole("button", { name: "Общие", exact: true }).click();
-  await expect(place.getByRole("button", { name: "Клавиши" })).toBeFocused();
+  await expect(place.getByRole("button", { name: /^Диктовка/ })).toBeFocused();
 
   await win.getByRole("button", { name: "Настройки", exact: true }).click();
   await expect(place).toBeHidden();
