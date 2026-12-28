@@ -642,6 +642,10 @@
   min-width: max(var(--trigger-width), 160px);
   max-width: min(360px, calc(100vw - 16px));
 }
+.uisel__find > .fld {
+  width: 100%;
+  margin-bottom: var(--s-2xs);
+}
 .uisel__header {
   padding: var(--s-xs) 0.625rem var(--s-3xs);
   color: var(--muted);

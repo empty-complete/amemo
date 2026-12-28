@@ -111,7 +111,7 @@ test("до нажатия видно, что выдаётся, и выдаётс
   expect(selectTrigger("Облачные", dialog)).toHaveTextContent(/^Читать$/);
   expect(within(dialog).getByText("Метеостанция")).toBeInTheDocument();
 
-  await choose(user, "Ещё кристалл", "Дневник", dialog);
+  await choose(user, "Отдельный кристалл", "Дневник", dialog);
   await user.click(await screen.findByRole("option", { name: "Нет" }));
   // a crystal made meanwhile stands with the others, and what the person chose stays
   db.crystals.push(LATE);

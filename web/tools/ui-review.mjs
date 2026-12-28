@@ -6658,7 +6658,7 @@ const scenes = {
     await shot(page, "118-owner-signs-elsewhere");
   },
   // 119–121. Права агентов (a20): «Каталист › Кристаллы» с исключениями, открытое меню выбранного кристалла, «Вернуть»
-  // в строке ушедшего к своей группе, строка памяти, которой некуда писать; окно прав программы и окно «Агенты»
+  // над окном, когда он ушёл к своей группе, строка памяти, которой некуда писать; окно прав программы и окно «Агенты»
   // кристалла; сорок кристаллов с поиском; сообщение обновления в «Новом»
   async "119-rights-crystals"(page) {
     await fakeRights(page, [
@@ -6680,7 +6680,7 @@ const scenes = {
     await page.keyboard.press("Escape");
     await body.getByRole("button", { name: /Дневник$/ }).click();
     await page.getByRole("option", { name: t("rights.service"), exact: true }).click();
-    const back = body.getByRole("button", { name: `${t("rights.undo")}: Дневник` });
+    const back = page.locator(".undo-stack").getByRole("button", { name: t("rights.undo"), exact: true });
     await back.waitFor();
     await shot(page, "119-rights-back", { back: await box(back) });
     await openKeeper(page);
@@ -6698,7 +6698,7 @@ const scenes = {
     await page.getByRole("menuitem", { name: t("settings.s_storage"), exact: true }).click();
     const name = t("rights.title", { name: "Claude Code" });
     const rights = page.getByRole("dialog", { name, exact: true });
-    await rights.getByText(t("rights.apart")).first().waitFor();
+    await rights.getByText(t("rights.another")).waitFor();
     await page.waitForTimeout(300);
     await shot(page, "119-rights-app", { dialog: await box(rights) });
     await rights.getByRole("button", { name: t("rights.done"), exact: true }).click();
