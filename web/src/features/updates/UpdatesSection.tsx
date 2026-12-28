@@ -1,12 +1,12 @@
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { desktop, updateNow } from "../../ui/desktop";
 import { announce } from "../settings/Message";
-import { Item, Row, Switch, Waiting } from "../settings/Row";
+import { Item, Row, Switch } from "../settings/Row";
 import { intoView } from "../settings/turn";
 import { canInstall, readMessage, type UpdateStatus, useUpdateActions, useUpdates } from "./updates";
 import "./i18n/load";
@@ -28,6 +28,8 @@ export function UpdatesSection({ shown }: { shown?: boolean }) {
   return s ? <Updates s={s} shown={shown} /> : <VersionRow shown={shown} />;
 }
 
+type Action = "check" | "install" | "retry" | "restart";
+
 function Updates({ s, shown }: { s: UpdateStatus; shown?: boolean }) {
   const { t } = useTranslation();
   const session = useQuery(q.session());
@@ -44,7 +46,15 @@ function Updates({ s, shown }: { s: UpdateStatus; shown?: boolean }) {
   const write = session.data?.can_write !== false;
   const checking = act.check.isPending || s.state === "checking";
   const installing = act.install.isPending || s.state === "installing";
-  const busy = checking || installing || s.state === "restarting" || act.restart.isPending;
+  const restarting =
+    act.restart.isPending ||
+    s.state === "restarting" ||
+    (s.state === "ready" && !s.can_restart && act.restart.isSuccess);
+  const busy = checking || installing || restarting || act.retry.isPending || appUpdate.isPending;
+  const [pressed, setPressed] = useState<Action>();
+  useEffect(() => {
+    if (!busy) setPressed(undefined);
+  }, [busy]);
   const error = act.check.error ?? act.install.error ?? act.retry.error ?? act.restart.error;
   const { known, raw } = readMessage(s.message);
   const has = (key: string) => known.some((m) => m.key === `updates.msg.${key}`);
@@ -58,28 +68,19 @@ function Updates({ s, shown }: { s: UpdateStatus; shown?: boolean }) {
   const rolled = s.rolled_back && s.rolled_back.version !== latest?.version && latest ? null : s.rolled_back;
   const offered = !rolled && latest && s.state === "available" ? latest : null;
 
-  const unchecked = !!act.check.error || has("check_failed") || has("check_limited");
-  const failed = !!act.install.error || s.state === "failed" || appUpdate.isError;
-  const problem = busy
-    ? ""
-    : rolled
-      ? t("updates.rolled_back", { v: rolled.version, reason: rolled.reason })
-      : unchecked
-        ? t("updates.unchecked")
-        : failed
-          ? t("updates.not_updated")
-          : error
-            ? errorText(error, t("region.offline"))
-            : "";
+  // A scheduled check can fail while an earlier offer is still good.
+  const unchecked = !!act.check.error || (!offered && (has("check_failed") || has("check_limited")));
+  const failed = !!rolled || !!error || s.state === "failed" || appUpdate.isError;
+  const fault = unchecked && !rolled ? "updates.unchecked" : failed ? "updates.not_updated" : null;
+  const problem = !busy && fault ? t(fault) : "";
   const state = () => {
-    if (checking || installing)
-      return <Waiting>{t(checking ? "updates.checking" : "updates.installing")}</Waiting>;
+    if (checking || installing) return t(checking ? "updates.checking" : "updates.installing");
     if (appUpdate.isPending || appUpdate.data) return t("updates.app_restarting");
     if (appUpdate.isSuccess && latest) return t("updates.app_none");
     if (s.state === "ready" && has("installed_restart"))
       return t("updates.msg.installed_restart", { v: known.find((m) => m.v)?.v });
     if (s.state === "ready" || s.state === "restarting") return t("updates.restarting");
-    if (problem) return s.current;
+    if (problem || rolled) return s.current;
     if (has("none")) return t("updates.current", { v: s.current });
     if (!offered) return s.current;
     const name = t("updates.available", { v: offered.version });
@@ -96,56 +97,36 @@ function Updates({ s, shown }: { s: UpdateStatus; shown?: boolean }) {
       </>
     );
   };
-  const button = () => {
-    if (busy) return null;
-    if (s.state === "ready")
-      return s.can_restart && write ? (
-        <Press first wait={false} onPress={() => act.restart.mutate()}>
-          {t("updates.restart")}
-        </Press>
-      ) : null;
-    if (rolled && write)
-      return (
-        <Press wait={act.retry.isPending} onPress={() => act.retry.mutate()}>
-          {t("updates.retry")}
-        </Press>
-      );
-    if (!unchecked && (offered || (failed && latest)) && write && (app || canInstall(s)))
-      return (
-        <Press
-          first
-          wait={app ? appUpdate.isPending || !!appUpdate.data : act.install.isPending}
-          onPress={() => (app ? appUpdate.mutate() : act.install.mutate())}
-        >
-          {t(failed ? "updates.retry" : "updates.install")}
-        </Press>
-      );
-    return (
-      <Press wait={false} onPress={() => act.check.mutate()}>
-        {t(unchecked || failed ? "updates.retry" : "updates.check")}
-      </Press>
-    );
+  const next = (): Action | null => {
+    if (s.state === "ready" || restarting) return write && (s.can_restart || restarting) ? "restart" : null;
+    if (checking) return "check";
+    if (installing) return "install";
+    if (rolled && write) return "retry";
+    if ((offered || (s.state === "failed" && latest)) && write && (app || canInstall(s))) return "install";
+    return "check";
   };
-  // Raw service messages are for diagnostics. A rolled back version is told in the line,
-  // and the English advice about the way of installing is not for a person of the Windows app;
-  // the reason of the app itself is in one language, with addresses in it
+  const action = next();
+  const label = busy && pressed ? pressed : problem && action && action !== "restart" ? "retry" : action;
+  const start = () => {
+    if (!action || !label || busy) return;
+    setPressed(label);
+    for (const step of [act.check, act.install, act.retry, act.restart, appUpdate])
+      if (step.isError) step.reset();
+    if (action === "install" && app) appUpdate.mutate();
+    else act[action].mutate();
+  };
+  // Only a short fault is in the row. The reason and the consequence of a Windows retry go behind its sign.
   const own = raw && s.rolled_back?.by !== "service" && !s.auto_locked ? raw : "";
-  const details = appUpdate.isError ? String(appUpdate.error) : own;
-  const why = unchecked ? (
-    t(has("check_limited") ? "updates.msg.check_limited" : "updates.offline")
-  ) : details ? (
-    <span className="upd__raw">{details}</span>
-  ) : (
-    failed && t("updates.incomplete")
-  );
-  const about =
-    rolled?.by === "app"
-      ? t("updates.retry_app")
-      : tray
-        ? t("updates.locked")
-        : s.auto_locked
-          ? t("error.code.auto_update_off")
-          : "";
+  const why = () => {
+    const warning = rolled?.by === "app" ? `${t("updates.retry_app")}\n` : "";
+    const detail = (text: string) => <span className="upd__raw">{warning + text}</span>;
+    if (error) return detail(errorText(error, t("region.offline")));
+    if (rolled) return detail(t("updates.rolled_back", { v: rolled.version, reason: rolled.reason }));
+    if (appUpdate.isError) return detail(String(appUpdate.error));
+    if (unchecked) return t(has("check_limited") ? "updates.msg.check_limited" : "updates.offline");
+    return own ? detail(own) : t("updates.incomplete");
+  };
+  const about = tray ? t("updates.locked") : s.auto_locked ? t("error.code.auto_update_off") : "";
   const ref = shown ? intoView : undefined;
   if (s.install === "docker")
     return (
@@ -156,12 +137,22 @@ function Updates({ s, shown }: { s: UpdateStatus; shown?: boolean }) {
       <Row
         ref={ref}
         label={t("updates.row")}
-        info={!problem && (details || about)}
-        value={checking || installing ? state() : <span role="status">{state()}</span>}
+        info={!problem && !busy && (own || about)}
+        value={<span role="status">{state()}</span>}
         fault={problem}
-        why={why}
+        why={problem && why()}
       >
-        {button()}
+        {label && (
+          <Button
+            size="sm"
+            variant={label === "install" || label === "restart" ? "primary" : "outline"}
+            isPending={busy || !!appUpdate.data}
+            onPress={start}
+          >
+            {(busy || appUpdate.data) && <span className="setwheel" aria-hidden="true" />}
+            {t(`updates.${label}`)}
+          </Button>
+        )}
       </Row>
       {!s.auto_locked && <Auto s={s} write={write} />}
     </>
@@ -194,23 +185,4 @@ export function AutoResult({ way }: { way: string }) {
   const session = useQuery(q.session());
   if (!s || s.auto_locked || s.install === "docker") return null;
   return <Auto s={s} write={session.data?.can_write !== false} way={way} />;
-}
-
-/** The one button of the row: filled only when there is something to install. */
-function Press({
-  first,
-  wait,
-  onPress,
-  children,
-}: {
-  first?: boolean;
-  wait: boolean;
-  onPress: () => void;
-  children: string;
-}) {
-  return (
-    <Button size="sm" variant={first ? "primary" : "outline"} isPending={wait} onPress={onPress}>
-      {children}
-    </Button>
-  );
 }

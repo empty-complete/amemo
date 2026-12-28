@@ -5,9 +5,11 @@ import { ownFetch } from "../../api/renew";
 import { changeLocale } from "../../app/i18n";
 import { problem } from "../../mocks/documents";
 import session from "../../mocks/fixtures/session.json";
+import updates from "../../mocks/fixtures/updates.json";
 import { resetUpdates } from "../../mocks/handlers-u";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { SettingsMessage } from "../settings/Message";
 import { ReloadBanner } from "./ReloadBanner";
 import { UpdatesSection } from "./UpdatesSection";
 import { pollEvery, readMessage, resetOpened } from "./updates";
@@ -24,6 +26,68 @@ const problem409 = (code: string, detail: string) =>
     { status: 409, headers: { "content-type": "application/problem+json" } },
   );
 
+const unchecked = {
+  state: "idle",
+  latest: null,
+  checked_at: null,
+  message: "Updates have not been checked yet.",
+};
+const ready = {
+  state: "ready",
+  can_restart: true,
+  message: "Update 0.1.0a2 installed. The service will restart when idle.",
+};
+const reason = "In-place installation failed: no space left.\nReinstalled the previous version (0.1.0a1).";
+const rolled = {
+  state: "failed",
+  message: `Update to 0.1.0a2 failed. ${reason}`,
+  rolled_back: { version: "0.1.0a2", reason, by: "service" as const },
+};
+
+test("a service that has never checked shows the current version and Check", async () => {
+  resetUpdates(unchecked);
+  await renderWithApp(<UpdatesSection />);
+  expect(await screen.findByText("0.1.0a1")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Найти обновление" })).toBeEnabled();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test.each([
+  ["check", unchecked, "Найти обновление", "Ищем…"],
+  ["install", updates, "Обновить", "Ставим…"],
+  ["retry", rolled, "Повторить", "0.1.0a1"],
+  ["restart", ready, "Перезапустить", "amemo перезапустится"],
+] as const)("the %s button keeps its place and label while waiting", async (path, status, label, value) => {
+  resetUpdates(status);
+  let release: () => void = () => {};
+  const wait = new Promise<void>((done) => {
+    release = done;
+  });
+  server.use(
+    http.post(`/api/v1/updates/${path}`, async () => {
+      await wait;
+      if (path === "restart") return HttpResponse.json({ ...updates, ...ready, can_restart: false });
+      if (path === "install")
+        return HttpResponse.json(
+          { ...updates, state: "installing", message: "Installing 0.1.0a2." },
+          { status: 202 },
+        );
+      return HttpResponse.json(updates);
+    }),
+  );
+  const { client } = await renderWithApp(<UpdatesSection />);
+  const button = await screen.findByRole("button", { name: label });
+  try {
+    await userEvent.click(button);
+    await waitFor(() => expect(button.querySelector(".setwheel")).not.toBeNull());
+    expect(screen.getByRole("button", { name: label })).toBe(button);
+    expect(screen.getByRole("status")).toHaveTextContent(value);
+  } finally {
+    release();
+  }
+  await waitFor(() => expect(client.isMutating()).toBe(0));
+});
+
 test("версия, доступный релиз и автообновление включено по умолчанию", async () => {
   await renderWithApp(<UpdatesSection />);
   expect(await screen.findByRole("link", { name: "Есть 0.1.0a2" })).toHaveAttribute(
@@ -37,13 +101,52 @@ test("версия, доступный релиз и автообновлени�
 
 test("«Обновить» — установка в фоне, затем результат в той же строке", async () => {
   const user = userEvent.setup();
-  await renderWithApp(<UpdatesSection />);
-  await user.click(await screen.findByRole("button", { name: "Обновить" }));
+  await renderWithApp(
+    <>
+      <UpdatesSection />
+      <SettingsMessage />
+    </>,
+  );
+  const install = await screen.findByRole("button", { name: "Обновить" });
+  await user.click(install);
   await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Ставим…"));
+  expect(install.querySelector(".setwheel")).toBeInTheDocument();
   const restart = await screen.findByRole("button", { name: "Перезапустить" }, { timeout: 4000 });
   expect(screen.getByRole("status")).toHaveTextContent("amemo перезапустится");
   await user.click(restart);
   expect(await screen.findByText("0.1.0a2")).toBeVisible();
+  expect(await screen.findByText("Стоит 0.1.0a2")).toBeVisible();
+});
+
+test("a failed scheduled check leaves the known offer and its install button", async () => {
+  const failed = "Update check failed: GitHub: HTTP 429. Will retry at the next scheduled check.";
+  resetUpdates({
+    auto: false,
+    message: `Version 0.1.0a2 is available. Select Update or run amemo update install.\n${failed}`,
+  });
+  await renderWithApp(<UpdatesSection />);
+  expect(await screen.findByRole("link", { name: "Есть 0.1.0a2" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Обновить" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Повторить" })).toBeNull();
+});
+
+test("an install refused before download gives the backup requirement behind the fault", async () => {
+  const detail = "Version 0.1.0a2 has new migrations, but the database cannot be backed up: no space";
+  server.use(http.post("/api/v1/updates/install", () => problem409("backup_required", detail)));
+  await renderWithApp(<UpdatesSection />);
+  await userEvent.click(await screen.findByRole("button", { name: "Обновить" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Не обновилось");
+  expect(screen.getByRole("tooltip")).toHaveTextContent(`Нужен бэкап: ${detail}`);
+  expect(screen.getByRole("button", { name: "Повторить" })).toBeEnabled();
+});
+
+test("a refused check gives the service error instead of blaming the release site", async () => {
+  resetUpdates(unchecked);
+  server.use(http.post("/api/v1/updates/check", () => problem(500, "internal")));
+  await renderWithApp(<UpdatesSection />);
+  await userEvent.click(await screen.findByRole("button", { name: "Найти обновление" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Не проверено");
+  expect(screen.getByRole("tooltip")).toHaveTextContent("Внутренняя ошибка службы.");
 });
 
 test("the service's own line about the button is not repeated: the row has the button", () => {
@@ -58,14 +161,25 @@ test.each([
   "the row tells the %s status from the service diagnostic, which is behind «!»",
   async (locale, status, again) => {
     await changeLocale(locale);
-    const raw = "Не удалось восстановить версию. Run amemo backup restore /архив/снимок.json";
-    resetUpdates({ state: "failed", message: raw });
+    resetUpdates(rolled);
     await renderWithApp(<UpdatesSection />);
-    expect(await screen.findByRole("alert")).toHaveTextContent(status);
-    expect(screen.getByRole("tooltip")).toHaveTextContent(raw);
+    const fault = await screen.findByRole("alert");
+    expect(fault.querySelector(".setfault__words")?.textContent).toBe(status);
+    expect(screen.getByRole("status")).toHaveTextContent("0.1.0a1");
+    expect(screen.getByRole("tooltip").textContent).toContain(reason);
     expect(screen.getByRole("button", { name: again })).toBeInTheDocument();
   },
 );
+
+test("a failed update with no recorded detail uses the short download explanation", async () => {
+  resetUpdates({ state: "failed", message: "Update failed." });
+  await renderWithApp(<UpdatesSection />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Не обновилось");
+  expect(screen.getByRole("tooltip")).toHaveTextContent(
+    "Файл не скачался до конца. Прежняя версия работает.",
+  );
+  expect(screen.getByRole("button", { name: "Повторить" })).toBeEnabled();
+});
 
 const FAILED = { ru: "Не проверено", en: "Not checked" };
 test.each([
@@ -81,6 +195,9 @@ test.each([
   expect(await screen.findByText(text[locale])).toBeVisible();
   expect(screen.queryByText(/обновлений нет|no updates/i)).toBeNull();
   expect(container).not.toHaveTextContent(/HTTP|rate limit|getaddrinfo|Will retry/);
+  expect(screen.getByRole("button", { name: locale === "ru" ? "Повторить" : "Retry" })).toBeEnabled();
+  if (locale === "ru" && !reason.includes("GitHub"))
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Нет связи с сайтом, где лежат обновления.");
 });
 
 test.each([
@@ -114,7 +231,10 @@ test.each([
   });
   const user = userEvent.setup();
   await renderWithApp(<UpdatesSection />);
-  expect(await screen.findByRole("alert")).toHaveTextContent(text);
+  const fault = await screen.findByRole("alert");
+  const status = lang === "ru" ? "Не обновилось" : "Not updated";
+  expect(fault.querySelector(".setfault__words")?.textContent).toBe(status);
+  expect(screen.getByRole("tooltip")).toHaveTextContent(text);
   // строка сообщения службы не повторяется за «!»
   expect(screen.getAllByText(/0\.1\.0a17/)).toHaveLength(1);
   await user.click(screen.getByRole("button", { name: retry }));
@@ -132,7 +252,10 @@ test("приложение для Windows не перешло на новую в
   vi.stubGlobal("__TAURI__", { core: { invoke: vi.fn() } });
   try {
     await renderWithApp(<UpdatesSection />);
-    expect(await screen.findByRole("alert")).toHaveTextContent(version);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Не обновилось");
+    const tip = screen.getByRole("tooltip");
+    expect(tip).toHaveTextContent(version);
+    expect(tip).toHaveTextContent("amemo перезапустится и попробует снова");
     expect(screen.getByRole("button", { name: "Повторить" })).toBeInTheDocument();
     // приложение уже этой версии: «Обновить» ответила бы «Обновлений нет»
     expect(screen.queryByRole("button", { name: "Обновить" })).toBeNull();
@@ -144,9 +267,13 @@ test("приложение для Windows не перешло на новую в
 });
 
 test("Docker: кнопки установки нет, строка говорит, как обновить", async () => {
-  resetUpdates({ install: "docker" });
+  resetUpdates({
+    install: "docker",
+    message: "Version 0.1.0a2 is available. Update the image: git pull, then docker compose up -d --build",
+  });
   await renderWithApp(<UpdatesSection />);
   expect(await screen.findByText("Обновите образ")).toBeVisible();
+  expect(screen.getByRole("tooltip")).toHaveTextContent("amemo работает в Docker, сам себя он не обновит.");
   expect(screen.queryByRole("switch")).toBeNull();
   expect(screen.queryByRole("button", { name: "Обновить" })).toBeNull();
 });
