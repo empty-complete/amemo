@@ -186,7 +186,7 @@ test("«Работа в фоне»: включение, проход и выкл
   if (!(await work.isChecked())) await work.click();
   await expect(work).toBeChecked();
   // в изолированном окружении нет ни Claude Code, ни Codex: об этом сказано у самой работы
-  await expect(place.getByText("Программа не найдена. Установите её или выберите другую.")).toBeVisible();
+  await expect(place.getByText("Программа не найдена. Установите её или выберите другую")).toBeVisible();
   await fits(page, ".setview__rows");
   await shot(page, "settings-before");
 
