@@ -102,6 +102,16 @@ test("inputs and button fields share a touch height, including the narrower row 
   expect(cross?.body).toContain("height: 1.5rem");
 });
 
+test("the field, including a one-line summary, lines up with its value in reading", () => {
+  expect(rules.find((r) => r.name === ".facts--edit")?.body).toContain("--field-height: 1.75rem");
+  const field = rules.find((r) => r.name.includes(".facts--edit .fld:not(.fld--inline)"));
+  expect(field?.body).toContain("min-height: var(--field-height)");
+  expect(field?.body).toContain("padding: 0 0.5625rem");
+  const cell = rules.find((r) => r.name === ".facts--edit .facts__row > dd");
+  expect(cell?.body).toContain("margin-left: -0.625rem");
+  expect(cell?.body).toContain("padding-block: 2px");
+});
+
 test("property names and values share a quiet field only while the row is idle and valid", () => {
   const quiet = rules.find((r) => r.file === "ui/field.css" && r.name.includes(".props--edit, .kindpage"));
   expect(quiet?.name).toContain(".prop:not(:hover, :focus-within, [data-invalid])");

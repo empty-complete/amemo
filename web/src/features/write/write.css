@@ -333,6 +333,9 @@ body:has(.talk) .undo-stack__talk {
 .fld.fld--text:focus-visible {
   outline: 0;
 }
+.facts--edit {
+  --field-height: 1.75rem;
+}
 .facts--edit .facts__row > dd {
   align-items: center;
   gap: var(--s-2xs) var(--s-xs);
@@ -343,11 +346,15 @@ body:has(.talk) .undo-stack__talk {
   flex: 1;
   width: 100%;
 }
+.facts--edit .fld:not(.fld--inline),
 .facts--edit .kindbtn,
 .facts--edit .refs {
   box-sizing: border-box;
-  min-height: var(--field-height, 1.75rem);
+  min-height: var(--field-height);
   padding: 0 0.5625rem;
+}
+.facts--edit .kindbtn,
+.facts--edit .refs {
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--field-background);
