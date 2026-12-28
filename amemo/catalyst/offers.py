@@ -4,7 +4,7 @@ days, no model and no training. One is open at a time, a new one comes at most o
 No offer spends a key of the person instead of a subscription, raises a limit or touches an answer somebody waits for:
 an offer only makes the background work rarer or smaller, gives the cards to a cheaper model of the same connection,
 or takes back what earlier offers did. There is no offer about his advice any more: he gives none, a refutation is a
-question of its own (review.lane_sql); the column maintenance_state.advice_paused of 0092 is left unused.
+question of its own (review.lane_sql).
 """
 from __future__ import annotations
 

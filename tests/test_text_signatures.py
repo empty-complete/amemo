@@ -271,6 +271,7 @@ def test_an_edit_of_a_program_is_tidied_before_it_is_signed(signing):
 
 def test_words_of_a_program_the_server_lost_go_first_and_not_under_the_hand_of_the_person(signing):
     """Сервер восстановили из старой копии, а человек правит текст, который программа написала после неё."""
+    from amemo import sync
     from sync_support import doc
     from test_sync_recheck import _lost_revision, _of_a_program
     two = signing
@@ -292,6 +293,11 @@ def test_words_of_a_program_the_server_lost_go_first_and_not_under_the_hand_of_t
     assert texts(record)[1:] == [("Сушка дуба, по нормам", "model:claude.alex", "agent"),
                                  ("Сушка дуба, по нормам и опыту", a.agent, "author")]
     assert server.execute("SELECT 1 FROM atom_revision WHERE id = %s", (lost,)).fetchone()
+    # новейший текст программы над текстом человека сервер оставляет ждать: подпись программы стоит и под ним
+    record = _published(a, doc("Сушка клёна"))["records"][0]["record_id"]
+    _lost_revision(a, uuid.UUID(str(record)), "Сушка клёна, по нормам", agent="model:claude")
+    sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport)
+    assert texts(record, "pending") == [("Сушка клёна, по нормам", "model:claude.alex", "agent")]
     # над текстом человека слова программы ждали бы там решения, и правка стала бы расхождением: они уходят с ней
     record = _published(a, doc("Сушка ели"))["records"][0]["record_id"]
     _lost_revision(a, uuid.UUID(str(record)), "Сушка ели, по нормам", agent="model:claude")

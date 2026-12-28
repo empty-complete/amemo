@@ -13,7 +13,7 @@ import uuid
 
 import pytest
 
-from amemo import crystals, db, link_review, records, review, visibility
+from amemo import authorship, crystals, db, link_review, records, review, visibility
 from amemo.catalyst import scope
 from amemo.ids import uuid7
 from amemo.maintenance import access, runs, status, verify
@@ -273,6 +273,29 @@ def test_reads_by_id_do_not_scan_every_revision(pg, base):
                  for name, (query, value) in statements.items()}
     assert found.pop("a whole scan, for contrast"), "the check must see a whole scan where there is one"
     assert found == {"sql": [], "record_sql": [], "revision_sql": []}
+
+
+def test_what_stands_under_a_text_is_asked_through_an_index(pg, base):
+    """The questions that lists, a search and the map put to every record they show read no table whole: whether it is
+    the same text, what the document says otherwise, who stands behind the text."""
+    # every table with a row for each text; import_history is asked by its record, or read whole while it is empty
+    tables = {"atom_revision", "changeset", "review_item", "verification", "status_log", "catalyst_credit", "activity"}
+    asked = {"same_text_sql": authorship.same_text_sql("v.atom_id", "v.n", "v.n"),
+             "refutation_sql": review.refutation_sql("v.atom_id", "v.n"),
+             "proof_sql": review.proof_sql("v.atom_id", "v.n"),
+             "a whole scan, for contrast": "(SELECT count(*) FROM atom_revision w WHERE w.payload::text = '')"}
+    revision = pg.execute("SELECT id FROM atom_current WHERE atom_id=%s", (base["records"][9],)).fetchone()[0]
+    with pg.transaction(force_rollback=True):
+        # PostgreSQL 18 walks this index by its states: slow in a large queue, and it would hide a missing index here
+        pg.execute("DROP INDEX review_item_state")
+        for setting in ("enable_seqscan", "enable_hashjoin", "enable_mergejoin"):
+            pg.execute(f"SET LOCAL {setting} = off")
+        plans = {name: pg.execute(f"EXPLAIN (FORMAT JSON) SELECT {sql} FROM atom_revision v WHERE v.id = %s",
+                                  (revision,)).fetchone()[0][0]["Plan"] for name, sql in asked.items()}
+    found = {name: [scan for scan in _whole_scans(plan, tables) if scan.startswith("Seq Scan")]
+             for name, plan in plans.items()}
+    assert found.pop("a whole scan, for contrast"), "the check must see a whole scan where there is one"
+    assert found == {"same_text_sql": [], "refutation_sql": [], "proof_sql": []}
 
 
 def test_owner_counts_are_whole_without_a_restriction(pg, base):

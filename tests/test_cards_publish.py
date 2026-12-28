@@ -131,6 +131,23 @@ def test_a_card_published_by_itself_leaves_as_a_copy_and_stays_at_home(two):
         "ON c.atom_id = a.id WHERE a.id = %s", (card,)).fetchone()
     assert (str(home), folder, keyword) == (str(a.personal), "Нормы", HOME["keyword"])
 
+def test_a_checked_card_with_the_words_of_a_program_leaves_as_the_person_who_marked_it(two):
+    """The server takes «Верно» only from a person: under the name of the program the whole unit was refused."""
+    a, server = two["a"], two["server"]
+    card, _ = own_card_and_fact(a)
+    records.set_status(a.conn, "atom", uuid_of(card), "verified", agent=a.agent)
+    [copy] = [uuid_of(c[4:]) for c in publish(a, [card])["documents"]]
+    body = a.conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (copy,)).fetchone()[0]
+    with sync.local_writes(a.conn, sync.get(a.conn, a.name)):       # accepted by the person before the exchange
+        records.commit(a.conn, [records.Item("atom", {**body, "bib": {**body["bib"], "edition": "2"}}, copy,
+                                             status="verified")], agent="model:claude")
+    a.exchange()
+    assert a.conn.execute("SELECT agent, state FROM sync_outbox WHERE %s = ANY(records)",
+                          (copy,)).fetchall() == [(a.agent, "accepted")]
+    assert server.execute("SELECT a.status, c.payload->'bib'->>'edition' FROM atom a JOIN atom_current c "
+                          "ON c.atom_id = a.id WHERE a.id = %s", (copy,)).fetchone() == ("verified", "2")
+
+
 def test_the_road_of_a_record_with_a_card_between_two_computers(two):
     """Автор публикует запись, что цитирует документ с карточкой, правит её; читатель видит запись и карточку; автор
     шлёт свою версию и отзывает её: у читателя запись и карточка прежние, отозванного текста нет."""
