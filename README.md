@@ -240,7 +240,7 @@ found. From a terminal: `amemo connect`, `amemo connect all`.
 | Claude app (Claude Desktop) | a command in `claude_desktop_config.json` |
 | Codex, OpenCode | a command in their settings, and the skills |
 | Gemini CLI, Cursor, Kimi Code, VS Code | the address of the amemo service on this computer |
-| Claude Code, Codex inside WSL | one command to run in the terminal of the distribution |
+| Claude Code, Codex inside WSL | **Connect** runs the program’s own `mcp add` command in the distribution |
 | Orca IDE | its own plugin from the releases page |
 | ChatGPT, claude.ai chat | a public address: Cloud chats |
 | Any other app that takes an MCP address and a key | an access key: Settings → Apps → Another app |

@@ -140,7 +140,7 @@ row.
 | OpenCode | a command in `~/.config/opencode/opencode.json` and the skills |
 | Gemini CLI, Cursor, Kimi Code | the address of the amemo service on this computer |
 | VS Code | the same address, added by VS Code itself (`code --add-mcp`); it asks you before it starts the server. Without the `code` command amemo gives a link that VS Code opens |
-| Claude Code, Codex inside WSL | one command that you run in the terminal of the distribution |
+| Claude Code, Codex inside WSL | the program’s own `mcp add` command in the distribution |
 | Orca IDE | its own plugin `amemo-orca-plugin.zip` from the releases page: memory search and the review queue in the right sidebar; on Windows the setup wizard offers it |
 | ChatGPT, claude.ai chat | a public address: Settings → Apps → Cloud chats |
 | Any other app | an access key: Settings → Apps → Another app |
@@ -149,12 +149,16 @@ row.
 settings. An amemo entry you wrote yourself stays. The **Check** button or `amemo connect codex --check` makes a real
 call. A program counts as connected only after it has called amemo itself.
 
-**WSL.** Claude Code and Codex inside a WSL distribution have settings of their own, so each distribution is a place of
-its own beside Windows. amemo in Windows takes the names of the distributions from the registry and starts nothing in
-them. Only **Check** beside a distribution looks inside, and it may wake it. To connect, copy the command amemo shows
-(or `amemo connect claude-code@wsl:Debian` prints) into the terminal of that distribution. The command starts the same
-amemo of Windows and names the place (`amemo mcp --place wsl:Debian`), so a call from WSL never marks the program of
-Windows as connected.
+**WSL.** Each distribution has its own settings. Opening Apps reads the names from the Windows registry and leaves
+distributions asleep. **Check**, **Connect** and **Disconnect** can wake a distribution. **Connect all** for Claude
+or ChatGPT also checks distributions you haven’t looked in yet. The general `amemo connect all` uses known places.
+
+For example, `amemo connect claude-code@wsl:Debian` asks Claude Code in Debian to add the Windows launcher.
+Restart the program there. Its first call (`amemo mcp --place wsl:Debian`) marks only that place as connected.
+Use `amemo disconnect claude-code@wsl:Debian` to remove it. Add `--dry-run` to either command to preview it
+without waking Debian. If the command fails, amemo shows the command for the distribution’s terminal.
+An existing entry with different settings stays until you explicitly choose to replace it. For one WSL place,
+`amemo connect` with `--replace` asks the program to remove that entry before adding the new one.
 
 **Shared computer.** The plugin and the programs connected by address (Gemini CLI, Cursor, Kimi Code, VS Code) call
 `127.0.0.1:8767` without a password. While amemo is not running, another program or another user of the same computer
