@@ -28,6 +28,7 @@ import { type CitedRange, SheetPreview } from "./SheetPreview";
 import { placeText, VerdictText } from "./SourcePanel";
 import { TextFragment } from "./TextFragment";
 import { quoteDraft } from "./toRecord";
+import "../record/record.css";
 import "./source.css";
 
 const PdfPage = lazy(() => import("./PdfPage"));
