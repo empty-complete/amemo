@@ -8,7 +8,7 @@ import { tabs } from "./tabs/store";
 
 vi.mock("./shell/WindowControls", async (original) => ({ ...(await original<object>()), inApp: true }));
 
-const field = { focusSearch: () => {} };
+const field = { focusSearch: findWindow.open };
 function Frame() {
   useHotkeys(field);
   return null;
@@ -17,6 +17,13 @@ function Frame() {
 /** true — the page has kept the key from the window. */
 const press = (code: string, more: KeyboardEventInit = {}) =>
   !fireEvent.keyDown(window, { code, ctrlKey: true, ...more });
+/** What lies over the page until the end of the test. */
+const cover = (html: string) => {
+  const over = document.body.appendChild(document.createElement("div"));
+  over.innerHTML = html;
+  onTestFinished(() => over.remove());
+  return over;
+};
 const row = () => tabs.get().tabs.map((tab) => `${tab.name}${tab.id === tabs.get().front ? "*" : ""}`);
 
 beforeEach(async () => {
@@ -74,9 +81,36 @@ test("Ctrl+N closes the search first, then writes", async () => {
 });
 
 test("under a window the keys of the tabs do nothing, and the window of the program does not get them", () => {
-  const over = document.body.appendChild(document.createElement("div"));
-  over.className = "modal-overlay";
-  onTestFinished(() => over.remove());
+  cover('<div class="modal-overlay"></div>');
   for (const code of ["KeyW", "Tab", "KeyT", "Digit3"]) expect(press(code)).toBe(true);
   expect(row()).toEqual(["Запись*", "Новое", "Все записи"]);
+});
+
+test.each([
+  ["a window", '<div class="modal-overlay"></div>'],
+  ["the sign-in", '<div class="signin" aria-modal="true"></div>'],
+])("over %s no key opens the search, and the window of the program does not get them", (_what, html) => {
+  cover(html);
+  const asked = renderHook(useFindWindow);
+  act(() => {
+    for (const code of ["KeyK", "KeyP"]) expect(press(code)).toBe(true);
+    expect(press("Slash", { ctrlKey: false })).toBe(true);
+  });
+  expect(asked.result.current).toBeNull();
+});
+
+test("Ctrl+K opens the search and closes it; with the settings open it goes to their field", () => {
+  const asked = renderHook(useFindWindow);
+  const key = () =>
+    act(() => {
+      press("KeyK");
+    });
+  key();
+  expect(asked.result.current).toEqual({ beside: false });
+  key();
+  expect(asked.result.current).toBeNull();
+  const over = cover('<div class="modal-overlay"><nav class="setview__nav"><input></nav></div>');
+  key();
+  expect(over.querySelector("input")).toHaveFocus();
+  expect(asked.result.current).toBeNull();
 });

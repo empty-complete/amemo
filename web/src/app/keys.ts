@@ -79,7 +79,7 @@ export function useHotkeys(h: { focusSearch: () => void }) {
       const mod = e.metaKey || e.ctrlKey;
       if (primaryModifier(e) && e.code === "KeyK") {
         e.preventDefault();
-        h.focusSearch();
+        findWindow.key();
         return;
       }
       if (primaryModifier(e) && e.code === "Comma") {
