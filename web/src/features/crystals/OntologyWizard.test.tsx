@@ -181,6 +181,7 @@ test("one archive is uploaded and read by the service; definitions are rows, not
 test("a previous version needs its preview and an explicit press to replace the current kinds", async () => {
   const user = userEvent.setup();
   const applied: unknown[] = [];
+  const preview = "01a292a2-77b1-7888-8989-000000000001";
   const previous = { generation: 1, digest: "a".repeat(64), version: "1" };
   const now = { generation: 2, digest: "b".repeat(64), version: "2" };
   const state = { ...now, lock: {}, history: [now, previous] };
@@ -189,7 +190,7 @@ test("a previous version needs its preview and an explicit press to replace the 
     http.post("*/api/v1/crystals/:id/ontology/preview", async ({ request }) => {
       expect(await request.json()).toEqual({ rollback: previous.digest });
       return HttpResponse.json({
-        preview: "plan",
+        preview,
         generation: 2,
         digest: previous.digest,
         source: {},
@@ -218,5 +219,5 @@ test("a previous version needs its preview and an explicit press to replace the 
   expect(applied).toEqual([]);
   await user.click(within(dialog).getByRole("button", { name: "Заменить" }));
   await screen.findByText("Виды заменены");
-  expect(applied).toEqual([{ preview: "plan" }]);
+  expect(applied).toEqual([{ preview }]);
 });

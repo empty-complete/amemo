@@ -170,7 +170,7 @@ test("a local copy asks to turn off the named switch after joining", async () =>
   server.use(
     http.post("/api/v1/remotes", () =>
       HttpResponse.json(
-        { status: 409, code: "copy_here", title: "copy" },
+        { type: "about:blank", title: "Conflict", status: 409, code: "copy_here", detail: "Copy here" },
         { status: 409, headers: { "content-type": "application/problem+json" } },
       ),
     ),

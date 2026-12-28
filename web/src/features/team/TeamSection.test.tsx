@@ -60,7 +60,7 @@ test("member portraits, search over twenty people and confirmation before self-d
   Object.assign(team.members[1] ?? {}, { role: "admin", id: SAMPLE_IDS.made });
   for (let i = 0; i < 19; i++) gleb(day(i));
   for (const [i, member] of team.members.entries()) {
-    if (member.uid === GLEB) member.uid = String(i);
+    if (member.uid === GLEB) member.uid = `0193b7c2-0000-7000-8000-00000000b${String(i).padStart(3, "0")}`;
   }
   await admin();
   const members = await screen.findByRole("region", { name: W.members });
@@ -219,7 +219,8 @@ test("large groups show five devices and five events before opening the full lis
   const user = userEvent.setup();
   connectTeam({ role: "admin" });
   for (let i = 0; i < 6; i++) {
-    team.tokens.push({ ...team.tokens[0], id: `d-${i}`, device: `Desk ${i}` });
+    const id = `0193b7c2-0000-7000-8000-00000000f00${i}`;
+    team.tokens.push({ ...team.tokens[0], id, device: `Desk ${i}` });
     team.log.push({ ...team.log[0], id: 100 + i });
   }
   await admin();
