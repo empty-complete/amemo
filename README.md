@@ -121,7 +121,7 @@ other records.
     </td>
     <td width="50%" valign="top">
       <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/review-dark.png"><img alt="Review: the queue on the left; the claim, the quote, the records around it and the decision buttons on the right" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/review-light.png"></picture>
-      <h3>Review in one keystroke</h3> Contradictions, edits of your records and claims their source refutes go to a queue. The "You" tab holds your decisions, "Model" holds records to compare with sources. <kbd>Y</kbd> confirms, <kbd>N</kbd> rejects, <kbd>A</kbd> takes the advice of Catalyst, <kbd>S</kbd> skips.
+      <h3>Review in one keystroke</h3> Contradictions, edits of your records and words of yours that their source refutes go to a queue. The "You" tab holds your decisions, "Model" holds records to compare with sources. <kbd>Y</kbd> confirms, <kbd>N</kbd> rejects, <kbd>A</kbd> takes the advice of Catalyst, <kbd>S</kbd> skips.
     </td>
   </tr>
   <tr>

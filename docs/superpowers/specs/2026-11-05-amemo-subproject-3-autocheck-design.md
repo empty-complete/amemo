@@ -567,17 +567,17 @@ PDF — объект с `media_type = application/pdf` или с именем н
 
 | Причина | Откуда | Кто решает | Исходы |
 |---|---|---|---|
-| `semantic` | Атом `draft` | Модель (кроме автора пакета) — все четыре исхода; человек — `confirmed`, `refuted` | см. 8.5 |
+| `semantic` | Атом `draft` | Модель (кроме автора пакета) — все четыре исхода; человек — `confirmed`, `refuted`. С 0.1.0a20 в личной базе из моделей решает только Каталист (`api.review_claim`, `api.review_resolve`), на сервере команды модель не получает и текст другой программы того же человека | см. 8.5 |
 | `warning` | Предупреждения уровней 1–4 | `person:`, Каталист в обходе | `confirmed`, `refuted` |
 | `high_risk` | Риск записи | `person:`, Каталист в обходе | `confirmed`, `refuted` |
-| `semantic_doubt` | Уровень 5 опроверг | `person:` | `confirmed`, `refuted` |
+| `semantic_doubt` | Уровень 5 опроверг текст человека, статус, который поставил он, или на сервере команды любой текст | `person:` | `confirmed`, `refuted` |
 | `edit` | Правка записи, проверенной человеком | `person:` | `confirmed`, `refuted` |
 | `source_changed` | Ссылка на старую версию объекта | `person:`, Каталист в обходе | `confirmed`, `refuted` |
 | `audit` | Выборка аудита | `person:` | `confirmed`, `refuted` |
 | `calibration` | Поставлен вручную | `person:` | `confirmed`, `refuted` |
 
 **Чей пункт** решает дорожка (`review.lane_sql`, 0.1.0a20). Она вычисляется, а не хранится: пришёл файл — пункт перешёл сам.
-- `person` — вопрос человеку: чужая правка, расхождение, ждущая загрузка, опровергнутое, противоречие, отклонение от записи человека, `always` его шаблона, запись, которую он сам поставил в очередь (`enqueue`). Эти пункты считает `review_open` в `GET /base`.
+- `person` — вопрос человеку: чужая правка, расхождение, ждущая загрузка, опровергнутый текст человека, противоречие, отклонение от записи человека, `always` его шаблона, запись, которую он сам поставил в очередь (`enqueue`). Эти пункты считает `review_open` в `GET /base`.
 - `catalyst` — у записи есть цитата, найденная в файле, и она не Каталиста: он сравнит её в своём обходе. Их считает `to_compare`.
 - `quiet` — сравнить не с чем или некому, как и пара дублей, выборка аудита и пункт, который программа поставила за человека (`details.made`: `copy` — личная копия, `own` — своя версия, `back` — «Вернуть»): пункт ждёт молча. О копии облачного кристалла спрашивает его сервер.
 
@@ -633,7 +633,7 @@ review.resolve(conn, item_id, outcome, *, agent, confidence=None, note=None, now
 | Причина | Исход | Ожидаемый статус | Последствие |
 |---|---|---|---|
 | `semantic` (модель), у Каталиста в обходе — вся дорожка `catalyst` | `confirmed` и `confidence ≥ SEMANTIC_MIN_CONFIDENCE` (0,8) | любой, кроме поставленного человеком и ждущего его ответа | `auto_verified`, выборка аудита |
-| `semantic` (модель) | `refuted` и `confidence ≥ 0,8` | любой, кроме `verified` | `needs_review`, пункт `semantic_doubt`; у `verified` — только пункт |
+| `semantic` (модель) | `refuted` и `confidence ≥ 0,8` | любой, кроме `verified` | `needs_review` и пометка словами документа (`review.refutation_sql`, поле `refuted` источника); пункт `semantic_doubt` — только о тексте человека, о статусе, который поставил он, и на сервере команды; у `verified` — только пункт |
 | `semantic` (модель) | иначе | любой, кроме поставленного человеком | Вердикт `uncertain`, `draft`; никого не спрашивают |
 | `semantic` (человек) | `confirmed` / `refuted` | любой, кроме выведенных из оборота | `verified` / `rejected` |
 | `edit` | `confirmed` / `refuted` | любой, ревизия `pending` | `records.decide(accept=True / False)`; его `transaction()` — точка сохранения; статус записи не меняется (спецификация 3c, разд. 5) |
@@ -785,7 +785,7 @@ review.resolve(conn, item_id, outcome, *, agent, confidence=None, note=None, now
 | Порядок блокировок | Параллельные `submit` двух новых агентов по одной записи не встают в тупик; `resolve` и `submit` по одной записи — тоже; `ingest` новой версии во время `submit` даёт пункт `source_changed` ровно один раз | `test_check_submit.py::test_new_agents_editing_one_record_do_not_deadlock`; `test_review.py::test_resolve_and_submit_on_one_record_do_not_deadlock`; `test_review_sources.py::test_ingest_during_write_waits_and_does_not_duplicate`, `::test_ingest_between_resolve_and_write_gives_one_item` |
 | Захват и аренда (3b) | Два параллельных захвата не берут один пункт; истёкшую аренду забирает другой; `release` чужого — ошибка | `test_review.py::test_parallel_claims_get_different_items`, `::test_expired_lease_goes_to_another`, `::test_release` |
 | Права (3b) | Автор не решает `semantic` своего пакета; модель не решает `warning`; человек решает всё, в том числе свою правку | `test_review.py::test_model_gets_only_semantic_and_not_its_own`, `::test_author_model_cannot_resolve_its_semantic`, `::test_warning_rights_and_refute`, `::test_person_author_gets_own_semantic`, `::test_person_edit_of_verified_needs_no_confirmation`, `::test_person_gets_everything` |
-| Решение (3b) | `semantic confirmed` 0,9 → `auto_verified`; 0,5 → `draft`, никого не спрашивают; `refuted` 0,95 → `needs_review` и `semantic_doubt`; `refuted` человека → `rejected`; решение человека закрывает остальные пункты ревизии; модель по `semantic` после решения человека статус не меняет | `test_review.py::test_model_confirms_semantic_with_high_confidence`, `::test_semantic_threshold_is_inclusive`, `::test_a_models_doubt_asks_nobody`, `::test_a_models_refutation_asks_the_person`, `::test_person_on_semantic`, `::test_person_decision_closes_other_items_of_revision`, `::test_a_models_verdict_never_changes_the_status_a_person_gave`, `::test_edit_decided_even_when_status_moved`; `test_review_sources.py::test_confirmed_source_changed_on_pending_edit_is_only_a_verdict`, `::test_refuted_source_changed_on_pending_edit_declines_the_edit` |
+| Решение (3b) | `semantic confirmed` 0,9 → `auto_verified`; 0,5 → `draft`, никого не спрашивают; `refuted` 0,9 → `needs_review`, у текста программы — пометка, о тексте человека — `semantic_doubt`; `refuted` человека → `rejected`; решение человека закрывает остальные пункты ревизии; модель по `semantic` после решения человека статус не меняет | `test_review.py::test_model_confirms_semantic_with_high_confidence`, `::test_semantic_threshold_is_inclusive`, `::test_a_models_doubt_asks_nobody`, `::test_a_refuted_record_of_a_program_is_marked_and_asks_nobody`, `::test_a_refuted_text_of_a_person_is_a_question`, `::test_person_on_semantic`, `::test_person_decision_closes_other_items_of_revision`, `::test_a_models_verdict_never_changes_the_status_a_person_gave`, `::test_edit_decided_even_when_status_moved`; `test_review_sources.py::test_confirmed_source_changed_on_pending_edit_is_only_a_verdict`, `::test_refuted_source_changed_on_pending_edit_declines_the_edit` |
 | Устаревание (3b) | Новая ревизия закрывает пункты старой; решение по устаревшему пункту — `ReviewError` | `test_check_submit.py::test_edit_of_draft_replaces_semantic_item`; `test_review.py::test_stale_item_is_closed_on_claim`, `::test_stale_item_is_closed_on_resolve` |
 | Аудит | При `AUDIT_RATE = 1.0` пункт `audit` появляется у сущности (3a) и у атома после уровня 5 (3b); при `0.0` — нет | `test_check_submit.py::test_the_audit_sample_is_drawn_only_for_a_second_model`, `::test_clean_entity_is_auto_verified_and_complete`; `test_review.py::test_auto_verified_atom_may_go_to_audit`, `::test_model_confirms_semantic_with_high_confidence` |
 | Метрики (3b) | `stats` на подготовленных данных считает очередь, возраст, решённое, отклонённые коды, источники и аудит; пустая база — нули | `test_review_stats.py::test_stats_all_sections`, `::test_empty_base_gives_zeros_and_none` |

@@ -297,7 +297,7 @@ amemo становится программой, которой пользуют
 | `amemo_helpful(retrieval_id, refs)` | Отметить атомы, которые помогли |
 | `amemo_move(ref, folder)` | Переложить запись в папку |
 | `amemo_object_status(path)` и `amemo_mark_object(path, status, note?)` | Что из документа уже атомизировано |
-| `amemo_review_claim(reasons?)`, `amemo_review_release(item)`, `amemo_review_resolve(item, outcome, confidence, note?)` | Для смыслового проверяющего (навык `amemo-verify`) |
+| `amemo_review_claim(reasons?)`, `amemo_review_release(item)`, `amemo_review_resolve(item, outcome, confidence, note?)` | Для смыслового проверяющего. С 0.1.0a20 — только на сервере команды: в личной базе сравнивает Каталист, список пуст, ответ не принимается |
 | `amemo_vocab(scheme)` | Коды словаря с подписями |
 | `amemo_tasks(object?, limit?)`, `amemo_task_claim(task?, kind?)`, `amemo_task_release(task)`, `amemo_task_done(task, result?)` | Задачи агентам (разд. 6a.5): свободные и свои, взять с арендой (без `task` — самую старую свободную), вернуть, закрыть с итогом |
 
@@ -446,7 +446,7 @@ amemo ocr remove ЯЗЫК… [--no-config]
 Навыки лежат в `amemo/packs/core/skills/`; файлы входят в `package-data`.
 - **`amemo-remember`** — как записать 1–3 атома в конце задачи: что атомизировать, источники, `basis`, проверка дублей.
 - **`amemo-answer`** — как отвечать по памяти: три шага, ссылки на источники, честное «не знаю», отметка помогшего.
-- **`amemo-verify`** — смысловой проверяющий (уровень 5): забирает пункты `semantic`, читает только атом и текст фрагмента и выносит вердикт с уверенностью. Расписание (cron или `systemd timer` с `claude -p`) — на стороне пользователя; пример — в README.
+- **`amemo-verify`** — смысловой проверяющий (уровень 5). В 0.1.0a20 навык убран: записи с источниками сравнивает Каталист в своём проходе (`maintenance.verify`).
 
 ### 6.4. `<private>`
 
