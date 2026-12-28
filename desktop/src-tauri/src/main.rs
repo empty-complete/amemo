@@ -130,17 +130,45 @@ fn state_dir() -> std::path::PathBuf {
     drafts::resolve_state(env.as_deref(), config.as_deref(), config_file.parent(), &paths::home())
 }
 
+/// The page of the local service in the main window: the only remote page some app commands answer.
+fn service_page(window: &tauri::WebviewWindow) -> bool {
+    window.url().is_ok_and(|origin| {
+        window.label() == MAIN && origin.scheme() == "http" && origin.host_str() == Some("127.0.0.1")
+            && origin.port_or_known_default() == Some(Service::port()) && origin.path().starts_with("/ui/")
+    })
+}
+
+/// The word of the page's commands: the service writes it here (amemo/keyfile.py, desktop_word) and only its own page
+/// can ask for it (GET /api/v1/desktop/word).
+pub fn word_file() -> std::path::PathBuf {
+    state_dir().join("keys").join("desktop-word")
+}
+
+/// No file — a service from before the word (a kit that was rolled back): its page has none, so none is wanted. The
+/// app takes the file away before it starts a service (service.rs).
+fn word_fits(file: &std::path::Path, word: Option<&str>) -> bool {
+    match std::fs::read_to_string(file) {
+        Ok(kept) => kept.trim().len() == 43 && word == Some(kept.trim()),
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+    }
+}
+
+/// Who may call the commands of the service page. WebView2 puts the bridge into every frame, and a command sees the
+/// address of the window, not of the frame, so the address alone does not tell the page from a page with scripts in
+/// one of its frames: the word does. Refused as `word`, the page asks for it and calls again (web/src/api/word.ts).
+fn from_page(window: &tauri::WebviewWindow, word: Option<String>) -> Result<(), String> {
+    if !service_page(window) {
+        return Err("unavailable".into());
+    }
+    if word_fits(&word_file(), word.as_deref()) { Ok(()) } else { Err("word".into()) }
+}
+
 /// The door of the keys folder (N5B-ACC-1, net-6): the personal service wants it on every address that touches the
 /// private key, so a cookie of a shared computer alone opens none. Only the main window on the personal service's
 /// own page gets it; the file belongs to this system user (0600).
 #[tauri::command]
-fn key_door(window: tauri::WebviewWindow) -> Result<String, String> {
-    let origin = window.url().map_err(|e| e.to_string())?;
-    if window.label() != MAIN || origin.scheme() != "http" || origin.host_str() != Some("127.0.0.1")
-        || origin.port_or_known_default() != Some(Service::port()) || !origin.path().starts_with("/ui/")
-    {
-        return Err("unavailable".into());
-    }
+fn key_door(window: tauri::WebviewWindow, word: Option<String>) -> Result<String, String> {
+    from_page(&window, word)?;
     let value = std::fs::read_to_string(state_dir().join("keys").join("door")).map_err(|_| "unavailable")?;
     let value = value.trim();
     if value.len() != 43 || !value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
@@ -151,13 +179,13 @@ fn key_door(window: tauri::WebviewWindow) -> Result<String, String> {
 
 /// Redeem a short-lived personal-service ticket. The webview never supplies a filesystem path.
 #[tauri::command]
-fn open_document(window: tauri::WebviewWindow, ticket: String, extension: String) -> Result<(), String> {
-    let origin = window.url().map_err(|e| e.to_string())?;
-    if window.label() != MAIN || origin.scheme() != "http" || origin.host_str() != Some("127.0.0.1")
-        || origin.port_or_known_default() != Some(Service::port()) || !origin.path().starts_with("/ui/")
-    {
-        return Err("unavailable".into());
-    }
+fn open_document(
+    window: tauri::WebviewWindow,
+    word: Option<String>,
+    ticket: String,
+    extension: String,
+) -> Result<(), String> {
+    from_page(&window, word)?;
     let bytes = ticket.as_bytes();
     if bytes.len() != 36 || bytes[14] != b'7' || !bytes.iter().enumerate().all(|(i, b)| {
         if matches!(i, 8 | 13 | 18 | 23) { *b == b'-' } else { b.is_ascii_hexdigit() }
@@ -200,13 +228,8 @@ fn web_link(url: &str) -> Option<tauri::Url> {
 
 /// Open an external web page in the person's browser: links with target=_blank do not leave the app's webview.
 #[tauri::command]
-fn open_link(window: tauri::WebviewWindow, url: String) -> Result<(), String> {
-    let origin = window.url().map_err(|e| e.to_string())?;
-    if window.label() != MAIN || origin.scheme() != "http" || origin.host_str() != Some("127.0.0.1")
-        || origin.port_or_known_default() != Some(Service::port()) || !origin.path().starts_with("/ui/")
-    {
-        return Err("unavailable".into());
-    }
+fn open_link(window: tauri::WebviewWindow, word: Option<String>, url: String) -> Result<(), String> {
+    from_page(&window, word)?;
     browse(&web_link(&url).ok_or("not a web page")?)
 }
 
@@ -245,21 +268,15 @@ fn new_window(url: tauri::Url) -> tauri::webview::NewWindowResponse<tauri::Wry> 
     tauri::webview::NewWindowResponse::Deny
 }
 
-/// The page of the local service in the main window: the only remote page some app commands answer.
-fn service_page(window: &tauri::WebviewWindow) -> bool {
-    window.url().is_ok_and(|origin| {
-        window.label() == MAIN && origin.scheme() == "http" && origin.host_str() == Some("127.0.0.1")
-            && origin.port_or_known_default() == Some(Service::port()) && origin.path().starts_with("/ui/")
-    })
-}
-
 /// The service page's settings (the folder of a migration, a project to bind): the native folder dialog. The page
 /// gets only the path the person chose, None when they cancelled; nothing is read or written here.
 #[tauri::command]
-async fn pick_folder(window: tauri::WebviewWindow, initial: Option<String>) -> Result<Option<String>, String> {
-    if !service_page(&window) {
-        return Err("unavailable".into());
-    }
+async fn pick_folder(
+    window: tauri::WebviewWindow,
+    word: Option<String>,
+    initial: Option<String>,
+) -> Result<Option<String>, String> {
+    from_page(&window, word)?;
     let app = window.app_handle().clone();
     Ok(setup::pick_folder_over(app, Some(window), initial).await)
 }
@@ -297,8 +314,13 @@ fn write_add_ticket(root: &std::path::Path, kind: &str, paths: &[String]) -> Res
 /// ("file"). The page gets only the id of a single-use ticket that holds the chosen paths, None when the person
 /// cancelled; it never sees a path.
 #[tauri::command]
-async fn pick_documents(window: tauri::WebviewWindow, kind: String) -> Result<Option<String>, String> {
-    if !service_page(&window) || !matches!(kind.as_str(), "files" | "folder" | "file") {
+async fn pick_documents(
+    window: tauri::WebviewWindow,
+    word: Option<String>,
+    kind: String,
+) -> Result<Option<String>, String> {
+    from_page(&window, word)?;
+    if !matches!(kind.as_str(), "files" | "folder" | "file") {
         return Err("unavailable".into());
     }
     let app = window.app_handle().clone();
@@ -357,13 +379,8 @@ fn reveal_target(root: &std::path::Path, ticket: &str) -> Result<std::path::Path
 
 /// «Показать в папке»: Explorer with the file the local service resolved for this ticket selected.
 #[tauri::command]
-fn show_document(window: tauri::WebviewWindow, ticket: String) -> Result<(), String> {
-    let origin = window.url().map_err(|e| e.to_string())?;
-    if window.label() != MAIN || origin.scheme() != "http" || origin.host_str() != Some("127.0.0.1")
-        || origin.port_or_known_default() != Some(Service::port()) || !origin.path().starts_with("/ui/")
-    {
-        return Err("unavailable".into());
-    }
+fn show_document(window: tauri::WebviewWindow, word: Option<String>, ticket: String) -> Result<(), String> {
+    from_page(&window, word)?;
     let root = state_dir().join("document-reveal").canonicalize().map_err(|_| "ticket unavailable")?;
     setup::show_in_folder(&reveal_target(&root, &ticket)?)
 }
@@ -379,10 +396,8 @@ struct AppStatus {
 /// «Обновить» в настройках страницы службы: проверить и поставить новую версию сейчас (приложение перезапустится
 /// новой). Ответ — найденная версия или None, если новой нет.
 #[tauri::command]
-async fn update_now(window: tauri::WebviewWindow) -> Result<Option<String>, String> {
-    if !service_page(&window) {
-        return Err("unavailable".into());
-    }
+async fn update_now(window: tauri::WebviewWindow, word: Option<String>) -> Result<Option<String>, String> {
+    from_page(&window, word)?;
     let app = window.app_handle().clone();
     update::check_now(&app).await
 }
@@ -390,10 +405,8 @@ async fn update_now(window: tauri::WebviewWindow) -> Result<Option<String>, Stri
 /// «Выйти из amemo» в меню страницы службы — то же, что «Выход» значка. Окно прячется сразу: служба и база
 /// останавливаются несколько секунд.
 #[tauri::command]
-fn quit_app(window: tauri::WebviewWindow) -> Result<(), String> {
-    if !service_page(&window) {
-        return Err("unavailable".into());
-    }
+fn quit_app(window: tauri::WebviewWindow, word: Option<String>) -> Result<(), String> {
+    from_page(&window, word)?;
     let _ = window.hide();
     let app = window.app_handle().clone();
     std::thread::spawn(move || quit(&app));
@@ -764,6 +777,28 @@ mod tests {
                     "http://", "not a url"] {
             assert!(web_link(bad).is_none(), "{bad}");
         }
+    }
+}
+
+#[cfg(test)]
+mod word_tests {
+    use super::word_fits;
+
+    #[test]
+    fn a_command_wants_the_word_the_service_keeps() {
+        let file = std::env::temp_dir().join(format!("amemo-word-{}", std::process::id()));
+        let word = "w".repeat(43);
+        let _ = std::fs::remove_file(&file);
+        assert!(word_fits(&file, None)); // a service from before the word
+        assert!(word_fits(&file, Some(&word)));
+        std::fs::write(&file, format!("{word}\n")).unwrap();
+        assert!(word_fits(&file, Some(&word)));
+        for wrong in [None, Some(""), Some("w"), Some(&word[1..])] {
+            assert!(!word_fits(&file, wrong), "{wrong:?}");
+        }
+        std::fs::write(&file, "").unwrap();
+        assert!(!word_fits(&file, Some("")));
+        let _ = std::fs::remove_file(&file);
     }
 }
 

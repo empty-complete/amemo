@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "service",
-  "description": "The amemo web UI served by amemo serve on 127.0.0.1: window controls, single-use owner-approved document tickets (open, show in folder), external web pages opened in the browser the native folder dialog of the settings, the dialog of «Добавить» on the documents page (a ticket, never a path), «Обновить» (update now), «Выйти из amemo» (quit), the zoom of the page and the door of the keys folder (key_door), which the addresses of the private key want.",
+  "description": "The amemo web UI served by amemo serve on 127.0.0.1: window controls, single-use owner-approved document tickets (open, show in folder), external web pages opened in the browser the native folder dialog of the settings, the dialog of «Добавить» on the documents page (a ticket, never a path), «Обновить» (update now), «Выйти из amemo» (quit), the zoom of the page and the door of the keys folder (key_door), which the addresses of the private key want. Each of these commands of the app wants the word of the service (main.rs, from_page). A page with scripts of a record opens at localhost and is not named here: do not add that address.",
   "windows": ["main"],
   "remote": { "urls": ["http://127.0.0.1:*/*"] },
   "permissions": [

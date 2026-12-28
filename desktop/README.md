@@ -54,7 +54,9 @@ one program that is the installer wizard, the amemo window and the tray icon.
 - Commands of the app are allowed to its own pages only (`capabilities/main.json`, `build.rs`); the amemo web UI on
   `http://127.0.0.1:*` may use the commands of `capabilities/service.json`: those of the window — it draws the window
   buttons in its top bar (`web/src/app/shell/WindowControls.tsx`) — the zoom of the page, and a few of the app that
-  check themselves who calls them (documents, folders, links, `update_now`, `quit_app`).
+  check themselves who calls them (documents, folders, links, `update_now`, `quit_app`). They also want a word: the
+  service writes it to `keys/desktop-word` in its state folder and gives it to its own page alone, because WebView2
+  puts the bridge into every frame (a page with scripts of a record is one).
 
 Releases (D8): a `v*` tag runs `release.yml`, whose `desktop` job calls `desktop.yml` with `release: true` — the
 owner's signing key is required (the release refuses without it), and the release gets the installer with its `.sig`,

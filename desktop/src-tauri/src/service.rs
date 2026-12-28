@@ -178,6 +178,8 @@ impl Service {
             crate::log!("служба на порту {port} уже отвечает — используется она");
             command.args(["maintain", "desktop-session"]);
         } else {
+            // the word of the page's commands is of this start; a kit from before the word writes none (main.rs)
+            let _ = fs::remove_file(crate::word_file());
             command.arg("serve");
         }
         command.stdin(Stdio::piped()).stdout(out).stderr(err);

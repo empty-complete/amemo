@@ -1,7 +1,7 @@
 /// Команды приложения — только по разрешениям: мастеру и экрану запуска (capabilities/main.json, свои страницы
 /// приложения) — да, странице службы на 127.0.0.1 (capabilities/service.json) — нет, кроме open_document,
-/// key_door, pick_folder, pick_documents, update_now и quit_app (они сами проверяют, что их зовёт страница службы в
-/// главном окне).
+/// key_door, show_document, open_link, pick_folder, pick_documents, update_now и quit_app (они сами проверяют, что их
+/// зовёт страница службы в главном окне, и ждут от неё слово: main.rs, from_page).
 const COMMANDS: &[&str] = &[
     "setup_defaults",
     "setup_check_folder",

@@ -1,14 +1,22 @@
 // The Windows desktop app (Tauri) around the web UI: its commands are reached through window.__TAURI__. A link with
 // target=_blank and window.open reach the shell's new-window hook, which opens a web page in the person's browser;
 // open_link does the same and also says when the browser did not open.
+import { withWord } from "../api/word";
+
 type Bridge = {
-  core: { invoke: (op: string, args: Record<string, string>) => Promise<unknown> };
+  core: { invoke: (op: string, args: Record<string, unknown>) => Promise<unknown> };
   webview?: { getCurrentWebview: () => { setZoom: (scale: number) => Promise<void> } };
 };
 
-/** The desktop app's bridge, or undefined in a browser. */
+/** The desktop app's bridge, or undefined in a browser. Its commands go with the word they want (api/word.ts). */
 export function desktop(): Bridge | undefined {
-  return (window as unknown as { __TAURI__?: Bridge }).__TAURI__;
+  const app = (window as unknown as { __TAURI__?: Bridge }).__TAURI__;
+  if (!app?.core) return app;
+  const { core } = app;
+  return {
+    ...app,
+    core: { invoke: (op, args) => withWord((word) => core.invoke(op, { ...args, ...word })) },
+  };
 }
 
 /** Open an external web page (http or https) in the person's browser from the desktop app. */
