@@ -5,7 +5,7 @@ import uuid
 import pytest
 from psycopg.types.json import Jsonb
 
-from amemo import db, folders, review, visibility
+from amemo import db, folders, records, review, visibility
 from amemo.ids import uuid7
 from amemo.service import access, http_versions
 from amemo.versions import actions, store, view
@@ -386,6 +386,29 @@ def test_an_unwritten_text_with_an_unknown_base_is_kept_apart(kb):
             actions.own(kb, ref(cloud), bad, agent=PERSON)
         assert e.value.code == code
     assert kb.execute("SELECT count(*) FROM atom").fetchone()[0] == records
+
+
+def test_an_unwritten_text_whose_record_is_gone_becomes_a_record_of_its_own(kb):
+    """Its crystal was taken off this computer: every typed word is kept, those of a link and the quote of a source
+    too, and nothing leads to what went with the crystal."""
+    lost, gone, here = ref(uuid7()), ref(uuid7()), ref(write(kb, note("Датчик В-2")))
+    typed = {"kind": "note", "label": {"ru": "Обход «ё»"}, "summary_plain": {"ru": "Обход"},
+             "body": {"ru": f"Смотри [[{gone}|паспорт мачты]] и [[{here}|датчик]]."},
+             "about": [gone, here], "derived_from": [gone],
+             "sources": [{"object": f"obj:{uuid7()}", "object_version": 1, "quote": "Отвес не больше 2°\nпо высоте"}]}
+    sent = {"payload": typed, "base": str(uuid7())}
+    done = actions.own(kb, lost, sent, agent=PERSON)
+    assert done["created"] is True and done["answer"] is None and done["status"] == "needs_review"
+    body = head(kb, uuid.UUID(done["ref"].split(":", 1)[1]))[2]
+    assert body["label"] == typed["label"] and body["about"] == [here] and body["basis"] == "author"
+    assert body["body"]["ru"] == f"Смотри паспорт мачты и [[{here}|датчик]].\n\n> Отвес не больше 2°\n> по высоте"
+    assert "sources" not in body and "derived_from" not in body
+    # pressed twice: one record
+    again = actions.own(kb, lost, sent, agent=PERSON)
+    assert again["created"] is False and again["ref"] == done["ref"]
+    # without a typed text there is nothing to keep
+    with pytest.raises(records.RecordNotFound):
+        actions.own(kb, lost, {}, agent=PERSON)
 
 
 # --- tag renames since the base are not a change of every line (scenario 7) ---
