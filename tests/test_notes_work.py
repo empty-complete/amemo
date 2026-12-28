@@ -43,6 +43,24 @@ def test_a_request_is_done_when_the_writing_stops_and_the_next_waits_five_minute
     assert len(work.model.seen) == 2
 
 
+def test_a_note_saved_after_the_rest_waits_like_the_first(work, pg, store, monkeypatch):
+    write(pg, store, "Менять трос весной. Поставь тег опоры.")
+    work._step()
+    # that was five minutes ago, and the person writes again
+    pg.execute("ALTER TABLE atom_revision DISABLE TRIGGER atom_revision_immutable")
+    pg.execute("UPDATE atom_revision SET recorded_at = recorded_at - interval '5 minutes'")
+    pg.execute("ALTER TABLE atom_revision ENABLE TRIGGER atom_revision_immutable")
+    pg.execute("UPDATE maintenance_state SET requests_since = requests_since - interval '1 hour'")
+    write(pg, store, "Осмотр в марте. Поставь тег опоры.")
+    monkeypatch.setattr(notes_work, "QUIET", 30)
+    work.after = 0
+    work._step()
+    assert len(work.model.seen) == 1
+    monkeypatch.setattr(notes_work, "QUIET", -1)
+    work._step()
+    assert len(work.model.seen) == 2
+
+
 def test_no_model_is_started_without_a_request_word_or_while_catalyst_is_off(work, pg, store):
     write(pg, store, "Трос меняли весной.")
     work._step()

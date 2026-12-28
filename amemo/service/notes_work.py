@@ -20,21 +20,24 @@ REST = 1800                        # the runs of the day are used, or there is n
 TROUBLES = 6                       # after a failure the wait doubles, up to five hours
 
 
-def saved(conn, since) -> tuple | None:
-    """Of the notes typed here after since: seconds since the first save and since the last one, and when it was."""
+def saved(conn, since, turn) -> tuple | None:
+    """Of the notes typed here after since: seconds since the first save that came after turn and since the last one,
+    and when it was. turn — the last save before the last turn: what is left of it does not hurry a new note."""
     row = conn.execute(
-        "SELECT extract(epoch FROM now() - min(r.recorded_at))::float8, "
+        "SELECT extract(epoch FROM now() - coalesce(min(r.recorded_at) FILTER (WHERE r.recorded_at > "
+        "coalesce(%(turn)s::timestamptz, '-infinity')), max(r.recorded_at)))::float8, "
         "extract(epoch FROM now() - max(r.recorded_at))::float8, max(r.recorded_at) "
         "FROM atom_revision r JOIN written_here w ON w.changeset = r.changeset_id AND w.how = 'author' "
-        "WHERE r.recorded_at > coalesce(%s::timestamptz, "
-        "(SELECT requests_since FROM maintenance_state WHERE id = 1))", (since,)).fetchone()
+        "WHERE r.recorded_at > coalesce(%(since)s::timestamptz, "
+        "(SELECT requests_since FROM maintenance_state WHERE id = 1))", {"since": since, "turn": turn}).fetchone()
     return row if row[2] is not None else None
 
 
 class NotesWork:
     def __init__(self, app):
         self.app = app
-        self.seen = None           # the last save that was looked at
+        self.seen = None           # the last save after which nothing is left to do
+        self.turn = None           # the last save before the last turn
         self.after = 0.0           # no turn before
         self.troubles = 0          # failures one after another
         self.stopping = Event()
@@ -58,7 +61,7 @@ class NotesWork:
             return min(rest, BETWEEN)
         with self.app.state.pool.connection() as conn:
             st = runs.state(conn)
-            new = saved(conn, self.seen) if st["enabled"] and not st["paused"] else None
+            new = saved(conn, self.seen, self.turn) if st["enabled"] and not st["paused"] else None
             if new is None:
                 return LOOK
             first, last, at = new
@@ -68,6 +71,7 @@ class NotesWork:
             if not requests.asked(conn, owner):
                 self.seen = at
                 return LOOK
+            self.turn = at
             generate = self._model(conn, st)
             if generate is None:
                 self.after = monotonic() + REST
