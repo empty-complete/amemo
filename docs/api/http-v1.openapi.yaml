@@ -11479,6 +11479,7 @@ components:
       type: object
       required: [crystal, role, device, expires_at, format]
       properties:
+        record_count: { type: integer, minimum: 0, description: "Records in the crystal as shown in the library, absent on older servers" }
         crystal:
           type: object
           required: [id, name]
@@ -11511,6 +11512,7 @@ components:
       type: object
       required: [url, crystal, role, label, device, expires_at, name, connected, detached]
       properties:
+        record_count: { type: integer, minimum: 0, description: "Records in the crystal as shown in the library, absent on older servers" }
         people: { type: boolean, description: "The server keeps Pass Cards: «Show Pass Card» in the connect dialog" }
         url: { type: string, description: "The address as it will be stored: https://host[:port]" }
         crystal:

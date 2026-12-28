@@ -72,7 +72,7 @@
 |---|---|---|
 | поле | «Ссылка»; для голого адреса появляется «Код» | "Link"; "Code" |
 | пришло из браузера (`#open=`) | «Сервер: team.example.org» · «Продолжить» | "Server: team.example.org" · "Continue" |
-| что даст | «Лаборатория», ниже «team.example.org · участник» · поле «Имя» | "Laboratory", "team.example.org · member" · "Name" |
+| что даст | «Лаборатория», ниже права и число записей, если сервер его прислал, «team.example.org · участник» · поле «Имя» | "Laboratory", access and record count when available, "team.example.org · member" · "Name" |
 | под полем «Имя», когда в нём не то имя, что в Профиле | «Имя изменится везде.» | "The name changes everywhere." |
 | раз, при первом кристалле | «Ваш id: K7QF-…, один на всех серверах» (общие решения, раздел 4) | "Your id: K7QF-…, the same on all servers" |
 | кнопки | «Подключить» · «Отмена» · «Повторить» · «Закрыть» | "Connect" · "Cancel" · "Retry" · "Close" |

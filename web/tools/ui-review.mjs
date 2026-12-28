@@ -1237,6 +1237,7 @@ async function fakeTeam(
     return json(route, {
       url: TEAM_URL,
       crystal: { id: teamId(20), name: "Метеостанция" },
+      record_count: 27,
       role: "member",
       label: "Метеостанция",
       device: false,

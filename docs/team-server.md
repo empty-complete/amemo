@@ -139,7 +139,8 @@ history and, while the command runs, in the process list that other local users 
 
 In the amemo app the same is **Settings → Crystals → Connect a crystal** (Настройки → Кристаллы → Подключить
 кристалл): paste the invitation link, or type the server address (`https://` may be left out) and the code. The
-window shows what the server says (the crystal and your role) before the code is spent, and «Подключить» connects.
+window shows the crystal, your access and the record count before the code is spent. Older servers omit the count.
+«Подключить» connects.
 The first exchange starts at once and its progress is shown. The app shows the state of the exchange on the
 crystal's row and the records that did not reach the server.
 

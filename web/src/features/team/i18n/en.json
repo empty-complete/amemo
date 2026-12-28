@@ -355,6 +355,11 @@
       "uid": "id: {{id}}"
     },
     "ask_invite": "Ask for a new link",
-    "always_allowed": "People, places and documents are always allowed."
+    "always_allowed": "People, places and documents are always allowed.",
+    "read_only": "You only read",
+    "read_write": "You read and write",
+    "local_copy": "Copy on this computer",
+    "copy_info": "Without a copy you can only see records while connected.",
+    "read_admin": "You are an admin"
   }
 }

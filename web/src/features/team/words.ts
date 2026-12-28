@@ -74,3 +74,7 @@ export function teamError(e: unknown, t: T): string {
   if (e.code === "barred") return e.title; // «Этот id здесь отклонён», the common words of the code
   return e.code === "last_admin" ? tt("team.section.last_admin") : tt(`team.error.${e.code}`);
 }
+
+/** What the invitation gives, before joining and on the crystal's page. */
+export const accessKey = (role: string) =>
+  role === "reader" ? "team.read_only" : role === "admin" ? "team.read_admin" : "team.read_write";

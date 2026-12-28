@@ -21,7 +21,7 @@ import { settingsWindow } from "../settings/store";
 import { AskForm } from "./Asks";
 import { afterPair, readPair } from "./pairLink";
 import { LOOK, linkState } from "./state";
-import { roleName } from "./words";
+import { accessKey, roleName } from "./words";
 import "./i18n/load";
 import "../crystals/about/i18n/load";
 import "./team-dialogs.css";
@@ -579,6 +579,12 @@ export function ConnectDialog({
           {seen && (
             <div className="teamdlg__found">
               <strong>{seen.crystal.name ?? seen.label}</strong>
+              {seen.role && (
+                <span>
+                  {t(accessKey(seen.role))}
+                  {seen.record_count != null && <> · {t("crystals.atoms", { count: seen.record_count })}</>}
+                </span>
+              )}
               <span>{where}</span>
               {line && <span>{line}</span>}
             </div>
@@ -631,9 +637,9 @@ export function ConnectDialog({
             <ConnectCard value={card} name={shownName} onChange={setCard} />
           )}
           {seen && !seen.connected && (
-            <Row label={t("team.sync_on")}>
+            <Row label={t("team.local_copy")} info={t("team.copy_info")}>
               <Switch
-                label={t("team.sync_on")}
+                label={t("team.local_copy")}
                 checked={keep === "full"}
                 onChange={(on) => setKeep(on ? "full" : "brief")}
               />

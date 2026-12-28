@@ -7,7 +7,7 @@ import pytest
 from starlette.testclient import TestClient
 
 import contract
-from amemo import api, remote, review, settings, sync, team
+from amemo import api, crystals, remote, review, settings, sync, team
 from amemo.service import access, app as service_app, create_app
 from sync_support import doc, publish
 from test_sync_service import _dsn
@@ -28,6 +28,7 @@ def test_preview_names_the_crystal_and_role_and_does_not_spend_the_code(server_,
     body = contract.check(seen, "/join/preview", "post")
     assert body["role"] == "reader" and body["device"] is False and body["format"] == "amem.sync/1"
     assert body["crystal"] == team.crystal(kb)
+    assert body["record_count"] == crystals.get(kb, body["crystal"]["id"])["atoms"]
     assert "code" not in json.dumps(body)
     assert "version" not in body                                     # the server's version is not given away
     # код не потрачен: им по-прежнему можно войти
@@ -472,6 +473,7 @@ def test_connect_previews_then_joins_and_says_what_failed(server_, world, kb, pg
     made = team.invite(kb, role="member")
     seen = api.remote_preview(pg2, agent=agent, url="https://team.example.org", code=made["code"])
     contract.validate(seen, "#/components/schemas/RemotePreview")
+    assert seen["record_count"] == crystals.get(kb, seen["crystal"]["id"])["atoms"]
     # the server's name, numbered when a crystal here has it already (the member's own main crystal may)
     assert seen["role"] == "member" and seen["label"].startswith(team.crystal(kb)["name"])
     assert seen["connected"] is False

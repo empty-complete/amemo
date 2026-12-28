@@ -70,6 +70,15 @@ const paste = async (text: string) => {
   await userEvent.paste(text);
 };
 
+test("the invitation says what I can do and the number of records before joining", async () => {
+  const sent: Record<string, unknown>[] = [];
+  serve({ ...SEEN, role: "reader", record_count: 21 }, [], sent);
+  await renderWithApp(<ConnectDialog onClose={() => {}} />);
+  await paste(LINK);
+  expect(await screen.findByText("Вы только читаете · 21 запись")).toBeInTheDocument();
+  expect(sent).toEqual([]);
+});
+
 test("вставленная ссылка проверяется сразу; на её месте — кристалл, сервер, роль, «Имя» и две кнопки", async () => {
   const asked: string[] = [];
   serve(SEEN, asked);
@@ -77,6 +86,7 @@ test("вставленная ссылка проверяется сразу; н�
   await paste(LINK);
   expect(await screen.findByText("Лаборатория")).toBeInTheDocument();
   expect(asked).toEqual(["c0de"]);
+  expect(screen.getByText(ru.team.read_write)).toBeInTheDocument();
   expect(screen.getByText(`team.example.org · ${ru.team.roles.member}`)).toBeInTheDocument();
   expect(screen.queryByLabelText(ru.team.link)).toBeNull();
   expect(screen.getByLabelText(ru.team.name)).toHaveValue("anna");
@@ -147,7 +157,7 @@ test("«Хранить целиком» включено; выключенное
   serve(SEEN, [], sent);
   await renderWithApp(<ConnectDialog onClose={() => {}} />);
   await paste(LINK);
-  const keep = await screen.findByRole("switch", { name: ru.team.sync_on });
+  const keep = await screen.findByRole("switch", { name: ru.team.local_copy });
   expect(keep).toBeChecked();
   await userEvent.click(keep);
   await userEvent.click(screen.getByRole("button", { name: ru.team.connect_do }));
@@ -160,7 +170,7 @@ test("«Перейти» у кристалла «кратко»: «Хранит�
   await renderWithApp(<ConnectDialog offered="https://team.example.org" moved brief onClose={() => {}} />);
   await userEvent.clear(await screen.findByLabelText(ru.team.link));
   await paste(LINK);
-  expect(await screen.findByRole("switch", { name: ru.team.sync_on })).not.toBeChecked();
+  expect(await screen.findByRole("switch", { name: ru.team.local_copy })).not.toBeChecked();
 });
 
 test("a new link to a crystal kept in brief here keeps it in brief (read-21 brief-2)", async () => {
@@ -169,7 +179,7 @@ test("a new link to a crystal kept in brief here keeps it in brief (read-21 brie
   serve({ ...SEEN, crystal: { id: TEAM, name: TEAM_NAME } }, [], sent);
   await renderWithApp(<ConnectDialog onClose={() => {}} />);
   await paste(LINK);
-  await waitFor(() => expect(screen.getByRole("switch", { name: ru.team.sync_on })).not.toBeChecked());
+  await waitFor(() => expect(screen.getByRole("switch", { name: ru.team.local_copy })).not.toBeChecked());
   await userEvent.click(screen.getByRole("button", { name: ru.team.connect_do }));
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]).toMatchObject({ keep: "brief" });
