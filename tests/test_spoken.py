@@ -32,6 +32,15 @@ def test_one_turn_with_the_exact_order_and_the_page_as_data():
     assert result == {"edits": [{"before": "12", "after": "14"}], "numbers": ["12 → 14"], "negation": None}
 
 
+def test_a_long_title_is_checked_in_full_but_only_its_start_goes_to_the_model():
+    title = "я" * 200 + "end" * 1500
+    prompt = spoken.draft({**BODY, "title": title}).prompt()
+    assert json.loads(prompt.split("\nDATA\n")[1])["TITLE"] == title[:200]
+    with pytest.raises(chat.ChatError) as error:
+        spoken.draft({**BODY, "title": title + "<private>"})
+    assert error.value.code == "private_text"
+
+
 @pytest.mark.parametrize("reply", [
     "I would do this", 'Here: {"edits":[]}', '~~~json\n{"edits":[{"before":"12","after":"3"}]}\n~~~',
     '{"edits":[{"before":"12","after":"3"}]} done', '[]', '{}', '{"edits":"wrong"}', '{"edits":[]}',
@@ -137,7 +146,7 @@ def test_selection_rejects_half_an_emoji_and_bad_offsets(selection):
 
 @pytest.mark.parametrize("fields, code", [
     ({"text": "x" * (spoken.TEXT + 1)}, "spoken_too_long"), ({"order": "x" * 4001}, "too_long"),
-    ({"title": "x" * 81}, "too_long"), ({"language": "other"}, "bad_request"), ({"order": " "}, "bad_request"),
+    ({"language": "other"}, "bad_request"), ({"order": " "}, "bad_request"),
     ({"text": "\ud800"}, "bad_request"), ({"title": None}, "bad_request"), ({"more": "x"}, "bad_request"),
     ({"order": "<private>"}, "private_text"), ({"title": "< PrIvAtE >"}, "private_text"),
     ({"text": "</private>"}, "private_text"),

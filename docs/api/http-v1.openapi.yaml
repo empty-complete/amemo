@@ -4608,7 +4608,7 @@ paths:
               properties:
                 order: { type: string, minLength: 1, maxLength: 4000 }
                 text: { type: string, maxLength: 12000 }
-                title: { type: string, maxLength: 80 }
+                title: { type: string, maxLength: 4000, description: "The service checks the whole title for private text and sends only the first 200 characters to the model." }
                 selection:
                   type: [array, "null"]
                   minItems: 2

@@ -23846,6 +23846,7 @@ export interface operations {
                 "application/json": {
                     order: string;
                     text: string;
+                    /** @description The service checks the whole title for private text and sends only the first 200 characters to the model. */
                     title: string;
                     /** @description The selected range [from, to) in UTF-16 code units, or null for the whole text. Neither offset may split a surrogate pair. */
                     selection: number[] | null;
