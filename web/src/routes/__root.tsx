@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { q } from "../api/queries";
 import { Hints } from "../app/shell/Hint";
 import { menuStore, useMenuOpen } from "../app/shell/menu";
+import { panelOut } from "../app/shell/panelOut";
 import { Sidebar } from "../app/shell/Sidebar";
 import { SignIn } from "../app/shell/SignIn";
 import { useSidebarRail } from "../app/shell/sidebarRail";
@@ -20,14 +21,19 @@ import { FindLazy } from "../features/find/FindLazy";
 import { personPage, usePersonPage } from "../features/people/store";
 import { useSettingsWindow } from "../features/settings/store";
 import { StatusBar } from "../features/statusbar/StatusBar";
+import { useOff } from "../features/team/off";
 import { OfferedConnect } from "../features/team/offer";
 import { ReloadBanner } from "../features/updates/ReloadBanner";
 import { UndoToasts } from "../features/write/UndoToast";
 import { ColumnGrip } from "../ui/ColumnGrip";
+import { OpenPanel } from "../ui/FoldPanel";
 import { Leaving } from "../ui/Leaving";
 import "../app/shell/shell.css";
 
-const AgentChat = lazy(() => import("../features/chat/AgentChat").then((m) => ({ default: m.AgentChat })));
+const TalkPanel = lazy(() => import("../features/talk/TalkPanel"));
+
+/** What goes on with the questions while the panel is folded. */
+const TalkWatch = lazy(() => import("../features/talk/Watch"));
 
 const SettingsWindow = lazy(() => import("../features/settings/SettingsWindow"));
 
@@ -81,7 +87,7 @@ function TabsOwner() {
 /** The edge of Catalyst's panel. Until a person drags it, a window that is not wide gives it less. */
 function ChatGrip() {
   const { t } = useTranslation();
-  const initial = useRem() < 75 ? 320 : 400;
+  const initial = useRem() <= 75 ? 320 : 400;
   return (
     <ColumnGrip
       key={initial}
@@ -109,11 +115,14 @@ export const Route = createRootRoute({
 function Shell() {
   const { t } = useTranslation();
   const [chatOpen, setChatOpen] = useState(false);
-  const [centered, setCentered] = useState(false);
+  /** The panel was opened by a press: it takes the cursor. */
+  const [pressed, setPressed] = useState(false);
   const router = useRouter();
   const rail = useSidebarRail();
+  const off = useOff();
   const tab = useShownTab();
-  const narrow = useWidth() !== "wide";
+  const width = useWidth();
+  const narrow = width !== "wide";
   const column = useMenuOpen() && narrow;
   // the page of the open tab; in a narrow window a button stands for the strip, and there is no tab to name
   const panel = inApp && !narrow && { role: "tabpanel", id: "page", "aria-labelledby": `tab-${tab}` };
@@ -121,24 +130,26 @@ function Shell() {
   useEffect(
     () =>
       router.subscribe("onBeforeNavigate", ({ fromLocation, toLocation }) => {
-        if (!centered && widthNow() === "wide") return;
+        if (widthNow() === "wide") return;
         // Back can arrive while the record is still loading. In that case the
         // last resolved URL is already the map, but the chat needs restoring.
-        if (chatEntry.current && toLocation.state.__TSR_key === chatEntry.current) setChatOpen(true);
-        else if (fromLocation?.href !== toLocation.href) setChatOpen(false);
+        if (chatEntry.current && toLocation.state.__TSR_key === chatEntry.current) {
+          setPressed(false);
+          setChatOpen(true);
+        } else if (fromLocation?.href !== toLocation.href) setChatOpen(false);
       }),
-    [centered, router],
+    [router],
   );
   const opener = useRef<HTMLElement | null>(null);
   function openChat() {
     if (document.activeElement instanceof HTMLElement) opener.current = document.activeElement;
     menuStore.set(false);
+    setPressed(true);
     setChatOpen(true);
   }
   useEffect(() => {
     const open = () => {
       menuStore.set(false);
-      setCentered(false);
       setChatOpen(true);
     };
     window.addEventListener("amemo:dialogue-context", open);
@@ -150,15 +161,29 @@ function Shell() {
     chatEntry.current = undefined;
     setChatOpen(false);
   }, [column]);
+  // on a phone the panel is the whole screen, over the head and the status bar too
+  const whole = chatOpen && width === "slim";
+  useEffect(() => {
+    if (!whole) return;
+    const rest = [...document.querySelectorAll<HTMLElement>(".bar, .keeper-status")];
+    for (const el of rest) el.inert = true;
+    return () => {
+      for (const el of rest) el.inert = false;
+    };
+  }, [whole]);
+  const aside = useRef<HTMLElement>(null);
   function closeChat() {
     chatEntry.current = undefined;
+    panelOut(aside.current);
     setChatOpen(false);
     requestAnimationFrame(() => {
       // the closed column of a narrow window keeps its place, but nothing in it is seen
       const seen = (el: HTMLElement | null) =>
         !!el?.getClientRects().length && getComputedStyle(el).visibility !== "hidden";
-      const others = document.querySelectorAll<HTMLElement>(".sidebar__keeper, .bar__menu");
-      [opener.current, ...others].find(seen)?.focus();
+      const one = (name: string) => document.querySelector<HTMLElement>(name);
+      // the same button in the corner of the sheet; on a phone he himself in the head
+      const ways = [one(".leaf__panel"), one("#status-keeper button"), opener.current];
+      [...ways, one(".sidebar__keeper"), one(".bar__menu")].find(seen)?.focus();
     });
   }
   return (
@@ -168,7 +193,7 @@ function Shell() {
       </button>
       <TopBar />
       <ReloadBanner />
-      <div className="body" data-chat={chatOpen ? (centered ? "center" : "side") : undefined}>
+      <div className="body" data-chat={chatOpen ? "side" : undefined}>
         <Sidebar chatOpen={chatOpen} onChat={() => (chatOpen ? closeChat() : openChat())} />
         {/* a press beside the narrow column or the panel; the keyboard has Esc and their own buttons */}
         <button
@@ -191,6 +216,7 @@ function Shell() {
           </main>
           {chatOpen && (
             <aside
+              ref={aside}
               id="agent-chat-panel"
               className="agent-chat-panel"
               aria-label={t("chat.title")}
@@ -204,11 +230,15 @@ function Shell() {
                   chatEntry.current = router.state.location.state.__TSR_key;
               }}
             >
-              {!centered && <ChatGrip />}
+              <ChatGrip />
               <Suspense fallback={null}>
-                <AgentChat onClose={closeChat} centered={centered} onLayout={() => setCentered(!centered)} />
+                <TalkPanel onClose={closeChat} pressed={pressed} />
               </Suspense>
             </aside>
+          )}
+          {/* folded, the button of the panel stays in its corner; on a phone a panel is a page */}
+          {!chatOpen && width !== "slim" && !off.has("catalyst") && (
+            <OpenPanel name={t("chat.title")} onPress={openChat} />
           )}
         </div>
       </div>
@@ -225,6 +255,9 @@ function Shell() {
       <DeliverDrafts />
       <Suspense fallback={null}>
         <Sessions />
+      </Suspense>
+      <Suspense fallback={null}>
+        <TalkWatch />
       </Suspense>
       <SignIn />
     </div>

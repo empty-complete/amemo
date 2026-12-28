@@ -1,11 +1,4 @@
 {
-  "edges": "Selected links ({{count}})",
-  "context": "Message context",
-  "file": "File",
-  "draft": "Unsaved text",
-  "remove": "Remove",
-  "more": "Show more",
-  "ontology_preview": "The crystal is unchanged. Apply the schema in the crystal settings.",
   "ontology_applied": "The schema is applied.",
   "ontology_invalid": "It did not work",
   "source": "Source",
@@ -16,8 +9,6 @@
   "create": "New record",
   "confirm": "Confirm write",
   "saved": "Open record",
-  "crystal_only": "Keep one &crystal and /ontology.",
-  "ontology_request": "Describe the schema in words, or write core, research or project.",
   "states": {
     "queued": "Queued",
     "running": "In progress",
@@ -35,13 +26,8 @@
     "waiting_signin": "Waiting for a sign-in to Claude Code or Codex",
     "waiting_client": "Waiting for Claude Code or Codex to answer"
   },
-  "center": "Center chat",
-  "side": "Side panel",
-  "stale": "The source changed. Check the excerpts.",
+  "stale": "The source changed.",
   "stale_after": "The source changed after this answer",
-  "reselect": "Review updated excerpts",
-  "start": "Choose context",
-  "revision_scope": "Choose a record, excerpt or crystal.",
   "revision_title": "Check of {{date}}",
   "revision_full": "full check",
   "revision_incremental": "changes only",
@@ -70,7 +56,6 @@
   "revision_persistent": "Persistent",
   "revision_unverified": "Unverified",
   "revision_resolved": "Resolution verified",
-  "revision_history": "Checks",
   "pending_decisions": "Waiting for you",
   "revision_method": "Models read excerpts; another model checked the findings.",
   "revision_method_same_model": "Models read excerpts. No other model checked the findings.",
@@ -280,12 +265,9 @@
     "key_budget": "No API key budget for today. Raise it: Settings → Catalyst.",
     "browser_policy_changed": "Browser rules changed; job closed. Findings kept."
   },
-  "commands": {
-    "title": "Commands",
-    "deep_revision": "Find contradictions",
+  "deeds": {
     "research": "Search the web",
     "literature_review": "Literature review",
-    "team": "Team",
     "ontology": "Kinds of records"
   },
   "finding_kind": {
@@ -402,7 +384,6 @@
   },
   "finding_next": "Next: {{action}}",
   "finding_sources": "Sources",
-  "finding_open": "Open the record",
   "record_kind": "Kind of record",
   "record_kinds": { "note": "Note", "question": "Question" },
   "finding_links": "Links",

@@ -1,19 +1,12 @@
-import { api, data } from "../../api/client";
 import type { components } from "../../api/schema";
 import { selectedWords, WIKI, wikiParts, writtenWords } from "../../ui/textMarks";
 
 export type Source = components["schemas"]["DialogueSource"];
 export type Entry =
-  // title and name are for the chips only; they are not sent
   | { kind: "source"; source: Source; title?: string; wholeAtom?: boolean; passive?: boolean }
   | { kind: "graph"; edges: readonly { src: string; dst: string; rel: string }[] }
   | { kind: "draft"; quote: string }
-  | { kind: "document"; object: string; version: number; name?: string }
-  | { kind: "mention"; type: string; id: string; label: string };
-
-export function freezeContext<T extends object>(items: readonly T[]): T[] {
-  return items.map((item) => Object.freeze(structuredClone(item)));
-}
+  | { kind: "document"; object: string; version: number; name?: string };
 
 export function selectionRange(text: string, from: number, to: number) {
   if (from < 0 || from >= to || to > text.length) return null;
@@ -93,13 +86,9 @@ export function renderedRange(root: HTMLElement, text: string, selection: Select
     : null;
 }
 
-type Draft = {
-  explicitEmpty?: boolean;
-  text: string;
-  entries: readonly Entry[] | null;
-  scroll: number;
-  scoped: boolean;
-};
+/** A record named in the words of a question by hand: «[[Name]]», «@Name». */
+export type Mention = { ref: string; label: string };
+type Draft = { text: string; named: readonly Mention[] };
 const drafts = new Map<string, Draft>();
 const candidates = new Map<string, readonly Entry[]>();
 const subs = new Set<() => void>();
@@ -115,8 +104,9 @@ export const subscribe = (fn: () => void) => {
 };
 export { ownerKey } from "./results";
 export const draftKey = (owner: string, thread: string | null) => JSON.stringify([owner, thread]);
+/** What the page beside the panel shows now. */
 export const visible = (owner: string) => candidates.get(owner) ?? empty;
-const blank: Draft = { text: "", entries: null, scroll: 0, scoped: false };
+const blank: Draft = { text: "", named: [] };
 export const draft = (key: string) => drafts.get(key) ?? blank;
 export function updateDraft(key: string, patch: Partial<Draft>) {
   drafts.set(key, { ...draft(key), ...patch });
@@ -139,44 +129,64 @@ export function showContext(owner: string, entries: readonly Entry[]) {
     }
   };
 }
-const launches = new Map<string, readonly Entry[]>();
+
+const atomOf = (entry: Entry) => (entry.kind === "source" ? `atm:${entry.source.atom}` : null);
+/** The records a question is about: those named in its words, else what lies open beside the panel. */
+export function recordsOf(owner: string, { text, named }: Draft, most: number): string[] {
+  const said = named.filter(({ label }) => text.includes(label)).map(({ ref }) => ref);
+  const open = visible(owner).flatMap((entry) => atomOf(entry) ?? []);
+  return [...new Set([...said, ...open])].slice(0, most);
+}
+
+// What another page gives to the panel: it waits for the panel, and nothing is sent.
+export type Launch = {
+  words: string;
+  named: readonly Mention[];
+  files: readonly { object: string; version: number; name?: string }[];
+};
+const launches = new Map<string, Launch>();
+const launch = (owner: string, item: Launch) => {
+  launches.set(owner, item);
+  emit();
+  window.dispatchEvent(new Event("amemo:dialogue-context"));
+};
 export const pendingLaunch = (owner: string) => launches.get(owner);
-export function launchContext(owner: string, entries: Entry[]) {
-  launches.set(owner, freezeContext(entries));
-  emit();
-  window.dispatchEvent(new Event("amemo:dialogue-context"));
-}
-export function attachLaunch(owner: string, key: string) {
-  const entries = launches.get(owner);
-  if (!entries) return;
-  launches.delete(owner);
-  updateDraft(key, { scoped: true, entries });
-}
-/** Words of the search window for the field of the panel: they wait for the panel, and nothing is sent. */
-const words = new Map<string, string>();
-export const pendingWords = (owner: string) => words.get(owner);
-export function launchWords(owner: string, text: string) {
-  words.set(owner, text);
-  emit();
-  window.dispatchEvent(new Event("amemo:dialogue-context"));
-}
-export function takeWords(owner: string, key: string) {
-  const text = words.get(owner);
-  words.delete(owner);
-  // what was typed there before stays, the words stand on a line of their own after it
-  const had = draft(key).text.trimEnd();
-  if (text && had !== text) writeDraft(owner, key, had ? `${had}\n${text}` : text);
-  else emit();
-}
-export function writeDraft(owner: string, key: string, text: string) {
-  const entries = draft(key).entries ?? (text ? freezeContext(visible(owner)) : null);
-  updateDraft(key, {
-    text,
-    entries,
-    scoped: draft(key).scoped || !!entries?.length,
+/** Records chosen on the map come as links in the words, a file as a file of the question. */
+export function launchContext(owner: string, entries: readonly Entry[]) {
+  const named = new Map<string, Mention>();
+  for (const entry of entries) {
+    const ref = atomOf(entry);
+    // the page that lies open goes with the question anyway
+    if (ref && entry.kind === "source" && !entry.passive && entry.title)
+      named.set(ref, { ref, label: entry.title });
+  }
+  launch(owner, {
+    words: [...named.values()].map(({ label }) => `[[${label}]]`).join(" "),
+    named: [...named.values()],
+    files: entries.flatMap((e) =>
+      e.kind === "document" ? [{ object: e.object, version: e.version, name: e.name }] : [],
+    ),
   });
 }
-/** Chips of a context preview of the service: each source with its record's title. */
+/** Words of the search window for the field of the panel. */
+export const launchWords = (owner: string, text: string) =>
+  launch(owner, { words: text, named: [], files: [] });
+/** Takes the words into the field: what was typed there before stays, they stand on a line of their own after it. */
+export function takeLaunch(owner: string, key: string): Launch["files"] {
+  const item = launches.get(owner);
+  launches.delete(owner);
+  const had = draft(key);
+  const text = had.text.trimEnd();
+  if (item?.words && text !== item.words)
+    updateDraft(key, {
+      text: text ? `${text}\n${item.words}` : item.words,
+      named: [...had.named, ...item.named],
+    });
+  else emit();
+  return item?.files ?? [];
+}
+
+/** The records of a context preview of the service, each source with its record's title. */
 export function previewEntries(preview: {
   sources: readonly Source[];
   nodes: readonly { atom: string; title?: string }[];
@@ -188,71 +198,4 @@ export function previewEntries(preview: {
     source,
     title: titles.get(source.atom),
   }));
-}
-
-/** The records that go along whole, read again right before they are sent, with the links between them: an edit made
- *  meanwhile goes too. A part chosen by hand stays as it was chosen. When the records cannot be read everything stays,
- *  and the service says why it does not take them. */
-export async function renewed(entries: readonly Entry[], language: "en" | "ru"): Promise<readonly Entry[]> {
-  const whole = (e: Entry) => e.kind === "source" && e.wholeAtom;
-  if (!entries.some(whole)) return entries;
-  const atoms = [...new Set(entries.flatMap((e) => (e.kind === "source" ? [e.source.atom] : [])))];
-  const now = await api
-    .POST("/catalyst/dialogue/context", { body: { atoms, language } })
-    .then(data)
-    .catch(() => null);
-  if (!now) return entries;
-  const seen = new Set<string>();
-  return entries.flatMap((e): readonly Entry[] => {
-    if (e.kind === "graph") return [{ ...e, edges: now.edges }];
-    if (e.kind !== "source" || !e.wholeAtom) return [e];
-    const { atom } = e.source;
-    if (seen.has(atom)) return [];
-    seen.add(atom);
-    return now.sources.filter((source) => source.atom === atom).map((source) => ({ ...e, source }));
-  });
-}
-
-/** What a research can read: records, files and their links; unsaved text only beside a record. Whole crystals and
- *  mentioned roles are not read by it, so they are neither shown nor sent. */
-export function researched(entries: readonly Entry[]): readonly Entry[] {
-  const records = entries.some((e) => e.kind === "source");
-  return entries.filter(
-    (e) =>
-      e.kind === "source" || e.kind === "document" || (records && (e.kind === "graph" || e.kind === "draft")),
-  );
-}
-
-export function contextPayload(
-  text: string,
-  entries: readonly Entry[],
-): components["schemas"]["DialogueContext"] {
-  const sources = entries.flatMap((e) => (e.kind === "source" ? [e.source] : []));
-  return {
-    message: text,
-    ...(entries.some((e) => e.kind === "graph")
-      ? {
-          edges: entries
-            .flatMap((e) => (e.kind === "graph" ? e.edges : []))
-            .filter((edge) =>
-              [edge.src, edge.dst].every((ref) => sources.some((s) => "atm:" + s.atom === ref)),
-            ),
-        }
-      : {}),
-    scope: {
-      atoms: [...new Set(sources.map((s) => s.atom))],
-      crystals: [
-        ...new Set([
-          ...sources.map((s) => s.crystal),
-          ...entries.flatMap((e) => (e.kind === "mention" && e.type === "crystal" ? [e.id] : [])),
-        ]),
-      ],
-    },
-    sources,
-    drafts: entries.flatMap((e) => (e.kind === "draft" ? [e.quote] : [])),
-    documents: entries.flatMap((e) =>
-      e.kind === "document" ? [{ object: e.object, version: e.version }] : [],
-    ),
-    mentions: entries.flatMap((e) => (e.kind === "mention" ? [{ kind: e.type, id: e.id }] : [])),
-  };
 }

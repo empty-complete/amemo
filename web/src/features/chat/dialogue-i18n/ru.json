@@ -1,11 +1,4 @@
 {
-  "edges": "Выбранные связи ({{count}})",
-  "context": "Контекст сообщения",
-  "file": "Файл",
-  "draft": "Несохранённый текст",
-  "remove": "Убрать",
-  "more": "Показать ещё",
-  "ontology_preview": "Кристалл не изменён. Применить схему можно в настройках кристалла.",
   "ontology_applied": "Схема применена.",
   "ontology_invalid": "Не получилось",
   "source": "Источник",
@@ -16,8 +9,6 @@
   "create": "Новая запись",
   "confirm": "Подтвердить запись",
   "saved": "Открыть запись",
-  "crystal_only": "Оставьте один &кристалл и /ontology.",
-  "ontology_request": "Опишите схему словами или напишите core, research, project.",
   "states": {
     "queued": "В очереди",
     "running": "Идёт разбор",
@@ -35,13 +26,8 @@
     "waiting_signin": "Ждёт входа в Claude Code или Codex",
     "waiting_client": "Ждёт ответа Claude Code или Codex"
   },
-  "center": "Чат в центре",
-  "side": "Боковая панель",
-  "stale": "Источник изменился. Проверьте фрагменты.",
+  "stale": "Источник изменился.",
   "stale_after": "Источник изменился после этого ответа",
-  "reselect": "Показать актуальные фрагменты",
-  "start": "Выбрать контекст",
-  "revision_scope": "Выберите запись, фрагмент или кристалл.",
   "revision_title": "Проверка {{date}}",
   "revision_full": "полная проверка",
   "revision_incremental": "только изменения",
@@ -70,7 +56,6 @@
   "revision_persistent": "Сохранилась",
   "revision_unverified": "Не подтверждена",
   "revision_resolved": "Разрешение подтверждено",
-  "revision_history": "Проверки",
   "pending_decisions": "Ждут решения",
   "revision_method": "Модели читали отрывки записей, выводы сверила другая модель.",
   "revision_method_same_model": "Модели читали отрывки. Другая модель выводы не проверяла.",
@@ -280,12 +265,9 @@
     "key_budget": "На ключ API сегодня нет бюджета. Поднять: «Настройки → Каталист».",
     "browser_policy_changed": "Правила браузера изменились, задача закрыта. Найденное сохранено."
   },
-  "commands": {
-    "title": "Команды",
-    "deep_revision": "Найти противоречия",
+  "deeds": {
     "research": "Искать в сети",
     "literature_review": "Обзор литературы",
-    "team": "Команда",
     "ontology": "Виды записей"
   },
   "finding_kind": {
@@ -402,7 +384,6 @@
   },
   "finding_next": "Что сделать: {{action}}",
   "finding_sources": "Источники",
-  "finding_open": "Открыть запись",
   "record_kind": "Вид записи",
   "record_kinds": { "note": "Заметка", "question": "Вопрос" },
   "finding_links": "Связи",

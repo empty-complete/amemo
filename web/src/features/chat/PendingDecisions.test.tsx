@@ -22,14 +22,14 @@ const job = (n: number, intent: string, thread: string, message?: string) => ({
   ...(message ? { message } : {}),
 });
 
-test("решения заданий видны в чате, а не только в настройках", async () => {
+test("решения заданий видны в разговоре, а не только в настройках", async () => {
   server.use(
     http.get("*/api/v1/catalyst/jobs", () =>
       HttpResponse.json({
         jobs: [
           job(1, "research", "other", "Свойства меди"),
           job(2, "deep_revision", "rev"),
-          job(3, "chat", "open", "Вопрос в открытом чате"),
+          job(3, "chat", "open", "Вопрос в открытом разговоре"),
           // stopped at the day's money: nothing to answer here, so it has no card
           {
             ...job(4, "chat", "other", "Без вопроса"),
@@ -42,15 +42,11 @@ test("решения заданий видны в чате, а не только
       }),
     ),
   );
-  await renderWithApp(
-    <ol>
-      <PendingDecisions scope={["pending"]} thread="open" />
-    </ol>,
-  );
+  await renderWithApp(<PendingDecisions scope={["pending"]} thread="open" />);
   const list = await screen.findByRole("region", { name: "Ждут решения" });
   expect(within(list).getByText(/Свойства меди/)).toBeInTheDocument();
   expect(within(list).getAllByRole("button", { name: /^Продолжить за деньги/ })).toHaveLength(1);
   // the revision answers in its report, the open conversation shows its own job
-  expect(within(list).queryByText(/Вопрос в открытом чате/)).toBeNull();
+  expect(within(list).queryByText(/Вопрос в открытом разговоре/)).toBeNull();
   expect(within(list).getAllByRole("article")).toHaveLength(1);
 });

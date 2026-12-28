@@ -4,15 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
-import type { components } from "../../api/schema";
 import { CRYSTAL_JOBS } from "../../ui/crystal/jobs";
 import { dayText, usd } from "../../ui/format";
 import { settingsWindow } from "../settings/store";
 import { Acts } from "./Card";
 import "./ResourceDecision.css";
-import { waitKind, when } from "./jobState";
+import { asks, type DialogueJob, waitKind, when } from "./jobState";
 
-type Job = components["schemas"]["CatalystJob"];
 type Action = "confirm" | "wait" | "resume" | "cancel";
 
 /** A step by its role's name (or the team's own label), never its code. */
@@ -35,18 +33,7 @@ function focusOn(target: Element | null | undefined) {
   target.focus();
 }
 
-const TERMINAL = ["completed", "partial", "failed", "cancelled"];
 const PROGRAMS: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex" };
-
-/** Whether the job asks or waits for something of the person: only then the block below has anything to show. */
-export function asks(job: Job) {
-  if (job.state === "waiting_user") return true;
-  // a job the service holds (its inputs or connections changed) can always be stopped
-  if (!job.proposal && job.held && !TERMINAL.includes(job.state)) return true;
-  // a queued job without the desktop app's session waits for the app: it says so, and it can be stopped
-  if (job.state === "queued" && job.session === false) return true;
-  return job.state === "waiting_budget" && !!job.proposal?.waiting;
-}
 
 /** One sentence per job — what it waits for — and the answers: the free one first, then going on for money with its
  *  price in the button, then the stop. `title` names the job when several are listed together. `after` says where
@@ -59,7 +46,7 @@ export function ResourceDecision({
   after,
   resume = false,
 }: {
-  job: Job;
+  job: DialogueJob;
   refresh: () => void;
   title?: string;
   after?: () => Element | null;

@@ -1,4 +1,4 @@
-// The answer of /ontology in plain words: the ontologist's schema in the wizard's preview. Nothing changes in the
+// The answer about the kinds of records: the ontologist's schema in the wizard's preview. Nothing changes in the
 // crystal until the person presses the button here; an answer that is not a schema is one short line.
 import { Button } from "@heroui/react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -17,8 +17,8 @@ export function OntologyProposal({
   onEdit,
 }: {
   answer: OntologyAnswer;
-  /** The words of the request go back into the field, for this crystal. */
-  onEdit?: (crystal: string) => void;
+  /** The words of the request go back into the field. */
+  onEdit?: () => void;
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
@@ -30,7 +30,7 @@ export function OntologyProposal({
         <p role="alert">{t("dialogue.ontology_invalid")}</p>
         {onEdit && (
           <Acts>
-            <Button size="sm" onPress={() => onEdit(answer.crystal)}>
+            <Button size="sm" onPress={onEdit}>
               {t("dialogue.ontology_edit")}
             </Button>
           </Acts>

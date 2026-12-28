@@ -132,6 +132,26 @@ export function chatHandlers(sample?: Talk) {
         ? { state: "error", reason: last.reason, thread: last.thread }
         : { state: "idle", reason: null };
   }
+  const turnOf = (id: unknown) => threads.flatMap((x) => x.turns).find((turn) => turn.id === id);
+  type Offer = NonNullable<Turn["offer"]>;
+  /** «Запиши: …» is written at once, «зафиксируй» puts a thought of the talk on a card. */
+  const offerOf = (message: string, folder?: string): Offer | null => {
+    const said = /^\s*(?:запиши|write down)\s*:\s*(\S[\s\S]*)$/i.exec(message)?.[1]?.trim();
+    const card = { id: crypto.randomUUID(), links: [], crystal: null, folder: null, record: null };
+    if (said) {
+      const place = { folder: folder ?? null, record: `atm:${crypto.randomUUID()}` };
+      return { ...card, ...place, how: "said", title: said.slice(0, 60), text: said, state: "written" };
+    }
+    if (!/зафиксируй|write that down/i.test(message)) return null;
+    const text = "Запасной трос смазать до мая.";
+    return { ...card, how: "folded", title: "Запасной трос", text, state: "offered" };
+  };
+  const sourceOf = (ref: string): Turn["sources"][number] => {
+    const view = db.views[ref];
+    const node = graph.nodes.find((n) => n.ref === ref);
+    const label = (view && pickText(view.payload.label, "ru")) || node?.label || ref;
+    return { ref, revision: view?.revision ?? 1, label, snippet: "" };
+  };
   const inWork = () => threads.flatMap((x) => x.unanswered).find((q) => q.state === "working") ?? null;
   const agents = (): Agents => {
     const asking = state.agents[0]?.connected ? inWork() : null;
@@ -550,8 +570,10 @@ export function chatHandlers(sample?: Talk) {
         task?: Turn["task"];
         files?: string[];
         repeat_pictures?: boolean;
+        folder?: string;
+        seen?: string[];
       };
-      const { message, client_key, thread, task, files = [], repeat_pictures } = body;
+      const { message, client_key, thread, task, files = [], repeat_pictures, seen = [] } = body;
       const replay = threads.flatMap((x) => x.turns).find((t) => t.id === client_key);
       if (replay) {
         const sent = replay.files ?? [];
@@ -599,18 +621,26 @@ export function chatHandlers(sample?: Talk) {
         threads.push(target);
       }
       target.meta = { ...target.meta, updated_at: now };
+      const offer = offerOf(message, body.folder);
+      // the answer names every record the question was about
+      const sources = offer ? [] : seen.map(sourceOf);
+      const links = sources.map(({ ref, label }) => ` [[${ref}|${label}]]`).join("");
       const turn: Turn = {
         id: client_key,
         question: message,
         files: attached,
-        answer: "Sample reply / Ответ на примере",
+        answer: offer?.text ?? `Sample reply / Ответ на примере${links}`,
+        offer,
         created_at: now,
         answered_at: now,
-        sources: [],
+        sources,
         task: task ?? "ask",
         thread: target.meta.id,
-        followups: ["Next? / Дальше?"],
+        followups: offer ? [] : ["Next? / Дальше?"],
       };
+      // a newer card puts aside the ones that still wait
+      if (offer)
+        for (const { offer: old } of target.turns) if (old?.state === "offered") old.state = "left";
       target.turns.push(turn);
       markSent(files);
       state.activity = { state: "idle", reason: null };
@@ -622,6 +652,39 @@ export function chatHandlers(sample?: Talk) {
       if (asking?.id !== client_key) return HttpResponse.json({ stopped: false });
       Object.assign(asking, { state: "stopped", stage: null });
       return HttpResponse.json({ stopped: true });
+    }),
+    http.get(`${path}/turns/:id/events`, ({ params }) => {
+      const asking = inWork();
+      if (asking?.id !== params.id) return problem(404, "no_turn");
+      return HttpResponse.json({ stage: asking.stage ?? "working", text: "" });
+    }),
+    http.post(`${path}/turns/:id/note`, async ({ params, request }) => {
+      const turn = turnOf(params.id);
+      if (!turn) return problem(404, "no_turn");
+      type Note = { text: string; title?: string; links?: string[]; crystal?: string; folder?: string };
+      const { text, title, links = [], crystal, folder } = (await request.json()) as Note;
+      const known = [...turn.sources, ...(turn.offer?.links ?? [])];
+      turn.offer = {
+        id: turn.offer?.id ?? crypto.randomUUID(),
+        how: turn.offer?.how ?? "answer",
+        title: title?.trim() || (text.trim().split("\n")[0] ?? ""),
+        text,
+        links: links.map((ref) => ({ ref, label: known.find((one) => one.ref === ref)?.label ?? ref })),
+        crystal: crystal ?? null,
+        folder: folder ?? null,
+        record: turn.offer?.record ?? `atm:${crypto.randomUUID()}`,
+        state: "written",
+      };
+      return HttpResponse.json(turn);
+    }),
+    http.patch(`${path}/turns/:id/note`, async ({ params, request }) => {
+      const turn = turnOf(params.id);
+      if (!turn) return problem(404, "no_turn");
+      const { left } = (await request.json()) as { left: boolean };
+      const { offer } = turn;
+      if (offer && offer.state !== "gone" && !(left && offer.state === "written"))
+        offer.state = left ? "left" : "offered";
+      return HttpResponse.json(turn);
     }),
     http.post("/api/v1/chat/threads/:slot/:id/followups", ({ params }) => {
       const found = threads.find((x) => x.meta.id === params.id);
@@ -650,7 +713,10 @@ export function chatHandlers(sample?: Talk) {
       return HttpResponse.json(list());
     }),
     http.get("/api/v1/chat/starters", () =>
-      HttpResponse.json({ starters: ["start", "kinds", "import", "can"] }),
+      HttpResponse.json({
+        // «kinds» is for a base without records
+        starters: sample ? ["news", "unlinked", "recent", "stats"] : ["start", "kinds", "import", "can"],
+      }),
     ),
   ];
 }
