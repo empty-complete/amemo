@@ -176,49 +176,58 @@ export function Facts({
   const lost = (r: Row) => !!base && !values.rows.includes(r);
   const valid = base ? before.valid : values.valid;
   const names = [p?.aliases, p?.codes, p?.tags, was?.aliases, was?.codes, was?.tags];
-  if (!rows.length && !values.valid && !valid && !names.some((x) => x?.length)) return null;
+  const rest = !!values.valid || !!valid || names.some((x) => x?.length);
   return (
-    <dl className="facts">
-      {seen.map((r) => (
-        <FactRow key={r.key} name={r.name}>
-          {r.ref ? (
-            <Link className="facts__go" {...recordPath(r.ref)}>
-              {r.value}
-            </Link>
-          ) : (
-            <span>
-              <Change was={lost(r) ? r.value : old && (old.get(r.name) ?? "")} now={lost(r) ? "" : r.value} />
-            </span>
-          )}
-        </FactRow>
-      ))}
+    <>
+      {rows.length > 0 && (
+        <dl className="facts">
+          {seen.map((r) => (
+            <FactRow key={r.key} name={r.name}>
+              {r.ref ? (
+                <Link className="facts__go" {...recordPath(r.ref)}>
+                  {r.value}
+                </Link>
+              ) : (
+                <span>
+                  <Change
+                    was={lost(r) ? r.value : old && (old.get(r.name) ?? "")}
+                    now={lost(r) ? "" : r.value}
+                  />
+                </span>
+              )}
+            </FactRow>
+          ))}
+        </dl>
+      )}
       {rows.length > FIRST && (
-        <div className="facts__more">
-          <button type="button" className="morebtn" aria-expanded={all} onClick={() => setAll(!all)}>
-            {all ? t("page.less") : t("page.more_n", { count: rows.length - FIRST })}
-            <Icon name="down" size={14} className="turns" />
-          </button>
-        </div>
+        <button type="button" className="morebtn" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? t("page.less") : t("page.more_n", { count: rows.length - FIRST })}
+          <Icon name="down" size={14} className="turns" />
+        </button>
       )}
-      {(values.valid || valid) && (
-        <FactRow name={t("page.valid")}>
-          <span>
-            <Change was={base && valid} now={values.valid} />
-          </span>
-        </FactRow>
+      {rest && (
+        <dl className="facts">
+          {(values.valid || valid) && (
+            <FactRow name={t("page.valid")}>
+              <span>
+                <Change was={base && valid} now={values.valid} />
+              </span>
+            </FactRow>
+          )}
+          <Things name={t("page.names")} was={was && (was.aliases ?? [])} now={p?.aliases} />
+          <Things name={t("page.code")} was={was && (was.codes ?? [])} now={p?.codes} />
+          <Things
+            name={t("page.tags")}
+            was={was && (was.tags ?? [])}
+            now={p?.tags}
+            draw={(tag) => (
+              <Link to="/records" search={{ tag: [tag] } as never}>
+                #{tag}
+              </Link>
+            )}
+          />
+        </dl>
       )}
-      <Things name={t("page.names")} was={was && (was.aliases ?? [])} now={p?.aliases} />
-      <Things name={t("page.code")} was={was && (was.codes ?? [])} now={p?.codes} />
-      <Things
-        name={t("page.tags")}
-        was={was && (was.tags ?? [])}
-        now={p?.tags}
-        draw={(tag) => (
-          <Link to="/records" search={{ tag: [tag] } as never}>
-            #{tag}
-          </Link>
-        )}
-      />
-    </dl>
+    </>
   );
 }

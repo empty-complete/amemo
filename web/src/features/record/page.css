@@ -364,8 +364,12 @@
   padding-block: 0.375rem;
   overflow-wrap: anywhere;
 }
-.facts__more {
-  margin-bottom: var(--s-sm);
+/* «Ещё 19 ⌄» ends the list of values: when it holds, its names, its code and its tags go on under it */
+.rec .facts + .facts {
+  margin-top: 0;
+}
+.rec .morebtn + .facts {
+  margin-top: var(--s-sm);
 }
 .links > .facts {
   margin-top: 1.75rem;
@@ -689,7 +693,7 @@ dd:is(:hover, :focus-within) > .facts__menu,
   height: 2.75rem;
   margin-top: var(--s-2xs);
 }
-.rec[data-room="phone"] :is(.facts, .links > .facts) {
+.rec[data-room="phone"] :where(.facts) {
   margin-top: 1rem;
 }
 .rec[data-room="phone"] :is(.facts__row, .facts__row > dt, .facts__row--links > dd, .details__row) {

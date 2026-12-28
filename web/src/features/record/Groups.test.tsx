@@ -139,6 +139,31 @@ test("значения вещи — строками с записью кажд�
   expect(screen.queryByRole("link", { name: "Диапазон влажности В-2: 0…100 %" })).toBeNull();
 });
 
+test("пять значений вещи на виду, остальные под «Ещё» на том же месте; шифр — под ними", async () => {
+  const user = userEvent.setup();
+  const field = (_: unknown, i: number) => ({
+    property: `size_${i}`,
+    label: `Размер ${i + 1}`,
+    state: "known",
+    value: { amount: i + 1 },
+    atoms: [TERM],
+  });
+  server.use(
+    http.get("/api/v1/records/:ref/properties", () =>
+      HttpResponse.json({ fields: Array.from({ length: 7 }, field) }),
+    ),
+  );
+  await page(SENSOR);
+  await user.click(await screen.findByRole("button", { name: "Ещё 2" }));
+  expect(screen.getAllByText(/^Размер/)).toHaveLength(7);
+  const less = screen.getByRole("button", { name: "Свернуть" });
+  // a list of words and values holds no button of its own: a reader of the screen counts its rows by it
+  expect(less.closest("dl")).toBeNull();
+  expect(less.nextElementSibling).toHaveTextContent("Шифр");
+  await user.click(less);
+  expect(screen.getAllByText(/^Размер/)).toHaveLength(5);
+});
+
 test("«Связать» из похожих: строка сразу, «Отменить» и «Вернуть», на сервер уходит одна связь", async () => {
   const user = userEvent.setup();
   const sent: unknown[] = [];
