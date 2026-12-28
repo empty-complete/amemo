@@ -1,5 +1,5 @@
 // Where a new thought goes (choice.ts): only the pill of the capture field changes it. Looking at a crystal in a list,
-// in search, on the map or in the tree does not.
+// on the map or in the tree does not.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
@@ -12,7 +12,6 @@ import { renderWithApp } from "../../test/render";
 import { HomeMap } from "../home/HomeMap";
 import { ThoughtSuggestions } from "../home/ThoughtSuggestions";
 import { RecordList } from "../records/RecordList";
-import { SearchResults } from "../search/SearchResults";
 import { QuickWrite } from "../write/QuickWrite";
 import { rememberCrystal, rememberTarget } from "./choice";
 
@@ -90,10 +89,8 @@ const switched = async (user: UserEvent) => {
   await user.click(await screen.findByRole("button", { name: /Все кристаллы/ }));
   await user.click(within(await screen.findByRole("listbox")).getByRole("option", { name: "Работа" }));
 };
-const search = { q: "погрешность", kind: [], status: [], limit: 10, author: "all" as const };
 test.each<[string, string, ReactNode, (user: UserEvent) => Promise<void>]>([
   ["the list", "/records", <RecordList key="list" folder={null} title="Все записи" />, switched],
-  ["search", "/search", <SearchResults key="search" params={search} />, switched],
   ["the map", "/", <HomeMap key="map" />, switched],
   ["the list under the field", "/", <ThoughtSuggestions key="near" text="" scope="one" />, switched],
   [

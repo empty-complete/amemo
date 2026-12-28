@@ -1,7 +1,8 @@
 // Two choices that know nothing of each other (spec 2026-12-13-amemo-crystals-design, «Интерфейс»).
-// What is looked at (useCrystal): «Все кристаллы» or one crystal, shared by the lists, search and the memory map. The
-// address carries it as ?crystal=<id> (a link opens the same set) and changes nothing beyond its own page: another tab
-// keeps what it shows. Without the parameter the last choice made by hand on this device applies (rememberCrystal).
+// What is looked at (useCrystal): «Все кристаллы» or one crystal, shared by the lists and the memory map. The address
+// carries it as ?crystal=<id> (a link opens the same set) and changes nothing beyond its own page: another tab keeps
+// what it shows. Without the parameter the last choice made by hand on this device applies (rememberCrystal). In the
+// search crystals are filters of its own (find/chips.ts): they change neither choice.
 // Where a new thought goes (useTarget): only the pill of the capture field changes it (rememberTarget).
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
