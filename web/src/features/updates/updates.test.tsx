@@ -137,7 +137,8 @@ test("«Обновить» — установка в фоне, затем рез
 });
 
 test("a failed scheduled check leaves the known offer and its install button", async () => {
-  const failed = "Update check failed: GitHub: HTTP 429. Will retry at the next scheduled check.";
+  const failed =
+    "Update check failed: GitHub: HTTP 429 (rate limit). Will retry at the next scheduled check.";
   resetUpdates({
     auto: false,
     message: `Version 0.1.0a2 is available. Select Update or run amemo update install.\n${failed}`,
@@ -206,6 +207,31 @@ test.each([
   },
 );
 
+test("a postponed download shows its reason behind the fault and retries installation", async () => {
+  const message = "Update to 0.1.0a2 postponed: PyPI amemo 0.1.0a2: HTTP 503";
+  resetUpdates({ state: "available", message });
+  const install = vi.fn();
+  server.use(
+    http.post("/api/v1/updates/install", () => {
+      install();
+      return HttpResponse.json(
+        { ...updates, state: "installing", message: "Installing 0.1.0a2." },
+        { status: 202 },
+      );
+    }),
+  );
+  await renderWithApp(<UpdatesSection />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Не обновилось");
+  expect(screen.getByRole("status")).toHaveTextContent("0.1.0a1");
+  expect(screen.getByRole("tooltip")).toHaveTextContent(
+    `Файл не скачался до конца. Прежняя версия работает. ${message}`,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Повторить" }));
+  await waitFor(() => expect(install).toHaveBeenCalledOnce());
+  expect(await screen.findByText("Ставим…")).toBeVisible();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
 test("a failed update with no recorded detail uses the short download explanation", async () => {
   resetUpdates({ state: "failed", message: "Update failed." });
   await renderWithApp(<UpdatesSection />);
@@ -221,7 +247,7 @@ test.each([
   ["ru", "GitHub: HTTP 403 (rate limit)", FAILED],
   ["en", "GitHub: HTTP 429 (rate limit)", FAILED],
   ["ru", "api.github.com: [Errno 11001] getaddrinfo failed", FAILED],
-  ["en", "PyPI: HTTP 503", FAILED],
+  ["en", "PyPI amemo 0.1.0a2: HTTP 503", FAILED],
 ] as const)("a failed check in %s is one plain line without «%s»", async (locale, reason, text) => {
   await changeLocale(locale);
   const message = `Update check failed: ${reason}. Will retry at the next scheduled check.`;

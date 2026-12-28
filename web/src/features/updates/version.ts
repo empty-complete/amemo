@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import { canInstall, readMessage, type UpdateStatus } from "./updates";
+import { canInstall, postponed, readMessage, type UpdateStatus } from "./updates";
 
 type Action = "check" | "install" | "retry" | "restart";
 export type Press = { action: Action; button: Action; status: UpdateStatus };
@@ -14,6 +14,7 @@ type Version = {
   url?: string | null;
   advice?: string;
   info?: string;
+  tone?: "warning" | "info";
   fault?: string;
   why?: string;
   busy?: boolean;
@@ -36,6 +37,11 @@ export function versionRow(
   if (s.install === "docker") return row(t("updates.manual_docker"), null, { info: t("updates.docker") });
 
   const { known, raw } = readMessage(s.message);
+  // In the browser the Windows service directs the person to the tray menu.
+  const tray = s.auto_locked && (app || s.install === "source");
+  const about = tray ? t("updates.locked") : s.auto_locked ? t("error.code.auto_update_off") : "";
+  const own = raw && s.rolled_back?.by !== "service" && !s.auto_locked ? raw : "";
+  const hint = { info: own || about, tone: own ? "warning" : "info" } as const;
   const mark = (key: string) => known.find((m) => m.key === `updates.msg.${key}`);
   const pending = press?.state === "pending" ? press.action : null;
   const failed = press?.state === "error" && press.status === s ? press : undefined;
@@ -59,7 +65,7 @@ export function versionRow(
       return waiting(value, action);
     if (failed?.action === "restart")
       return row(value, action, { fault: t("updates.not_updated"), why: failed.error });
-    return row(value, action);
+    return row(value, action, hint);
   }
 
   const latest = s.latest;
@@ -84,32 +90,29 @@ export function versionRow(
   }
 
   const install = write && (app || canInstall(s));
-  const own = raw && s.rolled_back?.by !== "service" && !s.auto_locked ? raw : "";
-  if (s.state === "failed" || failed?.action === "install") {
+  const interrupted = offered && postponed(raw, offered.version);
+  if (s.state === "failed" || failed?.action === "install" || interrupted) {
     // A restart failure may also carry a release. Installing it would be a different step.
     const action = install && latest ? "install" : "check";
-    const again =
-      failed?.action === "install" || !raw || raw.startsWith(`Update to ${latest?.version} failed`);
+    const installFailed = !raw || raw.startsWith(`Update to ${latest?.version} failed`);
+    const again = interrupted || failed?.action === "install" || installFailed;
+    const reason = interrupted ? `${t("updates.incomplete")}\n${raw}` : own || t("updates.incomplete");
     return row(s.current, action, {
       fault: t("updates.not_updated"),
-      why: failed?.error || own || t("updates.incomplete"),
+      why: failed?.error || reason,
       button: again && action === "install" ? "retry" : action,
     });
   }
 
-  // In the browser the Windows service directs the person to the tray menu.
-  const tray = s.auto_locked && (app || s.install === "source");
-  const about = tray ? t("updates.locked") : s.auto_locked ? t("error.code.auto_update_off") : "";
-  const info = own || about;
   if (offered) {
     const action = install ? "install" : "check";
     if (app && press?.state === "success" && press.action === "install" && press.status === s)
-      return row(t("updates.app_none"), action, { info });
+      return row(t("updates.app_none"), action, hint);
     return row(t("updates.available", { v: offered.version }), action, {
-      info,
+      ...hint,
       url: offered.url,
       advice: !app && !tray && !canInstall(s) ? t(`updates.manual_${s.install}`) : undefined,
     });
   }
-  return row(mark("none") ? t("updates.current", { v: s.current }) : s.current, "check", { info });
+  return row(mark("none") ? t("updates.current", { v: s.current }) : s.current, "check", hint);
 }

@@ -77,6 +77,7 @@ function Updates({ s, shown }: { s: UpdateStatus; shown?: boolean }) {
         ref={ref}
         label={t("updates.row")}
         info={row.info}
+        tone={row.tone}
         value={
           <span role="status">
             {row.url ? (

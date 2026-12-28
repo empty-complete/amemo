@@ -18,8 +18,8 @@ const ready: UpdateStatus = {
   can_restart: true,
   message: "Update 0.1.0a2 installed. The service will restart when idle.",
 };
-const failed = "Update check failed: PyPI: HTTP 503. Will retry at the next scheduled check.";
-const limited = "Update check failed: GitHub: HTTP 429. Will retry at the next scheduled check.";
+const failed = "Update check failed: GitHub: HTTP 503. Will retry at the next scheduled check.";
+const limited = "Update check failed: GitHub: HTTP 429 (rate limit). Will retry at the next scheduled check.";
 const options = { app: false, write: true };
 const current = "0.1.0a1";
 const offer = "Есть 0.1.0a2";
@@ -71,6 +71,32 @@ test.each([
   expect(view).toMatchObject({ value, button: action, action });
   expect(view.fault).toBeUndefined();
   expect(view.why).toBeUndefined();
+});
+
+test.each([
+  "Update to 0.1.0a2 postponed: PyPI amemo 0.1.0a2: HTTP 503",
+  "Check of 0.1.0a2 postponed: the service did not become idle within 30 min",
+  "Update to 0.1.0a2 was not installed: amemo --check: the check could not run the migrations " +
+    "in one transaction: example.sql: ActiveSqlTransaction: cannot run inside a transaction block",
+])("an interrupted installation still has an available release (%s)", (message) => {
+  expect(versionRow({ ...available, message }, i18n.t, options)).toMatchObject({
+    value: current,
+    fault: "Не обновилось",
+    why: `Файл не скачался до конца.\nПрежняя версия работает.\n${message}`,
+    button: "retry",
+    action: "install",
+  });
+});
+
+test("a diagnostic for a different release warns without offering to retry it", () => {
+  const message = "Update to 0.1.0a3 postponed: PyPI amemo 0.1.0a3: HTTP 503";
+  expect(versionRow({ ...available, message }, i18n.t, options)).toMatchObject({
+    value: offer,
+    info: message,
+    tone: "warning",
+    button: "install",
+    action: "install",
+  });
 });
 
 test("a rollback uses the service retry operation", () => {

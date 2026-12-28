@@ -107,6 +107,15 @@ const KNOWN: [RegExp, string][] = [
   [/^Update check failed: .+$/, "updates.msg.check_failed"],
 ];
 
+/** _install leaves the release available. Keep the raw reason for the row and the status bar. */
+export function postponed(raw: string, version: string) {
+  return (
+    raw.startsWith(`Update to ${version} postponed:`) ||
+    raw.startsWith(`Check of ${version} postponed:`) ||
+    raw.startsWith(`Update to ${version} was not installed:`)
+  );
+}
+
 /** Splits the service message into translatable lines ({key, v}) and the rest, shown raw. */
 export function readMessage(message: string | null | undefined) {
   const known: { key: string; v?: string }[] = [];
