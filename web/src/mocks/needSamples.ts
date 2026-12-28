@@ -160,7 +160,7 @@ const CASES: { [K in NeedKind]: Sample<K> } = {
     crystal: MAIN,
     who: CLAUDE,
     refs: [record("Закрыть дорогу в феврале", 209)],
-    values: { kind: { code: "object_decision", label: "Решение объекта" } },
+    values: { kind: { code: "object_decision", label: "Решение по проекту" } },
   },
   refused: {
     crystal: BUILD,
