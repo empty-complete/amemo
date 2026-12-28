@@ -340,12 +340,7 @@ blockquote.quote {
   }
 }
 
-.objpage {
-  overflow: visible;
-  padding: 0;
-}
 .objpdf {
-  max-width: 560px;
   /* документ листается внутри окна заданной высоты: страницы рисуются только рядом с видимой частью */
   height: min(80dvh, 900px);
 }

@@ -85,7 +85,7 @@ export function MarkdownView({
   }, [src, key, i18n.language]);
   if (text.isPending) return <RegionState state="loading" />;
   if (text.isError) return <RegionState state="error" message={errorText(text.error, t("region.offline"))} />;
-  if (!src.trim()) return <p className="muted">{t("source.no_preview")}</p>;
+  if (!src.trim()) return <p className="muted">{t("source.verdict.no_text")}</p>;
   return (
     <>
       {selectable === src && hint}

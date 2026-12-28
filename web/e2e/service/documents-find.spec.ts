@@ -1,4 +1,4 @@
-// lit-9: a file that moved. Its page shows «Не найден» with «Указать» and «Найти»; «Указать» with a file of other
+// lit-9: a file that moved. «Выбрать» opens «Указать» and «Найти»; «Указать» with a file of other
 // bytes answers «Это другой файл.», and «Ещё файл» adds that file to the card; «Найти» with the folder it moved to
 // binds it: «Найдено 1 из 1». «Проверить файлы» under «Ещё» answers «Не найдено: … · Изменилось: …».
 import { randomUUID } from "node:crypto";
@@ -36,7 +36,8 @@ test("a moved file: «Указать» refuses another file, «Найти» bind
   await expect(page.locator(".rec__sources").getByText("Не найден", { exact: true })).toBeVisible();
   await openFile(page, `${name}.pdf`);
   const block = page.getByRole("region", { name: "Файл" });
-  await expect(block.getByText("Не найден", { exact: true })).toBeVisible();
+  await expect(block.getByText("Файла нет", { exact: true })).toBeVisible();
+  await block.getByRole("button", { name: "Выбрать" }).click();
 
   // in a folder of its own: a folder with a known file is searched on opening, and root holds the moved one
   const other = join(filesFolder("other"), "other.pdf");

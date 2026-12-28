@@ -340,7 +340,7 @@ export default function PdfPage({
       {state === "missing" && !onOpen && <p className="pdf__note">{t("page.quote_none")}</p>}
       {state === "error" && (
         <p className="pdf__note" role="alert">
-          {t("source.no_preview")}
+          {t("page.failed")}
         </p>
       )}
       {compact && pages > 0 && (

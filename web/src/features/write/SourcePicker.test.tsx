@@ -102,7 +102,7 @@ test.each([true, false])("подсказка о выделении есть то
   );
   await renderWithApp(<SourcePicker open onClose={() => {}} onPick={() => {}} />);
   await userEvent.click(await screen.findByRole("button", { name: /Фрагмент.md/ }));
-  await screen.findByText(ready ? "Верхняя опора" : "Превью нет");
+  await screen.findByText(ready ? "Верхняя опора" : "В файле нет текста");
   if (ready) expect(await screen.findByText(/^Выделите цитату на странице/)).toBeVisible();
   else expect(screen.queryByText(/^Выделите цитату на странице/)).toBeNull();
   expect(screen.getByRole("textbox", { name: /Цитата/ })).toBeVisible();

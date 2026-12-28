@@ -24,11 +24,10 @@ test("«Забыть текст» on a file and «Очистить» in the sett
   // the card is named by the largest text of its first page (lit-20)
   await openDocument(page, "Wind survey of the site, three winter months");
   await openFile(page, "wind-survey.pdf");
-  const block = page.getByRole("region", { name: "Файл" });
-  await block.getByRole("button", { name: "Ещё", exact: true }).click();
-  await block.getByRole("button", { name: "Забыть текст" }).click();
+  await page.locator(".rec__tools").getByRole("button", { name: "Ещё" }).click();
+  await page.getByRole("menuitem", { name: "Забыть текст" }).click();
   const forgotten = page.waitForResponse((r) => r.url().includes("/forget-text") && r.ok());
-  await block.getByRole("button", { name: "Забыть", exact: true }).click();
+  await page.getByRole("button", { name: "Забыть", exact: true }).click();
   expect((await (await forgotten).json()).forgotten).toBeGreaterThanOrEqual(0);
 
   const settings = await openPlace(page, "documents");

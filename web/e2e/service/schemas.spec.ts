@@ -164,7 +164,8 @@ test("a deviation departs from a PDF: «Было» is one document record of the
 
   const deviate = async (decided: string) => {
     await page.goto(`./object/${id}`);
-    await page.getByRole("button", { name: "Записать отклонение" }).click();
+    await page.locator(".rec__tools").getByRole("button", { name: "Ещё" }).click();
+    await page.getByRole("menuitem", { name: "Записать отклонение" }).click();
     await expect(page).toHaveURL(/kind=deviation/);
     await expect(page.locator(".tw-form__chip").first()).toContainText(name);
     await page.getByLabel("Что не так", { exact: true }).fill("Чертёж не учёл слабый грунт.");

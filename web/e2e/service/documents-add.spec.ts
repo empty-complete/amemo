@@ -26,9 +26,7 @@ function ticket(paths: string[]): string {
   return id;
 }
 
-test("a browser adds a file by its path; the page of the file shows the block «Файл» and the box «Для агентов»", async ({
-  page,
-}) => {
+test("a person adds a file by its path and allows agents to read it from «⋯»", async ({ page }) => {
   const folder = filesFolder("elsewhere");
   const file = join(folder, "field-journal.pdf");
   writeFileSync(file, pdf("Field journal of station MS-1"));
@@ -41,11 +39,20 @@ test("a browser adds a file by its path; the page of the file shows the block «
   await openFile(page, "field-journal.pdf");
   const block = page.getByRole("region", { name: "Файл", exact: true });
   await expect(block).toBeVisible();
-  await block.getByRole("button", { name: "Ещё", exact: true }).click();
-  await expect(block.getByText("Отпечаток")).toBeVisible();
-  // the box is the app's Check: the person presses its word, the input lies under the drawn box
-  await block.getByText("Для агентов", { exact: true }).click();
-  await expect(block.getByRole("checkbox", { name: "Для агентов" })).toBeChecked();
+  await page.locator(".rec__tools").getByRole("button", { name: "Ещё" }).click();
+  const agents = page.getByRole("menuitem", { name: "Для агентов" });
+  await expect(agents.locator("svg")).toHaveCount(0);
+  const updated = page.waitForResponse(
+    (r) => r.url().endsWith("/agents") && r.request().method() === "PUT" && r.ok(),
+  );
+  await agents.click();
+  await updated;
+  await expect(async () => {
+    if (await agents.isVisible()) await page.keyboard.press("Escape");
+    await page.locator(".rec__tools").getByRole("button", { name: "Ещё" }).click();
+    await expect(agents.locator("svg")).toHaveCount(1, { timeout: 500 });
+  }).toPass();
+  await page.keyboard.press("Escape");
   const popup = page.waitForEvent("popup");
   await block.getByRole("link", { name: "Открыть" }).click();
   await (await popup).close();

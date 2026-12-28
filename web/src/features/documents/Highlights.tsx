@@ -10,6 +10,7 @@ import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
+import { LineFold } from "../record/LineFold";
 import { recordPath } from "../record/ref";
 import "./i18n/load";
 import "./documents.css";
@@ -83,11 +84,9 @@ export function Highlights({ id }: { id: string }) {
   const { t } = useTranslation();
   const got = useHighlights(id).data;
   if (!got || (got.highlights.length === 0 && !got.failed)) return null;
-  const title = t("docs.highlights.count", { count: got.highlights.length });
   return (
-    <section className="widget highlights" aria-label={title}>
-      <h2>{title}</h2>
+    <LineFold name="highlights" word={t("docs.highlights.word")} count={got.highlights.length}>
       <HighlightRows id={id} />
-    </section>
+    </LineFold>
   );
 }

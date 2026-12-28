@@ -35,10 +35,6 @@
   .note__bar > .crumbs:empty {
     display: none;
   }
-  /* the page of a file: its icon, «Источник» and the action stay on one line */
-  .objpage .note__bar > .crumbs {
-    flex-basis: auto;
-  }
 }
 .crumbs a {
   color: var(--muted);

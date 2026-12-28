@@ -133,6 +133,7 @@ test("a foreign record and a Markdown file have the look of a record, and a long
   expect(sent.ok(), await sent.text()).toBe(true);
   const id = ((await sent.json()).id as string).replace(/^obj:/, "");
   await page.goto(`./object/${id}`);
+  await page.getByRole("button", { name: file.name }).click();
   await looksRead();
 
   await page.goto("./new");

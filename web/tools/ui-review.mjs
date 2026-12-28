@@ -6032,7 +6032,8 @@ const scenes = {
       return String(j.items[0].id).replace(/^obj:/, "");
     });
     await open(page, `/ui/object/${id}`);
-    await page.getByRole("button", { name: t("teamwork.deviation.menu") }).click();
+    await page.locator(".rec__tools").getByRole("button", { name: t("page.more") }).click();
+    await page.getByRole("menuitem", { name: t("teamwork.deviation.menu") }).click();
     await page.locator(".tw-form__chip").first().waitFor();
     await shot(page, "65-deviation-from-file");
   },
@@ -6267,6 +6268,7 @@ const scenes = {
       (route) => json(route, { pages: [`# Осмотр мачты\n\n${MARKED_TEXT}`] }),
     );
     await open(page, `/ui/object/${file}`);
+    await page.getByRole("button", { name: "Осмотр мачты.md" }).click();
     await page.locator(".mdfile table").waitFor();
     await page.locator(".mdfile").scrollIntoViewIfNeeded();
     await shot(page, "68-text-file");

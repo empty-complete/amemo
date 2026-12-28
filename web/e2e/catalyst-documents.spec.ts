@@ -46,10 +46,9 @@ test("the document count of a file opens the same twelve visible atoms in the li
   }, docId);
   // beside a record stands only the page of its source: the document is managed on the page of the file
   await page.goto("./object/" + docId);
-  const source = page.locator(".objpage .foot");
-  const manage = source.getByRole("button", { name: "Управление документом", exact: true });
-  await manage.click();
-  await expect(manage).toHaveAttribute("aria-expanded", "true");
+  await page.locator(".rec__tools").getByRole("button", { name: "Ещё" }).click();
+  await page.getByRole("menuitem", { name: "Документ", exact: true }).click();
+  const source = page.locator(".file-block");
   await source.getByRole("button", { name: "12 записей" }).click();
   await expect(source.getByRole("link", { name: /^Visible / })).toHaveCount(12);
   await expect(

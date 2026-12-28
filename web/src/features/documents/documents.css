@@ -127,25 +127,16 @@
   justify-self: start;
 }
 
-/* the block «Файл» on the page of a document */
-.file-block__info,
+/* The name of a file and its deeds. */
+.file-block > :not(:first-child) {
+  margin-top: var(--s-xs);
+}
 .file-block__do {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--s-xs) var(--s-md);
   margin: 0;
-}
-.file-block__more {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: var(--s-xs);
-  margin: 0;
-}
-.file-block__more dd {
-  margin: 0;
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 
 /* «Страницы», «Ещё документ», «Ещё файл» (lit-19) */

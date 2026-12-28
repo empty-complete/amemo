@@ -6,13 +6,15 @@ const NEW = "0193b7c2-0000-7000-8000-0000000f2904";
 const QUOTES = { found: 5, total: 6 };
 
 /** A file that is not found, neither at its place nor nearby: the buttons of its block and their form. */
-async function lostFile(page, open) {
+async function lostFile(page, open, t) {
   await fakeCard(page, { state: "not_found" });
   await page.route(
     (url) => url.pathname.endsWith(`/api/v1/objects/${FILE}/versions/1/content`),
     (route) => route.fulfill({ status: 404 }),
   );
-  return (await openFile(page, open)).locator(".file-block__find");
+  const block = await openFile(page, open);
+  await block.getByRole("button", { name: t("docs.do.choose") }).click();
+  return block.locator(".file-block__find");
 }
 
 export default ({ t, open, shot }) => ({
@@ -49,14 +51,14 @@ export default ({ t, open, shot }) => ({
     const first = page.locator("a[href*='/object/'], a[href*='/document/']").first();
     if (await first.count()) await first.click();
     await page
-      .getByRole("button", { name: t("docs.file.do.find") })
+      .getByRole("button", { name: t("docs.do.choose") })
       .first()
       .waitFor({ timeout: 5000 })
       .catch(() => {});
     await shot(page, "lit09-not-found");
   },
   async "lit09-other-file"(page) {
-    const block = await lostFile(page, open);
+    const block = await lostFile(page, open, t);
     await page.route(
       (url) => url.pathname.endsWith(`/api/v1/objects/${FILE}/versions/1/place`),
       (route) =>
@@ -87,7 +89,7 @@ export default ({ t, open, shot }) => ({
     await shot(page, "lit09-another-file");
   },
   async "lit09-same-work"(page) {
-    const block = await lostFile(page, open);
+    const block = await lostFile(page, open, t);
     const label = "Ветровая нагрузка на навесные фасады";
     await page.route(
       (url) => url.pathname.endsWith("/api/v1/documents/find"),

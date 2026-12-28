@@ -14,6 +14,7 @@ export function TextFragment({
   page,
   quotes,
   hint,
+  empty,
   whenMarked,
   onSelectText,
 }: {
@@ -22,6 +23,7 @@ export function TextFragment({
   page?: number;
   quotes: string[];
   hint?: ReactNode;
+  empty?: ReactNode;
   whenMarked?: ReactNode;
   /** Выделение абзацев — цитата и строки для «+ Источник». */
   onSelectText?: (text: string, lines: [number, number]) => void;
@@ -52,8 +54,7 @@ export function TextFragment({
 
   if (text.isPending) return <RegionState state="loading" />;
   if (text.isError) return <RegionState state="error" message={errorText(text.error, t("region.offline"))} />;
-  // no box without text
-  if (!paras.some((p) => p.trim())) return null;
+  if (!paras.some((p) => p.trim())) return empty ?? null;
   return (
     <>
       {hint}

@@ -42,6 +42,8 @@ test("another document makes a card of pages; another file joins a known file to
 
   // «Ещё документ»: pages 2–3 of the file become a card of their own
   await openFile(page, "proc.pdf");
+  await page.locator(".rec__tools").getByRole("button", { name: "Ещё" }).click();
+  await page.getByRole("menuitem", { name: "Документ", exact: true }).click();
   const block = page.getByRole("region", { name: "Файл" });
   await block.getByRole("button", { name: "Ещё документ" }).click();
   await block.getByRole("textbox", { name: "Страницы" }).fill("2-3");
@@ -54,6 +56,8 @@ test("another document makes a card of pages; another file joins a known file to
   // the page of the file lists it under «Страницы»
   await page.goto(whole);
   await openFile(page, "proc.pdf");
+  await page.locator(".rec__tools").getByRole("button", { name: "Ещё" }).click();
+  await page.getByRole("menuitem", { name: "Документ", exact: true }).click();
   const pages = page.getByRole("region", { name: "Страницы" });
   await expect(pages.getByRole("link", { name: "proc, 2–3" })).toBeVisible();
 

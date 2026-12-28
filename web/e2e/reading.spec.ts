@@ -76,6 +76,7 @@ test("от записи к источнику: место в таблице, и�
   await page.getByRole("button", { name: `${table}, лист В-2, B4:C9` }).click();
   await sourceBeside(page, isMobile, table).getByRole("link", { name: table, exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Наблюдения ноябрь" })).toBeVisible();
+  await page.getByRole("button", { name: table, exact: true }).click();
   await expect(page.getByRole("table", { name: "Лист В-2" }).locator("td[data-cited]")).toHaveCount(12);
 });
 
@@ -116,6 +117,7 @@ test("страница PDF в тёмной теме: перекрашена по
   page,
 }) => {
   await page.goto(FILE);
+  await page.getByRole("button", { name: "Руководство_МС-1.pdf" }).click();
   const btn = page.getByRole("button", { name: "Как в файле" });
   const canvas = page.locator(".pdf__inner canvas").first();
   await expect(canvas).toBeVisible({ timeout: 15_000 });
@@ -131,6 +133,7 @@ test("страница PDF в тёмной теме: перекрашена по
   await expect(btn).toHaveAttribute("aria-pressed", "true");
   expect(await filter()).not.toContain("invert");
   await page.reload();
+  await page.getByRole("button", { name: "Руководство_МС-1.pdf" }).click();
   await page.evaluate(() => {
     document.documentElement.dataset.theme = "dark";
   });
@@ -141,6 +144,7 @@ test("PDF целиком: открыт на странице цитаты, ли�
   page,
 }) => {
   await page.goto(FILE);
+  await page.getByRole("button", { name: "Руководство_МС-1.pdf" }).click();
   const pdf = page.locator(".pdf");
   await expect(pdf.locator(".textLayer mark.q").first()).toBeAttached({ timeout: 15_000 });
   const where = pdf.getByText(/^Стр\. \d+ из 2$/);

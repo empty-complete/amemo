@@ -32,7 +32,8 @@ test("a selection in the PDF opens a draft with the card, the page and the quote
   // the way a person takes (read-5 pages-0): the line of the file on the card leads to the page of the file
   await openFile(page, "wind-facade.pdf");
   await expect(page).toHaveURL(new RegExp(`/object/${object}`));
-  const view = page.getByRole("region", { name: "Превью" }).first();
+  await page.getByRole("button", { name: "wind-facade.pdf" }).click();
+  const view = page.getByRole("complementary", { name: "wind-facade.pdf" });
   const line = view.locator(".textLayer span", { hasText: "Wind loads" }).first();
   await expect(line).toBeVisible();
   await line.evaluate((el) => {
