@@ -611,6 +611,18 @@ def test_a_client_gets_time_for_the_record_it_is_at(kb, monkeypatch):
         assert closing.is_set()                                     # the end of the app waits for nothing
 
 
+def test_a_portion_of_comparing_gets_minutes_its_verdicts_come_in_one_call(kb, monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr(runner, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    with runs.lease(kb, holder="me"):
+        runs.start(kb, role="verifier", client="claude-code", requested="claude-opus-5-5", interval_end=None)
+        runs.ask_stop(kb)
+        wish = runner.Wish(kb)
+        for seconds, over in ((0, False), (runner.GRACE + 5, False), (runner.PORTION_GRACE, True)):
+            now[0] += seconds
+            assert wish.is_set() is over
+
+
 def test_links_once_a_week_hold_only_the_passes_nobody_asked_for(kb, monkeypatch):
     from amemo.catalyst import recovery
 

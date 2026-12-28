@@ -1738,6 +1738,7 @@
       "bundle_pack_conflict": "Own kinds of the bundle differ from the crystal",
       "bundle_object_conflict": "A file of the bundle does not match the crystal",
       "maintenance_running": "A pass is already running.",
+      "nothing_to_compare": "There is nothing to compare with.",
       "model_unpinned": "This is a model alias. Choose a model from the list.",
       "executor_unsupported": "This program does not run background work.",
       "agent_missing": "Program not found on the service computer. Install it or add it to PATH.",

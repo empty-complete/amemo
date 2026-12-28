@@ -253,7 +253,7 @@ test("«Каталист записывает свои заметки» вклю
   await waitFor(() => expect(calls).toContainEqual({ path: "/maintenance", body: { keeper_writes: false } }));
 });
 
-test("«Каталист объединяет явные дубликаты» выключено по умолчанию и включается переключателем", async () => {
+test("«Каталист объединяет явные дубликаты» включается переключателем", async () => {
   const user = userEvent.setup();
   const { calls } = serve();
   await renderWithApp(<KeeperSettings />);
@@ -411,7 +411,7 @@ test("проход без новых записей не называет мод
   expect(screen.queryByText(/модель неизвестна/)).toBeNull();
 });
 
-test("«Каталист проверяет записи» выключено, пока его не включат; служебная память и заметки не по правилам — владельцу", async () => {
+test("«Каталист проверяет записи» включается переключателем; служебная память и заметки не по правилам — владельцу", async () => {
   const user = userEvent.setup();
   const { calls } = serve();
   const moved: string[] = [];

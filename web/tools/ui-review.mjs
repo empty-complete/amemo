@@ -2961,7 +2961,7 @@ const scenes = {
     );
     await page.route(
       (url) => url.pathname.endsWith("/api/v1/chat/starters"),
-      (route) => route.fulfill(json({ starters: ["review", "unlinked", "group", "recent", "stats"] })),
+      (route) => route.fulfill(json({ starters: ["news", "unlinked", "group", "recent", "stats"] })),
     );
     await page.route(
       (url) => url.pathname.endsWith("/api/v1/chat/threads/linker"),
@@ -7454,7 +7454,7 @@ async function catalystChat(
   );
   await page.route(
     (url) => url.pathname.endsWith("/api/v1/chat/starters"),
-    (route) => route.fulfill(json({ starters: ["review", "recent", "stats"] })),
+    (route) => route.fulfill(json({ starters: ["news", "recent", "stats"] })),
   );
   // items — история Каталиста в одной беседе (задачи с вопросом, ожиданием, повторённой попыткой)
   const now = new Date().toISOString();

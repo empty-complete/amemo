@@ -204,11 +204,11 @@ def login(kb, *_):
                "(%s, 'linker', 'claude-code', 'failed', 'auth_required', now())", (uuid7(),))
 
 
-def paid(kb, *_):
-    kb.execute("INSERT INTO catalyst_settings (owner) VALUES ('ann') ON CONFLICT DO NOTHING")
+def paid(kb, *_, owner="ann"):
+    kb.execute("INSERT INTO catalyst_settings (owner) VALUES (%s) ON CONFLICT DO NOTHING", (owner,))
     kb.execute("INSERT INTO catalyst_job (id, owner, thread, intent, context, snapshot, limits, plan, work_key, state, "
-               "proposal) VALUES (%s, 'ann', 't', 'ask', %s, '{}', '{}', '{}', 'w', 'waiting_user', %s)",
-               (uuid7(), Jsonb({"message": "Сравни опоры"}),
+               "proposal) VALUES (%s, %s, 't', 'ask', %s, '{}', '{}', '{}', 'w', 'waiting_user', %s)",
+               (uuid7(), owner, Jsonb({"message": "Сравни опоры"}),
                 Jsonb({"id": str(uuid7()), "switch": "usage_limit", "clients": ["anthropic"], "cost": 0.4})))
 
 

@@ -90,16 +90,16 @@ def test_every_term_has_both_languages_and_every_starter_a_text():
         assert starter["ru"] and starter["en"] and starter["task"] in ("ask", "statistics", "organize"), key
 
 
-@pytest.mark.parametrize("totals,unlinked,expected", [
-    ({"atoms": 0, "review_open": 0, "pending_proposals": 0}, 0, ["start", "kinds", "import", "can"]),
-    ({"atoms": 2, "review_open": 0, "pending_proposals": 0}, 0, ["recent", "stats", "can", "start"]),
-    ({"atoms": 40, "review_open": 3, "pending_proposals": 0}, 2, ["review", "group", "recent", "stats", "can"]),
-    ({"atoms": 40, "review_open": 0, "pending_proposals": 1}, 30, ["review", "unlinked", "group", "recent", "stats"]),
-    ({"atoms": 40, "review_open": 0, "pending_proposals": 0}, 30, ["unlinked", "group", "recent", "stats", "can"]),
-    ({"atoms": 40, "review_open": 0, "pending_proposals": 0}, 6, ["group", "recent", "stats", "can", "start"]),
+@pytest.mark.parametrize("atoms,unlinked,news,expected", [
+    (0, 0, False, ["start", "kinds", "import", "can"]),
+    (2, 0, False, ["recent", "stats", "can", "start"]),
+    (40, 2, True, ["news", "group", "recent", "stats", "can"]),
+    (40, 30, True, ["news", "unlinked", "group", "recent", "stats"]),
+    (40, 30, False, ["unlinked", "group", "recent", "stats", "can"]),
+    (40, 6, False, ["group", "recent", "stats", "can", "start"]),
 ])
-def test_starters_follow_the_state_of_the_crystal(totals, unlinked, expected):
-    picked = chat.pick_starters(totals, unlinked)
+def test_starters_follow_the_state_of_the_crystal(atoms, unlinked, news, expected):
+    picked = chat.pick_starters({"atoms": atoms}, unlinked, news)
     assert picked == expected and 4 <= len(picked) <= 6
     assert set(picked) <= set(chat.GLOSSARY["starters"])
 

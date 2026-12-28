@@ -329,10 +329,13 @@ amemo maintain configure --reviewer claude-code:claude-sonnet-5-5  # works when 
 If **Check with another model** is on, it needs two different models that the runs themselves confirm. Claude Code and
 OpenAI with an API key can do that. The Codex sign-in and OpenCode do not confirm the model: with them proposals wait.
 
-**Checking drafts against sources.** Turn on **Catalyst verifies records** in Settings → Catalyst. In every background
-pass Catalyst compares the records of programs with their sources. It asks you only when a source says something else.
-It is off by default. You can also run the same check yourself, for example every night with cron (with the direct installation in
-Claude Code):
+**Comparing records with their sources.** In every background pass Catalyst compares the records of programs with their
+sources, up to 200 records at a time. It asks you only when a source says something else; a record it finds no proof for
+stays a draft. Every portion can be taken back as a whole; a record changed since then stays as it is and is named.
+Catalyst also merges clear duplicates made by programs. Both are on by default: **Catalyst verifies records** and
+**Catalyst merges clear duplicates** in Settings → Catalyst turn them off. `POST /api/v1/records/{ref}/compare` compares
+one record at once. You can also run the same check yourself, for example every night with cron (with the direct
+installation in Claude Code):
 
 ```cron
 30 3 * * *  cd ~/notes && claude -p "Use the amemo-verify skill: review up to 20 open semantic items." --allowedTools "mcp__amemo__*"

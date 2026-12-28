@@ -4100,7 +4100,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Undo a group acceptance: statuses go back and the items are queued again where the record did not change since */
+        /** Undo a group acceptance or a portion of Catalyst's pass: statuses go back and the items are queued again where the record did not change since */
         post: operations["undoReviewBatch"];
         delete?: never;
         options?: never;
@@ -4306,6 +4306,23 @@ export interface paths {
         put?: never;
         /** Tidy the layout of the text of one record: paragraphs, lists, spaces, minus and dash signs, headings, tables; words, numbers and codes stay. A new revision of the same author, status and open questions; nothing is written when there is nothing to tidy (changed false). Only the person in the session of the local app — 403 person_required; a team server — 403 off_in_team; a record of a connected cloud crystal — 409 team_remote; another revision came after n — 409 version_moved; a version waits for a decision — 409 version_waits */
         post: operations["tidyRecord"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/records/{ref}/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Check again»: Catalyst compares one record with its document now. Its open item is taken, or a new one is asked, also when his former answer was taken back. The answer comes at once, the comparison goes on by itself: read it at the item (GET /review/items/{id}). Works also when the daily comparing is off. Only the person in the session of the local app — 403 person_required; a team server — 403 off_in_team; no source he can compare with, a private record, a record of a connected cloud crystal or one he wrote himself — 409 nothing_to_compare; a pass is running — 409 maintenance_running; no agent that can work — 409 agent_not_connected, agent_missing or agent_signed_out; another agent holds the record — 409 busy */
+        post: operations["compareRecord"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4942,7 +4959,7 @@ export interface paths {
         };
         /**
          * Starter questions for an empty chat, chosen by the state of the crystal without a model call.
-         * @description Ids of the starters in amemo/agents/glossary.json (start, kinds, import, can, review, unlinked, group, recent, stats); the interface shows their text in its language.
+         * @description Ids of the starters in amemo/agents/glossary.json (start, kinds, import, can, news, unlinked, group, recent, stats); the interface shows their text in its language.
          */
         get: operations["getAgentStarters"];
         put?: never;
@@ -9363,9 +9380,12 @@ export interface components {
                 ref: string;
                 reopened: string[];
             }[];
+            /** @description Records changed since the decision: they stay as they are */
             skipped: {
                 item: string;
-                code: string;
+                ref: string;
+                /** @enum {string} */
+                code: "changed_since";
             }[];
         };
         CatalystConsent: {
@@ -13146,6 +13166,10 @@ export interface components {
             verify_budget?: number;
             /** @description client:model that fills the document cards; null — the one of Catalyst */
             cards_model?: string | null;
+            /** @description Catalyst compares records with their sources by himself */
+            catalyst_verifies?: boolean;
+            /** @description Catalyst merges clear repeats by himself */
+            auto_merge?: boolean;
         };
         CatalystUsagePurpose: {
             /**
@@ -13347,7 +13371,7 @@ export interface components {
             questions: string[];
         };
         ChatStarters: {
-            starters: ("start" | "kinds" | "import" | "can" | "review" | "unlinked" | "group" | "recent" | "stats")[];
+            starters: ("start" | "kinds" | "import" | "can" | "news" | "unlinked" | "group" | "recent" | "stats")[];
         };
         MaintenanceProgress: {
             running: boolean;
@@ -13412,8 +13436,8 @@ export interface components {
              */
             keeper_writes: boolean;
             /**
-             * @description «Каталист объединяет явные дубликаты»; off by default
-             * @default false
+             * @description «Каталист объединяет явные дубликаты»; on by default
+             * @default true
              */
             auto_merge: boolean;
             /** @description «Проверять другой моделью»; off by default */
@@ -13468,14 +13492,14 @@ export interface components {
             };
             runs: components["schemas"]["MaintenanceRun"][];
             /**
-             * @description «Каталист проверяет записи»: the pass compares records of programs with their sources and asks the person only about a refuted one; off by default until the owner turns it on
-             * @default false
+             * @description «Каталист проверяет записи»: the pass compares records of programs with their sources and asks the person only about a refuted one; on by default
+             * @default true
              */
             catalyst_verifies: boolean;
             /** @description The review stage of the pass: open work and how many items the last pass answered */
             verification?: {
                 enabled: boolean;
-                /** @description Items per pass, 1-500; 100 by default */
+                /** @description Items per pass, 1-500; 200 by default */
                 budget: number;
                 /** @description Records Catalyst can still compare with their sources (not its own) */
                 open_semantic: number;
@@ -23136,6 +23160,40 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    compareRecord: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Started */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ref: string;
+                        /**
+                         * Format: uuid
+                         * @description The review item with the answer
+                         */
+                        item: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     withdrawDistinct: {
         parameters: {
             query?: never;
@@ -24406,11 +24464,11 @@ export interface operations {
                     independent_review?: boolean;
                     /** @description «Каталист может записывать своё»: the keeper saves short notes of its own (conclusions, agreements, observations) as atoms authored by the keeper. On initially. Owner only. */
                     keeper_writes?: boolean;
-                    /** @description «Каталист проверяет записи». Off initially: the owner turns it on. Owner only. */
+                    /** @description «Каталист проверяет записи». On initially. Owner only. */
                     catalyst_verifies?: boolean;
                     /** @description Review items per pass. Owner only. */
                     verify_budget?: number;
-                    /** @description «Каталист объединяет явные дубликаты»: two records of one kind with one name, written by models and untouched by a person, are merged by the maintenance pass when the pair is clear (undo on the record page). Off initially: the pass only proposes. Owner only; never on a team server. */
+                    /** @description «Каталист объединяет явные дубликаты»: two records of one kind with one name, written by models and untouched by a person, are merged by the maintenance pass when the pair is clear (undo on the record page). On initially; off: the pass only proposes. Owner only; never on a team server. */
                     auto_merge?: boolean;
                     /**
                      * @description When the app starts a pass by itself: after a saved record and once a day, once a day, once a week, or never. Owner only.

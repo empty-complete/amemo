@@ -1,5 +1,5 @@
 """What Catalyst has to say and the answer of the person (catalyst_notice, 0091): the offers to spend less (offers) and
-the one message about the new defaults (0092). This computer only.
+the one message about the new defaults (0092, 0095). This computer only.
 
 A row says which settings of maintenance_state it changes, from what and to what. The setting itself is the memory: an
 answer changes only the values that still stand where the row found them, so what the person changed by hand stays.
@@ -18,7 +18,8 @@ DEFAULTS = "defaults"                    # the message about the new defaults; e
 PLENTY = "plenty"                        # the offer that takes the others back
 # the names of the API and of a notice → the columns; the one place that may turn into SQL
 SETTINGS = {"when": "run_when", "week_share": "week_share", "links_weekly": "links_weekly",
-            "verify_budget": "verify_budget", "cards_model": "cards_model"}
+            "verify_budget": "verify_budget", "cards_model": "cards_model",
+            "catalyst_verifies": "catalyst_verifies", "auto_merge": "auto_merge"}
 WORDS = ("seen", "yes", "no", "later", "undo")
 SILENT = timedelta(days=30)              # after an answer
 LATER = timedelta(days=7)

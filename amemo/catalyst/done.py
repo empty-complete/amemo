@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 import uuid
 from collections import Counter
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta
 
 import psycopg
 
@@ -74,11 +74,22 @@ def _things(conn, *, since: datetime, until: datetime | None = None, group: str 
                                "catalyst": merges.CATALYST, "sure": review.SEMANTIC_MIN_CONFIDENCE}).fetchall()
 
 
+def _fresh(conn, person: uuid.UUID) -> tuple[list[tuple], list[tuple]]:
+    """The things since the line was last opened, and all of them."""
+    seen = conn.execute("SELECT seen_at FROM need_mark WHERE person = %s AND key = %s", (person, MARK)).fetchone()
+    things = _things(conn, since=_since())
+    return [t for t in things if t[2] > seen[0]] if seen and seen[0] else things, things
+
+
 def summary(conn: psycopg.Connection, person: uuid.UUID) -> dict:
     """{fresh, any}: how many things since the line was last opened, and whether there is anything in 30 days."""
-    seen = conn.execute("SELECT seen_at FROM need_mark WHERE person = %s AND key = %s", (person, MARK)).fetchone()
-    times = [at for _, _, at, _ in _things(conn, since=_since())]
-    return {"fresh": sum(at > seen[0] for at in times) if seen and seen[0] else len(times), "any": bool(times)}
+    fresh, things = _fresh(conn, person)
+    return {"fresh": len(fresh), "any": bool(things)}
+
+
+def counts(conn: psycopg.Connection, person: uuid.UUID) -> dict[str, int]:
+    """{group: how many} since the line was last opened: what he tells of himself in the talk. The mark stays."""
+    return dict(Counter(t[0] for t in _fresh(conn, person)[0]))
 
 
 def seen(conn: psycopg.Connection, person: uuid.UUID) -> None:
@@ -191,38 +202,26 @@ def undo(conn: psycopg.Connection, *, agent: str, key=None, day=None, group=None
 
 
 def _verdict_back(conn, id_: uuid.UUID, record: uuid.UUID, agent: str) -> bool:
-    """The record is not compared again: its status before the verdict, the question asked anew, and what the verdict
-    asked by itself closed. A portion remembers the statuses and what it closed (review_batch_item); without one they
-    are read from the log of statuses."""
-    records._ensure_agent(conn, agent)
-    last = records._lock(conn, "atom", record)
-    at, item, revision, why, details, changeset = conn.execute(
-        "SELECT v.created_at, ri.id, ri.atom_revision_id, ri.reason, ri.details, ri.changeset_id FROM verification v "
-        "JOIN review_item ri ON ri.id = v.review_item_id WHERE v.id = %s", (id_,)).fetchone()
-    kept = conn.execute("SELECT status_before, status_after, closed_items FROM review_batch_item "
-                        "WHERE verification_id = %s", (id_,)).fetchone()
-    if kept is None:
+    """The status before the verdict is back and the question is asked anew, quietly: the record is not compared again
+    (review_batch.take_back). What one portion of a pass decided about a record goes back together; a verdict of before
+    the portions reads its statuses from the log."""
+    portion = conn.execute("SELECT batch_id FROM review_batch_item WHERE verification_id = %s", (id_,)).fetchone()
+    if portion:
+        those = review_batch.decided(conn, portion[0], record).get(record)
+        if those is None:                   # went back with another verdict about this record
+            return True
+    else:
+        at, item, revision = conn.execute(
+            "SELECT v.created_at, ri.id, ri.atom_revision_id FROM verification v "
+            "JOIN review_item ri ON ri.id = v.review_item_id WHERE v.id = %s", (id_,)).fetchone()
         log = conn.execute("SELECT status, changed_at = %s AND agent = %s FROM status_log WHERE record_id = %s "
                            "AND changed_at <= %s ORDER BY changed_at DESC, id DESC LIMIT 2",
                            (at, KEEPER_AGENT, record, at)).fetchall()
         if not log:
             return False
-        kept = (log[1][0] if log[0][1] and len(log) > 1 else log[0][0], log[0][0], [])
-    before, after, closed = kept
-    if review_batch.changed_since(conn, record, after, revision, at):
-        return False
-    now = max(datetime.now(timezone.utc), last)
-    conn.execute("UPDATE review_item SET state = 'obsolete', closed_at = %s WHERE record_id = %s AND state = ANY(%s) "
-                 "AND details->>'verification' = %s", (now, record, list(review.OPEN), str(id_)))
-    records.set_status_locked(conn, "atom", record, before, agent=agent, reason="review:undo", at=now)
-    text = conn.execute("SELECT id FROM atom_current WHERE atom_id = %s", (record,)).fetchone()[0]
-    asked = [(why, details, changeset)] + conn.execute(
-        "SELECT reason, details, changeset_id FROM review_item WHERE id = ANY(%s::uuid[]) AND id <> %s "
-        "ORDER BY created_at, id", ([str(i) for i in closed or []], item)).fetchall()
-    for reason, was, package in asked:
-        review.insert_item(conn, "atom", record, text, reason, changeset_id=package,
-                           details={**(was or {}), "undo_of": str(id_)}, agent=agent, at=now)
-    return True
+        before = log[1][0] if log[0][1] and len(log) > 1 else log[0][0]
+        those = [review_batch.Decided(id_, at, item, revision, before, log[0][0], [])]
+    return review_batch.take_back(conn, record, those, agent=agent) is not None
 
 
 def _link_back(conn, id_: uuid.UUID, record: uuid.UUID, agent: str) -> bool:

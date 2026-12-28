@@ -16,7 +16,8 @@ def client(serve, tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", str(tmp_path / "empty-bin"))           # the service reads its own environment
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
     c = serve({"PATH": str(tmp_path / "empty-bin"), "XDG_CONFIG_HOME": str(tmp_path / "cfg")})
-    c.started, c.os_calls = [], []
+    c.started, c.compared, c.os_calls = [], [], []
+    c.app.state.maintenance_compare = lambda app, item: c.compared.append(item)
     c.app.state.maintenance_pass = lambda app: c.started.append(app)     # never a real agent client in tests
     c.app.state.schedule_runner = lambda argv, env: c.os_calls.append(argv)   # never the real OS scheduler
     return c
@@ -119,6 +120,36 @@ def test_run_refuses_while_a_pass_holds_the_lease(client, pg):
     r = client.post(f"{V1}/maintenance/run", headers=SAME)
     assert r.status_code == 409 and r.json()["code"] == "maintenance_running"
     assert client.started == []
+
+
+def test_one_record_is_compared_on_the_word_of_the_person(client, pg, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    import contract
+    from amemo import records
+    from amemo.maintenance import runner, verify
+
+    def ask(ref, status):
+        response = client.post(f"{V1}/records/{ref}/compare", headers=SAME)
+        assert response.status_code == status, response.text
+        answer = contract.check(response, "/records/{ref}/compare", "post")
+        return answer if status == 202 else answer["code"]
+
+    done = records.commit(pg, [records.Item("atom", {"kind": "fact", "label": {"ru": "Без источника"}})],
+                          agent="person:ann")
+    ref = f"atm:{done.revisions[0].record_id}"
+    assert client.post(f"{V1}/records/{ref}/compare").status_code == 403                   # a program does not ask
+    person(client)
+    assert ask(ref, 409) == "agent_missing"
+    role = runner.Role("linker", "claude-code", "claude-opus-5-5", "settings", None)
+    monkeypatch.setattr(runner, "configured", lambda *_, **__: {"linker": role, "reviewer": role})
+    assert ask(ref, 409) == "nothing_to_compare"
+    assert ask("atm:0193b7c2-5e1a-7d40-9f2e-000000000001", 404) == "not_found"
+    item = "0193b7c2-5e1a-7d40-9f2e-000000000002"
+    monkeypatch.setattr(verify, "ask", lambda conn, ref, *, agent: {"ref": ref, "item": item})
+    assert client.compared == [] and ask(ref, 202) == {"ref": ref, "item": item} and client.compared == [item]
+    runs.force_holder(pg, "other", until=datetime.now(timezone.utc) + timedelta(minutes=5))
+    assert ask(ref, 409) == "maintenance_running" and client.compared == [item]
 
 
 def test_default_pass_runs_runner_in_a_thread(serve, tmp_path, monkeypatch):
