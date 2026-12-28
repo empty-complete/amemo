@@ -18,6 +18,7 @@ import {
   fromPayload,
   isEmpty,
   type Joined,
+  putDecided,
   storedValues,
   type Template,
   toProposal,
@@ -54,10 +55,12 @@ export function ownFields(
   ];
   const out = { ...start };
   for (const key of new Set([...Object.keys(typed), ...Object.keys(untouched)])) {
-    if (key === "body" || same(typed[key], untouched[key])) continue;
+    // «Решили» goes by the kind of the form, which the room may not have yet (putDecided)
+    if (key === "body" || key === "description" || same(typed[key], untouched[key])) continue;
     if (typed[key] === undefined) delete out[key];
     else out[key] = typed[key];
   }
+  putDecided(out, d);
   return out;
 }
 

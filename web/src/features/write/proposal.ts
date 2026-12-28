@@ -210,7 +210,8 @@ function decisionIn(d: Draft, base: Record<string, unknown> | undefined, lang: s
   const stored = own && !d.joined ? there : {};
   const of = description ?? slotOf(there, lang) ?? langOf(lang);
   const said: LangString = d.decided === undefined ? stored : { ...stored, [of]: d.decided };
-  if (!own && !said[of]?.trim()) return { ...d, decided: undefined };
+  // набранное над заметкой и стёртое: из общего текста оно ещё должно уйти
+  if (!own && !said[of]?.trim() && !(live && there[of])) return { ...d, decided: undefined };
   const shown = live ?? at ?? of;
   const texts = { ...(base?.body as LangString | undefined), ...d.joined?.texts, [shown]: d.body };
   const joined: Joined = {
@@ -246,6 +247,12 @@ export function draftTexts(d: Draft, base: Record<string, unknown>, shown: Lang)
   const { body } = oneText(base);
   const texts = d.joined && ownDescription(base) ? joinedTexts(body, d.joined, shown) : (body as LangString);
   return { ...texts, [shown]: d.body };
+}
+
+/** «Решили» формы — в поле записи; у вида без него поле остаётся как есть. */
+export function putDecided(payload: Record<string, unknown>, d: Draft, lang: string = i18n.language) {
+  if (!ownDescription(d) || d.decided === undefined) return;
+  putText(payload, "description", d.decided, lang, d.slots?.description);
 }
 
 /** Текст value в поле key тела: в слот правки (fixed — слот, показанный при открытии), новый текст — в слот
@@ -457,7 +464,7 @@ export function toProposal(
   putText(payload, "summary_plain", d.summary, lang, d.slots?.summary_plain);
   if (!textless || base.kind !== d.kind)
     putText(payload, "body", textless ? "" : d.body, lang, d.slots?.body);
-  if (d.decided !== undefined) putText(payload, "description", d.decided, lang, d.slots?.description);
+  putDecided(payload, d, lang);
   // без шаблона (ещё не загрузился) простые ключи — это и есть пути в теле: about, tags, valid_from
   const form = t
     ? fieldsOf(t)

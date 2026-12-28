@@ -77,6 +77,15 @@ describe("the form and the fields of the record", () => {
     expect(ownFields(note, T("note"), theirs, undefined, "ru")).toEqual(left);
   });
 
+  it("«Решили» typed over a note and erased leaves the room, and the kind taken back brings it to no text", () => {
+    const typed = { ...withKind(draft(NOTE), "deviation", NOTE, "ru"), body: "Течь", decided: "" };
+    const sent = { ...NOTE, description: { ru: "Закрыли" } };
+    expect(ownFields(typed, T("note"), sent, undefined, "ru")).toEqual({ ...NOTE, kind: "deviation" });
+    const note = withKind(typed, "note", sent, "ru");
+    expect(note.body).toBe("Течь");
+    expect(ownFields(note, T("note"), sent, undefined, "ru")).toEqual(NOTE);
+  });
+
   it("words another types into «Решили» after the kind was changed here stay there", () => {
     const room = { ...NOTE, kind: "deviation", description: { ru: "Закрыли", en: "Closed" } };
     const note = withKind({ ...draft(room, "deviation"), body: "Течь" }, "note", room, "ru");
