@@ -62,63 +62,34 @@ const serve = (items: object[]) =>
     }),
   );
 const show = (changed: Partial<components["schemas"]["LinkView"]> = {}) =>
-  renderWithApp(<LinkEvidence recordRef={A} link={{ ...link, ...changed }} />);
+  renderWithApp(<LinkEvidence recordRef={A} name="Закладка" link={{ ...link, ...changed }} />);
 
 afterEach(async () => {
   await changeLocale("ru");
 });
 
-test("почему связаны: статус, цитаты обеих версий, основание, кто предложил и кто проверил", async () => {
-  serve([proposal]);
+test("причина, две цитаты под названиями и короткая дата", async () => {
+  serve([{ ...proposal, reason: "Одна фраза. Ещё фраза." }]);
   await show();
   const panel = await screen.findByRole("region", { name: "История связи с «Два слова на закладке»" });
-  expect(within(panel).getByText(/Установлена: проверена другой моделью/)).toBeInTheDocument();
-  expect(await within(panel).findByText("Как найти вечером место")).toBeInTheDocument();
-  expect(within(panel).getByText("по ним нашёл нужный абзац")).toBeInTheDocument();
-  expect(within(panel).getByText("Эта запись · версия 1")).toBeInTheDocument();
-  expect(within(panel).getByText("Другая запись · версия 2")).toBeInTheDocument();
-  expect(within(panel).getByText("наблюдение отвечает на вопрос")).toBeInTheDocument();
-  expect(within(panel).getByText("claude-opus-5-5")).toBeInTheDocument();
-  expect(within(panel).getByText("claude-sonnet-5-5")).toBeInTheDocument();
-  expect(within(panel).getByText("принял")).toBeInTheDocument();
+  expect(await within(panel).findByText("Одна фраза.")).toBeInTheDocument();
+  expect(within(panel).getByText("Закладка").closest("figure")).toHaveTextContent(proposal.dst.quote);
+  expect(within(panel).getByText(link.other.label).closest("figure")).toHaveTextContent(proposal.src.quote);
+  expect(panel).toHaveTextContent(/Каталист · 4 дек/);
+  expect(panel).not.toHaveTextContent(/Ещё фраза|claude|версия|2026/);
 });
 
-test("машинная связь без проверки показана как неизвестная, а не установленная; проверка той же моделью — своими словами", async () => {
-  serve([]);
+test("не относим отклонённую подсказку к непроверенной связи", async () => {
+  serve([{ ...proposal, state: "withdrawn", link_id: null }]);
   await show({ review_class: "unknown" });
-  expect(await screen.findByText(/Статус неизвестен/)).toBeInTheDocument();
-  await show({ review_class: "reviewed" });
-  expect(
-    await screen.findByText("Установлена: Каталист проверил оба текста. Другая модель не проверяла."),
-  ).toBeInTheDocument();
-});
-
-test("a link that was not made says why, and not that the owner removed it", async () => {
-  const closed = (id: string, pending_reason: string) => ({
-    ...proposal,
-    proposal_id: id,
-    state: "withdrawn",
-    pending_reason,
-    link_id: null,
-    reviews: [],
-  });
-  serve([
-    closed("cloud", "cloud_record"),
-    closed("owner", "owner_withdrawn"),
-    { ...closed("other", "external_link"), state: "pending" },
-  ]);
-  await show();
-  const cloud = (await screen.findByText("Не установлена")).closest("li");
-  expect(cloud).toHaveTextContent("Запись облачного кристалла: Каталист её не меняет.");
-  expect(screen.getByText("Убрана владельцем").closest("li")).toHaveTextContent("вы её убрали");
-  expect(screen.getByText("Ожидает").closest("li")).toHaveTextContent("уже есть связь другого приложения");
+  expect(await screen.findByText(/Не проверена/)).toBeInTheDocument();
+  expect(screen.queryByText(proposal.reason)).toBeNull();
 });
 
 test("по-английски", async () => {
   await changeLocale("en");
   serve([proposal]);
   await show();
-  expect(await screen.findByText(/Established: checked by another model/)).toBeInTheDocument();
-  expect(await screen.findByText("This note · version 1")).toBeInTheDocument();
-  expect(screen.getByText("accepted")).toBeInTheDocument();
+  expect(await screen.findByText(/Catalyst · 4 Dec/)).toBeInTheDocument();
+  expect(await screen.findByText(proposal.src.quote)).toBeInTheDocument();
 });

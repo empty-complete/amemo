@@ -4,37 +4,10 @@
   gap: var(--s-xs);
   min-width: 0;
   font-size: var(--t-label);
+  overflow-wrap: anywhere;
 }
 .lev p {
   margin: 0;
-}
-.lev__list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: grid;
-  gap: var(--s-sm);
-}
-.lev__item {
-  display: grid;
-  gap: var(--s-xs);
-  padding: var(--s-xs) var(--s-sm);
-  border-left: 3px solid var(--border);
-  min-width: 0;
-}
-.lev__item[data-state="published"] {
-  border-left-color: var(--success);
-}
-.lev__item[data-state="withdrawn"],
-.lev__item[data-state="rejected"] {
-  border-left-color: var(--danger);
-}
-.lev__item[data-state="stale"],
-.lev__item[data-state="pending"] {
-  border-left-color: var(--warning);
-}
-.lev__state {
-  font-weight: 600;
 }
 .lev__quote {
   margin: 0;
@@ -43,42 +16,10 @@
   min-width: 0;
 }
 .lev__quote figcaption {
-  font-size: var(--t-meta);
   color: var(--muted);
 }
 .lev__quote blockquote {
   margin: 0;
-  padding-inline-start: var(--s-sm);
-  border-inline-start: 2px solid var(--separator);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-.lev__who {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--s-3xs) var(--s-md);
-  margin: 0;
-}
-.lev__review {
-  display: contents;
-}
-.lev__who dt {
-  color: var(--muted);
-}
-.lev__who dd {
-  margin: 0;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.lev__verdict[data-verdict="accept"] {
-  color: var(--success);
-}
-.lev__verdict[data-verdict="reject"] {
-  color: var(--danger);
-}
-.lev__rreason {
-  display: block;
-}
-.lev__rules {
-  font-size: var(--t-meta);
 }
