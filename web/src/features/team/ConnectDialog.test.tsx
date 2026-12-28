@@ -502,6 +502,7 @@ test("ссылка на кристалл …/about#… показывает ег
   await renderWithApp(<ConnectDialog onClose={() => {}} />);
   await paste("смотри https://team.example.org/about#abc");
   expect(await screen.findByText("Ножи и рецепты")).toBeInTheDocument();
+  expect(screen.getByText("ножи").matches(".about__topics > li > span")).toBe(true);
   expect(screen.getByText("Записей: 410")).toBeInTheDocument();
   expect(looked).toEqual([{ link: "https://team.example.org/about#abc" }]);
   await userEvent.type(screen.getByLabelText(ru.team.ask.note), "О погоде");
