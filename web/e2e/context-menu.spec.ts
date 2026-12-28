@@ -1,4 +1,5 @@
 import { expect, type Locator, test } from "@playwright/test";
+import { openSearch } from "./find";
 
 // dispatchEvent returns false only when a handler cancels the browser's default menu.
 function allowsNativeMenu(target: Locator, point?: { x: number; y: number }) {
@@ -44,7 +45,7 @@ for (const desktopShell of [true, false]) {
     ]);
     expect(canvasMenu).toBe(!desktopShell);
     expect(await allowsNativeMenu(bar)).toBe(!desktopShell);
-    expect(await allowsNativeMenu(bar.getByRole("combobox"))).toBe(true);
+    expect(await allowsNativeMenu(await openSearch(page))).toBe(true);
 
     await page.goto("./records");
     const heading = page.getByRole("heading", { name: "Все записи", level: 1 });

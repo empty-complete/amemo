@@ -1,5 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
+import { openSearch } from "./find";
 import { MOCK_APP, stillProfile } from "./russian-profile";
 import { chooseValue, selectButton } from "./select";
 
@@ -228,7 +229,7 @@ for (const mode of ["2D", "3D"]) {
 }
 
 for (const mode of ["2D", "3D"]) {
-  test(`returning from search restores the ${mode} camera and search field focus`, async ({ page }) => {
+  test(`returning from search restores the ${mode} camera and the focus of the map`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.goto("./?f=source");
     await expect(page.locator(".home canvas").first()).toBeVisible();
@@ -236,10 +237,10 @@ for (const mode of ["2D", "3D"]) {
     await expect.poll(() => camera(page)).toHaveLength(mode === "3D" ? 6 : 3);
     await page.waitForTimeout(2500); // Sample after the normal-motion initial fit.
     await moveCamera(page);
-    const field = page.getByRole("search").getByRole("combobox");
+    const field = await openSearch(page);
     await field.fill("amemo");
     const before = await sample(page, "before-search");
-    await field.press("Enter");
+    await field.press("Shift+Enter");
     await expect(page).toHaveURL(/\/search\?/);
     await expect(page.getByRole("heading", { level: 1, name: /amemo/ })).toBeVisible();
     await expect(page.locator(".home")).toHaveCount(0);
@@ -251,7 +252,7 @@ for (const mode of ["2D", "3D"]) {
     await expect(page.locator(".home canvas").first()).toBeVisible();
     await page.waitForTimeout(2500);
     expectSameCamera(await sample(page, "back-from-search"), before);
-    await expect(field).toBeFocused();
+    await expect(page.getByRole("application")).toBeFocused();
   });
 }
 

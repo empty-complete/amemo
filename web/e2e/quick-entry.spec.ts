@@ -1,19 +1,20 @@
 import { expect, test } from "@playwright/test";
+import { openSearch, searchButton, searchField } from "./find";
 
 for (const width of [375, 412]) {
   test(`Search and Write both fit and work at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 812 });
     await page.goto("./?view=map");
-    const search = page.getByRole("search").getByRole("combobox");
     const write = page.getByRole("banner").getByRole("button", { name: "Запомнить" });
-    await expect(search).toBeInViewport({ ratio: 1 });
+    await expect(searchButton(page)).toBeInViewport({ ratio: 1 });
     await expect(write).toBeInViewport({ ratio: 1 });
     expect(
       await page.evaluate(() => Math.max(document.body.scrollWidth, document.documentElement.scrollWidth)),
     ).toBeLessThanOrEqual(width);
-    await search.click();
+    const search = await openSearch(page);
     await search.fill("мысль");
-    await expect(search).toHaveValue("мысль");
+    await page.getByRole("dialog").getByRole("button", { name: "Закрыть", exact: true }).click();
+    await expect(searchButton(page)).toBeFocused();
     await write.click();
     await expect(page.getByRole("dialog").getByRole("textbox")).toBeFocused();
     await page.keyboard.press("Escape");
@@ -75,14 +76,11 @@ test("Ctrl+N opens over the focused graph and Enter inserts a paragraph", async 
   await expect(graph).toBeFocused();
 });
 
-test("physical Cmd+N on a Russian layout preserves navigation and native search-field editing", async ({
+test("physical Cmd+N on a Russian layout closes the search and leaves the editing of its field alone", async ({
   page,
 }) => {
   await page.goto("./changes");
-  const search = page.getByRole("search").getByRole("combobox");
-  await expect(search).toBeVisible();
-  await page.keyboard.press("Control+k");
-  await expect(search).toBeFocused();
+  const search = await openSearch(page);
   await search.pressSequentially("nn");
   await search.press("Control+a");
   await search.press("n");
@@ -96,13 +94,15 @@ test("physical Cmd+N on a Russian layout preserves navigation and native search-
     { ctrlKey: true },
   ]) {
     await search.dispatchEvent("keydown", { key: "т", code: "KeyN", metaKey: true, ...flags });
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByRole("dialog").getByRole("textbox")).toHaveCount(0);
+    await expect(search).toHaveValue("n");
   }
   await search.dispatchEvent("keydown", { key: "т", code: "KeyN", metaKey: true });
   await expect(page.getByRole("dialog").getByRole("textbox")).toBeFocused();
+  await expect(search).toHaveCount(0);
   await page.keyboard.press("Escape");
-  await expect(search).toBeFocused();
-  await expect(search).toHaveValue("n");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(searchButton(page)).toBeFocused();
   await expect(page).toHaveURL(/\/changes$/);
 });
 
@@ -122,18 +122,20 @@ test("Ctrl+N in the full editor leaves its draft and route intact", async ({ pag
   await expect(page).toHaveURL(/\/new$/);
 });
 
-test("the palette tells Remember from the full editor and Ctrl+K restores search", async ({ page }) => {
+test("the search opens the full editor by its name and does not come over the quick capture", async ({
+  page,
+}) => {
   await page.goto("./changes");
-  const search = page.getByRole("search").getByRole("combobox");
-  await search.pressSequentially("Запомнить");
-  await search.press("ArrowDown");
-  await page.getByRole("option", { name: /Запомнить.*(Ctrl\+|⌘)N/ }).click();
-  await expect(page.getByRole("dialog").getByRole("textbox")).toBeFocused();
+  await (await openSearch(page)).press("Control+n");
+  const capture = page.getByRole("dialog").getByRole("textbox");
+  await expect(capture).toBeFocused();
   await page.keyboard.press("Control+k");
-  await expect(search).toBeFocused();
-  await search.pressSequentially("Полный редактор");
-  await search.press("ArrowDown");
-  await page.getByRole("option", { name: /Полный редактор/ }).click();
+  await expect(capture).toBeFocused();
+  await expect(searchField(page)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(capture).toHaveCount(0);
+  await (await openSearch(page)).fill("Новая запись");
+  await page.getByRole("option", { name: /^Новая запись/ }).click();
   await expect(page.getByRole("textbox", { name: "Заголовок" })).toBeVisible();
   await expect(page).toHaveURL(/\/new/);
 });

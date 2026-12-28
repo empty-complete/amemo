@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openSearch } from "./find";
 
 const labels = {
   ru: {
@@ -25,7 +26,7 @@ const labels = {
 
 for (const locale of ["ru", "en"] as const) {
   const copy = labels[locale];
-  test(`crystals in settings, vault composition via the command palette in ${locale}`, async ({
+  test(`crystals in settings, vault composition via the search in ${locale}`, async ({
     page,
     isMobile,
   }) => {
@@ -50,9 +51,7 @@ for (const locale of ["ru", "en"] as const) {
     await expect(page.getByRole("main").getByRole("heading", { name: copy.title })).toBeVisible();
     await expect(settings).toHaveCount(0);
     await page.goto("./records");
-    const search = page.getByRole("search").getByRole("combobox");
-    await search.fill(copy.title);
-    await search.press("ArrowDown");
+    await (await openSearch(page)).fill(copy.title);
     await page.getByRole("option", { name: copy.title, exact: true }).click();
     const main = page.getByRole("main");
     await expect(main.getByRole("heading", { name: copy.title })).toBeVisible();
