@@ -517,7 +517,7 @@ test("a field emptied twice, as an answer was lost, does not take out the other 
   expect(stored(code).start).toEqual({ en: "Weather:" });
 });
 
-test("a new kind whose answer was lost is not made twice", async () => {
+test.each(["Осмотр", "Осмотр мачты"])("a lost answer makes no second kind, called «%s» now", async (word) => {
   server.use(
     http.put(
       OWN,
@@ -534,10 +534,26 @@ test("a new kind whose answer was lost is not made twice", async () => {
   page.call("Осмотр");
   await page.save();
   expect(page.read()).toMatchObject({ code: KIND_NEW, said: { words: "Не сохранилось: amemo не отвечает" } });
+  page.call(word);
   await page.save();
   expect(page.read().code).toBe("osmotr");
   expect(page.read().said).toBeUndefined();
-  expect(db.templates.filter((x) => x.label.ru === "Осмотр")).toHaveLength(1);
+  const kinds = db.templates.filter((x) => x.code.startsWith("osmotr"));
+  expect(kinds.map((x) => x.label.ru)).toEqual([word]);
+});
+
+test("a new page emptied after a failure makes nothing", async () => {
+  server.use(http.put(OWN, () => HttpResponse.error(), { once: true }));
+  const sent = watch();
+  const page = openKind(KIND_NEW, client());
+  page.call("Осмотр");
+  page.write("Что видно:");
+  await page.save();
+  page.call("");
+  page.write("");
+  expect(draft(KIND_NEW)).toBeNull();
+  await page.save({ leave: true });
+  expect(sent).toHaveLength(1);
 });
 
 test("a page that is left saves over a kind changed meanwhile: nobody is there to do it", async () => {

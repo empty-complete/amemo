@@ -30,8 +30,8 @@ interface Typed {
   names: Record<string, string>;
   gone: string[];
   added: Added[];
-  /** of a new kind: the code it was sent under, when no answer came */
-  code?: string;
+  /** of a new kind: the code and the name it was sent under, when no answer came */
+  sent?: { code: string; name: string };
 }
 type Said = { at: string; words: string };
 export type InUse = { records: number; away: number };
@@ -98,9 +98,14 @@ const codeIn = (path: string) => path.match(/^(?:qualifiers|content\.values)\[pr
 const same = (a: string | undefined, b: string) => a?.trim().toLowerCase() === b.trim().toLowerCase();
 /** The text as the service keeps it. */
 const kept = (text: string) => text.replace(/^\s*\n/, "").trimEnd();
+const filled = (text: string | undefined): text is string => !!text && kept(text) !== "";
 const blank = (): Typed => ({ lang: langOf(i18n.language), names: {}, gone: [], added: [] });
-const empty = ({ name, text, names, gone, added }: Typed) =>
-  name === undefined && text === undefined && !Object.keys(names).length && !gone.length && !added.length;
+/** Nothing is typed. An emptied field is something only over a stored kind: there it takes something out. */
+const empty = ({ name, text, names, gone, added }: Typed, view: Template | undefined) =>
+  (view ? name === undefined && text === undefined : !filled(name) && !filled(text)) &&
+  !Object.keys(names).length &&
+  !gone.length &&
+  !added.length;
 const saysNot = (e: unknown) =>
   e instanceof ApiError && e.issues.length
     ? e.issues.map(issueText).join("; ")
@@ -144,7 +149,7 @@ function rest(typed: Typed, view: Template | undefined, asked?: Typed): Typed {
     ([path, x]) => asked?.names[path] !== undefined || stored.get(path) !== x,
   );
   // an emptied field is done when the text it had is not in the kind any more
-  const there = text && kept(text) ? kept(text) === startOf(view, lang) : !(from && view?.start?.[from]);
+  const there = filled(text) ? kept(text) === startOf(view, lang) : !(from && view?.start?.[from]);
   return {
     ...typed,
     name: asked?.name === undefined && name === nameOf(view, lang) ? undefined : name,
@@ -155,7 +160,7 @@ function rest(typed: Typed, view: Template | undefined, asked?: Typed): Typed {
 
 /** The field of the text holds what is typed, else the stored text. White space at the ends alone is not worth another
  * text under the cursor. */
-function filled(typed: Typed, text: string, view: Template | undefined): Pick<Sheet, "typed" | "text"> {
+function inField(typed: Typed, text: string, view: Template | undefined): Pick<Sheet, "typed" | "text"> {
   if (typed.text !== undefined) return { typed, text: typed.text };
   const start = startOf(view, typed.lang);
   const from = slotOf(view?.start, typed.lang) ?? undefined;
@@ -227,7 +232,7 @@ function makePage(first: string, qc: QueryClient): OpenKind {
   const keep = () => {
     const { code, typed, view } = sheet;
     if (over) return;
-    if (empty(typed)) return forget();
+    if (empty(typed, view)) return forget();
     try {
       localStorage.setItem(PREFIX + code, JSON.stringify({ ...typed, stamp: view?.stamp }));
     } catch {
@@ -242,7 +247,7 @@ function makePage(first: string, qc: QueryClient): OpenKind {
   const change = (at: string, patch: Partial<Typed>) => {
     last = at;
     const typed = rest({ ...sheet.typed, ...patch }, sheet.view, asked);
-    set({ ...filled(typed, sheet.text, sheet.view), said: sheet.said?.at === at ? undefined : sheet.said });
+    set({ ...inField(typed, sheet.text, sheet.view), said: sheet.said?.at === at ? undefined : sheet.said });
     keep();
   };
 
@@ -275,17 +280,17 @@ function makePage(first: string, qc: QueryClient): OpenKind {
     }
     const left = rest({ ...typed, name: typed.name?.trim(), names, gone, added }, view);
     asked = undefined;
-    set({ view, ids, ...filled(left, text, view) });
+    set({ view, ids, ...inField(left, text, view) });
     keep();
   };
   const meet = (view: Template) => {
     const { view: before, typed } = sheet;
     if (running || over || (before && view.stamp !== undefined && before.stamp === view.stamp)) return;
     // what is typed goes on over the state it was begun on; the next save finds out about the other one
-    if (before && !empty(typed)) return;
-    const stale = !before && !empty(typed) && typed.stamp !== view.stamp;
+    if (before && !empty(typed, before)) return;
+    const stale = !before && !empty(typed, view) && typed.stamp !== view.stamp;
     lay(view);
-    if (!stale || empty(sheet.typed)) return;
+    if (!stale || empty(sheet.typed, view)) return;
     const { name, text, names, gone, added } = sheet.typed;
     const path = Object.keys(names)[0] ?? gone[0];
     const line = path === undefined ? added[0]?.id : (sheet.ids[path] ?? path);
@@ -304,12 +309,13 @@ function makePage(first: string, qc: QueryClient): OpenKind {
     for (const [path, name] of Object.entries(typed.names))
       if (name.trim() && !typed.gone.includes(path)) names.set(path, name.trim());
     const name = typed.name?.trim() || undefined;
-    const some = name || typed.text !== undefined || added.length || names.size;
+    const text = view || filled(typed.text) ? typed.text : undefined;
+    const some = name || text !== undefined || added.length || names.size;
     // a line that was taken away waits for another change, or for the end of the page
     if (!some && !(leave && gone.length)) return undefined;
     // a new kind waits for its name, or for the end of the page
     if (!view && !name && !leave) return undefined;
-    return { name, text: typed.text, names, gone, added, typed };
+    return { name, text, names, gone, added, typed };
   };
   type Plan = NonNullable<ReturnType<typeof plan>>;
 
@@ -403,13 +409,13 @@ function makePage(first: string, qc: QueryClient): OpenKind {
     const codes = new Set([...KEPT, ...kinds.map((x) => x.code)]);
     for (;;) {
       const code = freeCode(name, (x) => codes.has(x));
-      note({ code });
+      note({ sent: { code, name } });
       try {
         return await send(code, what);
       } catch (e) {
         // without an answer the kind may be there all the same
         if (!(e instanceof ApiError) || !e.status) throw e;
-        note({ code: undefined });
+        note({ sent: undefined });
         // one of the crystals has a kind with this code
         if (e.code !== "template_exists") throw e;
         codes.add(code);
@@ -422,7 +428,7 @@ function makePage(first: string, qc: QueryClient): OpenKind {
   const moveTo = (code: string) => {
     forget();
     letGo();
-    set({ code });
+    set({ code, typed: { ...sheet.typed, sent: undefined } });
     pages.set(code, page);
   };
 
@@ -454,10 +460,9 @@ function makePage(first: string, qc: QueryClient): OpenKind {
       names,
       gone,
       added,
-      code: undefined,
     };
     asked = undefined;
-    set({ view: answer, ids, ...filled(rest(left, answer), text, answer), said: undefined });
+    set({ view: answer, ids, ...inField(rest(left, answer), text, answer), said: undefined });
     keep();
   };
   /** The lists on the screen know it at once, and every other list of kinds is read anew. */
@@ -477,9 +482,10 @@ function makePage(first: string, qc: QueryClient): OpenKind {
     try {
       const { name } = what;
       const kinds = name || !sheet.view ? await library() : [];
-      const made = sheet.view ? undefined : kinds.find((x) => x.code === what.typed.code && x.editable);
-      if (name && made && same(made.label[what.typed.lang], name)) {
-        // an earlier request was taken, only its answer never came
+      const { lang, sent } = what.typed;
+      const made = kinds.find((x) => x.code === sent?.code && x.editable);
+      if (sent && made && same(made.label[lang], sent.name)) {
+        // an earlier request was taken, only its answer never came; another name typed since renames this kind
         moveTo(made.code);
         lay(made);
         set({ said: undefined });
@@ -515,7 +521,7 @@ function makePage(first: string, qc: QueryClient): OpenKind {
         const view = (await library()).find((x) => x.code === sheet.code);
         if (view) {
           lay(view);
-          if (empty(sheet.typed)) return set({ said: undefined });
+          if (empty(sheet.typed, view)) return set({ said: undefined });
           // nobody is there to leave the field once more
           if (how.leave && !how.again) next ??= { ...how, again: true };
           return say(at, i18n.t("kindpage.other"));
