@@ -120,8 +120,8 @@ async function open({ body = text, crystal = home, model = true } = {}) {
 }
 const say = () => fireEvent.keyDown(window, { code: "KeyR", key: "к", ctrlKey: true });
 const press = (key: string) => fireEvent.keyDown(window, { code: key, key });
-const editor = async () => {
-  const body = await screen.findByRole("textbox", { name: "Текст записи" });
+const editor = async (name = "Текст записи") => {
+  const body = await screen.findByRole("textbox", { name });
   const view = EditorView.findFromDOM(body);
   if (!view) throw new Error("Missing editor");
   return view;
@@ -264,6 +264,42 @@ test("dictation follows the caret past new letters without replacing newly marke
   await waitFor(() => expect(view.state.doc.toString()).toBe(`Потом. ${order} ${text} ${order}`));
   undo(view);
   expect(view.state.doc.toString()).toBe("Потом. " + text + " " + order);
+  expect(asked).not.toHaveBeenCalled();
+});
+
+test("from a form field the caret visibly moves to the end of the body before dictation", async () => {
+  await open();
+  fireEvent.keyDown(window, { code: "KeyE", ctrlKey: true });
+  const view = await editor();
+  act(() => view.dispatch({ selection: { anchor: 0 } }));
+  screen.getByRole("textbox", { name: "Заголовок" }).focus();
+  say();
+  expect(view.state.selection.main.head).toBe(text.length);
+  expect(view.hasFocus).toBe(true);
+  await screen.findByText("Диктуйте");
+  press("Enter");
+  await waitFor(() => expect(view.state.doc.toString()).toBe(text + " " + order));
+});
+
+test("source accepts dictation alone, even when it replaces the field during recording", async () => {
+  await open();
+  fireEvent.keyDown(window, { code: "KeyE", ctrlKey: true });
+  await editor();
+  say();
+  await screen.findByText("Диктуйте");
+  fireEvent.keyDown(window, { ctrlKey: true, code: "Backslash" });
+  const source = await editor("Исходник записи");
+  const before = source.state.doc.toString();
+  act(() => source.dispatch({ selection: { anchor: before.length } }));
+  expect(screen.queryByRole("button", { name: "Изменить" })).toBeNull();
+  press("Enter");
+  await waitFor(() => expect(loadDraft(key)?.session?.source).toContain(order));
+  undo(source);
+  expect(source.state.doc.toString()).toBe(before);
+  say();
+  await screen.findByText("Диктуйте");
+  expect(press("Tab")).toBe(true);
+  press("Escape");
   expect(asked).not.toHaveBeenCalled();
 });
 

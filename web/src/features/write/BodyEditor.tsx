@@ -35,6 +35,7 @@ export interface BodyEditorApi {
 /** One press in the voice strip is one step back, even between two typed letters. */
 export type VoiceField = {
   view: EditorView;
+  source?: true;
   apply: (changes: { from: number; to: number; insert: string }[], anchor?: number) => void;
 };
 

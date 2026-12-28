@@ -1121,6 +1121,7 @@ export function RecordEditor(p: RecordEditorProps) {
             <Suspense fallback={<RegionState state="loading" />}>
               <BodyEditor
                 value={sourceText}
+                onVoice={(field) => p.voice?.onEditor(field && { ...field, source: true })}
                 onChange={typeSource}
                 onPasted={notePasted}
                 label={t("record.source_view")}

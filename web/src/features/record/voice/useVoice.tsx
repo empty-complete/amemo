@@ -50,12 +50,14 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
   const walk = useRef<((by: number) => void) | null>(null);
   const marked = useRef<Target | null | undefined>(undefined);
   const enabled = hasSpeech(rights.session);
-  const writable = rights.writes && !out && !writing.joining && tpl?.body !== "none";
+  const writable = rights.writes && !out && !writing.joining;
+  const textless = tpl?.body === "none" && !field?.source;
   const { query } = useConnections();
   const access = useRights(CATALYST).query;
   const mode = access.data?.crystals.find((c) => c.id === view.crystal?.id)?.effective;
   const model = !!keeperOf(query.data)?.available && !!mode && mode !== "deny";
-  const canChange = !!turn && (!turn.draft || turn.source.editor) && model && !privateText(turn.source);
+  const canChange =
+    !!turn && (!turn.draft || turn.source.editor) && !field?.source && model && !privateText(turn.source);
   const speech = useDictation({
     disabled: !!turn?.words,
     record: {
@@ -83,11 +85,17 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
   });
   const start = (picked?: Target | null) => {
     if (turn || !enabled || writing.joining) return;
-    if (!writable || (writing.writing && !field && !page.current?.querySelector(".bodyedit")))
-      return failed(t("error.code.record_read_only"));
+    if (!writable) return failed(t("error.code.record_read_only"));
+    if (textless) return failed(t("edit.no_body"));
     let source = picked;
-    if (editing && field) source = inEditor(writing, field);
-    else if (source === undefined) source = reading(writing, lang);
+    if (editing && field) {
+      // Form values have their own parsers. Show where the dictation will go before recording.
+      if (page.current?.querySelector(".editor input:focus, .editor textarea:focus")) {
+        field.view.dispatch({ selection: { anchor: field.view.state.doc.length }, scrollIntoView: true });
+        field.view.focus();
+      }
+      source = inEditor(writing, field);
+    } else if (source === undefined) source = reading(writing, lang);
     marked.current = undefined;
     if (!source) return failed(t("voice.unclear"));
     const draft = !writing.idle();
@@ -140,7 +148,10 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
           setTurn({ ...turn, opening: true });
           writing.openEditor();
         }
-        if (editing && writing.writing && !page.current?.querySelector(".bodyedit")) return moved();
+        if (textless && writing.writing) {
+          close();
+          failed(t("edit.no_body"));
+        }
         return;
       }
       const next = inEditor(writing, field);
@@ -150,7 +161,8 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
       const to = marked ? source.to : next.text.length;
       field.view.dispatch({ selection: { anchor: from, head: to }, scrollIntoView: true });
       field.view.focus();
-      setTurn({ ...turn, source: { ...next, from, to }, opening: false });
+      const mode = field.source ? "insert" : turn.mode;
+      setTurn({ ...turn, mode, source: { ...next, from, to }, opening: false });
       return;
     }
     if (turn.mode === "insert") {
@@ -254,7 +266,7 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
     />
   );
   return {
-    say: enabled && writable ? () => start(marked.current) : undefined,
+    say: enabled && writable && !textless ? () => start(marked.current) : undefined,
     editor: { onEditor: setField, preview },
     preview,
     strip,

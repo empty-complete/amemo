@@ -48,7 +48,7 @@ export function inEditor(writing: Writing, field: VoiceField): Target {
 /** A change that came while the microphone or the model was working must never be written over. */
 export function current(writing: Writing, field: VoiceField | null, source: Target, lang: string) {
   if (source.editor) {
-    if (!writing.writing || !field?.view.dom.isConnected) return false;
+    if (!writing.writing || !field?.view.dom.isConnected || field.source) return false;
     const now = inEditor(writing, field);
     return now.text === source.text && now.title === source.title && !field.view.dom.closest("[inert]");
   }
