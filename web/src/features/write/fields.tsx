@@ -226,7 +226,9 @@ export function RefField({
           <ListBox className="palette__list">
             {(h: (typeof choices)[number]) => (
               <ListBoxItem id={h.ref} textValue={h.label} className="palette__opt">
-                <span className="palette__label">{h.label}</span>
+                <span className="palette__label" data-lines="2">
+                  {h.label}
+                </span>
                 {h.line && <FirstLine recordRef={h.ref} />}
               </ListBoxItem>
             )}

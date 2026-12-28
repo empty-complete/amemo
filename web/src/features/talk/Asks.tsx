@@ -15,7 +15,13 @@ export function Asks({
     <ul className="asks" aria-label={label}>
       {items.map((text) => (
         <li key={text}>
-          <button type="button" className="asks__one" disabled={disabled} onClick={() => press(text)}>
+          <button
+            type="button"
+            className="asks__one"
+            data-lines="2"
+            disabled={disabled}
+            onClick={() => press(text)}
+          >
             {text}
           </button>
         </li>

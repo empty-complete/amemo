@@ -119,7 +119,9 @@ export function useSuggest(
               pick(o);
             }}
           >
-            <span className="palette__label">{o.label}</span>
+            <span className="palette__label" data-lines={/^(atm|ent):/.test(o.id) ? "2" : undefined}>
+              {o.label}
+            </span>
             {o.meta && <span className="palette__meta">{o.meta}</span>}
             {o.line}
           </div>

@@ -20,6 +20,7 @@ import { atWidths, newsScene } from "./news-scenes.mjs";
 import noteScenes from "./note-scenes.mjs";
 import recordScenes from "./record-scenes.mjs";
 import talkScenes, { only as talkOnly } from "./talk-scenes.mjs";
+import { brokenLines } from "./ui-review-lines.ts";
 import voiceScenes from "./voice-scenes.mjs";
 import windowScenes from "./window-scenes.mjs";
 
@@ -596,6 +597,7 @@ async function shot(page, scene, extra = {}) {
   const measured = await probe(page);
   for (const words of await squeezed(page))
     report.failed.push({ scene, error: `слова сжаты в столбик: ${words}` });
+  const broken = await page.evaluate(brokenLines, { scene, theme });
   const { backgrounds: bgs, ...layout } = measured;
   const past = await sideways(page);
   const unseen = await bare(page);
@@ -606,6 +608,7 @@ async function shot(page, scene, extra = {}) {
     ...layout,
     ...(past.length ? { sideways: past } : {}),
     ...(unseen.length ? { bare: unseen } : {}),
+    ...(broken.length ? { broken } : {}),
     ...extra,
   });
   backgrounds.push({ scene, ...bgs });
