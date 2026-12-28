@@ -178,6 +178,15 @@ def test_cards_are_filled_by_the_agreed_model_of_the_same_connection(kb, monkeyp
 
 # ---------- the message about the new defaults ----------
 
+OLD = {"when": "now", "week_share": None, "catalyst_verifies": False, "auto_merge": False, "verify_budget": 100}
+NEW = {"when": "day", "week_share": 10, "catalyst_verifies": True, "auto_merge": True, "verify_budget": 200}
+
+
+def standing(conn):
+    st = runs.state(conn)
+    return {name: st[notices.SETTINGS[name]] for name in OLD}
+
+
 def updated(pg, migrations_before, **before):
     """A base of the release before 0092 with these settings, updated."""
     with migrations_before("0092_background.sql"):
@@ -188,24 +197,37 @@ def updated(pg, migrations_before, **before):
     return runs.state(pg)
 
 
+def after_a_pass(conn):
+    """What stands open once Catalyst went through under the new rules."""
+    conn.execute("UPDATE maintenance_state SET last_success = now() + interval '1 second'")
+    return notices.listing(conn)["open"]
+
+
 def test_the_new_defaults_are_told_once_after_the_first_pass_and_can_be_taken_back(pg, migrations_before):
     st = updated(pg, migrations_before, enabled=True, linker=OPUS)
-    assert (st["run_when"], st["week_share"], st["off_by_hand"]) == ("day", 10, False)
+    assert standing(pg) == NEW and not st["off_by_hand"]
     assert notices.listing(pg)["open"] is None
-    pg.execute("UPDATE maintenance_state SET last_success = now() + interval '1 second'")
-    message = notices.listing(pg)["open"]
-    assert (message["kind"], message["from"], message["to"]) == (
-        "defaults", {"when": "now", "week_share": None}, {"when": "day", "week_share": 10})
+    message = after_a_pass(pg)
+    assert (message["kind"], message["from"], message["to"]) == ("defaults", OLD, NEW)      # one message, all five
     # the update left the clock of the ids alone: the next record is not from the future
     assert max(uuid.UUID(message["id"]).int, uuid7().int) >> 80 <= time.time() * 1000 + 60_000
     with pytest.raises(api.BadRequest):
         notices.answer(pg, message["id"], "no")
-    runs.set_when(pg, "week")                                            # the person has already chosen
     with runs.lease(pg, holder="pass"):
         notices.answer(pg, message["id"], "undo")
         assert runs.stop_asked(pg)
-    assert (runs.state(pg)["run_when"], runs.state(pg)["week_share"]) == ("week", None)
-    assert notices.listing(pg) == {"open": None, "agreed": []}
+    assert standing(pg) == OLD and notices.listing(pg) == {"open": None, "agreed": []}
+
+
+def test_the_message_is_about_what_the_update_changed_and_the_undo_leaves_what_the_person_set(pg, migrations_before):
+    updated(pg, migrations_before, enabled=True, linker=OPUS, catalyst_verifies=True, verify_budget=50)
+    assert standing(pg) == {**NEW, "verify_budget": 50}                  # a number of the person stays
+    message = after_a_pass(pg)
+    assert message["from"] == {"when": "now", "week_share": None, "auto_merge": False}
+    runs.set_when(pg, "week")                                            # after the update, by hand
+    notices.answer(pg, message["id"], "undo")
+    assert standing(pg) == {"when": "week", "week_share": None, "catalyst_verifies": True, "auto_merge": False,
+                            "verify_budget": 50}
 
 
 def test_a_message_that_is_only_read_leaves_what_the_person_set(kb):  # noqa: F811
@@ -225,10 +247,16 @@ def test_a_message_that_is_only_read_leaves_what_the_person_set(kb):  # noqa: F8
     assert after("undo") == old and after("yes") == new                  # only after an undo it sets them
 
 
-def test_who_had_the_work_off_keeps_it_off_and_hears_nothing(pg, migrations_before):
+def test_who_had_the_work_off_keeps_it_off_and_hears_only_after_a_pass_of_their_own(pg, migrations_before):
     assert updated(pg, migrations_before, linker=OPUS)["off_by_hand"]
     assert not runs.set_executor(pg, "linker", SONNET)["enabled"]
-    assert pg.execute("SELECT count(*) FROM catalyst_notice").fetchone() == (0,)
+    assert notices.listing(pg)["open"] is None
+    three = ("catalyst_verifies", "auto_merge", "verify_budget")         # when he works was not on, so not changed
+    assert after_a_pass(pg)["from"] == {name: OLD[name] for name in three}
+
+
+def test_a_new_base_has_the_new_defaults_and_nothing_to_tell(kb):  # noqa: F811
+    assert standing(kb) == NEW and after_a_pass(kb) is None
 
 
 # ---------- HTTP ----------

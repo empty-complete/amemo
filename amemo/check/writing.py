@@ -196,6 +196,12 @@ def _wall(paragraph: str) -> tuple[int, int, int] | None:
     return (length, sentences, values) if dense or length > PARAGRAPH_MAX else None
 
 
+def walls(text: str, kept: Collection[str] = ()) -> list[tuple[int, int, int]]:
+    """Абзацы текста, которые пора делить (_wall); kept — абзацы прежнего текста, их не судят."""
+    return [wall for p in paragraphs(unicodedata.normalize("NFC", text))              # как в прежнем теле
+            if p not in kept and (wall := _wall(p))]
+
+
 def _strings(value) -> Iterator[str]:
     """Все строки вложенного значения."""
     if isinstance(value, str):
@@ -317,15 +323,13 @@ def judge(payload: dict, *, families: Mapping[str, str | None], fields: Collecti
     kept = {p for _, text in _slots(old, "body", "description") for shown in (text, textform.tidy(text))
             for p in paragraphs(shown)}                # прежний абзац с поправленным оформлением — не новый
     for path, text in _slots(payload, "body"):
-        walls = [wall for p in paragraphs(unicodedata.normalize("NFC", text))     # как в прежнем теле
-                 if p not in kept and (wall := _wall(p))]
-        if walls:
-            length, sentences, values = max(walls)
+        if found := walls(text, kept):
+            length, sentences, values = max(found)
             add("text_wall", "violation", path,
                 f"One paragraph holds {sentences} sentences and {values} values in {length} characters. Give every "
                 "thought its own paragraph: the claim, the reason, what is open; numbers that changed go into a "
                 "table. Do not drop any of them.",
-                length=length, sentences=sentences, values=values, paragraphs=len(walls),
+                length=length, sentences=sentences, values=values, paragraphs=len(found),
                 limit=PARAGRAPH_MAX if length > PARAGRAPH_MAX else DENSE_MAX)
 
     text_now, text_was = _values(payload, "summary_plain", "body"), _values(old, "summary_plain", "body", "description")

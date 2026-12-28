@@ -378,7 +378,8 @@ def lane(conn, item_id: uuid.UUID) -> str | None:
 
 
 def claim(conn: psycopg.Connection, *, agent: str, reasons: Sequence[str] | None = None, limit: int = 1,
-          lease: timedelta = LEASE, now: datetime | None = None, run_id: uuid.UUID | None = None) -> list[dict]:
+          lease: timedelta = LEASE, now: datetime | None = None, run_id: uuid.UUID | None = None,
+          item: uuid.UUID | str | None = None) -> list[dict]:
     """Захватить самые старые пункты, которые агент вправе решать (разд. 8.4): queued или с истёкшей арендой.
 
     Модель получает только semantic и не свой: модель не подтверждает свой же текст — ни пакет, который написала, ни
@@ -388,7 +389,8 @@ def claim(conn: psycopg.Connection, *, agent: str, reasons: Sequence[str] | None
     пункт закрывается obsolete и не выдаётся — вместо него берётся следующий. Пункт подключённого облачного кристалла
     не выдаётся никому: захват меняет строку, а её меняет только сервер; человек решает такой пункт на своём экране.
 
-    run_id — запуск проверки Каталиста (keeper_run): он берёт все KEEPER_REASONS, но только с дорожки catalyst."""
+    run_id — запуск проверки Каталиста (keeper_run): он берёт все KEEPER_REASONS, но только с дорожки catalyst.
+    item — только этот пункт («Перепроверить» одной записи)."""
     _require_autocommit(conn)
     if run_id is not None and not keeper_run(conn, agent, run_id):
         raise ReviewError("claim: this is not a verifier run of Catalyst", code="forbidden")
@@ -421,22 +423,23 @@ def claim(conn: psycopg.Connection, *, agent: str, reasons: Sequence[str] | None
                 f"AND NOT (%(model)s AND {credits.writer_sql('ri.atom_revision_id', revision=True)} "
                 "IS NOT DISTINCT FROM %(agent)s) "
                 f"AND NOT ri.id = ANY(%(taken)s) AND {access.writable_record_sql('ri.record_id')} "
+                "AND (%(item)s::uuid IS NULL OR ri.id = %(item)s) "
                 + (f"AND {lane_sql()} = 'catalyst' " if run_id is not None else "") +
                 "ORDER BY ri.created_at, ri.id LIMIT %(limit)s FOR UPDATE OF ri SKIP LOCKED",
                 {"now": now, "reasons": wanted, "agent": agent, "model": _kind(agent) == "llm_judge",
-                 "taken": [o["id"] for o in out], "limit": limit - len(out)}).fetchall()
+                 "taken": [o["id"] for o in out], "limit": limit - len(out), "item": item}).fetchall()
             if not rows:
                 break
             for row in rows:
-                item = _row(row)
-                if _stale(conn, item):
-                    _close(conn, item["id"], "obsolete", now)
+                got = _row(row)
+                if _stale(conn, got):
+                    _close(conn, got["id"], "obsolete", now)
                     continue
                 until = now + lease
                 conn.execute("UPDATE review_item SET state = 'claimed', claimed_by = %s, claimed_until = %s "
-                             "WHERE id = %s", (agent, until, item["id"]))
-                out.append({**item, "state": "claimed", "claimed_by": agent, "claimed_until": until,
-                            **_body(conn, item)})
+                             "WHERE id = %s", (agent, until, got["id"]))
+                out.append({**got, "state": "claimed", "claimed_by": agent, "claimed_until": until,
+                            **_body(conn, got)})
     return out
 
 
@@ -662,10 +665,11 @@ def _apply(conn, item: dict, outcome: str, method: str, *, agent: str, confidenc
         final = True
     if final:
         # итоговое решение человека: остальные вопросы об этой ревизии сняты, кроме source_changed — новую версию
-        # файла решавший не видел, это отдельный вопрос (разд. 7.3); затем — устаревшее по записи
+        # файла решавший не видел, это отдельный вопрос (разд. 7.3); затем — устаревшее по записи. Новое оформление
+        # тех же слов (tags.lay_out) не отвечает ни на какой другой вопрос
         conn.execute("UPDATE review_item SET state = 'obsolete', closed_at = %s WHERE state = ANY(%s) "
-                     f"AND {t}_revision_id = %s AND id <> %s AND reason <> 'source_changed'",
-                     (at, list(OPEN), revision_id, item["id"]))
+                     f"AND {t}_revision_id = %s AND id <> %s AND reason <> 'source_changed' AND NOT %s",
+                     (at, list(OPEN), revision_id, item["id"], "tidied" in item["details"]))
         close_stale(conn, t, record_id, at=at)
     status = conn.execute(f"SELECT status FROM {t} WHERE id = %s", (record_id,)).fetchone()[0]
     return {"verification_id": verification_id, "status": status, "queued": new}

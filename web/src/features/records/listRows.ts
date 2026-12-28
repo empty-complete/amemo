@@ -2,16 +2,17 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { AWAY, q, type RecordFilter } from "../../api/queries";
 import type { components } from "../../api/schema";
-import { formatValue, isCatalyst, KEEPER_AGENT, MERGING_AGENT } from "../../ui/format";
+import { formatValue, isCatalyst, KEEPER_AGENT, MERGING_AGENT, programOf } from "../../ui/format";
 import type { GridRow } from "../../ui/RowGrid";
 import { listStart } from "./useFilterOptions";
 
 export type Summary = components["schemas"]["RecordSummary"];
 
 export const away = (r: Summary) => AWAY.includes(r.status);
+/** One program of several members is one writer: on a server its name carries the member. */
 export function writer(r: Summary) {
   const id = r.credit ? (r.credit.writer ?? "unknown") : r.agent;
-  return isCatalyst(id) ? KEEPER_AGENT : id;
+  return isCatalyst(id) ? KEEPER_AGENT : programOf(id);
 }
 export const places = (f: RecordFilter) => (f.crystal ? [f.crystal] : (f.crystals ?? []));
 export const subjects = (f: RecordFilter) => (f.about ? [f.about] : (f.subjects ?? []));

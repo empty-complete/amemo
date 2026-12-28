@@ -105,6 +105,7 @@ def status(conn, env, *, executors=None, windows: bool | None = None, config: st
         "keeper_writes": st.get("keeper_writes", True),
         "auto_merge": st.get("auto_merge", False),
         "catalyst_verifies": st.get("catalyst_verifies", False),
+        "tidies": st.get("tidies", False),
         "verification": verify.progress(conn),
         "when": st["run_when"], "week_share": st["week_share"], "offers": st["offers"],
         "held": _held(conn, st, roles["linker"]),
@@ -142,7 +143,7 @@ def synthetic(kind: str) -> dict:
                               "available": True, "reason": None}}
     pub = {"enabled": True, "reason": None}
     out = {"allow_clarity": False, "keeper_writes": True, "auto_merge": False, "catalyst_verifies": False,
-           "when": "day", "week_share": 10, "offers": True, "held": None,
+           "tidies": False, "when": "day", "week_share": 10, "offers": True, "held": None,
            "verification": {"enabled": False, "budget": 100, "open_semantic": 586 if kind != "off" else 0,
                             "open_other": 0, "last_handled": 0, "last_runs": 0},
            "independent_review": kind == "waiting", "enabled": kind != "off",

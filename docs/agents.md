@@ -290,9 +290,13 @@ These steps were not tried in a signed-in Claude or ChatGPT account.
 
 **Catalyst's background work (`amemo maintain`).** Catalyst reads new and changed records, proposes links, kinds and
 groups, and looks for duplicates. It works with every crystal where it may **Read and write** (Settings → Catalyst →
-**Crystals**). A cloud crystal it only reads: it can link your record to a record there, and changes nothing in it. It
-checks every proposal in a separate run. To have another model check them, turn on **Check with another model** in
-Settings → Catalyst and choose the model.
+**Crystals**). A cloud crystal it only reads until you choose that for it: it can link your record to a record there,
+and changes nothing in it. Where you let it write, everything goes through the server, which checks it like any edit and
+shows it as Catalyst of yours. There it links records of the same crystal, whoever wrote them, and changes the words,
+the title and the kind only of records that you or your agents wrote; an edit of a text that a person typed or checked
+waits there for a person. It splits and merges records only in your own crystals. A link it made in a cloud crystal you
+can remove, like any of its links. On a server of 0.1.0a19 it only makes links. It checks every proposal in a separate
+run. To have another model check them, turn on **Check with another model** in Settings → Catalyst and choose the model.
 
 The first agent you connect turns this work on; if you turned it off yourself, it stays off. A pass runs by itself once
 a day, in a quiet minute while the amemo app for Windows is open; days on which the computer was off are caught up by
@@ -325,14 +329,22 @@ amemo maintain configure --reviewer claude-code:claude-sonnet-5-5  # works when 
 If **Check with another model** is on, it needs two different models that the runs themselves confirm. Claude Code and
 OpenAI with an API key can do that. The Codex sign-in and OpenCode do not confirm the model: with them proposals wait.
 
-**Checking drafts against sources.** Turn on **Catalyst verifies records** in Settings → Catalyst. In every background
-pass Catalyst compares the records of programs with their sources. It asks you only when a source says something else.
-It is off by default. You can also run the same check yourself, for example every night with cron (with the direct installation in
-Claude Code):
+**Comparing records with their sources.** In every background pass Catalyst compares the records of programs with their
+sources, up to 200 records at a time. It asks you only when a source says something else; a record it finds no proof for
+stays a draft. Every portion can be taken back as a whole; a record changed since then stays as it is and is named.
+Catalyst also merges clear duplicates made by programs. Both are on by default: **Catalyst verifies records** and
+**Catalyst merges clear duplicates** in Settings → Catalyst turn them off. `POST /api/v1/records/{ref}/compare` compares
+one record at once. You can also run the same check yourself, for example every night with cron (with the direct
+installation in Claude Code):
 
 ```cron
 30 3 * * *  cd ~/notes && claude -p "Use the amemo-verify skill: review up to 20 open semantic items." --allowedTools "mcp__amemo__*"
 ```
+
+**Tidying records.** Turn on **Tidy records** in Settings → Catalyst. In every background pass Catalyst takes a few
+records whose text is one long wall and splits it into paragraphs, lists or a table. amemo compares both texts: when a
+word, number, name or link is lost, nothing changes. A record of a program gets a new version, which you can take back.
+For your own records Catalyst only proposes. It is off by default and needs a connected model.
 
 ## Catalyst's accounts
 

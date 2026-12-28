@@ -303,12 +303,13 @@ Code, Codex, OpenCode or an API key: Settings → Catalyst. Larger jobs start wi
   stands in the button, and the words that will leave are in sight before you press it.
 - **What it may do.** Settings → Catalyst → **Crystals** gives every crystal **Read and write**, **Read** or **No
   access**. By default Catalyst writes in your own crystals and only reads cloud ones. Only you can delete or
-  publish. **Personal profile**, that is conclusions about you, is off until you allow it. By default your records
-  change only after your decision.
+  publish. **Personal profile**, that is conclusions about you, is off until you allow it. By default what you
+  wrote changes only after your decision.
 - **Background work** starts with the first agent you connect and runs once a day; **Work in the background** in
   Settings → Catalyst turns it off. Catalyst looks for links between new records and for duplicates. It checks every
-  proposal in a separate run; to have another model check, turn on **Check with another model**. **Catalyst verifies
-  records** makes it check drafts against their sources; it is off by default.
+  proposal in a separate run; to have another model check, turn on **Check with another model**. By default
+  it also compares records written by programs with their sources and merges clear duplicates; you can take back
+  either and turn it off.
 
 Larger jobs and background work run while the amemo app for Windows is open. On Linux and macOS larger jobs do not run
 yet, and `amemo maintain now` starts a background pass.

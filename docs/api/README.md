@@ -47,8 +47,11 @@ is `{ref, revision, quote, start, end}` over `revision_text` of that revision (e
 summary, body and description, `<private>` parts removed). The same relation on the same revisions is stored once;
 symmetric relations (`contradicts`, `see_also`) are stored with ordered ends.
 
-A link starts in a record of an own crystal. A record of a connected cloud crystal may only be its other end: a
-symmetric relation is turned round for that, a directed one that would start there is refused with 409 `cloud_record`.
+A link lies in the crystal of the record it starts in. From a record of an own crystal it goes to any record. From a
+record of a cloud crystal it goes only to a record of the same crystal, and only where the person lets Catalyst write:
+such a link leaves with the exchange and is made on the server as Catalyst of this member. A symmetric relation is
+turned round when only its other end may be the start; a link that may start in neither end is refused with 409
+`cloud_record`.
 
 **States** (`link_proposal.state`):
 
@@ -59,7 +62,7 @@ symmetric relation is turned round for that, a directed one that would start the
 | `rejected` | The review in a separate run rejected it |
 | `countered` | The reviewer replaced it with a counter-proposal (`origin = counter`, `parent_id` points back) |
 | `stale` | An end got a new current revision or was replaced by another record, or the published link was reverted or retired (`pending_reason`: `stale_revision`, `replaced`, …) |
-| `withdrawn` | The owner withdrew the relation (`owner_withdrawn`), or the link was not made and is not tried again: it would start in a cloud record (`cloud_record`), the database did not take it (`not_written`), its reason said nothing (`placeholder_reason`) |
+| `withdrawn` | The owner withdrew the relation (`owner_withdrawn`), or the link was not made and is not tried again: it may not start in that cloud record (`cloud_record`), the database did not take it (`not_written`), its reason said nothing (`placeholder_reason`) |
 
 `pending_reason` while waiting: `run_incomplete` (a run has no finished runner record), `same_run` (the proposal and
 its review came from one run), `reviewer_unavailable` (no review ran), `access_changed` (an end is no longer readable

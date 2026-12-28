@@ -132,7 +132,7 @@ export function BackgroundRows({ shown }: { shown?: boolean } = {}) {
             onChange={(v) => act.change.mutate({ enabled: v })}
           />
         </Row>
-        {/* дубликаты: явные пары Каталист объединяет сам, только если человек это включил (рецензия PR #197, H1) */}
+        {/* дубликаты: явные пары Каталист объединяет сам, пока человек это не выключил */}
         <Row label={t("keeper.merges")} info={t("keeper.merges_info")}>
           <Switch
             label={t("keeper.merges")}
@@ -209,6 +209,16 @@ export function BackgroundRows({ shown }: { shown?: boolean } = {}) {
             onChange={(v) => act.change.mutate({ allow_clarity: v })}
           />
         </Row>
+        {s.executors.linker.available && (
+          <Row label={t("keeper.tidies")} info={t("keeper.tidies_info")}>
+            <Switch
+              label={t("keeper.tidies")}
+              checked={s.tidies ?? false}
+              disabled={!owner || busy}
+              onChange={(v) => act.change.mutate({ tidies: v })}
+            />
+          </Row>
+        )}
         {waiting > 0 && (
           <Row label={t("keeper.waiting")}>
             <span>{waiting}</span>

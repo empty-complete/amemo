@@ -79,6 +79,8 @@
     "pause": "Pause",
     "clarity": "Fix typos",
     "clarity_info": "Catalyst proposes fixes for typos. A fix applies after review.",
+    "tidies": "Tidy records",
+    "tidies_info": "Splits a wall of text into parts and keeps every word.",
     "last": "Last run",
     "never": "No passes",
     "run_now": "Run",

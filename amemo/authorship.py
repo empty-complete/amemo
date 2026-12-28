@@ -39,6 +39,7 @@ SCOPES = ("all", "library", "memory", *AUTHORS, "ai")
 WRITER = re.compile(r"(person|model):[a-z0-9_.-]+")     # a single name in a filter: RevisionCredit.writer
 # The vault keeper's identity: the author of the notes it writes itself (its memory, agents.memory). One place.
 KEEPER_AGENT = "model:keeper"
+KEEPER_THERE = KEEPER_AGENT + "."       # on a server: model:keeper.anna, Catalyst of that member (identity.on_server)
 ORIGIN_FIELDS = ("origin_base", "origin_revision_hash", "origin_agent")
 _PREFIX = {"atom": "atm"}
 _TARGET = {"atm": "atom", "ent": "atom"}     # ent: — permanent alias of atm: (objects-as-atoms design, 2.4)
@@ -64,12 +65,13 @@ def tag_report(source: str, target: str) -> dict:
     return {"format": TAG_REPORT, "from": source, "to": target}
 
 
-FORM_REPORT = "amem.form/1"            # changeset.check_report of a tidied layout: written only by amemo.tags.tidy
+FORM_REPORT = "amem.form/1"            # changeset.check_report of a tidied layout: written only by amemo.tags
 
 
 def form_report() -> dict:
-    """check_report of a changeset that only tidied the layout of a text at a person's press (amemo/textform.py): the
-    words are the same, so the text and its author are of the revision under it, as with tag_report."""
+    """check_report of a changeset that only tidied the layout of a text, at a person's press (amemo/textform.py) or in
+    Catalyst's pass (amemo/maintenance/tidy.py): the words are the same, so the text and its author are of the revision
+    under it, as with tag_report."""
     return {"format": FORM_REPORT}
 
 
@@ -225,7 +227,8 @@ def classify(origin: str | None, owner: str | None, *, role: str | None = None) 
     if owner is not None and origin == owner:
         return "owner"
     if origin.startswith("model:"):
-        is_keeper = role == "catalyst" if role is not None else origin == KEEPER_AGENT
+        is_keeper = role == "catalyst" if role is not None else \
+            origin == KEEPER_AGENT or origin.startswith(KEEPER_THERE)
         return "keeper" if is_keeper else "agent"
     if origin.startswith("person:"):
         return "person"
@@ -268,8 +271,14 @@ def memory_sql(record: str, *, owner, active: bool, params: dict) -> str:
 # the author (AUTHORS) of the text w: as AUTHOR_OF of classify. A specialist can write through the keeper account, so
 # the account name decides only for an unsigned text, which has no role
 _AUTHOR_SQL = ("CASE WHEN w.writer = %(author_owner)s::text THEN 'mine' WHEN left(w.writer, 6) = 'model:' THEN "
-               f"CASE WHEN coalesce(w.role = 'catalyst', w.writer = '{KEEPER_AGENT}') THEN 'keeper' ELSE 'agents' END "
+               f"CASE WHEN coalesce(w.role = 'catalyst', w.writer = '{KEEPER_AGENT}' OR starts_with(w.writer, "
+               f"'{KEEPER_THERE}')) THEN 'keeper' ELSE 'agents' END "
                "ELSE 'others' END")
+# the program of the text w without the member its name carries on a server (identity.at_home): one choice in a filter
+# a site has a dot of its own, in its address (oauth.agent_for)
+_PROGRAM_SQL = ("CASE WHEN starts_with(w.writer, 'model:cloud-') "
+                "THEN substring(w.writer from '^(model:cloud-.*?-[0-9a-f]{4})[.][a-z]') "
+                "ELSE substring(w.writer from '^(model:.*?)[.][a-z]') END")
 
 
 def scope_condition(conn, table: str, record: str, scope, owner: str | None,
@@ -293,7 +302,7 @@ def scope_condition(conn, table: str, record: str, scope, owner: str | None,
         chosen.append(f"{_AUTHOR_SQL} = ANY(%(author_who)s::text[])")
     if names:
         params["author_names"] = names
-        chosen.append("w.writer = ANY(%(author_names)s::text[])")
+        chosen.append(f"w.writer = ANY(%(author_names)s::text[]) OR {_PROGRAM_SQL} = ANY(%(author_names)s::text[])")
     if chosen:
         from .catalyst import credits
         conditions.append(credits.text_sql(record, " OR ".join(chosen)))

@@ -103,6 +103,7 @@ test("what Catalyst did: groups of a day, their rows, seen and taken back", asyn
     ["linked", 8],
     ["merged", 3],
     ["typos", 2],
+    ["tidied", 1],
   ] satisfies [DoneGroup, number][]);
   expect(today?.groups[0]?.rows).toBeNull();
   expect(yesterday?.groups.map((g) => g.rows?.length)).toEqual([2, 1]);

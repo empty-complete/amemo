@@ -111,6 +111,11 @@ def auth(world, role: str, **extra) -> dict:
     return {"Authorization": f"Bearer {world[role]['token']}", **extra}
 
 
+def at_server(agent: str, world, role: str) -> str:
+    """Имя программы участника на сервере: в конце — он сам."""
+    return f"{agent}.{world[role]['agent'].removeprefix('person:')}"
+
+
 def code(response) -> str | None:
     return response.json().get("code") if response.headers.get("content-type", "").endswith("json") else None
 
@@ -267,7 +272,7 @@ def test_member_and_their_model_write_with_the_person(server_, world, kb):
             for cs in (by_person["changeset_id"], by_model["changeset_id"])}
     uid = uuid.UUID(world["member"]["uid"])
     assert rows[by_person["changeset_id"]] == (world["member"]["agent"], uid)
-    assert rows[by_model["changeset_id"]] == ("model:claude", uid)
+    assert rows[by_model["changeset_id"]] == (at_server("model:claude", world, "member"), uid)
     assert [r["status"] for r in by_model["records"]] == ["draft"]      # запись модели — черновик до проверки
     assert [r["status"] for r in by_person["records"]] == ["verified"]
     session = client.get(f"{V1}/session", headers=auth(world, "member")).json()
@@ -315,7 +320,7 @@ def test_member_model_writes_through_mcp_with_the_person(server_, world, kb):
     assert not done.get("isError"), done
     row = kb.execute("SELECT agent, person FROM changeset WHERE id = %s",
                      (done["structuredContent"]["changeset_id"],)).fetchone()
-    assert row == ("model:codex", uuid.UUID(world["member"]["uid"]))
+    assert row == (at_server("model:codex", world, "member"), uuid.UUID(world["member"]["uid"]))
     # «mine» of a member's chat are the member's own records, as over HTTP, not those of the server's person
     own = client.post(f"{V1}/submit", json=batch(fact("@own", label="Шаг анкеров 300 мм")),
                       headers=auth(world, "member")).json()["records"][0]["ref"]
@@ -715,27 +720,46 @@ def test_a_member_does_not_create_folders_by_moving(server_, world, kb):
                         headers=auth(world, "member")).status_code == 200        # в существующую — можно
 
 
-def test_two_members_cannot_share_an_explicit_model_name(server_, world, kb):
-    """Явное имя модели принадлежит первому участнику, который им воспользовался: модель другого участника с тем же
-    именем получает 409 model_taken на HTTP и /mcp и не трогает захваты первого (они привязаны к имени агента)."""
+def test_one_program_writes_for_every_member_under_a_name_of_its_own(server_, world, kb):
+    """Одна программа у двух участников — два имени: в конце имени — участник, прислал его amemo (a20) или нет
+    (0.1.0a19). Захваты первого второму не достаются. Имя без участника, которым он пользовался до обновления сервера,
+    остаётся его именем и другому не выдаётся."""
     client = server_()
-    mine = auth(world, "member", **{"X-Amemo-Agent": "model:claude"})
-    theirs = auth(world, "admin", **{"X-Amemo-Agent": "model:claude"})
-    first = client.post(f"{V1}/submit", json=batch(fact()), headers=mine)
-    assert first.status_code == 200, first.text
-    for response in (client.post(f"{V1}/submit", json=batch(fact("@y", label="Анкер М24 ставят в бетон")),
-                                 headers=theirs),
-                     client.post("/mcp", json=INIT, headers={**MCP_HEADERS, **theirs})):
-        assert response.status_code == 409 and response.json()["code"] == "model_taken", response.text
-    sid = _mcp_session(client, mine)                                 # своему участнику имя по-прежнему доступно
-    claim = _call_tool(client, mine, sid, "amemo_review_claim", {}).json()["result"]
+    uid = {role: uuid.UUID(world[role]["uid"]) for role in ("member", "admin")}
+    for old in ("model:codex", "model:keeper"):                      # сервер 0.1.0a19: имена первого участника
+        team.claim_model(kb, uid["member"], old)
+
+    def writes(role, sent, label):
+        headers = auth(world, role, **{"X-Amemo-Agent": sent})
+        made = client.post(f"{V1}/submit", json=batch(fact(label=label)), headers=headers)
+        assert made.status_code == 200, made.text
+        assert client.post("/mcp", json=INIT, headers={**MCP_HEADERS, **headers}).status_code == 200
+        return kb.execute("SELECT agent, person FROM changeset WHERE id = %s",
+                          (made.json()["changeset_id"],)).fetchone()
+    mine, theirs = at_server("model:claude", world, "member"), at_server("model:claude", world, "admin")
+    assert writes("member", "model:claude", "Анкер М16 ставят в бетон") == (mine, uid["member"])
+    assert writes("admin", "model:claude", "Анкер М20 ставят в бетон") == (theirs, uid["admin"])
+    assert writes("admin", theirs, "Анкер М24 ставят в бетон") == (theirs, uid["admin"])
+    assert writes("admin", mine, "Анкер М27 ставят в бетон")[0] == at_server(mine, world, "admin")  # не чужое имя
+    assert writes("member", "model:codex", "Анкер М30 ставят в бетон")[0] == "model:codex"
+    assert writes("member", at_server("model:codex", world, "member"), "Анкер М33 ставят в бетон")[0] == "model:codex"
+    assert writes("admin", "model:codex", "Анкер М36 ставят в бетон")[0] == at_server("model:codex", world, "admin")
+    # Каталист — всегда со своим участником: по этому имени сервер и узнаёт, что ему можно
+    assert writes("member", "model:keeper", "Анкер М39 ставят в бетон")[0] == at_server("model:keeper", world, "member")
+    headers = auth(world, "member", **{"X-Amemo-Agent": "model:claude"})
+    sid = _mcp_session(client, headers)
+    claim = _call_tool(client, headers, sid, "amemo_review_claim", {}).json()["result"]
     assert not claim.get("isError"), claim
-    other = auth(world, "admin", **{"X-Amemo-Agent": "model:claude-admin"})
-    assert client.post(f"{V1}/submit", json=batch(fact("@z", label="Анкер М30 ставят в бетон")),
-                       headers=other).status_code == 200
-    owners = dict(kb.execute("SELECT agent, person FROM member_model").fetchall())
-    assert owners == {"model:claude": uuid.UUID(world["member"]["uid"]),
-                      "model:claude-admin": uuid.UUID(world["admin"]["uid"])}
+
+
+def test_a_name_that_belongs_to_another_member_is_refused(server_, world, kb):
+    """Имя, которым уже пользуется другой участник, не выдаётся никогда: захваты привязаны к имени агента."""
+    client = server_()
+    team.claim_model(kb, uuid.UUID(world["admin"]["uid"]), at_server("model:claude", world, "member"))
+    headers = auth(world, "member", **{"X-Amemo-Agent": "model:claude"})
+    for response in (client.post(f"{V1}/submit", json=batch(fact()), headers=headers),
+                     client.post("/mcp", json=INIT, headers={**MCP_HEADERS, **headers})):
+        assert response.status_code == 409 and response.json()["code"] == "model_taken", response.text
 
 
 def test_a_revision_the_server_lost_is_not_judged_again(server_, world):

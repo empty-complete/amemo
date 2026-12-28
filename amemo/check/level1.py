@@ -39,7 +39,8 @@ from dataclasses import dataclass, field
 
 from pydantic import ValidationError
 
-from .. import canon, cards, lang, legacy_entities, model_v1, packs, records, textform, verbatim, visibility
+from .. import (authorship, canon, cards, lang, legacy_entities, model_v1, packs, records, textform, verbatim,
+               visibility)
 from ..records import PREFIX, TARGET, RecordError, as_uuid, merged_into
 from . import templates, units, writing
 from .report import Report
@@ -177,8 +178,9 @@ def visible_text_refs(conn, refs: Collection[str]) -> dict[str, uuid.UUID]:
     return {ref: rid for ref, rid in ids.items() if rid in current}
 
 
-def catalyst_text(conn, text: str, before: str = "") -> str:
-    """В новом тексте Каталиста от ссылки, которую он не может открыть, остаются её слова."""
+def catalyst_text(conn, text: str, before: str = "", *, crystal=None) -> str:
+    """В новом тексте Каталиста от ссылки, которую он не может открыть, остаются её слова. crystal — кристалл записи:
+    в облачном откроется только то, что есть и там (_cloud_links)."""
     if "[[" not in text:
         return text
     # Правка подписи не меняет адрес ссылки, и цель может быть за пределами выбранных записей.
@@ -196,8 +198,10 @@ def catalyst_text(conn, text: str, before: str = "") -> str:
         targets.add(ref)
     if not added:
         return text
-    with _link_reader(conn):
-        visible = visible_text_refs(conn, targets)
+    with _link_reader(conn, crystal):
+        visible = set(visible_text_refs(conn, targets))
+    if crystal is not None:
+        visible |= _cloud_links(conn, crystal, targets - visible, program=None, forwarding=True).keys()
     parts, last = [], 0
     for start, end, ref in added:
         if ref not in visible:
@@ -206,7 +210,7 @@ def catalyst_text(conn, text: str, before: str = "") -> str:
     return "".join(parts) + text[last:]
 
 
-def _cloud_links(conn, crystal, refs: set[str], *, program: str, forwarding=False) -> dict[str, str]:
+def _cloud_links(conn, crystal, refs: set[str], *, program: str | None, forwarding=False) -> dict[str, str]:
     """Своя запись по UUID годится, если автору видны и она, и её версия в облачном кристалле."""
     from .. import sync_ids
     from ..versions import store
@@ -363,12 +367,22 @@ class _Level1:
             item.base_revision = getattr(proposal, "base_revision", None)
             item.propose = getattr(proposal, "propose", None)
             item.together = getattr(proposal, "together", None)
-            item.basis_kept = getattr(proposal, "basis_kept", False)
+            item.basis_kept = getattr(proposal, "basis_kept", False) or self.catalyst_keeps(item, payload)
         self.select(item.crystal)
         self.distinct(item, getattr(proposal, "distinct_from", None))
         item.ok = self.parse(MODELS[target], payload, label)
         if item.ok:
             item.rules = self.rules(target, item.code)
+
+    def catalyst_keeps(self, item: Prepared, payload) -> bool:
+        """Каталист участника меняет на сервере слово или вид записи, а её основание остаётся прежним: он его не
+        ставил. В своём кристалле его правка этой проверки не проходит (enrichment)."""
+        basis = payload.get("basis") if isinstance(payload, dict) else None
+        if not (self.agent or "").startswith(authorship.KEEPER_THERE) or not isinstance(basis, str) \
+                or item.record_id is None or type(item.base_revision) is not int:
+            return False
+        return self.conn.execute("SELECT 1 FROM atom_revision WHERE atom_id = %s AND n = %s AND payload->>'basis' = %s",
+                                 (item.record_id, item.base_revision, basis)).fetchone() is not None
 
     def distinct(self, item: Prepared, declared) -> None:
         """Форма distinct_from: список {ref, reason}; reason — от DISTINCT_REASON_MIN до DISTINCT_REASON_MAX знаков.

@@ -27,9 +27,9 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import (asks, authorship, binding, canon, cards, crystals, file_requests, keyfile, keys, lang, legacy_entities,
-               lookup, news, oauth, person_keys, private, records, review, review_batch, sync, team_kinds, verbatim,
-               vocab)
+from . import (asks, authorship, binding, canon, cards, crystals, file_requests, identity, keyfile, keys, lang,
+               legacy_entities, lookup, news, oauth, person_keys, private, records, review, review_batch, sync, tags,
+               team_kinds, verbatim, visibility, vocab)
 from .catalyst import credits
 from .catalyst.dispatch import Refused
 from .check import level3
@@ -98,7 +98,8 @@ class Row:
     place: dict | None = None
     n: int = 1
     stamp: str | None = None
-    group: str | None = None                # rows of one kind and group become one row from the 4th on
+    group: str | None = None                # rows of one kind and group become one row
+    least: int = GROUP                      # when there are so many of them
     items: list[Row] = field(default_factory=list)
     remote: uuid.UUID | None = None         # the connection it came by
     held: dict = field(default_factory=dict)      # what the answer needs; never leaves the service
@@ -474,11 +475,18 @@ def _changes(before: dict, after: dict) -> dict:
 
 
 def _edit(call: Call) -> list[Row]:
-    return [Row("edit", str(i.id), i.at, _by(call, i.agent, i.person), _crystal(call, i.crystal),
-                [_ref(i.record, now.payload)], _changes(now.payload, i.payload), stamp=_stamp(now.id),
-                group=str(i.person if call.server and i.person != call.person else i.agent),
-                held={"items": [i.id], "records": [i.record]})
-            for i, now in _own_texts(call, _asked(call, "edit"))]
+    """An edit of a program. The texts Catalyst laid out in parts (maintenance.tidy) are one row, however few: the
+    words are the same, there is nothing to compare."""
+    out = []
+    for i, now in _own_texts(call, _asked(call, "edit")):
+        row = Row("edit", str(i.id), i.at, _by(call, i.agent, i.person), _crystal(call, i.crystal),
+                  [_ref(i.record, now.payload)], _changes(now.payload, i.payload), stamp=_stamp(now.id),
+                  group=str(i.person if call.server and i.person != call.person else i.agent),
+                  held={"items": [i.id], "records": [i.record]})
+        if "tidied" in i.details:
+            row.values, row.group, row.least = {"fields": ["layout"], "value": None}, "tidied", 2
+        out.append(row)
+    return out
 
 
 def _import(call: Call) -> list[Row]:
@@ -769,7 +777,9 @@ def _from_server(call: Call, r: Connected, item) -> Row | None:
         return item[name] if isinstance(item.get(name), dict) else None
     who = part("who")
     if who is not None and isinstance(who.get("agent"), str):
-        who = _program(call, who["agent"])  # a program of this person: this computer knows its name
+        # a program of this person: this computer knows its name, without the member the server puts at its end
+        member = call.once(f"member {r.crystal}", lambda: sync.known_member(call.conn, r.crystal))
+        who = _program(call, identity.at_home(who["agent"], member))
     return Row(kind, id_, _at(item.get("at")), who, {"id": str(r.crystal), "name": r.title},
                [{"ref": f["ref"], "title": f.get("title")} for f in parts("refs")
                 if isinstance(f, dict) and isinstance(f.get("ref"), str)], part("values") or {}, part("place"),
@@ -814,7 +824,7 @@ def _grouped(rows: list[Row]) -> list[Row]:
             groups.setdefault((row.kind, row.group), []).append(row)
     for (kind, group), members in groups.items():
         first = members[0]
-        if len(members) < GROUP:
+        if len(members) < first.least:
             out += members
             continue
         out.append(Row(kind, f"g:{_short(group)}", max((m.at for m in members if m.at), default=None),
@@ -871,6 +881,16 @@ def page(call: Call) -> dict:
             "failed": [{"id": str(r.crystal), "name": r.title} for r in _connected(call)
                        if not r.read and r.state not in (None, "partial", "in_sync")],
             "done": None if call.server else done.summary(call.conn, call.person)}
+
+
+def waiting(call: Call) -> dict[str, int]:
+    """{kind: how many} of the page, for the talk with Catalyst: numbers only, and none of a crystal closed to him."""
+    seen, out = visibility.current(), Counter()
+    for row in _shown(call):
+        for one in row.items or [row]:
+            if seen is None or one.crystal is None or uuid.UUID(str(one.crystal["id"])) in seen:
+                out[one.kind] += one.n
+    return dict(out)
 
 
 # --- the question of a key ---
@@ -1264,34 +1284,48 @@ def _records_back(call: Call, steps: list[dict]) -> str | None:
 def _record_back(call: Call, record: uuid.UUID, step: dict, at: datetime) -> None:
     """The status and the text from before the answer, and its questions asked again. The former text comes back as a
     new revision, and an edit that waits under it is over (review.close_stale): each of them waits anew above it, no
-    matter whether the answer closed its question or this does."""
+    matter whether the answer closed its question or this does. An accepted layout (tags.lay_out) goes back with all
+    that rests on the words, as it came: what was asked about the former text is on this one already."""
     conn, reason = call.conn, "an answer is taken back"
     old, new = (uuid.UUID(t) for t in step["text"])
     open_ = _standing(conn, [record])[record][3]
+    laid = old != new and conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM review_item i JOIN atom_revision o ON o.id = %s "
+        "AND o.content_hash = i.details->>'tidied' WHERE i.id = ANY(%s::uuid[]) AND i.atom_revision_id = %s)",
+        (old, step["closed"], new)).fetchone()[0]
     if old != new:
         payload = conn.execute("SELECT payload FROM atom_revision WHERE id = %s", (old,)).fetchone()[0]
         body = legacy_entities.as_atom_payload(verbatim.overlay(conn, "atom", old, payload))
-        made = records.commit(conn, [records.Item("atom", body, record, checkpoint=True)], agent=call.agent,
-                              reason=reason)
-        if made.revisions[0].created:
-            credits.copy(conn, made.revisions[0].revision_id, old, restored=True)
+        if laid:
+            back = tags.put_layout(conn, record, body, agent=call.agent, reason=reason, at=at)
+        else:
+            [made] = records.commit(conn, [records.Item("atom", body, record, checkpoint=True)], agent=call.agent,
+                                    reason=reason).revisions
+            back = made.revision_id if made.created else None
+        if back is not None:
+            credits.copy(conn, back, old, restored=True)
     records.set_status_locked(conn, "atom", record, step["status"][0], agent=call.agent, reason="review:undo", at=at)
     review.close_stale(conn, "atom", record, at=at)      # what was asked about the text that is not there any more
     now, n = conn.execute("SELECT id, n FROM atom_current WHERE atom_id = %s", (record,)).fetchone()
-    changeset, anew = None, {}
+    packages: dict[bool, uuid.UUID] = {}
+    anew: dict[uuid.UUID, uuid.UUID | None] = {}
     for about, number, why, details, asked, state, verdict in conn.execute(
             "SELECT r.id, r.n, i.reason, i.details, i.changeset_id, r.review_state, (SELECT v.id FROM verification v "
             "WHERE v.review_item_id = i.id LIMIT 1) FROM review_item i JOIN atom_revision r "
-            "ON r.id = i.atom_revision_id WHERE i.id = ANY(%(closed)s::uuid[]) OR (i.id = ANY(%(open)s::uuid[]) "
-            "AND i.state = 'obsolete' AND r.review_state = 'pending') "
+            "ON r.id = i.atom_revision_id WHERE (i.id = ANY(%(closed)s::uuid[]) AND NOT (%(laid)s AND r.id = %(old)s)) "
+            "OR (i.id = ANY(%(open)s::uuid[]) AND i.state = 'obsolete' AND r.review_state = 'pending') "
             # an edit first, then the other questions about it
             "ORDER BY r.n, i.reason NOT IN ('edit', 'imported', 'divergence'), i.created_at, i.id",
-            {"closed": step["closed"], "open": open_}).fetchall():
+            {"closed": step["closed"], "open": open_, "laid": laid, "old": old}).fetchall():
         over = state == "pending" and why != "divergence" and number < n
         if why in ("edit", "imported", "divergence") and (over or state in ("accepted", "declined")):
-            changeset = changeset or records.new_changeset(conn, agent=call.agent, reason=reason, at=at)
+            form = "tidied" in (details or {})           # its words and their author are of the text under it
+            if form not in packages:
+                packages[form] = records._new_changeset(
+                    conn, agent=call.agent, activity=None, reason=reason, state="approved",
+                    check_report=authorship.form_report() if form else None, at=at)
             anew[about] = review.reopen(conn, "atom", record, review._wire(conn, "atom", about), agent=call.agent,
-                                        at=at, changeset_id=changeset, question=why)
+                                        at=at, changeset_id=packages[form], question=why)
         else:
             text = anew.get(about) or (about if state == "pending" else now)
             review.insert_item(conn, "atom", record, text, why, changeset_id=asked,

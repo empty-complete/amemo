@@ -287,10 +287,11 @@ const DONE: Record<DoneGroup, (Partial<DoneRow> & { refs: DoneRow["refs"] })[]> 
   ],
   merged: [{ refs: [record("Опора 4", 307), record("Опора № 4", 308)] }],
   typos: [{ refs: [record("Канатная дорога на Чайную гору", 204)], before: "дрога", after: "дорога" }],
+  tidied: [{ refs: [record("Порядок осмотра дороги весной", 309)] }],
 };
 /** Days back → how many things of each group. */
 const WORKED: [number, Partial<Record<DoneGroup, number>>][] = [
-  [0, { compared: 41, no_proof: 12, linked: 8, merged: 3, typos: 2 }],
+  [0, { compared: 41, no_proof: 12, linked: 8, merged: 3, typos: 2, tidied: 1 }],
   [1, { compared: 2, linked: 1 }],
   [3, { compared: 9, no_proof: 4 }],
 ];

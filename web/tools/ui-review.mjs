@@ -341,6 +341,26 @@ const probe = (page) =>
     };
   });
 
+/** Words squeezed into a column of letters: five lines or more, none wider than 48 px. A picture of them comes out as
+ * well as any other, so nobody sees the fault until somebody opens the picture. */
+const squeezed = (page) =>
+  page.evaluate(() => {
+    const found = [];
+    const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+      const words = node.data.trim();
+      const el = node.parentElement;
+      if (words.length < 12 || !el?.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      if (getComputedStyle(el).writingMode !== "horizontal-tb") continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 1);
+      const rows = new Set(rects.map((r) => Math.round(r.top)));
+      if (rows.size >= 5 && Math.max(...rects.map((r) => r.width)) < 48) found.push(words.slice(0, 60));
+    }
+    return found;
+  });
+
 /** Снимок с замерами: NN-<сцена>-<тема>-<размер>.png */
 /** Открыть «Настройки → Каталист» и дождаться провайдеров. */
 async function openKeeper(page) {
@@ -513,6 +533,8 @@ async function shot(page, scene, extra = {}) {
   await page.waitForTimeout(250);
   await page.screenshot({ path: join(out, file) });
   const measured = await probe(page);
+  for (const words of await squeezed(page))
+    report.failed.push({ scene, error: `слова сжаты в столбик: ${words}` });
   const { backgrounds: bgs, ...layout } = measured;
   report.scenes.push({ scene, file, url: page.url().replace(base, ""), ...layout, ...extra });
   backgrounds.push({ scene, ...bgs });
@@ -533,9 +555,11 @@ const mapFilters = (page) => page.getByRole("dialog", { name: t("filters.title")
 async function mapRests(page) {
   const map = page.locator(".memory-map");
   await map.waitFor();
+  const clip = await map.boundingBox();
   let before = null;
   for (let i = 0; i < 40; i++) {
-    const now = await map.screenshot();
+    // not a picture of the element: that one waits for frames, which are slow in 3D without a video card
+    const now = await page.screenshot({ clip });
     if (before?.equals(now)) return;
     before = now;
     await page.waitForTimeout(250);
@@ -2926,7 +2950,7 @@ const scenes = {
     );
     await page.route(
       (url) => url.pathname.endsWith("/api/v1/chat/starters"),
-      (route) => route.fulfill(json({ starters: ["review", "unlinked", "group", "recent", "stats"] })),
+      (route) => route.fulfill(json({ starters: ["news", "unlinked", "group", "recent", "stats"] })),
     );
     await page.route(
       (url) => url.pathname.endsWith("/api/v1/chat/threads/linker"),
@@ -2968,7 +2992,7 @@ const scenes = {
     state.activity = { state: "searching", reason: null };
     const field = panel.getByRole("textbox");
     await field.fill("Что у меня записано о датчиках влажности?");
-    await field.press("Enter");
+    await field.press("Control+Enter"); // on a touch screen Enter is a new line
     await panel.locator(".chat-waiting").waitFor();
     await page.waitForTimeout(1800);
     await shot(page, "14b-catalyst-working");
@@ -4294,10 +4318,13 @@ const scenes = {
     await rows.nth(1).waitFor();
     await shot(page, "116-typed-drafts", { rows: await rows.allTextContents() });
     // the row itself opens the text; what else can be done with it stands under ⋯
-    await rows
-      .first()
-      .getByRole("button", { name: t("record.more"), exact: true })
-      .click();
+    // on a touch screen a long press opens it
+    if (phone) await rows.first().locator(".rowgrid__open").dispatchEvent("contextmenu");
+    else
+      await rows
+        .first()
+        .getByRole("button", { name: t("record.more"), exact: true })
+        .click();
     await page.getByRole("menuitem", { name: t("session.copy") }).waitFor();
     await shot(page, "116-typed-drafts-menu");
     // a window was closed over the text, and the service did not take it: the red line leads to its record
@@ -5117,6 +5144,12 @@ const scenes = {
     if (await reason.evaluate((el) => el.scrollWidth > el.clientWidth + 1))
       throw new Error("the draft reason is cut off");
     await shot(page, "39-drafts-list", { rows: await rows.count() });
+    const why = failed.locator(".infotip__btn");
+    await why.click();
+    await failed.locator(".infotip__text").waitFor();
+    await shot(page, "39-drafts-why");
+    await why.click();
+    await page.mouse.move(2, 2);
     const bar = page.locator(".drafts .choicebar");
     const row = failed.locator(".rowgrid__open");
     if (phone) {
@@ -5672,7 +5705,7 @@ const scenes = {
     const panel = await catalystChat(page);
     const field = panel.getByRole("textbox").last();
     await field.fill("/team");
-    await field.press("Enter");
+    await field.press("Control+Enter"); // on a touch screen Enter is a new line
     const builder = page.locator(".setwin .team-builder");
     await builder.getByRole("tab").first().waitFor();
     await idle(page);
@@ -6058,7 +6091,7 @@ const scenes = {
     );
     const field = panel.getByRole("textbox").last();
     await field.fill("/deep_revision");
-    await field.press("Enter");
+    await field.press("Control+Enter"); // on a touch screen Enter is a new line
     const ask = panel.getByRole("region", { name: t("dialogue.revision_ask", { name: "Образец" }) });
     await ask.waitFor();
     await ask.scrollIntoViewIfNeeded();
@@ -7401,7 +7434,7 @@ async function catalystChat(
   );
   await page.route(
     (url) => url.pathname.endsWith("/api/v1/chat/starters"),
-    (route) => route.fulfill(json({ starters: ["review", "recent", "stats"] })),
+    (route) => route.fulfill(json({ starters: ["news", "recent", "stats"] })),
   );
   // items — история Каталиста в одной беседе (задачи с вопросом, ожиданием, повторённой попыткой)
   const now = new Date().toISOString();

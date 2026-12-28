@@ -389,7 +389,7 @@ _RUN_TOOLS = frozenset({
     "amemo_link_changes", "amemo_link_propose", "amemo_link_review_claim", "amemo_link_review_release",
     "amemo_link_review_resolve", "amemo_enrich_propose", "amemo_enrich_queue", "amemo_enrich_review",
     "amemo_duplicate_propose", "amemo_keeper_note", "amemo_keeper_lesson",
-    "amemo_verify_queue", "amemo_verify_record",
+    "amemo_verify_queue", "amemo_verify_record", "amemo_verify_portion",
 })
 
 
@@ -1172,11 +1172,26 @@ def build(runtime: Runtime) -> MCPServer:
 
     @server.tool(annotations=WRITE, description=(
         "Your batch of the review queue (verifier runs only): the oldest records to compare with their sources, "
-        "claimed for this run, each with its source fragments. Call it once; a repeat call returns the items not "
-        "answered yet."))
+        "claimed for this run, each with its source fragments and the text around them. Call it once; a repeat call "
+        "returns the items not answered yet."))
     async def amemo_verify_queue(ctx: Context) -> CallToolResult:
         return await call(ctx, lambda conn, caller: api.verify_queue(conn, principal=caller.run_principal))
 
+    @server.tool(annotations=WRITE, description=(
+        "Record your verdicts on the whole batch in one call (verifier runs only). A verdict that does not fit is "
+        "named in refused with its reason, the others stand: correct it and send only it again. They take effect "
+        "after the run; nothing is decided now."))
+    async def amemo_verify_portion(
+            verdicts: Annotated[list[dict[str, Any]], Field(description=(
+                "[{item, outcome, confidence, reason, place}]: item — id from amemo_verify_queue; outcome — confirmed, "
+                "refuted, doubt or no_source; confidence — 0-1, honestly; reason — one plain sentence in the owner's "
+                "language; place — for confirmed and refuted: {source: position, quote: a short exact quote of the "
+                "text you compared with}"))],
+            ctx: Context) -> CallToolResult:
+        return await call(ctx, lambda conn, caller: api.verify_portion(
+            conn, principal=caller.run_principal, verdicts=verdicts))
+
+    # one item at a time: for the programs whose instructions are older than amemo_verify_portion
     @server.tool(annotations=WRITE, description=(
         "Record your verdict on an item of your batch: confirmed, refuted, doubt or no_source. For confirmed and "
         "refuted give place {source: position, quote: a short exact quote of the text you compared with}. It takes "
@@ -1188,7 +1203,7 @@ def build(runtime: Runtime) -> MCPServer:
             reason: Annotated[str, Field(description="one plain sentence in the owner's language")],
             ctx: Context,
             place: Annotated[dict[str, Any] | None,
-                             Field(description="{source: int, quote: exact text from that fragment}")] = None
+                             Field(description="{source: int, quote: exact text you compared with}")] = None
     ) -> CallToolResult:
         return await call(ctx, lambda conn, caller: api.verify_record(
             conn, principal=caller.run_principal, item=item, outcome=outcome, confidence=confidence, reason=reason,
@@ -1204,8 +1219,8 @@ TOOLS = ("amemo_search", "amemo_similar", "amemo_timeline", "amemo_get", "amemo_
          "amemo_link_review_resolve", "amemo_link_review_release", "amemo_link_changes", "amemo_enrich_propose",
          "amemo_duplicate_propose", "amemo_enrich_queue", "amemo_enrich_review", "amemo_graph_roles",
          "amemo_graph_bridge", "amemo_browse", "amemo_explore", "amemo_explorer_view", "amemo_keeper_note", "amemo_hook",
-         "amemo_news", "amemo_keeper_lesson", "amemo_verify_queue", "amemo_verify_record", "amemo_references",
-         "amemo_document")
+         "amemo_news", "amemo_keeper_lesson", "amemo_verify_queue", "amemo_verify_record",
+         "amemo_verify_portion", "amemo_references", "amemo_document")
 
 
 # --- /mcp службы ---
@@ -1419,12 +1434,12 @@ class HttpMcp:
         agent = self.agent(scope)
         team_principal = (scope.get("state") or {}).get("team")
         if not isinstance(agent, problems.Problem) and team_principal is not None:
-            from .session import _model_owner
+            from .access import Refusal
+            from .session import _model_name
 
-            # явное имя модели — только своё (access.model_owner); модель по умолчанию уникальна сама
-            taken = await anyio.to_thread.run_sync(_model_owner, self.runtime.app, team_principal, agent)
-            if taken is not None:
-                agent = problems.Problem(taken.status, taken.code, taken.detail)
+            # имя программы — с её участником (access.model_name); модель по умолчанию уникальна сама
+            named = await anyio.to_thread.run_sync(_model_name, self.runtime.app, team_principal, agent)
+            agent = problems.Problem(named.status, named.code, named.detail) if isinstance(named, Refusal) else named
         if isinstance(agent, problems.Problem):
             await problems.response(agent.status, agent.code, agent.detail)(scope, receive, send)
             return

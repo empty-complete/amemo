@@ -21,7 +21,7 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths: ["desktop/**", ".github/workflows/desktop.yml", "web/public/favicon.svg", "web/src/setup/**",
-            "web/setup.html", "web/vite.setup.config.ts", "amemo/__init__.py", "amemo/cli/commands/local.py",
+            "web/setup.html", "web/vite.setup.config.ts", "web/vite.locales.ts", "amemo/__init__.py", "amemo/cli/commands/local.py",
             "amemo/localpg.py", "amemo/agents/**", "tools/release.py", "tools/runtime.py", "tools/carousel.py",
             "docs/assets/readme/**", "tools/orca-plugin/**", "web/tools/installed-webview.mjs", ".github/workflows/runtime.yml"]
   push:

@@ -9,7 +9,7 @@ import { Select } from "../../ui/Select";
 import { Window, WindowFoot } from "../../ui/Window";
 import { Group, Row } from "../settings/Row";
 import { rightOptions } from "./options";
-import { CATALYST, type Mode, type RightsAgent, useCrystalRights, useNoticeSeen } from "./rights";
+import { type Mode, type RightsAgent, useCrystalRights, useNoticeSeen } from "./rights";
 import "./i18n/load";
 import "./rights.css";
 
@@ -27,7 +27,7 @@ export function CrystalAgents({ crystal }: { crystal: string }) {
     ) : (
       <RegionState state="loading" />
     );
-  const { sort, server } = page.crystal;
+  const { server } = page.crystal;
   const label = ({ kind, name }: RightsAgent) =>
     name ?? t(kind === "catalyst" ? "keeper.title" : "rights.others");
   const place = ({ kind, since }: RightsAgent) =>
@@ -58,7 +58,7 @@ export function CrystalAgents({ crystal }: { crystal: string }) {
               disabled={server === "deny"}
               onChange={(mode) => save.mutate({ who: agent.who, mode: mode as Mode })}
             >
-              {rightOptions(t, server, sort === "cloud" && agent.who === CATALYST)}
+              {rightOptions(t, server)}
             </Select>
           </Row>
         ))}

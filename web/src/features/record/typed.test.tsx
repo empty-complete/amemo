@@ -176,7 +176,7 @@ test("a full browser: the open editor says so, and the button of the line saves 
   });
   onTestFinished(() => full.mockRestore());
   await user.type(await title(), "!");
-  const left = await line("В браузере нет места");
+  const left = await line("На устройстве нет места");
   expect(loadDraft(KEY)?.label).toBe(`${OLD}!`); // in this window alone
   await press(user, "Сохранить", left);
   noEditor();

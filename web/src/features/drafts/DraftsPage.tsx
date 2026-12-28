@@ -11,6 +11,7 @@ import { auth } from "../../api/auth";
 import { errorText } from "../../api/errors";
 import { ChoiceBar, type Deed } from "../../ui/ChoiceBar";
 import { CrystalLabel } from "../../ui/CrystalLabel";
+import { InfoTip } from "../../ui/InfoTip";
 import { More } from "../../ui/More";
 import { RegionState } from "../../ui/RegionState";
 import { RowGrid, RowsWait } from "../../ui/RowGrid";
@@ -36,16 +37,25 @@ const CALM = new Set([
   "session.removed",
 ]);
 
-/** Why it is still a draft. The words of a failure up to the colon have the warning colour. */
+/** Why it is still a draft. Of a failure the row shows the state alone; the reason, after the colon, is under a mark. */
 function State({ says, why }: { says: string; why?: string }) {
-  const { t } = useTranslation();
-  const [first, ...rest] = t(says, { why }).split(":");
-  if (CALM.has(says)) return <span>{first}</span>;
+  const { t, i18n } = useTranslation();
+  const words = t(says, { why });
+  if (CALM.has(says)) return <span>{words}</span>;
+  const [state, ...rest] = words.split(": ");
+  const reason = rest.join(": ");
   return (
-    <span>
-      <b className="drafts__failed">{first}</b>
-      {rest.length > 0 && `:${rest.join(":")}`}
-    </span>
+    <>
+      <b className="drafts__failed">{state}</b>
+      {reason && (
+        <>
+          <span className="sr-only">: {reason}</span>
+          <InfoTip inside tone="warning">
+            {reason.charAt(0).toLocaleUpperCase(i18n.language) + reason.slice(1)}
+          </InfoTip>
+        </>
+      )}
+    </>
   );
 }
 
@@ -64,13 +74,13 @@ export function DraftsPage() {
   const { copy, message } = useCopy(t("record.copy_failed"));
   const chosen = rows.filter((r) => sel.has(r.key));
   const titleOf = (r: DraftRow) => r.title ?? t(r.typed ? "signin.untitled" : "quick.private_draft");
-  /** Why it waits: the words of a refusal just now stand before the reason kept with it. */
+  /** Why it waits: a refusal just now goes before the reason kept with it. */
   const needOf = ({ key, typed, reason }: DraftRow) => {
     const failure = failures.get(key);
     if (failure)
       return (
-        <span className="drafts__failed" role="alert">
-          {failure}
+        <span role="alert">
+          <State says="drafts.refused" why={failure} />
         </span>
       );
     const says = typed ? typed.says : reason && `drafts.reason.${reason}`;
