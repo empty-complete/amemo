@@ -627,6 +627,27 @@ def test_the_third_later_of_the_key_is_the_last(own, monkeypatch):
         assert (page(own())["items"] == []) is last
 
 
+def test_an_id_that_is_not_mine_is_never_asked_about_again(own, monkeypatch):
+    """Nothing leaves: the answer is a mark of this amemo."""
+    asks_ = [{"kind": "made_on", "crystal": str(uuid7()), "id": id_, "name": "Рабочий"} for id_ in (ID, KEY)]
+    monkeypatch.setattr(needs.keyfile, "view", lambda *_: {**IDENTITY, "computers": [], "asks": asks_})
+    monkeypatch.setattr(sync, "forward", lambda *_, **__: pytest.fail("the crystal is told"))
+    kb, [row, other] = own().conn, page(own())["items"]
+    with pytest.raises(needs.NeedError) as e:                # «Подтвердить» takes the id: a call of the profile
+        needs.answer(own(), row["key"], "right")
+    assert (e.value.status, page(own())["count"]) == (400, 2)
+    undo = uuid.UUID(needs.answer(own(), row["key"], "left")["undo"])
+    kb.execute("UPDATE need_mark SET later_until = later_until - interval '99 years'")          # however long
+    assert page(own())["items"] == [other]
+    assert needs.undo(own(), undo) == {"undone": 1, "skipped": []} and page(own())["items"] == [row, other]
+    undo = uuid.UUID(needs.answer(own(), row["key"], "left")["undo"])
+    needs.not_later(own(), row["key"])                       # the other way back
+    assert page(own())["items"] == [row, other]
+    with pytest.raises(needs.NeedError) as e:
+        needs.undo(own(), undo)
+    assert e.value.code == "already_undone"
+
+
 def test_an_import_is_one_question_with_the_name_of_its_file(own, pg2, store, store2, tmp_path):
     kb = own().conn
     record = write(kb, body("Высота опоры"), status="verified")

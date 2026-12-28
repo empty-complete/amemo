@@ -1030,7 +1030,7 @@ def answer(call: Call, key: str, choice) -> dict:
         return _answer_there(call, _connection(call, cloud[1]), key, cloud[2], choice)
     case = _case(call, key)
     if case.answer is None:
-        raise NeedError("this question is answered in its own place", code="bad_request", status=400)
+        raise _elsewhere()
     row = _find(call, key)
     return {"undo": _keep(call, row, choice, case.answer(call, row.items or [row], choice))}
 
@@ -1043,6 +1043,10 @@ def _keep(call: Call, row: Row, choice: str, entries: list[dict]) -> str | None:
     call.conn.execute("INSERT INTO need_answer (id, person, key, kind, answer, undo) VALUES (%s, %s, %s, %s, %s, %s)",
                       (made, call.person, row.key, row.kind, choice, Jsonb({"rows": entries})))
     return str(made)
+
+
+def _elsewhere() -> NeedError:
+    return NeedError("this question is answered in its own place", code="bad_request", status=400)
 
 
 def _wrong(choice: str) -> NeedError:
@@ -1195,6 +1199,16 @@ def _take_id(call: Call, rows: list[Row], choice: str) -> list[dict]:
     return []
 
 
+def _not_me(call: Call, rows: list[Row], choice: str) -> list[dict]:
+    """«Не я»: this id is never asked about again. The mark is of this amemo: the crystal is told nothing, and the id is
+    not used. «Подтвердить» takes the id and is a call of the profile (person_keys.answer)."""
+    if _two(choice):
+        raise _elsewhere()
+    call.conn.execute("INSERT INTO need_mark (person, key, later_until) VALUES (%s, %s, 'infinity') "
+                      "ON CONFLICT (person, key) DO UPDATE SET later_until = 'infinity'", (call.person, rows[0].mark))
+    return [{"key": rows[0].key, "mark": rows[0].mark}]
+
+
 def _trust(call: Call, rows: list[Row], choice: str) -> list[dict]:
     held = rows[0].held
     binding.decide(call.conn, held["root"], held["crystal"], "trust" if _two(choice) else "decline", agent=call.agent)
@@ -1342,6 +1356,11 @@ def _back(call: Call, entries: list[dict]) -> tuple[bool, str | None]:
     conn, entry = call.conn, entries[0]
     if "ask" in entry:
         return asks.reopen(conn, entry["ask"], actor=call.person, address=call.address), None
+    if "mark" in entry:
+        if conn.execute("UPDATE need_mark SET later_until = NULL WHERE person = %s AND key = %s "
+                        "AND later_until = 'infinity'", (call.person, entry["mark"])).rowcount == 0:
+            raise _undone()                 # by DELETE …/later
+        return True, None
     if "file" in entry:
         return file_requests.reopen(conn, entry["file"], entry["allowed"], agent=call.agent), None
     if "folder" in entry:
@@ -1504,7 +1523,7 @@ CASES: dict[str, Case] = {
     "accepted": Case(_accepted),
     "new_id": Case(_new_id, "server", _take_id),
     "mine": Case(_own_computer),
-    "made_on": Case(_made_on),
+    "made_on": Case(_made_on, answer=_not_me),
     "folder": Case(_folder, answer=_trust),
     "file": Case(_file, answer=_give),
     "key": Case(_key, later=MONTH, for_good=True),

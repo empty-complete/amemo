@@ -98,6 +98,16 @@ test("a crowded page: the rest waits, a group is answered whole or one by one, �
   expect((await page()).items.some((row) => row.kind === "file")).toBe(true);
 });
 
+test("an id that is not mine: «not me» is kept, «confirm» belongs to the profile", async () => {
+  needsMock.show("made_on");
+  const key = (await page()).items[0]?.key ?? "";
+  expect((await answer(key)).status).toBe(400);
+  const { undo } = (await (await answer(key, "left")).json()) as { undo: string };
+  expect((await page()).count).toBe(0);
+  expect((await call("POST", `/needs/answers/${undo}/undo`)).status).toBe(200);
+  expect((await page()).items[0]?.key).toBe(key);
+});
+
 test("somebody was faster", async () => {
   needsMock.show("ask");
   needsMock.refuse = "already";

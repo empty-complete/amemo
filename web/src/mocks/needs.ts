@@ -478,12 +478,15 @@ export const handlersNeeds = [
     }
     return HttpResponse.json({ undone: things.length - skipped.length, skipped });
   }),
-  http.post("*/api/v1/needs/:key", async ({ params }) => {
+  http.post("*/api/v1/needs/:key", async ({ params, request }) => {
     const row = asked(params.key);
+    const { answer } = (await request.json()) as { answer: string };
     if (needsMock.refuse === "changed") return problem(409, "changed");
     if (needsMock.refuse === "already") return problem(409, "already", { who: IRINA, answer: "right" });
     if (!row) return settled();
-    if (ELSEWHERE.includes(row.kind as NeedKind)) return problem(400, "bad_request");
+    // «not me» is answered here, «confirm» in the profile
+    const refusing = row.kind === "made_on" && answer === "left";
+    if (ELSEWHERE.includes(row.kind as NeedKind) && !refusing) return problem(400, "bad_request");
     if (needsMock.state === "offline" && row.key.startsWith("cloud."))
       return problem(409, "needs_connection");
     const keys = singly([row]).map((one) => one.key);
