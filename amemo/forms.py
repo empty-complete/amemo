@@ -50,6 +50,39 @@ LABELS = {
 _ENUM_SCHEMES = packs.SERVICE
 
 
+def start_of(template: dict) -> dict:
+    """The text a new record of the kind begins with, {ru, en}: the hint of `body` in the block ui of its template."""
+    fields = (template.get("ui") or {}).get("fields") or []
+    return next((f["hint"] for f in fields if f["path"] == "body" and f.get("hint")), {})
+
+
+def with_start(template: dict, start: dict, active: dict[str, dict]) -> dict:
+    """The template with this starting text; an empty one takes the text away. `active` is every template of the schema
+    by code. The block ui names a field only when some rule does, so a rule for `body` that asks nothing goes in with
+    the text and out with it; where a template above has a rule for `body`, no own one is written over it."""
+    ui = dict(template.get("ui") or {})
+    fields = [dict(f) for f in ui.pop("fields", None) or []]
+    entry = next((f for f in fields if f["path"] == "body"), None)
+    if start and entry is None:
+        fields.append({"path": "body", "hint": dict(start)})
+    elif start:
+        entry["hint"] = dict(start)
+    elif entry is not None:
+        entry.pop("hint", None)
+        fields = [f for f in fields if f != {"path": "body"}]
+    named = any(f["path"] == "body" for f in fields)
+    rules = list(template.get("fields") or [])
+    if not templates.body_rule_above({**active, template["code"]: template}, template["code"]):
+        if named and not any(r["path"] == "body" for r in rules):
+            rules.append({"path": "body"})
+        elif not named:
+            rules = [r for r in rules if r != {"path": "body"}]
+    if fields:
+        ui["fields"] = fields
+    out = {k: v for k, v in template.items() if k not in ("fields", "ui")}
+    return {**out, **({"fields": rules} if rules else {}), **({"ui": ui} if ui else {})}
+
+
 @dataclass
 class _Vocab:
     active: dict[str, dict]            # code шаблона → тело (template_active)

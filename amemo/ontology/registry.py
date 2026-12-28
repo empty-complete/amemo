@@ -141,8 +141,14 @@ def library(conn):
 def prepare(conn):
     if not available(conn):
         return
-    if conn.execute("SELECT 1 FROM meta WHERE key='initial_crystal_lock'").fetchone():
-        return
+    if not conn.execute("SELECT 1 FROM meta WHERE key='initial_crystal_lock'").fetchone():
+        _first(conn)
+    from . import own
+
+    own.upgrade(conn)
+
+
+def _first(conn):
     # A previous release could store an incomplete personal definition. Keep its original
     # rows for historical reads and do not claim that an old revision used this new pin.
     pin, raw, origins = library(conn)

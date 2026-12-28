@@ -552,8 +552,6 @@ def test_owner_can_roll_back_a_historical_definition_change(kb):
     back = enrichment.define_rollback(kb, renamed["id"], agent=OWNER)
     assert back["result"]["rollback"]["version"] == "1.0.2"
     assert kb.execute("SELECT data->'label'->>'ru' FROM concept WHERE code='visit'").fetchone() == ("Визит",)
-    assert registry.concept(kb, None, "kind", "visit")[0]["label"]["ru"] == "Выезд"
-    activate_library(kb)
     assert registry.concept(kb, None, "kind", "visit")[0]["label"]["ru"] == "Визит"
     assert head(kb, ref) == original and original[2] == "visit"
     with pytest.raises(enrichment.Conflict):

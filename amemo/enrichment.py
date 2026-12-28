@@ -1351,11 +1351,14 @@ def _kind_atoms(conn, code: str) -> list:
 def _save_definition(conn, concept, template, code: str) -> str:
     """Write one version through the registry of own kinds, then require every existing record to stay valid."""
     from . import db, mine, packs
+    from .ontology import own
 
     conn.execute("SELECT pg_advisory_xact_lock(%s)", (db.MINE_LOCK,))
     before = _violations(conn, _kind_atoms(conn, code))
+    was = own.kinds(conn, code).get(code)
     if not mine._save(conn, concept, template, packs.load_packs()):
         raise _Closed("rejected", "no_change")
+    own.put(conn, was, own.kinds(conn, code)[code])
     issues = _compatible(conn, code, before)
     if issues:
         raise _Closed("rejected", "incompatible", {"issues": issues})
