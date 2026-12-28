@@ -6076,10 +6076,14 @@ const scenes = {
     await page.locator(".need[data-done]").waitFor();
     await atWidths(page, phone, (s) => shot(page, "60-news-answered" + s));
     view.gone.clear();
-    for (const scene of ["crowded", "long", "backup", "all"]) {
+    for (const scene of ["crowded", "long", "double", "doubles", "backup", "all"]) {
       const sample = await newsScene(page, scene);
       await open(page, "/ui/news", 400);
       await page.locator(".needs").waitFor();
+      if (scene === "doubles") {
+        await page.locator("button.need-title").click();
+        await page.locator(".need-child").first().waitFor();
+      }
       await atWidths(page, phone, async (suffix) => {
         await shot(page, "60-news-" + scene + suffix);
         if (scene !== "all") return;

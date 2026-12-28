@@ -18,6 +18,8 @@ type Target = "record" | "values" | "documents" | "team" | "storage";
 export const values = <K extends Kind>(row: Need, _kind: K) => row.values as NonNullable<S["NeedValues"][K]>;
 export const titleOf = (row: Need, n = 0) => row.refs[n]?.title || row.refs[n]?.ref || "";
 export const groupOf = (row: Need) => row.items.length > 0;
+/** An edit of Catalyst that merges two records: the second one is named beside the first. */
+export const joins = (row: Need) => row.kind === "edit" && !groupOf(row) && row.refs.length > 1;
 export const keyOnly = (reason: string) => reason === "independent_review" || reason === "key_changed";
 export const whoOf = (row: Need, lang: string) =>
   row.who?.name || row.who?.client || agentName(row.who?.agent, lang);
@@ -246,6 +248,14 @@ export function describeNeed(row: Need, t: TFunction, lang: string, inside = fal
         question = t("news.groupEdit", { who, n });
         names((one) => titleOf(one), 2);
         pair("keepAll", "acceptAll", "stayAll", "acceptedAll");
+      } else if (joins(row)) {
+        const other = titleOf(row, 1);
+        const found = (shown: (text: string) => string) =>
+          t(first === other ? "news.doubleOne" : "news.double", { name: shown(first), other: shown(other) });
+        question = found(cut);
+        name = found(String);
+        fact(changeText(row, t, lang));
+        pair("keepMine", "merge", "stays", "joined");
       } else {
         question = t("news.edit", { who, name: cut(first) });
         fact(changeText(row, t, lang));

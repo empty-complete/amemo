@@ -2,7 +2,7 @@
 import { NEED_KINDS, samples } from "../src/mocks/needSamples.ts";
 
 export async function newsScene(page, scene, lang = "ru") {
-  let rows = scene === "all" ? NEED_KINDS.flatMap(samples) : samples(scene);
+  let rows = scene === "all" ? [...NEED_KINDS, "double"].flatMap(samples) : samples(scene);
   if (scene === "crowded") {
     let apart = 0;
     rows = rows.filter((r) => !["two_values", "refuted"].includes(r.kind) || ++apart <= 3);
