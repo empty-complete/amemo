@@ -1111,6 +1111,19 @@ def test_own_kind_failing_the_pack_check_is_a_dry_run_collision(pg, pg2, monkeyp
     assert _mine_kinds(pg2) == [] and _count(pg2, "atom") == 0
 
 
+def test_a_crystal_being_written_is_not_a_conflict_of_own_kinds(monkeypatch):
+    """Вид подборки не дождался записи в кристалл: импорт, пробный тоже, просит повторить, а не искать разницу видов."""
+    from amemo import mine
+
+    def busy(*args, **kwargs):
+        raise mine.MineError("records are being written in a crystal of yours: try again", code="ontology_changed")
+    monkeypatch.setattr(mine, "adopt", busy)
+    for dry_run in (True, False):
+        with pytest.raises(mine.MineError) as e:
+            bundle._adopt_kinds(None, [], agent=PERSON, crystal=None, dry_run=dry_run)
+        assert e.value.code == "ontology_changed"
+
+
 def test_owner_withdrawn_link_is_not_resurrected_by_import(pg, pg2, monkeypatch, store, store2, docs, tmp_path):
     """An active owner veto (link_veto, amemo/link_review.py) wins over a bundle: the same relation between the same
     permanent ids is skipped with a warning, even when the bundle carries it under a new link id."""

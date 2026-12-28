@@ -2094,6 +2094,7 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
     mine той же транзакцией записи, раньше записей (вливает только человек — иначе MineError(forbidden));
     уровень 1 видит их в пробной транзакции с откатом. Тот же код с другим содержимым или код пакета из файла —
     коллизия в collisions (у dry_run) или отказ bundle_pack_conflict; dry_run показывает добавляемые виды в kinds.
+    Свой кристалл долго занят записью — MineError(ontology_changed), и у dry_run тоже: повторить.
 
     Блокировка — как у submit и ingest (разд. 7.5 спецификации 3): исключительная блокировка объектов
     (OBJECTS_LOCK) берётся только на время приёма одного объекта — его строк и копий, как у objects.ingest; своя
@@ -2362,11 +2363,12 @@ def _schema_holds(conn, crystal, schema, *, locked: bool = False) -> bool:
 
 
 def _adopt_kinds(conn, kinds: list[tuple], *, agent: str, crystal, dry_run: bool = False) -> None:
-    """Свои виды подборки — в mine (mine.adopt); вид, который не встаёт в эту базу, — bundle_pack_conflict."""
+    """Свои виды подборки — в mine (mine.adopt); вид, который не встаёт в эту базу, — bundle_pack_conflict. Кристалл
+    занят записью (ontology_changed) — не расхождение видов: отказ проходит как есть, импорт повторяют."""
     try:
         mine.adopt(conn, kinds, agent=agent, dry_run=dry_run, crystal=crystal)
     except mine.MineError as e:
-        if e.code == "forbidden":
+        if e.code in ("forbidden", "ontology_changed"):
             raise
         raise BundleError(f"own kinds of the bundle do not go into the crystal: {e}", code=PACK_CONFLICT,
                           collisions=[str(e)]) from e

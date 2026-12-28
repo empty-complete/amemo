@@ -195,7 +195,7 @@ amemo становится программой, которой пользуют
 | `MineError(exists)` — код своего вида занят пакетом из файла, видом из коробки или другим видом кристалла | 409 | `template_exists` |
 | `MineError(in_use)` — у удаляемого вида есть записи | 409 | `template_in_use` |
 | `MineError(changed)` — вид изменили после того, как его прочитали (`stamp`) | 409 | `kind_changed` |
-| `MineError(ontology_changed)` — в кристалл долго пишутся записи, вид не сохранён | 409 | `ontology_changed` |
+| `MineError(ontology_changed)` — в кристалл долго пишутся записи: вид не сохранён, подборка со своим видом не принята | 409 | `ontology_changed` |
 | `CrystalError(kind_missing)` — в кристалле нет вида переносимых записей | 409 | `kind_missing` и поля `crystal`, `kind`, `kind_label`, `own` |
 | `MineError(invalid)` — черновик не проходит проверку пакета, неверный код или семья | 422 | `template_invalid`; `issues` — в форме `CheckIssue`, `path` — путь в черновике |
 | По пути загрузки лежит другой файл (другой digest) | 409 | `object_path_taken` |
