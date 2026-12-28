@@ -137,6 +137,10 @@ export function SourcePicker({
     version === latest ? obj?.sheets : undefined,
   );
   const hint = <p className="muted pick__hint">{t("pick.select_hint")}</p>;
+  const pdfQuote = (text: string, n: number) => {
+    setQuote(text);
+    setPlace(text ? [{ type: "page", value: String(n) }] : []);
+  };
   const done = () => {
     if (!obj || !version) return;
     const selectors =
@@ -293,12 +297,10 @@ export function SourcePicker({
                   hint={hint}
                   url={contentUrl(obj.id, version.n)}
                   page={1}
+                  quotePage={Number(place[0]?.value) || undefined}
                   onPage={setPage}
                   quotes={quote ? [quote] : []}
-                  onSelectText={(text, n) => {
-                    setQuote(text);
-                    setPlace([{ type: "page", value: String(n) }]);
-                  }}
+                  onSelectText={pdfQuote}
                 />
               </div>
             </Suspense>
@@ -423,9 +425,8 @@ export function SourcePicker({
                 rows={2}
                 value={quote}
                 onChange={(e) => {
-                  setQuote(e.target.value);
-                  if (kind === "pdf")
-                    setPlace(e.target.value ? [{ type: "page", value: String(page) }] : []);
+                  if (kind === "pdf") pdfQuote(e.target.value, page);
+                  else setQuote(e.target.value);
                 }}
               />
             </label>

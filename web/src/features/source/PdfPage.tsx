@@ -34,7 +34,7 @@ const open = (url: string) => {
 /** Сколько страниц вокруг видимой держать нарисованными; дальше — только место под страницу. */
 const KEEP = 1600;
 
-type Mark = (found: HTMLElement | null | undefined, selectable: boolean) => void;
+type Mark = (found: HTMLElement | null | undefined) => void;
 
 /** Одна страница: место нужной высоты сразу, холст и слой текста — когда страница рядом с видимой областью. */
 function Sheet({
@@ -45,6 +45,7 @@ function Sheet({
   root,
   quotes,
   onMarked,
+  onText,
 }: {
   doc: PDFDocumentProxy;
   n: number;
@@ -53,12 +54,12 @@ function Sheet({
   root: HTMLElement | null;
   quotes: string[];
   onMarked?: Mark;
+  onText: (n: number, hasText: boolean) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
   const [size, setSize] = useState(est);
-  const live = useRef({ quotes, onMarked });
-  live.current = { quotes, onMarked };
+  const [spans, setSpans] = useState<HTMLElement[]>();
 
   useEffect(() => {
     const el = host.current;
@@ -75,7 +76,7 @@ function Sheet({
     const el = host.current;
     if (!el) return;
     if (!near) {
-      el.replaceChildren();
+      setSpans(undefined);
       return;
     }
     let cancelled = false;
@@ -110,31 +111,43 @@ function Sheet({
       const text = new TextLayer({ textContentSource: content, container: layer, viewport });
       await Promise.all([render.promise, text.render()]);
       if (cancelled) return;
-      const { quotes: qs, onMarked: done } = live.current;
-      if (!done) return;
       const els = text.textDivs as HTMLElement[];
-      const strs = els.map((e) => e.textContent ?? "");
-      let first: HTMLElement | null = null;
-      for (const q of qs) {
-        const r = findQuote(strs, q);
-        if (r) first ??= markRange(els, r.start, r.end);
-      }
-      done(
-        first,
-        strs.some((s) => !!s.trim()),
-      );
+      const hasText = els.some((el) => !!el.textContent?.trim());
+      onText(n, hasText);
+      setSpans(els);
     })().catch((e: unknown) => {
       if (cancelled || (e as { name?: string })?.name === "RenderingCancelledException") return;
-      live.current.onMarked?.(null, false);
+      onText(n, false);
+      setSpans([]);
     });
     return () => {
       cancelled = true;
       task?.cancel();
-      if (el.querySelector("mark.q")) live.current.onMarked?.(undefined, false);
       // далеко от видимой области холст освобождается, место под страницу остаётся
       el.replaceChildren();
     };
-  }, [near, doc, n, scale]);
+  }, [near, doc, n, scale, onText]);
+
+  // Выделение меняет только разметку текста. Прокрутка не трогает ни текст, ни холст.
+  const key = quotes.join("\n");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: quotes — по содержимому (key)
+  useEffect(() => {
+    if (!spans || !onMarked) return;
+    const words = spans.map((el) => el.textContent ?? "");
+    let first: HTMLElement | null = null;
+    for (const quote of quotes) {
+      const r = findQuote(words, quote);
+      if (r) first ??= markRange(spans, r.start, r.end);
+    }
+    onMarked(first);
+    return () => {
+      if (!first) return;
+      spans.forEach((el, i) => {
+        if (el.querySelector("mark.q")) el.textContent = words[i] ?? "";
+      });
+      onMarked(undefined);
+    };
+  }, [spans, key, onMarked]);
 
   return (
     <div
@@ -150,6 +163,7 @@ export default function PdfPage({
   url,
   page,
   quotes,
+  quotePage,
   onSelectText,
   onPage,
   hint,
@@ -163,6 +177,8 @@ export default function PdfPage({
   /** Страница цитаты: с неё документ открывается. */
   page: number;
   quotes: string[];
+  /** В выборе источника цитата остаётся на странице, где её взяли. */
+  quotePage?: number;
   /** Выделение в слое текста — цитата для «+ Источник». */
   onSelectText?: (text: string, page: number) => void;
   onPage?: (page: number) => void;
@@ -185,7 +201,8 @@ export default function PdfPage({
   const compact = !!onOpen || !!panel || !!onPage;
   const [width, setWidth] = useState(0);
   const [state, setState] = useState<"loading" | "ok" | "missing" | "error">("loading");
-  const [selectable, setSelectable] = useState(0);
+  const [selectable, setSelectable] = useState<Set<number>>(() => new Set());
+  const opened = useRef(false);
   const [zoom, setZoom] = useState(false);
   const [full, setFull] = useState(false);
   const [current, setCurrent] = useState(page);
@@ -210,7 +227,8 @@ export default function PdfPage({
   useEffect(() => {
     let alive = true;
     setState("loading");
-    setSelectable(0);
+    setSelectable(new Set());
+    opened.current = false;
     setDoc(null);
     open(url)
       .then(async (d) => {
@@ -245,7 +263,7 @@ export default function PdfPage({
 
   const pages = doc?.numPages ?? 0;
   const initial = Math.min(Math.max(page, 1), Math.max(pages, 1));
-  const target = onPage ? current : initial;
+  const target = quotePage ?? initial;
   const fit = base && width ? Math.max(0.2, (width - 16) / base.read) : 1;
   const scale = zoom ? fit * 1.5 : fit;
   const est = base ? { w: base.w * scale, h: base.h * scale } : { w: 0, h: 0 };
@@ -263,22 +281,33 @@ export default function PdfPage({
     if (view.current && base && !zoom) view.current.scrollLeft = Math.max(0, base.left * scale - 4);
   }, [base, scale, zoom]);
 
+  const onText = useCallback((n: number, hasText: boolean) => {
+    setSelectable((seen) => {
+      if (seen.has(n) === hasText) return seen;
+      const next = new Set(seen);
+      if (hasText) next.add(n);
+      else next.delete(n);
+      return next;
+    });
+  }, []);
+  const picker = !!onSelectText;
   const onMarked = useCallback(
-    (found: HTMLElement | null | undefined, text: boolean) => {
+    (found: HTMLElement | null | undefined) => {
       if (found === undefined) return setState("loading");
-      setSelectable(text ? target : 0);
-      setState(quotes.length && !found ? "missing" : "ok");
+      setState(quotes.length && !found && !picker ? "missing" : "ok");
+      if (picker || opened.current || !found) return;
+      opened.current = true;
       scrollWithin(found);
-      if (zoom && found && view.current)
+      if (zoom && view.current)
         view.current.scrollLeft +=
           found.getBoundingClientRect().left - view.current.getBoundingClientRect().left - 24;
     },
-    [quotes, zoom, target],
+    [quotes.length, zoom, picker],
   );
 
   const onScroll = () => {
     const el = view.current;
-    if (!el) return;
+    if (!el || el.scrollHeight <= el.clientHeight) return;
     const mid = el.scrollTop + el.clientHeight / 2;
     const sheets = el.querySelectorAll<HTMLElement>("[data-page]");
     let at = 1;
@@ -325,7 +354,9 @@ export default function PdfPage({
       data-full={full || undefined}
       data-empty={state === "error" || undefined}
     >
-      {state === "missing" && !onOpen && <p className="pdf__note">{t("page.quote_none")}</p>}
+      {state === "missing" && current === target && !onOpen && (
+        <p className="pdf__note">{t("page.quote_none")}</p>
+      )}
       {state === "error" && (
         <p className="pdf__note" role="alert">
           {t("page.failed")}
@@ -367,7 +398,7 @@ export default function PdfPage({
       )}
       {!onOpen && (
         <div className="pdf__tools">
-          {selectable === target && (state === "ok" || state === "missing") && hint}
+          {selectable.has(current) && hint}
           <span className="spacer" />
           {tools}
           {/* nothing to enlarge without a preview */}
@@ -398,7 +429,7 @@ export default function PdfPage({
         // biome-ignore lint/a11y/noNoninteractiveTabindex: документ прокручивается — нужен фокус с клавиатуры
         tabIndex={0}
         aria-label={t("source.preview")}
-        aria-busy={state === "loading"}
+        aria-busy={state === "loading" && (!doc || current === target)}
         onScroll={onScroll}
       >
         {/* biome-ignore lint/a11y/noStaticElementInteractions: выделение мышью в слое текста; с клавиатуры цитата вводится полем рядом */}
@@ -416,13 +447,14 @@ export default function PdfPage({
             base &&
             Array.from({ length: pages }, (_, i) => i + 1).map((n) => (
               <Sheet
-                key={`${n}-${scale}-${!!hint && n === target}`}
+                key={`${n}-${scale}`}
                 doc={doc}
                 n={n}
                 scale={scale}
                 est={est}
                 root={root}
                 quotes={n === target ? quotes : []}
+                onText={onText}
                 onMarked={n === target ? onMarked : undefined}
               />
             ))}

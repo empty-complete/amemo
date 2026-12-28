@@ -298,6 +298,35 @@ test("запись по шаблону пакета с источником-та
   await expect(page.getByRole("main").getByRole("link", { name: /Влажность 7 ноября: 87 %/ })).toBeVisible();
 });
 
+test("в выборе источника прокрутка PDF не уносит выделение и его страницу", async ({ page }) => {
+  await page.goto(`./new?about=${encodeURIComponent(E3)}&kind=fact`);
+  await page.getByRole("button", { name: "Добавить источник" }).click();
+  const dlg = page.getByRole("dialog", { name: "Источник" });
+  await dlg.getByRole("button", { name: /Руководство_МС-1.pdf/ }).click();
+  const go = dlg.getByRole("textbox", { name: "Перейти к странице" });
+  await expect(go).toHaveValue("1");
+  const line = dlg.locator('[data-page="1"] .textLayer span', { hasText: "Комплект" }).first();
+  await line.evaluate((el) => {
+    window.getSelection()?.selectAllChildren(el);
+    el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+  });
+  const quote = dlg.getByRole("textbox", { name: "Цитата", exact: true });
+  await expect(quote).toHaveValue(/Комплект/);
+  const mark = line.locator("mark.q");
+  await expect(mark).toBeAttached();
+  const first = await mark.evaluateHandle((el) => el);
+  await dlg.locator(".pdf__doc").evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await expect(go).toHaveValue("2");
+  await expect(dlg.locator('[data-page="2"] .textLayer span').first()).toBeAttached();
+  expect(await first.evaluate((el) => el.isConnected)).toBe(true);
+  await expect(dlg.getByText("Цитаты нет")).toHaveCount(0);
+  await expect(quote).toHaveValue(/Комплект/);
+  await dlg.getByRole("button", { name: "Добавить", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Источники" })).toContainText("стр. файла 1");
+});
+
 test("неверная цитата — замечание уровня 2 у источника и «Взять это»", async ({ page }) => {
   await page.goto(`./new?about=${encodeURIComponent(E3)}&kind=fact`);
   await page.getByRole("textbox", { name: "Заголовок" }).fill("Погрешность В-2 — 2 %");
