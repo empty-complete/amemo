@@ -6,6 +6,7 @@ import pytest
 from amemo import db, lookup, merges, objects, records, review
 from amemo.catalyst import credits
 from amemo.link_review import PUBLISHER
+from check_support import MD
 from merge_support import MODEL, OWNER, PERSON, active_links, edit, link, owner_pair, put, retired_at, status
 
 
@@ -70,6 +71,33 @@ def test_undo_after_a_third_record_came_in(kb):
     assert _words(kb, a) == "Главный инженер проекта." and status(kb, d) == "draft"
     assert active_links(kb, a) == []                                      # её сделали только объединения
     assert active_links(kb, target) == sorted(("used_in", x, target) for x in (b, d))
+
+
+@pytest.mark.parametrize("order", [(0, 1), (1, 0)])
+@pytest.mark.parametrize("more", ["", "\n\nПроверил расчёт."])
+def test_what_two_cards_brought_goes_with_the_last_of_them(kb, store, docs, order, more):
+    """The third card says the same as the second one, or a paragraph more. What both brought stays while one of them
+    is joined, and leaves the first card with the last of them."""
+    file = objects.ingest(kb, store, docs, MD, agent=PERSON)
+    shared = {"about": [f"atm:{put(kb, {'kind': 'project', 'label': {'ru': 'Мост'}})}"], "tags": ["надзор"],
+              "aliases": ["Пальчиковский Владимир"], "sources": [{"object": file.ref, "object_version": file.n}]}
+    a, _ = owner_pair(kb)
+    b = put(kb, {**OWNER, **shared, "codes": ["К-1"], "summary_plain": {"ru": "Подписал акт.\n\nВедёт надзор."}})
+    d = put(kb, {**OWNER, **shared, "summary_plain": {"ru": f"Ведёт надзор.{more}"}})
+
+    def body(record=a):
+        payload = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (record,)).fetchone()[0]
+        return {k: v for k, v in payload.items() if v}
+
+    own, brought = body(), {k: v for k, v in body(b).items() if k in shared}
+    joins = [merges.merge(kb, a, x, agent=PERSON)["id"] for x in (b, d)]
+    merges.undo(kb, joins[order[0]], agent=PERSON)
+    left = body()
+    assert {k: left.get(k) for k in shared} == brought and ("codes" in left) is bool(order[0])
+    assert left["summary_plain"]["ru"] == "Главный инженер проекта.\n\n" + (
+        "Подписал акт.\n\nВедёт надзор." if order[0] else f"Ведёт надзор.{more}")
+    merges.undo(kb, joins[order[1]], agent=PERSON)
+    assert body() == own
 
 
 @pytest.mark.parametrize("order", [(0, 1), (1, 0)])

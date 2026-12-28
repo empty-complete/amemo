@@ -20,7 +20,8 @@
 
 Отмена (undo) — новым пакетом: ревизия A с телом ревизии «до» (с автором того текста), прежний статус B, merged_into
 и созданные связи выводятся, исходные связи B создаются заново. Текст A с тех пор правили, или в неё вошла третья
-запись — из A уходит только то, что добавило объединение и чего никто не менял (_taken_out); статус A тогда остаётся.
+запись — из A уходит только то, что добавило объединение и чего никто не менял (_taken_out), а принесённое и той, что
+ещё стоит, остаётся (_among_others); статус A тогда остаётся.
 Спрошенное с тех пор о тексте A спрашивается о том, что остаётся (carried.questions), а изменился ли файл — смотрится
 у обеих заново.
 Связь, которую держит и другое объединение с A, остаётся, пока стоит оно (_links_after).
@@ -793,28 +794,39 @@ def undoable(conn: psycopg.Connection, merge_id) -> tuple[bool, str | None]:
     return why is None, why
 
 
-def _cut(text: str, part: str) -> str | None:
-    """text без абзацев part, которые стоят в нём подряд и целиком; None — их там нет."""
-    found = re.search(rf"(?:\A|\n\s*\n){re.escape(part.strip())}(?=\s*\Z|\n\s*\n)", text)
-    return None if found is None else (text[:found.start()] + text[found.end():]).strip("\n")
+def _without(text: str, gone: set[int]) -> str:
+    """text без абзацев с этими номерами (счёт _paragraphs); пустые строки между остальными — как были."""
+    if not gone:
+        return text
+    kept, between, n = "", "", 0
+    for i, piece in enumerate(re.split(r"(\n[ \t]*\n)", text)):
+        if i % 2 or not piece.strip():
+            between += piece
+            continue
+        if n not in gone:
+            kept += (between if kept else "") + piece
+        between, n = "", n + 1
+    return kept
 
 
 def _taken_out(joined: dict, now: dict, before: dict) -> dict:
     """Нынешний текст записи (now) без того, что добавило объединение (joined — что оно оставило, before — что было до
-    него) и чего с тех пор никто не менял. Абзацы второй записи уходят целиком; остальное — слияние трёх текстов, и
-    спорное место остаётся как есть."""
+    него) и чего с тех пор никто не менял. Добавленные абзацы, которые ещё стоят как были, уходят; остальное — слияние
+    трёх текстов, и спорное место остаётся как есть."""
     from .versions import merge as versions_merge          # этот модуль сам опирается на merges
 
     joined, now, before = (dict(search.one_text(x)) for x in (joined, now, before))
     for field in (f for f, rule in FIELD_RULES.items() if rule == "text"):
         left, present, was = (_text_slots(x.get(field)) for x in (joined, now, before))
         for slot, text in list(left.items()):
-            own = was.get(slot, "")
-            if own and not text.startswith(f"{own}\n\n"):
+            whole, there, own = (_paragraphs(x) for x in (text, present.get(slot, ""), was.get(slot, "")))
+            to_own, to_there = versions_merge._opcodes(whole, own), versions_merge._opcodes(whole, there)
+            if to_own is None or to_there is None:
                 continue
-            kept = _cut(present.get(slot, ""), text[len(own):])
-            if kept is not None:              # добавленное стояло целиком: дальше его нет ни в одном из трёх
-                left[slot], present[slot] = own, kept
+            added = {i for tag, i1, i2, _, _ in to_own if tag == "delete" for i in range(i1, i2)}
+            intact = {j1 + i - i1 for tag, i1, i2, j1, _ in to_there if tag == "equal"
+                      for i in range(i1, i2) if i in added}
+            left[slot], present[slot] = _without(text, added), _without(present.get(slot, ""), intact)
         for x, slots in ((joined, left), (now, present), (before, was)):
             x[field] = {k: v for k, v in slots.items() if v}
     out = versions_merge.merge3(joined, now, before).body
@@ -824,6 +836,27 @@ def _taken_out(joined: dict, now: dict, before: dict) -> dict:
             if before.get(field) not in EMPTY:
                 out[field] = before[field]
     return out
+
+
+def _among_others(conn, m: dict, joined: dict, before: dict, since) -> tuple[dict, dict]:
+    """joined и before объединения m (его время — since), когда в A входили и другие карточки. Принесённое и той, что
+    ещё стоит, есть в обоих: оно остаётся. Принесённого объединением, которое было раньше m и уже отменено, в before
+    нет: если оно ещё стоит, то только ради карточек, что оставались, и уходит с последней из них."""
+    a = m["survivor"]
+    others = conn.execute("SELECT o.retired, o.survivor_before, o.survivor_after, o.undone_at, c.created_at "
+                          "FROM record_merge o JOIN changeset c ON c.id = o.changeset_id WHERE o.survivor = %s "
+                          "AND o.id <> %s ORDER BY c.created_at DESC, o.id DESC", (a, m["id"])).fetchall()
+    for _, first, last, undone_at, at in others:
+        if undone_at is not None and at < since < undone_at:
+            if first != last:
+                before = _taken_out(_text_at(conn, a, last), before, _text_at(conn, a, first))
+            since = at
+    for other, _, _, undone_at, _ in reversed(others):
+        if undone_at is None:
+            _, revision, payload = _current(conn, other)
+            card = {**verbatim.overlay(conn, "atom", revision, payload), "confidence": None}
+            joined, before = (merged_body(x, card, f"atm:{a}", f"atm:{other}") for x in (joined, before))
+    return joined, before
 
 
 def _links_after(conn, a: uuid.UUID, leaving: uuid.UUID) -> tuple[list[uuid.UUID], list[uuid.UUID]]:
@@ -882,24 +915,25 @@ def undo(conn: psycopg.Connection, merge_id, *, agent: str) -> dict:
         reason = f"undo merge atm:{b} into atm:{a}"
         cs = records._new_changeset(conn, agent=agent, activity=None, reason=reason, state="approved",
                                     check_report=None, at=at)
+        [since] = conn.execute("SELECT created_at FROM changeset WHERE id = %s", (m["changeset_id"],)).fetchone()
         stands = authorship.text_stands(conn, a, m["survivor_after"])
-        if m["survivor_after"] != m["survivor_before"]:
-            source, body = _revision_at(conn, a, m["survivor_before"])
-            quoted, (n, latest, now) = source, _current(conn, a)
-            if not stands:
-                source = latest
-                body = _taken_out(_text_at(conn, a, m["survivor_after"]), verbatim.overlay(conn, "atom", source, now),
-                                  body)
+        former, before = _revision_at(conn, a, m["survivor_before"])
+        n, latest, now = _current(conn, a)
+        text, joined = verbatim.overlay(conn, "atom", latest, now), _text_at(conn, a, m["survivor_after"])
+        plain, body = (_taken_out(x, text, y) for x, y in (
+            (joined, before), _among_others(conn, m, joined, before, since)))
+        kept = _key(body) != _key(plain)          # другие карточки что-то держат у A или уже не держат
+        stood = stands and not kept               # остаётся ровно то, что было до объединения
+        if kept or m["survivor_after"] != m["survivor_before"]:
+            source, body = (former, before) if stood else (latest, body)
             plan = records._Planned(records.Item("atom", legacy_entities.as_atom_payload(body), a), a, f"atm:{a}",
                                     new=False, crystal=m["crystal"])
             records._prepare_body(conn, plan, {})
             written = records._write_revision(conn, plan, cs, agent, reason, at, links=False)
             if written.created:               # слова прежние, и автор, сверка цитат и ссылки у них прежние
-                credits.copy(conn, written.revision_id, source, restored=stands)
-                _quotes_follow(conn, written.revision_id, quoted, latest)
+                credits.copy(conn, written.revision_id, source, restored=stood)
+                _quotes_follow(conn, written.revision_id, former, latest)
                 # что о тексте уже спрашивали до объединения, вернёт _reopen; спрошенное после него переходит
-                [since] = conn.execute("SELECT created_at FROM changeset WHERE id = %s",
-                                       (m["changeset_id"],)).fetchone()
                 carried.questions(conn, a, latest, written.revision_id, since=since if stands else None,
                                   skip=("source_changed",))
                 if review.refutations(conn, [latest]) and not review.refutations(conn, [written.revision_id]):
@@ -913,7 +947,7 @@ def undo(conn: psycopg.Connection, merge_id, *, agent: str) -> dict:
         gone, back = _links_after(conn, a, m["id"])
         _retire(conn, redirect + gone, cs, at, "merge_undone")
         records.set_status_locked(conn, "atom", b, m["retired_status"], agent=agent, reason=reason, at=at)
-        if stands and _status_after(conn, m) == conn.execute("SELECT status FROM atom WHERE id = %s",
+        if stood and _status_after(conn, m) == conn.execute("SELECT status FROM atom WHERE id = %s",
                                                              (a,)).fetchone()[0]:
             records.set_status_locked(conn, "atom", a, m["survivor_status"], agent=agent, reason=reason, at=at)
         symmetric = _symmetric(conn)
