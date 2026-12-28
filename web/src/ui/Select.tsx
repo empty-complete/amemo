@@ -22,7 +22,7 @@ const EMPTY = "__empty__";
 const toKey = (value: string) => (value === "" ? EMPTY : value);
 const fromKey = (key: string) => (key === EMPTY ? "" : key);
 
-type Option = { id: string; text: string; disabled: boolean };
+type Option = { id: string; text: string; disabled: boolean; className?: string };
 type Group = { label: string | null; options: Option[] };
 
 const text = (node: ReactNode): string =>
@@ -46,6 +46,7 @@ export function readOptions(children: ReactNode): Group[] {
         value?: string | number;
         children?: ReactNode;
         disabled?: boolean;
+        className?: string;
         label?: string;
       }>;
       if (el.type === "option") {
@@ -54,6 +55,7 @@ export function readOptions(children: ReactNode): Group[] {
           id: toKey(String(el.props.value ?? label)),
           text: label,
           disabled: !!el.props.disabled,
+          className: el.props.className,
         });
       } else if (el.type === "optgroup") {
         const group: Group = { label: el.props.label ?? "", options: [] };
@@ -108,12 +110,18 @@ export function Select({
   "aria-describedby"?: string;
 }) {
   const groups = readOptions(children);
-  const disabledKeys = groups.flatMap((g) => g.options.filter((o) => o.disabled).map((o) => o.id));
+  const options = groups.flatMap((g) => g.options);
+  const selected = options.find((o) => o.id === toKey(value));
+  const disabledKeys = options.filter((o) => o.disabled).map((o) => o.id);
   const item = (o: Option) => (
     <ListBoxItem key={o.id} id={o.id} textValue={o.text} className="crymenu__item">
       {({ isSelected }) => (
         <>
-          <span className="crymenu__name" data-value={fromKey(o.id)} data-tip="">
+          <span
+            className={["crymenu__name", o.className].filter(Boolean).join(" ")}
+            data-value={fromKey(o.id)}
+            data-tip=""
+          >
             {o.text}
           </span>
           {isSelected && <Icon name="tick" />}
@@ -153,7 +161,7 @@ export function Select({
       }}
     >
       <Button className={base} data-active={(look === "pill" && value !== "") || undefined}>
-        <SelectValue className="uisel__value" />
+        <SelectValue className={["uisel__value", selected?.className].filter(Boolean).join(" ")} />
         <Icon name="down" size={look === "pill" ? 14 : 16} className="uisel__chev" />
       </Button>
       <Popover className="crymenu uisel__menu" placement={placement} offset={4}>

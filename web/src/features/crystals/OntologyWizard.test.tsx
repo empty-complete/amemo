@@ -181,6 +181,7 @@ test("one archive is uploaded and read by the service; definitions are rows, not
 test("a previous version needs its preview and an explicit press to replace the current kinds", async () => {
   const user = userEvent.setup();
   const applied: unknown[] = [];
+  const preview = "01a292a2-77b1-7888-8989-000000000001";
   const previous = { generation: 1, digest: "a".repeat(64), version: "1" };
   const now = { generation: 2, digest: "b".repeat(64), version: "2" };
   const state = { ...now, lock: {}, history: [now, previous] };
@@ -189,7 +190,7 @@ test("a previous version needs its preview and an explicit press to replace the 
     http.post("*/api/v1/crystals/:id/ontology/preview", async ({ request }) => {
       expect(await request.json()).toEqual({ rollback: previous.digest });
       return HttpResponse.json({
-        preview: "plan",
+        preview,
         generation: 2,
         digest: previous.digest,
         source: {},
@@ -218,5 +219,53 @@ test("a previous version needs its preview and an explicit press to replace the 
   expect(applied).toEqual([]);
   await user.click(within(dialog).getByRole("button", { name: "Заменить" }));
   await screen.findByText("Виды заменены");
-  expect(applied).toEqual([{ preview: "plan" }]);
+  expect(applied).toEqual([{ preview }]);
+});
+
+test("Undo after a file and ready-made kinds previews the version from the file", async () => {
+  const user = userEvent.setup();
+  const previews: unknown[] = [];
+  let generation = 1;
+  const current = () => HttpResponse.json({ generation, digest: String(generation).repeat(64), lock: {} });
+  server.use(
+    http.post("*/api/v1/bundles/inspect", () =>
+      HttpResponse.json({ upload_id: "uploaded", report: { format: "ontology" } }),
+    ),
+    http.get("*/api/v1/crystals/:id/ontology", current),
+    http.post("*/api/v1/crystals/:id/ontology/preview", async ({ request }) => {
+      previews.push(await request.json());
+      const body = (await answer({}).json()) as Record<string, unknown>;
+      return HttpResponse.json({
+        ...body,
+        preview: `01a292a2-77b1-7888-8989-00000000000${generation}`,
+        generation,
+        digest: String(generation + 1).repeat(64),
+      });
+    }),
+    http.post("*/api/v1/crystals/:id/ontology/apply", () => {
+      generation++;
+      return current();
+    }),
+  );
+  await renderWithApp(<KindFile id="one" />);
+  const pick = await screen.findByLabelText("Выбрать", { selector: "input" });
+  await user.upload(pick, new File(["zip"], "kinds.zip", { type: "application/zip" }));
+  await user.click(await screen.findByRole("button", { name: "Заменить" }));
+  await screen.findByText("Версия 2");
+  const add = screen.getByRole("button", { name: "Добавить" });
+  await waitFor(() => expect(add).toBeEnabled());
+  await user.click(add);
+  await user.click(await screen.findByRole("button", { name: "Посмотреть изменения" }));
+  await user.click(await screen.findByRole("button", { name: "Добавить в кристалл" }));
+  await screen.findByText("Версия 3");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.getByText("Виды заменены")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Вернуть" }));
+  await screen.findByRole("dialog", { name: "Заменить виды?" });
+  expect(previews).toEqual([
+    { upload: "uploaded" },
+    { builtin: "research", renames: {} },
+    { rollback: "2".repeat(64) },
+  ]);
+  expect(generation).toBe(3);
 });

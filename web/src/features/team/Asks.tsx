@@ -44,10 +44,12 @@ export function AskForm({
   link,
   features,
   via,
+  onSent,
 }: {
   link: string;
   features: string[] | undefined | null;
   via?: string;
+  onSent?: () => void;
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
@@ -77,6 +79,7 @@ export function AskForm({
         }),
       );
       setSent(true);
+      onSent?.();
       void qc.invalidateQueries({ queryKey: ["asks"] });
     } catch (e) {
       const code = e instanceof ApiError ? e.code : undefined;

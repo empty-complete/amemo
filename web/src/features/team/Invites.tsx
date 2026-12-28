@@ -19,6 +19,7 @@ import { Fault, Group, Item, Row, Switch } from "../settings/Row";
 import { Confirm } from "./Confirm";
 import { CHAIN_NAMES, chainOf } from "./chain";
 import { roleName, teamError } from "./words";
+import "./i18n/load";
 
 const settingsKey = (place: TeamPlace) => [
   "team",

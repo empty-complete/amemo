@@ -35,12 +35,16 @@ export default function KindFile({ id }: { id: string }) {
     mutationFn: async (source: Source) =>
       ontology.preview(id, "file" in source ? { upload: await ontology.upload(source.file) } : source),
   });
+  const changed = (before: string, materialized?: boolean) => {
+    setUndo(before);
+    say(t(materialized === false ? "ontology.disk" : "storage.changed_kinds"));
+  };
   const apply = useMutation({
     mutationFn: (preview: string) => ontology.apply(id, preview),
     onSuccess: async (result) => {
-      setUndo(state.data?.digest ?? "");
+      const before = state.data?.generation === plan.data?.generation ? state.data?.digest : undefined;
+      changed(before ?? "", result.materialized);
       plan.reset();
-      say(t(result.materialized === false ? "ontology.disk" : "storage.changed_kinds"));
       for (const key of ["ontology", "crystals", "templates", "vocab", "crystal-kinds", "records", "record"])
         await client.invalidateQueries({ queryKey: [key] });
     },
@@ -117,7 +121,7 @@ export default function KindFile({ id }: { id: string }) {
           ))}
         </Group>
       )}
-      {ready && <OntologyWizard id={id} readyOnly close={() => setReady(false)} />}
+      {ready && <OntologyWizard id={id} readyOnly onApplied={changed} close={() => setReady(false)} />}
       {proposal && (
         <Window
           title={t("storage.confirm_kinds")}

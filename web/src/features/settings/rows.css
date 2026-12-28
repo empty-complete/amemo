@@ -19,6 +19,10 @@
     --set-h: 2.75rem;
   }
 }
+/* While the question is open the draft stays mounted, including fields with their own state. */
+.setdraft:not([hidden]) {
+  display: contents;
+}
 /* the rows of a window fold by the window */
 .modal__in {
   container: window / inline-size;

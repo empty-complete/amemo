@@ -156,7 +156,7 @@ export function ConnectDialog({
   /** «Подключить» by the key was refused: a new link is the next step, and the window says so */
   refused?: boolean;
   login?: { id: string; name: string };
-  /** the crystal is kept in brief here: «Хранить целиком» is off then */
+  /** the crystal is kept in brief here: the local copy is off */
   brief?: boolean;
 }) {
   const { t } = useTranslation();
@@ -168,6 +168,7 @@ export function ConnectDialog({
   const initial = moved && offered ? offered : "";
   const [text, setText] = useState(initial);
   const [discard, ask] = useState(false);
+  const [sent, setSent] = useState(false);
   const [code, setCode] = useState("");
   const [waiting, setWaiting] = useState(moved ? null : (offered ?? null));
   const [name, setName] = useState<string | null>(null);
@@ -306,6 +307,7 @@ export function ConnectDialog({
     setFailure(null);
     setBusy(false);
     setPage(null);
+    setSent(false);
     setPaired(null);
     if (step.kind === "seen") setStep({ kind: "ask" });
     const link = splitLink(value);
@@ -360,7 +362,7 @@ export function ConnectDialog({
     } catch (e) {
       const refusal = e instanceof ApiError ? (e.code ?? "") : "";
       if (refusal === "connect_unfinished") setUnfinished(seen?.name ?? null);
-      // a copy is here: «Хранить целиком» first, «Хранить кратко» after it (far-5)
+      // The existing copy has to stay on while joining (far-5).
       if (refusal === "copy_here") setKeep("full");
       if (OTHER_LINK.includes(refusal)) setStep({ kind: "ask" });
       fail(e);
@@ -390,9 +392,13 @@ export function ConnectDialog({
         : t("team.connect_title");
   const close = () => {
     if (busy) return;
+    if (discard) return ask(false);
     if (step.kind === "done") return onClose(title);
-    if (!paired && !unfinished && ((text && text !== initial) || code || name !== null || card.about))
+    if (paired || unfinished || sent || seen?.connected || here) return onClose();
+    if ((text && text !== initial) || code || name !== null || card.about) {
+      later();
       return ask(true);
+    }
     onClose();
   };
   /** The crystal becomes the chosen one, and its records stand on the page under the closed windows. */
@@ -505,7 +511,8 @@ export function ConnectDialog({
         </>
       ) : (
         <form
-          className="teamdlg__form"
+          hidden={discard}
+          className={discard ? undefined : "teamdlg__form"}
           onSubmit={(e) => {
             e.preventDefault();
             submit();
@@ -592,7 +599,16 @@ export function ConnectDialog({
                   ))}
                 </ul>
               )}
-              {!here && <AskForm link={page.link ?? splitAbout(text) ?? ""} features={page.features} />}
+              {!here && (
+                <AskForm
+                  link={page.link ?? splitAbout(text) ?? ""}
+                  features={page.features}
+                  onSent={() => {
+                    setSent(true);
+                    ask(false);
+                  }}
+                />
+              )}
             </section>
           )}
           {seen && (

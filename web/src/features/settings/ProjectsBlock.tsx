@@ -107,8 +107,8 @@ export function ProjectsBlock({ of, readOnly }: { of?: string; readOnly?: boolea
       {t(projects.length ? "storage.add" : "storage.bind")}
     </Button>
   );
-  return (
-    <section className="crystals-set__projects" aria-label={t("crystals.projects_title")}>
+  const rows = (
+    <>
       {projects.length > 0 ? (
         <>
           {of && <PageHead>{add}</PageHead>}
@@ -161,7 +161,7 @@ export function ProjectsBlock({ of, readOnly }: { of?: string; readOnly?: boolea
       ) : null}
       {failure && <Fault role="alert">{errorText(failure, t("region.offline"))}</Fault>}
       {status && (
-        <Row label={status} long>
+        <Row label={<span role="status">{status}</span>} long>
           {trusted && (
             <Button size="sm" variant="ghost" onPress={() => act(trusted, "withdraw")}>
               {t("storage.undo")}
@@ -192,6 +192,12 @@ export function ProjectsBlock({ of, readOnly }: { of?: string; readOnly?: boolea
           onCancel={() => closeForm()}
         />
       )}
+    </>
+  );
+  if (!of) return rows;
+  return (
+    <section className="crystals-set__projects" aria-label={t("crystals.projects_title")}>
+      {rows}
     </section>
   );
 }
@@ -208,7 +214,7 @@ function BindForm({
   const { t } = useTranslation();
   const [discard, ask] = useState(false);
   const [path, setPath] = useState("");
-  const cancel = () => (path ? ask(true) : onCancel());
+  const cancel = () => (path ? ask(!discard) : onCancel());
   const picker = useFolderPicker();
   const bind = useMutation({
     mutationFn: projectApi.bind,
@@ -228,14 +234,15 @@ function BindForm({
   };
   const typed = !picker.available || picker.failed;
   const valid = /^(?:\/|[a-z]:[\\/]|\\\\)/i.test(path.trim());
-  if (discard) return <DiscardText back={() => ask(false)} close={onCancel} />;
   return (
     <Window
       title={t("storage.folder_window")}
       busy={bind.isPending}
       onOpenChange={(open) => !open && cancel()}
     >
+      {discard && <DiscardText back={() => ask(false)} close={onCancel} />}
       <form
+        hidden={discard}
         aria-label={t("storage.folder_window")}
         onSubmit={(event) => {
           event.preventDefault();

@@ -22,7 +22,9 @@ import { ConnectDialog, LeaveDialog, MovedLook } from "./lazy";
 import { StateIcon, TeamMark } from "./marks";
 import { RawDetails } from "./RawDetails";
 import { type Crystal, linkState, STOPPED } from "./state";
-import { accessKey, nextStep, teamError } from "./words";
+import { accessKey, loginHint, nextStep, teamError } from "./words";
+import "../settings/i18n/load";
+import "./i18n/load";
 import "./team.css";
 
 const MORE = ["conflict", "partial", "ontology_changed", "other_server", "history_changed", "format_newer"];
@@ -43,18 +45,18 @@ const wantsLink = (e: unknown) =>
 export function SignIn({ crystal, say }: { crystal: Crystal; say: (text: string) => void }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
-  const [dialog, show] = useState<"asked" | "refused" | null>(null);
+  const [dialog, show] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, fail] = useState("");
   const login = async () => {
-    if (crystal.remote?.key === "closed") return show("asked");
+    if (crystal.remote?.key === "closed") return show(true);
     setBusy(true);
     fail("");
     try {
       await remoteApi.key(crystal.id);
       say(t("team.synced"));
     } catch (e) {
-      if (wantsLink(e)) show("refused");
+      if (wantsLink(e)) show(true);
       else fail(errorText(e, t("region.offline")));
     } finally {
       setBusy(false);
@@ -71,9 +73,9 @@ export function SignIn({ crystal, say }: { crystal: Crystal; say: (text: string)
         <Suspense fallback={null}>
           <ConnectDialog
             login={crystal}
-            refused={dialog === "refused"}
+            refused
             onClose={(message) => {
-              show(null);
+              show(false);
               if (message) say(message);
             }}
           />
@@ -206,6 +208,7 @@ export function RemoteRow({
       <Group>
         <Row
           label={t("storage.exchange")}
+          why={state === "revoked" && loginHint(t, remote.key)}
           fault={state === "offline" ? t("storage.offline") : state === "revoked" && t("storage.expired")}
           hint={
             attention.length > 0 && (
@@ -220,13 +223,11 @@ export function RemoteRow({
           value={
             <>
               <StateIcon state={state} />
-              {state === "detached" ? (
-                t("team.not_connected")
-              ) : state === "exchanging" ? (
-                t("team.state.exchanging")
-              ) : (
-                remote.synced_at && <RelativeTime at={remote.synced_at} />
-              )}
+              {state === "detached"
+                ? t("team.not_connected")
+                : state === "exchanging"
+                  ? t("team.state.exchanging")
+                  : remote.synced_at && <RelativeTime at={remote.synced_at} />}
             </>
           }
         >

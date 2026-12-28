@@ -55,14 +55,19 @@ test("Enter renames the main crystal and changes the title", async () => {
   expect(await screen.findByRole("heading", { name: "Дом" })).toBeInTheDocument();
 });
 
-test("a name is kept on blur and Escape in a clean field goes back", async () => {
+test("a saved name survives a failed refresh and Escape in a clean field goes back", async () => {
+  const { http, HttpResponse } = await import("msw");
+  const { server } = await import("../../mocks/node");
   const user = userEvent.setup();
   await renderWithApp(<SettingsView initial={`storage/c-${MAIN_CRYSTAL}`} />);
   const field = await screen.findByRole("textbox", { name: "Имя" });
   await user.clear(field);
   await user.type(field, "Дома");
+  server.use(http.get("/api/v1/crystals", () => HttpResponse.error()));
   await user.tab();
   expect(await screen.findByRole("heading", { name: "Дома" })).toBeVisible();
+  await screen.findByRole("alert");
+  expect(field).toHaveValue("Дома");
   await user.click(field);
   await user.keyboard("{Escape}");
   expect(await screen.findByRole("list", { name: "Кристаллы" })).toBeVisible();
@@ -152,6 +157,8 @@ test("projects: only pending folders ask for trust on the list", async () => {
   const user = userEvent.setup();
   await renderWithApp(<SettingsView initial="storage" />);
   const list = await screen.findByRole("list", { name: "Проекты" });
+  expect(list.parentElement).toHaveClass("setgroup__rows");
+  expect(list.closest('[role="group"]')).toHaveAccessibleName("Ждёт вас");
   const pending = within(list).getByRole("listitem");
   expect(pending).toHaveTextContent("/home/ann/robot"); // путь целиком
   expect(pending).toHaveTextContent("Её агенты хотят писать в «Манипулятор»");
@@ -159,7 +166,8 @@ test("projects: only pending folders ask for trust on the list", async () => {
   await waitFor(() =>
     expect(decided).toEqual([{ root: "/home/ann/robot", crystal: WORK, decision: "trust" }]),
   );
-  expect(await screen.findByText("robot пишет в кристалл «Манипулятор»")).toBeInTheDocument();
+  const notice = await screen.findByText("robot пишет в кристалл «Манипулятор»");
+  expect(notice).toHaveAttribute("role", "status");
   await user.click(screen.getByRole("button", { name: "Вернуть" }));
   await waitFor(() => expect(decided.at(-1)).toMatchObject({ decision: "withdraw" }));
 });
@@ -202,13 +210,14 @@ test("projects: the person of the local service binds a folder, replaces another
   expect(db.projects[0]?.crystal).toBe(WORK);
   await user.click(within(form).getByRole("button", { name: "Писать сюда" }));
   await waitFor(() => expect(db.projects.map((p) => p.crystal_name)).toEqual(["Основной"]));
-  expect(await screen.findByText("Привязано к «Основной».")).toBeInTheDocument();
+  expect(await screen.findByText("Привязано к «Основной».")).toHaveAttribute("role", "status");
   const list = await screen.findByRole("list", { name: "Проекты" });
   const [row] = within(list).getAllByRole("listitem");
   await user.click(within(row as HTMLElement).getByRole("button", { name: "Отвязать" }));
   await waitFor(() => expect(db.projects).toEqual([]));
   const notice = await screen.findByText("robot отвязана");
   const result = within(notice.closest(".settings__row") as HTMLElement);
+  expect(result.getByRole("status")).toHaveTextContent("robot отвязана");
   await user.click(result.getByRole("button", { name: "Вернуть" }));
   await waitFor(() => expect(db.projects[0]?.crystal).toBe(MAIN_CRYSTAL));
 });
@@ -276,7 +285,9 @@ test("projects: refusals in the person's language, and a stale project unbinds w
   await user.click(within(form).getByRole("button", { name: "Привязать" }));
   expect(await within(form).findByText("Папка не найдена.")).toBeInTheDocument();
   await user.click(within(form).getByRole("button", { name: "Отмена" }));
-  const guard = await screen.findByRole("dialog", { name: "Набранное пропадёт." });
+  const guard = screen.getByRole("dialog", { name: "Папка для агентов" });
+  expect(within(guard).getByRole("alert")).toHaveTextContent("Набранное пропадёт.");
+  expect(within(guard).getByRole("button", { name: "Назад" })).toHaveFocus();
   await user.click(within(guard).getByText("Закрыть"));
   const [row] = within(screen.getByRole("list", { name: "Проекты" })).getAllByRole("listitem");
   await user.click(within(row as HTMLElement).getByRole("button", { name: "Отвязать" }));

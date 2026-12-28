@@ -88,9 +88,7 @@ test("Кристаллы on a team server: no connect, no create or migration fo
   onTeamServer("member", MEMBER_OFF);
   await renderWithApp(<SettingsView initial="storage" />);
   expect(await screen.findByRole("list", { name: "Кристаллы" })).toBeInTheDocument();
-  await vi.waitFor(() =>
-    expect(screen.queryByRole("button", { name: "Добавить" })).not.toBeInTheDocument(),
-  );
+  await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Добавить" })).not.toBeInTheDocument());
   expect(screen.queryByRole("button", { name: "Новый кристалл" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Перенести заметки" })).not.toBeInTheDocument();
 });

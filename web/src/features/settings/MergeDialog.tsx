@@ -10,6 +10,7 @@ import { Select } from "../../ui/Select";
 import { Window, WindowFoot } from "../../ui/Window";
 import { type Crystal, rememberTarget, useTarget } from "../crystals/choice";
 import { Fault, Group, Row } from "./Row";
+import "./i18n/load";
 
 export function MergeDialog({
   from,
@@ -73,9 +74,7 @@ export function MergeDialog({
           </Select>
         </Row>
       </Group>
-      <p id="crymerge-text">
-        {t("storage.merge_text", { records, into: target?.name, from: from.name })}
-      </p>
+      <p id="crymerge-text">{t("storage.merge_text", { records, into: target?.name, from: from.name })}</p>
       {failure && <Fault role="alert">{failure}</Fault>}
       <WindowFoot>
         <Button size="sm" variant="ghost" onPress={onClose} isDisabled={busy}>

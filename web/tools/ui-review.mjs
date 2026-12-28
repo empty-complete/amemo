@@ -1607,7 +1607,10 @@ async function openStorage(page) {
 }
 
 async function addCrystal(page, key) {
-  await page.locator(".setpage__acts").getByRole("button", { name: t("storage.add") }).click();
+  await page
+    .locator(".setpage__acts")
+    .getByRole("button", { name: t("storage.add") })
+    .click();
   await page.getByRole("menuitem", { name: t(key), exact: true }).click();
 }
 
@@ -2899,10 +2902,13 @@ const scenes = {
     await fault.waitFor();
     await shot(page, "34-crystals-taken", { error: await box(fault) });
     await field.press("Escape");
-    const discard = page.getByRole("dialog", { name: t("storage.discard") });
-    await discard.waitFor();
+    const discard = page.getByRole("dialog", { name: t("storage.new") });
+    await discard.getByText(t("storage.discard"), { exact: true }).waitFor();
     await shot(page, "34-crystals-discard");
-    await discard.getByRole("button", { name: t("storage.close"), exact: true }).last().click();
+    await discard
+      .getByRole("button", { name: t("storage.close"), exact: true })
+      .last()
+      .click();
     await page.locator(".setwin").getByRole("button", { name: "Obsidian", exact: true }).click();
     await field.waitFor();
     await shot(page, "34-crystals-own");
@@ -3190,9 +3196,10 @@ const scenes = {
     };
     const leave = async () => {
       await page.keyboard.press("Escape");
+      const guard = dialog.getByText(t("storage.lose_text"), { exact: true });
+      await Promise.race([dialog.waitFor({ state: "detached" }), guard.waitFor()]);
+      if (await guard.isVisible()) await dialog.getByText(t("storage.close"), { exact: true }).click();
       await dialog.waitFor({ state: "detached" });
-      const guard = page.getByRole("dialog", { name: t("storage.lose_text") });
-      if (await guard.isVisible()) await guard.getByText(t("storage.close"), { exact: true }).click();
     };
     const second = { v: 1, uid: "u", name: "Анна", crystals: [{}, {}] };
     await follow(`amemo-add:${Buffer.from(JSON.stringify(second)).toString("base64url")}`);
@@ -3937,7 +3944,10 @@ const scenes = {
     await shot(page, "46-team-invite-made");
     await invite.getByRole("button", { name: t("team.section.finish") }).click();
     await shot(page, "46-team-invite-close");
-    await invite.getByRole("button", { name: t("window.close") }).last().click();
+    await invite
+      .getByRole("button", { name: t("window.close") })
+      .last()
+      .click();
     await page.getByRole("button", { name: t("team.section.member_menu", { name: "Борис Ким" }) }).click();
     await page.getByRole("menuitem", { name: t("team.section.remove"), exact: true }).click();
     await page.getByRole("alertdialog").waitFor();
@@ -4320,7 +4330,7 @@ const scenes = {
         route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ projects }) }),
     );
     await openStorage(page);
-    const block = page.locator(".crystals-set__projects");
+    const block = page.getByRole("list", { name: t("crystals.projects_title") });
     await block.waitFor();
     await block.scrollIntoViewIfNeeded();
     await page.waitForTimeout(400);
@@ -5666,7 +5676,10 @@ const scenes = {
     await shot(page, "69-kinds-admin");
     // вид с записями: подтверждение; «Отмена» — список не меняется
     await page.getByRole("combobox", { name: t("storage.kinds") }).fill("Решение");
-    await page.getByRole("option", { name: /Решение/ }).first().click();
+    await page
+      .getByRole("option", { name: /Решение/ })
+      .first()
+      .click();
     await page.getByRole("alertdialog").waitFor();
     await shot(page, "69-kinds-confirm");
     await page
@@ -5687,7 +5700,10 @@ const scenes = {
   // 70. Имя меняется прямо на карточке. До подписи её не получает ни один кристалл.
   async "70-profile-name"(page) {
     await openPlace(page, "profile");
-    await page.locator(".setwin").getByRole("button", { name: t("people.card.edit"), exact: true }).click();
+    await page
+      .locator(".setwin")
+      .getByRole("button", { name: t("people.card.edit"), exact: true })
+      .click();
     const card = page.getByRole("dialog", { name: t("people.card.title"), exact: true });
     const field = card.getByRole("textbox", { name: t("settings.displayName"), exact: true });
     await field.fill("Анна Белова");
@@ -5776,7 +5792,10 @@ const scenes = {
     const form = page.getByRole("form", { name: t("storage.folder_window") });
     const add = async (id) => {
       await folders(id);
-      await page.locator(".setwin").getByRole("button", { name: /^Добавить/ }).click();
+      await page
+        .locator(".setwin")
+        .getByRole("button", { name: /^Добавить/ })
+        .click();
       await form.getByRole("textbox", { name: t("storage.folder_label") }).fill(folder);
     };
     await add(first.id);
@@ -5790,9 +5809,13 @@ const scenes = {
     await form.locator(".setfault").waitFor();
     await shot(page, "73-projects-bind-replace", { form: await box(form) });
     await form.getByRole("button", { name: t("crystals.project_cancel") }).click();
-    const guard = page.getByRole("dialog", { name: t("storage.lose_text") });
+    const guard = page.getByRole("dialog", { name: t("storage.folder_window") });
+    await guard.getByText(t("storage.lose_text"), { exact: true }).waitFor();
     await shot(page, "73-projects-discard-path", { guard: await box(guard) });
-    await guard.getByRole("button", { name: t("storage.close"), exact: true }).last().click();
+    await guard
+      .getByRole("button", { name: t("storage.close"), exact: true })
+      .last()
+      .click();
     await folders(first.id);
     await row.getByRole("button", { name: t("crystals.project_unbind") }).click();
     await block.getByRole("button", { name: t("storage.undo") }).waitFor();

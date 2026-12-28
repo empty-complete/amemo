@@ -38,7 +38,7 @@ export function Confirm({
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const [discard, ask] = useState(false);
-  const close = () => (dirty ? ask(true) : onClose());
+  const close = () => (dirty ? ask(!discard) : onClose());
   const go = async () => {
     setBusy(true);
     setFailure("");
@@ -54,35 +54,37 @@ export function Confirm({
     <Window
       title={title}
       role="alertdialog"
-      describedBy={`${ids}-text`}
+      describedBy={discard ? undefined : `${ids}-text`}
       busy={busy}
       onOpenChange={(open) => !open && close()}
     >
       {discard && <DiscardText back={() => ask(false)} close={onClose} />}
-      <p id={`${ids}-text`} className="teamdlg__muted">
-        {text}
-      </p>
-      {extra && <p className="teamdlg__note">{extra}</p>}
-      {children}
-      {failure && (
-        <p className="crymerge__error" role="alert">
-          {failure}
+      <div className="setdraft" hidden={discard}>
+        <p id={`${ids}-text`} className="teamdlg__muted">
+          {text}
         </p>
-      )}
-      <WindowFoot>
-        <Button size="sm" variant="ghost" onPress={close} isDisabled={busy}>
-          {t("team.cancel")}
-        </Button>
-        <Button
-          size="sm"
-          variant="danger"
-          isPending={busy || !ready}
-          isDisabled={!ready}
-          onPress={() => void go()}
-        >
-          {action}
-        </Button>
-      </WindowFoot>
+        {extra && <p className="teamdlg__note">{extra}</p>}
+        {children}
+        {failure && (
+          <p className="crymerge__error" role="alert">
+            {failure}
+          </p>
+        )}
+        <WindowFoot>
+          <Button size="sm" variant="ghost" onPress={close} isDisabled={busy}>
+            {t("team.cancel")}
+          </Button>
+          <Button
+            size="sm"
+            variant="danger"
+            isPending={busy || !ready}
+            isDisabled={!ready}
+            onPress={() => void go()}
+          >
+            {action}
+          </Button>
+        </WindowFoot>
+      </div>
     </Window>
   );
 }

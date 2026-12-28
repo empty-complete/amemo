@@ -48,6 +48,14 @@ const askRemoval = async (user: UserEvent) => {
 const gone = (name: string, role = "dialog") =>
   waitFor(() => expect(screen.queryByRole(role, { name })).toBeNull(), { timeout: 3000 });
 
+test("a failed first read can be retried before opening the card editor", async () => {
+  const user = userEvent.setup();
+  server.use(http.get("*/api/v1/people/me", () => HttpResponse.error(), { once: true }));
+  await renderWithApp(<Card name="anna" />);
+  await user.click(await screen.findByRole("button", { name: "Повторить" }));
+  expect(await screen.findByRole("button", { name: w.show })).toBeVisible();
+});
+
 test("shown to nobody: «Показать» puts the card with the words typed there where it is switched on", async () => {
   const user = userEvent.setup();
   await renderWithApp(<Card name="anna" />);
@@ -64,11 +72,11 @@ test("shown to nobody: «Показать» puts the card with the words typed t
   expect(await screen.findByText(at("waits", KITCHEN))).toBeInTheDocument();
   expect(peopleMock.own.card).toMatchObject({ name: "anna", about: "Гидролог" });
   expect(peopleMock.own.draft.about).toBeUndefined();
-  expect(await within(dialog).findByText(w.signed_now)).toBeVisible();
+  expect(await within(dialog).findByRole("status")).toHaveTextContent(w.signed_now);
   expect(within(dialog).queryByRole("textbox")).toBeNull();
   await user.click(within(dialog).getByRole("button", { name: w.done }));
   await gone(w.title);
-  expect(await screen.findByText(w.signed_now)).toBeVisible();
+  expect(await screen.findByText(w.signed_now, { selector: ".settings__hint" })).toBeVisible();
 });
 
 test("closing asks only after an edit and Back keeps the typed words", async () => {
@@ -344,8 +352,10 @@ test("no removal signed here: «Убрать» offers the password for the other
   let ask = await askRemoval(user);
   await user.type(await within(ask).findByLabelText(w.password_others), "не-тот-пароль");
   await user.keyboard("{Escape}");
-  const guard = await screen.findByRole("dialog", { name: "Набранное пропадёт." });
-  await user.click(within(guard).getByRole("button", { name: "Назад" }));
+  expect(within(ask).getByRole("alert")).toHaveTextContent("Набранное пропадёт.");
+  const back = within(ask).getByRole("button", { name: "Назад" });
+  expect(back).toHaveFocus();
+  await user.click(back);
   expect(within(ask).getByLabelText(w.password_others)).toHaveValue("не-тот-пароль");
   await user.click(within(ask).getByRole("button", { name: w.remove }));
   expect(await within(ask).findByRole("alert")).toHaveTextContent(w.wrong_password);

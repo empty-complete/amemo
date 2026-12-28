@@ -1,21 +1,23 @@
-// Esc and the cross take the person back to the draft. Only the red button discards it.
+// Replace the contents of the same window. Back and a second Escape keep the draft.
 import { Button } from "@heroui/react";
 import { useTranslation } from "react-i18next";
-import { Window, WindowFoot } from "../../ui/Window";
+import { WindowFoot } from "../../ui/Window";
 import "./i18n/load";
+import "./rows.css";
 
-export function DiscardText({ back, close }: { back: () => void; close: () => void }) {
+export function DiscardText({ back, close, text }: { back: () => void; close: () => void; text?: string }) {
   const { t } = useTranslation();
   return (
-    <Window title={t("storage.lose_text")} onOpenChange={(open) => !open && back()}>
+    <>
+      <p role="alert">{text ?? t("storage.lose_text")}</p>
       <WindowFoot>
-        <Button size="sm" variant="ghost" onPress={back}>
+        <Button size="sm" variant="outline" autoFocus onPress={back}>
           {t("storage.back")}
         </Button>
         <Button size="sm" variant="danger" onPress={close}>
           {t("storage.close")}
         </Button>
       </WindowFoot>
-    </Window>
+    </>
   );
 }

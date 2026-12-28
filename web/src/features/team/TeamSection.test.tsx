@@ -1,6 +1,6 @@
 // «Токены» и «Кто приглашает» in «Команда» (spec «Доступ», «Команда»): a member sees only their own invitations, the
 // box «Вошли за 7 дней» is there and goes when there are no such people, an older server says «Сервер старее.».
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import main from "../../i18n/ru.json";
@@ -11,6 +11,7 @@ import { renderWithApp } from "../../test/render";
 import { chooseValue, selectTrigger } from "../../test/select";
 import about from "../crystals/about/i18n/ru.json";
 import { shownId } from "../settings/identity/api";
+import { allSent } from "../write/submitQueue";
 import dialogs from "./i18n/ru.json";
 import { TeamSection } from "./TeamSection";
 
@@ -60,7 +61,7 @@ test("member portraits, search over twenty people and confirmation before self-d
   Object.assign(team.members[1] ?? {}, { role: "admin", id: SAMPLE_IDS.made });
   for (let i = 0; i < 19; i++) gleb(day(i));
   for (const [i, member] of team.members.entries()) {
-    if (member.uid === GLEB) member.uid = String(i);
+    if (member.uid === GLEB) member.uid = `0193b7c2-0000-7000-8000-00000000b${String(i).padStart(3, "0")}`;
   }
   await admin();
   const members = await screen.findByRole("region", { name: W.members });
@@ -112,9 +113,22 @@ test("a member at «Приглашают: все» sees their own invitations an
 test("at «Приглашают: администраторы» a member sees what they saw before", async () => {
   connectTeam();
   await renderWithApp(<TeamSection place={{ kind: "remote", crystal: TEAM }} teamRole="member" me={BORIS} />);
-  expect(screen.queryByText(W.members_admin_only)).toBeNull();
+  const mark = screen.getByRole("button", { description: W.members_admin_only });
+  expect(mark).toHaveAttribute("aria-expanded", "false");
+  expect(screen.getByText(W.members_admin_only)).toHaveAttribute("role", "tooltip");
   expect(screen.queryByRole("region", { name: W.invitations })).not.toBeInTheDocument();
   expect(await screen.findByRole("region", { name: W.my_devices })).toBeInTheDocument();
+});
+
+test("a member with a keyed computer sees the Profile link without an empty device notice", async () => {
+  connectTeam();
+  team.tokens = [{ ...team.tokens[0], key: SAMPLE_IDS.made }];
+  await renderWithApp(<TeamSection place={{ kind: "remote", crystal: TEAM }} teamRole="member" me={ME} />);
+  await screen.findByText(W.agents_empty);
+  const mine = within(screen.getByRole("region", { name: W.my_devices }));
+  expect(mine.getByRole("button", { name: W.computers_there })).toBeVisible();
+  expect(mine.queryByText(W.devices_empty)).toBeNull();
+  expect(mine.queryByText("ноутбук")).toBeNull();
 });
 
 test("removal: the box «Вошли за 7 дней» is on and takes those people too", async () => {
@@ -196,7 +210,7 @@ test("agent access protects the name and the key until the key itself is copied"
   await waitFor(() => expect(within(group).queryByText("Weather")).toBeNull());
 });
 
-test("cancelling an invitation can be undone until the page closes", async () => {
+test("Undo keeps the invitation and pagehide sends a queued cancellation with keepalive", async () => {
   const user = userEvent.setup();
   connectTeam({ role: "admin" });
   const { unmount } = await admin();
@@ -212,14 +226,24 @@ test("cancelling an invitation can be undone until the page closes", async () =>
   expect(team.invitations).toHaveLength(1);
   await cancel();
   unmount();
-  await waitFor(() => expect(team.invitations).toHaveLength(0));
+  const fetch = vi.spyOn(globalThis, "fetch");
+  try {
+    fireEvent(window, new Event("pagehide"));
+    await allSent();
+    expect(team.invitations).toHaveLength(0);
+    const sent = fetch.mock.calls.find(([r]) => r instanceof Request && r.method === "DELETE");
+    expect(sent?.[0]).toMatchObject({ keepalive: true });
+  } finally {
+    fetch.mockRestore();
+  }
 });
 
 test("large groups show five devices and five events before opening the full lists", async () => {
   const user = userEvent.setup();
   connectTeam({ role: "admin" });
   for (let i = 0; i < 6; i++) {
-    team.tokens.push({ ...team.tokens[0], id: `d-${i}`, device: `Desk ${i}` });
+    const id = `0193b7c2-0000-7000-8000-00000000f00${i}`;
+    team.tokens.push({ ...team.tokens[0], id, device: `Desk ${i}` });
     team.log.push({ ...team.log[0], id: 100 + i });
   }
   await admin();
@@ -310,8 +334,10 @@ test.each([
   if (one.password) {
     await user.type(field, one.password);
     await user.click(within(dialog).getByRole("button", { name: dialogs.team.cancel }));
-    const guard = await screen.findByRole("dialog", { name: "Набранное пропадёт." });
-    await user.click(within(guard).getByRole("button", { name: "Назад" }));
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("Набранное пропадёт.");
+    const back = within(dialog).getByRole("button", { name: "Назад" });
+    expect(back).toHaveFocus();
+    await user.click(back);
     expect(field).toHaveValue(one.password);
   }
   await user.click(within(dialog).getByRole("button", { name: about.about.appoint }));

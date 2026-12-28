@@ -10,6 +10,7 @@ import { useCrystalRights } from "../rights/rights";
 import { crystalPage, type PageProps } from "./places";
 import { PageRow, Row } from "./Row";
 import { settingsWindow } from "./store";
+import "./i18n/load";
 
 type Props = { crystal: Crystal } & Pick<PageProps, "go">;
 

@@ -126,6 +126,9 @@ test("пока сервер отвечает, окно ждёт: × выключ
   await userEvent.click(screen.getByRole("button", { name: "Закрыть" }));
   expect(closed).not.toHaveBeenCalled();
   await screen.findByText("Набранное пропадёт.");
+  await userEvent.keyboard("{Escape}");
+  expect(screen.getByLabelText(ru.team.name)).toHaveValue("anna");
+  await userEvent.click(screen.getByRole("button", { name: "Закрыть" }));
   await userEvent.click(screen.getByText("Закрыть"));
   expect(closed).toHaveBeenCalledOnce();
 });
@@ -170,7 +173,7 @@ test("a local copy asks to turn off the named switch after joining", async () =>
   server.use(
     http.post("/api/v1/remotes", () =>
       HttpResponse.json(
-        { status: 409, code: "copy_here", title: "copy" },
+        { type: "about:blank", title: "Conflict", status: 409, code: "copy_here", detail: "Copy here" },
         { status: 409, headers: { "content-type": "application/problem+json" } },
       ),
     ),
@@ -180,7 +183,9 @@ test("a local copy asks to turn off the named switch after joining", async () =>
   const copy = await screen.findByRole("switch", { name: ru.team.local_copy });
   await userEvent.click(copy);
   await userEvent.click(screen.getByRole("button", { name: ru.team.connect_do }));
-  expect(await screen.findByRole("alert")).toHaveTextContent(ru.team.local_copy);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Копия уже здесь. Подключите с ней, затем выключите её на странице кристалла.",
+  );
   expect(copy).toBeChecked();
 });
 
@@ -255,10 +260,13 @@ test.each([
 
 test("уже подключён — «Уже подключён» и «Открыть»", async () => {
   serve({ ...SEEN, connected: true });
-  await renderWithApp(<ConnectDialog onClose={() => {}} />);
+  const closed = vi.fn();
+  await renderWithApp(<ConnectDialog onClose={closed} />);
   await paste(LINK);
   expect(await screen.findByText(ru.team.already)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: ru.team.open })).toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  expect(closed).toHaveBeenCalledOnce();
 });
 
 const problem = (status: number, code: string, extra: Record<string, unknown> = {}) =>
@@ -498,8 +506,13 @@ test("ссылка на кристалл …/about#… показывает ег
   expect(looked).toEqual([{ link: "https://team.example.org/about#abc" }]);
   await userEvent.type(screen.getByLabelText(ru.team.ask.note), "О погоде");
   await userEvent.keyboard("{Escape}");
-  const guard = await screen.findByRole("dialog", { name: "Набранное пропадёт." });
-  await userEvent.click(within(guard).getByRole("button", { name: "Назад" }));
+  const dialog = screen.getByRole("dialog", { name: ru.team.connect_title });
+  expect(within(dialog).getByRole("alert")).toHaveTextContent("Набранное пропадёт.");
+  const back = within(dialog).getByRole("button", { name: "Назад" });
+  expect(back).toHaveFocus();
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  expect(screen.getByDisplayValue("О погоде")).not.toBeVisible();
+  await userEvent.click(back);
   expect(screen.getByDisplayValue("О погоде")).toBeVisible();
   expect(screen.queryByLabelText(ru.team.code)).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: ru.team.connect_do })).not.toBeInTheDocument();

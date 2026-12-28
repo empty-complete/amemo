@@ -11,6 +11,10 @@ export function roleName(t: T, role: string | null | undefined): string {
   return role ? (t as TFunction)(`team.roles.${role}`) : "—";
 }
 
+/** The reason already known before another attempt to sign in. */
+export const loginHint = (t: TFunction, key: Remote["key"]) =>
+  key === "restored" ? t("team.restored") : key === "closed" ? t("team.access_closed") : undefined;
+
 /** The sentence of a state. */
 export function stateText(t: T, state: LinkState): string {
   return (t as TFunction)(`team.state.${state}`);
