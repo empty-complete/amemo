@@ -116,7 +116,8 @@ def resume(conn: psycopg.Connection, job_id) -> dict:
     try:
         with conn.transaction():
             conn.execute("UPDATE doc_job SET state = 'running', stopped_at = NULL WHERE id = %s AND state = 'stopped' "
-                         "AND finished_at IS NULL AND kind = ANY(%s)", (job_id, list(STEPS)))
+                         "AND (kind <> 'folder' OR finished_at IS NULL) AND kind = ANY(%s)",
+                         (job_id, list(STEPS)))
     except psycopg.errors.UniqueViolation:
         raise JobError("a job of this kind is running already", "job_running") from None
     return _row(conn, job_id)

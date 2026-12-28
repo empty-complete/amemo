@@ -286,7 +286,7 @@ def test_a_list_job_takes_its_step_before_an_older_folder_job(monkeypatch):
     class Conn:
         def execute(self, sql, params=()):
             if sql.startswith("SELECT id, kind"):
-                order = [(folder, "folder"), (listing, "list")]            # by started_at: the folder is older
+                order = [(folder, "fake-folder"), (listing, "list")]       # by started_at: the folder is older
                 if "(kind = 'list') DESC" in sql:
                     order.sort(key=lambda job: job[1] != "list")
                 for job_id, kind in order:
@@ -300,7 +300,7 @@ def test_a_list_job_takes_its_step_before_an_older_folder_job(monkeypatch):
             calls.append(name)
             return cursor, jobs.WAIT if name == "list" else True
         return run
-    monkeypatch.setattr(jobs, "STEPS", {"folder": step("folder"), "list": step("list")})
+    monkeypatch.setattr(jobs, "STEPS", {"fake-folder": step("folder"), "list": step("list")})
     ticks = iter([0.0] * 3 + [10.0] * 10)
     monkeypatch.setattr(time, "monotonic", lambda: next(ticks))
     jobs._steps(Conn(), None, deadline=1.0)
