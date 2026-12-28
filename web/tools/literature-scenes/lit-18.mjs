@@ -1,6 +1,6 @@
-// lit-18. The screen of a document card: the header with «Черновик» and «Верно», the form read as values, two
-// proposals with «Принять все», and the DOI as a link because the file is not here. The replies of the service are
-// stood in for: the sample has no card with proposals.
+// lit-18. The page of a document without a file: «Файла нет · Выбрать», two proposals as lines of the same height with
+// «Принять все», and its bibliography in rows. The replies of the service are stood in for: the sample has no document
+// with proposals.
 const CARD = "0193b7c2-5e1a-7d40-9f2e-00000000c418";
 const BIB = {
   type: "article-journal",

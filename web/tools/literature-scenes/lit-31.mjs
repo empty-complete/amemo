@@ -1,7 +1,7 @@
 // lit-31. Files in a cloud crystal: the confirmation of the publish window lists the cited files under «Файлы»,
 // each with its tick «Отправить», off for a document; the source of a received record says «Сверено у автора ·
 // Анна, 21 декабря»; the block «Файл» of a file in the cloud, and of one its author took back.
-import { fakeCard, openCard, openSource } from "./card.mjs";
+import { fakeCard, openFile, openSource } from "./card.mjs";
 
 const CLOUD = {
   crystal: "team",
@@ -90,7 +90,7 @@ export default ({ open, shot, team, find, t }) => ({
   },
   async "lit31-cloud-file"(page) {
     await fakeCard(page, { state: "in_cloud", cloud: CLOUD });
-    const file = (await openCard(page, open)).getByTestId("cloud-file");
+    const file = (await openFile(page, open)).getByTestId("cloud-file");
     await file.scrollIntoViewIfNeeded();
     await shot(page, "lit31-cloud-file");
     // an administrator takes the file back: the copies of the members stay with them, and the window says so first
@@ -103,7 +103,7 @@ export default ({ open, shot, team, find, t }) => ({
       state: "copy",
       cloud: { ...CLOUD, stored: false, may_take_back: false, taken: 1 },
     });
-    const taken = (await openCard(page, open)).locator(".cloud-file__taken");
+    const taken = (await openFile(page, open)).locator(".cloud-file__taken");
     await taken.waitFor();
     await taken.scrollIntoViewIfNeeded();
     await shot(page, "lit31-cloud-file-taken");

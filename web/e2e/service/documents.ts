@@ -25,6 +25,14 @@ export async function openDocument(page: Page, name: string) {
   await docRow(page, name).first().getByRole("link", { name, exact: true }).click();
 }
 
+/** From the page of a document to the page of its file, where the block «Файл» is: the line of the file opens it beside
+ * the text, the name over it leads on. */
+export async function openFile(page: Page, name: string | RegExp) {
+  await page.getByRole("button", { name }).click();
+  await page.getByRole("complementary", { name }).getByRole("link", { name }).click();
+  await expect(page).toHaveURL(/\/object\//);
+}
+
 /** Puts the row named name into the choice of the bar (on) or takes it out, by its box as a person presses it. */
 export async function chooseRow(page: Page, name: string, on = true) {
   await tick(docRow(page, name).getByRole("checkbox", { name, exact: true }), on);

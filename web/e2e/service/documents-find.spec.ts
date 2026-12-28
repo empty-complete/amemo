@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { addByPath, filesFolder, openDocument } from "./documents";
+import { addByPath, filesFolder, openDocument, openFile } from "./documents";
 
 const pdf = (text: string) =>
   Buffer.from(
@@ -32,6 +32,9 @@ test("a moved file: «Указать» refuses another file, «Найти» bind
   renameSync(join(root, "old"), join(root, "gone"));
   // the card is named by the largest text of its first page (lit-20)
   await openDocument(page, `Survey ${name}`);
+  // the line of the file on the page of its document says it, and its own page has the ways to find it
+  await expect(page.getByText("Не найден", { exact: true })).toBeVisible();
+  await openFile(page, `${name}.pdf`);
   const block = page.getByRole("region", { name: "Файл" });
   await expect(block.getByText("Не найден", { exact: true })).toBeVisible();
 
@@ -46,7 +49,6 @@ test("a moved file: «Указать» refuses another file, «Найти» bind
   const met = block.locator(".file-block__do", { hasText: "Это другой файл." });
   await met.getByRole("button", { name: "Ещё файл" }).click();
   await expect(met.getByText("Добавлено: 1")).toBeVisible();
-  await expect(block).toHaveCount(2);
 
   await block.getByRole("button", { name: "Найти" }).first().click();
   await block.getByLabel("Путь").fill(join(root, "far"));

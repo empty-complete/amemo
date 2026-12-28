@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { addByPath, docRow, filesFolder, openDocument } from "./documents";
+import { addByPath, docRow, filesFolder, openDocument, openFile } from "./documents";
 
 const pdf = (text: string) =>
   Buffer.from(
@@ -26,7 +26,7 @@ function ticket(paths: string[]): string {
   return id;
 }
 
-test("a browser adds a file by its path; its page shows the block «Файл» and the box «Для агентов»", async ({
+test("a browser adds a file by its path; the page of the file shows the block «Файл» and the box «Для агентов»", async ({
   page,
 }) => {
   const folder = filesFolder("elsewhere");
@@ -38,6 +38,7 @@ test("a browser adds a file by its path; its page shows the block «Файл» a
   // the row shows the card (lit-15); without PDF properties its title is the largest text of the first page (lit-20)
   await expect(docRow(page, "Field journal of station MS-1")).toBeVisible();
   await openDocument(page, "Field journal of station MS-1");
+  await openFile(page, "field-journal.pdf");
   const block = page.getByRole("region", { name: "Файл", exact: true });
   await expect(block).toBeVisible();
   await block.getByRole("button", { name: "Ещё", exact: true }).click();
@@ -81,6 +82,7 @@ test("the desktop app adds by a ticket of its dialog and shows the file in its f
   await page.getByRole("button", { name: "Добавить" }).click();
   await expect(page.getByText("Добавлено: 1")).toBeVisible();
   await openDocument(page, "Calibration of sensor T-1");
+  await openFile(page, "calibration.pdf");
   const block = page.getByRole("region", { name: "Файл", exact: true });
   await block.getByRole("button", { name: "В папке" }).click();
   await expect

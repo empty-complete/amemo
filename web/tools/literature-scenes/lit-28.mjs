@@ -1,7 +1,7 @@
-// lit-28. «В сети»: what leaves the computer before the press, one sure match, several that are not sure, a set that is
+// lit-28. «Найти в сети»: what leaves the computer before the press, one sure match, several that are not sure, a set that is
 // being asked and its answers; «Отозванные» with the list, without it and with the count. The registries are stood in
 // for: nothing goes to the network.
-import { CARD, fakeCard, openCard } from "./card.mjs";
+import { CARD, chooseRow, fakeCard, openCard } from "./card.mjs";
 
 const JOB = "0193b7c2-0000-7000-8000-0000000f2910";
 const AT = "2026-12-26T10:00:00Z";
@@ -60,10 +60,10 @@ export default ({ t, open, shot }) => {
       await lookup(page, [{ to: "doi", count: 1 }], () =>
         answer("done", 1, [found(CARD, SET[0].label, candidates)]),
       );
-      const card = await openCard(page, open);
+      await openCard(page, open);
       const dialog = page.getByRole("dialog", { name: t("docs.lookup.do.look") });
       const search = dialog.getByRole("button", { name: t("docs.lookup.do.search") });
-      await card.getByRole("button", LOOK).click();
+      await chooseRow(page, t, t("page.look_up"));
       await dialog.locator(".lookup__line").waitFor();
       await shot(page, "lit28-lookup");
       await search.click();
@@ -72,7 +72,7 @@ export default ({ t, open, shot }) => {
       // «Не то» closes the window; asked again, the registry knows three works and is sure of none
       await dialog.getByRole("button", { name: t("docs.lookup.do.wrong") }).click();
       candidates = NOT_SURE;
-      await card.getByRole("button", LOOK).click();
+      await chooseRow(page, t, t("page.look_up"));
       await search.click();
       await dialog.locator(".lookup__list li").nth(2).waitFor();
       await shot(page, "lit28-lookup-several");

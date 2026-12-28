@@ -121,13 +121,14 @@ test.describe("the chosen rows and the card", () => {
     );
   });
 
-  test("«Отправить в Zotero» on the card sends this card", async ({ page }) => {
+  test("«Отправить в Zotero» of a document sends this one", async ({ page }) => {
     const name = `send-card-${Date.now()}`;
     await addDocument(page, name);
     await (await sendWindow(page)).getByRole("button", { name: "Отмена" }).click();
     await page.goto("./documents");
     await page.locator(".docs-row").filter({ hasText: name }).getByRole("link").first().click();
-    await page.locator(".card-page").getByRole("button", { name: "Отправить в Zotero" }).click();
+    await page.locator(".rec__tools").getByRole("button", { name: "Ещё", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Отправить в Zotero" }).click();
     const dialog = page.getByRole("dialog", { name: "Отправить в Zotero" });
     await expect(dialog.getByRole("button", { name: "Отправить 1" })).toBeVisible({ timeout: 30_000 });
     await dialog.getByRole("button", { name: "Отмена" }).click();
