@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { usePageMemory } from "../../app/tabs/memory";
+import { dayOf } from "../../ui/day";
 import { formatDate, formatValue, type ValueLike } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { type LangString, pickText, useText } from "../../ui/lang";
@@ -117,8 +118,12 @@ export function useValues(view: View, now: boolean, typed: readonly TypedFact[] 
 type T = ReturnType<typeof useTranslation>["t"];
 
 function validText(p: Payload | undefined, t: T, lang: string): string {
-  const from = p?.valid_from ? formatDate(p.valid_from, lang) : "";
-  const to = p?.valid_to ? formatDate(p.valid_to, lang) : "";
+  // a typed text may hold what is no day yet
+  const day = (x?: string | null) => {
+    const real = x && dayOf(x, lang);
+    return real ? formatDate(real, lang) : (x ?? "");
+  };
+  const [from, to] = [day(p?.valid_from), day(p?.valid_to)];
   if (from && to) return t("page.valid_both", { from, to });
   return from ? t("page.valid_from", { from }) : to ? t("page.valid_to", { to }) : "";
 }

@@ -109,6 +109,24 @@ test("the value of a fact is typed as it is read, with its unit, and its conditi
   });
 });
 
+test("a day is typed in the order of the language; what is no day stays as it was typed, with a mark", async () => {
+  const { user, out } = await form({ ...NOTE, valid_from: "2026-11-05" });
+  const day = await screen.findByRole("textbox", { name: "Действует" });
+  expect(day).toHaveValue("05.11.2026");
+  await user.clear(day);
+  await user.type(day, "7.12.2026");
+  await user.tab();
+  expect(day).toHaveValue("07.12.2026");
+  expect(day).toBeValid();
+  expect(out.payload()).toMatchObject({ valid_from: "2026-12-07" });
+  await user.clear(day);
+  await user.type(day, "31.02.2026");
+  await user.tab();
+  expect(day).toHaveValue("31.02.2026");
+  expect(day).toBeInvalid();
+  expect(day).toHaveAccessibleDescription(/^Такой даты нет/);
+});
+
 test("a source in writing opens its page, and is taken away by its cross", async () => {
   const source = { object: "obj:pass", object_name: "Паспорт", selectors: [{ type: "page", value: "3" }] };
   const { user, out, onSource } = await form({ ...NOTE, sources: [source] });

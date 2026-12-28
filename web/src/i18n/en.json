@@ -740,6 +740,8 @@
     "to": "To",
     "from_day": "From which day",
     "to_day": "Until which day",
+    "day_form": "MM/DD/YYYY",
+    "day_wrong": "No such date. Write the month, the day and the year: 11/05/2026",
     "pack_core": "Core",
     "pack_mine": "My kinds",
     "kind_search": "Find a kind",

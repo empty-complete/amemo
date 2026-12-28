@@ -261,24 +261,16 @@ textarea.fld {
   align-items: center;
   gap: var(--s-2xs);
 }
-/* an empty day says what it is for, until one types it */
 .dayfld {
-  position: relative;
   display: inline-flex;
-}
-.dayfld[data-ph]:not(:focus-within) > .fld::-webkit-datetime-edit {
-  color: transparent;
-}
-.dayfld[data-ph]:not(:focus-within)::after {
-  content: attr(data-ph);
-  position: absolute;
-  inset: 0 2rem 0 0.625rem;
-  display: flex;
   align-items: center;
-  overflow: hidden;
-  color: var(--field-placeholder);
-  white-space: nowrap;
-  pointer-events: none;
+  gap: var(--s-2xs);
+}
+.dayfld > .fld {
+  width: 9.5rem;
+}
+.dayfld[data-invalid] > .fld {
+  border-color: var(--danger);
 }
 /* a long chip shortens inside the row, its cross stays in reach */
 .refs {
