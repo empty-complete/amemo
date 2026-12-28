@@ -22,7 +22,7 @@ import type { Page } from "./go";
 import { begins } from "./lit";
 import type { Met } from "./people";
 import type { Seen } from "./recent";
-import type { Row } from "./rows";
+import { foundLine, type Row } from "./rows";
 
 type Folder = components["schemas"]["Folder"];
 type FoundRecord = components["schemas"]["FoundRecord"];
@@ -119,11 +119,12 @@ export function useKnown({
   const record = (r: FoundRecord, under: readonly Chip[]): Row => {
     const one = (of: Chip["of"]) => under.filter((c) => c.of === of).length === 1;
     const kind = kindOf(r.kind);
+    const name = titled(r).label;
     return {
       id: r.ref,
       icon: markOf(r.kind),
-      name: titled(r).label,
-      line: r.place,
+      name,
+      line: foundLine(name, r.place),
       side: joined([!one("kind") && kind, crystals.length > 1 && !one("crystal") && r.crystal.name]),
       slim: formatValue(r.value, lang) || kind,
       page: recordPath(r.ref),
@@ -134,8 +135,8 @@ export function useKnown({
   return {
     record,
     /** A record with a like meaning, from the page of results of the service. */
-    hit: ({ ref, label, kind = "", crystal: place = { id: "", name: "" }, value }: Hit): Row | null =>
-      label ? record({ ref, label, kind, crystal: place, value }, []) : null,
+    hit: ({ ref, label, kind = "", crystal = { id: "", name: "" }, value, place }: Hit): Row | null =>
+      label ? record({ ref, label, kind, crystal, value, place }, []) : null,
     document,
     tag: (tag: string): Row => ({ id: `tag:${tag}`, icon: "tag", name: tag, page: list({ tag: [tag] }) }),
     /** One of the recent, with what it is at the right end; null — it is gone, or has no page for a new tab. */

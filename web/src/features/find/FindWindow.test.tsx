@@ -86,13 +86,14 @@ test("the rows stay till the next answer; Enter waits for it, and a late one cha
       }
       const crystal = { id: session.base, name: "Основной" };
       const ref = `atm:0193b7c2-5e1a-7d40-9f2e-00000000010${text.length}`;
-      const items = [{ ref, label: `Запись «${text}»`, kind: "fact", crystal }];
+      const label = `Запись «${text}»`;
+      const items = [{ ref, label, kind: "fact", crystal, place: { text: label, marks: [] } }];
       return HttpResponse.json({ records: { items, more: false } });
     }),
   );
   const { user, field, router } = await open();
   await user.type(field, "в");
-  await row(/^Запись «в»/);
+  expect((await row(/^Запись «в»/)).querySelectorAll(".frow__name > span")).toHaveLength(1);
   await user.type(field, "е");
   await waitFor(() => expect(asked).toContain("ве"));
   expect(screen.getByRole("option", { name: /^Запись «в»/ })).toBeInTheDocument();
