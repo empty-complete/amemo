@@ -133,9 +133,7 @@ export default function People() {
           </Button>
         </>
       )}
-      {nobody && asked !== "" && !list.isPlaceholderData && (
-        <None>{t("people.no_hits")}</None>
-      )}
+      {nobody && asked !== "" && !list.isPlaceholderData && <None>{t("people.no_hits")}</None>}
       {met.length > 0 && (
         <section aria-label={t("people.met")}>
           <Group>

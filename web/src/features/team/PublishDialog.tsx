@@ -317,9 +317,7 @@ function Publish({
       )}
       {/* a record that may not leave says why before anything is confirmed */}
       {!confirming && refused && <Outgoing items={outgoing.filter((o) => o.refused.length > 0)} />}
-      {unchecked && (
-        <PreviewError error={check.error} retry={() => void check.refetch()} />
-      )}
+      {unchecked && <PreviewError error={check.error} retry={() => void check.refetch()} />}
       {failure && (
         <p className="crymerge__error" role="alert">
           {failure}
@@ -354,7 +352,6 @@ function Publish({
     </Window>
   );
 }
-
 
 function PreviewError({ error, retry }: { error: unknown; retry: () => void }) {
   const { t } = useTranslation();
