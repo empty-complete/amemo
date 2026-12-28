@@ -78,6 +78,12 @@ export function useDeeds(state: AppsState) {
         if (!now.enabled) failed(t("apps.site.no_address"));
       });
 
+    /** The address as it was, and whether it was open. */
+    const restore = async (was: CloudAccess) => {
+      const next = put(await setCloudAddress(was.own_address ? was.address : null));
+      if (next.enabled !== was.enabled) put(await (was.enabled ? startCloud() : stopCloud()));
+    };
+
     /** The address changed: what leads to the earlier one says so, and the change can be taken back at once. */
     const moved = (was: CloudAccess) => {
       const keys = live.current.places.filter((p) => p.kind === "key" && p.outside && p.state !== "restored");
@@ -87,8 +93,7 @@ export function useDeeds(state: AppsState) {
       if (!was.address) return;
       const back = () =>
         guard(async () => {
-          put(await setCloudAddress(was.own_address ? was.address : null));
-          if (!was.own_address) put(await startCloud());
+          await restore(was);
           movedKeys.drop(ids);
           await refresh();
         });
@@ -253,7 +258,21 @@ export function useDeeds(state: AppsState) {
         moved(was);
       });
 
-    return { press, run, site, look, connectAll, refuse, open, share, close, tailscale, moved, refused };
+    return {
+      press,
+      run,
+      site,
+      look,
+      connectAll,
+      refuse,
+      open,
+      share,
+      close,
+      tailscale,
+      moved,
+      restore,
+      refused,
+    };
   }, [t, calls]);
 }
 export type Deeds = ReturnType<typeof useDeeds>;

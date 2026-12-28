@@ -147,6 +147,23 @@ test("a choice alone is asked about too; the steps and «Свой адрес» l
   expect(screen.getByText("Набранное пропадёт.")).toBeInTheDocument();
 });
 
+test("«Свой адрес» on the way to a key: an app with the earlier address says that it changed", async () => {
+  const user = userEvent.setup();
+  cloudMock.open();
+  cloudMock.set({ enabled: false, state: "off" });
+  const zed = accessKey(1, "Zed", { outside: true, last_used_at: "2024-01-10T10:00:00+00:00" });
+  db.access.grants = [zed];
+  await appsPage();
+  const typed = await form(user, "Заметки");
+  await choose(user, "Где", "В интернете", typed);
+  await press(user, "Дальше");
+  await press(user, "Свой адрес");
+  const own = await dialog("Свой адрес");
+  await user.type(within(own).getByRole("textbox", { name: "Адрес" }), "amemo.example.org{Enter}");
+  expect(await screen.findByRole("button", { name: "Скопировать ключ" })).toBeInTheDocument();
+  await says(`key:${zed.id}`, "Адрес сменился");
+});
+
 test("an address that is silent is said, and nothing is waited for", async () => {
   const user = userEvent.setup();
   server.use(

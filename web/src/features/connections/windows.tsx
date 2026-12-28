@@ -232,9 +232,9 @@ export function AddressWindow({ back, onClose }: { back?: Shown; onClose: () => 
     onSuccess: (next) => {
       tried.current = !addressReady(next);
       if (tried.current) return setWrong(t("apps.own.other"));
-      if (back) return show(back);
-      onClose();
-      if (was) deeds.moved(was);
+      if (back) show(back);
+      else onClose();
+      if (was && was.address !== next.address) deeds.moved(was);
     },
     onError: (e) => {
       const bad = e instanceof ApiError && e.code === "bad_address";
@@ -247,17 +247,12 @@ export function AddressWindow({ back, onClose }: { back?: Shown; onClose: () => 
     setWrong(t("apps.own.bad"));
     input.current?.focus();
   };
-  /** All is as it was before: the address, and whether it was open. */
-  const undo = async () => {
-    if (!tried.current || !was) return;
-    const next = put(await setCloudAddress(was.own_address ? was.address : null));
-    if (next.enabled !== was.enabled) put(await (was.enabled ? startCloud() : stopCloud()));
-  };
   const leave = () => {
     // the form of a key holds what was typed: it comes back, and the key is not made before it is pressed again
     if (back?.what === "key") show({ ...back, go: false });
     else onClose();
-    undo().catch(deeds.refused);
+    // an address nobody answers at is not kept
+    if (tried.current && was) deeds.restore(was).catch(deeds.refused);
   };
   const guard = useLoss(changed, leave);
   const cancel = () => {
