@@ -441,6 +441,7 @@ function Note({ view: saved, address }: { view: View; address: Asked }) {
             draft={waiting.key}
             toNow={toNow}
             onStand={onStand}
+            editing={editing}
             onStep={() => {
               leave();
               panel.step();

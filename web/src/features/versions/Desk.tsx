@@ -57,7 +57,7 @@ type Props = {
   slots: Slots;
   /** The column of the text. */
   column: HTMLElement | null;
-  panel: Pick<Panel, "clean" | "marks" | "setMarks" | "focus" | "fold">;
+  panel: Pick<Panel, "clean" | "marks" | "setMarks" | "focus" | "fold" | "step">;
   phone: boolean;
   /** The rows are in sight, on a phone their card. */
   rows: boolean;
@@ -68,6 +68,8 @@ type Props = {
   /** «Нынешняя» for the keys of the page. */
   toNow: RefObject<() => void>;
   onStand: (stand: Stand | null) => void;
+  /** The text of the page is being written. */
+  editing: boolean;
   /** A version is chosen. */
   onStep: () => void;
 };
@@ -156,6 +158,7 @@ function Opened({
   versions,
   graph,
   onStand,
+  editing,
   onStep,
 }: Props & { versions: ReturnType<typeof useVersions>; graph: VersionGraph }) {
   const { t, i18n } = useTranslation();
@@ -189,8 +192,8 @@ function Opened({
   // the arrow keys go through the versions without a motion
   const byKeys = useRef(false);
   const { node: chosen, drawn, now } = versions;
-  const still = useRef(clean);
-  still.current = clean;
+  const writes = useRef(editing);
+  writes.current = editing;
   const deeds = useDeeds({
     recordRef: ref,
     view,
@@ -198,10 +201,12 @@ function Opened({
     legacy: versions.legacy,
     onShow: (id) => {
       // one writes by now: the version is not brought under the hand
-      if (still.current) return;
+      if (writes.current) return;
       moves.current = true;
       byKeys.current = false;
       setRowsOpen(false);
+      // the rows may have stood without a choice
+      panel.step();
       if (id) versions.pick(id);
       else versions.toNow();
     },

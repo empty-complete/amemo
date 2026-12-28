@@ -11,12 +11,15 @@ import { server } from "../../mocks/node";
 import { R, VERSIONED, versionsMock } from "../../mocks/versions";
 import { renderWithApp } from "../../test/render";
 import ui from "../../ui/i18n/ru.json";
+import versionsRu from "../versions/i18n/ru.json";
+import { resetQueue } from "../write/submitQueue";
 import ru from "./i18n/ru.json";
 import { RecordPage } from "./RecordPage";
 
 vi.mock("../source/PdfPage", () => ({ default: () => <div>PDF</div> }));
 
 const P = ru.page;
+const V = versionsRu.versions;
 const { versions: HISTORY, source: SOURCE, around: AROUND } = P.panel;
 const KEY = "amemo.record.panel";
 /** A note with two versions and no source. */
@@ -64,6 +67,7 @@ const part = (css: string) => document.querySelector(css) as HTMLElement;
 const toSource = () => press(/^Руководство_МС-1/, part(".rec__sources"));
 
 afterEach(() => {
+  resetQueue();
   act(() => corner.leave("talk"));
   localStorage.clear();
   document.getElementById("main")?.remove();
@@ -146,6 +150,16 @@ test("by memory the text stands clean until the first step, and writing takes th
   await screen.findByRole("textbox", { name: "Заголовок" });
   expect(chosen()).toBeUndefined();
   expect(mine).toBeInTheDocument();
+});
+
+test("by memory too a deed from a row chooses the version it was done with", async () => {
+  keep("versions");
+  const { router } = await open();
+  await panel(HISTORY);
+  await press(V.menu_of.replace("{{code}}", R.lab3.slice(-7)));
+  await userEvent.click(await screen.findByRole("menuitem", { name: V.act.keep }));
+  await waitFor(() => expect(chosen()).toBe(R.lab3));
+  await waitFor(() => expect(router.state.location.search).toEqual({ view: "versions", at: R.lab3 }));
 });
 
 test("a window that is not wide opens it folded, takes it along and keeps nothing", async () => {
