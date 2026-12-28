@@ -38,16 +38,15 @@ TRASHED = (
     "WHERE w.digest = v.digest AND p.kind = 'path' AND p.gone_at IS NULL AND p.seen_at IS NOT NULL) "
     "ORDER BY coalesce(z.object_id::text, z.library || '/' || z.attachment_key), z.library, z.item_key")
 
-# Места отпечатка, которые ответили на последний взгляд
-_SEEN = ("(SELECT coalesce(jsonb_agg(jsonb_build_array(p.host, p.value)), '[]'::jsonb) FROM object_version pv "
-         "JOIN object_place p ON p.object_id = pv.object_id AND p.n = pv.n WHERE pv.digest = {digest} "
-         "AND p.kind = 'path' AND p.gone_at IS NULL AND p.seen_at IS NOT NULL)")
-
-# Прежняя раскладка (object) держит версии файла одним объектом хранилища, и он убирается целиком: строка о нём одна
+# Прежняя раскладка (object) держит версии файла одним объектом хранилища, и он убирается целиком: строка о нём одна.
+# seen — места отпечатка, которые ответили на последний взгляд; оба соединения — разом, а не вопросом на каждую копию
 COPIES = (
     "SELECT c.layout, coalesce(c.object_id, own.object_id), coalesce(c.n, own.n), c.origin, own.size, "
-    + _SEEN.format(digest="c.digest") + " FROM object_copy c JOIN LATERAL (SELECT v.object_id, v.n, v.size "
-    "FROM object_version v WHERE v.digest = c.digest ORDER BY v.object_id, v.n LIMIT 1) own ON true ORDER BY 2, 3")
+    "coalesce(seen.live, '[]'::jsonb) FROM object_copy c JOIN (SELECT DISTINCT ON (v.digest) v.digest, v.object_id, v.n, "
+    "v.size FROM object_version v WHERE v.digest IN (SELECT digest FROM object_copy) ORDER BY v.digest, v.object_id, "
+    "v.n) own ON own.digest = c.digest LEFT JOIN (SELECT pv.digest, jsonb_agg(jsonb_build_array(p.host, p.value)) AS live "
+    "FROM object_version pv JOIN object_place p ON p.object_id = pv.object_id AND p.n = pv.n WHERE p.kind = 'path' "
+    "AND p.gone_at IS NULL AND p.seen_at IS NOT NULL GROUP BY pv.digest) seen ON seen.digest = c.digest ORDER BY 2, 3")
 
 CHANGED = (
     "SELECT count(DISTINCT x->>'object'), count(DISTINCT ri.record_id) FROM review_item ri CROSS JOIN LATERAL "
