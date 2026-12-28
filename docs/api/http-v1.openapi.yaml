@@ -5142,6 +5142,7 @@ paths:
                 catalyst_verifies: { type: boolean, description: "«Каталист проверяет записи». Off initially: the owner turns it on. Owner only." }
                 verify_budget: { type: integer, minimum: 1, maximum: 500, description: "Review items per pass. Owner only." }
                 auto_merge: { type: boolean, description: "«Каталист объединяет явные дубликаты»: two records of one kind with one name, written by models and untouched by a person, are merged by the maintenance pass when the pair is clear (undo on the record page). Off initially: the pass only proposes. Owner only; never on a team server." }
+                tidies: { type: boolean, description: "«Прибирать записи»: a text that is one wall gets the same words in parts. A text of a program is written at once, a text of a person or a checked record only as a proposal. Off initially. Owner only." }
                 when: { type: string, enum: [now, day, week, button], description: "When the app starts a pass by itself: after a saved record and once a day, once a day, once a week, or never. Owner only." }
                 week_share: { type: [integer, "null"], enum: [5, 10, 20, 50, null], description: "Percent of the weekly limit the passes nobody asked for may take; null — no ceiling. Owner only." }
                 offers: { type: boolean, description: "«Предлагать, как тратить меньше». Owner only." }
@@ -12970,6 +12971,7 @@ components:
         allow_clarity: { type: boolean, default: false }
         keeper_writes: { type: boolean, default: true, description: "«Каталист может записывать своё»; on by default" }
         auto_merge: { type: boolean, default: false, description: "«Каталист объединяет явные дубликаты»; off by default" }
+        tidies: { type: boolean, default: false, description: "«Прибирать записи»: a text that is one wall gets the same words in parts; off by default" }
         independent_review: { type: boolean, description: "«Проверять другой моделью»; off by default" }
         paused: { type: boolean }
         state: { type: string, enum: ["off", paused, idle, running] }
