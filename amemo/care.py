@@ -70,21 +70,29 @@ def extra(conn: psycopg.Connection) -> list[list]:
     """[объект, версия, копий, байтов] — копии, чьи файлы есть и у самого человека: место ответило на последний
     взгляд и считается (places.counts). Одна строка — одно удаление (copies.forget); оно читает файл заново. Копия,
     которую человек оставил сам («Хранить копию»), лишней не бывает."""
+    return _copies(conn)[0]
+
+
+def _copies(conn: psycopg.Connection) -> tuple[list[list], int]:
     counts = places.counter()
+    protected = 0
     holders: dict[tuple, list] = {}
     for layout, object_id, n, origin, size, seen in conn.execute(COPIES).fetchall():
         there = any((path := places.path_of(host, value)) is not None and counts(path) for host, value in seen)
+        if not there:
+            protected += 1
         one = holders.setdefault((layout, object_id, None if layout == "object" else n),
                                  [str(object_id), n, 0, 0, True])
         one[1], one[2], one[3] = n, one[2] + 1, one[3] + (size or 0)
         one[4] = one[4] and there and origin != "press"
-    return [one[:4] for one in holders.values() if one[4]]
+    return [one[:4] for one in holders.values() if one[4]], protected
 
 
 def extra_size(conn: psycopg.Connection) -> dict:
     """Числа, которые человек видит перед «Убрать»: копий, прежних версий с текстом и байтов вместе."""
-    spare, (texts, size) = extra(conn), page_text.unused(conn)
-    return {"copies": sum(one[2] for one in spare), "texts": texts, "bytes": sum(one[3] for one in spare) + size}
+    (spare, protected), (texts, size) = _copies(conn), page_text.unused(conn)
+    return {"copies": sum(one[2] for one in spare), "texts": texts, "protected": protected,
+            "bytes": sum(one[3] for one in spare) + size}
 
 
 def lines(conn: psycopg.Connection, state=None) -> list[dict]:

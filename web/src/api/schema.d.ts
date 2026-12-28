@@ -1057,7 +1057,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Undo new cards or copies of a completed folder, care_cards or care_keep job */
+        /** Undo new cards, copies or file locations of a completed folder, care_cards, care_keep or care_find job */
         post: operations["documentJobUndo"];
         delete?: never;
         options?: never;
@@ -8924,6 +8924,8 @@ export interface components {
             records?: number;
             /** @description extra: copies whose file the person has too */
             copies?: number;
+            /** @description extra: copies without another known file */
+            protected?: number;
             /** @description extra: earlier versions whose text nobody needs */
             texts?: number;
         };
@@ -13084,6 +13086,7 @@ export interface components {
                 /** Format: uuid */
                 object: string;
                 version: number;
+                digest: string | null;
                 quote: string;
                 page: number | null;
                 anchor: string | null;

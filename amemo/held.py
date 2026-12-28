@@ -287,9 +287,14 @@ def settle(conn: psycopg.Connection, file: Path, digest: str, name: str) -> None
         if conn.execute("SELECT 1 FROM object_held WHERE digest = %s", (digest,)).fetchone():
             release(conn, digest)
         return
+    hold_copy(conn, file, digest, name)
+
+
+def hold_copy(conn: psycopg.Connection, file: Path, digest: str, name: str) -> bool:
+    """Придержать проверенную копию, в том числе перед отменой привязки к папке."""
     base = root()
     if base is None:
-        return
+        return False
     target = base / _name(digest)
     try:
         base.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -298,13 +303,14 @@ def settle(conn: psycopg.Connection, file: Path, digest: str, name: str) -> None
             shutil.copyfile(file, part)
             if _sha(part) != digest:             # the file changed while it was copied: nothing is held
                 part.unlink(missing_ok=True)
-                return
+                return False
             os.replace(part, target)
     except OSError:
-        return                                   # the file stays added with its place, as before
+        return False
     with conn.transaction():
         conn.execute("INSERT INTO object_held (digest, name, size, source, held_at) VALUES (%s, %s, %s, 'picker', %s) "
                      "ON CONFLICT (digest) DO NOTHING", (digest, _nfc(name), target.stat().st_size, _now()))
+    return True
 
 
 def _held(conn, digests: list[str] | None = None) -> list[tuple[str, str, int]]:

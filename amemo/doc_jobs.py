@@ -273,17 +273,32 @@ register("folder", _folder_step)
 
 def undo(conn, store, job_id, *, agent: str) -> dict:
     """Отменить только сделанное этой работой. Курсор хранит номера версий, которые ещё можно вернуть."""
-    from . import copies, document_list, records, visibility
+    from . import copies, document_list, held, records, visibility
 
     job_id = _uuid(job_id)
     with conn.transaction(), visibility.using([r[0] for r in conn.execute("SELECT id FROM crystal")]):
         row = conn.execute(
             "SELECT kind, cursor->'undo' FROM doc_job WHERE id = %s AND state = 'done' AND by = %s "
             "AND finished_at >= now() - interval '10 minutes' FOR UPDATE", (job_id, agent)).fetchone()
-        if not row or not row[1] or row[0] not in ("folder", "care_cards", "care_keep"):
+        if not row or not row[1] or row[0] not in ("folder", "care_cards", "care_keep", "care_find"):
             raise JobError("no changes to undo", "not_found", 404)
         kind, made = row
-        if kind == "care_keep":
+        if kind == "care_find":
+            at = objects._lock(conn)
+            for place, seen, name in made:
+                current = conn.execute(
+                    "SELECT p.host, p.value, v.digest FROM object_place p JOIN object_version v "
+                    "ON v.object_id = p.object_id AND v.n = p.n WHERE p.id = %s AND p.seen_at = %s "
+                    "AND p.gone_at IS NULL AND p.added_by = %s FOR UPDATE OF p", (place, seen, agent)).fetchone()
+                if not current:
+                    raise JobError("the place changed", "other_file")
+                if name is not None:
+                    # Прежде чем убрать место, снова придержим байты, сверив их с отпечатком.
+                    path = places.path_of(current[0], current[1])
+                    if not path or not held.hold_copy(conn, Path(path), current[2], name):
+                        raise JobError("cannot hold the file", "other_file")
+                conn.execute("UPDATE object_place SET gone_at = %s WHERE id = %s", (at, place))
+        elif kind == "care_keep":
             objects._lock(conn)
             for object_id, n, kept_at in made:
                 current = conn.execute(
