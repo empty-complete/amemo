@@ -156,7 +156,7 @@
       "software": "Программы",
       "topic": "Темы",
       "artifact": "Изделия",
-      "object": "Объекты"
+      "object": "Записи"
     },
     "page_n": "стр. {{n}}",
     "pages_one": "{{count}} страница",
