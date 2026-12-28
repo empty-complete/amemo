@@ -334,6 +334,7 @@
     "from": "From: {{name}}",
     "copies": "The file will be gone for everyone. Downloaded copies stay.",
     "taken": "The file was removed from the cloud",
+    "kept": "The file stays: it is yours",
     "do": {
       "take_back": "Remove from the cloud",
       "remove": "Delete here",

@@ -63,6 +63,7 @@ export function CloudFile({ o, owner }: { o: ObjectView; owner: boolean }) {
   if (!cloud || !last) return null;
   const err = view.error ?? takeBack.error ?? settle.error;
   const away = last.state === "in_cloud" && !cloud.cached;
+  const kept = settle.variables && settle.data?.removed === 0;
   return (
     <div className="cloud-file" data-testid="cloud-file">
       {cloud.sender && !cloud.mine && (
@@ -102,7 +103,12 @@ export function CloudFile({ o, owner }: { o: ObjectView; owner: boolean }) {
           </Button>
         </p>
       )}
-      {cloud.taken > 0 && owner && (
+      {owner && kept && (
+        <p className="cloud-file__taken" role="status">
+          {t("docs_cloud.kept")}
+        </p>
+      )}
+      {cloud.taken > 0 && owner && !kept && (
         <p className="cloud-file__taken" role="status">
           <span>{t("docs_cloud.taken")}</span>
           <Button

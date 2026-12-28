@@ -6792,7 +6792,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Оставить» or «Удалить у себя» after «Файл убран из облака» (lit-31): remove true takes the copies of the taken versions out of the store, false keeps them; the line goes in both cases. Only the person's own press removes a copy. Only a person. Off on a team server */
+        /** «Оставить» or «Удалить у себя» after «Файл убран из облака» (lit-31). With remove true the service deletes local copies of withdrawn versions, except the only file of a personal document or a stored file shared with other versions. If removed is zero the page says the file stayed. With remove false all copies stay. Both choices clear the notice. Only a person. Off on a team server */
         post: operations["settleTakenFile"];
         delete?: never;
         options?: never;

@@ -79,6 +79,7 @@ test("a member sees who sent the file and decides about a copy the author took b
   await expect.poll(() => asked.length).toBe(1);
   await block.getByRole("button", { name: "Удалить у себя" }).click();
   await expect.poll(() => asked).toEqual([{ remove: false }, { remove: true }]);
+  await expect(block.getByText("Файл остался: он ваш")).toBeVisible();
 });
 
 test("«Открыть» of a file that is not here brings it first; a taken file says so plainly", async ({

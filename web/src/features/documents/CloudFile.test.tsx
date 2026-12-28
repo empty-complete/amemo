@@ -72,4 +72,13 @@ test("a member who keeps a copy decides: «Оставить» keeps it", async (
   expect(keep.compareDocumentPosition(remove)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   await userEvent.click(keep);
   await vi.waitFor(() => expect(asked).toEqual([{ remove: false }]));
+  expect(screen.queryByText(ru.docs_cloud.kept)).toBeNull();
+});
+
+test("Delete here leaves a line when the file is protected and no copy was removed", async () => {
+  server.use(http.post("/api/v1/objects/:id/taken", () => HttpResponse.json({ removed: 0 })));
+  await renderWithApp(<CloudFile o={view({ stored: false, taken: 1 }, "copy")} owner />);
+  await userEvent.click(screen.getByRole("button", { name: ru.docs_cloud.do.remove }));
+  expect(await screen.findByText("Файл остался: он ваш")).toBeVisible();
+  expect(screen.queryByRole("button", { name: ru.docs_cloud.do.remove })).toBeNull();
 });

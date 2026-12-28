@@ -252,7 +252,7 @@ export function FileBlock({
             may={owner}
             partly={lost && look.data?.partly}
           />
-          {o.cloud && <CloudFile o={o} owner={owner} />}
+          {o.cloud && <CloudFile key={o.id} o={o} owner={owner} />}
           {o.zotero?.trash && <p className="file-block__trash">{t("zotero.trash")}</p>}
           {err && <p role="alert">{errorText(err, t("chat.offline"))}</p>}
         </>
