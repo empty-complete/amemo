@@ -1,4 +1,5 @@
 """New human revisions wake the linker even between scheduled passes, subject to the vault settings."""
+import uuid
 from datetime import timedelta
 from threading import Event
 from types import SimpleNamespace
@@ -156,6 +157,19 @@ def test_a_stopped_pass_is_not_begun_again_by_what_it_left(pg, store, docs):
     assert next_capture(pg) is None
     api.submit(pg, store, docs, agent="person:ann", proposals=note("Saved after it"))
     assert next_capture(pg) is not None
+
+
+def test_what_a_person_takes_back_wakes_no_pass(pg, store, docs):
+    db.prepare(pg)
+    runs.set_flags(pg, enabled=True)
+    first = api.submit(pg, store, docs, agent="person:ann", proposals=note("The rope is old"))["records"][0]
+    new = {"en": "The rope is new"}
+    done = records.commit(pg, [records.Item("atom", {"kind": "note", "label": new, "body": new, "basis": "author"},
+                                            record_id=uuid.UUID(first["record_id"]))], agent="model:assistant")
+    pg.execute("UPDATE maintenance_state SET checkpoint = now() WHERE id = 1")
+    api.revert_changeset(pg, done.changeset_id, agent="person:ann")
+    assert pg.execute("SELECT payload->'body'->>'en' FROM atom_current").fetchone() == ("The rope is old",)
+    assert next_capture(pg) is None
 
 
 def test_the_pass_gets_documents_only_when_the_service_has_a_folder(tmp_path):

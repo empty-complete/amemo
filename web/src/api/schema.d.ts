@@ -13063,10 +13063,10 @@ export interface components {
         };
         CatalystUsagePurpose: {
             /**
-             * @description route — the choice of what kind of answer is needed; card — a document card
+             * @description route — the choice of what kind of answer is needed; card — a document card; requests — reading the notes of the person
              * @enum {string}
              */
-            purpose: "answer" | "route" | "links" | "links_review" | "records_check" | "card" | "research" | "revision" | "other";
+            purpose: "answer" | "route" | "links" | "links_review" | "records_check" | "requests" | "card" | "research" | "revision" | "other";
             tokens: number;
             runs: number;
             partial: boolean;
@@ -13104,7 +13104,7 @@ export interface components {
         ChatAgents: {
             activity: {
                 /** @enum {string} */
-                state: "disconnected" | "offline" | "idle" | "working" | "searching" | "organizing" | "reviewing" | "statistics" | "answering" | "error" | "background_error";
+                state: "disconnected" | "offline" | "idle" | "working" | "searching" | "organizing" | "reviewing" | "reading" | "statistics" | "answering" | "error" | "background_error";
                 reason: string | null;
             };
             /** @description The question in work, in whichever window it was asked; null when nothing is asked */

@@ -34,6 +34,8 @@ def next_capture(conn):
         # a tag rename or a tidied layout is not a new text: it wakes no model work (spec
         # 2026-12-21-amemo-tag-management-design)
         f"AND NOT {authorship.relabelled_sql('c')} "
+        # nor is what a person took back: the words are the earlier ones
+        "AND NOT EXISTS (SELECT 1 FROM catalyst_credit b WHERE b.revision = r.id AND b.restored_from IS NOT NULL) "
         # nor does a colleague's text that the exchange brought: a pass does not read cloud records (maintenance.scan)
         f"AND {access.writable_record_sql('r.atom_id')} "
         f"AND {visibility.record_sql('r.atom_id')} AND {visibility.revision_sql('r')} "
@@ -82,9 +84,9 @@ class CaptureWork:
 
         # The target write already committed. window_end still fences off every older open transaction.
         settings = self.app.state.settings
-        env = child_env(settings, os.environ, service_url(settings))
+        env, provider = child_env(settings, os.environ, service_url(settings)), choose_provider(self.app.state)
         return runner.run_once(conn, env, amemo=amemo_command(env)[0], scheduled=True, owner=settings.agent,
-                               semantic_ok=choose_provider(self.app.state) is not None, cancel=self)
+                               semantic_ok=provider is not None, provider=provider, cancel=self)
 
     def _held(self, conn, st):
         """The week has no room for this work: nothing is started until the reset."""

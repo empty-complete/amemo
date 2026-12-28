@@ -12714,7 +12714,7 @@ components:
       type: object
       required: [purpose, tokens, runs, partial]
       properties:
-        purpose: { type: string, enum: [answer, route, links, links_review, records_check, card, research, revision, other], description: "route — the choice of what kind of answer is needed; card — a document card" }
+        purpose: { type: string, enum: [answer, route, links, links_review, records_check, requests, card, research, revision, other], description: "route — the choice of what kind of answer is needed; card — a document card; requests — reading the notes of the person" }
         tokens: { type: integer }
         runs: { type: integer }
         partial: { type: boolean }
@@ -12752,7 +12752,7 @@ components:
           type: object
           required: [state, reason]
           properties:
-            state: { type: string, enum: [disconnected, offline, idle, working, searching, organizing, reviewing, statistics, answering, error, background_error] }
+            state: { type: string, enum: [disconnected, offline, idle, working, searching, organizing, reviewing, reading, statistics, answering, error, background_error] }
             reason: { type: [string, "null"] }
         asking: { oneOf: [{ $ref: "#/components/schemas/ChatQuestion" }, { type: "null" }], description: "The question in work, in whichever window it was asked; null when nothing is asked" }
         enabled: { type: boolean }

@@ -43,8 +43,7 @@ export function pastedPlaces(text: string, pieces: readonly string[] = []): numb
   }
   const first = joined[0];
   const last = joined.at(-1);
-  const places: number[][] =
-    first && last && joined.length > LIMIT.places ? [[first[0], last[1]]] : joined;
+  const places: number[][] = first && last && joined.length > LIMIT.places ? [[first[0], last[1]]] : joined;
   let unit = 0;
   let letters = 0;
   const count = (end: number) => {

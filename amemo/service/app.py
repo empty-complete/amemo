@@ -45,6 +45,7 @@ from ..ocfl_store import ObjectStore
 from ..settings import Settings, SettingsError, load_tokens
 from . import access, problems, session, timing
 from .capture_work import CaptureWork
+from .notes_work import NotesWork
 
 API = "/api/v1"
 POOL_MIN, POOL_MAX = 1, 8
@@ -111,6 +112,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
         catalyst_browser.start_trial()          # dynamic pages: known before the first research form
         capture_work = CaptureWork(app)
         app.state.capture_work = capture_work
+        notes_work = NotesWork(app)
         try:
             await anyio.to_thread.run_sync(_sweep, settings)
             if not app.state.team:      # работа со счётом, которую прервал перезапуск, ждёт «Продолжить» (lit-7)
@@ -121,8 +123,9 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
                 await anyio.to_thread.run_sync(_deliver_drafts, app)
             if not app.state.team:      # Каталист на сервере команды выключен: связыватель после записи не будится
                 capture_work.start()
-                if app.state.tokens is None:        # автобэкап — только у человека своей службы
+                if app.state.tokens is None:        # автобэкап и просьбы в записях — только у человека своей службы
                     backup.start()
+                    notes_work.start()
             async with endpoint.run(app), anyio.create_task_group() as tasks:
                 tasks.start_soon(_sweeper, app, pool if app.state.team else None)
                 # the channel of who edits («Сейчас»): the check of the server's hub, or the readers of the relay
@@ -161,8 +164,9 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
                 await anyio.to_thread.run_sync(app.state.gate.stop)
             if not app.state.team and app.state.tokens is None:
                 await anyio.to_thread.run_sync(catalyst_recovery.close_session, app)
-            if capture_work.thread.is_alive():
-                await anyio.to_thread.run_sync(capture_work.close)
+            for worker in (capture_work, notes_work):
+                if worker.thread.is_alive():
+                    await anyio.to_thread.run_sync(worker.close)
             await anyio.to_thread.run_sync(app.state.migrations.close)
             await anyio.to_thread.run_sync(pool.close)
 

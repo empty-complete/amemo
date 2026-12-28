@@ -163,6 +163,13 @@ def waiting(conn) -> list[Reading]:
     return sorted(out, key=lambda r: (not r.asked, -r.at.timestamp()))
 
 
+def asked(conn, owner: str) -> bool:
+    """A request word waits: this decides only when a turn starts, never what is done."""
+    with inside(conn, owner):
+        first = next(iter(waiting(conn)), None)
+    return first is not None and first.asked
+
+
 def _reading(conn, record, n: int, at: datetime, before: int) -> Reading | None:
     """None — a version waits for a decision or the note was changed this moment: it is looked at later."""
     row = tags._current(conn, record)
@@ -503,10 +510,10 @@ def work(conn, owner: str, generate: Callable[[str, int], str], *, provider=None
     request word; the other notes only go along."""
     done, tried = 0, set()
     with alone(conn) as free:
-        while free and turns > 0 and not stop():
+        while free and turns > 0:
             with inside(conn, owner):
                 chosen = batch(r for r in waiting(conn) if r.record not in tried)
-            if not chosen or asked_only and not chosen[0].asked:
+            if not chosen or asked_only and not chosen[0].asked or stop():
                 break
             tried |= {r.record for r in chosen}
             done += turn(conn, owner, chosen, generate, provider=provider)

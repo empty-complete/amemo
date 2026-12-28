@@ -385,4 +385,3 @@ def _forget(conn, changeset: uuid.UUID, kept: list, *, back: list) -> None:
                  "WHERE o.record = m.record AND o.kind = m.kind AND o.key = m.key AND o.closed_at IS NULL)",
                  (changeset, kept))
     conn.execute("DELETE FROM name_word WHERE changeset = %s", (changeset,))
-

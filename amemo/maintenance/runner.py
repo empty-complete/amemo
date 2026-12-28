@@ -1,7 +1,7 @@
 """One background pass (plan 2026-12-04-amemo-linking-agents, section 4), first to last.
 
-lease → paused / disabled → duplicates (amemo.duplicates.scan) → executors → reconcile → linker run → reviewer run →
-result. Each run is one child
+lease → paused / disabled → duplicates (amemo.duplicates.scan) → executors → reconcile → requests in notes
+(amemo.catalyst.requests) → linker run → reviewer run → result. Each run of an agent is one child
 process with its own one-run credential, passed only in the child's environment; OpenCode that went on without the
 amemo tools is started once more in the same run. After the process ends the
 runner records the model it observed in the client's output, closes the run (revoking the credential and, for a
@@ -13,7 +13,8 @@ model does too.
 The person can end a pass (Wish): what is done stays, the result is partial, and the next pass begins where this one
 stood. A pass nobody asked for (scheduled) also keeps to the runs of the day and to its part of the week (_waits).
 
-spawn, executors and store are injectable; the CLI and the service pass the real ones.
+spawn, executors, store and ask (the model that reads the notes) are injectable; the CLI and the service pass the
+real ones.
 """
 from __future__ import annotations
 
@@ -45,6 +46,7 @@ CLIENT_MODELS = {"claude-code": "claude-opus-5-5", "codex": "gpt-5.5-codex",
 ENV = {"linker": "AMEMO_MAINTAIN_LINKER", "reviewer": "AMEMO_MAINTAIN_REVIEWER"}
 DROP_ENV = ("AMEMO_AS_MODEL", "AMEMO_RUN_CREDENTIAL", "CLAUDECODE")
 REVIEW_LIMIT = 20
+NOTE_TURNS = 4                   # turns over the notes of the person in one pass, up to ten notes each
 PURPOSES = {"linker": "links", "reviewer": "links_review", "verifier": "records_check"}   # in the journal of costs
 
 LABELS = {
@@ -577,14 +579,47 @@ def _verify_stage(conn, *, st, linker: Role, flags, spawn, executors, env, amemo
             "handled": handled}
 
 
+def _requests_stage(conn, *, linker: Role, flags, env, holder, begin, wish, ask, provider) -> dict:
+    """What the person wrote since he last read, before anything else of the pass: requests, people, marks
+    «Перепроверить». A failure here does not stop the pass; the notes wait."""
+    from .. import team
+    from ..catalyst import requests
+
+    if linker.problem or team.initialised(conn):   # on a server of a team nobody's notes are obeyed
+        return {"state": "skipped", "reason": linker.problem or "team", "read": 0}
+    waits = None
+
+    def over() -> bool:
+        nonlocal waits
+        runs.renew(conn, holder=holder)
+        waits = _waits(conn, linker, flags, wish, begin)
+        return waits is not None
+
+    ask = ask or requests.asker(conn, linker.client, linker.model, env, cancel=wish)
+    try:
+        read = requests.work(conn, runs.owner(), ask, provider=provider, turns=NOTE_TURNS, stop=over)
+    except (api.Forbidden, api.Conflict):
+        raise                                    # the policy has changed: the whole pass stops
+    except Exception as e:                       # noqa: BLE001 — by its type: a refusal may quote the text of a note
+        if wish.asked():
+            return {"state": "skipped", "reason": runs.STOPPED, "read": 0}
+        reason = getattr(e, "code", None) or "runner_error"
+        log.warning("the notes were not read: %s", type(e).__name__)
+        return {"state": "failed", "reason": reason, "read": 0}
+    return {"state": "skipped" if waits and not read else "done", "reason": waits, "read": read}
+
+
 def run_once(conn, env, *, spawn=None, executors=None, store=None, amemo=("amemo",), semantic_ok: bool = True,
-             scheduled: bool = False, holder: str | None = None, owner: str | None = None, cancel=None) -> dict:
-    """cancel — an event that ends the pass at once (the app is closing)."""
+             scheduled: bool = False, holder: str | None = None, owner: str | None = None, cancel=None, ask=None,
+             provider=None) -> dict:
+    """cancel — an event that ends the pass at once (the app is closing). provider — the vectors for the records near
+    a note, when the caller has them."""
     owner = owner or (runs.owner() if scope.current_step() else settings.load(env).agent)
     try:
         with scope.operation(conn, owner, service=True), limits.around(conn, env) as begin:
             return _pass(conn, env, spawn=spawn, executors=executors, store=store, amemo=amemo,
-                         semantic_ok=semantic_ok, scheduled=scheduled, holder=holder, begin=begin, cancel=cancel)
+                         semantic_ok=semantic_ok, scheduled=scheduled, holder=holder, begin=begin, cancel=cancel,
+                         ask=ask, provider=provider)
     except (api.Forbidden, api.Conflict):
         return _finish(conn, {"result": "failed", "reasons": ["policy_changed"]}, record=False)
     except psycopg.errors.RaiseException:
@@ -594,7 +629,8 @@ def run_once(conn, env, *, spawn=None, executors=None, store=None, amemo=("amemo
         return _finish(conn, {"result": "failed", "reasons": ["runner_error"]})
 
 
-def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, holder, begin, cancel):
+def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, holder, begin, cancel, ask=None,
+          provider=None):
     from ..agents import accounts
 
     from ..catalyst import recovery
@@ -638,6 +674,11 @@ def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, 
             store.reconcile(conn)
             out["flagged_notes"] = lessons.flag_existing(conn)
             out["withdrawn"] = link_review.withdraw_placeholders(conn)
+        # before the window closes: the linker reads the notes as they are after their requests
+        out["requests"] = _requests_stage(conn, linker=linker, flags=flags, env=env, holder=holder, begin=begin,
+                                          wish=wish, ask=ask, provider=provider)
+        if out["requests"]["state"] == "failed" and reasonless(out["requests"]["reason"]) in CLIENT_DOWN:
+            out["reasons"].append(out["requests"]["reason"])
         # after the sweep: an own record whose link it closed is read in this pass already (scan.reopened_sql)
         end = scan.window_end(conn, lag=_lag(env))
         # A previous process may have recorded the client's final evidence and revoked its credential,
@@ -729,7 +770,7 @@ def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, 
 
 def _end(conn, out: dict, *, started_at) -> dict:
     """The result of a pass that began its work. The person stopped it: finished in part, whichever stage was next."""
-    if runs.STOPPED in (out[stage].get("reason") for stage in ("linker", "reviewer", "verifier")):
+    if runs.STOPPED in (out[stage].get("reason") for stage in ("requests", "linker", "reviewer", "verifier")):
         out["result"] = "partial"
         out["reasons"].append(runs.STOPPED)
     return _finish(conn, out, started_at=started_at)

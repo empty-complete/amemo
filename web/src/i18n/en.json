@@ -125,6 +125,7 @@
       "answering": "Writing the answer…",
       "error": "Error",
       "reviewing": "Checking links…",
+      "reading": "Reading notes",
       "background_error": "Last crystal pass failed"
     },
     "width": "Catalyst panel width"
