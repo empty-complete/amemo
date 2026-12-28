@@ -1749,7 +1749,6 @@ def restart_update(request: Request) -> JSONResponse:
     return JSONResponse(request.app.state.updates.request_restart())
 
 
-
 async def retry_update(request: Request) -> JSONResponse:
     _person_writer(request, "tries a rolled back update again")
     return JSONResponse(await run_in_threadpool(request.app.state.updates.retry))
