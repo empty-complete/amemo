@@ -4,6 +4,7 @@ import { screen, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { Sidebar } from "../../app/shell/Sidebar";
 import ru from "../../i18n/ru.json";
+import { MAIN_CRYSTAL } from "../../mocks/db";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
@@ -75,6 +76,12 @@ test("Settings on a team server: no dictation, no Catalyst, no updates for a mem
     expect(page.queryByRole("button", { name: ru.speech.title })).not.toBeInTheDocument(),
   );
   expect(page.queryByRole("switch", { name: "Обновлять автоматически" })).not.toBeInTheDocument();
+});
+
+test("an administrator on the server can export the whole crystal without setting agent rights", async () => {
+  onTeamServer("admin", ["remotes"]);
+  await renderWithApp(<SettingsView initial={`storage/c-${MAIN_CRYSTAL}`} />);
+  expect(await screen.findByText("Выгрузить кристалл")).toBeVisible();
 });
 
 test("Кристаллы on a team server: no connect, no create or migration for a member", async () => {

@@ -259,7 +259,11 @@ function Crystals({ page, go, back, become }: PageProps) {
             {setsRights && <AgentRow crystal={current} go={go} />}
           </Group>
           <Group title={t("storage.rare")}>
-            {setsRights && <Copy crystal={current} />}
+            {editable && (
+              <Suspense fallback={null}>
+                <Copy crystal={current} />
+              </Suspense>
+            )}
             {editable && (
               <PageRow
                 label={t("storage.scheme")}
@@ -285,12 +289,14 @@ function Crystals({ page, go, back, become }: PageProps) {
         <Name crystals={crystals} current={current} close={close} />
       )}
       {dialog === "connect" && (
-        <ConnectDialog
-          onClose={(message) => {
-            close();
-            if (message) say(message);
-          }}
-        />
+        <Suspense fallback={null}>
+          <ConnectDialog
+            onClose={(message) => {
+              close();
+              if (message) say(message);
+            }}
+          />
+        </Suspense>
       )}
     </>
   );
