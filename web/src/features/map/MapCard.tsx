@@ -42,7 +42,7 @@ export function MapCard({
   const text = textOf(rec.data?.payload, i18n.language);
   // a note shows its own words, any other record its plain sentence
   const line = plainPreview(
-    (node.kind === "note" && !node.object && text) || summaryOf(rec.data?.payload, i18n.language) || text,
+    (node.kind === "note" && text) || summaryOf(rec.data?.payload, i18n.language) || text,
   );
   return (
     <section className={floating ? "mapcard home__card" : "mapcard"} aria-label={t("map.selected")}>
@@ -66,7 +66,7 @@ export function MapCard({
         </p>
       )}
       {rec.data && <MapVersionLine recordRef={node.id} versions={rec.data.versions} />}
-      {!node.object && !node.id.startsWith("@") && <RoleBlock atom={node.id} scope={authorScope} />}
+      {!node.id.startsWith("@") && <RoleBlock atom={node.id} scope={authorScope} />}
       <div className="mapcard__acts">
         <Link className="pillbtn" {...recordPath(node.id)}>
           {t("map.open")}

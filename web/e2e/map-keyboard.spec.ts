@@ -71,7 +71,7 @@ test("3D arrows follow projected neighbours after orbit and Enter opens the sele
   page,
 }, testInfo) => {
   await observeProjection(page);
-  await page.goto(`./?center=${center}&f=object`);
+  await page.goto(`./?center=${center}`);
   const memoryMap = page.getByRole("application");
   await memoryMap.getByRole("button", { name: "3D", exact: true }).press("Enter");
   await expect.poll(async () => (await positions(page)).size).toBe(graph.nodes.length);
@@ -101,7 +101,6 @@ test("3D arrows follow projected neighbours after orbit and Enter opens the sele
       });
     })
     .toBe(true);
-  // The object family is highlighted. Dimmed atom neighbours still participate.
   const move = arrows
     .map((key) => ({ key, id: arrowNeighbour(center, neighbours, screen, key) }))
     .find(({ id }) => id?.startsWith("atm:"));
@@ -129,7 +128,7 @@ test("3D arrows follow projected neighbours after orbit and Enter opens the sele
 });
 
 test("2D arrows still follow graph edges from the centered record", async ({ page }) => {
-  await page.goto(`./?center=${center}&f=object`);
+  await page.goto(`./?center=${center}`);
   const memoryMap = page.getByRole("application");
   await expect(memoryMap.locator("canvas").first()).toBeVisible();
   await memoryMap.focus();

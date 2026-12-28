@@ -1,10 +1,10 @@
 """Mock fixtures for graph roles, computed by the real amemo.graph_roles (no hand-written numbers).
 
 graph-roles-map.json — the «roles» project map: the nine atoms of the linking policy (A..F, L, O by the owner, X by a
-model) with semantic links, an about object and a see_also association. graph-roles.json — /graph/roles for every
-scope over the base map atoms (no semantic links: seeds) plus the nine; graph-roles-bridges.json — /graph/roles/bridge
-for every bridge of every scope. From the web directory, run python3 tools/make-roles-fixtures.py and then
-node_modules/.bin/biome format --write src/mocks/fixtures/graph-roles*.json to match the checked-in fixtures."""
+model) with semantic links, a topic they are about and a see_also association. graph-roles.json — /graph/roles for
+every scope over the records of the base map (no semantic links: seeds) plus those ten; graph-roles-bridges.json —
+/graph/roles/bridge for every bridge of every scope. From the web directory, run python3 tools/make-roles-fixtures.py
+and then node_modules/.bin/biome format --write src/mocks/fixtures/graph-roles*.json to match the checked-in fixtures."""
 import json
 import sys
 from pathlib import Path
@@ -18,7 +18,7 @@ RU = {"A": "Почему датчик врёт ночью", "B": "Конденс
       "D": "Калибровка по эталону", "E": "Дрейф нуля", "F": "Поправка на температуру",
       "X": "Вывод агента: влажность и температура связаны", "L": "Фото платы", "O": "Отдельная мысль о питании"}
 AUTHOR = {k: "owner" for k in RU} | {"X": "agent"}
-TOPIC = "ent:0193b7c2-5e1a-7d40-9f2e-0000000000f0"
+TOPIC = "atm:0193b7c2-5e1a-7d40-9f2e-0000000000f0"
 
 
 def ref(key: str) -> str:
@@ -51,8 +51,8 @@ def main() -> None:
     base = json.loads((FIX / "graph-base.json").read_text())
     labels = {n["ref"]: n["label"] for n in base["nodes"] if n["ref"].startswith("atm:")}
     authors = {n["ref"]: n.get("author") or "unknown" for n in base["nodes"]}
-    labels |= {ref(k): RU[k] for k in RU}
-    authors |= {ref(k): AUTHOR[k] for k in RU}
+    labels |= {n["ref"]: n["label"] for n in roles_map()["nodes"]}
+    authors |= {n["ref"]: n["author"] for n in roles_map()["nodes"]}
     pairs = [(ref(a), ref(b)) for a, b, _ in SEMANTIC]
     allowed = {"all": {"owner", "agent", "person", "unknown"}, "mine": {"owner"}, "ai": {"agent"}}
     out, bridges = {}, {}

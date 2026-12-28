@@ -30,7 +30,6 @@ type Concept = {
   scheme: string;
   code: string;
   label?: Record<string, string>;
-  family?: string;
 };
 type Need = { rel: string; to_kinds?: string[]; severity?: string };
 type Field = { path: string; required?: boolean; min_count?: number; severity?: string };
@@ -67,7 +66,6 @@ function DefinitionRows({ definitions }: { definitions: Definitions }) {
           <span>
             {name(c.scheme)} <code>{c.code}</code>
             {(c.label?.[lang] ?? c.label?.en) && ` · ${c.label?.[lang] ?? c.label?.en}`}
-            {c.family && ` · ${t(`family.${c.family}`, { defaultValue: c.family })}`}
           </span>
         </li>
       ))}

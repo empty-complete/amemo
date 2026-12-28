@@ -16,12 +16,12 @@ test.describe("English memory map", () => {
     const filters = page.getByRole("button", { name: "Filters", exact: true });
     await expect(filters).toHaveAttribute("aria-expanded", "false");
     const folder = selectButton(page, "Folder");
-    const switches = page.getByRole("group", { name: "Highlight on the map" });
-    for (const control of [folder, switches]) await expect(control).toBeHidden();
+    await expect(folder).toBeHidden();
     await expect(page.getByRole("button", { name: "Fit", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "3D", exact: true })).toBeVisible();
     await filters.press("Enter");
-    for (const control of [folder, switches]) await expect(control).toBeVisible();
+    await expect(folder).toBeVisible();
+    await expect(page.getByRole("group", { name: "Highlight on the map" })).toHaveCount(0);
     await folder.press("Escape");
     await expect(filters).toBeFocused();
     await expect(filters).toHaveAttribute("aria-expanded", "false");
@@ -63,15 +63,15 @@ test.describe("English memory map", () => {
     expect(new URL(page.url()).searchParams.has("kind")).toBe(false);
   });
 
-  test("clearing a neighbourhood highlight preserves the overview folder", async ({ page }) => {
-    await page.goto(`./?center=${E3}&folder=Archive&f=object`);
-    const highlight = page.getByRole("button", { name: "Remove the filter «Objects»" });
-    await highlight.click();
-    await expect(highlight).toBeHidden();
+  test("clearing a neighbourhood author filter preserves the overview folder", async ({ page }) => {
+    await page.goto(`./?center=${E3}&folder=Archive&author=mine`);
+    const author = page.getByRole("button", { name: "Remove the filter «Me»" });
+    await author.click();
+    await expect(author).toBeHidden();
     const query = new URL(page.url()).searchParams;
     expect(query.get("center")).toBe(E3);
     expect(query.get("folder")).toBe("Archive");
-    expect(query.has("f")).toBe(false);
+    expect(query.has("author")).toBe(false);
     await page.getByRole("button", { name: "Whole memory map" }).click();
     await expect(page.getByRole("button", { name: "Remove the filter «Archive»" })).toBeVisible();
     await expect(page.getByRole("button", { name: /^Filters/ })).toHaveAttribute("aria-expanded", "false");
@@ -113,7 +113,6 @@ test.describe("English memory map", () => {
 type Handle = {
   screen: (id: string) => { x: number; y: number } | null;
   count: () => number;
-  dim: () => string[];
   emit: (d: unknown) => void;
 };
 
@@ -271,18 +270,30 @@ test("3D: перетаскивание тянет соседа, карта ус�
   expect(shift(pointOf(after, E3), pointOf(before, E3))).toBeGreaterThan(0.5);
 });
 
-test("фильтр «Объекты» приглушает записи и попадает в адрес", async ({ page }) => {
-  await page.goto("./?view=map");
-  await placedNode(page, E3);
-  await page.getByRole("button", { name: "Фильтры", exact: true }).click();
-  const filters = page.getByRole("dialog", { name: "Фильтры" });
-  await filters.getByRole("button", { name: "Объекты" }).click();
-  await expect(page).toHaveURL(/f=object/);
-  const dim = await page.evaluate(() => (window as unknown as { __amemoMap: Handle }).__amemoMap.dim());
-  expect(dim).toContain(A3);
-  expect(dim).not.toContain(E3);
-  await filters.press("Escape");
-  await expect(page.getByRole("button", { name: "Убрать фильтр «Объекты»" })).toBeVisible();
+test("старый адрес открывает всю карту без выделения", async ({ page }) => {
+  // Observe the opacity of each batch painted by the real 2D canvas.
+  const families = ["source", "work", "object"];
+  await page.addInitScript((names: string[]) => {
+    const proto = CanvasRenderingContext2D.prototype;
+    proto.fill = new Proxy(proto.fill, {
+      apply(fill, ctx: CanvasRenderingContext2D, args) {
+        const { canvas, fillStyle, globalAlpha } = ctx;
+        if (canvas.closest(".memory-map__canvas")) {
+          const css = getComputedStyle(canvas);
+          for (const family of names) {
+            if (fillStyle === css.getPropertyValue(`--fam-${family}`).trim())
+              canvas.dataset[family] = String(globalAlpha);
+          }
+        }
+        return Reflect.apply(fill, ctx, args);
+      },
+    });
+  }, families);
+  await page.goto("./?f=object");
+  const canvas = page.locator(".memory-map__canvas canvas").first();
+  for (const family of families) await expect(canvas).toHaveAttribute(`data-${family}`, "1");
+  await expect(page.getByRole("button", { name: "Фильтры", exact: true })).toBeVisible();
+  await expect(page.locator(".home__chosen")).toHaveCount(0);
   await expect(page.locator(".home__line")).toHaveText("30 записей · 35 связей");
 });
 

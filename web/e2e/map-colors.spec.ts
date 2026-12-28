@@ -6,7 +6,7 @@ type GraphMesh = {
   __data: { id: string; family: string; source: { id: string }; target: { id: string } };
   material: { color: { getHexString(): string }; opacity: number };
 };
-type Scene = { uuid: string; isScene: boolean; traverse(visitor: (mesh: GraphMesh) => void): void };
+type Scene = { isScene: boolean; traverse(visitor: (mesh: GraphMesh) => void): void };
 declare global {
   interface Window {
     __THREE_DEVTOOLS__: EventTarget;
@@ -66,7 +66,6 @@ function materials(page: Page) {
         .join("");
     };
     return {
-      scene: window.mapScene?.uuid,
       links,
       nodes,
       memoryMap: [hex("--map-bg"), hex("--map-bg-2")],
@@ -94,8 +93,8 @@ function contrast(color: string, opacity: number, background: string) {
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }
 
-test("3D links and nodes follow the live theme", async ({ page, isMobile }) => {
-  await openMap(page);
+test("legacy links leave all 3D nodes and links in their live theme colours", async ({ page, isMobile }) => {
+  await openMap(page, "&f=object");
   for (const theme of ["dark", "light"] as const) {
     if (theme === "light") {
       if (isMobile) await page.emulateMedia({ colorScheme: theme });
@@ -116,13 +115,13 @@ test("3D links and nodes follow the live theme", async ({ page, isMobile }) => {
           expect(ratio).toBeLessThan(4);
         }
       }
-      expect(nodes.length).toBeGreaterThan(0);
+      expect(nodes.some((n) => n.family !== "object")).toBe(true);
       for (const node of nodes) expect(node.color).toBe(family[node.family]);
     }).toPass({ timeout: 5000 });
   }
 });
 
-test("3D selection highlights incident links and family filters dim nodes", async ({ page }) => {
+test("3D selection highlights incident links", async ({ page }) => {
   await openMap(page);
   await page.getByRole("application").press("ArrowRight");
   await expect(page.getByRole("region", { name: "Selected record" })).toBeVisible();
@@ -139,42 +138,4 @@ test("3D selection highlights incident links and family filters dim nodes", asyn
       );
     })
     .toBe(true);
-  await page.getByRole("button", { name: "Filters", exact: true }).click();
-  await page.getByRole("button", { name: "Objects", exact: true }).click();
-  await expect(async () => {
-    const { nodes, links, muted, family } = await materials(page);
-    const dim = new Set(nodes.filter((n) => n.family !== "object").map((n) => n.id));
-    expect(dim.size).toBeGreaterThan(0);
-    for (const n of nodes) expect(n.color).toBe(dim.has(n.id) ? muted : family.object);
-    for (const link of links.filter((l) => l.ends.some((id) => dim.has(id)))) {
-      expect(link.color).toBe(muted);
-      expect(link.opacity).toBeLessThan(0.2);
-    }
-  }).toPass({ timeout: 5000 });
 });
-
-for (const theme of ["dark", "light"] as const) {
-  test(`clearing the object filter restores node materials on the mounted ${theme} graph`, async ({
-    page,
-  }) => {
-    await page.emulateMedia({ colorScheme: theme });
-    await openMap(page, "&f=object");
-    const atoms = async () => {
-      const { nodes, family } = await materials(page);
-      return nodes
-        .filter((n) => n.family !== "object")
-        .map((n) => ({ actual: n.color, expected: family[n.family] }));
-    };
-    await expect.poll(async () => (await atoms()).length).toBeGreaterThan(0);
-    const scene = (await materials(page)).scene;
-    const filtered = await atoms();
-    for (const n of filtered) expect(n.actual).not.toBe(n.expected);
-    await page.getByRole("button", { name: "Remove the filter «Objects»" }).click();
-    await expect(async () => {
-      const restored = await atoms();
-      expect(restored).toHaveLength(filtered.length);
-      for (const n of restored) expect(n.actual).toBe(n.expected);
-    }).toPass({ timeout: 5000 });
-    expect((await materials(page)).scene).toBe(scene);
-  });
-}

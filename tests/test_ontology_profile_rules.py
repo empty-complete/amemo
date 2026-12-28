@@ -65,7 +65,7 @@ def test_parameters_merge_by_property(pg, monkeypatch):
     assert "default" not in temperature                      # правило потомка заменяет правило предка целиком
     assert rules.parameter_origins["temperature"] == "sensor@1.0.0"
     assert rules.parameter_origins["mass"] == "device@1.0.0"
-    assert rules.templates[-3:] == ("object@1.0.0", "device@1.0.0", "sensor@1.0.0")
+    assert rules.templates[-3:] == ("object@1.0.1", "device@1.0.0", "sensor@1.0.0")
     assert templates.rules_for(active, "atom", "document").parameters == ()
 
 

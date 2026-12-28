@@ -2,7 +2,7 @@
   "all atm:0193b7c2-5e1a-7d40-9f2e-000000000958": {
     "scope": "all",
     "rules": "graph-roles/1",
-    "snapshot": "sha256:47b636f42a5b0082da43dd8ae8986e88f790ce44ddac7ff08fcbefd5405a2707",
+    "snapshot": "sha256:7b14e5bceb68300bb2d05a303a0f360f7fa57076d4966d730ddaf82482d6d0ad",
     "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000958",
     "parts_after_removal": 2,
     "groups": [

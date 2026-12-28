@@ -2,17 +2,73 @@
   "all": {
     "scope": "all",
     "rules": "graph-roles/1",
-    "snapshot": "sha256:47b636f42a5b0082da43dd8ae8986e88f790ce44ddac7ff08fcbefd5405a2707",
+    "snapshot": "sha256:7b14e5bceb68300bb2d05a303a0f360f7fa57076d4966d730ddaf82482d6d0ad",
     "rels": ["answers", "contradicts", "depends_on", "example_of", "refines"],
     "totals": {
-      "atoms": 32,
+      "atoms": 41,
       "pairs": 9,
-      "isolated": 24,
+      "isolated": 33,
       "two_core_atoms": 7,
       "tight_core_atoms": 0,
       "unreviewed_pairs": 0
     },
     "nodes": [
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
+        "neighbours": 0,
+        "stage": "seed",
+        "unreviewed_neighbours": 0,
+        "label": "Метеостанция МС-1"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000002",
+        "neighbours": 0,
+        "stage": "seed",
+        "unreviewed_neighbours": 0,
+        "label": "Датчик температуры Т-1"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000003",
+        "neighbours": 0,
+        "stage": "seed",
+        "unreviewed_neighbours": 0,
+        "label": "Датчик влажности В-2"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000004",
+        "neighbours": 0,
+        "stage": "seed",
+        "unreviewed_neighbours": 0,
+        "label": "Датчик давления Д-3"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000005",
+        "neighbours": 0,
+        "stage": "seed",
+        "unreviewed_neighbours": 0,
+        "label": "Мачта М-2"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000006",
+        "neighbours": 0,
+        "stage": "seed",
+        "unreviewed_neighbours": 0,
+        "label": "Руководство МС-1"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000007",
+        "neighbours": 0,
+        "stage": "seed",
+        "unreviewed_neighbours": 0,
+        "label": "Паспорт Т-1, 2019"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000008",
+        "neighbours": 0,
+        "stage": "seed",
+        "unreviewed_neighbours": 0,
+        "label": "Метеоплощадка"
+      },
       {
         "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000009",
         "neighbours": 0,
@@ -175,6 +231,13 @@
         "label": "Иней на корпусе искажает показания"
       },
       {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-0000000000f0",
+        "neighbours": 0,
+        "stage": "seed",
+        "unreviewed_neighbours": 0,
+        "label": "Влажность на метеостанции"
+      },
+      {
         "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000941",
         "neighbours": 3,
         "stage": "tree",
@@ -275,17 +338,24 @@
   "mine": {
     "scope": "mine",
     "rules": "graph-roles/1",
-    "snapshot": "sha256:b46734c08b224603d519230e11ccd7e1ad7d87ee837eac5fd9b88f92afb5ba67",
+    "snapshot": "sha256:013379eb1154f3feacb69046bbeaf4d48e4c34de7c61009b065c79a18717af27",
     "rels": ["answers", "contradicts", "depends_on", "example_of", "refines"],
     "totals": {
-      "atoms": 8,
+      "atoms": 9,
       "pairs": 7,
-      "isolated": 1,
+      "isolated": 2,
       "two_core_atoms": 6,
       "tight_core_atoms": 0,
       "unreviewed_pairs": 0
     },
     "nodes": [
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-0000000000f0",
+        "neighbours": 0,
+        "stage": "seed",
+        "unreviewed_neighbours": 0,
+        "label": "Влажность на метеостанции"
+      },
       {
         "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000941",
         "neighbours": 3,

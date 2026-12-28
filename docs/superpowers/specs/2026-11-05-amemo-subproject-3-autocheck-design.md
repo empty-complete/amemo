@@ -283,7 +283,7 @@ check.submit(conn, store, docs, proposals, links=(), *, agent, activity=None, re
 | `facts_packed` | violation | Запись вещи (семья `object`, кроме `document` и `edition`) с тремя и больше величинами в тексте |
 | `numbers_unquoted` | violation | В тексте три и больше величины, и ни одной нет в цитатах; у каждого источника есть цитата, нет ни `basis`, ни `role: derived` |
 | `code_value` | violation | Код записи — величина: `40 мм`, `+8.36`, `R=5` |
-| `link_sort` | violation | `part_of` между разными сортами записей: документ, вещь, утверждение |
+| `link_sort` | violation | `part_of` между документом и записью, которая не документ |
 | `quote_beside` | info | У цитаты нет с записью ни общего слова, ни общего числа |
 | `label_facts` | info | В названии дата или величина |
 | `facts_many` | info | В утверждении восемь и больше величин, и нет ни таблицы, ни `content.values` |

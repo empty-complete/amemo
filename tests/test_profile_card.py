@@ -139,7 +139,7 @@ def test_known_signs_by_source_role_confidence(ready):
     assert f["confidence"] == 0.7 and f["source_role"] is None and f["sources"] == []
     card = profile.card(ready, dev)
     assert card["summary"]["states"] == {"known": 1, "missing": 1}
-    assert card["record"]["kind"] == "device" and card["templates"][-2:] == ["object@1.0.0", "device@1.0.0"]
+    assert card["record"]["kind"] == "device" and card["templates"][-2:] == ["object@1.0.1", "device@1.0.0"]
 
 
 def test_sensor_profile_inherits_device(ready):

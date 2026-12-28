@@ -16,7 +16,6 @@ vi.mock("./MapCanvas", () => ({
   default: forwardRef(function Fake(
     p: {
       model: MapModel;
-      dim: Set<string>;
       selected: string | null;
       onSelect: (id: string | null) => void;
       onOpen: (id: string) => void;
@@ -38,7 +37,6 @@ vi.mock("./MapCanvas", () => ({
           <button
             key={n.id}
             type="button"
-            data-dim={p.dim.has(n.id) || undefined}
             aria-pressed={p.selected === n.id}
             onClick={() => p.onSelect(n.id)}
             onDoubleClick={() => p.onOpen(n.id)}
@@ -152,11 +150,32 @@ test("клавиши: стрелка выбирает, Enter открывает,
   expect(decodeURIComponent(router.state.location.pathname)).toBe(`/atom/${A3}`);
 });
 
-test("фильтр приглушает, а не убирает", async () => {
-  await renderWithApp(<MemoryMap height={440} filter={{ families: new Set(["object"]) }} />, "/");
-  const a3 = await screen.findByRole("button", { name: "Погрешность влажности В-2: ±2 %" });
-  expect(a3).toHaveAttribute("data-dim", "true");
-  expect(screen.getByRole("button", { name: "Датчик влажности В-2" })).not.toHaveAttribute("data-dim");
+test("the first arrow on an overview selects the most connected visible record", async () => {
+  const user = userEvent.setup();
+  const common = { pending: false, status: "verified", author: "owner" };
+  const nodes = [
+    { ...common, ref: E3, label: "Датчик", family: "object", kind_or_class: "artifact", degree: 1 },
+    { ...common, ref: A3, label: "Точность", family: "work", kind_or_class: "parameter", degree: 5 },
+    {
+      ...common,
+      ref: "atm:hidden",
+      label: "Замер",
+      family: "source",
+      kind_or_class: "note",
+      degree: 9,
+      author: "agent",
+    },
+  ];
+  server.use(
+    http.get("/api/v1/graph", () =>
+      HttpResponse.json({ ref: null, nodes, edges: [], total: nodes.length, truncated: false }),
+    ),
+  );
+  await renderWithApp(<MemoryMap author="mine" height={440} />);
+  const best = await screen.findByRole("button", { name: "Точность", pressed: false });
+  screen.getByRole("application").focus();
+  await user.keyboard("{ArrowRight}");
+  expect(best).toHaveAttribute("aria-pressed", "true");
 });
 
 test("событие «запись создана» добавляет атом и выбирает его", async () => {
@@ -184,15 +203,15 @@ test("карточка заметки показывает её слова бе�
     id: "atm:0193b7c2-5e1a-7d40-9f2e-00000000001e",
     label: "Проверить крепление мачты после ветра",
     kind: "note",
-    family: "work",
+    family: "object",
     status: "draft",
-    object: false,
+    object: true,
     degree: 0,
     depth: 0,
     r: 2.6,
   };
   const alone = { center: null, nodes: [node], links: [], byId: new Map(), neighbours: new Map() };
-  const model: MapModel = { ...alone, total: 1, truncated: false };
+  const model: MapModel = { ...alone, hubs: new Map([[node.id, 0]]), total: 1, truncated: false };
   await renderWithApp(<MapCard node={node} model={model} onFollow={() => {}} />);
   const words = "Хомуты — верхний и средний. Отвес не больше 2°. Записал после бури 3 ноября.";
   expect(await screen.findByText(words)).toBeInTheDocument();

@@ -1,6 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { ExportForm } from "./ExportForm";
@@ -57,14 +58,16 @@ test("отказ экспорта — словами, как везде; без 
 
 test("по умолчанию — подборка amemo без файлов («Приложить файлы» выключено); «Для Obsidian» — заметки .md, без отчёта", async () => {
   const user = userEvent.setup();
-  await renderWithApp(<ExportForm />, "/bundles");
-  expect(await screen.findByRole("checkbox", { name: "Приложить файлы" })).not.toBeChecked();
+  const refs = db.records.slice(0, 5).map((r) => r.ref);
+  await renderWithApp(<ExportForm refs={refs} />, "/bundles");
+  expect(await screen.findByText("В подборке 5 записей и те, о которых они.")).toBeVisible();
+  expect(screen.getByRole("checkbox", { name: "Приложить файлы" })).not.toBeChecked();
   const obsidian = screen.getByRole("checkbox", { name: /^Для Obsidian/ });
   expect(obsidian).not.toBeChecked();
   await user.click(obsidian);
   expect(screen.queryByText("Отчёт для чтения")).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Собрать подборку" }));
-  expect(await screen.findByText(/заметок · \d+ объектов · \d+ файлов/)).toBeInTheDocument();
+  expect(await screen.findByText("5 записей · 0 файлов")).toBeInTheDocument();
 });
 
 test("без статусов сказано, что войдёт; «Изменённые с» — с полуночи этого места", async () => {

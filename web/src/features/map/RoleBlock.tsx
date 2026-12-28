@@ -15,6 +15,8 @@ export function RoleBlock({ atom, scope }: { atom: string; scope: AuthorScope })
   const panelId = useId();
   const scopeName = t(`roles.scope_${scope}`);
   const role = roleOf(roles.data, atom);
+  // the card of a document has no role, and nothing is outside of all authors
+  if (roles.isSuccess && !role && scope === "all") return null;
   return (
     // biome-ignore lint/a11y/useSemanticElements: a labelled group of facts inside the card, not form fields
     <section role="group" aria-label={t("roles.title")} className="mapcard__role">

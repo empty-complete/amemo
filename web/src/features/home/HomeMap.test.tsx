@@ -13,20 +13,11 @@ import { HomeMap } from "./HomeMap";
 vi.mock("../map/MapCanvas", async () => {
   const { forwardRef } = await import("react");
   return {
-    default: forwardRef(function Fake(p: {
-      model: MapModel;
-      dim: Set<string>;
-      onSelect: (id: string) => void;
-    }) {
+    default: forwardRef(function Fake(p: { model: MapModel; onSelect: (id: string) => void }) {
       return (
         <div>
           {p.model.nodes.map((n) => (
-            <button
-              key={n.id}
-              type="button"
-              data-dim={p.dim.has(n.id) || undefined}
-              onClick={() => p.onSelect(n.id)}
-            >
+            <button key={n.id} type="button" onClick={() => p.onSelect(n.id)}>
               {n.label}
             </button>
           ))}
@@ -50,23 +41,27 @@ test("итог словами, карточка выбранного атома"
   await user.click(await screen.findByRole("button", { name: "Датчик влажности В-2" }));
   const card = screen.getByRole("region", { name: "Выбранная запись" });
   expect(card).toHaveTextContent("Датчик влажности В-2");
+  expect(card.querySelector(".kind")).not.toHaveAttribute("data-tip");
+  expect(within(card).getByRole("group", { name: "Роль в графе" })).toBeVisible();
   await user.click(within(card).getByRole("button", { name: "Окрестность" }));
   expect((router.state.location.search as { center?: string }).center).toBe(
     "atm:0193b7c2-5e1a-7d40-9f2e-000000000003",
   );
 });
 
-test("фильтр «Объекты» из адреса приглушает записи", async () => {
+test("a legacy map address opens without a highlight or a saved filter", async () => {
   const user = userEvent.setup();
-  await renderWithApp(<HomeMap families="object" />, "/?f=object");
-  expect(await screen.findByRole("button", { name: "Погрешность влажности В-2: ±2 %" })).toHaveAttribute(
-    "data-dim",
-    "true",
-  );
-  expect(screen.getByRole("button", { name: "Убрать фильтр «Объекты»" })).toBeVisible();
-  await user.click(screen.getByRole("button", { name: /^Фильтры/ }));
-  const panel = within(await screen.findByRole("dialog", { name: "Фильтры" }));
-  expect(panel.getByRole("button", { name: "Объекты" })).toHaveAttribute("aria-pressed", "true");
+  localStorage.setItem("amemo.map.scope", JSON.stringify({ kind: "note" }));
+  try {
+    const { router } = await renderWithApp(<HomeMap />, "/?f=object");
+    expect(await screen.findByText("30 записей · 35 связей")).toBeVisible();
+    expect(router.state.location.search).not.toHaveProperty("kind");
+    await user.click(screen.getByRole("button", { name: "Фильтры" }));
+    const panel = within(await screen.findByRole("dialog", { name: "Фильтры" }));
+    expect(panel.queryByRole("group", { name: "Выделить на карте" })).toBeNull();
+  } finally {
+    localStorage.removeItem("amemo.map.scope");
+  }
 });
 
 test("пустой кристалл — строка и «Записать заметку»", async () => {
@@ -218,8 +213,9 @@ test("on a phone the filters open in a sheet that «Показать» closes", 
   const show = sheet.getByRole("button", { name: "Показать" });
   // not the field of the tags: the keyboard of the phone would cover the sheet
   await waitFor(() => expect(show).toHaveFocus());
-  await user.click(sheet.getByRole("button", { name: "Объекты" }));
-  expect((router.state.location.search as { f?: string }).f).toBe("object");
+  await user.click(sheet.getByRole("button", { name: /Чьи записи/ }));
+  await user.click(await screen.findByRole("option", { name: "Я" }));
+  expect((router.state.location.search as { author?: string }).author).toBe("mine");
   await user.click(show);
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });

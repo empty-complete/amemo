@@ -140,7 +140,8 @@ export const handlersF = (zip: () => Promise<ArrayBuffer>) => [
         id,
         summary: {
           format: "amemo.notes-md/1",
-          counts: { notes: atoms, files: b.with_files ? 2 : 0 },
+          // An older export counts one of the records separately.
+          counts: { notes: atoms - 1, objects: 1, files: b.with_files ? 2 : 0 },
           with_files: !!b.with_files,
           with_packs: false,
           packs: [],

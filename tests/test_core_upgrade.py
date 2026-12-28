@@ -86,7 +86,7 @@ def test_schema_of_a_later_core_stops_with_its_message(monkeypatch):
         artifact.verify(encode(lock), raw)
 
 
-def test_a_core_of_new_words_is_named_by_the_release_it_repeats():
+def test_a_core_of_new_words_is_named_by_the_release_it_repeats(monkeypatch):
     core = artifact.core()
     major, minor, patch = core.version.split(".")
     if patch != "0":                                # a patch without its row is a forgotten older side
@@ -101,6 +101,9 @@ def test_a_core_of_new_words_is_named_by_the_release_it_repeats():
         lock, raw = artifact.builtin(name)
         assert lock["ontology"]["core"] == lock["ontology"]["version"] == version
         artifact.verify(encode(lock), raw)
+        with monkeypatch.context() as m:
+            m.setattr(artifact, "core", lambda: dataclasses.replace(core, version=version, digest=digest))
+            assert artifact.builtin(name) == (lock, raw)
 
 
 def test_a_relation_of_the_core_may_differ_in_words_between_crystals():

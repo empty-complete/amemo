@@ -549,10 +549,11 @@ def test_ambiguous_text_exits_3_with_candidates(run, base):
     code, out, err = run("get", "кронштейн")
     assert code == 3 and "no clear leader" in err
     assert base["@bracket"] in err and base["@anchor"] in err and out == ""     # всё об ошибке — в stderr
-    code, out, _ = run("timeline", "кронштейн", "--json")
-    body = js(out)
-    assert code == 3 and body["code"] == "ambiguous"
-    assert {c["ref"] for c in body["candidates"]} >= {base["@bracket"], base["@anchor"]}
+    for command in ("timeline", "card"):
+        code, out, _ = run(command, "кронштейн", "--json")
+        body = js(out)
+        assert code == 3 and body["code"] == "ambiguous"
+        assert {c["ref"] for c in body["candidates"]} >= {base["@bracket"], base["@anchor"]}
 
 
 def test_not_found_exits_4(run, base):

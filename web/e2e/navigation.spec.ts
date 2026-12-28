@@ -54,7 +54,7 @@ test("one column on the capture home, the map and the records list", async ({ pa
 
 test("«Запись» returns from the map in one click", async ({ page, isMobile }) => {
   test.skip(isMobile, "desktop column");
-  await page.goto("./?view=map&f=work");
+  await page.goto("./?view=map&tag=метео");
   await expect(page.getByRole("application")).toBeVisible();
   await column(page).getByRole("link", { name: "Запись", exact: true }).click();
   await expect(page.locator("textarea[data-home-input]")).toBeVisible();

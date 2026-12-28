@@ -22,7 +22,6 @@ export type PaintContext = Pick<
 export interface PaintState {
   model: Pick<MapModel, "neighbours">;
   selected: string | null;
-  dim: ReadonlySet<string>;
   hidden?: ReadonlySet<string>;
   group?: { members: ReadonlySet<string> };
   colors: { ink: string; focus: string; fam: Record<Family, string> };
@@ -63,7 +62,7 @@ export function paintNodes(
     const r = selected ? n.r * 1.35 : n.r;
     const reach = paintRadius(r, scale) + room;
     if (x + reach < view.x0 || x - reach > view.x1 || y + reach < view.y0 || y - reach > view.y1) continue;
-    const alpha = s.dim.has(n.id) ? 0.18 : s.selected && !selected && !near?.has(n.id) ? 0.45 : 1;
+    const alpha = s.selected && !selected && !near?.has(n.id) ? 0.45 : 1;
     const shape = shapeOf(n, s.shapes);
     const key = `${n.family}|${alpha}|${shape}`;
     let batch = batches.get(key);

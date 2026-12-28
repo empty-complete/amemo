@@ -31,7 +31,7 @@ import { CrystalLegend } from "./CrystalLegend";
 import { useMapColors } from "./colors";
 import type { MapCanvasApi } from "./MapCanvas";
 import { MapCard } from "./MapCard";
-import { arrowNeighbour, buildMap, dimmed, type Filter } from "./model";
+import { arrowNeighbour, buildMap, hubsOf } from "./model";
 import { type MapScope, useLabelMax } from "./prefs";
 import { type AuthorScope, authorHidden } from "./roles";
 import { induced } from "./selection";
@@ -42,8 +42,6 @@ import { useKindVocab } from "../crystals/kindVocab";
 
 const MapCanvas = lazy(() => import("./MapCanvas"));
 const Map3D = lazy(() => import("./Map3D"));
-
-const NO_FILTER: Filter = { families: new Set() };
 
 let gl: boolean | undefined;
 /** Есть ли WebGL 2 — проверяется один раз: каждый контекст держит ресурсы видеокарты. */
@@ -78,7 +76,6 @@ export interface MemoryMapProps {
   depth?: number;
   onDepthChange?: (depth: number) => void;
   height: number | string;
-  filter?: Filter;
   card?: "below" | "floating" | "none";
   selected?: string | null;
   onSelect?: (id: string | null) => void;
@@ -129,7 +126,7 @@ export function useMapGraph({
   return narrow ? filtered : layout;
 }
 
-/** Окно карты (разд. 4.4): одно на главной, объекте, записи и в проверке — отличается только центром. */
+/** Окно карты (разд. 4.4): одно на главной, в записи и в проверке — отличается только центром. */
 const mapSelections = new Map<string, string[]>();
 export function MemoryMap(props: MemoryMapProps) {
   const { t, i18n } = useTranslation();
@@ -246,11 +243,7 @@ export function MemoryMap(props: MemoryMapProps) {
     ];
     return buildMap({ ...g, nodes, edges, total: g.total + extra.length });
   }, [graph.data, extra]);
-  const dim = useMemo(
-    () => (model ? dimmed(model, props.filter ?? NO_FILTER) : new Set<string>()),
-    [model, props.filter],
-  );
-  // All / Mine / Agents: a separate visibility filter, not dimming. Hidden records keep their place in the layout.
+  // Hidden records keep their place in the layout.
   const hidden = useMemo(
     () => (model ? authorHidden(model, props.author ?? "all") : new Set<string>()),
     [model, props.author],
@@ -275,7 +268,14 @@ export function MemoryMap(props: MemoryMapProps) {
         hidden.has(id) ? [] : [[id, new Set([...set].filter((n) => !hidden.has(n)))] as const],
       ),
     );
-    return { ...model, nodes, links, byId: new Map(nodes.map((n) => [n.id, n])), neighbours };
+    return {
+      ...model,
+      nodes,
+      links,
+      byId: new Map(nodes.map((n) => [n.id, n])),
+      neighbours,
+      hubs: hubsOf(nodes),
+    };
   }, [model, hidden]);
   // the group's visible part: members on this map and not hidden by the author scope, real links between them
   const selectedIds = picks.filter((id) => shown?.byId.has(id));
@@ -361,7 +361,6 @@ export function MemoryMap(props: MemoryMapProps) {
       props.onSummary(null);
       return;
     }
-    // objects are atoms too (objects-as-atoms §2.1): one count of records, no split by family
     props.onSummary({
       atoms: activeModel.nodes.length,
       links: activeModel.links.length,
@@ -391,14 +390,13 @@ export function MemoryMap(props: MemoryMapProps) {
       screen: (id: string) => canvas.current?.screen(id) ?? null,
       positions: (ids: string[]) => Object.fromEntries(renderer.current?.positions(ids) ?? []),
       count: () => model.nodes.length,
-      dim: () => [...dim],
       hidden: () => [...hidden],
       group: () => ({ members: [...(group?.members ?? [])], links: [...(group?.links ?? [])] }),
       emit: mapBus.emit,
       world: (ids: string[]) => Object.fromEntries(renderer.current?.world(ids) ?? []),
       live: () => renderer.current?.live() ?? { running: false, scope: 0 },
     };
-  }, [model, dim, hidden, group, renderer]);
+  }, [model, hidden, group, renderer]);
 
   const open = useCallback((id: string) => navigate(recordPath(id)), [navigate]);
 
@@ -407,12 +405,7 @@ export function MemoryMap(props: MemoryMapProps) {
     if (e.key.startsWith("Arrow")) {
       e.preventDefault();
       const visible = (id: string | null | undefined) => (id && activeModel.byId.has(id) ? id : null);
-      const from =
-        visible(selected) ??
-        visible(activeModel.center) ??
-        activeModel.nodes.find((n) => n.object)?.id ??
-        activeModel.nodes[0]?.id ??
-        null;
+      const from = visible(selected) ?? visible(activeModel.center) ?? activeModel.hubs.keys().next().value;
       if (!from) return;
       if (!visible(selected)) return select(from);
       // arrows follow only visible links: a hidden record is never reached from the keyboard
@@ -480,7 +473,6 @@ export function MemoryMap(props: MemoryMapProps) {
           initialCamera={view === props.initialView && view.mode === "3d" ? view.camera : undefined}
           model={isolatedModel ?? model}
           selected={selected}
-          dim={dim}
           hidden={hidden}
           group={group}
           colors={colors}
@@ -495,13 +487,13 @@ export function MemoryMap(props: MemoryMapProps) {
           initialCamera={view === props.initialView && view.mode === "2d" ? view.camera : undefined}
           model={isolatedModel ?? model}
           selected={selected}
-          dim={dim}
           hidden={hidden}
           group={group}
           colors={colors}
           reducedMotion={reduced}
           onSelect={select}
           onOpen={open}
+          labelModel={activeModel ?? model}
           labelMax={labelMax}
           sessionKey={sessionKey}
           shapes={props.plan?.shapes}

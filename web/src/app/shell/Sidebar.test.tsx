@@ -25,7 +25,8 @@ const noop = () => {};
 test.each([
   ["/", "Запись"],
   ["/?view=map", "Карта памяти"],
-  ["/?view=map&f=work", "Карта памяти"],
+  ["/?f=object", "Карта памяти"],
+  ["/?view=map&tag=метео", "Карта памяти"],
   ["/records", "Все записи"],
 ])("на %s текущий пункт — «%s»", async (path, current) => {
   await renderWithApp(<Sidebar chatOpen={false} onChat={noop} />, path);
@@ -38,7 +39,7 @@ test.each([
 });
 
 test("с карты «Запись» ведёт на главную одним переходом", async () => {
-  const { router } = await renderWithApp(<Sidebar chatOpen={false} onChat={noop} />, "/?view=map&f=work");
+  const { router } = await renderWithApp(<Sidebar chatOpen={false} onChat={noop} />, "/?view=map&tag=метео");
   const capture = column().getByRole("link", { name: "Запись" });
   expect(capture).toHaveAttribute("href", "/");
   await userEvent.setup().click(capture);

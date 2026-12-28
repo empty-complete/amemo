@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass, field
 from decimal import Decimal
 
@@ -29,7 +29,6 @@ LABEL_MAX = 80           # знаков в названии: оно называ
 PARAGRAPH_MAX = 700      # знаков в абзаце текста
 DENSE_MAX = 400          # знаков в абзаце, где уже тесно: предложений или величин в нём DENSE_COUNT или больше
 DENSE_COUNT = 6
-THING_VALUES = 3         # с этого числа величин запись вещи — уже не «что это», а её факты
 QUOTED_VALUES = 3        # с этого числа величин хотя бы одна должна стоять в цитатах
 CLAIM_VALUES = 8         # с этого числа величин утверждение — таблица или несколько записей
 PLACE_MAX = 80           # знаков в месте источника: место называют, а не описывают
@@ -41,7 +40,7 @@ SKILL = "skill://amemo-remember/SKILL.md"
 DOCUMENTS = frozenset({"document", "edition"})
 ABOUT_KINDS = frozenset({"fact", "parameter", "requirement"})
 PLACES = frozenset({"clause", "table", "figure", "formula"})     # места, у которых есть номер или имя
-CODES = frozenset({"text_place", "label_long", "text_wall", "facts_packed", "quote_beside", "numbers_unquoted",
+CODES = frozenset({"text_place", "label_long", "text_wall", "quote_beside", "numbers_unquoted",
                    "link_sort", "code_value", "label_facts", "facts_many", "numbers_partly", "place_is_text",
                    "about_missing"})
 
@@ -156,11 +155,9 @@ _DATE = re.compile(rf"(?<![\d.])\d{{1,2}}[./]\d{{1,2}}[./]\d{{4}}(?!\d|\.\d)|(?<
 _WORD = re.compile(rf"[^\W\d_]{{{STEM},}}")
 
 
-def sort_of(kind: str | None, family: str | None) -> str:
-    """Сорт записи: document — документ и его издание, thing — вещь (вид семьи object), claim — утверждение."""
-    if kind in DOCUMENTS:
-        return "document"
-    return "thing" if family == "object" else "claim"
+def sort_of(kind: str | None) -> str:
+    """Сорт записи для связи «часть»: документ и его редакция или любая другая запись."""
+    return "document" if kind in DOCUMENTS else "claim"
 
 
 def paragraphs(text: str) -> list[str]:
@@ -289,13 +286,12 @@ def _misplaced(payload: dict, fields: Collection[str], before: dict | None) -> b
         and payload["description"] != (before or {}).get("description")
 
 
-def judge(payload: dict, *, families: Mapping[str, str | None], fields: Collection[str] = (),
-          before: dict | None = None) -> list[Finding]:
-    """Замечания к тому, как написано тело. families — вид → его семья, fields — пути полей, которые называет шаблон
-    вида, before — тело ревизии, от которой начата правка (None — запись новая). Прежний текст — и body, и старое
-    description: перенести его в body, не переписывая, можно."""
+def judge(payload: dict, *, fields: Collection[str] = (), before: dict | None = None) -> list[Finding]:
+    """Замечания к тому, как написано тело. fields — пути полей, которые называет шаблон вида, before — тело
+    прежней версии (None — запись новая). Прежний текст — и body, и старое description: перенести его в body,
+    не переписывая, можно."""
     old = before or {}
-    sort = sort_of(payload.get("kind"), families.get(payload.get("kind")))
+    sort = sort_of(payload.get("kind"))
     out: list[Finding] = []
 
     def add(code: str, severity: str, path: str, message: str, **details) -> None:
@@ -334,12 +330,6 @@ def judge(payload: dict, *, families: Mapping[str, str | None], fields: Collecti
 
     text_now, text_was = _values(payload, "summary_plain", "body"), _values(old, "summary_plain", "body", "description")
     more = len(text_now) > len(text_was)              # исправленное число старую запись плотнее не делает
-    turned = sort_of(old.get("kind"), families.get(old.get("kind"))) != sort
-    if sort == "thing" and len(text_now) >= THING_VALUES and (more or turned):
-        add("facts_packed", "violation", "body",
-            f"The record of a thing says only what it is, and this text holds {len(text_now)} values. Write them as "
-            "records with about; values from one place of a document may stand in one record.",
-            count=len(text_now), limit=THING_VALUES)
     if sort == "claim" and more and len(text_now) >= CLAIM_VALUES and not _content(payload).get("values") \
             and not _content(payload).get("table") and not any(_TABLE.search(t) for _, t in _slots(payload, "body")):
         add("facts_many", "info", "body",
@@ -371,9 +361,6 @@ def judge(payload: dict, *, families: Mapping[str, str | None], fields: Collecti
     if payload.get("kind") in ABOUT_KINDS and not payload.get("about") and (before is None or old.get("about")):
         add("about_missing", "info", "about",
             "The record does not say what it speaks of. Name the thing in about.")
-    said, had = (_slots(p, "summary_plain", "body", "description") for p in (payload, old))
-    if sort == "thing" and not said and (before is None or had):
-        add("about_missing", "info", "summary_plain", "Say in one sentence what it is.")
     return out
 
 
@@ -436,5 +423,5 @@ def link_sort(rel: str, src: str, dst: str) -> Finding | None:
     if rel != "part_of" or src == dst:
         return None
     return Finding("link_sort", "violation", "",
-                   "A part is of the same sort as the whole; a document about a thing is not a part of it. Put the "
-                   "thing into about.", {"rel": rel, "src": src, "dst": dst, "skill": SKILL})
+                   "A document is a part only of a document. Put the record it speaks of into about.",
+                   {"rel": rel, "src": src, "dst": dst, "skill": SKILL})

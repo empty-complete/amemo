@@ -12,22 +12,9 @@ import { RecordList } from "../features/records/RecordList";
 import { list } from "../features/search/params";
 import { useCorePlugin } from "../features/settings/store";
 
-const FAMILIES = ["source", "work", "object"] as const;
-
 export const Route = createFileRoute("/")({
   validateSearch: z.object({
     view: z.literal("map").optional().catch(undefined),
-    f: z
-      .string()
-      .optional()
-      .catch(undefined)
-      .transform(
-        (v) =>
-          v
-            ?.split(",")
-            .filter((x) => (FAMILIES as readonly string[]).includes(x))
-            .join(",") || undefined,
-      ),
     center: z.string().optional().catch(undefined),
     project: z.string().optional().catch(undefined),
     tag: list.optional(),
@@ -64,7 +51,6 @@ export const Route = createFileRoute("/")({
     return (
       <HomeMap
         key={step}
-        families={s.f}
         center={s.center}
         project={s.project}
         scope={{ tag: s.tag, kind: s.kind, folder: s.folder }}

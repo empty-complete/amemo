@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { i18n } from "../../app/i18n";
 import { renderWithApp } from "../../test/render";
 import type { MapModel } from "../map/model";
+import { RoleBlock } from "../map/RoleBlock";
 import { HomeMap } from "./HomeMap";
 
 vi.mock("../map/MapCanvas", async () => {
@@ -10,7 +11,6 @@ vi.mock("../map/MapCanvas", async () => {
   return {
     default: forwardRef(function Fake(p: {
       model: MapModel;
-      dim: Set<string>;
       hidden: Set<string>;
       onSelect: (id: string) => void;
     }) {
@@ -20,13 +20,7 @@ vi.mock("../map/MapCanvas", async () => {
           {p.model.nodes
             .filter((n) => !p.hidden.has(n.id))
             .map((n) => (
-              <button
-                key={n.id}
-                type="button"
-                data-dim={p.dim.has(n.id) || undefined}
-                data-author={n.author}
-                onClick={() => p.onSelect(n.id)}
-              >
+              <button key={n.id} type="button" data-author={n.author} onClick={() => p.onSelect(n.id)}>
                 {n.label}
               </button>
             ))}
@@ -66,6 +60,18 @@ test("a selected bridge shows its stage, confirmed links, scope and the real pat
   expect(groups[0]).toHaveTextContent(`Path: ${X} → Нагрев корпуса днём`);
   expect(groups[0]).toHaveTextContent("Loop: ");
   expect(groups[0]).toHaveTextContent("4 thoughts");
+});
+
+test("a card without a role says nothing of it, one of another author does", async () => {
+  const atom = "atm:0193b7c2-5e1a-7d40-9f2e-0000000000ff";
+  await renderWithApp(
+    <>
+      <RoleBlock atom={atom} scope="all" />
+      <RoleBlock atom={atom} scope="mine" />
+    </>,
+  );
+  expect(await screen.findByText("Outside the scope Me")).toBeVisible();
+  await waitFor(() => expect(screen.getAllByRole("group", { name: "Role in the graph" })).toHaveLength(1));
 });
 
 test("a member of a loop and an isolated seed", async () => {
