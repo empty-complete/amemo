@@ -621,7 +621,7 @@ test("an accepted suggestion that somebody has written over since is not called 
         retired: [],
         restored: [],
         declined: [],
-        skipped: [{ ref: CLOUD_REF, why: "edited" }],
+        skipped: [{ ref: CLOUD_REF, why: "changed_later" }],
         links: 0,
         reopened: [],
       }),
