@@ -1,6 +1,6 @@
 """One background pass (plan 2026-12-04-amemo-linking-agents, section 4), first to last.
 
-lease → paused / disabled → what the old rules left (maintenance.tidy, once after the update) → duplicates
+lease → paused / disabled → what the old rules left (maintenance.old_queue, once after the update) → duplicates
 (amemo.duplicates.scan) → executors → reconcile → linker run → reviewer run → records compared with their sources
 (maintenance.verify; an old debt of them goes before the linker) → result. Each run is one child process with its own
 one-run credential, passed only in the child's environment; OpenCode that went on without the amemo tools is started
@@ -467,10 +467,10 @@ def _carry_out(conn, run, *, role: Role, prompt: str, flags, spawn, executors, s
 
 
 def _tidied(conn) -> dict | None:
-    """The one step after the update (tidy.once). A failure does not stop the pass: the next one tries again."""
-    from . import tidy
+    """The one step after the update (old_queue.once). A failure does not stop the pass: the next one tries again."""
+    from . import old_queue
     try:
-        return tidy.once(conn)
+        return old_queue.once(conn)
     except Exception as e:                       # noqa: BLE001 — in the result of the pass, as of _duplicates
         log.exception("tidying after the update failed")
         return {"error": type(e).__name__}
