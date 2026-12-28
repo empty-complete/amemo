@@ -44,10 +44,13 @@ export function Line({
       className="frow"
       aria-selected={chosen}
       aria-disabled={row.off || undefined}
-      aria-label={[name, line?.text, side, row.on && t("find.on")].filter(Boolean).join(", ")}
     >
+      {/* one and the same words for a reader, whatever the row has room for */}
+      <span className="sr-only">
+        {[name, line?.text, side, row.on && t("find.on")].filter(Boolean).join(", ")}
+      </span>
       <Sign icon={row.icon} />
-      <span className="frow__name">
+      <span className="frow__name" aria-hidden="true">
         <span>{letters ? <Lit text={name} marks={marksOf(name, letters)} /> : name}</span>
         {line && (
           <span>
@@ -60,12 +63,18 @@ export function Line({
       ) : row.on ? (
         <Icon name="tick" className="frow__on" />
       ) : row.key && !row.there ? (
-        <small className="frow__key">{row.key}</small>
+        <small className="frow__key" aria-hidden="true">
+          {row.key}
+        </small>
       ) : (
         side && (
           <>
-            <small>{side}</small>
-            {row.slim && !row.there && <small className="frow__slim">{row.slim}</small>}
+            <small aria-hidden="true">{side}</small>
+            {row.slim && !row.there && (
+              <small className="frow__slim" aria-hidden="true">
+                {row.slim}
+              </small>
+            )}
           </>
         )
       )}

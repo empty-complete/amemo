@@ -144,8 +144,7 @@ export function useKnown({
         const { id, name, kind = "" } = x;
         return { id, icon: markOf(kind), name, side: kindOf(kind), page: recordPath(id) };
       }
-      if (x.of === "document")
-        return document({ id: x.id, label: x.name, type: x.kind ?? null, year: null });
+      if (x.of === "document") return document({ id: x.id, label: x.name, type: x.kind ?? null, year: null });
       if (x.of === "person")
         return peopleOn ? { ...person({ who: x.id, name: x.name }), side: t("find.person") } : null;
       const own = byId(x.crystal ?? x.id);
@@ -165,7 +164,6 @@ export function useKnown({
         .filter((x) => begins(x.name, s)),
     actions: (s: string) => findActions(tab ? actions.filter((a) => a.page) : actions, s, lang).map(action),
     /** What stands before anything is typed. */
-    firsts: () =>
-      (tab ? FIRST_PAGES : FIRST).flatMap((id) => actions.filter((a) => a.id === id)).map(action),
+    firsts: () => (tab ? FIRST_PAGES : FIRST).flatMap((id) => actions.filter((a) => a.id === id)).map(action),
   };
 }

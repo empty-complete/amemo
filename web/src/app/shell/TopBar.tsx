@@ -108,13 +108,12 @@ export function TopBar({ onMenu }: { onMenu?: () => void } = {}) {
         className="bar__search"
         aria-haspopup="dialog"
         aria-keyshortcuts="Control+K Meta+K"
-        aria-label={t("nav.find")}
         onClick={findWindow.open}
       >
         <Icon name="search" />
         <span>{t("nav.find")}</span>
-        <kbd>{MOD_KEY}</kbd>
-        <kbd>K</kbd>
+        <kbd aria-hidden="true">{MOD_KEY}</kbd>
+        <kbd aria-hidden="true">K</kbd>
       </button>
       <div className="bar__end">
         <IconButton

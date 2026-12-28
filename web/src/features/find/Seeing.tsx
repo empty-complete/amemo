@@ -22,7 +22,7 @@ export function useOpenThing(): { key: string | undefined; seen: Seen | null; go
   const { i18n } = useTranslation();
   const lang = i18n.language;
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const search = useRouterState({ select: (s) => s.location.search });
+  const search = useRouterState({ select: (s) => s.location.search as Record<string, unknown> });
   const place = useMemo(() => placeOf(pathname, search), [pathname, search]);
   const of = place?.of;
   const id = place?.id ?? "";

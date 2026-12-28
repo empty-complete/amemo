@@ -3007,7 +3007,7 @@ const scenes = {
       ctx.fillStyle = tokens.getPropertyValue("--surface-secondary");
       ctx.fillRect(0, 0, 160, 96);
       ctx.fillStyle = tokens.getPropertyValue("--focus");
-      [22, 38, 28, 54, 46, 70, 61].forEach((h, i) => ctx.fillRect(i * 20 + 12, 84 - h, 14, h));
+      for (const [i, h] of [22, 38, 28, 54, 46, 70, 61].entries()) ctx.fillRect(i * 20 + 12, 84 - h, 14, h);
       return canvas.toDataURL().split(",")[1];
     });
     const png = Buffer.from(graph, "base64");
@@ -4986,7 +4986,7 @@ const scenes = {
       if (!phone && order === "three") {
         await close();
         await page.setViewportSize({ width: 900, height: 600 });
-        await page.locator(".sbar__usage").filter({ hasNotText: /Fable/ }).waitFor();
+        await page.locator(".sbar__usage .sbar__shown").filter({ hasNotText: /Fable/ }).waitFor();
         await shot(page, "40-status-bar-narrow");
         await page.setViewportSize(device.viewport);
       }

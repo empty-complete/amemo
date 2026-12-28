@@ -90,6 +90,13 @@ function Content({
   );
 }
 
+/** The words of an open window went away. It holds the focus inside until it has closed: the figure gets it then. */
+export function toKeeper() {
+  requestAnimationFrame(() =>
+    document.querySelector<HTMLElement>(".sbar__catalyst")?.focus({ preventScroll: true }),
+  );
+}
+
 /** One trigger, with a non-modal window above it or a sheet on a phone. */
 export function SmallWindow({
   part,
@@ -142,13 +149,15 @@ export function SmallWindow({
         <Button
           ref={trigger}
           className={`sbar__item sbar__${part === "keeper" ? "catalyst" : part}`}
-          aria-label={label}
           aria-haspopup="dialog"
           aria-expanded={visible}
           data-tone={tone}
           onPress={() => show(visible ? null : part)}
         >
-          {item}
+          <span className="sr-only">{label}</span>
+          <span className="sbar__shown" aria-hidden="true">
+            {item}
+          </span>
         </Button>
       </Tip>
       {phone ? (

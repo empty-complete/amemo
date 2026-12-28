@@ -45,7 +45,7 @@ const gone = () => waitFor(() => expect(screen.queryByRole("dialog")).toBeNull()
 const names = (group: HTMLElement) =>
   within(group)
     .getAllByRole("option")
-    .map((x) => x.getAttribute("aria-label"));
+    .map((x) => x.querySelector(".sr-only")?.textContent);
 
 afterEach(() => {
   vi.restoreAllMocks();

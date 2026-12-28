@@ -246,7 +246,10 @@ test("the last pass names the records it tidied in both languages", async () => 
 
 test("a refused pass cannot take the place of a finished pass", async () => {
   const user = userEvent.setup();
-  server.use(keeper("idle"), http.get("/api/v1/catalyst/done", () => HttpResponse.json({ days: [] })));
+  server.use(
+    keeper("idle"),
+    http.get("/api/v1/catalyst/done", () => HttpResponse.json({ days: [] })),
+  );
   const { bar: footer, client } = await bar();
   await user.click(await within(footer).findByRole("button", { name: "Catalyst" }));
   const win = within(await screen.findByRole("dialog"));
@@ -484,8 +487,9 @@ test("one limits button, one fullest window and model, pale figures after a fail
   );
   const { bar: footer } = await bar();
   const limits = await within(footer).findByRole("button", { name: /^Limits\. Claude:.*OpenAI:/ });
-  expect(limits).toHaveTextContent(/33 %.*6d.*33 % Fable.*44 %/);
-  expect(limits).not.toHaveTextContent("2 %");
+  const seen = limits.querySelector(".sbar__shown");
+  expect(seen).toHaveTextContent(/33 %.*6d.*33 % Fable.*44 %/);
+  expect(seen).not.toHaveTextContent("2 %");
   expect(limits).toHaveAccessibleName(/5\s+hours: 2\s+% used, resets in 3h 30m/);
   await user.click(limits);
   const win = within(await screen.findByRole("dialog", { name: "Limits" }));
@@ -518,7 +522,10 @@ test.each([89, 90])("the meter, account and figure use the same threshold at %s"
   const providers = [provider(n), silent];
   expect(pollEvery(providers)).toBe(3_000);
   expect(pollEvery([provider(n)])).toBe(300_000);
-  server.use(keeper("idle"), http.get("/api/v1/chat/usage", () => HttpResponse.json({ providers })));
+  server.use(
+    keeper("idle"),
+    http.get("/api/v1/chat/usage", () => HttpResponse.json({ providers })),
+  );
   const user = userEvent.setup();
   await renderWithApp(
     <>
@@ -670,7 +677,7 @@ test("Check answers in place, keeps focus after failure and hands it to Catalyst
   await screen.findByRole("button", { name: "Done" });
   expect(retry).toHaveFocus();
   await waitFor(() => expect(item).not.toBeInTheDocument(), { timeout: 2500 });
-  expect(footer.querySelector(".sbar__catalyst")).toHaveFocus();
+  await waitFor(() => expect(footer.querySelector(".sbar__catalyst")).toHaveFocus());
 });
 
 test("a failed retry expires with the trouble even when the window stays open", async () => {

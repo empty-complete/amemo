@@ -15,7 +15,7 @@ import { settingsWindow } from "../settings/store";
 import type { Crystal } from "../team/state";
 import { canInstall, readMessage, type UpdateStatus, useUpdateActions, useUpdates } from "../updates/updates";
 import { usePoint } from "./points";
-import { Meter, type Place, Row, SmallWindow } from "./SmallWindow";
+import { Meter, type Place, Row, SmallWindow, toKeeper } from "./SmallWindow";
 import { type Entry, rank, words } from "./troubleRows";
 
 // The twenty seconds belong to one uninterrupted loss of contact with one crystal.
@@ -241,7 +241,7 @@ export function Trouble({ place, local }: { place: Place; local: boolean }) {
   useLayoutEffect(() => {
     if (present || open !== "trouble") return;
     show(null);
-    document.querySelector<HTMLElement>(".sbar__catalyst")?.focus({ preventScroll: true });
+    toKeeper();
   }, [present, open, show]);
   if (!first || (!present && !leaving)) return null;
   const go = (entry: Entry) => {

@@ -3,8 +3,7 @@
 export default ({ t, open, shot, box, idle, find, catalyst, problemJson, phone }) => {
   const rows = (page) => page.locator(".fwin .frow");
   const field = (page) => page.getByRole("search").getByRole("combobox");
-  const button = (page) =>
-    page.locator('[aria-keyshortcuts~="Control+K"]').filter({ visible: true }).first();
+  const button = (page) => page.locator('[aria-keyshortcuts~="Control+K"]').filter({ visible: true }).first();
   /** The window over «Все записи», with Catalyst connected: he is offered under the rows. */
   const over = async (page) => {
     await catalyst(page);
@@ -21,7 +20,7 @@ export default ({ t, open, shot, box, idle, find, catalyst, problemJson, phone }
     await idle(page);
     await shot(page, name, {
       window: await box(page.locator(".fwin")),
-      rows: await rows(page).evaluateAll((els) => els.map((el) => el.getAttribute("aria-label"))),
+      rows: await rows(page).evaluateAll((els) => els.map((el) => el.querySelector(".sr-only")?.textContent)),
     });
   };
   /** Letters in «Фильтры» and the value they find: a chip in the field. */
@@ -30,7 +29,10 @@ export default ({ t, open, shot, box, idle, find, catalyst, problemJson, phone }
     await page.getByRole("option", { name, exact: true }).click();
     await page.locator(".fwin__chips .uifilter__chip").filter({ hasText: name }).waitFor();
   };
-  const answers = (...paths) => (u) => paths.includes(u.pathname);
+  const answers =
+    (...paths) =>
+    (u) =>
+      paths.includes(u.pathname);
 
   return {
     // before typing: the last changes on a new computer, then what was opened here
@@ -104,14 +106,26 @@ export default ({ t, open, shot, box, idle, find, catalyst, problemJson, phone }
         gone ? route.abort() : route.fulfill(problemJson(503, "unavailable")),
       );
       await input.fill("датчик");
-      await page.getByRole("alert").filter({ hasText: t("find.failed") }).waitFor();
+      await page
+        .getByRole("alert")
+        .filter({ hasText: t("find.failed") })
+        .waitFor();
       await look(page, "find-failed");
-      await page.getByRole("dialog").getByRole("button", { name: t("find.retry"), exact: true }).click();
-      await page.getByRole("alert").filter({ hasText: t("find.again") }).waitFor();
+      await page
+        .getByRole("dialog")
+        .getByRole("button", { name: t("find.retry"), exact: true })
+        .click();
+      await page
+        .getByRole("alert")
+        .filter({ hasText: t("find.again") })
+        .waitFor();
       await look(page, "find-failed-again");
       gone = true;
       await input.fill("новая");
-      await page.getByRole("alert").filter({ hasText: t("find.offline") }).waitFor();
+      await page
+        .getByRole("alert")
+        .filter({ hasText: t("find.offline") })
+        .waitFor();
       await look(page, "find-offline");
     },
     // the first answer has not come: grey rows
@@ -145,7 +159,7 @@ export default ({ t, open, shot, box, idle, find, catalyst, problemJson, phone }
       await look(page, "find-tab");
     },
     // the page of all results, its menu «Фильтры» and the chips under the title
-    async "results"(page) {
+    async results(page) {
       await open(page, `/ui/search?q=${encodeURIComponent("датчик")}`);
       const hits = page.locator(".sres .rowgrid a");
       await hits.first().waitFor();
@@ -170,9 +184,7 @@ export default ({ t, open, shot, box, idle, find, catalyst, problemJson, phone }
       await open(page, `/ui/search?q=${encodeURIComponent("щщщщщ")}`);
       await page.locator(".sres__none").waitFor();
       await shot(page, "results-nothing");
-      await page.route(answers("/api/v1/search"), (route) =>
-        route.fulfill(problemJson(503, "unavailable")),
-      );
+      await page.route(answers("/api/v1/search"), (route) => route.fulfill(problemJson(503, "unavailable")));
       await open(page, `/ui/search?q=${encodeURIComponent("датчик")}`);
       await page.locator("main").getByRole("alert").waitFor();
       await shot(page, "results-failed");

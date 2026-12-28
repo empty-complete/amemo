@@ -8,7 +8,7 @@ import { Keeper } from "./Keeper";
 import { useUsage } from "./limits";
 import { MadeOnPoint, MinePoint, NewId, SaveKeyPoint } from "./NewId";
 import { NewMember } from "./NewMember";
-import type { Part } from "./SmallWindow";
+import { type Part, toKeeper } from "./SmallWindow";
 import { Trouble } from "./Trouble";
 import { Usage } from "./Usage";
 import "./statusbar.css";
@@ -39,7 +39,7 @@ function Bar({ onChat, local, owner }: { onChat: () => void; local: boolean; own
   useLayoutEffect(() => {
     if (open !== "usage" || limits.shown.length) return;
     show(null);
-    document.querySelector<HTMLElement>(".sbar__catalyst")?.focus({ preventScroll: true });
+    toKeeper();
   }, [limits.shown.length, open]);
   const place = { open, show, phone };
   const keeper = <Keeper place={place} limits={limits} onChat={onChat} />;

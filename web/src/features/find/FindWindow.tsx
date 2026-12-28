@@ -300,7 +300,7 @@ function Inside({ asked }: { asked: Asked }) {
     else findWindow.close(row.run);
   }
   /** One step back: the letters of a filter, its kind, the filters, a sign, the words, the window. */
-  function escape() {
+  function stepBack() {
     if (filter) {
       if (text) setWords("");
       else if (filter.of) level(null);
@@ -372,7 +372,7 @@ function Inside({ asked }: { asked: Asked }) {
       if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
       e.preventDefault();
       e.stopPropagation();
-      escape();
+      stepBack();
     },
     onMouseDown: (e: MouseEvent) => {
       const el = e.target as Element;

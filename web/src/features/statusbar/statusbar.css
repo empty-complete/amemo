@@ -38,7 +38,10 @@
 .small__row:focus-visible {
   outline-offset: -2px;
 }
-.sbar__item > svg,
+.sbar__shown {
+  display: contents;
+}
+.sbar__shown > svg,
 .small__row > svg {
   flex: none;
 }
@@ -374,7 +377,7 @@
   padding-inline: var(--s-md);
   font-size: var(--t-label);
 }
-.sbar--line .sbar__trouble > svg:last-child {
+.sbar--line .sbar__shown > svg:last-child {
   margin-left: auto;
   color: var(--muted);
 }
@@ -382,9 +385,7 @@
   align-items: end;
 }
 .modal.small-sheet {
-  width: 100%;
   max-height: 80dvh;
-  border-radius: var(--r-panel) var(--r-panel) 0 0;
 }
 .small-sheet .small {
   position: relative;

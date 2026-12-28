@@ -67,7 +67,7 @@ export function FarSearch({ q, children }: { q: string; children?: ReactNode }) 
               <Button size="sm" variant="secondary" isPending={busy} onPress={() => void ask()}>
                 {t("far.search")}
               </Button>
-              <InfoTip label={t("far.search")}>
+              <InfoTip>
                 {t("far.goes_to", {
                   names: crystals.map((c) => c.name).join(", "),
                 })}

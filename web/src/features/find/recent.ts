@@ -72,8 +72,7 @@ function write(owner: string, items: Seen[]) {
 }
 
 export const recent = {
-  of: (owner: string | undefined): readonly Seen[] =>
-    all().find((x) => x.owner === owner)?.items ?? NOTHING,
+  of: (owner: string | undefined): readonly Seen[] => all().find((x) => x.owner === owner)?.items ?? NOTHING,
   /** Opened now: it comes to the beginning, under the name it has now. */
   add(owner: string, seen: Seen) {
     const key = seenKey(seen);
