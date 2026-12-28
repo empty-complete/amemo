@@ -52,6 +52,7 @@ class Block extends WidgetType {
     return this.block.first === other.block.first && this.text === other.text && this.gap === other.gap;
   }
   ignoreEvent(event: Event) {
+    if (event.type === "dragover" || event.type === "drop") return false;
     if (event.target instanceof Element && event.target.closest("button")) return true;
     return event.type !== "mousedown" && event.type !== "contextmenu";
   }
@@ -222,6 +223,10 @@ export function blockPreview(rows?: ReadonlyMap<number, { height: number }>) {
     EditorView.focusChangeEffect.of((_, focused) => focus.of(focused)),
     pointer,
     EditorView.domEventHandlers({
+      dragover(event) {
+        // На виджете браузер сам не предлагает вставку. Место и содержимое берёт обычный drop CodeMirror.
+        return event.target instanceof Element && !!event.target.closest(".cm-block");
+      },
       contextmenu(event, view) {
         const anchor = pressed(view, event);
         if (anchor !== undefined) {

@@ -1,7 +1,7 @@
 import { EditorView } from "@codemirror/view";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import BodyEditor from "./BodyEditor";
-import { paragraphEnd } from "./blockPreview";
+import { blockPreview, paragraphEnd } from "./blockPreview";
 
 const none = { records: async () => [], objects: async () => [], tags: async () => [] };
 
@@ -71,4 +71,24 @@ test("composition can start at the stored caret before the focus notification", 
   expect(view.state.selection.main.head).toBe(anchor);
   fireEvent.compositionEnd(view.contentDOM);
   expect(view.state.doc.toString()).toBe(value);
+});
+
+test.each(["text", "file"])("a drawn list accepts a %s drop at CodeMirror's position", async (kind) => {
+  const doc = "Путь\n\n- Река\n- Мост";
+  const view = new EditorView({ parent: document.body, doc, extensions: blockPreview() });
+  try {
+    const item = view.contentDOM.querySelector(".cm-block li");
+    if (!item) throw new Error("Missing list");
+    vi.spyOn(view, "posAtCoords").mockReturnValue(doc.length);
+    const text = " вдали";
+    const dataTransfer = {
+      files: kind === "file" ? [new File([text], "path.txt", { type: "text/plain" })] : [],
+      getData: () => (kind === "file" ? "" : text),
+    };
+    expect(fireEvent.dragOver(item, { dataTransfer })).toBe(false);
+    expect(fireEvent.drop(item, { dataTransfer })).toBe(false);
+    await waitFor(() => expect(view.state.doc.toString()).toBe(doc + text));
+  } finally {
+    view.destroy();
+  }
 });
