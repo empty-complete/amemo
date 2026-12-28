@@ -126,7 +126,8 @@ test("приложение без команды выбора: «Обновит�
       <UndoToasts />
     </>,
   );
-  await userEvent.click(await screen.findByRole("button", { name: "Добавить" }));
+  await screen.findByText("Файлы останутся на своём месте");
+  await userEvent.click(screen.getByRole("button", { name: "Добавить" }));
   await userEvent.click(await screen.findByRole("menuitem", { name: "Файлы…" }));
   expect(await screen.findByText("Обновите приложение.")).toBeVisible();
   expect(screen.queryByLabelText("Путь")).toBeNull();
@@ -148,7 +149,8 @@ test("a busy catalogue can be retried without an offline warning", async () => {
     ),
   );
   await renderWithApp(<DocumentsPage />);
-  await user.click(await screen.findByRole("button", { name: "Добавить" }));
+  await screen.findByText("Файлы останутся на своём месте");
+  await user.click(screen.getByRole("button", { name: "Добавить" }));
   await user.click(await screen.findByRole("menuitem", { name: "По ссылке или DOI…" }));
   await user.type(await screen.findByLabelText("Ссылка или DOI"), "10.1234/abc");
   await user.click(screen.getByRole("button", { name: "Найти" }));
