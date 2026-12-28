@@ -19,12 +19,22 @@ test("Esc ends the hint and goes on to what stands under it", async () => {
   const hear = (e: KeyboardEvent) => heard(e.key, e.defaultPrevented);
   document.body.addEventListener("keydown", hear);
   onTestFinished(() => document.body.removeEventListener("keydown", hear));
-  render(<IconButton icon="remember" label="Запомнить" />);
+  render(
+    <>
+      <IconButton icon="merge" label="Влить" />
+      <IconButton icon="remember" label="Запомнить" />
+    </>,
+  );
   await userEvent.tab();
-  await screen.findByRole("tooltip");
+  await screen.findByRole("tooltip", { name: "Влить" });
+  // the second one comes at once
+  await userEvent.tab();
+  await screen.findByRole("tooltip", { name: "Запомнить" });
   await userEvent.keyboard("{Escape}");
   expect(heard).toHaveBeenLastCalledWith("Escape", false);
   await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+  await userEvent.tab();
+  expect(screen.queryByRole("tooltip")).toBeNull();
 });
 
 test("a disabled icon button keeps its name and does not act", async () => {
