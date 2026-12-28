@@ -367,7 +367,10 @@
       "pages_few": "The first and last pages of {{count}} files go to the model.",
       "pages_many": "The first and last pages of {{count}} files go to the model.",
       "pages_other": "The first and last pages of {{count}} files go to the model.",
-      "cloud_stay": "{{count}} left in the cloud crystal"
+      "cloud_stay": "{{count}} left in the cloud crystal",
+      "read_failed": "Could not load",
+      "disconnected": "No connection to amemo",
+      "busy": "Service is busy"
     },
     "care": {
       "clear": "Everything is fine",

@@ -14,6 +14,7 @@ import { settingsWindow } from "../settings/store";
 import { AddDocument } from "./AddDocument";
 import { addAll } from "./addBytes";
 import { Care } from "./Care";
+import { ReadFault } from "./ReadFault";
 import { DocumentRow } from "./DocumentRow";
 import { Filters } from "./Filters";
 import { isListFile } from "./importTypes";
@@ -104,7 +105,13 @@ export function DocumentsPage() {
   };
   for (const { code, count } of care.view.data?.lines ?? [])
     if (FILTERS.some((f) => f === code)) counts[code as DocumentFilter] = count;
-  const empty = !!docs.data && !narrowed && !rows.length && !counts.removed && !docs.isPlaceholderData;
+  const empty =
+    docs.isSuccess &&
+    (!owner || care.view.isSuccess) &&
+    !narrowed &&
+    !rows.length &&
+    !counts.removed &&
+    !docs.isPlaceholderData;
   const [over, setOver] = useState(false);
   // a .bib, .ris or .json dropped on the page opens «Импорт» (lit-27); other files are added as documents
   const [folder, setFolder] = useState<string>();
@@ -213,7 +220,7 @@ export function DocumentsPage() {
             void askRowsAgain(client);
           }}
         />
-      ) : owner && docs.data && !empty ? (
+      ) : owner && !empty ? (
         <Filters
           counts={counts}
           filter={filter}
@@ -223,14 +230,14 @@ export function DocumentsPage() {
           onSearch={setSearch}
         />
       ) : null}
-      {docs.error && <p role="alert">{errorText(docs.error, t("chat.offline"))}</p>}
+      {docs.error && <ReadFault error={docs.error} retry={() => void docs.refetch()} />}
       {docs.isLoading && <RegionState state="loading" />}
       {empty ? (
         <div className="docs-empty">
           {t("docs.page.empty")}
           <AddDocument onImport={setList} onFolder={setFolder} />
         </div>
-      ) : docs.data && !rows.length && !docs.isPlaceholderData ? (
+      ) : docs.isSuccess && !rows.length && !docs.isPlaceholderData && (narrowed || !!counts.removed) ? (
         <div className="docs-empty">
           {words ? t("docs.page.nothing") : t("docs.page.blank")}
           {!words && (

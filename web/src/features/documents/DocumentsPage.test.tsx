@@ -64,6 +64,23 @@ const care = (lines: unknown[]) => ({
   partial: false,
 });
 
+test.each(["", "/care"])("failed documents%s keeps search and can be retried", async (part) => {
+  mock([]);
+  let calls = 0;
+  server.use(
+    http.get(`/api/v1/documents${part}`, () => {
+      if (++calls === 1) return HttpResponse.json({}, { status: 500 });
+      return HttpResponse.json(part ? care([]) : { items: [], cursor: null, no_card: 0 });
+    }),
+  );
+  await renderWithApp(<DocumentsPage />);
+  expect(await screen.findByText("Не удалось прочитать")).toBeInTheDocument();
+  expect(screen.getByRole("searchbox")).toBeInTheDocument();
+  expect(screen.queryByText("Файлы останутся на своём месте")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Повторить" }));
+  expect(await screen.findByText("Файлы останутся на своём месте")).toBeInTheDocument();
+});
+
 test("one add menu opens a browser folder field only on request", async () => {
   const asked: unknown[] = [];
   mock(asked);

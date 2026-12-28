@@ -18,6 +18,7 @@ import { settingsWindow } from "../settings/store";
 import { useDocumentSettings } from "../settings/useDocumentSettings";
 import { failed, remark } from "../write/submitQueue";
 import { type CareJob, type CareLine, look, type useCare } from "./useCare";
+import { ReadFault } from "./ReadFault";
 import { allRows, askRowsAgain, type DocumentFilter } from "./useDocuments";
 
 const focusCancel = (el: HTMLButtonElement | null) => el?.focus();
@@ -55,7 +56,9 @@ export function Care({ care, show }: { care: CareState; show: (code: DocumentFil
     queryFn: async () => (await allRows("not_found", "")).rows[0]?.label ?? null,
     enabled: looked && result?.lines.some((line) => line.code === "not_found" && line.count === 1),
   });
-  if (!result || care.view.error) return null;
+  if (care.view.error)
+    return <ReadFault error={care.view.error} retry={() => void care.view.refetch()} />;
+  if (!result) return null;
   const lines = result.lines
     .map((l) => (l.code === "not_found" ? { ...l, count: l.count - care.pending } : l))
     .filter((l) => l.count > 0 && l.code !== "requests");
