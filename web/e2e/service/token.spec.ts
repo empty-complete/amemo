@@ -123,6 +123,9 @@ test("without access the sign-in screen offers the drafts left in this browser; 
   await page.goto("./");
   const dlg = page.getByRole("dialog", { name: "Вход", exact: true });
   const list = dlg.getByRole("region", { name: "Черновики на этом устройстве" });
+  await expect(dlg.locator(".uicheck__text")).toHaveCSS("font-size", "14px");
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(list.locator(".signin__name")).toHaveCSS("-webkit-line-clamp", "2");
   // a draft with no text is not listed
   await expect(list.getByRole("listitem")).toHaveCount(1);
   await expect(list.getByRole("listitem")).toContainText("Замер у мачты");

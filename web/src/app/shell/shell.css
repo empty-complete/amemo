@@ -584,6 +584,9 @@ html:where([data-w="slim"]) .agent-chat-panel {
   width: 100%;
   height: var(--field-height, 2rem);
 }
+.signin__box .uicheck {
+  font-size: var(--t-label);
+}
 .signin__foot {
   display: flex;
   flex-wrap: wrap;
@@ -619,6 +622,14 @@ html:where([data-w="slim"]) .agent-chat-panel {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+[data-w="slim"] .signin__name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 @media (max-width: 40rem) {
   .signin__box {
