@@ -124,7 +124,7 @@ mark {
 /* the short name of the thing under the pointer (Hint.tsx) */
 .frametip {
   position: fixed;
-  z-index: 700;
+  z-index: 100001; /* above the options in a React Aria popover */
 }
 @starting-style {
   .frametip {

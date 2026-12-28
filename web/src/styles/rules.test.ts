@@ -31,6 +31,13 @@ test("the app draws its own hints, including on links and buttons", () => {
   expect(bad.map(({ file }) => file)).toEqual([]);
 });
 
+test("a hint stands above a React Aria popover and never takes a press", () => {
+  const hint = rules.find((r) => r.name === ".frametip" && r.body.includes("z-index"));
+  const level = /z-index:\s*(\d+)/.exec(hint?.body ?? "");
+  expect(Number(level?.[1])).toBeGreaterThan(100_000);
+  expect(rules.find((r) => r.name === ".icontip")?.body).toContain("pointer-events: none");
+});
+
 test("a button has the corner of a field; a capsule is only a chip", () => {
   const round = rules.filter((r) => /border-radius:\s*(999px|var\(--am-radius-full\))/.test(r.body));
   expect(round.length).toBeGreaterThan(0);
