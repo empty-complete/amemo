@@ -321,6 +321,7 @@ body:has(.talk) .undo-stack__talk {
 }
 .fld.fld--text {
   display: block;
+  min-height: 1.75rem;
   font-size: var(--t-text);
   line-height: var(--t-text-line);
 }
@@ -341,7 +342,7 @@ body:has(.talk) .undo-stack__talk {
 .facts--edit .kindbtn,
 .facts--edit .refs {
   box-sizing: border-box;
-  min-height: 1.75rem;
+  min-height: var(--field-height, 1.75rem);
   padding: 0 0.5625rem;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -422,15 +423,15 @@ body:has(.talk) .undo-stack__talk {
   margin-left: 1.5rem;
   color: var(--muted);
 }
-.srcfld__off {
+.srcfld > .srcfld__off {
   position: absolute;
-  top: 0.125rem;
+  top: calc(50% - 0.75rem);
   right: 1.625rem;
   width: 1.5rem;
   height: 1.5rem;
 }
-.rec[data-room="phone"] .facts--edit :is(.kindbtn, .refs) {
-  min-height: 2.5rem;
+.rec[data-room="phone"] .facts--edit {
+  --field-height: 2.5rem;
 }
 .rec[data-room="phone"] .facts--edit .refs {
   padding: 5px;
@@ -440,9 +441,6 @@ body:has(.talk) .undo-stack__talk {
 }
 .rec[data-room="phone"] .facts--edit .facts__row > dd {
   padding-block: 2px;
-}
-.rec[data-room="phone"] .srcfld__off {
-  top: 0.5rem;
 }
 /* on a phone the source has the whole width, and no word before it */
 .rec[data-room="phone"] .facts--source > .facts__row {

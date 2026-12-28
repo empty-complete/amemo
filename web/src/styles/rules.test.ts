@@ -87,8 +87,19 @@ test("the field and its states are shared by setup and the app, before any lazy 
   expect(where(rules.filter((r) => r.name === ".fld"))).toEqual(["ui/field.css: .fld"]);
   for (const state of [":hover", ":focus-visible", "aria-invalid", ":disabled", "[readonly]"])
     expect(field.some((r) => r.name.includes(state)), state).toBe(true);
+  expect(field.find((r) => r.name === ".fld")?.body).toContain("height: var(--field-height, 30px)");
   const one = field.find((r) => r.name.includes('[rows="1"]'));
-  expect(one?.body).toContain("min-height: 30px");
+  expect(one?.body).toContain("min-height: var(--field-height, 30px)");
+});
+
+test("inputs and button fields share a touch height, including the narrower row of a stored record", () => {
+  const touch = rules.filter((r) => r.file === "ui/field.css" && r.body.includes("--field-height: 2.75rem"));
+  expect(touch.map((r) => r.name)).toEqual([':where([data-w="slim"], [data-room="phone"])', ":root"]);
+  const phone = rules.find((r) => r.name === '.rec[data-room="phone"] .facts--edit');
+  expect(phone?.body).toContain("--field-height: 2.5rem");
+  const cross = rules.find((r) => r.name === ".srcfld > .srcfld__off");
+  expect(cross?.body).toContain("top: calc(50% - 0.75rem)");
+  expect(cross?.body).toContain("height: 1.5rem");
 });
 
 test("the frame takes no border from the status line: on a phone the line of trouble has one", () => {

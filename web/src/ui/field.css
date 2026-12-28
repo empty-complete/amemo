@@ -1,3 +1,12 @@
+/* Inputs, button fields and growing single lines take the height of the same row. */
+:where([data-w="slim"], [data-room="phone"]) {
+  --field-height: 2.75rem;
+}
+@media (max-width: 40rem), (pointer: coarse) {
+  :root {
+    --field-height: 2.75rem;
+  }
+}
 .fld {
   min-width: 0;
   height: var(--field-height, 30px);
@@ -50,7 +59,7 @@ textarea.fld {
 }
 /* A growing single line starts at the height of an input, below the usual 3lh. */
 textarea.fld:where([rows="1"]) {
-  min-height: 30px;
+  min-height: var(--field-height, 30px);
   padding-block: var(--s-2xs);
 }
 textarea.fld[rows="4"] {
@@ -58,12 +67,4 @@ textarea.fld[rows="4"] {
 }
 textarea.fld[rows="5"] {
   min-height: 5lh;
-}
-:where([data-w="slim"], [data-room="phone"]) input.fld:where(:not(.fld--inline)) {
-  min-height: var(--field-height, 2.75rem);
-}
-@media (max-width: 40rem), (pointer: coarse) {
-  input.fld:where(:not(.fld--inline)) {
-    min-height: var(--field-height, 2.75rem);
-  }
 }
