@@ -57,7 +57,8 @@ one program that is the installer wizard, the amemo window and the tray icon.
   check themselves who calls them (documents, folders, links, `update_now`, `quit_app`). They also want a word: the
   service writes it to `keys/desktop-word` in its state folder and gives it to its own page alone, because WebView2
   puts the bridge into every frame (a page with scripts of a record is one). Only `quit_app` wants none: a service
-  that is silent could not give it.
+  that is silent could not give it. The app takes the file away before it starts a service or uses one that answers
+  already; one that writes none there (0.1.0a19, or another state folder) is asked for none.
 
 Releases (D8): a `v*` tag runs `release.yml`, whose `desktop` job calls `desktop.yml` with `release: true` — the
 owner's signing key is required (the release refuses without it), and the release gets the installer with its `.sig`,

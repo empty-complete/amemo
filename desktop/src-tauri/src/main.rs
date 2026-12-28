@@ -144,8 +144,9 @@ pub fn word_file() -> std::path::PathBuf {
     state_dir().join("keys").join("desktop-word")
 }
 
-/// No file — a service from before the word (a kit that was rolled back): its page has none, so none is wanted. The
-/// app takes the file away before it starts a service (service.rs).
+/// No file — a service from before the word (a kit that was rolled back), or a running one with another state folder:
+/// its page has none that fits, so none is wanted. The app takes the file away before it turns to a service
+/// (service.rs, child_args).
 fn word_fits(file: &std::path::Path, word: Option<&str>) -> bool {
     match std::fs::read_to_string(file) {
         Ok(kept) => kept.trim().len() == 43 && word == Some(kept.trim()),

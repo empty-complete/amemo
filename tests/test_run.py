@@ -158,3 +158,15 @@ def test_only_the_own_page_reads_the_word_of_the_app(start):
     problem(person.get(f"{V1}{WORD}", headers=FRAME), 403, "bad_origin", WORD)
     problem(person.get(f"{V1}{WORD}", headers={"Origin": "null"}), 403, "bad_origin", WORD)
     problem(start().get(f"{V1}{WORD}"), 403, "person_required", WORD)
+
+
+def test_the_word_the_app_took_away_comes_back_with_the_page(start):
+    """An app that finds a service running forgets the word of an earlier one (service.rs, child_args)."""
+    person = start(person=True)
+    file = person.app.state.settings.state / "keys" / "desktop-word"
+    before = file.read_text("ascii")
+    file.unlink()
+    assert person.get(f"{V1}/session").status_code == 200 and not file.exists()              # not from a page
+    person.get(f"{V1}/session", headers={"Sec-Fetch-Site": "same-origin"})
+    after = file.read_text("ascii")
+    assert after != before and person.get(f"{V1}{WORD}").json() == {"word": after.strip()}

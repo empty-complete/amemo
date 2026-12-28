@@ -68,7 +68,7 @@ from starlette.datastructures import Headers
 from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from .. import api, binding, bundle, drafts, journal, objects, private, rights
+from .. import api, binding, bundle, drafts, journal, keyfile, objects, private, rights
 from ..catalyst import destinations, marks
 from . import access, problems, session, timing, ui
 from .app import API, connection, provider
@@ -181,7 +181,11 @@ def _owner(request: Request) -> str:
 
 
 def get_session(request: Request) -> JSONResponse:
-    session.grant(request)
+    if session.grant(request):
+        # a Windows app that found this service running took the word of its commands away (service.rs, child_args):
+        # the page asks this before all else, so the word stands again before a frame can open
+        with contextlib.suppress(keyfile.KeyfileError):
+            keyfile.desktop_word(request.app.state.settings.state)
     member = getattr(request.state, "team", None)       # сервер команды: участник, его человек и роль
     with connection(request) as conn:
         out = api.session(conn, agent=request.state.agent, can_write=request.state.can_write,
