@@ -1,3 +1,4 @@
+import { undo } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import BodyEditor from "./BodyEditor";
@@ -109,4 +110,21 @@ test("a paste is told together with the last words that were cut out", () => {
   view?.dispatch({ changes: { from: 0, to: 9 }, userEvent: "delete.cut" });
   view?.dispatch({ changes: { from: 3, insert: "\nОдин\nДва" }, userEvent: "input.paste" });
   expect(told.mock.calls).toEqual([["\nОдин\nДва", "Три", "Один\nДва\n"]]);
+});
+
+test("Ctrl+Z takes back what was typed, never the starting text of a kind", () => {
+  const editor = (value: string) => (
+    <BodyEditor value={value} quiet onChange={() => {}} label="Текст" placeholder="" suggest={none} />
+  );
+  const { container, rerender } = render(editor("## Решили\n"));
+  const view = EditorView.findFromDOM(container.querySelector(".cm-editor") as HTMLElement);
+  if (!view) throw new Error("Missing editor");
+  rerender(editor("## Чему научились\n"));
+  rerender(editor("## Вопрос\n"));
+  expect(undo(view)).toBe(false);
+  view.dispatch({ changes: { from: 10, insert: "Трос" }, userEvent: "input.type" });
+  expect(view.state.doc.toString()).toBe("## Вопрос\nТрос");
+  expect(undo(view)).toBe(true);
+  expect(undo(view)).toBe(false);
+  expect(view.state.doc.toString()).toBe("## Вопрос\n");
 });

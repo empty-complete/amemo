@@ -1,7 +1,8 @@
 // Черновики записи в localStorage: только удобство одного браузера; хранилище может быть недоступно или полно, тогда
 // текст живёт в этом окне до его закрытия.
 import { useMemo, useSyncExternalStore } from "react";
-import type { Draft } from "./proposal";
+import { pickText } from "../../ui/lang";
+import type { Draft, Template } from "./proposal";
 
 const PREFIX = "amemo.draft:";
 /** The texts typed over stored records, and those of new ones. */
@@ -210,10 +211,34 @@ function valueText(v: unknown): string {
   return amount ? [amount, str(o.unit)].filter(Boolean).join(" ") : "";
 }
 
-/** Something is typed in a draft of a new record; «О чём» comes from the page it was begun on. */
+/** The body is to the letter the text its kind has put in, or empty where the kind has none: nobody has typed there. */
+export const untouched = (d: Draft) => (d.body ?? "") === (d.start ?? "");
+
+/** The draft of a new record with the starting text of its kind. A text with a letter of the person in it stays, and
+ * so does one left in «Исходник». */
+export function withStart(draft: Draft, form: Pick<Template, "body" | "start">, lang: string): Draft {
+  if (draft.session?.source !== undefined || (str(draft.body) && !untouched(draft))) return draft;
+  // the editor counts its lines without \r
+  const text = form.body === "none" ? "" : pickText(form.start, lang).replace(/\r\n?/g, "\n");
+  const same = draft.body === text && (draft.start ?? "") === text;
+  return same ? draft : { ...draft, body: text, start: text };
+}
+
+/** The lines of the body its kind has not put in: a name is taken from them first. */
+export function typedText({ body, start }: Draft): string {
+  const given = new Set((start ?? "").split("\n"));
+  return (body ?? "")
+    .split("\n")
+    .filter((line) => !given.has(line))
+    .join("\n");
+}
+
+/** Something is typed in a draft of a new record; «О чём» comes from the page it was begun on, the starting text from
+ * its kind. */
 export const hasText = (d: Draft | null) =>
   !!d &&
-  (!!(str(d.label) || str(d.summary) || str(d.body)) ||
+  (!!(str(d.label) || str(d.summary)) ||
+    (!!str(d.body) && !untouched(d)) ||
     !!(str(d.deviation?.wasText) || str(d.deviation?.decided)) ||
     !!(d.sources?.length || d.extra?.length) ||
     Object.entries(d.values ?? {}).some(([k, v]) => k !== "about" && !!valueText(v)));
@@ -253,10 +278,15 @@ export function draftText(raw: string): { name: string; text: string } {
   return { name, text };
 }
 
-/** A draft the record has already, or one the person took back («Отменить», ✕): nobody looks for it. */
+/** A new record that holds nothing but the starting text of its kind. */
+export const onlyStart = (d: Draft) =>
+  d.start !== undefined && !hasText(d) && d.session?.source === undefined;
+
+/** A draft the record has already, one the person took back («Отменить», ✕), or one nobody has typed in: nobody looks
+ * for it. */
 const settled = (raw: string) => {
   const d = parse(raw);
-  return !!d && (d.session?.state === "written" || !!d.kept);
+  return !!d && (d.session?.state === "written" || !!d.kept || onlyStart(d));
 };
 
 /** Quick capture drafts (features/write/quickDrafts.ts) lie under their own prefix. */

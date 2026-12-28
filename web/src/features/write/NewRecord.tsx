@@ -35,6 +35,8 @@ import {
   onTexts,
   ownDraftKey,
   saveDraft,
+  untouched,
+  withStart,
 } from "./drafts";
 import { HAND } from "./hands";
 import { landText, showPage } from "./land";
@@ -154,7 +156,7 @@ export function NewRecord({
   /** Черновик со своим ключом: у каждой новой записи он свой. */
   draft?: string;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { text } = useText();
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -286,9 +288,12 @@ export function NewRecord({
   if (loading) return <RegionState state="loading" />;
   const saved = loadDraft(key);
   // a text of its own is found again by its place (draftsBeside)
-  const initial = saved ?? { ...emptyDraft(kind ?? "note"), ...(own && { beside: plain }) };
+  const begins = saved ?? { ...emptyDraft(kind ?? "note"), ...(own && { beside: plain }) };
   const departs = kind === "deviation" || !!saved?.deviation;
-  const tpl = templates.data?.find((x) => x.code === initial.kind);
+  const tpl = templates.data?.find((x) => x.code === begins.kind);
+  // a kind may begin with a text of its own. One that lies here with it already is taken as it is
+  const bare = tpl && !departs && begins.start === undefined;
+  const initial = bare ? withStart(begins, tpl, i18n.language) : begins;
   const aboutKey = tpl?.form.find((f) => f.path === "about")?.key;
   const subjects = aboutKey && initial.values[aboutKey];
   if (related?.startsWith("atm:") && aboutKey && Array.isArray(subjects) && subjects.includes(related)) {
@@ -391,7 +396,9 @@ export function NewRecord({
             // the text goes over into the form of that kind, under an address of its own
             ending.current?.("taken");
             const id = own ?? newDraftId();
-            const text = { ...toDeviation(draft), beside: plain, session: loadDraft(key)?.session };
+            // the starting text of the kind before is not «Что не так»
+            const said = untouched(draft) ? { ...draft, body: "" } : draft;
+            const text = { ...toDeviation(said), beside: plain, session: loadDraft(key)?.session };
             if (!own) dropDraft(key);
             if (hasText(text)) saveDraft(ownDraftKey(id), text);
             const search = { kind: "deviation", was: related, about, draft: id };

@@ -41,6 +41,8 @@ import {
   onTexts,
   ownDraftKey,
   saveDraft,
+  untouched,
+  withStart,
 } from "./drafts";
 import { PropertyEditor } from "./fields";
 import { HAND } from "./hands";
@@ -531,14 +533,37 @@ export function RecordEditor(p: RecordEditorProps) {
     };
   }, [qc]);
 
-  const toSource = () => {
-    const text = sourceOf(d, lang);
+  const makeSource = () => {
+    const text = sourceOf(latest.current, lang);
     inSource.current = { text, made: text };
     setSourceText(text);
     setSourceErr(null);
+  };
+  const toSource = () => {
+    makeSource();
     if (root.current) sourceOpened(root.current);
     setSource(true);
   };
+  const inSourceTyped = () => source && inSource.current.text !== inSource.current.made;
+  /** The draft of a new record with the starting text of its kind; what is typed in «Исходник» is a text too. */
+  const started = (next: Draft, form: Template) =>
+    inSourceTyped() ? next : withStart({ ...next, session: undefined }, form, lang);
+  // a text nobody has touched goes on with its kind: another crystal has its own, the kind is edited over this page, the
+  // language changes. It is not typed by the person: there is no draft of it and no session
+  const begins = p.recordId || !tpl ? null : tpl.body === "none" ? "" : pickText(tpl.start, lang);
+  const renew = useRef(() => {});
+  renew.current = () => {
+    const was = latest.current;
+    if (!tpl || ended.current || !untouched(was)) return;
+    const next = started(was, tpl);
+    if (next.body === was.body && next.start === was.start) return;
+    latest.current = next;
+    setD(next);
+    if (source) makeSource();
+  };
+  useEffect(() => {
+    if (begins !== null) renew.current();
+  }, [begins]);
   /** A long piece came from elsewhere: it is the text of the record, but not the person's own word to Catalyst. */
   const notePasted = (piece: string, into: string, cut: string) => {
     const pasted = withPasted(latest.current.pasted, into, piece, cut);
@@ -547,6 +572,7 @@ export function RecordEditor(p: RecordEditorProps) {
     setD(latest.current);
   };
   const typeSource = (text: string) => {
+    if (text === inSource.current.text) return; // laid there by makeSource
     inSource.current.text = text;
     setSourceText(text);
     dirty.current = true;
@@ -939,7 +965,10 @@ export function RecordEditor(p: RecordEditorProps) {
         const keep = Object.fromEntries(
           Object.entries(d.values).filter(([k]) => fieldsOf(nt).some((f) => f.key === k)),
         );
-        change({ ...d, kind: nt.code, values: keep });
+        const next = { ...d, kind: nt.code, values: keep };
+        if (p.recordId) return change(next);
+        change(started(next, nt));
+        if (source && !inSourceTyped()) makeSource();
       }}
     />
   );
@@ -955,6 +984,11 @@ export function RecordEditor(p: RecordEditorProps) {
       {t("record.mode_source")}
     </Button>
   );
+  const typeBody = (v: string) => {
+    if (sharedText) return follow(v, sharedText.mine);
+    // the starting text of a kind comes back from the editor as it was laid there: nobody has typed it
+    if (v !== latest.current.body) change({ ...latest.current, body: v });
+  };
   const text =
     tpl?.body === "none" ? (
       <p className="muted">{t("edit.no_body")}</p>
@@ -974,14 +1008,13 @@ export function RecordEditor(p: RecordEditorProps) {
             shared={shared}
             ref={editor}
             value={d.body}
+            quiet={!p.recordId && d.start !== undefined && untouched(d)}
             textStyle={tpl?.style}
             record={p.recordId ? { id: p.recordId, text: wholeText(p.base, lang) } : undefined}
             onSelection={p.onBodySelection}
             onPasted={notePasted}
             onReady={ready}
-            onChange={(v) =>
-              sharedText ? follow(v, sharedText.mine) : change({ ...latest.current, body: v })
-            }
+            onChange={typeBody}
             label={t("edit.body")}
             placeholder={
               tpl?.body === "required" ? t("edit.body_required") : t("edit.body_ph", { kind: markName })
@@ -1118,6 +1151,7 @@ export function RecordEditor(p: RecordEditorProps) {
             <Suspense fallback={<RegionState state="loading" />}>
               <BodyEditor
                 value={sourceText}
+                quiet
                 onChange={typeSource}
                 onPasted={notePasted}
                 label={t("record.source_view")}

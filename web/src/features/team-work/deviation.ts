@@ -3,6 +3,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { q } from "../../api/queries";
 import { type LangString, typedString } from "../../ui/lang";
+import { typedText } from "../write/drafts";
 import { type Draft, emptyDraft, type LinkProposal, type Proposal } from "../write/proposal";
 import { titleOf } from "../write/title";
 import type { Picked } from "./RecordPick";
@@ -57,10 +58,12 @@ export const toDeviation = (d: Draft): Draft => {
 };
 
 export const isFile = (ref?: string | null) => !!ref?.startsWith("obj:");
-/** The title a new text goes out with: the typed one, else its first sentence, as in the quick note. */
+/** The title a new text goes out with: the typed one, else its first typed sentence, as in the quick note. */
 export const nameOf = (d: Draft) =>
   d.label.trim() ||
-  (d.deviation ? firstSentence(d.deviation.decided) || firstSentence(d.body) : titleOf(d.body));
+  (d.deviation
+    ? firstSentence(d.deviation.decided) || firstSentence(d.body)
+    : titleOf(typedText(d)) || titleOf(d.body));
 
 /** Чего не хватает: первое пустое из обязательных; null — можно запомнить. */
 export function missing(v: DeviationInput): "was" | "failed" | "decided" | "about" | null {

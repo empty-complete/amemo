@@ -241,12 +241,18 @@ test.each([
 
 test("смена вида подставляет форму шаблона; своё свойство переживает исходник", async () => {
   const user = userEvent.setup();
+  // the starting text of a kind is for new records: a written one keeps its own to the letter
+  Object.assign(db.templates.find((x) => x.code === "decision") ?? {}, { start: { ru: "## Решили\n" } });
   await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
   await user.click(await screen.findByRole("button", { name: "Править" }));
+  const text = EditorView.findFromDOM(await screen.findByRole("textbox", { name: "Текст записи" }));
+  const words = text?.state.doc.toString();
   await user.click(await screen.findByRole("button", { name: "Все поля" }));
   await user.click(await screen.findByRole("button", { name: "Вид: Заметка. Сменить" }));
   await user.click(await screen.findByRole("button", { name: "Решение" }));
   expect(await screen.findByLabelText("Действует")).toBeInTheDocument();
+  expect(words).toBeTruthy();
+  expect(text?.state.doc.toString()).toBe(words);
   await user.click(screen.getByRole("button", { name: "Свойство" }));
   await user.type(screen.getByRole("textbox", { name: "Имя свойства" }), "Срочность{Enter}");
   await user.type(screen.getByRole("textbox", { name: "Срочность" }), "высокая");

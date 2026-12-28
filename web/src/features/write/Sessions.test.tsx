@@ -9,7 +9,7 @@ import { connectTeam, TEAM, TEAM_NAME } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
 import { ID, N1, typedService, watchWords } from "../../test/typedService";
 import { draftKey, holdKey, loadDraft, saveDraft } from "./drafts";
-import { type Draft, fromPayload, type Template } from "./proposal";
+import { type Draft, emptyDraft, fromPayload, type Template } from "./proposal";
 import Sessions from "./Sessions";
 import { asideOf, type Session, type SessionState, touch } from "./session";
 import { landing, resetQueue } from "./submitQueue";
@@ -62,6 +62,19 @@ test.each<SessionState>(["typing", "ended"])(
     await waitFor(() => expect(decodeURIComponent(router.state.location.pathname)).toBe(`/atom/${N1}`));
   },
 );
+
+test("a window closed over the starting text of a kind alone leaves no record", async () => {
+  const seen = typedService();
+  const [bare, begun] = [draftKey("new", null), draftKey("new", N1)];
+  const given = "## Решили\n";
+  const session = { ...touch(undefined, of), hand: "gone", at: 1 };
+  const draft: Draft = { ...emptyDraft("decision"), body: given, start: given, session };
+  saveDraft(bare, draft);
+  saveDraft(begun, { ...draft, body: "Трос М-2" });
+  await start();
+  await waitFor(() => expect([bare, begun].map(loadDraft)).toEqual([null, null]));
+  expect(seen.sent.map((x) => x.payload.label)).toEqual([{ ru: "Трос М-2" }]);
+});
 
 test.each<[SessionState, string, number]>([
   ["typing", "nobody pressed anything: it waits for a press", 0],

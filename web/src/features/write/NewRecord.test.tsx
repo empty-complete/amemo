@@ -6,6 +6,8 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import type { ComponentProps } from "react";
+import { i18n } from "../../app/i18n";
+import templates from "../../mocks/fixtures/templates.json";
 import { problem } from "../../mocks/handlers-b";
 import { server } from "../../mocks/node";
 import { connectTeam, TEAM } from "../../mocks/team";
@@ -170,4 +172,156 @@ test("the service was away: the text waits in its place and goes again", async (
   await waitFor(() => expect(router.state.location.pathname).toBe(`/atom/${MADE}`));
   // the very same packet: a text is written once
   expect(new Set(seen.sent.map((x) => JSON.stringify(x))).size).toBe(1);
+});
+
+const RU = { decision: "## Решили\n\n## Отклонили\n", lesson: "## Чему научились\n" };
+const EN = { decision: "## Decided\n\n## Refused\n", lesson: "## Learned\n" };
+/** Two kinds with a text of their own; the team has its own text of a decision. */
+const kindTexts = () =>
+  server.use(
+    http.get("/api/v1/templates", ({ request }) => {
+      const team = new URL(request.url).searchParams.get("crystal") === TEAM;
+      const start = { decision: { ru: team ? "## Вместе\n" : RU.decision, en: EN.decision } };
+      const texts: Record<string, object> = { ...start, lesson: { ru: RU.lesson, en: EN.lesson } };
+      const added = { added: [{ property: "srochnost", label: { ru: "Срочность" } }] };
+      const kinds = templates.map((x) => ({
+        ...x,
+        ...(texts[x.code] && { start: texts[x.code] }),
+        ...(x.code === "decision" && added),
+      }));
+      const deviation = { code: "deviation", label: { ru: "Отклонение", en: "Deviation" } };
+      return HttpResponse.json([...kinds, { ...kinds[0], ...deviation }]);
+    }),
+  );
+const editor = async () => {
+  const view = EditorView.findFromDOM(await screen.findByRole("textbox", { name: "Текст записи" }));
+  if (!view) throw new Error("Missing CodeMirror editor");
+  return view;
+};
+const body = async () => (await editor()).state.doc.toString();
+const kind = async (from: string, to: string) => {
+  await userEvent.click(await screen.findByRole("button", { name: `Вид: ${from}. Сменить` }));
+  await userEvent.click(await screen.findByRole("button", { name: to }));
+};
+const leave = async (router: Awaited<ReturnType<typeof renderWithApp>>["router"]) => {
+  await act(() => router.navigate({ to: "/" }));
+  await screen.findByText("Не здесь");
+  act(flushAll);
+};
+
+test("a kind begins with its text: opened and left, it leaves nothing at all", async () => {
+  kindTexts();
+  const seen = service();
+  const { router } = await renderWithApp(<Page />, "/new?kind=decision");
+  expect(await body()).toBe(RU.decision);
+  expect(screen.getByRole("textbox", { name: "Срочность" })).toHaveValue("");
+  expect(texts()).toEqual([]);
+  await leave(router);
+  expect(texts()).toEqual([]);
+  expect(seen.sent).toHaveLength(0);
+});
+
+test("the text of the last chosen kind stands there, and goes with the page too", async () => {
+  kindTexts();
+  const seen = service();
+  const { router } = await renderWithApp(<Page />, "/new");
+  expect(await body()).toBe("");
+  await kind("Заметка", "Решение");
+  await kind("Решение", "Урок");
+  expect(await body()).toBe(RU.lesson);
+  await kind("Урок", "Вопрос");
+  expect(await body()).toBe("");
+  await kind("Вопрос", "Решение");
+  expect(await body()).toBe(RU.decision);
+  // a text taken away by hand is not put back; the choice of a kind puts its own
+  const view = await editor();
+  act(() => view.dispatch({ changes: { from: 0, to: view.state.doc.length } }));
+  await act(() => i18n.changeLanguage("en"));
+  expect(view.state.doc.toString()).toBe("");
+  await act(() => i18n.changeLanguage("ru"));
+  await kind("Решение", "Урок");
+  expect(await body()).toBe(RU.lesson);
+  await leave(router);
+  await waitFor(() => expect(texts()).toEqual([]));
+  expect(seen.sent).toHaveLength(0);
+});
+
+test("an untouched text goes on with the language and the crystal, a typed letter keeps it", async () => {
+  connectTeam({ role: "member" });
+  kindTexts();
+  await renderWithApp(<Page />, "/new?kind=decision");
+  const view = await editor();
+  const now = () => view.state.doc.toString();
+  await act(() => i18n.changeLanguage("en"));
+  expect(now()).toBe(EN.decision);
+  await act(() => i18n.changeLanguage("ru"));
+  act(() => rememberTarget(TEAM));
+  await waitFor(() => expect(now()).toBe("## Вместе\n"));
+  act(() => rememberTarget(null));
+  await waitFor(() => expect(now()).toBe(RU.decision));
+  expect(texts()).toEqual([]);
+  act(() => view.dispatch({ changes: { from: 10, insert: "Трос М-2" }, userEvent: "input.type" }));
+  const typed = now();
+  await kind("Решение", "Урок");
+  act(() => rememberTarget(TEAM));
+  await act(() => i18n.changeLanguage("en"));
+  await screen.findByRole("textbox", { name: "Title" });
+  expect(now()).toBe(typed);
+  await act(() => i18n.changeLanguage("ru"));
+});
+
+test("the record is called by the typed words; the headings of its kind go with it", async () => {
+  kindTexts();
+  const seen = service();
+  await renderWithApp(<Page />, "/new?kind=decision");
+  const view = await editor();
+  act(() => view.dispatch({ changes: { from: 10, insert: "Сменить трос. До зимы.\n" } }));
+  await userEvent.type(screen.getByRole("textbox", { name: "Срочность" }), "высокая");
+  await userEvent.click(screen.getByRole("button", { name: "Свойство" }));
+  await userEvent.type(screen.getByRole("textbox", { name: "Имя свойства" }), "Срочность{Enter}");
+  await userEvent.type(screen.getAllByRole("textbox", { name: "Срочность" })[0] as HTMLElement, "ночью");
+  await done();
+  await goes();
+  await waitFor(() => expect(seen.sent).toHaveLength(1));
+  expect(seen.sent[0]?.proposals[0]?.payload).toMatchObject({
+    kind: "decision",
+    label: { ru: "Сменить трос" },
+    body: { ru: "## Решили\nСменить трос. До зимы.\n\n## Отклонили\n" },
+    // the codes are in the letters the service takes, each its own
+    qualifiers: [
+      { property: "srochnost", label: { ru: "Срочность" }, value_text: "высокая" },
+      { property: "srochnost_2", label: { ru: "Срочность" }, value_text: "ночью" },
+    ],
+  });
+});
+
+test("«Исходник» follows the kind until something is typed there", async () => {
+  kindTexts();
+  const seen = service();
+  const { router } = await renderWithApp(<Page />, "/new");
+  await editor();
+  await userEvent.click(screen.getByRole("button", { name: "Исходник" }));
+  const view = EditorView.findFromDOM(await screen.findByRole("textbox", { name: "Исходник записи" }));
+  if (!view) throw new Error("Missing CodeMirror editor");
+  const now = () => view.state.doc.toString();
+  await kind("Заметка", "Решение");
+  await waitFor(() => expect(now()).toContain("kind: decision"));
+  expect(now()).toContain(RU.decision.trim());
+  expect(loadDraft(PLAIN)?.session?.source).toBeUndefined();
+  act(() => view.dispatch({ changes: { from: now().length, insert: "Трос М-2\n" } }));
+  const typed = now();
+  await kind("Решение", "Урок");
+  expect(now()).toBe(typed);
+  expect(loadDraft(PLAIN)?.session?.source).toBe(typed);
+  await act(() => router.navigate({ to: "/" }));
+  await goes();
+  await waitFor(() => expect(seen.sent[0]?.proposals[0]?.payload).toMatchObject({ kind: "decision" }));
+});
+
+test("«Отклонение» takes no starting text for «Что не так»", async () => {
+  kindTexts();
+  await renderWithApp(<Page />, "/new?kind=decision");
+  await editor();
+  await kind("Решение", "Отклонение");
+  expect(await screen.findByLabelText("Что не так")).toHaveValue("");
 });

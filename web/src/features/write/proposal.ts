@@ -124,6 +124,8 @@ export interface Draft {
   pasted?: string[];
   /** A new record with a key of its own: the key of the place it was begun at; not sent. */
   beside?: string;
+  /** A new record: the text its kind has put in, to the letter (drafts.withStart); not sent. */
+  start?: string;
   /** A stored record: who types, over what, and what became of the text. Absent in drafts of 0.1.0a19; not sent. */
   session?: Session;
   /** The text lies aside under a key of its own (session.setAside), why and since when. */
