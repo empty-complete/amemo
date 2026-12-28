@@ -9,7 +9,7 @@ async function sample(page: Page) {
   return { main, multiple: crystals.length > 1 };
 }
 
-/** Updating a library never activates a kind. Confirm the preview in the sample crystal only. */
+/** An own kind is in the crystal as soon as it is saved; this adds the whole library, in the sample only. */
 export async function activateSampleLibrary(page: Page) {
   const { main } = await sample(page);
   const root = `/api/v1/crystals/${main.id}/ontology`;
