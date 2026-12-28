@@ -15,7 +15,12 @@
 - новое свойство: текстовое поле qualifiers[property=X] с кодом X, которого нет в словаре property, заводит понятие
   property X (origin mine, подпись — из поля, без unit); существующее понятие любого пакета не трогается. Свойство
   уходит вместе с последним своим видом, который на него ссылается, если его нет и в записях;
-- подписи, подсказки и типы полей, body и widgets — блок ui.
+- подписи, подсказки и типы полей, body и widgets — блок ui;
+- start — текст, с которого начинается новая запись вида: подсказка поля body в блоке ui (forms.with_start).
+
+A saved kind keeps what a draft cannot say: the draft is laid over the stored concept and template (_over). The stamp of
+a draft is the one of the view it was made from: another stamp now means another window saved the kind since. A save
+puts the kind into every own crystal in the same transaction, a deletion takes it out (ontology/own.py).
 
 Проверка — та же, что у пакета из файла: пакет mine собирается из базы и проверяется вместе с пакетами-файлами
 (packs._check_templates). Запись — в одной транзакции под своим замком (db.MINE_LOCK): db.load_vocab берёт тот же замок.
@@ -54,8 +59,9 @@ FIRST = (1, 0, 0)
 
 
 class MineError(ValueError):
-    """Отказ «Моих видов»: code — exists | in_use | invalid | not_found | forbidden; issues — замечания черновика
-    в форме CheckIssue (path — путь в черновике)."""
+    """Отказ «Моих видов»: code — exists | in_use | invalid | not_found | forbidden | changed (вид изменили после
+    того, как его прочли) | ontology_changed (кристалл занят записью); issues — замечания черновика в форме CheckIssue
+    (path — путь в черновике)."""
 
     def __init__(self, message: str, *, code: str, issues=()):
         super().__init__(message)
@@ -147,7 +153,7 @@ def _field(code: str, target: str, i: int, f, issues: list, properties: set[str]
     if extra := sorted(set(f) - FIELD_KEYS):
         issues.append(_issue(code, at, f"extra fields: {', '.join(extra)}"))
     path, ftype, required = f.get("path"), f.get("type"), f.get("required", False)
-    label = _lang(f.get("label"), f"{at}.label", issues, code, required=True)
+    label = name_text(f.get("label"), f"{at}.label", issues, code)
     hint = _lang(f.get("hint"), f"{at}.hint", issues, code, required=False)
     if ftype not in FIELD_TYPES:
         issues.append(_issue(code, f"{at}.type", f"type {ftype!r}: one of {', '.join(FIELD_TYPES)} is expected"))
@@ -206,8 +212,81 @@ def _field(code: str, target: str, i: int, f, issues: list, properties: set[str]
     return [(path, rule, ui)]
 
 
-def build(conn: psycopg.Connection, code: str, draft, *, version: str = "1.0.0") -> tuple[Concept, Template]:
-    """Понятие вида и шаблон из черновика; ошибки черновика — MineError(invalid) со всеми замечаниями."""
+def _translate(code: str, target: str, form: list, issues: list, properties: set[str]) -> tuple[dict, dict, set]:
+    """A form as what it says in a template: rules by path, fields of the block ui by path, all the paths it holds."""
+    rules: dict[str, dict] = {}
+    ui_fields: dict[str, dict] = {}
+    paths: set[str] = set()
+    for i, f in enumerate(form):
+        for path, rule, ui in _field(code, target, i, f, issues, properties):
+            if path in paths:
+                issues.append(_issue(code, f"form[{i}].path", f"the path {path} is already in the form"))
+                continue
+            paths.add(path)
+            if ui:
+                ui_fields[ui["path"]] = ui
+            if not rule:
+                continue
+            if rule["path"] in rules:                 # общее правило величин: обязательно, если обязательна хоть одна
+                same = rules[rule["path"]]
+                same["required"] = same.get("required", False) or rule.get("required", False)
+            else:
+                rules[rule["path"]] = dict(rule)
+    rules = {path: {k: v for k, v in r.items() if not (k == "required" and v is False)} for path, r in rules.items()}
+    return rules, ui_fields, paths
+
+
+def _lay(stored: dict, before: dict | None, after: dict, keys: tuple[str, ...]) -> dict:
+    """The stored rule or field with those of the keys that the draft changed."""
+    out = dict(stored)
+    for key in keys:
+        if (before or {}).get(key) != after.get(key):
+            out.pop(key, None)
+            if key in after:
+                out[key] = after[key]
+    return out
+
+
+def _over(conn: psycopg.Connection, stored: own.Kind, view: dict, rules: dict, ui_fields: dict, paths: set[str],
+          properties: set[str]) -> tuple[list[dict], list[dict]]:
+    """Rules and fields of the stored template under the draft. The form the person saw and the form they sent are
+    translated the same way, and only the difference is written: a rule keeps the words the form has no place for, a
+    field taken out of the form goes with its rule, a rule the form never showed stays."""
+    code = view["code"]
+    template = rules_of.normalize({code: stored.template})[code]
+    shown_rules, shown_ui, shown = _translate(code, view["target"], view["form"], [], properties)
+    acting = forms.acting_rules(conn, code)
+    own_rules = {r["path"]: r for r in template.get("fields") or []}
+    own_ui = {f["path"]: f for f in (template.get("ui") or {}).get("fields") or []}
+    fields = []
+    for path in [*rules, *(p for p in own_rules if p not in rules)]:
+        before, after = shown_rules.get(path), rules.get(path)
+        if after is None and path not in paths and (before is not None or path in shown):
+            continue
+        if before == after:
+            fields += [own_rules[path]] if path in own_rules else []
+            continue
+        rule = _lay(own_rules.get(path) or acting.get(path) or {"path": path}, before, after or {},
+                    ("required", "kinds"))
+        if path in own_rules or rule != acting.get(path):
+            fields += [] if rule == {"path": path} and path in packs.UI_BASE["atom"] else [rule]
+    out = []
+    for path in [*ui_fields, *(p for p in own_ui if p not in ui_fields and p not in shown_ui)]:
+        field = own_ui.get(path)
+        if path in ui_fields and shown_ui.get(path) != ui_fields[path]:
+            field = _lay(field or {"path": path}, shown_ui.get(path), ui_fields[path],
+                         ("label", "hint", "type", "required"))
+        # «О чём», «Теги», «Коды» under their usual names are in every form: a template does not repeat them
+        usual = {"path": path, "label": forms.LABELS.get(path), "type": USUAL.get(path)}
+        if field and not (path in USUAL and all(usual.get(k) == v for k, v in field.items())):
+            out.append(field)
+    return fields, out
+
+
+def build(conn: psycopg.Connection, code: str, draft, *, version: str = "1.0.0", stored: own.Kind | None = None,
+          view: dict | None = None) -> tuple[Concept, Template]:
+    """Понятие вида и шаблон из черновика; ошибки черновика — MineError(invalid) со всеми замечаниями. stored — вид,
+    который уже есть, view — его форма сейчас: черновик ложится поверх него (_over)."""
     if not isinstance(code, str) or not CODE.fullmatch(code):
         raise MineError(f"kind code {code!r}: [a-z][a-z0-9_]{{1,63}} is expected", code="invalid",
                         issues=[_issue(str(code), "code", "kind code: Latin letters, digits and _, starting with a "
@@ -225,9 +304,8 @@ def build(conn: psycopg.Connection, code: str, draft, *, version: str = "1.0.0")
         issues.append(_issue(code, "target", "target: atom"))
         target = None
     if target and family not in FAMILIES[target]:
-        issues.append(_issue(code, "family", f"the family of a {target} kind: {' or '.join(FAMILIES[target])}, not "
-                                             f"{family!r}"))
-    label = _lang(draft.get("label"), "label", issues, code, required=True)
+        issues.append(_issue(code, "family", f"the family of a kind: {' or '.join(FAMILIES[target])}, not {family!r}"))
+    label = name_text(draft.get("label"), "label", issues, code)
     description = _lang(draft.get("description"), "description", issues, code, required=False)
     body = draft.get("body")
     if body not in BODIES:
@@ -239,37 +317,36 @@ def build(conn: psycopg.Connection, code: str, draft, *, version: str = "1.0.0")
     if not isinstance(form, list):
         issues.append(_issue(code, "form", "form: a list of fields is expected"))
         form = []
+    start = start_text(draft["start"], issues, code) if "start" in draft else None
     properties = {c for (c,) in conn.execute("SELECT code FROM concept WHERE scheme = 'property'").fetchall()}
-    rules: dict[str, dict] = {}
-    ui_fields: list[dict] = []
-    seen: set[str] = set()
-    for i, f in enumerate(form if target else []):
-        for path, rule, ui in _field(code, target, i, f, issues, properties):
-            if path in seen:
-                issues.append(_issue(code, f"form[{i}].path", f"the path {path} is already in the form"))
-                continue
-            seen.add(path)
-            if ui:
-                ui_fields.append(ui)
-            if not rule:
-                continue
-            if rule["path"] in rules:                 # общее правило величин: обязательно, если обязательна хоть одна
-                same = rules[rule["path"]]
-                same["required"] = same.get("required", False) or rule.get("required", False)
-            else:
-                rules[rule["path"]] = dict(rule)
+    rules, ui_fields, paths = _translate(code, target, form if target else [], issues, properties)
     if issues:
         raise MineError(f"kind {code}: the draft did not pass the check ({len(issues)})", code="invalid", issues=issues)
-    fields = [{k: v for k, v in r.items() if not (k == "required" and v is False)} for r in rules.values()]
-    template = {"code": code, "version": version, "target": target, "applies_to": code,
-                # вид-объект: подпись обязательна, «простыми словами» и источник — нет (шаблон ядра object)
-                **({"extends": ["object"]} if family == "object" else {}),
-                **({"description": description} if description else {}),
-                **({"fields": fields} if fields else {}),
-                "ui": {"body": body, "widgets": widgets, **({"fields": ui_fields} if ui_fields else {})}}
-    concept = {"scheme": SCHEMES[target], "code": code, "label": label,
-               **({"definition": description} if description else {}),
-               "family": family}
+    if start and body == "none":
+        body = forms.BODY_DEFAULT                     # a text needs its field
+    if stored is None:
+        fields, shown = list(rules.values()), list(ui_fields.values())
+        # вид-объект: подпись обязательна, «простыми словами» и источник — нет (шаблон ядра object)
+        concept, template, ui = {}, {"extends": ["object"]} if family == "object" else {}, {}
+    else:
+        fields, shown = _over(conn, stored, view, rules, ui_fields, paths, properties)
+        concept = {k: v for k, v in stored.concept.items() if k != "definition"}
+        template = {k: v for k, v in rules_of.normalize({code: stored.template})[code].items()
+                    if k not in ("description", "fields", "ui", rules_of.OBJECT_INTERFACE)}
+        ui = {k: v for k, v in (stored.template.get("ui") or {}).items() if k != "fields"}
+        above = [e for e in template.pop("extends", None) or [] if e != "object" or family == "object"]
+        if family == "object" and stored.concept.get("family") != "object" and "object" not in above:
+            above.insert(0, "object")
+        template |= {"extends": above} if above else {}
+        start = forms.start_of(stored.template) if start is None else start
+    template |= {"code": code, "version": version, "target": target, "applies_to": code,
+                 **({"description": description} if description else {}),
+                 **({"fields": fields} if fields else {}),
+                 "ui": {**ui, "body": body, "widgets": widgets, **({"fields": shown} if shown else {})}}
+    template = forms.with_start(template, start or {}, rules_of.library(conn))
+    concept |= {"scheme": SCHEMES[target], "code": code, "label": label,
+                **({"definition": description} if description else {}),
+                "family": family}
     try:
         return (Concept.model_validate_json(json.dumps(concept, ensure_ascii=False), strict=True),
                 Template.model_validate_json(json.dumps(template, ensure_ascii=False), strict=True))
@@ -368,8 +445,6 @@ def as_pack(conn: psycopg.Connection) -> packs.Pack:
 def refs(conn: psycopg.Connection) -> set[tuple[str, str]]:
     """Коды словарей, на которые ссылаются действующие шаблоны своих видов: (scheme, code) — виды атомов и
     типы селекторов правил, виды связей и виды их целей, величины ui.fields и параметров профиля."""
-    from .check import templates as rules_of
-
     out: set[tuple[str, str]] = set()
     for body in rules_of.normalize({b["code"]: b for b in templates(conn)}).values():
         for rule in body.get("fields") or []:
@@ -470,13 +545,14 @@ def _norm_field(f: dict) -> tuple:
 
 def _norm(draft: dict) -> tuple:
     """Черновик или TemplateView в сравнимом виде: то, что форма показывает человеку, без служебных полей
-    (key, unit, scheme, property — они следуют из пути и словаря)."""
+    (key, unit, scheme, property — они следуют из пути и словаря). The text is compared as it is kept (start_text)."""
     target, family = draft.get("target"), draft.get("family")
     if target == "entity":
         target, family = "atom", family or "object"
     return (json.dumps(draft.get("label"), sort_keys=True), target, family,
             json.dumps(draft.get("description"), sort_keys=True), draft.get("body"), tuple(draft.get("widgets") or ()),
-            tuple(_norm_field(f) for f in draft.get("form") or [] if isinstance(f, dict)))
+            tuple(_norm_field(f) for f in draft.get("form") or [] if isinstance(f, dict)),
+            json.dumps(start_text(draft.get("start"), [], ""), sort_keys=True))
 
 
 def put(conn: psycopg.Connection, code: str, draft, *, agent: str) -> dict:
@@ -488,15 +564,36 @@ def put(conn: psycopg.Connection, code: str, draft, *, agent: str) -> dict:
     версию."""
     db.require_autocommit(conn)
     _person(agent, "edits")
-    concept, template = build(conn, code, draft)
     loaded = packs.load_packs()
     with conn.transaction():
         conn.execute("SELECT pg_advisory_xact_lock(%s)", (db.MINE_LOCK,))
-        current = forms.views(conn, target=TARGETS[concept.scheme], code=code, library=True) if code in _concepts(conn) else []
-        if not (current and current[0]["editable"] and _norm(current[0]) == _norm(draft)):
+        was = own.kinds(conn, code).get(code)
+        [view] = _view(conn, code) if was else [None]
+        stamp = draft.get("stamp") if isinstance(draft, dict) else None
+        if stamp is not None and stamp != (view or {}).get("stamp"):
+            raise MineError(f"the kind {code} was changed after it was read: read it again", code="changed")
+        concept, template = build(conn, code, draft, stored=was, view=view)
+        if was is None:
+            _free(conn, concept)
+        # an absent text is the one that is kept
+        if not (view and _norm(view) == _norm({"start": view.get("start"), **draft})):
             _save(conn, concept, template, loaded)
-    [view] = forms.views(conn, target=TARGETS[concept.scheme], code=code, library=True)
+        own.put(conn, was, own.kinds(conn, code)[code])
+        [view] = _view(conn, code)
     return view
+
+
+def _view(conn: psycopg.Connection, code: str) -> list[dict]:
+    return forms.views(conn, target="atom", code=code, library=True)
+
+
+def _free(conn: psycopg.Connection, concept: Concept) -> None:
+    """The code of a new kind is free in the library (_save looks there), among the kinds out of the box and in the
+    schemas of all own crystals."""
+    if any(c["code"] == concept.code for c in artifact.BOX_KINDS):
+        raise MineError(f"the code {concept.code} is already taken by a kind out of the box", code="exists")
+    if own.taken(conn, concept.model_dump(mode="json", exclude_none=True)):
+        raise MineError(f"the code {concept.code} is already taken by a kind of a crystal", code="exists")
 
 
 # --- пакет mine на диске и из подборки ---
@@ -560,20 +657,27 @@ def write_pack(conn: psycopg.Connection, folder: Path) -> packs.Pack:
     return pack
 
 
-def compare(conn: psycopg.Connection, kinds: list[tuple[Concept, Template]]) -> tuple[list[str], list[str]]:
+def compare(conn: psycopg.Connection, kinds: list[tuple[Concept, Template]], *,
+            crystal=None) -> tuple[list[str], list[str]]:
     """Свои виды подборки против базы: (коды, которых в базе нет, — их добавит adopt; коллизии — тот же код с другим
-    содержимым или код, занятый пакетом из файла). Совпавшие виды (тело шаблона без version) — ни там, ни там."""
+    содержимым или код, занятый пакетом из файла). Совпавшие виды (тело шаблона без version) — ни там, ни там.
+    crystal — the own crystal the records go to (None: the main one): there the code may already mean another kind."""
     concepts, active = _concepts(conn), _active(conn)
     rows = conn.execute("SELECT scheme, code, origin FROM concept WHERE scheme = 'kind' "
                         "AND code = ANY(%s)", ([c.code for c, _ in kinds],)).fetchall()
     taken = {c: o for s, c, o in rows if o != NAME}
     tpls = {c for (c,) in conn.execute("SELECT code FROM template_active WHERE code = ANY(%s)",
                                        ([c.code for c, _ in kinds],))}
+    home = crystal or conn.execute("SELECT amemo_main_crystal()").fetchone()[0]
+    homes = [h for h in own.homes(conn) if h == home]
     new, collisions = [], []
     for c, t in kinds:
         if c.code in taken or (c.code in tpls and c.code not in active):
             owner = f"a kind of the pack {taken[c.code]}" if c.code in taken else "a template of a pack"
             collisions.append(f"packs/mine: the code of the own kind {c.code} is already taken by {owner}")
+            continue
+        if c.code not in concepts and own.taken(conn, c.model_dump(mode="json", exclude_none=True), homes):
+            collisions.append(f"packs/mine: the code of the own kind {c.code} is already taken in the crystal")
             continue
         if c.code not in concepts:
             new.append(c.code)
@@ -586,7 +690,7 @@ def compare(conn: psycopg.Connection, kinds: list[tuple[Concept, Template]]) -> 
 
 
 def adopt(conn: psycopg.Connection, kinds: list[tuple[Concept, Template]], *, agent: str,
-          dry_run: bool = False) -> list[str]:
+          dry_run: bool = False, crystal=None) -> list[str]:
     """Добавить в mine свои виды из подборки (read_pack), которых в базе нет; вернуть их коды. Вид с тем же кодом и
     другим содержимым или код пакета из файла — MineError(exists). Идёт в транзакции вызывающего (или своей):
     импорт пробует виды в транзакции, которую откатывает (dry_run — без проверки, что вливает человек)."""
@@ -597,19 +701,21 @@ def adopt(conn: psycopg.Connection, kinds: list[tuple[Concept, Template]], *, ag
     added = []
     with conn.transaction():
         conn.execute("SELECT pg_advisory_xact_lock(%s)", (db.MINE_LOCK,))
-        new, collisions = compare(conn, kinds)
+        new, collisions = compare(conn, kinds, crystal=crystal)
         if collisions:
             raise MineError("; ".join(collisions), code="exists")
         for concept, template in kinds:
             if concept.code in new:
                 _save(conn, concept, template, loaded)
+                own.put(conn, None, own.kinds(conn, concept.code)[concept.code])
                 added.append(concept.code)
     return added
 
 
 def delete(conn: psycopg.Connection, code: str, *, agent: str) -> None:
-    """Удалить свой вид: есть записи этого вида (любого статуса) — MineError(in_use); иначе шаблон уходит из
-    template_active, понятие удаляется, пакет mine получает новую версию. Старые версии шаблона остаются."""
+    """Удалить свой вид: есть записи этого вида (любого статуса) в своих кристаллах — MineError(in_use); иначе шаблон
+    уходит из template_active, понятие удаляется, пакет mine получает новую версию, вид уходит из своих кристаллов.
+    Старые версии шаблона остаются. A copy of a cloud record does not count: its kind belongs to the server."""
     db.require_autocommit(conn)
     _person(agent, "deletes")
     loaded = packs.load_packs()
@@ -623,7 +729,12 @@ def delete(conn: psycopg.Connection, code: str, *, agent: str) -> None:
                              (code,)).fetchone()
         if alias:
             raise MineError(f"the kind {code} has an active alias {alias[0]} — retire it first", code="in_use")
-        n = conn.execute("SELECT count(*) FROM atom WHERE kind = %s", (code,)).fetchone()[0]
+        # nobody writes until the end: a record written now would be left without its kind
+        with own.short_wait(conn):
+            conn.execute("LOCK TABLE atom, atom_revision, link IN SHARE ROW EXCLUSIVE MODE")
+        homes = own.homes(conn)
+        n = conn.execute("SELECT count(*) FROM atom WHERE kind = %s AND (crystal = ANY(%s) OR %s)",
+                         (code, homes, team.initialised(conn))).fetchone()[0]
         if n:
             raise MineError(f"the kind {code} has records: {n} — change their kind first", code="in_use")
         bodies = [b for c, b in _active(conn).items() if c != code]
@@ -632,11 +743,13 @@ def delete(conn: psycopg.Connection, code: str, *, agent: str) -> None:
                    bodies)
         except packs.PackError as e:
             raise MineError(f"another own kind refers to the kind {code}: {e}", code="in_use") from e
+        if was := own.kinds(conn, code).get(code):
+            own.drop(conn, was)
         conn.execute("DELETE FROM template_active WHERE code = %s", (code,))
         try:
             conn.execute("DELETE FROM concept WHERE scheme = %s AND code = %s", (scheme, code))
         except psycopg.errors.ForeignKeyViolation as e:
-            # запись вида появилась после подсчёта (submit не берёт MINE_LOCK): то же, что записи были
+            # a record from before the schemas of crystals names the definition of the library itself
             raise MineError(f"the kind {code} got records — change their kind first", code="in_use") from e
         _gc_props(conn)                   # свойства, которые были только у этого вида
         _bump(conn, datetime.now(timezone.utc))

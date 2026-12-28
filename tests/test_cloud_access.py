@@ -1120,14 +1120,15 @@ def test_graph_needs_every_crystal_and_search_filters_before_the_limit(svc, kb):
     for n in range(3):
         _note(kb, f"walrus ember {n}", scope={"visibility": "private"})
     visible = _note(kb, "walrus ember open")
-    from ontology_support import activate_library
+    from ontology_support import schema, uploaded
+    from test_crystal_ontology import install
 
-    from amemo import mine, records
+    from amemo import records
     from amemo.records import Item
 
-    mine.put(kb, "teamonly", {"target": "atom", "family": "work", "label": {"en": "Team only"},
-                             "form": [], "body": "wanted", "widgets": []}, agent="person:ann")
-    activate_library(kb, crystal=team)
+    doc = schema(kb, team)
+    doc["concepts"].append({"scheme": "kind", "code": "teamonly", "family": "work", "label": {"en": "Team only"}})
+    install(kb, team, uploaded(doc))
     records.commit(kb, [Item("atom", {"kind": "teamonly", "label": {"en": "team kind user"}})], agent="person:ann",
                    crystal=team)
     main_only = _sign_in(svc)

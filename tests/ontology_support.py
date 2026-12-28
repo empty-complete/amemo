@@ -1,6 +1,18 @@
+import contextlib
+
 from amemo import crystals
-from amemo.ontology import changes, registry
+from amemo.ontology import artifact, changes, own, registry
 from amemo.ontology.lock import encode, make_lock
+
+
+@contextlib.contextmanager
+def release_a19(monkeypatch):
+    """What 0.1.0a19 does with a base: no kinds out of the box, and a saved kind goes into the library only."""
+    with monkeypatch.context() as patch:
+        patch.setattr(artifact, "BOX_KINDS", ())
+        for name in ("put", "drop", "upgrade"):
+            patch.setattr(own, name, lambda *_args: None)
+        yield
 
 
 def schema(conn, crystal=None):
