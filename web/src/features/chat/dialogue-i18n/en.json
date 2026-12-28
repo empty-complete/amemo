@@ -135,7 +135,7 @@
     "invalid_github_repository": "Invalid GitHub repository.",
     "invalid_identifier": "Invalid identifier.",
     "invalid_job": "Invalid job.",
-    "invalid_key": "Invalid key.",
+    "invalid_key": "The key does not fit.",
     "invalid_language": "Invalid language.",
     "invalid_limits": "Invalid limits.",
     "invalid_local_assignment": "This model cannot be given to a helper.",

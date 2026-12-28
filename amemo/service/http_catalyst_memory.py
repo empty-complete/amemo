@@ -44,16 +44,15 @@ def _state(conn, owner):
                                   (owner,)).fetchall()
         for (partition,) in partitions:
             heads, _ = policy.eligible(conn, owner, partition, management=True)
-            for atom, head, n, payload, purpose in conn.execute(
-                    "SELECT i.atom,c.id,c.n,c.payload,i.purpose FROM catalyst_memory_item i JOIN atom_current c "
+            for atom, head, n, payload, purpose, at in conn.execute(
+                    "SELECT i.atom,c.id,c.n,c.payload,i.purpose,c.recorded_at FROM catalyst_memory_item i JOIN atom_current c "
                     "ON c.atom_id=i.atom WHERE c.id=ANY(%s::uuid[]) ORDER BY c.recorded_at DESC,i.atom",
                     (list(heads.values()),)):
                 sources = [{"ref": f"atm:{aid}", "revision": number} for aid, number in conn.execute(
                     "SELECT r.atom_id,r.n FROM catalyst_dependency d JOIN atom_revision r ON r.id=d.source_revision "
                     "WHERE d.result_id=%s ORDER BY r.atom_id", (atom,))]
                 items.append({**memory._item(f"atm:{atom}", n, payload), "note": lang.pick(payload.get("body")) or "",
-                              "partition": partition, "purpose": purpose,
-                              "sources": sources})
+                              "partition": partition, "purpose": purpose, "at": at.isoformat(), "sources": sources})
         legacy = [memory._item(f"atm:{atom}", n, payload) for atom, _, n, payload in _legacy(conn, owner)]
     return {**policy.consent(conn, owner), "items": items, "legacy": legacy}
 

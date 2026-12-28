@@ -4,6 +4,7 @@ import contextvars
 import json
 import os
 import uuid
+from datetime import datetime
 
 import pytest
 
@@ -305,6 +306,8 @@ def test_what_he_was_told_to_remember_outlives_the_texts_of_the_open_record(conn
     # it names the text he has read, not the one saved meanwhile
     [item] = connected.get(path).json()["items"]
     assert (item["ref"], item["sources"]) == (note["ref"], [{"ref": ref, "revision": 1}])
+    assert datetime.fromisoformat(item["at"]) == pg.execute(
+        "SELECT recorded_at FROM atom_current WHERE atom_id=%s", (note["ref"][4:],)).fetchone()[0]
     assert recalled() == [note["ref"]]
     # an answer that had the note is kept as well, also when the note came with an exchange before it
     short = respond(pg, "Да.", "Коротко?", [], seen)

@@ -5232,7 +5232,7 @@ paths:
     post:
       operationId: addKeeperAccount
       summary: Add an API-key account for the keeper (it becomes the provider's active account); only the signed-in vault owner.
-      description: The key is kept in the vault, never returned (only a masked hint), never logged and never written into a backup. 404 not_found — the provider has no API-key accounts.
+      description: The key is kept in the vault, never returned (only a masked hint), never logged and never written into a backup. The provider is asked first; 400 invalid_key — it does not know the key and nothing is kept. 404 not_found — the provider has no API-key accounts.
       requestBody:
         required: true
         content:
@@ -10070,9 +10070,10 @@ components:
                 allOf:
                   - { $ref: "#/components/schemas/CatalystMemoryNote" }
                   - type: object
-                    required: [purpose, partition, sources]
+                    required: [purpose, partition, at, sources]
                     properties:
                       purpose: { type: string, enum: [profile, agreement, observation] }
+                      at: { type: string, format: date-time, description: When this text was written }
                       partition: { type: string }
                       sources:
                         type: array

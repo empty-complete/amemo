@@ -395,13 +395,16 @@ async def provider_usage(request: Request) -> JSONResponse:
 
 
 async def provider_accounts(request: Request) -> JSONResponse:
-    """POST — add an API-key account {label, key} (it becomes active); PUT — choose the active account {active}."""
+    """POST — add an API-key account {label, key} (it becomes active) after its provider was asked about the key;
+    PUT — choose the active account {active}."""
     _owner(request)
     name = request.path_params["provider"]
     body = await _body(request)
     if request.method == "POST":
         if set(body) != {"label", "key"}:
             raise problems.Problem(400, "bad_request", "expected label and key")
+        if await run_in_threadpool(providers.key_refused, name, body["key"]):
+            raise problems.Problem(400, "invalid_key", "the provider does not know this key")
     elif set(body) != {"active"} or not isinstance(body["active"], str):
         raise problems.Problem(400, "bad_request", "expected active: an account id or \"system\"")
 

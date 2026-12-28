@@ -3,6 +3,7 @@ on the subscription — no child ever gets the service's ANTHROPIC_API_KEY or AN
 added and chose an API-key account; keys are stored in the vault, masked in every answer and left out of dumps."""
 import json
 import os
+import urllib.error
 import uuid
 
 import pytest
@@ -172,8 +173,27 @@ def test_keys_never_go_into_a_backup_dump():
     assert {"keeper_account", "own_model"} <= set(backup.NO_DATA)
 
 
+def test_a_key_its_provider_does_not_know_is_not_kept(serve, pg, tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", str(tmp_path))
+    c, code = serve(), 401
+    assert c.get(V1 + "/session", headers=SAME).json()["owner"]
+
+    def answer(url, headers):
+        assert url.startswith("https://api.openai.com/") and headers == {"Authorization": "Bearer " + ACCOUNT_KEY}
+        raise urllib.error.HTTPError(url, code, "", None, None)
+
+    monkeypatch.setattr(providers, "_answer", answer)
+    body = {"label": "Work", "key": ACCOUNT_KEY}
+    r = c.post(V1 + "/chat/providers/openai/accounts", json=body, headers=SAME)
+    assert (r.status_code, r.json()["code"]) == (400, "invalid_key") and ACCOUNT_KEY not in r.text
+    assert pg.execute("SELECT count(*) FROM keeper_account").fetchone() == (0,)
+    code = 403                                      # it may not list the models: no word about the key itself
+    assert c.post(V1 + "/chat/providers/openai/accounts", json=body, headers=SAME).status_code == 200
+
+
 def test_http_accounts_are_owner_only_and_never_return_the_key(serve, tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr(providers, "_answer", lambda *_: {"data": []})
     c = serve()
     assert c.post(V1 + "/chat/providers/claude/accounts", json={"label": "Work", "key": ACCOUNT_KEY}).status_code == 403
     assert c.get(V1 + "/session", headers=SAME).json()["owner"]

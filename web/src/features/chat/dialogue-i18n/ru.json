@@ -135,7 +135,7 @@
     "invalid_github_repository": "Неверный репозиторий GitHub.",
     "invalid_identifier": "Неверный идентификатор.",
     "invalid_job": "Неверная задача.",
-    "invalid_key": "Неверный ключ.",
+    "invalid_key": "Ключ не подошёл.",
     "invalid_language": "Неверный язык.",
     "invalid_limits": "Неверные пределы.",
     "invalid_local_assignment": "Эту модель нельзя дать помощнику.",

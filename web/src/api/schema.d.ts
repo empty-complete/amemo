@@ -9725,6 +9725,11 @@ export interface components {
             items: (components["schemas"]["CatalystMemoryNote"] & {
                 /** @enum {string} */
                 purpose: "profile" | "agreement" | "observation";
+                /**
+                 * Format: date-time
+                 * @description When this text was written
+                 */
+                at: string;
                 partition: string;
                 sources: {
                     ref: string;
