@@ -145,9 +145,9 @@ other records.
 - **Several crystals.** You can keep a separate crystal for a topic, a project or notes moved from another app.
   Create, rename or merge them in Settings → Crystals. In the record list and in search, choose **Filters → Crystal**.
   On the Capture screen and on the map, use the switcher to see one crystal or **All crystals**. New records go to
-  **Inbox** or to the crystal chosen at the capture field. A record begun on another record's page goes to the same
-  crystal. Agents' records go to **From agents**.
-- **Moving from Obsidian, Notion and Evernote.** Settings → Crystals → **Move notes**: amemo shows what it
+  **Inbox** or to the crystal chosen at the capture field or in Settings → Crystals. A record begun on another record's page goes to the same
+  crystal. The default for agents is **From agents**.
+- **Moving from Obsidian, Notion and Evernote.** Settings → Crystals → Add → **Move notes**: amemo shows what it
   will move and what it cannot, then moves notes, folders, tags, links and attachments into a new crystal. The PDFs
   of an Obsidian folder stay where they lie.
 - **Tags and links in the text.** Type `#tag` right in the text; tags filter the record list and the map, and Settings
@@ -157,7 +157,7 @@ other records.
   opens the search window: records, documents, people, pages and actions in one list; <kbd>/</kbd> there opens
   the filters.
 - **History.** **New → Changes** shows what people and agents wrote. For a group of edits by an agent,
-  choose **Undo all**. For a group of new records, choose **Remove all**. Bundles of records are exported and imported in Settings → Crystals → **Import and export**.
+  choose **Undo all**. For a group of new records, choose **Remove all**. Bundles of records are exported and imported in Settings → Crystals → **Export to file** or **Import from file**.
 - **Tabs.** In the app, <kbd>Ctrl</kbd> and a click open a record, a folder or a section in a new tab. The tabs come
   back after a restart. In a browser its own tabs do this.
 
@@ -166,7 +166,7 @@ other records.
 The **Documents** section is in the left column. Press **Add** or **Folder** (in a browser, paste the path of a file or
 a folder and press **Add**): the file stays where it lies, and amemo keeps its card, place, fingerprint and quotes. A
 copy of a file appears only after **Keep copy**; Settings → Documents counts and removes copies. A backup
-with files: Settings → Crystals → **About this crystal** → **Technical details**, tick **With files** and press
+with files: Settings → Crystals → **Technical details** → **About this crystal** → **Technical details**, tick **With files** and press
 **Back up**.
 
 - **A card for any document:** an article, a book, a standard, a report, a letter, a drawing. It is there even when
@@ -336,9 +336,9 @@ The server is installed from a ready Docker image. One person with several compu
   <img alt="Settings → Crystals: the list of crystals, Connect a crystal, Move notes, and the projects" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/crystals-light.png" width="100%">
 </picture>
 
-- **Invitation.** The server administrator issues an invitation. A member opens Settings → Crystals → **Connect a
-  crystal** and pastes the invitation link.
-- **Roles.** Reader, member, administrator. **Team** in the crystal's row opens invitations, members, devices and the
+- **Invitation.** The server administrator issues an invitation. A member opens Settings → Crystals → Add → **Connect a
+  cloud crystal** and pastes the invitation link.
+- **Roles.** Reader, member, administrator. **Members** on the crystal’s page opens invitations, members, devices and the
   access log.
 - **A copy on your computer.** amemo keeps a copy of the cloud crystal. Without a network you can read it and add to
   it, and new records go when the connection is back.
@@ -356,11 +356,11 @@ The server is installed from a ready Docker image. One person with several compu
 - **Network of crystals.** Crystals live on several servers; a record two servers hold is one row while the texts are
   equal. The icon at the crystal switcher opens **About**: topics and neighbours. An administrator can make a link to
   the crystal: with it a person from outside presses **Ask**, and the request waits for an administrator.
-- **In brief.** **Keep in brief** keeps the connection without a copy here: a topic, a record and
+- **In brief.** Turning off **Copy on this computer** keeps the connection without a copy here: a topic, a record and
   **Search other people's crystals** ask the server only when pressed. When the server moves, the owner signs a
   **New address**, and amemo finds it.
-- **Projects and Trust.** Bind a repository folder to a crystal: Settings → Crystals → Projects → **Bind a folder**,
-  or `amemo project bind CRYSTAL_ID`. Commit the `.amemo.toml` that appears. Each member presses **Trust** for this
+- **Project folders.** Open a crystal in Settings → Crystals, then choose Folders → **Add folder**,
+  or `amemo project bind CRYSTAL_ID`. Commit the `.amemo.toml` that appears. Each member presses **Allow** for this
   project once in their own amemo. After that, agents in the folder write the project's decisions, deviations and
   notes to this crystal, and facts about a person to the personal one.
 - **New.** The count in the sidebar tells you how many questions need an answer. Team events remain available

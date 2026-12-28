@@ -18,7 +18,7 @@ import { useMentionKind } from "../../write/mentionKind";
 import { useNeeds } from "../needs";
 import { PageHead } from "../PageHead";
 import { KIND_NEW, kindOf, kindPage, type PageProps } from "../places";
-import { Group, PageRow, Row } from "../Row";
+import { GrayRows, Group, Item, PageRow, Row } from "../Row";
 import { kindPlace } from "../store";
 import { TagsSection } from "../TagsSection";
 import "../../kinds/i18n/load";
@@ -48,6 +48,7 @@ function Rows({ go }: Pick<PageProps, "go">) {
   const kinds = useKindList();
   return (
     <Group>
+      <PageHead lead={t("settings.atoms_lead")} />
       <PageRow label={t("tags.title")} value={tags.data?.length} to="atoms/tags" onOpen={() => go("tags")} />
       <PageRow
         label={t("settings.s_kinds")}
@@ -58,7 +59,7 @@ function Rows({ go }: Pick<PageProps, "go">) {
       <Row label={t("settings.new_in")}>
         <NewInField />
       </Row>
-      <Row label={t("settings.mention_kind")}>
+      <Row label={t("settings.mention_kind")} info={t("settings.mention_tip")}>
         <MentionKind />
       </Row>
     </Group>
@@ -79,8 +80,10 @@ function Kinds({ go }: Pick<PageProps, "go">) {
         retry={() => void kinds.refetch()}
       />
     ) : (
-      <RegionState state="loading" />
+      <GrayRows />
     );
+  const names = new Intl.Collator(lang);
+  const rows = kindRows(kinds.data, lang).sort((a, b) => names.compare(a.name, b.name));
   return (
     <>
       {met.has("kinds") && (
@@ -93,10 +96,21 @@ function Kinds({ go }: Pick<PageProps, "go">) {
       )}
       <Group>
         <ul className="setlist" aria-label={t("settings.s_kinds")}>
-          {kindRows(kinds.data, lang).map(({ kind: { code }, name }) => (
-            <li key={code}>
-              <PageRow label={name} to={kindPlace(code)} onOpen={() => go(kindPage(code))} />
-            </li>
+          {rows.map(({ kind: { code, records, family }, name }) => (
+            <Item
+              key={code}
+              name={name}
+              mark={<Icon name={family === "source" ? "file" : family === "object" ? "thing" : "stack"} />}
+              state={
+                records == null
+                  ? undefined
+                  : records
+                    ? t("crystals.atoms", { count: records })
+                    : t("settings.kind_empty")
+              }
+              to={kindPlace(code)}
+              onOpen={() => go(kindPage(code))}
+            />
           ))}
         </ul>
       </Group>
@@ -165,6 +179,7 @@ export function MentionKind() {
   const kinds = useKindList();
   const rows = kindRows(kinds.data ?? [], lang).map((x) => ({ code: x.kind.code, label: x.name }));
   if (!rows.some((r) => r.code === kind)) rows.unshift({ code: kind, label: kind });
+  rows.sort((a, b) => a.label.localeCompare(b.label, lang));
   return (
     <Select label={t("settings.mention_kind")} value={kind} onChange={(v) => setKind(v)}>
       {rows.map((r) => (

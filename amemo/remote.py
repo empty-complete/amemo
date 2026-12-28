@@ -807,7 +807,9 @@ def preview(conn: psycopg.Connection, address: str, code: str, *, agent: str | N
         label = free_label(conn, crystal.get("name") or final)
     again = rebuilt(conn, url, crystal.get("id"), seen.get("records"))
     _keep_preview(url, code, seen)
+    count = seen.get("record_count")
     return {"url": url, "crystal": {"id": crystal.get("id"), "name": crystal.get("name")}, "role": seen.get("role"),
+            **({"record_count": count} if type(count) is int and 0 <= count <= 2**53 - 1 else {}),
             **({"rebuilt": again} if again else {}),
             "label": label,
             "device": bool(seen.get("device")), "expires_at": seen.get("expires_at"),

@@ -91,18 +91,19 @@ export function RevokeComputer({
   return (
     <KeyDialog
       title={t("identity.revoke_title", { name })}
+      guard={password ? t("identity.lose_text") : undefined}
       busy={busy}
       onClose={onClose}
-      actions={
+      actions={(cancel) => (
         <>
-          <Button size="sm" variant="ghost" onPress={onClose} isDisabled={busy}>
+          <Button size="sm" variant="ghost" onPress={cancel} isDisabled={busy}>
             {t("identity.cancel")}
           </Button>
           <Button size="sm" isPending={busy} onPress={() => void revoke()}>
             {t("identity.revoke")}
           </Button>
         </>
-      }
+      )}
     >
       <p>{t("identity.revoke_line")}</p>
       {locked && (

@@ -6,6 +6,9 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../../api/client";
 import { dayText } from "../../../ui/format";
+import { Icon } from "../../../ui/icons";
+import { Fault, Group, Item } from "../Row";
+import { AddComputer } from "./AddComputer";
 import { type Computer, type Identity, keyError, withWindow } from "./api";
 import { KeyDialog } from "./KeyDialog";
 import { RevokeComputer, type RevokeResult } from "./RevokeComputer";
@@ -29,7 +32,7 @@ export function Computers({
   const [asking, setAsking] = useState<Computer | null>(null);
   const [password, setPassword] = useState("");
   const rows = me.computers ?? [];
-  if (rows.length === 0) return null;
+  if (!rows.length) return <AddComputer keyState={me.key?.state ?? "none"} />;
   const date = (at?: string | null) => {
     const d = at ? new Date(at) : null;
     return d && !Number.isNaN(d.getTime()) ? dayText(d, i18n.language) : "";
@@ -90,76 +93,72 @@ export function Computers({
       setBusy("");
     }
   };
-  const line = (c: Computer) => {
-    switch (c.state) {
-      case "this":
-        // «Да» was said here: the computer with the key answers «ваш?»
-        if (c.waits_for) return t("identity.waits_for", { name: name(c), other: c.waits_for });
-        return t("identity.this_one", { name: name(c), date: date(c.since) });
-      case "ask":
-        return t("identity.is_yours", { name: name(c) });
-      case "revoked":
-        return `${name(c)} · ${t("identity.revoked_at", { date: date(c.revoked) })}`;
-      case "closed":
-        return `${name(c)} · ${t("identity.closed")}`;
-      default:
-        return t("identity.other", { name: name(c), date: date(c.since) });
-    }
+  const since = (c: Computer) => {
+    if (c.state === "revoked") return t("identity.revoked_at", { date: date(c.revoked) });
+    if (c.state === "closed") return t("identity.closed");
+    if (c.waits_for) return t("identity.waits_for", { name: name(c), other: c.waits_for });
+    return c.since ? t("identity.since", { date: date(c.since) }) : undefined;
   };
   return (
-    <div className="settings__row">
-      <span className="settings__label">{t("identity.computers")}</span>
-      <ul className="keycomp" aria-label={t("identity.computers")}>
+    <Group short title={t("identity.computers")} action={<AddComputer keyState={me.key?.state ?? "none"} />}>
+      <ul className="setlist" aria-label={t("identity.computers")}>
         {rows.map((c) => (
-          <li key={c.key} className="keycomp__row" data-state={c.state}>
-            <span className="keycomp__name">{line(c)}</span>
-            {(c.state === "ask" || c.waits_for) && code(c)}
-            {(c.waiting ?? []).map((crystal) => (
-              <span key={crystal} className="muted keycomp__wait">
-                {t("identity.offline", { crystal })}
-              </span>
-            ))}
-            {(c.waiting ?? []).length > 0 && (
-              <Button size="sm" variant="ghost" isPending={busy === c.key} onPress={() => void retry(c)}>
-                {t("identity.retry")}
-              </Button>
-            )}
-            {c.state === "other" && (
-              <Button size="sm" variant="ghost" onPress={() => setRevoking(c)}>
-                {t("identity.revoke")}
-              </Button>
-            )}
-            {c.state === "closed" && (c.waiting ?? []).length === 0 && (
-              <Button size="sm" variant="ghost" onPress={() => setRevoking(c)}>
-                {t("identity.revoke")}
-              </Button>
-            )}
-            {c.state === "ask" && (
-              <>
-                <Button size="sm" isPending={busy === c.key} onPress={() => void yes(c)}>
-                  {t("identity.yes")}
+          <Item
+            key={c.key}
+            mark={<Icon name="device" />}
+            name={
+              c.state === "ask"
+                ? t("identity.is_yours", { name: name(c) })
+                : c.this
+                  ? t("identity.this_device")
+                  : name(c)
+            }
+            state={c.state === "ask" ? undefined : since(c)}
+            done={c.this && !c.waits_for ? t("identity.here") : undefined}
+            action={
+              c.waiting?.length ? (
+                <Button size="sm" variant="outline" isPending={busy === c.key} onPress={() => void retry(c)}>
+                  {t("identity.retry")}
                 </Button>
+              ) : c.state === "other" || c.state === "closed" ? (
+                <Button size="sm" variant="outline" onPress={() => setRevoking(c)}>
+                  {t("identity.revoke")}
+                </Button>
+              ) : null
+            }
+          >
+            {c.state === "ask" ? (
+              <div className="keycomp__code">
+                {code(c)}
                 <Button size="sm" variant="ghost" onPress={() => setRevoking(c)}>
                   {t("identity.no")}
                 </Button>
-              </>
-            )}
-          </li>
+                <Button size="sm" isPending={busy === c.key} onPress={() => void yes(c)}>
+                  {t("identity.allow")}
+                </Button>
+              </div>
+            ) : c.waits_for ? (
+              code(c)
+            ) : c.waiting?.length ? (
+              c.waiting.map((crystal) => (
+                <span key={crystal} className="muted">
+                  {t("identity.offline", { crystal })}
+                </span>
+              ))
+            ) : null}
+          </Item>
         ))}
       </ul>
-      {failure && !asking && (
-        <span className="fielderr" role="alert">
-          {failure}
-        </span>
-      )}
+      {failure && !asking && <Fault role="alert">{failure}</Fault>}
       {asking && (
         <KeyDialog
           title={t("identity.is_yours", { name: name(asking) })}
+          guard={password ? t("identity.lose_text") : undefined}
           busy={busy !== ""}
           onClose={() => setAsking(null)}
-          actions={
+          actions={(cancel) => (
             <>
-              <Button size="sm" variant="ghost" onPress={() => setAsking(null)} isDisabled={busy !== ""}>
+              <Button size="sm" variant="ghost" onPress={cancel} isDisabled={busy !== ""}>
                 {t("identity.cancel")}
               </Button>
               <Button
@@ -168,10 +167,10 @@ export function Computers({
                 isDisabled={!password}
                 onPress={() => void yes(asking, password)}
               >
-                {t("identity.yes")}
+                {t("identity.allow")}
               </Button>
             </>
-          }
+          )}
         >
           {code(asking)}
           <label>
@@ -207,6 +206,6 @@ export function Computers({
           }}
         />
       )}
-    </div>
+    </Group>
   );
 }

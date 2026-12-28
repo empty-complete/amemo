@@ -37,6 +37,11 @@ function gleb(joined: string) {
 const admin = () =>
   renderWithApp(<TeamSection place={{ kind: "remote", crystal: TEAM }} teamRole="admin" me={ME} />);
 
+async function memberAction(user: ReturnType<typeof userEvent.setup>, members: HTMLElement, name: string) {
+  await user.click(await within(members).findByRole("button", { name: "Действия: Борис" }));
+  await user.click(await screen.findByRole("menuitem", { name }));
+}
+
 const page = (owner: string, name: string) => ({
   crystal: { id: TEAM, name: "Метеостанция" },
   about: null,
@@ -47,6 +52,26 @@ const page = (owner: string, name: string) => ({
   hash: "0123456789abcdef",
   role: "admin",
   kept: true,
+});
+
+test("member portraits, search over twenty people and confirmation before self-demotion", async () => {
+  const user = userEvent.setup();
+  connectTeam({ role: "admin" });
+  Object.assign(team.members[1] ?? {}, { role: "admin", id: SAMPLE_IDS.made });
+  for (let i = 0; i < 19; i++) gleb(day(i));
+  for (const [i, member] of team.members.entries()) {
+    if (member.uid === GLEB) member.uid = String(i);
+  }
+  await admin();
+  const members = await screen.findByRole("region", { name: W.members });
+  await waitFor(() => expect(members.querySelectorAll("canvas.pface")).toHaveLength(21));
+  await user.type(within(members).getByRole("searchbox"), "Анна");
+  expect(within(members).queryByText("Борис")).toBeNull();
+  await chooseValue(user, "Роль: Анна", "member", members);
+  const ask = await screen.findByRole("alertdialog", { name: W.step_down });
+  expect(team.members[0]?.role).toBe("admin");
+  await user.click(within(ask).getByRole("button", { name: W.step_yes }));
+  await waitFor(() => expect(team.members[0]?.role).toBe("member"));
 });
 
 test("a member at «Приглашают: все» sees their own invitations and the people they invited", async () => {
@@ -72,19 +97,22 @@ test("a member at «Приглашают: все» sees their own invitations an
   expect(screen.queryByRole("region", { name: W.members })).not.toBeInTheDocument();
   const invitations = screen.getByRole("region", { name: W.invitations });
   // a role not above one's own: a member gives reader or member, never administrator
-  await userEvent.click(selectTrigger(W.invite_role, invitations));
-  expect(await screen.findByRole("option", { name: "участник" })).toBeInTheDocument();
-  expect(screen.queryByRole("option", { name: "администратор" })).not.toBeInTheDocument();
+  await userEvent.click(within(invitations).getByRole("button", { name: W.invite }));
+  const dialog = await screen.findByRole("dialog", { name: W.invite });
+  await userEvent.click(selectTrigger(W.invite_role, dialog));
+  expect(await screen.findByRole("option", { name: W.invite_member })).toBeInTheDocument();
+  expect(screen.queryByRole("option", { name: W.invite_admin })).not.toBeInTheDocument();
   await userEvent.keyboard("{Escape}");
-  expect(await within(invitations).findAllByRole("button", { name: W.cancel_invite })).toHaveLength(1);
+  await userEvent.click(within(dialog).getByRole("button", { name: dialogs.team.cancel }));
+  expect(await within(invitations).findAllByRole("button", { name: W.invite_menu })).toHaveLength(1);
   expect(screen.queryByText(W.members_admin_only)).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: new RegExp(`${W.who_invites}$`) })).not.toBeInTheDocument();
+  expect(screen.queryByRole("switch", { name: W.who_invites })).not.toBeInTheDocument();
 });
 
 test("at «Приглашают: администраторы» a member sees what they saw before", async () => {
   connectTeam();
   await renderWithApp(<TeamSection place={{ kind: "remote", crystal: TEAM }} teamRole="member" me={BORIS} />);
-  expect(await screen.findByText(W.members_admin_only)).toBeInTheDocument();
+  expect(screen.queryByText(W.members_admin_only)).toBeNull();
   expect(screen.queryByRole("region", { name: W.invitations })).not.toBeInTheDocument();
   expect(await screen.findByRole("region", { name: W.my_devices })).toBeInTheDocument();
 });
@@ -96,8 +124,7 @@ test("removal: the box «Вошли за 7 дней» is on and takes those peop
   await admin();
   const members = await screen.findByRole("region", { name: W.members });
   expect(await within(members).findByText(/приглашение: Борис/)).toBeInTheDocument();
-  const remove = await within(members).findAllByRole("button", { name: W.remove });
-  await user.click(remove[0] as HTMLElement);
+  await memberAction(user, members, W.remove);
   const dialog = await screen.findByRole("alertdialog", { name: "Исключить участника?" });
   const box = within(dialog).getByRole("checkbox", {
     name: "Исключить и вошедших по приглашению за 7 дней: 1",
@@ -115,8 +142,7 @@ test("removal: nobody joined within 7 days — no box", async () => {
   connectTeam({ role: "admin" });
   await admin();
   const members = await screen.findByRole("region", { name: W.members });
-  const remove = await within(members).findAllByRole("button", { name: W.remove });
-  await user.click(remove[0] as HTMLElement);
+  await memberAction(user, members, W.remove);
   const dialog = await screen.findByRole("alertdialog", { name: "Исключить участника?" });
   expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
   await user.click(within(dialog).getByRole("button", { name: W.remove }));
@@ -124,28 +150,92 @@ test("removal: nobody joined within 7 days — no box", async () => {
   expect(team.members.find((m) => m.uid === GLEB)?.removed_at).toBeFalsy();
 });
 
-test("an administrator sets «Приглашают» and opens «Журнал» with its button", async () => {
+test("an administrator sets «Приглашают» and sees recent log entries", async () => {
   const user = userEvent.setup();
   connectTeam({ role: "admin" });
   await admin();
-  await screen.findByRole("button", { name: new RegExp(`${W.who_invites}$`) });
-  await chooseValue(user, W.who_invites, "everyone");
+  const invitations = await screen.findByRole("group", { name: W.invitations });
+  await user.click(await within(invitations).findByRole("switch", { name: W.who_invites }));
   await waitFor(() => expect(team.passOn).toBe(true));
-  expect(screen.queryByRole("region", { name: W.log })).not.toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: W.log }));
   expect(await screen.findByRole("region", { name: W.log })).toBeInTheDocument();
 });
 
-test("«Токен для агента» is shown once with «Скопировать»", async () => {
+test("agent access protects the name and the key until the key itself is copied", async () => {
   const user = userEvent.setup();
   connectTeam({ role: "admin" });
   await admin();
-  await user.click(await screen.findByRole("button", { name: new RegExp(W.ai_token) }));
-  await user.click(await screen.findByRole("option", { name: "Claude" }));
-  const shown = await screen.findByRole("status");
-  expect(shown).toHaveTextContent("Агент · Claude");
-  expect(shown).toHaveTextContent("amt_mock-token-for-ai");
-  expect(within(shown).getByRole("button", { name: W.copy })).toBeInTheDocument();
+  const group = await screen.findByRole("group", { name: W.agents });
+  await within(group).findByText(W.agents_empty);
+  const create = within(group).getByRole("button", { name: W.create });
+  await waitFor(() => expect(create).toBeEnabled());
+  await user.click(create);
+  const issue = await screen.findByRole("button", { name: W.create_key });
+  expect(issue).toBeDisabled();
+  await user.type(screen.getByRole("textbox", { name: W.agent_name }), "Weather");
+  await user.keyboard("{Escape}");
+  await user.click(await screen.findByRole("button", { name: "Назад" }));
+  expect(screen.getByDisplayValue("Weather")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: W.create_key }));
+  const key = await screen.findByText("amt_mock-token-for-ai");
+  const shown = within(key.closest('[role="dialog"]') as HTMLElement);
+  expect(shown.getByText("https://team.example.org/mcp")).toBeVisible();
+  await user.click(shown.getByRole("button", { name: W.copy_address }));
+  await shown.findByText(W.address_copied);
+  await user.click(shown.getByRole("button", { name: W.finish }));
+  expect(shown.getByText(W.lost_key)).toBeVisible();
+  await user.click(shown.getByRole("button", { name: "Назад" }));
+  await user.click(shown.getByRole("button", { name: W.copy }));
+  await shown.findByText(W.copied);
+  await user.click(shown.getByRole("button", { name: W.finish }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(await within(group).findByText("Weather")).toBeVisible();
+  await user.click(within(group).getByRole("button", { name: "Отозвать: Weather" }));
+  const confirm = await screen.findByRole("alertdialog");
+  expect(confirm).toHaveTextContent(W.revoke_agent);
+  await user.click(within(confirm).getByRole("button", { name: W.revoke }));
+  await waitFor(() => expect(within(group).queryByText("Weather")).toBeNull());
+});
+
+test("cancelling an invitation can be undone until the page closes", async () => {
+  const user = userEvent.setup();
+  connectTeam({ role: "admin" });
+  const { unmount } = await admin();
+  const invitations = within(await screen.findByRole("group", { name: W.invitations }));
+  const cancel = async () => {
+    await user.click(await invitations.findByRole("button", { name: W.invite_menu }));
+    await user.click(await screen.findByRole("menuitem", { name: W.cancel_invite }));
+    expect(await invitations.findByText(W.cancelled)).toBeVisible();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  };
+  await cancel();
+  await user.click(invitations.getByRole("button", { name: W.restore }));
+  expect(team.invitations).toHaveLength(1);
+  await cancel();
+  unmount();
+  await waitFor(() => expect(team.invitations).toHaveLength(0));
+});
+
+test("large groups show five devices and five events before opening the full lists", async () => {
+  const user = userEvent.setup();
+  connectTeam({ role: "admin" });
+  for (let i = 0; i < 6; i++) {
+    team.tokens.push({ ...team.tokens[0], id: `d-${i}`, device: `Desk ${i}` });
+    team.log.push({ ...team.log[0], id: 100 + i });
+  }
+  await admin();
+  const devices = within(await screen.findByRole("region", { name: W.devices }));
+  const all = await devices.findByRole("button", { name: new RegExp(W.all_devices) });
+  expect(devices.getAllByRole("listitem")).toHaveLength(5);
+  await user.click(all);
+  const dialog = await screen.findByRole("dialog", { name: W.all_devices });
+  expect(within(dialog).getAllByRole("listitem")).toHaveLength(team.tokens.length);
+  await user.keyboard("{Escape}");
+  const log = within(await screen.findByRole("region", { name: W.log }));
+  expect(log.getAllByRole("listitem")).toHaveLength(5);
+  await user.click(log.getByRole("button", { name: W.all_log }));
+  const full = await screen.findByRole("dialog", { name: W.all_log });
+  expect(within(full).getAllByRole("listitem")).toHaveLength(team.log.length);
+  expect(within(full).getAllByRole("group").length).toBeGreaterThan(1);
 });
 
 test("an older server: no new buttons, «Сервер старее.»", async () => {
@@ -153,8 +243,8 @@ test("an older server: no new buttons, «Сервер старее.»", async ()
   connectTeam({ role: "admin" });
   await admin();
   expect(await screen.findByText(dialogs.team.error.server_old)).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: new RegExp(W.ai_token) })).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: new RegExp(`${W.who_invites}$`) })).not.toBeInTheDocument();
+  expect(screen.queryByRole("group", { name: W.agents })).not.toBeInTheDocument();
+  expect(screen.queryByRole("switch", { name: W.who_invites })).not.toBeInTheDocument();
 });
 
 test("«Назначить владельцем»: an administrator who is not the owner becomes one; no button without a page", async () => {
@@ -171,9 +261,7 @@ test("«Назначить владельцем»: an administrator who is not t
   connectTeam({ role: "admin" });
   await admin();
   const members = await screen.findByRole("region", { name: W.members });
-  const buttons = await within(members).findAllByRole("button", { name: about.about.make_owner });
-  expect(buttons).toHaveLength(1);
-  await user.click(buttons[0] as HTMLElement);
+  await memberAction(user, members, about.about.make_owner);
   await waitFor(() => expect(asked).toEqual([{ uid: BORIS }]));
   expect(await within(members).findByRole("status")).toHaveTextContent("Новый владелец: Борис");
 });
@@ -214,12 +302,18 @@ test.each([
   connectTeam({ role: "admin" });
   await admin();
   const members = await screen.findByRole("region", { name: W.members });
-  await user.click(await within(members).findByRole("button", { name: about.about.make_owner }));
+  await memberAction(user, members, about.about.make_owner);
   const dialog = await screen.findByRole("alertdialog", { name: about.about.make_owner });
   expect(within(dialog).getByText(new RegExp(shownId(to)))).toBeInTheDocument();
   expect([signed, plain]).toEqual([[], []]);
   const field = await within(dialog).findByLabelText("Пароль");
-  if (one.password) await user.type(field, one.password);
+  if (one.password) {
+    await user.type(field, one.password);
+    await user.click(within(dialog).getByRole("button", { name: dialogs.team.cancel }));
+    const guard = await screen.findByRole("dialog", { name: "Набранное пропадёт." });
+    await user.click(within(guard).getByRole("button", { name: "Назад" }));
+    expect(field).toHaveValue(one.password);
+  }
   await user.click(within(dialog).getByRole("button", { name: about.about.appoint }));
   await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
   expect(signed).toEqual(
@@ -255,7 +349,7 @@ test("an id only the server vouches for is named as new, and the change goes uns
   connectTeam({ role: "admin" });
   await admin();
   const members = await screen.findByRole("region", { name: W.members });
-  await user.click(await within(members).findByRole("button", { name: about.about.make_owner }));
+  await memberAction(user, members, about.about.make_owner);
   const dialog = await screen.findByRole("alertdialog", { name: about.about.make_owner });
   expect(within(dialog).getByText(`Новый id: ${shownId(fresh)}`)).toBeInTheDocument();
   expect(within(dialog).getByText(about.about.unsigned_id)).toBeInTheDocument();
@@ -282,8 +376,9 @@ test("no «Назначить владельцем» when the server keeps no pa
   );
   connectTeam({ role: "admin" });
   await admin();
-  await screen.findByRole("region", { name: W.members });
-  expect(screen.queryByRole("button", { name: about.about.make_owner })).not.toBeInTheDocument();
+  await userEvent.click(await screen.findByRole("button", { name: "Действия: Борис" }));
+  await screen.findByRole("menuitem", { name: W.remove });
+  expect(screen.queryByRole("menuitem", { name: about.about.make_owner })).not.toBeInTheDocument();
 });
 
 test("a restored server: «Копия от …: проверьте участников.» and «Впустить» lets the members in by key", async () => {

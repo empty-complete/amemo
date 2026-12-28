@@ -98,9 +98,11 @@ test("a crystal with «Исследование» shows its own kinds and asks f
     .click();
   const settings = page.getByRole("dialog", { name: "Настройки" });
   await settings.getByRole("button", { name: "Кристаллы", exact: true }).click();
-  const row = settings.locator(".cryrow__item").filter({ hasText: LAB });
-  await row.getByRole("button", { name: "Добавить виды" }).click();
-  const wizard = settings.getByRole("region", { name: "Виды записей кристалла" });
+  await openPlace(page, `storage/c-${lab}`);
+  await expect(settings.getByRole("heading", { name: LAB, exact: true })).toBeVisible();
+  await settings.getByRole("button", { name: "Файл видов" }).click();
+  await settings.getByRole("button", { name: "Добавить", exact: true }).click();
+  const wizard = page.getByRole("region", { name: "Виды записей кристалла" });
   await wizard.getByText("Исследования", { exact: true }).click();
   await wizard.getByRole("button", { name: "Посмотреть изменения" }).click();
   await expect(wizard.getByText(/Появятся: .*вид «Гипотеза»/)).toBeVisible();
@@ -108,11 +110,13 @@ test("a crystal with «Исследование» shows its own kinds and asks f
   await expect(wizard).toHaveCount(0);
   await expect(settings.getByRole("alert")).toHaveCount(0);
 
-  // «Виды в этом кристалле» lists its own kinds, in Russian
-  await row.getByRole("button", { name: "Виды в этом кристалле" }).click();
-  const kinds = page.getByRole("dialog", { name: /Виды в этом кристалле/ });
-  await expect(kinds.getByText("Гипотеза", { exact: true })).toBeVisible();
-  await expect(kinds.getByText("Опыт", { exact: true })).toBeVisible();
+  // The exclusion field sees the new kinds immediately, in Russian.
+  await openPlace(page, `storage/c-${lab}`);
+  const kinds = settings.getByRole("combobox", { name: "Не принимать виды" });
+  await kinds.fill("Гипотеза");
+  await expect(page.getByRole("option", { name: /Гипотеза/ })).toBeVisible();
+  await kinds.fill("Опыт");
+  await expect(page.getByRole("option", { name: /Опыт/ })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("ru-lab-kinds.png") });
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
@@ -205,10 +209,12 @@ test("a deviation departs from a PDF: «Было» is one document record of the
   expect(second.body.links).toContainEqual(expect.objectContaining({ rel: "supersedes", dst: record }));
 });
 
-test("own kinds go into a crystal from its row: «Добавить виды» has «Свой набор»", async ({ page }) => {
+test("own kinds go into a crystal from its row: «Готовые виды» has «Свой набор»", async ({ page }) => {
   const place = await openPlace(page, "storage");
-  await place.locator(".cryrow__item").first().getByRole("button", { name: "Добавить виды" }).click();
-  const wizard = place.getByRole("region", { name: "Виды записей кристалла" });
+  await place.locator('[data-to^="storage/c-"]').first().click();
+  await page.getByRole("button", { name: "Файл видов" }).click();
+  await page.getByRole("button", { name: "Добавить", exact: true }).click();
+  const wizard = page.getByRole("region", { name: "Виды записей кристалла" });
   await wizard.getByText("Свой набор", { exact: true }).click();
   await expect(wizard.getByRole("radio", { name: "Свой набор" })).toBeChecked();
 });

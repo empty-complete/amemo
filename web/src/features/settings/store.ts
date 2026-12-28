@@ -52,7 +52,7 @@ export const CLOUD_CHATS = "connections/cloud";
 if (typeof window !== "undefined") {
   const url = new URL(window.location.href);
   const asked = url.searchParams.get("settings");
-  if (asked && /^[a-z0-9_/]{1,80}$/.test(asked)) {
+  if (asked && /^[a-z0-9_/-]{1,80}$/.test(asked)) {
     open = asked;
     url.searchParams.delete("settings");
     window.history.replaceState(window.history.state, "", url);

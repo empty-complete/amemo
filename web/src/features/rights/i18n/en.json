@@ -36,12 +36,12 @@
     "nothing": "sees nothing",
     "reads_only": "reads only",
     "agents": "Agents",
-    "agents_title": "Agents · {{name}}",
-    "agents_info": "Agents do not see private records.",
-    "others": "Other apps",
+    "others": "Others",
     "kind_program": "On this computer",
     "kind_other": "On this computer, later ones too",
     "kind_site": "Website · since {{day}}",
-    "kind_key": "Key · since {{day}}"
+    "kind_key": "Key · since {{day}}",
+    "find_agent": "Find an agent",
+    "no_agents": "Nothing found"
   }
 }

@@ -1,9 +1,13 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { db, MAIN_CRYSTAL } from "../../mocks/db";
+import { connectTeam, TEAM } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
 import { choose, selectTrigger } from "../../test/select";
-import { CrystalsSection } from "./CrystalsSection";
+import { rememberTarget } from "../crystals/choice";
+import { SettingsView } from "./SettingsView";
+
+afterEach(() => rememberTarget(null));
 
 const WORK = "0193b7c2-0000-7000-8000-00000000c001";
 const STATION = "atm:0193b7c2-5e1a-7d40-9f2e-000000000001";
@@ -11,71 +15,78 @@ const SENSOR = "atm:0193b7c2-5e1a-7d40-9f2e-000000000002";
 
 const rows = () => within(screen.getByRole("list", { name: "Кристаллы" })).getAllByRole("listitem");
 
-test("only the main crystal: its count, the mark, a hint and a merge that is off", async () => {
-  await renderWithApp(<CrystalsSection />);
-  const [main] = await waitFor(() => {
-    const all = rows();
-    expect(all).toHaveLength(1);
-    return all;
-  });
-  expect(main).toHaveTextContent("Основной");
-  // the badge «основной» goes: the name already says it
-  expect(within(main as HTMLElement).queryByText("основной")).toBeNull();
+test("the list opens the main crystal with its count, name and no merge action", async () => {
+  const user = userEvent.setup();
+  await renderWithApp(<SettingsView initial="storage" />);
+  const [main] = await waitFor(() => rows());
   expect(main).toHaveTextContent(/\d+ запис/);
-  expect(within(main as HTMLElement).getByRole("button", { name: /нельзя влить/ })).toBeDisabled();
-  expect(within(main as HTMLElement).getByRole("button", { name: "Переименовать" })).toBeEnabled();
+  await user.click(await screen.findByRole("button", { name: "Основной" }));
+  expect(await screen.findByRole("textbox", { name: "Имя" })).toHaveValue("Основной");
+  expect(screen.queryByText("Влить в другой")).toBeNull();
+  expect(screen.getByText("Сюда пишутся новые записи")).toBeInTheDocument();
 });
 
-test("create in the row: a taken name is said under it and Save is off; Enter saves, Esc cancels", async () => {
+test("creation rejects a duplicate, keeps the name on Back, and saves on Enter", async () => {
   const user = userEvent.setup();
-  await renderWithApp(<CrystalsSection />);
-  await user.click(await screen.findByRole("button", { name: "Создать кристалл" }));
-  const field = screen.getByRole("textbox", { name: "Имя нового кристалла" });
-  expect(field).toHaveFocus();
-  expect(screen.queryByRole("button", { name: "Создать кристалл" })).not.toBeInTheDocument();
+  await renderWithApp(<SettingsView initial="storage" />);
+  await user.click(await screen.findByRole("button", { name: "Добавить" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Новый кристалл" }));
+  const field = await screen.findByRole("textbox", { name: "Имя" });
   await user.type(field, "основной");
-  expect(screen.getByRole("alert")).toHaveTextContent("«Основной» уже есть (регистр не важен).");
-  expect(screen.getByRole("button", { name: "Сохранить" })).toBeDisabled();
+  expect(screen.getByRole("alert")).toHaveTextContent("Кристалл с таким именем уже есть.");
+  expect(screen.getByRole("button", { name: "Создать" })).toBeDisabled();
   await user.keyboard("{Escape}");
-  expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
-  await waitFor(() => expect(screen.getByRole("button", { name: "Создать кристалл" })).toHaveFocus());
-  await user.click(screen.getByRole("button", { name: "Создать кристалл" }));
-  await user.type(screen.getByRole("textbox", { name: "Имя нового кристалла" }), "Чтение{Enter}");
+  await user.click(await screen.findByRole("button", { name: "Назад" }));
+  const kept = screen.getByRole("textbox", { name: "Имя" });
+  expect(kept).toHaveValue("основной");
+  await user.clear(kept);
+  await user.type(kept, "Чтение{Enter}");
   await waitFor(() => expect(rows()).toHaveLength(2));
   expect(rows()[1]).toHaveTextContent("Чтение");
-  expect(rows()[1]).toHaveTextContent("0 записей");
+  expect(rows()[1]).toHaveTextContent("Записей пока нет");
 });
 
-test("rename in place, the main crystal too", async () => {
+test("Enter renames the main crystal and changes the title", async () => {
   const user = userEvent.setup();
-  await renderWithApp(<CrystalsSection />);
-  const [main] = await waitFor(() => rows());
-  await user.click(within(main as HTMLElement).getByRole("button", { name: "Переименовать" }));
-  const field = screen.getByRole("textbox", { name: "Новое имя кристалла" });
-  expect(field).toHaveValue("Основной");
+  await renderWithApp(<SettingsView initial={`storage/c-${MAIN_CRYSTAL}`} />);
+  const field = await screen.findByRole("textbox", { name: "Имя" });
   await user.clear(field);
-  await user.type(field, "Дом");
-  await user.click(screen.getByRole("button", { name: "Сохранить" }));
-  await waitFor(() => expect(rows()[0]).toHaveTextContent("Дом"));
+  await user.type(field, "Дом{Enter}");
+  expect(await screen.findByRole("heading", { name: "Дом" })).toBeInTheDocument();
+});
+
+test("a name is kept on blur and Escape in a clean field goes back", async () => {
+  const user = userEvent.setup();
+  await renderWithApp(<SettingsView initial={`storage/c-${MAIN_CRYSTAL}`} />);
+  const field = await screen.findByRole("textbox", { name: "Имя" });
+  await user.clear(field);
+  await user.type(field, "Дома");
+  await user.tab();
+  expect(await screen.findByRole("heading", { name: "Дома" })).toBeVisible();
+  await user.click(field);
+  await user.keyboard("{Escape}");
+  expect(await screen.findByRole("list", { name: "Кристаллы" })).toBeVisible();
 });
 
 test("merge asks once, names the count and the target, and reports the result", async () => {
   db.crystals.push({ id: WORK, name: "Работа", main: false, created_at: "2026-12-01T10:00:00Z" });
+  rememberTarget(WORK);
   db.placement[STATION] = WORK;
   db.placement[SENSOR] = WORK;
   const user = userEvent.setup();
-  await renderWithApp(<CrystalsSection />);
+  await renderWithApp(<SettingsView initial="storage" />);
   await waitFor(() => expect(rows()).toHaveLength(2));
   const work = rows()[1] as HTMLElement;
   expect(work).toHaveTextContent("2 записи");
-  await user.click(within(work).getByRole("button", { name: "Влить в другой кристалл" }));
-  const dialog = await screen.findByRole("dialog", { name: "Влить «Работа» в другой кристалл" });
-  expect(dialog).toHaveTextContent("Все 2 записи со связями перейдут в выбранный");
-  expect(selectTrigger("Влить в", dialog)).toHaveTextContent("Основной");
-  await user.click(within(dialog).getByRole("button", { name: "Влить 2 записи в «Основной»" }));
-  expect(await screen.findByRole("status")).toHaveTextContent(
-    "«Работа» влит в «Основной»: перенесено 2 записи.",
+  await user.click(within(work).getByRole("button", { name: "Работа" }));
+  await user.click(await screen.findByRole("button", { name: "Выбрать" }));
+  const dialog = await screen.findByRole("dialog", { name: "Влить «Работа» в другой" });
+  expect(dialog).toHaveTextContent(
+    "2 записи: все перейдут в кристалл «Основной», а «Работа» закроется. Отменить нельзя.",
   );
+  expect(selectTrigger("Куда", dialog)).toHaveTextContent("Основной");
+  await user.click(within(dialog).getByRole("button", { name: "Влить" }));
+  expect(await screen.findByText("2 записи теперь в кристалле «Основной», новые тоже")).toBeVisible();
   await waitFor(() => expect(rows()).toHaveLength(1));
 });
 
@@ -94,17 +105,18 @@ test("merge counts the records that were put away too: they move with the rest",
     ),
   );
   const user = userEvent.setup();
-  await renderWithApp(<CrystalsSection />);
+  await renderWithApp(<SettingsView initial="storage" />);
   await waitFor(() => expect(rows()).toHaveLength(2));
   const work = rows()[1] as HTMLElement;
   expect(work).toHaveTextContent("2 записи");
-  await user.click(within(work).getByRole("button", { name: "Влить в другой кристалл" }));
-  const dialog = await screen.findByRole("dialog", { name: "Влить «Работа» в другой кристалл" });
-  expect(dialog).toHaveTextContent("Все 5 записей со связями перейдут в выбранный");
-  expect(within(dialog).getByRole("button", { name: "Влить 5 записей в «Основной»" })).toBeEnabled();
+  await user.click(within(work).getByRole("button", { name: "Работа" }));
+  await user.click(await screen.findByRole("button", { name: "Выбрать" }));
+  const dialog = await screen.findByRole("dialog", { name: "Влить «Работа» в другой" });
+  expect(dialog).toHaveTextContent("5 записей: все перейдут в кристалл «Основной»");
+  expect(within(dialog).getByRole("button", { name: "Влить" })).toBeEnabled();
 });
 
-test("projects: a waiting one is trusted or declined here, a trusted one is withdrawn", async () => {
+test("projects: only pending folders ask for trust on the list", async () => {
   const { http, HttpResponse } = await import("msw");
   const { server } = await import("../../mocks/node");
   const decided: unknown[] = [];
@@ -138,16 +150,30 @@ test("projects: a waiting one is trusted or declined here, a trusted one is with
     }),
   );
   const user = userEvent.setup();
-  await renderWithApp(<CrystalsSection />);
+  await renderWithApp(<SettingsView initial="storage" />);
   const list = await screen.findByRole("list", { name: "Проекты" });
-  const [pending, trusted] = within(list).getAllByRole("listitem");
+  const pending = within(list).getByRole("listitem");
   expect(pending).toHaveTextContent("/home/ann/robot"); // путь целиком
-  expect(pending).toHaveTextContent(/запрос .*2026.*, ждёт вас/);
-  expect(within(trusted as HTMLElement).getByRole("button", { name: "Отозвать" })).toBeEnabled();
-  await user.click(within(pending as HTMLElement).getByRole("button", { name: "Доверять" }));
+  expect(pending).toHaveTextContent("Её агенты хотят писать в «Манипулятор»");
+  await user.click(within(pending).getByRole("button", { name: "Разрешить" }));
   await waitFor(() =>
     expect(decided).toEqual([{ root: "/home/ann/robot", crystal: WORK, decision: "trust" }]),
   );
+  expect(await screen.findByText("robot пишет в кристалл «Манипулятор»")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Вернуть" }));
+  await waitFor(() => expect(decided.at(-1)).toMatchObject({ decision: "withdraw" }));
+});
+
+test("a member can bind a folder to a cloud crystal", async () => {
+  const { http, HttpResponse } = await import("msw");
+  const { server } = await import("../../mocks/node");
+  const session = (await import("../../mocks/fixtures/session.json")).default;
+  server.use(http.get("*/api/v1/session", () => HttpResponse.json({ ...session, local: true })));
+  connectTeam({ role: "member" });
+  const user = userEvent.setup();
+  await renderWithApp(<SettingsView initial={`storage/c-${TEAM}`} />);
+  await user.click(await screen.findByRole("button", { name: "Папки" }));
+  expect(await screen.findByRole("button", { name: "Добавить папку" })).toBeVisible();
 });
 
 test("projects: the person of the local service binds a folder, replaces another binding and unbinds", async () => {
@@ -167,34 +193,30 @@ test("projects: the person of the local service binds a folder, replaces another
     },
   ];
   const user = userEvent.setup();
-  await renderWithApp(<CrystalsSection />);
-  await user.click(await screen.findByRole("button", { name: "Привязать папку" }));
-  const form = screen.getByRole("form", { name: "Привязать папку" });
-  await user.type(within(form).getByRole("textbox", { name: "Папка проекта" }), "/home/ann/robot");
-  await choose(user, "Кристалл", "Основной", form);
+  await renderWithApp(<SettingsView initial={`storage/c-${MAIN_CRYSTAL}/folders`} />);
+  await user.click(await screen.findByRole("button", { name: /^Добавить/ }));
+  const form = screen.getByRole("form", { name: "Папка для агентов" });
+  await user.type(within(form).getByRole("textbox", { name: "Папка" }), "/home/ann/robot");
   await user.click(within(form).getByRole("button", { name: "Привязать" }));
-  expect(await within(form).findByRole("alert")).toHaveTextContent(
-    "Папка привязана к «Манипулятор». Привязать к «Основной» вместо него?",
-  );
+  expect(await within(form).findByRole("alert")).toHaveTextContent("Она уже пишет в кристалл «Манипулятор»");
   expect(db.projects[0]?.crystal).toBe(WORK);
-  await user.click(within(form).getByRole("button", { name: "Заменить" }));
+  await user.click(within(form).getByRole("button", { name: "Писать сюда" }));
   await waitFor(() => expect(db.projects.map((p) => p.crystal_name)).toEqual(["Основной"]));
   expect(await screen.findByText("Привязано к «Основной».")).toBeInTheDocument();
   const list = await screen.findByRole("list", { name: "Проекты" });
   const [row] = within(list).getAllByRole("listitem");
   await user.click(within(row as HTMLElement).getByRole("button", { name: "Отвязать" }));
-  expect(within(row as HTMLElement).getByRole("alert")).toHaveTextContent("Удалить .amemo.toml");
-  await user.click(
-    within(within(row as HTMLElement).getByRole("alert")).getByRole("button", { name: "Отвязать" }),
-  );
   await waitFor(() => expect(db.projects).toEqual([]));
-  expect(await screen.findByText("Папка отвязана.")).toBeInTheDocument();
+  const notice = await screen.findByText("robot отвязана");
+  const result = within(notice.closest(".settings__row") as HTMLElement);
+  await user.click(result.getByRole("button", { name: "Вернуть" }));
+  await waitFor(() => expect(db.projects[0]?.crystal).toBe(MAIN_CRYSTAL));
 });
 
 test("projects: without the local service there is nothing to bind", async () => {
-  await renderWithApp(<CrystalsSection />);
+  await renderWithApp(<SettingsView initial="storage" />);
   await screen.findByRole("list", { name: "Кристаллы" });
-  expect(screen.queryByRole("button", { name: "Привязать папку" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Добавить папку" })).not.toBeInTheDocument();
 });
 
 test("projects: an empty list has only the button; the form takes focus, Esc closes it and gives focus back", async () => {
@@ -203,14 +225,14 @@ test("projects: an empty list has only the button; the form takes focus, Esc clo
   const session = (await import("../../mocks/fixtures/session.json")).default;
   server.use(http.get("*/api/v1/session", () => HttpResponse.json({ ...session, local: true })));
   const user = userEvent.setup();
-  await renderWithApp(<CrystalsSection />);
-  const open = await screen.findByRole("button", { name: "Привязать папку" });
+  await renderWithApp(<SettingsView initial={`storage/c-${MAIN_CRYSTAL}/folders`} />);
+  const open = await screen.findByRole("button", { name: "Добавить папку" });
   await user.click(open);
-  const form = screen.getByRole("form", { name: "Привязать папку" });
-  expect(within(form).getByRole("textbox", { name: "Папка проекта" })).toHaveFocus();
+  const form = screen.getByRole("form", { name: "Папка для агентов" });
+  expect(within(form).getByRole("textbox", { name: "Папка" })).toHaveFocus();
   await user.keyboard("{Escape}");
-  expect(screen.queryByRole("form", { name: "Привязать папку" })).not.toBeInTheDocument();
-  await waitFor(() => expect(screen.getByRole("button", { name: "Привязать папку" })).toHaveFocus());
+  expect(screen.queryByRole("form", { name: "Папка для агентов" })).not.toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Добавить папку" })).toHaveFocus());
 });
 
 test("projects: refusals in the person's language, and a stale project unbinds with a true sentence", async () => {
@@ -242,10 +264,10 @@ test("projects: refusals in the person's language, and a stale project unbinds w
     },
   ];
   const user = userEvent.setup();
-  await renderWithApp(<CrystalsSection />);
-  await user.click(await screen.findByRole("button", { name: "Привязать папку" }));
-  const form = screen.getByRole("form", { name: "Привязать папку" });
-  await user.type(within(form).getByRole("textbox", { name: "Папка проекта" }), "/home/ann/plain");
+  await renderWithApp(<SettingsView initial={`storage/c-${MAIN_CRYSTAL}/folders`} />);
+  await user.click(await screen.findByRole("button", { name: /^Добавить/ }));
+  const form = screen.getByRole("form", { name: "Папка для агентов" });
+  await user.type(within(form).getByRole("textbox", { name: "Папка" }), "/home/ann/plain");
   await user.click(within(form).getByRole("button", { name: "Привязать" }));
   expect(await within(form).findByRole("alert")).toHaveTextContent(
     "Это не репозиторий git: выберите папку проекта с .git.",
@@ -253,36 +275,21 @@ test("projects: refusals in the person's language, and a stale project unbinds w
   code = "folder_missing";
   await user.click(within(form).getByRole("button", { name: "Привязать" }));
   expect(await within(form).findByText("Папка не найдена.")).toBeInTheDocument();
+  await user.click(within(form).getByRole("button", { name: "Отмена" }));
+  const guard = await screen.findByRole("dialog", { name: "Набранное пропадёт." });
+  await user.click(within(guard).getByText("Закрыть"));
   const [row] = within(screen.getByRole("list", { name: "Проекты" })).getAllByRole("listitem");
   await user.click(within(row as HTMLElement).getByRole("button", { name: "Отвязать" }));
-  await user.click(
-    within(within(row as HTMLElement).getByRole("alert")).getByRole("button", { name: "Отвязать" }),
-  );
   expect(await screen.findByText("Папка отвязана: файла .amemo.toml в ней уже нет.")).toBeInTheDocument();
 });
 
-test("a purpose badge that repeats the crystal's name is not shown; another name keeps it", async () => {
-  const at = "2026-12-01T00:00:00Z";
-  db.crystals.push(
-    {
-      id: "0193b7c2-0000-7000-8000-00000000c0a1",
-      name: "От агентов",
-      main: false,
-      purpose: "agent_inbox",
-      created_at: at,
-    },
-    {
-      id: "0193b7c2-0000-7000-8000-00000000c0a2",
-      name: "Почта",
-      main: false,
-      purpose: "inbox",
-      created_at: at,
-    },
-  );
-  await renderWithApp(<CrystalsSection />);
-  await waitFor(() => expect(rows().length).toBeGreaterThan(2));
-  const row = (name: string) =>
-    rows().find((li) => li.querySelector(".cryrow__name")?.textContent === name) as HTMLElement;
-  expect(row("От агентов").querySelector(".cryrow__badge")).toBeNull();
-  expect(row("Почта")).toHaveTextContent("ваши записи");
+test("the new-record destination follows the same choice as capture", async () => {
+  const user = userEvent.setup();
+  db.crystals.push({ id: WORK, name: "Работа", main: false, created_at: "2026-12-01T10:00:00Z" });
+  await renderWithApp(<SettingsView initial="storage" />);
+  await screen.findByText("Новые записи");
+  await choose(user, "Новые записи", "Работа");
+  expect(selectTrigger("Новые записи")).toHaveTextContent("Работа");
+  await user.click(screen.getByRole("button", { name: "Работа" }));
+  expect(await screen.findByText("Сюда пишутся новые записи")).toBeVisible();
 });

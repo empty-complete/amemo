@@ -3,7 +3,7 @@
 // carries it as ?crystal=<id> (a link opens the same set) and changes nothing beyond its own page: another tab keeps
 // what it shows. Without the parameter the last choice made by hand on this device applies (rememberCrystal). In the
 // search crystals are filters of its own (find/chips.ts): they change neither choice.
-// Where a new thought goes (useTarget): only the pill of the capture field changes it (rememberTarget).
+// Where a new thought goes (useTarget): the capture field and Settings change it (rememberTarget).
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { useCallback, useSyncExternalStore } from "react";
@@ -51,7 +51,7 @@ export function rememberCrystal(id: string | null) {
   }
   for (const f of subs) f();
 }
-/** Remember where new thoughts go; null — the usual place. Called by the pill of the capture field alone. */
+/** Remember where new thoughts go; null — the usual place. Shared with Settings. */
 export function rememberTarget(id: string | null) {
   if (id === target) return;
   target = id;

@@ -371,13 +371,13 @@ test("a phone: an address of a place opens the place, not the list", async () =>
   expect(screen.getByRole("region", { name: "Сочетания клавиш" })).toBeInTheDocument();
 });
 
-test("«Виды записей»: every kind is a row with its name alone, «Заметка» first", async () => {
+test("«Виды записей»: the kinds open by name, with counts, in alphabetical order", async () => {
   await renderWithApp(<SettingsView initial="kinds" />);
   const page = within(screen.getByRole("region", { name: "Виды записей" }));
   const list = within(await page.findByRole("list", { name: "Виды записей" }));
   const names = list.getAllByRole("button").map((x) => x.textContent ?? "");
-  expect(names[0]).toBe("Заметка");
-  expect(names.slice(1)).toEqual(names.slice(1).toSorted(new Intl.Collator("ru").compare));
+  expect(names).toEqual(names.toSorted(new Intl.Collator("ru").compare));
+  expect(list.getAllByText(/^(Записей пока нет|\d+ запис)/).length).toBeGreaterThan(0);
   // nothing is hidden or set apart: a kind without records, a kind of things, a kind of another pack
   for (const name of ["Решение", "Проект", "Объект", "Формула", "Показание датчика"])
     expect(names.filter((x) => x === name)).toEqual([name]);
@@ -413,8 +413,8 @@ test("Settings can open straight on «Команда» of a cloud crystal, as «
   connectTeam({ role: "admin" });
   act(() => settingsWindow.open(teamOf(TEAM)));
   await renderWithApp(<SettingsView initial={teamOf(TEAM)} />);
-  expect(await screen.findByRole("region", { name: "Участники" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Команда" })).toHaveAttribute("aria-expanded", "true");
+  expect(await screen.findByRole("heading", { name: "Участники", level: 3 })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Участники", level: 2 })).toBeInTheDocument();
 });
 
 test("key chords split into keys, without a doubled plus", () => {

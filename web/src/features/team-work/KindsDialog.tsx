@@ -1,7 +1,4 @@
-// «Виды в этом кристалле» (спецификация 2026-12-14-amemo-team-screens-design, раздел 3): установленные виды,
-// у каждого — смысл одной строкой, число записей и переключатель «Разрешён в этом кристалле». Меняет человек в своём
-// кристалле и администратор командного; остальные видят список без переключателей. Выключить вид с записями можно
-// после подтверждения: записи остаются, новые не принимаются.
+// Не принимать виды: записи остаются, новые не принимаются.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
@@ -9,25 +6,17 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { setKinds, toggledKinds, tw } from "../../api/queries/teamWork";
-import { pickText } from "../../ui/lang";
-import { RegionState } from "../../ui/RegionState";
+import { ChipField } from "../../ui/ChipField";
 import { Window, WindowFoot } from "../../ui/Window";
 import type { Crystal } from "../crystals/choice";
-import { plainMeaning } from "../kinds/shown";
 import { kindLabel } from "../records/RecordLinks";
-import { Switch } from "../settings/Row";
+import { Row } from "../settings/Row";
+import "../settings/i18n/load";
+import "../team/i18n/load";
 import "./parts.css";
 import "./team-work.css";
 
-export function KindsDialog({
-  crystal,
-  editable,
-  onClose,
-}: {
-  crystal: Crystal;
-  editable: boolean;
-  onClose: () => void;
-}) {
+export function KindsRow({ crystal, editable }: { crystal: Crystal; editable: boolean }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const qc = useQueryClient();
@@ -53,7 +42,6 @@ export function KindsDialog({
       .map((v) => ({
         code: v.code,
         label: kindLabel(vocab.data, v.code, lang),
-        meaning: plainMeaning(pickText(v.definition, lang)),
         always: v.family === "object",
         first: v.family === "object" || !!top?.has(v.code),
       }))
@@ -91,61 +79,48 @@ export function KindsDialog({
     else void save(code, on);
   };
 
+  const options = rows.filter((r) => !r.always).map((r) => ({ id: r.code, text: r.label }));
+  const excluded = options.filter((o) => !allowed.has(o.id));
+  const title = t("storage.kinds");
+  const fault = failure || ((kinds.isError || vocab.isError) && t("region.offline"));
+  if (!editable && !excluded.length && !fault) return null;
   return (
     <>
-      <Window
-        title={t("teamwork.kinds.title")}
-        label={`${t("teamwork.kinds.title")}: ${crystal.name}`}
-        onOpenChange={(open) => !open && onClose()}
+      <Row
+        label={title}
+        info={crystal.remote ? t("team.always_allowed") : undefined}
+        value={editable ? undefined : excluded.map((o) => o.text).join(", ")}
+        fault={fault}
       >
-        <p className="tw-kinds__crystal" data-tip="">
-          {crystal.name}
-        </p>
-        {!editable && <p>{t("teamwork.kinds.admin_only")}</p>}
-        {failure && (
-          <p className="tw-form__error" role="alert">
-            {failure}
-          </p>
-        )}
-        {kinds.isPending || vocab.isPending ? (
-          <RegionState state="loading" />
-        ) : kinds.isError ? (
-          <RegionState
-            state="error"
-            message={errorText(kinds.error, t("region.offline"))}
-            retry={() => void kinds.refetch()}
+        {editable && (
+          <ChipField
+            label={title}
+            groups={[{ id: "kind", options }]}
+            allLabel={t("storage.any_kind")}
+            value={excluded.map((o) => o.id)}
+            loading={kinds.isPending || vocab.isPending}
+            disabled={busy || !kinds.data || !vocab.data}
+            onChange={(next) => {
+              const added = next.find((id) => allowed.has(id));
+              const removed = excluded.find((o) => !next.includes(o.id));
+              if (added) toggle(added, false);
+              else if (removed) toggle(removed.id, true);
+            }}
           />
-        ) : (
-          <ul className="tw-kinds" aria-label={t("teamwork.kinds.title")}>
-            {rows.map((r) => {
-              const on = r.always || allowed.has(r.code);
-              return (
-                <li key={r.code} data-kind={r.code}>
-                  <span>
-                    <span className="tw-kinds__name">{r.label}</span>
-                    <span className="tw-kinds__meta">
-                      {t("teamwork.kinds.count", { count: counts[r.code] ?? 0 })}
-                      {r.meaning && ` · ${r.meaning}`}
-                    </span>
-                  </span>
-                  {editable && !r.always ? (
-                    <Switch
-                      label={`${r.label}: ${t("teamwork.kinds.allowed")}`}
-                      checked={on}
-                      disabled={busy}
-                      onChange={(v) => toggle(r.code, v)}
-                    />
-                  ) : (
-                    <span className="tw-kinds__state">
-                      {on ? t("teamwork.kinds.on") : t("teamwork.kinds.off")}
-                    </span>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
         )}
-      </Window>
+        {(kinds.isError || vocab.isError) && (
+          <Button
+            size="sm"
+            variant="outline"
+            onPress={() => {
+              void kinds.refetch();
+              void vocab.refetch();
+            }}
+          >
+            {t("region.retry")}
+          </Button>
+        )}
+      </Row>
       {asking && (
         <Window
           title={t("teamwork.kinds.confirm_title", {
@@ -179,5 +154,3 @@ export function KindsDialog({
     </>
   );
 }
-
-export default KindsDialog;

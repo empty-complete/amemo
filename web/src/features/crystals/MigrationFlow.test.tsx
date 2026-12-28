@@ -6,7 +6,7 @@ import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { choose, selectTrigger } from "../../test/select";
-import { CrystalsSection } from "../settings/CrystalsSection";
+import { SettingsView } from "../settings/SettingsView";
 import { migrationView } from "./migrationView";
 
 const asLocalOwner = () =>
@@ -19,8 +19,9 @@ afterEach(() => {
 
 async function openFlow() {
   const user = userEvent.setup();
-  await renderWithApp(<CrystalsSection />);
-  await user.click(await screen.findByRole("button", { name: "Перенести заметки" }));
+  await renderWithApp(<SettingsView initial="storage" />);
+  await user.click(await screen.findByRole("button", { name: "Добавить" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Перенести заметки" }));
   expect(await screen.findByRole("heading", { name: "Переезд из другого приложения" })).toBeInTheDocument();
   return user;
 }

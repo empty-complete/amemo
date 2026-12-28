@@ -3,24 +3,19 @@
     "title": "Team"
   },
   "ontology": {
-    "fullCopy": "Download full crystal copy",
     "renames": "Kind renames: old and new code per line, with a space.",
     "title": "Kinds of records",
-    "add": "Add kinds",
     "question": "What do you keep here?",
     "library": "My own set",
     "core": "Basic kinds only",
     "research": "Research",
     "project": "Projects",
     "import": "From a file",
-    "git_from": "From GitHub",
     "rollback": "Bring back earlier ones",
-    "artifact": "File with kinds (optional for Git)",
     "ancestor": "Common ancestor",
     "replace": "Replace the kinds",
     "version": "Version",
     "pick_version": "Choose a version",
-    "pick_git": "Give the repository, the branch and the path",
     "folder": "Move records from this main-crystal folder (optional)",
     "added": "New: {{what}}",
     "removed": "Gone: {{what}}",
@@ -38,14 +33,10 @@
     "change": "Apply",
     "preview": "Preview changes",
     "cancel": "Cancel",
-    "export": "Download the kinds of the crystal",
     "disk": "The kinds are added. crystal.lock was not written.",
     "invalid": "Choose an archive or crystal.lock and a file with kinds.",
     "rename_invalid": "Check the rename lines.",
     "file": "A .zip archive or crystal.lock",
-    "git": "GitHub repository",
-    "ref": "Branch, tag or commit",
-    "path": "Path to the file",
     "commit": "Commit",
     "kind": "Kind",
     "rel": "Link",
@@ -362,8 +353,7 @@
     "card": "Pass Card",
     "sections": "Settings sections",
     "key_voice": "Say a change",
-    "s_storage": "Crystals",
-    "s_bundles": "Import and export"
+    "s_storage": "Crystals"
   },
   "theme": {
     "light": "Light",
@@ -1068,7 +1058,7 @@
       "other_versions": "Other versions of records left out: {{n}}",
       "no_files": "Not here, left out: {{list}}"
     },
-    "ontology_template": "This is a file with kinds of records. Open “Settings → Crystals → Add kinds”."
+    "ontology_template": "This is a file with kinds of records. Open “Crystals → crystal → Kinds file”."
   },
   "content": {
     "formula": "Formula",
@@ -1339,7 +1329,7 @@
       "file_missing": "This edition's file is not here.",
       "access_revoked": "Access to the server is closed.",
       "already_connected": "This crystal is already connected.",
-      "copy_here": "This crystal has a copy here. Connect it in full, then “Keep in brief”.",
+      "copy_here": "Turn on “Copy on this computer”, then turn it off on the crystal page after joining.",
       "already_queued": "The record is already waiting to be sent.",
       "batch_mixed": "Part of this batch is in a cloud crystal. Undo its records one by one.",
       "binding_exists": "The folder is bound to another crystal.",
@@ -1851,10 +1841,7 @@
     "info": "Hint"
   },
   "crystals": {
-    "project_asked": "asked {{when}}, waits for you",
-    "project_trusted": "trusted {{when}}",
     "projects_title": "Projects",
-    "project_trust": "Trust",
     "project_decline": "Decline",
     "project_withdraw": "Withdraw",
     "switcher": "Crystal",
@@ -1877,29 +1864,8 @@
     "atoms_many": "{{count}} records",
     "atoms_other": "{{count}} records",
     "rename": "Rename",
-    "merge": "Merge into another crystal",
-    "merge_main": "The main crystal cannot be merged into another",
-    "create": "Create crystal",
-    "new_name": "Name of the new crystal",
-    "rename_name": "New name of the crystal",
     "save": "Save",
     "cancel": "Cancel",
-    "taken": "“{{name}}” already exists (case is ignored).",
-    "merge_title": "Merge “{{name}}” into another crystal",
-    "merge_text_one": "{{count}} record moves with its links. “{{name}}” goes away.",
-    "merge_text_few": "All {{count}} records move with their links. “{{name}}” goes away.",
-    "merge_text_many": "All {{count}} records move with their links. “{{name}}” goes away.",
-    "merge_text_other": "All {{count}} records move with their links. “{{name}}” goes away.",
-    "merge_into": "Merge into",
-    "merge_warn": "This cannot be undone. The only way back is moving records by hand.",
-    "merge_do_one": "Merge {{count}} record into “{{into}}”",
-    "merge_do_few": "Merge {{count}} records into “{{into}}”",
-    "merge_do_many": "Merge {{count}} records into “{{into}}”",
-    "merge_do_other": "Merge {{count}} records into “{{into}}”",
-    "merged_one": "“{{from}}” merged into “{{into}}”: {{count}} record moved.",
-    "merged_few": "“{{from}}” merged into “{{into}}”: {{count}} records moved.",
-    "merged_many": "“{{from}}” merged into “{{into}}”: {{count}} records moved.",
-    "merged_other": "“{{from}}” merged into “{{into}}”: {{count}} records moved.",
     "move_one_title": "Move to a crystal",
     "move_title_one": "Move {{count}} record to a crystal",
     "move_title_few": "Move {{count}} records to a crystal",
@@ -1917,8 +1883,7 @@
     "moved_many_one": "{{count}} record moved to “{{to}}”",
     "moved_many_few": "{{count}} records moved to “{{to}}”",
     "moved_many_many": "{{count}} records moved to “{{to}}”",
-    "moved_many_other": "{{count}} records moved to “{{to}}”",
-    "merge_purpose": "First choose another crystal for new records"
+    "moved_many_other": "{{count}} records moved to “{{to}}”"
   },
   "migrate": {
     "entry": "Move notes"
@@ -2169,7 +2134,6 @@
   },
   "team": {
     "details": "Details",
-    "connect": "Connect a crystal",
     "error": {
       "needs_connection": "No connection to the server. Try again later.",
       "access_revoked": "The server does not accept this device: access is revoked.",
@@ -2229,10 +2193,8 @@
     "menu": "Actions for the crystal “{{name}}”",
     "now": "Exchange now",
     "sync_on": "Keep in full",
-    "sync_off": "Keep in brief",
     "reconnect": "Connect again",
     "disconnect": "Disconnect",
-    "team_open": "Team",
     "open_server": "Open on the server",
     "open_server_failed": "The browser did not open. The page address: {{url}}",
     "synced": "The exchange is done.",
@@ -2526,15 +2488,6 @@
       }
     },
     "kinds": {
-      "title": "Kinds in this crystal",
-      "allowed": "Allowed in this crystal",
-      "count_one": "{{count}} record",
-      "count_few": "{{count}} records",
-      "count_many": "{{count}} records",
-      "count_other": "{{count}} records",
-      "admin_only": "An administrator changes the kinds.",
-      "on": "Allowed",
-      "off": "Off",
       "confirm_title": "Turn off the kind «{{kind}}»?",
       "confirm_text": "Records of this kind stay; no new ones.",
       "confirm_yes": "Turn off",

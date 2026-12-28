@@ -23,6 +23,7 @@ import {
   addressOf,
   allows,
   answers,
+  crystalOf,
   found,
   HOME,
   kindOf,
@@ -171,14 +172,18 @@ export function SettingsView({
     back();
   };
 
-  const parent = page ? t(pageOf(above(spot))?.title ?? place.title) : t("settings.title");
+  const crystal = crystalOf(spot.page);
+  const list = useQuery({ ...q.crystals(), enabled: !!crystal });
+  const name = list.data?.crystals.find((c) => c.id === crystal)?.name ?? t("storage.crystal");
+  const up = page ? t(pageOf(above(spot))?.title ?? place.title) : t("settings.title");
+  const parent = crystal && page?.title ? name : up;
   const words = finding ? t("settings.found") : kind ? null : t(page?.title ?? place.title);
   const heading = (
     // the page of a kind draws its name itself, as a title one writes in
     <h2 id={title} tabIndex={-1} className={kind && !finding ? "sr-only" : undefined}>
       {/* he stands before his name, alive */}
       {!finding && !page && place.icon === "catalyst" && <CatalystCrystal size={32} decorative />}
-      {words ?? <KindName code={kind ?? ""} />}
+      {!finding && crystal && !page?.title ? name : (words ?? <KindName code={kind ?? ""} />)}
     </h2>
   );
   // the title stands in the line of ×, unless «‹» stands there

@@ -7,7 +7,9 @@ const load = () => import("./PassCard");
 const Card = lazy(() => load().then((m) => ({ default: m.PassCard })));
 const Face = lazy(() => load().then((m) => ({ default: m.PassFace })));
 
-export const CardPlace = () => <div style={{ width: 300, height: 476 }} />;
+export const CardPlace = () => (
+  <div style={{ width: "var(--pass-w, 300px)", height: "var(--pass-h, 476px)" }} />
+);
 
 export function PassCard(props: PassCardProps) {
   return (

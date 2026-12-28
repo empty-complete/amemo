@@ -121,7 +121,7 @@ def test_export_selection_and_packs(start, kb):
 def test_anthology_report_inline_in_sandbox(start, kb):
     client = start(person=True)
     title = "Датчики «зима»/2026"
-    made = export(client, {"selection": {}, "anthology": True, "title": title})
+    made = export(client, {"selection": {}, "anthology": True, "title": title, "with_files": True})
     assert made["report"] == f"{V1}/bundles/{made['id']}/report" and made["summary"]["anthology"] is True
     response = client.get(made["report"])
     assert response.status_code == 200
@@ -133,7 +133,11 @@ def test_anthology_report_inline_in_sandbox(start, kb):
     assert response.headers["x-content-type-options"] == "nosniff"
     assert title in response.text and "кронштейн" in response.text.lower()
     # имя zip — заголовок без «/» и кавычек, не ASCII — filename* (RFC 5987), как у файлов объектов
-    disposition = client.get(made["download"]).headers["content-disposition"]
+    archive = client.get(made["download"])
+    with zipfile.ZipFile(io.BytesIO(archive.content)) as z:
+        assert "report.html" in json.loads(z.read("manifest.json"))["parts"]
+        assert z.read("report.html").decode() == response.text
+    disposition = archive.headers["content-disposition"]
     assert disposition.startswith("attachment; filename*=utf-8''") and "/" not in disposition.split("''", 1)[1]
     assert "%C2%AB" not in disposition                     # «» заменены: в имени файла только буквы, цифры, -_.()
 

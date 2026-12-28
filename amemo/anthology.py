@@ -202,11 +202,18 @@ def export(conn: psycopg.Connection, *, store, folder: Path, agent: str, selecti
                           "source", code="bundle_empty")
     ids = [uuid.UUID(ref.split(":", 1)[1]) for ref in refs]
     found = {r[0] for r in conn.execute("SELECT DISTINCT status FROM atom WHERE id = ANY(%s::uuid[])", (ids,))}
+    kept: list[str] = []
+    html = ""
+
+    def reading(included: set[uuid.UUID]) -> str:
+        # В отчёте только выбранные записи той версии, которая вошла в подборку.
+        nonlocal html
+        kept.extend(ref for aid, ref in zip(ids, refs, strict=True) if aid in included)
+        html = report(conn, kept, title=title)
+        return html
+
     manifest = bundle.export(conn, store=store, folder=folder, agent=agent, with_files=with_files, leave_out=leave_out,
+                             reading=reading,
                              selection=Selection(refs=tuple(refs), include_private=selection.include_private,
                                                  statuses=tuple(s for s in ANTHOLOGY_STATUSES if s in found)))
-    # своя и облачная версии одной записи: в отчёт идёт та же одна, что и в подборку
-    one, _, _ = bundle._one_version(conn, dict.fromkeys(ids))  # noqa: SLF001 — отбор подборки
-    left = {item["ref"] for item in manifest.get("left") or ()}
-    refs = [ref for aid, ref in zip(ids, refs, strict=True) if aid in one and ref not in left]
-    return {"manifest": manifest, "refs": refs, "report": report(conn, refs, title=title)}
+    return {"manifest": manifest, "refs": kept, "report": html}

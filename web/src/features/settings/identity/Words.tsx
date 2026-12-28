@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../../api/client";
 import { ApiError } from "../../../api/errors";
+import { Row } from "../Row";
 import { keyError, withWindow } from "./api";
 import { KeyDialog } from "./KeyDialog";
 
@@ -40,8 +41,9 @@ export function Words({ onClose }: { onClose: () => void }) {
       setBusy(false);
     }
   };
+  const ready = shown?.check.every((n) => answers[String(n)]?.trim());
   const check = async () => {
-    if (!win || !shown) return;
+    if (!win || !shown || !ready || busy) return;
     setBusy(true);
     setFailure("");
     try {
@@ -62,12 +64,13 @@ export function Words({ onClose }: { onClose: () => void }) {
   };
   return (
     <KeyDialog
-      title={t("identity.words")}
+      title={t(step === "check" ? "identity.words_check" : "identity.words_title")}
+      guard={password || Object.values(answers).some(Boolean) ? t("identity.lose_text") : undefined}
       busy={busy}
       onClose={onClose}
-      actions={
+      actions={(cancel) => (
         <>
-          <Button size="sm" variant="ghost" onPress={onClose} isDisabled={busy}>
+          <Button size="sm" variant="ghost" onPress={cancel} isDisabled={busy}>
             {t("identity.cancel")}
           </Button>
           {step === "password" && (
@@ -77,16 +80,16 @@ export function Words({ onClose }: { onClose: () => void }) {
           )}
           {step === "words" && (
             <Button size="sm" onPress={() => setStep("check")}>
-              {t("identity.next")}
+              {t("identity.written")}
             </Button>
           )}
           {step === "check" && (
-            <Button size="sm" isPending={busy} onPress={() => void check()}>
-              {t("identity.done")}
+            <Button size="sm" isPending={busy} isDisabled={!ready} onPress={() => void check()}>
+              {t("identity.check_words")}
             </Button>
           )}
         </>
-      }
+      )}
     >
       {step === "password" && (
         <form
@@ -114,7 +117,6 @@ export function Words({ onClose }: { onClose: () => void }) {
       )}
       {step === "words" && shown && (
         <>
-          <p className="keydlg__id">Id: {shown.shown}</p>
           <ol className="keydlg__words">
             {shown.words.map((word, i) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: a word may repeat; its number is what it is
@@ -124,7 +126,9 @@ export function Words({ onClose }: { onClose: () => void }) {
               </li>
             ))}
           </ol>
-          <p>{t("identity.words_write")}</p>
+          <Row label={t("identity.words_number")} info={t("identity.words_write")}>
+            <span className="keydlg__id">{shown.shown}</span>
+          </Row>
         </>
       )}
       {step === "check" && shown && (

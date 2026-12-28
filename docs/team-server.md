@@ -137,9 +137,10 @@ amemo remote add https://team.example.org          # asks for the code without e
 Passing the code as an argument also works (`amemo remote add <address> <code>`), but then it lands in the shell
 history and, while the command runs, in the process list that other local users can read.
 
-In the amemo app the same is **Settings → Crystals → Connect a crystal** (Настройки → Кристаллы → Подключить
-кристалл): paste the invitation link, or type the server address (`https://` may be left out) and the code. The
-window shows what the server says (the crystal and your role) before the code is spent, and «Подключить» connects.
+In the amemo app the same is **Settings → Crystals → Add → Connect a cloud crystal** (Настройки → Кристаллы → Добавить →
+Подключить облачный): paste the invitation link, or type the server address (`https://` may be left out) and the code. The
+window shows the crystal, your access and the record count before the code is spent. Older servers omit the count.
+«Подключить» connects.
 The first exchange starts at once and its progress is shown. The app shows the state of the exchange on the
 crystal's row and the records that did not reach the server.
 
@@ -158,7 +159,7 @@ admits only that id, and only from its own amemo.
 
 ## Invitations
 
-Administrators invite people in the app (Settings → Crystals → the team icon of the crystal, or Settings → Team when
+Administrators invite people in the app (Settings → Crystals → the cloud crystal → Members, or Settings → Team when
 the app is opened on the server itself; Настройки → Кристаллы, Настройки → Команда), through the API (`POST /api/v1/team/invitations` with `{"role": "member"}`; the
 answer carries the code and the link once) or on the server:
 
@@ -260,11 +261,12 @@ including by moving a record into a path that does not exist yet.
 
 ### Token for an agent
 
-«Токен для агента» ("Token for an agent") in «Команда» gives an agent a token of its own (`POST /api/v1/team/tokens
+In «Команда» (Team) or «Участники» (Members), open «Доступ для агентов» (Access for agents) and press
+«Создать» (Create). Enter the name of the agent, press «Создать ключ» (Create key) and copy the MCP address
+and the access key (`POST /api/v1/team/tokens
 {"agent": true, "name": "Claude"}`, shown once, at most 10 live ones per person). Every request with it is a model
 request, with or without `X-Amemo-Agent`: it writes drafts and gets `403` on everything only a person does (team
-management, invitations, tokens, the name, the settings). It shows in the device list as «Agent · Claude» and is revoked
-on its own, like a device.
+management, invitations, tokens, the name, the settings). The key appears under its name in Access for agents. Revoke it there, like a device.
 
 Each token remembers the token it came from (`via` in `GET /api/v1/team/tokens`: the token that made the invitation
 it joined by; a token for an agent comes from the token that asked for it). `POST /api/v1/team/tokens/revoke {"tokens":
@@ -276,13 +278,13 @@ another member can close that member's earlier computers at once («Закрыт
 
 ### Who invites
 
-«Приглашают» ("Who invites") is «администраторы» by default: only administrators invite new people, as before. With
-«все» (`PUT /api/v1/team/settings {"pass_on": true}`, an administrator) any active member invites new people with a
+«Приглашать могут все» ("Everyone can invite") is off by default. Only administrators invite new people. With
+the switch on (`PUT /api/v1/team/settings {"pass_on": true}`, an administrator) any active member invites new people with a
 role not above their own. Author invitations, «Вернуть» and devices of other members stay with administrators.
 
 - A member who is not an administrator holds at most 20 unused invitations, and at most 5 people a day join by their
   invitations: the sixth gets `429 too_many` with `Retry-After`, and the code stays valid for later.
-- An invitation works only while its maker may still give it: switching «Приглашают» back to «администраторы»
+- An invitation works only while its maker may still give it: switching «Приглашать могут все» off
   expires the unused invitations of members, and an invitation for a role above the maker's present role stops.
 - Such a member sees only «Приглашения» with their own links and «Мои приглашённые» ("People I invited"); `GET
   /api/v1/team/members` gives them themselves and the people they invited. Administrators see «приглашение: Борис»
@@ -300,11 +302,10 @@ older.") instead of these buttons.
 ### The private key of a member
 
 The first launch of a member's own amemo asks for their name on «Ваша Pass Card» ("Your Pass Card"), and «Готово» makes
-their private key; without that step it is made in Settings → Profile → «Личный ключ» → «Сделать». The member saves it
+their private key; without that step it is made in Settings → Profile → «Нет Pass Card» → «Сделать» → «Подписать». The member saves it
 as a password-protected key file and, once saved, writes down its 12 words. The key and its words never reach the
-server: the server page in a browser has no field for them and says only «Ключ вводят в своём amemo» ("The key is
-entered in your own amemo"). The public part is the id shown as `K7QF-2MXD-9TRA-H4WP-6BNC`. On another computer the
-member enters the key file or the words («Личный ключ» → «Ввести»); a lost key is replaced with «Новый ключ», and old
+server: the server page in a browser has no field for them. The public part is the id shown as `K7QF-2MXD-9TRA-H4WP-6BNC`. On another computer the
+member enters the key file or the words («Нет Pass Card» → «⋯» → «Ввести ключ»); a lost key is replaced with «Новый ключ», and old
 records keep their id. A backup of the member's own amemo does not contain the key (`amemo backup create` says so):
 keep the file.
 
@@ -382,7 +383,7 @@ accepted by itself and proves nothing about who the person is.
 
 - A device token belongs to the person. An agent that holds it can leave out `X-Amemo-Agent` on HTTP and act as
   the person: its writes are then not drafts, and with an administrator's token it reaches administrator routes.
-  Give an agent its own «Токен для агента» instead.
+  Give an agent its own key under «Доступ для агентов» (Access for agents).
 - An administrator can create a device invitation for any member and join as that member. This is the recovery path
   for a member who lost every device; it is written to the access log and shows in the member's own device list,
   but the member is not notified.
@@ -455,8 +456,8 @@ makes them a member again under the same id (`POST /api/v1/join` with a proof an
 
 The restore prints the members with their roles as of the copy. Check them as said above, then make a device
 invitation for each member (`amemo team invite --member <uid>` in the `exec amemo` form) and send it: each member
-connects the crystal again in the app with that link (Settings → Crystals → Connect a crystal; Настройки → Кристаллы →
-Подключить кристалл); their copy and
+connects the crystal again in the app with that link (Settings → Crystals → Add → Connect a cloud crystal; Настройки → Кристаллы →
+Добавить → Подключить облачный); their copy and
 their unsent records stay on their device.
 
 ## Updating
@@ -667,8 +668,8 @@ key: the window shows the id of the new owner, and the key signs the change (see
 A person from outside asks only through a crystal link: they paste it into «Подключить кристалл» (Connect a crystal),
 see the crystal's page and press «Попросить» (Ask) with a name and an optional message. Their amemo makes the
 invitation code itself and sends only its hash (`POST /api/v1/asks` without a sign-in). An administrator sees
-«Заявки: N» (Requests) in «Команда» (`GET /api/v1/team/asks`) with the name, the message and the label of the link,
-and answers «Принять» with a role (reader by default) or «Отклонить» (`POST /api/v1/team/asks/{id}`). Accepting turns
+«Ждёт вас» (Waiting for you) in «Команда» (`GET /api/v1/team/asks`) with the name, the message and the label of the link,
+and answers «Впустить» with a role (reader by default) or «Отклонить» (`POST /api/v1/team/asks/{id}`). Accepting turns
 the hash into an ordinary invitation for 30 days; the asker's amemo learns the answer by itself (`POST
 /api/v1/asks/look`, every five minutes the first day, then hourly) and joins with the code it kept. «Отозвать»
 withdraws a request (`POST /api/v1/asks/withdraw`). Closing a link closes its waiting requests. An answer given
@@ -676,7 +677,7 @@ through `/api/v1/needs` can be taken back, an accepted one until the person has 
 
 The asker's amemo signs the request with the person's own key, for this server, this crystal and this link, valid for
 five minutes. When the id of the key is accepted here for a person the server knows, the row says so without «Называет
-себя» (Calls themselves): «Анна · автор 128 записей» with «Принять», or «Анна · доступ закрыт 3 декабря» with
+себя» (Calls themselves): «Анна · автор 128 записей» with «Впустить», or «Анна · доступ закрыт 3 декабря» with
 «Вернуть». An active member hears «Вы уже здесь» (You are here already). The code of such a request then lets in only
 the same id. A request signed by an id that is not accepted here names only an author: «Называет себя автором 128
 записей» with «Это автор». Any other request is «Называет себя: Анна».
@@ -745,8 +746,9 @@ such a record says «есть другой текст», and a press opens those
 ## Keeping a crystal in brief
 
 A member can keep a crystal **in brief** («кратко») instead of **in full** («целиком»): the connection and its token
-stay, but no copy of the records is made on the member's computer. The choice is in the connect window (the switch
-«Хранить целиком», on by default) and later in the menu of the crystal row («Хранить кратко», «Хранить целиком»).
+stay, but no copy of the records is made on the member's computer. Choose **Copy on this computer**
+(«Копия на этом компьютере») when joining or on the crystal page. The switch is on by default.
+If a local copy already exists, leave it on when joining and turn it off on the crystal page afterwards.
 
 - A crystal in brief is never asked in the background. Its page, a topic, a record, a file of a source and «Искать в
   других» are each one click, and only that click reaches the server. In «Записи» the page «О кристалле» stands in

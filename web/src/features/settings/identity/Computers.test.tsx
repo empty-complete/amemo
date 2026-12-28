@@ -85,18 +85,18 @@ afterEach(() => keyMock.reset());
 test("each row: this one, another with «Отозвать», «ваш?» with «Да» and «Нет», revoked, closed and waiting", async () => {
   const ul = await list();
   const items = within(ul).getAllByRole("listitem");
-  expect(items[0]).toHaveTextContent(/Рабочий · этот · с 24 декабря/);
+  expect(items[0]).toHaveTextContent(/Этот компьютер.*с 24 декабря.*Вы здесь/);
   expect(within(items[0] as HTMLElement).queryByRole("button")).not.toBeInTheDocument();
-  expect(items[1]).toHaveTextContent(/Ноутбук · с 3 декабря/);
+  expect(items[1]).toHaveTextContent(/Ноутбук.*с 3 декабря/);
   expect(within(items[1] as HTMLElement).getByRole("button", { name: "Отозвать" })).toBeInTheDocument();
   expect(items[2]).toHaveTextContent("Планшет ваш?");
   // the name is chosen on that computer: the code is what a person compares
   expect(items[2]).toHaveTextContent(CODE);
   expect(items[2]).toHaveTextContent("Сверьте код на обоих");
-  expect(within(items[2] as HTMLElement).getByRole("button", { name: "Да" })).toBeInTheDocument();
+  expect(within(items[2] as HTMLElement).getByRole("button", { name: "Впустить" })).toBeInTheDocument();
   expect(within(items[2] as HTMLElement).getByRole("button", { name: "Нет" })).toBeInTheDocument();
-  expect(items[3]).toHaveTextContent(/Старый · отозван 20 декабря/);
-  expect(items[4]).toHaveTextContent("Дача · Доступ закрыт");
+  expect(items[3]).toHaveTextContent(/Старый.*отозван 20 декабря/);
+  expect(items[4]).toHaveTextContent(/Дача.*Доступ закрыт/);
   expect(items[4]).toHaveTextContent("ждёт связи: Кухня");
 });
 
@@ -136,22 +136,22 @@ test("the second computer waits for the first one: «этот · ждёт: Но�
 test("«Да» on «Планшет ваш?» signs the computer", async () => {
   const user = userEvent.setup();
   const ul = await list();
-  await user.click(within(ul).getByRole("button", { name: "Да" }));
-  await screen.findByText(/Планшет · с 5 декабря/);
+  await user.click(within(ul).getByRole("button", { name: "Впустить" }));
+  await screen.findByText(/с 5 декабря/);
   expect(keyMock.sent).toEqual([{ path: `mine/${KEY("c")}`, body: expect.objectContaining({ yes: true }) }]);
 });
 
 test("«Да» with a saved key asks for the password and sends it as the opener (keys-5)", async () => {
   const user = userEvent.setup();
   const ul = await list("locked");
-  await user.click(within(ul).getByRole("button", { name: "Да" }));
+  await user.click(within(ul).getByRole("button", { name: "Впустить" }));
   const dialog = await screen.findByRole("dialog", { name: "Планшет ваш?" });
   const password = within(dialog).getByLabelText("Пароль");
   expect(password).toHaveAccessibleName("Пароль");
   expect(dialog.querySelector("label button")).toBeNull();
   await user.type(password, "липа-Кедр-47-ольха");
-  await user.click(within(dialog).getByRole("button", { name: "Да" }));
-  await screen.findByText(/Планшет · с 5 декабря/);
+  await user.click(within(dialog).getByRole("button", { name: "Впустить" }));
+  await screen.findByText(/с 5 декабря/);
   expect(keyMock.sent[0]?.body.opener).toEqual({ password: "липа-Кедр-47-ольха" });
 });
 
@@ -172,7 +172,7 @@ test("a plain browser meets 403 door: «Код» is asked once and the request i
     http.post("*/api/v1/identity/computers/:key/mine", () => HttpResponse.json({ vouched: true })),
   );
   const ul = await list();
-  await user.click(within(ul).getByRole("button", { name: "Да" }));
+  await user.click(within(ul).getByRole("button", { name: "Впустить" }));
   const dialog = await screen.findByRole("dialog", { name: "Код" });
   expect(within(dialog).getByText("amemo identity")).toBeInTheDocument();
   await user.type(within(dialog).getByRole("textbox", { name: "Код" }), "the-code");

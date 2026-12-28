@@ -142,7 +142,8 @@ export function PassCard(p: PassCardProps) {
     style.setProperty("--mx", `${x * 100}%`);
     style.setProperty("--my", `${y * 100}%`);
     style.setProperty("--sh", "1");
-    press(x * 300, y * 476);
+    const portrait = canvas.current?.getBoundingClientRect();
+    if (portrait) press(e.clientX - portrait.left + 12, e.clientY - portrait.top + 88);
   };
   const rest = (e: Moved<HTMLDivElement>) => {
     for (const part of ["--ry", "--rx", "--sh"]) e.currentTarget.style.removeProperty(part);
@@ -188,7 +189,7 @@ export function PassCard(p: PassCardProps) {
         <div className="pcard__body" data-back={back || undefined}>
           <div className="pcard__side" inert={back}>
             <div className="pcard__plastic">
-              <svg className="pcard__band" viewBox="0 0 300 13" aria-hidden="true">
+              <svg className="pcard__band" viewBox="0 0 300 13" preserveAspectRatio="none" aria-hidden="true">
                 <path d={SLANTS} />
               </svg>
             </div>

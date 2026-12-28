@@ -5,63 +5,11 @@
   gap: 4px;
   font-size: var(--t-label);
 }
-.people__row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 48px;
-  padding: 6px 0;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-}
-.people__row > svg {
-  flex: none;
-}
-/* the name over the crystals */
-.people__who {
-  flex: 1 1 auto;
-  display: grid;
-  min-width: 0;
-}
-.people__row:hover {
-  background: var(--hover, color-mix(in srgb, currentColor 6%, transparent));
-}
-.people__row:focus-visible {
-  outline: 2px solid var(--focus, currentColor);
-  outline-offset: 1px;
-}
-.people__name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.people__where,
 .people__muted {
-  color: var(--muted, color-mix(in srgb, currentColor 60%, transparent));
-}
-.people__where {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 0.92em;
-}
-.people__group {
-  margin: 10px 0 2px;
-  font-size: 0.85em;
-  font-weight: 600;
+  color: var(--muted);
 }
 .people__find {
   margin: 6px 0;
-}
-.people__empty {
-  margin: 8px 0;
-  color: var(--muted, color-mix(in srgb, currentColor 60%, transparent));
 }
 .people__page {
   display: flex;
@@ -135,7 +83,10 @@
 
 /* the own card in «Профиль», and the card on the page of a person */
 .people__own {
+  --pass-w: 100%;
+  --pass-h: 16.875rem;
   display: grid;
+  grid-template-columns: minmax(0, 26.75rem);
   justify-content: center;
   padding: var(--s-sm) 0 var(--s-md);
 }
@@ -145,44 +96,10 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* «Изменить»: the card on the left lives while one types, the fields stand on the right */
-.people__cardgrid {
-  display: grid;
-  grid-template-columns: 300px minmax(0, 1fr);
-  gap: var(--s-md) 28px;
-  align-items: start;
+/* The card and the editor have the same face and the same place. */
+.people__own > :first-child {
+  max-width: 100%;
 }
-.people__cardform {
-  display: grid;
-  gap: var(--s-sm);
-  font-size: var(--t-label);
-}
-.people__field {
-  display: grid;
-  gap: 4px;
-}
-.people__whom {
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-.people__whom legend {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0;
-  font-weight: 600;
-}
-.people__whom .settings__row {
-  min-height: 2.5rem;
-  padding: 0.375rem 0;
-}
-@media (max-width: 45rem) {
-  .people__cardgrid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .people__cardface {
-    justify-self: center;
-  }
+.people__own + .setgroup {
+  margin-top: 0;
 }

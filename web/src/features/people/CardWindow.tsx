@@ -1,17 +1,16 @@
 // Окно «Pass Card» (net-12, a20): карточка меняется, пока печатают, а номер и рисунок стоят. Имя — из Профиля,
 // остальное — черновик, потом подписанные слова. Одна кнопка говорит, что будет: «Подписать», «Показать»,
-// «Обновить у всех»; все кристаллы сняты — «Убрать», и окно RemoveCard спросит. Закрыли раньше — набранное ждёт
-// в черновике.
+// «Обновить у всех»; все кристаллы сняты — окно RemoveCard спросит.
 import { Button } from "@heroui/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
-import { InfoTip } from "../../ui/InfoTip";
 import { Window, WindowFoot } from "../../ui/Window";
-import { IDENTITY } from "../settings/identity/api";
+import { DiscardText } from "../settings/DiscardText";
+import { IDENTITY, type KeyState } from "../settings/identity/api";
 import { useProfileName } from "../settings/profile";
-import { Row, Switch } from "../settings/Row";
+import { Fault, Group, Row, Switch } from "../settings/Row";
 import { looksAddress } from "./address";
 import {
   keepDraft,
@@ -28,18 +27,22 @@ import { PassCard } from "./lazy";
 import { cardRefusal } from "./refused";
 import { ABOUT_MAX, type CardLine, isLong, LINE_MAX } from "./words";
 import "../settings/i18n/load";
+import "../settings/identity/i18n/load";
 import "./i18n/load";
 import "./pass-i18n/load";
 import "./people.css";
 
 const LINES = ["about", "site", "link"] as const;
 /** The field appears after a press that needed it: the person goes on typing there. */
+const back = (el: HTMLButtonElement | null) => el?.focus();
 const focus = (el: HTMLInputElement | null) => el?.focus();
 
 export function CardWindow({
   own,
   start,
+  keyState,
   old,
+  onDone,
   onClose,
   onRemove,
   onEnter,
@@ -48,8 +51,10 @@ export function CardWindow({
   own: OwnCard;
   /** show — opened by «Показать»: the only crystal is chosen already */
   start: "edit" | "show";
+  keyState?: KeyState;
   /** the card is almost a year old: the same words are signed anew */
   old: boolean;
+  onDone: (message: string) => void;
   onClose: () => void;
   onRemove: () => void;
   onEnter: () => void;
@@ -85,6 +90,18 @@ export function CardWindow({
   const [password, setPassword] = useState<string | null>(null);
   const [error, setError] = useState<ReactNode>("");
   const [busy, setBusy] = useState(false);
+  const [receipt, setReceipt] = useState("");
+  const [confirm, setConfirm] = useState(false);
+  const [discard, setDiscard] = useState(false);
+  const close = () => {
+    if (confirm) setConfirm(false);
+    else if (discard) setDiscard(false);
+    else if (touched || password) setDiscard(true);
+    else onClose();
+  };
+  const cannot = keyState === "no_work";
+  const absent = keyState === "missing" || keyState === "absent";
+  const dropping = own.crystals.filter((c) => c.want && !where.includes(c.remote));
 
   const said = { about: words.about.trim(), site: words.site.trim(), link: words.link.trim() };
   const name = words.name.trim();
@@ -135,17 +152,28 @@ export function CardWindow({
     }
   };
   const go = async () => {
-    if (press === "remove") return away(onRemove);
+    if (press === "remove" && !cannot) return away(onRemove);
+    if (dropping.length && !confirm && password === null) return setConfirm(true);
+    setConfirm(false);
     setBusy(true);
     setError("");
     try {
       if (renamed && !(await rename())) return;
       await keepDraft({ ...said, where, was });
+      if (cannot) {
+        void qc.invalidateQueries({ queryKey: PEOPLE });
+        onClose();
+        return;
+      }
       const opener = password === null ? undefined : { password };
-      qc.setQueryData(OWN_CARD, await (where.length ? showCard(opener) : signCard(opener)));
+      const after = await (where.length ? showCard(opener) : signCard(opener));
+      qc.setQueryData(OWN_CARD, after);
       void qc.invalidateQueries({ queryKey: PEOPLE });
       void qc.invalidateQueries({ queryKey: IDENTITY });
-      onClose();
+      // A server that has not answered yet still says «Ждёт связи» on the page.
+      const seen = after.crystals.filter((c) => c.want && ["kept", "same", "seen"].includes(c.result ?? ""));
+      const crystals = seen.map((c) => c.crystal).join(", ");
+      setReceipt(crystals ? t("people.card.shown_now", { crystals }) : t("people.card.signed_now"));
     } catch (e) {
       const code = e instanceof ApiError ? e.code : "";
       if (code === "key_needed" && password === null) setPassword("");
@@ -171,114 +199,162 @@ export function CardWindow({
       "aria-describedby": note ? `${ids}-${line}` : undefined,
       onChange: (e: { target: { value: string } }) => write(line, e.target.value),
     };
+    const label = t(line === "link" ? "people.card.contact" : `pcard.${line}`);
+    const props = { ...common, "aria-label": label, disabled: busy, "aria-invalid": bad || undefined };
     return (
-      <div className="people__field">
-        <label className="people__label" htmlFor={common.id}>
-          <span>{t(`pcard.${line}`)}</span>
-          {line === "about" && long ? (
-            <textarea className="fld" {...common} rows={4} maxLength={ABOUT_MAX} />
-          ) : (
-            <input
-              {...common}
-              className="fld"
-              maxLength={LINE_MAX}
-              autoComplete={line === "name" ? "name" : "off"}
-              onBlur={() => setLeft({ site: words.site, link: words.link })}
-            />
-          )}
-        </label>
-        {note && (
-          <small id={`${ids}-${line}`} className={bad ? "fielderr" : "muted"}>
-            {note}
-          </small>
+      <Row
+        label={label}
+        hint={note && !bad ? <span id={`${ids}-${line}`}>{note}</span> : undefined}
+        fault={bad && <span id={`${ids}-${line}`}>{note}</span>}
+      >
+        {line === "about" && long ? (
+          <textarea className="fld" {...props} rows={4} maxLength={ABOUT_MAX} />
+        ) : (
+          <input
+            {...props}
+            className="fld"
+            maxLength={LINE_MAX}
+            placeholder={line === "link" ? t("people.card.contact_hint") : undefined}
+            autoComplete={line === "name" ? "name" : "off"}
+            onBlur={() => setLeft({ site: words.site, link: words.link })}
+          />
         )}
-      </div>
+      </Row>
     );
   };
   const address = (line: "site" | "link") => {
     const odd = !!said[line] && left[line] === words[line] && !looksAddress(said[line]);
-    return field(line, odd ? t("people.card.not_address") : "", true);
+    return field(line, odd ? t("people.card.not_address") : "", odd);
   };
 
-  return (
-    <Window
-      title={t("people.card.title")}
-      busy={busy}
-      onOpenChange={(o) => !o && away(onClose)}
-      className="modal modal--page"
-    >
-      <div className="people__cardgrid">
-        <div className="people__cardface">
-          <PassCard {...(same ? ownFace(own, name) : { ...words, id: own.id, draft: true })} />
+  const invalid = (["site", "link"] as const).some(
+    (k) => typed[k] !== undefined && said[k] && !looksAddress(said[k]),
+  );
+  const offOnly = same && dropping.length > 0 && where.every((w) => standing.includes(w));
+  if (receipt)
+    return (
+      <Window title={t("people.card.title")} onOpenChange={(o) => !o && onDone(receipt)}>
+        <div className="people__own">
+          <PassCard {...ownFace(own, name)} />
         </div>
-        <div className="people__cardform">
-          {field("name", renamed && own.crystals.length > 0 ? t("settings.name_everywhere") : "")}
-          {field("about")}
-          {address("site")}
-          {address("link")}
-          {own.crystals.length > 0 ? (
-            <fieldset className="people__whom">
-              <legend>
-                {t("people.card.where")}
-                <InfoTip>{t("people.card.line")}</InfoTip>
-              </legend>
+        <WindowFoot>
+          <span role="status">{receipt}</span>
+          <Button size="sm" onPress={() => onDone(receipt)}>
+            {t("people.card.done")}
+          </Button>
+        </WindowFoot>
+      </Window>
+    );
+  const title = t(confirm ? "people.card.take_title" : "people.card.title");
+  return (
+    <Window title={title} busy={busy} onOpenChange={(o) => !o && close()}>
+      {discard ? (
+        <p>{t(password || Object.keys(typed).length ? "identity.lose_text" : "people.card.lose_choice")}</p>
+      ) : confirm ? (
+        <p>{t("people.card.take_one", { name: dropping.map((c) => c.crystal).join(", ") })}</p>
+      ) : (
+        <>
+          <div className="people__own">
+            <PassCard {...(same ? ownFace(own, name) : { ...words, id: own.id, draft: true })} />
+          </div>
+          <Group>
+            {absent && (
+              <Row
+                label={t("identity.key")}
+                info={t("people.card.why_key")}
+                value={keyState === "absent" ? t("identity.absent") : undefined}
+                fault={keyState === "missing" ? t("identity.missing") : undefined}
+              >
+                <Button size="sm" variant="outline" onPress={() => away(onEnter)}>
+                  {t("people.card.enter")}
+                </Button>
+              </Row>
+            )}
+            {field("name", renamed && own.crystals.length > 0 ? t("settings.name_everywhere") : "")}
+            {field("about")}
+            {address("site")}
+            {address("link")}
+          </Group>
+          {!cannot && (
+            <Group title={t("people.card.where")} info={t("people.card.line")}>
               {own.crystals.map((c) => (
-                <Row key={c.remote} label={c.crystal} hint={c.older ? t("people.card.older") : undefined}>
+                <Row
+                  key={c.remote}
+                  long
+                  label={c.crystal}
+                  hint={c.older ? t("people.card.older") : undefined}
+                >
                   <Switch
                     label={c.crystal}
                     checked={where.includes(c.remote)}
-                    disabled={!!c.older}
+                    disabled={!!c.older || absent || busy}
                     onChange={(on) => {
                       setTouched(true);
+                      setPassword(null);
                       setWhere((w) => (on ? [...w, c.remote] : w.filter((x) => x !== c.remote)));
                     }}
                   />
                 </Row>
               ))}
-            </fieldset>
-          ) : (
-            <p className="people__line people__muted">
-              {t("people.card.no_crystal")}
-              <Button size="sm" variant="ghost" onPress={() => away(onConnect)}>
-                {t("people.card.connect")}
-              </Button>
-            </p>
+              {!own.crystals.length && (
+                <Row label={t("people.card.no_crystal")}>
+                  <Button size="sm" variant="outline" onPress={() => away(onConnect)}>
+                    {t("people.card.connect")}
+                  </Button>
+                </Row>
+              )}
+            </Group>
           )}
           {password !== null && (
-            <label className="people__label">
-              <span>{t("people.card.password")}</span>
+            <Row label={t("people.card.password")}>
               <input
                 ref={focus}
                 className="fld"
                 type="password"
+                aria-label={t("people.card.password")}
                 autoComplete="current-password"
                 value={password}
+                disabled={busy}
                 onChange={(e) => {
                   setError("");
                   setPassword(e.target.value);
                 }}
               />
-            </label>
+            </Row>
           )}
-          {error && (
-            <p className="fielderr" role="alert">
-              {error}
-            </p>
-          )}
-        </div>
-      </div>
+        </>
+      )}
       <WindowFoot>
-        <Button size="sm" variant="ghost" isDisabled={busy} onPress={() => away(onClose)}>
-          {t("people.card.cancel")}
-        </Button>
-        <Button
-          size="sm"
-          isPending={busy}
-          isDisabled={!name || idle || password === ""}
-          onPress={() => void go()}
-        >
-          {t(`people.card.${press}`)}
-        </Button>
+        {discard ? (
+          <>
+            <Button size="sm" variant="outline" onPress={close} ref={back}>
+              {t("menu.back")}
+            </Button>
+            <Button size="sm" onPress={onClose}>
+              {t("window.close")}
+            </Button>
+          </>
+        ) : (
+          <>
+            {error && <Fault role="alert">{error}</Fault>}
+            <Button size="sm" variant="ghost" isDisabled={busy} onPress={close}>
+              {t("people.card.cancel")}
+            </Button>
+            <Button
+              size="sm"
+              variant={confirm ? "danger" : "primary"}
+              isPending={busy}
+              isDisabled={!name || absent || invalid || idle || password === ""}
+              onPress={() => void go()}
+            >
+              {cannot
+                ? t("people.card.save")
+                : offOnly
+                  ? t("people.card.take_back")
+                  : t(`people.card.${press}`)}
+            </Button>
+          </>
+        )}
       </WindowFoot>
     </Window>
   );
@@ -299,6 +375,8 @@ export function RemoveCard({
   const qc = useQueryClient();
   const ids = useId();
   const [password, setPassword] = useState("");
+  const [discard, ask] = useState(false);
+  const close = () => (password ? ask(true) : onClose());
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   // a server kept the card: only a removal signed with the password takes it off
@@ -327,8 +405,9 @@ export function RemoveCard({
       role="alertdialog"
       describedBy={`${ids}-text`}
       busy={busy}
-      onOpenChange={(o) => !o && onClose()}
+      onOpenChange={(o) => !o && close()}
     >
+      {discard && <DiscardText back={() => ask(false)} close={onClose} />}
       <p id={`${ids}-text`}>{t("people.card.remove_line")}</p>
       {(held || offered) && (
         <label className="people__label">
@@ -348,7 +427,7 @@ export function RemoveCard({
         </p>
       )}
       <WindowFoot>
-        <Button size="sm" variant="ghost" isDisabled={busy} onPress={onClose}>
+        <Button size="sm" variant="ghost" isDisabled={busy} onPress={close}>
           {t("people.card.cancel")}
         </Button>
         <Button

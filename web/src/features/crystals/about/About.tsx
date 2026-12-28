@@ -15,6 +15,7 @@ import { Unfold } from "../../../ui/Fold";
 import { dayText } from "../../../ui/format";
 import { RegionState } from "../../../ui/RegionState";
 import { DoorCode } from "../../settings/identity/DoorCode";
+import { Row } from "../../settings/Row";
 import { NeighbourAsk } from "../../team/Asks";
 import { roleName } from "../../team/words";
 import { FarRecent, FarTopic } from "../far/FarTopic";
@@ -183,16 +184,16 @@ function Edit({ crystal, page, onDone }: { crystal: string; page: Page; onDone: 
         }
       }}
     >
-      <label>
-        {t("about.what")}
+      <Row label={t("about.what")}>
         <textarea
+          aria-label={t("about.what")}
           className="fld"
           maxLength={500}
           value={text}
           onChange={(e) => setText(e.target.value)}
           rows={3}
         />
-      </label>
+      </Row>
       <fieldset>
         <legend>{t("about.topics")}</legend>
         {names.map((name) => (
@@ -346,9 +347,9 @@ function Neighbours({
             }
           }}
         >
-          <label>
-            {t("about.crystal_link")}
+          <Row label={t("about.crystal_link")}>
             <input
+              aria-label={t("about.crystal_link")}
               className="fld"
               type="url"
               value={paste}
@@ -357,16 +358,18 @@ function Neighbours({
                 setFound(null);
               }}
             />
-          </label>
+          </Row>
           {found && (
             <p className="about__looked">
               {found.crystal.name} · {found.topics.join(", ")}
             </p>
           )}
           {failure && <p role="alert">{failure}</p>}
-          <Button size="sm" type="submit" variant="secondary" isDisabled={!paste.trim()}>
-            {found ? t("about.add") : t("about.look")}
-          </Button>
+          <div className="about__actions">
+            <Button size="sm" type="submit" variant="secondary" isDisabled={!paste.trim()}>
+              {found ? t("about.add") : t("about.look")}
+            </Button>
+          </div>
         </form>
       )}
     </div>
@@ -427,13 +430,20 @@ function Links({ crystal, base }: { crystal: string; base: string }) {
           }
         }}
       >
-        <label>
-          {t("about.whom")}
-          <input className="fld" maxLength={80} value={whom} onChange={(e) => setWhom(e.target.value)} />
-        </label>
-        <Button size="sm" type="submit" variant="secondary">
-          {t("about.make")}
-        </Button>
+        <Row label={t("about.whom")}>
+          <input
+            aria-label={t("about.whom")}
+            className="fld"
+            maxLength={80}
+            value={whom}
+            onChange={(e) => setWhom(e.target.value)}
+          />
+        </Row>
+        <div className="about__actions">
+          <Button size="sm" type="submit" variant="secondary">
+            {t("about.make")}
+          </Button>
+        </div>
       </form>
       {made && (
         <p className="about__made">

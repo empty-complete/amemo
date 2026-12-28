@@ -36,8 +36,11 @@ const OLD: Record<string, string> = {
   zotero: "documents/library",
   styles: "documents/library",
   storage: "storage",
+  "storage/export": "storage/export",
+  "storage/import": "storage/import",
   [ONTOLOGY_LIBRARY]: "storage",
-  [teamOf("0190a000-0000-7000-8000-00000000c0de")]: "storage",
+  [teamOf("0190a000-0000-7000-8000-00000000c0de")]: "storage/c-0190a000-0000-7000-8000-00000000c0de/members",
+  "storage/c-f00d/agents": "storage/c-f00d/agents",
   connections: "apps",
   [CLOUD_CHATS]: "apps",
   keeper: "keeper",
@@ -117,8 +120,8 @@ test("the page of a new kind opens for who may change kinds, that of a kind for 
 test("what a team server refuses is not found either", () => {
   const met = metNeeds({ ...person, owner: false, role: "reader", off: ["documents", "updates"] }, false);
   const ids = SETTINGS.filter((x) => found(met, x)).map((x) => x.id);
-  for (const gone of ["people", "person-key", "docs", "library", "semantic", "connections", "dictation"])
-    expect(ids).not.toContain(gone);
+  const none = ["people", "person-key", "server-key", "docs", "library", "semantic", "connections", "dictation"];
+  for (const gone of none) expect(ids).not.toContain(gone);
   // the version stays: without /updates it is a plain row
-  expect(ids).toEqual(expect.arrayContaining(["team", "server-key", "language", "version"]));
+  expect(ids).toEqual(expect.arrayContaining(["team", "language", "version"]));
 });

@@ -35,14 +35,23 @@ test("«Добавить компьютер» shows the link, «Скопиров
     }),
   );
   connectTeam();
-  await renderWithApp(<AddComputer keyState="open" />);
-  await userEvent.click(await screen.findByRole("button", { name: I.add }));
+  await renderWithApp(<AddComputer keyState="locked" />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: I.add }));
+  await user.type(await screen.findByLabelText(I.password), SAMPLE_PASSWORD);
+  await user.click(screen.getByRole("button", { name: I.next }));
   expect(await screen.findByDisplayValue("amemo-add:eyJ2IjoxfQ")).toBeInTheDocument();
   expect(asked).toBe(1);
-  expect(screen.getByText(I.link_line)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Внимание" })).toBeInTheDocument();
   expect(screen.getByText("Лаборатория")).toBeInTheDocument();
   expect(screen.getByText("Кухня: нет связи")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: I.copy })).toBeEnabled();
+  await user.keyboard("{Escape}");
+  expect(await screen.findByText(I.lose_link)).toBeInTheDocument();
+  await user.keyboard("{Escape}");
+  expect(screen.getByRole("button", { name: I.copy })).toBeEnabled();
+  await user.click(screen.getByRole("button", { name: I.done }));
+  expect(await screen.findByText(I.lose_link)).toBeInTheDocument();
 });
 
 test("a saved key: «Пароль» first, a wrong one is refused, the right one goes as the opener and shows the link", async () => {

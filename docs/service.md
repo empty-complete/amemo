@@ -183,8 +183,8 @@ amemo update auto off    # stop updating by itself; the same in the web: Setting
   change of it, works at once in all crystals of this computer that belong to no server. A crystal where the same code
   is another kind stays as it is, and so does one whose kinds come from Git, unless it is the main one. The kinds of a
   cloud crystal are the ones of its server. On a team server your own kinds stay in the library: a crystal takes them in
-  Settings → Crystals → Add kinds, **My own set**. Your kinds are stored in the database as the `mine` pack, one for
-  all its crystals, and pass the same checks as a pack from files. A kind can be deleted only while it has no records
+  Settings → Crystals → the crystal → Kinds file → Ready-made kinds → Add → My own set. Your kinds are stored in the database
+  as the `mine` pack, one for all its crystals, and pass the same checks as a pack from files. A kind can be deleted only while it has no records
   (`409 template_in_use`); a taken code is refused (`409 template_exists`). If the kind was changed in another window
   meanwhile, the save answers `409 kind_changed`. Only a person creates, edits and deletes kinds.
 - **Text of a new record.** A kind can have a starting text (`start`): a new record begins with it. A pack sets it as
@@ -196,7 +196,7 @@ amemo update auto off    # stop updating by itself; the same in the web: Setting
 - **Kinds in bundles.** A bundle made with `with_packs` carries your kinds and the crystal's schema. If the target
   crystal lacks a kind of that schema or asks something else of its records (other names and texts do not count), the
   import answers `bundle_ontology_mismatch`: first apply the schema from the bundle in
-  Settings → Crystals → Add kinds. The same kind code with other content is a `bundle_pack_conflict`.
+  Settings → Crystals → the crystal → Kinds file. The same kind code with other content is a `bundle_pack_conflict`.
 - **Files.** The **Add a file** button on the Capture screen does not copy a PDF or another document: amemo finds the
   file on the disk or holds it until you name its place. Any other file goes into the documents folder, by default as
   `Загрузки/<file name>`. Set the folder in Settings → Documents → Documents folder or in `AMEMO_DOCS`. If

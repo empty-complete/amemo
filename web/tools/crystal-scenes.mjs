@@ -99,7 +99,7 @@ export default ({
       (route) => {
         const what = path(route).split("/").at(-1);
         if (what === "identity") return get(route) ? patched(route, over) : route.fallback();
-        if (what === "window") return json(route, { window: "review" });
+        if (what === "window" && !deeds.window) return json(route, { window: "review" });
         return deeds[what] ? deeds[what](route) : route.fallback();
       },
     );
@@ -532,8 +532,8 @@ export default ({
           }),
       );
       await openStorage(page);
-      const row = page.locator("[data-team-crystal]").first();
-      await row.getByRole("button", { name: t("team.team_open") }).click();
+      await page.locator(`[data-to="storage/c-${teamId(0)}"]`).click();
+      await page.getByRole("button", { name: t("storage.members") }).click();
       const asks = page.getByRole("region", { name: t("team.asks.title", { count: 4 }), exact: true });
       await asks.waitFor();
       await asks.scrollIntoViewIfNeeded();
@@ -636,7 +636,7 @@ export default ({
       await list.scrollIntoViewIfNeeded();
       await shot(page, "keys-computers");
       await list
-        .locator('[data-state="other"]')
+        .locator("li", { hasText: "Ноутбук" })
         .getByRole("button", { name: t("identity.revoke") })
         .click();
       const dialog = page.getByRole("dialog", { name: t("identity.revoke_title", { name: "Ноутбук" }) });
@@ -677,20 +677,27 @@ export default ({
       await dialog.locator('input[type="password"]').fill(PASSWORD);
       await shot(page, "keys-add-password");
       await dialog.getByRole("button", { name: t("identity.next"), exact: true }).click();
-      await dialog.getByText(t("identity.link_line")).waitFor();
+      await dialog.getByRole("button", { name: t("identity.copy"), exact: true }).waitFor();
       await shot(page, "keys-add-link");
     },
     // a plain browser: the key asks for the code that `amemo identity` prints
     async "keys-door-code"(page) {
       const key = { state: "none", saved: null, made: null };
+      const own = { id: null, draft: {}, card: null, crystals: [], name_changed: false };
+      await page.route(
+        (u) => u.pathname === "/api/v1/people/me",
+        (route) => json(route, get(route) ? own : route.request().postDataJSON()),
+      );
       await identity(
         page,
         { ...LOCKED, id: null, shown: null, key, computers: [] },
-        { make: (route) => route.fulfill(problemJson(403, "door")) },
+        { window: (route) => route.fulfill(problemJson(403, "door")) },
       );
       await openPlace(page, "profile");
-      const row = page.locator(".setwin .settings__row", { hasText: t("identity.key") });
+      const row = page.locator(".setwin .settings__row", { hasText: t("identity.no_card") });
       await row.getByRole("button", { name: t("identity.make"), exact: true }).click();
+      const card = page.getByRole("dialog", { name: "Pass Card", exact: true });
+      await card.getByRole("button", { name: t("people.card.sign"), exact: true }).click();
       const dialog = page.getByRole("dialog", { name: t("identity.code"), exact: true });
       await dialog.getByLabel(t("identity.code"), { exact: true }).fill("4821-7703");
       await shot(page, "keys-door-code");
@@ -735,7 +742,7 @@ export default ({
           }),
       );
       await openPlace(page, "profile/people");
-      await page.locator(".people__row", { hasText: "Анна Петрова (2)" }).click();
+      await page.locator(".people .setitem__name button", { hasText: "Анна Петрова (2)" }).click();
       const check = page.locator(".people__claim").getByRole("button", { name: t("people.claim.check") });
       await check.waitFor();
       await shot(page, "people-claim");

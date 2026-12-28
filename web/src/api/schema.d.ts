@@ -10981,6 +10981,7 @@ export interface components {
         PersonRow: {
             who: string;
             portrait?: string | null;
+            about?: string | null;
             name: string | null;
             num: number | null;
             label: string | null;
@@ -11346,6 +11347,8 @@ export interface components {
             } | null;
         };
         TeamInvitationPreview: {
+            /** @description Records in the crystal as shown in the library, absent on older servers */
+            record_count?: number;
             crystal: {
                 /** Format: uuid */
                 id: string | null;
@@ -11379,6 +11382,8 @@ export interface components {
             };
         };
         RemotePreview: {
+            /** @description Records in the crystal as shown in the library, absent on older servers */
+            record_count?: number;
             /** @description The server keeps Pass Cards: «Show Pass Card» in the connect dialog */
             people?: boolean;
             /** @description The address as it will be stored: https://host[:port] */
