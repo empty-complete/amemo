@@ -361,12 +361,13 @@ token may sign only `agent` or `sender`. An older server gets no `signature` fie
 
 Every member's amemo checks each signature again over its own copy (`signatures` of a revision in `GET
 /api/v1/sync/changes`, the keys in the person document). A right signature shows nothing. A text the server changed,
-or one that names another author, shows «Автор не подтверждён» ("Author not confirmed") at the name; a new id shows
-«Новый id · 24 декабря» for 30 days. The reason is in «Версии» («подпись не подходит», «другой id», «компьютер
-отозван», «не с ваших компьютеров», «без подписи»). The page of a person says «С подписью: 40 из 52» ("Signed: 40 of
-52"): their texts in this computer's cloud crystals since their id is known here. «Один человек с…» between a person
-and the card of another id accepts that id here, so its signatures under that person carry no mark; «Разделить» takes
-it back. Both stay on that computer.
+or one that names another author, says «Подпись не подходит» ("The signature does not match") in the grey line of the
+record and at the row of that version, whatever the reason. In «Проверка» the name of the author carries «Автор не
+подтверждён» ("Author not confirmed") or, for 30 days, «Новый id · 24 декабря»; the page of a record says nothing of a
+new id or of a text without a signature. The page of a person says «С подписью: 40 из 52» ("Signed: 40 of 52"): their
+texts in this computer's cloud crystals since their id is known here. «Один человек с…» between a person and the card
+of another id accepts that id here, so its signatures under that person carry no mark; «Разделить» takes it back. Both
+stay on that computer.
 
 A bundle carries the signatures of the shown revisions and `keys.jsonl` (one line per signer: the person, computer and
 cancel statements); the format stays `amem.bundle/3`, so an older amemo still reads it. An import keeps a signature only
