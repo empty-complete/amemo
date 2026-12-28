@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../../api/client";
 import { ApiError, errorText } from "../../../api/errors";
-import type { operations } from "../../../api/schema";
+import type { components, operations } from "../../../api/schema";
 import { canPickFolder, useFolderPicker } from "../../../ui/pickFolder";
 import { Select } from "../../../ui/Select";
 import { Gray, Group, Row, Switch } from "../Row";
@@ -40,17 +40,22 @@ export function Backup({ shown }: { shown: boolean }) {
     queryFn: async ({ signal }) => data(await api.GET("/autobackup", { signal })),
     refetchInterval: (q) => (q.state.data?.state === "running" ? 1000 : 30_000),
   });
+  const saved = async (next: components["schemas"]["Autobackup"]) => {
+    await client.cancelQueries({ queryKey });
+    client.setQueryData(queryKey, next);
+    type(undefined);
+    if (!next.on) void client.invalidateQueries({ queryKey: ["needs"] });
+  };
   const save = useMutation({
-    mutationFn: async (change: Change | "run") =>
-      change === "run"
-        ? data(await api.POST("/autobackup/run"))
-        : data(await api.PUT("/autobackup", { body: change })),
-    onSuccess: async (next) => {
-      await client.cancelQueries({ queryKey });
-      client.setQueryData(queryKey, next);
-      type(undefined);
-      if (!next.on) void client.invalidateQueries({ queryKey: ["needs"] });
+    mutationFn: async (change: Change | "run") => {
+      if (change === "run") return data(await api.POST("/autobackup/run"));
+      const next = data(await api.PUT("/autobackup", { body: change }));
+      // A paused schedule needs an explicit first copy, even if the person left while we tried the folder.
+      if (!change.folder || next.on || next.state === "running") return next;
+      await saved(next);
+      return data(await api.POST("/autobackup/run"));
     },
+    onSuccess: saved,
   });
   // Even an identical poll must refresh «Just now» once the minute is over.
   void view.dataUpdatedAt;
@@ -67,7 +72,10 @@ export function Backup({ shown }: { shown: boolean }) {
     if (editing) input.current?.focus();
   }, [editing]);
   const change = save.variables;
-  const row = change === "run" ? "run" : change && Object.keys(change)[0];
+  const row =
+    change === "run" || (change?.folder && change.folder === s?.folder)
+      ? "run"
+      : change && Object.keys(change)[0];
   const fault = (id: string) => {
     if (row !== id || !save.error) return "";
     const fallback = errorText(save.error, t("autoBackup.failed"));
@@ -86,15 +94,7 @@ export function Backup({ shown }: { shown: boolean }) {
   const take = (path: string) => {
     if (busy) return;
     if (!path || path === folder) return cancel();
-    save.mutate(
-      folder ? { folder: path } : { folder: path, on: true },
-      {
-        // The service starts the first copy itself only while the schedule is on.
-        onSuccess: (next) => {
-          if (!next.on && next.state !== "running") save.mutate("run");
-        },
-      },
-    );
+    save.mutate(folder ? { folder: path } : { folder: path, on: true });
   };
   const choose = async () => {
     save.reset();

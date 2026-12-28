@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http } from "msw";
+import { HttpResponse, http } from "msw";
 import { i18n } from "../../../app/i18n";
 import { autobackupMock } from "../../../mocks/autobackup";
 import { db } from "../../../mocks/db";
@@ -137,6 +137,36 @@ test("a new folder gets a first copy even while the schedule stays off", async (
   await user.tab();
   expect(await screen.findByText("Делаем…")).toBeVisible();
   expect(screen.getByRole("switch", { name: "Автобэкап" })).not.toBeChecked();
+});
+
+test("leaving while a folder is tried still starts its first copy with the schedule off", async () => {
+  autobackupMock.show("paused");
+  const saved = { ...autobackupMock.view, folder: "/another" };
+  const run = vi.fn();
+  let release: (() => void) | undefined;
+  server.use(
+    http.put("*/api/v1/autobackup", async () => {
+      await new Promise<void>((done) => {
+        release = done;
+      });
+      return HttpResponse.json(saved);
+    }),
+    http.post("*/api/v1/autobackup/run", () => {
+      run();
+      return HttpResponse.json({ ...saved, state: "running" }, { status: 202 });
+    }),
+  );
+  const { unmount } = await renderWithApp(<Backup shown={false} />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Выбрать" }));
+  const path = screen.getByRole("textbox", { name: "Путь к папке" });
+  await user.clear(path);
+  await user.type(path, "/another{Enter}");
+  await waitFor(() => expect(release).toBeDefined());
+  unmount();
+  expect(run).not.toHaveBeenCalled();
+  release?.();
+  await waitFor(() => expect(run).toHaveBeenCalledOnce());
 });
 
 test("News opens General at the failure and a change of folder keeps the last good time", async () => {
