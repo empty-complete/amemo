@@ -65,7 +65,7 @@ def answer(conn, mark: uuid.UUID, said: str, *, agent: str, to: uuid.UUID | None
                 jobs.append(job)
         done = requests_write.write(conn, jobs, agent=agent, owner=agent, new=new, always=True)
         if done.refused.get(record):
-            raise api.Conflict("this record cannot be chosen here", code="mark_refused")
+            raise api.Conflict("this record cannot be chosen here", code="mark_unfit")
         taken = {one: asked[one] for one in done.records if one in asked and one not in done.refused}
         closed_now = {r[0] for r in conn.execute(
             "UPDATE note_mark SET closed_at = now(), answer = %s, answered = %s, answer_cs = %s "

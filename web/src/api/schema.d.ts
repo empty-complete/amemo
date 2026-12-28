@@ -3526,7 +3526,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** The answer to a question of Catalyst at a record (from 0.1.0a20). One answer holds for every record of the crystal that asks the same, up to 50, and is one package of the person: POST /changesets/{id}/revert takes it back and asks again. 409 mark_closed — answered in another window, or the text has changed */
+        /** The answer to a question of Catalyst at a record (from 0.1.0a20). One answer holds for every record of the crystal that asks the same, up to 50, and is one package of the person: POST /changesets/{id}/revert takes it back and asks again. 409 mark_closed — answered in another window, or the text has changed; mark_unfit — this record cannot be chosen here */
         post: operations["answerMark"];
         delete?: never;
         options?: never;

@@ -376,7 +376,7 @@ def _put_back(conn, one: dict, out: dict, *, agent: str) -> bool:
             crystals.move(conn, was["crystal"], [ref], agent=agent)
             done = True
         except crystals.CrystalError:                             # merged away meanwhile, or a version came there
-            out["skipped"].append({"ref": ref, "why": "crystal"})
+            out["skipped"].append({"ref": ref, "why": "changed_later"})
     return done
 
 
