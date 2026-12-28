@@ -83,7 +83,8 @@
   display: block;
   box-sizing: border-box;
   width: 100%;
-  resize: vertical;
+  /* five lines at first, then it grows with the words */
+  min-height: calc(5lh + 2 * var(--s-xs) + 2px);
 }
 .catalyst__form > .catalyst__task {
   padding: var(--s-2xs) 0 var(--s-3xs);
