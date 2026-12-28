@@ -5149,15 +5149,15 @@ export interface paths {
         put?: never;
         /**
          * Write the note of this exchange down as a record of the owner.
-         * @description The card as it was changed, or a card the page made of any answer. A second press writes nothing. The record stands under the person; helped in RecordView says that Catalyst put its words together. It is taken back with POST /records/away. 404 no_turn — the exchange is no longer shown; 422 — the check refused the note.
+         * @description The card as it was changed, or a card the page made of any answer. A second press writes nothing; after it was taken back the same words are the same record again, other ones a new record. The record stands under the person; helped in RecordView says that Catalyst put its words together. 404 no_turn — the exchange is no longer shown; 422 — the check refused the note.
          */
         post: operations["writeTalkNote"];
         delete?: never;
         options?: never;
         head?: never;
         /**
-         * Put the card aside (left true), or bring it back.
-         * @description Nothing is written or deleted. A card that is written stays as it is.
+         * Put the card aside (left true), bring it back, or take a written one back (left false).
+         * @description Of a written card left false puts its record away as POST /records/away does, and the card waits again with its words; one that is settled, or whose record is gone, stays as it is. Otherwise nothing is written or deleted. 409 busy — somebody holds the record.
          */
         patch: operations["leaveTalkNote"];
         trace?: never;
@@ -13571,10 +13571,14 @@ export interface components {
             /** @description The record it became */
             record: string | null;
             /**
-             * @description offered — waits for the owner; written; gone — written, and the record is deleted since; left — not written: the owner put it aside, or a newer card came
+             * @description offered — waits for the owner, also after the owner took the written one back; written; gone — written, and the record is deleted since; left — not written: the owner put it aside, or a newer card came
              * @enum {string}
              */
             state: "offered" | "written" | "gone" | "left";
+            /** @description The written record is no longer taken back here: it has changed since, or its cloud crystal has it. It is put away on its own page */
+            settled?: boolean;
+            /** @description Only in the reply to the question itself: the code of the refusal why the owner's own words were not written at once. They wait on the card */
+            refused?: string;
         };
         ChatTurn: {
             files?: components["schemas"]["ChatAttachment"][];

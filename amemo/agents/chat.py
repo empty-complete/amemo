@@ -1674,7 +1674,7 @@ def _keep_answer(conn, row, asking, activity, tail, answer, *, login, owner, slo
         if tail.offer:
             # one card waits in a talk: the one before it says that it was not written
             conn.execute("UPDATE agent_chat_turn SET offer=offer || '{\"left\": true}' WHERE thread=%s AND id<>%s "
-                         "AND offer IS NOT NULL AND offer_record IS NULL", (thread, row))
+                         "AND offer IS NOT NULL AND (offer_record IS NULL OR offer ? 'open')", (thread, row))
         if theme and talk_theme is None:
             # a talk nobody has named is called by its first theme, no longer by its first question
             asked = conn.execute("SELECT question FROM agent_chat_turn WHERE thread=%s", (thread,)).fetchall()

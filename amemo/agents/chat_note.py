@@ -3,7 +3,7 @@
 said   — the words stand in the question itself («Запиши: …»): written at once, letter for letter, as a quick note of
          the person;
 folded — the thought is in the talk («зафиксируй»): Catalyst put it together, and it waits on a card for a press;
-answer — an answer of Catalyst the person writes down themself: the page makes the card, the press comes here.
+answer — an answer of Catalyst the person writes down themself: its words have just been read, there is no card.
 check, research, literature, kinds — no note but a deed that waits on the same card: a check of the base, a search on
          the internet, a review of articles, kinds of records for a crystal. Its own request starts it
          (catalyst.dialogue, catalyst.research).
@@ -135,14 +135,21 @@ def deed(action, topic, question: str) -> dict:
 
 
 def view(conn, offer: dict, record) -> dict:
-    """The card as it stands now: the record itself says whether it is still there."""
-    state = "left" if offer.get("left") else "offered"
+    """The card as it stands now: the record itself says whether it is still there. One that was taken back stands
+    open again while its record is away. settled — the record is put away on its own page, where one sees what goes: it
+    has changed since, or its cloud crystal has it."""
+    state, settled = "left" if offer.get("left") else "offered", False
     if record is not None:
-        row = conn.execute("SELECT status FROM atom WHERE id=%s", (record,)).fetchone()
-        state = "gone" if row is None or row[0] in ("deprecated", "rejected") else "written"
+        row = conn.execute("SELECT status, EXISTS (SELECT 1 FROM remote r WHERE r.crystal = a.crystal) OR EXISTS "
+                           "(SELECT 1 FROM atom_revision r WHERE r.atom_id = a.id AND r.n > 1) FROM atom a "
+                           "WHERE a.id=%s", (record,)).fetchone()
+        if row is not None and row[0] not in ("deprecated", "rejected"):
+            state, settled = "written", row[1]
+        elif not offer.get("open"):
+            state = "gone"
     return {"id": offer["id"], "how": offer["how"], "title": offer["title"], "text": offer["text"],
             "links": offer["links"], "crystal": offer.get("crystal"), "folder": offer.get("folder"),
-            "record": f"atm:{record}" if record else None, "state": state}
+            "record": f"atm:{record}" if record else None, "state": state, **({"settled": True} if settled else {})}
 
 
 def _row(conn, login, slot, turn, owner):
@@ -188,10 +195,12 @@ def _slot(text: str) -> str:
 
 def write(conn, store, docs, *, login, owner, slot, turn, body, provider=None) -> dict:
     """[Записать] on the card of this exchange → the exchange with the card as it stands now. Outside of the scope of
-    a step: the person writes, wherever they may write themself. A second press writes nothing."""
+    a step: the person writes, wherever they may write themself. A second press writes nothing; after «Отменить» the
+    same words are the same record again, other ones a new record."""
     row = _row(conn, login, slot, turn, owner)
     offer, record = row[16], row[17]
-    if record is not None:
+    before = view(conn, offer, record) if offer else None
+    if before and before["state"] == "written":
         return _now(conn, login, slot, turn, owner)
     if offer and offer["how"] in DEEDS:
         raise chat.ChatError(400, "bad_request", "this card is not a note")
@@ -199,6 +208,11 @@ def write(conn, store, docs, *, login, owner, slot, turn, body, provider=None) -
     said_in = {ref for *_, ref, _ in textform.link_spans(note["text"]) if REF.fullmatch(ref)}
     there = grouping.visible_pins(conn, {link["ref"] for link in note["links"]} | said_in)
     note["links"] = [link for link in note["links"] if link["ref"] in there]        # the card shows what was linked
+    if record is not None and all(note[k] == before[k] for k in ("title", "text", "links", "crystal", "folder")):
+        if api.records_back(conn, [before["record"]], agent=owner, store=store)["done"]:
+            _keep(conn, login, slot, row[0], {k: v for k, v in offer.items() if k not in ("open", "left")}, record)
+            return _now(conn, login, slot, turn, owner)
+    times = (offer or {}).get("times", 0)
     lang = _slot(note["text"])
     label = {lang: note["title"]}
     proposal = {"target": "atom", "payload": {"ref": "@n0", "kind": "note", "basis": "author", "label": label,
@@ -207,7 +221,7 @@ def write(conn, store, docs, *, login, owner, slot, turn, body, provider=None) -
              for ref in dict.fromkeys([link["ref"] for link in note["links"]] + sorted(said_in & there.keys()))]
     own_words = note["how"] == "said"
     done = api.submit(conn, store, docs, agent=owner, proposals=[proposal], links=links, provider=provider,
-                      client_key=f"talk-note:{row[0]}", typed=own_words,
+                      client_key=f"talk-note:{row[0]}" + (f":{times}" if times else ""), typed=own_words,
                       inferred_destination=note["crystal"] is None,
                       crystal=destinations.for_submit(conn, [proposal], note["crystal"], external=False, owner=owner))
     made = done["records"][0]
@@ -221,15 +235,22 @@ def write(conn, store, docs, *, login, owner, slot, turn, body, provider=None) -
             log.warning("a note of the talk is not in its folder: %s", type(exc).__name__)
             note["folder"] = None                       # the card says where the record really is
     # a record of a cloud crystal that has not come back yet leaves the card as it was: a second press asks again
-    conn.execute("UPDATE agent_chat_turn SET offer=%s, offer_record=(SELECT id FROM atom WHERE id=%s) "
-                 "WHERE login=%s AND slot=%s AND client_key=%s AND answer<>''",
-                 (Jsonb(note), uuid.UUID(made["record_id"]), login, slot, row[0]))
+    new = conn.execute("SELECT id FROM atom WHERE id=%s", (uuid.UUID(made["record_id"]),)).fetchone()
+    _keep(conn, login, slot, row[0], {**note, "times": times + 1 if new else times}, new and new[0])
     return _now(conn, login, slot, turn, owner)
 
 
-def at_once(conn, store, docs, answered: dict, *, login, owner, slot, place=None, provider=None) -> dict:
+def _keep(conn, login, slot, key, offer: dict, record) -> None:
+    conn.execute("UPDATE agent_chat_turn SET offer=%s, offer_record=%s WHERE login=%s AND slot=%s AND client_key=%s "
+                 "AND answer<>''", (Jsonb(offer), record, login, slot, key))
+
+
+REFUSED = (ValueError, api.Conflict, api.Missing, api.Forbidden, chat.ChatError)
+
+
+def at_once(conn, store, docs, answered: dict, *, login, owner, slot, place=None, provider=None, code=None) -> dict:
     """The person's own words are written as soon as he has understood the order. What cannot be written stays on the
-    card with [Записать]: nothing that was said is lost."""
+    card with [Записать]: nothing that was said is lost, and the card says why (code — the refusal in one word)."""
     offer = answered.get("offer")
     if not offer or offer["how"] != "said" or offer["state"] != "offered":
         return answered
@@ -237,18 +258,29 @@ def at_once(conn, store, docs, answered: dict, *, login, owner, slot, place=None
     try:
         return write(conn, store, docs, login=login, owner=owner, slot=slot, turn=answered["id"], body=body,
                      provider=provider)
-    except (api.CheckRejected, api.BadRequest, api.Conflict, api.Missing, api.Forbidden, chat.ChatError) as exc:
+    except REFUSED as exc:
         log.warning("the words of the person wait on their card: %s", type(exc).__name__)
-        return answered
+        return {**answered, "offer": {**offer, "refused": code(exc) if code else "unknown"}}
 
 
 def leave(conn, *, login, owner, slot, turn, left) -> dict:
-    """× on a card nobody has written, and «Вернуть» under it: it stands as one grey line, or waits again."""
+    """× on a card nobody has written, and «Вернуть» under it: it stands as one grey line, or waits again. «Отменить»
+    on a written one is left false too: its record goes, and the card stands open again with its words."""
     if type(left) is not bool:
         raise chat.ChatError(400, "bad_request", "left: true or false")
     row = _row(conn, login, slot, turn, owner)
-    if row[16] and row[17] is None:
-        conn.execute("UPDATE agent_chat_turn SET offer=%s WHERE login=%s AND slot=%s AND client_key=%s "
-                     "AND offer_record IS NULL AND offer IS NOT NULL",
-                     (Jsonb({**row[16], "left": left}), login, slot, row[0]))
+    offer, record = row[16], row[17]
+    card = view(conn, offer, record) if offer else None
+    if card is None or card["state"] == "gone":
+        return _now(conn, login, slot, turn, owner)
+    change = {"left": left}
+    if card["state"] == "written":
+        if left or card.get("settled"):
+            return _now(conn, login, slot, turn, owner)
+        skipped = api.records_away(conn, [card["record"]], agent=owner)["skipped"]
+        if skipped and skipped[0]["why"] != "already":
+            raise chat.ChatError(409, "busy", "the record cannot be put away now")
+        change["open"] = True
+    conn.execute("UPDATE agent_chat_turn SET offer=offer || %s WHERE login=%s AND slot=%s AND client_key=%s "
+                 "AND offer IS NOT NULL", (Jsonb(change), login, slot, row[0]))
     return _now(conn, login, slot, turn, owner)

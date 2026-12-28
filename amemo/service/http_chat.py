@@ -41,6 +41,11 @@ def _by_hand(request):
     return True
 
 
+def _word(exc):
+    """The code of a refusal: the page has its words (error.code)."""
+    return exc.code if isinstance(exc, chat.ChatError) else problems.to_problem(exc).code
+
+
 def _login(request):
     return hashlib.sha256(session.owner(request).encode()).hexdigest()
 
@@ -188,7 +193,7 @@ async def conversation(request: Request) -> JSONResponse:
             # the words are the person's own and so is the place: outside of the rights of Catalyst
             turn = chat_note.at_once(conn, state.store, state.settings.docs, turn, login=login, owner=owner,
                                      slot=slot, place={k: body[k] for k in PLACE if k in body},
-                                     provider=provider(request))
+                                     provider=provider(request), code=_word)
             if turn["offer"]["state"] == "written":
                 state.capture_work.wake.set()               # «свяжи с …» in it is a request like in any note
                 activity.tell(login, turn["thread"])
@@ -225,7 +230,8 @@ async def growing(request: Request) -> JSONResponse:
 
 async def note(request: Request) -> JSONResponse:
     """The card under an exchange. POST {text, title?, links?, crystal?, folder?} — «Записать»: the record of the
-    person; also for an answer nobody made a card of. PATCH {left} — × on it, and «Вернуть»."""
+    person; also for an answer nobody made a card of. PATCH {left} — × on it, «Вернуть», and «Отменить» of a written
+    one."""
     session.person_only(request, "notes of a talk")
     owner, slot, login, body = _owner(request), _slot(request), _login(request), await _body(request)
     state, activity, turn = request.app.state, _activity(request), request.path_params["turn_id"]

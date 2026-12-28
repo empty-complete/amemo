@@ -1,5 +1,6 @@
 -- A note out of a talk with Catalyst (a20, amemo/agents/chat_note.py). It never leaves this computer.
--- offer — {id, how, title, text, links: [{ref, label}], crystal, folder, left}: what stands on the card;
+-- offer — {id, how, title, text, links: [{ref, label}], crystal, folder, left, open, times}: what stands on the card;
+-- open — its record was taken back, the card waits again; times — how many records it has become;
 -- offer_record — the record it became. cut — the person stopped the answer after its first words, they stand here.
 ALTER TABLE agent_chat_turn
     ADD COLUMN offer jsonb,

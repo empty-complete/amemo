@@ -156,6 +156,36 @@ def test_a_folded_thought_waits_for_the_press(connected, pg):  # noqa: F811
     assert connected.post(f"{SLOT}/turns/{uuid.uuid4()}/note", json={"text": "x"}).status_code == 404
 
 
+def test_a_written_note_is_taken_back_into_its_open_card(connected, pg):  # noqa: F811
+    turn = connected.post(SLOT, json=body("Запиши: трос смазать до мая")).json()
+    note, count = f"{SLOT}/turns/{turn['id']}/note", "SELECT count(*) FROM atom"
+    first = turn["offer"]["record"]
+    given = {k: turn["offer"][k] for k in ("title", "text", "crystal", "folder")}
+    back = connected.patch(note, json={"left": False}).json()["offer"]
+    assert (back["state"], back["text"]) == ("offered", "трос смазать до мая")
+    assert api.record(pg, first, agent=OWNER)["status"] == "deprecated"
+    # × on it and «Вернуть» are as on any card; the same words are the same record, other words a new one
+    assert connected.patch(note, json={"left": True}).json()["offer"]["state"] == "left"
+    again = connected.post(note, json=given).json()["offer"]
+    assert (again["state"], again["record"]) == ("written", first) and pg.execute(count).fetchone() == (1,)
+    connected.patch(note, json={"left": False}).raise_for_status()
+    other = connected.post(note, json={**given, "text": "трос смазать до июня"}).json()["offer"]
+    assert other["state"] == "written" and other["record"] != first and pg.execute(count).fetchone() == (2,)
+    # a record that has changed since is put away on its own page
+    records.commit(pg, [Item("atom", {"kind": "note", "label": {"ru": "Трос"}, "body": {"ru": "Смазан."},
+                                      "summary_plain": {"ru": "Трос"}, "basis": "author"},
+                             record_id=uuid.UUID(other["record"][4:]))], agent=OWNER)
+    kept = connected.patch(note, json={"left": False}).json()["offer"]
+    assert (kept["state"], kept["settled"]) == ("written", True)
+
+
+def test_words_that_could_not_be_written_wait_and_say_why(connected, pg):  # noqa: F811
+    asked = body("Запиши: трос смазать", crystal=str(uuid.uuid4()))
+    offer = connected.post(SLOT, json=asked).json()["offer"]
+    assert (offer["state"], offer["text"], offer["refused"]) == ("offered", "трос смазать", "crystal_not_found")
+    assert pg.execute("SELECT count(*) FROM atom").fetchone() == (0,)
+
+
 def test_what_is_no_thought_is_said_and_a_newer_card_puts_the_old_one_aside(connected, pg):  # noqa: F811
     first = talk(pg, json.dumps({"note": {**FOLDED, "text": FOLDED["text"].replace("20 ", "")}}), "Зафиксируй мысль")
     assert first["offer"]["state"] == "offered"
