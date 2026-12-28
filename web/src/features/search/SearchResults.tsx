@@ -241,7 +241,15 @@ function Results({ params }: { params: SearchParams }) {
           </FilterChip>
         ))}
         {status.map((x) => (
-          <FilterChip key={x} onRemove={() => drop(chips, status.filter((y) => y !== x))}>
+          <FilterChip
+            key={x}
+            onRemove={() =>
+              drop(
+                chips,
+                status.filter((y) => y !== x),
+              )
+            }
+          >
             {t(`status.${x}`, { defaultValue: x })}
           </FilterChip>
         ))}

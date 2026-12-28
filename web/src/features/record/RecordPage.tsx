@@ -885,11 +885,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                   onHoverStart={preloadEditor}
                   onPress={() => toggle.current()}
                 >
-                  {finishing ? (
-                    <span className="note__done">{t("edit.done")}</span>
-                  ) : (
-                    <Icon name="pencil" />
-                  )}
+                  {finishing ? <span className="note__done">{t("edit.done")}</span> : <Icon name="pencil" />}
                 </Button>
               </Tip>
             )}

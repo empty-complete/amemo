@@ -167,7 +167,14 @@ export function RecordList({
     open(null);
     root.current?.querySelector("h1")?.focus({ preventScroll: true });
   };
-  const { menu, windows, dialog: editing, busy, deeds, writable } = useRecordMenu({
+  const {
+    menu,
+    windows,
+    dialog: editing,
+    busy,
+    deeds,
+    writable,
+  } = useRecordMenu({
     scope,
     crystal,
     onlyAway,

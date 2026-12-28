@@ -206,15 +206,17 @@ export function useAttachments(pictures: boolean, room = "", key?: string) {
 
   function add(files: File[], pasted = false) {
     if (delivery.state.pending || delivery.identity !== auth.generation()) return;
-    const incoming = files.map((blob): Chip => ({
-      blob,
-      name: blob.name,
-      pasted: pasted && blob.type.startsWith("image/"),
-      size: blob.size,
-      id: crypto.randomUUID(),
-      kind: "text",
-      checking: true,
-    }));
+    const incoming = files.map(
+      (blob): Chip => ({
+        blob,
+        name: blob.name,
+        pasted: pasted && blob.type.startsWith("image/"),
+        size: blob.size,
+        id: crypto.randomUUID(),
+        kind: "text",
+        checking: true,
+      }),
+    );
     delivery.update({ chips: [...delivery.state.chips, ...incoming] });
     for (const item of incoming) {
       if (!item.blob) continue;

@@ -425,13 +425,13 @@ export type MarkdownBlock = {
 };
 
 const editor = build((to) => `#${encodeURIComponent(to)}`, null, true);
-let formulas: MarkdownIt | undefined;
+let formulas: ReturnType<typeof build> | undefined;
 
 function drawing(tokens: Token[]) {
   const math = tokens.some(
     (t) => t.type === "math_block" || t.children?.some((part) => part.type === "math_inline"),
   );
-  const draw = (md: MarkdownIt) => finished(md.renderer.render(tokens, md.options), true);
+  const draw = (md: ReturnType<typeof build>) => finished(md.renderer.render(tokens, md.options), true);
   return () => {
     if (!math) return draw(editor);
     if (formulas) return draw(formulas);

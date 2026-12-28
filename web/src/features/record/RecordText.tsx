@@ -69,9 +69,7 @@ function firstLineOf(payload: unknown, lang: string) {
   const skip = textPieces(payload, lang)[0]?.skip ?? 0;
   if (!skip) return 1;
   // skip считает символы Unicode, а перевод строки в CodeMirror всегда один.
-  const before = Array.from(piece.text)
-    .slice(0, skip)
-    .join("");
+  const before = Array.from(piece.text).slice(0, skip).join("");
   return before.split(/\r\n?|\n/).length;
 }
 

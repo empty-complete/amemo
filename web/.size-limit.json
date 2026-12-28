@@ -69,10 +69,7 @@
   },
   {
     "name": "Лениво: окно поиска (загружается, пока страница свободна)",
-    "path": [
-      "python/amemo_web/dist/assets/FindWindow-*.js",
-      "python/amemo_web/dist/assets/FindWindow-*.css"
-    ],
+    "path": ["python/amemo_web/dist/assets/FindWindow-*.js", "python/amemo_web/dist/assets/FindWindow-*.css"],
     "limit": "17 kB",
     "gzip": true
   },
