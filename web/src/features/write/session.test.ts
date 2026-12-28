@@ -131,6 +131,14 @@ test("«Исходник» of an editor has no row it cannot read back, and what
   expect(read.sources).toEqual([{ ...passport, quote: "Отвес до 2°" }]);
 });
 
+test("a property typed in «Исходник» gets a code the service takes; one that is a code already stays", () => {
+  const source = sourceOf(opened(), "ru").replace("kind: note\n", "$&rope_2: 3 м\nСрок службы: 5 лет\n");
+  expect(withSource(opened(), source).extra.slice(-2)).toEqual([
+    { property: "rope_2", label: "rope_2", value: "3 м" },
+    { property: "srok_sluzhby", label: "Срок службы", value: "5 лет" },
+  ]);
+});
+
 test("a heading «Цитата» in a record without a source stays in its text", () => {
   const d = { ...opened(), body: "Было так.\n\n## Цитата\n> Мачта стоит." };
   expect(withSource(d, sourceOf(d, "ru"))).toMatchObject({ body: d.body, sources: [] });

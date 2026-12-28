@@ -252,7 +252,7 @@ test("смена вида подставляет форму шаблона; св
   await user.type(screen.getByRole("textbox", { name: "Срочность" }), "высокая");
   await user.click(screen.getByRole("button", { name: "Исходник" }));
   const src = await screen.findByLabelText("Исходник записи");
-  await waitFor(() => expect(src).toHaveTextContent("срочность: высокая"));
+  await waitFor(() => expect(src).toHaveTextContent("srochnost: высокая"));
   await user.click(screen.getByRole("button", { name: "Исходник" }));
   expect(await screen.findByRole("textbox", { name: "Срочность" })).toHaveValue("высокая");
 });

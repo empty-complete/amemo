@@ -23,7 +23,14 @@ import { langOf, pickText, typedString, useText } from "../../ui/lang";
 import type { RoomPerson } from "../live/collab";
 import { HeldBy } from "../live/HeldBy";
 import { KindPicker } from "./KindPicker";
-import type { Draft, FieldValue, FormField, Quantity, Template } from "./proposal";
+import {
+  type Draft,
+  type FieldValue,
+  type FormField,
+  propertyCode,
+  type Quantity,
+  type Template,
+} from "./proposal";
 import { SameNameHint } from "./SameNameHint";
 import { useDebounced, useSuggest } from "./Suggest";
 import { storedKeys } from "./sharedFields";
@@ -737,6 +744,8 @@ export function FormRow({ p, f, name }: { p: FieldsOf; f: FormField; name?: stri
   );
 }
 
+type Own = Draft["extra"][number];
+
 /** The links the kind asks for, the properties of one's own, and the way to add one. */
 export function OwnRows({ p }: { p: FieldsOf }) {
   const { t, i18n } = useTranslation();
@@ -749,13 +758,30 @@ export function OwnRows({ p }: { p: FieldsOf }) {
   const page = useContext(RowLook) === "page";
   const add = () => {
     const label = newName.trim();
-    const property = label
-      .toLowerCase()
-      .replace(/[^\p{L}\p{N}]+/gu, "_")
-      .replace(/^_|_$/g, "");
+    const property = propertyCode(label, draft.extra, template);
     onChange({ ...draft, extra: [...draft.extra, { property, label, value: "" }] });
     setNewName("");
     setAdding(false);
+  };
+  // the properties the kind has besides its form stand below the others, filled or not
+  const given = template?.added ?? [];
+  const asks = (x: Own) => given.some((y) => y.property === x.property);
+  const own: Own[] = [
+    ...draft.extra.filter((x) => !asks(x)),
+    ...given.flatMap(({ property, label }) => {
+      const there = draft.extra.filter((x) => x.property === property);
+      return there.length ? there : [{ property, label: pickText(label, lang) || property, value: "" }];
+    }),
+  ];
+  const put = (x: Own, value: string) => {
+    const { extra, removed = [] } = draft;
+    // one of the kind that nobody has filled is not in the record yet
+    if (!extra.includes(x)) return onChange({ ...draft, extra: [...extra, { ...x, value }] });
+    if (value || x.was || !asks(x))
+      return onChange({ ...draft, extra: extra.map((y) => (y === x ? { ...y, value } : y)) });
+    // emptied, it is out again; a stored value of it goes too
+    const gone = removed.includes(x.property) ? removed : [...removed, x.property];
+    onChange({ ...draft, extra: extra.filter((y) => y !== x), removed: gone });
   };
   const rows = (
     <>
@@ -780,7 +806,7 @@ export function OwnRows({ p }: { p: FieldsOf }) {
           </FieldRow>
         );
       })}
-      {draft.extra.map((x, i) => (
+      {own.map((x) => (
         <FieldRow
           key={JSON.stringify(x.was ?? x.property)}
           p={p}
@@ -792,27 +818,24 @@ export function OwnRows({ p }: { p: FieldsOf }) {
             className="fld"
             aria-label={x.label}
             value={x.value}
-            onChange={(e) =>
-              onChange({
-                ...draft,
-                extra: draft.extra.map((y, j) => (j === i ? { ...y, value: e.target.value } : y)),
-              })
-            }
+            onChange={(e) => put(x, e.target.value)}
           />
-          <button
-            type="button"
-            className="iconbtn"
-            aria-label={t("edit.remove", { what: x.label })}
-            onClick={() =>
-              onChange({
-                ...draft,
-                extra: draft.extra.filter((_, j) => j !== i),
-                removed: [...(draft.removed ?? []), x.property],
-              })
-            }
-          >
-            <Icon name="cross" size={12} />
-          </button>
+          {draft.extra.includes(x) && (
+            <button
+              type="button"
+              className="iconbtn"
+              aria-label={t("edit.remove", { what: x.label })}
+              onClick={() =>
+                onChange({
+                  ...draft,
+                  extra: draft.extra.filter((y) => y !== x),
+                  removed: [...(draft.removed ?? []), x.property],
+                })
+              }
+            >
+              <Icon name="cross" size={12} />
+            </button>
+          )}
         </FieldRow>
       ))}
       {adding && (

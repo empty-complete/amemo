@@ -17,6 +17,7 @@ import {
 } from "../../ui/lang";
 import { namedLinks, wikiTitles } from "../../ui/textMarks";
 import { oneText, sameText, wholeText } from "../../ui/textOf";
+import { slug } from "../kinds/slug";
 import { same } from "../live/fields";
 import type { Deviation } from "../team-work/deviation";
 import { type Bib, putCard, type TypedCard } from "./card";
@@ -207,6 +208,16 @@ export function fieldsOf(t: Template | undefined): FormField[] {
 
 const propIn = (path: string) => path.match(/\[property=([^\]]+)\]/)?.[1] ?? null;
 const propOf = (f: FormField) => propIn(f.path) ?? f.key;
+
+/** The code of an own property by its name, in the letters the service takes and free in this record. */
+export function propertyCode(name: string, extra: Draft["extra"], t?: Template): string {
+  const form = fieldsOf(t).filter((f) => f.path.startsWith("qualifiers"));
+  const taken = new Set([...extra, ...(t?.added ?? [])].map((x) => x.property).concat(form.map(propOf)));
+  const code = slug(name);
+  let free = code;
+  for (let n = 2; taken.has(free); n++) free = `${code}_${n}`;
+  return free;
+}
 
 const hasAmount = (q: Quantity) =>
   q.amount != null || q.lower_bound != null || q.upper_bound != null || !!q.value_text || !!q.value_state;
