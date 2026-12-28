@@ -19,7 +19,8 @@ export function technical(graph: VersionGraph): VersionNode[] {
   return graph.nodes.filter((n) => n.technical && !now.has(n.id));
 }
 
-/** shown: the versions the person has chosen or unfolded in this visit. */
+/** shown: the versions the person has chosen or unfolded in this visit. A row that is seen stays where it is when it is
+ * chosen, so what of a run is folded is counted with it. */
 export function rowsOf(graph: VersionGraph, shown: ReadonlySet<string>): VersionRow[] {
   const now = presents(graph);
   const nodes = graph.nodes.filter((n) => !n.technical || now.has(n.id));
@@ -30,18 +31,31 @@ export function rowsOf(graph: VersionGraph, shown: ReadonlySet<string>): Version
   let run: VersionNode[] = [];
   const close = () => {
     const usual = run.filter((n) => !late.has(n.id));
-    // the newest of a long run stays in sight, the rest is one row
+    // the newest of a long run stays in sight, the rest is behind «Ещё 3 ⌄»
     const seen = new Set((usual.length > RUN ? usual.slice(0, 1) : usual).map((n) => n.id));
-    const fold = run.filter((n) => !seen.has(n.id));
-    rows.push(...run.filter((n) => seen.has(n.id)).map((node) => ({ node })));
-    if (fold.length) rows.push({ fold });
+    let fold: VersionNode[] = [];
+    const end = () => {
+      if (fold.length) rows.push({ fold });
+      fold = [];
+    };
+    for (const node of run) {
+      if (!seen.has(node.id) && !shown.has(node.id)) {
+        fold.push(node);
+        continue;
+      }
+      end();
+      rows.push({ node });
+    }
+    end();
     run = [];
   };
   for (const [i, node] of nodes.entries()) {
-    const hides = i > 0 && !shown.has(node.id) && (late.has(node.id) || plain(node));
-    if (!hides) close();
-    if (hides) run.push(node);
-    else rows.push({ node });
+    if (i > 0 && (late.has(node.id) || plain(node))) {
+      run.push(node);
+      continue;
+    }
+    close();
+    rows.push({ node });
   }
   close();
   return rows;

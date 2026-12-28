@@ -43,7 +43,7 @@ type Turn = {
 
 const privateText = (source: Target) => privateMarker(source.title) || privateMarker(source.text);
 
-export function useVoice(writing: Writing, rights: Rights, out: boolean) {
+export function useVoice(writing: Writing, rights: Rights, out: boolean, past = false) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const { view, page, editing, tpl } = writing;
@@ -99,7 +99,7 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
     return () => el.removeEventListener("pointerdown", remember, true);
   });
   const start = (picked?: Target | null) => {
-    if (turn || !enabled || writing.joining) return;
+    if (turn || !enabled || past || writing.joining) return;
     if (!writable) return failed(t("error.code.record_read_only"));
     if (speech.resumePending()) {
       if (!editing && !writing.opening) writing.openEditor();
@@ -139,6 +139,11 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
     if (turn?.mode === "insert") speech.keepSound();
     close();
     failed(t(reason));
+  };
+  // the page went, or an old version took the place of the text the order is about
+  const gone = () => {
+    if (turn?.mode === "insert") speech.keepSound();
+    close();
   };
   const readOnly = () => {
     if (turn?.mode === "insert") {
@@ -192,6 +197,7 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
     }
     const { source, draft, words, opening, busy, error, offer } = turn;
     if (!enabled) return close();
+    if (past) return gone();
     if (!writable) return readOnly();
     if (textless && writing.writing) return moved("edit.no_body");
     if (turn.mode === "change" && field?.source) return moved();
@@ -306,12 +312,8 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
   });
   useLayoutEffect(() => {
     if (!turn) return;
-    const leave = () => {
-      if (turn.mode === "insert") speech.keepSound();
-      close();
-    };
-    window.addEventListener("pagehide", leave);
-    return () => window.removeEventListener("pagehide", leave);
+    window.addEventListener("pagehide", gone);
+    return () => window.removeEventListener("pagehide", gone);
   });
   useLayoutEffect(() => () => running.current?.abort(), []);
 
@@ -335,7 +337,7 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
     />
   );
   return {
-    say: enabled && writable && !textless ? () => start(marked.current) : undefined,
+    say: enabled && writable && !past && !textless ? () => start(marked.current) : undefined,
     editor: { onEditor: setEditor, preview, wait },
     preview,
     strip,

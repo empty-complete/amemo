@@ -306,7 +306,7 @@ kbd {
   }
 }
 /* folded, the button of the panel at the right stays in the corner of the sheet where it stood in the panel, over the
-   bar of a record that stays while its text goes; a record with a place beside it keeps its corner (record/page.css) */
+   bar of a record that stays while its text goes; the panel of a record has it on the same pixels (record/page.css) */
 .iconbtn.leaf__panel {
   position: absolute;
   z-index: 5;
@@ -332,6 +332,9 @@ kbd {
 }
 .leaf:has(> .leaf__panel) .rec[data-room="phone"] {
   --tools: 9.625rem;
+}
+.leaf:has(> .leaf__panel) .rec[data-room="phone"] .rec__top {
+  padding-right: calc(var(--side) + 2.5rem);
 }
 .veil {
   display: none;

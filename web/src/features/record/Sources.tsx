@@ -136,7 +136,7 @@ export function Sources({
         <div key={key} className="rec__source">
           {quote && <Quote text={quote} was={was} />}
           <div className="rec__from">
-            <button type="button" className="golink" onClick={open}>
+            <button type="button" className="golink" data-opens="source" onClick={open}>
               <Icon name="file" size={14} />
               <span>
                 {before && !before.includes(name) ? <Words pieces={[{ text: name, op: "add" }]} /> : name}

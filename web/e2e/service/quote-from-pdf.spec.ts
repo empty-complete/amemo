@@ -91,7 +91,7 @@ test("the source of a record opens the cited page beside it, with the quote mark
   const ref = (await res.json()).records[0].ref as string;
   await page.goto(`./atom/${ref}`);
   await page.getByRole("button", { name: /, стр\. 1$/ }).click();
-  const beside = page.getByRole("complementary", { name: /, стр\. 1$/ });
+  const beside = page.getByRole("complementary", { name: "Источник", exact: true });
   await expect(beside.locator(".textLayer mark").first()).toBeVisible({ timeout: 15_000 });
   await expect(beside.locator(".textLayer")).toContainText("Snow loads on roofs follow the map");
 });

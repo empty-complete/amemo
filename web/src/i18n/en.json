@@ -680,6 +680,7 @@
     "changed": "Another edit",
     "changed_by": "Another edit: {{who}}",
     "changed_many": "Other edits: {{who}}",
+    "replaced": "Your changes are not recorded",
     "moved": "The record has changed",
     "closed": "You can no longer write here",
     "typed": "Not saved",
@@ -2673,13 +2674,6 @@
     }
   },
   "version": {
-    "mark": {
-      "newer": "newer",
-      "mine_newer": "yours newer",
-      "apart": "apart",
-      "retired": "retired"
-    },
-    "mark_tip": "There is a version in “{{crystal}}”",
     "map_line": "There is a version in “{{crystal}}”",
     "other_text": "Different text in crystal “{{crystal}}”",
     "also_in": "Also in crystal “{{crystal}}”",

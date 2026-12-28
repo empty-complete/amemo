@@ -1,6 +1,6 @@
 // The first promise of the versions of a record: no own text is lost, changed or sent without a click. The joining,
-// sending and the crystal summary against the mocks of the contract (mocks/versions.ts); the screen of the versions is
-// in VersionsView.test.tsx.
+// sending and the crystal summary against the mocks of the contract (mocks/versions.ts); the history of a record is
+// in Desk.test.tsx.
 
 import { QueryClient } from "@tanstack/react-query";
 import { act, screen, waitFor, within } from "@testing-library/react";
@@ -13,6 +13,7 @@ import { ADDED, CLOUD_REF, ITEM, LAB, R, resultDigest, VERSIONED, versionsMock }
 import { renderWithApp } from "../../test/render";
 import { waitingSave } from "../../test/waitingSave";
 import { Author } from "../../ui/Author";
+import { RecordPage } from "../record/RecordPage";
 import { JOINING } from "../write/drafts";
 import { resetQueue } from "../write/submitQueue";
 import { CrystalSummary } from "./CrystalSummary";
@@ -21,7 +22,6 @@ import { Joining, JoinRows } from "./Joining";
 import { forgetSaved } from "./kept";
 import { ProposalPane } from "./ProposalPane";
 import { SendVersion } from "./SendVersion";
-import { VersionsView } from "./VersionsView";
 import { personName } from "./words";
 
 const V = ru.versions;
@@ -607,7 +607,7 @@ test("the merge opened from the send window compares from the taken text in all 
   versionsMock.state = "apart_same";
   versionsMock.places = 1;
   await renderWithApp(
-    <VersionsView recordRef={VERSIONED} at={R.lab3} step="merge" base="taken" />,
+    <RecordPage recordRef={VERSIONED} view="versions" at={R.lab3} step="merge" base="taken" />,
     `/atom/${VERSIONED}`,
   );
   await screen.findByRole("radiogroup");
@@ -622,7 +622,10 @@ test("the merge opened from the send window compares from the taken text in all 
 test("a merge opened from the versions carries no base", async () => {
   versionsMock.state = "apart_same";
   versionsMock.places = 1;
-  await renderWithApp(<VersionsView recordRef={VERSIONED} at={R.lab3} step="merge" />, `/atom/${VERSIONED}`);
+  await renderWithApp(
+    <RecordPage recordRef={VERSIONED} view="versions" at={R.lab3} step="merge" />,
+    `/atom/${VERSIONED}`,
+  );
   await saveButton();
   await waitFor(() => expect(calls("merge/preview").length).toBeGreaterThan(0));
   expect(calls("merge/preview").every((c) => !("base" in (c.body as object)))).toBe(true);

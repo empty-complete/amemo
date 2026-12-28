@@ -115,15 +115,15 @@ test("источник открывается рядом, вложение — �
   await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
   const line = await screen.findByRole("button", { name: "Руководство_МС-1.pdf, стр. 12" });
   await user.click(line);
-  const beside = await place("Руководство_МС-1.pdf, стр. 12");
+  const beside = await place("Источник");
   expect(await within(beside).findByText(/PDF, страница 2 .*\/versions\/2\/content$/)).toBeInTheDocument();
-  expect(within(beside).getByRole("link", { name: "Руководство_МС-1.pdf, стр. 12" })).toHaveAttribute(
+  expect(within(beside).getByRole("link", { name: "Руководство_МС-1.pdf" })).toHaveAttribute(
     "href",
     expect.stringContaining("/object/"),
   );
   // one place: the file stands instead of the page
   await user.click(screen.getByRole("button", { name: "Схема щита.pdf" }));
-  const file = await place("Схема щита.pdf");
+  const file = await place("Источник");
   expect(
     await within(file).findByText(/PDF, страница 1 .*\/versions\/3\/content\?now=1$/),
   ).toBeInTheDocument();
@@ -188,7 +188,7 @@ test("«В документе другое»: the words of the document under th
   expect(line.closest(".rec__source")).toHaveTextContent(source?.quote ?? "");
   expect(within(line.parentElement as HTMLElement).getByRole("tooltip")).toHaveTextContent(`«${said}»`);
   const marked = async () => {
-    const beside = await place("Руководство_МС-1.pdf, стр. 12");
+    const beside = await place("Источник");
     return (await within(beside).findByText(/^PDF, страница/)).dataset.marked;
   };
   await user.click(screen.getByRole("button", { name: "Руководство_МС-1.pdf, стр. 12" }));
@@ -342,7 +342,7 @@ test("источник — диапазон листа: рядом таблиц�
   server.use(http.get(`/api/v1/objects/${book.id}`, () => HttpResponse.json({ ...book, versions })));
   await renderWithApp(<RecordPage recordRef={A16} />, `/atom/${A16}`);
   await user.click(await screen.findByRole("button", { name: "Наблюдения_ноябрь.xlsx, лист В-2, B4:C9" }));
-  const beside = await place("Наблюдения_ноябрь.xlsx, лист В-2, B4:C9");
+  const beside = await place("Источник");
   expect(await within(beside).findByRole("tab", { name: "В-2" })).toBeInTheDocument();
   expect(within(beside).queryByText(/превью нет/)).not.toBeInTheDocument();
 });

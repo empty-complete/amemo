@@ -1,7 +1,9 @@
-// The marks of the column counted and walked (FINAL 6.5): «6 изменений ↓» while some of them are out of sight, then
-// «2 из 6 ↓». The marks are ins and del as they are drawn, whatever part of the record they stand in.
-import { type RefObject, useEffect, useRef, useState } from "react";
+// The marks of the column counted and walked (FINAL 6.5): a step brings the first one into view, «6 изменений ↓» stands
+// while some of them are out of sight, then «2 из 6 ↓». The marks are ins and del as they are drawn, whatever part of
+// the record they stand in.
+import { useEffect, useRef, useState } from "react";
 import { moveMode } from "../../ui/motion/effects";
+import { scrollBox } from "../record/turn";
 
 /** A removed word and the one that came in its place are one change. */
 export function changesIn(column: Element): Element[][] {
@@ -36,16 +38,39 @@ function outOfSight(marks: readonly Element[], page: Element | null): boolean {
   });
 }
 
+/** The bar of the page with a little air, and as much air at the bottom of the window. */
+const UNDER = 56;
+const OVER = 24;
+
+/** The first change stands at a third of the page, at once, unless one sees it already. */
+function bring(el: HTMLElement) {
+  const page = el.closest<HTMLElement>(".rec__page");
+  const [first] = changesIn(el);
+  const mark = first?.[0]?.getBoundingClientRect();
+  if (!page || !mark) return;
+  const box = scrollBox(page);
+  // where the whole window scrolls, the head of the program stands over the page, and its last line under it
+  const head = Number.parseFloat(getComputedStyle(box).scrollPaddingTop) || 0;
+  const card = page.querySelector(".vcard__head")?.clientHeight ?? 0;
+  const top = Math.max(0, box.getBoundingClientRect().top) + head;
+  const bottom = Math.min(window.innerHeight - head, box.getBoundingClientRect().bottom);
+  if (mark.top >= top + UNDER + card && mark.bottom <= bottom - OVER) return;
+  box.scrollTop += mark.top - top - (bottom - top) * 0.3;
+}
+
 const NONE = { count: 0, at: 0, far: false };
 
-/** what: the version, its base and whether the marks are drawn; with another one the walk begins anew. */
-export function useChanges(column: RefObject<HTMLElement | null>, what: string) {
+/** The marks in el, the column. step: the chosen version and its base; marks: whether they are drawn; covered: the rows of
+ * a phone lie over the text. */
+export function useChanges(
+  el: HTMLElement | null,
+  { step, marks, covered }: { step: string | undefined; marks: boolean; covered: boolean },
+) {
   const [state, setState] = useState(NONE);
   const at = useRef(0);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: what says that other marks stand in the same column
+  // biome-ignore lint/correctness/useExhaustiveDependencies: with other marks in the same column the walk begins anew
   useEffect(() => {
-    const el = column.current;
-    if (!el) return;
+    if (!el) return setState(NONE);
     at.current = 0;
     const page = el.closest(".rec__page");
     const look = () => {
@@ -62,7 +87,8 @@ export function useChanges(column: RefObject<HTMLElement | null>, what: string) 
       frame = requestAnimationFrame(look);
     };
     for (const x of el.querySelectorAll("[data-at]")) x.removeAttribute("data-at");
-    look();
+    // the page draws the text of the step after this
+    soon();
     const seen = new MutationObserver(soon);
     seen.observe(el, { childList: true, subtree: true, characterData: true });
     window.addEventListener("scroll", soon, { capture: true, passive: true });
@@ -73,9 +99,18 @@ export function useChanges(column: RefObject<HTMLElement | null>, what: string) 
       window.removeEventListener("scroll", soon, true);
       window.removeEventListener("resize", soon);
     };
-  }, [column, what]);
+  }, [el, step, marks]);
+  const brought = useRef<string>(undefined);
+  useEffect(() => {
+    if (!step) brought.current = undefined;
+    if (!el || !step || covered || brought.current === step) return;
+    const frame = requestAnimationFrame(() => {
+      brought.current = step;
+      bring(el);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [el, step, covered]);
   const next = () => {
-    const el = column.current;
     if (!el) return;
     const all = changesIn(el);
     if (!all.length) return;

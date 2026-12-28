@@ -24,6 +24,7 @@ import { copyText } from "../record/copyText";
 import { afterOwnSaves, landOwnSaves } from "../write/afterOwnSaves";
 import { deed } from "../write/deed";
 import { failed, remark, say } from "../write/submitQueue";
+import { underDeed } from "../write/underDeed";
 import { useSubmit } from "../write/useSubmit";
 import { Exposure, needsExposure } from "./Exposure";
 import { ownLine, visible } from "./tree";
@@ -98,15 +99,16 @@ export function useDeeds({
     refreshVersions(qc, recordRef);
   };
 
-  /** Done at once, taken back from its toast, and done again. */
+  /** Done at once, taken back from its toast, and done again. over: the record that gets another text by it. */
   const put = (
     node: VersionNode,
     toast: string,
     run: (again: boolean) => Promise<VersionActionResult>,
     undo: (made: VersionActionResult) => VersionUndo | undefined,
-    once = false,
+    { over, once = false }: { over?: string; once?: boolean } = {},
   ) => {
     let made: VersionActionResult | undefined;
+    let typedBack: (() => Promise<void>) | undefined;
     let done = false;
     let fault: unknown;
     const guard = async (work: () => Promise<void>) => {
@@ -127,6 +129,8 @@ export function useDeeds({
       run: () =>
         guard(async () => {
           made = await run(!!made);
+          // what is typed over the text of before is not lost with it
+          if (over) typedBack = underDeed(qc, over);
           done = true;
         }),
       back: () =>
@@ -135,6 +139,7 @@ export function useDeeds({
           const { undone } = by ? await versionsApi.undo(by) : { undone: 0 };
           // somebody has written since: nothing was taken back
           if (!undone) throw new LocalError(t("versions.done.not_undone"));
+          await typedBack?.();
           done = false;
         }),
       onDone: () => {
@@ -157,6 +162,7 @@ export function useDeeds({
         return versionsApi.take(ownRef, node.id, head);
       },
       undoOf,
+      { over: ownRef },
     );
 
   /** An older version of the opened record itself becomes its text: an ordinary save, with its time to undo. */
@@ -186,6 +192,7 @@ export function useDeeds({
           kind: "revert",
           about: [],
           onDone: () => {
+            underDeed(qc, ref);
             refreshVersions(qc, ref);
             if (here.current) onShow("");
           },
@@ -224,6 +231,7 @@ export function useDeeds({
         if (how === "branch") return { declined: { ref, item } };
         return made.changeset_id ? { accepted: made.changeset_id } : undefined;
       },
+      { over: how === "accept" ? ref : undefined },
     );
   };
 
@@ -294,6 +302,7 @@ export function useDeeds({
           return versionsApi.take(ownRef, made.revision_id ?? "", head);
         },
         undoOf,
+        { over: ownRef },
       );
     // the choices were made in the joining: they cannot be sent a second time from a toast
     put(
@@ -301,7 +310,7 @@ export function useDeeds({
       t(own ? "versions.done.accept_mine" : "versions.done.accept", { crystal }),
       async () => made,
       (x) => (x.changeset_id ? { accepted: x.changeset_id } : undefined),
-      true,
+      { over: aim.recordRef, once: true },
     );
   };
 

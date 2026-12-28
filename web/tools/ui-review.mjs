@@ -685,7 +685,7 @@ async function details(page) {
 
 /** The rows of the versions: they stand beside the record, on the phone in the card over its title. */
 async function versionRows(page) {
-  if (phone) await page.locator(".vcard__head > button").first().click();
+  if (phone) await page.locator(".vcard__head > button[aria-expanded]").click();
   const rows = page.locator(".vs [data-version]");
   await rows.first().waitFor();
   return rows;
@@ -1868,6 +1868,7 @@ const V_AT = (h) => new Date(Date.UTC(2026, 11, 22, 8) - h * 3_600_000).toISOStr
 const ANNA_V = { name: "Анна", others: false };
 const vnode = (id, line, n, parents, h, over = {}) => ({
   id,
+  code: id.slice(-7),
   line,
   n,
   parents,
@@ -2044,18 +2045,27 @@ const V_CHANGES = [
     removed: [{ label: "буря" }],
   },
 ];
-/** The words of the versions beside the present text of the sample: my earlier ones, those of a crystal, a proposal. */
+/** The words of the versions beside the present text of the sample, by the number in their line: my earlier ones, those
+ * of a crystal, a proposal. Each changes something in the one before it. */
 const V_TEXT = {
-  mine: "Растяжки и хомуты. Записать, что нашли.",
-  lab: "Растяжки, хомуты и основание. Что нашли, записать в журнал.",
-  petr: "Растяжки, хомуты, основание и анкеры. Что нашли, записать в журнал.",
+  mine: ["Растяжки. Записать, что нашли.", "Растяжки и хомуты. Записать, что нашли."],
+  lab: [
+    "Растяжки и основание. Что нашли, записать.",
+    "Растяжки и основание. Что нашли, записать в журнал.",
+    "Растяжки, хомуты и основание. Что нашли, записать в журнал.",
+  ],
+  petr: ["Растяжки, хомуты, основание и анкеры. Что нашли, записать в журнал."],
 };
 /** The records of the other lines (vline). */
 const V_LINE = /\/records\/atm:0193b7c2-5e1a-7d40-9f2e-0000000(lab|petr|olga|field)0*$/;
-/** Answers every versions route for `ref`; `st` is changed by the scene between shots. */
+const vplace = (url) => V_LINE.exec(decodeURIComponent(url.pathname))?.[1];
+/** Answers every versions route for `ref`; `st` is changed by the scene between shots. st.graph: the name of a graph here
+ * or a function that makes one. */
 async function fakeVersions(page, ref, st) {
   const isRec = (u) => decodeURIComponent(u.pathname).endsWith(`/records/${ref}`);
   const under = (u, tail) => decodeURIComponent(u.pathname).endsWith(`/records/${ref}/versions${tail}`);
+  const graphNow = () =>
+    typeof st.graph === "function" ? st.graph(ref) : versionGraph(st.graph ?? "fork", ref);
   const done = (over = {}) => ({
     ref,
     revision: 5,
@@ -2078,21 +2088,26 @@ async function fakeVersions(page, ref, st) {
   });
   // the text of a version: the sample keeps none of them
   await page.route(
-    (u) => u.searchParams.has("revision") && (isRec(u) || V_LINE.test(decodeURIComponent(u.pathname))),
+    (u) => u.searchParams.has("revision") && (isRec(u) || !!vplace(u)),
     async (route) => {
       if (st.textFails) return json(route, { code: "internal", title: "internal", status: 500 }, 500);
-      const at = decodeURIComponent(new URL(route.request().url()).pathname);
-      const line = V_LINE.exec(at)?.[1] ?? "mine";
+      const url = new URL(route.request().url());
+      const line = vplace(url) ?? "mine";
+      const n = Number(url.searchParams.get("revision"));
       const real = await route.fetch({ url: `${base}/api/v1/records/${encodeURIComponent(ref)}` });
       const view = await real.json();
-      const body = { ru: V_TEXT[line] ?? V_TEXT.lab };
+      // my text of today is the stored one
+      const now = graphNow().nodes.find((x) => x.current && x.line === "mine");
+      if (line === "mine" && n === now?.n) return json(route, view);
+      const texts = V_TEXT[line] ?? V_TEXT.lab;
+      const body = { ru: texts[n - 1] ?? texts.at(-1) };
       return json(route, { ...view, payload: { ...view.payload, body } });
     },
   );
   await page.route(
     (u) => under(u, ""),
     (route) => {
-      const g = versionGraph(st.graph ?? "fork", ref);
+      const g = graphNow();
       // st.who: Анна's dots written by someone else (her agent, scene 66)
       if (st.who) g.nodes = g.nodes.map((n) => (n.who?.name === "Анна" ? { ...n, who: st.who } : n));
       // the version the address names: the page chooses what the service found, never by itself
@@ -2164,7 +2179,7 @@ async function fakeVersions(page, ref, st) {
           },
         }),
     result: {
-      payload: { label: { ru: "Проверить крепление мачты после ветра" }, body: { ru: V_TEXT.mine } },
+      payload: { label: { ru: "Проверить крепление мачты после ветра" }, body: { ru: V_TEXT.mine.at(-1) } },
       changes: V_CHANGES,
       digest: `sha256:result-${chosen}`,
       open: Math.max(0, 2 - chosen),
@@ -8120,7 +8135,17 @@ Object.assign(
     json,
     phone,
     versionRows,
-    versions: { fake: fakeVersions, id: VREV, same: oneText },
+    versions: {
+      fake: fakeVersions,
+      id: VREV,
+      node: vnode,
+      line: vline,
+      at: V_AT,
+      crystals: [V_LAB, V_FIELD],
+      place: vplace,
+      other: anotherText,
+      same: oneText,
+    },
     team: { fake: fakeTeam, crystal: V_LAB },
   }),
 );

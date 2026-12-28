@@ -49,7 +49,8 @@ export function SessionLine({
   let words = text;
   // nobody has seen a new record yet; of a stored one only what was typed over it is hidden
   if (waits === "held" && key.startsWith(NEW)) words = "session.held_new";
-  if (waits === "changed" && since.length)
+  if (waits === "changed" && s?.replaced) words = "session.replaced";
+  else if (waits === "changed" && since.length)
     words = since.length > 1 ? "session.changed_many" : "session.changed_by";
   return (
     <span className="sessline" role={sign ? "alert" : undefined}>

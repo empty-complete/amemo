@@ -73,6 +73,20 @@ const opened: [string, string, (p: import("@playwright/test").Page) => Promise<v
     },
   ],
   [
+    "«Окрестность» рядом с записью",
+    `./atom/${A3}`,
+    async (p) => {
+      await p.keyboard.press("v");
+      // a phone has no such panel: there the rows of the history are looked at in their card
+      if ((p.viewportSize()?.width ?? 0) < 704) {
+        await p.getByRole("button", { name: /^История/ }).click();
+        return p.locator(".vs [data-version]").first().waitFor();
+      }
+      await p.getByRole("tab", { name: "Окрестность" }).click();
+      await p.locator(".around a").first().waitFor();
+    },
+  ],
+  [
     "«Сведения» рядом с записью",
     `./atom/${N1}`,
     async (p) => {

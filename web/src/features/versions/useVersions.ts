@@ -9,6 +9,7 @@ import { type VersionGraph, type VersionNode, versionsApi, versionsQ } from "../
 import type { components } from "../../api/schema";
 import { agentName, creditName } from "../../ui/format";
 import { useHeld } from "../../ui/motion/useHeld";
+import { samePage } from "../record/ref";
 import { failed } from "../write/submitQueue";
 import { legacyGraph, legacyId } from "./legacy";
 import { baseOf, ownLine, visible } from "./tree";
@@ -87,71 +88,100 @@ function useGraph(recordRef: string, wanted: string | undefined, today: View | u
   };
 }
 
-export function useVersions(recordRef: string, at: string | undefined, atN: number | undefined) {
+const NOTHING = { node: undefined, view: undefined, base: undefined, was: undefined, failed: false };
+
+export function useVersions(
+  /** The stored record. */
+  today: View,
+  /** What the address says; page: the record as it names it, asked: it names the versions at all. */
+  { page, at, atN, asked }: { page: string; at?: string; atN?: number; asked: boolean },
+  /** Only the rows: no version is chosen, and no text is read. */
+  clean: boolean,
+) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const record = useQuery(q.record(recordRef));
+  const { ref } = today;
   const named = at ?? (atN ? String(atN) : undefined);
   const [wanted, setWanted] = useState(named);
   const [picked, setPicked] = useState<string>();
   // «Сравнить с этой»: until another version is chosen
   const [compared, setCompared] = useState<string>();
   const [shown, setShown] = useState<ReadonlySet<string>>(() => new Set());
-  const read = useGraph(recordRef, wanted, record.data);
+  const read = useGraph(ref, wanted, today);
   const { graph } = read;
+  const forget = () => {
+    setWanted(undefined);
+    setPicked(undefined);
+    setCompared(undefined);
+  };
 
   // the address this screen wrote itself: it says what is chosen already
   const written = useRef(named);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another address, and nothing else
   useEffect(() => {
     if (named === written.current) return;
     written.current = named;
+    forget();
     setWanted(named);
-    setPicked(undefined);
-    setCompared(undefined);
   }, [named]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: when the choice is over; the page clears the address
   useEffect(() => {
-    if (!picked || picked === written.current) return;
-    const id = setTimeout(() => {
-      written.current = picked;
-      const search = { view: "versions", at: picked } as never;
-      void navigate({ to: "/atom/$ref", params: { ref: recordRef }, search, replace: true });
-    }, SETTLES);
-    return () => clearTimeout(id);
-  }, [picked, navigate, recordRef]);
+    if (clean) forget();
+  }, [clean]);
 
   const nodes = graph?.nodes ?? [];
-  const now = graph && visible(nodes, ownLine(graph, recordRef)?.head);
+  const now = graph && visible(nodes, ownLine(graph, ref)?.head);
+  const plain = () => {
+    written.current = undefined;
+    if (asked) void navigate(samePage(page));
+  };
+  /** The text of today: an address without a version. */
+  const toNow = () => {
+    forget();
+    plain();
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the choice, when the arrows have stopped at it
+  useEffect(() => {
+    if (!picked) return;
+    const id = setTimeout(() => {
+      // what a deed has written is the text of today: the newest one stays chosen
+      if (picked === now?.id) {
+        setWanted(undefined);
+        setPicked(undefined);
+        return plain();
+      }
+      if (picked === written.current) return;
+      written.current = picked;
+      void navigate(samePage(page, { view: "versions", at: picked }));
+    }, SETTLES);
+    return () => clearTimeout(id);
+  }, [picked, now?.id]);
+
   const byName = read.legacy
     ? wanted && (/^\d+$/.test(wanted) ? legacyId(Number(wanted)) : wanted)
     : graph?.wanted?.id;
   const id = picked ?? (wanted ? (byName ?? undefined) : now?.id);
   const found = visible(nodes, id);
   // a version that has just been written comes with the next answer
-  const node = found ?? (picked && !read.again ? now : undefined);
-  const missing = !picked && !!wanted && !!graph && !read.asking && !found;
+  const node = clean ? undefined : (found ?? (picked && !read.again ? now : undefined));
+  const missing = !clean && !picked && !!wanted && !!graph && !read.asking && !found;
   const other = compared && compared !== node?.id ? visible(nodes, compared) : undefined;
-  const before = graph && node ? (other ?? baseOf(graph, nodes, node, recordRef)) : undefined;
+  const before = graph && node ? (other ?? baseOf(graph, nodes, node)) : undefined;
   const base = before?.has_text && before.id !== node?.id ? before : undefined;
 
   // the record and its versions are two answers: after a deed one of them may come first
-  const head = graph && ownLine(graph, recordRef)?.head;
-  const one = read.legacy || !record.data?.revision_id || record.data.revision_id === head;
-  const today = (n: VersionNode | undefined) => (one && n && n.id === now?.id ? record.data : undefined);
-  const text = useText(recordRef, graph, node, today(node));
-  const old = useText(recordRef, graph, base, today(base));
-  const ready = !!node && !text.pending && !old.pending;
+  const head = graph && ownLine(graph, ref)?.head;
+  const one = read.legacy || !today.revision_id || today.revision_id === head;
+  const stored = (n: VersionNode | undefined) => (one && n && n.id === now?.id ? today : undefined);
+  const text = useText(ref, graph, node, stored(node));
+  const old = useText(ref, graph, base, stored(base));
+  const ready = clean || (!!node && !text.pending && !old.pending);
   /** What the column shows: the version before stays until the chosen one is here. */
-  const drawn = useHeld({ node, view: text.view, base, was: old.view, failed: text.failed }, ready);
+  const drawn = useHeld(
+    clean || !ready ? NOTHING : { node, view: text.view, base, was: old.view, failed: text.failed },
+    ready,
+  );
 
-  /** My present text again, and an address without a version. */
-  const toNow = () => {
-    written.current = undefined;
-    setWanted(undefined);
-    setPicked(undefined);
-    setCompared(undefined);
-    const search = { view: "versions" } as never;
-    void navigate({ to: "/atom/$ref", params: { ref: recordRef }, search, replace: true });
-  };
   const seen = useMemo(() => (node ? new Set(shown).add(node.id) : shown), [shown, node]);
   const pick = (next: string) => {
     setPicked(next);
@@ -160,8 +190,7 @@ export function useVersions(recordRef: string, at: string | undefined, atN: numb
   };
   return {
     ...read,
-    record,
-    /** My present text: the stored record. */
+    /** The text of today: the stored record. */
     now,
     node,
     /** It is the one the address names, not the one of before. */
@@ -177,8 +206,8 @@ export function useVersions(recordRef: string, at: string | undefined, atN: numb
     /** The version one compares with by choice. */
     compared: other?.id,
     compare: setCompared,
-    failure: record.error ?? read.error,
-    failureText: () => versionError(record.error ?? read.error, t),
+    failure: read.error,
+    failureText: () => versionError(read.error, t),
   };
 }
 export type Versions = ReturnType<typeof useVersions>;

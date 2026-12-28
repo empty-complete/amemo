@@ -1,12 +1,24 @@
-// The versions of a record as rows (FINAL 6.2, 6.3): who, when, the short code and one word when there is something to
-// say. One stop of Tab: the arrows, Home and End go inside and choose at once. What changed no text, and the same
-// record in other crystals, stand under two closed lines.
+// The history of a record as rows (FINAL 6.2, 6.3): who and when, what there is to say and the short code, and at their
+// left the thin line that says which text came from which. One stop of Tab: the arrows, Home and End go inside and
+// choose at once. What changed no text, and the same record in other crystals, stand under two closed lines.
 import { useQuery } from "@tanstack/react-query";
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import type { VersionGraph, VersionNode } from "../../api/queries/versions";
 import type { components } from "../../api/schema";
+import { watchHolds } from "../../app/shell/hold";
 import { Unfold } from "../../ui/Fold";
 import { Icon } from "../../ui/icons";
 import { type MenuRow, StepMenu } from "../../ui/StepMenu";
@@ -16,20 +28,43 @@ import { rowsOf, technical } from "./rows";
 import { ownLine, visible } from "./tree";
 import { useRowWord } from "./useRowWord";
 import { Who } from "./Who";
+import { lanesOf, type Way, wayOf } from "./way";
 import { shortDate, wholeDate } from "./words";
 import "./i18n/load";
 import "./versions.css";
 
 type Member = components["schemas"]["FamilyMember"];
 
-/** The rows and the buttons between them, in the order one sees them. */
-const buttons = (list: HTMLElement) => [...list.querySelectorAll<HTMLElement>("[data-row]")];
+/** Into sight, and no further than that. */
+export function nearest(row: HTMLElement | null | undefined) {
+  row?.focus({ preventScroll: true });
+  row?.scrollIntoView?.({ block: "nearest" });
+}
+
+/** The line at the rows: it is drawn over the heights they have. */
+function useWay(list: RefObject<HTMLOListElement | null>, graph: VersionGraph, lane: Map<string, number>) {
+  const [way, setWay] = useState<Way | null>(null);
+  useLayoutEffect(() => {
+    const box = list.current;
+    if (!box) return;
+    const measure = () => {
+      const rows = [...box.querySelectorAll<HTMLElement>(":scope > li[data-of]")];
+      const at = rows.map((li) => ({ id: li.dataset.of ?? "", y: li.offsetTop + li.offsetHeight / 2 }));
+      setWay(wayOf(graph.nodes, lane, at));
+    };
+    measure();
+    const seen = new ResizeObserver(measure);
+    seen.observe(box);
+    return () => seen.disconnect();
+  }, [list, graph, lane]);
+  return way;
+}
 
 export function VersionList({
   graph,
   recordRef,
   chosen,
-  base,
+  compared,
   shown,
   menu,
   onChoose,
@@ -39,9 +74,10 @@ export function VersionList({
   /** With the earlier pages read since. */
   graph: VersionGraph;
   recordRef: string;
+  /** None: the rows only stand there. */
   chosen: string | undefined;
-  /** The version the chosen one is compared with. */
-  base: string | undefined;
+  /** «Сравнить с этой» was pressed on it. */
+  compared: string | undefined;
   /** The versions chosen or unfolded in this visit. */
   shown: ReadonlySet<string>;
   menu: (node: VersionNode) => readonly MenuRow[];
@@ -55,103 +91,148 @@ export function VersionList({
   const lang = i18n.language;
   const list = useRef<HTMLOListElement>(null);
   const rows = useMemo(() => rowsOf(graph, shown), [graph, shown]);
+  const { lane, words } = useMemo(() => {
+    const nodes = rows.flatMap((row) => ("node" in row ? row.node : []));
+    return lanesOf(graph, recordRef, nodes);
+  }, [graph, recordRef, rows]);
+  const way = useWay(list, graph, lane);
   const wordOf = useRowWord(graph, recordRef);
   const mine = visible(graph.nodes, ownLine(graph, recordRef)?.head)?.id;
-  const seen = rows.flatMap((r) => ("node" in r ? r.node.id : []));
-  const first = chosen && seen.includes(chosen) ? chosen : seen[0];
-  // the first of the rows that have just come takes the focus of the button that is gone
+  const place = (id: string | undefined) => rows.findIndex((row) => "node" in row && row.node.id === id);
+  const stop = [chosen, mine].find((id) => id && place(id) >= 0);
+  const first = stop ?? rows.flatMap((row) => ("node" in row ? row.node.id : []))[0];
+
+  useEffect(() => (list.current ? watchHolds(list.current) : undefined), []);
+  const rowOf = (id: string) =>
+    list.current?.querySelector<HTMLElement>(`[data-version="${CSS.escape(id)}"]`);
+  // the list opens with the chosen row in the middle of its place, and only that place scrolls
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when it comes
+  useLayoutEffect(() => {
+    const row = chosen && rowOf(chosen);
+    const box = list.current?.closest(".beside__in, .vcard__in");
+    if (!row || !box) return;
+    const from = row.getBoundingClientRect().top - box.getBoundingClientRect().top;
+    box.scrollTop += from - (box.clientHeight - row.clientHeight) / 2;
+  }, []);
+  // the version of a run that has just opened takes the focus of the button that is gone
   const [next, setNext] = useState<string>();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: when it has come
   useEffect(() => {
     if (!next) return;
-    list.current?.querySelector<HTMLElement>(`[data-version="${CSS.escape(next)}"]`)?.focus();
+    nearest(rowOf(next));
     setNext(undefined);
   }, [next]);
+  /** One run opens and no other, and the choice goes to the version one comes to first. */
+  const unfold = (index: number, below: boolean) => {
+    const row = rows[index];
+    const ids = row && "fold" in row ? row.fold.map((n) => n.id) : [];
+    const to = below ? ids.at(-1) : ids[0];
+    if (!to) return;
+    onUnfold(ids);
+    onChoose(to, true);
+    setNext(to);
+  };
   const onKeyDown = (e: KeyboardEvent<HTMLOListElement>) => {
-    const all = buttons(e.currentTarget);
+    const all = [...e.currentTarget.querySelectorAll<HTMLElement>("[data-row]")];
     const here = document.activeElement?.closest("li")?.querySelector<HTMLElement>("[data-row]");
     const at = here ? all.indexOf(here) : -1;
     const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: all.length - 1 }[e.key];
     if (to === undefined || e.metaKey || e.ctrlKey || e.altKey) return;
     e.preventDefault();
     const row = all[Math.max(0, Math.min(to, all.length - 1))];
-    row?.focus();
-    if (row?.dataset.version) onChoose(row.dataset.version, true);
+    if (!row) return;
+    const { version, row: index } = row.dataset;
+    if (!version) return unfold(Number(index), to < at || e.key === "End");
+    nearest(row);
+    onChoose(version, true);
   };
   return (
     <>
-      <ol ref={list} className="vs" aria-label={t("versions.list")} onKeyDown={onKeyDown}>
-        {rows.map((row) => {
-          if ("fold" in row) {
-            const ids = row.fold.map((n) => n.id);
+      <div className="vs__box" style={{ "--gx": `${words}px` } as CSSProperties}>
+        <ol ref={list} className="vs" aria-label={t("versions.list")} onKeyDown={onKeyDown}>
+          {rows.map((row, i) => {
+            if ("fold" in row)
+              return (
+                <li key={`fold ${row.fold[0]?.id}`}>
+                  <button
+                    type="button"
+                    className="morebtn vs__fold"
+                    data-row={i}
+                    tabIndex={-1}
+                    onClick={() => unfold(i, place(chosen) > i)}
+                  >
+                    {t("page.more_n", { count: row.fold.length })}
+                    <Icon name="down" size={14} />
+                  </button>
+                </li>
+              );
+            const { node } = row;
+            const code = node.code ?? String(node.n);
+            const said = wordOf(node);
+            // it stands alone: where the text of today came from the line shows
+            const word = node.id === mine && !said?.warn ? { text: t("versions.now"), warn: false } : said;
             return (
-              <li key={`fold ${ids[0]}`}>
+              <li
+                key={node.id}
+                className="vs__item"
+                data-of={node.id}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  e.currentTarget.querySelector<HTMLElement>("[aria-haspopup]")?.click();
+                }}
+              >
                 <button
                   type="button"
-                  className="morebtn vs__fold"
-                  data-row
-                  tabIndex={-1}
-                  onClick={() => {
-                    onUnfold(ids);
-                    setNext(ids[0]);
-                  }}
+                  className="vs__row"
+                  data-row={i}
+                  data-version={node.id}
+                  aria-current={node.id === chosen ? "true" : undefined}
+                  tabIndex={node.id === first ? 0 : -1}
+                  onClick={() => onChoose(node.id)}
                 >
-                  {t("page.more_n", { count: ids.length })}
-                  <Icon name="down" size={14} />
-                </button>
-              </li>
-            );
-          }
-          const { node } = row;
-          const code = node.code ?? String(node.n);
-          const word = wordOf(node);
-          return (
-            <li
-              key={node.id}
-              className="vs__item"
-              onContextMenu={(e) => {
-                e.preventDefault();
-                e.currentTarget.querySelector<HTMLElement>("[aria-haspopup]")?.click();
-              }}
-            >
-              <button
-                type="button"
-                className="vs__row"
-                data-row
-                data-version={node.id}
-                aria-current={node.id === chosen ? "true" : undefined}
-                tabIndex={node.id === first ? 0 : -1}
-                onClick={() => onChoose(node.id)}
-              >
-                <span className="vs__who">
-                  <span>
+                  <span className="vs__who">
                     <Who node={node} />
                   </span>
-                  {node.id === mine && <span className="vs__now">{t("versions.now")}</span>}
-                </span>
-                <time dateTime={node.at} data-tip={wholeDate(node.at, lang)}>
-                  {shortDate(node.at, lang)}
-                </time>
-                <span className="vs__what">
-                  <span className="vs__code">{code}</span>
-                  {word && <span data-warn={word.warn || undefined}>{word.text}</span>}
-                </span>
-                {node.id === base && (
-                  <span className="vs__base" data-tip={t("versions.compared")}>
-                    <Icon name="changes" size={14} />
-                    <span className="sr-only">{t("versions.compared")}</span>
+                  <time dateTime={node.at} data-tip={wholeDate(node.at, lang)}>
+                    {shortDate(node.at, lang)}
+                  </time>
+                  <span className="vs__what" data-warn={word?.warn || undefined} data-tip="">
+                    {word?.text}
                   </span>
-                )}
-              </button>
-              <StepMenu
-                aside
-                className="vs__menu"
-                label={t("versions.menu_of", { code })}
-                rows={() => menu(node)}
+                  <span className="vs__code">
+                    {node.id === compared && (
+                      <span role="img" aria-label={t("versions.compared")} data-tip={t("versions.compared")}>
+                        <Icon name="changes" size={14} />
+                      </span>
+                    )}
+                    {code}
+                  </span>
+                </button>
+                <StepMenu
+                  aside
+                  className="vs__menu"
+                  label={t("versions.menu_of", { code })}
+                  rows={() => menu(node)}
+                />
+              </li>
+            );
+          })}
+        </ol>
+        {way && (
+          <svg className="vs__way" width={way.width} aria-hidden="true">
+            <path d={way.d} />
+            {way.points.map(({ id, x, y }) => (
+              <circle
+                key={id}
+                cx={x}
+                cy={y}
+                r={id === chosen ? 4.5 : 2.5}
+                data-on={id === chosen || undefined}
               />
-            </li>
-          );
-        })}
-      </ol>
+            ))}
+          </svg>
+        )}
+      </div>
       {earlier}
       {graph.shortened && <p className="muted vs__note">{t("versions.shortened")}</p>}
     </>

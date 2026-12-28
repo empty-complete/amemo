@@ -40,6 +40,19 @@ test("a finger held on a row asks for its menu, and lifted it presses nothing", 
   expect(pressed).toBe(1);
 });
 
+test("a row that opens its menu by a button of its own has that press, and none of the lifted finger", () => {
+  const dots = row.parentElement?.appendChild(document.createElement("button")) as HTMLElement;
+  let opened = 0;
+  dots.addEventListener("click", () => opened++);
+  row.parentElement?.addEventListener("contextmenu", () => dots.click());
+  fireEvent.pointerDown(row, finger);
+  vi.advanceTimersByTime(500);
+  expect(opened).toBe(1);
+  fireEvent.pointerUp(row, finger);
+  fireEvent.click(row);
+  expect(pressed).toBe(0);
+});
+
 test.each<[string, () => void]>([
   ["scrolls", () => fireEvent.pointerMove(row, { ...finger, clientY: 80 })],
   ["is lifted", () => fireEvent.pointerUp(row, finger)],

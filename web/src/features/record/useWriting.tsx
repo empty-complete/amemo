@@ -59,7 +59,13 @@ type Joined = { base: string; payload: Payload; text: Draft; mark: string };
 /** How long the pencil waits for the answer to one's own save and for the record read after it. */
 export const OPEN_MS = 20_000;
 
-export function useWriting(saved: View, rights: Rights, lang: string) {
+export function useWriting(
+  saved: View,
+  rights: Rights,
+  lang: string,
+  /** Two versions are joined in the place of the page (versions/Desk.tsx). */
+  away: boolean,
+) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const uuid = saved.ref.replace(/^(atm|ent):/, "");
@@ -92,7 +98,7 @@ export function useWriting(saved: View, rights: Rights, lang: string) {
   const writing = editing && !!templates.data && (!!from || !olderThan(saved.revision));
   const waiting = useTyped(saved, writing);
   const editKey = waiting.key ?? draftKey("edit", saved.ref);
-  const turn = useTurn(`${place}/${editKey}`, editKey, writing, changeEditing, person, !!joining);
+  const turn = useTurn(`${place}/${editKey}`, editKey, writing, changeEditing, person, !!joining || away);
   const { setEditing } = turn;
   const newer = useOverlay(saved, waiting);
   const over = writing ? null : newer;
@@ -543,6 +549,8 @@ export function useWriting(saved: View, rights: Rights, lang: string) {
   return {
     /** The page itself, which stays in its place between reading and writing (turn.ts). */
     page: turn.ref,
+    /** The page gives its place to another screen for a while, and comes back where it stood. */
+    stepAside: turn.leave,
     /** What the page shows: the stored record, or the text typed over it that is not stored yet. */
     view,
     /** The typed text stands on the page. */
@@ -556,6 +564,10 @@ export function useWriting(saved: View, rights: Rights, lang: string) {
     opening: !!opening || (editing && !writing),
     /** The pencil and «Готово». */
     toggle: () => toggle.current(),
+    /** A step into the history: what is typed ends as by every other way out. */
+    leave: () => {
+      if (!ending.current?.("leave")) closeEditor();
+    },
     openEditor: write,
     waiting,
     editKey,

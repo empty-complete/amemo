@@ -12,6 +12,7 @@ import { server } from "../../../mocks/node";
 import { rightsMock } from "../../../mocks/rights";
 import { resetSpeech } from "../../../mocks/speech";
 import { connectTeam, TEAM, TEAM_NAME } from "../../../mocks/team";
+import { R, VERSIONED, versionsMock } from "../../../mocks/versions";
 import { renderWithApp } from "../../../test/render";
 import { N1, typedService } from "../../../test/typedService";
 import { SharedText } from "../../live/collab";
@@ -65,11 +66,11 @@ function delayForms() {
   return release;
 }
 
-function Page({ versions = false }: { versions?: boolean }) {
+function Page({ of = N1, at }: { of?: string; at?: string }) {
   useHotkeys({ focusSearch: () => {} });
   return (
     <>
-      <RecordPage recordRef={N1} view={versions ? "versions" : undefined} />
+      <RecordPage recordRef={of} view={at ? "versions" : undefined} at={at} />
       <UndoToasts />
     </>
   );
@@ -697,9 +698,10 @@ test("disabled speech offers its settings without opening the editor", async () 
   expect(document.querySelector(".editor")).toBeNull();
 });
 
-test("the versions face keeps Ctrl+R without starting speech", async () => {
-  typedService();
-  await renderWithApp(<Page versions />, `/atom/${N1}?view=versions`);
+test("an old version keeps Ctrl+R without starting speech", async () => {
+  versionsMock.state = "newer";
+  await renderWithApp(<Page of={VERSIONED} at={R.lab3} />, `/atom/${VERSIONED}?view=versions&at=${R.lab3}`);
+  await waitFor(() => expect(document.querySelector(".rec__col > .vline")).not.toBeNull());
   await waitFor(() => expect(say()).toBe(false));
   expect(document.querySelector(".voice")).toBeNull();
 });

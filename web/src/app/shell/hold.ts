@@ -18,10 +18,11 @@ export function watchHolds(box: HTMLElement): () => void {
     if (e.pointerType !== "touch" || !e.isPrimary) return;
     from = e;
     timer = setTimeout(() => {
-      held = true;
       const { clientX, clientY, pointerType } = e;
       const asked = { bubbles: true, cancelable: true, clientX, clientY, pointerType };
       e.target?.dispatchEvent(new PointerEvent("contextmenu", asked));
+      // a row that opens its menu by the press of its own button has done it by now
+      held = true;
       stop();
     }, HOLD_MS);
   };

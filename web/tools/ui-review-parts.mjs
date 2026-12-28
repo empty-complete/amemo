@@ -212,6 +212,10 @@ const SECONDS = {
   "189-record-states": 16,
   "190-record-long": 7,
   "191-record-new": 7,
+  "192-panel-names": 35,
+  "193-versions-places": 45,
+  "194-versions-forty": 35,
+  "195-versions-taken-held": 10,
 };
 const DEFAULT = 8;
 

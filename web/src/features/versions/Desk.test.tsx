@@ -1,4 +1,4 @@
-// The versions of a record as one reads them (FINAL 6): the column is the chosen version, its row says whose it is, and
+// The history of a record as one reads it (FINAL 6): the column is the chosen version, its row says whose it is, and
 // every deed says what becomes of the text, goes over the true head and can be taken back, the taking back too.
 import { useRouterState } from "@tanstack/react-router";
 import { act, screen, waitFor, within } from "@testing-library/react";
@@ -49,6 +49,11 @@ const chosen = async (id: string) =>
   await waitFor(() =>
     expect(document.querySelector('.vs [aria-current="true"]')).toHaveAttribute("data-version", id),
   );
+/** The same, and an old one stands in the column: «⋯» is its own by then. */
+const stands = async (id: string) => {
+  await chosen(id);
+  await waitFor(() => expect(document.querySelector(".rec__col > .vline")).not.toBeNull());
+};
 /** What is marked in the column: «-часто», «+почти всегда». */
 const marks = () =>
   [...document.querySelectorAll(".rec__col ins, .rec__col del")].map(
@@ -75,11 +80,17 @@ test("«5 версий» opens my present text, «есть другой текс
   const { router } = await open("");
   await press(/^5 версий/);
   await chosen(R.mine3);
-  expect(router.state.location.search).toEqual({ view: "versions" });
+  // the text of today needs no address of its own, and its deeds are those of the record
+  expect(router.state.location.search).toEqual({});
   expect(await row(R.mine3)).toHaveTextContent(V.now);
-  await act(() => router.history.back());
+  await waitFor(() => expect(marks()).toEqual(["-иногда", "+часто"]));
+  expect(named()).toEqual([]);
+  // what the rows say is not said again over them
+  expect(screen.queryByRole("button", { name: P.other_text })).toBeNull();
+  await userEvent.keyboard("{Escape}");
   await press(P.other_text);
   await chosen(R.lab3);
+  expect(router.state.location.search).toEqual({ view: "versions", at: R.lab3 });
   expect(writes()).toEqual([]);
 });
 
@@ -165,16 +176,17 @@ test("what changed is marked against the base of the version, and stays off when
   // the change of its author alone: what others wrote in the crystal since is not marked
   await waitFor(() => expect(marks().join()).toMatch(/^\+[^-]*весной/));
   await userEvent.click(await row(R.lab3));
-  await waitFor(() => expect(marks()).toEqual(["-часто", "+почти всегда"]));
+  await waitFor(() => expect(marks()).toEqual(["-часто", "+почти всегда", "-85", "+90"]));
   // «Сравнить с этой» holds until another version is chosen
   await press(say(V.menu_of, { code: R.shared.slice(-7) }));
   await pick(V.act.compare_with);
   await waitFor(() => expect(marks()).toEqual(["-иногда", "+почти всегда", "-80", "+90"]));
-  expect(await row(R.shared)).toHaveTextContent(V.compared);
+  expect(within(await row(R.shared)).getByRole("img", { name: V.compared })).toBeInTheDocument();
   await userEvent.click(await row(R.mine2));
   await waitFor(() => expect(marks()).toEqual(["-80", "+90"]));
   await userEvent.click(await row(R.lab3));
-  await waitFor(() => expect(marks()).toEqual(["-часто", "+почти всегда"]));
+  await waitFor(() => expect(marks()).toEqual(["-часто", "+почти всегда", "-85", "+90"]));
+  expect(screen.queryByRole("img", { name: V.compared })).toBeNull();
   await press(V.changed);
   await waitFor(() => expect(marks()).toEqual([]));
   await userEvent.click(await row(R.mine2));
@@ -185,7 +197,6 @@ test("what changed is marked against the base of the version, and stays off when
 
 const { take, restore, accept, decline, merge, merge_mine, keep, withdraw, different } = V.act;
 test.each<[string, Partial<typeof versionsMock>, string, string[], string[]]>([
-  ["my present text", { state: "newer" }, R.mine3, [], []],
   ["an older text of mine", { state: "newer" }, R.mine2, [restore], []],
   ["a text of another crystal", { state: "newer" }, R.lab3, [take], [merge_mine, keep]],
   ["one I have left as it is", { state: "newer", kept: true }, R.lab3, [take], [merge_mine]],
@@ -198,7 +209,7 @@ test.each<[string, Partial<typeof versionsMock>, string, string[], string[]]>([
 ])("the deeds of %s", async (_, mock, id, buttons, more) => {
   Object.assign(versionsMock, mock);
   await open(`?view=versions&at=${id}`);
-  await chosen(id);
+  await stands(id);
   await press(P.more);
   const rows = (await screen.findAllByRole("menuitem")).map((x) => x.textContent);
   expect(rows).toEqual([...more, LINK]);
@@ -221,11 +232,11 @@ test("a text is taken over the true head, a revision of the program, and both wa
 test("«Оставить мою» ends the words of the other text, and «Отменить» brings them back", async () => {
   Object.assign(versionsMock, { state: "newer" });
   await open(`?view=versions&at=${R.lab3}`);
-  await chosen(R.lab3);
+  await stands(R.lab3);
   await press(P.more);
   await pick(keep);
   await waitFor(() => expect(calls("keep").map((c) => c.body)).toEqual([{ with: R.lab3 }]));
-  await press(P.close);
+  await userEvent.keyboard("{Escape}");
   await screen.findByRole("button", { name: /^5 версий/ });
   await waitFor(() => expect(screen.queryByRole("button", { name: P.other_text })).toBeNull());
   await back(V.done.keep, mainRu.write.undo);
@@ -288,10 +299,10 @@ test("an accepted proposal is taken back by the changeset of its merge", async (
   expect(calls("undo")).toEqual([]);
 });
 
-test("others wrote after a proposal: the line says to which text it is, and «Объединить…» joins that one", async () => {
+test("others wrote after a proposal: the line says since when, and «Объединить…» joins that one", async () => {
   Object.assign(versionsMock, { state: "suggested_other", since: true });
   await open(`?view=versions&at=${R.proposal}`);
-  expect(await screen.findByText(/^Правка к тексту от 20 дек/)).toBeInTheDocument();
+  expect(await screen.findByText(/^Текст с 20 дек\. изменился$/)).toBeInTheDocument();
   await press(merge);
   await waitFor(() => expect(calls("proposals/preview")).toHaveLength(1));
   expect(calls("merge/preview")).toEqual([]);
@@ -321,16 +332,66 @@ test("«Отмена» of a joining goes back to the version, «Вернутьс
   expect(writes()).toEqual([]);
 });
 
-test("«Вернуться» after one has left opens the joining in the versions open now, from the same text", async () => {
+test("«Отмена» of a joining from the history gives the page back: the pencil opens its editor", async () => {
+  versionsMock.state = "newer";
+  await open("");
+  await press(/^5 версий/);
+  await press(say(V.menu_of, { code: R.lab3.slice(-7) }));
+  await pick(merge_mine);
+  await press(mainRu.versions.cancel);
+  const text = await waitFor(() => {
+    const read = document.querySelector<HTMLElement>(".rec__text > .prose[data-body]");
+    expect(read?.querySelector("[data-block]")).toBeInTheDocument();
+    return read as HTMLElement;
+  });
+  // the picture of the page that holds it still is taken only of a text that has a width
+  Object.defineProperty(text, "clientWidth", { value: 390 });
+  await press(P.edit);
+  const still = () => document.querySelector(".rec__page--still, .rec__page[data-turn]");
+  await waitFor(() => expect(still()).not.toBeNull());
+  await screen.findByRole("textbox", { name: mainRu.edit.body });
+  await waitFor(() => expect(still()).toBeNull());
+});
+
+test.each<[string, string, () => Promise<unknown>]>([
+  ["a deed", take, () => waitFor(() => expect(calls("take")).toHaveLength(1))],
+  ["a joining", merge_mine, () => press(mainRu.versions.cancel)],
+])("%s from a row while one writes: what is typed goes out first, the writing is over", async (...way) => {
+  const [, name, done] = way;
+  versionsMock.state = "newer";
+  const before: string[][] = [];
+  server.use(
+    http.post("/api/v1/submit", () => {
+      before.push(writes().map((c) => c.path));
+      return HttpResponse.json({
+        changeset_id: ITEM,
+        complete: true,
+        records: [{ ref: VERSIONED, record_id: VERSIONED.slice(4) }],
+        queued: [],
+        report: {},
+      });
+    }),
+  );
+  await open("");
+  await press(/^5 версий/);
+  await press(P.edit);
+  await userEvent.type(await screen.findByRole("textbox", { name: mainRu.edit.title }), "!");
+  await press(say(V.menu_of, { code: R.lab3.slice(-7) }));
+  await pick(name);
+  await done();
+  await waitFor(() => expect(before).toEqual([[]]));
+  await waitFor(() => expect(document.querySelector(".rec__text")).toBeInTheDocument());
+  expect(screen.queryByRole("textbox", { name: mainRu.edit.title })).toBeNull();
+});
+
+test("«Вернуться» after the panel was folded opens the joining again, from the same text", async () => {
   Object.assign(versionsMock, { state: "apart_same", places: 1 });
   const { router } = await open(`?view=versions&at=${R.lab3}&step=merge&base=taken`);
   await userEvent.click(await screen.findByRole("radio", { name: /^Анна/ }));
   await press(mainRu.versions.cancel);
-  const go = (search: object) =>
-    act(() => router.navigate({ to: "/atom/$ref", params: { ref: VERSIONED }, search: search as never }));
-  await go({});
-  await go({ view: "versions" });
-  await chosen(R.mine3);
+  await chosen(R.lab3);
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(router.state.location.search).toEqual({}));
   await back(V.merge.kept, V.merge.back);
   expect(await screen.findByRole("radio", { name: /^Анна/ })).toBeChecked();
   const bases = calls("merge/preview").map((c) => (c.body as { base?: string }).base);
@@ -409,7 +470,7 @@ test("a refused save of mine stops the deed: nothing is written past it", async 
   expect(calls("take")).toEqual([]);
 });
 
-test("one stop of Tab: the arrows choose at once; V, D, N work by the place of the key, Esc goes back", async () => {
+test("one stop of Tab: the arrows choose at once; V, D, N work by the place of the key, Esc folds", async () => {
   versionsMock.state = "newer";
   const { router } = await open("");
   const keys = userEvent.setup();
@@ -425,6 +486,7 @@ test("one stop of Tab: the arrows choose at once; V, D, N work by the place of t
   await waitFor(() => expect(router.state.location.search).toEqual({ view: "versions", at: R.shared }));
   await keys.keyboard("[KeyV]");
   await chosen(R.mine3);
+  await waitFor(() => expect(router.state.location.search).toEqual({}));
   await waitFor(() => expect(marks()).toEqual(["-иногда", "+часто"]));
   // the marks are counted a frame after they are drawn
   expect(await screen.findByText(V.said.replace("{{count}}", "1"))).toBeInTheDocument();
@@ -433,8 +495,13 @@ test("one stop of Tab: the arrows choose at once; V, D, N work by the place of t
   await keys.keyboard("[KeyD]");
   await waitFor(() => expect(marks()).toEqual([]));
   await keys.keyboard("{Escape}");
-  await waitFor(() => expect(router.state.location.search).toEqual({}));
   await waitFor(() => expect(screen.getByRole("button", { name: /^5 версий/ })).toHaveFocus());
+  // the same key opens it and, at the present text, folds it
+  await keys.keyboard("[KeyV]");
+  await chosen(R.mine3);
+  await waitFor(() => expect(marks()).toEqual(["-иногда", "+часто"]));
+  await keys.keyboard("[KeyV]");
+  await waitFor(() => expect(document.querySelector(".vs")).toBeNull());
 });
 
 test("another version comes by its text alone, the title and the line stand; the arrows bring it at once", async () => {
@@ -455,16 +522,17 @@ test("another version comes by its text alone, the title and the line stand; the
   expect(played).toEqual([]);
 });
 
-test("a narrow page: the rows stand in a card over the title; a choice shuts it, the arrows do not", async () => {
+test("a phone: the rows stand in a card over the title; a choice shuts it, the arrows do not", async () => {
   const main = document.createElement("div");
   main.id = "main";
-  Object.defineProperty(main, "clientWidth", { value: 800 });
+  Object.defineProperty(main, "clientWidth", { value: 390 });
   document.body.append(main);
   versionsMock.state = "suggested_other";
   const { router } = await open();
   const keys = userEvent.setup();
-  const card = within(await screen.findByRole("region", { name: P.versions }));
-  const head = await card.findByRole("button", { name: /^Версии/ });
+  const card = within(await screen.findByRole("region", { name: P.panel.versions }));
+  const head = await card.findByRole("button", { name: /^История/ });
+  expect(head).toHaveTextContent(V.now);
   expect(head).toHaveAttribute("aria-expanded", "false");
   expect(document.querySelector(".vs")).toBeNull();
   head.focus();
@@ -480,6 +548,7 @@ test("a narrow page: the rows stand in a card over the title; a choice shuts it,
   await waitFor(() => expect(named()).toEqual([decline, accept]));
   await keys.keyboard("{Escape}");
   await waitFor(() => expect(router.state.location.search).toEqual({}));
+  expect(screen.queryByRole("region", { name: P.panel.versions })).toBeNull();
 });
 
 test("a version the record does not have is said, never another text; the next address opens its own", async () => {

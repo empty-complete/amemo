@@ -67,7 +67,8 @@ function placeOf(turn: Turn): Position | undefined {
   return (id && (positions.get(id) ?? kept()[id])) || positions.get(turn.page);
 }
 
-function scrollBox(note: HTMLElement) {
+/** What scrolls the page of a record: the page itself, in a narrow window the whole body. */
+export function scrollBox(note: HTMLElement) {
   if (getComputedStyle(note).overflowY !== "visible") return note;
   const main = note.closest("main");
   return main && getComputedStyle(main).overflowY !== "visible" ? main : document.body;

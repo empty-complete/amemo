@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { searchField } from "./find";
 
 const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
@@ -6,7 +6,14 @@ const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
 const MANUAL = "Руководство_МС-1.pdf, стр. 12";
 const FILE = "./object/0193b7c2-5e1a-7d40-9f2e-0000000000a1";
 
-test("от поиска к записи: заголовок, формула, цитата; её страница PDF встаёт рядом", async ({ page }) => {
+/** «Источник» of the panel at the right; on a phone a page of its own, which has the name of the document. */
+const sourceBeside = (page: Page, isMobile: boolean, document = "Руководство_МС-1.pdf") =>
+  page.getByRole("complementary", { name: isMobile ? document : "Источник", exact: true });
+
+test("от поиска к записи: заголовок, формула, цитата; её страница PDF встаёт рядом", async ({
+  page,
+  isMobile,
+}) => {
   await page.goto("./search?q=погрешность");
   await page
     .getByRole("main")
@@ -19,9 +26,9 @@ test("от поиска к записи: заголовок, формула, ц�
   await expect(page.locator(".prose .katex-display")).toBeVisible();
   await expect(page.locator(".rec__quote")).toContainText("Погрешность ±2 % в диапазоне от 10 до 90 %");
   // nothing stands beside the text until it is asked for
-  await expect(page.getByRole("complementary", { name: MANUAL })).toHaveCount(0);
+  await expect(page.locator(".beside")).toHaveCount(0);
   await page.getByRole("button", { name: MANUAL }).click();
-  const beside = page.getByRole("complementary", { name: MANUAL });
+  const beside = sourceBeside(page, isMobile);
   await expect(beside.locator(".textLayer mark.q").first()).toBeInViewport({ timeout: 15_000 });
   await page.keyboard.press("Escape");
   await expect(beside).toHaveCount(0);
@@ -62,14 +69,12 @@ test("от записи к её вещи: значения ведут каждо
 
 test("от записи к источнику: место в таблице, из заголовка — документ с цитируемыми ячейками", async ({
   page,
+  isMobile,
 }) => {
   await page.goto("./atom/atm:0193b7c2-5e1a-7d40-9f2e-000000000016");
-  const place = "Наблюдения_ноябрь.xlsx, лист В-2, B4:C9";
-  await page.getByRole("button", { name: place }).click();
-  await page
-    .getByRole("complementary", { name: place })
-    .getByRole("link", { name: place, exact: true })
-    .click();
+  const table = "Наблюдения_ноябрь.xlsx";
+  await page.getByRole("button", { name: `${table}, лист В-2, B4:C9` }).click();
+  await sourceBeside(page, isMobile, table).getByRole("link", { name: table, exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Наблюдения ноябрь" })).toBeVisible();
   await expect(page.getByRole("table", { name: "Лист В-2" }).locator("td[data-cited]")).toHaveCount(12);
 });
@@ -161,7 +166,7 @@ test("beside a record a PDF scrolls inside its place, also in a low window; a pr
   if (!isMobile) await page.setViewportSize({ width: 1200, height: 640 });
   await page.goto(`./atom/${A3}`);
   await page.getByRole("button", { name: MANUAL }).click();
-  const beside = page.getByRole("complementary", { name: MANUAL });
+  const beside = sourceBeside(page, isMobile);
   await expect(beside.locator(".textLayer mark.q").first()).toBeInViewport({ timeout: 15_000 });
   const place = await beside.boundingBox();
   const doc = await beside.locator(".pdf__doc").boundingBox();

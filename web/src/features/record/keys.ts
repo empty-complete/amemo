@@ -22,3 +22,19 @@ export function useLetters(letters: Record<string, (() => void) | undefined>) {
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 }
+
+/** A key with Ctrl, by code, also from inside a field. Undefined: it does nothing here. */
+export function useChord(code: string, press: (() => void) | undefined) {
+  const now = useRef(press);
+  now.current = press;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.code !== code || e.repeat || e.defaultPrevented) return;
+      if (!now.current || document.activeElement?.closest('[role="dialog"], [role="alertdialog"]')) return;
+      e.preventDefault();
+      now.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [code]);
+}

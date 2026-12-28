@@ -13,7 +13,7 @@ const read = () => {
 };
 
 let rail = read();
-/** A page needs the room now («Версии» beside a text): not saved, the column comes back with the end of it. */
+/** A page needs the room now (the panel of a record): not saved, the column comes back with the end of it. */
 let folded = false;
 const subs = new Set<() => void>();
 const emit = () => {

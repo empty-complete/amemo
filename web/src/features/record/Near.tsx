@@ -1,4 +1,4 @@
-// The near ones of a record (GET /similar): «Похожие 3 ⌄» on the page of a record without links, and the place beside.
+// The near ones of a record (GET /similar): «Похожие 3 ⌄» on the page of a record without links, and the panel.
 // What a person called «not the same» (the pair in «Проверка» says it too) stands under them, with the way to take the
 // word back.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -82,12 +82,13 @@ export function NearRows({
   );
 }
 
-/** «Похожие» beside. */
-export function Near({ view, canTie }: { view: View; canTie: boolean }) {
+/** «Похожие» in the panel. onEmpty: the last one is linked, and nothing is left to show. */
+export function Near({ view, canTie, onEmpty }: { view: View; canTie: boolean; onEmpty: () => void }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const near = useNear(view);
   const marks = view.distinct ?? [];
+  const last = near.rows.length === 1 && !marks.length;
   const off = async (id: string) => {
     try {
       await withdrawDistinct(id);
@@ -98,7 +99,7 @@ export function Near({ view, canTie }: { view: View; canTie: boolean }) {
   };
   return (
     <>
-      <NearRows view={view} near={near} canTie={canTie} />
+      <NearRows view={view} near={near} canTie={canTie} onTie={last ? onEmpty : undefined} />
       {marks.length > 0 && (
         <>
           <h3 className="beside__h3">{t("page.not_same")}</h3>

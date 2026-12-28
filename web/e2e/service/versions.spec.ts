@@ -30,7 +30,7 @@ test("saving, comparing and restoring a thought keeps every version", async ({ p
   await editor.fill(next);
   await save();
   expect(await version()).toMatchObject({ revision: 2, payload: { body: { ru: next } } });
-  // the versions stand beside the text, the newest first, and the column marks what the chosen one changed
+  // the history stands beside the text, the newest first, and the column marks what the chosen one changed
   await page.getByRole("button", { name: /^2 версии/ }).click();
   const rows = page.getByRole("list", { name: "Версии, новые сверху" }).locator("[data-version]");
   const text = page.locator(".rec__text");
