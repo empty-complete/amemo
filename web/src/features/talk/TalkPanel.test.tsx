@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { useState } from "react";
@@ -11,6 +11,7 @@ import { chatHandlers } from "../../mocks/handlers-chat";
 import { server } from "../../mocks/node";
 import { sampleTalk, type Talk } from "../../mocks/talk";
 import { renderWithApp } from "../../test/render";
+import { crystalSignals } from "../../ui/crystal/signals";
 import { ownerKey, showContext } from "../chat/context";
 import { settingsWindow, useSettingsWindow } from "../settings/store";
 import { resetQueue } from "../write/submitQueue";
@@ -139,6 +140,10 @@ test("an empty talk is he, two lines and three questions; a question stands ther
   const first = within(panel.getByRole("list", { name: "Спросите о своих записях" }));
   expect(first.getAllByRole("button")).toHaveLength(3);
   expect(figures().map((el) => el.style.getPropertyValue("--cr-size"))).toEqual(["128px"]);
+  // the circle he has in the bar and in the column
+  act(() => crystalSignals.set({ dot: "needs" }));
+  expect(figures()[0]).toHaveAttribute("data-dot", "needs");
+  act(() => crystalSignals.reset());
   expect(panel.queryByRole("button", { name: "Новый разговор" })).toBeNull();
 
   await user.click(first.getByRole("button", { name: "Что нового за неделю?" }));

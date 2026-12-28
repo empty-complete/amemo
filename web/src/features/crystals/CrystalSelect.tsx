@@ -84,7 +84,7 @@ export function CrystalPill({
             {item.name}
           </span>
           {"remote" in item && item.remote && <LinkMark remote={item.remote} />}
-          {selected && <Icon name="check" />}
+          {selected && <Icon name="tick" />}
         </>
       )}
     >

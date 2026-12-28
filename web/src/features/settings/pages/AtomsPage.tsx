@@ -3,7 +3,6 @@ import { Button } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
 import { lazy, Suspense, useState } from "react";
 import { ComboBox, Input, ListBox, ListBoxItem, Popover } from "react-aria-components";
-import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../../api/errors";
 import { q } from "../../../api/queries";
@@ -17,6 +16,7 @@ import { kindRows } from "../../kinds/shown";
 import { useKindList } from "../../kinds/useKindList";
 import { useMentionKind } from "../../write/mentionKind";
 import { useNeeds } from "../needs";
+import { PageHead } from "../PageHead";
 import { KIND_NEW, kindOf, kindPage, type PageProps } from "../places";
 import { Group, PageRow, Row } from "../Row";
 import { kindPlace } from "../store";
@@ -29,14 +29,14 @@ const KindPage = lazy(() => import("../../kinds/KindPage").then((m) => ({ defaul
 type Folder = components["schemas"]["Folder"];
 const flat = (fs: Folder[]): string[] => fs.flatMap((f) => [f.path, ...flat(f.children)]);
 
-export function AtomsPage({ page, go, back, become, acts }: PageProps) {
+export function AtomsPage({ page, go, back, become }: PageProps) {
   if (page === "tags") return <TagsSection />;
-  if (page === "kinds") return <Kinds go={go} acts={acts} />;
+  if (page === "kinds") return <Kinds go={go} />;
   const kind = kindOf(page);
   if (kind)
     return (
       <Suspense fallback={<RegionState state="loading" />}>
-        <KindPage code={kind} go={go} back={back} become={become} acts={acts} />
+        <KindPage code={kind} go={go} back={back} become={become} />
       </Suspense>
     );
   return <Rows go={go} />;
@@ -66,7 +66,7 @@ function Rows({ go }: Pick<PageProps, "go">) {
 }
 
 /** «Виды записей»: a list of templates, and a template opens as a page. */
-function Kinds({ go, acts }: Pick<PageProps, "go" | "acts">) {
+function Kinds({ go }: Pick<PageProps, "go">) {
   const { t } = useTranslation();
   const { lang } = useText();
   const { met } = useNeeds();
@@ -83,15 +83,14 @@ function Kinds({ go, acts }: Pick<PageProps, "go" | "acts">) {
     );
   return (
     <>
-      {acts &&
-        met.has("kinds") &&
-        createPortal(
+      {met.has("kinds") && (
+        <PageHead>
           <Button size="sm" variant="secondary" onPress={() => go(kindPage(KIND_NEW), ".title--edit")}>
             <Icon name="plus" size={14} />
             {t("kindpage.new")}
-          </Button>,
-          acts,
-        )}
+          </Button>
+        </PageHead>
+      )}
       <Group>
         <ul className="setlist" aria-label={t("settings.s_kinds")}>
           {kindRows(kinds.data, lang).map(({ kind: { code }, name }) => (
@@ -107,7 +106,7 @@ function Kinds({ go, acts }: Pick<PageProps, "go" | "acts">) {
 
 /** Папка для новых записей этого интерфейса: путь, пусто — корень; подсказки — уже заведённые папки (общий список
  * подсказок, не системный). Сохраняется по Enter, выбором подсказки и при уходе из поля. */
-export function NewInField() {
+function NewInField() {
   const { t } = useTranslation();
   const [newIn, setNewIn] = useNewNoteFolder();
   const [text, setText] = useState(newIn);

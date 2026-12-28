@@ -1,5 +1,5 @@
-// The settings on the sample: the one grid of their rows (features/settings/rows.css) measured in the browser,
-// the list and the place by turns on a phone, and axe over the places finished in the new look.
+// The settings on the sample: the one grid of their rows (features/settings/rows.css) and their round signs measured
+// in the browser, the list and the place by turns on a phone, and axe over the places finished in the new look.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { PLACES } from "../src/features/settings/places";
@@ -23,66 +23,220 @@ const seed = (page: Page, theme = "light") =>
 
 const loaded = (place: Locator) => expect(place.getByRole("status", { name: "Загрузка" })).toHaveCount(0);
 
-/** What of the open place is off the grid, in words; an empty list when all is well. */
-const offGrid = (place: Locator, finished: boolean, wide: boolean) =>
-  place.evaluate(
-    (el, [strict, desk]) => {
-      const out: string[] = [];
-      const box = (x: Element) => x.getBoundingClientRect();
-      const near = (a: number, b: number) => Math.abs(a - b) <= 1;
-      const name = (x: Element) => (x.textContent ?? "").trim().slice(0, 40);
-      const body = el.closest(".setview__body");
-      const all = (scope: Element, selector: string) => [...scope.querySelectorAll(selector)];
-      if (body && body.scrollWidth > body.clientWidth) out.push("the place scrolls sideways");
-      const edge = box(el).right;
-      for (const row of all(el, ".setgroup__rows > .settings__row, .setlist > li")) {
-        if (!near(box(row).right, edge))
-          out.push(`${name(row)}: the row ends at ${box(row).right}, not ${edge}`);
-        if (!strict) continue;
-        if (box(row).height < 55) out.push(`${name(row)}: ${box(row).height} high`);
-        for (const cell of all(row, ".settings__ctl, .setitem__menu")) {
-          const last = box(cell.lastElementChild ?? cell).right;
-          if (!near(last, edge)) out.push(`${name(row)}: the control ends at ${last}, not ${edge}`);
-        }
-        if (!desk) continue;
-        for (const x of all(row, ".settings__ctl > .button, .setitem__act > .button")) {
-          const { width } = box(x);
-          if (!x.classList.contains("button--icon-only") && !near(width, 160) && !near(width, 328))
-            out.push(`${name(row)}: a button ${width} wide`);
-        }
-        for (const x of all(row, ".settings__ctl > .uisel, .settings__ctl > .react-aria-ComboBox"))
-          if (!near(box(x).width, 328)) out.push(`${name(row)}: a field ${box(x).width} wide`);
+/** What of the open page is off the grid, in words; an empty list when all is well. */
+const offGrid = (sheet: Locator, finished: boolean) =>
+  sheet.evaluate((el, strict) => {
+    const out: string[] = [];
+    const page = el.querySelector(".setview__page");
+    const body = el.querySelector(".setview__body");
+    if (!page || !body) return ["no page"];
+    const box = (x: Element) => x.getBoundingClientRect();
+    const near = (a: number, b: number) => Math.abs(a - b) <= 0.55;
+    const name = (x: Element) => (x.textContent ?? "").trim().slice(0, 40);
+    const say = (x: Element, words: string) => out.push(`${name(x)}: ${words}`);
+    const all = (scope: Element, selector: string) => [...scope.querySelectorAll(selector)];
+    /** How many lines the words of an element take. */
+    const lines = (x: Element) => {
+      const words = document.createTreeWalker(x, NodeFilter.SHOW_TEXT);
+      const tops: number[] = [];
+      while (words.nextNode()) {
+        const range = document.createRange();
+        range.selectNodeContents(words.currentNode);
+        for (const { top, width } of range.getClientRects())
+          if (width > 1 && !tops.some((y) => Math.abs(y - top) < 6)) tops.push(top);
       }
-      // one line between two rows, none over the first and none after the last
-      for (const rows of strict ? all(el, ".setgroup__rows") : [])
-        all(rows, ":scope > .settings__row").forEach((row, i) => {
-          const s = getComputedStyle(row);
-          const first = i === 0 && row === rows.firstElementChild;
-          if (s.borderTopWidth !== (first ? "0px" : "1px") || s.borderBottomWidth !== "0px")
-            out.push(`${name(row)}: lines ${s.borderTopWidth} and ${s.borderBottomWidth}`);
-        });
-      return out;
-    },
-    [finished, wide] as const,
-  );
+      return tops.length;
+    };
+    const wide = box(page).width >= 608;
+    const phone = window.matchMedia("(max-width: 40rem)").matches;
+    const high = phone ? 44 : 32;
+    if (body.scrollWidth > body.clientWidth) out.push("the page scrolls sideways");
+    for (const x of all(el, "h2:not(.sr-only), .setpage__back"))
+      if (lines(x) > 1) say(x, `${lines(x)} lines`);
 
-test("every place keeps the grid: one right edge, two widths of a button, no sideways scroll", async ({
+    const edge = box(page).right;
+    for (const row of all(page, ".setgroup__rows > .settings__row, .setlist > li")) {
+      if (!near(box(row).right, edge)) say(row, `the row ends at ${box(row).right}, not ${edge}`);
+      if (!strict) continue;
+      const least = row.closest("[data-dense]") ? 40 : 56;
+      if (box(row).height < least - 0.5) say(row, `${box(row).height} high`);
+      for (const x of all(row, ".settings__label:not([data-lines]), .setitem__name > :first-child, .button"))
+        if (lines(x) > 1) say(x, `${lines(x)} lines`);
+      // the last cell of a list touches the edge; a control does, and so does every line it takes on a phone
+      for (const cell of all(row, ".setitem__menu"))
+        if (box(cell).width && !near(box(cell).right, edge))
+          say(row, `the last cell ends at ${box(cell).right}, not ${edge}`);
+      for (const last of all(row, ".settings__ctl > :last-child:not([aria-haspopup])"))
+        if (!near(box(last).right, edge)) say(row, `the control ends at ${box(last).right}, not ${edge}`);
+      for (const x of all(row, ".infotip__btn")) {
+        const ring = box(x.querySelector(".roundsign") ?? x);
+        const target = box(x);
+        if (!near(ring.width, 20) || !near(ring.height, 20)) say(row, `a sign of ${ring.width}`);
+        if (
+          !near(ring.x + ring.width / 2, target.x + target.width / 2) ||
+          !near(ring.y + ring.height / 2, target.y + target.height / 2)
+        )
+          say(row, "the sign is not in the middle of its button");
+      }
+      const controls = ".button:not(.button--icon-only), .uisel, .fld, .react-aria-ComboBox";
+      for (const x of all(row, `:is(.settings__ctl, .setitem__act) > :is(${controls})`)) {
+        const { width, height } = box(x);
+        if (!near(height, high)) say(row, `a control ${height} high`);
+        // a cell or a line; under 608 px a line takes the whole width
+        if (wide && !near(width, 168) && !near(width, 344)) say(row, `a control ${width} wide`);
+        const line = x.matches(".fld, .react-aria-ComboBox, .uisel--line");
+        if (line && !near(width, wide ? 344 : box(page).width)) say(row, `a line ${width} wide`);
+      }
+    }
+    // one line between two rows, none over the first and none after the last
+    for (const rows of strict ? all(page, ".setgroup__rows") : [])
+      all(rows, ":scope > .settings__row").forEach((row, i) => {
+        const s = getComputedStyle(row);
+        const first = i === 0 && row === rows.firstElementChild;
+        if (s.borderTopWidth !== (first ? "0px" : "1px") || s.borderBottomWidth !== "0px")
+          say(row, `lines ${s.borderTopWidth} and ${s.borderBottomWidth}`);
+      });
+    return out;
+  }, finished);
+
+/** The sizes of the design: a large screen, a small one, a phone. */
+const sizes = (isMobile: boolean) =>
+  isMobile
+    ? [{ width: 390, height: 844 }]
+    : [
+        { width: 1440, height: 900 },
+        { width: 1024, height: 768 },
+      ];
+
+test("every place keeps the grid: one right edge, two widths of a control, a name on one line", async ({
   page,
   isMobile,
 }) => {
   test.setTimeout(120_000);
-  await page.setViewportSize(isMobile ? { width: 375, height: 812 } : { width: 1280, height: 800 });
   await seed(page);
-  const edges = new Set<number>();
+  const edges = new Map(sizes(isMobile).map(({ width }) => [width, new Set<number>()]));
   for (const id of OPEN) {
-    const place = await openPlace(page, id);
-    await loaded(place);
-    expect(await offGrid(place, FINISHED.includes(id), !isMobile), id).toEqual([]);
-    edges.add(await place.evaluate((el) => Math.round(el.getBoundingClientRect().right)));
+    const sheet = await openPlace(page, id);
+    await loaded(sheet);
+    for (const size of sizes(isMobile)) {
+      await page.setViewportSize(size);
+      await still(page);
+      expect(await offGrid(sheet, FINISHED.includes(id)), `${id} at ${size.width}`).toEqual([]);
+      const shown = sheet.locator(".setview__page");
+      const right = await shown.evaluate((el) => Math.round(el.getBoundingClientRect().right));
+      edges.get(size.width)?.add(right);
+    }
   }
-  // the place itself does not move from one to the next either
-  expect([...edges]).toHaveLength(1);
+  // the page itself does not move from one place to the next either
+  for (const [width, ends] of edges) expect([...ends], `the right edges at ${width}`).toHaveLength(1);
 });
+
+test("a column stays where it is when a row, a button or the last «…» goes", async ({ page, isMobile }) => {
+  await seed(page);
+  for (const size of sizes(isMobile)) {
+    await page.setViewportSize(size);
+    const sheet = await openPlace(page, "general");
+    await loaded(sheet);
+    // a list as Row.tsx draws it: the present pages of the sample have none with both buttons and «…»
+    const list = await sheet.locator(".setview__rows").evaluateHandle((rows) => {
+      const ul = document.createElement("ul");
+      ul.className = "setlist";
+      ul.innerHTML = ["one", "two"]
+        .map(
+          (name) => `<li class="setitem">
+            <span class="setitem__text"><span class="setitem__name"><span>${name}</span></span></span>
+            <span class="setitem__act"><button type="button" class="button">Open</button></span>
+            <span class="setitem__menu">
+              <button type="button" class="button button--icon-only" aria-haspopup="menu"></button>
+            </span>
+          </li>`,
+        )
+        .join("");
+      rows.append(ul);
+      return ul;
+    });
+    await expect(sheet.locator(".setview__page")).toHaveAttribute("data-tail", "");
+    /** The right ends of the controls of the page and of the buttons of the list. */
+    const ends = () =>
+      sheet.evaluate((el) =>
+        [...el.querySelectorAll(".settings__ctl > :last-child, .setlist .setitem__act > .button")].map((x) =>
+          Math.round(x.getBoundingClientRect().right),
+        ),
+      );
+    const full = await ends();
+    if (!isMobile) expect(new Set(full).size, "buttons and controls end on one line").toBe(1);
+    await list.evaluate((ul) => {
+      for (const menu of ul.querySelectorAll(".setitem__menu > *")) menu.remove();
+    });
+    expect(await ends(), "the last «…» goes").toEqual(full);
+    await list.evaluate((ul) => ul.lastElementChild?.remove());
+    expect(await ends(), "a row goes").toEqual(full.slice(0, -1));
+    await sheet
+      .locator(".setgroup__rows > .settings__row")
+      .first()
+      .evaluate((row) => row.setAttribute("style", "display: none"));
+    expect((await ends()).slice(1), "the first row of the page goes").toEqual(full.slice(1, -1));
+  }
+});
+
+for (const theme of ["light", "dark"] as const) {
+  test(`the letter of a round sign is in the middle of its ring, ${theme} theme`, async ({ page }) => {
+    await seed(page, theme);
+    await openPlace(page, "general");
+    // eight times as large: half a pixel of the sign is four here
+    await page.evaluate(async () => {
+      const sheet = document.createElement("div");
+      sheet.style.cssText = "position:fixed;inset:0;z-index:9999;background:var(--background);line-height:0";
+      sheet.innerHTML = ["info", "warning", "error"]
+        .map((tone) => `<span class="roundsign" data-tone="${tone}" style="zoom:8"></span><br>`)
+        .join("");
+      document.body.append(sheet);
+      await document.fonts.load('20px "amemo Marks"', "!i");
+    });
+    for (const tone of ["info", "warning", "error"]) {
+      const shot = await page.locator(`body > div > .roundsign[data-tone="${tone}"]`).screenshot();
+      const off = await page.evaluate(async (data) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${data}`;
+        await img.decode();
+        const { width, height } = img;
+        const canvas = document.createElement("canvas");
+        Object.assign(canvas, { width, height });
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return null;
+        ctx.drawImage(img, 0, 0);
+        const { data: px } = ctx.getImageData(0, 0, width, height);
+        const color = (x: number, y: number) => {
+          const at = (y * width + x) * 4;
+          return [...px.subarray(at, at + 3)];
+        };
+        const ground = color(Math.round(width / 4), Math.round(height / 2));
+        const ink = { left: width, right: 0, top: height, bottom: 0 };
+        for (let y = 0; y < height; y++)
+          for (let x = 0; x < width; x++) {
+            // inside of the ring only
+            if (Math.hypot(x + 0.5 - width / 2, y + 0.5 - height / 2) > width * 0.4) continue;
+            const far = color(x, y).reduce((sum, c, i) => sum + Math.abs(c - (ground[i] ?? 0)), 0);
+            if (far < 120) continue;
+            ink.left = Math.min(ink.left, x);
+            ink.right = Math.max(ink.right, x + 1);
+            ink.top = Math.min(ink.top, y);
+            ink.bottom = Math.max(ink.bottom, y + 1);
+          }
+        // in pixels of a sign of 20: how high the letter is, how far its middle is from the middle of the ring
+        const one = width / 20;
+        return {
+          high: Math.round((ink.bottom - ink.top) / one),
+          x: Math.abs(ink.left + ink.right - width) / 2 / one,
+          y: Math.abs(ink.top + ink.bottom - height) / 2 / one,
+        };
+      }, shot.toString("base64"));
+      expect(off?.high, tone).toBe(10);
+      expect(off?.x, tone).toBeLessThanOrEqual(0.5);
+      expect(off?.y, tone).toBeLessThanOrEqual(0.5);
+    }
+  });
+}
 
 test("the table of keys has one line between two rows", async ({ page }) => {
   const keys = await openPlace(page, "general/keys");
@@ -120,7 +274,7 @@ test("on a phone the list and the place are shown by turns", async ({ page, isMo
   await page.goto("./?settings=menu");
   const win = page.getByRole("dialog", { name: "Настройки" });
   const general = win.getByRole("button", { name: "Общие", exact: true });
-  const place = page.locator(".setwin .setview__page");
+  const place = page.locator(".setwin .setview__sheet");
   await expect(general).toBeVisible();
   await expect(place).toBeHidden();
 

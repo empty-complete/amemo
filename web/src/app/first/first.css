@@ -33,7 +33,7 @@
   color: var(--ink-2);
 }
 .first__side .fielderr {
-  color: var(--danger);
+  color: var(--bad);
 }
 .first__acts {
   display: flex;

@@ -92,10 +92,10 @@ export function DocumentSettings() {
   return (
     <>
       <Row
-        long
         label={t("docset.docs")}
         info={t("docset.docs_info")}
-        hint={v.docs.locked ? env : v.docs.path && !v.docs.exists ? t("docset.docs_missing") : undefined}
+        fault={v.docs.path && !v.docs.exists ? t("docset.docs_missing") : undefined}
+        hint={v.docs.locked ? env : undefined}
       >
         {/* the folder dialog of the desktop app, as for a project folder; a browser keeps the typed path */}
         <span className="projbind__path">
@@ -154,7 +154,7 @@ export function DocumentSettings() {
         )}
       </Row>
       {chips && (
-        <Row long label={t("docset.ocr_langs")}>
+        <Row label={t("docset.ocr_langs")}>
           <ChipField
             label={t("docset.ocr_langs")}
             // a language that is set but is not among the choices is a chip too: it is never lost (C12)

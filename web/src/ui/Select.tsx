@@ -1,6 +1,7 @@
 // The app's one select (no native dropdown): React Aria Select with the menu panel of the crystal switcher
 // (.crymenu). It takes the same <option> and <optgroup> children as a native <select>, so a screen changes only its tag.
-// Two looks: «field» (a form field, as .fld) and «pill» (a filter pill; a value other than "" is marked active).
+// Two looks: «field» (in a form, a row, a window: the face of a button with its words in the middle, for the grey
+// ground is only for what one types into) and «pill» (a filter pill; a value other than "" is marked active).
 // Keyboard as in a native select: Space or Enter opens, arrows move, typing the first letters jumps to an entry.
 import { Children, type CSSProperties, isValidElement, type ReactElement, type ReactNode } from "react";
 import {
@@ -73,6 +74,7 @@ export function Select({
   onChange,
   children,
   look = "field",
+  line,
   className,
   style,
   disabled,
@@ -89,6 +91,8 @@ export function Select({
   /** <option> and <optgroup> elements, as for a native select. */
   children: ReactNode;
   look?: "field" | "pill";
+  /** In a row of the settings: as wide as a field, for long entries. Without it the list takes one cell. */
+  line?: boolean;
   className?: string;
   style?: CSSProperties;
   disabled?: boolean;
@@ -106,10 +110,10 @@ export function Select({
     <ListBoxItem key={o.id} id={o.id} textValue={o.text} className="crymenu__item">
       {({ isSelected }) => (
         <>
-          <span className="crymenu__name" data-value={fromKey(o.id)}>
+          <span className="crymenu__name" data-value={fromKey(o.id)} data-tip="">
             {o.text}
           </span>
-          {isSelected && <Icon name="check" />}
+          {isSelected && <Icon name="tick" />}
         </>
       )}
     </ListBoxItem>
@@ -120,7 +124,7 @@ export function Select({
       aria-label={label}
       aria-describedby={describedBy}
       id={id}
-      className={className ? `uisel ${className}` : "uisel"}
+      className={["uisel", line && "uisel--line", className].filter(Boolean).join(" ")}
       style={style}
       selectedKey={toKey(value)}
       disabledKeys={disabledKeys}
@@ -133,7 +137,7 @@ export function Select({
     >
       <Button className={base} data-active={(look === "pill" && value !== "") || undefined}>
         <SelectValue className="uisel__value" />
-        <Icon name="down" size={14} className="uisel__chev" />
+        <Icon name="down" size={look === "pill" ? 14 : 16} className="uisel__chev" />
       </Button>
       <Popover className="crymenu uisel__menu" placement={placement} offset={4}>
         <ListBox className="crymenu__list">

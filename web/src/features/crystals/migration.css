@@ -207,8 +207,11 @@
   justify-self: end;
 }
 /* in the window the pane scrolls inside its padding: the foot sticks to the pane's edge, over that padding */
+.setwin .setview__body:has(.migr__foot) {
+  --pad-end: var(--s-lg);
+}
 .setwin .migr__foot {
-  bottom: calc(-1 * var(--s-lg));
+  bottom: calc(-1 * var(--pad-end));
   background: var(--overlay);
 }
 .migr__changes {
@@ -271,9 +274,6 @@
   .migr__status {
     flex-basis: 100%;
     order: 3;
-  }
-  .setwin .migr__foot {
-    bottom: calc(-1 * var(--s-md));
   }
   .migr__foot > .button {
     min-height: 2.75rem;

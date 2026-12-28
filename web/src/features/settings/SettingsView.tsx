@@ -1,13 +1,18 @@
 // Настройки: слева поиск и места, справа открытое место. Одна разметка — и в окне (кнопка внизу панели папок,
 // Ctrl+,), и на странице /settings. Здесь только оболочка: какие места есть, говорит places.ts, что в них — pages/.
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Button } from "@heroui/react";
+import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SelectionPill } from "../../ui/amorph/SelectionPill";
+import { CatalystCrystal } from "../../ui/crystal/CatalystCrystal";
+import { useCrystalDot } from "../../ui/crystal/signals";
+import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
-import { useMigrationOpen } from "../crystals/migrationView";
 import { KindName } from "../kinds/KindName";
+import { useLost } from "./lost";
 import { useNeeds } from "./needs";
+import { HeadPlace } from "./PageHead";
 import { CONTROLS, PAGES } from "./pages";
 import {
   above,
@@ -27,9 +32,9 @@ import {
   type Setting,
   type Spot,
 } from "./places";
-import { PageRow, Row } from "./Row";
+import { Item, None } from "./Row";
 import { MENU } from "./store";
-import { onPhone, type Turn, useTurn } from "./turn";
+import { onPhone, usePhone, useTurn } from "./turn";
 import "./settings.css";
 // strings of the settings: a small bundle of the lazy settings chunk
 import "./i18n/load";
@@ -45,25 +50,31 @@ const depth = (spot: Spot) => (spot.page ? spot.page.split("/").length : 0);
 
 export function SettingsView({
   initial = MENU,
-  turn: given,
   takesFocus,
+  close,
 }: {
   initial?: string;
-  turn?: Turn;
   /** the window: the focus goes to the search, or to the heading of the place asked for */
   takesFocus?: boolean;
+  /** what × does; the page /settings has none */
+  close?: () => void;
 }) {
   const { t } = useTranslation();
   const { met, known } = useNeeds();
-  const own = useTurn(initial);
-  const turn = given ?? own;
+  const { lost, again } = useLost();
+  const dot = useCrystalDot();
+  const turn = useTurn(initial);
+  const phone = usePhone();
   const [at, setAt] = useState<At>(() => ({ spot: resolve(initial) }));
   const [query, setQuery] = useState("");
-  const [acts, setActs] = useState<HTMLElement | null>(null);
+  const [head, setHead] = useState<HTMLElement | null>(null);
   const title = useId();
   const field = useRef<HTMLInputElement>(null);
   const menu = useRef<HTMLDivElement>(null);
+  const sheet = useRef<HTMLElement>(null);
   const body = useRef<HTMLDivElement>(null);
+  /** how far a page was scrolled when it was left: the way back finds it so */
+  const left = useRef(new Map<string, number>());
   // a place closed to the person leads to «Профиль»; while the session is on its way the place waits for it
   const open = opens(met, at.spot);
   const spot = open || !known ? at.spot : HOME;
@@ -74,11 +85,10 @@ export function SettingsView({
   const Page = PAGES[spot.section];
   const kind = kindOf(spot.page);
   const finding = query.trim() !== "";
-  // while the migration is open its own heading «Переезд из …» heads the page; «Кристаллы» stays for the screen reader
-  const migrating = useMigrationOpen() && spot.section === "storage";
 
   const go = (next: Spot, focus?: string) => {
     const step = next.section === spot.section && !finding ? depth(next) - depth(spot) : 0;
+    if (!finding) left.current.set(address, body.current?.scrollTop ?? 0);
     setAt({ spot: next, way: step > 0 ? "deeper" : step < 0 ? "back" : "beside", focus });
     setQuery("");
     turn.show(false);
@@ -87,12 +97,29 @@ export function SettingsView({
   // a new place starts at its top; one asked for by its row (the version) is scrolled to the row by its page
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the shown place changes
   useLayoutEffect(() => {
-    if (body.current && (finding || !spot.anchor)) body.current.scrollTop = 0;
+    const kept = at.way === "back" && !finding ? left.current.get(address) : 0;
+    if (body.current && (finding || !spot.anchor)) body.current.scrollTop = kept ?? 0;
+  }, [drawn, finding]);
+  // a page whose rows had both a button and «…» keeps the column of its buttons, also when the last «…» goes
+  // biome-ignore lint/correctness/useExhaustiveDependencies: every page is a new element
+  useLayoutEffect(() => {
+    const shown = body.current?.querySelector<HTMLElement>(".setview__page");
+    if (!shown) return;
+    const look = () => {
+      if (!shown.querySelector(".setitem__menu > *") || !shown.querySelector(".setitem__act > *")) return;
+      shown.dataset.tail = "";
+      rows.disconnect();
+    };
+    const rows = new MutationObserver(look);
+    rows.observe(shown, { childList: true, subtree: true });
+    look();
+    return () => rows.disconnect();
   }, [drawn, finding]);
   useEffect(() => {
     if (!at.focus) return;
-    const into = body.current?.querySelector<HTMLElement>(at.focus) ?? body.current?.querySelector("h2");
-    into?.focus({ preventScroll: !!at.spot.anchor });
+    const into =
+      sheet.current?.querySelector<HTMLElement>(at.focus) ?? sheet.current?.querySelector<HTMLElement>("h2");
+    into?.focus({ preventScroll: !!at.spot.anchor || at.way === "back" });
   }, [at]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the list comes back, not with every new place
   useEffect(() => {
@@ -100,39 +127,92 @@ export function SettingsView({
   }, [turn.back]);
   useEffect(() => {
     if (!takesFocus) return;
-    if (initial !== MENU) body.current?.querySelector("h2")?.focus({ preventScroll: true });
+    if (initial !== MENU) sheet.current?.querySelector("h2")?.focus({ preventScroll: true });
     // a phone would open its keyboard over the list
     else if (!onPhone()) field.current?.focus();
   }, [takesFocus, initial]);
 
+  /** Esc and Alt+← on a page go where its «‹» goes; on a place of the menu Esc is left to the window: it closes. */
+  const onKey = (e: KeyboardEvent) => {
+    // a list or a question over the page has keys of its own
+    if (!page || finding || (phone && turn.menu) || !e.currentTarget.contains(e.target as Node)) return;
+    const esc = e.key === "Escape" && !e.defaultPrevented && !e.nativeEvent.isComposing;
+    // the frame has taken Alt+← from the browser already (app/tabs/history.ts), so it comes here as prevented
+    if (!esc && !(e.altKey && e.key === "ArrowLeft")) return;
+    e.stopPropagation();
+    // a search on the page: the first Esc empties it
+    const input = esc && e.target instanceof HTMLInputElement ? e.target : null;
+    if (input?.type === "search" && input.value) return;
+    e.preventDefault();
+    // a field in work is kept, as when «‹» takes the focus from it
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    back();
+  };
+
+  const parent = page ? t(pageOf(above(spot))?.title ?? place.title) : t("settings.title");
+  const words = finding ? t("settings.found") : kind ? null : t(page?.title ?? place.title);
+  const heading = (
+    // the page of a kind draws its name itself, as a title one writes in
+    <h2 id={title} tabIndex={-1} className={kind && !finding ? "sr-only" : undefined}>
+      {/* he stands before his name, alive */}
+      {!finding && !page && place.icon === "catalyst" && <CatalystCrystal size={32} decorative />}
+      {words ?? <KindName code={kind ?? ""} />}
+    </h2>
+  );
+  // the title stands in the line of ×, unless «‹» stands there
+  const inBar = finding || (!page && !phone);
+  const cross = close && (
+    <IconButton icon="close" className="setview__close" label={t("window.close")} onPress={close} />
+  );
+
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: the keys of the way back, whose button is on the page
     <div
       className="setview"
       data-menu={turn.menu || undefined}
       data-back={turn.back || undefined}
       data-find={finding || undefined}
+      onKeyDown={onKey}
     >
       <nav className="setview__nav" aria-label={t("settings.sections")}>
-        <input
-          ref={field}
-          className="fld"
-          type="search"
-          aria-label={t("settings.search")}
-          // the full words are the name; the column is too narrow for them as a placeholder
-          placeholder={t("settings.search_short")}
-          value={query}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            turn.show(true);
-          }}
-          onKeyDown={(e) => {
-            // the first Esc clears the search, the next one closes the window
-            if (e.key !== "Escape" || !query) return;
-            e.preventDefault();
-            e.stopPropagation();
-            setQuery("");
-          }}
-        />
+        <div className="setview__top">
+          <h1>{t("settings.title")}</h1>
+          {phone && turn.menu && cross}
+        </div>
+        <div className="setview__find">
+          <Icon name="search" />
+          <input
+            ref={field}
+            className="fld"
+            type="search"
+            aria-label={t("settings.find")}
+            placeholder={t("settings.find")}
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              turn.show(true);
+            }}
+            onKeyDown={(e) => {
+              // the first Esc clears the search, the next one closes the window
+              if (e.key !== "Escape" || !query) return;
+              e.preventDefault();
+              e.stopPropagation();
+              setQuery("");
+            }}
+          />
+          {query && (
+            <button
+              type="button"
+              aria-label={t("settings.clear")}
+              onClick={() => {
+                setQuery("");
+                field.current?.focus();
+              }}
+            >
+              <Icon name="close" size={12} />
+            </button>
+          )}
+        </div>
         <div className="setview__menu" ref={menu}>
           <SelectionPill className="setview__mark" selected={finding ? null : spot.section} />
           <ul>
@@ -144,59 +224,83 @@ export function SettingsView({
                   data-sec={x.id}
                   data-pill-key={x.id}
                   aria-current={!finding && x.id === spot.section ? "page" : undefined}
+                  aria-label={x.icon === "catalyst" && dot ? t("settings.says") : undefined}
                   onClick={() => go({ section: x.id }, onPhone() ? "h2" : undefined)}
                 >
-                  <Icon name={x.icon} />
+                  {x.icon === "catalyst" ? (
+                    <CatalystCrystal state="idle" size={16} still decorative dot={dot} />
+                  ) : (
+                    <Icon name={x.icon} />
+                  )}
                   <span>{t(x.title)}</span>
-                  <Icon name="chev" size={13} className="setview__chev" />
+                  <Icon name="chev" className="setview__chev" />
                 </button>
               </li>
             ))}
           </ul>
         </div>
       </nav>
-      <div className="setview__body" ref={body}>
-        {finding ? (
-          <Found query={query} met={met} onOpen={(next) => go(next, next.page ? ".setpage__back" : "h2")} />
-        ) : (
-          <section
-            key={drawn}
-            className="settings__group setview__page"
-            data-way={at.way}
-            aria-labelledby={title}
-          >
-            {page && (
-              <button type="button" className="setpage__back" onClick={back}>
-                <Icon name="back" size={14} />
-                {t(pageOf(above(spot))?.title ?? place.title)}
-              </button>
-            )}
-            {kind && <span ref={setActs} className="setpage__acts" />}
-            {/* the page of a kind draws its name itself, as a title one writes in */}
-            <h2 id={title} tabIndex={-1} className={migrating || kind ? "sr-only" : undefined}>
-              {kind ? <KindName code={kind} /> : t(page?.title ?? place.title)}
-            </h2>
-            {page?.id === "kinds" && <span ref={setActs} className="setpage__acts" />}
-            {open || known ? (
-              <Page
-                page={spot.page}
-                anchor={spot.anchor}
-                go={(id, focus = ".setpage__back") => go({ section: spot.section, page: id }, focus)}
-                back={back}
-                become={(id) => setAt({ spot: { section: spot.section, page: id }, way: at.way, as: drawn })}
-                acts={acts}
-              />
-            ) : (
-              <RegionState state="loading" />
-            )}
-          </section>
-        )}
-      </div>
+      <section ref={sheet} className="setview__sheet" aria-labelledby={title}>
+        <div className="setview__bar">
+          {!finding && (page || (phone && !turn.menu)) && (
+            <button type="button" className="setpage__back" onClick={page ? back : turn.up}>
+              <Icon name="back" />
+              {parent}
+            </button>
+          )}
+          {inBar && heading}
+          {!(phone && turn.menu) && cross}
+        </div>
+        <div
+          className="setview__body"
+          ref={body}
+          onScroll={(e) => {
+            const { scrollTop, parentElement } = e.currentTarget;
+            parentElement?.toggleAttribute("data-scrolled", scrollTop > 2);
+          }}
+        >
+          {finding ? (
+            <Found query={query} met={met} onOpen={(next) => go(next, next.page ? ".setpage__back" : "h2")} />
+          ) : (
+            <div key={drawn} className="setview__page" data-way={at.way} data-lost={lost || undefined}>
+              <div ref={setHead} className="setpage__head" data-named={inBar ? undefined : ""} inert={lost}>
+                {!inBar && heading}
+              </div>
+              {lost && (
+                <div className="setlost" role="status">
+                  {t("settings.lost")}
+                  <Button size="sm" variant="ghost" onPress={again}>
+                    {t("region.retry")}
+                  </Button>
+                </div>
+              )}
+              {/* without an answer nothing can be changed, and all of it can still be read */}
+              <div className="setview__rows" inert={lost}>
+                {open || known ? (
+                  <HeadPlace value={head}>
+                    <Page
+                      page={spot.page}
+                      anchor={spot.anchor}
+                      go={(id, focus = ".setpage__back") => go({ section: spot.section, page: id }, focus)}
+                      back={back}
+                      become={(id) =>
+                        setAt({ spot: { section: spot.section, page: id }, way: at.way, as: drawn })
+                      }
+                    />
+                  </HeadPlace>
+                ) : (
+                  <RegionState state="loading" />
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
     </div>
   );
 }
 
-/** What the search has found: every setting by its new place, a short control right here. */
+/** What the search has found: the name of a setting and the way to it; what fits into a cell is changed right here. */
 function Found({
   query,
   met,
@@ -207,34 +311,34 @@ function Found({
   onOpen: (spot: Spot) => void;
 }) {
   const { t } = useTranslation();
-  const path = (x: Setting) => {
+  const names = (x: Setting) => {
     const to = resolve(x.at);
-    return [placeOf(to.section).title, pageOf(to)?.title, x.label]
-      .flatMap((key) => (key ? [t(key)] : []))
-      .join(" › ");
+    return [placeOf(to.section).title, pageOf(to)?.title, x.label].flatMap((key) => (key ? [t(key)] : []));
   };
   const rows = SETTINGS.filter((x) => found(met, x))
-    .map((x) => ({ ...x, path: path(x) }))
-    .filter((x) => answers(query, `${x.path} ${x.words ?? ""}`));
+    .map((x) => ({ ...x, names: names(x) }))
+    .filter((x) => answers(query, `${x.names.join(" ")} ${x.words ?? ""}`));
   return (
-    <section className="settings__group" aria-label={t("settings.search")}>
-      {!rows.length && (
-        <p className="muted" role="status">
-          {t("settings.nothing")}
-        </p>
+    <div className="setview__page">
+      {rows.length ? (
+        <ul className="setlist" aria-label={t("settings.found")}>
+          {rows.map((x) => {
+            const Control = CONTROLS[x.id];
+            const way = x.names.slice(0, -1).join(" › ");
+            return (
+              <Item
+                key={x.id}
+                name={x.names.at(-1)}
+                state={way}
+                action={Control && <Control />}
+                onOpen={Control ? undefined : () => onOpen(resolve(x.at))}
+              />
+            );
+          })}
+        </ul>
+      ) : (
+        <None>{t("settings.none")}</None>
       )}
-      <div className="setgroup__rows">
-        {rows.map((x) => {
-          const Control = CONTROLS[x.id];
-          return Control ? (
-            <Row key={x.id} label={x.path}>
-              <Control />
-            </Row>
-          ) : (
-            <PageRow key={x.id} label={x.path} onOpen={() => onOpen(resolve(x.at))} />
-          );
-        })}
-      </div>
-    </section>
+    </div>
   );
 }

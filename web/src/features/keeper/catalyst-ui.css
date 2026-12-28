@@ -2,7 +2,8 @@
    одна раскладка для простых элементов — кнопки идут в ряд, всё прочее занимает строку,
    поля выглядят как .fld, числа ревизии — таблица «подпись — значение». */
 /* left out of this layout, with no weight added (:where): the tab list and its tabs keep their own row, a closed
-   panel ([hidden]) stays hidden, and a block that opens by its height (.unfold) stays a grid */
+   panel ([hidden]) stays hidden, a block that opens by its height (.unfold) stays a grid, and the rows of the settings
+   keep the grid of settings/rows.css */
 .cat-ui,
 .cat-ui
   :is(
@@ -11,7 +12,9 @@
     form,
     article,
     li,
-    div:not(dl > div):not(:where([role="tablist"], [role="tablist"] *, [hidden], .unfold))
+    div:not(dl > div):not(
+      :where([role="tablist"], [role="tablist"] *, [hidden], .unfold, .settings__row, .setgroup, .setgroup *)
+    )
   ) {
   display: flex;
   flex-wrap: wrap;
@@ -30,7 +33,9 @@
     form,
     article,
     li,
-    div:not(dl > div):not(:where([role="tablist"], [role="tablist"] *, [hidden], .unfold))
+    div:not(dl > div):not(
+      :where([role="tablist"], [role="tablist"] *, [hidden], .unfold, .settings__row, .setgroup, .setgroup *)
+    )
   )
   > :not(button, label, select),
 .cat-ui > :not(button, label, select) {
@@ -41,11 +46,6 @@
   margin: 0;
   padding: 0;
   border: 0;
-}
-/* a row of the settings keeps its own grid here (settings/rows.css), and its switch its own size */
-.cat-ui .settings__row {
-  display: grid;
-  gap: var(--s-2xs) var(--s-md);
 }
 .cat-ui .settings__ctl > .settings__switch {
   display: inline-flex;

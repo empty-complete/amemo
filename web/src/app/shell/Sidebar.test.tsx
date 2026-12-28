@@ -112,8 +112,11 @@ test("an answer that came while nobody looked is a circle at his name until it i
   const owner = ownerKey(session.base, session.agent);
   act(() => readyAnswer(owner, { id: "q", thread: "t", title: "Сколько датчиков?" }));
   expect(await nav.findByRole("status", { name: "Новые итоги и решения: 1" })).toBeInTheDocument();
+  const keeper = nav.getByRole("button", { name: "Каталист" });
+  expect(keeper.querySelector(".cr")).toHaveAttribute("data-dot", "new");
   act(() => openedJob("q"));
   expect(nav.queryByRole("status", { name: /Новые итоги/ })).toBeNull();
+  expect(keeper.querySelector(".cr")).not.toHaveAttribute("data-dot");
 });
 
 test("в колонке нет пункта «Папки» и нет второй навигации", async () => {

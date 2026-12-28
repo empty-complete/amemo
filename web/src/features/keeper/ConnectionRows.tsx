@@ -68,7 +68,7 @@ function ProviderPicker({
     >
       <RacButton className="fld agentsel__btn">
         <SelectValue className="agentsel__value" />
-        <Icon name="down" size={14} className="agentsel__chev" />
+        <Icon name="down" size={16} className="agentsel__chev" />
       </RacButton>
       <Popover className="crymenu agentsel__menu" placement="bottom start" offset={4}>
         <ListBox className="crymenu__list">
@@ -76,7 +76,7 @@ function ProviderPicker({
             {({ isSelected }) => (
               <>
                 <span className="crymenu__name">{t("keeper.agent_none")}</span>
-                {isSelected && <Icon name="check" />}
+                {isSelected && <Icon name="tick" />}
               </>
             )}
           </ListBoxItem>
@@ -86,7 +86,7 @@ function ProviderPicker({
                 <>
                   <ProviderMark id={p.id} size={20} />
                   <span className="crymenu__name">{p.name}</span>
-                  {isSelected && <Icon name="check" />}
+                  {isSelected && <Icon name="tick" />}
                 </>
               )}
             </ListBoxItem>
@@ -139,7 +139,7 @@ function ModelPicker({
             )
           }
         </SelectValue>
-        <Icon name="down" size={14} className="agentsel__chev" />
+        <Icon name="down" size={16} className="agentsel__chev" />
       </RacButton>
       <Popover className="crymenu agentsel__menu modelsel__menu" placement="bottom start" offset={4}>
         <ListBox className="crymenu__list">
@@ -152,7 +152,7 @@ function ModelPicker({
                     <span className="modelsel__default">{t("keeper.model_default")}</span>
                   )}
                   <code className="modelsel__id">{m.id}</code>
-                  {isSelected && <Icon name="check" />}
+                  {isSelected && <Icon name="tick" />}
                 </>
               )}
             </ListBoxItem>
@@ -263,7 +263,7 @@ function AgentRows({
       </Row>
       {provider && (
         <div className="settings__row">
-          <span>{labels.model}</span>
+          <span className="settings__label">{labels.model}</span>
           <span className="settings__ctl">
             {models.isError ? (
               <span role="alert">{programError(models.error, t, t("keeper.models_failed"))}</span>

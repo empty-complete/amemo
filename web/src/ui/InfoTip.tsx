@@ -1,14 +1,42 @@
-// Пояснение за кружком «i»: всплывает по наведению, фокусу и нажатию, закрывается уходом, Esc и повторным нажатием.
+// Пояснение за кружком «i» или «!»: всплывает по наведению, фокусу и нажатию, закрывается уходом, Esc, прокруткой и
+// повторным нажатием. Кружок без кнопки — Sign: перед словами о неудаче.
 // Текст всегда в DOM (role=tooltip) и связан с кнопкой aria-describedby, так что чтец слышит его и без всплытия.
 import { useExitAnimation } from "@react-aria/utils";
-import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Icon, type IconName } from "./icons";
 import "./ui.css";
 
-/** info — a plain explanation; warning — something here waits for the person; ok — it is in order. */
-export type InfoTone = "info" | "warning" | "ok";
-const TONE_ICON: Record<InfoTone, IconName> = { info: "info", warning: "alert", ok: "check" };
+/** info — a plain explanation; warning — look here (yellow); error — it did not work (red). */
+export type InfoTone = "info" | "warning" | "error";
+/** The name of the button; a warning and an error are called as in the text of a record. */
+const NAMES: Record<InfoTone, string> = {
+  info: "ui.info",
+  warning: "text.callout.warning",
+  error: "text.callout.error",
+};
+/** By the mouse the words come after a moment, so a pointer on its way opens nothing, and stay while it goes to them. */
+const HOVER_MS = 150;
+const LEAVE_MS = 140;
+
+/** The round sign alone. Its letter is drawn by ui.css, in the middle of the ring: there is no text to be read. */
+export function Sign({ tone = "error" }: { tone?: InfoTone }) {
+  return <span className="roundsign" data-tone={tone} aria-hidden="true" />;
+}
+
+/** The words of a hint: a new line stays a new line, «**words**» are a heading. */
+function lines(words: ReactNode): ReactNode {
+  if (typeof words !== "string" || !/\n|^\*\*/.test(words)) return words;
+  return words.split("\n").map((line, i) => {
+    const head = /^\*\*(.+)\*\*$/.exec(line);
+    return (
+      // biome-ignore lint/suspicious/noArrayIndexKey: the lines of one text never change places
+      <Fragment key={i}>
+        {i > 0 && " "}
+        <span className="infotip__line">{head ? <b>{head[1]}</b> : line}</span>
+      </Fragment>
+    );
+  });
+}
 
 export function InfoTip({
   children,
@@ -22,7 +50,7 @@ export function InfoTip({
 }: {
   children: ReactNode;
   tone?: InfoTone;
-  /** accessible name of the button; by default «Подсказка» */
+  /** accessible name of the button; by default «Подсказка», «Внимание» or «Ошибка» */
   label?: string;
   /** which edge of the bubble lines up with the button */
   align?: "start" | "end";
@@ -44,7 +72,13 @@ export function InfoTip({
   const root = useRef<HTMLSpanElement>(null);
   const open = hover || pinned || focus;
   const bubble = useRef<HTMLSpanElement>(null);
-  const icon = <Icon name={TONE_ICON[tone]} size={15} />;
+  const wait = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const over = (on: boolean) => {
+    clearTimeout(wait.current);
+    wait.current = setTimeout(() => setHover(on), on ? HOVER_MS : LEAVE_MS);
+  };
+  useEffect(() => () => clearTimeout(wait.current), []);
+  const sign = <Sign tone={tone} />;
   // the bubble stays until it has faded out
   const leaving = useExitAnimation(bubble, open);
   // keep the bubble inside the window and inside the nearest clipping box (a scrolling dialog), with a margin:
@@ -59,6 +93,7 @@ export function InfoTip({
     el.style.maxWidth = "";
     el.style.left = "";
     el.style.right = "";
+    el.style.top = "";
     const margin = 16;
     let lo = margin;
     let hi = document.documentElement.clientWidth - margin;
@@ -84,9 +119,29 @@ export function InfoTip({
     }
     // the buttons of a window stay free: a bubble that would lie on them opens above, when there is room
     const foot = el.closest(".modal")?.querySelector(".modal__foot");
-    if (foot && r.bottom > foot.getBoundingClientRect().top && at.top - r.height > roof)
+    if (foot && r.bottom > foot.getBoundingClientRect().top && at.top - r.height > roof) {
       mark.dataset.place = "above";
-  }, [open, place]);
+      return;
+    }
+    // a narrow row has its button right under the red words: why it failed opens below the button that helps
+    if (tone !== "error") return;
+    const row = mark.closest(".settings__row, .setitem");
+    const help = [...(row?.querySelectorAll(".button") ?? [])]
+      .map((button) => button.getBoundingClientRect())
+      .find((b) => b.height > 0 && b.top >= at.bottom - 8 && b.top < at.bottom + 32);
+    if (help) el.style.top = `${help.bottom - at.top + 6}px`;
+  }, [open, place, tone]);
+  // the page moves under it: the words go
+  useEffect(() => {
+    if (!hover && !pinned) return;
+    const scrolled = (e: Event) => {
+      if (!(e.target as Node).contains(root.current)) return;
+      setHover(false);
+      setPinned(false);
+    };
+    document.addEventListener("scroll", scrolled, true);
+    return () => document.removeEventListener("scroll", scrolled, true);
+  }, [hover, pinned]);
   useEffect(() => {
     if (!pinned) return;
     const away = (e: PointerEvent) => {
@@ -111,8 +166,8 @@ export function InfoTip({
       data-place={place}
       data-tone={tone}
       aria-hidden={inside || undefined}
-      onPointerEnter={(e) => e.pointerType === "mouse" && setHover(true)}
-      onPointerLeave={(e) => e.pointerType === "mouse" && setHover(false)}
+      onPointerEnter={(e) => e.pointerType === "mouse" && over(true)}
+      onPointerLeave={(e) => e.pointerType === "mouse" && over(false)}
     >
       {inside ? (
         // biome-ignore lint/a11y/noStaticElementInteractions: a button inside of a button is not allowed
@@ -127,13 +182,13 @@ export function InfoTip({
             setPinned((v) => !v);
           }}
         >
-          {icon}
+          {sign}
         </span>
       ) : (
         <button
           type="button"
           className="infotip__btn"
-          aria-label={named ?? label ?? t("ui.info")}
+          aria-label={named ?? label ?? t(NAMES[tone])}
           aria-describedby={named ? undefined : id}
           aria-expanded={open}
           onClick={() => setPinned((v) => !v)}
@@ -148,15 +203,16 @@ export function InfoTip({
               e.preventDefault();
               setPinned(false);
               setFocus(false);
+              clearTimeout(wait.current);
               setHover(false);
             }
           }}
         >
-          {icon}
+          {sign}
         </button>
       )}
       <span ref={bubble} id={id} role="tooltip" className="infotip__text" data-exiting={leaving || undefined}>
-        {children}
+        {lines(children)}
       </span>
     </span>
   );

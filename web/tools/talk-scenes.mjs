@@ -598,7 +598,7 @@ export default ({ t, open, openMenu, shot, box, find, json, phone }) => {
       await page.locator(".leaf__panel").waitFor();
       await shot(page, "219-talk-folded");
       reply(now, "Мачту ставили в октябре, вдвоём.", { theme: "Мачта после ветра" });
-      await page.locator(".sidebar__keeper .sidebar__dot").waitFor();
+      await page.locator('.sidebar__keeper [data-dot="new"]').waitFor();
       await shot(page, "219-talk-waits");
     },
   };

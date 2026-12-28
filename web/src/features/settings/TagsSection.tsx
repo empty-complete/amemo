@@ -16,11 +16,12 @@ import { RegionState } from "../../ui/RegionState";
 import { rememberCrystal } from "../crystals/choice";
 import { useReferenceWindow } from "../references/open";
 import { knownSpelling } from "../write/tagPool";
-import { Item } from "./Row";
+import { Item, None } from "./Row";
 import { settingsWindow } from "./store";
 import { TagMergeDialog } from "./TagMergeDialog";
 import { followRename, renamed } from "./tagState";
 import "../crystals/crystals.css";
+import "./i18n/load";
 
 const SHOWN = 500;
 const MAX_NAME = 80;
@@ -202,9 +203,9 @@ export function TagsSection() {
         </div>
       )}
       {all.length === 0 ? (
-        <p className="crystals-set__intro">{t("tags.empty")}</p>
+        <None>{t("tags.empty")}</None>
       ) : found.length === 0 ? (
-        <p className="crystals-set__intro">{t("tags.no_match")}</p>
+        <None>{t("settings.none")}</None>
       ) : (
         <ul className="setlist" aria-label={t("tags.title")}>
           {found.slice(0, SHOWN).map((x) =>

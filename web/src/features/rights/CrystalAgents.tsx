@@ -37,10 +37,11 @@ export function CrystalAgents({ crystal }: { crystal: string }) {
   return (
     <>
       {server !== "service" && <p className="muted">{t(`rights.server_${server}`)}</p>}
-      <Group>
+      <Group short>
         {page.agents.map((agent) => (
           <Row
             key={agent.who}
+            long
             label={label(agent)}
             hint={
               failure?.at === agent.who ? (

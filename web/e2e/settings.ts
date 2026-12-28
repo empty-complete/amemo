@@ -2,12 +2,13 @@
 // (features/settings/places.ts), so a test neither walks the menu nor knows what the place is called.
 import { expect, type Locator, type Page } from "@playwright/test";
 
-/** Opens the settings window at the place id («general», «atoms/tags») and gives the place, standing still.
+/** Opens the settings window at the place id («general», «atoms/tags») and gives the place with the line of its «‹»
+ * and ×, standing still. The page itself is .setview__page in it.
  * app — the address of the app, when it is not the one the test runs against. */
 export async function openPlace(page: Page, id: string, app = "./"): Promise<Locator> {
   await page.goto(`${app}?settings=${id}`);
-  const place = page.locator(".setwin .setview__page");
-  await expect(place).toBeVisible();
+  const place = page.locator(".setwin .setview__sheet");
+  await expect(place.locator(".setview__page")).toBeVisible();
   await still(page);
   return place;
 }
@@ -24,6 +25,6 @@ export const still = (page: Page) =>
 
 /** Closes the window by its cross and waits until it is gone. */
 export async function closeSettings(page: Page) {
-  await page.locator(".setwin__bar").getByRole("button").last().click();
+  await page.locator(".setwin .setview__close").click();
   await expect(page.locator(".setwin")).toHaveCount(0);
 }

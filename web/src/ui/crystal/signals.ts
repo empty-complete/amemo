@@ -1,6 +1,7 @@
 // Сигналы для кристалла, которых нет в данных службы: диктовка и громкость, поток ответа, ожидание человека.
 // Их выставляют диктовка и чат одной строкой (`crystalSignals.set({ dictating: true })`), не зная о кристалле больше.
 import { useEffect, useSyncExternalStore } from "react";
+import type { Dot } from "./look";
 
 export type CrystalSignals = {
   dictating: boolean;
@@ -10,9 +11,19 @@ export type CrystalSignals = {
   attention: boolean;
   /** Когда закончился ответ или запомнилась запись (мс). */
   doneAt: number | null;
+  /** Кружок у фигуры, один на все места, где она стоит; решает строка состояния (statusbar/Keeper.tsx). */
+  dot: Dot | null;
 };
 
-let value: CrystalSignals = { dictating: false, level: 0, streaming: false, attention: false, doneAt: null };
+const QUIET: CrystalSignals = {
+  dictating: false,
+  level: 0,
+  streaming: false,
+  attention: false,
+  doneAt: null,
+  dot: null,
+};
+let value = QUIET;
 const subs = new Set<() => void>();
 /** Сколько мест сейчас ждут человека (предложение ждёт подтверждения): «нужен человек», пока есть хоть одно. */
 let holds = 0;
@@ -54,13 +65,21 @@ export const crystalSignals = {
   reset() {
     holds = 0;
     generation += 1;
-    value = { dictating: false, level: 0, streaming: false, attention: false, doneAt: null };
+    value = QUIET;
     for (const f of subs) f();
   },
 };
 
 export const useCrystalSignals = () =>
   useSyncExternalStore(crystalSignals.subscribe, crystalSignals.get, crystalSignals.get);
+
+/** Только кружок: громкость голоса меняется каждый кадр и такому месту не нужна. */
+export const useCrystalDot = () =>
+  useSyncExternalStore(
+    crystalSignals.subscribe,
+    () => value.dot,
+    () => value.dot,
+  );
 
 /** Пока `waiting`, кристалл говорит «нужен человек»: предложение или выбор ждёт этого человека. */
 export function useCrystalAttention(waiting: boolean) {

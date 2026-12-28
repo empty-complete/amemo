@@ -142,12 +142,9 @@
   color: var(--ink-2);
 }
 .sbar__figure {
-  position: relative;
   display: flex;
   color: var(--ink-2);
 }
-.sbar__figure[data-problem="disconnected"],
-.sbar__figure[data-problem="offline"],
 .sbar__item[data-tone="muted"],
 .sbar__provider[data-stale],
 .small-limit[data-stale] .small-limit__window,
@@ -157,18 +154,9 @@
 [data-stale] :is(.sbar__mark, .sbar__letter) {
   opacity: 0.6;
 }
-.sbar__figure[data-dot]::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: 0.375rem;
-  height: 0.375rem;
-  border-radius: 50%;
-  background: var(--focus);
-}
-.sbar__figure[data-dot="high"]::after {
-  background: var(--warning);
+/* a pause is no trouble: only his eyes are closed */
+.sbar__figure:not([data-problem]) > .cr {
+  color: inherit;
 }
 .sbar__end {
   display: flex;

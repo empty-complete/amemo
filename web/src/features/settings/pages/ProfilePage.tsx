@@ -53,24 +53,28 @@ function Me({ go }: Pick<PageProps, "go">) {
       <Group>
         {session ? (
           <>
-            <Row label={t("settings.who")}>
-              <span className="setvalue">
-                {agentName(
-                  session.agent,
-                  i18n.language,
-                  // Session.person is the reader's own only on their local service or on a team server
-                  session.local || session.role ? session.person : undefined,
-                )}
-              </span>
-              {token && <Leave onServer={!session.local && !!session.role} />}
+            <Row
+              label={t("settings.who")}
+              value={agentName(
+                session.agent,
+                i18n.language,
+                // Session.person is the reader's own only on their local service or on a team server
+                session.local || session.role ? session.person : undefined,
+              )}
+            >
+              {!!token && <Leave onServer={!session.local && !!session.role} />}
             </Row>
-            <Row label={t("settings.service")}>
-              <span className="setvalue">{session.base_name || t("settings.base_unnamed")}</span>
-            </Row>
+            <Row label={t("settings.service")} value={session.base_name || t("settings.base_unnamed")} />
           </>
         ) : (
           // a token the service does not take: the way out stays
-          token && <Leave onServer={false} />
+          token && (
+            <div className="settings__row">
+              <span className="settings__ctl">
+                <Leave onServer={false} />
+              </span>
+            </div>
+          )
         )}
       </Group>
     </>
@@ -103,7 +107,7 @@ function PeopleRow({ go }: Pick<PageProps, "go">) {
 /** «Имя»: the name that signs the person's records (PATCH /identity), or the name of this browser where the service
  * does not keep it. Saved on Enter and on leaving an edited field; a name of this browser not yet saved is shown with
  * a hint and becomes the signature only on Enter. Esc cancels the edit and leaves the window open. */
-export function DisplayName() {
+function DisplayName() {
   const { t } = useTranslation();
   const profile = useProfileName();
   const [text, setText] = useState<string | null>(null);

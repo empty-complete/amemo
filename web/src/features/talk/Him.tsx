@@ -3,6 +3,7 @@ import { Focusable } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { cure } from "../../api/errors";
 import { CatalystCrystal } from "../../ui/crystal/CatalystCrystal";
+import { useCrystalDot } from "../../ui/crystal/signals";
 import type { CrystalState } from "../../ui/crystal/state";
 import { IconButton, Tip } from "../../ui/IconButton";
 import { Icon, type IconName } from "../../ui/icons";
@@ -117,6 +118,7 @@ export function Him({
 }) {
   const { t, i18n } = useTranslation();
   const tools = useTools();
+  const dot = useCrystalDot();
   const { state, wait } = look;
   const empty = !state;
   const thinks = state?.is === "thinks" && !look.writes && !look.told;
@@ -152,7 +154,7 @@ export function Him({
       data-is={empty ? "empty" : thinks || wait ? "cloud" : bad || said ? "said" : "rest"}
     >
       <span className="him__cat">
-        <CatalystCrystal state={figure(look)} size={empty ? 128 : 40} decorative />
+        <CatalystCrystal state={figure(look)} size={empty ? 128 : 40} dot={dot} decorative />
       </span>
       {empty && tell}
       <div className="him__say">

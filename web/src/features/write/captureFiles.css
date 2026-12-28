@@ -62,19 +62,20 @@
   flex: none;
   max-width: 45%;
 }
-.capture-file-row .uisel__field {
+.capture-file-row > .uisel > .uisel__field {
   height: 28px;
   padding: 0 6px;
   border: 0;
   background: transparent;
   color: var(--ink-2);
+  font-weight: 400;
 }
 .capture-file-row > button svg {
   width: 14px;
 }
 @media (pointer: coarse) {
   .capture-file-row > button,
-  .capture-file-row .uisel__field {
+  .capture-file-row > .uisel > .uisel__field {
     height: 36px;
   }
   .capture-file-row > button {

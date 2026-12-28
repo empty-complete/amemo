@@ -9,8 +9,10 @@ import type { MaintenanceProgress } from "../api/queries";
 import { q } from "../api/queries";
 import { CatalystCrystal } from "../ui/crystal/CatalystCrystal";
 import { CrystalEnv } from "../ui/crystal/effects";
+import type { Dot } from "../ui/crystal/look";
 import { CatalystPass } from "../ui/crystal/pass/CatalystPass";
 import { CRYSTAL_STATES, type CrystalState } from "../ui/crystal/state";
+import { halfTurn } from "../ui/crystal/turn";
 import "../ui/crystal/lab.css";
 
 export const Route = createFileRoute("/lab/crystal")({
@@ -22,7 +24,7 @@ export const Route = createFileRoute("/lab/crystal")({
   component: CrystalLab,
 });
 
-const GRID_SIZES = [16, 20, 32, 128];
+const GRID_SIZES = [16, 20, 24, 32, 128];
 
 const ref = (n: number) => `atm:0193b7c2-5e1a-7d40-9f2e-${String(n).padStart(12, "0")}`;
 /** Снимок хода для неподвижного кадра: обход на 34-й записи из 120, названия — из русского образца. */
@@ -73,16 +75,20 @@ function PassLab({ still }: { still: boolean }) {
 
 const SPOT_SIZES = [160, 128, 32, 20, 16];
 
-/** Полоса из шести неподвижных кадров движения состояния (секунды; для «слушает» — громкость голоса). */
+const DOTS: Dot[] = ["new", "needs", "seen"];
+const DOT_SIZES = [16, 20, 24, 40, 128];
+
+/** Неподвижные кадры движения состояния (секунды; для «слушает» — громкость голоса). В покое — пол-оборота,
+ * на которые он иногда поворачивается; кто стоит, у того кадр один. */
 const STRIPS: Record<CrystalState, number[]> = {
-  idle: [0, 1.3, 2.6, 5.85, 11.4, 12.2],
+  idle: [0, 1.5, 2.4, 3, 3.6, 4.5],
   listening: [0, 0.2, 0.4, 0.6, 0.8, 1],
   thinking: [0, 0.4, 0.8, 1.2, 1.6, 2],
-  answering: [0, 0.2, 0.4, 0.6, 0.8, 1],
-  done: [0, 0.12, 0.24, 0.36, 0.5, 0.68],
-  attention: [0, 2.8, 3, 3.05, 3.2, 5.85],
-  error: [0, 1, 2, 3, 4, 5],
-  sleeping: [0, 1.2, 2.4, 3.6, 4.8, 6],
+  answering: [0, 1, 2, 3, 4, 5],
+  done: [0, 0.08, 0.16, 0.24, 0.3, 0.35],
+  attention: [0],
+  error: [0],
+  sleeping: [0],
 };
 
 function Strip({ state }: { state: CrystalState }) {
@@ -91,7 +97,12 @@ function Strip({ state }: { state: CrystalState }) {
       {STRIPS[state].map((v) => (
         <CrystalEnv.Provider key={v} value={{ still: state === "listening" ? 0 : v }}>
           <figure>
-            <CatalystCrystal state={state} size={96} level={state === "listening" ? v : 0.7} />
+            <CatalystCrystal
+              state={state}
+              size={96}
+              level={state === "listening" ? v : 0.7}
+              angle={state === "idle" ? halfTurn(v / 6) : undefined}
+            />
             <figcaption>{state === "listening" ? `level ${v}` : `${v} s`}</figcaption>
           </figure>
         </CrystalEnv.Provider>
@@ -114,6 +125,13 @@ function CrystalLab() {
               <figcaption>{size}</figcaption>
             </figure>
           ))}
+        </section>
+        <section className="crlab__spot" data-testid="crystal-dots">
+          {DOTS.map((dot) =>
+            DOT_SIZES.map((size) => (
+              <CatalystCrystal key={`${dot}-${size}`} state="idle" size={size} dot={dot} />
+            )),
+          )}
         </section>
         <PassLab still={still != null} />
         <table className="crlab__grid" data-testid="crystal-grid">

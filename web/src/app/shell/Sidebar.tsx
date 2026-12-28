@@ -72,7 +72,8 @@ export function Sidebar({ chatOpen, onChat }: { chatOpen: boolean; onChat: () =>
   });
   // what he has answered while nobody looked: the service knows of long work, this window of the talk
   const answer = useResult(ownerKey(session.data?.base, session.data?.agent));
-  const said = Math.max((!badge.error && badge.data?.count) || 0, answer ? 1 : 0);
+  const unopened = Math.max((!badge.error && badge.data?.count) || 0, answer ? 1 : 0);
+  const said = session.data?.owner ? unopened : 0;
   const unread = useNewsCount();
   const waits = unread > 0 && t("nav.wait", { n: unread });
   const { name } = useProfileName();
@@ -153,15 +154,11 @@ export function Sidebar({ chatOpen, onChat }: { chatOpen: boolean; onChat: () =>
                 {...label(t("chat.title"))}
                 onClick={onChat}
               >
-                <CatalystCrystal size={20} decorative />
-                {word(t("chat.title"))}
                 {/* a circle, not a number: his panel begins with what he said */}
-                {session.data?.owner && said > 0 && (
-                  <span
-                    className="sidebar__dot"
-                    role="status"
-                    aria-label={t("dialogue.badge", { count: said })}
-                  />
+                <CatalystCrystal size={20} still decorative dot={said > 0 ? "new" : undefined} />
+                {word(t("chat.title"))}
+                {said > 0 && (
+                  <span className="sr-only" role="status" aria-label={t("dialogue.badge", { count: said })} />
                 )}
               </button>
             </li>

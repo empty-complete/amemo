@@ -57,7 +57,7 @@ function Sign({ row }: { row: Need }) {
   return (
     <span className="need-sign" aria-hidden="true">
       {his ? (
-        <CatalystCrystal state="idle" size={20} decorative />
+        <CatalystCrystal state="idle" size={20} still decorative />
       ) : row.items.length && row.kind === "ask" ? (
         <Icon name="team" />
       ) : who?.name && row.kind !== "versions" ? (
