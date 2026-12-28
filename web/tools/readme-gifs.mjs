@@ -203,7 +203,8 @@ const scenes = {
     await click(page, hit);
     await page.locator(".textLayer mark, mark.q").first().waitFor({ timeout: 20_000 });
     await pause(page, 2600);
-    await click(page, page.getByRole("button", { name: t("nav.theme") }));
+    await click(page, page.getByRole("button", { name: t("nav.menu"), exact: true }));
+    await click(page, page.getByRole("menuitemcheckbox", { name: t("menu.dark"), exact: true }));
     await pause(page, 2600);
     return start;
   },

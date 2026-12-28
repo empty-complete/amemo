@@ -29,7 +29,8 @@ one program that is the installer wizard, the amemo window and the tray icon.
 - **Background** (`src-tauri/src/service.rs`): PostgreSQL (`amemo pg start`) and `amemo serve` run as child processes
   of the app; the window switches to the web UI of the service (`http://127.0.0.1:8767/ui/`) once `/health` answers.
   A service that exits by itself is restarted (more than three times in 10 minutes — an error on the start screen).
-  Tray: `Open amemo`, `Pause` / `Resume` (stops and starts the service and PostgreSQL), `Quit`.
+  Tray: `Open amemo`, `Pause` / `Resume` (stops and starts the service and PostgreSQL), `Quit` (also `Quit amemo` in
+  the menu `…` of the window).
 - Closing the window hides it — agents keep using amemo; before the wizard is finished, closing quits.
 - `--background` — start without a window (autostart at Windows sign-in, enabled by the wizard; `HKCU\…\Run`, no
   administrator rights). `--quit` — stop the running app with its service and PostgreSQL and wait for it (the
@@ -50,8 +51,9 @@ one program that is the installer wizard, the amemo window and the tray icon.
 - **Uninstall** stops the background, removes the connections of all programs, the runtime, logs and state; the data
   folder and `amemo.toml` stay.
 - Commands of the app are allowed to its own pages only (`capabilities/main.json`, `build.rs`); the amemo web UI on
-  `http://127.0.0.1:*` may use window commands only (`capabilities/service.json`) — it draws the window buttons in its
-  top bar (`web/src/app/shell/WindowControls.tsx`).
+  `http://127.0.0.1:*` may use the commands of `capabilities/service.json`: those of the window — it draws the window
+  buttons in its top bar (`web/src/app/shell/WindowControls.tsx`) — the zoom of the page, and a few of the app that
+  check themselves who calls them (documents, folders, links, `update_now`, `quit_app`).
 
 Releases (D8): a `v*` tag runs `release.yml`, whose `desktop` job calls `desktop.yml` with `release: true` — the
 owner's signing key is required (the release refuses without it), and the release gets the installer with its `.sig`,

@@ -1,3 +1,5 @@
+// The grid of the lists: one stop of Tab, the box, Space and Shift choose rows and never open them, Ctrl leaves a row to
+// the tabs, a column that no row needs is not there.
 import { Link } from "@tanstack/react-router";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -30,8 +32,10 @@ function List({ given = rows, seen }: { given?: GridRow[]; seen: (ids: string[])
   );
 }
 
-test("one Tab stop, Space chooses, Shift extends and Ctrl leaves the choice", async () => {
+test("one Tab stop, Space chooses, Shift extends and Ctrl leaves the row to the tabs", async () => {
   const seen = vi.fn();
+  // the page that Ctrl opens beside is the work of the tabs, or of the browser
+  const beside = vi.fn((e: Event) => e.preventDefault());
   const user = userEvent.setup();
   const { router } = await renderWithApp(<List seen={seen} />);
   const links = screen.getAllByRole("link");
@@ -40,9 +44,11 @@ test("one Tab stop, Space chooses, Shift extends and Ctrl leaves the choice", as
   await user.keyboard("{ArrowDown} {End}{Shift>} {/Shift}");
   expect(links[3]).toHaveFocus();
   expect(seen).toHaveBeenLastCalledWith(["atm:2", "atm:3", "atm:4"]);
+  document.addEventListener("click", beside, { once: true });
   await user.keyboard("{Control>}");
   await user.click(links[2] as HTMLElement);
   await user.keyboard("{/Control}");
+  expect(beside).toHaveBeenCalled();
   expect(seen).toHaveBeenCalledTimes(2);
   await user.click(links[2] as HTMLElement);
   expect(seen).toHaveBeenLastCalledWith(["atm:2", "atm:4"]);
@@ -93,6 +99,7 @@ test("title first, need and value, a menu outside the Tab order", async () => {
   expect(second).toHaveTextContent("25 м");
   expect(second).not.toHaveTextContent("Проект");
   const opener = screen.getByRole("button", { name: /^Кампус/ });
+  await waitFor(() => expect(opener).toHaveAttribute("data-mark", "thing"));
   expect(screen.getByRole("button", { name: "сохранить Кампус" }).tabIndex).toBe(0);
   expect(screen.getByRole("button", { name: "ещё Кампус" }).tabIndex).toBe(-1);
   const user = userEvent.setup();

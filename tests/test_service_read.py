@@ -417,7 +417,7 @@ def test_list_filters_before_the_first_page_and_keeps_the_author_scope(serve, wi
     at = listed(writer="unknown")["items"][0]["recorded_at"]
     assert listed(since=at, writer="unknown")["total"] == 1
     assert listed(until=at, writer="unknown")["total"] == 0
-    for bad in ({"writer": "mine"}, {"subject": "wrong"}, {"since": "2026-01-01"}, {"until": "bad"}):
+    for bad in ({"writer": "robots"}, {"subject": "wrong"}, {"since": "2026-01-01"}, {"until": "bad"}):
         problem(client.get(f"{V1}/records", params=bad), 400, "bad_request", "/records")
 
 

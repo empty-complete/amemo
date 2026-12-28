@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openColumn } from "./frame";
 
 // The Catalyst panel without a connected chat model: header on top, the field at the bottom and one scrolling log
 // between them. A long history must be reachable with the mouse wheel, and its last button with a plain click.
@@ -64,8 +65,7 @@ test("a long answer without a chat model scrolls, its last button takes a click"
     };
   });
   await page.goto("./");
-  if (isMobile) await page.getByRole("button", { name: "Меню", exact: true }).click();
-  await page.locator(".sidebar__keeper").click();
+  await (await openColumn(page)).locator(".sidebar__keeper").click();
   const panel = page.locator("#agent-chat-panel");
   const log = panel.getByRole("log");
   // the claim line of the last finding (its closed «save as record» panel keeps the same text in a hidden field)

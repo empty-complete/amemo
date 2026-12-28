@@ -1,10 +1,11 @@
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
+  type CSSProperties,
   createContext,
+  type HTMLAttributes,
   type KeyboardEvent,
   type MouseEvent,
-  type ReactNode,
   type RefObject,
   useContext,
   useEffect,
@@ -12,9 +13,8 @@ import {
   useState,
 } from "react";
 import { type DropItem, type TextDropItem, useDrag, useDrop } from "react-aria";
-import { Menu, MenuItem, Popover, Separator } from "react-aria-components";
 import { useTranslation } from "react-i18next";
-import { ApiError, problemText as apiProblemText } from "../../api/errors";
+import { useAuthNeeded } from "../../api/auth";
 import { folderApi } from "../../api/folders";
 import { q, type TreeAuthor } from "../../api/queries";
 import type { components } from "../../api/schema";
@@ -23,189 +23,186 @@ import { type Crystal, rememberCrystal, useCrystal } from "../../features/crysta
 import { DraftsEntry } from "../../features/drafts/DraftsEntry";
 import { recordPath } from "../../features/records/RecordList";
 import { useReferenceWindow } from "../../features/references/open";
+import { useOff } from "../../features/team/off";
 import { type LinkState, LOOK, linkState } from "../../features/team/state";
 import { stateText } from "../../features/team/words";
 import { MoveDialog } from "../../features/write/MoveDialog";
 import { useMoveRecord, useMoveRecords } from "../../features/write/move";
-import { Icon } from "../../ui/icons";
-import { useHeld } from "../../ui/motion/useHeld";
+import { failed } from "../../features/write/submitQueue";
+import { Icon, type IconName } from "../../ui/icons";
+import { MOD_KEY } from "../../ui/platform";
+import { useFamily } from "../../ui/useFamily";
 import { Window } from "../../ui/Window";
-import { useFolderMove } from "./FolderMove";
+import { recordMark } from "../tabs/names";
+import { linkBeside } from "../tabs/openBeside";
+import { asksMenu, atButton, FrameMenu, type MenuPlace, type MenuRows, underRow } from "./FrameMenu";
+import { foldColumn } from "./fold";
+import { type FolderAt, fits, leafOf, pathsOf, useFolderMove, wordsOf } from "./folderMove";
 import {
   collapseAll,
+  folderMaker,
   setFolderOpen,
   treeAuthor,
   treePick,
   useLibraryAuthor,
   useOpen,
   useTreePick,
+  writersOf,
 } from "./folderTree";
+import { menuStore } from "./menu";
+import { sidebarStore } from "./sidebarRail";
+import { widthNow } from "./width";
 
 type Folder = components["schemas"]["Folder"];
+type Summary = components["schemas"]["RecordSummary"];
 
-/** What the tree below shows: one crystal's records (null — every crystal) and whose records (the author choice;
- * «Все» and «Каталист» leave out Catalyst's own notes: they have a node of their own). */
-type TreeViewState = { crystal: string | null; author: TreeAuthor };
-const TreeView = createContext<TreeViewState>({ crystal: null, author: "library" });
+/** What the tree below shows: one crystal's records (null — every crystal), whose records (the author choice;
+ * «Все» and «Каталист» leave out Catalyst's own notes: they have a node of their own), and how deep it stands. */
+type TreeViewState = { crystal: string | null; author: TreeAuthor; depth: number };
+const TreeView = createContext<TreeViewState>({ crystal: null, author: "library", depth: 0 });
 /** The address of a folder's or a crystal's list from the tree. */
-const listSearch = (view: TreeViewState, folder?: string) => ({
+const listSearch = (view: Pick<TreeViewState, "crystal" | "author">, folder?: string) => ({
   ...(folder ? { folder } : {}),
   ...(view.crystal ? { crystal: view.crystal } : {}),
   ...(view.author !== "library" ? { author: view.author } : {}),
 });
+/** Every level of the tree stands 20 px deeper (sidebar.css). */
+const deep = (depth: number) => ({ "--d": depth }) as CSSProperties;
+
 export const RECORD_MIME = "application/x-amemo-ref";
 const FOLDER_MIME = "application/x-amemo-folder";
-type DropFolder = (from: string, parent: string | null) => Promise<void>;
+/** The folder under the hand: a row asks where it comes from before the drop says it. */
+let hand: FolderAt | null = null;
+/** A long press of a finger opens the menu of a row, so there nothing is dragged. */
+const byFinger = () => window.matchMedia("(pointer: coarse)").matches;
 
-/** Имя папки на месте: Enter — готово, Esc — отмена; ошибки службы словами под полем. */
-function NameInput({
-  initial,
+/** Numbers of the column: thousands with a thin space that does not break; nothing is written for zero. */
+function useNumber() {
+  const { i18n } = useTranslation();
+  return (n: number | undefined) => (n ? n.toLocaleString(i18n.language).replace(/\u00a0/g, "\u202f") : "");
+}
+
+/** What a menu of the library speaks of. */
+type MenuOf =
+  | { on: "library" }
+  | { on: "crystal"; c: Crystal }
+  /** to: the list of the places it can go to, in the same menu. */
+  | { on: "folder"; f: Folder; crystal: string | null; to?: boolean }
+  | { on: "records"; refs: string[] };
+type Ask = (place: MenuPlace, of: MenuOf) => void;
+/** The menu of a row, also over its arrow and its tick: the right button, a long press, Shift+F10 and the key of the
+ * menu. */
+const menuProps = (open: (place: MenuPlace) => void): HTMLAttributes<HTMLElement> => ({
+  onKeyDown(e: KeyboardEvent<HTMLElement>) {
+    if (!asksMenu(e) || e.target instanceof HTMLInputElement) return;
+    e.preventDefault();
+    e.stopPropagation();
+    open(underRow(e));
+  },
+  onContextMenu(e: MouseEvent<HTMLElement>) {
+    e.preventDefault();
+    e.stopPropagation();
+    open(underRow(e));
+  },
+});
+
+/** What is typed in place: another name of a folder, or a new folder inside it (path null — at the top). */
+type Edit = { path: string | null; crystal: string | null; mode: "rename" | "child" };
+/** What the tree does to folders; without take a person here cannot move them. */
+interface Deeds {
+  edit: Edit | null;
+  setEdit: (e: Edit | null) => void;
+  ask: Ask;
+  rename: (at: FolderAt, name: string) => Promise<void>;
+  create: (parent: string, name: string) => Promise<void>;
+  take?: (at: FolderAt, parent: string) => void;
+}
+
+/** The name of a folder, typed where it stands. Enter and a press elsewhere take it, Esc and an empty name take the
+ * field away. A name that is refused is told by a message: after Enter the field stays with its text selected. */
+function FolderField({
+  initial = "",
   label,
   onDone,
-  onCancel,
+  onClose,
 }: {
-  initial: string;
+  initial?: string;
   label: string;
-  onDone: (v: string) => Promise<string | null>;
-  onCancel: () => void;
+  onDone: (name: string) => Promise<void>;
+  onClose: () => void;
 }) {
-  const [v, setV] = useState(initial);
-  const [err, setErr] = useState<string | null>(null);
-  const onKey = async (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      onCancel();
-    }
-    if (e.key !== "Enter") return;
-    e.preventDefault();
-    const name = v.trim();
-    if (!name) return onCancel();
-    setErr(await onDone(name));
+  const [typed, setTyped] = useState(initial);
+  // taken, given up or on its way: what comes after that is no new answer
+  const over = useRef(false);
+  const close = () => {
+    over.current = true;
+    onClose();
   };
+  async function take(input: HTMLInputElement, left: boolean) {
+    if (over.current) return;
+    const name = typed.trim().normalize("NFC");
+    if (!name || name === initial) return close();
+    over.current = true;
+    try {
+      await onDone(name);
+      onClose();
+    } catch (e) {
+      failed(wordsOf(e));
+      if (left || document.activeElement !== input) return onClose();
+      over.current = false;
+      input.select();
+    }
+  }
   return (
-    <span className="fname">
-      <input
-        className="fld"
-        // biome-ignore lint/a11y/noAutofocus: поле появилось по нажатию «+ Папка» или «Переименовать»
-        autoFocus
-        aria-label={label}
-        value={v}
-        onChange={(e) => setV(e.target.value)}
-        onContextMenu={(e) => e.stopPropagation()}
-        onKeyDown={onKey}
-        onBlur={() => !v.trim() && onCancel()}
-      />
-      {err && (
-        <span className="fielderr" role="alert">
-          {err}
-        </span>
-      )}
-    </span>
+    <input
+      className="fname"
+      // biome-ignore lint/a11y/noAutofocus: the field came by «Новая папка» or «Переименовать»
+      autoFocus
+      onFocus={(e) => e.currentTarget.select()}
+      aria-label={label}
+      value={typed}
+      onChange={(e) => setTyped(e.target.value)}
+      onContextMenu={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing || (e.key !== "Enter" && e.key !== "Escape")) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.key === "Escape") close();
+        else void take(e.currentTarget, false);
+      }}
+      onBlur={(e) => {
+        // another window came to the front: the field keeps its place and the text
+        if (document.activeElement !== e.currentTarget) void take(e.currentTarget, true);
+      }}
+    />
   );
 }
 
-const problemText = (e: unknown) => (e instanceof ApiError ? apiProblemText(e) : String(e));
-
-type Summary = components["schemas"]["RecordSummary"];
-
-/** Ссылки заметок дерева сверху вниз — для Shift-диапазона. */
+/** Ссылки записей дерева сверху вниз — для Shift-диапазона. */
 const treeOrder = () =>
   [...document.querySelectorAll<HTMLElement>(".library [data-ref]")].map((el) => el.dataset.ref ?? "");
 
-/** Точка меню: у правого щелчка — курсор, у клавиши меню (Shift+F10) — под строкой. */
-const pointOf = (e: MouseEvent) => {
-  if (e.clientX || e.clientY) return { x: e.clientX, y: e.clientY };
-  const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-  return { x: r.left + 16, y: r.bottom };
-};
-
-type Point = { x: number; y: number };
-/** Что открыто правой кнопкой: пустое место панели, папка (crystal — чья ветка) или выбранные заметки. */
-type MenuAt =
-  | { at: Point; on: "root" }
-  | { at: Point; on: "folder"; f: Folder; crystal: string | null }
-  | { at: Point; on: "records" };
-/** Что правится на месте: имя папки или новая папка внутри (path null — в корне). */
-type Edit = { path: string | null; mode: "rename" | "child" };
-
-/** Меню в точке правого щелчка, как в Obsidian: опора — невидимая точка, пункты — React Aria Menu. */
-function PointMenu({
-  at,
-  label,
-  items,
-  onAction,
-  onClose,
-}: {
-  at: Point | null;
-  label: string;
-  items: ({ id: string; label: string; meta?: ReactNode } | "-")[];
-  onAction: (key: string) => void;
-  onClose: () => void;
-}) {
-  const anchorRef = useRef<HTMLSpanElement>(null);
-  const { point, name, entries } = useHeld({ point: at, name: label, entries: items }, !!at);
-  return (
-    <>
-      <span
-        ref={anchorRef}
-        aria-hidden="true"
-        className="ctx__anchor"
-        style={{ left: point?.x, top: point?.y }}
-      />
-      <Popover
-        triggerRef={anchorRef}
-        isOpen={!!at}
-        onOpenChange={(o) => !o && onClose()}
-        placement="bottom start"
-        offset={4}
-        className="palette ctxmenu"
-      >
-        <Menu
-          aria-label={name}
-          autoFocus="first"
-          className="palette__list"
-          onAction={(k) => {
-            onClose();
-            onAction(String(k));
-          }}
-        >
-          {entries.map((it, i) =>
-            it === "-" ? (
-              // biome-ignore lint/suspicious/noArrayIndexKey: разделители без своих ключей, порядок не меняется
-              <Separator key={`sep${i}`} className="ctxmenu__sep" />
-            ) : (
-              <MenuItem key={it.id} id={it.id} textValue={it.label} className="palette__opt ctxmenu__opt">
-                <span className="palette__label">{it.label}</span>
-                {it.meta != null && <span className="palette__meta">{it.meta}</span>}
-              </MenuItem>
-            ),
-          )}
-        </Menu>
-      </Popover>
-    </>
-  );
-}
-
-/** Перенос в папку или корень: целая ветка, одна запись или выбранные записи. */
+/** Перенос в папку или на верхний уровень: целая ветка (только в своём кристалле), одна запись или выбранные. */
 function useTreeDrop(
   ref: RefObject<HTMLElement | null>,
   to: string | null,
   name: string,
-  dropFolder?: DropFolder,
+  take?: (at: FolderAt) => boolean,
+  onFolder?: (at: FolderAt, parent: string) => void,
 ) {
   const { t } = useTranslation();
   const move = useMoveRecord();
   const moveMany = useMoveRecords();
   return useDrop({
     ref,
-    getDropOperation: (types) =>
-      types.has(RECORD_MIME) || (dropFolder && types.has(FOLDER_MIME)) ? "move" : "cancel",
+    getDropOperation: (types) => {
+      if (types.has(FOLDER_MIME)) return hand && take?.(hand) ? "move" : "cancel";
+      return types.has(RECORD_MIME) ? "move" : "cancel";
+    },
     async onDrop(e) {
-      const folder = e.items.find(
-        (it): it is TextDropItem => it.kind === "text" && it.types.has(FOLDER_MIME),
-      );
-      if (folder) {
-        await dropFolder?.(await folder.getText(FOLDER_MIME), to);
+      const at = hand;
+      if (e.items.some((it) => it.kind === "text" && it.types.has(FOLDER_MIME))) {
+        if (at) onFolder?.(at, to ?? "");
         return;
       }
       const refs = await Promise.all(
@@ -223,21 +220,26 @@ function useTreeDrop(
   });
 }
 
-/** Запись в дереве: щелчок открывает её в рабочей области и выбирает; Ctrl/⌘ — добавить к выбору, Shift —
- * диапазон, правая кнопка — меню выбранного; строку (или все выбранные) можно перетащить на другую папку. */
+/** Запись в дереве: щелчок открывает её. Выбирают отметкой у строки, пробелом и Shift (диапазон); меню говорит о
+ * выбранных, если строка среди них, иначе о ней одной. Строку или все выбранные можно перетащить в папку. */
 function TreeRecord({
   r,
-  current,
+  mark,
+  depth,
   picked,
-  onMenu,
+  ask,
 }: {
   r: Summary;
-  current: boolean;
+  /** For the tab it is opened in. */
+  mark: IconName;
+  depth: number;
   picked: boolean;
-  onMenu: (m: MenuAt) => void;
+  ask: Ask;
 }) {
+  const { t } = useTranslation();
   const path = useRouterState({ select: (st) => st.location.pathname });
   const { dragProps, isDragging } = useDrag({
+    isDisabled: byFinger(),
     getItems: () => {
       const sel = treePick.get();
       const refs = sel.has(r.ref) ? [...sel] : [r.ref];
@@ -247,77 +249,116 @@ function TreeRecord({
     // щелчок отменяет перетаскивание); мышью строку тянут как раньше, с клавиатуры — «Перенести в папку»
     hasDragButton: true,
   });
+  const menu = menuProps((place) => {
+    // a finger has no other way to choose several
+    if (byFinger() && !treePick.get().has(r.ref)) treePick.toggle(r.ref);
+    const sel = treePick.get();
+    ask(place, { on: "records", refs: sel.has(r.ref) ? [...sel] : [r.ref] });
+  });
+  const range = () => treePick.range(r.ref, treeOrder(), { from: path.split("/").pop() ?? null });
   return (
     <li
       {...dragProps}
+      {...menu}
+      className="folder-row"
+      style={deep(depth)}
       data-dragging={isDragging || undefined}
       data-ref={r.ref}
       data-picked={picked || undefined}
     >
+      <button
+        type="button"
+        className="ftick"
+        tabIndex={-1}
+        aria-pressed={picked}
+        aria-label={t("select.one", { what: r.label })}
+        onClick={(e) => (e.shiftKey ? range() : treePick.toggle(r.ref))}
+      >
+        <Icon name="tick" />
+      </button>
       <Link
         className="frec"
         {...recordPath(r.ref)}
-        aria-current={current ? "page" : undefined}
-        title={r.label}
+        data-mark={mark}
+        aria-current={path.endsWith(`/${r.ref}`) ? "page" : undefined}
+        aria-keyshortcuts="Shift+F10 Space"
+        data-tip=""
         onClick={(e) => {
-          const add = e.ctrlKey || e.metaKey;
+          if (e.ctrlKey || e.metaKey || e.altKey) return;
           if (e.shiftKey) {
             e.preventDefault();
-            treePick.range(r.ref, treeOrder(), { add, from: path.split("/").pop() ?? null });
-          } else if (add) {
-            e.preventDefault();
-            treePick.toggle(r.ref);
-          } else treePick.set([r.ref]);
+            range();
+          } else treePick.set([], r.ref);
         }}
-        onContextMenu={(e) => {
+        onKeyDown={(e) => {
+          if (e.key !== " ") return;
           e.preventDefault();
-          e.stopPropagation();
-          if (!treePick.get().has(r.ref)) treePick.set([r.ref]);
-          onMenu({ at: pointOf(e), on: "records" });
+          treePick.toggle(r.ref);
         }}
       >
-        <Icon name="file" size={14} />
-        <span>{r.label}</span>
+        <Icon name="file" />
+        <span data-name>{r.label}</span>
       </Link>
     </li>
   );
 }
 
-/** Записи раздела (без вложенных папок — они стоят своими ветками): грузятся при раскрытии, все страницы подряд —
- * «Показать ещё» в дереве нет. folder «-» — записи без папки, они стоят в корне под папками. */
-function TreeRecords({ folder, onMenu }: { folder: string; onMenu: (m: MenuAt) => void }) {
+/** Pale rows while the first answer is awaited; they show only when it takes more than a moment. */
+function GreyRows({ count, depth }: { count: number; depth: number }) {
   const { t } = useTranslation();
-  const view = useContext(TreeView);
-  const list = useInfiniteQuery(
-    q.recordPages(folder, { crystal: view.crystal ?? undefined, author: view.author }, folder === "-"),
-  );
-  const path = useRouterState({ select: (st) => st.location.pathname });
-  const picked = useTreePick();
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = list;
-  useEffect(() => {
-    if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
-  const items = list.data?.pages.flatMap((p) => p.items) ?? [];
-  const root = folder === "-";
-  if (list.isPending) return root ? null : <p className="frecs__note">{t("region.loading")}</p>;
-  if (!items.length) return null;
   return (
-    <ul className={root ? "frecs frecs--root" : "frecs"}>
+    <div className="fgrey" style={deep(depth)} role="status" aria-label={t("region.loading")}>
+      {["62%", "46%", "71%", "54%"].slice(0, count).map((width) => (
+        <i key={width}>
+          <b style={{ width }} />
+        </i>
+      ))}
+    </div>
+  );
+}
+
+/** Записи раздела без вложенных папок (они стоят своими ветками), новейшие сверху; остальные — на странице папки.
+ * folder «-» — записи без папки, они стоят под папками. */
+function TreeRecords({ folder, depth, ask }: { folder: string; depth: number; ask: Ask }) {
+  const { t } = useTranslation();
+  const number = useNumber();
+  const view = useContext(TreeView);
+  const list = useQuery(q.treeRecords(folder, { crystal: view.crystal ?? undefined, author: view.author }));
+  const picked = useTreePick();
+  const family = useFamily();
+  if (list.isPending) return folder === "-" ? null : <GreyRows count={1} depth={depth} />;
+  const items = list.data?.items ?? [];
+  if (!items.length) return null;
+  const more = (list.data?.total ?? items.length) - items.length;
+  return (
+    <ul className="frecs">
       {items.map((r) => (
         <TreeRecord
           key={r.ref}
           r={r}
-          current={path.endsWith(`/${r.ref}`)}
+          mark={recordMark(r.kind_or_class, family(r.kind_or_class))}
+          depth={depth}
           picked={picked.has(r.ref)}
-          onMenu={onMenu}
+          ask={ask}
         />
       ))}
-      {isFetchingNextPage && <li className="frecs__note">{t("records.loading_more")}</li>}
+      {more > 0 && (
+        <li className="folder-row" style={deep(depth)}>
+          <Link
+            className="fmore"
+            to="/records"
+            search={listSearch(view, folder) as never}
+            data-title={folder === "-" ? t("folders.unfiled") : leafOf(folder)}
+          >
+            <span>{t("tree.more", { n: number(more) })}</span>
+          </Link>
+        </li>
+      )}
     </ul>
   );
 }
 
-/** Окна для выбранных заметок: поделиться (подборка с исходными файлами) и перенести в папку. */
+/** Окна для записей дерева: поделиться (подборка с исходными файлами) и перенести в папку. */
 function TreeDialogs({
   sharing,
   moving,
@@ -348,35 +389,51 @@ function TreeDialogs({
   );
 }
 
-function FolderItem({
-  f,
-  edit,
-  setEdit,
-  error,
-  onMenu,
-  dropFolder,
-  renameFolder,
-}: {
-  f: Folder;
-  edit: Edit | null;
-  setEdit: (e: Edit | null) => void;
-  error: { path: string; text: string } | null;
-  onMenu: (m: MenuAt) => void;
-  dropFolder?: DropFolder;
-  renameFolder: (from: string, to: string) => Promise<void>;
-}) {
+/** The arrow before the icon of a row that holds others; without it its place is empty, the names keep one edge. */
+function Twist({ name, open, onPress }: { name: string; open: boolean; onPress: () => void }) {
   const { t } = useTranslation();
+  return (
+    <button
+      type="button"
+      className="ftoggle"
+      aria-label={t(open ? "folders.collapse_folder" : "folders.expand_folder", { name })}
+      aria-expanded={open}
+      onClick={onPress}
+    >
+      <Icon name="chev" className="ftoggle__chev" />
+    </button>
+  );
+}
+
+function FolderItem({ f, deeds }: { f: Folder; deeds: Deeds }) {
+  const { t } = useTranslation();
+  const number = useNumber();
   const view = useContext(TreeView);
+  const { crystal, depth } = view;
+  const { edit, setEdit, ask, take } = deeds;
   const [open, toggle] = useOpen(f.path);
   const ref = useRef<HTMLLIElement>(null);
-  const { dropProps, isDropTarget } = useTreeDrop(ref, f.path, f.name, dropFolder);
+  const at: FolderAt = { path: f.path, crystal };
+  const { dropProps, isDropTarget } = useTreeDrop(
+    ref,
+    f.path,
+    f.name,
+    (from) => !!take && from.crystal === crystal && fits(from.path, f.path),
+    take,
+  );
   const { dragProps } = useDrag({
-    isDisabled: !dropFolder,
+    isDisabled: !take || byFinger(),
     hasDragButton: true,
     getItems: () => [{ [FOLDER_MIME]: f.path }],
     getAllowedDropOperations: () => ["move"],
+    onDragStart: () => {
+      hand = at;
+    },
+    onDragEnd: () => {
+      hand = null;
+    },
   });
-  const mode = edit?.path === f.path ? edit.mode : "idle";
+  const mode = edit?.path === f.path && edit.crystal === crystal ? edit.mode : "idle";
   // counts are nested: the folder's own records are what its subfolders do not hold
   const own = f.count - f.children.reduce((n, c) => n + c.count, 0);
   // a folder with nothing inside cannot be expanded; one that became empty collapses. A folder marked open before
@@ -388,337 +445,419 @@ function FolderItem({
     if (had.current && !expandable && mode !== "child") setFolderOpen(f.path, false);
     had.current = expandable;
   }, [expandable, mode, f.path]);
-  const menuProps = {
-    "aria-keyshortcuts": "Shift+F10",
-    onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
-      if (e.key !== "ContextMenu" && !(e.shiftKey && e.key === "F10")) return;
-      e.preventDefault();
-      e.stopPropagation();
-      const rect = e.currentTarget.getBoundingClientRect();
-      onMenu({ at: { x: rect.left + 16, y: rect.bottom }, on: "folder", f, crystal: view.crystal });
-    },
-    onContextMenu: (e: MouseEvent<HTMLElement>) => {
-      e.preventDefault();
-      e.stopPropagation();
-      onMenu({ at: pointOf(e), on: "folder", f, crystal: view.crystal });
-    },
-  };
   return (
     <li ref={ref} {...dropProps} data-drop={isDropTarget || undefined}>
-      {mode === "rename" ? (
-        <NameInput
-          initial={f.name}
-          label={t("folders.rename")}
-          onCancel={() => setEdit(null)}
-          onDone={async (name) => {
-            const to = f.path.includes("/") ? `${f.path.slice(0, f.path.lastIndexOf("/"))}/${name}` : name;
-            try {
-              await renameFolder(f.path, to);
-              setEdit(null);
-              return null;
-            } catch (e) {
-              return problemText(e);
-            }
-          }}
-        />
-      ) : (
-        <div className="folder-row">
-          {expandable ? (
-            <button
-              {...menuProps}
-              type="button"
-              className="frow-btn ftoggle"
-              aria-label={t(shown ? "folders.collapse_folder" : "folders.expand_folder", { name: f.name })}
-              aria-expanded={shown}
-              onClick={toggle}
-            >
-              <Icon name="chev" size={12} className="ftoggle__chev" />
-            </button>
-          ) : (
-            // the chevron's place stays: names keep one alignment
-            <span className="ftoggle" aria-hidden="true" />
-          )}
+      <div
+        {...menuProps((place) => ask(place, { on: "folder", f, crystal }))}
+        className="folder-row"
+        style={deep(depth)}
+      >
+        {expandable && <Twist name={f.name} open={shown} onPress={toggle} />}
+        {mode === "rename" ? (
+          <FolderField
+            initial={f.name}
+            label={t("folders.rename")}
+            onDone={(name) => deeds.rename(at, name)}
+            onClose={() => setEdit(null)}
+          />
+        ) : (
           <Link
             {...dragProps}
-            {...menuProps}
             to="/records"
             search={listSearch(view, f.path) as never}
             data-folder-path={f.path}
-            title={t("records.count", { count: f.count })}
+            data-crystal={crystal ?? ""}
+            aria-keyshortcuts="Shift+F10"
+            data-tip=""
           >
             <Icon name="folder" />
-            <span title={f.name}>{f.name}</span> <span className="n">{f.count}</span>
+            <span data-name>{f.name}</span> {f.count > 0 && <span className="n">{number(f.count)}</span>}
           </Link>
-        </div>
-      )}
-      {error?.path === f.path && (
-        <span className="fielderr" role="alert">
-          {error.text}
-        </span>
-      )}
-      {((shown && f.children.length > 0) || mode === "child") && (
-        <ul>
-          {(shown ? f.children : []).map((c) => (
-            <FolderItem
-              key={c.path}
-              f={c}
-              edit={edit}
-              setEdit={setEdit}
-              error={error}
-              onMenu={onMenu}
-              dropFolder={dropFolder}
-              renameFolder={renameFolder}
-            />
-          ))}
-          {mode === "child" && (
-            <li>
-              <NewFolder parent={f.path} onClose={() => setEdit(null)} />
-            </li>
-          )}
-        </ul>
-      )}
-      {shown && own > 0 && <TreeRecords folder={f.path} onMenu={onMenu} />}
+        )}
+      </div>
+      <TreeView.Provider value={{ ...view, depth: depth + 1 }}>
+        {((shown && f.children.length > 0) || mode === "child") && (
+          <ul>
+            {mode === "child" && <NewFolder parent={f.path} depth={depth + 1} deeds={deeds} />}
+            {(shown ? f.children : []).map((c) => (
+              <FolderItem key={c.path} f={c} deeds={deeds} />
+            ))}
+          </ul>
+        )}
+        {shown && own > 0 && <TreeRecords folder={f.path} depth={depth + 1} ask={ask} />}
+      </TreeView.Provider>
     </li>
   );
 }
 
-function NewFolder({
-  parent,
-  onClose,
-  reveal,
-}: {
-  parent: string | null;
-  onClose: () => void;
-  reveal?: string;
-}) {
+function NewFolder({ parent, depth, deeds }: { parent: string; depth: number; deeds: Deeds }) {
   const { t } = useTranslation();
-  const qc = useQueryClient();
   return (
-    <NameInput
-      initial=""
-      label={t("folders.new_name")}
-      onCancel={onClose}
-      onDone={async (name) => {
-        try {
-          await folderApi.create(parent ? `${parent}/${name}` : name);
-          if (reveal) setFolderOpen(`crystal:${reveal}`, true);
-          qc.invalidateQueries({ queryKey: ["folders"] });
-          onClose();
-          return null;
-        } catch (e) {
-          return problemText(e);
-        }
-      }}
-    />
+    <li className="folder-row" style={deep(depth)}>
+      <FolderField
+        label={t("folders.new_name")}
+        onDone={(name) => deeds.create(parent, name)}
+        onClose={() => deeds.setEdit(null)}
+      />
+    </li>
   );
 }
 
 /** A crystal at the top of the tree when there are several: its folders and its records without a folder inside.
  * Its name opens its records and makes it the crystal looked at (the switcher on the screens is the same state), never
- * the place of new thoughts; a team crystal carries the state of its exchange when the service gives one. */
+ * the place of new thoughts; a cloud crystal carries the state of its exchange when the service gives one. */
 function CrystalBranch({
   c,
   current,
   author,
-  folder,
-  onMenu,
+  deeds,
 }: {
   c: Crystal;
   current: boolean;
   author: TreeAuthor;
-  folder: (f: Folder) => ReactNode;
-  onMenu: (m: MenuAt) => void;
+  deeds: Deeds;
 }) {
   const { t } = useTranslation();
+  const number = useNumber();
+  const { edit, ask, take } = deeds;
   const [open, toggle] = useOpen(`crystal:${c.id}`);
+  const row = useRef<HTMLDivElement>(null);
+  // the way out of a folder: a nested one put on the row of its crystal goes to the top
+  const { dropProps, isDropTarget } = useTreeDrop(
+    row,
+    null,
+    t("folders.unfiled"),
+    (from) => !!take && from.crystal === c.id && fits(from.path, ""),
+    take,
+  );
   const tree = useQuery(q.folders({ crystal: c.id, author }));
-  const view = { crystal: c.id, author };
+  const view = { crystal: c.id, author, depth: 1 };
+  const adding = edit?.mode === "child" && edit.path === null && c.main;
   const expandable = !!tree.data && (tree.data.folders.length > 0 || tree.data.unfiled > 0);
-  const shown = open && expandable;
+  const shown = (open && expandable) || adding;
   const state = c.remote ? linkState(c.remote) : null;
   return (
-    <li className="crystal-branch">
-      <div className="folder-row">
-        {expandable ? (
-          <button
-            type="button"
-            className="frow-btn ftoggle"
-            aria-label={t(shown ? "folders.collapse_folder" : "folders.expand_folder", { name: c.name })}
-            aria-expanded={shown}
-            onClick={toggle}
-          >
-            <Icon name="chev" size={12} className="ftoggle__chev" />
-          </button>
-        ) : (
-          <span className="ftoggle" aria-hidden="true" />
-        )}
+    <li className="crystal-branch" data-drop={isDropTarget || undefined}>
+      <div
+        ref={row}
+        {...dropProps}
+        {...menuProps((place) => ask(place, { on: "crystal", c }))}
+        className="folder-row"
+        style={deep(0)}
+      >
+        {expandable && <Twist name={c.name} open={shown} onPress={toggle} />}
         <Link
           to="/records"
           search={listSearch(view) as never}
+          activeOptions={{ exact: true }}
           aria-current={current ? "true" : undefined}
-          title={t("records.count", { count: tree.data?.total ?? c.atoms })}
+          aria-keyshortcuts="Shift+F10"
+          data-mark={c.remote ? "cloud" : "crystal"}
+          data-tip=""
           onClick={(e) => {
             // opened beside, it is only an address
             if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) rememberCrystal(c.id);
           }}
         >
-          <Icon name="crystal" />
-          <span title={c.name}>{c.name}</span>
+          <Icon name={c.remote ? "cloud" : "crystal"} />
+          <span data-name>{c.name}</span>
           {state && (
             <>
               {" "}
               <SyncMark state={state} />
             </>
           )}{" "}
-          <span className="n">{tree.data?.total ?? ""}</span>
+          {!!tree.data?.total && <span className="n">{number(tree.data.total)}</span>}
         </Link>
       </div>
-      {shown && tree.data && (
+      {shown && (
         <TreeView.Provider value={view}>
-          {tree.data.folders.length > 0 && <ul>{tree.data.folders.map(folder)}</ul>}
-          <TreeRecords folder="-" onMenu={onMenu} />
+          {(adding || !!tree.data?.folders.length) && (
+            <ul>
+              {adding && <NewFolder parent="" depth={1} deeds={deeds} />}
+              {tree.data?.folders.map((f) => (
+                <FolderItem key={f.path} f={f} deeds={deeds} />
+              ))}
+            </ul>
+          )}
+          <TreeRecords folder="-" depth={1} ask={ask} />
         </TreeView.Provider>
       )}
     </li>
   );
 }
 
-/** The exchange state of a team crystal, the same icon and sentence as the switcher and the settings (linkState):
+/** The exchange state of a cloud crystal, the same icon and sentence as the switcher and the settings (linkState):
  * a check only when everything is sent. It stands after the name, so a long cut name never hides it; it sits inside
- * the crystal's link, so its words join the link's accessible name and show as its tooltip. */
+ * the crystal's link, so its words join the link's accessible name and show as its hint. */
 function SyncMark({ state }: { state: LinkState }) {
   const { t } = useTranslation();
   const [icon, tone] = LOOK[state];
   const text = stateText(t, state);
   return (
-    <span role="img" aria-label={text} title={text} className="syncmark" data-state={state} data-tone={tone}>
+    <span
+      role="img"
+      aria-label={text}
+      data-tip={text}
+      className="syncmark"
+      data-state={state}
+      data-tone={tone}
+    >
       <Icon name={icon} size={12} />
     </span>
   );
 }
 
-/** Библиотека в левой колонке: «Все записи», папки деревом с записями внутри, записи без папки в корне. */
+const findFolder = (folders: Folder[], path: string): Folder | undefined => {
+  for (const f of folders) {
+    const found = f.path === path ? f : findFolder(f.children, path);
+    if (found) return found;
+  }
+};
+
+/** Библиотека в левой колонке: «Все записи», черновики, кристаллы и папки деревом с новейшими записями внутри. */
 export function Library() {
   const { t } = useTranslation();
+  const number = useNumber();
   // the whole registry for moving folders; the tree below shows it by crystal and author
   const tree = useQuery(q.folders());
   const allLink = useRef<HTMLAnchorElement>(null);
+  const head = useRef<HTMLDivElement>(null);
+  const more = useRef<HTMLButtonElement>(null);
   const [authorChoice, setAuthorChoice] = useLibraryAuthor();
   const author = treeAuthor(authorChoice);
+  const writers = writersOf(authorChoice);
   const everything = listSearch({ crystal: null, author });
   const { crystals, id: chosen, main } = useCrystal();
   const several = crystals.length > 1;
   const shown = useQuery(q.folders({ author }));
   // Catalyst's own notes: a node of their own under the tree, in the chosen crystal
   const keeperTree = useQuery(q.folders({ crystal: several ? chosen : null, author }));
-  const keeper = authorChoice === "all" || authorChoice === "keeper" ? (keeperTree.data?.keeper ?? 0) : 0;
+  const keeper = !writers.length || writers.includes("keeper") ? (keeperTree.data?.keeper ?? 0) : 0;
+  const signedOut = useAuthNeeded();
   const session = useQuery(q.session());
   const person = !!session.data?.agent.startsWith("person:");
+  const canWrite = !useOff().has("write");
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const [menu, setMenu] = useState<MenuAt | null>(null);
+  const [menu, setMenu] = useState<{ place: MenuPlace; of: MenuOf } | null>(null);
   const [edit, setEdit] = useState<Edit | null>(null);
-  const [error, setError] = useState<{ path: string; text: string } | null>(null);
   const [sharing, setSharing] = useState<string[] | null>(null);
   const [moving, setMoving] = useState<string[] | null>(null);
   const area = useRef<HTMLDivElement>(null);
-  const folderMove = useFolderMove(tree.data?.folders);
+  const folders = useFolderMove(tree.data?.folders);
   const references = useReferenceWindow();
-  const dropFolder = person && session.data?.can_write ? folderMove.drop : undefined;
-  const { dropProps, isDropTarget } = useTreeDrop(area, null, t("folders.unfiled"), dropFolder);
-  const count = useTreePick().size;
-  const items = (() => {
-    if (!menu) return [];
-    if (menu.on === "records")
-      return [
-        { id: "share", label: t("tree.share"), meta: count },
-        { id: "move", label: t("tree.move") },
-        "-" as const,
-        { id: "clear", label: t("tree.clear") },
-      ];
-    if (menu.on === "folder")
-      return [
-        { id: "note", label: t("folders.new_note") },
-        ...(person ? [{ id: "child", label: t("folders.new_inside") }] : []),
-        { id: "list", label: t("folders.open_list") },
-        { id: "references", label: t("refs.do.list") },
-        ...(person ? ["-" as const, { id: "rename", label: t("folders.rename") }] : []),
-        ...(dropFolder ? [{ id: "move_folder", label: t("folders.move_action") }] : []),
-        ...(person ? [{ id: "delete", label: t("folders.delete") }] : []),
-      ];
-    return [
-      { id: "note", label: t("folders.new_note") },
-      ...(person ? [{ id: "child", label: t("folders.new") }] : []),
-      "-" as const,
-      { id: "all", label: t("folders.all_list") },
-      { id: "import", label: t("tree.import") },
-      { id: "collapse", label: t("folders.collapse"), meta: "⇧C" },
-    ];
-  })();
-  const onAction = async (k: string) => {
-    if (!menu) return;
-    const f = menu.on === "folder" ? menu.f : null;
-    const crystal = menu.on === "folder" ? menu.crystal : null;
-    setError(null);
-    if (menu.on === "records") {
-      const refs = [...treePick.get()];
-      if (k === "share") setSharing(refs);
-      if (k === "move") setMoving(refs);
-      if (k === "clear") treePick.clear();
-      return;
-    }
-    if (k === "note")
-      // the root names no crystal: the one looked at stays behind (routes/new.tsx)
-      navigate({ to: "/new", search: { folder: f?.path ?? "-", crystal: crystal ?? undefined } as never });
-    if (k === "child") {
-      if (f) setFolderOpen(f.path, true);
-      setEdit({ path: f?.path ?? null, mode: "child" });
-    }
-    if (k === "rename" && f) setEdit({ path: f.path, mode: "rename" });
-    if (k === "move_folder" && f && dropFolder) folderMove.choose(f.path);
-    if (k === "list") navigate({ to: "/records", search: listSearch({ crystal, author }, f?.path) as never });
-    if (k === "references" && f) references.open({ folder: f.path });
-    if (k === "all") navigate({ to: "/records", search: everything as never });
-    if (k === "import") navigate({ to: "/bundles", search: { tab: "import" } as never });
-    if (k === "collapse") collapseAll();
-    if (k === "delete" && f) {
-      try {
-        await folderApi.remove(f.path);
-        for (const key of ["folders", "records"]) qc.invalidateQueries({ queryKey: [key] });
-      } catch (e) {
-        setError({ path: f.path, text: problemText(e) });
-      }
-    }
+  const take = person && session.data?.can_write ? folders.move : undefined;
+  const ask: Ask = (place, of) => setMenu({ place, of });
+  const deeds: Deeds = {
+    edit,
+    setEdit,
+    ask,
+    rename: folders.rename,
+    create: (parent, name) => folders.create(parent, name, several ? (main?.id ?? null) : null),
+    take,
   };
-  const label =
-    menu?.on === "folder"
-      ? t("folders.menu", { name: menu.f.name })
-      : menu?.on === "records"
-        ? t("tree.menu", { count })
-        : t("folders.root_menu");
+  const { dropProps, isDropTarget } = useTreeDrop(area, null, t("folders.unfiled"));
+  // with one crystal, which has no row of its own, the heading takes a nested folder out to the top
+  const heading = useTreeDrop(
+    head,
+    null,
+    t("folders.unfiled"),
+    (from) => !several && !!take && fits(from.path, ""),
+    take,
+  );
+  const of = menu?.of;
+  const inCrystal = of?.on === "folder" ? of.crystal : null;
+  const places = useQuery({ ...q.folders({ crystal: inCrystal }), enabled: of?.on === "folder" });
+
+  /** A new folder is empty, so a choice of authors would hide it: the choice goes first. */
+  function addFolder(path: string | null, crystal: string | null) {
+    setAuthorChoice("all");
+    if (path) setFolderOpen(path, true);
+    setEdit({ path, crystal, mode: "child" });
+  }
+  // no list: the tree is drawn anew, and with it what a new folder needs to know
+  useEffect(() => {
+    if (!person) return;
+    folderMaker.bind(() => {
+      if (widthNow() === "wide" ? sidebarStore.get() : !menuStore.get()) foldColumn();
+      addFolder(null, null);
+    });
+    return () => folderMaker.bind(null);
+  });
+  async function removeFolder(path: string) {
+    try {
+      await folderApi.remove(path);
+    } catch (e) {
+      failed(wordsOf(e));
+    }
+    for (const key of ["folders", "records"]) void qc.invalidateQueries({ queryKey: [key] });
+  }
+  const fold = {
+    id: "collapse",
+    label: t("folders.collapse"),
+    keys: "Shift C",
+    shortcut: "Shift+C",
+    run: collapseAll,
+  };
+  const newFolder = (path: string | null, crystal: string | null) => ({
+    id: "folder",
+    label: t("folders.new"),
+    run: () => addFolder(path, crystal),
+  });
+  // the same as Ctrl and a press on the row itself
+  const beside: MenuRows = [
+    {
+      id: "beside",
+      label: t("tabs.open_beside"),
+      keys: byFinger() ? undefined : t("tabs.click", { key: MOD_KEY }),
+      run: () => menu && linkBeside(menu.place.el),
+    },
+    "-",
+  ];
+  function rowsOf(of: MenuOf): MenuRows {
+    if (of.on === "library") return [...(person ? [newFolder(null, null)] : []), fold];
+    if (of.on === "crystal")
+      return [
+        ...beside,
+        {
+          id: "about",
+          label: t("nav.base"),
+          run: () =>
+            of.c.remote
+              ? navigate({ to: "/crystal/$id", params: { id: of.c.id } })
+              : navigate({ to: "/base", search: { crystal: of.c.id } as never }),
+        },
+        // an empty folder stands in the main crystal only
+        ...(person && of.c.main ? [newFolder(null, null)] : []),
+      ];
+    if (of.on === "records")
+      return [
+        ...(of.refs.length === 1 ? beside : []),
+        { id: "share", label: t("tree.share"), run: () => setSharing(of.refs) },
+        ...(canWrite ? [{ id: "move", label: t("folders.move_to"), run: () => setMoving(of.refs) }] : []),
+        ...(treePick.get().size
+          ? ["-" as const, { id: "clear", label: t("tree.clear"), run: treePick.clear }]
+          : []),
+      ];
+    const { f, crystal } = of;
+    const at: FolderAt = { path: f.path, crystal };
+    const free = ["", ...pathsOf(places.data?.folders ?? [])].filter((path) => fits(f.path, path));
+    if (of.to)
+      return [
+        { head: t("tree.move_to") },
+        ...free.map((path) => ({
+          id: `to:${path}`,
+          label: path ? path.replaceAll("/", " › ") : t("folders.root"),
+          run: () => folders.move(at, path),
+        })),
+      ];
+    const whole = findFolder(tree.data?.folders ?? [], f.path);
+    const full = !!whole && (whole.count > 0 || whole.children.length > 0);
+    return [
+      ...beside,
+      ...(canWrite
+        ? [
+            {
+              id: "note",
+              label: t("menu.new_record"),
+              run: () =>
+                navigate({ to: "/new", search: { folder: f.path, crystal: crystal ?? undefined } as never }),
+            },
+          ]
+        : []),
+      ...(person
+        ? [
+            newFolder(f.path, crystal),
+            {
+              id: "rename",
+              label: t("folders.rename"),
+              run: () => setEdit({ path: f.path, crystal, mode: "rename" }),
+            },
+          ]
+        : []),
+      ...(take
+        ? [
+            {
+              id: "move",
+              label: t("tree.move"),
+              into: true,
+              off: !!places.data && !free.length,
+              run: () => setMenu((now) => now && { place: now.place, of: { ...of, to: true } }),
+            },
+          ]
+        : []),
+      ...(person
+        ? [
+            {
+              id: "delete",
+              label: t("folders.delete"),
+              meta: full ? t("tree.full") : undefined,
+              off: full,
+              run: () => void removeFolder(f.path),
+            },
+          ]
+        : []),
+      // the lists of literature are made in a person's own amemo only
+      ...(session.data?.role
+        ? []
+        : [
+            "-" as const,
+            { id: "references", label: t("refs.do.list"), run: () => references.open({ folder: f.path }) },
+          ]),
+    ];
+  }
+  const label = !of
+    ? ""
+    : of.on === "folder"
+      ? t("folders.menu", { name: of.f.name })
+      : of.on === "records"
+        ? t("tree.menu", { count: of.refs.length })
+        : of.on === "crystal"
+          ? of.c.name
+          : t("folders.root_menu");
+  const who =
+    writers.length === 1 ? t(`search.scope_${writers[0]}`) : t("tree.authors", { count: writers.length });
+  const adding = edit?.mode === "child" && edit.path === null;
   return (
     <section className="library" aria-labelledby="library-title">
-      <div className="library__head">
+      <div
+        ref={head}
+        {...heading.dropProps}
+        className="library__head"
+        data-drop={heading.isDropTarget || undefined}
+      >
         <h2 id="library-title" className="library__title">
           {t("nav.library")}
         </h2>
-        {/* the author filter lives in the panel's foot; while it hides some records the heading says so */}
-        {authorChoice !== "all" && (
+        {/* the choice of authors is made at the foot; while it hides some records the heading says so */}
+        {writers.length > 0 && (
           <button
             type="button"
             className="library__filter"
-            aria-label={t("library.clear_author", { who: t(`search.scope_${authorChoice}`) })}
-            title={t("library.clear_author", { who: t(`search.scope_${authorChoice}`) })}
+            aria-label={t("library.clear_author", { who })}
+            data-tip=""
             onClick={() => {
               setAuthorChoice("all");
               // the mark goes away: the keyboard stays in the library, on «Все записи»
               allLink.current?.focus();
             }}
           >
-            <span>{t(`search.scope_${authorChoice}`)}</span>
-            <Icon name="cross" size={12} />
+            <span data-name>{who}</span>
+            <Icon name="close" size={12} />
           </button>
         )}
+        <button
+          ref={more}
+          type="button"
+          className="iconbtn library__more"
+          aria-label={t("folders.root_menu")}
+          aria-haspopup="menu"
+          aria-expanded={of?.on === "library"}
+          onClick={(e) => ask(atButton(e), { on: "library" })}
+        >
+          <Icon name="more" />
+        </button>
       </div>
       <Link
         ref={allLink}
@@ -728,12 +867,11 @@ export function Library() {
         activeOptions={{ exact: true }}
       >
         <Icon name="stack" />
-        <span>{t("folders.all")}</span>
+        <span data-name>{t("folders.all")}</span>{" "}
+        {!!shown.data?.total && <span className="n">{number(shown.data.total)}</span>}
       </Link>
       <DraftsEntry />
-      {/* дерево, как в Obsidian: папки, под ними — записи без папки; правая кнопка по пустому месту — новая
-          заметка, папка, импорт; перетаскивание сюда — в корень */}
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: правая кнопка по пустому месту — сокращение мышью; с клавиатуры то же — клавишей меню (Shift+F10) */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: правая кнопка по пустому месту — то же меню, что «⋯» у заголовка */}
       <div
         ref={area}
         {...dropProps}
@@ -741,61 +879,27 @@ export function Library() {
         data-drop={isDropTarget || undefined}
         onContextMenu={(e) => {
           e.preventDefault();
-          setMenu({ at: pointOf(e), on: "root" });
+          if (more.current) ask({ el: more.current, byKey: false }, { on: "library" });
         }}
       >
-        {dropFolder && <span className="ftree__root">{t("folders.root")}</span>}
-        {several ? (
+        {/* signed out: behind the window of the sign-in no names are left to read */}
+        {shown.isPending || signedOut ? (
+          <GreyRows count={4} depth={0} />
+        ) : several ? (
           <ul className="crystals-tree">
             {crystals.map((c) => (
-              <CrystalBranch
-                key={c.id}
-                c={c}
-                current={c.id === chosen}
-                author={author}
-                folder={(f) => (
-                  <FolderItem
-                    key={f.path}
-                    f={f}
-                    edit={edit}
-                    setEdit={setEdit}
-                    error={error}
-                    onMenu={setMenu}
-                    dropFolder={dropFolder}
-                    renameFolder={folderMove.rename}
-                  />
-                )}
-                onMenu={setMenu}
-              />
+              <CrystalBranch key={c.id} c={c} current={c.id === chosen} author={author} deeds={deeds} />
             ))}
-            {edit?.mode === "child" && edit.path === null && (
-              <li>
-                <NewFolder parent={null} reveal={main?.id} onClose={() => setEdit(null)} />
-              </li>
-            )}
           </ul>
         ) : (
-          <TreeView.Provider value={{ crystal: null, author }}>
+          <TreeView.Provider value={{ crystal: null, author, depth: 0 }}>
             <ul>
+              {adding && <NewFolder parent="" depth={0} deeds={deeds} />}
               {shown.data?.folders.map((f) => (
-                <FolderItem
-                  key={f.path}
-                  f={f}
-                  edit={edit}
-                  setEdit={setEdit}
-                  error={error}
-                  onMenu={setMenu}
-                  dropFolder={dropFolder}
-                  renameFolder={folderMove.rename}
-                />
+                <FolderItem key={f.path} f={f} deeds={deeds} />
               ))}
-              {edit?.mode === "child" && edit.path === null && (
-                <li>
-                  <NewFolder parent={null} onClose={() => setEdit(null)} />
-                </li>
-              )}
             </ul>
-            <TreeRecords folder="-" onMenu={setMenu} />
+            <TreeRecords folder="-" depth={0} ask={ask} />
           </TreeView.Provider>
         )}
         {keeper > 0 && (
@@ -803,19 +907,19 @@ export function Library() {
             className="library__keeper"
             to="/records"
             search={{ author: "memory", ...(several && chosen ? { crystal: chosen } : {}) } as never}
-            title={t("records.count", { count: keeper })}
           >
             <Icon name="chat" />
-            <span>{t("library.catalyst")}</span> <span className="n">{keeper}</span>
+            <span data-name>{t("library.catalyst")}</span> <span className="n">{number(keeper)}</span>
           </Link>
         )}
       </div>
-      <PointMenu
-        at={menu?.at ?? null}
+      <FrameMenu
+        place={menu?.place ?? null}
         label={label}
-        items={items}
-        onAction={onAction}
+        rows={of ? rowsOf(of) : []}
+        view={of?.on === "folder" && of.to ? "to" : of?.on}
         onClose={() => setMenu(null)}
+        className={of?.on === "library" ? "fmenu--rows" : undefined}
       />
       <TreeDialogs
         sharing={sharing}
@@ -825,7 +929,6 @@ export function Library() {
           setMoving(null);
         }}
       />
-      {folderMove.dialog}
       {references.window}
     </section>
   );

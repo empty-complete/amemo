@@ -87,7 +87,7 @@ test("у кода со своими словами на экране они од
   );
   expect(problemText(russian)).toBe("Не найдено.");
   const bare = await problem({ status: 409, code: "folder_exists" }, 409);
-  expect(problemText(bare)).toBe("Папка уже есть.");
+  expect(problemText(bare)).toBe("Такая папка уже есть.");
   // a wrong export file of Evernote or Notion: the person reads one plain sentence
   const wrongFile = await problem(
     { status: 422, code: "migration_invalid", detail: "notes.enex: not an Evernote export" },

@@ -6,6 +6,7 @@ import "./app/registry-instance";
 import { App } from "./app/App";
 import { setupI18n } from "./app/i18n";
 import { watchScrolling } from "./app/scrollbars";
+import { zoom } from "./app/zoom";
 import { watchMove } from "./ui/motion/effects";
 
 async function boot() {
@@ -21,6 +22,7 @@ async function boot() {
   await setupI18n();
   watchScrolling();
   watchMove();
+  zoom.start();
   const root = document.getElementById("root");
   if (root)
     createRoot(root).render(

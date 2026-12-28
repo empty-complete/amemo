@@ -1,8 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { openColumn } from "./frame";
 
 // The whole path of a research in the chat: the card with the words that will leave → one press → the answer →
 // confirm. Nothing is sent before the press, and one confirmation saves one atom.
-test("a literature review goes from its card to one confirmed atom", async ({ page, isMobile }) => {
+test("a literature review goes from its card to one confirmed atom", async ({ page }) => {
   await page.addInitScript(() => {
     const real = window.fetch;
     const calls: string[] = [];
@@ -98,9 +99,7 @@ test("a literature review goes from its card to one confirmed atom", async ({ pa
   });
   const calls = () => page.evaluate(() => (window as unknown as { researchCalls: string[] }).researchCalls);
   await page.goto("./");
-  // a phone keeps the column, and with it the Catalyst button, behind «Меню»
-  if (isMobile) await page.getByRole("button", { name: "Меню", exact: true }).click();
-  await page.locator(".sidebar__keeper").click();
+  await (await openColumn(page)).locator(".sidebar__keeper").click();
   const panel = page.locator("#agent-chat-panel");
   // research does not need a connected chat model: the composer with a chosen context is enough
   await panel.getByRole("button", { name: "Выбрать контекст" }).click();

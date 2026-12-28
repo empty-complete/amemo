@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { TopBar } from "../../app/shell/TopBar";
@@ -47,7 +47,7 @@ function addPeople() {
 }
 
 async function startCapture() {
-  await userEvent.click(screen.getByRole("button", { name: "Запомнить" }));
+  fireEvent.keyDown(window, { code: "KeyN", ctrlKey: true });
   const sheet = await screen.findByRole("dialog");
   return within(sheet).getByRole("textbox");
 }

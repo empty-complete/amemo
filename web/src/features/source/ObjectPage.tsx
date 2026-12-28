@@ -41,6 +41,10 @@ type Cite = components["schemas"]["ObjectCitation"];
 type Selector = { type: string; value?: string; label?: string };
 const sels = (c: Cite) => c.selectors as unknown as Selector[];
 
+/** Имя файла как заголовок: без подчёркиваний и расширения. */
+export const fileTitle = (o: Obj) =>
+  (o.original_name ?? o.url ?? o.id).replace(/_/g, " ").replace(/\.[a-z0-9]+$/i, "");
+
 /** Что в файле ещё не разобрано: листы и страницы без цитат, если разбор частичный. */
 export function unparsed(o: Obj, pageWord: (n: number) => string): string[] {
   if (o.status !== "partial") return [];
@@ -184,7 +188,7 @@ function ObjectView_({ o }: { o: Obj }) {
         <DeviateFromFile objectId={o.id} />
       </div>
       <h1 id="obj-title" className="title">
-        {name.replace(/_/g, " ").replace(/\.[a-z0-9]+$/i, "")}
+        {fileTitle(o)}
       </h1>
 
       <dl className="props" aria-label={t("source.props")}>

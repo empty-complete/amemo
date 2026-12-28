@@ -136,7 +136,7 @@ it("dictation in the sheet survives closing with Escape and never submits by its
   await act(async () => {
     await client.fetchQuery(q.session());
   });
-  await userEvent.click(screen.getByRole("button", { name: "Remember" }));
+  fireEvent.keyDown(window, { code: "KeyN", ctrlKey: true });
   const sheet = within(await screen.findByRole("dialog"));
   const field = sheet.getByRole("textbox");
   await userEvent.type(field, "typed");

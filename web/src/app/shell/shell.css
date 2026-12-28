@@ -1,34 +1,133 @@
+/* The frame of the program: the head, the column and the status bar are one ground, the page lies on it as one sheet.
+   How wide the program is stands on <html> (width.ts): data-w = wide | mid | slim, data-low = a low window. */
+:root {
+  --shade: rgb(0 0 0 / 52%);
+}
+:root[data-w="slim"] {
+  --bar-h: 3.25rem;
+}
 .shell {
+  --sidebar-w: var(--folders-w, 248px);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: var(--bar-h) auto minmax(0, 1fr) auto;
   grid-template-areas: "toolbar" "update" "workspace" "status";
   height: 100dvh;
+  background: var(--sidebar);
 }
 .shell > .updbanner {
   grid-area: update;
 }
 .shell > .keeper-status {
   grid-area: status;
+  background: var(--sidebar);
 }
+.skip {
+  position: fixed;
+  z-index: 50;
+  top: 0.375rem;
+  left: var(--s-lg);
+  padding: 0.375rem var(--s-sm);
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--press);
+  color: var(--press-ink);
+  font: inherit;
+  font-size: var(--t-label);
+  font-weight: 600;
+}
+.skip:not(:focus) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ---- the head: every part stands at its own distance from the left edge, whatever the column does ---- */
 .bar {
   grid-area: toolbar;
   display: flex;
   align-items: center;
-  gap: var(--s-lg);
-  padding: 0 var(--s-lg);
-  border-bottom: 1px solid var(--separator);
-  background: var(--background);
+  min-width: 0;
+  padding-left: var(--s-lg);
+  background: var(--sidebar);
 }
-/* в окне приложения для Windows (без системной рамки) — кнопки окна в правом конце панели, вплотную к краю */
-.bar[data-app="tauri"] {
-  padding-right: 0;
+.bar[data-app] {
   user-select: none;
 }
+.bar > * {
+  flex: none;
+}
+.bar:not([data-app]) {
+  padding-right: var(--s-md);
+}
+.bar > .iconbtn {
+  color: var(--ink-2);
+}
+.bar > .iconbtn:hover {
+  background: var(--hover);
+}
+.wordmark {
+  display: flex;
+  align-items: center;
+  width: 3.875rem;
+  height: 2rem;
+  border-radius: 0.25rem;
+  color: var(--foreground);
+  font:
+    600 1.375rem / 1 Georgia,
+    "Times New Roman",
+    serif;
+  letter-spacing: -0.05em;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.bar__dots {
+  width: 2rem;
+  height: 2rem;
+  margin-left: 0.625rem;
+}
+.bar__fold {
+  position: relative;
+  margin-left: 0.125rem;
+}
+/* something waits at «Новое» while the column is closed */
+.bar__fold[data-dot]::after {
+  content: "";
+  position: absolute;
+  top: 0.3125rem;
+  right: 0.3125rem;
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border-radius: 50%;
+  background: var(--focus);
+}
+.bar__step {
+  margin-left: 0.125rem;
+}
+.bar__fold + .bar__step {
+  margin-left: 1rem;
+}
+.bar > .bar__step[aria-disabled="true"] {
+  background: none;
+  color: var(--muted);
+  opacity: 0.45;
+  cursor: default;
+}
+/* the empty place by which the window is dragged */
+.bar > .bar__gap {
+  flex: 1 0 6rem;
+  align-self: stretch;
+}
+[data-w="mid"] .bar > .bar__gap {
+  flex-basis: 2rem;
+}
+.bar__gap ~ .iconbtn + .iconbtn {
+  margin-left: 0.125rem;
+}
+/* в окне приложения для Windows (без системной рамки) — кнопки окна в правом конце панели, вплотную к краю */
 .winctl {
   display: flex;
   align-self: stretch;
-  margin-left: calc(-1 * var(--s-sm));
+  margin-left: var(--s-xs);
 }
 .winctl button {
   display: grid;
@@ -40,11 +139,14 @@
   transition: background 120ms var(--ease);
 }
 .winctl button:hover {
-  background: var(--surface-tertiary);
+  background: var(--select);
 }
 .winctl .winctl__close:hover {
   background: var(--danger);
   color: var(--danger-foreground);
+}
+.winctl button:focus-visible {
+  outline-offset: -2px;
 }
 .winctl svg {
   width: 10px;
@@ -53,46 +155,39 @@
   stroke: currentColor;
   stroke-width: 1;
 }
-.wordmark {
-  font-weight: 600;
-  font-size: var(--t-section);
-  letter-spacing: -0.01em;
-  color: var(--foreground);
-  text-decoration: none;
+[data-w="slim"] .bar {
+  padding-inline: var(--s-2xs);
 }
-.bar__system {
-  display: contents;
+[data-w="slim"] .bar[data-app] {
+  padding-right: 0;
 }
-.bar__search {
-  display: flex;
-  align-items: center;
-  gap: var(--s-xs);
-  height: 36px;
-  width: 22.5rem;
-  min-width: 0;
-  margin-inline: auto;
-  padding: 0 var(--s-sm);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface-secondary);
-  color: var(--muted);
-  font-size: var(--t-label);
-  cursor: pointer;
-  transition: background-color var(--dur-micro) var(--ease);
+[data-w="slim"] .bar > .iconbtn {
+  width: 2.75rem;
+  height: 2.75rem;
+  margin: 0;
 }
-.bar__search:hover {
-  background: var(--surface-tertiary);
+[data-w="slim"] .wordmark {
+  height: 2.75rem;
+  margin-inline: var(--s-2xs);
 }
-.bar__search > span {
-  flex: 1;
-  min-width: 0;
-  text-align: start;
+[data-w="slim"] .bar__dots {
+  width: 2.75rem;
+  margin: 0;
 }
-.bar__end {
-  display: flex;
-  align-items: center;
-  gap: var(--s-xs);
+[data-w="slim"] .bar__fold[data-dot]::after {
+  top: 0.6875rem;
+  right: 0.6875rem;
 }
+[data-w="slim"] .bar__step {
+  display: none;
+}
+[data-w="slim"] .bar > .bar__gap {
+  flex-basis: 0;
+}
+[data-w="slim"] .winctl {
+  margin: 0;
+}
+
 .navlink {
   display: inline-flex;
   align-items: center;
@@ -112,8 +207,7 @@
   background: var(--surface-secondary);
 }
 .navlink:active,
-.iconbtn:active,
-.sidebar a:active {
+.iconbtn:active {
   background: var(--surface-tertiary);
 }
 .iconbtn {
@@ -149,19 +243,40 @@ kbd {
   }
 }
 
+/* ---- under the head: the column at the left, the sheet beside it ---- */
 .body {
   grid-area: workspace;
   position: relative;
   display: grid;
-  grid-template-columns: var(--sidebar-w, 248px) minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   min-height: 0;
 }
 .body > * {
   min-height: 0;
 }
+.leaf {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-width: 0;
+  overflow: clip;
+  border: 1px solid var(--separator);
+  border-width: 1px 0 0 1px;
+  border-radius: 0.625rem 0 0 0.625rem;
+  background: var(--background);
+}
 .main {
+  min-width: 0;
   overflow: auto;
+  outline: none;
   scrollbar-gutter: stable;
+}
+/* the page is drawn as wide as it will stand from the first frame of the slide (fold.ts) */
+.leaf[data-sliding] .main {
+  overflow-x: hidden;
 }
 /* the map fills the main area and never scrolls it: no gutter strip at its right edge */
 .main:has(.home) {
@@ -172,65 +287,36 @@ kbd {
   margin: 0 auto;
   padding: var(--s-lg) var(--s-xl) var(--s-xl);
 }
-
-.sidebar ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: var(--s-3xs);
+/* Catalyst's panel stands on the sheet beside the page; its width is dragged and remembered (--keeper-w) */
+.body[data-chat="side"] > .leaf {
+  grid-template-columns: minmax(0, 1fr) min(var(--keeper-w, 400px), 50vw);
 }
-.sidebar ul ul {
-  padding-left: var(--s-md);
-  margin-top: var(--s-3xs);
+.body[data-chat="center"] .main {
+  display: none;
 }
-.sidebar a,
-.sidebar .frow-btn {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) auto;
-  gap: var(--s-xs);
-  align-items: center;
-  padding: var(--s-xs) var(--s-sm);
-  border-radius: 8px;
-  color: var(--ink-2);
-  text-decoration: none;
-  font-size: var(--t-label);
-  transition: background-color var(--dur-micro) var(--ease);
+.agent-chat-panel {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid var(--separator);
+  background: var(--background);
 }
-.sidebar .frow-btn {
-  width: 100%;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: var(--t-label);
-  text-align: left;
-  cursor: pointer;
+.body[data-chat="center"] .agent-chat-panel {
+  border-left: 0;
 }
-.sidebar .frow-btn:hover,
-.sidebar a:hover {
-  background: var(--surface-secondary);
+.veil {
+  display: none;
 }
-.sidebar a[aria-current="page"] {
-  background: var(--select);
-  color: var(--foreground);
-  font-weight: 500;
+/* the short name of the thing under the pointer (Hint.tsx) */
+.frametip {
+  position: fixed;
+  z-index: 700;
 }
-.sidebar a > span:nth-child(2) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.sidebar .n {
-  font-size: var(--t-meta);
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-.sidebar svg {
-  color: var(--muted);
-}
-.sidebar .sep {
-  border-top: 1px solid var(--separator);
-  padding-top: var(--s-sm);
+@starting-style {
+  .frametip {
+    opacity: 0;
+    scale: var(--mv-pop);
+  }
 }
 .sr-only {
   position: absolute;
@@ -241,272 +327,123 @@ kbd {
   white-space: nowrap;
 }
 
-@media (max-width: 60rem) {
-  html,
-  body {
-    overflow: auto;
-  }
+/* ---- a window that is not wide: the column and Catalyst's panel lie over the page. :where keeps these rules as weak
+   as those of the pages, which speak of the same widths in media queries ---- */
+html:where(:not([data-w="wide"])),
+html:where(:not([data-w="wide"])) body {
+  overflow: auto;
+}
+html:where(:not([data-w="wide"])) body {
   /* here the page scrolls in body (html and body are 100% high): reserve the bar's place, as .main does on a
      wide window, so a page that grows long keeps its width and its text does not re-wrap */
-  body {
-    scrollbar-gutter: stable;
-  }
-  body:has(.main .home) {
+  scrollbar-gutter: stable;
+  /* what a page brings into sight stands under the head, not behind it */
+  scroll-padding-top: var(--bar-h);
+}
+/* the reserved place beside the head has the colour of the head */
+html:where(:not([data-w="wide"])) body:has(.shell) {
+  background: linear-gradient(var(--sidebar) var(--bar-h), var(--background) 0);
+}
+html:where(:not([data-w="wide"])) body:has(.main .home) {
+  scrollbar-gutter: auto;
+}
+html:where(:not([data-w="wide"])) body:has(.sidebar[data-open]) {
+  overflow: hidden;
+}
+/* a touch screen draws no bar: a reserved gutter would only push the page off centre */
+@media (pointer: coarse) {
+  html:where(:not([data-w="wide"])) body {
     scrollbar-gutter: auto;
   }
-  /* a touch screen draws no bar: a reserved gutter would only push the page off centre */
-  @media (pointer: coarse) {
-    body {
-      scrollbar-gutter: auto;
-    }
-  }
-  .shell:has(> .keeper-status) {
-    --status-height: calc(1.875rem + env(safe-area-inset-bottom, 0px));
-    padding-bottom: var(--status-height);
-  }
-  .shell > .keeper-status {
-    position: fixed;
-    inset: auto 0 0;
-    z-index: 4;
-    min-height: var(--status-height);
-    padding-bottom: env(safe-area-inset-bottom, 0px);
-  }
-  .shell {
-    height: auto;
-    min-height: 100dvh;
-  }
-  .body {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .main {
-    overflow: visible;
-  }
-  .main__in {
-    padding: var(--s-md);
-  }
-  .bar {
-    gap: var(--s-xs);
-    padding: 0 var(--s-sm);
-  }
-  .navbtn {
-    padding: 0 var(--s-xs);
-  }
-  .bar__search {
-    flex: 1;
-    width: auto;
-    padding-inline: var(--s-xs);
-  }
-  .bar__search kbd,
-  .hide-s {
-    display: none;
-  }
 }
-@media (max-width: 38rem) {
-  .bar {
-    gap: var(--s-2xs);
-    padding-inline: var(--s-xs);
-  }
-  .bar .wordmark {
-    font-size: var(--t-body);
-  }
-  .bar__search {
-    gap: var(--s-2xs);
-    font-size: var(--t-meta);
-  }
-}
-@media (max-width: 48rem) {
-  /* At high zoom, let window controls and update messages wrap together before search collapses. */
-  .shell:has(> .bar > .bar__system:not(:empty)) {
-    grid-template-rows: auto auto minmax(0, 1fr) auto;
-  }
-  .bar:has(> .bar__system:not(:empty)) {
-    flex-wrap: wrap;
-    align-content: center;
-    min-height: var(--bar-h);
-    padding-block: var(--s-xs);
-  }
-  .bar__search {
-    flex-basis: min(10rem, 36vw);
-  }
-  .bar__system:not(:empty) {
-    display: flex;
-    gap: var(--s-xs);
-    margin-left: auto;
-    min-height: 32px;
-  }
-  .bar__system .winctl {
-    margin-left: 0;
-  }
-}
-@media (max-width: 25rem) {
-  .bar :is(.bar__menu, .wordmark) {
-    flex: 0 0 clamp(2rem, 10vw, 2.25rem);
-    height: 36px;
-  }
-  .bar .wordmark {
-    display: grid;
-    place-items: center;
-    font-size: 0;
-  }
-  .bar .wordmark::before {
-    content: "a";
-    font:
-      600 26px / 1 Georgia,
-      serif;
-  }
-  .bar__search {
-    padding-inline: var(--s-2xs);
-  }
-}
-@media (max-width: 23rem) {
-  .bar {
-    gap: var(--s-3xs);
-    padding-inline: var(--s-3xs);
-  }
-  .bar__search > svg {
-    display: none;
-  }
-}
-@media (min-width: 60.001rem) {
-  .show-s {
-    display: none;
-  }
-  .main:has(.home) {
-    isolation: isolate;
-  }
-}
-@media (max-width: 60rem) and (max-height: 28rem) {
-  .sidebar .sidebar__sections {
-    grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
-  }
-}
-.folder-row {
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr);
-  border-radius: 8px;
-}
-/* the chevron starts on the panel's icon edge (24 px, like «Все записи»), the folder icon on its text edge */
-.sidebar .ftoggle {
-  display: grid;
-  grid-template-columns: 1fr;
-  place-items: center start;
-  padding: 0 0 0 var(--s-sm);
-}
-.folder-row > a {
-  padding-left: var(--s-xs);
-}
-.ftoggle__chev {
-  transition: rotate var(--dur-micro) var(--ease);
-}
-.ftoggle[aria-expanded="true"] .ftoggle__chev {
-  rotate: 90deg;
-}
-.sidebar .frecs {
-  padding-left: calc(var(--s-md) + 4px);
-  gap: 0;
-}
-/* записи без папки — в корне, вровень с папками */
-.sidebar .frecs--root {
-  padding-left: 0;
-}
-.sidebar .frec {
-  /* the same 16 px icon column as every row of the panel: texts start on one edge */
-  grid-template-columns: 16px minmax(0, 1fr);
-  padding-block: var(--s-3xs);
-  /* Shift-щелчок выбирает диапазон заметок, а не текст */
-  user-select: none;
-}
-.sidebar .frec > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.frecs__note {
-  margin: 0;
-  padding: var(--s-3xs) var(--s-sm) var(--s-3xs) calc(var(--s-md) + 4px + var(--s-sm));
-  color: var(--muted);
-  font-size: var(--t-meta);
-}
-.sidebar li[data-drop] > .folder-row {
-  background: color-mix(in oklab, var(--focus) 18%, transparent);
-  outline: 2px solid var(--focus);
-}
-/* пустое место панели — тоже цель: правая кнопка (новая заметка, папка) и перенос в корень */
-.ftree {
-  flex: 1 1 0;
-  min-height: 0;
-  display: grid;
-  align-content: start;
-  gap: var(--s-3xs);
-  border-radius: 8px;
-  overflow-y: auto;
-  scrollbar-gutter: stable;
-  /* the gutter goes into the panel's padding, so the counts of the tree stand in one column with those above it */
-  margin-right: -8px;
-}
-/* on the phone the whole menu scrolls, so no crystal hides inside a list of its own */
-@media (max-width: 60rem) {
-  .ftree {
-    flex: none;
-    margin-right: 0;
-    overflow: visible;
-  }
-}
-/* разделы колонки и библиотека над закреплённым профилем; прокрутка целиком — только в очень низком окне */
-.sidebar__content {
+html:where(:not([data-w="wide"])) .shell {
   display: flex;
-  flex: 1 1 auto;
   flex-direction: column;
-  gap: var(--s-md);
-  min-height: 0;
-  overflow-y: auto;
-  /* .ftree reaches 8px into the panel's padding: the same room here, or the column would scroll sideways */
-  margin-right: -8px;
-  padding-right: 8px;
+  height: auto;
+  min-height: 100dvh;
 }
-/* В низком узком окне промежутки меньше, чтобы под шапкой осталось место для прокрутки. */
-@media (max-width: 60rem) and (max-height: 22rem) {
-  .sidebar,
-  .sidebar__content {
-    gap: var(--s-xs);
-  }
-  .sidebar .sidebar__sections {
-    padding-bottom: var(--s-2xs);
-  }
+html:where(:not([data-w="wide"])) .shell:has(> .keeper-status) {
+  --status-height: calc(1.875rem + env(safe-area-inset-bottom, 0px));
+  padding-bottom: var(--status-height);
 }
-.ftree[data-drop] {
-  outline: 2px dashed color-mix(in oklab, var(--focus) 60%, transparent);
-  outline-offset: 2px;
+html:where(:not([data-w="wide"])) .shell > .keeper-status {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 4;
+  min-height: var(--status-height);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
-.ftree__root {
+html:where(:not([data-w="wide"])) .bar {
   position: sticky;
+  z-index: 41;
   top: 0;
-  z-index: 1;
-  padding: var(--s-3xs) var(--s-sm);
-  background: var(--sidebar);
-  color: var(--muted);
-  font-size: var(--t-meta);
+  flex: none;
+  height: var(--bar-h);
+  /* the upper edge of the sheet, which scrolls here under the head */
+  box-shadow: 0 1px 0 var(--separator);
 }
-/* a column, not a grid: a row of a grid would hold the foot of the window, and it could not stay in sight */
-.folder-move {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-sm);
+html:where(:not([data-w="wide"])) .body {
+  flex: 1 0 auto;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto;
 }
+html:where(:not([data-w="wide"])) .leaf,
+html:where(:not([data-w="wide"])) .body[data-chat] > .leaf {
+  z-index: auto;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto;
+  overflow: visible;
+  border-width: 0;
+  border-radius: 0;
+}
+html:where(:not([data-w="wide"])) .main {
+  overflow: visible;
+  /* where a bar that stays in view stands: under the head */
+  --page-top: var(--bar-h);
+}
+html:where(:not([data-w="wide"])) .main__in {
+  padding: var(--s-md);
+}
+html:where(:not([data-w="wide"])) .veil {
+  position: fixed;
+  z-index: 38;
+  inset: var(--bar-h) 0 var(--status-height, 0px);
+  display: block;
+  padding: 0;
+  border: 0;
+  background: var(--shade);
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 140ms ease-out,
+    visibility 0s 140ms;
+}
+html:where(:not([data-w="wide"])) :is(.sidebar[data-open] + .veil, .body[data-chat="side"] > .veil) {
+  visibility: visible;
+  opacity: 1;
+  transition: opacity 140ms ease-out;
+}
+html:where(:not([data-w="wide"])) .agent-chat-panel {
+  position: fixed;
+  z-index: 40;
+  inset: var(--bar-h) 0 var(--status-height, 0px) auto;
+  width: 20rem;
+  overscroll-behavior: contain;
+}
+html:where(:not([data-w="wide"])) .body[data-chat="center"] .agent-chat-panel,
+html:where([data-w="slim"]) .agent-chat-panel {
+  width: 100%;
+  border-left: 0;
+}
+[data-w="wide"] .main:has(.home) {
+  isolation: isolate;
+}
+
 .ctxmenu .ctxmenu__sep {
   height: 1px;
   margin: var(--s-3xs) var(--s-xs);
   background: var(--separator);
 }
-.fname {
-  display: grid;
-  gap: var(--s-3xs);
-  padding: var(--s-3xs) var(--s-xs);
-}
-.fname .fld {
-  width: 100%;
-}
-
 /* «Вход» (ключ доступа): поверх интерфейса, пока служба отвечает 401. The same boxes stand on the pages a link opens
    without the shell (features/team/LinkCard.tsx); a box that is higher than the page scrolls */
 .signin {
@@ -608,39 +545,5 @@ kbd {
   }
   .signin__drafts .button--icon-only {
     min-width: 2.75rem;
-  }
-}
-
-/* выбор заметок в дереве (Ctrl, Shift), как в Obsidian */
-.sidebar li[data-picked] > .frec {
-  background: var(--select);
-  color: var(--foreground);
-}
-
-.bar__nav {
-  display: inline-flex;
-  gap: var(--s-3xs);
-}
-
-/* Keeper panel: pinned to the right edge for the full height under the bar; its width is dragged and remembered
-   (--keeper-w). The content on the left keeps its own layout. In a narrow window it is a sheet over the screen. */
-.agent-chat-panel {
-  position: relative;
-  min-width: 0;
-  min-height: 0;
-  border-left: 1px solid var(--separator);
-  background: var(--surface);
-}
-@media (max-width: 60rem) {
-  .body[data-chat] > .agent-chat-panel {
-    position: fixed;
-    z-index: 40;
-    inset: var(--bar-h) 0 var(--status-height, 0px);
-    border-left: 0;
-    overscroll-behavior: contain;
-    box-shadow: var(--overlay-shadow);
-  }
-  .body[data-chat] > .sidebar {
-    display: none;
   }
 }

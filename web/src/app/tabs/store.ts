@@ -115,6 +115,9 @@ const pathOf = (href: string) => href.split(/[?#]/, 1)[0];
 /** The page a tab shows. */
 export const pageOf = (tab: Tab): Entry => tab.entries[tab.index] ?? (tab.entries[0] as Entry);
 
+/** «Запись» alone: there is nothing to close. */
+export const isHome = (tab: Tab) => pageOf(tab).href === HOME;
+
 /** The last closed tabs. One press comes back whole, so the newest one is kept whatever its size. */
 function lately(closed: Closed[]): Closed[] {
   let count = 0;
@@ -134,6 +137,8 @@ export function createTabs({ many, store }: { many: boolean; store: Store | null
   /** After «Выйти» nothing is saved until somebody is named again or a page is opened. */
   let left = false;
   let onFront = () => {};
+  /** The tab opened last behind the front one: the next one goes after it, so several keep the order of presses. */
+  let behind: string | undefined;
   const subs = new Set<() => void>();
   const emit = () => {
     for (const f of subs) f();
@@ -165,6 +170,7 @@ export function createTabs({ many, store }: { many: boolean; store: Store | null
   /** Another page is in front now: the history shows it. */
   function turn(next: TabSet) {
     const seen = Math.max(...next.tabs.map((tab) => tab.seen)) + 1;
+    behind = undefined;
     commit({ ...next, tabs: next.tabs.map((tab) => (tab.id === next.front ? { ...tab, seen } : tab)) });
     onFront();
   }
@@ -219,9 +225,13 @@ export function createTabs({ many, store }: { many: boolean; store: Store | null
     }
     left = false;
     const tab = { ...newTab(href), name, mark };
-    const next = data.tabs.flatMap((other) => (other.id === data.front ? [other, tab] : [other]));
+    const after = !go && data.tabs.some((other) => other.id === behind) ? behind : data.front;
+    const next = data.tabs.flatMap((other) => (other.id === after ? [other, tab] : [other]));
     if (go) turn({ ...data, tabs: next, front: tab.id });
-    else commit({ ...data, tabs: next });
+    else {
+      behind = tab.id;
+      commit({ ...data, tabs: next });
+    }
     return { id: tab.id, made: true };
   }
   function shut(ids: string[]) {
@@ -232,7 +242,7 @@ export function createTabs({ many, store }: { many: boolean; store: Store | null
     const next = tabs[Math.min(first.at, tabs.length - 1)];
     if (!next) {
       // the last tab gives way to «Запись»; «Запись» itself stays
-      if (pageOf(first.tab).href === HOME) return;
+      if (isHome(first.tab)) return;
       const stand = newTab(HOME);
       const closed = lately([{ gone, stand: stand.id }, ...data.closed]);
       return turn({ ...newSet(data.owner, stand), closed });

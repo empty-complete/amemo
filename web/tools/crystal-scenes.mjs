@@ -2,6 +2,8 @@
 // pass by. A crystal that is not here, the refusals of an invitation, requests for access, computers and keys, a
 // document without a place, the page of the bundles. Every answer is faked by the contract: nothing is signed, sent
 // or removed. The ids are hand-made ones (…-0000-7000-8000-…): tools/time_requests.py knows their addresses by that.
+import { asPage } from "./as-page.mjs";
+
 const WIRE = "0193b7c2-0000-7000-8000-00000000c101";
 const WIRE_2 = "0193b7c2-0000-7000-8000-00000000c102";
 const NEIGHBOUR = "0193b7c2-0000-7000-8000-00000000c201";
@@ -39,7 +41,7 @@ export default ({
   const path = (route) => new URL(route.request().url()).pathname;
   const get = (route) => route.request().method() === "GET";
   /** The answer of the service with some fields of the scene. */
-  const patched = async (route, over) => json(route, { ...(await (await route.fetch()).json()), ...over });
+  const patched = async (route, over) => json(route, { ...(await (await asPage(route)).json()), ...over });
 
   /** The list of crystals of the sample with one cloud crystal; `over` — more of its connection. */
   const cloud = (page, over) =>

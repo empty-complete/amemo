@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { test as base, expect, type Page } from "@playwright/test";
+import { columnButton } from "../frame";
 import { stillProfile } from "../russian-profile";
 import { chooseValue, NO_VALUE, selectButton, selectValue } from "../select";
 import { openSampleCrystal } from "./sample-crystal";
@@ -105,7 +106,7 @@ test("the next note is actually stored in the moved default folder", async ({ pa
   await field.press("Enter");
   await dialog.getByRole("button", { name: "Close" }).click();
   await dragBranch(page, branch);
-  await page.getByRole("button", { name: "Remember", exact: true }).click();
+  await page.keyboard.press("Control+n");
   await dialog.getByRole("textbox").fill("Synthetic note after moving a folder");
   const placement = page.waitForResponse((r) => r.url().endsWith("/api/v1/records/move"));
   await page.keyboard.press("Control+Enter");
@@ -156,31 +157,28 @@ for (const action of ["move", "inline rename"] as const) {
   });
 }
 
-test("keyboard move rewrites the selected folder and returns focus to the closed drawer trigger", async ({
+test("a move by the keyboard rewrites the selected folder and leaves the focus on it in the open column", async ({
   page,
   branch,
 }) => {
   await page.setViewportSize({ width: 412, height: 800 });
   await page.goto(filteredList(branch.folder));
-  const trigger = page.getByRole("button", { name: "Menu", exact: true });
+  const trigger = columnButton(page);
   await trigger.click();
   const source = row(page, branch.name);
   const choose = async () => {
     await source.press("Shift+F10");
-    await page.getByRole("menuitem", { name: "Move…" }).press("Enter");
+    await page.getByRole("menuitem", { name: "Move", exact: true }).press("Enter");
+    // the places come in the same menu
+    await expect(page.getByRole("menuitem", { name: "Архив", exact: true })).toBeVisible();
   };
   await choose();
   await page.keyboard.press("Escape");
   await expect(source).toBeFocused();
   await expect(trigger).toHaveAttribute("aria-expanded", "true");
   await choose();
-  const dialog = page.getByRole("dialog");
-  await selectButton(dialog, "Move to").click();
-  await page.getByRole("option", { name: "Архив", exact: true }).click();
-  await dialog.getByRole("button", { name: "Move", exact: true }).press("Enter");
+  await page.getByRole("menuitem", { name: "Архив", exact: true }).press("Enter");
   await expect.poll(() => new URL(page.url()).searchParams.get("folder")).toBe(`${branch.moved}/Pages`);
-  await expect(trigger).toHaveAttribute("aria-expanded", "false");
-  await expect(trigger).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(row(page, branch.name)).toBeVisible();
+  await expect(page.locator(`[data-folder-path="${branch.moved}"]`)).toBeFocused();
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
 });

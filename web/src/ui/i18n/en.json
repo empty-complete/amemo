@@ -1,6 +1,5 @@
 {
   "grid": {
-    "opened": "Tab opened: {{title}}",
     "away": "Put away",
     "merged": "Merged"
   },

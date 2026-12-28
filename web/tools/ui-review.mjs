@@ -11,8 +11,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
+import { asPage } from "./as-page.mjs";
 import crystalScenes, { storage as crystalStorage } from "./crystal-scenes.mjs";
 import findScenes from "./find-scenes.mjs";
+import frameScenes, { only as frameOnly } from "./frame-scenes.mjs";
 import { dictionaries, literatureScenes } from "./literature-scenes/index.mjs";
 import windowScenes from "./window-scenes.mjs";
 
@@ -551,6 +553,10 @@ async function openMenu(page) {
   await page.waitForTimeout(400);
 }
 
+/** The small window of a new thought: by its button where the column is closed, by its key where it stands. */
+const openQuick = (page) =>
+  phone ? page.locator(".bar__write").click() : page.keyboard.press("Control+n");
+
 /** «Фильтры» of the map: a panel under the button, on the phone a sheet. */
 const mapFilters = (page) => page.getByRole("dialog", { name: t("filters.title") });
 
@@ -881,7 +887,7 @@ async function tagMocks(page, tags) {
   await page.route(
     (u) => u.pathname.endsWith("/api/v1/session"),
     async (route) => {
-      const real = await route.fetch();
+      const real = await asPage(route);
       return json(route, { ...(await real.json()), local: true });
     },
   );
@@ -2506,7 +2512,7 @@ const scenes = {
     ];
     for (const [name, text] of cases) {
       await open(page, "/ui/?view=map", 800);
-      await page.locator(".bar__write").click();
+      await openQuick(page);
       await quick.waitFor();
       await quick.click();
       await page.keyboard.type(text, { delay: 40 });
@@ -2665,6 +2671,7 @@ const scenes = {
     await page.waitForTimeout(500);
     const scroll = await page.evaluate(() => {
       const el = [
+        document.querySelector("#sidebar .ftree"),
         document.querySelector("#sidebar .sidebar__content"),
         document.getElementById("sidebar"),
       ].find((e) => e && e.scrollHeight > e.clientHeight + 1);
@@ -2679,11 +2686,12 @@ const scenes = {
       };
     });
     await page.waitForTimeout(300);
+    const bare = page.locator("#sidebar .folder-row:has(> [data-folder-path]):not(:has(> .ftoggle))");
     await shot(page, "10-nav-tree", {
       sidebarScroll: scroll,
       folders: await page.locator("#sidebar .ftoggle").count(),
       // a folder with nothing inside has no chevron; the tree never says «Пусто»
-      withoutChevron: await page.locator("#sidebar span.ftoggle").count(),
+      withoutChevron: await bare.count(),
       emptyWord: await page.locator("#sidebar .ftree").getByText("Пусто", { exact: true }).count(),
     });
     if (await page.locator("#sidebar .ftree").getByText("Пусто", { exact: true }).count())
@@ -2692,7 +2700,7 @@ const scenes = {
   // 11. колонка свёрнута в полосу (только на компьютере)
   async "11-nav-rail"(page) {
     await open(page, "/ui/records");
-    await page.locator(".sidebar__toggle").click();
+    await page.locator(".bar__fold").click();
     await page.locator("#sidebar[data-rail]").waitFor();
     await page.waitForTimeout(500);
     await shot(page, "11-nav-rail", { sidebarWidth: (await box(page.locator("#sidebar")))?.width });
@@ -3148,34 +3156,27 @@ const scenes = {
     });
     await foot.waitFor();
     await foot.click();
-    // inside the menu: the records page also holds native options, hidden
-    await page.locator(".crymenu").getByRole("option").first().waitFor();
+    await page.getByRole("menuitemcheckbox").first().waitFor();
     await page.waitForTimeout(300);
     await shot(page, "16-scope-side-open", {
       button: await box(foot),
       menu: await box(page.locator(".crymenu")),
     });
-    await page
-      .locator(".crymenu")
-      .getByRole("option", { name: t("search.scope_mine"), exact: true })
-      .click();
-    if (phone) {
-      // the choice filters the open list and closes the menu over it
-      await idle(page);
-      await page.waitForTimeout(400);
-      await openMenu(page);
-    }
+    // several authors at once: the menu stays until it is closed
+    await page.getByRole("menuitemcheckbox", { name: t("search.scope_mine"), exact: true }).click();
+    await page.keyboard.press("Escape");
+    await idle(page);
     const mark = page.locator("#sidebar .library__filter");
     await mark.waitFor();
     await page.waitForTimeout(500);
     await shot(page, "16-scope-side-mine", { mark: await box(mark) });
     // свёрнутая колонка: фильтр над профилем, активный — с точкой
     if (!phone) {
-      await page.locator(".sidebar__toggle").click();
+      await page.locator(".bar__fold").click();
       await page.locator("#sidebar[data-rail]").waitFor();
       await page.waitForTimeout(400);
       await shot(page, "16-scope-side-rail-mine");
-      await page.locator(".sidebar__toggle").click();
+      await page.locator(".bar__fold").click();
       await page.waitForTimeout(400);
     }
     // назад ко «Все»: метка убирается
@@ -3456,7 +3457,7 @@ const scenes = {
     await page.keyboard.press("Escape");
     if (!phone) {
       await page.locator(".record-list .rowgrid__open").first().press("Shift+F10");
-      await page.getByRole("menuitem", { name: t("recordList.open") }).waitFor();
+      await page.getByRole("menuitem", { name: t("tabs.open_beside") }).waitFor();
       await shot(page, "31-records-row-menu");
       await page.keyboard.press("Escape");
     }
@@ -3528,7 +3529,7 @@ const scenes = {
     await page.route(
       (url) => url.pathname.endsWith("/api/v1/session"),
       async (route) => {
-        const response = await route.fetch();
+        const response = await asPage(route);
         await route.fulfill({ response, json: { ...(await response.json()), can_write: false } });
       },
     );
@@ -3745,17 +3746,16 @@ const scenes = {
       await shot(page, "36-migration-rejected");
     }
   },
-  // 37. кнопка «Запомнить» в шапке: на «Все записи» и поверх открытых настроек (на главной её заменяет кнопка поля)
+  // 37. «Быстрая запись» в шапке: где колонка закрыта — в узком окне и на телефоне; в широком окне есть Ctrl+N
   async "37-capture-button"(page) {
+    if (!phone) await page.setViewportSize({ width: 900, height: 700 });
     await open(page, "/ui/records");
     const write = page.locator(".bar .bar__write");
     await write.waitFor();
     await shot(page, "37-capture-button-records", { button: await box(write) });
-    await openSettings(page);
-    await shot(page, "37-capture-button-settings", {
-      button: await box(write),
-      visible: await write.isVisible(),
-    });
+    await write.click();
+    await page.locator(".quick textarea").waitFor();
+    await shot(page, "37-capture-button-open", { window: await box(page.locator(".quick")) });
   },
   // 38. Подпись текущей версии в свойствах и внизу записи, включая фактическую модель и усилие.
   async "38-author-mark"(page) {
@@ -4675,7 +4675,7 @@ const scenes = {
     await page.route(
       (u) => u.pathname === "/api/v1/session",
       async (route) => {
-        const response = await route.fetch();
+        const response = await asPage(route);
         const body = await response.json();
         const off = [
           "catalyst",
@@ -4852,7 +4852,7 @@ const scenes = {
       page.route(
         (url) => url.pathname.endsWith("/api/v1/" + path),
         async (route) => {
-          const response = await route.fetch();
+          const response = await asPage(route);
           await route.fulfill({ response, json: change(await response.json()) });
         },
       );
@@ -5153,10 +5153,10 @@ const scenes = {
       .locator("#sidebar")
       .getByRole("button", { name: t("library.whose").replace("{{who}}", t("search.scope_all")) })
       .click();
-    await page.getByRole("option", { name: t("search.scope_agents"), exact: true }).click();
+    await page.getByRole("menuitemcheckbox", { name: t("search.scope_agents"), exact: true }).click();
+    await page.keyboard.press("Escape");
     await idle(page);
     await page.waitForTimeout(600);
-    if (phone) await openMenu(page); // the choice filters the open list and closes the menu over it
     await shot(page, "40-library-crystals-agents");
     // the next scenes start from «Все»
     await page.locator("#sidebar .library__filter").click();
@@ -7945,7 +7945,7 @@ async function fieldScenes(page, kind) {
     await page.route("**/api/v1/submit", () => {});
   }
   await open(page, kind === "quick" ? "/ui/records" : "/ui/");
-  if (kind === "quick") await page.locator(".bar__write").click();
+  if (kind === "quick") await openQuick(page);
   if (kind === "panel") {
     if (phone) await openMenu(page);
     await page.locator(".sidebar__keeper").click();
@@ -8035,7 +8035,7 @@ async function fxCatalyst(page) {
   await page.route(
     (url) => url.pathname.endsWith("/api/v1/session"),
     async (route) => {
-      const response = await route.fetch();
+      const response = await asPage(route);
       await route.fulfill({ response, json: { ...(await response.json()), owner: true } });
     },
   );
@@ -8089,7 +8089,7 @@ async function crystalStates(page) {
   await page.route(
     (url) => url.pathname.endsWith("/api/v1/session"),
     async (route) => {
-      const response = await route.fetch();
+      const response = await asPage(route);
       await route.fulfill({ response, json: { ...(await response.json()), owner: true } });
     },
   );
@@ -8418,6 +8418,9 @@ Object.assign(
     phone,
   }),
 );
+// the head, the tabs and the column (frame-scenes.mjs)
+Object.assign(scenes, frameScenes({ t, open, openMenu, shot, box, idle, find, json, phone }));
+Object.assign(ONLY, frameOnly);
 // the windows and cards of records that had no picture (window-scenes.mjs)
 const windows = windowScenes({
   t,
@@ -8462,6 +8465,8 @@ for (const [name, scene] of Object.entries(scenes)) {
     console.error(`сцена ${name}: ${e.message}`);
     report.failed.push({ scene: name, error: String(e.message).split("\n")[0] });
   }
+  // an answer still on its way when the scene ends is nobody's
+  await page.unrouteAll({ behavior: "ignoreErrors" });
   await page.context().close();
 }
 await browser.close();

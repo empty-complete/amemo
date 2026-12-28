@@ -1,6 +1,20 @@
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
+import { q } from "../../api/queries";
+import { recordMark, usePageName } from "../../app/tabs/names";
 import { RecordPage } from "../../features/record/RecordPage";
+import { type LangString, useText } from "../../ui/lang";
+import { useFamily } from "../../ui/useFamily";
+
+/** The tab of a record: its title and the mark of what it speaks of. */
+function useRecordName(ref: string) {
+  const { text } = useText();
+  const family = useFamily();
+  const rec = useQuery(q.record(ref));
+  const { label, kind = "" } = (rec.data?.payload ?? {}) as { label?: LangString; kind?: string };
+  usePageName(text(label), recordMark(kind, family(kind)), rec.error);
+}
 
 export const Route = createFileRoute("/atom/$ref")({
   // view необязателен: ссылка на запись (recordPath) открывает её в виде для человека
@@ -18,6 +32,7 @@ export const Route = createFileRoute("/atom/$ref")({
   component: function AtomRoute() {
     const { ref } = Route.useParams();
     const { view, revision, at, step, base } = Route.useSearch();
+    useRecordName(ref);
     return (
       <RecordPage
         recordRef={ref}

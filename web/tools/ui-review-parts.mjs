@@ -192,6 +192,9 @@ const SECONDS = {
   "find-empty": 14,
   "find-options": 14,
   "find-sections": 12,
+  "frame-browser": 6,
+  "frame-narrow": 6,
+  "frame-one": 4,
 };
 const DEFAULT = 8;
 

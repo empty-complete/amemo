@@ -1,7 +1,8 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
-import { recordQuery } from "../../api/queries";
+import { useState } from "react";
+import { type RecordFilter, recordQuery } from "../../api/queries";
 import { newId } from "../../mocks/db";
 import { problem } from "../../mocks/documents";
 import { server } from "../../mocks/node";
@@ -191,4 +192,23 @@ test("writer choices name each client and group Catalyst's specialists and merge
   expect(screen.getByRole("option", { name: "Codex ✓" })).toBeVisible();
   expect(screen.getByRole("option", { name: "Вера ✓" })).toBeVisible();
   expect(screen.getAllByRole("option")).toHaveLength(4);
+});
+
+test("every author of the column has a chip, and its cross takes off that author alone", async () => {
+  const user = userEvent.setup();
+  const told: RecordFilter[] = [];
+  function Filters() {
+    const [value, setValue] = useState<RecordFilter>({ author: "mine,agents" });
+    const change = (f: RecordFilter) => {
+      told.push(f);
+      setValue(f);
+    };
+    return <RecordFilters value={value} onChange={change} />;
+  }
+  await renderWithApp(<Filters />);
+  await user.click(await screen.findByRole("button", { name: "Убрать фильтр «Я»" }));
+  expect(told).toEqual([{ author: "agents" }]);
+  expect(screen.queryByRole("button", { name: "Убрать фильтр «Я»" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Убрать фильтр «Агенты»" }));
+  expect(told.at(-1)).toEqual({ author: undefined });
 });

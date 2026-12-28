@@ -99,7 +99,10 @@ test("3D links and nodes follow the live theme", async ({ page, isMobile }) => {
   for (const theme of ["dark", "light"] as const) {
     if (theme === "light") {
       if (isMobile) await page.emulateMedia({ colorScheme: theme });
-      else await page.getByRole("button", { name: "Switch theme" }).click();
+      else {
+        await page.getByRole("button", { name: "Menu", exact: true }).click();
+        await page.getByRole("menuitemcheckbox", { name: "Dark theme" }).click();
+      }
     }
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     await expect(async () => {

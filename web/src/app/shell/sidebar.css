@@ -1,342 +1,377 @@
-/* One left column on the capture home, the map, the records list and every other screen
-   (docs/superpowers/specs/2026-12-08-amemo-ux-overhaul-design.md, part 2). */
-.shell {
-  --sidebar-w: var(--folders-w, 248px);
+/* The left column, the same on every screen: «Найти», the places, the library, the name of the person. Icons stand at
+   24 px from the edge, open or folded; only the tree scrolls. */
+.shell[data-sidebar="rail"] {
+  --sidebar-w: 4rem;
 }
 .sidebar {
-  overflow: hidden;
   display: flex;
   flex-direction: column;
-  gap: var(--s-md);
-  padding: var(--s-sm);
-  border-right: 1px solid var(--separator);
+  min-width: 0;
+  padding: var(--s-2xs) var(--s-sm) 0;
+  overflow: hidden;
   background: var(--sidebar);
 }
 .sidebar:focus {
   outline: none;
 }
-.sidebar__top {
-  display: flex;
-  justify-content: flex-end;
-}
-.sidebar__main {
+.sidebar ul {
   display: grid;
-  gap: 2px;
-}
-.sidebar__keeper[aria-expanded="true"] {
-  background: var(--select);
-  color: var(--foreground);
-}
-.sidebar__library-rail {
-  display: none;
-}
-/* only the library tree scrolls; the items above it and the profile below stay put. In a very low window the
-   library keeps a few rows and the whole column content scrolls instead. */
-.library {
-  flex: 1 1 0;
-  display: flex;
-  flex-direction: column;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-3xs);
-  min-height: 11rem;
-}
-.library__head {
-  display: flex;
-  align-items: center;
-  gap: var(--s-xs);
-  margin: 0 var(--s-sm) var(--s-2xs);
-}
-.library__title {
   margin: 0;
-  font-size: var(--t-meta);
-  font-weight: 550;
-  color: var(--muted);
+  padding: 0;
+  list-style: none;
 }
-/* the author filter chosen in the foot: a small removable mark, so nobody wonders where the records went */
-.library__filter {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  height: 20px;
-  padding: 0 4px 0 8px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--select);
-  color: var(--foreground);
-  font: inherit;
-  font-size: var(--t-meta);
-  cursor: pointer;
-}
-.library__filter:hover {
-  background: var(--surface-tertiary);
-}
-.library__filter svg {
-  color: var(--muted);
-}
-/* a fingertip needs more than the 20 px pill: the touch area grows, the drawn pill stays small */
-@media (pointer: coarse) {
-  .library__filter {
-    position: relative;
-  }
-  .library__filter::after {
-    content: "";
-    position: absolute;
-    inset: -12px -4px;
-  }
-}
-/* an active author filter: the icon in the text colour (.sidebar svg is muted otherwise) */
-.sidebar .crysel__btn[data-active] svg {
-  color: inherit;
-}
-.sidebar__foot {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--s-2xs);
-  padding-top: var(--s-xs);
-  border-top: 1px solid var(--separator);
-}
-/* the author filter at the right end of the profile row */
-.sidebar__foot .profile-link {
-  flex: 1;
-  min-width: 0;
-}
-
-.profile-link {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  width: 100%;
-  min-height: 38px;
-  padding: 4px 8px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--ink-2);
-  font: inherit;
-  font-size: var(--t-label);
-  font-weight: 550;
-  text-align: start;
-  cursor: pointer;
-}
-.profile-link:hover {
-  background: var(--surface-secondary);
-}
-.profile-link > .sidebar__label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.profile-link > svg {
-  margin-inline-start: auto;
-  color: var(--muted);
-}
-.profile-initial[data-initial]::before {
-  content: attr(data-initial);
-}
-.profile-initial {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border: 1px solid var(--border);
-  border-radius: 50%;
-  background: var(--surface-tertiary);
-  font-family: Georgia, serif;
-}
-.sidebar :is(a, button):focus-visible {
+.sidebar :is(a, button, input):focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
 
-@media (min-width: 60.001rem) {
-  .shell[data-sidebar="rail"] {
-    --sidebar-w: 3.5rem;
-  }
-  .body,
-  .body:has(.main :is(.home, .capture-home)) {
-    grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
-  }
-  .body[data-chat],
-  .body[data-chat]:has(.main :is(.home, .capture-home)) {
-    grid-template-columns: var(--sidebar-w) minmax(0, 1fr) min(var(--keeper-w, 400px), 50vw);
-  }
-  .body[data-chat="center"],
-  .body[data-chat="center"]:has(.main :is(.home, .capture-home)) {
-    grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
-  }
-  .body[data-chat="center"] > .main {
-    display: none;
-  }
-  .bar__menu,
-  .sidebar .sidebar__sections {
-    display: none;
-  }
-  /* the column continues into the top bar, as on the capture home before */
-  .shell > .bar {
-    position: relative;
-    padding-left: calc(var(--sidebar-w) + 10px);
-    background: linear-gradient(
-      to right,
-      var(--sidebar) calc(var(--sidebar-w) - 1px),
-      var(--separator) 0 var(--sidebar-w),
-      var(--background) 0
-    );
-  }
-  .shell > .bar .wordmark {
-    position: absolute;
-    left: 24px;
-    font:
-      600 26px / 1 Georgia,
-      "Times New Roman",
-      serif;
-    letter-spacing: -0.06em;
-  }
-  .shell[data-sidebar="rail"] > .bar .wordmark {
-    left: 0;
-    width: var(--sidebar-w);
-    text-align: center;
-    font-size: 0;
-  }
-  .shell[data-sidebar="rail"] > .bar .wordmark::before {
-    content: "a";
-    font-size: 26px;
-  }
-  .sidebar > .colgrip.sidebargrip {
-    right: auto;
-    left: calc(var(--sidebar-w) - 4px);
-  }
-  /* the main items stay in view while a long library scrolls under them */
-  .sidebar__main {
-    position: sticky;
-    top: 0;
-    z-index: 2;
-    background: var(--sidebar);
-  }
-  /* the map links in its footer repeat the column on desktop */
-  .home__foot .navlink {
-    display: none;
-  }
+/* ---- one row: icon, name, then what stands at its end ---- */
+.sidebar :is(a, .frow-btn, .sidebar__find, .sidebar__theme) {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1rem minmax(0, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: auto;
+  gap: 0.625rem;
+  align-items: center;
+  width: 100%;
+  min-height: 2.25rem;
+  padding: 0 var(--s-sm);
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--t-label);
+  line-height: 1.25rem;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color var(--dur-micro) var(--ease);
+}
+.sidebar svg {
+  color: var(--muted);
+}
+.sidebar :is(a, .frow-btn, .sidebar__find) > span:nth-child(2) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sidebar .n {
+  color: var(--muted);
+  font-size: var(--t-meta);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.sidebar :is(a, .frow-btn):where(:hover) {
+  background: var(--hover);
+}
+/* a menu speaks of this row, a message speaks of this folder */
+.sidebar :is(a, .frow-btn):is(:active, [aria-expanded="true"], [data-lit]),
+.sidebar a[aria-current="page"] {
+  background: var(--select);
+}
+.sidebar a[data-lit] {
+  transition-duration: 50ms;
+}
+.sidebar a[aria-current="page"] {
+  color: var(--foreground);
+  font-weight: 600;
+}
+.sidebar a[aria-current="page"] > svg {
+  color: inherit;
+}
+/* muted words are too pale on the ground of a chosen row */
+.sidebar a:is(:hover, :active, [data-lit], [aria-current="page"]) > .n {
+  color: var(--ink-2);
+}
 
-  /* icon rail: the same items, labels become tooltips on hover and keyboard focus */
-  .sidebar[data-rail] {
-    overflow: visible;
-    align-items: stretch;
-    padding-inline: var(--s-2xs);
-  }
-  .sidebar[data-rail] :is(.library, .sidebar__sections) {
+/* ---- the search button looks like a field ---- */
+.sidebar .sidebar__find {
+  container-type: inline-size;
+  flex: none;
+  min-height: 2rem;
+  margin-bottom: var(--s-xs);
+  background: var(--field-background);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--muted);
+}
+.sidebar .sidebar__find:hover {
+  box-shadow: inset 0 0 0 1px var(--muted);
+  color: var(--foreground);
+}
+.sidebar__find > small {
+  font-size: var(--t-meta);
+  white-space: nowrap;
+}
+/* a column under 210 px has no room for the keys */
+@container (max-width: 161px) {
+  .sidebar__find > small {
     display: none;
-  }
-  .sidebar[data-rail] .sidebar__content {
-    overflow: visible;
-    margin-right: 0;
-    padding-right: 0;
-  }
-  .sidebar[data-rail] .sidebar__library-rail {
-    display: block;
-  }
-  .sidebar[data-rail] .sidebar__top {
-    justify-content: center;
-  }
-  .sidebar[data-rail] .sidebar__foot {
-    margin-top: auto;
-    flex-direction: column;
-    align-items: stretch;
-  }
-  /* collapsed: the author filter stands above the profile icon; an active one wears a dot like «Новое» */
-  .sidebar[data-rail] .sidebar__author {
-    align-self: center;
-  }
-  .sidebar[data-rail] .sidebar__author .crysel__btn[data-active] {
-    position: relative;
-  }
-  .sidebar[data-rail] .sidebar__author .crysel__btn[data-active]::after {
-    content: "";
-    position: absolute;
-    top: 3px;
-    right: 3px;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--accent);
-  }
-  .sidebar[data-rail] :is(.sidebar__main a, .sidebar__main .frow-btn, .profile-link) {
-    position: relative;
-    grid-template-columns: 16px;
-    justify-content: center;
-    padding-inline: 0;
-  }
-  .sidebar[data-rail] .profile-link > svg:last-child {
-    display: none;
-  }
-  .sidebar[data-rail] .sidebar__label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  .sidebar[data-rail] [data-tip]:is(:hover, :focus-visible)::after {
-    content: attr(data-tip);
-    position: absolute;
-    left: calc(100% + 8px);
-    top: 50%;
-    translate: 0 -50%;
-    z-index: 5;
-    padding: 4px 8px;
-    border-radius: 6px;
-    background: var(--overlay);
-    color: var(--overlay-foreground);
-    box-shadow: var(--overlay-shadow);
-    font-size: var(--t-meta);
-    font-weight: 500;
-    white-space: nowrap;
-    pointer-events: none;
-    transition: opacity var(--dur-micro) ease-out;
-  }
-  @starting-style {
-    .sidebar[data-rail] [data-tip]:is(:hover, :focus-visible)::after {
-      opacity: 0;
-    }
   }
 }
 
-/* narrow windows: unchanged behaviour, the full column opens above the content from «Меню»; no rail */
-@media (max-width: 60rem) {
-  .sidebar {
-    max-height: calc(100dvh - var(--bar-h) - var(--status-height, 0px));
-    border-right: 0;
-    border-bottom: 1px solid var(--separator);
-  }
-  .sidebar:not([data-open]) {
-    display: none;
-  }
-  /* open, the column takes the screen under the bar, so the library tree has room to scroll */
-  .sidebar[data-open] {
-    height: calc(100dvh - var(--bar-h) - var(--status-height, 0px));
-  }
-  /* the library is as tall as its tree: the whole menu scrolls, and what stands below it never lies on its rows */
-  .library {
-    flex: none;
-    min-height: 0;
-  }
-  .sidebar__top,
-  .sidebargrip {
-    display: none;
+/* ---- the places ---- */
+.sidebar__content {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+.sidebar .sidebar__main {
+  flex: none;
+}
+/* his figure is 20 px on the 16 px of the icons */
+.sidebar__keeper > .cr {
+  margin-inline: -2px;
+}
+.sidebar__dot {
+  position: absolute;
+  top: 0.4375rem;
+  right: 0.4375rem;
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border-radius: 50%;
+  background: var(--focus);
+}
+.sidebar__library-rail {
+  display: none;
+}
+
+/* ---- the library ---- */
+.library {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: var(--s-3xs);
+  min-height: 0;
+  margin-top: var(--s-md);
+}
+.library__head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--s-2xs);
+  height: 1.75rem;
+  padding-left: var(--s-sm);
+  border-radius: var(--radius);
+}
+.library__title {
+  margin: 0 auto 0 0;
+  color: var(--muted);
+  font-size: var(--t-meta);
+  font-weight: 600;
+  line-height: 1.125rem;
+}
+/* the author filter chosen in the foot: a small removable mark, so nobody wonders where the records went */
+.library__filter {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2xs);
+  min-width: 0;
+  height: 1.5rem;
+  padding: 0 var(--s-xs) 0 0.625rem;
+  border: 0;
+  border-radius: 0.75rem;
+  background: var(--select);
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--t-meta);
+  line-height: 1.125rem;
+  cursor: pointer;
+}
+.library__filter > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.library__filter > svg {
+  flex: none;
+  color: var(--ink-2);
+}
+.sidebar .iconbtn {
+  flex: none;
+  color: var(--ink-2);
+}
+.sidebar .iconbtn > svg {
+  color: inherit;
+}
+.sidebar .iconbtn:hover {
+  background: var(--hover);
+}
+.sidebar .iconbtn:is([aria-expanded="true"], [data-active]) {
+  background: var(--select);
+}
+.sidebar .library__more {
+  width: 1.75rem;
+  height: 1.75rem;
+  margin-right: var(--s-2xs);
+  opacity: 0;
+}
+.library:hover .library__more,
+.library__more:is(:focus-visible, [aria-expanded="true"]) {
+  opacity: 1;
+}
+
+/* ---- the tree. A level is 20 px deeper; the arrow stands before the icon, in the room of the level above ---- */
+.ftree {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: var(--s-3xs);
+  min-height: 3rem;
+  /* the arrows reach over the edge of the rows, the bar of scrolling stands beside them */
+  margin: 0 -8px var(--s-xs) calc(-1 * var(--s-sm));
+  padding: 0 0 var(--s-md) var(--s-sm);
+  overflow: hidden auto;
+  scrollbar-gutter: stable;
+  scroll-padding-bottom: 1.25rem;
+  mask-image: linear-gradient(to top, transparent, #000 1rem);
+}
+.ftree > * {
+  flex: none;
+}
+.sidebar .ftree ul ul {
+  margin-top: var(--s-3xs);
+}
+.folder-row,
+.fgrey {
+  --in2: calc(0.75rem + var(--d, 0) * 1.25rem);
+}
+.folder-row {
+  position: relative;
+  border-radius: var(--radius);
+}
+.sidebar .folder-row > a {
+  padding-left: var(--in2);
+}
+.sidebar :is(.ftoggle, .ftick) {
+  position: absolute;
+  z-index: 1;
+  top: 0.25rem;
+  left: calc(var(--in2) - 1.25rem);
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.25rem;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.sidebar .ftoggle > svg {
+  width: 0.8125rem;
+  height: 0.8125rem;
+  color: inherit;
+  transition: rotate 320ms var(--sp-pop);
+}
+.sidebar .ftoggle[aria-expanded="true"] > svg {
+  rotate: 90deg;
+}
+.sidebar .ftoggle:hover {
+  color: var(--foreground);
+}
+/* the tick of a record: under the pointer, with the focus of its row, and on every row while some are chosen */
+.sidebar .ftick {
+  opacity: 0;
+}
+.folder-row:is(:hover, :focus-within) > .ftick,
+.ftree:has([data-picked]) .ftick {
+  opacity: 1;
+}
+.sidebar .ftick > svg {
+  box-sizing: border-box;
+  width: 0.875rem;
+  height: 0.875rem;
+  padding: 1px;
+  border-radius: 0.25rem;
+  box-shadow: inset 0 0 0 1px var(--muted);
+  color: transparent;
+}
+.sidebar .ftick:hover > svg {
+  box-shadow: inset 0 0 0 1px var(--foreground);
+}
+.sidebar .ftick[aria-pressed="true"] > svg {
+  background: var(--press);
+  box-shadow: none;
+  color: var(--press-ink);
+}
+.sidebar li[data-picked] > a {
+  background: var(--select);
+  color: var(--foreground);
+}
+/* Shift-щелчок выбирает диапазон заметок, а не текст */
+.sidebar .frec {
+  user-select: none;
+}
+.sidebar .fmore {
+  grid-template-columns: minmax(0, 1fr);
+  padding-left: calc(var(--in2) + 1.625rem);
+  color: var(--muted);
+}
+.sidebar .fmore:hover {
+  color: var(--ink-2);
+}
+.sidebar li[data-dragging] > a {
+  opacity: 0.5;
+}
+/* what can take the thing in the hand */
+.sidebar li[data-drop] > .folder-row,
+.library__head[data-drop] {
+  background: var(--hover);
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+.ftree[data-drop] {
+  border-radius: var(--radius);
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+/* the name of a folder is typed where it will stand */
+.fname {
+  width: 100%;
+  height: 2.25rem;
+  padding: 0 var(--s-sm) 0 calc(var(--in2) + 1.5625rem);
+  border: 1px solid var(--focus);
+  border-radius: var(--radius);
+  background: var(--field-background);
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--t-label);
+}
+.sidebar .fname:focus-visible {
+  outline: none;
+}
+/* the first answer is not here yet: pale rows, and only when it takes more than a moment */
+.fgrey > i {
+  display: flex;
+  align-items: center;
+  height: 2.25rem;
+  padding-left: calc(var(--in2) + 1.625rem);
+}
+.fgrey b {
+  height: 0.75rem;
+  border-radius: 0.25rem;
+  background: var(--select);
+  animation: fgrey 1ms 150ms backwards;
+}
+@keyframes fgrey {
+  from {
+    opacity: 0;
   }
 }
-/* Catalyst's own notes: one node under the tree, never inside the owner's folders */
+/* Catalyst's own notes: one row under the tree, never inside the owner's folders */
 .library__keeper {
   margin-top: var(--s-2xs);
-}
-/* the mark is its own column after the cut name, before the count */
-.sidebar .crystal-branch a:has(> .syncmark) {
-  grid-template-columns: 16px minmax(0, 1fr) auto auto;
 }
 .syncmark {
   display: inline-flex;
   color: var(--muted);
+}
+.sidebar .syncmark > svg {
+  color: inherit;
 }
 .syncmark[data-tone="ok"] {
   color: var(--success);
@@ -347,38 +382,248 @@
 .syncmark[data-tone="bad"] {
   color: var(--danger);
 }
-.sidebar .syncmark svg {
-  color: inherit;
-}
 
-/* счётчик «Нового» в колонке: в полосе значков — точка у значка */
-.sidebar__news-n {
-  min-width: 1.25rem;
-  padding: 0 4px;
-  border-radius: 999px;
-  background: var(--accent);
-  color: var(--accent-foreground);
-  text-align: center;
-  line-height: 1.25rem;
+/* ---- the foot: the person, and whose records are shown ---- */
+.sidebar__foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--s-2xs);
+  height: 3rem;
 }
-.sidebar .sidebar__news-n {
-  color: var(--accent-foreground);
+.profile-link {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+  height: 2.5rem;
+  padding: 0 var(--s-xs);
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--t-label);
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
 }
-.sidebar[data-rail] .sidebar__news-n {
+.profile-link:hover {
+  background: var(--hover);
+}
+.profile-link > .sidebar__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.profile-initial {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--select);
+  font:
+    600 0.8125rem / 1 Georgia,
+    serif;
+}
+.profile-initial[data-initial]::before {
+  content: attr(data-initial);
+}
+/* «Тёмная тема» at the end of the column on a phone */
+.sidebar .sidebar__theme {
+  grid-template-columns: 1rem minmax(0, 1fr) auto;
+  margin-top: var(--s-md);
+}
+.sidebar__theme > i {
+  position: relative;
+  width: 2.25rem;
+  height: 1.25rem;
+  border-radius: 0.625rem;
+  background: color-mix(in oklab, var(--foreground) 30%, transparent);
+  transition: background-color var(--dur-micro) var(--ease);
+}
+.sidebar__theme > i::after {
+  content: "";
   position: absolute;
   top: 2px;
-  right: 6px;
-  min-width: 8px;
-  height: 8px;
-  padding: 0;
-  overflow: hidden;
-  font-size: 0;
-  line-height: 0;
+  left: 2px;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  background: var(--background);
+  transition: translate 340ms var(--sp-press);
+}
+.sidebar__theme[data-selected] > i {
+  background: var(--press);
+}
+.sidebar__theme[data-selected] > i::after {
+  translate: 1rem;
+}
+.sidebar__theme[data-focus-visible] {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+@media (pointer: coarse) {
+  .sidebar .library__more {
+    opacity: 1;
+  }
+  /* no bar is drawn, so no place is kept for it */
+  .ftree {
+    margin-right: 0;
+    scrollbar-gutter: auto;
+  }
+  /* the names of rows are pressed long for their menu */
+  .sidebar a {
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
 }
 
-/* narrow windows show «Изменения» in the list of sections (show-s) */
-@media (max-width: 60rem) {
-  .sidebar__changes {
+/* ---- a wide window: the grip, and the strip of icons ---- */
+[data-w="wide"] .sidebar > .sidebargrip {
+  inset: var(--s-xs) auto var(--s-xs) calc(var(--sidebar-w) - 4px);
+}
+.sidebar > .sidebargrip:is(:hover, :active)::after {
+  background: var(--focus);
+}
+/* the map links in its footer repeat the column */
+[data-w="wide"] .home__foot .navlink {
+  display: none;
+}
+/* folded: the icons keep their places, only the words leave */
+.sidebar[data-rail]:not([data-folding])
+  :is(.library, .sidebar__label, .sidebar__find > small, .sidebar__author) {
+  display: none;
+}
+.sidebar[data-rail]:not([data-folding]) .sidebar__library-rail {
+  display: block;
+}
+.sidebar[data-rail]:not([data-folding]) :is(a, .frow-btn, .sidebar__find) {
+  grid-template-columns: 1rem;
+}
+.sidebar[data-rail]:not([data-folding]) .profile-link {
+  flex: none;
+}
+/* the page comes over the words, or leaves them (fold.ts): meanwhile they fade */
+.sidebar :is(.sidebar__label, .sidebar__find > small, .library, .sidebar__author) {
+  transition: opacity var(--dur-micro) ease-out;
+}
+.sidebar[data-folding="in"] :is(.sidebar__label, .sidebar__find > small, .library, .sidebar__author) {
+  opacity: 0;
+}
+@starting-style {
+  .sidebar[data-folding="out"] :is(.sidebar__label, .sidebar__find > small, .library, .sidebar__author) {
+    opacity: 0;
+  }
+}
+
+/* ---- a narrower window: the same button lays the column over the page, from under the head to the status bar ---- */
+html:where(:not([data-w="wide"])) .sidebar {
+  position: fixed;
+  z-index: 39;
+  inset: var(--bar-h) auto var(--status-height, 0px) 0;
+  width: 17.5rem;
+  padding-top: var(--s-sm);
+  border-right: 1px solid var(--separator);
+  visibility: hidden;
+  translate: -100%;
+  transition:
+    translate 200ms var(--mv-out),
+    visibility 0s 200ms;
+}
+html:where(:not([data-w="wide"])) .sidebar[data-open] {
+  visibility: visible;
+  translate: none;
+  transition: translate 300ms var(--sp-size);
+}
+html:where(:not([data-w="wide"])) .sidebargrip {
+  display: none;
+}
+html:where([data-w="slim"]) .sidebar {
+  width: 100%;
+  border-right: 0;
+}
+[data-w="slim"] .sidebar :is(a, .frow-btn, .sidebar__find, .sidebar__theme, .fname, .profile-link) {
+  min-height: 2.75rem;
+}
+[data-w="slim"] .sidebar :is(ul, .library) {
+  gap: 0;
+}
+[data-w="slim"] .sidebar :is(.iconbtn, .library__more) {
+  width: 2.75rem;
+  height: 2.75rem;
+  margin: 0;
+}
+[data-w="slim"] .library__head {
+  height: 2.75rem;
+}
+[data-w="slim"] .library__filter {
+  height: 2.75rem;
+  padding: 0 var(--s-sm) 0 0.875rem;
+  border-radius: 1.375rem;
+}
+[data-w="slim"] .sidebar__foot {
+  height: 3.5rem;
+}
+[data-w="slim"] .fgrey > i {
+  height: 2.75rem;
+}
+/* the names stand where they stand on the desktop; the target of the arrow lies over the margin and the icon, its sign
+   stays before the icon */
+[data-w="slim"] .sidebar :is(.ftoggle, .ftick) {
+  top: 0;
+  left: calc(var(--in2) - 1.5rem);
+  place-items: center start;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding-left: 0.59375rem;
+}
+
+/* ---- a phone or a low window: all between «Найти» and the name goes as one list ---- */
+:is([data-w="slim"], [data-low]) .sidebar__content {
+  display: block;
+  margin: 0 calc(-1 * var(--s-xs)) var(--s-xs) calc(-1 * var(--s-sm));
+  padding: 0 var(--s-xs) var(--s-md) var(--s-sm);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  scroll-padding-bottom: 1.25rem;
+  mask-image: linear-gradient(to top, transparent, #000 1rem);
+}
+:is([data-w="slim"], [data-low]) .sidebar__content::-webkit-scrollbar {
+  display: none;
+}
+:is([data-w="slim"], [data-low]) .ftree {
+  flex: none;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  mask-image: none;
+}
+
+/* the smallest window zoomed in twice: one row would be left between «Найти» and the name, so «Найти» goes too */
+@media (max-height: 18rem) {
+  html[data-low] .sidebar {
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    scroll-padding-bottom: 3.75rem;
+  }
+  html[data-low] .sidebar::-webkit-scrollbar {
     display: none;
+  }
+  html[data-low] .sidebar__content {
+    flex: none;
+    mask-image: none;
+  }
+  html[data-low] .sidebar__foot {
+    position: sticky;
+    z-index: 2;
+    bottom: 0;
+    background: var(--sidebar);
   }
 }

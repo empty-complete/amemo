@@ -107,15 +107,23 @@ test("choosing a crystal in the tree is the choice of the screens, a folder is o
   expect(localStorage.getItem("amemo.crystal")).toBe(WORK);
 });
 
-test("the menu of a folder opens its list in the crystal of its branch", async () => {
+test("a folder goes only to the folders of its own crystal", async () => {
   threeCrystals();
+  const [, other] = db.records;
+  if (!other) throw new Error("no sample record");
+  other.folder = "Области";
+  db.placement[other.ref] = WORK;
   const user = userEvent.setup();
-  const { router } = await renderWithApp(<Library />);
+  await renderWithApp(<Library />);
   await user.click(await within(nav()).findByRole("button", { name: "Раскрыть «Работа»" }));
-  fireEvent.contextMenu(await link(/^Проекты 1$/));
-  await user.click(await screen.findByRole("menuitem", { name: "Открыть списком" }));
+  fireEvent.contextMenu(await link(/^Области 1$/));
+  await user.click(await screen.findByRole("menuitem", { name: "Перенести" }));
+  // it stands at the top already; «Ресурсы» and «Архив» belong to the main crystal
   await waitFor(() =>
-    expect(router.state.location.search).toMatchObject({ folder: "Проекты", crystal: WORK }),
+    expect(screen.getAllByRole("menuitem").map((row) => row.textContent?.trim())).toEqual([
+      "Проекты",
+      "Проекты › Метеоплощадка",
+    ]),
   );
 });
 
@@ -129,7 +137,7 @@ test("creating a root folder reveals its main crystal without opening unrelated 
   fireEvent.contextMenu(tree);
   await user.click(await screen.findByRole("menuitem", { name: "Новая папка" }));
   await user.type(screen.getByRole("textbox", { name: "Имя новой папки" }), "Обходы{Enter}");
-  expect(await link(/^Обходы 0$/)).toBeVisible();
+  expect(await link(/^Обходы$/)).toBeVisible();
   expect(within(nav()).getByRole("button", { name: "Раскрыть «Работа»" })).toHaveAttribute(
     "aria-expanded",
     "false",
@@ -160,12 +168,13 @@ test("with «Каталист» chosen its own notes stay in their node, not in 
   await link(/^Каталист 1$/);
   screen.getByRole("button", { name: "Чьи записи: Все" }).focus();
   await user.keyboard("{Enter}");
-  await user.click(await screen.findByRole("option", { name: "Каталист" }));
-  const everything = await within(nav()).findByRole("link", { name: "Все записи" });
+  await user.click(await screen.findByRole("menuitemcheckbox", { name: "Каталист" }));
+  await user.keyboard("{Escape}");
+  const everything = await link(/^Все записи/);
   await waitFor(() =>
     expect(everything).toHaveAttribute("href", expect.stringContaining("author=library%2Ckeeper")),
   );
-  await link(/^Проекты 0$/);
+  await link(/^Проекты$/);
   expect(await link(/^Каталист 1$/)).toBeVisible();
   expect(within(nav()).queryByRole("link", { name: "Вывод Каталиста о датчиках" })).toBeNull();
   // the choice outlives a test
@@ -186,15 +195,21 @@ test("the author choice changes the folder counts and hides Catalyst's node for 
   const filter = screen.getByRole("button", { name: "Чьи записи: Все" });
   filter.focus();
   await user.keyboard("{Enter}");
-  await user.click(await screen.findByRole("option", { name: "Агенты" }));
-  expect(screen.getByRole("button", { name: "Чьи записи: Агенты" })).toHaveAttribute("data-active");
+  // several at once: the menu stays open, a tick is taken off where it was set
+  await user.click(await screen.findByRole("menuitemcheckbox", { name: "Агенты" }));
+  await user.click(screen.getByRole("menuitemcheckbox", { name: "Другие" }));
+  expect(screen.getByRole("menuitemcheckbox", { name: "Агенты" })).toBeChecked();
+  expect(localStorage.getItem("amemo.library.author")).toBe('"agents,others"');
+  await user.click(screen.getByRole("menuitemcheckbox", { name: "Другие" }));
+  await user.keyboard("{Escape}");
+  expect(await screen.findByRole("button", { name: "Чьи записи: Агенты" })).toHaveAttribute("data-active");
   await waitFor(async () => {
     const agents = Number((await link(/^Проекты \d+$/)).textContent?.match(/\d+$/)?.[0]);
     expect(agents).toBeLessThan(all);
   });
   expect(within(nav()).queryByRole("link", { name: /^Каталист/ })).toBeNull();
   // the filter acts on the lists too: «Все записи» opens the records of the same authors
-  const everything = within(nav()).getByRole("link", { name: "Все записи" });
+  const everything = within(nav()).getByRole("link", { name: /^Все записи/ });
   expect(everything).toHaveAttribute("href", expect.stringContaining("author=agents"));
   // the library heading shows the choice as a small removable mark; removing it brings «Все» back
   const mark = within(nav()).getByRole("button", { name: "Убрать фильтр «Агенты»" });
@@ -202,6 +217,6 @@ test("the author choice changes the folder counts and hides Catalyst's node for 
   await user.click(mark);
   expect(screen.getByRole("button", { name: "Чьи записи: Все" })).not.toHaveAttribute("data-active");
   // the mark is gone, the keyboard stays in the library
-  expect(within(nav()).getByRole("link", { name: "Все записи" })).toHaveFocus();
+  expect(within(nav()).getByRole("link", { name: /^Все записи/ })).toHaveFocus();
   expect(within(nav()).queryByRole("button", { name: /Убрать фильтр/ })).toBeNull();
 });

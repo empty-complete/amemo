@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { changeLocale, type Locale } from "../../../app/i18n";
 import { registry } from "../../../app/registry-instance";
+import { inApp } from "../../../app/shell/WindowControls";
 import { applyTheme, readTheme, type Theme } from "../../../app/theme";
 import {
   EFFECTS_LEVELS,
@@ -156,50 +157,82 @@ export function keyChords(keys: string): string[][] {
     });
 }
 
+/** Сочетание и то, что оно делает. */
+type KeyRow = [keys: string, what: string];
+
 /** «Клавиши»: команды плагинов и клавиши редактора — справкой. */
 function Keys() {
   const { t, i18n } = useTranslation();
   const lang = i18n.language.startsWith("en") ? "en" : "ru";
-  const editor: [string, string][] = [
-    [`${MOD}E`, t("settings.key_edit")],
-    [`${MOD}Enter`, t("settings.key_save")],
-    [`${MOD}K`, t("settings.key_search")],
-    ["Shift+C", t("settings.key_collapse")],
+  // у браузера свои вкладки
+  const pages: KeyRow[] = [
+    [`${MOD}T`, t("menu.new_tab")],
+    [`${MOD}W`, t("tabs.close")],
+    [`${MOD}Shift+T`, t("settings.key_tab_back")],
+    [`${MOD}Tab`, t("settings.key_tab_next")],
+    [`${MOD}Shift+Tab`, t("settings.key_tab_previous")],
+    [`${MOD}1–9`, t("settings.key_tab_number")],
+    ["Alt+← →", t("settings.key_walk")],
   ];
-  // the keys of «Проверка» work only on its page
-  const review: [string, string][] = [
-    ["J", t("settings.key_review_next")],
-    ["K", t("settings.key_review_previous")],
-    ["Y", t("settings.key_review_accept")],
-    ["N", t("settings.key_review_refuse")],
-    ["A", t("settings.key_review_advice")],
-    ["S", t("settings.key_review_skip")],
-  ];
-  const rows: [string, string][] = [
-    ...[...registry.commands.values()]
-      .filter((c) => c.keys)
-      .map((c) => [c.keys ?? "", c.title[lang]] as [string, string]),
-    ...editor,
-    ...review,
-  ];
-  const capture: [string, string][] = [
-    ["Enter", t("settings.key_send")],
-    ["Shift+Enter", t("settings.key_line")],
-    ["@", t("settings.key_mention")],
-    ["#", t("settings.key_tag")],
-    ["[[", t("settings.key_link")],
+  const groups: [string, KeyRow[]][] = [
+    ...(inApp ? ([[t("tabs.title"), pages]] as [string, KeyRow[]][]) : []),
+    [
+      t("settings.keys_everywhere"),
+      [
+        [`${MOD}K`, t("nav.find")],
+        // размер и меню окна есть только у программы: у браузера свои
+        ...(inApp
+          ? ([
+              ["F10", t("nav.menu")],
+              [`${MOD}+ − 0`, t("settings.key_sizes")],
+            ] as KeyRow[])
+          : []),
+        ...[...registry.commands.values()].flatMap(
+          (c): KeyRow[] => (c.keys && !c.id.startsWith("amemo.tab") ? [[c.keys, c.title[lang]]] : []),
+        ),
+      ],
+    ],
+    [
+      t("nav.quick"),
+      [
+        ["Enter", t("settings.key_send")],
+        ["Shift+Enter", t("settings.key_line")],
+        ["@", t("settings.key_mention")],
+        ["#", t("settings.key_tag")],
+        ["[[", t("settings.key_link")],
+      ],
+    ],
+    [
+      t("settings.keys_record"),
+      [
+        [`${MOD}E`, t("settings.key_edit")],
+        [`${MOD}Enter`, t("settings.key_save")],
+      ],
+    ],
+    [
+      t("settings.keys_review"),
+      [
+        ["J", t("settings.key_review_next")],
+        ["K", t("settings.key_review_previous")],
+        ["Y", t("settings.key_review_accept")],
+        ["N", t("settings.key_review_refuse")],
+        ["A", t("settings.key_review_advice")],
+        ["S", t("settings.key_review_skip")],
+      ],
+    ],
   ];
   return (
     <>
-      <Group title={t("nav.capture")}>
-        <KeyTable rows={capture} />
-      </Group>
-      <KeyTable rows={rows} />
+      {groups.map(([title, rows]) => (
+        <Group key={title} title={title}>
+          <KeyTable rows={rows} />
+        </Group>
+      ))}
     </>
   );
 }
 
-function KeyTable({ rows }: { rows: [string, string][] }) {
+function KeyTable({ rows }: { rows: KeyRow[] }) {
   return (
     <table className="settings__keys">
       <tbody>

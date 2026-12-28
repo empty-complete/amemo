@@ -27,7 +27,7 @@ afterEach(() => {
 });
 
 async function startCapture() {
-  await userEvent.click(screen.getByRole("button", { name: "Запомнить" }));
+  fireEvent.keyDown(window, { code: "KeyN", ctrlKey: true });
   const sheet = await screen.findByRole("dialog");
   return within(sheet).getByRole("textbox");
 }

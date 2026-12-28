@@ -31,6 +31,11 @@ export function applyTheme(t: Theme) {
   }
 }
 
+/** Тёмная ли тема сейчас на экране (в компонентах — useDarkTheme). */
+export const isDark = () => document.documentElement.dataset.theme === "dark";
+/** Нажатие: увиденное меняется на другое и становится выбором человека. */
+export const toggleTheme = () => applyTheme(isDark() ? "light" : "dark");
+
 /** При «как в системе» следить за сменой темы ОС. */
 export function watchSystemTheme(): () => void {
   const mq = dark();

@@ -2,6 +2,7 @@
 // being opened twice. A browser has tabs of its own: there one is opened beside, and nobody knows what they show.
 import type { AnyRouter } from "@tanstack/react-router";
 import { inApp } from "../../app/shell/WindowControls";
+import { openBeside } from "../../app/tabs/deeds";
 import { pageOf, tabs } from "../../app/tabs/store";
 import type { IconName } from "../../ui/icons";
 
@@ -46,13 +47,10 @@ export function reach(router: AnyRouter, page: Page) {
   toMain();
 }
 
-/** go: to that tab at once; a browser always goes to it. */
+/** go: to that tab at once; a browser always goes to it. One with the page under another address is its tab too. */
 export function beside(router: AnyRouter, page: Page, { go, name, mark }: Opened) {
-  const href = hrefOf(router, page);
-  if (!inApp) return void window.open(href, "_blank", "noopener");
   const there = tabWith(router, page);
-  if (!there) tabs.open(href, { go, name, mark });
-  else if (go) tabs.show(there.id);
-  if (go) toMain();
+  openBeside(there ? pageOf(there).href : hrefOf(router, page), { go, name, mark });
+  if (go && inApp) toMain();
 }
 type Opened = { go: boolean; name?: string; mark?: IconName };

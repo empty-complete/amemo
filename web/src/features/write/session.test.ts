@@ -194,7 +194,7 @@ test("two people of one browser: neither sees or replaces the text of the other"
 const issue = (code: string, message: string, path = ""): CheckIssue =>
   ({ code, severity: "violation", message, path, ref: "@a" }) as CheckIssue;
 test.each<[string, CheckIssue[], string, Partial<Draft>, string | undefined]>([
-  ["no answer", [], "Нет связи со службой amemo. Проверьте, запущена ли она.", {}, undefined],
+  ["no answer", [], "amemo не отвечает", {}, undefined],
   ["no title", [issue("required", "Нужен заголовок", "label.ru")], "", { label: "" }, "нет названия"],
   ["a source", [issue("source_unresolved", "source not found: x")], "", {}, "источник не найден"],
   ["one sentence", [issue("template", "Укажите единицу. Например, мм")], "", {}, "укажите единицу"],
