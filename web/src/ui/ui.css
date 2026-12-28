@@ -954,3 +954,27 @@ input[type="number"]::-webkit-outer-spin-button {
   font-size: 0.85em;
   white-space: nowrap;
 }
+
+/* a deed inside a sentence or a row: words with a line under them, no frame */
+.chat-textbtn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--t-label);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+  cursor: pointer;
+}
+.chat-textbtn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+/* a source under an answer or a change: the whole row is its link */
+.chat-source {
+  display: block;
+  padding-block: var(--s-xs);
+  color: var(--link);
+  overflow-wrap: anywhere;
+}

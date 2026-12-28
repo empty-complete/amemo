@@ -33,6 +33,14 @@ body {
     overflow-wrap: anywhere;
   }
 }
+/* the name «amemo» is drawn in one way everywhere: the head of the window, setup, the Pass Card */
+.brand {
+  font:
+    600 1.375rem / 1 Georgia,
+    "Times New Roman",
+    serif;
+  letter-spacing: -0.05em;
+}
 /* the chosen part of a row of toggles stands out in both themes: the soft accent of HeroUI is nearly the colour of
    the others here, as the accent of amemo has no hue */
 .toggle-button {

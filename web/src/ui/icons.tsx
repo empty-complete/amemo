@@ -25,7 +25,19 @@ const paths = {
   chat: (
     <path d="M13.7 7.3c0 3-2.6 5.2-5.8 5.2-.8 0-1.6-.1-2.4-.4l-3.1 1 .9-2.9a4.7 4.7 0 0 1-1.2-3C2.1 4.3 4.7 2 7.9 2c3.2 0 5.8 2.3 5.8 5.3Z" />
   ),
+  /** A talk begins anew. */
+  chatNew: (
+    <>
+      <path d="M13.7 7.3c0 3-2.6 5.2-5.8 5.2-.8 0-1.6-.1-2.4-.4l-3.1 1 .9-2.9a4.7 4.7 0 0 1-1.2-3C2.1 4.3 4.7 2 7.9 2c3.2 0 5.8 2.3 5.8 5.3Z" />
+      <path d="M7.9 5.1v4.4M5.7 7.3h4.4" />
+    </>
+  ),
   sendUp: <path d="M8 13V3M3.9 7.2 8 3l4.1 4.2" />,
+  toEnd: <path d="M8 3v10M3.9 8.8 8 13l4.1-4.2" />,
+  /** Ends what runs. */
+  stop: <rect x="3.5" y="3.5" width="9" height="9" rx="1.8" fill="currentColor" stroke="none" />,
+  /** Takes back what the words beside it say. */
+  undo: <path d="M5.4 2.8 2.4 5.8l3 3M2.6 5.8h6.9a4 4 0 0 1 0 8H6.2" />,
   search: (
     <>
       <circle cx="7" cy="7" r="4.6" />
@@ -35,8 +47,7 @@ const paths = {
   plus: <path d="M8 3.2v9.6M3.2 8h9.6" />,
   menu: <path d="M2.6 4.4h10.8M2.6 8h10.8M2.6 11.6h10.8" />,
   sidebar: <path d="M2.5 3.5h11v9h-11ZM6 3.5v9" />,
-  /** the chat in the middle of the window (the panel layout toggle) */
-  center: <path d="M2.5 3.5h11v9h-11ZM5.5 6h5v4h-5Z" />,
+  sidebarRight: <path d="M2.5 3.5h11v9h-11ZM10 3.5v9" />,
   theme: (
     <>
       <circle cx="8" cy="8" r="5.6" />
@@ -244,7 +255,6 @@ const paths = {
       <path d="M6.3 6.4a1.75 1.75 0 1 1 2.4 1.6c-.45.2-.7.55-.7 1v.3M8 11.3v.1" />
     </>
   ),
-  compose: <path d="M13 9.2V13H3V3h3.8M10.6 2.6l2.8 2.8L8 10.8l-3.1.3.3-3.1Z" />,
   back: <path d="M10 3.8 5.8 8l4.2 4.2" />,
   /** «Новое»: колокольчик. */
   bell: <path d="M4 11.2V7.4a4 4 0 0 1 8 0v3.8l1.2 1.3H2.8ZM6.6 13.8a1.5 1.5 0 0 0 2.8 0" />,
