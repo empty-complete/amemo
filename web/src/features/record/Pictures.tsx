@@ -32,6 +32,8 @@ export type PicturePlace = {
   pasted?: readonly string[];
   /** Another version of the record: a picture is drawn when it is here already, and nothing is offered. */
   kept?: boolean;
+  /** Its pages with scripts have a button (text/run.ts); anywhere else they stay code. */
+  runs?: boolean;
 };
 
 /** A place in the text: the element of the words, and the one before them for the picture. */

@@ -56,6 +56,19 @@ test("a viewport that never settles cannot keep the editor hidden or swallow pen
   }
 });
 
+test("the picture of the page does not ask again for a page with scripts: its address opens once", () => {
+  const { container, getByRole, getByText } = render(<Note />);
+  const text = getByText("Тропа");
+  Object.defineProperty(text, "clientWidth", { value: 390 });
+  const frame = document.createElement("iframe");
+  frame.src = "http://localhost:3000/run/1";
+  text.append(frame);
+  fireEvent.click(getByRole("button"));
+  const still = container.querySelector(".rec__page--still iframe");
+  expect(still).not.toBeNull();
+  expect(still).not.toHaveAttribute("src");
+});
+
 test("a stalled first load keeps the picture for at most ten seconds", () => {
   vi.useFakeTimers();
   try {

@@ -46,4 +46,6 @@ The service serves `/ui` with `script-src 'self'`, so:
 
 - there are no inline scripts; `public/boot.js` runs before the modules (theme without a flash, zod without JIT);
 - pdf.js 6 does not generate code at run time, so it needs no exception;
+- the only address a frame may have is `/run/` of the service itself, under the other name of the computer: a page
+  with scripts of a record. The preview and the development server have none, and the block stays code there;
 - the `csp` e2e project fails on any CSP violation or console error.

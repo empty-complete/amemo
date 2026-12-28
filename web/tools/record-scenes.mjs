@@ -130,6 +130,32 @@ const STEPS = `Осматривают вдвоём, до первого рейс
 
 - [x] лупа и ветошь
 - [ ] запись в журнале`;
+const SAG = `Чем сильнее натянут канат, тем меньше прогиб: при 120 кН он 3,4 м, при 200 кН – 2,1 м.
+
+\`\`\`html run
+<title>Прогиб каната от натяжения</title>
+<style>
+  body { margin: 16px }
+  svg { display: block; width: 100%; height: 220px }
+</style>
+<label>Натяжение <input id="pull" type="range" min="80" max="200" value="120"> <b id="kn"></b> кН</label>
+<p>Прогиб в середине пролёта: <b id="sag"></b> м</p>
+<svg viewBox="0 0 600 220" preserveAspectRatio="none">
+  <path id="rope" fill="none" stroke="currentColor" stroke-width="2" />
+</svg>
+<script>
+  const show = () => {
+    const metres = 412 / pull.value;
+    kn.textContent = pull.value;
+    sag.textContent = metres.toFixed(1).replace(".", ",");
+    rope.setAttribute("d", \`M0 20 Q300 \${20 + metres * 70} 600 20\`);
+  };
+  pull.oninput = show;
+  show();
+</script>
+\`\`\`
+
+Прогиб больше 4 м на этом пролёте не допускают.`;
 const LONG = Array.from(
   { length: 300 },
   (_, i) => `Рейс ${i + 1}. Кабина прошла ${(i % 16) + 1}-ю опору без остановки, качания нет.`,
@@ -493,6 +519,25 @@ export default ({ base, t, open, shot, box, find, json, phone, versionRows, vers
         },
       );
       await both(page, atom(8), { payload }, "187-record-method", ".pic__row");
+    },
+
+    // 187. a page with scripts in a text: its row, and the frame a press opens under it. The service gives the page as
+    // it does to everybody; only the browser is said to be one that keeps it from the network. A phone has the code
+    async "187-record-html"(page) {
+      const ref = atom(19);
+      await page.addInitScript((mobile) => {
+        const brands = [{ brand: "Chromium", version: "152" }];
+        Object.defineProperty(navigator, "userAgentData", { value: { mobile, brands } });
+      }, phone);
+      await serve(page, ref, { payload: { kind: "fact", label: ru("Прогиб каната"), body: ru(SAG) } });
+      await show(page, ref);
+      await page.locator(phone ? ".prose pre" : ".run__row").waitFor();
+      await shot(page, "187-record-html");
+      if (phone) return;
+      await press(page, t("text.run"));
+      await page.frameLocator(".run__frame").getByText("Прогиб в середине пролёта: 3,4 м").waitFor();
+      await page.waitForTimeout(400);
+      await shot(page, "187-record-html-open", { frame: await box(page.locator(".run__frame")) });
     },
 
     // 188. a bad signature under an update of amemo: the grey line names who wrote and what is wrong; the versions

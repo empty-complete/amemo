@@ -9,7 +9,8 @@ import { defineConfig } from "vite";
 import { ourLocales } from "./vite.locales";
 
 /** CSP, с которой служба отдаёт /ui (amemo/service/ui.py). Та же — у `vite preview`, чтобы нарушения ловились
- * до службы. В `vite dev` её нет: горячая замена модулей вставляет встроенные скрипты. */
+ * до службы. В `vite dev` её нет: горячая замена модулей вставляет встроенные скрипты. Рамку страницы со скриптами
+ * (frame-src) служба разрешает только на своём адресе: здесь её нет. */
 export const CSP =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
   "font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; " +

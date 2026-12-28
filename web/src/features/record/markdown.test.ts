@@ -243,3 +243,20 @@ test("the change of a text is drawn in its own words, the signs of the compariso
   const code = await marks("```\na\nb\n```", "```\na\nc\n```");
   expect(code).toContain("a\n<del>b</del>\n<ins>c</ins>\n");
 });
+
+test("страница со скриптами – блок, где первая строка ровно «```html run», не в списке и не в цитате", async () => {
+  const marked = async (src: string) => (await page(src)).querySelectorAll("pre[data-run]").length;
+  const block = (first: string, last = "```") => `${first}\n<b>1</b>\n${last}`;
+  const run = block("```html run");
+  expect(await marked(`${run}\n\nслова\n\n${run}`)).toBe(2);
+  for (const other of [
+    block("```html"),
+    block("```html run fast"),
+    block("```HTML run"),
+    block("````html run", "````"),
+    block("~~~html run", "~~~"),
+    run.replace(/^/gm, "> "),
+    `- ${run.replaceAll("\n", "\n  ")}`,
+  ])
+    expect(await marked(other), other).toBe(0);
+});
