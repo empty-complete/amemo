@@ -4862,6 +4862,16 @@ const scenes = {
       await page.locator(".sbar__usage").click();
     }
     await win.getByText("Fable", { exact: false }).waitFor();
+    const limits = win.locator(".small-limit__window + .small-limit__window").first();
+    const space = await limits.evaluate((el) => {
+      const row = el.getBoundingClientRect();
+      return row.top - el.previousElementSibling.getBoundingClientRect().bottom;
+    });
+    sameWidth("40-status-bar-usage", "gap", 10, space);
+    const resetLine = await limits
+      .locator("small")
+      .evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
+    sameWidth("40-status-bar-usage", "reset line", 16, resetLine);
     await shot(page, "40-status-bar-usage");
     await close();
     for (const [next, line] of [
