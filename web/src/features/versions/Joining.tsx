@@ -21,6 +21,7 @@ import { Frame } from "../record/Frame";
 import { wikiTarget } from "../record/ref";
 import { kindLabel } from "../records/RecordLinks";
 import { Words } from "../review/DiffFields";
+import { fromServiceChanges } from "../review/diff";
 import { say } from "../write/submitQueue";
 import { longTitle } from "../write/title";
 import { Exposure } from "./Exposure";
