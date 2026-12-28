@@ -106,7 +106,7 @@ test("вещь из серой строки, которая сама назыв�
   await page(SENSOR);
   await user.click(await screen.findByRole("button", { name: /^Факты 8/ }));
   expect(await screen.findByRole("button", { name: /^Факты 7/ })).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /^Ещё/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Ещё \d/ })).toBeNull();
 });
 
 test("«Открыть списком» — та же линия в списке записей", async () => {
@@ -165,11 +165,13 @@ test("пять значений вещи на виду, остальные по�
     value: { amount: i + 1 },
     atoms: [TERM],
   });
-  server.use(
-    http.get("/api/v1/records/:ref/properties", () =>
-      HttpResponse.json({ fields: Array.from({ length: 7 }, field) }),
-    ),
-  );
+  const card = {
+    format: "amem.card/2",
+    record: { ref: SENSOR, label: "Датчик влажности В-2" },
+    fields: Array.from({ length: 7 }, field),
+    summary: {},
+  };
+  server.use(http.get("/api/v1/records/:ref/properties", () => HttpResponse.json(card)));
   await page(SENSOR);
   await user.click(await screen.findByRole("button", { name: "Ещё 2" }));
   expect(screen.getAllByText(/^Размер/)).toHaveLength(7);

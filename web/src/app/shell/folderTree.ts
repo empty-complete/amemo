@@ -36,6 +36,9 @@ const subscribe = (f: () => void) => {
   return () => subs.delete(f);
 };
 
+/** Снимок для окна переноса: меняется только дерево в окне. */
+export const openFolders = (): ReadonlySet<string> => open;
+
 export function setFolderOpen(path: string, value: boolean) {
   if (open.has(path) === value) return;
   open = new Set(open);

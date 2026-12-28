@@ -13,6 +13,7 @@ import { Icon } from "../../ui/icons";
 import { inDesktop, OldApp, pickFiles } from "../../ui/pickFiles";
 import { keep, recalled } from "../../ui/remember";
 import { addAll } from "./addBytes";
+import { askRowsAgain } from "./useDocuments";
 import "./i18n/load";
 
 type Body = { ticket: string } | { paths: string[] } | { identifier: string };
@@ -43,7 +44,7 @@ export function AddDocument() {
       if ("paths" in body && body.paths[0])
         keep("docs-folder", got.job ? body.paths[0] : folderOf(body.paths[0]));
       if (app && "identifier" in body) setPath(""); // «Добавить» opens the dialog again
-      void client.invalidateQueries({ queryKey: ["documents"] });
+      void askRowsAgain(client);
       if (got.job) void client.invalidateQueries({ queryKey: ["doc-jobs"] });
     },
   });
@@ -66,7 +67,7 @@ export function AddDocument() {
   // «Выбрать» in a browser: the system's file chooser gives bytes, not a path (lit-8)
   const chosen = useMutation({
     mutationFn: (files: File[]) => addAll(files, "picker"),
-    onSettled: () => void client.invalidateQueries({ queryKey: ["documents"] }),
+    onSettled: () => void askRowsAgain(client),
   });
   const result = add.data;
   // one count: files added by path or the dialog, cards made from an identifier, files chosen in the browser

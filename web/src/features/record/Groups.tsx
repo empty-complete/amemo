@@ -22,7 +22,7 @@ import { kindLabel, recordPath } from "../records/RecordLinks";
 import { copyText } from "./copyText";
 import { type DerivedDialog, DerivedWindows, useUndoSplit } from "./Derived";
 import { Failed } from "./Failed";
-import { type Line, mentionRows, type Row, sorted } from "./groups";
+import { type Line, mentionRows, type Row, sorted } from "./grouping";
 import { NearRows, useNear } from "./Near";
 import { PickRecord } from "./PickRecord";
 import { type Links, type Summary, useGroups } from "./useGroups";

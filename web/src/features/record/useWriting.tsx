@@ -7,22 +7,14 @@ import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { usePagePlace } from "../../app/tabs/memory";
 import { creditName } from "../../ui/format";
-import { langOf, slotOf } from "../../ui/lang";
+import { type LangLike, langOf, slotOf } from "../../ui/lang";
 import { oneText } from "../../ui/textOf";
 import type { OwnTextNow } from "../live/fields";
 import { ChangedLine, LiveElsewhere, LiveStrip } from "../live/LiveStrip";
 import { useEditingMark } from "../live/stream";
 import { SHOWN, UnsavedBar, useTogether } from "../live/Together";
 import { readRecord } from "../write/afterOwnSaves";
-import {
-  authorOf,
-  draftKey,
-  draftMark,
-  dropDraft,
-  holdSignIn,
-  loadDraft,
-  saveDraft,
-} from "../write/drafts";
+import { authorOf, draftKey, draftMark, dropDraft, holdSignIn, loadDraft, saveDraft } from "../write/drafts";
 import { type From, type Page, showPage } from "../write/land";
 import { type Draft, type FieldIssues, fromPayload, typedSlots, upgraded } from "../write/proposal";
 import { type Ending, RecordEditor } from "../write/RecordEditor";
@@ -38,7 +30,7 @@ import { dropSaid, useOverlay, useTyped } from "./typed";
 import { useOwnVersion } from "./useOwnVersion";
 
 type View = components["schemas"]["RecordView"];
-type Payload = Record<string, unknown>;
+type Payload = { body?: LangLike | null };
 
 /** How long the pencil waits for the answer to one's own save and for the record read after it. */
 export const OPEN_MS = 20_000;
@@ -136,8 +128,7 @@ export function useWriting(saved: View, rights: Rights, lang: string) {
     crystal: saved.crystal?.id ?? null,
     base: start && { id: start.id, n: start.n },
   });
-  const slotIn = (payload: View["payload"]) =>
-    slotOf(oneText(payload as Payload).body, lang) ?? langOf(lang);
+  const slotIn = (payload: View["payload"]) => slotOf(oneText(payload as Payload).body, lang) ?? langOf(lang);
   const fromOf = (v: View): Start => ({
     id: v.revision_id ?? "",
     n: v.revision,

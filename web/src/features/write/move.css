@@ -1,0 +1,232 @@
+/* Only the rows scroll. The heading and the two buttons keep their places in a short window. */
+.modal-overlay:has(> .move-window) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.move-window {
+  overflow: hidden;
+}
+.move-window .modal__in {
+  max-height: inherit;
+}
+.move-window :is(.modal__bar, .modal__foot) {
+  flex: none;
+}
+.mv__title,
+.mv__name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mv__title:focus-visible {
+  outline: none;
+}
+.move-window .modal__foot > .button {
+  flex: 0 1 10.5rem;
+  min-height: 2rem;
+}
+.mv {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  margin-right: calc(-1 * var(--s-xs));
+}
+.mv__find {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: none;
+  margin: 0 var(--s-xs) var(--s-xs) 0;
+}
+.mv__find > svg {
+  position: absolute;
+  left: var(--s-sm);
+  color: var(--muted);
+  pointer-events: none;
+}
+.mv__find .fld {
+  width: 100%;
+  height: 2.25rem;
+  padding-inline: 2.375rem 2.75rem;
+  border-radius: var(--field-radius);
+}
+.mv__find input::-webkit-search-cancel-button {
+  display: none;
+}
+.mv__find .iconbtn {
+  position: absolute;
+  right: var(--s-2xs);
+}
+.mv__tree {
+  --before: 0rem;
+  --after: 0rem;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  max-height: 27.5rem;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scroll-padding: 1rem 0;
+  scrollbar-gutter: stable;
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 var(--before),
+    #000 calc(100% - var(--after)),
+    transparent
+  );
+}
+.mv[data-many] .mv__tree {
+  height: 25rem;
+}
+.mv__tree[data-before] {
+  --before: 1rem;
+}
+.mv__tree[data-after] {
+  --after: 1rem;
+}
+.mv__row {
+  --in: calc(1.75rem + (var(--tree-item-level) - 1) * 1.25rem);
+  position: relative;
+  flex: none;
+  display: grid;
+  grid-template-columns: 1rem minmax(0, 1fr) auto;
+  column-gap: 0.625rem;
+  align-items: center;
+  min-height: 2rem;
+  padding: 0 var(--s-sm) 0 var(--in);
+  border-radius: var(--radius);
+  color: var(--foreground);
+  font-size: var(--t-label);
+  line-height: 1.25rem;
+  cursor: pointer;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+/* Filtering keeps the names still, even when only a top-level row is left. */
+.mv:not([data-many]) .mv__tree:not(:has([data-has-child-items])) .mv__row {
+  --in: var(--s-sm);
+}
+.mv__row svg {
+  color: var(--muted);
+}
+.mv__name b {
+  font-weight: 600;
+}
+.mv__twist {
+  position: absolute;
+  z-index: 1;
+  left: calc(var(--in) - 1.5rem);
+  top: 0.125rem;
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.75rem;
+  border: none;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+}
+.mv__twist svg {
+  transition: rotate 320ms var(--sp-pop);
+}
+.mv__row[data-expanded] .mv__twist svg {
+  rotate: 90deg;
+}
+.mv__row[data-hovered]:not([aria-disabled], [data-selected]) {
+  background: var(--quiet);
+}
+.mv__row[data-selected] {
+  background: var(--select);
+}
+.mv__row:is([data-hovered], [data-selected]) svg {
+  color: var(--ink-2);
+}
+.mv__row .mv__twist:hover svg,
+.mv__row[data-selected] .mv__tick {
+  color: var(--foreground);
+}
+.mv__row:focus-visible {
+  outline: none;
+}
+.mv__row[data-focus-visible] {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.mv__row[aria-disabled] {
+  color: var(--muted);
+  cursor: default;
+}
+.mv__row[aria-disabled]:is([data-hovered], [data-selected]) {
+  color: var(--ink-2);
+}
+.mv__why {
+  display: flex;
+  min-width: 0;
+  max-width: min(14rem, 45vw);
+  font-size: var(--t-meta);
+  line-height: 1.125rem;
+  white-space: nowrap;
+}
+.mv__why > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mv__none {
+  padding: 0.375rem var(--s-sm) 0.375rem 2.375rem;
+}
+.mv__gray {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  height: 2rem;
+  padding-left: 1.75rem;
+}
+.mv__gray > i {
+  width: 1rem;
+  height: 0.75rem;
+  border-radius: var(--s-2xs);
+  background: var(--select);
+  animation: fgrey 1ms 150ms backwards;
+}
+@media (pointer: coarse), (max-width: 44rem) {
+  .mv,
+  .mv__find {
+    margin-right: 0;
+  }
+  .mv__find .iconbtn,
+  .move-window .modal__bar > .iconbtn {
+    width: 2.75rem;
+    height: 2.75rem;
+    right: 0;
+  }
+  .mv__find .fld,
+  .mv__gray,
+  .mv__row,
+  .move-window .modal__foot > .button {
+    min-height: 2.75rem;
+  }
+  .mv__tree {
+    gap: 0;
+    max-height: none;
+    scrollbar-gutter: auto;
+  }
+  .mv[data-many] .mv__tree {
+    height: 33rem;
+  }
+  .mv__twist {
+    top: 0;
+    left: calc(var(--in) - 1.75rem);
+    place-items: center start;
+    padding-left: 0.46875rem;
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+}
+@media (max-width: 44rem) {
+  .move-window .modal__foot > .button {
+    flex: 1 1 0;
+  }
+}

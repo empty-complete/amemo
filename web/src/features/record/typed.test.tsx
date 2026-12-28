@@ -408,7 +408,7 @@ test("Done releases the note and shows the typed words if Markdown fails", async
   await act(async () => reject(new Error("offline")));
   expect(document.querySelector(".rec__page--still")).toBeNull();
   expect(document.querySelector(".rec__page[data-turn]")).toBeNull();
-  expect(document.querySelector(".rec__text > .prose")).toHaveTextContent(text);
+  expect(document.querySelector(".rec__text > .prose[data-body]")).toHaveTextContent(text);
 });
 
 test("Ctrl+\\ opens source even while the note waits for the editor", async () => {
@@ -734,6 +734,10 @@ test("the versions say that a text is not saved: they save it, or lead back to i
 test("a card opens as a note while a text typed over it waits", async () => {
   const card = { kind: "document", label: { ru: "Отчёт" }, bib: { type: "report", title: "Отчёт" } };
   typedService({ sources: [], about: [] }, [card]);
+  const paper = { id: ID, card: ID, label: "Отчёт", type: "report", status: "checked", bib: card.bib };
+  const none = { bib_en: null, bib_by: {}, records: 0, proposals: 0, files: [] };
+  const shown = { ...paper, ...none, revision: revisionId(1) };
+  server.use(http.get(`/api/v1/documents/${ID}`, () => HttpResponse.json(shown)));
   leave({ ...HELD, kind: "document", label: "Отчёт", body: "Текст отчёта.", values: {}, summary: "" });
   const { user } = await openPage();
   await line("Видно только вам");

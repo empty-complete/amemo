@@ -353,6 +353,23 @@ const probe = (page) =>
     };
   });
 
+/** The parts of the screen that go sideways under a finger: something in them stands past their edge. The window itself
+ * is one of them on a phone, where the body scrolls. */
+const sideways = (page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll("*")]
+      .filter((el) => {
+        if (el.clientWidth < 100 || el.matches("input, textarea")) return false;
+        if (el.scrollWidth <= el.clientWidth + 1) return false;
+        const { overflowX, visibility } = getComputedStyle(el);
+        return visibility === "visible" && (overflowX === "auto" || overflowX === "scroll");
+      })
+      .map((el) => {
+        const name = el.className && typeof el.className === "string" ? `.${el.className.split(" ")[0]}` : "";
+        return `${el.localName}${name} ${el.scrollWidth}>${el.clientWidth}`;
+      }),
+  );
+
 /** Words squeezed into a column of letters: five lines or more, none wider than 48 px. A picture of them comes out as
  * well as any other, so nobody sees the fault until somebody opens the picture. */
 const squeezed = (page) =>
@@ -549,7 +566,15 @@ async function shot(page, scene, extra = {}) {
   for (const words of await squeezed(page))
     report.failed.push({ scene, error: `слова сжаты в столбик: ${words}` });
   const { backgrounds: bgs, ...layout } = measured;
-  report.scenes.push({ scene, file, url: page.url().replace(base, ""), ...layout, ...extra });
+  const past = await sideways(page);
+  report.scenes.push({
+    scene,
+    file,
+    url: page.url().replace(base, ""),
+    ...layout,
+    ...(past.length ? { sideways: past } : {}),
+    ...extra,
+  });
   backgrounds.push({ scene, ...bgs });
   console.log(file);
   return measured;
@@ -2021,6 +2046,10 @@ async function fakeVersions(page, ref, st) {
       const g = versionGraph(st.graph ?? "fork", ref);
       // st.who: Анна's dots written by someone else (her agent, scene 66)
       if (st.who) g.nodes = g.nodes.map((n) => (n.who?.name === "Анна" ? { ...n, who: st.who } : n));
+      // the version the address names: the page chooses what the service found, never by itself
+      const revision = new URL(route.request().url()).searchParams.get("revision");
+      const found = g.nodes.some((n) => n.id === revision);
+      if (revision) g.wanted = { revision, id: found ? revision : null, found };
       return json(route, g);
     },
   );
@@ -4301,7 +4330,9 @@ const scenes = {
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
     const folder = (await details(page)).locator(".details__row").filter({ hasText: t("page.folder") });
     await folder.getByRole("button").click();
-    await page.getByRole("menuitem", { name: t("page.folder_none"), exact: true }).click();
+    const dialog = page.locator(".move-window");
+    await dialog.getByRole("row").first().click();
+    await dialog.getByRole("button", { name: t("tree.move"), exact: true }).click();
     await page.locator(".undo-failed").waitFor();
     await shot(page, "53-cloud-move-refused", { text: await page.locator(".undo-failed").textContent() });
   },

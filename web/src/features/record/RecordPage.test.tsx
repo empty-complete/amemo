@@ -66,11 +66,11 @@ test("запись: название, серая строка, значение,
   expect(screen.getByRole("link", { name: "#метрология" })).toBeInTheDocument();
   // the relation is said once over its rows
   const links = (await screen.findByText("Связано с")).closest(".facts__row") as HTMLElement;
-  expect(within(links).getAllByRole("link").map((a) => a.textContent)).toEqual([
-    "В-2 завышает влажность при обмерзании",
-    "Нужен ли обогрев В-2 зимой?",
-    "Точка росы",
-  ]);
+  expect(
+    within(links)
+      .getAllByRole("link")
+      .map((a) => a.textContent),
+  ).toEqual(["В-2 завышает влажность при обмерзании", "Нужен ли обогрев В-2 зимой?", "Точка росы"]);
   await waitFor(() => expect(document.querySelector(".prose .katex-display")).not.toBeNull());
   // no part has a name over it, and nothing of what a person does not need: kinds, checks, codes of the base
   expect(screen.queryByText("Свойства")).toBeNull();
@@ -235,7 +235,7 @@ test("отметку «Не дубликаты» снимают в «Похож�
     http.post("/api/v1/duplicates/distinct/:id/withdraw", ({ params }) => {
       withdrawn.push(params.id);
       serve(views[N1], { about: [] });
-      return HttpResponse.json({});
+      return HttpResponse.json({ id: "mark-1", a: N1, b: A3 });
     }),
   );
   await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
@@ -285,7 +285,7 @@ test("чтение и правка берут оформление вида", as
     return ["font", "size", "width"].map((key) => text?.getAttribute(`data-${key}`));
   };
   await renderWithApp(<RecordPage recordRef={ref} />, `/atom/${ref}`);
-  await waitFor(() => expect(attributes(".rec__text > .prose")).toEqual(expected));
+  await waitFor(() => expect(attributes(".rec__text > .prose[data-body]")).toEqual(expected));
   await userEvent.click(await screen.findByRole("button", { name: "Править" }));
   await waitFor(() => expect(attributes(".bodyedit .cm--edit")).toEqual(expected));
 });

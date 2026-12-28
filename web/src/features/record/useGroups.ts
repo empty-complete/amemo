@@ -6,7 +6,7 @@ import { pickText } from "../../ui/lang";
 import { useKindVocab } from "../crystals/kindVocab";
 import { kindLabel } from "../records/RecordLinks";
 import { splitLinks } from "./Derived";
-import { type Found, groups, type Shape, standing, type Words } from "./groups";
+import { type Found, groups, type Shape, standing, type Words } from "./grouping";
 
 type View = components["schemas"]["RecordView"];
 export type Summary = components["schemas"]["RecordSummary"];

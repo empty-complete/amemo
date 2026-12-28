@@ -27,7 +27,8 @@ import { useReferenceWindow } from "../../features/references/open";
 import { useOff } from "../../features/team/off";
 import { type LinkState, LOOK, linkState } from "../../features/team/state";
 import { stateText } from "../../features/team/words";
-import { useMoveRecord, useMoveRecords } from "../../features/write/move";
+import { cachedRecords, useMoveRecord, useMoveRecords } from "../../features/write/move";
+import { type FolderAt, fits, folderReason, leafOf, type Move, pathsOf } from "../../features/write/moveTree";
 import { failed } from "../../features/write/submitQueue";
 import { Icon, type IconName } from "../../ui/icons";
 import { Leaving } from "../../ui/Leaving";
@@ -37,7 +38,7 @@ import { recordMark } from "../tabs/names";
 import { linkBeside } from "../tabs/openBeside";
 import { asksMenu, atButton, FrameMenu, type MenuPlace, type MenuRows, underRow } from "./FrameMenu";
 import { foldColumn } from "./fold";
-import { type FolderAt, fits, leafOf, pathsOf, useFolderMove, wordsOf } from "./folderMove";
+import { useFolderMove, wordsOf } from "./folderMove";
 import {
   collapseAll,
   folderMaker,
@@ -88,8 +89,7 @@ function useNumber() {
 type MenuOf =
   | { on: "library" }
   | { on: "crystal"; c: Crystal }
-  /** to: the list of the places it can go to, in the same menu. */
-  | { on: "folder"; f: Folder; crystal: string | null; to?: boolean }
+  | { on: "folder"; f: Folder; crystal: string | null }
   | { on: "records"; refs: string[] };
 type Ask = (place: MenuPlace, of: MenuOf) => void;
 /** The menu of a row, also over its arrow and its tick: the right button, a long press, Shift+F10 and the key of the
@@ -188,11 +188,10 @@ const treeOrder = () =>
 function useTreeDrop(
   ref: RefObject<HTMLElement | null>,
   to: string | null,
-  name: string,
   take?: (at: FolderAt) => boolean,
   onFolder?: (at: FolderAt, parent: string) => void,
 ) {
-  const { t } = useTranslation();
+  const qc = useQueryClient();
   const move = useMoveRecord();
   const moveMany = useMoveRecords();
   return useDrop({
@@ -212,10 +211,11 @@ function useTreeDrop(
           .filter((it): it is TextDropItem => it.kind === "text" && it.types.has(RECORD_MIME))
           .map((it) => it.getText(RECORD_MIME)),
       );
-      const [one] = refs;
-      if (refs.length === 1 && one) move(one, to, t("folders.moved", { to: name }));
-      else if (refs.length > 1) {
-        moveMany(refs, to, t("folders.moved_many", { count: refs.length, to: name }));
+      const records = cachedRecords(qc, refs, true);
+      const [one] = records;
+      if (records.length === 1 && one) move(one, to);
+      else if (records.length > 1) {
+        moveMany(records, to);
         treePick.clear();
       }
     },
@@ -388,7 +388,6 @@ function FolderItem({ f, deeds }: { f: Folder; deeds: Deeds }) {
   const { dropProps, isDropTarget } = useTreeDrop(
     ref,
     f.path,
-    f.name,
     (from) => !!take && from.crystal === crystal && fits(from.path, f.path),
     take,
   );
@@ -488,7 +487,6 @@ function CrystalBranch({
   author: TreeAuthor;
   deeds: Deeds;
 }) {
-  const { t } = useTranslation();
   const number = useNumber();
   const { edit, ask, take } = deeds;
   const [open, toggle] = useOpen(`crystal:${c.id}`);
@@ -497,7 +495,6 @@ function CrystalBranch({
   const { dropProps, isDropTarget } = useTreeDrop(
     row,
     null,
-    t("folders.unfiled"),
     (from) => !!take && from.crystal === c.id && fits(from.path, ""),
     take,
   );
@@ -614,7 +611,7 @@ export function Library() {
   const [menu, setMenu] = useState<{ place: MenuPlace; of: MenuOf } | null>(null);
   const [edit, setEdit] = useState<Edit | null>(null);
   const [sharing, setSharing] = useState<string[] | null>(null);
-  const [moving, setMoving] = useState<string[] | null>(null);
+  const [moving, setMoving] = useState<Move | null>(null);
   const area = useRef<HTMLDivElement>(null);
   const folders = useFolderMove(tree.data?.folders);
   const references = useReferenceWindow();
@@ -628,17 +625,11 @@ export function Library() {
     create: (parent, name) => folders.create(parent, name, several ? (main?.id ?? null) : null),
     take,
   };
-  const { dropProps, isDropTarget } = useTreeDrop(area, null, t("folders.unfiled"));
+  const { dropProps, isDropTarget } = useTreeDrop(area, null);
   // with one crystal, which has no row of its own, the heading takes a nested folder out to the top
-  const heading = useTreeDrop(
-    head,
-    null,
-    t("folders.unfiled"),
-    (from) => !several && !!take && fits(from.path, ""),
-    take,
-  );
+  const heading = useTreeDrop(head, null, (from) => !several && !!take && fits(from.path, ""), take);
   const of = menu?.of;
-  const inCrystal = of?.on === "folder" ? of.crystal : null;
+  const inCrystal = of?.on === "folder" ? (of.crystal ?? main?.id) : null;
   const places = useQuery({ ...q.folders({ crystal: inCrystal }), enabled: of?.on === "folder" });
 
   /** A new folder is empty, so a choice of authors would hide it: the choice goes first. */
@@ -686,6 +677,7 @@ export function Library() {
     },
     "-",
   ];
+  const file = (refs: string[]) => setMoving({ records: cachedRecords(qc, refs) });
   function rowsOf(of: MenuOf): MenuRows {
     if (of.on === "library") return [...(person ? [newFolder(null, null)] : []), fold];
     if (of.on === "crystal")
@@ -706,23 +698,17 @@ export function Library() {
       return [
         ...(of.refs.length === 1 ? beside : []),
         { id: "share", label: t("tree.share"), run: () => setSharing(of.refs) },
-        ...(canWrite ? [{ id: "move", label: t("folders.move_to"), run: () => setMoving(of.refs) }] : []),
+        ...(canWrite ? [{ id: "move", label: t("folders.move_to"), run: () => file(of.refs) }] : []),
         ...(treePick.get().size
           ? ["-" as const, { id: "clear", label: t("tree.clear"), run: treePick.clear }]
           : []),
       ];
     const { f, crystal } = of;
     const at: FolderAt = { path: f.path, crystal };
-    const free = ["", ...pathsOf(places.data?.folders ?? [])].filter((path) => fits(f.path, path));
-    if (of.to)
-      return [
-        { head: t("tree.move_to") },
-        ...free.map((path) => ({
-          id: `to:${path}`,
-          label: path ? path.replaceAll("/", " › ") : t("folders.root"),
-          run: () => folders.move(at, path),
-        })),
-      ];
+    const registry = new Set(pathsOf(tree.data?.folders ?? []));
+    const free = ["", ...pathsOf(places.data?.folders ?? [])].some(
+      (path) => !folderReason(f.path, path, registry),
+    );
     const whole = findFolder(tree.data?.folders ?? [], f.path);
     const full = !!whole && (whole.count > 0 || whole.children.length > 0);
     return [
@@ -752,9 +738,8 @@ export function Library() {
             {
               id: "move",
               label: t("tree.move"),
-              into: true,
-              off: !!places.data && !free.length,
-              run: () => setMenu((now) => now && { place: now.place, of: { ...of, to: true } }),
+              off: !!places.data && !free,
+              run: () => setMoving({ folder: at }),
             },
           ]
         : []),
@@ -888,7 +873,6 @@ export function Library() {
         place={menu?.place ?? null}
         label={label}
         rows={of ? rowsOf(of) : []}
-        view={of?.on === "folder" && of.to ? "to" : of?.on}
         onClose={() => setMenu(null)}
         className={of?.on === "library" ? "fmenu--rows" : undefined}
       />
@@ -898,6 +882,7 @@ export function Library() {
             <TreeDialogs
               sharing={sharing}
               moving={moving}
+              onFolder={folders.move}
               onClose={() => {
                 setSharing(null);
                 setMoving(null);

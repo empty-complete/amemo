@@ -206,7 +206,9 @@ const scenes = {
     await click(page, source);
     await page.locator(".textLayer mark, mark.q").first().waitFor({ timeout: 20_000 });
     await pause(page, 2600);
-    await click(page, page.getByRole("button", { name: t("nav.menu"), exact: true }));
+    // the menu of the window: the card of an object has a button of the same name
+    const bar = page.getByRole("banner");
+    await click(page, bar.getByRole("button", { name: t("nav.menu"), exact: true }));
     await click(page, page.getByRole("menuitemcheckbox", { name: t("menu.dark"), exact: true }));
     await pause(page, 2600);
     return start;

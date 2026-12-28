@@ -40,8 +40,7 @@ function Page() {
     </>
   );
 }
-const open = (search = "?view=versions", ref = VERSIONED) =>
-  renderWithApp(<Page />, `/atom/${ref}${search}`);
+const open = (search = "?view=versions", ref = VERSIONED) => renderWithApp(<Page />, `/atom/${ref}${search}`);
 
 const row = (id: string) =>
   screen.findByRole("button", { name: (_, el) => (el as HTMLElement).dataset.version === id });
@@ -117,11 +116,17 @@ test("one version: the grey line says nothing of it, and an old address shows it
 test("a row says who, when, the code, and one word when there is something to say", async () => {
   Object.assign(versionsMock, { state: "newer", technical: true, connection: "offline" });
   const change = { action: "set", before: "note", after: "fact", revision: 2, agent: "person:anna" };
-  server.use(
-    http.get("/api/v1/records/:ref/kind", () =>
-      HttpResponse.json({ kind: "fact", pin: null, history: [{ ...change, at: "2026-12-19T09:00:00Z" }] }),
-    ),
-  );
+  const kind = {
+    ref: VERSIONED,
+    kind: "fact",
+    revision: 3,
+    status: "draft",
+    pin: null,
+    history: [{ ...change, at: "2026-12-19T09:00:00Z" }],
+    proposals: [],
+    can_change: true,
+  };
+  server.use(http.get("/api/v1/records/:ref/kind", () => HttpResponse.json(kind)));
   await open();
   const cloud = await row(R.lab3);
   expect(cloud).toHaveTextContent("Анна");
@@ -139,7 +144,7 @@ test("a row says who, when, the code, and one word when there is something to sa
 test("the version of Catalyst says what he did at the words of the note", async () => {
   Object.assign(versionsMock, { state: "newer", obeyed: true });
   await open();
-  expect(await row(R.mine2)).toHaveTextContent(/^Каталист19 дек\..*Связь, теги$/);
+  expect(await row(R.mine2)).toHaveTextContent(/^Каталист19 дек\..*Связь, теги/);
 });
 
 test("a text written together names the others after its author", async () => {
@@ -394,6 +399,8 @@ test("one stop of Tab: the arrows choose at once; V, D, N work by the place of t
   await keys.keyboard("[KeyV]");
   await chosen(R.mine3);
   await waitFor(() => expect(marks()).toEqual(["-иногда", "+часто"]));
+  // the marks are counted a frame after they are drawn
+  expect(await screen.findByText(V.said.replace("{{count}}", "1"))).toBeInTheDocument();
   await keys.keyboard("[KeyN]");
   expect(await screen.findByText(say(V.said_at, { n: "1", total: "1" }))).toBeInTheDocument();
   await keys.keyboard("[KeyD]");

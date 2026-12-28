@@ -82,10 +82,11 @@ test("split: exact fragments, a qualifier in a part, preview; the parts are link
   await userEvent.click(within(dialog).getByRole("button", { name: "Закрыть" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   const line = (await screen.findByText("Состоит из")).closest(".facts__row") as HTMLElement;
-  expect(within(line).getAllByRole("link").map((a) => a.textContent)).toEqual([
-    "После испытания крепления сравнить два покрытия.",
-    "Проверить крепление.",
-  ]);
+  expect(
+    within(line)
+      .getAllByRole("link")
+      .map((a) => a.textContent),
+  ).toEqual(["После испытания крепления сравнить два покрытия.", "Проверить крепление."]);
   await userEvent.click(within(line).getAllByRole("button", { name: "Меню" })[0] as HTMLElement);
   await userEvent.click(await screen.findByRole("menuitem", { name: "Отменить разделение" }));
   expect(await screen.findByText(/^Разделение отменено: 2 части/)).toBeInTheDocument();

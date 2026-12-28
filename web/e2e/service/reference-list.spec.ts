@@ -73,7 +73,8 @@ test("П8.30: the list from records, from a folder and from a tag", async ({ pag
   const stored = await (await page.request.get(`/api/v1/records/${ref}`)).json();
   if (crystals.length > 1) await openCrystalBranch(page, stored.crystal.id);
   const nav = page.getByRole("navigation", { name: "Разделы" });
-  await nav.getByRole("link", { name: new RegExp(`^${folder} \\d+$`) }).click({ button: "right" });
+  // the card is no row of the library, so the folder carries no number
+  await nav.getByRole("link", { name: folder, exact: true }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Список", exact: true }).click();
   await seesTheLine(page);
   await page.keyboard.press("Escape");

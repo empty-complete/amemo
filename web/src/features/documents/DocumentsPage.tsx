@@ -22,6 +22,7 @@ import { JobBar } from "./JobBar";
 import { SelectionBar } from "./SelectionBar";
 import {
   allRows,
+  askRowsAgain,
   CHOICE,
   type DocumentFilter,
   type DocumentRowData,
@@ -120,7 +121,7 @@ export function DocumentsPage() {
   const [list, setList] = useState<File | null>(null);
   const dropped = useMutation({
     mutationFn: (files: File[]) => addAll(files, "drop"),
-    onSettled: () => void client.invalidateQueries({ queryKey: ["documents"] }),
+    onSettled: () => void askRowsAgain(client),
   });
   // files dragged from the system (HTML5 drag: the desktop window gives bytes, not a path): amemo finds them on the
   // disk or holds them until a place is known; records dragged inside the page are not files and pass

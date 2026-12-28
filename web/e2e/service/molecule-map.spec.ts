@@ -101,7 +101,10 @@ async function seed(page: Page, tag: string) {
 /** The page of a record → its group → the map. */
 async function openOnMap(page: Page, map: string) {
   await ofParts(page, /^Покрытие /);
-  await page.getByRole("dialog", { name: /^Покрытие / }).getByRole("link", { name: map }).click();
+  await page
+    .getByRole("dialog", { name: /^Покрытие / })
+    .getByRole("link", { name: map })
+    .click();
 }
 
 /** Places of ids once the renderer has them all, compared with the plain map's places. */

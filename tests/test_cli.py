@@ -828,7 +828,8 @@ def test_folders(run, base, start):
     code, out, _ = run("folders", "--json")
     assert code == 0 and js(out) == start(page=True).get(f"{V1}/folders").json()
     tree = run("folders", "tree")[1]
-    assert "Проекты  (0)" in tree and "Unfiled: 4" in tree and "Total records: 4" in tree    # и карточка документа
+    # карточка документа — в «Документах», не в библиотеке: счёт папок её не называет
+    assert "Проекты  (0)" in tree and "Unfiled: 3" in tree and "Total records: 3" in tree
     assert run("folders", "create", "Проекты/Узлы")[:2] == (0, "Created folder: Проекты/Узлы\n")
     code, _, err = run("folders", "create", "Проекты/Узлы")
     assert code == 6 and "already exists" in err

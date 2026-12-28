@@ -45,7 +45,7 @@
 }
 .about__topics > li > :is(a, button) {
   padding: 0 var(--s-xs);
-  border-radius: 999px;
+  border-radius: var(--field-radius);
   background: var(--surface-secondary);
 }
 .about h2 {

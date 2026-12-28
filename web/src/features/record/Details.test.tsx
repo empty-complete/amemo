@@ -163,15 +163,23 @@ test("вид закрепляют и открепляют; кому менять
   expect(read.queryByRole("button", { name: "Факт" })).toBeNull();
 });
 
-test("папку выбирают в меню, прежняя возвращается одним нажатием", async () => {
+test("папку выбирают в дереве, прежняя возвращается одним нажатием", async () => {
   const user = userEvent.setup();
   const beside = await details(user);
   await user.click(await beside.findByRole("button", { name: "Области/Приборы" }));
-  await user.click(await screen.findByRole("menuitem", { name: "Проекты / Метеоплощадка" }));
+  const first = within(await screen.findByRole("dialog"));
+  await user.click(await first.findByRole("row", { name: "Метеоплощадка" }));
+  await user.click(first.getByRole("button", { name: "Перенести" }));
+  expect(await screen.findByText("Перенесено в «Метеоплощадка»")).toBeVisible();
   expect(await beside.findByRole("button", { name: "Проекты/Метеоплощадка" })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Отменить" }));
-  await user.click(await beside.findByRole("button", { name: "Области/Приборы" }));
-  await user.click(await screen.findByRole("menuitem", { name: "Без папки" }));
+  expect(await beside.findByRole("button", { name: "Области/Приборы" })).toBeVisible();
+  await user.click(await screen.findByRole("button", { name: "Вернуть" }));
+  await user.click(await beside.findByRole("button", { name: "Проекты/Метеоплощадка" }));
+  const second = within(await screen.findByRole("dialog"));
+  await user.click(await second.findByRole("row", { name: "Основной" }));
+  await user.click(second.getByRole("button", { name: "Перенести" }));
+  expect(await screen.findByText("Перенесено в «Основной»")).toBeVisible();
   expect(await beside.findByRole("button", { name: "Без папки" })).toBeInTheDocument();
 });
 

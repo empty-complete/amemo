@@ -1,23 +1,23 @@
-import { type Found, groups, type LinkView, mentionRows, sorted, standing, type Words } from "./groups";
+import { type Found, groups, type LinkView, mentionRows, sorted, standing, type Words } from "./grouping";
 
+const rels = (many?: boolean): Record<string, string> => ({
+  "part_of:in": "Состоит из",
+  "part_of:out": "Входит в",
+  "about:out": "О чём",
+  "used_in:out": "Применяется в",
+  "answers:in": many ? "Ответы" : "Ответ",
+  "contradicts:in": "Противоречит",
+  "contradicts:out": "Противоречит",
+  "see_also:in": "Связано с",
+  "see_also:out": "Связано с",
+  "related:in": "Связано с",
+  "related:out": "Связано с",
+});
 const words: Words = {
   documents: "Документы",
   other: "Другие связи",
   kind: (code) => `виды ${code}`,
-  rel: (rel, incoming, many) =>
-    ({
-      "part_of:in": "Состоит из",
-      "part_of:out": "Входит в",
-      "about:out": "О чём",
-      "used_in:out": "Применяется в",
-      "answers:in": many ? "Ответы" : "Ответ",
-      "contradicts:in": "Противоречит",
-      "contradicts:out": "Противоречит",
-      "see_also:in": "Связано с",
-      "see_also:out": "Связано с",
-      "related:in": "Связано с",
-      "related:out": "Связано с",
-    })[`${rel}:${incoming ? "in" : "out"}`],
+  rel: (rel, incoming, many) => rels(many)[`${rel}:${incoming ? "in" : "out"}`],
 };
 
 const SELF = "atm:self";

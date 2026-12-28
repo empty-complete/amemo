@@ -43,7 +43,9 @@ test("one record: its own crystal stands dimmed; a refused move says so and can 
   await user.click(
     await screen.findByRole("checkbox", { name: "Выбрать «Погрешность влажности В-2: ±2 %»" }),
   );
-  await user.click(screen.getByRole("button", { name: "В кристалл" }));
+  const bar = screen.getByRole("toolbar", { name: "Выбранные записи" });
+  await user.click(within(bar).getByRole("button", { name: "Ещё" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Перенести в кристалл" }));
   const dialog = await screen.findByRole("dialog", { name: "Перенести в кристалл" });
   const options = within(dialog).getAllByRole("radio");
   expect(options.map((o) => o.closest("label")?.textContent)).toEqual([
