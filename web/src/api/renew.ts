@@ -8,6 +8,7 @@ import type { components } from "./schema";
 
 type Session = components["schemas"]["Session"];
 type Renewed = { session: Session } | { refused: Response };
+type Outdated = { who: Session; at: number } | null;
 
 const SESSION = `${typeof location === "undefined" ? "http://localhost" : location.origin}/api/v1/session`;
 
@@ -16,12 +17,14 @@ let known: Session | null = null;
 /** How many times /session answered: a request refused meanwhile is repeated without one more renewal. */
 let heard = 0;
 let renewing: Promise<Renewed> | null = null;
-let outdated = false;
+/** A new cookie did not help this window: whose it was, and how many times /session had answered by then. */
+let outdated: Outdated = null;
 const watchers = new Set<() => void>();
 const listeners = new Set<(session: Session) => void>();
 
 /** The page belongs to the person of its own local service. */
 const isOwn = (s: Session) => !!s.local && s.agent.startsWith("person:") && !s.role;
+const same = (a: Session, b: Session) => a.agent === b.agent && a.base === b.base;
 
 /** The page took a new cookie by itself: who it belongs to now. */
 export function onRenewed(tell: (session: Session) => void): () => void {
@@ -31,10 +34,16 @@ export function onRenewed(tell: (session: Session) => void): () => void {
   };
 }
 
-function setOutdated(value: boolean) {
-  if (outdated === value) return;
+function setOutdated(value: Outdated) {
+  const told = !!outdated !== !!value;
   outdated = value;
-  for (const w of watchers) w();
+  if (told) for (const w of watchers) w();
+}
+
+/** A request went through for this person: the window is well again. After a change of the person or the base it is
+ * not: what stands in it is of before. */
+function wentThrough(who: Session | null) {
+  if (outdated && who && same(who, outdated.who)) setOutdated(null);
 }
 
 const watch = (fn: () => void) => {
@@ -44,11 +53,11 @@ const watch = (fn: () => void) => {
   };
 };
 
-/** A new cookie did not help: only a new load of the page does. */
+/** A new cookie did not help, and no request has gone through since: a new load of the page is what helps. */
 export const useOutdated = () =>
   useSyncExternalStore(
     watch,
-    () => outdated,
+    () => !!outdated,
     () => false,
   );
 
@@ -93,8 +102,8 @@ function renew(going?: Promise<Response>): Promise<Renewed> {
 }
 
 /** The refusal the screen shows as «this window is out of date», whatever word the service had for it. */
-async function outOfDate(res: Response): Promise<Response> {
-  setOutdated(true);
+async function outOfDate(res: Response, who: Session): Promise<Response> {
+  setOutdated({ who: outdated?.who ?? who, at: heard });
   const body = JSON.stringify({ ...(await problem(res)), code: "session_old" });
   return new Response(body, { status: res.status, headers: { "Content-Type": "application/problem+json" } });
 }
@@ -117,6 +126,8 @@ export async function ownFetch(input: string | Request, init?: RequestInit): Pro
   const before = heard;
   const first = await send(input);
   const code = await refusal(first);
+  // the page asked /session by itself meanwhile, and its cookie holds
+  if (!code && first.ok && outdated && before > outdated.at) wentThrough(was);
   if (!code || (code !== "session_old" && was && !isOwn(was))) return first;
   // a read answered to a program and a missing right are answers of their own when the renewal fails
   const stands = code === "read" || code === "forbidden";
@@ -132,12 +143,12 @@ export async function ownFetch(input: string | Request, init?: RequestInit): Pro
   for (const tell of listeners) tell(session);
   if (!isOwn(session)) return first;
   // another person or another base than the page knew: nothing of this page goes there by itself
-  if (was && (was.agent !== session.agent || was.base !== session.base))
-    return code === "read" ? first : outOfDate(first);
+  if (was && !same(was, session)) return code === "read" ? first : outOfDate(first, was);
   first.body?.cancel().catch(() => {});
   const second = await send(again);
   const left = await refusal(second);
-  if (left === "session_old" || left === "person_required") return outOfDate(second);
-  setOutdated(false);
+  if (left === "session_old" || left === "person_required") return outOfDate(second, session);
+  // a read still answered as to a program («read») says that the cookie does not hold
+  if (!left) wentThrough(session);
   return second;
 }

@@ -89,15 +89,37 @@ test.each<[string, Partial<Session>]>([
   ["person", { agent: "person:boris" }],
   ["base", { base: "0193b000-0000-7000-8000-000000000002" }],
 ])("another %s than the page knew: nothing is sent again, and the page is told", async (_, other) => {
+  const { result } = renderHook(() => useOutdated());
   const told = vi.fn();
   const stop = onRenewed(told);
   const who = { ...own, ...other };
   const seen = restarted({ who });
-  const answer = await ownFetch(SUBMIT, post("typed"));
+  const answer = await act(() => ownFetch(SUBMIT, post("typed")));
   expect(await answer.json()).toMatchObject({ code: "session_old" });
   expect(seen).toEqual({ sessions: 1, refused: 1, taken: [] });
   expect(told).toHaveBeenCalledWith(who);
   stop();
+  // the cookie is good now, but what stands in this window is of before
+  await act(() => ownFetch(SESSION));
+  await act(() => ownFetch(SUBMIT, post("next")));
+  expect(seen.taken).toEqual(["next"]);
+  expect(result.current).toBe(true);
+});
+
+test("the words stay while the cookie is old, and go with the first request that passes", async () => {
+  const { result } = renderHook(() => useOutdated());
+  const read = () => act(() => ownFetch(`${location.origin}/api/v1/records`));
+  restarted({ stays: false });
+  await act(() => ownFetch(SUBMIT, post("typed")));
+  await read();
+  expect(result.current).toBe(true);
+  // the page asks /session by itself, and this cookie stays
+  const seen = restarted();
+  await act(() => ownFetch(SESSION));
+  expect(result.current).toBe(true);
+  await read();
+  expect(result.current).toBe(false);
+  expect(seen).toEqual({ sessions: 1, refused: 0, taken: [] });
 });
 
 test("a read answered as to a program is asked again as the person", async () => {
