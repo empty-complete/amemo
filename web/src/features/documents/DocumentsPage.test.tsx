@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import session from "../../mocks/fixtures/session.json";
+import { problem } from "../../mocks/handlers-b";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { UndoToasts } from "../write/UndoToast";
@@ -57,7 +58,7 @@ afterEach(() => {
 
 const care = (lines: unknown[]) => ({
   lines,
-  filters: { all: 3, removed: 0 },
+  filters: { all: 3, removed: 0, copy: 0, drafts: 0, proposals: 0 },
   jobs: [],
   checked_at: null,
   due: false,
@@ -69,7 +70,7 @@ test.each(["", "/care"])("failed documents%s keeps search and can be retried", a
   let calls = 0;
   server.use(
     http.get(`/api/v1/documents${part}`, () => {
-      if (++calls === 1) return HttpResponse.json({}, { status: 500 });
+      if (++calls === 1) return problem(500, "Unavailable");
       return HttpResponse.json(part ? care([]) : { items: [], cursor: null, no_card: 0 });
     }),
   );
@@ -203,11 +204,22 @@ test("care folds after the first of three, excludes requests and focuses the saf
 
 test("a copy saved from Zotero trash is not offered for deletion", async () => {
   mock([]);
-  const job = { id: ID, kind: "care_keep", state: "done", done: 1, failed: 0, result: {} };
+  const job = {
+    id: ID,
+    kind: "care_keep",
+    state: "done",
+    total: 1,
+    done: 1,
+    failed: 0,
+    started_at: "2026-12-26T10:00:00Z",
+    stopped_at: null,
+    finished_at: "2026-12-26T10:05:00Z",
+  };
+  const status = { checked_at: null, partial: false, due: false, jobs: [{ ...job, result: {} }] };
   server.use(
     http.get("/api/v1/documents/care", () => HttpResponse.json(care([{ code: "zotero_trash", count: 1 }]))),
     http.post("/api/v1/documents/care/keep", () => HttpResponse.json(job)),
-    http.get("/api/v1/documents/care/jobs", () => HttpResponse.json({ jobs: [job] })),
+    http.get("/api/v1/documents/care/jobs", () => HttpResponse.json(status)),
   );
   await renderWithApp(
     <>
@@ -233,7 +245,7 @@ test("shift selects a range and cited rows stay when the others are removed and 
     http.get("/api/v1/documents", () => HttpResponse.json({ items, cursor: null, no_card: 0 })),
     http.post("/api/v1/documents/remove", async ({ request }) => {
       asks.push(await request.json());
-      return HttpResponse.json({ removed: 2 });
+      return HttpResponse.json({ removed: 2, kept: 0 });
     }),
     http.post("/api/v1/documents/restore", async ({ request }) => {
       asks.push(await request.json());

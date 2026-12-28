@@ -1,13 +1,17 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { problem } from "../../mocks/handlers-b";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { resetQueue } from "../write/submitQueue";
 import { UndoToasts } from "../write/UndoToast";
 import { CardAction } from "./CardAction";
 import { DocumentRow, rowState } from "./DocumentRow";
 import { SelectionBar } from "./SelectionBar";
 import type { DocumentRowData } from "./useDocuments";
+
+afterEach(() => resetQueue());
 
 const row = (n: number, more: Partial<DocumentRowData> = {}): DocumentRowData => ({
   id: `0193b7c2-5e1a-7d40-9f2e-${String(n).padStart(12, "0")}`,
@@ -46,7 +50,16 @@ test("a cited held row keeps a single record count", async () => {
 });
 
 test("only an enabled manager offers to send selected cards to Zotero", async () => {
-  server.use(http.get("*/api/v1/zotero", () => HttpResponse.json({ enabled: true })));
+  const settings = {
+    enabled: true,
+    picked: [],
+    whole: false,
+    notes: false,
+    read_at: null,
+    groups: [],
+    job: null,
+  };
+  server.use(http.get("*/api/v1/zotero", () => HttpResponse.json(settings)));
   const user = userEvent.setup();
   await renderWithApp(<SelectionBar rows={[row(1)]} done={() => {}} clear={() => {}} />);
   await user.click(screen.getByRole("button", { name: "Ещё" }));
@@ -63,7 +76,8 @@ test("export counts only cards and reports excluded rows and missing paths", asy
   server.use(
     http.post("*/api/v1/references/export", async ({ request }) => {
       requests.push(await request.json());
-      return HttpResponse.json({ count: 1, mime: "text/plain", text: "one", left: ["gone"], no_path: 1 });
+      const file = { count: 1, name: "works.bib", mime: "text/plain", text: "one" };
+      return HttpResponse.json({ ...file, left: ["gone"], no_path: 1 });
     }),
   );
   await renderWithApp(
@@ -87,7 +101,7 @@ test("a cloud card stays and does not block removing another card", async () => 
   server.use(
     http.post("*/api/v1/documents/remove", async ({ request }) => {
       calls.push(await request.json());
-      return HttpResponse.json({ removed: 1 });
+      return HttpResponse.json({ removed: 1, kept: 0 });
     }),
   );
   await renderWithApp(
@@ -111,10 +125,10 @@ test("undo skips held and Zotero files and continues after a path disappears", a
     row(i, { state: state as DocumentRowData["state"], object: row(i).id, version: 1 }),
   );
   server.use(
-    http.post("*/api/v1/objects/:id/versions/1/copy", () => HttpResponse.json({})),
+    http.post("*/api/v1/objects/:id/versions/1/copy", () => HttpResponse.json({ state: "copy" })),
     http.delete("*/api/v1/objects/:id/versions/1/copy", ({ params }) => {
       tried.push(String(params.id));
-      return tried.length === 1 ? HttpResponse.json({}, { status: 409 }) : HttpResponse.json({});
+      return tried.length === 1 ? problem(409, "Gone") : HttpResponse.json({ state: null });
     }),
   );
   await renderWithApp(
@@ -135,7 +149,7 @@ test("planning a fill names both destinations and cancellation sends nothing", a
   server.use(
     http.post("*/api/v1/documents/lookup", async ({ request }) => {
       requests.push(await request.json());
-      return HttpResponse.json({ recipients: [{ to: "doi", count: 1 }] });
+      return HttpResponse.json({ cards: 1, recipients: [{ to: "doi", count: 1 }] });
     }),
     http.post("*/api/v1/documents/fill", async ({ request }) => {
       requests.push(await request.json());
@@ -162,7 +176,7 @@ test.each([41, 500])("catalogue lookup still takes %i cards without sending page
     }),
     http.post("*/api/v1/documents/lookup", async ({ request }) => {
       calls.push(await request.json());
-      return HttpResponse.json({ recipients: [{ to: "doi", count }] });
+      return HttpResponse.json({ cards: count, recipients: [{ to: "doi", count }] });
     }),
   );
   const done = vi.fn();
@@ -184,10 +198,10 @@ test("when catalogues fail only the lookup is retried", async () => {
     http.post("*/api/v1/documents/lookup", async ({ request }) => {
       if (((await request.json()) as { search?: boolean }).search) {
         calls.push("lookup");
-        if (calls.length === 2) return HttpResponse.json({}, { status: 503 });
-        return HttpResponse.json({ job: { id: "job" } });
+        if (calls.length === 2) return problem(503, "Busy", "", "lookup_busy");
+        return HttpResponse.json({ cards: 2, recipients: [] });
       }
-      return HttpResponse.json({ recipients: [{ to: "doi", count: 1 }] });
+      return HttpResponse.json({ cards: 2, recipients: [{ to: "doi", count: 1 }] });
     }),
   );
   const cards = [row(1).id, row(2).id];
