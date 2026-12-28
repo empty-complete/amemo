@@ -151,10 +151,12 @@ old in their settings, and opens the window of the site last. An amemo entry you
 `amemo connect codex --check` makes a real call. A program usually counts as connected after it has called amemo itself.
 
 **Claude Cloud and ChatGPT Cloud.** The steps are in the [README](../README.md#agents). A request that waits stands at
-the top of the page until you decide; one that came more than two minutes ago says so, start the sign-in again then. If
-the amemo plugin is already in your Claude account, the mark in the row says so before you press: the site would connect
-twice. Two sign-ins of one site stand in one row, and its «…» menu tells their crystals apart by the day. When the
-address changes, the row says **The address changed**: press **Connect** and go through the steps once more.
+the top of the page until you decide; one that came more than two minutes ago says so, start the sign-in again then. Two
+sign-ins of one site stand in one row, and its «…» menu tells their crystals apart by the day. When the address changes,
+the row says **The address changed**: press **Connect** and go through the steps once more.
+
+**Claude on the computer.** If the amemo plugin is already in your Claude account, the mark in this row says so before
+you press **Connect**: Claude would have amemo twice.
 
 **Claude from the Microsoft Store.** After Claude moves its settings to `%LOCALAPPDATA%\Claude-Data\claude_pzs8sxrjxfjjc`,
 amemo uses the file there. **Disconnect** also removes entries amemo wrote in the old copies. A compatible plugin
