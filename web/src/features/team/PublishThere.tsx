@@ -1,5 +1,4 @@
-// net-2: records whose version the crystal holds already are not published again: «Уже есть в кристалле: N», and
-// «Отправить версию» opens «Версии» of the record, where the own text is sent as a version.
+// A record the crystal holds already opens in its versions. Only a sole action gets the filled button.
 import { Button } from "@heroui/react";
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -14,20 +13,31 @@ export function thereOf(preview: { there?: There[] } | undefined, error: unknown
   return preview?.there ?? [];
 }
 
-export function PublishThere({ items, onLeave }: { items: There[]; onLeave: () => void }) {
+export function PublishThere({
+  items,
+  primary,
+  busy,
+  onLeave,
+}: {
+  items: There[];
+  primary: boolean;
+  busy: boolean;
+  onLeave: () => void;
+}) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   if (!items.length) return null;
   return (
     <div className="teampub__there">
-      <p>{t("team.publish.there", { count: items.length })}</p>
-      <ul aria-label={t("team.publish.there", { count: items.length })}>
+      <p>{t("team.publish.there")}</p>
+      <ul aria-label={t("team.publish.there")}>
         {items.map((r) => (
           <li key={r.ref}>
             <span>{r.label || r.ref}</span>
             <Button
               size="sm"
-              variant="ghost"
+              variant={primary && items.length === 1 ? "primary" : "ghost"}
+              isDisabled={busy}
               onPress={() => {
                 onLeave();
                 void navigate({

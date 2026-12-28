@@ -65,7 +65,9 @@ export default ({ open, shot, team, find, t }) => ({
     await page.getByRole("button", { name: t("page.more"), exact: true }).click();
     await page.getByRole("menuitem", { name: t("page.send") }).click();
     await page.getByRole("menuitem", { name: team.crystal.name, exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: t("team.publish.title") });
+    const dialog = page.getByRole("dialog", {
+      name: t("team.publish.title", { crystal: team.crystal.name }),
+    });
     await dialog.locator('[data-testid="publish-files"]').waitFor();
     await shot(page, "lit31-publish-files");
   },

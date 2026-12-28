@@ -3344,7 +3344,7 @@ const scenes = {
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
     await (await recordRow(page, t("page.send"))).click();
     await page.getByRole("menuitem", { name: NAMES[0], exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: t("team.publish.title") });
+    const dialog = page.getByRole("dialog", { name: t("team.publish.title", { crystal: NAMES[0] }) });
     const file = dialog.getByTestId("publish-files").locator(".uicheck");
     await file.waitFor();
     await shot(page, "44-team-publish-chain");

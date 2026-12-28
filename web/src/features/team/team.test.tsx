@@ -675,7 +675,7 @@ test("publish: the whole chain is named before the only press that sends it", as
     { ref: "atm:p3", label: "Площадка", kind: "object", person: false, refers: [] },
   ];
   await renderWithApp(<PublishDialog refs={[A3]} label="Погрешность" onClose={() => {}} />);
-  const dialog = await screen.findByRole("dialog", { name: "Опубликовать в облачный кристалл" });
+  const dialog = await screen.findByRole("dialog", { name: "Опубликовать в «Метеостанция»" });
   const list = await within(dialog).findByRole("list", { name: ru.team.publish.out.title });
   for (const title of ["Погрешность", "Метеостанция МС-1", "Площадка"])
     expect(within(list).getByText(title, { selector: ".teamout__name" })).toBeVisible();
@@ -685,6 +685,29 @@ test("publish: the whole chain is named before the only press that sends it", as
   expect(db.placement["atm:p3"]).not.toBe(TEAM);
   await user.click(within(dialog).getByRole("button", { name: "Опубликовать" }));
   await waitFor(() => expect(db.placement["atm:p3"]).toBe(TEAM));
+});
+
+test("publish: a version already there has just one primary action and opens its history", async () => {
+  const user = userEvent.setup();
+  connectTeam();
+  server.use(
+    http.post("/api/v1/crystals/:id/publish/preview", () =>
+      HttpResponse.json(
+        { code: "version_there", there: [{ ref: A3, label: "Погрешность" }] },
+        { status: 409 },
+      ),
+    ),
+  );
+  const { router } = await renderWithApp(
+    <PublishDialog refs={[A3]} label="Погрешность" onClose={() => {}} />,
+  );
+  expect(await screen.findByText("Уже есть в кристалле")).toBeVisible();
+  expect(screen.getAllByText("Погрешность")).toHaveLength(1);
+  expect(screen.queryByRole("button", { name: "Опубликовать" })).toBeNull();
+  const version = screen.getByRole("button", { name: "Отправить версию" });
+  expect(version).toHaveClass("button--primary");
+  await user.click(version);
+  await waitFor(() => expect(router.state.location.search).toMatchObject({ view: "versions" }));
 });
 
 test("publish: a failed preview has a fault and a retry in its row", async () => {

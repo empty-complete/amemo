@@ -11507,14 +11507,14 @@ export interface components {
             }[];
             /** @description The server of the crystal takes cards (feature cards of its last state); null — not known yet */
             server_cards?: boolean | null;
-            /** @description lit-31: the server takes a file without its bytes (feature files_optional): each cited file has its tick «Отправить», off for documents */
+            /** @description lit-31: the server takes a file without its bytes (feature files_optional): the publish window starts with each «Отправить» tick off */
             server_files?: boolean;
-            /** @description net-2: of the records chosen, those whose version the crystal holds already: «Уже есть в кристалле: N» · «Отправить версию». The preview, its digests and the publishing take the others; when every record chosen is there, 409 version_there with there */
+            /** @description net-2: of the records chosen, those whose version the crystal holds already: «Уже есть в кристалле» · «Отправить версию». The preview, its digests and the publishing take the others; when every record chosen is there, 409 version_there with there */
             there?: {
                 ref: string;
                 label: string;
             }[];
-            /** @description Own cards whose work the cloud crystal already holds (lit-32, literature 10.8): «Уже есть в облаке: N». Publishing pairs each with that card and the records cite it; the card does not leave */
+            /** @description Own cards whose work the cloud crystal already holds (lit-32, literature 10.8). Publishing pairs each with that card and the records cite it; the card does not leave */
             already_there?: {
                 ref: string;
                 label: string;
@@ -11549,7 +11549,7 @@ export interface components {
                 url: string | null;
                 /** Format: date-time */
                 retrieved_at: string | null;
-                /** @description Whether the bytes of the file leave (lit-29, lit-31): a cited document goes only with its tick «Отправить», off by default, when the server takes a file without bytes; an older server and pictures of notes — true */
+                /** @description Whether the bytes of the file leave (lit-29, lit-31): a cited document goes only with its tick «Отправить», off by default, when the server takes a file without bytes; an older server requires bytes, pictures default to true unless explicitly turned off */
                 send?: boolean;
                 /** @description The cited versions of the file: the tick names the file by them in files of the preview and the publishing */
                 digests?: string[];

@@ -136,7 +136,7 @@ export default ({
     await page.getByRole("button", { name: t("page.more"), exact: true }).click();
     await page.getByRole("menuitem", { name: t("page.send") }).click();
     await page.getByRole("menuitem", { name: "Метеостанция", exact: true }).click();
-    return page.getByRole("dialog", { name: t("team.publish.title") });
+    return page.getByRole("dialog", { name: t("team.publish.title", { crystal: "Метеостанция" }) });
   };
   const leaving = (record, label, over = {}) => ({
     record,

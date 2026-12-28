@@ -43,6 +43,25 @@ export function OutgoingFile({ f, className }: { f: OutFile; className: string }
   );
 }
 
+/** A file whose bytes stay home has only its tick below the list. */
+export function OutgoingFiles({ files }: { files: OutFile[] }) {
+  const { t } = useTranslation();
+  const leaving = files.filter((f) => f.send !== false);
+  if (!leaving.length) return null;
+  return (
+    <div className="teamout__list">
+      <span className="teamdlg__note">{t("team.publish.out.files")}</span>
+      <ul>
+        {leaving.map((f) => (
+          <li key={f.object}>
+            <OutgoingFile f={f} className="teamout__url" />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function OutgoingFields({ body }: { body: Record<string, unknown> }) {
   const { t, i18n } = useTranslation();
   const vocab = useQuery({ ...q.vocab("kind"), enabled: typeof body.kind === "string" });
@@ -108,21 +127,7 @@ export function Outgoing({ items, records }: { items: Out[]; records: { ref: str
                 {t("team.publish.out.new_tags", { tags: o.new_tags.map((x) => `#${x}`).join(", ") })}
               </p>
             )}
-            {o.files.some((f) => f.send !== false) && (
-              <div className="teamout__list">
-                <span className="teamdlg__note">{t("team.publish.out.files")}</span>
-                <ul>
-                  {/* a file whose bytes stay home is not «уйдёт»: its tick «Отправить» stands below */}
-                  {o.files
-                    .filter((f) => f.send !== false)
-                    .map((f) => (
-                      <li key={f.object}>
-                        <OutgoingFile f={f} className="teamout__url" />
-                      </li>
-                    ))}
-                </ul>
-              </div>
-            )}
+            <OutgoingFiles files={o.files} />
             {o.links.length > 0 && (
               <div className="teamout__list">
                 <span className="teamdlg__note">{t("team.publish.out.links")}</span>

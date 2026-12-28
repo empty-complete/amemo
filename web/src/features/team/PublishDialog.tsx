@@ -114,7 +114,7 @@ export function PublishDialog({
 
   return (
     <Window
-      title={t("team.publish.title")}
+      title={crystal ? t("team.publish.title", { crystal: crystal.name }) : t("team.publish.do")}
       describedBy={seen.isError ? undefined : `${ids}-text`}
       busy={busy}
       onOpenChange={(open) => !open && onClose()}
@@ -176,13 +176,12 @@ export function PublishDialog({
           />
           <PublishDocuments
             documents={p.documents ?? []}
-            already={p.already_there?.length}
             server={p.server_cards}
             items={outgoing.filter((o) => o.document)}
           />
         </div>
       )}
-      <PublishThere items={there} onLeave={onClose} />
+      <PublishThere items={there} primary={!p || !going.length} busy={busy} onLeave={onClose} />
       {p?.mark && marking && (
         <Check checked={mark} disabled={busy} onChange={setMark}>
           {t("team.publish.mark", { crystal: marked.join(", ") })}
@@ -202,7 +201,7 @@ export function PublishDialog({
         <Button size="sm" variant="ghost" onPress={onClose} isDisabled={busy}>
           {t("team.cancel")}
         </Button>
-        {p && (
+        {p && going.length > 0 && (
           <Button size="sm" isPending={busy} isDisabled={!ready} onPress={() => void publish()}>
             {t("team.publish.do")}
           </Button>

@@ -37,9 +37,9 @@
     "publish": {
       "home_links": "Links stay with you: {{count}}",
       "mark": "Mark: also in crystal “{{crystal}}”",
-      "there": "Already in the crystal: {{count}}",
+      "there": "Already in the crystal",
       "send_version": "Send version",
-      "title": "Publish to a cloud crystal",
+      "title": "Publish to “{{crystal}}”",
       "crystal": "Crystal",
       "loading": "Asking what the record refers to…",
       "person_block": "Records about people are not published. Remove the reference.",
@@ -279,20 +279,8 @@
     "yes": "Yes",
     "no": "No",
     "docs_cloud": {
-      "count": "Documents: {{count}}",
-      "stay": "Stay at home: {{fields}}.",
       "need": "Members need amemo 0.1.0a19.",
       "update": "Update the server.",
-      "field": {
-        "abstract": "abstract",
-        "note": "note",
-        "keyword": "keywords",
-        "accessed": "access date",
-        "citation-key": "cite label",
-        "URL": "address",
-        "call-number": "call number"
-      },
-      "already": "Already in cloud: {{count}}",
       "changed": "Documents: {{count}} changed",
       "newer": "Documents: {{count}} newer",
       "look": "To look at: {{count}}",

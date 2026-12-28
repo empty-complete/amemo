@@ -66,9 +66,11 @@
   gap: var(--s-xs);
   color: var(--foreground) !important;
 }
-.teamdlg__confirm {
+.teamdlg__confirm,
+.teamdlg__docs {
   display: grid;
-  gap: var(--s-sm);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-md);
 }
 /* why the button beside it does not work */
 .teamdlg__why {
@@ -192,13 +194,15 @@
 /* What leaves for the server, record by record (the publish window) */
 .teamout {
   display: grid;
-  gap: var(--s-sm);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-md);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 .teamout__item {
   display: grid;
+  overflow-wrap: anywhere;
   gap: var(--s-2xs);
   padding: var(--s-xs) var(--s-sm);
   border-radius: var(--radius);
