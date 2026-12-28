@@ -16,7 +16,8 @@ export function KeyWindow({
 }: {
   provider: Provider;
   onClose: () => void;
-  onAdded: () => void;
+  /** The providers as they are now: the new key is the account in use. */
+  onAdded: (providers: Provider[]) => void;
 }) {
   const { t } = useTranslation();
   const { add, choose, remove } = useAccounts();
@@ -30,7 +31,7 @@ export function KeyWindow({
     const sent = { provider: provider.id, label: name.trim() || t("keeper.key.untitled"), key: key.trim() };
     const now = await add.mutateAsync(sent).catch(() => null);
     if (!now) return document.getElementById(id)?.focus();
-    onAdded();
+    onAdded(now.providers);
     onClose();
     const added = now.providers
       .find((p) => p.id === provider.id)

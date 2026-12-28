@@ -400,8 +400,8 @@ The row **Account** in Settings → Catalyst lists the accounts of whoever answe
 program's own sign-in on this computer, that is, your subscription. amemo removes `ANTHROPIC_API_KEY` and
 `ANTHROPIC_AUTH_TOKEN` from every Claude Code process it starts, so a key set for other programs does not move
 Catalyst to API billing. If you are signed out, **Sign in** opens `claude /login` in a terminal (Windows) or shows the
-command. For Claude and OpenAI you can add an API key: **Account** → **Add a key…**. amemo first asks the provider
-about the key and does not keep one that it refused. The key is stored in the amemo database, shown only by its last
+command. For Claude and OpenAI you can add an API key: **Account** → **Add a key…**; it needs no sign-in. amemo first
+asks the provider about the key and does not keep one that it refused. The key is stored in the amemo database, shown only by its last
 four characters and left out of backups. Work with a key is billed to the API; **Spend by keys a day** in **Usage**
 sets how much jobs may spend, at first nothing.
 

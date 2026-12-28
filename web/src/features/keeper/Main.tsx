@@ -21,7 +21,16 @@ import { type UsageWindow, useUsage } from "../statusbar/limits";
 import { wantsAccount } from "../talk/states";
 import { Confirm } from "../team/Confirm";
 import { remark } from "../write/submitQueue";
-import { programOf, providerOf, usable, useAccounts, useAgent, useModels, useProviders } from "./api";
+import {
+  type Provider,
+  programOf,
+  providerOf,
+  usable,
+  useAccounts,
+  useAgent,
+  useModels,
+  useProviders,
+} from "./api";
 import { AwayWords, useAway } from "./away";
 import { useDeed } from "./deed";
 import { helpersOf, works } from "./helpers";
@@ -139,10 +148,13 @@ export function Main({ go, anchor }: Pick<PageProps, "go" | "anchor">) {
   const key = active?.kind === "api_key" ? active : undefined;
   const mine = !!provider && provider === his;
 
-  const elsewhere = useAway(provider, (now) => {
+  /** An account came into use: by it he answers, a provider that did not answer before too. */
+  const taken = (now: Provider | undefined) => {
     setMended(true);
-    if (!mine) save.mutate({ provider: now });
-  });
+    if (signedOut(save.error)) save.reset();
+    if (now && !mine && usable(now)) save.mutate({ provider: now });
+  };
+  const elsewhere = useAway(provider, taken);
   const { away } = elsewhere;
 
   if (!query.data || (owner && !providers)) {
@@ -176,10 +188,15 @@ export function Main({ go, anchor }: Pick<PageProps, "go" | "anchor">) {
     save.mutate({ provider, model: id, effort });
   };
   const account = (id: string) => {
-    if (id === ADD) return setAsks("key");
     if (id === DROP) return setAsks("drop");
     if (!provider || id === active?.id) return;
-    void run("account", () => choose.mutateAsync({ provider: provider.id, active: id })).then(setMended);
+    // another way than the sign-in that is waited for
+    elsewhere.leave();
+    if (id === ADD) return setAsks("key");
+    void run("account", async () => {
+      const now = await choose.mutateAsync({ provider: provider.id, active: id });
+      taken(now.providers.find((p) => p.id === provider.id));
+    });
   };
   const signIn = async () => {
     if (!provider) return;
@@ -309,8 +326,9 @@ export function Main({ go, anchor }: Pick<PageProps, "go" | "anchor">) {
     return null;
   })();
 
-  // nobody answers yet: there is no model and no account to choose
-  const bareline = line && ["missing", "installing", "signin", "signing"].includes(line.is);
+  // nobody answers yet: there is no model to choose, but a key needs no sign-in
+  const out = line?.is === "signin" || line?.is === "signing";
+  const bareline = out || line?.is === "missing" || line?.is === "installing";
   const locked = agent?.source === "env";
   const trying = save.isPending || save.error ? save.variables?.model : undefined;
   const chosen = trying ?? (mine ? keeper?.model : undefined);
@@ -341,63 +359,67 @@ export function Main({ go, anchor }: Pick<PageProps, "go" | "anchor">) {
           )}
         </Row>
         {(waits || (provider && !bareline)) && (
-          <>
-            <Row
-              ref={modelRow}
-              label={t("keeper.model")}
-              fault={offered.error && bare(whyNot(t, offered.error))}
-            >
-              {waits || !chosen ? (
-                <Gray of="line" />
-              ) : (
-                <Select label={t("keeper.model")} line value={chosen} disabled={locked} onChange={model}>
-                  {!known && <option value={chosen}>{chosen}</option>}
-                  {models.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.label}
-                    </option>
-                  ))}
-                </Select>
-              )}
-            </Row>
-            <Row
-              ref={anchor === "accounts" ? intoView : undefined}
-              label={t("keeper.account")}
-              fault={faultOf("account")}
-            >
-              {waits || !provider ? (
-                <Gray of="line" />
-              ) : (
-                <Select label={t("keeper.account")} line value={active?.id ?? ""} onChange={account}>
-                  {provider.accounts.map((a) => (
-                    <option
-                      key={a.id}
-                      value={a.id}
-                      data-note={
-                        a.kind === "api_key" ? t("keeper.by_key", { hint: a.hint }) : t("keeper.by_sign")
-                      }
-                    >
-                      {a.kind === "api_key"
-                        ? a.label
-                        : provider.account.label || t("keeper.sign_of", { program: programOf(provider) })}
-                    </option>
-                  ))}
-                  {provider.api_keys && <option value={ADD}>{t("keeper.key.add")}</option>}
-                  {key && (
-                    <option value={DROP} data-tone="bad">
-                      {t("keeper.key.drop")}
-                    </option>
-                  )}
-                </Select>
-              )}
-            </Row>
-          </>
+          <Row
+            ref={modelRow}
+            label={t("keeper.model")}
+            fault={offered.error && bare(whyNot(t, offered.error))}
+          >
+            {waits || !chosen ? (
+              <Gray of="line" />
+            ) : (
+              <Select label={t("keeper.model")} line value={chosen} disabled={locked} onChange={model}>
+                {!known && <option value={chosen}>{chosen}</option>}
+                {models.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Row>
+        )}
+        {(waits || (provider && (!bareline || (out && provider.api_keys)))) && (
+          <Row
+            ref={anchor === "accounts" ? intoView : undefined}
+            label={t("keeper.account")}
+            fault={faultOf("account")}
+          >
+            {waits || !provider ? (
+              <Gray of="line" />
+            ) : (
+              <Select label={t("keeper.account")} line value={active?.id ?? ""} onChange={account}>
+                {provider.accounts.map((a) => (
+                  <option
+                    key={a.id}
+                    value={a.id}
+                    data-note={
+                      a.kind === "api_key" ? t("keeper.by_key", { hint: a.hint }) : t("keeper.by_sign")
+                    }
+                  >
+                    {a.kind === "api_key"
+                      ? a.label
+                      : provider.account.label || t("keeper.sign_of", { program: programOf(provider) })}
+                  </option>
+                ))}
+                {provider.api_keys && <option value={ADD}>{t("keeper.key.add")}</option>}
+                {key && (
+                  <option value={DROP} data-tone="bad">
+                    {t("keeper.key.drop")}
+                  </option>
+                )}
+              </Select>
+            )}
+          </Row>
         )}
       </Group>
       <Ways go={go} provider={key ? undefined : provider?.id} />
       <Leaving>
         {asks === "key" && provider && (
-          <KeyWindow provider={provider} onClose={() => setAsks(undefined)} onAdded={() => setMended(true)} />
+          <KeyWindow
+            provider={provider}
+            onClose={() => setAsks(undefined)}
+            onAdded={(all) => taken(all.find((p) => p.id === provider.id))}
+          />
         )}
         {asks === "drop" && provider && key && (
           <Confirm

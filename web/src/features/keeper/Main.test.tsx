@@ -107,7 +107,7 @@ test("signed out: «Не подключён» [Войти], the command, and not
   const { client } = await catalystPage();
   expect(await screen.findByText("Не подключён")).toBeInTheDocument();
   expect(line()).toHaveTextContent("Ключ из настроек Claude Code не используется.");
-  // nobody answers: there is no model and no account to choose
+  // nobody answers: there is no model to choose
   expect(screen.queryByText("Модель")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Войти" }));
   expect(await screen.findByText("claude /login")).toBeInTheDocument();
@@ -118,6 +118,47 @@ test("signed out: «Не подключён» [Войти], the command, and not
   await client.refetchQueries({ queryKey: ["chat-providers-watch"] });
   await waitFor(() => expect(line()).toBeNull());
   expect(selectTrigger("Аккаунт")).toHaveTextContent("Вход Claude Code");
+});
+
+test("signed out, a key is enough: he answers by it", async () => {
+  const user = userEvent.setup();
+  catalyst({ signedOut: ["claude"] });
+  await catalystPage();
+  expect(await screen.findByText("Не подключён")).toBeInTheDocument();
+  await choose(user, "Аккаунт", "Добавить ключ…");
+  const dialog = within(await screen.findByRole("dialog", { name: "Новый ключ" }));
+  await user.type(dialog.getByLabelText("Название"), "Рабочий");
+  await user.type(dialog.getByLabelText("Ключ модели"), "sk-ant-test-key-1234");
+  await user.click(dialog.getByRole("button", { name: "Сохранить" }));
+  await waitFor(() => expect(line()).toBeNull());
+  expect(selectTrigger("Аккаунт")).toHaveTextContent("Рабочий");
+  await waitFor(() => expect(selectTrigger("Модель")).toHaveTextContent("Opus 5.5"));
+});
+
+test("another provider without a sign-in answers by the key it has", async () => {
+  const user = userEvent.setup();
+  const sent = catalyst({ signedOut: ["openai"] });
+  const params = { path: { provider: "openai" } };
+  await api.POST("/chat/providers/{provider}/accounts", {
+    params,
+    body: { label: "Рабочий", key: "sk-test-key-1234" },
+  });
+  await api.PUT("/chat/providers/{provider}/accounts", { params, body: { active: "system" } });
+  sent.length = 0;
+  await catalystPage();
+  await waitFor(() => expect(selectTrigger("Модель")).toHaveTextContent("Opus 5.5"));
+  await choose(user, "Отвечает", "OpenAI");
+  expect(await screen.findByText("Не подключён")).toBeInTheDocument();
+  expect(sent).toEqual([]);
+  await choose(user, "Аккаунт", /^Рабочий/);
+  await waitFor(() => expect(selectTrigger("Модель")).toHaveTextContent("GPT-6.2-Sol"));
+  expect(line()).toBeNull();
+  expect(sent).toHaveLength(2);
+  expect(sent[0]?.[0]).toBe("PUT /chat/providers/openai/accounts");
+  expect(sent[1]).toEqual([
+    "PUT /chat/agents",
+    { slot: "linker", profile: "codex:gpt-6.2-sol", effort: null },
+  ]);
 });
 
 test("a program that is not there: its page opens, and [Отменить] gives the one before back", async () => {

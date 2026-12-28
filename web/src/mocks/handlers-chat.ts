@@ -25,6 +25,8 @@ export interface CatalystScene {
   says?: Parameters<typeof catalystNotices>[0];
   helpers?: Parameters<typeof catalystTeam>[0];
   remembers?: Remembered;
+  /** The providers whose program is signed out. */
+  signedOut?: string[];
 }
 
 /** sample — a talk that is there already (sampleTalk), Catalyst connected; without it the chats are empty. */
@@ -69,6 +71,8 @@ export function chatHandlers(sample?: Talk, scene: CatalystScene = {}) {
       login: "opencode auth login",
     },
   ];
+  for (const p of providers)
+    if (scene.signedOut?.includes(p.id)) p.account = { state: "signed_out", label: null };
   let added = 0;
   const choose = (p: (typeof providers)[number], id: string) => {
     p.accounts = p.accounts.map((a) => ({ ...a, active: a.id === id }));
