@@ -1,101 +1,57 @@
+// «Поиск: ветер»: every record with the words. No field stands here: «Найти» and Ctrl+K open the search window
+// with these words and chips. The authors are the choice of the whole program, the address does not keep them.
 import { Button } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import { type MouseEvent, type ReactElement, useId, useLayoutEffect, useRef, useState } from "react";
+import { type MouseEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
-import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
+import { recordMark, usePageName } from "../../app/tabs/names";
 import { tabs } from "../../app/tabs/store";
-import { CrystalLabel } from "../../ui/CrystalLabel";
-import { FilterChip, FilterPill } from "../../ui/FilterPill";
-import { Unfold } from "../../ui/Fold";
-import { plainPreview } from "../../ui/format";
-import { Highlight } from "../../ui/Highlight";
+import { FilterChip } from "../../ui/FilterPill";
+import { dayText, formatValue, plainPreview } from "../../ui/format";
+import { Icon } from "../../ui/icons";
+import { langOf } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { StatusText } from "../../ui/StatusText";
-import { CrystalSelect } from "../crystals/CrystalSelect";
-import { useCrystal } from "../crystals/choice";
+import { useFamily } from "../../ui/useFamily";
 import { FarSearch } from "../crystals/far/FarSearch";
-import { kindChoice, kindCode } from "../records/kindChoice";
-import { recordPath } from "../records/RecordList";
-import { RowSyncMark } from "../team/marks";
-import "../records/records.css";
+import { useAuthors } from "../find/authors";
+import {
+  authorsOf,
+  type Chip,
+  chipId,
+  fromSearch,
+  narrow,
+  own,
+  toRecords,
+  toSearch,
+  withAuthors,
+  without,
+} from "../find/chips";
+import { draftPage } from "../find/draft";
+import { Lit, marksOf } from "../find/lit";
+import { useOptions } from "../find/options";
+import { findWindow, useWordsHere } from "../find/store";
+import { recordPath } from "../record/ref";
+import { kindGroupOf } from "../records/kindGroups";
+import { useNeeds } from "../settings/needs";
+import { FilterMenu } from "./FilterMenu";
 import type { SearchParams } from "./params";
-import { ScopeSelect } from "./ScopeSelect";
-import type { Scope } from "./scope";
+import { results } from "./query";
 import "./search.css";
-import { CreditAuthor } from "../../ui/Author";
-import { useKindVocab } from "../crystals/kindVocab";
-import { RowVersionMark } from "../versions/marks";
 
 type Hit = components["schemas"]["SearchHit"];
 
-const DEFAULT_KINDS = ["parameter", "fact", "decision", "question", "lesson", "note"];
-const STATUSES = [
-  "verified",
-  "auto_verified",
-  "needs_review",
-  "draft",
-  "rejected",
-  "deprecated",
-  "superseded",
-];
+/** «Показать ещё» asks for so many more, and never for more than that. */
+const STEP = 20;
+const MOST = 100;
+/** Each way of searching stops at so many: only a smaller number is the number of all. */
+const COUNTED = 50;
+const AWAY: readonly string[] = ["deprecated", "superseded", "rejected"];
 
-const AUTHOR_LABEL: Record<string, string> = {
-  owner: "search.authorOwner",
-  agent: "search.authorAgent",
-  keeper: "search.authorKeeper",
-  person: "search.authorPerson",
-  unknown: "search.authorUnknown",
-};
-
-function AuthorText({ author, credit }: Pick<Hit, "author" | "credit">) {
-  const { t } = useTranslation();
-  const key = AUTHOR_LABEL[author ?? "unknown"] ?? "search.authorUnknown";
-  return <span className="search-author">{credit ? <CreditAuthor credit={credit} /> : t(key)}</span>;
-}
-
-/** Mine before a query: the newest records whose current text was written by the owner. */
-function RecentMine() {
-  const { t } = useTranslation();
-  const { id: crystal, labels } = useCrystal();
-  const recent = useQuery(q.recent("mine", 10, crystal));
-  return (
-    <section className="search-recent" aria-labelledby="search-recent-title">
-      <h2 id="search-recent-title">{t("search.recentMine")}</h2>
-      {recent.isPending ? (
-        <RegionState state="loading" />
-      ) : recent.isError ? (
-        <RegionState
-          state="error"
-          message={errorText(recent.error, t("region.offline"))}
-          retry={() => recent.refetch()}
-        />
-      ) : recent.data.items.length === 0 ? (
-        <RegionState state="empty" text={t("search.recentEmpty")} />
-      ) : (
-        <ul className="rows">
-          {recent.data.items.map((r) => (
-            <li key={r.ref}>
-              <Link className="row" {...recordPath(r.ref)}>
-                <span className="main">
-                  <span className="ttl">{r.label}</span>
-                  <span className="search-meta">
-                    <AuthorText author={r.author} credit={r.credit} />
-                    {labels && r.crystal && <CrystalLabel name={r.crystal.name} />}
-                  </span>
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-type SearchVisit = { ref: string; top: number; filtersOpen: boolean };
+type SearchVisit = { ref: string; top: number };
 // By the key of the history entry: indexes are reused by a push after Back and shared by the tabs.
 const visits = new Map<string, SearchVisit>();
 
@@ -113,35 +69,80 @@ function excerpt(label: string | null, snippet: string) {
 }
 
 export function SearchResults({ params }: { params: SearchParams }) {
-  const { t, i18n } = useTranslation();
+  return params.q.trim() ? <Results params={params} /> : <Wordless params={params} />;
+}
+
+/** Nothing to search for: all records, and the window over them asks for the words. */
+function Wordless({ params }: { params: SearchParams }) {
   const navigate = useNavigate();
-  const { id: crystal, labels } = useCrystal();
-  const res = useQuery(q.search({ ...params, crystal }));
-  const vocab = useKindVocab(crystal);
+  const [chosen, choose] = useAuthors();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, this page is left at once
+  useEffect(() => {
+    if (params.author) choose(params.author);
+    const search = toRecords(withAuthors(fromSearch(params, []), params.author ?? chosen));
+    void navigate({ to: "/records", search: search as never, replace: true });
+    findWindow.open();
+  }, []);
+  return null;
+}
+
+function Results({ params }: { params: SearchParams }) {
+  const { t, i18n } = useTranslation();
+  const lang = langOf(i18n.language);
+  const navigate = useNavigate();
+  const { met } = useNeeds();
+  const [chosen, choose] = useAuthors();
+  const [filtering, setFiltering] = useState(false);
+  const { q, status, limit, author } = params;
+  const authors = author ?? chosen;
+  // the question does not wait for the names of the kinds: with them only the chips change
+  const plain = useMemo(() => withAuthors(fromSearch(params, []), authors), [params, authors]);
+  const { options, nameOf, groups } = useOptions(filtering, plain);
+  const familyOf = useFamily();
+  const chips = useMemo(() => withAuthors(fromSearch(params, groups), authors), [params, groups, authors]);
+  const res = useQuery({
+    ...results({ q, limit, status, by: narrow(plain) }),
+    // other filters for the same words: the rows stay till the next ones have come
+    placeholderData: (rows, before) => (before?.queryKey[2].q === q ? rows : undefined),
+  });
+  usePageName(q, "search");
+  useWordsHere(q, chips);
+
+  const set = (patch: Partial<SearchParams>, replace = false) =>
+    void navigate({ to: "/search", search: { ...params, ...patch }, replace });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the authors of an address become the choice once
+  useEffect(() => {
+    if (!author) return;
+    choose(author);
+    set({ author: undefined }, true);
+  }, [author?.join()]);
+  const filters = useRef<HTMLDivElement>(null);
+  const filter = (next: readonly Chip[], left = status) => {
+    const same = String(own(next).map(chipId)) === String(own(chips).map(chipId)) && left === status;
+    if (String(authorsOf(next)) !== String(authorsOf(chips))) choose(authorsOf(next));
+    if (!same) set({ ...toSearch(next), status: left, limit: STEP, author: undefined });
+  };
+  /** The pressed cross goes away with its chip: the focus stays at the filters. */
+  const drop = (next: readonly Chip[], left?: string[]) => {
+    filters.current?.querySelector("button")?.focus();
+    filter(next, left);
+  };
+
   // A new query can reuse this component. Wait until its route and rows belong to the same entry.
   const key = useRouterState({
     select: (s) => (s.status === "idle" ? s.location.state.__TSR_key : undefined),
   });
   const visit = visits.get(key ?? "");
   const appliedKey = useRef<string | undefined>(undefined);
+  const asked = useRef("");
   const source = useRef<HTMLAnchorElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const filters = useRef<HTMLDivElement>(null);
-  // the filters fold is open for one query: a new query closes it
-  const [filtersFor, setFiltersFor] = useState<string | null>(null);
-  const filtersOpen = filtersFor !== null && filtersFor === (params.q ?? "");
-  const groupId = useId();
-  // explicit choices per original; otherwise a group opens when Back returns to one of its parts
-  const [opened, setOpened] = useState<Map<string, boolean>>(() => new Map());
+  const question = JSON.stringify({ ...params, limit: 0, author: undefined });
 
   function remember(e: MouseEvent<HTMLAnchorElement>, ref: string) {
     if (!key || e.defaultPrevented || e.button !== 0 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey)
       return;
-    visits.set(key, {
-      ref,
-      top: e.currentTarget.getBoundingClientRect().top,
-      filtersOpen,
-    });
+    visits.set(key, { ref, top: e.currentTarget.getBoundingClientRect().top });
   }
 
   useLayoutEffect(() => {
@@ -151,15 +152,16 @@ export function SearchResults({ params }: { params: SearchParams }) {
     }
     if (appliedKey.current === key || (visit && res.isFetching)) return;
     appliedKey.current = key;
+    const more = asked.current === question;
+    asked.current = question;
     const pane = heading.current?.closest("main");
     // At narrow widths the document body scrolls in place of the desktop results pane.
     const scroller = pane && getComputedStyle(pane).overflowY !== "visible" ? pane : document.body;
     if (!visit) {
-      // left by another way than a hit: the tabs put it back where it was
-      if (!tabs.entry(key)?.top) scroller.scrollTop = 0;
+      // left by another way than a hit: the tabs put it back where it was; more rows of one answer move nothing
+      if (!more && !tabs.entry(key)?.top) scroller.scrollTop = 0;
       return;
     }
-    setFiltersFor(visit.filtersOpen ? (params.q ?? "") : null);
     const row = source.current;
     if (!row) {
       heading.current?.focus();
@@ -173,184 +175,79 @@ export function SearchResults({ params }: { params: SearchParams }) {
     } else {
       scroller.scrollTop += bounds.top - visit.top;
     }
-  }, [key, visit, res.isFetching, params.q]);
+  }, [key, visit, res.isFetching, question]);
 
-  const set = (patch: Partial<SearchParams>) => navigate({ to: "/search", search: { ...params, ...patch } });
-  const scope: Scope = params.author ?? "all";
-  const chooseScope = (author: Scope) => set({ author, limit: 10 });
-  const kinds = [...new Set(params.kind.map((code) => kindCode(vocab.data, code)))];
-  const toggle = (group: "kind" | "status", code: string) => {
-    const values = group === "kind" ? kinds : params.status;
-    return set({ [group]: values.includes(code) ? values.filter((x) => x !== code) : [...values, code] });
-  };
-  const label = (group: "kind" | "status", code: string) =>
-    group === "kind"
-      ? kindChoice(vocab.data, code, i18n.language)
-      : t(`status.${code}`, { defaultValue: code });
-  const active = [...kinds.map((k) => label("kind", k)), ...params.status.map((s) => label("status", s))];
-  const editQuery = {
-    label: t("nav.search"),
-    onPress: () => document.querySelector<HTMLInputElement>('[role="search"] input')?.focus(),
-  };
-
-  // An original and its parts that are all hits of this (already scoped) result fold into one group.
-  const byRef = new Map((res.data?.items ?? []).map((h) => [h.ref, h] as const));
-  const ancestors = new Set<string>();
-  let parent = visit && byRef.get(visit.ref)?.part_of;
-  while (parent && !ancestors.has(parent)) {
-    ancestors.add(parent);
-    parent = byRef.get(parent)?.part_of;
-  }
-  const row = (h: Hit, part = false) => {
-    const exact = h.matches.some((m) => m.channel === "code_exact");
-    const snippet = excerpt(h.label, h.snippet);
+  const row = (hit: Hit) => {
+    const { kind = "" } = hit;
+    const title = hit.label ?? t("thoughtSuggestions.untitled");
+    const letters = marksOf(title, q);
+    const rest = letters.length ? "" : excerpt(hit.label, hit.snippet);
+    const line = hit.place ?? (rest ? { text: rest, marks: marksOf(rest, q) } : null);
+    const value = formatValue(hit.value, lang);
     return (
-      <Link
-        className="row"
-        {...recordPath(h.ref)}
-        ref={visit?.ref === h.ref ? source : undefined}
-        onClick={(e) => remember(e, h.ref)}
-      >
-        <span className="main">
-          <span className="ttl">{h.label ?? h.ref}</span>
-          {snippet && (
-            <span className="search-snippet">
-              <Highlight text={snippet} query={params.q} />
-            </span>
-          )}
-          {exact && <span className="exact">{t("search.exactCode")}</span>}
-          {part && <span className="search-part">{t("search.part")}</span>}
-          {labels && h.crystal ? (
-            <span className="search-meta">
-              <AuthorText author={h.author} credit={h.credit} />
-              <CrystalLabel name={h.crystal.name} />
-            </span>
-          ) : (
-            <AuthorText author={h.author} credit={h.credit} />
-          )}
-          <RowSyncMark recordRef={h.ref} />
-          <RowVersionMark other={h.other_version} />
-          {(h.status === "deprecated" || h.status === "superseded" || h.status === "rejected") && (
-            <StatusText status={h.status} />
-          )}
-        </span>
-      </Link>
-    );
-  };
-
-  function resultItem(hit: Hit, nested = false): ReactElement {
-    const parts = (hit.parts ?? []).flatMap((ref) => byRef.get(ref) ?? []);
-    if (!parts.length) return <li key={hit.ref}>{row(hit, nested)}</li>;
-    const open = opened.get(hit.ref) ?? ancestors.has(hit.ref);
-    const listId = `${groupId}-${hit.ref}`;
-    return (
-      <li key={hit.ref} className="search-group">
-        {row(hit, nested)}
-        <button
-          type="button"
-          className="chipbtn search-group-toggle"
-          aria-expanded={open}
-          aria-controls={listId}
-          onClick={() => setOpened((m) => new Map(m).set(hit.ref, !open))}
+      <li key={hit.ref}>
+        <Link
+          className="sres__row"
+          {...recordPath(hit.ref)}
+          ref={visit?.ref === hit.ref ? source : undefined}
+          onClick={(e) => remember(e, hit.ref)}
         >
-          {t(open ? "search.partsHide" : "search.partsShow", { count: parts.length })}
-        </button>
-        {/* a group that Back opened stands open at once: the row the person came from is measured now */}
-        <Unfold open={open} still={!opened.has(hit.ref)}>
-          <ul
-            id={listId}
-            className="rows search-parts"
-            aria-label={t("search.partsOf", { label: hit.label ?? hit.ref })}
-          >
-            {parts.map((part) => resultItem(part, true))}
-          </ul>
-        </Unfold>
+          <Icon name={recordMark(kind, familyOf(kind))} />
+          <span className="sres__name">
+            <span>
+              <Lit text={title} marks={letters} />
+            </span>
+            {line && (
+              <span>
+                <Lit text={line.text} marks={line.marks} />
+              </span>
+            )}
+          </span>
+          {/* what is put away comes only by an older address: its state is said first */}
+          {AWAY.includes(hit.status) ? (
+            <StatusText status={hit.status} />
+          ) : (
+            value && <small className="sres__value">{value}</small>
+          )}
+          <small className="sres__kind">{kindGroupOf(groups, kind)?.label}</small>
+          {hit.recorded_at && (
+            <time dateTime={hit.recorded_at}>{dayText(hit.recorded_at, lang, { month: "short" })}</time>
+          )}
+        </Link>
       </li>
     );
-  }
+  };
 
-  if (!params.q.trim())
-    return (
-      <section className="search-results" aria-label={t("nav.search")}>
-        <div className="search-tools">
-          <ScopeSelect value={scope} onChange={chooseScope} />
-          <CrystalSelect />
-        </div>
-        {scope === "mine" ? (
-          <RecentMine />
-        ) : (
-          <RegionState state="empty" text={t("search.prompt")} action={editQuery} />
-        )}
-      </section>
-    );
+  const count = res.data?.candidate_count ?? 0;
+  const shown = res.data?.items ?? [];
   return (
-    <section className="search-results" aria-labelledby="search-title">
-      <div className="page-head">
+    <section className="sres" aria-labelledby="search-title">
+      <div className="sres__head" ref={filters}>
         <h1 id="search-title" ref={heading} tabIndex={-1}>
-          {t("search.title", { q: params.q })}
+          {t("search.title", { q })}
         </h1>
-        {res.data && <span className="count">{t("search.found", { count: res.data.candidate_count })}</span>}
+        <FilterMenu
+          open={filtering}
+          onOpenChange={setFiltering}
+          options={options}
+          chips={chips}
+          onChange={filter}
+        />
       </div>
-      <div className="search-tools">
-        <ScopeSelect value={scope} onChange={chooseScope} />
-        <CrystalSelect />
-        <div ref={filters} className="search-filters">
-          <FilterPill
-            count={active.length}
-            open={filtersOpen}
-            onOpenChange={(open) => setFiltersFor(open ? (params.q ?? "") : null)}
-            onReset={() => set({ kind: [], status: [] })}
-          >
-            {(["kind", "status"] as const).map((group) => {
-              const selected = group === "kind" ? kinds : params.status;
-              const options = group === "kind" ? (vocab.data?.map((k) => k.code) ?? DEFAULT_KINDS) : STATUSES;
-              return (
-                <fieldset key={group} className="uifilter__group">
-                  <legend>{t(`filters.${group}`)}</legend>
-                  <div className="filters">
-                    {[...new Set([...options, ...selected])].map((code) => (
-                      <button
-                        key={code}
-                        type="button"
-                        className="chipbtn"
-                        aria-pressed={selected.includes(code)}
-                        onClick={() => toggle(group, code)}
-                      >
-                        {label(group, code)}
-                      </button>
-                    ))}
-                  </div>
-                </fieldset>
-              );
-            })}
-            {res.data?.semantic === "unavailable" && <p className="note-line">{t("search.semanticOff")}</p>}
-          </FilterPill>
-        </div>
-        {/* each chosen filter is a chip with a cross beside the pill */}
-        {kinds.map((code) => (
-          <FilterChip key={`k:${code}`} onRemove={() => toggle("kind", code)}>
-            {label("kind", code)}
-          </FilterChip>
-        ))}
-        {params.status.map((code) => (
-          <FilterChip key={`s:${code}`} onRemove={() => toggle("status", code)}>
-            {label("status", code)}
-          </FilterChip>
-        ))}
-        {/* all of them away in one click, in sight (the panel's own button is behind the pill); focus goes back to
-            the pill, the button itself disappears */}
-        {active.length > 0 && (
-          <button
-            type="button"
-            className="navlink uifilter__reset"
-            onClick={() => {
-              filters.current?.querySelector<HTMLElement>(".uifilter__btn")?.focus();
-              set({ kind: [], status: [] });
-            }}
-          >
-            {t("filters.clear")}
-          </button>
+      <div className="sres__sub">
+        {count > 0 && count < COUNTED && !res.isPlaceholderData && (
+          <span className="sres__count">{t("search.found", { count })}</span>
         )}
+        {chips.map((chip) => (
+          <FilterChip key={chipId(chip)} onRemove={() => drop(without(chips, chip))}>
+            {nameOf(chip)}
+          </FilterChip>
+        ))}
+        {status.map((x) => (
+          <FilterChip key={x} onRemove={() => drop(chips, status.filter((y) => y !== x))}>
+            {t(`status.${x}`, { defaultValue: x })}
+          </FilterChip>
+        ))}
       </div>
       {res.isPending ? (
         <RegionState state="loading" />
@@ -360,45 +257,40 @@ export function SearchResults({ params }: { params: SearchParams }) {
           message={errorText(res.error, t("region.offline"))}
           retry={() => res.refetch()}
         />
-      ) : res.data.items.length === 0 ? (
-        <RegionState
-          state="empty"
-          text={
-            active.length
-              ? t("filters.empty")
-              : scope === "mine"
-                ? t("search.nothingMine", { q: params.q })
-                : scope === "ai"
-                  ? t("search.nothingAi", { q: params.q })
-                  : t("search.nothing", { q: params.q })
-          }
-          action={
-            scope !== "all"
-              ? { label: t("search.wholeBase"), onPress: () => chooseScope("all") }
-              : active.length
-                ? undefined
-                : editQuery
-          }
-        />
-      ) : (
+      ) : shown.length ? (
         <>
-          <ul className="rows">
-            {res.data.items.filter((h) => !(h.part_of && byRef.has(h.part_of))).map((h) => resultItem(h))}
-          </ul>
-          {res.data.candidate_count > res.data.items.length && params.limit < 100 && (
-            <div className="more">
-              <Button
-                variant="secondary"
-                size="sm"
-                onPress={() => set({ limit: Math.min(100, params.limit + 20) })}
-              >
-                {t("search.more")}
-              </Button>
-            </div>
+          <ul className="sres__rows">{shown.map(row)}</ul>
+          {count > shown.length && limit < MOST && (
+            <Button
+              className="sres__more"
+              variant="secondary"
+              size="sm"
+              isPending={res.isFetching}
+              onPress={() => set({ limit: Math.min(MOST, limit + STEP) }, true)}
+            >
+              {t("search.more")}
+            </Button>
           )}
+          <FarSearch q={q} />
         </>
+      ) : (
+        <div className="sres__none">
+          <p>{t("find.nothing")}</p>
+          <FarSearch q={q}>
+            {chips.length || status.length ? (
+              <Button size="sm" variant="secondary" onPress={() => drop([], [])}>
+                {t("filters.clear")}
+              </Button>
+            ) : (
+              met.has("writes") && (
+                <Button size="sm" variant="secondary" onPress={() => void navigate(draftPage(q) as never)}>
+                  {t("edit.new_title")}
+                </Button>
+              )
+            )}
+          </FarSearch>
+        </div>
       )}
-      <FarSearch q={params.q} />
     </section>
   );
 }

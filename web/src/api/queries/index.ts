@@ -177,19 +177,6 @@ export const q = {
           }),
         ),
     }),
-  /** Newest records of one author scope: Mine before a search query is typed. */
-  recent: (author: Scope, limit = 10, crystal?: string | null) =>
-    queryOptions({
-      queryKey: ["records", "recent", author, limit, crystal ?? null],
-      queryFn: async () =>
-        data(
-          await api.GET("/records", {
-            params: {
-              query: { author: author === "all" ? undefined : author, limit, crystal: crystal || undefined },
-            },
-          }),
-        ),
-    }),
   vocab: (scheme: string, crystal?: string | null) =>
     queryOptions({
       queryKey: ["vocab", scheme, ...(crystal ? [crystal] : [])],
