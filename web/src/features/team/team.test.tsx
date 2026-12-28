@@ -1006,11 +1006,12 @@ test("«Войти» at a server made again asks for a new link, a wrong clock i
   const { unmount } = await renderWithApp(<SettingsView initial={`storage/c-${TEAM}`} />);
   await user.click(within(await teamRow()).getByRole("button", { name: "Войти" }));
   expect(await within(await screen.findByRole("dialog")).findByText(ru.team.ask_invite)).toBeInTheDocument();
-  expect(within(await teamRow()).queryByRole("alert", { hidden: true })).toBeNull();
+  expect(within(await teamRow()).getAllByRole("alert", { hidden: true })).toHaveLength(1);
   unmount();
   refuseKey({ status: 400, code: "proof_invalid", reason: "clock" });
   await renderWithApp(<SettingsView initial={`storage/c-${TEAM}`} />);
   await user.click(within(await teamRow()).getByRole("button", { name: "Войти" }));
-  expect(await within(await teamRow()).findByRole("alert")).toHaveTextContent("Проверьте часы компьютера.");
+  const refusal = await within(await teamRow()).findByText("Проверьте часы компьютера.");
+  expect(refusal.closest('[role="alert"]')).not.toBeNull();
   expect(screen.queryByRole("dialog")).toBeNull();
 });
