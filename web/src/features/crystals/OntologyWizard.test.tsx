@@ -169,7 +169,7 @@ test("one archive is uploaded and read by the service; definitions are rows, not
   // a change is named by the definitions, not by its code
   expect(await screen.findByText("Появятся: вид «Опыт»")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Подробно" }));
-  expect(screen.getByText(/· Опыт · Из работы/)).toBeVisible();
+  expect(screen.getByText(/· Опыт$/)).toBeVisible();
   expect(screen.getByText(/нужно: tests → claim · желательно: cites · нужно поле: body/)).toBeVisible();
   expect(screen.getByText(/· без связей/)).toBeVisible();
   expect(document.querySelector("pre")).toBeNull();
