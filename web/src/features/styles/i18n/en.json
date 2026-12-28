@@ -6,8 +6,6 @@
     "do": {
       "remove": "Delete",
       "file": "Choose",
-      "restore": "Restore defaults",
-      "more": "More styles",
       "undo": "Undo",
       "replace": "Replace",
       "download": "Download"

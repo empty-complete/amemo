@@ -21,10 +21,7 @@
     "do": {
       "read": "Прочитать",
       "refresh": "Обновить",
-      "open": "В Zotero",
-      "read_files": "Прочитать файлы",
-      "send": "Отправить",
-      "menu": "Zotero"
+      "open": "В Zotero"
     },
     "changed": "Изменено: {{count}}",
     "gone": "Ушло: {{count}}",

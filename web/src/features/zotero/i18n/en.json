@@ -21,10 +21,7 @@
     "do": {
       "read": "Read",
       "refresh": "Refresh",
-      "open": "In Zotero",
-      "read_files": "Read files",
-      "send": "Send",
-      "menu": "Zotero"
+      "open": "In Zotero"
     },
     "changed": "Changed: {{count}}",
     "gone": "Gone: {{count}}",

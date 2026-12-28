@@ -131,7 +131,7 @@ test("переключатель включается сразу, пока Zoter
     }),
   );
   await renderWithApp(<ZoteroSection />);
-  await screen.findByText("Менеджер");
+  await screen.findByRole("button", { name: /Менеджер$/ });
   const user = userEvent.setup();
   await choose(user, "Менеджер", "Zotero");
   expect(await screen.findByText("Ищем Zotero…")).toBeInTheDocument();
@@ -147,7 +147,7 @@ test("служба отказала: переключатель на прежн�
     http.put("*/api/v1/zotero", () => HttpResponse.error()),
   );
   await renderWithApp(<ZoteroSection />);
-  await screen.findByText("Менеджер");
+  await screen.findByRole("button", { name: /Менеджер$/ });
   const user = userEvent.setup();
   await choose(user, "Менеджер", "Zotero");
   expect(await screen.findByRole("alert")).toHaveTextContent("amemo не отвечает");

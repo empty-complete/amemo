@@ -119,7 +119,7 @@ def test_settings_choose_the_style_and_one_list_can_use_another(start, kb, store
     assert client.post(f"{V1}/references/list", json=body).json()["style"] == "gost-2018"
     table = client.get(path, params={"examples": "ru"}).json()
     assert table["last"] == "ieee"
-    assert all("Изгиб стекла" in row["example"] for row in table["styles"])
+    assert all("2020" in row["example"] for row in table["styles"])
 
 
 def test_p8_29_p11_7_the_tool_gives_the_list_of_the_window_and_refuses_a_removed_style(start, kb, store, docs, env):

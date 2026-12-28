@@ -286,6 +286,14 @@ const TYPES: S["DocumentTypes"] = {
 };
 
 export const handlersDocuments = [
+  http.get("*/api/v1/references/styles", () =>
+    HttpResponse.json({
+      last: "ieee",
+      styles: [
+        { id: "ieee", name: "IEEE", name_en: "IEEE", origin: "shipped", purpose: null, example: "[1] 2020." },
+      ],
+    }),
+  ),
   http.get("*/api/v1/documents", ({ request }) => {
     const url = new URL(request.url);
     if (url.searchParams.has("offset")) return HttpResponse.json({ items: [], next: null });

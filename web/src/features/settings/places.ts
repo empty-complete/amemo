@@ -301,7 +301,7 @@ export const SETTINGS: readonly Setting[] = [
     id: "care",
     at: "documents",
     label: "docset.all",
-    words: "проверить файлы текст документов очистить убрать копии check files document text clear remove copies",
+    words: "проверить файлы текст документов очистить убрать копии check files text clear remove copies",
     needs: ["owner"],
   },
   { id: "style", at: "documents/library/style", label: "docset.style", words: "apa ieee elsevier vancouver" },

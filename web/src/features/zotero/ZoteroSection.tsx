@@ -69,7 +69,8 @@ export function ZoteroSection({ children }: { children?: ReactNode }) {
     onError: () => void qc.invalidateQueries({ queryKey: STATE }),
   });
   const stop = useMutation({
-    mutationFn: async (id: string) => data(await api.POST("/documents/jobs/{id}/stop", { params: { path: { id } } })),
+    mutationFn: async (id: string) =>
+      data(await api.POST("/documents/jobs/{id}/stop", { params: { path: { id } } })),
     onSuccess: () => void view.refetch(),
   });
   const ready = zotero.data?.state === "ready";

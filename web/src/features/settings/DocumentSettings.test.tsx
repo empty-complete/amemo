@@ -180,6 +180,10 @@ test("recognition is on, but no language is downloaded: the row says why", async
   const ocr = { languages: ["rus"], choices: ["rus", "eng"], installed: [], working: [], locked: false };
   serve(view({ ocr: { mode: "auto", ...ocr } }));
   await renderWithApp(<DocumentSettings />);
+  const label = await screen.findByText("Языки сканов");
+  const sign = label.querySelector("button");
+  if (!sign) throw new Error("Missing language warning");
+  await userEvent.click(sign);
   expect(await screen.findByText("Без языка сканы не читаются.")).toBeInTheDocument();
 });
 

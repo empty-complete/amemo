@@ -24,6 +24,7 @@ export function DocumentsPage({ page, anchor, go }: PageProps) {
   const { t } = useTranslation();
   const { met } = useNeeds();
   const home = met.has("home");
+  const owner = home && met.has("owner");
   const manager = useQuery({
     queryKey: SETTINGS,
     queryFn: async () => data(await api.GET("/zotero")),
@@ -32,7 +33,7 @@ export function DocumentsPage({ page, anchor, go }: PageProps) {
   const care = useQuery({
     queryKey: ["documents", "care"],
     queryFn: async () => data(await api.GET("/documents/care")),
-    enabled: !page && home,
+    enabled: !page && owner,
   });
   if (page)
     return (
@@ -47,6 +48,8 @@ export function DocumentsPage({ page, anchor, go }: PageProps) {
       </Suspense>
     );
   const v = manager.data;
+  const summary =
+    v && (v.enabled ? ["Zotero", v.count].filter((n) => n != null).join(", ") : t("docset.off"));
   return (
     <>
       <Group>
@@ -56,14 +59,16 @@ export function DocumentsPage({ page, anchor, go }: PageProps) {
         {home && (
           <PageRow
             label={t("settings.s_library")}
-            value={v && (v.enabled ? ["Zotero", v.count].filter((n) => n != null).join(", ") : t("docset.off"))}
+            value={summary}
             to="documents/library"
             onOpen={() => go("library")}
           />
         )}
-        <Link className="settings__row settings__row--page" to="/documents" onClick={settingsWindow.close}>
-          <PageFace label={t("docset.all")} value={care.data?.filters.all} />
-        </Link>
+        {owner && (
+          <Link className="settings__row settings__row--page" to="/documents" onClick={settingsWindow.close}>
+            <PageFace label={t("docset.all")} value={care.data?.filters.all} />
+          </Link>
+        )}
       </Group>
     </>
   );

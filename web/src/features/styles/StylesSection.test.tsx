@@ -60,7 +60,9 @@ test("«Убрать», «Стиль убран.» and «Вернуть»; an op
   );
   expect(await screen.findByText("[1] A 1")).toBeInTheDocument();
   const choice = await screen.findByRole("radio", { name: /IEEE.*Example/ });
-  await user.click(screen.getAllByRole("button", { name: "Ещё" })[1]!);
+  const menu = screen.getAllByRole("button", { name: "Ещё" })[1];
+  if (!menu) throw new Error("Missing style menu");
+  await user.click(menu);
   await user.click(await screen.findByRole("menuitem", { name: "Удалить" }));
   await waitFor(() => expect(choice).not.toBeInTheDocument());
   expect(await screen.findByText("Стиль убран.")).toBeInTheDocument();
