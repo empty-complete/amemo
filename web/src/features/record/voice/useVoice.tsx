@@ -121,6 +121,7 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
     if (field) requestAnimationFrame(() => field.view.dom.isConnected && field.view.focus());
   };
   const moved = () => {
+    if (turn?.mode === "insert") speech.keepSound();
     close();
     failed(t("session.moved"));
   };
@@ -155,6 +156,11 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
   // handed the new text to the draft, including the shared editor's own change handler.
   const wait = () => {
     if (turn?.mode !== "insert") return false;
+    if (speech.notice && !turn.words) {
+      speech.keepSound();
+      close();
+      return false;
+    }
     if (!turn.done) setTurn((now) => now && { ...now, done: true });
     return true;
   };
@@ -191,8 +197,9 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
         return;
       }
       const next = inEditor(writing, field);
-      const marked = source.from !== source.to && source.text === next.text;
-      if (turn.mode === "change" && source.from !== source.to && !marked) return moved();
+      const selected = source.text.slice(source.from, source.to);
+      const marked = selected && selected === next.text.slice(source.from, source.to);
+      if (turn.mode === "change" && selected && source.text !== next.text) return moved();
       const from = marked ? source.from : next.text.length;
       const to = marked ? source.to : next.text.length;
       field.view.dispatch({ selection: { anchor: from, head: to }, scrollIntoView: true });

@@ -306,7 +306,7 @@ test.each(["Done", "Ctrl", "Command"])("%s waits for the dictation and saves onc
   expect(seen.packets[0]).not.toHaveProperty("reason");
 });
 
-test.each(["tab", "pagehide"])("a dictation survives leaving the %s until the editor returns", async (how) => {
+test.each(["tab", "pagehide"])("a dictation survives %s until the editor returns", async (how) => {
   const app = await open({ model: false });
   say();
   await editor();
@@ -329,10 +329,10 @@ test("from a form field the caret visibly moves to the end of the body before di
   fireEvent.keyDown(window, { code: "KeyE", ctrlKey: true });
   const view = await editor();
   act(() => view.dispatch({ selection: { anchor: 0 } }));
-  screen.getByRole("textbox", { name: "Заголовок" }).focus();
+  act(() => screen.getByRole("textbox", { name: "Заголовок" }).focus());
   say();
   expect(view.state.selection.main.head).toBe(text.length);
-  expect(view.hasFocus).toBe(true);
+  expect(view.contentDOM).toHaveFocus();
   await screen.findByText("Диктуйте");
   press("Enter");
   await waitFor(() => expect(view.state.doc.toString()).toBe(text + " " + order));
