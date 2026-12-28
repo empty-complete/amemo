@@ -104,7 +104,7 @@ test("«Верно» не берёт облачную карточку: её с�
   expect(await screen.findByRole("img", { name: "В облачном кристалле" })).toBeInTheDocument();
 });
 
-test("«Экспорт» и «Список» называют выбранные строки без карточки и не отправляют их", async () => {
+test("«Экспорт» и «Список литературы» не отправляют строки без карточки", async () => {
   const user = userEvent.setup();
   const sent: unknown[] = [];
   const apa = { id: "apa", origin: "shipped", name: "APA 7", name_en: "APA 7", updated: "2026-12-26" };
@@ -134,7 +134,7 @@ test("«Экспорт» и «Список» называют выбранные
   await user.click(within(dialog).getByRole("button", { name: "Сохранить файл" }));
   expect(await screen.findByText("Не вошли: old-notes.pdf, Старый отчёт")).toBeInTheDocument();
   await user.click(within(dialog).getByRole("button", { name: "Закрыть" }));
-  await user.click(await screen.findByRole("button", { name: "Список" }));
+  await user.click(await screen.findByRole("button", { name: "Список литературы" }));
   expect(await screen.findByText("Не в списке: old-notes.pdf, Старый отчёт, proc.pdf")).toBeInTheDocument();
   expect(sent).toEqual([{ refs: [`atm:${own.card}`] }, [`atm:${own.card}`]]);
 });

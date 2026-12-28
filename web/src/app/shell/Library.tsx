@@ -696,15 +696,18 @@ export function Library() {
     run: () => addFolder(path, crystal),
   });
   // the same as Ctrl and a press on the row itself
-  const beside: MenuRows = [
-    {
-      id: "beside",
-      label: t("tabs.open_beside"),
-      keys: byFinger() ? undefined : t("tabs.click", { key: MOD_KEY }),
-      run: () => menu && linkBeside(menu.place.el),
-    },
-    "-",
-  ];
+  const beside: MenuRows = [];
+  if (widthNow() !== "slim") {
+    beside.push(
+      {
+        id: "beside",
+        label: t("tabs.open_beside"),
+        keys: byFinger() ? undefined : t("tabs.click", { key: MOD_KEY }),
+        run: () => menu && linkBeside(menu.place.el),
+      },
+      "-",
+    );
+  }
   const file = (refs: string[]) => setMoving({ records: cachedRecords(qc, refs) });
   function rowsOf(of: MenuOf): MenuRows {
     if (of.on === "library") return [...(person ? [newFolder(null, null)] : []), fold];
@@ -906,7 +909,6 @@ export function Library() {
         label={label}
         rows={of ? rowsOf(of) : []}
         onClose={() => setMenu(null)}
-        className={of?.on === "library" ? "fmenu--rows" : undefined}
       />
       <Suspense fallback={null}>
         <Leaving>

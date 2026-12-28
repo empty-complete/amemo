@@ -1,17 +1,16 @@
 // The menu of one record, in a list or among search results. The list also uses its actions for a selection.
-import { Button, Dropdown, Label } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { lazy, Suspense, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
+import { useWidth } from "../../app/shell/width";
 import { openBeside } from "../../app/tabs/deeds";
 import { markAt, recordMark } from "../../app/tabs/names";
 import type { Deed } from "../../ui/ChoiceBar";
-import { Tip } from "../../ui/IconButton";
-import { Icon } from "../../ui/icons";
 import { Leaving } from "../../ui/Leaving";
+import { More } from "../../ui/More";
 import { useFamily } from "../../ui/useFamily";
 import { useCrystal } from "../crystals/choice";
 import { recordPath } from "../record/ref";
@@ -21,28 +20,6 @@ import { putAway } from "./listActions";
 import { away, type Summary } from "./listRows";
 
 const RecordMenuWindows = lazy(() => import("./RecordMenuWindows"));
-
-function RowMenu({ deeds, disabled }: { deeds: Deed[]; disabled?: boolean }) {
-  const { t } = useTranslation();
-  return (
-    <Dropdown>
-      <Tip text={t("record.more")}>
-        <Button isIconOnly isDisabled={disabled} size="sm" variant="ghost" aria-label={t("record.more")}>
-          <Icon name="more" />
-        </Button>
-      </Tip>
-      <Dropdown.Popover>
-        <Dropdown.Menu onAction={(key) => deeds.find((d) => d.id === key)?.run()}>
-          {deeds.map((d) => (
-            <Dropdown.Item key={d.id} id={d.id} textValue={d.label}>
-              <Label>{d.label}</Label>
-            </Dropdown.Item>
-          ))}
-        </Dropdown.Menu>
-      </Dropdown.Popover>
-    </Dropdown>
-  );
-}
 
 type Target = Pick<Summary, "ref" | "label" | "crystal" | "status" | "folder"> & { kind_or_class?: string };
 export type WindowChoice = { mode: "tag" | "folder"; rows: Target[] };
@@ -63,6 +40,7 @@ export function useRecordMenu({
   batch?: (rows: Target[], own: boolean) => Deed[];
 }) {
   const { t } = useTranslation();
+  const phone = useWidth() === "slim";
   const router = useRouter();
   const family = useFamily();
   const qc = useQueryClient();
@@ -158,15 +136,19 @@ export function useRecordMenu({
   const forRow = (r: Target): Deed[] => {
     const path = () => router.buildLocation(recordPath(r.ref)).publicHref;
     const kind = r.kind_or_class;
-    return [
-      {
+    const actions: Deed[] = [];
+    if (!phone) {
+      actions.push({
         id: "open",
         label: t("tabs.open_beside"),
         run: () => {
           const mark = kind ? recordMark(kind, family(kind)) : markAt(path());
           openBeside(path(), { name: r.label, mark });
         },
-      },
+      });
+    }
+    return [
+      ...actions,
       {
         id: "copy",
         label: t("record.copy_ref"),
@@ -198,6 +180,6 @@ export function useRecordMenu({
     </Suspense>
   );
   const review = person && !session?.off?.includes("review");
-  const menu = (r: Target, disabled?: boolean) => <RowMenu deeds={forRow(r)} disabled={disabled} />;
+  const menu = (r: Target, disabled?: boolean) => <More deeds={forRow(r)} disabled={disabled} />;
   return { menu, windows, dialog, busy, deeds, writable, review, person };
 }

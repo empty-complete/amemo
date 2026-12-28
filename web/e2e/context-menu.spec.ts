@@ -17,6 +17,19 @@ function allowsNativeMenu(target: Locator, point?: { x: number; y: number }) {
   }, point);
 }
 
+test("record menus share the size of folder menus and omit tabs on a phone", async ({ page }) => {
+  await page.goto("./records");
+  await page.locator(".record-list .rowgrid__open").first().press("Shift+F10");
+  const menu = page.getByRole("menu");
+  await expect(menu.getByRole("menuitem", { name: "Скопировать ссылку" })).toBeVisible();
+  await expect(page.locator(".stepmenu")).toHaveCSS("width", "272px");
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.locator(".record-list .rowgrid__open").first().press("Shift+F10");
+  await expect(menu.getByRole("menuitem", { name: "Скопировать ссылку" })).toHaveCSS("min-height", "44px");
+  await expect(menu.getByRole("menuitem", { name: "Открыть в новой вкладке" })).toHaveCount(0);
+});
+
 for (const desktopShell of [true, false]) {
   test(`context menus in the ${desktopShell ? "desktop shell" : "web browser"}`, async ({
     page,

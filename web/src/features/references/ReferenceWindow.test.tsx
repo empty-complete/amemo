@@ -61,7 +61,7 @@ test("«Список» в «Ещё» «Документов»: список вс
   const sent = serve();
   const user = userEvent.setup();
   await renderWithApp(<ListAll />);
-  await user.click(await screen.findByRole("button", { name: "Список" }));
+  await user.click(await screen.findByRole("button", { name: "Список литературы" }));
   expect(await screen.findByText(/elsevier-with-titles cited en/)).toBeInTheDocument();
   expect(sent[0]).toMatchObject({ all: true });
   expect(sent[0]).not.toHaveProperty("refs");

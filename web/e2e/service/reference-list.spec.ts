@@ -75,12 +75,12 @@ test("П8.30: the list from records, from a folder and from a tag", async ({ pag
   const nav = page.getByRole("navigation", { name: "Разделы" });
   // the card is no row of the library, so the folder carries no number
   await nav.getByRole("link", { name: folder, exact: true }).click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Список", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Список литературы", exact: true }).click();
   await seesTheLine(page);
   await page.keyboard.press("Escape");
 
   const tags = await openPlace(page, "atoms/tags");
   await tags.getByRole("searchbox", { name: "Найти тег" }).fill(tag);
-  await tags.getByRole("button", { name: `Список: #${tag}` }).click();
+  await tags.getByRole("button", { name: `Список литературы: #${tag}` }).click();
   await seesTheLine(page);
 });
