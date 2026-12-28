@@ -237,6 +237,26 @@ test.each<[string, Partial<typeof versionsMock>, string, string[], string[]]>([
   expect(writes()).toEqual([]);
 });
 
+test("a failed version has no take action in the line or menu until retry succeeds", async () => {
+  versionsMock.state = "newer";
+  let refuse = true;
+  server.use(
+    http.get("/api/v1/records/:ref", ({ request }) => {
+      if (refuse && new URL(request.url).searchParams.has("revision")) return HttpResponse.error();
+    }),
+  );
+  await open(`?view=versions&at=${R.lab3}`);
+  await screen.findByText(P.text_failed);
+  expect(screen.queryByRole("button", { name: take })).toBeNull();
+  await press(say(V.menu_of, { code: R.lab3.slice(-7) }));
+  await screen.findByRole("menuitem", { name: LINK });
+  expect(screen.queryByRole("menuitem", { name: take })).toBeNull();
+  await userEvent.keyboard("{Escape}");
+  refuse = false;
+  await press("Повторить");
+  expect(await screen.findByRole("button", { name: take })).toBeVisible();
+});
+
 test("a text is taken over the true head, a revision of the program, and both ways back work", async () => {
   Object.assign(versionsMock, { state: "newer", technical: true });
   await open(`?view=versions&at=${R.lab3}`);

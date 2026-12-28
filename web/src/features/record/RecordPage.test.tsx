@@ -263,6 +263,30 @@ test("«⋯» без строк, которые ничего не сделают
   expect(screen.queryByText("Убрана сегодня")).toBeNull();
 });
 
+test("a failed page keeps the title from the list and offers another try", async () => {
+  let fail = () => {};
+  const wait = new Promise<void>((resolve) => {
+    fail = resolve;
+  });
+  server.use(
+    http.get(
+      "/api/v1/records/:ref",
+      async () => {
+        await wait;
+        return HttpResponse.error();
+      },
+      { once: true },
+    ),
+  );
+  const { client } = await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
+  client.setQueryData(["records", null], { items: [{ ref: N1, label: "Заметка" }] });
+  fail();
+  await screen.findByText("Текст не открылся");
+  expect(screen.getByRole("heading", { name: "Заметка" })).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Повторить" }));
+  await screen.findByRole("button", { name: "Править" });
+});
+
 test("a reader cannot send a version even if an old permission still says yes", async () => {
   const versions = {
     other: { mine: false, state: "mine_newer", crystal: { id: TEAM, name: TEAM_NAME } },

@@ -143,7 +143,13 @@ function Folder({ view, blocked }: { view: View; blocked: boolean }) {
   const now = view.folder ?? null;
   if (blocked) return <>{now}</>;
   const put = (folder: string | null) => async () => {
-    data(await api.PATCH("/records/{ref}/folder", { params: { path: { ref: view.ref } }, body: { folder } }));
+    try {
+      data(await api.PATCH("/records/{ref}/folder", { params: { path: { ref: view.ref } }, body: { folder } }));
+    } catch (e) {
+      if (e instanceof ApiError && (e.code === "needs_connection" || e.status === 0))
+        throw new LocalError(t("page.move_offline"));
+      throw e;
+    }
   };
   const move = (to: string | null) => {
     if (to === now) return;

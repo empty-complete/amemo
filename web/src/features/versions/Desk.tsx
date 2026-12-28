@@ -322,8 +322,11 @@ function Opened({
       row.run?.();
     },
   });
+  // A row still offers comparison and its address when its text could not be read.
+  const deedsOf = (n: VersionNode) =>
+    deeds.deedsOf(n, !n.has_text || (n.id === node?.id && (none || !!drawn?.failed)));
   const menuOf = (n: VersionNode, inList: boolean): MenuRow[] => {
-    const { named, rows } = deeds.deedsOf(n);
+    const { named, rows } = deedsOf(n);
     const { copyLink } = deeds;
     const usual = versions.compared === n.id;
     const compare = {
@@ -397,7 +400,7 @@ function Opened({
     </div>
   );
 
-  const named = node && old ? deeds.deedsOf(node).named : [];
+  const named = node && old ? deedsOf(node).named : [];
   // others wrote since the proposal began: why it is not simply accepted
   const from =
     node?.proposal && node.can.includes("merge") && !node.can.includes("accept")
@@ -459,7 +462,7 @@ function Opened({
     blank: versions.missing ? (
       <p className="muted">{t("versions.not_here")}</p>
     ) : drawn?.failed ? (
-      <Failed retry={versions.retryText} />
+      <Failed text={t("page.text_failed")} retry={versions.retryText} />
     ) : (
       <p className="muted">{t("versions.no_text")}</p>
     ),

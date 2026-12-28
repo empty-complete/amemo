@@ -29,6 +29,7 @@
     "menu": "Menu",
     "retry": "Try again",
     "failed": "Did not open",
+    "move_offline": "Record not moved: no connection",
     "text_failed": "The text did not open",
     "add_text": "Add text",
     "versions": "Versions",
