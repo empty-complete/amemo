@@ -70,12 +70,12 @@ class Wall:
 
 # --- what to lay out ---
 
-# The menu reads this often. Cache one bit per immutable revision, never its words or who may read it.
+# A changed stamp requires a new total. Keep one bit per immutable revision, never its words.
 _walls: dict[uuid.UUID, bool] = {}
 
 
 def count(conn: psycopg.Connection) -> int:
-    """Old texts the pass could lay out, before its limit per run. Recheck rights and open questions on every read."""
+    """Old texts the pass could lay out, before its limit per run. Recheck rights and open questions on each count."""
     sql = _CANDIDATES.replace("{visible}", visibility.sql("a")).replace("{writable}", access.writable_sql("a"))
     rows = conn.execute(
         "SELECT c.id, c.atom_id, a.status, EXISTS (SELECT 1 FROM review_item i WHERE i.record_id = a.id "

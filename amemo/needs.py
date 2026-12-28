@@ -689,18 +689,59 @@ def _backup(call: Call) -> list[Row]:
     return [Row("backup", "copy", _at(failed["at"]), values=failed["values"])] if failed else []
 
 
+@dataclass(frozen=True)
+class _WallCount:
+    stamp: tuple
+    writable: frozenset[uuid.UUID]
+    n: int
+
+
+# One number per vault and owner. No text or references to a request connection.
+_wall_counts: dict[tuple, _WallCount] = {}
+
+
+def _wall_stamp(call: Call) -> tuple | None:
+    """One indexed lookup each for the newest revision and status (UUIDv7), and the version of the rights."""
+    if call.server or not call.agent.startswith("person:"):
+        return None
+    from .maintenance import runner
+    managed = bool(os.environ.get(runner.ENV["linker"], "").strip())
+    return call.conn.execute(
+        "SELECT (SELECT id FROM atom_revision ORDER BY id DESC LIMIT 1), "
+        "(SELECT id FROM status_log ORDER BY id DESC LIMIT 1), "
+        "(SELECT epoch + right_edits FROM catalyst_policy_epoch WHERE owner = %s) "
+        "FROM maintenance_state WHERE id = 1 AND enabled AND NOT paused AND run_when <> 'button' "
+        "AND (linker IS NOT NULL OR %s) AND NOT tidies AND NOT EXISTS (SELECT 1 FROM need_mark "
+        "WHERE person = %s AND key = 'tidy:old' AND seen_at IS NOT NULL)",
+        (call.agent, managed, call.person)).fetchone()
+
+
+def warm_tidy(call: Call) -> None:
+    """Only the service's background loop counts. A changed stamp hides the old number until the next pass."""
+    from .maintenance import tidy
+    stamp = _wall_stamp(call)
+    key = call.owner, call.person, call.agent
+    previous = _wall_counts.get(key)
+    if stamp is None or (previous and previous.stamp == stamp):
+        return
+    allowed = rights.of(call.conn, call.agent)
+    with rights.using(call.conn, allowed):
+        n = tidy.count(call.conn)
+    if len(_wall_counts) >= 32 and key not in _wall_counts:
+        _wall_counts.pop(next(iter(_wall_counts)), None)
+    _wall_counts[key] = _WallCount(stamp, allowed.writable, n)
+
+
 def _tidy(call: Call) -> list[Row]:
     """One offer, only on the owner's machine, while the switch is off."""
-    from .maintenance import runner, tidy
-    managed = bool(os.environ.get(runner.ENV["linker"], "").strip())
-    if not call.agent.startswith("person:") or not call.conn.execute(
-            "SELECT 1 FROM maintenance_state WHERE id = 1 AND enabled AND NOT paused AND run_when <> 'button' "
-            "AND (linker IS NOT NULL OR %s) AND NOT tidies AND NOT EXISTS (SELECT 1 FROM need_mark "
-            "WHERE person = %s AND key = 'tidy:old' AND seen_at IS NOT NULL)", (managed, call.person)).fetchone():
+    saved = _wall_counts.get((call.owner, call.person, call.agent))
+    if not saved or not saved.n or saved.stamp != _wall_stamp(call):
         return []
-    with rights.using(call.conn, rights.of(call.conn, call.agent)):
-        n = tidy.count(call.conn)
-    return [Row("tidy", "old", None, n=n)] if n else []
+    # The talk can be narrower than the background work. Never give it a count of the hidden records.
+    visible = visibility.current()
+    if visibility.current_atoms() is not None or (visible is not None and not saved.writable <= visible):
+        return []
+    return [Row("tidy", "old", None, n=saved.n)]
 
 
 def _accepted(call: Call) -> list[Row]:

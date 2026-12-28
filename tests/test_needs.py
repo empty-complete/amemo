@@ -402,7 +402,12 @@ def test_the_offer_to_tidy_counts_the_same_walls_as_the_pass_and_can_be_refused_
         write(kb, {**body(name), "body": {"en": "It stands over the canal. " * 40}})
     write(kb, {**body("Deck"), "body": {"en": "It stands over the canal.\n\n" * 40}})
     monkeypatch.delenv("AMEMO_MAINTAIN_LINKER", raising=False)
+    runs.set_executor(kb, "linker", "codex:gpt-5.5")
     runs.set_flags(kb, enabled=True)
+    runs.set_when(kb, "now")
+    assert not page(own())["items"]                   # a cold read does not scan the records
+    needs.warm_tidy(own())
+    runs.set_executor(kb, "linker", None)
     assert not needs._tidy(own())                     # no agent for background passes
     runs.set_executor(kb, "linker", "codex:gpt-5.5")
     runs.set_flags(kb, enabled=False)
@@ -420,6 +425,37 @@ def test_the_offer_to_tidy_counts_the_same_walls_as_the_pass_and_can_be_refused_
     runs.set_flags(kb, tidies=False)
     needs.seen(own(), row["key"])
     assert page(own())["items"] == [] and len(tidy.waiting(kb)) == 2
+
+
+def test_tidy_counts_only_in_the_background_and_reuses_zero_until_the_stamp_changes(own, monkeypatch):
+    from amemo.maintenance import tidy
+    kb = own().conn
+    runs.set_executor(kb, "linker", "codex:gpt-5.5")
+    runs.set_flags(kb, enabled=True)
+    runs.set_when(kb, "now")
+    calls = []
+
+    def count(conn):
+        calls.append(conn)
+        return len(calls) - 1
+
+    monkeypatch.setattr(tidy, "count", count)
+    assert not needs._tidy(own()) and not calls
+    needs.warm_tidy(own())
+    needs.warm_tidy(own())
+    assert not needs._tidy(own()) and len(calls) == 1
+    record = write(kb, body("Кабина"), agent=PERSON)
+    needs.warm_tidy(own())
+    assert needs._tidy(own())[0].n == 1
+    records.set_status(kb, "atom", record, "deprecated", agent=PERSON)
+    assert not needs._tidy(own()) and len(calls) == 2
+    needs.warm_tidy(own())
+    assert needs._tidy(own())[0].n == 2
+    rights.choose(kb, PERSON, "catalyst", seen=rights.version(kb, PERSON), sort="own", mode="read")
+    assert not needs._tidy(own()) and len(calls) == 3
+    needs.warm_tidy(own())
+    needs.warm_tidy(own())
+    assert needs._tidy(own())[0].n == 3 and len(calls) == 4
 
 
 def standing(kb, ids) -> list[tuple]:

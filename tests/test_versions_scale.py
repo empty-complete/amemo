@@ -6,11 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from amemo import api, crystals, db, embed, find, folders, recipes, records, review, search
+from amemo import api, crystals, db, embed, find, folders, identity, needs, recipes, records, review, search
 from amemo.catalyst import credits
 from amemo.check import Proposal, level1, level4
 from amemo.check.report import Report
 from amemo.ids import uuid7
+from amemo.maintenance import runs
 from amemo.versions import store, view
 from check_support import CHECK_PACK
 from conftest import FakeProvider
@@ -103,8 +104,20 @@ def library(kb) -> None:
 def test_each_record_filter_answers_in_200_ms(scale_kb, monkeypatch):
     kb, times = scale_kb, {}
     [project] = many(kb, [{"kind": "project", "label": {"ru": "Участок"}}])
-    many(kb, [{**note(i), "about": [f"atm:{project}"]} for i in range(N - 1)])
+    items = [{**note(i), "about": [f"atm:{project}"]} for i in range(N - 1)]
+    items[0]["body"] = {"en": "It stands over the canal. " * 40}
+    many(kb, items)
     kb.execute("ANALYZE")
+    runs.set_executor(kb, "linker", "codex:gpt-5.5")
+    runs.set_flags(kb, enabled=True)
+    runs.set_when(kb, "now")
+    call = needs.Call(kb, identity.ensure(kb, PERSON), PERSON)
+    start = time.perf_counter()
+    needs.warm_tidy(call)
+    print(f"tidy count (background): {time.perf_counter() - start:.3f} s")
+    [offer] = timed("tidy", lambda: needs._tidy(call), times)
+    assert offer.n == 1
+    print(f"tidy count (New): {times['tidy']:.3f} s")
     for field in ("author", "tag", "project", "subject", "kind", "status", "crystal"):
         def count(by=field):
             return api.record_counts(kb, by=by, author="library", owner=PERSON)
