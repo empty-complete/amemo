@@ -32,6 +32,31 @@ test("a hint comes after a moment of rest, goes with a press and never comes for
   expect(plate()).toBeNull();
 });
 
+test("after a press the hint waits for the pointer to leave the button and come back", () => {
+  render(
+    <>
+      <button type="button" data-tip="Меню">
+        <span>⋯</span>
+      </button>
+      <Hints />
+    </>,
+  );
+  const button = screen.getByRole("button");
+  const icon = screen.getByText("⋯");
+  fireEvent.pointerOver(button, { pointerType: "mouse" });
+  wait(400);
+  expect(plate()).toHaveTextContent("Меню");
+  fireEvent.pointerDown(button);
+  fireEvent.focusOut(button);
+  fireEvent.pointerOver(icon, { pointerType: "mouse" });
+  wait(400);
+  expect(plate()).toBeNull();
+  fireEvent.pointerOver(document.body, { pointerType: "mouse" });
+  fireEvent.pointerOver(icon, { pointerType: "mouse" });
+  wait(400);
+  expect(plate()).toHaveTextContent("Меню");
+});
+
 test("one plate follows keyboard focus to a clipped name in a list and leaves with focus", () => {
   render(
     <>

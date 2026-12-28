@@ -24,6 +24,7 @@ export function Hints() {
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let at: HTMLElement | null = null;
+    let fromFocus = false;
     // the last deed was a press: a focus that comes with it is no question
     let hand = false;
     const off = () => {
@@ -39,6 +40,7 @@ export function Hints() {
       if (host === at) return;
       off();
       at = host;
+      fromFocus = keyboard;
       if (!host) return;
       timer = setTimeout(() => {
         if (!host.isConnected) return;
@@ -55,7 +57,7 @@ export function Hints() {
     const focus = (e: FocusEvent) => !hand && rest(e.target, true);
     const down = () => {
       hand = true;
-      at = null;
+      fromFocus = false;
       off();
     };
     const key = () => {
@@ -64,9 +66,10 @@ export function Hints() {
       off();
     };
     const leave = () => rest(null);
+    const blur = () => fromFocus && leave();
     document.addEventListener("pointerover", over);
     document.addEventListener("focusin", focus);
-    document.addEventListener("focusout", leave);
+    document.addEventListener("focusout", blur);
     document.addEventListener("pointerdown", down, true);
     document.addEventListener("keydown", key, true);
     document.addEventListener("scroll", off, true);
@@ -76,7 +79,7 @@ export function Hints() {
       clearTimeout(timer);
       document.removeEventListener("pointerover", over);
       document.removeEventListener("focusin", focus);
-      document.removeEventListener("focusout", leave);
+      document.removeEventListener("focusout", blur);
       document.removeEventListener("pointerdown", down, true);
       document.removeEventListener("keydown", key, true);
       document.removeEventListener("scroll", off, true);
