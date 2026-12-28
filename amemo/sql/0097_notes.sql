@@ -22,7 +22,7 @@ CREATE TABLE note_mark (
     key       text NOT NULL DEFAULT '',                      -- who.key: one question for one name
     options   uuid[] NOT NULL DEFAULT '{}' CHECK (cardinality(options) <= 3),
     present   uuid REFERENCES atom (id) ON DELETE SET NULL,  -- what is bound now and is in doubt
-    cut       boolean NOT NULL DEFAULT false,                -- the words go when the answer is carried out
+    say       text NOT NULL DEFAULT '',                      -- the request that leaves the text with the answer
     changeset uuid REFERENCES changeset (id),                -- the package this doubt is about
     by        text NOT NULL CHECK (by IN ('person', 'catalyst')),
     looks     smallint NOT NULL DEFAULT 0 CHECK (looks BETWEEN 0 AND 2),

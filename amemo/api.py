@@ -3404,7 +3404,11 @@ def revert_changeset(conn: psycopg.Connection, changeset_id, *, agent: str, reas
             return result
         with sync.local_writes(conn, remote):
             return records.revert(conn, cs, agent=agent, reason=_note(reason))
-    why = conn.execute("SELECT reason FROM changeset WHERE id = %s", (cs,)).fetchone()
+    why = conn.execute("SELECT reason, report_format FROM changeset WHERE id = %s", (cs,)).fetchone()
+    if why is not None and why[1] == authorship.REQUEST_REPORT:
+        # what Catalyst did at the words of a note: folder, crystal, kind and marks go back with the text
+        from .catalyst import requests_write
+        return requests_write.revert(conn, cs, agent=agent, reason=_note(reason))
     if why is not None and (why[0] or "").startswith("versions"):
         # an action about versions: its answers go back with its text, in one transaction (actions-14)
         from .versions import actions as versions_actions

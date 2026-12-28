@@ -60,6 +60,8 @@ def test_only_words_written_since_are_new():
     # the same words at another place of the note are no new request
     assert not is_new("Поставь тег расчёт", "Поставь тег расчёт. Менять трос.")
     assert is_new("Поставь тег расчёт", "Поставь тег расчёт.", ())
+    # another tag asked for with the same verb is one
+    assert is_new("Поставь тег опоры", "Менять трос. Поставь тег опоры.")
 
 
 def test_a_quotation_is_said_to_nobody():

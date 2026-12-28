@@ -86,13 +86,13 @@ def new_places(text: str, olds: Iterable[str]) -> frozenset[Span]:
 
 
 def is_new(span: Span, text: str, new: frozenset[Span], olds: Iterable[str]) -> bool:
-    """The span was written since the old texts: every word of three letters and more is new, and these very words
-    stood in none of them (a sentence moved to another place is not a new request)."""
+    """The span was written since the old texts: something of it is new («поставь тег» may have stood there for another
+    tag), and these very words stood in none of them (a sentence moved to another place is no new request)."""
     start, end = span
     words = [m.span() for m in WORD.finditer(text, start, end)]
     words = [w for w in words if w[1] - w[0] >= 3] or words
     said = re.compile(rf"(?<!\w){re.escape(plain(text[start:end]))}(?!\w)")
-    return bool(words) and new.issuperset(words) and not any(said.search(plain(old)) for old in olds)
+    return not new.isdisjoint(words) and not any(said.search(plain(old)) for old in olds)
 
 
 def sentences(text: str) -> list[Span]:
