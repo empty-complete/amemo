@@ -16,3 +16,16 @@ export function wikiTarget(to: string): WikiTarget {
   const ref = wikiRef(to);
   return ref ? recordPath(ref) : { to: "/search", search: { q: to } };
 }
+
+/** The same page with other words in its address: no step in the history and no scroll. The question of «Новое» that
+ * stands over the record stays (routes/atom/$ref.tsx). */
+export function samePage(ref: string, search: Record<string, string | undefined> = {}) {
+  const keep = ({ fromNews, question }: Record<string, unknown>) => ({ fromNews, question, ...search });
+  return {
+    to: "/atom/$ref",
+    params: { ref },
+    search: keep as never,
+    replace: true,
+    resetScroll: false,
+  } as const;
+}

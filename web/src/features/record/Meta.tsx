@@ -2,7 +2,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, type Ref, useState } from "react";
 import { Button } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
@@ -134,15 +134,20 @@ function NeedWords({ need, onVersions }: { need: Need; onVersions: (at?: string)
   }
 }
 
+/** The yellow word of these stands in the row it speaks of. */
+const IN_ROWS = new Set<Need["is"]>(["signature", "proposal"]);
+
 export function Meta({
   view,
   thing,
   room,
-  need,
+  need: asks,
   other,
   offer,
   readOnly,
   said,
+  rows,
+  tail,
   onVersions,
   onAnswer,
 }: {
@@ -158,6 +163,10 @@ export function Meta({
   readOnly: boolean;
   /** The line of the typed text, or of an exchange that failed: it stands in place of a need. */
   said?: ReactNode;
+  /** The history stands beside the text, or in the card of a phone: what its rows say is not said again. */
+  rows?: "beside" | "card";
+  /** The place at the end of the line for what counts the changes. */
+  tail?: Ref<HTMLSpanElement>;
   onVersions: (at?: string, step?: OtherText["step"]) => void;
   onAnswer: () => void;
 }) {
@@ -187,6 +196,7 @@ export function Meta({
     ),
   ].filter((x) => !!x);
   const count = view.version_count ?? 0;
+  const need = asks && rows === "beside" && IN_ROWS.has(asks.is) ? null : asks;
   const gone = need?.is === "away" && !said;
   const deed = need && <NeedDeed view={view} need={need} onAnswer={onAnswer} />;
   return (
@@ -204,17 +214,17 @@ export function Meta({
         )}
         {!gone && <span className="meta__part">{dayWord(written.at, t, lang)}</span>}
         {readOnly && <span className="meta__part">{t("page.read_only")}</span>}
-        {count > 1 && (
+        {count > 1 && !rows && (
           <span className="meta__part">
-            <Tip text={`${t("page.versions")} V`}>
-              <Button className="golink" onPress={() => onVersions()}>
+            <Tip text={`${t("page.panel.versions")} V`}>
+              <Button className="golink" data-opens="versions" onPress={() => onVersions()}>
                 <span>{t("page.versions_n", { count })}</span>
                 <Icon name="chev" size={14} />
               </Button>
             </Tip>
           </span>
         )}
-        {other && !need && !said && (
+        {other && !rows && !need && !said && (
           <span className="meta__part">
             <button
               type="button"
@@ -240,6 +250,7 @@ export function Meta({
           )}
         </span>
       )}
+      {tail && <span ref={tail} className="meta__part meta__tail" />}
     </div>
   );
 }

@@ -337,7 +337,7 @@ export function NewRecord({
       called={t(departs ? "teamwork.deviation.title" : "edit.new_title")}
       beside={
         beside.place && (
-          <Beside name={sourceName(beside.place, t)} onClose={beside.close}>
+          <Beside name={sourceName(beside.place, t)} onFold={beside.close}>
             <SourcePage source={beside.place} />
           </Beside>
         )

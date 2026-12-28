@@ -1,11 +1,11 @@
-// The room the page of a record has: it says where the place beside stands (FINAL 14). It is the width of the main
-// area, not of the window: the left column and the chat take their own part of it.
+// The room the page of a record has: it says how the panel stands beside the text (FINAL 14). It is the width of the
+// main area, not of the window: the left column and the chat take their own part of it.
 import { useSyncExternalStore } from "react";
 
-/** wide: the place stands beside the text; narrow: over it from the right; phone: over the whole page. */
+/** wide: the panel stands beside the whole text; narrow: the text gets narrower for it; phone: over the whole page. */
 export type Room = "wide" | "narrow" | "phone";
 
-const PHONE = 640;
+const PHONE = 704;
 const BESIDE = 944;
 /** The window in which the page scrolls as a whole (app/shell/shell.css). */
 const WHOLE = "(max-width: 60rem)";

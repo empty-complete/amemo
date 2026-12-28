@@ -1,6 +1,6 @@
-// The page of a record: a column with its tools in a bar that stays, and the place beside it (FINAL 2.3, 2.4). The same
-// frame holds the record, its versions and what did not open.
-import { type ReactNode, type Ref, useEffect, useLayoutEffect, useRef, useState } from "react";
+// The page of a record: a column with its tools in a bar that stays, and the panel at its right (FINAL 2.3, 2.4). The
+// same frame holds the record, its versions and what did not open.
+import { type ReactNode, type Ref, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { sidebarStore } from "../../app/shell/sidebarRail";
 import { useTabs } from "../../app/tabs/store";
 import { useGiveRoom } from "./giveRoom";
@@ -9,8 +9,8 @@ import { useRoom } from "./room";
 import "./record.css";
 import "./page.css";
 
-/** Windows in which the left column gives its room to the place beside. */
-const FOLDS = { from: 1008, to: 1383 };
+/** Windows in which the left column gives its room to the panel one has opened. */
+const FOLDS = { from: 1008, to: 1429 };
 
 /** stuck: the text goes under the bar; past: the title is not seen any more. */
 function useBar() {
@@ -44,7 +44,9 @@ export function Frame({
   tools,
   deeds,
   beside,
+  gives = true,
   top,
+  into,
   gone,
   children,
 }: {
@@ -62,8 +64,12 @@ export function Frame({
   /** The named deeds of the line under the title: they stand in the bar when the title has gone. */
   deeds?: ReactNode;
   beside?: ReactNode;
-  /** Over the title and its tools: the versions of a narrow page. */
+  /** The left column folds for the panel: it was opened by a press, and did not come by memory. */
+  gives?: boolean;
+  /** Over the title and its tools: the history on a phone. */
   top?: ReactNode;
+  /** The column of the text, for what draws or reads in it from elsewhere (versions/Desk.tsx). */
+  into?: (column: HTMLDivElement | null) => void;
   /** Put away, joined into another or replaced: its text is grey. */
   gone?: boolean;
   children: ReactNode;
@@ -73,11 +79,19 @@ export function Frame({
   const { bar, column, stuck, past } = useBar();
   const open = !!beside;
   const rec = useGiveRoom(of, open);
+  const folds = open && gives;
   useLayoutEffect(() => {
-    if (!open || window.innerWidth < FOLDS.from || window.innerWidth > FOLDS.to) return;
+    if (!folds || window.innerWidth < FOLDS.from || window.innerWidth > FOLDS.to) return;
     sidebarStore.fold(true);
     return () => sidebarStore.fold(false);
-  }, [open]);
+  }, [folds]);
+  const hold = useCallback(
+    (el: HTMLDivElement | null) => {
+      column.current = el;
+      into?.(el);
+    },
+    [column, into],
+  );
   const named = useTabs().tabs.length > 1 && room !== "phone";
   return (
     <div
@@ -107,7 +121,7 @@ export function Frame({
             </span>
           </div>
         </div>
-        <div ref={column} className="rec__col">
+        <div ref={hold} className="rec__col">
           {children}
         </div>
       </article>

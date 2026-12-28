@@ -1,102 +1,132 @@
-// What stands beside a record (FINAL 5): a page of its source, an attached file, «Сведения», near ones, its plain text.
+// What stands in the panel of a record (FINAL 5): the rows of its history, a page of its source, its neighbours, and
+// over them «Сведения», near ones and its plain text.
 import { Link } from "@tanstack/react-router";
-import { lazy, Suspense } from "react";
+import { lazy, type ReactNode, Suspense } from "react";
 import { useTranslation } from "react-i18next";
 import type { components } from "../../api/schema";
 import { launchContext } from "../chat/context";
+import { Around } from "./Around";
 import { Beside } from "./Beside";
 import { Near } from "./Near";
+import type { Neighbour } from "./neighbours";
 import { bare, SourcePage, useTakeQuote } from "./SourcePage";
-import { type Attached, sourceName } from "./Sources";
+import type { Attached } from "./Sources";
 import { CopySource, SourceText } from "./SourceText";
 import type { useNoteContext } from "./useNoteContext";
+import type { Panel, Paper } from "./usePanel";
 import "./i18n/load";
 
 const Details = lazy(() => import("./Details"));
 
 type View = components["schemas"]["RecordView"];
 
-export type Place =
-  | { is: "details" | "near" | "text" }
-  /** n: which one of the record's sources it is; none of them (-1): its place with other words of the document. */
-  | { is: "source"; source: View["sources"][number]; n?: number }
-  | { is: "file"; file: Attached };
+/** The document that stands in the panel when none was pressed. */
+export function firstPaper(view: View): Paper | undefined {
+  const source = view.sources[0];
+  if (source) return { is: "source", source, n: 0 };
+  const file = view.attachments?.[0];
+  return file && { is: "file", file };
+}
 
-export function PlaceBeside({
-  place,
+/** What its page is opened by, and its name. */
+function fileOf(paper: Paper) {
+  if (paper.is === "file") return { id: bare(paper.file.object), name: paper.file.label };
+  const { object, object_name } = paper.source;
+  return { id: object, name: object_name ?? object };
+}
+
+export function PanelBeside({
+  panel,
+  phone,
   view,
+  shown,
   saved,
   may,
   context,
   owner,
-  onOpen,
-  onClose,
+  neighbours,
+  rows,
 }: {
-  place: Place;
+  panel: Panel;
+  phone: boolean;
   view: View;
+  /** The version in the middle: the document is its own. */
+  shown: View;
   /** The stored record: a quote is taken into it. */
   saved: View;
   /** This person may change the record now. */
   may: boolean;
-  context?: Pick<ReturnType<typeof useNoteContext>, "scope" | "entries">;
+  context: Pick<ReturnType<typeof useNoteContext>, "scope" | "entries">;
   /** The person of this computer: a file may go to Catalyst's talk. */
   owner: boolean;
-  onOpen: (place: Place) => void;
-  onClose: () => void;
+  /** The records around this one. */
+  neighbours: readonly Neighbour[];
+  /** The history: its rows come with the versions (versions/Desk.tsx). */
+  rows: ReactNode;
 }) {
   const { t } = useTranslation();
   const take = useTakeQuote(saved);
   const ask = (file: Attached) => {
-    if (!context) return;
     const { label: name, object_version: version } = file;
     const object = bare(file.object);
     launchContext(context.scope, [...context.entries, { kind: "document", object, version, name }]);
   };
-  /** The name in the head leads to the page of the file: there it is opened, saved and managed. */
-  const toFile = (id: string, name: string) => (
-    <Link to="/object/$id" params={{ id }}>
-      {name}
+  const { over, name, paper } = panel;
+  const what = over ?? name;
+  if (!what) return null;
+  const file = paper && fileOf(paper);
+  /** The name of the document leads to its page: there it is opened, saved and managed. */
+  const toFile = file && (
+    <Link to="/object/$id" params={{ id: file.id }}>
+      {file.name}
     </Link>
   );
-  switch (place.is) {
-    case "source": {
-      // as the record has it now: a quote taken here is its quote at once
-      const now = place.n === undefined ? undefined : view.sources[place.n];
-      const source = now?.object === place.source.object ? now : place.source;
-      const name = sourceName(source, t);
-      return (
-        <Beside name={name} heading={toFile(source.object, name)} onClose={onClose}>
-          <SourcePage key={place.n} source={source} onTake={may ? take : undefined} />
-        </Beside>
-      );
-    }
-    case "file": {
-      const { file } = place;
-      return (
-        <Beside name={file.label} heading={toFile(bare(file.object), file.label)} onClose={onClose}>
-          <SourcePage file={file} onAsk={owner && context ? ask : undefined} />
-        </Beside>
-      );
-    }
-    case "details":
-      return (
-        <Beside name={t("page.details")} onClose={onClose}>
+  const inside = (): ReactNode => {
+    switch (what) {
+      case "versions":
+        return rows;
+      case "around":
+        return <Around neighbours={neighbours} />;
+      case "source": {
+        if (!paper) return null;
+        const lead = !phone && (
+          <p className="srcpage__doc" data-tip={file?.name}>
+            {toFile}
+          </p>
+        );
+        if (paper.is === "file")
+          return <SourcePage lead={lead} file={paper.file} onAsk={owner ? ask : undefined} />;
+        // as the record has it now: a quote taken here is its quote at once
+        const now = paper.n === undefined ? undefined : shown.sources[paper.n];
+        const source = now?.object === paper.source.object ? now : paper.source;
+        const takes = may && shown.revision === saved.revision;
+        return <SourcePage key={paper.n} lead={lead} source={source} onTake={takes ? take : undefined} />;
+      }
+      case "details":
+        return (
           <Suspense fallback={null}>
-            <Details view={view} blocked={!may} onSource={() => onOpen({ is: "text" })} />
+            <Details view={view} blocked={!may} onSource={() => panel.extra("text")} />
           </Suspense>
-        </Beside>
-      );
-    case "near":
-      return (
-        <Beside name={t("page.similar")} onClose={onClose}>
-          <Near view={view} canTie={may} />
-        </Beside>
-      );
-    case "text":
-      return (
-        <Beside name={t("page.source_text")} actions={<CopySource view={view} />} onClose={onClose}>
-          <SourceText view={view} />
-        </Beside>
-      );
-  }
+        );
+      case "near":
+        return <Near view={view} canTie={may} onEmpty={panel.back ?? panel.fold} />;
+      case "text":
+        return <SourceText view={view} />;
+    }
+  };
+  const words = { details: t("page.details"), near: t("page.similar"), text: t("page.source_text") };
+  const own = what === "versions" || what === "source" || what === "around" ? what : undefined;
+  return (
+    <Beside
+      name={own ? (phone && file?.name) || t(`page.panel.${own}`) : words[what as keyof typeof words]}
+      heading={phone && own ? toFile : undefined}
+      names={own && { all: panel.names, now: own, show: panel.show }}
+      actions={what === "text" && <CopySource view={view} />}
+      focus={panel.focus}
+      onBack={over ? panel.back : undefined}
+      onFold={panel.fold}
+    >
+      {inside()}
+    </Beside>
+  );
 }

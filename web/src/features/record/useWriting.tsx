@@ -552,6 +552,10 @@ export function useWriting(saved: View, rights: Rights, lang: string) {
     opening: !!opening || (editing && !writing),
     /** The pencil and «Готово». */
     toggle: () => toggle.current(),
+    /** A step into the history: what is typed ends as by every other way out. */
+    leave: () => {
+      if (!ending.current?.("leave")) closeEditor();
+    },
     openEditor: write,
     waiting,
     editKey,

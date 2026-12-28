@@ -1,41 +1,47 @@
-// The page of a record (FINAL 2–5): the title with its tools, the grey line, what the record says, its links, and one
-// place beside. Each part is a file of its own; here is only which of them stands and what opens what.
+// The page of a record (FINAL 2–6): the title with its tools, the grey line, what the record says, its links, and the
+// panel at the right. A version of it stands in the same place, with what changed in it. Each part is a file of its
+// own; here is only which of them stands and what opens what.
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useRef } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { Icon } from "../../ui/icons";
+import { fadeIn } from "../../ui/motion/slide";
 import { RegionState } from "../../ui/RegionState";
 import { wholeText } from "../../ui/textOf";
 import { RecordSyncBanner } from "../team/RecordSync";
 import { usePlaceAbout } from "../team-work/allowed";
 import { answerOf } from "../team-work/answer";
-import { Joining, VersionsView } from "../versions/lazy";
+import type { Asked } from "../versions/Desk";
+import { Desk, Joining } from "../versions/lazy";
 import { Blanks } from "../write/Blanks";
 import { arriveOwn } from "./arrival";
-import { useBeside } from "./Beside";
 import { useValues, ValueRows } from "./Facts";
 import { Failed } from "./Failed";
 import { Frame } from "./Frame";
 import { Groups } from "./Groups";
-import { useLetters } from "./keys";
+import { useChord, useLetters } from "./keys";
 import { Meta, NeedDeed, thingOf } from "./Meta";
 import { RecordMenu } from "./menu";
 import { needOf, otherText } from "./need";
-import { type Place, PlaceBeside } from "./Places";
+import { idOf, neighboursOf } from "./neighbours";
+import { firstPaper, PanelBeside } from "./Places";
 import { RecordBody, RecordTitle, titleOf } from "./RecordBody";
-import { recordPath } from "./ref";
+import { recordPath, samePage } from "./ref";
 import { useRights } from "./rights";
 import { useRoom } from "./room";
 import { SessionLine } from "./SessionLine";
 import { Still } from "./Still";
+import { type Stand, useSlots } from "./slots";
 import { TitleOffer, useTitleOffer } from "./Titles";
 import { Tools } from "./Tools";
 import { useCard } from "./useCard";
+import { useGroups } from "./useGroups";
 import { useNoteContext } from "./useNoteContext";
+import { forgetPanel, usePanel } from "./usePanel";
 import { useWikiTarget } from "./useWikiRefs";
 import { useWriting } from "./useWriting";
 import "./i18n/load";
@@ -50,33 +56,120 @@ type View = components["schemas"]["RecordView"];
  * fault of the service) leaves the record on the screen: an editor may be open in it (read-22 editor-2). */
 const gone = (e: unknown) => e instanceof ApiError && [403, 404, 410].includes(e.status);
 
-function Note({ view: saved }: { view: View }) {
+/** Everything of a version but its title and the line under it. */
+const TEXT = ":scope > :not(.rec__title, .rec__meta, .rec__under)";
+
+function Note({ view: saved, address }: { view: View; address: Asked }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const navigate = useNavigate();
   const room = useRoom();
+  const phone = room === "phone";
   const rights = useRights(saved);
   const { session, team } = rights;
   const writing = useWriting(saved, rights, lang);
-  const { view, waiting, links, own } = writing;
-  const card = useCard(saved, rights, writing.writing);
-  const context = useNoteContext(view, { lang, editing: writing.editing, over: writing.over });
-  const values = useValues(view, true, waiting.shown ? waiting.draft?.facts : undefined);
-  const takesValues = usePlaceAbout(view.crystal?.id)("parameter")?.id === view.crystal?.id;
-  const target = useWikiTarget(wholeText(view.payload, lang), links, view.about);
-  const { place, open, close } = useBeside<Place>();
+  const { view, waiting, links, own, editing, joining } = writing;
   const { ref } = view;
-  const openVersions = (at?: string, more: { step?: "merge" | "elsewhere"; base?: "taken" } = {}) => {
-    const search = { view: "versions", ...(at ? { at } : {}), ...more };
-    void navigate({ to: "/atom/$ref", params: { ref }, search: search as never });
+  const card = useCard(saved, rights, writing.writing);
+  const context = useNoteContext(view, { lang, editing, over: writing.over });
+  const takesValues = usePlaceAbout(view.crystal?.id)("parameter")?.id === view.crystal?.id;
+
+  // what the history says of the middle (versions/Desk.tsx): an old version, or the present text with its last step
+  const slots = useSlots();
+  const [column, setColumn] = useState<HTMLDivElement | null>(null);
+  const [stand, setStand] = useState<Stand | null>(null);
+  const joins = !!stand?.joins;
+  const past = stand?.old && !editing ? stand : null;
+  const step = stand && !stand.old && !joins && !editing ? stand : null;
+  const base = (past ?? step)?.base;
+  const shown = past ? (past.view ?? saved) : step ? saved : view;
+  const typed = waiting.shown ? waiting.draft : null;
+  const today = useValues(view, true, typed?.facts);
+  const its = useValues(shown, !past);
+  const values = past || step ? its : today;
+  const target = useWikiTarget(wholeText(shown.payload, lang), links, shown.about);
+
+  const thing = thingOf(view, links);
+  const near = useGroups(view, thing?.ref, today.refs, typed);
+  const lines = [...near.shape.lines, ...near.shape.rest];
+  const neighbours = neighboursOf(thing, lines, near.first, near.stands, lang);
+  // the thing of the grey line is no reason for a map
+  const around = neighbours.some((x) => !thing || idOf(x.ref) !== idOf(thing.ref));
+  const named = useRef(false);
+  named.current ||= address.asked;
+  const panel = usePanel({
+    room,
+    has: {
+      versions: (view.version_count ?? 0) > 1 || named.current,
+      source: !!firstPaper(shown),
+      around: near.state === "wait" ? undefined : around,
+    },
+    asked: address.asked,
+    away: !!joining || joins,
+    paper: firstPaper(shown),
+  });
+  const history = panel.name === "versions";
+  const rows = !history ? undefined : phone ? "card" : panel.over ? undefined : "beside";
+  const desk = history || (!!panel.name && !!past) || joins;
+  // no version is chosen any more: the address names none
+  const chosen = desk && !panel.clean;
+  const had = useRef(chosen);
+  const { page, asked } = address;
+  useEffect(() => {
+    if (had.current && !chosen && asked) void navigate(samePage(page));
+    had.current = chosen;
+  }, [chosen, asked, page, navigate]);
+  // the rows stay beside the text one writes, and none of them is chosen
+  const rest = useRef(panel.rest);
+  rest.current = panel.rest;
+  useLayoutEffect(() => {
+    if (editing) rest.current();
+  }, [editing]);
+  // another version comes in the place of this one by its text alone
+  const last = useRef<string>(undefined);
+  useLayoutEffect(() => {
+    const now = stand?.id;
+    if (last.current && now && last.current !== now && !stand.still)
+      for (const part of column?.querySelectorAll<HTMLElement>(TEXT) ?? []) fadeIn(part);
+    last.current = now;
+  }, [stand, column]);
+
+  const leave = () => {
+    if (editing) writing.leave();
   };
-  const toVersions = () => openVersions();
-  useLetters({ KeyV: toVersions });
+  // an address that names a version ends the writing, as every way into the history does
+  const leaves = useRef(leave);
+  leaves.current = leave;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: with every address of a version
+  useLayoutEffect(() => {
+    if (asked) leaves.current();
+  }, [asked, address.at]);
+  const toNow = useRef(() => {});
+  /** «История» at the present text; there already, the panel folds. */
+  const toVersions = () => {
+    const here = history && !panel.over;
+    if (past) toNow.current();
+    if (here && past) return;
+    if (!here) leave();
+    panel.press("versions");
+  };
+  const openVersion = (search: { at?: string; step?: "merge" | "elsewhere"; base?: "taken" }) => {
+    leave();
+    void navigate(samePage(page, { view: "versions", ...search }));
+  };
+  const blocked = !!joining || joins;
+  useLetters({ KeyV: panel.names.includes("versions") && !blocked ? toVersions : undefined });
+  const toSource = (source: View["sources"][number], n?: number) =>
+    panel.press("source", { is: "source", source, n });
+  const toText = () => {
+    if (panel.over !== "text") panel.extra("text");
+    else (panel.back ?? panel.fold)();
+  };
+  useChord("Backslash", editing || blocked ? undefined : toText);
 
   // a list of references leads here to a field that stands empty: the writing opens with the cursor in it. Once it is
   // over, the address asks no more
-  const asked = rights.writes ? card?.field : undefined;
-  const { editing } = writing;
+  const field = rights.writes ? card?.field : undefined;
   const begin = useRef(() => {});
   begin.current = () => {
     if (!editing) writing.openEditor();
@@ -90,18 +183,16 @@ function Note({ view: saved }: { view: View }) {
     };
   }, []);
   useEffect(() => {
-    if (asked) begin.current();
-  }, [asked]);
+    if (field) begin.current();
+  }, [field]);
   useEffect(() => {
-    if (editing) filling.current = !!asked;
+    if (editing) filling.current = !!field;
     else if (filling.current) {
       filling.current = false;
       void navigate({ ...recordPath(ref), replace: true, resetScroll: false });
     }
-  }, [editing, asked, ref, navigate]);
+  }, [editing, field, ref, navigate]);
 
-  const title = titleOf(view, lang);
-  const thing = thingOf(view, links);
   const out = !!view.merge?.into || !!view.away_at;
   const may = rights.may && !out;
   // what the server refused or lost has its own lines and deeds: then the grey line asks for nothing
@@ -116,20 +207,19 @@ function Note({ view: saved }: { view: View }) {
   const offer = useTitleOffer(ref, may && !!session?.owner && !rights.serverPage && !team.remote);
   const answer = () => void navigate({ to: "/new", search: { kind: "decision", answers: ref } as never });
   // the open editor holds the text itself: a word is needed only when this browser cannot keep it
-  const says = writing.editing ? waiting.waits === "full" : !writing.goesOn && !stuck;
+  const says = editing ? waiting.waits === "full" : !writing.goesOn && !stuck;
   const said = says && waiting.key && waiting.waits && (
     <SessionLine
       typed={waiting}
       onOpen={writing.openEditor}
       onJoin={() => void writing.openJoin()}
       onOwn={writing.takeOwnText}
-      onGo={writing.editing ? writing.toggle : undefined}
+      onGo={editing ? writing.toggle : undefined}
     />
   );
   // an answer stays in the place of its question for a moment, when nothing else is left there
   const noted = useRef(false);
   noted.current ||= !!saved.catalyst || !!saved.marks?.length;
-  const { joining } = writing;
   if (joining)
     return (
       <Suspense fallback={<Still recordRef={ref} />}>
@@ -154,147 +244,204 @@ function Note({ view: saved }: { view: View }) {
         />
       </Suspense>
     );
-  const meta = (
+  const { put } = slots;
+  const line = (
+    <Meta
+      view={shown}
+      thing={thing}
+      room={room}
+      need={need}
+      other={otherText(view)}
+      offer={offer && !stand && writing.idle() && <TitleOffer recordRef={ref} offer={offer} />}
+      readOnly={rights.readOnly}
+      said={said || undefined}
+      rows={rows}
+      tail={step ? put.tail : undefined}
+      onVersions={(at, to) => (at || to ? openVersion({ at, step: to }) : toVersions())}
+      onAnswer={answer}
+    />
+  );
+  const under = (
+    <div ref={put.under} className="rec__under">
+      {!past && writing.strips}
+      {!past && stuck && view.crystal && (
+        <RecordSyncBanner recordRef={ref} crystal={view.crystal} rec={team.rec} onEdit={writing.openEditor} />
+      )}
+      {!past && own.question}
+      {!past && !writing.writing && rights.person && noted.current && (
+        <Suspense fallback={null}>
+          <CatalystNotes view={saved} />
+        </Suspense>
+      )}
+    </div>
+  );
+  const beside = (panel.there || (phone && !!panel.over)) && (
+    <PanelBeside
+      panel={panel}
+      phone={phone}
+      view={view}
+      shown={shown}
+      saved={saved}
+      may={may && !past}
+      context={context}
+      owner={!!session?.owner}
+      neighbours={neighbours}
+      rows={<div ref={put.rows} />}
+    />
+  );
+  const reading = () => (
     <>
-      <Meta
-        view={view}
-        thing={thing}
-        room={room}
-        need={need}
-        other={otherText(view)}
-        offer={offer && writing.idle() && <TitleOffer recordRef={ref} offer={offer} />}
-        readOnly={rights.readOnly}
-        said={said || undefined}
-        onVersions={(to, step) => openVersions(to, step && { step })}
-        onAnswer={answer}
-      />
-      <div className="rec__under">
-        {writing.strips}
-        {stuck && view.crystal && (
-          <RecordSyncBanner
-            recordRef={ref}
-            crystal={view.crystal}
-            rec={team.rec}
-            onEdit={writing.openEditor}
-          />
-        )}
-        {own.question}
-        {!writing.writing && rights.person && noted.current && (
-          <Suspense fallback={null}>
-            <CatalystNotes view={saved} />
-          </Suspense>
-        )}
-      </div>
+      <RecordTitle view={shown} base={base} id="rec-title" />
+      {past ? <div ref={put.line} className="rec__meta vline" /> : line}
+      {under}
+      {past?.blank ? (
+        <div ref={put.blank} className="rec__blank" />
+      ) : (
+        <RecordBody
+          view={shown}
+          base={base}
+          values={values}
+          card={past ? null : card}
+          target={target}
+          pictures={
+            past
+              ? { id: ref, kept: true }
+              : {
+                  id: ref,
+                  own: true,
+                  stored: writing.over && !step ? saved.payload : undefined,
+                  pasted: waiting.draft?.pasted,
+                }
+          }
+          onSelection={past || step ? undefined : context.onSelection}
+          onSource={(source) => toSource(source, shown.sources.indexOf(source))}
+          onFile={(file) => panel.press("source", { is: "file", file })}
+          empty={
+            rights.writes &&
+            !out &&
+            !past && (
+              <button type="button" className="morebtn rec__add" onClick={writing.openEditor}>
+                <Icon name="plus" />
+                {t("page.add_text")}
+              </button>
+            )
+          }
+        />
+      )}
+      {!past && card?.groups}
+      {!past && (
+        <Groups
+          view={shown}
+          place={thing?.ref}
+          values={values.refs}
+          canTie={may}
+          typed={step ? null : typed}
+        />
+      )}
     </>
   );
   return (
-    <Frame
-      page={writing.page}
-      of={ref}
-      name={title}
-      label={writing.writing ? undefined : "rec-title"}
-      gone={out || view.status === "superseded"}
-      beside={
-        place && (
-          <PlaceBeside
-            place={place}
-            view={view}
-            saved={saved}
-            may={may}
-            context={context}
-            owner={!!session?.owner}
-            onOpen={open}
-            onClose={close}
-          />
-        )
-      }
-      deeds={!said && <NeedDeed view={view} need={need} onAnswer={answer} />}
-      tools={
-        <Tools
-          writes={rights.person && !out}
-          shut={rights.shut}
-          editing={writing.editing}
-          finishing={writing.finishing}
-          opening={writing.opening}
-          onToggle={writing.toggle}
+    <>
+      {!joins && (
+        <Frame
+          page={writing.page}
+          of={ref}
+          name={titleOf(shown, lang)}
+          label={writing.writing ? undefined : "rec-title"}
+          gone={!past && (out || view.status === "superseded")}
+          top={rows === "card" && <div ref={put.card} />}
+          into={setColumn}
+          beside={beside}
+          gives={panel.gives}
+          deeds={
+            <>
+              {!said && !past && <NeedDeed view={view} need={need} onAnswer={answer} />}
+              {(past || step) && <span ref={put.bar} className="rec__slot" />}
+            </>
+          }
+          tools={
+            <Tools
+              writes={rights.person && !out && !past}
+              shut={rights.shut}
+              editing={editing}
+              finishing={writing.finishing}
+              opening={writing.opening}
+              onToggle={writing.toggle}
+            >
+              <span ref={put.tools} className="rec__slot" />
+              {!past && (
+                <RecordMenu
+                  view={view}
+                  saved={saved}
+                  rights={rights}
+                  writing={writing}
+                  card={!!card?.deeds}
+                  linked={!!links?.length || !!view.about?.length}
+                  onDetails={() => panel.extra("details")}
+                  onNear={() => panel.extra("near")}
+                  onMerge={() =>
+                    openVersion({ at: view.versions?.other?.head, step: "merge", base: "taken" })
+                  }
+                />
+              )}
+            </Tools>
+          }
         >
-          <RecordMenu
-            view={view}
-            saved={saved}
-            rights={rights}
-            writing={writing}
-            card={!!card?.deeds}
-            linked={!!links?.length || !!view.about?.length}
-            onDetails={() => open({ is: "details" })}
-            onNear={() => open({ is: "near" })}
-            onMerge={() => openVersions(view.versions?.other?.head, { step: "merge", base: "taken" })}
-          />
-        </Tools>
-      }
-    >
-      {writing.writing ? (
-        writing.editor(
-          meta,
-          context.onTyped,
-          (source) => open({ is: "source", source }),
-          (typed) => ({
-            values: (
-              <ValueRows rows={values.rows.filter((r) => r.ref)} onOpen={(to) => arriveOwn(to, "value")} />
-            ),
-            card: card?.fields(typed),
-            blanks: takesValues && (
-              <Blanks blanks={values.blanks} draft={typed.draft} onChange={typed.change} />
-            ),
-            links: (
-              <Groups
-                view={view}
-                place={thing?.ref}
-                values={values.refs}
-                canTie={rights.writes && !out}
-                writing={typed}
-              />
-            ),
-          }),
-        )
-      ) : (
-        <>
-          <RecordTitle view={view} id="rec-title" />
-          {meta}
-          <RecordBody
-            view={view}
-            values={values}
-            card={card}
-            target={target}
-            pictures={{
-              id: ref,
-              own: true,
-              stored: writing.over ? saved.payload : undefined,
-              pasted: waiting.draft?.pasted,
-            }}
-            onSelection={context.onSelection}
-            onSource={(s) => open({ is: "source", source: s, n: view.sources.indexOf(s) })}
-            onFile={(f) => open({ is: "file", file: f })}
-            empty={
-              rights.writes &&
-              !out && (
-                <button type="button" className="morebtn rec__add" onClick={writing.openEditor}>
-                  <Icon name="plus" />
-                  {t("page.add_text")}
-                </button>
+          {writing.writing
+            ? writing.editor(
+                <>
+                  {line}
+                  {under}
+                </>,
+                context.onTyped,
+                toSource,
+                (text) => ({
+                  values: (
+                    <ValueRows
+                      rows={values.rows.filter((r) => r.ref)}
+                      onOpen={(to) => arriveOwn(to, "value")}
+                    />
+                  ),
+                  card: card?.fields(text),
+                  blanks: takesValues && (
+                    <Blanks blanks={values.blanks} draft={text.draft} onChange={text.change} />
+                  ),
+                  links: (
+                    <Groups
+                      view={view}
+                      place={thing?.ref}
+                      values={values.refs}
+                      canTie={rights.writes && !out}
+                      writing={text}
+                    />
+                  ),
+                }),
               )
-            }
-          />
-          {card?.groups}
-          <Groups
-            view={view}
-            place={thing?.ref}
-            values={values.refs}
-            canTie={may}
-            typed={waiting.shown ? waiting.draft : null}
-          />
-        </>
+            : reading()}
+        </Frame>
       )}
-    </Frame>
+      {desk && (
+        <Suspense fallback={null}>
+          <Desk
+            view={saved}
+            address={address}
+            slots={slots.at}
+            column={column}
+            panel={panel}
+            phone={phone}
+            rows={!!rows}
+            covered={!!panel.over}
+            draft={waiting.key}
+            toNow={toNow}
+            onStand={setStand}
+            onStep={() => {
+              leave();
+              panel.step();
+            }}
+          />
+        </Suspense>
+      )}
+    </>
   );
 }
 
@@ -307,6 +454,7 @@ export function RecordPage({
   base,
 }: {
   recordRef: string;
+  /** The address names the versions: the history stands open at the chosen one. */
   view?: "versions";
   /** An old address: the version of this number. */
   revision?: number;
@@ -317,28 +465,10 @@ export function RecordPage({
   base?: "taken";
 }) {
   const { t } = useTranslation();
-  const versions = view === "versions" || !!revision;
-  // from here one goes to the versions by a press, and not by an address
-  const read = useRef(false);
-  if (!versions) read.current = true;
-  const rec = useQuery({ ...q.record(recordRef), enabled: !versions });
+  const rec = useQuery(q.record(recordRef));
   const session = useQuery(q.session());
-  if (versions)
-    return (
-      <Suspense fallback={<Still recordRef={recordRef} />}>
-        {/* another record is another screen: nothing of the previous one stays (the revision is not in the key:
-            the first choice drops ?revision from the address) */}
-        <VersionsView
-          key={recordRef}
-          recordRef={recordRef}
-          at={at}
-          atN={revision}
-          step={step}
-          base={base}
-          fromPage={read.current}
-        />
-      </Suspense>
-    );
+  // the panel goes along from record to record, and not over another page
+  useEffect(() => forgetPanel, []);
   if (rec.isPending || session.isPending) return <RegionState state="loading" />;
   const record = rec.data;
   const lost = rec.isError && gone(rec.error);
@@ -351,5 +481,8 @@ export function RecordPage({
         />
       </Frame>
     );
-  return <Note key={record.ref} view={record} />;
+  const asked = view === "versions" || !!revision;
+  const address: Asked = { page: recordRef, asked, at, atN: revision, step, base };
+  // another record is another page: nothing of the one before stays
+  return <Note key={record.ref} view={record} address={address} />;
 }

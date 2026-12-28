@@ -4,12 +4,17 @@
     "done": "Готово",
     "more": "Ещё",
     "menu": "Меню",
-    "close": "Закрыть",
     "retry": "Повторить",
     "failed": "Не открылось",
     "text_failed": "Текст не открылся",
     "add_text": "Добавить текст",
     "versions": "Версии",
+    "panel": {
+      "label": "Панель записи",
+      "versions": "История",
+      "source": "Источник",
+      "around": "Окрестность"
+    },
     "versions_n_one": "{{count}} версия",
     "versions_n_few": "{{count}} версии",
     "versions_n_many": "{{count}} версий",

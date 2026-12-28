@@ -4,12 +4,17 @@
     "done": "Done",
     "more": "More",
     "menu": "Menu",
-    "close": "Close",
     "retry": "Try again",
     "failed": "Did not open",
     "text_failed": "The text did not open",
     "add_text": "Add text",
     "versions": "Versions",
+    "panel": {
+      "label": "Record panel",
+      "versions": "History",
+      "source": "Source",
+      "around": "Around"
+    },
     "versions_n_one": "{{count}} version",
     "versions_n_few": "{{count}} versions",
     "versions_n_many": "{{count}} versions",

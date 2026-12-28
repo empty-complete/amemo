@@ -1,7 +1,8 @@
-// The place beside for a source of a record (FINAL 5.1): the page itself with the quote on it. A press on the page
+// «Источник» in the panel of a record (FINAL 5.1): the page itself with the quote on it. A press on the page
 // opens the document. Under a quote that does not match: the words that stand there, to take instead of it.
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { attachmentUrl } from "../../api/queries";
 import type { components } from "../../api/schema";
@@ -33,11 +34,14 @@ const asSource = (file: Attached): Source =>
   }) as Source;
 
 export function SourcePage({
+  lead,
   source,
   file,
   onTake,
   onAsk,
 }: {
+  /** The first row: the name of the document. */
+  lead?: ReactNode;
   source?: Source;
   /** An attached file, in the place of a source. */
   file?: Attached;
@@ -60,6 +64,7 @@ export function SourcePage({
     behind ? openBeside(router.buildLocation(to).publicHref, { name, mark: "file" }) : void navigate(to);
   return (
     <div className="srcpage">
+      {lead}
       <SourceState s={s} now={now} quiet={QUIET.has(s.verdict)} />
       <SourceSight
         s={near ? { ...s, quote: near } : s}
