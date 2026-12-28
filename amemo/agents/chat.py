@@ -304,6 +304,12 @@ class Activity:
                 self._keep(self.failed, (login, slot, asking.id), reason)
         self.tell(login, asking.thread)
 
+    def forget_thread(self, login, slot, thread):
+        with self.lock:
+            for key, error in list(self.errors.items()):
+                if key[:2] == (login, slot) and error["thread"] == thread:
+                    del self.errors[key]
+
     def _keep(self, kept, key, value):
         kept[key] = value
         kept.move_to_end(key)
@@ -605,7 +611,10 @@ def delete_thread(conn, login, slot, thread, activity=None, *, root=None):
         if not conn.execute("SELECT pg_try_advisory_xact_lock(hashtextextended(%s, 0))",
                             (_talk(login, slot),)).fetchone()[0]:
             raise _busy(conn, login, slot, activity)
-        removed = _drop_threads(conn, "id=%s", (_uuid(thread, "thread"),))
+        key = _uuid(thread, "thread")
+        removed = _drop_threads(conn, "id=%s", (key,))
+    if activity:
+        activity.forget_thread(login, slot, str(key))
     result = threads(conn, login, slot, root=root)
     if root:
         chat_files.sweep(conn, root, removed)

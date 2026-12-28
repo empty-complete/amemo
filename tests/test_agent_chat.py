@@ -339,6 +339,8 @@ def test_keeper_status_scopes_client_failure_recovers_and_tracks_search(client, 
     with pytest.raises(chat.ChatError):
         chat.respond(pg, key=uuid.uuid4(), complete=broken, thread=first["id"], **args)
     assert state("test") == {"state": "error", "reason": "client_timeout", "thread": first["id"]}
+    chat.delete_thread(pg, "test", "linker", first["id"], progress)
+    assert state("test") == {"state": "idle", "reason": None}
 
 
 def test_keeper_status_reflects_real_background_runs_and_missing_client(client, pg, tmp_path):

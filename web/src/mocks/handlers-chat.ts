@@ -635,6 +635,7 @@ export function chatHandlers(sample?: Talk) {
       if (at < 0) return problem(404, "no_thread");
       threads.splice(at, 1);
       dialogues.delete(String(params.id));
+      if (state.activity?.thread === params.id) state.activity = { state: "idle", reason: null };
       const kept = [...threads.flatMap((t) => t.turns), ...Array.from(dialogues.values()).flat()];
       const linked = new Set(kept.flatMap((turn) => turn.files?.map((file) => file.id) ?? []));
       for (const [id, row] of uploads) if (row.sent && !linked.has(id)) uploads.delete(id);

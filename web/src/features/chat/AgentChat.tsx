@@ -510,7 +510,7 @@ export function AgentChat({
   onLayout?: () => void;
 }) {
   const { t } = useTranslation();
-  const { query, scope, owner, session } = useConnections();
+  const { query, scope, owner, session, key: queryKeyAgents } = useConnections();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (document.activeElement?.matches(".sidebar__keeper, [aria-controls=agent-chat-panel]"))
@@ -565,15 +565,17 @@ export function AgentChat({
   useEffect(() => {
     if (!request) return;
     setView("chat");
-    if (retry && !request.thread) {
-      // Older services omit the failed thread. Asking a question moves its chat to the top.
+    if (query.isPending) return;
+    if (retry) {
+      // Чат мог исчезнуть при очистке, а прежняя служба не называет его вовсе.
       let closed = false;
       void refreshThreads().then(({ data }) => {
         if (closed) return;
-        const id = data?.threads[0]?.id;
-        if (id) {
+        if (data) {
+          const found = data.threads.find((t) => t.id === request.thread);
+          const id = found?.id ?? data.threads[0]?.id ?? null;
           openTalk(id);
-          void qc.invalidateQueries({ queryKey: ["owner-chat", base, generation, "linker", id] });
+          if (id) void qc.invalidateQueries({ queryKey: ["owner-chat", base, generation, "linker", id] });
         }
         takeRequest(request);
       });
@@ -584,9 +586,8 @@ export function AgentChat({
     const id = request.thread;
     if (id) {
       openTalk(id);
-      if (retry) void qc.invalidateQueries({ queryKey: ["owner-chat", base, generation, "linker", id] });
       takeRequest(request);
-    } else if (view === "chat" && ready && !query.isPending) {
+    } else if (view === "chat" && ready) {
       panel.current?.querySelector<HTMLTextAreaElement>(".chat-compose textarea")?.focus();
       takeRequest(request);
     }
@@ -741,6 +742,7 @@ export function AgentChat({
             }}
             onDeleted={(id) => {
               if (id === current) openTalk(null);
+              void qc.invalidateQueries({ queryKey: queryKeyAgents });
             }}
           />
         </div>

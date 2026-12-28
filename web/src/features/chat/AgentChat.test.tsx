@@ -322,6 +322,20 @@ test("a failure in another chat leaves an answer newer than this chat's failure 
   expect(screen.getByRole("button", { name: "What comes next?" })).toBeVisible();
 });
 
+test("Try again falls back to the latest chat if the failed chat was pruned", async () => {
+  const { failed, talk } = failedTalk();
+  const user = userEvent.setup();
+  server.use(...chatHandlers(talk));
+  server.use(failedAgent(crypto.randomUUID()));
+  await renderWithApp(<ChatFromBar />);
+  await user.click(await screen.findByRole("button", { name: /Catalyst: Claude did not answer in time/ }));
+  const popup = within(await screen.findByRole("dialog"));
+  await user.click(popup.getByRole("button", { name: "Try again" }));
+  const panel = within(await screen.findByRole("region", { name: "Catalyst" }));
+  expect(await panel.findByText(failed.question)).toBeVisible();
+  expect(panel.getByRole("alert")).toHaveTextContent("No reply in time.");
+});
+
 test("an older service opens the latest chat and waits for a click before sending again", async () => {
   const { failed, talk } = failedTalk();
   const user = userEvent.setup();
