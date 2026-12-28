@@ -236,3 +236,12 @@ test("агенты теперь только читают облачные кр�
   expect(screen.queryByText(told)).toBeNull();
   expect(rightsMock.state.answers).toEqual(["undo", "ok"]);
 });
+
+test("arrow keys still scroll when there is no question to focus", async () => {
+  needsMock.show("usual");
+  await renderWithApp(<NewsPage />, "/news");
+  await screen.findByText("Вопросов к вам нет");
+  const heading = screen.getByRole("heading", { name: "Новое" });
+  heading.focus();
+  expect(fireEvent.keyDown(heading, { code: "ArrowDown" })).toBe(true);
+});

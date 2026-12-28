@@ -57,11 +57,14 @@ function useKeys(visit: Visit) {
       }
       const row = el?.closest<HTMLElement>("[data-question]");
       if (["KeyJ", "KeyK", "ArrowUp", "ArrowDown"].includes(e.code)) {
+        if (!row && el !== document.body && el?.id !== "news-head") return;
         const all = questions();
         const n = row ? all.indexOf(row) : -1;
         const by = e.code === "KeyK" || e.code === "ArrowUp" ? -1 : 1;
+        const target = all[n < 0 ? 0 : n + by];
+        if (!target) return;
         e.preventDefault();
-        all[n < 0 ? 0 : n + by]?.focus();
+        target.focus();
         return;
       }
       if (!row) return;
