@@ -262,6 +262,10 @@ test("an address nobody answers at is not kept: the earlier one is back when the
   expect(await within(own).findByRole("alert")).toHaveTextContent("По нему отвечает не этот amemo.");
   await user.click(within(own).getByRole("button", { name: "Отмена" }));
   expect(within(own).getByText("Набранное пропадёт.")).toBeInTheDocument();
+  // a second «no» is [Назад]
+  await user.keyboard("{Escape}");
+  expect(within(own).queryByText("Набранное пропадёт.")).toBeNull();
+  await user.click(within(own).getByRole("button", { name: "Отмена" }));
   await user.click(within(own).getAllByRole("button", { name: "Закрыть" }).at(-1) as HTMLElement);
   await gone("dialog");
   await waitFor(() => expect(cloudMock.now()).toMatchObject({ enabled: false, address: null }));

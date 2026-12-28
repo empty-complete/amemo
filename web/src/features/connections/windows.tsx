@@ -14,7 +14,8 @@ import { failed, remark } from "../write/submitQueue";
 import { useApps } from "./apps";
 import { Copy } from "./Copy";
 import { type Place, useConnectionCalls } from "./connections";
-import { Guard, Live } from "./KeyWindow";
+import { Guard, useLoss } from "./Guard";
+import { Live } from "./KeyWindow";
 import { addressReady } from "./opening";
 import type { Shown } from "./state";
 import { appOfSite, fullName, nameOf } from "./view";
@@ -220,7 +221,6 @@ export function AddressWindow({ back, onClose }: { back?: Shown; onClose: () => 
   const own = was?.own_address ? (was.address ?? "") : "";
   const [typed, setTyped] = useState(own);
   const [wrong, setWrong] = useState("");
-  const [asking, ask] = useState(false);
   const changed = !!typed.trim() && typed !== own;
   // the service has an address that nobody answers at
   const tried = useRef(false);
@@ -257,9 +257,9 @@ export function AddressWindow({ back, onClose }: { back?: Shown; onClose: () => 
     onClose();
     undo().catch(deeds.refused);
   };
-  const close = () => (changed && !asking ? ask(true) : leave());
+  const guard = useLoss(changed, leave);
   const cancel = () => {
-    if (changed || !back || !cloud?.one_button) return close();
+    if (changed || !back || !cloud?.one_button) return guard.close();
     // the steps with Tailscale are there still; a key is not made before it is pressed again
     show(back.what === "key" ? { ...back, go: false } : back);
   };
@@ -268,7 +268,7 @@ export function AddressWindow({ back, onClose }: { back?: Shown; onClose: () => 
       className="modal appwin"
       title={t("apps.mcp.own")}
       busy={save.isPending}
-      onOpenChange={(open) => !open && close()}
+      onOpenChange={(open) => !open && guard.close()}
     >
       <form
         className="settings__row"
@@ -297,7 +297,7 @@ export function AddressWindow({ back, onClose }: { back?: Shown; onClose: () => 
             onChange={(e) => {
               setTyped(e.target.value);
               setWrong("");
-              ask(false);
+              guard.back();
             }}
           />
           {wrong && (
@@ -309,8 +309,8 @@ export function AddressWindow({ back, onClose }: { back?: Shown; onClose: () => 
         <button type="submit" hidden />
       </form>
       <WindowFoot>
-        {asking ? (
-          <Guard text={t("apps.own.lose")} back={() => ask(false)} onClose={leave} />
+        {guard.asking ? (
+          <Guard text={t("apps.own.lose")} back={guard.back} onClose={leave} />
         ) : (
           <>
             <Button variant="outline" isDisabled={save.isPending} onPress={cancel}>

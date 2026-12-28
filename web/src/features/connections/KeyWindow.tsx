@@ -24,6 +24,7 @@ import { chosen, type Rights, wider } from "../rights/rights";
 import { Fault, Row } from "../settings/Row";
 import { useApps } from "./apps";
 import { Copy } from "./Copy";
+import { Guard, useLoss } from "./Guard";
 import { addressReady, type Step, Steps, useOpening, whyClosed } from "./opening";
 import type { KeyForm } from "./state";
 
@@ -62,9 +63,9 @@ export function KeyWindow({
   const [form, setForm] = useState(given);
   const [taken, setTaken] = useState(false);
   const [way, setWay] = useState(false);
-  const [asking, ask] = useState(false);
   const { name, outside, choices, replaces } = form;
   const typed = name.trim();
+  const guard = useLoss(!!typed && !replaces, onClose);
 
   const restored = useQuery({ ...restoredGrants, enabled: !!replaces }).data;
   const old = restored?.find((g) => g.id === replaces);
@@ -122,11 +123,6 @@ export function KeyWindow({
     if (cloud?.one_button) return setWay(true);
     show({ what: "address", back: { what: "key", form: { ...form, name: typed }, go: true } });
   };
-  const close = (open: boolean) => {
-    if (open) return;
-    if (typed && !replaces && !asking) ask(true);
-    else onClose();
-  };
 
   const keys = places.filter((p) => p.kind === "key" && p.state !== "restored").length;
   const full =
@@ -168,7 +164,12 @@ export function KeyWindow({
   const start = outside && !addressReady(cloud) && !(cloud?.own_address && cloud.address);
   const ready = !!typed && !nothing && !make.isPending;
   return (
-    <Window className="modal appwin" title={t("apps.other")} busy={make.isPending} onOpenChange={close}>
+    <Window
+      className="modal appwin"
+      title={t("apps.other")}
+      busy={make.isPending}
+      onOpenChange={(open) => !open && guard.close()}
+    >
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -193,7 +194,7 @@ export function KeyWindow({
               onChange={(e) => {
                 change({ name: e.target.value });
                 setTaken(false);
-                ask(false);
+                guard.back();
               }}
             />
             {taken && (
@@ -227,11 +228,11 @@ export function KeyWindow({
         </Fault>
       )}
       <WindowFoot>
-        {asking ? (
-          <Guard text={t("apps.own.lose")} back={() => ask(false)} onClose={onClose} />
+        {guard.asking ? (
+          <Guard text={t("apps.own.lose")} back={guard.back} onClose={onClose} />
         ) : (
           <>
-            <Button variant="outline" isDisabled={make.isPending} onPress={() => close(false)}>
+            <Button variant="outline" isDisabled={make.isPending} onPress={guard.close}>
               {t("apps.do.cancel")}
             </Button>
             <Button isPending={make.isPending} isDisabled={!ready} onPress={go}>
@@ -242,22 +243,6 @@ export function KeyWindow({
         )}
       </WindowFoot>
     </Window>
-  );
-}
-
-/** What goes with the window, and the two ways: the safe one takes the focus. */
-export function Guard({ text, back, onClose }: { text: string; back: () => void; onClose: () => void }) {
-  const { t } = useTranslation();
-  return (
-    <>
-      <p role="alert">{text}</p>
-      <Button autoFocus variant="outline" onPress={back}>
-        {t("apps.own.back")}
-      </Button>
-      <Button variant="outline" onPress={onClose}>
-        {t("apps.key.close")}
-      </Button>
-    </>
   );
 }
 
@@ -303,7 +288,6 @@ function Made({ made, onClose }: { made: NewKey; onClose: () => void }) {
   const { grant, key, address, texts } = made;
   const [form, setForm] = useState<Form>("mcp_servers");
   const [copied, setCopied] = useState(false);
-  const [asking, ask] = useState(false);
   const id = `key:${grant.id}`;
   const came = places.some((p) => p.id === id && p.state === "connected");
   // amemo goes to the address with the key itself: a wrong one would be waited at for ever
@@ -316,15 +300,19 @@ function Made({ made, onClose }: { made: NewKey; onClose: () => void }) {
     refetchOnWindowFocus: false,
   });
   const silent = !came && !check.isFetching && check.data?.ok === false;
-  const close = () => {
-    if (!copied && !came && !asking) return ask(true);
+  const leave = () => {
     onClose();
     // the new row is shown, not left under the edge
     rowOf(id)?.scrollIntoView?.({ block: "nearest" });
   };
+  const guard = useLoss(!copied && !came, leave);
   const took = () => setCopied(true);
   return (
-    <Window className="modal appwin" title={grant.client_name} onOpenChange={(open) => !open && close()}>
+    <Window
+      className="modal appwin"
+      title={grant.client_name}
+      onOpenChange={(open) => !open && guard.close()}
+    >
       <div>
         {address && (
           <Row label={t("apps.mcp.name")}>
@@ -355,22 +343,22 @@ function Made({ made, onClose }: { made: NewKey; onClose: () => void }) {
         )}
       </div>
       <WindowFoot>
-        {asking ? (
-          <Guard text={t("apps.key.lose")} back={() => ask(false)} onClose={close} />
+        {guard.asking ? (
+          <Guard text={t("apps.key.lose")} back={guard.back} onClose={leave} />
         ) : silent ? (
           <>
             <Fault role="alert">{t("apps.state.down")}</Fault>
             <Button variant="outline" onPress={() => void check.refetch()}>
               {t("apps.do.again")}
             </Button>
-            <Button variant="outline" onPress={close}>
+            <Button variant="outline" onPress={guard.close}>
               {t("apps.do.done")}
             </Button>
           </>
         ) : (
           <>
             <Live came={came} />
-            <Button variant="outline" onPress={close}>
+            <Button variant="outline" onPress={guard.close}>
               {t("apps.do.done")}
             </Button>
           </>

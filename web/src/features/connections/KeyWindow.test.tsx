@@ -30,6 +30,11 @@ async function form(user: UserEvent, name: string) {
   await user.type(within(opened).getByRole("textbox", { name: "Название" }), name);
   return opened;
 }
+/** Esc, once the window has the focus. */
+async function esc(user: UserEvent, of: HTMLElement) {
+  await waitFor(() => expect(of).toContainElement(document.activeElement as HTMLElement));
+  await user.keyboard("{Escape}");
+}
 const RIGHTS = { own: "service", cloud: "read", crystals: { [MAIN_CRYSTAL]: "service" } };
 
 test("a key is seen once: closing before a copy asks, and green comes with the first call", async () => {
@@ -64,6 +69,21 @@ test("a key is seen once: closing before a copy asks, and green comes with the f
   expect(document.body).not.toHaveTextContent("amk_");
 });
 
+test("Esc pressed twice does not drop a key: only [Закрыть] of the question does", async () => {
+  const user = userEvent.setup();
+  await appsPage();
+  await form(user, "Zed{Enter}");
+  const made = await dialog("Zed");
+  await esc(user, made);
+  expect(within(made).getByText("Ключ пропадёт.")).toBeInTheDocument();
+  await esc(user, made);
+  expect(within(made).queryByText("Ключ пропадёт.")).toBeNull();
+  expect(within(made).getByRole("button", { name: "Скопировать ключ" })).toBeInTheDocument();
+  await esc(user, made);
+  await user.click(within(made).getAllByRole("button", { name: "Закрыть" }).at(-1) as HTMLElement);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
 test("a name that is there already is refused; what was typed is not lost by ×", async () => {
   const user = userEvent.setup();
   db.access.grants = [accessKey(1, "Zed")];
@@ -75,9 +95,10 @@ test("a name that is there already is refused; what was typed is not lost by ×"
   expect(within(typed).getByRole("alert")).toHaveTextContent("Такое имя уже есть.");
   expect(name).toHaveFocus();
   expect(sent).toEqual([]);
-  await user.keyboard("{Escape}");
+  await esc(user, typed);
   expect(within(typed).getByText("Набранное пропадёт.")).toBeInTheDocument();
-  await user.click(within(typed).getByRole("button", { name: "Назад" }));
+  await esc(user, typed);
+  expect(within(typed).queryByText("Набранное пропадёт.")).toBeNull();
   expect(name).toHaveValue("zed");
 });
 
