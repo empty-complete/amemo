@@ -526,13 +526,14 @@ export function RecordEditor(p: RecordEditorProps) {
     };
   };
   /** The written ones come into their fields, as if they were picked there. Not while the field waits for another
-   * person, and never into a text that went out: it may be a record already. */
+   * person, never into a text that went out: it may be a record already, and not into one that is to be joined before
+   * a letter is typed in it: leaving would send it. */
   const taking = useRef(false);
   const take = useRef(() => {});
   take.current = () => {
     const s = typing.current;
-    const elsewhere = s?.state === "shared" && !sharedText;
-    if (taking.current || ended.current || !latest.current.asked || s?.sent || elsewhere) return;
+    const shut = s?.sent || s?.state === "apart" || (s?.state === "shared" && !sharedText);
+    if (taking.current || ended.current || !latest.current.asked || shut) return;
     const may = (at: string) => {
       const f = fieldsOf(tpl).find((x) => at === `values.${x.key}`);
       return !f || !storedKeys(f).some(fieldWaits);

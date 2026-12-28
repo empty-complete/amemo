@@ -259,6 +259,7 @@ test.each<[string, string, Partial<Session>]>([
   ["one of another person", "boris", {}],
   ["into a text that went out", "", { sent }],
   ["into a shared text that is not on the screen", "", { state: "shared" }],
+  ["into a text that is to be joined", "", { state: "apart" }],
 ])("an address is not taken: %s", async (_, by, more) => {
   saveDraft(MAST, { ...emptyDraft(), label: NAME });
   await editor({ asked: [put], session: { ...session, ...more } });
