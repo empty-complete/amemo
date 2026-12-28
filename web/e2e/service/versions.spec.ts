@@ -81,7 +81,8 @@ test("saving, comparing and restoring a thought keeps every version", async ({ p
   // both changed the one line: nothing is written, and the typed text stands on the page with a line over it
   await page.getByRole("main").getByRole("button", { name: "Готово", exact: true }).click();
   const line = page.locator(".sessline");
-  await expect(line).toContainText("Есть правка");
+  // the other text is the person's own: nobody else is named
+  await expect(line).toContainText("Ваши правки не записаны");
   await expect(text).toContainText("зелёный");
   expect(await version()).toMatchObject({ revision: 4, payload: { body: { ru: "Заказать жёлтый чехол." } } });
   // «Объединить…» lays three texts along each other (the draft started at 3, the saved 4, the draft) and asks; it is

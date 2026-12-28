@@ -274,38 +274,62 @@ test("a deep list and table stay in view when the editor draws only part of the 
   await keepLine(page, "Обход 48");
 });
 
+/** A text typed over the record that amemo did not take. */
+const refused = (label: string, body: string, why: string, issues = {}) => {
+  const at = Date.now();
+  const who = { id: "refused-field", by: "", crystal: null, base: null, began: at, at };
+  const empty = { fields: {}, other: [], sources: {} };
+  return JSON.stringify({
+    target: "atom",
+    kind: "note",
+    label,
+    summary: "",
+    body,
+    whole: true,
+    revision: 1,
+    values: {},
+    extra: [],
+    sources: [],
+    session: { ...who, state: "refused", why, issues: { ...empty, ...issues } },
+  });
+};
+const DRAFT = `amemo.draft:edit:${REF}`;
+const lay = (page: Page, text: string) =>
+  page.addInitScript(({ key, text }) => localStorage.setItem(key, text), { key: DRAFT, text });
+
+test("what is said of a typed text takes one line, and no letter moves for it", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "on a phone the place and the words take a line each");
+  const body = "По тропе к реке";
+  await open(page, "light", body, { payload: { summary_plain: undefined } });
+  const text = page.locator(reader);
+  await expect(text.getByText(body)).toBeVisible();
+  const look = async () => {
+    const at: { width: number; line: number; text?: number }[] = [];
+    for (const width of [1440, 1024, 860, 760]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.waitForTimeout(300);
+      const line = await page.locator(".rec__meta").boundingBox();
+      at.push({ width, line: line?.height ?? 0, text: (await text.boundingBox())?.y });
+    }
+    return at;
+  };
+  const before = await look();
+  const title = views[REF].payload.label.ru;
+  await lay(page, refused(title, `${body} и назад`, "в источнике нет такой цитаты, проверьте её ещё раз"));
+  await page.reload();
+  await expect(page.locator(".rec__meta .sessline")).toContainText("Не записалось: в источнике нет");
+  await expect(text.getByText("и назад")).toBeVisible();
+  expect(await look()).toEqual(before);
+  // two lines are 48 px high
+  for (const { width, line } of before) expect(line, `${width} px`).toBeLessThan(30);
+});
+
 for (const field of ["label", "body"])
-  test(`Fix focuses the refused ${field} on the first opening of the editor`, async ({ page }) => {
-    await page.addInitScript(
-      ({ ref, field }) => {
-        const at = Date.now();
-        const draft = {
-          target: "atom",
-          kind: "note",
-          label: "Маршрут",
-          summary: "",
-          body: "К реке",
-          whole: true,
-          revision: 1,
-          values: {},
-          extra: [],
-          sources: [],
-          session: {
-            id: "refused-field",
-            by: "",
-            crystal: null,
-            base: null,
-            began: at,
-            at,
-            state: "refused",
-            why: "нужно уточнить",
-            issues: { [field]: "Уточните", fields: {}, other: [], sources: {} },
-          },
-        };
-        localStorage.setItem(`amemo.draft:edit:${ref}`, JSON.stringify(draft));
-      },
-      { ref: REF, field },
-    );
+  test(`Correct focuses the refused ${field} on the first opening of the editor`, async ({ page }) => {
+    await lay(page, refused("Маршрут", "К реке", "нужно уточнить", { [field]: "Уточните" }));
     await open(page, "light", "По тропе");
     await expect(page.locator(reader).getByText("К реке")).toBeVisible();
     await page.getByRole("button", { name: "Исправить" }).click();
