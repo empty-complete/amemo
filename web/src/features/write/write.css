@@ -906,9 +906,11 @@ body:has(.talk) .undo-stack__talk {
 }
 .pick__place {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-sm);
 }
 .pick__hint {
+  flex-basis: 100%;
   user-select: none;
 }
 .pick__preview {

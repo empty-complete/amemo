@@ -19,6 +19,7 @@ import { fileType } from "../source/SourcePanel";
 import { TextFragment } from "../source/TextFragment";
 import type { DraftSource } from "./proposal";
 import { uploadObject } from "./uploadObject";
+import "../documents/i18n/load";
 
 const PdfPage = lazy(() => import("../source/PdfPage"));
 const DocxView = lazy(() => import("../source/DocxView"));
@@ -114,8 +115,6 @@ export function SourcePicker({
   const looking = asked && (view.isLoading || look.isLoading);
   // until then there is no version: nothing is drawn or quoted from bytes that may be gone
   const version = looking ? undefined : present;
-  // Cached page counts and sheet names in ObjectView describe the latest version.
-  const pageCount = version === latest ? obj?.pages : undefined;
   const reset = () => {
     setChosen(null);
     setIdentifier("");
@@ -142,7 +141,7 @@ export function SourcePicker({
     if (!obj || !version) return;
     const selectors =
       kind === "pdf"
-        ? [{ type: "page", value: String(page) }]
+        ? [{ type: "page", value: (quote && place[0]?.value) || String(page) }]
         : kind === "slides"
           ? [{ type: "slide", value: String(slide) }]
           : place;
@@ -174,10 +173,14 @@ export function SourcePicker({
       )}
       {!obj ? (
         <>
-          <Fold summary={t("documents.identifier")}>
+          <Fold summary={t("docs.source_link")}>
             <label>
-              {t("documents.identifier")}
-              <input className="fld" value={identifier} onChange={(e) => setIdentifier(e.target.value)} />
+              <input
+                className="fld"
+                aria-label={t("docs.source_link")}
+                value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)}
+              />
             </label>
             <label>
               {t("pick.quote")}
@@ -284,40 +287,21 @@ export function SourcePicker({
         <div className="pick__place">
           {looking && <RegionState state="loading" />}
           {kind === "pdf" && version && (
-            <>
-              <div className="pick__row">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  isDisabled={page <= 1}
-                  onPress={() => setPage((p) => p - 1)}
-                  aria-label={t("pick.prev")}
-                >
-                  ←
-                </Button>
-                <span>{t("source.page", { n: page })}</span>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  isDisabled={!!pageCount && page >= pageCount}
-                  onPress={() => setPage((p) => p + 1)}
-                  aria-label={t("pick.next")}
-                >
-                  →
-                </Button>
+            <Suspense fallback={<RegionState state="loading" />}>
+              <div className="pick__preview">
+                <PdfPage
+                  hint={hint}
+                  url={contentUrl(obj.id, version.n)}
+                  page={1}
+                  onPage={setPage}
+                  quotes={quote ? [quote] : []}
+                  onSelectText={(text, n) => {
+                    setQuote(text);
+                    setPlace([{ type: "page", value: String(n) }]);
+                  }}
+                />
               </div>
-              <Suspense fallback={<RegionState state="loading" />}>
-                <div className="pick__preview">
-                  <PdfPage
-                    hint={hint}
-                    url={contentUrl(obj.id, version.n)}
-                    page={page}
-                    quotes={quote ? [quote] : []}
-                    onSelectText={setQuote}
-                  />
-                </div>
-              </Suspense>
-            </>
+            </Suspense>
           )}
           {kind === "sheet" && version && sheets.pending && <RegionState state="loading" />}
           {kind === "sheet" && version && !sheets.pending && (
@@ -433,8 +417,16 @@ export function SourcePicker({
           )}
           {kind !== "sheet" && kind !== "image" && (
             <label className="pick__quote">
-              {t("pick.quote")}
-              <textarea className="fld" rows={2} value={quote} onChange={(e) => setQuote(e.target.value)} />
+              {t(kind === "pdf" ? "captureFiles.quote" : "pick.quote")}
+              <textarea
+                className="fld"
+                rows={2}
+                value={quote}
+                onChange={(e) => {
+                  setQuote(e.target.value);
+                  if (kind === "pdf" && !e.target.value) setPlace([]);
+                }}
+              />
             </label>
           )}
         </div>

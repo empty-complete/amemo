@@ -21,6 +21,7 @@
     "added": "Добавлено: {{count}}",
     "path": "Путь",
     "identifier": "DOI, ISBN",
+    "source_link": "Ссылка или DOI",
     "old_app": "Обновите приложение.",
     "file": {
       "title": "Файл",

@@ -21,7 +21,7 @@ import { IconButton } from "../../ui/IconButton";
 import { markRange, scrollWithin } from "./mark";
 import { pdfFit } from "./pdfFit";
 import { findQuote } from "./quote";
-import { type Picked, Selection } from "./Selection";
+import { type Picked, picked, Selection } from "./Selection";
 import "../record/i18n/load";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
@@ -159,6 +159,7 @@ export default function PdfPage({
   page,
   quotes,
   onSelectText,
+  onPage,
   hint,
   onQuote,
   tools,
@@ -171,7 +172,8 @@ export default function PdfPage({
   page: number;
   quotes: string[];
   /** Выделение в слое текста — цитата для «+ Источник». */
-  onSelectText?: (text: string) => void;
+  onSelectText?: (text: string, page: number) => void;
+  onPage?: (page: number) => void;
   hint?: ReactNode;
   /** «В запись» у выделения (lit-19): цитата и страница файла. */
   onQuote?: (p: Picked) => void;
@@ -188,7 +190,7 @@ export default function PdfPage({
   const [root, setRoot] = useState<HTMLElement | null>(null);
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [base, setBase] = useState<{ w: number; h: number; read: number; left: number } | null>(null);
-  const compact = !!onOpen || !!panel;
+  const compact = !!onOpen || !!panel || !!onPage;
   const [width, setWidth] = useState(0);
   const [state, setState] = useState<"loading" | "ok" | "missing" | "error">("loading");
   const [selectable, setSelectable] = useState(0);
@@ -250,7 +252,8 @@ export default function PdfPage({
   }, []);
 
   const pages = doc?.numPages ?? 0;
-  const target = Math.min(Math.max(page, 1), Math.max(pages, 1));
+  const initial = Math.min(Math.max(page, 1), Math.max(pages, 1));
+  const target = onPage ? current : initial;
   const fit = base && width ? Math.max(0.2, (width - 16) / base.read) : 1;
   const scale = zoom ? fit * 1.5 : fit;
   const est = base ? { w: base.w * scale, h: base.h * scale } : { w: 0, h: 0 };
@@ -261,9 +264,9 @@ export default function PdfPage({
   }, []);
   useEffect(() => {
     if (!doc || !base) return;
-    const frame = requestAnimationFrame(() => toPage(target));
+    const frame = requestAnimationFrame(() => toPage(initial));
     return () => cancelAnimationFrame(frame);
-  }, [doc, base, target, toPage]);
+  }, [doc, base, initial, toPage]);
   useEffect(() => {
     if (view.current && base && !zoom) view.current.scrollLeft = Math.max(0, base.left * scale - 4);
   }, [base, scale, zoom]);
@@ -291,6 +294,7 @@ export default function PdfPage({
     // долистали до конца — последняя страница, даже если она не дошла до линии
     if (el.scrollTop + el.clientHeight >= el.scrollHeight - 2) at = sheets.length || at;
     setCurrent(at);
+    onPage?.(at);
   };
 
   const onGoto = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -318,6 +322,7 @@ export default function PdfPage({
   const leaf = (n: number) => {
     toPage(n);
     setCurrent(n);
+    onPage?.(n);
   };
   const press = (e: MouseEvent) => {
     // выделенные слова — не нажатие
@@ -411,8 +416,9 @@ export default function PdfPage({
           className="pdf__page"
           onClick={onOpen && press}
           onMouseUp={() => {
-            const sel = window.getSelection()?.toString().replace(/\s+/g, " ").trim();
-            if (sel && onSelectText) onSelectText(sel);
+            if (!onSelectText) return;
+            const sel = picked(view.current, window.getSelection());
+            if (sel) onSelectText(sel.text, sel.page);
           }}
         >
           {doc &&

@@ -21,6 +21,7 @@
     "added": "Added: {{count}}",
     "path": "Path",
     "identifier": "DOI, ISBN",
+    "source_link": "Link or DOI",
     "old_app": "Update the app.",
     "file": {
       "title": "File",
