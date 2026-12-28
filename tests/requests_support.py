@@ -31,7 +31,8 @@ def named(data, name, group="records", field="title"):
 
 
 def body(text, **more):
-    return {"kind": "note", "label": {"ru": titles.title_of(text)}, "body": {"ru": text}, "codes": [],
+    title = {"ru": titles.title_of(text)}
+    return {"kind": "note", "label": title, "summary_plain": title, "body": {"ru": text}, "codes": [],
             "basis": "author", **more}
 
 
@@ -41,8 +42,9 @@ def write(conn, store, text, *, record=None, agent=OWNER, typed=True, crystal=No
     if record is not None:
         n, old = conn.execute("SELECT n, payload FROM atom_current WHERE atom_id = %s", (record,)).fetchone()
         more = {**old, **more}
-    proposal = {"target": "atom", "payload": {**body(text), **more, "label": {"ru": titles.title_of(text)},
-                                              "body": {"ru": text}}}
+    fresh = body(text)
+    words = {field: fresh[field] for field in ("label", "summary_plain", "body")}
+    proposal = {"target": "atom", "payload": {**fresh, **more, **words}}
     if record is not None:
         proposal |= {"record_id": str(record), "base_revision": n}
     done = api.submit(conn, store, None, agent=agent, proposals=[proposal], typed=typed, crystal=crystal,
