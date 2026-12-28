@@ -969,6 +969,8 @@ def _sources(conn: psycopg.Connection, target: str, revision_id) -> list[dict]:
                 "SELECT id, kind, original_name, url, media_type FROM object WHERE id = ANY(%s::uuid[])", (ids,))}
     out = []
     checked = cloud_file.witnesses(conn, revision_id) if rows else {}
+    disputed = review.refutations(conn, [records.as_uuid(revision_id, "revision")]) if rows else {}
+    at, words = next(iter(disputed.values()), (None, None))
     held = _held(conn, rows)
     for i, row in enumerate(rows):
         object_id = row["object"].split(":", 1)[1]
@@ -989,6 +991,8 @@ def _sources(conn: psycopg.Connection, target: str, revision_id) -> list[dict]:
             if key in row:
                 view[key] = row[key]
         view["verdict"] = row.get("verdict")
+        if row.get("position", i) == at and (said := private.strip(words)):
+            view["refuted"] = said                 # what the document says instead (review.refutation_sql)
         out.append(view)
     return out
 

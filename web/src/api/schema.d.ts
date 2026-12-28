@@ -12202,6 +12202,8 @@ export interface components {
              * @enum {string|null}
              */
             verdict: "ok" | "moved" | "fuzzy" | "by_locator" | "unresolved" | "not_found" | "no_file" | "no_text" | "external" | "error" | null;
+            /** @description The words of the document that say otherwise: Catalyst compared the record with this source and it does not agree. Absent — no such mark, or a service before 0.1.0a20. It goes with a new text or with a comparison that agrees */
+            refuted?: string;
             /** @description Где сверка нашла цитату */
             page?: number;
             /** @description The words of the document at the place the check found. With fuzzy they are the nearest ones and differ from the quote, so they can be taken instead of it; with not_found there are none: the check keeps no place for a quote it did not find */

@@ -9,9 +9,9 @@ import psycopg
 import pytest
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
-from amemo import check, db, objects, records, review, review_batch, tags
+from amemo import api, check, db, objects, records, review, review_batch, tags
 from amemo.check import Proposal
-from check_support import CHECK_PACK, PDF, atom, entity, source_pdf
+from check_support import CHECK_PACK, MD, PDF, atom, entity, source_md, source_pdf
 
 AUTHOR = "model:writer"
 MODEL = "model:verifier"
@@ -304,6 +304,16 @@ def test_the_mark_goes_with_a_new_text_a_confirmation_and_an_undo(kb, store, doc
             assert review_batch.take_back(kb, rec, those, agent=PERSON)
         assert status(kb, rec) == "draft"
     assert mark(kb, rec) is None
+
+
+def test_a_source_says_what_the_document_says_otherwise(kb, store, docs):
+    s = send(kb, store, docs, wind(sources=[source_pdf(PDF, 2, PAGE2), source_md(MD)]))
+    ref = f"atm:{s.records[0]['record_id']}"
+    assert not any("refuted" in source for source in api.record(kb, ref)["sources"])
+    refute(kb, s, source=1, quote="Кронштейн держит <private>тайна</private> 40 кг")
+    first, second = api.record(kb, ref)["sources"]
+    assert "refuted" not in first
+    assert second["refuted"].startswith("Кронштейн держит") and "тайна" not in second["refuted"]
 
 
 @pytest.mark.parametrize("confidence,expected", [(0.8, "auto_verified"), (0.79, "draft")])
