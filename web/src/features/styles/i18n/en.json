@@ -1,8 +1,5 @@
 {
   "styles": {
-    "title": "Styles",
-    "name": "Style",
-    "date": "Date",
     "do": {
       "remove": "Delete",
       "file": "Choose",
@@ -16,8 +13,6 @@
     "replace": "Replace the style?",
     "parent": "Needs the style: {{name}}.",
     "credit": "Styles by the CSL project, CC BY-SA 3.0",
-    "search": "Search",
-    "from": "The style comes from GitHub.",
     "nothing": "Nothing found.",
     "offline": "No connection.",
     "preview": "How amemo will write the bibliography",

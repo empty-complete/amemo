@@ -1,7 +1,6 @@
 {
   "zotero": {
     "title": "Zotero",
-    "enable": "Turn on",
     "looking": "Looking for Zotero…",
     "closed": "Open Zotero.",
     "allow": "Allow access in Zotero.",
@@ -14,8 +13,6 @@
     "groups": "Groups",
     "absent": "{{name}}: not in Zotero",
     "notes": "PDF highlights",
-    "new": "New: {{count}}",
-    "failed": "Not read: {{count}}",
     "no_highlights": "No highlights",
     "unread": "Not read.",
     "do": {
@@ -23,8 +20,6 @@
       "refresh": "Refresh",
       "open": "In Zotero"
     },
-    "changed": "Changed: {{count}}",
-    "gone": "Gone: {{count}}",
     "trash": "In Zotero's trash.",
     "send": {
       "title": "Send to Zotero",

@@ -120,12 +120,14 @@ test("care folds after the first of three, excludes requests and focuses the saf
   mock([]);
   server.use(
     http.get("/api/v1/documents/care", () =>
-      HttpResponse.json(care([
-        { code: "requests", count: 1 },
-        { code: "not_found", count: 2 },
-        { code: "duplicates", count: 3 },
-        { code: "extra", count: 5, copies: 4, texts: 1, bytes: 8000, protected: 2 },
-      ])),
+      HttpResponse.json(
+        care([
+          { code: "requests", count: 1 },
+          { code: "not_found", count: 2 },
+          { code: "duplicates", count: 3 },
+          { code: "extra", count: 5, copies: 4, texts: 1, bytes: 8000, protected: 2 },
+        ]),
+      ),
     ),
   );
   const user = userEvent.setup();
@@ -160,7 +162,12 @@ test("shift selects a range and cited rows stay when the others are removed and 
     }),
   );
   const user = userEvent.setup();
-  await renderWithApp(<><UndoToasts /><DocumentsPage /></>);
+  await renderWithApp(
+    <>
+      <UndoToasts />
+      <DocumentsPage />
+    </>,
+  );
   await user.click(await screen.findByRole("checkbox", { name: "1" }));
   fireEvent.click(screen.getByRole("checkbox", { name: "3" }), { shiftKey: true });
   const bar = screen.getByRole("region", { name: "Выбрано 3" });

@@ -1,7 +1,6 @@
 {
   "zotero": {
     "title": "Zotero",
-    "enable": "Включить",
     "looking": "Ищем Zotero…",
     "closed": "Откройте Zotero.",
     "allow": "Включите доступ в Zotero.",
@@ -14,8 +13,6 @@
     "groups": "Группы",
     "absent": "{{name}}: нет в Zotero",
     "notes": "Выделения в PDF",
-    "new": "Новых: {{count}}",
-    "failed": "Не прочитано: {{count}}",
     "no_highlights": "Без выделений",
     "unread": "Не прочитано.",
     "do": {
@@ -23,8 +20,6 @@
       "refresh": "Обновить",
       "open": "В Zotero"
     },
-    "changed": "Изменено: {{count}}",
-    "gone": "Ушло: {{count}}",
     "trash": "В корзине Zotero.",
     "send": {
       "title": "Отправить в Zotero",

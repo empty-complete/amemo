@@ -53,7 +53,7 @@ async function fixtures(page, state, json) {
   const settings = state.startsWith("settings");
   const library = state.includes("settings-library");
   const style = state.includes("settings-style");
-  const issue = has("loading") || has("offline") || has("failed") && !has("language-failed");
+  const issue = has("loading") || has("offline") || (has("failed") && !has("language-failed"));
   const pause = async (route) => {
     await new Promise((resolve) => page.once("close", resolve));
     await route.abort().catch(() => {});
@@ -136,7 +136,7 @@ async function fixtures(page, state, json) {
     return json(r, { items, cursor: null, no_card: 0 });
   });
   const held = ["Обзор.pdf", "Расчёт.pdf", "Схема.pdf", "Наблюдения.pdf"].map((name, i) => ({
-    name, digest: String(i).repeat(64), size: 1024, cited: i === 1,
+    name, digest: String(i).repeat(64), size: 1024, cited: i === 1 ? 14 : 0,
   }));
   const options = {
     zotero_trash: { count: 2 },
@@ -182,7 +182,9 @@ async function fixtures(page, state, json) {
       return json(r, jobs[0]);
     });
   }
-  await answer("documents/jobs", { items: has("adding") ? [{ ...job("folder", 12, 48), folder: "Книги" }] : [] });
+  await answer("documents/jobs", {
+    items: has("adding") ? [{ ...job("folder", 12, 48), folder: "Книги" }] : [],
+  });
   await answer("documents/fill", { files: 3 });
   await answer("documents/lookup", { cards: 3, recipients: [{ to: "doi", count: 2 }] });
   await route("documents/add", (r) => {
